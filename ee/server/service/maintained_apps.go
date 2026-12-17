@@ -212,6 +212,11 @@ func (svc *Service) AddFleetMaintainedApp(
 	payload.Categories = categories
 	payload.CategoryIDs = catIDs
 
+	// Save in S3 before creating the software installers record
+	if err := svc.storeSoftware(ctx, payload); err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "upload maintained app installer to S3")
+	}
+
 	// Create record in software installers table
 	_, titleID, err = svc.ds.MatchOrCreateSoftwareInstaller(ctx, payload)
 	if err != nil {
@@ -233,11 +238,6 @@ func (svc *Service) AddFleetMaintainedApp(
 				"err", err,
 			)
 		}
-	}
-
-	// Save in S3
-	if err := svc.storeSoftware(ctx, payload); err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "upload maintained app installer to S3")
 	}
 
 	// Create activity

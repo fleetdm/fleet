@@ -74,6 +74,7 @@ export const LEARN_MORE_ABOUT_BASE_LINK = `${FLEET_WEBSITE_URL}/learn-more-about
 export const FLEET_GUIDES_BASE_LINK = `${FLEET_WEBSITE_URL}/guides`;
 export const ANDROID_PLAY_STORE_URL =
   "https://play.google.com/store/apps/details";
+export const MICROSOFT_STORE_APP_URL = "https://apps.microsoft.com/detail/";
 
 /**  July 28, 2016 is the date of the initial commit to fleet/fleet. */
 export const INITIAL_FLEET_DATE = "2016-07-28T00:00:00Z";
@@ -98,6 +99,7 @@ export const MAX_ENTITY_CHAR_LENGTH = 255;
 
 export const MIN_OSQUERY_VERSION_OPTIONS = [
   { label: "All", value: "" },
+  { label: "5.25.0 +", value: "5.25.0" },
   { label: "5.24.1 +", value: "5.24.1" },
   { label: "5.24.0 +", value: "5.24.0" },
   { label: "5.23.1 +", value: "5.23.1" },

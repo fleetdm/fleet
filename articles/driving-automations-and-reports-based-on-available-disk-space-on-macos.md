@@ -21,7 +21,7 @@ If you're troubleshooting why a fleet of Macs is behind on updates, checking `mo
 ## Prerequisites
 
 - A Fleet instance with macOS hosts enrolled.
-- Permission to run live queries and create policies in Fleet.
+- Permission to run live reports and create policies in Fleet.
 
 ## Use the disk_space table
 
@@ -76,7 +76,7 @@ Use Fleet's webhook integrations to trigger action when available space crosses 
 ## Further reading
 
 - [`disk_space` table documentation](https://fleetdm.com/tables/disk_space)
-- [Fleet queries documentation](https://fleetdm.com/docs/using-fleet/fleet-ui#queries)
+- [Fleet reports documentation](https://fleetdm.com/guides/reports)
 
 <meta name="articleTitle" value="Driving automations and reports based on available disk space on macOS">
 <meta name="authorFullName" value="Gray Williams">

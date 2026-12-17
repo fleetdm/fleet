@@ -95,9 +95,9 @@ Each weekday, a new article opens one dashboard. We'll add links here as they go
 - **Day 3, Dec 9:** [Replace, repair, or leave it alone: refresh laptops by evidence, not age](/articles/replace-repair-or-leave-it-alone)
 - **Day 4, Dec 10:** [How many days does an update take to reach every computer?](/articles/how-long-patches-take-to-land)
 - **Day 5, Dec 11:** [Every AI tool, MCP server, and risky setting on your computers](/articles/ai-tools-mcp-servers-and-risky-settings)
-- **Day 6, Dec 14:** Which coding agents your teams use, which models they run, and what's allowed
-- **Day 7, Dec 15:** Find the computers that went quiet and the Macs stuck on bad Wi-Fi
-- **Day 8, Dec 16:** How much energy your computers use, and why they won't sleep
+- **Day 6, Dec 14:** [Which coding agents your teams use, which models they run, and what's allowed](/articles/coding-agents-models-and-ai-policy)
+- **Day 7, Dec 15:** [Find the computers that went quiet and the Macs stuck on bad Wi-Fi](/articles/quiet-computers-and-bad-wifi)
+- **Day 8, Dec 16:** [How much energy your computers use, and why they won't sleep](/articles/computer-energy-use-and-sleep-settings)
 - **Day 9, Dec 17:** Your policy pass rate on any past day, not just today
 - **Day 10, Dec 18:** Before you trust a dashboard, check the data behind it
 - **Day 11, Dec 21:** From a number on a dashboard to a fix in Fleet

@@ -28,6 +28,7 @@ import iPadOS from "./iPadOS";
 import LinuxOS from "./LinuxOS";
 import MacOS from "./MacOS";
 import { TMatchedIcon } from "./MatchedIcon";
+import MicrosoftStore from "./MicrosoftStore";
 import OnePassword from "./OnePassword";
 import Package from "./Package";
 import ZeroOneZeroEditor from "./png/010Editor.png";
@@ -240,6 +241,7 @@ import Cmux from "./png/Cmux.png";
 import Coconutbattery from "./png/Coconutbattery.png";
 import Codeedit from "./png/Codeedit.png";
 import CodemeterRuntimeKit from "./png/CodemeterRuntimeKit.png";
+import CoderDesktop from "./png/CoderDesktop.png";
 import Coderunner from "./png/Coderunner.png";
 import CodexApp from "./png/CodexApp.png";
 import Codexbar from "./png/Codexbar.png";
@@ -535,6 +537,7 @@ import Hot from "./png/Hot.png";
 import Houdahspot from "./png/Houdahspot.png";
 import HpEasyAdmin from "./png/HpEasyAdmin.png";
 import HpPrimeVirtualCalculator from "./png/HpPrimeVirtualCalculator.png";
+import HTTPToolkit from "./png/HTTPToolkit.png";
 import Hubstaff from "./png/Hubstaff.png";
 import Hwmonitor from "./png/Hwmonitor.png";
 import Hyper from "./png/Hyper.png";
@@ -581,6 +584,7 @@ import Jami from "./png/Jami.png";
 import Jamovi from "./png/Jamovi.png";
 import Jasp from "./png/Jasp.png";
 import Jellyfin from "./png/Jellyfin.png";
+import JetBrainsGateway from "./png/JetBrainsGateway.png";
 import JetBrainsToolbox from "./png/JetBrainsToolbox.png";
 import Jiggler from "./png/Jiggler.png";
 import JitsiMeet from "./png/JitsiMeet.png";
@@ -592,6 +596,7 @@ import JumpDesktop from "./png/JumpDesktop.png";
 import K6 from "./png/K6.png";
 import Kaleidoscope from "./png/Kaleidoscope.png";
 import Kap from "./png/Kap.png";
+import KarabinerElements from "./png/KarabinerElements.png";
 import Kdenlive from "./png/Kdenlive.png";
 import Keepass from "./png/Keepass.png";
 import KeePassXc from "./png/KeePassXc.png";
@@ -847,6 +852,7 @@ import Pandoc from "./png/Pandoc.png";
 import ParallelsClient from "./png/ParallelsClient.png";
 import ParallelsDesktop from "./png/ParallelsDesktop.png";
 import Parsec from "./png/Parsec.png";
+import Paseo from "./png/Paseo.png";
 import PasswordSafe from "./png/PasswordSafe.png";
 import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
@@ -972,6 +978,7 @@ import Retcon from "./png/Retcon.png";
 import Retroarch from "./png/Retroarch.png";
 import Retrobatch from "./png/Retrobatch.png";
 import Rewritebar from "./png/Rewritebar.png";
+import Rex from "./png/Rex.png";
 import Rider from "./png/Rider.png";
 import Rightfont from "./png/Rightfont.png";
 import Rive from "./png/Rive.png";
@@ -1212,6 +1219,7 @@ import VirtualBuddy from "./png/VirtualBuddy.png";
 import Viscosity from "./png/Viscosity.png";
 import VisualParadigm from "./png/VisualParadigm.png";
 import VisualStudio2022 from "./png/VisualStudio2022.png";
+import VisualStudioCodeInsiders from "./png/VisualStudioCodeInsiders.png";
 import Vivaldi from "./png/Vivaldi.png";
 import VividApp from "./png/VividApp.png";
 import Viz from "./png/Viz.png";
@@ -1551,8 +1559,10 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cmux: Cmux,
   coconutbattery: Coconutbattery,
   code: VisualStudioCode,
+  "code - insiders": VisualStudioCodeInsiders,
   codeedit: Codeedit,
   "codemeter runtime kit": CodemeterRuntimeKit,
+  "coder desktop": CoderDesktop,
   coderunner: Coderunner,
   codex: CodexApp,
   codexbar: Codexbar,
@@ -1861,6 +1871,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   houdahspot: Houdahspot,
   "hp easy admin": HpEasyAdmin,
   "hp prime virtual calculator": HpPrimeVirtualCalculator,
+  "http toolkit": HTTPToolkit,
   hubstaff: Hubstaff,
   hwmonitor: Hwmonitor,
   hyper: Hyper,
@@ -1910,6 +1921,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   jamovi: Jamovi,
   jasp: Jasp,
   jellyfin: Jellyfin,
+  "jetbrains gateway": JetBrainsGateway,
   "jetbrains toolbox": JetBrainsToolbox,
   jiggler: Jiggler,
   "jitsi meet": JitsiMeet,
@@ -1920,6 +1932,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   k6: K6,
   kaleidoscope: Kaleidoscope,
   kap: Kap,
+  "karabiner-elements": KarabinerElements,
   kdenlive: Kdenlive,
   keepass: Keepass,
   keepassxc: KeePassXc,
@@ -2027,6 +2040,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "menubar stats": MenubarStats,
   menubarx: Menubarx,
   "merlin project": MerlinProject,
+  microsoftStore: MicrosoftStore,
   "microsoft .net desktop runtime": MicrosoftDotnetRuntime,
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,
@@ -2053,6 +2067,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft teams": Teams,
   "microsoft visual c++": VcRedistX64,
   "microsoft visual studio code": VisualStudioCode,
+  "microsoft visual studio code insiders": VisualStudioCodeInsiders,
   "microsoft word": Word,
   "microsoft.companyportal": IntuneCompanyPortal,
   middle: Middle,
@@ -2195,6 +2210,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "parallels client": ParallelsClient,
   "parallels desktop": ParallelsDesktop,
   parsec: Parsec,
+  paseo: Paseo,
   "password safe": PasswordSafe,
   pastebot: Pastebot,
   pd: Pd,
@@ -2326,6 +2342,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   retroarch: Retroarch,
   retrobatch: Retrobatch,
   rewritebar: Rewritebar,
+  rex: Rex,
   rider: Rider,
   rightfont: Rightfont,
   rive: Rive,

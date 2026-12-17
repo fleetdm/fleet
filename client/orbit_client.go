@@ -107,6 +107,10 @@ type OrbitClient struct {
 
 	// onEnrollRejected, when set, runs each time the server rejects the secret an enroll attempt presented.
 	onEnrollRejected func()
+	// onEndUserAuthRequired, when set, runs each time the server refuses to enroll until the end user authenticates.
+	onEndUserAuthRequired func()
+	// asksForWindowsZeroTouchHold, when set, reports whether enrollments still ask for a Windows zero-touch hold.
+	asksForWindowsZeroTouchHold func() bool
 
 	// refreshCh (size 1) holds a request to fetch the config now instead of at the next tick, see TriggerConfigRefresh.
 	refreshCh chan struct{}
@@ -144,12 +148,38 @@ type NotificationQuieter interface {
 // the window will be re-opened after this interval.
 const ssoWindowReopenInterval = 5 * time.Minute
 
+// ErrSSOWindowNotOpened is what the function set with SetOpenSSOWindowFunc returns when the end user authenticates somewhere
+// else for now. It isn't a failure, and the client asks again at the next retry.
+var ErrSSOWindowNotOpened = errors.New("sso window not opened")
+
 // unauthenticatedReenrollGracePeriod is how long authenticated requests must keep failing with a 401 before orbit re-enrolls.
 // It is a var (not a const) so tests can shorten it.
 var unauthenticatedReenrollGracePeriod = 45 * time.Second
 
 func (oc *OrbitClient) SetOpenSSOWindowFunc(f func() error) {
 	oc.openSSOWindow = f
+}
+
+// openSSOWindowIfDue opens the SSO window unless it was opened less than ssoWindowReopenInterval ago. It returns false if that
+// failed.
+func (oc *OrbitClient) openSSOWindowIfDue() bool {
+	if !oc.lastSSOWindowOpen.IsZero() && time.Since(oc.lastSSOWindowOpen) < ssoWindowReopenInterval {
+		return true
+	}
+	if oc.openSSOWindow == nil {
+		log.Error().Msg("SSO window open function not set")
+		return false
+	}
+	log.Debug().Msg("opening SSO window")
+	switch err := oc.openSSOWindow(); {
+	case errors.Is(err, ErrSSOWindowNotOpened):
+	case err != nil:
+		log.Error().Err(err).Msg("opening SSO window")
+		return false
+	default:
+		oc.lastSSOWindowOpen = time.Now()
+	}
+	return true
 }
 
 // SetEnrollSecretRefresher sets a function consulted before every enroll attempt for a newer enroll secret.
@@ -160,6 +190,16 @@ func (oc *OrbitClient) SetEnrollSecretRefresher(f func() string) {
 // SetOnEnrollRejected sets a function called each time the server rejects an enroll attempt's secret.
 func (oc *OrbitClient) SetOnEnrollRejected(f func()) {
 	oc.onEnrollRejected = f
+}
+
+// SetOnEndUserAuthRequired sets a function called each time the server refuses to enroll until the end user authenticates.
+func (oc *OrbitClient) SetOnEndUserAuthRequired(f func()) {
+	oc.onEndUserAuthRequired = f
+}
+
+// SetAsksForWindowsZeroTouchHold sets a function that reports whether a zero-touch host's enrollments still ask Fleet to hold it.
+func (oc *OrbitClient) SetAsksForWindowsZeroTouchHold(f func() bool) {
+	oc.asksForWindowsZeroTouchHold = f
 }
 
 func (oc *OrbitClient) request(verb string, path string, params any, resp any) error {
@@ -796,6 +836,10 @@ func (oc *OrbitClient) enroll() (string, error) {
 		HardwareModel:     oc.hostInfo.HardwareModel,
 		EUAToken:          oc.euaToken,
 		AutopilotDeviceID: oc.hostInfo.AutopilotDeviceID,
+		WindowsZeroTouch:  oc.hostInfo.WindowsZeroTouch,
+	}
+	if oc.asksForWindowsZeroTouchHold != nil && !oc.asksForWindowsZeroTouchHold() {
+		params.WindowsZeroTouch = false
 	}
 	var resp fleet.EnrollOrbitResponse
 	err := oc.request(verb, path, params, &resp)
@@ -873,18 +917,11 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 				// Open a browser window to the sign-on page and
 				// then keep retrying until they authenticate.
 				log.Debug().Msg("enroll unauthenticated, waiting for end-user to authenticate via SSO")
-				if oc.lastSSOWindowOpen.IsZero() || time.Since(oc.lastSSOWindowOpen) >= ssoWindowReopenInterval {
-					if oc.openSSOWindow == nil {
-						log.Error().Msg("SSO window open function not set")
-						return retry.ErrorOutcomeNormalRetry
-					}
-					log.Debug().Msg("opening SSO window")
-					openWindowErr := oc.openSSOWindow()
-					if openWindowErr != nil {
-						log.Error().Err(openWindowErr).Msg("opening SSO window")
-						return retry.ErrorOutcomeNormalRetry
-					}
-					oc.lastSSOWindowOpen = time.Now()
+				if oc.onEndUserAuthRequired != nil {
+					oc.onEndUserAuthRequired()
+				}
+				if !oc.openSSOWindowIfDue() {
+					return retry.ErrorOutcomeNormalRetry
 				}
 				// Sleep for 20 seconds, making the total retry interval 30 seconds
 				time.Sleep(20 * time.Second)
@@ -1245,6 +1282,20 @@ func (oc *OrbitClient) SendManagedLocalAccountPassword(password, clientError str
 		return err
 	}
 	return nil
+}
+
+// ReportWindowsMDMEnrollmentAccount tells Fleet which account fleetd moved this host's Windows MDM enrollment to.
+func (oc *OrbitClient) ReportWindowsMDMEnrollmentAccount(accountSID string) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_mdm/enrollment_account"
+	var resp fleet.OrbitPostWindowsMDMEnrollmentAccountResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{AccountSID: accountSID}, &resp)
+}
+
+// ReportWindowsZeroTouchResult tells Fleet how Windows zero-touch setup ended on this host.
+func (oc *OrbitClient) ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_zero_touch/result"
+	var resp fleet.OrbitPostWindowsZeroTouchResultResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsZeroTouchResultRequest{Status: status}, &resp)
 }
 
 func (oc *OrbitClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {

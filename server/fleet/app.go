@@ -302,6 +302,8 @@ type MDM struct {
 	// with the similarly named macOS-specific fields.
 	WindowsEnabledAndConfigured bool `json:"windows_mdm_enabled" removedkey:"windows_enabled_and_configured" renamescope:"mdm"`
 
+	// Deprecated: use the per-platform MacOSSettings, WindowsSettings and LinuxSettings fields. Kept for API/GitOps
+	// compatibility only (writes fan out to every platform, reads report the AND of the four); removal: #61720.
 	EnableDiskEncryption optjson.Bool `json:"enable_disk_encryption"`
 
 	HostNameTemplate optjson.String `json:"name_template"`
@@ -1140,6 +1142,9 @@ type AppConfig struct {
 	// Note: In API responses, this is combined with Microsoft Entra settings from the database.
 	ConditionalAccess *ConditionalAccessSettings `json:"conditional_access,omitempty"`
 
+	// AIProvider is the customer's own AI provider for Fleet's generative AI features.
+	AIProvider AIProviderSettings `json:"ai_provider"`
+
 	// when true, strictDecoding causes the UnmarshalJSON method to return an
 	// error if there are unknown fields in the raw JSON.
 	strictDecoding bool
@@ -1178,6 +1183,10 @@ func (c *AppConfig) Obfuscate() {
 	// secret), so the API never leaks it but still signals it's set.
 	if c.MDM.AppleAccountProvisioning.Configured() || c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret.Value != "" {
 		c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret = optjson.SetString(MaskedPassword)
+	}
+	// The AI provider's API key lives in mdm_config_assets too, and a provider is only saved with a key.
+	if c.AIProvider.Configured() {
+		c.AIProvider.APIKey = MaskedPassword
 	}
 	// // TODO(hca): confirm that we're properly masking credentials in the new endpoints
 	// if c.Integrations.NDESSCEPProxy.Valid {
@@ -2394,6 +2403,7 @@ type DeviceGlobalConfig struct {
 type DeviceGlobalMDMConfig struct {
 	EnabledAndConfigured             bool `json:"enabled_and_configured"`
 	RequireAllSoftware               bool `json:"macos_require_all_software"`
+	RequireAllSoftwareWindows        bool `json:"windows_require_all_software"`
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
 }
 

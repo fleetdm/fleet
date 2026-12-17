@@ -120,6 +120,8 @@ func TestPolicies(t *testing.T) {
 		{"BatchedPolicyMembershipCleanupOnPolicyUpdate", testBatchedPolicyMembershipCleanupOnPolicyUpdate},
 		{"DeletePoliciesDefersCleanup", testDeletePoliciesDefersCleanup},
 		{"CleanupPendingPolicyMembership", testCleanupPendingPolicyMembership},
+		{"EditDuringFullCleanup", testEditDuringFullCleanup},
+		{"RequestDuringPartialCleanup", testRequestDuringPartialCleanup},
 		{"PolicyChangesRequestMembershipCleanup", testPolicyChangesRequestMembershipCleanup},
 		{"SavePolicyDoesNotBlockUnrelatedPolicyIngestion", testSavePolicyDoesNotBlockUnrelatedPolicyIngestion},
 		{"SavePolicyPartialMembershipCleanup", testSavePolicyPartialMembershipCleanup},
@@ -9282,6 +9284,245 @@ func testCleanupPendingPolicyMembership(t *testing.T, ds *Datastore) {
 
 		require.NoError(t, <-cleanupErr)
 		assert.Zero(t, policyMembershipCount(t, ds, pol.ID))
+		removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
+		assert.False(t, removeAll)
+		assert.False(t, partial)
+	})
+}
+
+// stallPolicyCleanup runs CleanupPendingPolicyMembership in the background, one host per batch, held at stallAt's
+// result as a slow ingestion transaction would hold it. It returns once the results of the hosts behind are deleted.
+func stallPolicyCleanup(t *testing.T, ds *Datastore, policyID uint, stallAt *fleet.Host, behind []*fleet.Host) (release func() error) {
+	t.Helper()
+	ctx := t.Context()
+	orig := policyMembershipDeleteBatchSize
+	policyMembershipDeleteBatchSize = 1
+	t.Cleanup(func() { policyMembershipDeleteBatchSize = orig })
+
+	lockTx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lockTx.Rollback() })
+	_, err = lockTx.ExecContext(ctx, `SELECT 1 FROM policy_membership WHERE policy_id = ? AND host_id = ? FOR UPDATE`,
+		policyID, stallAt.ID)
+	require.NoError(t, err)
+
+	cleanupErr := make(chan error, 1)
+	go func() { cleanupErr <- ds.CleanupPendingPolicyMembership(ctx) }()
+	var once sync.Once
+	var workerErr error
+	release = func() error {
+		once.Do(func() {
+			_ = lockTx.Rollback()
+			workerErr = <-cleanupErr
+		})
+		return workerErr
+	}
+	// Runs before the batch size is restored, so a failed test doesn't leave the worker running.
+	t.Cleanup(func() { _ = release() })
+	stmt, args, err := sqlx.In(`SELECT COUNT(*) FROM policy_membership WHERE policy_id = ? AND host_id IN (?)`, policyID, hostIDs(behind))
+	require.NoError(t, err)
+	// Not countRowsForTest: Eventually runs this off the test goroutine, where require can't stop the test.
+	require.Eventually(t, func() bool {
+		var count int
+		err := ds.writer(ctx).GetContext(ctx, &count, stmt, args...)
+		return err == nil && count == 0
+	}, 10*time.Second, 50*time.Millisecond)
+
+	return release
+}
+
+// reportFailing records a failing result for each host the way ingestion does, and counts the hosts it made newly
+// failing, which is what runs the policy's automations.
+func reportFailing(t *testing.T, ds *Datastore, policyID uint, hosts []*fleet.Host, newlyFailing map[uint]int) {
+	t.Helper()
+	ctx := t.Context()
+	for _, h := range hosts {
+		incoming := map[uint]*bool{policyID: new(false)}
+		flipped, _, err := ds.FlippingPoliciesForHost(ctx, h.ID, incoming)
+		require.NoError(t, err)
+		_, err = ds.RecordPolicyQueryExecutions(ctx, h, incoming, time.Now(), false, nil)
+		require.NoError(t, err)
+		if slices.Contains(flipped, policyID) {
+			newlyFailing[h.ID]++
+		}
+	}
+}
+
+// testEditDuringFullCleanup checks that an edit requesting only a partial cleanup, made while a full cleanup runs,
+// doesn't restart it, so a still-failing host the full cleanup already passed is newly failing only once.
+func testEditDuringFullCleanup(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	noMembers, err := ds.NewLabel(ctx, &fleet.Label{Name: "no members", Query: "select 1;"})
+	require.NoError(t, err)
+
+	savePolicy := func(t *testing.T, name string) *fleet.Policy { return newTestPolicy(t, ds, user, name, "", nil) }
+	saveQueryChange := func(pol *fleet.Policy) error {
+		pol.Query = "SELECT 2;"
+		return ds.SavePolicy(ctx, pol, true, true)
+	}
+	applySpec := func(pol *fleet.Policy, excludeAny ...string) error {
+		return ds.ApplyPolicySpecs(ctx, user.ID, []*fleet.PolicySpec{{
+			Name: pol.Name, Query: pol.Query, Type: fleet.PolicyTypeDynamic, LabelsExcludeAny: excludeAny,
+		}})
+	}
+
+	// A server that predates the partial generation requests a cleanup with these statements.
+	oldServerRequest := func(stmt string) func(pol *fleet.Policy) error {
+		return func(pol *fleet.Policy) error {
+			_, err := ds.writer(ctx).ExecContext(ctx, stmt, pol.ID)
+			return err
+		}
+	}
+
+	cases := []struct {
+		name        string
+		newPolicy   func(t *testing.T, name string) *fleet.Policy
+		requestFull func(pol *fleet.Policy) error
+		edit        func(pol *fleet.Policy) error
+		// outOfScope is the platform of a host behind the cleanup that the edit takes out of scope.
+		outOfScope string
+		// rewipes means the full cleanup runs again, so the hosts behind it are newly failing a second time.
+		rewipes bool
+	}{
+		{
+			name: "rename", newPolicy: savePolicy, requestFull: saveQueryChange,
+			edit: func(pol *fleet.Policy) error {
+				pol.Name += " renamed"
+				return ds.SavePolicy(ctx, pol, false, false)
+			},
+		},
+		{
+			name: "label", newPolicy: savePolicy, requestFull: saveQueryChange,
+			edit: func(pol *fleet.Policy) error {
+				pol.LabelsExcludeAny = []fleet.LabelIdent{{LabelName: noMembers.Name}}
+				return ds.SavePolicy(ctx, pol, false, true)
+			},
+		},
+		{
+			name: "platform", newPolicy: savePolicy, requestFull: saveQueryChange, outOfScope: "darwin",
+			edit: func(pol *fleet.Policy) error {
+				pol.Platform = "linux"
+				return ds.SavePolicy(ctx, pol, false, true)
+			},
+		},
+		{
+			name: "ApplyPolicySpecs labels",
+			newPolicy: func(t *testing.T, name string) *fleet.Policy {
+				pol := &fleet.Policy{Name: name, Query: "SELECT 1;"}
+				require.NoError(t, applySpec(pol))
+				require.NoError(t, ds.writer(ctx).GetContext(ctx, &pol.ID, `SELECT id FROM policies WHERE name = ?`, name))
+				return pol
+			},
+			requestFull: func(pol *fleet.Policy) error {
+				pol.Query = "SELECT 2;"
+				return applySpec(pol)
+			},
+			edit: func(pol *fleet.Policy) error { return applySpec(pol, noMembers.Name) },
+		},
+		{
+			name: "old server full request", newPolicy: savePolicy, requestFull: saveQueryChange, rewipes: true,
+			edit: oldServerRequest(`UPDATE policies SET needs_full_membership_cleanup = 1,
+				membership_cleanup_generation = membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`),
+		},
+		{
+			// It can't tell an old server's partial request from a full one, so it runs the full cleanup again.
+			name: "old server partial request", newPolicy: savePolicy, requestFull: saveQueryChange, rewipes: true,
+			edit: oldServerRequest(`UPDATE policies SET needs_partial_membership_cleanup = 1,
+				membership_cleanup_generation = membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`),
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			prefix := "edit-during-full-" + strings.ReplaceAll(c.name, " ", "-")
+			pol := c.newPolicy(t, prefix)
+			var outOfScope []*fleet.Host
+			if c.outOfScope != "" {
+				outOfScope = append(outOfScope, newTestHostWithPlatform(t, ds, prefix+"-out", c.outOfScope, nil))
+			}
+			hosts := newPolicyTestHosts(t, ds, 4, prefix)
+			recordFailingPolicyResults(t, ds, pol.ID, slices.Concat(outOfScope, hosts))
+			require.NoError(t, c.requestFull(pol))
+
+			newlyFailing := map[uint]int{}
+			behind := slices.Concat(outOfScope, hosts[:2])
+			release := stallPolicyCleanup(t, ds, pol.ID, hosts[2], behind)
+			reportFailing(t, ds, pol.ID, behind, newlyFailing)
+			require.NoError(t, c.edit(pol))
+			require.NoError(t, release())
+
+			removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
+			assert.False(t, removeAll)
+			assert.False(t, partial)
+			if len(outOfScope) > 0 {
+				assert.Zero(t, countRowsForTest(t, ds, `SELECT COUNT(*) FROM policy_membership WHERE policy_id = ? AND host_id IN (?)`,
+					pol.ID, hostIDs(outOfScope)), "the partial cleanup removes the results of hosts out of scope")
+			}
+			assert.Zero(t, policyStatsCount(t, ds, pol.ID), "counts stay not yet run after a full cleanup, until the aggregation")
+
+			reportFailing(t, ds, pol.ID, hosts, newlyFailing)
+			for i, h := range hosts {
+				want := 1
+				if c.rewipes && i < 2 {
+					want = 2
+				}
+				assert.Equal(t, want, newlyFailing[h.ID], "newly failing count of host %d", h.ID)
+			}
+		})
+	}
+}
+
+// testRequestDuringPartialCleanup checks that a request made during a partial cleanup runs after it: a full request as a
+// full cleanup, and a partial request as another partial cleanup.
+func testRequestDuringPartialCleanup(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	newMacs := func(prefix string) []*fleet.Host {
+		return []*fleet.Host{
+			newTestHostWithPlatform(t, ds, prefix+"-mac-0", "darwin", nil),
+			newTestHostWithPlatform(t, ds, prefix+"-mac-1", "darwin", nil),
+		}
+	}
+
+	t.Run("full request", func(t *testing.T) {
+		pol := newTestPolicy(t, ds, user, "full during partial", "", nil)
+		macs := newMacs("full-during-partial")
+		linux := newPolicyTestHosts(t, ds, 2, "full-during-partial")
+		recordFailingPolicyResults(t, ds, pol.ID, slices.Concat(macs, linux))
+		pol.Platform = "linux"
+		require.NoError(t, ds.SavePolicy(ctx, pol, false, true))
+
+		release := stallPolicyCleanup(t, ds, pol.ID, macs[1], macs[:1])
+		pol.Query = "SELECT 2;"
+		require.NoError(t, ds.SavePolicy(ctx, pol, true, true))
+		require.NoError(t, release())
+
+		assert.Zero(t, policyMembershipCount(t, ds, pol.ID), "a full cleanup ran after the partial one")
+		assert.Zero(t, policyStatsCount(t, ds, pol.ID))
+		removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
+		assert.False(t, removeAll)
+		assert.False(t, partial)
+	})
+
+	t.Run("partial request", func(t *testing.T) {
+		pol := newTestPolicy(t, ds, user, "partial during partial", "", nil)
+		macs := newMacs("partial-during-partial")
+		windows := newTestHostWithPlatform(t, ds, "partial-during-partial-windows", "windows", nil)
+		linux := newPolicyTestHosts(t, ds, 2, "partial-during-partial")
+		recordFailingPolicyResults(t, ds, pol.ID, slices.Concat(macs, []*fleet.Host{windows}, linux))
+		pol.Platform = "linux,windows"
+		require.NoError(t, ds.SavePolicy(ctx, pol, false, true))
+
+		release := stallPolicyCleanup(t, ds, pol.ID, macs[1], macs[:1])
+		pol.Platform = "linux"
+		require.NoError(t, ds.SavePolicy(ctx, pol, false, true))
+		require.NoError(t, release())
+
+		assertPolicyMembership(t, ds, map[string]*fleet.Policy{pol.Name: pol}, map[string][]uint{pol.Name: hostIDs(linux)})
+		got, err := ds.Policy(ctx, pol.ID)
+		require.NoError(t, err)
+		assert.Equal(t, uint(len(linux)), got.FailingHostCount, "partial cleanups on their own refresh the counts")
+		assert.NotNil(t, got.HostCountUpdatedAt)
 		removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
 		assert.False(t, removeAll)
 		assert.False(t, partial)
