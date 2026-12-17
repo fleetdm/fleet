@@ -554,7 +554,7 @@ module.exports = {
         headers: {
           authorization: `Bearer ${sails.config.custom.renderApiToken}`
         },
-      }).tolerate((err)=>{
+      }).timeout(10000).tolerate((err)=>{
         sails.log.warn(`When checking whether the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV is suspended, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
       });
       if(!fleetService) {
@@ -572,7 +572,7 @@ module.exports = {
         headers: {
           authorization: `Bearer ${sails.config.custom.renderApiToken}`
         },
-      }).tolerate((err)=>{
+      }).timeout(10000).tolerate((err)=>{
         sails.log.warn(`When checking the latest deploy of the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
       });
       if(!latestFleetDeploys || !latestFleetDeploys[0] || latestFleetDeploys[0].deploy.status !== 'live') {
@@ -585,7 +585,7 @@ module.exports = {
         headers: {
           authorization: `Bearer ${sails.config.custom.renderApiToken}`
         },
-      }).tolerate((err)=>{
+      }).timeout(10000).tolerate((err)=>{
         suspendFailed = true;
         sails.log.warn(`When suspending the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
       });
