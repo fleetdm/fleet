@@ -4,6 +4,8 @@ package entratoken
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +25,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 // Exercise the native URL loader with and without a device-aware SSO session.
 func TestEnterpriseSSODeviceToken(t *testing.T) {
-	req := Request{TenantID: testTenantID, ClientID: testClientID, RedirectURI: DefaultRedirectURI, Nonce: testHostUUID + ".mac"}
+	req := fleet.OrbitEntraDeviceTokenRequest{TenantID: testTenantID, ClientID: testClientID, Nonce: testHostUUID + ".mac"}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		location := DefaultRedirectURI + "/?error=login_required&error_description=AADSTS50058"
 		switch r.URL.Path {
@@ -67,29 +70,50 @@ func TestEnterpriseSSODeviceToken(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 
-	token, err := getIDToken(t.Context(), req, native("/signed-out"))
-	require.ErrorContains(t, err, "login_required")
-	require.Empty(t, token)
+	sender := &fakeSender{}
+	path := "/signed-out"
+	runner := newTestRunner(sender, func(ctx context.Context, r Request) (string, error) {
+		return getIDToken(ctx, r, native(path))
+	})
+	require.ErrorContains(t, runner.reportOnce(req), "login_required")
+	path = "/interaction"
+	require.ErrorContains(t, runner.reportOnce(req), "interaction_required")
 	require.Zero(t, redeemed)
+	require.Empty(t, sender.sent())
 
-	token, err = getIDToken(t.Context(), req, native("/interaction"))
-	require.ErrorContains(t, err, "interaction_required")
-	require.Empty(t, token)
-	require.Zero(t, redeemed)
+	path = "/signed-in"
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	sign := func(c jwt.MapClaims) string {
+		signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, c).SignedString(key)
+		require.NoError(t, err)
+		return signed
+	}
+	const deviceID = "11111111-2222-3333-4444-555555555555"
+	valid := sign(jwt.MapClaims{"deviceid": deviceID, "nonce": req.Nonce})
+	otherAlg, err := jwt.NewWithClaims(jwt.SigningMethodRS512, jwt.MapClaims{"deviceid": deviceID, "nonce": req.Nonce}).SignedString(key)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, token, wantErr string
+	}{
+		{"no token", "", "without id_token"},
+		{"malformed", "bad-token", "invalid Entra ID token"},
+		{"no signature", valid[:strings.LastIndexByte(valid, '.')+1], "invalid Entra ID token"},
+		{"unexpected algorithm", otherAlg, "invalid Entra ID token"},
+		{"user only", sign(jwt.MapClaims{"sub": "user", "nonce": req.Nonce}), "missing deviceid"},
+		{"invalid ID", sign(jwt.MapClaims{"deviceid": "unknown", "nonce": req.Nonce}), "invalid deviceid"},
+		{"zero ID", sign(jwt.MapClaims{"deviceid": "00000000-0000-0000-0000-000000000000", "nonce": req.Nonce}), "invalid deviceid"},
+		{"no nonce", sign(jwt.MapClaims{"deviceid": deviceID}), "nonce mismatch"},
+		{"different request", sign(jwt.MapClaims{"deviceid": deviceID, "nonce": "other"}), "nonce mismatch"},
+	} {
+		idToken = tc.token
+		require.ErrorContains(t, runner.reportOnce(req), tc.wantErr, tc.name)
+		require.Empty(t, sender.sent(), tc.name)
+	}
 
-	// A user-only token must not be forwarded. A later silent attempt can
-	// succeed when the existing SSO session supplies the device claim.
-	idToken, err = jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "user"}).SignedString([]byte("fixture"))
-	require.NoError(t, err)
-	token, err = getIDToken(t.Context(), req, native("/signed-in"))
-	require.ErrorContains(t, err, "missing deviceid")
-	require.Empty(t, token)
-	require.Equal(t, 1, redeemed)
-
-	idToken, err = jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"deviceid": "11111111-2222-3333-4444-555555555555"}).SignedString([]byte("fixture"))
-	require.NoError(t, err)
-	token, err = getIDToken(t.Context(), req, native("/signed-in"))
-	require.NoError(t, err)
-	require.Equal(t, idToken, token)
-	require.Equal(t, 2, redeemed)
+	// A later attempt with a device-aware SSO session forwards the original
+	// token so Fleet can verify it. No local device ID is substituted.
+	idToken = valid
+	require.NoError(t, runner.reportOnce(req))
+	require.Equal(t, []string{valid}, sender.sent())
 }

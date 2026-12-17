@@ -192,18 +192,34 @@ func redeemCode(ctx context.Context, r Request, code string) (string, error) {
 		return "", errors.New("token response without id_token")
 	}
 	if runtime.GOOS == "darwin" {
-		// A silent user sign-in can succeed without identifying the Mac. In
-		// that case let the runner retry instead of reporting a user-only token.
-		// Fleet still verifies the complete signed token before using any claim.
-		c := jwt.MapClaims{}
-		if _, _, err := jwt.NewParser().ParseUnverified(tok.IDToken, c); err != nil {
-			return "", errors.New("invalid Entra ID token")
-		}
-		if id, _ := c["deviceid"].(string); id == "" {
-			return "", errors.New("Entra ID token missing deviceid")
+		if err := checkMacDeviceToken(tok.IDToken, r.Nonce); err != nil {
+			return "", err
 		}
 	}
 	return tok.IDToken, nil
+}
+
+// A silent sign-in can identify only the user. Skip that report and retry later.
+// These checks only discard unusable responses. Fleet verifies the signature and
+// the host binding before it associates a device ID with a host.
+func checkMacDeviceToken(raw, nonce string) error {
+	c := jwt.MapClaims{}
+	token, parts, err := jwt.NewParser().ParseUnverified(raw, c)
+	if err != nil || token.Method != jwt.SigningMethodRS256 || parts[2] == "" {
+		return errors.New("invalid Entra ID token")
+	}
+	id, _ := c["deviceid"].(string)
+	if id == "" {
+		return errors.New("Entra ID token missing deviceid")
+	}
+	deviceID, err := uuid.Parse(id)
+	if err != nil || deviceID == uuid.Nil {
+		return errors.New("Entra ID token has invalid deviceid")
+	}
+	if c["nonce"] != nonce {
+		return errors.New("Entra ID token nonce mismatch")
+	}
+	return nil
 }
 
 // Keep the diagnostic code without logging personal data from error_description.

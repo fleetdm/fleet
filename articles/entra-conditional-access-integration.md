@@ -57,7 +57,9 @@ Company Portal includes Microsoft's Enterprise SSO extension. Choose one configu
 - **Platform SSO** to register the Mac with Entra and use Entra for Mac login.
 - **Enterprise SSO without Platform SSO** for a Mac already registered with Entra if you want to keep the existing Mac login method.
 
-With either profile, fleetd requests a Microsoft-signed ID token through the extension. Fleet verifies the signature and checks the tenant, app, token lifetime, and host nonce. If the token lacks the Entra device ID (`deviceid`), Fleet rejects it.
+After you connect Fleet to Entra and enable conditional access for the Mac's fleet, fleetd silently requests a Microsoft-signed ID token through the extension. Both profiles use the same request. The extension handles the device registration credentials. Fleetd doesn't read a device ID from the login Keychain.
+
+If Microsoft requires interaction or the token lacks a valid device ID (`deviceid`), fleetd sends nothing and retries later. Fleet verifies the signature, tenant, app, token lifetime, and host nonce before associating the device with the host. Fleet evaluates policy results separately to determine compliance.
 
 ### Automatically install Company Portal
 
