@@ -4263,6 +4263,24 @@ func testSkippedAndroidSetupAppWaitsUntilSent(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, pending, 1)
 	require.Equal(t, "7", pending[0].AssociatedEventID)
+
+	// one failed before it was sent, e.g. by the device being deleted, should still be listed as failed
+	err = ds.InsertAndroidSetupExperienceSoftwareInstall(ctx, &fleet.HostAndroidVPPSoftwareInstall{
+		HostID:       host.Host.ID,
+		AdamID:       "com.example.skipped",
+		CommandUUID:  "setup-skipped-failed",
+		VPPAppTeamID: appTeamID,
+	})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_vpp_software_installs SET verification_failed_at = NOW(6) WHERE command_uuid = 'setup-skipped-failed'`)
+		return err
+	})
+	failed, err = ds.ListHostMDMAndroidVPPAppsLatestFailedInstall(ctx, host.Host.ID)
+	require.NoError(t, err)
+	require.Len(t, failed, 1)
+	require.Equal(t, "setup-skipped-failed", failed[0].CommandUUID)
+	require.Empty(t, failed[0].AssociatedEventID)
 }
 
 func testListAndroidHostsForAppReconcile(t *testing.T, ds *Datastore) {
