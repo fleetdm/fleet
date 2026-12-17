@@ -660,6 +660,13 @@
       "description": "Anka is a tool for managing and creating virtual machines."
     },
     {
+      "name": "Anki",
+      "slug": "anki/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.ankiweb.anki",
+      "description": "Anki is a flashcard app that uses spaced repetition to help you remember information."
+    },
+    {
       "name": "Another Redis Desktop Manager",
       "slug": "another-redis-desktop-manager/darwin",
       "platform": "darwin",
