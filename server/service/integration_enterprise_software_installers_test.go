@@ -5317,7 +5317,8 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackageDownloadURLs() {
 		file, err := fleet.NewTempFileReader(strings.NewReader(content), func() string { return t.TempDir() })
 		require.NoError(t, err)
 		defer file.Close()
-		s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{Filename: filename, TeamID: teamID, InstallerFile: file}, http.StatusOK, "")
+		s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{Filename: filename, TeamID: teamID, InstallerFile: file},
+			http.StatusOK, "")
 	}
 	// Script packages are stored by the SHA-256 hash of their contents.
 	getPackage := func(content string) (installerID uint, titleID uint) {
@@ -5365,7 +5366,8 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackageDownloadURLs() {
 		return err
 	})
 
-	// Download A and B by their own URLs, each should return that package and its file name.
+	// Download A and B by their specific package URLs,
+	// each should return that package and its file name.
 	res := s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerA), nil, http.StatusOK,
 		"alt", "media", "fleet_id", teamFleetID)
 	body, err := io.ReadAll(res.Body)
@@ -5379,20 +5381,18 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackageDownloadURLs() {
 	require.NoError(t, err)
 	require.Equal(t, contentB, string(body))
 
-	// Get tokens for A and B by their own URLs, each token should download that package.
+	// Get tokens for A and B by their specific package URLs, each token should download that package.
 	var tokenResp getSoftwareInstallerTokenResponse
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", titleID, installerA), nil, http.StatusOK,
-		&tokenResp, "alt", "media", "fleet_id", teamFleetID)
-	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil,
-		http.StatusOK)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", titleID, installerA), nil, http.StatusOK, &tokenResp,
+		"alt", "media", "fleet_id", teamFleetID)
+	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil, http.StatusOK)
 	body, err = io.ReadAll(res.Body)
 	require.NoError(t, err)
 	require.Equal(t, contentA, string(body))
 
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", titleID, installerB), nil, http.StatusOK,
-		&tokenResp, "alt", "media", "fleet_id", teamFleetID)
-	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil,
-		http.StatusOK)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", titleID, installerB), nil, http.StatusOK, &tokenResp,
+		"alt", "media", "fleet_id", teamFleetID)
+	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil, http.StatusOK)
 	body, err = io.ReadAll(res.Body)
 	require.NoError(t, err)
 	require.Equal(t, contentB, string(body))
@@ -5404,36 +5404,37 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackageDownloadURLs() {
 	require.NoError(t, err)
 	require.Equal(t, contentUnassigned, string(body))
 
-	// Send installer_id and package_id naming B to A's URLs, the download should be A.
+	// Send installer_id and package_id set to B's id to A's specific package URLs,
+	// the download should be A.
 	res = s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerA), nil, http.StatusOK,
 		"alt", "media", "fleet_id", teamFleetID, "installer_id", fmt.Sprint(installerB), "package_id", fmt.Sprint(installerB))
 	body, err = io.ReadAll(res.Body)
 	require.NoError(t, err)
 	require.Equal(t, contentA, string(body))
 
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", titleID, installerA), nil, http.StatusOK,
-		&tokenResp, "alt", "media", "fleet_id", teamFleetID, "installer_id", fmt.Sprint(installerB), "package_id", fmt.Sprint(installerB))
-	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil,
-		http.StatusOK)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", titleID, installerA), nil, http.StatusOK, &tokenResp,
+		"alt", "media", "fleet_id", teamFleetID, "installer_id", fmt.Sprint(installerB), "package_id", fmt.Sprint(installerB))
+	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", titleID, tokenResp.Token), nil, http.StatusOK)
 	body, err = io.ReadAll(res.Body)
 	require.NoError(t, err)
 	require.Equal(t, contentA, string(body))
 
-	// Send a malformed installer_id to A's URL, the download should be A.
+	// Send a malformed installer_id to A's specific package URL, the download should be A.
 	res = s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerA), nil, http.StatusOK,
 		"alt", "media", "fleet_id", teamFleetID, "installer_id", "abc")
 	body, err = io.ReadAll(res.Body)
 	require.NoError(t, err)
 	require.Equal(t, contentA, string(body))
 
-	// Download the in-house app and get a token for it by its own URLs, both should return the .ipa file.
+	// Download the in-house app and get a token for it by its specific package URLs,
+	// both should return the .ipa file.
 	res = s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", inHouseTitleID, inHouseAppID), nil, http.StatusOK,
 		"alt", "media", "fleet_id", teamFleetID)
 	require.Equal(t, `attachment;filename="ipa_test2.ipa"`, res.Header.Get("Content-Disposition"))
 	require.NotZero(t, res.ContentLength)
 
-	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", inHouseTitleID, inHouseAppID), nil, http.StatusOK,
-		&tokenResp, "alt", "media", "fleet_id", teamFleetID)
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d/token", inHouseTitleID, inHouseAppID), nil,
+		http.StatusOK, &tokenResp, "alt", "media", "fleet_id", teamFleetID)
 	res = s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/package/token/%s", inHouseTitleID, tokenResp.Token), nil,
 		http.StatusOK)
 	require.Equal(t, `attachment;filename="ipa_test2.ipa"`, res.Header.Get("Content-Disposition"))
@@ -5468,6 +5469,5 @@ func (s *integrationEnterpriseTestSuite) TestSoftwarePackageDownloadURLs() {
 	// Leave out alt or fleet_id on the new download URL, the errors should match the old URL.
 	s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerA), nil, http.StatusUnprocessableEntity,
 		"fleet_id", teamFleetID)
-	s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerA), nil, http.StatusBadRequest,
-		"alt", "media")
+	s.Do("GET", fmt.Sprintf("/api/latest/fleet/software/titles/%d/packages/%d", titleID, installerA), nil, http.StatusBadRequest, "alt", "media")
 }

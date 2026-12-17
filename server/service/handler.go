@@ -431,7 +431,8 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 		uninstallSoftwareRequest{})
 
 	// Software installers
-	ue.GET("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}", getSoftwarePackageEndpoint, getSoftwarePackageRequest{})
+	ue.GET("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}", getSoftwarePackageEndpoint,
+		getSoftwarePackageRequest{})
 	ue.POST("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}/token", getSoftwarePackageTokenEndpoint,
 		getSoftwarePackageRequest{})
 	// Deprecated: use GET .../packages/{package_id}.

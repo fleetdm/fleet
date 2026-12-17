@@ -1665,7 +1665,8 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 	return svc.getSoftwareInstallerBinary(ctx, meta.StorageID, meta.Name)
 }
 
-func (svc *Service) getSoftwareInstallerOrInHouseApp(ctx context.Context, teamID *uint, titleID uint, installerID uint) (*fleet.SoftwareInstaller, error) {
+func (svc *Service) getSoftwareInstallerOrInHouseApp(ctx context.Context, teamID *uint, titleID uint,
+	installerID uint) (*fleet.SoftwareInstaller, error) {
 	// Only active packages count, so an inactive Fleet-maintained app version returns not found.
 	packages, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
 	if err != nil {

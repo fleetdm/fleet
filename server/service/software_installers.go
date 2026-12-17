@@ -749,6 +749,13 @@ type downloadSoftwareInstallerRequest struct {
 	Token   string `url:"token"`
 }
 
+type getSoftwarePackageRequest struct {
+	Alt       string `query:"alt,optional"`
+	TeamID    *uint  `query:"fleet_id"`
+	TitleID   uint   `url:"title_id"`
+	PackageID uint   `url:"package_id"`
+}
+
 func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
@@ -772,7 +779,8 @@ func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc 
 func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	logDeprecatedSoftwarePath(ctx, "POST /software/titles/:software_title_id/package/token", "POST /software/titles/:software_title_id/packages/:package_id/token")
+	logDeprecatedSoftwarePath(ctx, "POST /software/titles/:software_title_id/package/token",
+		"POST /software/titles/:software_title_id/packages/:package_id/token")
 	installerID, err := req.resolvePackageID(ctx)
 	if err != nil {
 		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
@@ -786,15 +794,6 @@ func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{},
 		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
 	return getSoftwareInstallerTokenResponse{Token: token}, nil
-}
-
-// getSoftwarePackageRequest has no installer_id or package_id query fields, so the per-package URLs
-// ignore them, including malformed values.
-type getSoftwarePackageRequest struct {
-	Alt       string `query:"alt,optional"`
-	TeamID    *uint  `query:"fleet_id"`
-	TitleID   uint   `url:"title_id"`
-	PackageID uint   `url:"package_id"`
 }
 
 func getSoftwarePackageEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {

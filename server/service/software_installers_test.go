@@ -978,7 +978,8 @@ func (s *softwareItemService) DeleteSoftwareInstaller(_ context.Context, _ uint,
 	return errSoftwareItemRecorded
 }
 
-func (s *softwareItemService) DownloadSoftwareInstaller(_ context.Context, _ bool, _ string, _ uint, _ *uint, installerID *uint) (*fleet.DownloadSoftwareInstallerPayload, error) {
+func (s *softwareItemService) DownloadSoftwareInstaller(_ context.Context, _ bool, _ string, _ uint, _ *uint,
+	installerID *uint) (*fleet.DownloadSoftwareInstallerPayload, error) {
 	s.installerID = installerID
 	return nil, errSoftwareItemRecorded
 }
