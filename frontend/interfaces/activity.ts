@@ -252,6 +252,9 @@ export enum ActivityType {
   EnabledAndroidZeroTouchOnlyEnrollment = "enabled_android_zero_touch_only_enrollment",
   DisabledAndroidZeroTouchOnlyEnrollment = "disabled_android_zero_touch_only_enrollment",
   HostEnrollmentRejected = "host_enrollment_rejected",
+  AddedServiceNowIntegration = "added_servicenow_integration",
+  EditedServiceNowIntegration = "edited_servicenow_integration",
+  DeletedServiceNowIntegration = "deleted_servicenow_integration",
 }
 
 /** Reasons carried by a `host_enrollment_rejected` activity. */
@@ -507,6 +510,7 @@ export interface IActivityDetails {
   replaced_idp_email?: string;
   existing_idp_email?: string;
   tenant_id?: string;
+  url?: string;
   client_id?: string;
   certificate_name?: string;
   certificate_template_id?: number;
@@ -822,4 +826,7 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.DisabledAndroidZeroTouchOnlyEnrollment]:
     "Disabled zero-touch only enrollment",
   [ActivityType.HostEnrollmentRejected]: "Host enrollment failed",
+  [ActivityType.AddedServiceNowIntegration]: "Added ServiceNow integration",
+  [ActivityType.EditedServiceNowIntegration]: "Edited ServiceNow integration",
+  [ActivityType.DeletedServiceNowIntegration]: "Deleted ServiceNow integration",
 };

@@ -4054,3 +4054,39 @@ describe("viewed_host_unlock_pin activity", () => {
     );
   });
 });
+
+describe("ServiceNow integration activities", () => {
+  it.each([
+    [ActivityType.AddedServiceNowIntegration, "added"],
+    [ActivityType.EditedServiceNowIntegration, "edited"],
+    [ActivityType.DeletedServiceNowIntegration, "deleted"],
+  ])("renders %s with the instance URL", (type, verb) => {
+    const activity = createMockActivity({
+      type,
+      actor_full_name: "Test User",
+      details: { url: "https://example.service-now.com" },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      `Test User ${verb} the ServiceNow integration (https://example.service-now.com).`
+    );
+  });
+
+  it("renders without the URL when the activity has none", () => {
+    const activity = createMockActivity({
+      type: ActivityType.DeletedServiceNowIntegration,
+      actor_full_name: "Test User",
+      details: {},
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      "Test User deleted the ServiceNow integration."
+    );
+  });
+});
