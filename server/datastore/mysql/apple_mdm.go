@@ -29,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	nanomdm_mysql "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/storage/mysql"
 	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
@@ -8598,15 +8599,36 @@ func (ds *Datastore) GetNanoMDMEnrollmentDetails(ctx context.Context, hostUUID s
 	  INNER JOIN nano_enrollments ne ON ne.id = nd.id
 	  LEFT JOIN nano_seen_times nst ON nst.id = ne.id
 	WHERE ne.type IN ('Device', 'User Enrollment (Device)') AND nd.id = ?`
-	var res fleet.NanoMDMEnrollmentDetails
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &res, query, hostUUID)
+	var row struct {
+		AuthenticateAt         *time.Time `db:"authenticate_at"`
+		LastSeenAt             *time.Time `db:"last_seen_at"`
+		HardwareAttested       bool       `db:"hardware_attested"`
+		UnlockToken            []byte     `db:"unlock_token"`
+		BootstrapTokenEscrowed bool       `db:"bootstrap_token_escrowed"`
+		EnrollmentType         string     `db:"enrollment_type"`
+		Enabled                bool       `db:"enabled"`
+	}
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &row, query, hostUUID)
 	if err == sql.ErrNoRows {
 		return &fleet.NanoMDMEnrollmentDetails{}, nil
 	}
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get mdm enrollment times")
 	}
-	return &res, nil
+	res := &fleet.NanoMDMEnrollmentDetails{
+		LastMDMEnrollmentTime:  row.AuthenticateAt,
+		LastMDMSeenTime:        row.LastSeenAt,
+		HardwareAttested:       row.HardwareAttested,
+		BootstrapTokenEscrowed: row.BootstrapTokenEscrowed,
+		EnrollmentType:         row.EnrollmentType,
+		Enabled:                row.Enabled,
+	}
+	if len(row.UnlockToken) > 0 {
+		decrypted := nanomdm_mysql.DecryptOrPassthrough(row.UnlockToken, ds.serverPrivateKey)
+		s := string(decrypted)
+		res.UnlockToken = &s
+	}
+	return res, nil
 }
 
 func (ds *Datastore) AssociateHostMDMIdPAccount(ctx context.Context, hostUUID, idpAcctUUID string) (string, error) {

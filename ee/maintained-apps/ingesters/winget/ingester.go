@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -350,14 +351,23 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			installerType = installerTypeExe
 		}
 
+		nestedType := installer.NestedInstallerType
+		if nestedType == "" {
+			nestedType = m.NestedInstallerType
+		}
+
 		scope := m.Scope
 		if scope == "" {
 			scope = installer.Scope
 			if scope == "" {
-				switch installerType {
-				case installerTypeMSI:
+				switch {
+				case installerType == installerTypeMSI:
 					scope = machineScope
-				case installerTypeMSIX, "zip":
+				case installerType == installerTypeZip && nestedType == installerTypePortable:
+					// No installer picks a scope for a portable zip: the files go wherever
+					// the app's install script puts them.
+					scope = input.InstallerScope
+				case installerType == installerTypeMSIX, installerType == installerTypeZip:
 					// AppX/MSIX packages and zip files containing AppX are typically user-scoped
 					scope = userScope
 				}
@@ -372,11 +382,6 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		if input.InstallerLocale == "" {
 			// We only care about the locale if one is specified
 			installer.InstallerLocale = ""
-		}
-
-		nestedType := installer.NestedInstallerType
-		if nestedType == "" {
-			nestedType = m.NestedInstallerType
 		}
 
 		// Check if this installer matches our criteria
@@ -498,13 +503,12 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "resolving dependencies")
 	}
-	out.InstallScript = prependDependencies(installScript, input.Name, resolvedDependencies)
+	installScript = prependDependencies(installScript, input.Name, resolvedDependencies)
 	processedUninstallScript, err := preProcessUninstallScript(uninstallScript, productCode)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "pre-processing uninstall script")
 	}
 	out.UninstallScript = processedUninstallScript
-	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
 	out.UninstallScriptRef = maintained_apps.GetScriptRef(out.UninstallScript)
 	out.Frozen = input.Frozen
 
@@ -530,6 +534,14 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			return nil, ctxerr.New(ctx, "use_display_version_for_patch is set but no DisplayVersion found in winget manifest")
 		}
 	}
+
+	// A portable app has no installer to register it, so its install script registers
+	// the version itself. It has to be the one the patch policy compares against.
+	out.InstallScript, err = preProcessInstallScript(installScript, patchVersion)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "pre-processing install script")
+	}
+	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
 
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
@@ -679,6 +691,25 @@ func preProcessUninstallScript(uninstallScript, productCode string) (string, err
 	return file.PackageIDRegex.ReplaceAllString(uninstallScript, fmt.Sprintf("%s${suffix}", code)), nil
 }
 
+// packageVersionRegex matches the $PACKAGE_VERSION placeholder in a custom install script,
+// along with any quotes around it: the replacement brings its own.
+var packageVersionRegex = regexp.MustCompile(`"\$PACKAGE_VERSION"|"\$\{PACKAGE_VERSION\}"|'\$PACKAGE_VERSION'|'\$\{PACKAGE_VERSION\}'|\$\{PACKAGE_VERSION\}|\$PACKAGE_VERSION\b`)
+
+// embeddableVersionRegex is what a version must look like to be written into a script
+// that runs as SYSTEM: nothing that could close the quoted string it's placed in.
+var embeddableVersionRegex = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
+
+// preProcessInstallScript replaces $PACKAGE_VERSION with the single-quoted version.
+func preProcessInstallScript(installScript, version string) (string, error) {
+	if !packageVersionRegex.MatchString(installScript) {
+		return installScript, nil
+	}
+	if !embeddableVersionRegex.MatchString(version) {
+		return "", fmt.Errorf("version %q can't be embedded in the install script", version)
+	}
+	return packageVersionRegex.ReplaceAllLiteralString(installScript, "'"+version+"'"), nil
+}
+
 // these are installer types that correspond to software vendors, not the actual installer type
 // (like exe or msi).
 var vendorTypes = map[string]struct{}{
@@ -703,7 +734,7 @@ var fileTypes = map[string]struct{}{
 	installerTypeMSI:  {},
 	installerTypeMSIX: {},
 	installerTypeExe:  {},
-	"zip":             {},
+	installerTypeZip:  {},
 }
 
 func isFileType(installerType string) bool {
@@ -913,6 +944,7 @@ const (
 	installerTypeMSI      = "msi"
 	installerTypeMSIX     = "msix"
 	installerTypeExe      = "exe"
+	installerTypeZip      = "zip"
 	installerTypeWix      = "wix"
 	installerTypeNullSoft = "nullsoft"
 	installerTypeInno     = "inno"

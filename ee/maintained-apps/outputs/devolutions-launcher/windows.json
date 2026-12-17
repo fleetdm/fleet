@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2027.1.5.0",
+      "version": "2027.1.7.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Devolutions Launcher' AND publisher = 'Devolutions inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Devolutions Launcher' AND publisher = 'Devolutions inc.' AND version_compare(version, '2027.1.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Devolutions Launcher' AND publisher = 'Devolutions inc.' AND version_compare(version, '2027.1.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'devolutions launcher.exe');"
       },
-      "installer_url": "https://cdn.devolutions.net/download/Setup.Devolutions.Launcher.2027.1.5.0.msi",
+      "installer_url": "https://cdn.devolutions.net/download/Setup.Devolutions.Launcher.2027.1.7.0.msi",
       "install_script_ref": "192306af",
       "uninstall_script_ref": "9d3a4fcd",
-      "sha256": "d05b3d7214ac698e7ecc49b2f19016835c043d6a626142ef481ce3f5773b298e",
+      "sha256": "91961e3d83820cebaf6764cb7dd3351739f3b0e29fb5c2b4771611a821c54c14",
       "default_categories": [
         "Productivity"
       ],
