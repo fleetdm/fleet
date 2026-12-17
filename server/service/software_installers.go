@@ -328,8 +328,8 @@ func updateSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 	installerID := req.PackageID
 	if installerID == nil {
 		installerID = req.InstallerID
-		logDeprecatedSoftwarePath(ctx, "PATCH /api/v1/fleet/software/titles/:id/package",
-			"PATCH /api/v1/fleet/software/titles/:software_title_id/packages/:package_id")
+		logDeprecatedSoftwarePath(ctx, "PATCH /software/titles/:id/package",
+			"PATCH /software/titles/:software_title_id/packages/:package_id")
 	}
 	payload := &fleet.UpdateSoftwareInstallerPayload{
 		TitleID:              req.TitleID,
@@ -656,11 +656,12 @@ func deleteSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 	case req.AppStoreAppVersionID != nil:
 		installerID, versionID = nil, req.AppStoreAppVersionID
 	case versionID != nil:
-		logDeprecatedSoftwarePath(ctx, "DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install",
-			"DELETE /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id")
+		logDeprecatedSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
 	default:
-		logDeprecatedSoftwarePath(ctx, "DELETE /api/v1/fleet/software/titles/:software_title_id/available_for_install",
-			"DELETE /api/v1/fleet/software/titles/:software_title_id/packages/:package_id")
+		logDeprecatedAmbiguousSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/packages/:package_id",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
 	}
 	err := svc.DeleteSoftwareInstaller(ctx, req.TitleID, req.TeamID, installerID, versionID)
 	if err != nil {
@@ -675,7 +676,18 @@ func logDeprecatedSoftwarePath(ctx context.Context, deprecatedPath, path string)
 		logging.WithLevel(ctx, slog.LevelWarn)
 		logging.WithExtras(ctx,
 			"deprecated_path", deprecatedPath,
-			"deprecation_warning", fmt.Sprintf("API `%s` is deprecated, use `%s` instead", deprecatedPath, path),
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q instead.", deprecatedPath, path),
+		)
+	}
+}
+
+func logDeprecatedAmbiguousSoftwarePath(ctx context.Context, deprecatedPath string, packagePath string, appStoreAppPath string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_path", deprecatedPath,
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q for Fleet-maintained apps, custom packages, and in-house apps, or %q for App Store apps.",
+				deprecatedPath, packagePath, appStoreAppPath),
 		)
 	}
 }
