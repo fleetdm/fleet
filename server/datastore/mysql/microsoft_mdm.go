@@ -873,6 +873,15 @@ func forgetEndUserAfterWindowsResetDB(ctx context.Context, tx sqlx.ExtContext, h
 	return err
 }
 
+// windowsWipeAcknowledged is true while the host aliased h has a wipe or reset that one of its own enrollments acknowledged, as in
+// windowsResetAckDB.
+const windowsWipeAcknowledged = `EXISTS (
+	SELECT 1 FROM host_mdm_actions hma
+	JOIN windows_mdm_command_results wmcr ON wmcr.command_uuid = hma.wipe_ref
+	JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id AND mwe.host_uuid = h.uuid
+	WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
+)`
+
 // forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, before that
 // status goes, since the device lost its agent. The device can then claim the host again like one no agent has enrolled as, and
 // end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper of
@@ -881,16 +890,31 @@ func forgetAgentAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, host
 	if hostUUID == "" {
 		return nil
 	}
-	// Like windowsResetAckDB, only results from the host's own enrollments count.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE hosts h SET h.orbit_node_key = NULL, h.node_key = NULL
-		WHERE h.uuid = ? AND EXISTS (
-			SELECT 1 FROM host_mdm_actions hma
-			JOIN windows_mdm_command_results wmcr ON wmcr.command_uuid = hma.wipe_ref
-			JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id AND mwe.host_uuid = h.uuid
-			WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
-		)`, hostUUID); err != nil {
+		WHERE h.uuid = ? AND `+windowsWipeAcknowledged, hostUUID); err != nil {
 		return ctxerr.Wrap(ctx, err, "clear node keys after wipe")
+	}
+	return nil
+}
+
+// forgetOsqueryAfterWindowsWipeDB clears osquery's node key, and the one-time secrets orbit used, of a host whose fleetd enrolls with a
+// shared secret after a wipe or reset the host acknowledged, before EnrollOrbit clears that status. The device lost both, so osquery's
+// next enrollment counts as its first after orbit's (see rejectSharedSecretForMDMManagedWindowsHost).
+func forgetOsqueryAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
+	var wiped bool
+	if err := sqlx.GetContext(ctx, tx, &wiped, `SELECT `+windowsWipeAcknowledged+` FROM hosts h WHERE h.id = ?`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "check acknowledged wipe at orbit enrollment")
+	}
+	if !wiped {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET node_key = NULL WHERE id = ?`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear osquery node key after wipe")
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM host_one_time_enroll_secrets WHERE host_id = ? AND orbit_used_at IS NOT NULL`,
+		hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete one-time enroll secrets used before wipe")
 	}
 	return nil
 }
