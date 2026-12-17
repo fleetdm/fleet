@@ -189,7 +189,7 @@ func (p *Proxy) GetMessageStatus(
 	return &getMessageStatusResponse, nil
 }
 
-func (p *Proxy) post(ctx context.Context, path string, request interface{}, response interface{}) error {
+func (p *Proxy) post(ctx context.Context, path string, request any, response any) error {
 	b, err := json.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("marshal request: %w", err)
