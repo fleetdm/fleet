@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.3",
+      "version": "3.3.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.canva.affinity';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.canva.affinity' AND version_compare(bundle_short_version, '3.3.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.canva.affinity' AND version_compare(bundle_short_version, '3.3.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.canva.affinity' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://affinity-update.s3.amazonaws.com/mac2/retail/Affinity%20Affinity%20Store%205004.zip",
+      "installer_url": "https://affinity-update.s3.amazonaws.com/mac2/retail/Affinity%20Affinity%20Store%205118.zip",
       "install_script_ref": "d80b26e6",
       "uninstall_script_ref": "2b4aea24",
-      "sha256": "91fb16eadeea616831da95dcd7093cae4ce81d979640e5588a01cdd8c462025f",
+      "sha256": "651b21c9de61fdd9403f0ce766fd03ea964a66d7bde96d3d5f0743857ec20f4c",
       "default_categories": [
         "Productivity"
       ]

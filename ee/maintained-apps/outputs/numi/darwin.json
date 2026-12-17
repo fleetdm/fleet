@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.35",
+      "version": "3.37",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.dmitrynikolaev.numi';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.dmitrynikolaev.numi' AND version_compare(bundle_short_version, '3.35') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.dmitrynikolaev.numi' AND version_compare(bundle_short_version, '3.37') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.dmitrynikolaev.numi' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.numi.app/updates/3.35.743/Numi.dmg",
+      "installer_url": "https://cdn.numi.app/updates/3.37.750/Numi.dmg",
       "install_script_ref": "1a4423e6",
       "uninstall_script_ref": "dcf5d012",
-      "sha256": "f6fb2d60ae58cfce066ec409c24d69a4fe13dca1faa61ed0e147e0631f74c264",
+      "sha256": "7171ae8a82bd180c0e6f8913d7ceb4f14ffc5e0aa3ff51f2cfbc2719f72ad597",
       "default_categories": [
         "Productivity"
       ]

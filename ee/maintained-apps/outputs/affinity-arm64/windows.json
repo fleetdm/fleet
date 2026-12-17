@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.3.3.5004",
+      "version": "3.3.4.5118",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'Affinity' AND publisher = 'Canva') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Affinity' AND publisher = 'Canva' AND version_compare(version, '3.3.3.5004') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Affinity' AND publisher = 'Canva' AND version_compare(version, '3.3.4.5118') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'affinity.exe');"
       },
-      "installer_url": "https://affinity-update.serif.com/windows/3/studio/retail/Affinity-Affinity-Store-arm64-5004-20596bdfdd242bf0f3a45a6fd4ce4f845132454e.msix",
+      "installer_url": "https://affinity-update.serif.com/windows/3/studio/retail/Affinity-Affinity-Store-arm64-5118-5d62505634a55780854331b778bd199454cdeb88.msix",
       "install_script_ref": "fbe6f8f2",
       "uninstall_script_ref": "f87fb66d",
-      "sha256": "2bfa7fafd4c10af73effdb4f4a7c6ade261d6292aa3539488dc70874fd5dbefb",
+      "sha256": "48fe27c32f2b4efc7862874312d7332e72d731f85973fd3cbc4fcada4ca47617",
       "default_categories": [
         "Productivity"
       ]

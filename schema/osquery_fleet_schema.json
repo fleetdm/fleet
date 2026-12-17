@@ -7377,14 +7377,14 @@
   },
   {
     "name": "crowdstrike_falcon",
-    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).",
+    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\nOn macOS, if the Falcon system extension is active but the sensor isn't loaded (for example, after `falconctl unload`), the table returns a row with `sensor_loaded` = `false` and `reduced_functionality_mode` = `false`.",
     "description": "Information about Crowdstrike Falcon, collected via the falconctl utility.",
     "platforms": [
       "darwin",
       "linux"
     ],
     "evented": false,
-    "examples": "Get the agent ID of the CrowdStrike Falcon agent on all macOS and Linux hosts.\n\n```\nSELECT agent_id FROM crowdstrike_falcon;\n```\n\nOutput most table information, swapping customer ID for its length to avoid leaking sensitive information.\n\n```\nSELECT agent_id, LENGTH(cid), falcon_version, reduced_functionality_mode, sensor_loaded FROM crowdstrike_falcon;\n```",
+    "examples": "Get the agent ID of the CrowdStrike Falcon agent on all macOS and Linux hosts.\n\n```\nSELECT agent_id FROM crowdstrike_falcon;\n```\n\nOutput most table information, swapping customer ID for its length to avoid leaking sensitive information.\n\n```\nSELECT agent_id, LENGTH(cid), falcon_version, reduced_functionality_mode, sensor_loaded FROM crowdstrike_falcon;\n```\n\nFind hosts where CrowdStrike Falcon is installed but the sensor isn't loaded.\n\n```\nSELECT agent_id, falcon_version FROM crowdstrike_falcon WHERE sensor_loaded = 'false';\n```",
     "columns": [
       {
         "name": "agent_id",
@@ -14237,6 +14237,136 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/go_binaries.yml"
   },
   {
+    "name": "go_modules",
+    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- Finds Go projects through the lists of recently opened projects kept by VS Code (and its forks, like Cursor and Windsurf), JetBrains IDEs (like GoLand), Claude Code, and Codex, then reads `go.mod` and `go.sum` at each project's root. It doesn't search the filesystem, so projects only opened from a terminal, or with `go.mod` in a subdirectory, aren't listed unless you name them with `WHERE project_path = '...'`.\n\n- A row reports what `go.mod` and `go.sum` declare, not the versions a build uses: a `go.mod` requirement is a minimum version. Confirm findings with `go list -m all` or `govulncheck` in the project.\n\n- Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed `go.mod`, a file reached through a symbolic link, or a project in a cloud-synced folder (which isn't read, so files aren't downloaded). Use `WHERE scan_complete = 1` to return only fully read projects.\n\n- Differs from the `go_binaries` table, which reports the main module of binaries installed with `go install`. Use `go_modules` to find which projects depend on a module, and `go_binaries` to find installed Go tools.\n\n- Fleet's software inventory doesn't use this table. Go binaries in software inventory (`source`: `go_binaries`) come from the `go_binaries` table.\n\n- See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/go_modules/README.md) for details.",
+    "description": "Go module dependencies of the Go projects that users opened in their editors or coding agents, from each project's `go.mod` and `go.sum`.",
+    "platforms": [
+      "darwin",
+      "windows",
+      "linux"
+    ],
+    "evented": false,
+    "examples": "Find projects that depend on a vulnerable version of a module.\n\n```\nSELECT user, project_path, module_path, version FROM go_modules WHERE module_path = 'golang.org/x/net' AND version = 'v0.17.0' AND scan_complete = 1;\n```\n\nList the direct dependencies of one project.\n\n```\nSELECT module_path, version FROM go_modules WHERE project_path = '/Users/alice/code/svc' AND mod_relationship = 'direct';\n```",
+    "columns": [
+      {
+        "name": "module_path",
+        "description": "The module path.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "version",
+        "description": "The version the files state. For a `go.mod` requirement, this is a minimum version.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "mod_relationship",
+        "description": "`direct` or `indirect` if `go.mod` requires this version, empty if it doesn't.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "replace_module",
+        "description": "The module a `go.mod` `replace` directive substitutes for this requirement.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "replace_version",
+        "description": "The version a `go.mod` `replace` directive substitutes for this requirement.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "replace_local",
+        "description": "`1` if a `replace` directive substitutes a local directory.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "project_module",
+        "description": "The project's own module path, from the `module` line of its `go.mod`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "go_directive",
+        "description": "The `go` line of the project's `go.mod`, like `1.24.2`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "toolchain_directive",
+        "description": "The `toolchain` line of the project's `go.mod`, like `go1.24.4`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "project_path",
+        "description": "Absolute path of the project directory. Empty on a diagnostic row about the user rather than a project. Use `WHERE project_path = '...'` to read only that project.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "user",
+        "description": "The username of the account whose project list led to the row. Use `WHERE user = '...'` to read only one account.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "uid",
+        "description": "The account's `uid`, to join with the `users` table. On Windows, this is the last part of the SID, which two accounts can share.",
+        "required": false,
+        "type": "bigint"
+      },
+      {
+        "name": "user_id",
+        "description": "The account's uid on macOS and Linux, or its full SID on Windows.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "module_hash_recorded",
+        "description": "`1` if `go.sum` records a hash of this version's contents.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "module_hash",
+        "description": "The hash `go.sum` records for this version's contents (`h1:` format).",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "go_mod_hash_recorded",
+        "description": "`1` if `go.sum` records a hash of this version's `go.mod` file.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "go_mod_hash",
+        "description": "The hash `go.sum` records for this version's `go.mod` file (`h1:` format).",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "scan_complete",
+        "description": "`1` if the project's `go.mod` and `go.sum` were read in full, `0` otherwise and on diagnostic rows.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "warning",
+        "description": "Empty on a module row. On a diagnostic row, what wasn't read and why. Problems in one file are prefixed with `go.mod:` or `go.sum:`.",
+        "required": false,
+        "type": "text"
+      }
+    ],
+    "url": "https://fleetdm.com/tables/go_modules",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/go_modules.yml"
+  },
+  {
     "name": "google_chrome_profiles",
     "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).",
     "description": "Profiles configured in Google Chrome.",
@@ -19394,6 +19524,148 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/mcp_listening_servers.yml"
   },
   {
+    "name": "mcp_servers",
+    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- Reads each client's MCP configuration files for every user: Claude Code (including plugins), Claude Desktop, Cursor, Windsurf, Gemini CLI, GitHub Copilot, Codex, VS Code, and others, plus project-level configuration in the projects those clients record. See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/mcp_servers/README.md) for the full list of sources.\n\n- Leaves out the places credentials are usually found: command arguments and environment variable values aren't reported (`env_keys` lists variable names only), `url_endpoint` has the scheme and host only, and known token formats are replaced with `[REDACTED]`. Directory names in `source_path` aren't redacted, so a directory named after a secret appears there.\n\n- Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed configuration file or one reached through a symbolic link. Use `WHERE scan_complete = 1` to return only fully read configurations.\n\n- Differs from the `ai_tools` and `mcp_listening_servers` tables:\n  - Use `mcp_servers` to find which package and version each client is configured to run, and whether the user approved it. It reads each client's configuration files.\n  - Use `ai_tools` (`type = 'mcp_server'`) to find which configured MCP servers are running now and which have risk flags, like `unpinned_dependency` or `plaintext_secret`.\n  - Use `mcp_listening_servers` to find MCP servers listening over HTTP, including ones that no configuration file declares.\n\n- Fleet's software inventory doesn't use this table. MCP servers in software inventory (`source`: `mcp_servers`) come from the `ai_tools` table. Learn more in the [software inventory reference](https://fleetdm.com/guides/software-inventory-reference).",
+    "description": "Model Context Protocol (MCP) servers configured per user and client, read from each client's configuration files.",
+    "platforms": [
+      "darwin",
+      "windows",
+      "linux"
+    ],
+    "evented": false,
+    "examples": "List the MCP servers configured on the host, with the user and client they're configured for.\n\n```\nSELECT user, client, server_name, transport, package_name, pinned_version, url_endpoint FROM mcp_servers WHERE scan_complete = 1;\n```\n\nFind hosts where a specific MCP server package is configured.\n\n```\nSELECT user, client, package_name, requested_spec FROM mcp_servers WHERE package_name = '@modelcontextprotocol/server-filesystem';\n```\n\nList configurations that couldn't be fully read, and why.\n\n```\nSELECT user, client, source_path, warning FROM mcp_servers WHERE scan_complete = 0;\n```",
+    "columns": [
+      {
+        "name": "server_name",
+        "description": "The name the configuration gives the server.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "client",
+        "description": "The client that owns the configuration, such as `claude_code`, `cursor`, or `vscode`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "transport",
+        "description": "The server's transport (`stdio`, `http`, `sse`, or `unknown`).",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "package_manager",
+        "description": "The launcher that installs the server, such as `npx`, `uvx`, `docker`, or `mcp-remote`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "package_name",
+        "description": "The package the launcher installs.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "requested_spec",
+        "description": "The package spec as written in the configuration, including any pinned version.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "pinned_version",
+        "description": "The version the configuration pins, if any.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "confidence",
+        "description": "How confident the table is in the package it identified (`low`, `medium`, or `high`).",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "command_basename",
+        "description": "The name of the executable that starts the server, without its directory or arguments.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "args_count",
+        "description": "The number of arguments passed to the command.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "url_endpoint",
+        "description": "The scheme and host of a remote server's URL. The path, query, and credentials are removed.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "env_keys",
+        "description": "JSON array of the names of the environment variables set for the server. Values are never read.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "disabled",
+        "description": "`1` if the configuration file marks the server as disabled.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "approval_state",
+        "description": "Whether the user approved the server in its client (`enabled`, `not_approved`, `disabled`, `unknown`, or `not_applicable`).",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "source_path",
+        "description": "Absolute path of the configuration file the row came from.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "source_context",
+        "description": "Where in the configuration file the server is declared.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "user",
+        "description": "The username of the account the configuration belongs to. Use `WHERE user = '...'` to read only one account.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "uid",
+        "description": "The account's `uid`, to join with the `users` table. On Windows, this is the last part of the SID, which two accounts can share.",
+        "required": false,
+        "type": "bigint"
+      },
+      {
+        "name": "user_id",
+        "description": "The account's uid on macOS and Linux, or its full SID on Windows.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "scan_complete",
+        "description": "`1` if every server declared in the row's source was listed, `0` otherwise and on diagnostic rows.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "warning",
+        "description": "Empty on a server row. On a diagnostic row, what wasn't listed and why.",
+        "required": false,
+        "type": "text"
+      }
+    ],
+    "url": "https://fleetdm.com/tables/mcp_servers",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/mcp_servers.yml"
+  },
+  {
     "name": "md_devices",
     "description": "Software RAID array settings.",
     "url": "https://fleetdm.com/tables/md_devices",
@@ -21919,6 +22191,12 @@
         "type": "text",
         "required": false,
         "description": "The Update Framework server URL."
+      },
+      {
+        "name": "macadmins_osquery_extension_version",
+        "type": "text",
+        "required": false,
+        "description": "The version of the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension) built into fleetd, like `v1.5.6`. Its tables, like `mdm` and `sofa_security_release_info`, depend on this version."
       }
     ],
     "notes": "This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).",
@@ -30923,7 +31201,7 @@
   },
   {
     "name": "sofa_security_release_info",
-    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- By default this table will return vulnerability data for the running operating system.\n\n- Use the `url` constraint (in the WHERE clause) to specify a data source other than the [SOFA feed](https://sofa.macadmins.io/v1/macos_data_feed.json).",
+    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- By default this table will return vulnerability data for the running operating system.\n\n- By default, this table uses the [SOFA feed](https://sofafeed.macadmins.io/v1/macos_data_feed.json). To use a different feed, like a mirror, set the `MACADMINS_SOFA_FEED_URL` environment variable on fleetd's `orbit` process to the feed's HTTPS URL, then restart fleetd. The feed is cached in memory for 5 minutes.\n\n- The `url` column only filters results by the feed they came from. Using `WHERE url = '...'` no longer fetches data from that URL: reports that use it to point at a mirror return no rows.",
     "description": "The information on the security release the device is running from [SOFA](https://sofa.macadmins.io/).",
     "examples": "For historical data, use the `os_version` predicate\n\n```\nSELECT * FROM sofa_security_release_info WHERE os_version=\"14.4.0\"\n```",
     "platforms": [
@@ -30979,7 +31257,7 @@
   },
   {
     "name": "sofa_unpatched_cves",
-    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- By default this table will return all unpatched vulnerability data for the running operating system.\n\n- Use the `url` constraint (in the WHERE clause) to specify a data source other than the [SOFA feed](https://sofa.macadmins.io/v1/macos_data_feed.json).",
+    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- By default this table will return all unpatched vulnerability data for the running operating system.\n\n- By default, this table uses the [SOFA feed](https://sofafeed.macadmins.io/v1/macos_data_feed.json). To use a different feed, like a mirror, set the `MACADMINS_SOFA_FEED_URL` environment variable on fleetd's `orbit` process to the feed's HTTPS URL, then restart fleetd. The feed is cached in memory for 5 minutes.\n\n- The `url` column only filters results by the feed they came from. Using `WHERE url = '...'` no longer fetches data from that URL: reports that use it to point at a mirror return no rows.",
     "description": "The CVEs that are unpatched on the device from [SOFA](https://sofa.macadmins.io/).",
     "examples": "For historical data, use the `os_version` predicate\n\n```\nSELECT * FROM sofa_unpatched_cves WHERE os_version=\"14.4.0\"\n```",
     "platforms": [
@@ -32220,6 +32498,112 @@
       }
     ],
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/temperature_sensors.yml"
+  },
+  {
+    "name": "terraform_providers",
+    "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).\n\n- Finds Terraform projects through the lists of recently opened projects kept by VS Code (and its forks, like Cursor and Windsurf), JetBrains IDEs, Claude Code, and Codex, then reads `.terraform.lock.hcl` at each project's root. It doesn't search the filesystem, so projects only opened from a terminal, or with the lock file in a subdirectory (like one stack in a monorepo), aren't listed unless you name them with `WHERE project_path = '...'`.\n\n- A row reports what the lock file states, not what a plan or apply ran. Confirm findings with `terraform providers` in the project.\n\n- Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed lock file, a file reached through a symbolic link, or a project in a cloud-synced folder (which isn't read, so files aren't downloaded). Use `WHERE scan_complete = 1` to return only fully read projects.\n\n- See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/terraform_providers/README.md) for details.",
+    "description": "Terraform providers pinned in the `.terraform.lock.hcl` of the Terraform projects that users opened in their editors or coding agents. One row per provider.",
+    "platforms": [
+      "darwin",
+      "windows",
+      "linux"
+    ],
+    "evented": false,
+    "examples": "Find projects that pin a vulnerable version of a provider.\n\n```\nSELECT user, project_path, provider_source, version FROM terraform_providers WHERE provider_source = 'registry.terraform.io/hashicorp/aws' AND version IN ('5.31.0', '5.31.1');\n```\n\nList providers that don't come from the public Terraform registry.\n\n```\nSELECT DISTINCT registry, namespace, provider_name FROM terraform_providers WHERE registry != '' AND registry != 'registry.terraform.io';\n```",
+    "columns": [
+      {
+        "name": "provider_source",
+        "description": "The provider's fully qualified address, like `registry.terraform.io/hashicorp/aws`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "registry",
+        "description": "The registry host in the provider's address, including the port if it has one.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "namespace",
+        "description": "The namespace in the provider's address, like `hashicorp`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "provider_name",
+        "description": "The provider type in the provider's address, like `aws`.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "version",
+        "description": "The provider version the lock file selected.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "constraints",
+        "description": "The version constraints the lock file records, like `~> 5.0`. Empty if it records none.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "hashes_recorded",
+        "description": "`1` if the lock file records any hashes for the provider.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "hash_count",
+        "description": "The number of `zh:` and `h1:` hashes the lock file records for the provider.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "hashes",
+        "description": "The recorded `zh:` and `h1:` hashes, comma-separated, in file order.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "project_path",
+        "description": "Absolute path of the project directory. Empty on a diagnostic row about the user rather than a project. Use `WHERE project_path = '...'` to read only that project.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "user",
+        "description": "The username of the account whose project list led to the row. Use `WHERE user = '...'` to read only one account.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "uid",
+        "description": "The account's `uid`, to join with the `users` table. On Windows, this is the last part of the SID, which two accounts can share.",
+        "required": false,
+        "type": "bigint"
+      },
+      {
+        "name": "user_id",
+        "description": "The account's uid on macOS and Linux, or its full SID on Windows.",
+        "required": false,
+        "type": "text"
+      },
+      {
+        "name": "scan_complete",
+        "description": "`1` if the project's lock file was read in full, `0` otherwise and on diagnostic rows.",
+        "required": false,
+        "type": "integer"
+      },
+      {
+        "name": "warning",
+        "description": "Empty on a provider row. On a diagnostic row, what wasn't read and why. Problems in the lock file are prefixed with `.terraform.lock.hcl:`.",
+        "required": false,
+        "type": "text"
+      }
+    ],
+    "url": "https://fleetdm.com/tables/terraform_providers",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/terraform_providers.yml"
   },
   {
     "name": "time",
