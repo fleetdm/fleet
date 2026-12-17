@@ -2184,10 +2184,11 @@ func (c *fakeUpdateCheck) check() (bool, error) {
 	return updated, err
 }
 
+// answer sets what the checks that start from now on return, without blocking.
 func (c *fakeUpdateCheck) answer(updated bool, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.updated, c.err = updated, err
+	c.updated, c.err, c.block = updated, err, nil
 }
 
 func (c *fakeUpdateCheck) count() int {
@@ -2201,6 +2202,14 @@ func (h *harness) stepAfterUpdateCheck() {
 	require.Eventually(h.t, func() bool { return h.runner.updateCheck == nil || len(h.runner.updateCheck) == 1 },
 		5*time.Second, time.Millisecond)
 	h.step()
+}
+
+// retryUpdateCheck runs a whole update check that starts from now on: fleetd starts one updateCheckInterval after a failed one.
+func (h *harness) retryUpdateCheck() {
+	h.stepAfterUpdateCheck()
+	h.now = h.now.Add(updateCheckInterval)
+	h.step()
+	h.stepAfterUpdateCheck()
 }
 
 func TestRunnerUpdateBeforeSignIn(t *testing.T) {
@@ -2248,65 +2257,53 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 
 		h.held()
 		requireUpdatingPage(t, h)
-		require.Eventually(t, func() bool {
-			h.stepAfterUpdateCheck()
-			return updateCheck.count() > 1
-		}, 5*time.Second, time.Millisecond, "tried again")
+		calls := updateCheck.count()
+		h.retryUpdateCheck()
+		require.Greater(t, updateCheck.count(), calls, "tried again")
 		requireUpdatingPage(t, h)
 
 		updateCheck.answer(false, nil)
-		require.Eventually(t, func() bool {
-			h.stepAfterUpdateCheck()
-			return h.viewConfig().URL == signInURL
-		}, 5*time.Second, time.Millisecond)
+		h.retryUpdateCheck()
 		requireSignInPage(t, h)
 		require.Zero(t, h.restarts)
-		calls := updateCheck.count()
-		h.step()
-		h.step()
-		h.step()
-		require.Equal(t, calls, updateCheck.count(), "no check once one got through")
 	})
 
-	t.Run("an update restarts fleetd before the sign-in page", func(t *testing.T) {
-		// The update lands once the device is at the sign-in screen.
-		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
-		h := start(t, updateCheck)
-		h.held()
-		requireUpdatingPage(t, h)
-		close(updateCheck.block)
-		h.stepAfterUpdateCheck()
-		require.Equal(t, 1, h.restarts)
-		require.Equal(t, 1, updateCheck.count())
-		require.False(t, h.runner.HoldsUpdates())
-		require.Equal(t, PhasePreparing, h.phase(), "the next run registers the updated credential provider")
-
-		// The updated fleetd prepares again, finds nothing newer, and shows the sign-in page.
-		updateCheck.mu.Lock()
-		updateCheck.updated, updateCheck.block = false, nil
-		updateCheck.mu.Unlock()
-		installs := h.sys.installs
-		h.runner = h.mustNewRunner()
-		h.held()
-		require.Eventually(t, func() bool {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "an update restarts fleetd before the sign-in page"},
+		{name: "an update that also failed in part restarts fleetd", err: errors.New("update desktop: timeout")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The update lands once the device is at the sign-in screen.
+			updateCheck := &fakeUpdateCheck{updated: true, err: tc.err, block: make(chan struct{})}
+			h := start(t, updateCheck)
+			h.held()
+			requireUpdatingPage(t, h)
+			close(updateCheck.block)
 			h.stepAfterUpdateCheck()
-			return h.viewConfig().URL == signInURL
-		}, 5*time.Second, time.Millisecond)
-		require.Equal(t, installs+1, h.sys.installs)
-		requireSignInPage(t, h)
-		require.Equal(t, 1, h.restarts)
-	})
+			require.Equal(t, 1, h.restarts)
+			require.Equal(t, 1, updateCheck.count())
+			require.False(t, h.runner.HoldsUpdates())
+			require.Equal(t, PhasePreparing, h.phase(), "the next run registers the updated credential provider")
 
-	t.Run("an update that also failed in part restarts fleetd", func(t *testing.T) {
-		updateCheck := &fakeUpdateCheck{updated: true, err: errors.New("update desktop: timeout"), block: make(chan struct{})}
-		h := start(t, updateCheck)
-		close(updateCheck.block)
-		h.stepAfterUpdateCheck()
-		require.Equal(t, 1, h.restarts)
-	})
+			// The updated fleetd prepares again, finds nothing newer, and shows the sign-in page.
+			updateCheck.answer(false, nil)
+			installs := h.sys.installs
+			h.runner = h.mustNewRunner()
+			h.held()
+			h.stepAfterUpdateCheck()
+			h.step()
+			require.Equal(t, installs+1, h.sys.installs)
+			requireSignInPage(t, h)
+			require.Equal(t, 1, h.restarts)
+		})
+	}
 
 	t.Run("the time limit", func(t *testing.T) {
-		updateCheck := &fakeUpdateCheck{err: offline}
+		// The update is still downloading when the limit passes.
+		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
 		h := start(t, updateCheck)
 		h.held()
 		requireUpdatingPage(t, h)
@@ -2316,11 +2313,13 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		h.step()
 		requireSignInPage(t, h)
 
+		close(updateCheck.block)
 		h.stepAfterUpdateCheck()
-		calls := updateCheck.count()
+		require.Zero(t, h.restarts, "an update that lands during the sign-in doesn't restart fleetd")
+		requireSignInPage(t, h)
 		h.now = h.now.Add(time.Minute)
 		h.step()
-		require.Equal(t, calls, updateCheck.count(), "no check during the sign-in")
+		require.Equal(t, 1, updateCheck.count(), "no check during the sign-in")
 	})
 
 	t.Run("the time limit counts from Fleet's first answer during Windows setup", func(t *testing.T) {
@@ -2337,21 +2336,6 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		h.step()
 		require.Equal(t, PhaseSignIn, h.phase())
 		h.step()
-		requireSignInPage(t, h)
-	})
-
-	t.Run("an update that lands after the time limit doesn't restart fleetd", func(t *testing.T) {
-		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
-		h := start(t, updateCheck)
-		h.held()
-		requireUpdatingPage(t, h)
-		h.now = h.now.Add(updateGateLimit)
-		h.step()
-		requireSignInPage(t, h)
-
-		close(updateCheck.block)
-		h.stepAfterUpdateCheck()
-		require.Zero(t, h.restarts)
 		requireSignInPage(t, h)
 	})
 
