@@ -1,0 +1,276 @@
+import React from "react";
+import { screen } from "@testing-library/react";
+
+import { createFleetColumnHelper, Table } from "components/Table";
+import { createMockRouter, renderWithSetup } from "test/test-utils";
+
+interface IRow {
+  id: number;
+  name: string;
+  count: number;
+}
+
+const ROWS: IRow[] = [
+  { id: 1, name: "Beta", count: 5 },
+  { id: 2, name: "Alpha", count: 5 },
+  { id: 3, name: "Gamma", count: 10 },
+];
+
+const columnHelper = createFleetColumnHelper<IRow>();
+const BASIC_COLUMNS = columnHelper.columns([
+  columnHelper.accessor("name", {
+    header: "Name",
+    cell: ({ getValue }) => <span>{getValue()}</span>,
+  }),
+  columnHelper.accessor("count", {
+    header: "Count",
+    cell: ({ getValue }) => <span>{getValue()}</span>,
+    sortFn: "basic",
+    enableSorting: true,
+  }),
+]);
+
+describe("Table", () => {
+  it("renders columns and data", () => {
+    renderWithSetup(
+      <Table<IRow>
+        columns={BASIC_COLUMNS}
+        data={ROWS}
+        getRowId={(r) => String(r.id)}
+        ariaLabel="Test"
+        emptyContent={<div>empty</div>}
+      />
+    );
+    expect(screen.getByRole("table", { name: "Test" })).toBeInTheDocument();
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(screen.getByText("Beta")).toBeInTheDocument();
+    expect(screen.getByText("Gamma")).toBeInTheDocument();
+  });
+
+  it("renders emptyContent when data is empty and not searching", () => {
+    renderWithSetup(
+      <Table<IRow>
+        columns={BASIC_COLUMNS}
+        data={[]}
+        getRowId={(r) => String(r.id)}
+        ariaLabel="Test"
+        emptyContent={<div>No results exist.</div>}
+      />
+    );
+    expect(screen.getByText("No results exist.")).toBeInTheDocument();
+  });
+
+  it("renders emptyOnSearchContent when data is empty and searching", () => {
+    renderWithSetup(
+      <Table<IRow>
+        columns={BASIC_COLUMNS}
+        data={[]}
+        getRowId={(r) => String(r.id)}
+        ariaLabel="Test"
+        emptyContent={<div>No results exist.</div>}
+        emptyOnSearchContent={<div>No matches.</div>}
+        search={{ value: "xyz", onChange: jest.fn(), manual: true }}
+      />
+    );
+    expect(screen.getByText("No matches.")).toBeInTheDocument();
+    expect(screen.queryByText("No results exist.")).not.toBeInTheDocument();
+  });
+
+  describe("sort behavior (restores 6 v7 defaults)", () => {
+    it("ascending-first on first click (sortDescFirst: false)", async () => {
+      const onChange = jest.fn();
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          sort={{ value: null, onChange, manual: true }}
+        />
+      );
+      await user.click(screen.getByText("Count"));
+      expect(onChange).toHaveBeenCalledWith({ id: "count", desc: false });
+    });
+
+    it("third click does NOT clear the sort (enableSortingRemoval: false)", async () => {
+      let currentSort: { id: string; desc: boolean } | null = null;
+      const onChange = jest.fn((next) => {
+        currentSort = next;
+      });
+      const { user, rerender } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          sort={{ value: currentSort, onChange, manual: true }}
+        />
+      );
+      // Click 1: asc
+      await user.click(screen.getByText("Count"));
+      rerender(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          sort={{ value: currentSort, onChange, manual: true }}
+        />
+      );
+      // Click 2: desc
+      await user.click(screen.getByText("Count"));
+      rerender(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          sort={{ value: currentSort, onChange, manual: true }}
+        />
+      );
+      // Click 3: should go BACK to asc, not null
+      await user.click(screen.getByText("Count"));
+      const last = onChange.mock.calls[onChange.mock.calls.length - 1][0];
+      expect(last).not.toBeNull();
+      expect(last.desc).toBe(false);
+    });
+
+    it("tied rows under descending sort resolve deterministically", () => {
+      // Beta (id=1) and Alpha (id=2) both have count=5. Sort by count desc.
+      // Our tie-breaker orders by row id ascending; v9 flips sortFn results
+      // under descending, so the tied pair appears reversed from asc — but
+      // the order is REPRODUCIBLE across renders, which is what fixes the
+      // 21-table v7/v9 drift. Asserting the exact order to catch regressions.
+      renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          sort={{ defaultValue: { id: "count", desc: true } }}
+        />
+      );
+      const nameCells = screen.getAllByRole("cell").filter((c) => {
+        const text = c.textContent ?? "";
+        return text === "Alpha" || text === "Beta" || text === "Gamma";
+      });
+      // Gamma (count 10) first. Then Alpha (id=2) before Beta (id=1) because
+      // under DESC v9 flips the tie-breaker's ascending-id ordering.
+      expect(nameCells.map((c) => c.textContent)).toEqual([
+        "Gamma",
+        "Alpha",
+        "Beta",
+      ]);
+    });
+  });
+
+  describe("row click (rowLinkTo)", () => {
+    it("router.push fires when a row is clicked", async () => {
+      const router = createMockRouter();
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          rowLinkTo={(r) => `/items/${r.id}`}
+          router={router}
+        />
+      );
+      await user.click(screen.getByText("Alpha"));
+      expect(router.push).toHaveBeenCalledWith("/items/2");
+    });
+
+    it("clicks on in-row <button> do NOT navigate", async () => {
+      const router = createMockRouter();
+      const onButton = jest.fn();
+      const columns = columnHelper.columns([
+        columnHelper.accessor("name", {
+          header: "Name",
+          cell: ({ getValue, row }) => (
+            <div>
+              <span>{getValue()}</span>
+              <button type="button" onClick={onButton}>
+                row-{row.original.id}
+              </button>
+            </div>
+          ),
+        }),
+      ]);
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={columns}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          rowLinkTo={(r) => `/items/${r.id}`}
+          router={router}
+        />
+      );
+      await user.click(screen.getByText("row-1"));
+      expect(onButton).toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("selection", () => {
+    it("header checkbox selects all selectable rows respecting canSelectRow", async () => {
+      const onChange = jest.fn();
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          selection={{
+            mode: "multi",
+            value: {},
+            onChange,
+            canSelectRow: (r) => r.id !== 3, // Gamma excluded
+          }}
+        />
+      );
+      const selectAll = screen.getByRole("checkbox", { name: /select-all/i });
+      await user.click(selectAll);
+      // Should have selected id 1 and 2, NOT 3
+      expect(onChange).toHaveBeenCalledWith({ "1": true, "2": true });
+    });
+
+    it("primary bulk action receives (rows, allPagesSelected=false) on default selection", async () => {
+      const onClick = jest.fn();
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          selection={{
+            mode: "multi",
+            value: { "1": true },
+            onChange: jest.fn(),
+            primaryAction: {
+              label: "Delete",
+              variant: "destructive",
+              onClick,
+            },
+          }}
+        />
+      );
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+      expect(onClick).toHaveBeenCalledTimes(1);
+      const [rows, allPages] = onClick.mock.calls[0];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toEqual({ id: 1, name: "Beta", count: 5 });
+      expect(allPages).toBe(false);
+    });
+  });
+});
