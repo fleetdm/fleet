@@ -1068,9 +1068,11 @@ type AutomaticInstallPolicy struct {
 type PatchPolicyData struct {
 	ID                           uint   `json:"id" db:"id"`
 	Name                         string `json:"name" db:"name"`
+	SoftwareInstallerID          *uint  `json:"-" db:"software_installer_id"`
 	PatchWhenClosed              bool   `json:"patch_when_closed" db:"patch_when_closed"`
 	NotifyBeforePatching         bool   `json:"notify_before_patching" db:"notify_before_patching"`
 	PatchDeadline                bool   `json:"patch_deadline" db:"patch_deadline"`
+	ForcePatch                   bool   `json:"force_patch" db:"-"`
 	ContinuousAutomationsEnabled bool   `json:"continuous_automations_enabled" db:"continuous_automations_enabled"`
 }
 
