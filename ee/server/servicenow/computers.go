@@ -113,36 +113,36 @@ func (r *run) needsUpdate(c *computer) bool {
 	return age >= refreshAfter || (age >= time.Hour && int(h.ID%24) == r.start.UTC().Hour())
 }
 
-type written struct {
-	accepted, rejected int
-	// rejectedKnown counts the rejected hosts ServiceNow accepted before.
-	rejectedKnown int
-}
-
-func (r *run) write(ctx context.Context, computers []*computer) (res written, err error) {
-	reject := func(c *computer, err error) {
-		r.reject(ctx, c.host, err)
-		res.rejected++
-		if c.host.ExternalID != nil {
-			res.rejectedKnown++
-		}
-	}
-
-	computers, err = r.findCIs(ctx, computers, reject)
+func (r *run) write(ctx context.Context, computers []*computer) error {
+	computers, err := r.findCIs(ctx, computers)
 	if err != nil {
-		return res, err
+		return err
 	}
 	if computers, err = r.owners(ctx, computers); err != nil || len(computers) == 0 {
-		return res, err
+		return err
 	}
 	if err := r.assign(ctx, computers); err != nil {
-		return res, err
+		return err
 	}
 
 	results, err := r.reconcile(ctx, computers, false)
 	if err != nil {
-		return res, err
+		return err
 	}
+	// ServiceNow picks the CI again when it writes, and it can pick one the
+	// dry run didn't find: a record added or renamed in between. That CI can
+	// be another host's, linked by an earlier run or written in this one.
+	var unexpected []string
+	for i, result := range results {
+		if result.Matched() && result.SysID != computers[i].sysID {
+			unexpected = append(unexpected, result.SysID)
+		}
+	}
+	linked, err := r.ds.ListServiceNowLinkedHosts(ctx, unexpected)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "list servicenow linked hosts")
+	}
+
 	now := r.clock.Now()
 	for i, result := range results {
 		c := computers[i]
@@ -151,16 +151,26 @@ func (r *run) write(ctx context.Context, computers []*computer) (res written, er
 			err = fmt.Errorf("ServiceNow returned no CI for the record (operation %q)", result.Operation)
 		}
 		if err != nil {
-			reject(c, err)
+			r.reject(ctx, c.host, err)
+			continue
+		}
+		r.accept()
+		taken := slices.ContainsFunc(linked, func(l *fleet.ServiceNowLinkedHost) bool {
+			return l.ExternalID == result.SysID && l.HostID != c.host.ID
+		})
+		// The write can't be taken back: the CI has this host's values until
+		// its own host is written again. Without a link, this host is looked
+		// at again by the next run, which sees the other host's.
+		if taken || !r.keep(c.host.ID, result.SysID) {
+			r.logger.WarnContext(ctx, "not linking host to servicenow computer: it belongs to another host",
+				"host_id", c.host.ID, "sys_id", result.SysID)
 			continue
 		}
 		if err := r.ds.SaveServiceNowHost(ctx, c.host.ID, result.SysID, c.checksum, now); err != nil {
-			return res, ctxerr.Wrap(ctx, err, "save servicenow host")
+			return ctxerr.Wrap(ctx, err, "save servicenow host")
 		}
-		r.accept()
-		res.accepted++
 	}
-	return res, nil
+	return nil
 }
 
 // reconcile sends the computers through the IRE and returns one result for
@@ -217,7 +227,7 @@ func (r *run) reconcile(ctx context.Context, computers []*computer, dryRun bool)
 }
 
 func (c *computer) duplicateKeys() []string {
-	keys := []string{"name:" + strings.ToLower(c.values["name"])}
+	keys := []string{c.nameKey()}
 	if serial := c.serial(); serial != "" {
 		keys = append(keys, "serial:"+strings.ToLower(serial))
 	}
@@ -234,48 +244,74 @@ func isAbandoned(result externalsvc.ServiceNowIREResultItem) bool {
 // findCIs sets the CI and class of each computer before it's written, and
 // returns the ones that can be. Sending an existing CI under a parent class
 // changes its class (a Linux server sent as a computer becomes a computer), so
-// Fleet sends the class the CI already has.
-func (r *run) findCIs(ctx context.Context, computers []*computer, reject func(*computer, error)) ([]*computer, error) {
-	var unseen []*computer
+// Fleet sends the class the CI already has, and doesn't write to a CI whose
+// class it can't read.
+func (r *run) findCIs(ctx context.Context, computers []*computer) ([]*computer, error) {
+	var linked, unseen []*computer
 	for _, c := range computers {
 		if c.host.ExternalID != nil {
 			c.sysID = *c.host.ExternalID
+			linked = append(linked, c)
 		} else {
 			unseen = append(unseen, c)
 		}
 	}
+	// A linked CI that isn't returned was deleted in ServiceNow, or the
+	// integration user can't read it. Asking ServiceNow again tells which.
+	missing, err := r.setClasses(ctx, linked)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range missing {
+		c.sysID = ""
+	}
+	unseen = append(unseen, missing...)
+	if len(unseen) == 0 {
+		return computers, nil
+	}
 
+	results, err := r.reconcile(ctx, unseen, true)
+	if err != nil {
+		return nil, err
+	}
 	rejected := map[*computer]struct{}{}
-	if len(unseen) > 0 {
-		results, err := r.reconcile(ctx, unseen, true)
-		if err != nil {
-			return nil, err
-		}
-		for i, result := range results {
-			switch err := result.Err(); {
-			case err != nil:
-				// Without knowing which CI it matches, a write could change that CI's class.
-				reject(unseen[i], err)
-				rejected[unseen[i]] = struct{}{}
-			case result.Matched():
-				unseen[i].sysID = result.SysID
-			}
+	var matched []*computer
+	for i, result := range results {
+		switch err := result.Err(); {
+		case err != nil:
+			// Without knowing which CI it matches, a write could change that CI's class.
+			r.reject(ctx, unseen[i].host, err)
+			rejected[unseen[i]] = struct{}{}
+		case result.Matched():
+			unseen[i].sysID = result.SysID
+			matched = append(matched, unseen[i])
 		}
 	}
+	unreadable, err := r.setClasses(ctx, matched)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range unreadable {
+		r.reject(ctx, c.host, errUnreadableClass)
+		rejected[c] = struct{}{}
+	}
+	return slices.DeleteFunc(computers, func(c *computer) bool {
+		_, ok := rejected[c]
+		return ok
+	}), nil
+}
 
-	var sysIDs []string
-	writable := computers[:0]
-	for _, c := range computers {
-		if _, ok := rejected[c]; ok {
-			continue
-		}
-		writable = append(writable, c)
-		if c.sysID != "" {
-			sysIDs = append(sysIDs, c.sysID)
-		}
+var errUnreadableClass = errors.New("the host matches a ServiceNow computer whose class the integration user can't read, so it wasn't written")
+
+// setClasses gives each computer the class of its CI, and returns the
+// computers whose CI ServiceNow didn't return.
+func (r *run) setClasses(ctx context.Context, computers []*computer) ([]*computer, error) {
+	if len(computers) == 0 {
+		return nil, nil
 	}
-	if len(sysIDs) == 0 {
-		return writable, nil
+	sysIDs := make([]string, len(computers))
+	for i, c := range computers {
+		sysIDs[i] = c.sysID
 	}
 	rows, err := r.client.Query(ctx, "cmdb_ci", "sys_idIN"+strings.Join(sysIDs, ","), "sys_id", "sys_class_name")
 	if err != nil {
@@ -285,12 +321,15 @@ func (r *run) findCIs(ctx context.Context, computers []*computer, reject func(*c
 	for _, row := range rows {
 		classes[row["sys_id"]] = row["sys_class_name"]
 	}
-	for _, c := range writable {
+	var missing []*computer
+	for _, c := range computers {
 		if class := classes[c.sysID]; class != "" {
 			c.class = class
+		} else {
+			missing = append(missing, c)
 		}
 	}
-	return writable, nil
+	return missing, nil
 }
 
 type claim struct {
@@ -313,14 +352,31 @@ func (c *computer) claim() claim {
 // Hosts that would write the same CI share a key: the CI itself, or for hosts
 // about to be created, what ServiceNow would match them on.
 func (c *computer) claimKey() string {
-	switch serial := c.serial(); {
-	case c.sysID != "":
+	if c.sysID != "" {
 		return c.sysID
-	case serial != "":
-		return "serial:" + strings.ToLower(serial)
-	default:
-		return "name:" + strings.ToLower(c.values["name"])
 	}
+	return c.identityKey()
+}
+
+func (c *computer) identityKey() string {
+	if serial := c.serial(); serial != "" {
+		return "serial:" + strings.ToLower(serial)
+	}
+	return c.nameKey()
+}
+
+func (c *computer) nameKey() string {
+	return "name:" + strings.ToLower(c.values["name"])
+}
+
+// matchKeys are what ServiceNow matches a host without a CI on: Fleet's key
+// for it, then its serial number, or its name when it has none.
+func (c *computer) matchKeys() []string {
+	keys := []string{c.identityKey()}
+	if c.host.UUID != "" {
+		keys = append(keys, "uuid:"+strings.ToLower(c.host.UUID))
+	}
+	return keys
 }
 
 // yieldsTo decides which of two hosts writes a CI both match. The same serial
@@ -346,6 +402,9 @@ func (a claim) yieldsTo(b claim) bool {
 // The other host can be in this batch, in another batch of this run, or
 // linked to the record by an earlier run, so all three are checked. A host
 // that's left out isn't written, and it's looked at again on the next run.
+//
+// ServiceNow matches a record by Fleet's key for the host (its UUID), then by
+// serial number, then by name unless both records have a serial number.
 func (r *run) owners(ctx context.Context, computers []*computer) ([]*computer, error) {
 	claims := map[string][]claim{}
 	inBatch := map[uint]struct{}{}
@@ -379,7 +438,7 @@ func (r *run) owners(ctx context.Context, computers []*computer) ([]*computer, e
 				break
 			}
 		}
-		if !yields && r.reserve(mine.hostID, c.claimKey()) {
+		if !yields && r.reserve(c) {
 			owners = append(owners, c)
 		}
 	}

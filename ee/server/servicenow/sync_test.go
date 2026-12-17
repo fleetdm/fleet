@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -125,14 +127,19 @@ func TestSync(t *testing.T) {
 		{"ChangesOnly", testChangesOnly},
 		{"SameName", testSameName},
 		{"SameSerial", testSameSerial},
+		{"SameNameAcrossBatches", testSameNameAcrossBatches},
+		{"SameComputerAtWrite", testSameComputerAtWrite},
+		{"UnreadableComputer", testUnreadableComputer},
 		{"AssignedTo", testAssignedTo},
 		{"FailureActivity", testFailureActivity},
 		{"RejectedRecords", testRejectedRecords},
+		{"RejectedOnFirstSync", testRejectedOnFirstSync},
 		{"FailedBatch", testFailedBatch},
 		{"StopsWhenDown", testStopsWhenDown},
 		{"DeletedHost", testDeletedHost},
 		{"ConnectionChange", testConnectionChange},
 		{"ConnectionChangeMidRun", testConnectionChangeMidRun},
+		{"ConnectionChangeLastBatch", testConnectionChangeLastBatch},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -271,6 +278,136 @@ func testSameName(t *testing.T, e *env) {
 	assert.Len(t, e.sn.cis(), 4)
 	assert.Len(t, e.linked(), 4)
 	assert.Empty(t, e.activities)
+
+	// ServiceNow also matches by name when only one of the two has a serial number.
+	withSerial := e.host("build-vm", "SERIAL-V", "uuid-v1", "ubuntu")
+	without := e.host("build-vm", "", "uuid-v2", "ubuntu")
+	e.sync()
+	assert.Contains(t, e.linked(), withSerial.ID)
+	assert.NotContains(t, e.linked(), without.ID)
+	e.sync()
+	assert.NotContains(t, e.linked(), without.ID)
+	assert.Len(t, e.sn.cis(), 5)
+	assert.Equal(t, "SERIAL-V", e.sn.ci("name", "build-vm")["serial_number"])
+
+	// Cloned machines can share a hardware UUID, the first thing ServiceNow matches on.
+	clone := e.host("clone-1", "SERIAL-1", "uuid-clone-1", "ubuntu")
+	other := e.host("clone-2", "SERIAL-2", "uuid-clone-2", "ubuntu")
+	e.sql(`UPDATE hosts SET uuid = 'uuid-clone-1' WHERE id = ?`, other.ID)
+	e.sync()
+	assert.Contains(t, e.linked(), clone.ID)
+	assert.NotContains(t, e.linked(), other.ID)
+	e.sync()
+	assert.NotContains(t, e.linked(), other.ID)
+	assert.Len(t, e.sn.cis(), 6)
+}
+
+func testSameNameAcrossBatches(t *testing.T, e *env) {
+	first := e.host("localhost", "", "uuid-first", "ubuntu")
+	e.hosts("filler", 2*batchSize-1)
+	second := e.host("localhost", "", "uuid-second", "ubuntu")
+
+	// The first batch's response is held back while ServiceNow already has
+	// its computers. The last batch then finds the first host's computer
+	// before Fleet has saved which host it belongs to.
+	var once sync.Once
+	e.sn.set(func() {
+		e.sn.afterWrite = func(names []string) {
+			if !slices.Contains(names, "localhost") {
+				return
+			}
+			once.Do(func() {
+				for deadline := time.Now().Add(5 * time.Second); e.sn.dryRunCount() < 3 && time.Now().Before(deadline); {
+					time.Sleep(5 * time.Millisecond)
+				}
+				time.Sleep(200 * time.Millisecond)
+			})
+		}
+	})
+	e.sync()
+
+	require.Equal(t, 3, e.sn.dryRunCount(), "the last batch asked ServiceNow about the second host while the first batch was held")
+	assert.Contains(t, e.linked(), first.ID)
+	assert.NotContains(t, e.linked(), second.ID)
+	assert.Len(t, e.linked(), 2*batchSize)
+}
+
+func testSameComputerAtWrite(t *testing.T, e *env) {
+	// ServiceNow decides the computer again when it writes. A record added
+	// since Fleet asked can make it pick the same one for two hosts.
+	e.sn.set(func() {
+		e.sn.onWrite = func() {
+			e.sn.insert(classComputer, map[string]string{"name": "beta", "serial_number": "SERIAL-A"})
+			e.sn.onWrite = nil
+		}
+	})
+	e.host("beta", "", "uuid-b", "ubuntu")
+	e.host("alpha", "SERIAL-A", "uuid-a", "ubuntu")
+	e.sync()
+	require.Len(t, e.sn.cis(), 1)
+	assert.Len(t, e.linked(), 1)
+	e.sync()
+	assert.Len(t, e.linked(), 1)
+
+	// The same when the computer belongs to a host linked by an earlier run,
+	// which this run has no reason to write.
+	gamma := e.host("gamma", "SERIAL-G", "uuid-g", "ubuntu")
+	e.sync()
+	require.Contains(t, e.linked(), gamma.ID)
+	ci := e.sn.ci("name", "gamma")
+	e.sn.set(func() {
+		e.sn.onWrite = func() {
+			ci["name"], ci["serial_number"] = "delta", ""
+			e.sn.onWrite = nil
+		}
+	})
+	delta := e.host("delta", "SERIAL-D", "uuid-d", "ubuntu")
+	e.sync()
+	require.Len(t, e.sn.cis(), 2)
+	assert.NotContains(t, e.linked(), delta.ID)
+	assert.Equal(t, ci["sys_id"], e.linked()[gamma.ID])
+}
+
+func testUnreadableComputer(t *testing.T, e *env) {
+	var server map[string]string
+	hide := func(hidden bool) {
+		e.sn.set(func() { e.sn.hidden = map[string]bool{server["sys_id"]: hidden} })
+	}
+	e.sn.set(func() {
+		server = e.sn.insert(classLinux, map[string]string{"name": "db-1", "serial_number": "SERIAL-1"})
+	})
+	hide(true)
+	h := e.host("db-1-renamed", "SERIAL-1", "uuid-1", "ubuntu")
+
+	// The host matches a server the integration user can't read. Sent as a
+	// computer, because its class is unknown, it would stop being a server.
+	e.sync()
+	assert.Empty(t, e.sn.written())
+	assert.NotContains(t, e.linked(), h.ID)
+	assert.Contains(t, e.failure(0), "class")
+
+	hide(false)
+	e.sync()
+	require.Contains(t, e.linked(), h.ID)
+	assert.Equal(t, classLinux, e.sn.ci("name", "db-1-renamed")["sys_class_name"])
+
+	// Same for a host that's already linked.
+	hide(true)
+	e.sn.resetLog()
+	e.sql(`UPDATE hosts SET computer_name = 'db-1-renamed-again' WHERE id = ?`, h.ID)
+	e.sync()
+	assert.Empty(t, e.sn.written())
+	assert.Equal(t, classLinux, e.sn.ci("name", "db-1-renamed")["sys_class_name"])
+
+	// A computer deleted in ServiceNow isn't returned either, and is created again.
+	e.sn.set(func() {
+		e.sn.hidden = nil
+		e.sn.delete(server["sys_id"])
+	})
+	e.sync()
+	require.Len(t, e.sn.cis(), 1)
+	assert.NotEqual(t, server["sys_id"], e.linked()[h.ID])
+	assert.Equal(t, e.sn.ci("name", "db-1-renamed-again")["sys_id"], e.linked()[h.ID])
 }
 
 func testSameSerial(t *testing.T, e *env) {
@@ -423,6 +560,23 @@ func testRejectedRecords(t *testing.T, e *env) {
 	assert.Equal(t, "ServiceNow rejected every record: INVALID_INPUT_DATA: invalid data source [Fleet]", e.failure(0))
 }
 
+func testRejectedOnFirstSync(t *testing.T, e *env) {
+	// ServiceNow never accepted a host and rejects every record: a failed sync.
+	e.hosts("bad-host", 2)
+	e.sn.set(func() { e.sn.rejectName = "bad-host" })
+	e.sync()
+	require.Len(t, e.activities, 1)
+	assert.Contains(t, e.failure(0), "ServiceNow rejected every record")
+
+	// However many rejected hosts come first, the run reaches the ones after them.
+	e.hosts("bad-host-more", (maxFailedBatches+parallelRequests)*batchSize)
+	late := e.host("late-good-host", "SERIAL-LATE", "uuid-late", "darwin")
+	e.sync()
+	assert.Contains(t, e.linked(), late.ID)
+	assert.Equal(t, fleet.ServiceNowStateSyncing, e.status().State)
+	assert.Len(t, e.activities, 1)
+}
+
 func testFailedBatch(t *testing.T, e *env) {
 	e.hosts("host", 3*batchSize)
 	e.sn.set(func() { e.sn.skipWrites, e.sn.failWrites = 1, 1 })
@@ -544,6 +698,34 @@ func testConnectionChangeMidRun(t *testing.T, e *env) {
 	assert.Len(t, other.cis(), 4*batchSize)
 	assert.Len(t, e.linked(), 4*batchSize)
 	assert.NotNil(t, e.status().LastSyncedAt)
+}
+
+func testConnectionChangeLastBatch(t *testing.T, e *env) {
+	h := e.host("host-a", "SERIAL-A", "uuid-a", "darwin")
+	other := newFakeServiceNow(t)
+	changeDuringWrite := func() {
+		e.sn.set(func() {
+			e.sn.onWrite = func() {
+				e.sn.onWrite = nil
+				e.connect(other.URL, fakeAPIKey)
+			}
+		})
+	}
+
+	// The only batch checked the connection before it changed, so nothing
+	// stops the run. Its result isn't the new connection's.
+	changeDuringWrite()
+	e.sync()
+	require.Contains(t, e.linked(), h.ID)
+	assert.Nil(t, e.status().LastSyncedAt)
+
+	e.connect(e.sn.URL, fakeAPIKey)
+	e.sql(`UPDATE hosts SET computer_name = 'host-a-renamed' WHERE id = ?`, h.ID)
+	changeDuringWrite()
+	e.sn.set(func() { e.sn.failWrites = 1 })
+	e.sync()
+	assert.Empty(t, e.activities, "nor is its failure")
+	assert.Equal(t, fleet.ServiceNowStateSyncing, e.status().State)
 }
 
 func TestNeedsUpdate(t *testing.T) {

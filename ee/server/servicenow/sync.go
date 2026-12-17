@@ -29,8 +29,9 @@ const (
 	// integrations.
 	// https://www.servicenow.com/docs/r/impact/io-semaphores-performance-metrics.html
 	parallelRequests = 2
-	// maxFailedBatches in a row means ServiceNow is down or refusing what
-	// Fleet sends, so the run stops instead of failing for every host.
+	// maxFailedBatches failed requests in a row means ServiceNow is down,
+	// limiting Fleet or refusing its key, so the run stops instead of failing
+	// for every host.
 	maxFailedBatches = 3
 	maxErrorBytes    = 4096
 	// refreshAfter is the longest a host that keeps checking in goes without
@@ -98,16 +99,24 @@ func (s *Syncer) Sync(ctx context.Context) error {
 	}
 
 	syncErr := s.run(ctx, conn.URL, apiKey, status.HasSyncedHosts)
-	switch {
-	case ctx.Err() != nil:
+	if ctx.Err() != nil {
 		// A request cut short by a shutdown looks like a ServiceNow failure.
 		return ctx.Err()
+	}
+	_, fromServiceNow := errors.AsType[*externalsvc.ServiceNowError](syncErr)
+	if syncErr == nil || fromServiceNow {
+		// The connection can change after the last batch checked it, and this
+		// run's result isn't the new connection's.
+		if err := connectionChanged(ctx, s.ds, conn.URL); err != nil {
+			syncErr, fromServiceNow = err, false
+		}
+	}
+	switch {
 	case errors.Is(syncErr, errConnectionChanged):
 		// The next run starts over with the new connection.
 		s.logger.InfoContext(ctx, "servicenow sync stopped: the connection changed")
 		return nil
-	}
-	if _, fromServiceNow := errors.AsType[*externalsvc.ServiceNowError](syncErr); syncErr != nil && !fromServiceNow {
+	case syncErr != nil && !fromServiceNow:
 		return syncErr
 	}
 
@@ -137,18 +146,21 @@ type run struct {
 	url   string
 
 	mu sync.Mutex
-	// claimed holds which host is writing each CI in this run. Batches run in
+	// claimed holds which host is writing each CI in this run, and which one
+	// holds each key ServiceNow would match a new record on. Batches run in
 	// parallel, and two hosts that match the same CI can be in different ones.
-	claimed   map[string]uint
-	sent      int
-	rejected  int
-	rejection error
+	claimed map[string]uint
+	// namesWithSerial holds the names of the hosts with a serial number that
+	// passed through this run.
+	namesWithSerial map[string]struct{}
+	sent            int
+	rejected        int
+	rejection       error
 	// acceptedBefore means ServiceNow accepted a host in an earlier run, and
 	// rejectedKnown counts the rejected hosts among those it accepted.
 	acceptedBefore bool
 	rejectedKnown  int
-	// failedInARow counts batches that failed or had every record rejected.
-	failedInARow int
+	failedInARow   int
 	// failure is the first batch failure. The run goes on past it, but it
 	// wasn't a full pass, so it isn't a successful sync.
 	failure error
@@ -161,7 +173,7 @@ func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore boo
 	}
 	r := &run{
 		ds: s.ds, client: client, logger: s.logger, clock: s.clock, start: s.clock.Now(), url: url,
-		claimed: map[string]uint{}, acceptedBefore: acceptedBefore,
+		claimed: map[string]uint{}, namesWithSerial: map[string]struct{}{}, acceptedBefore: acceptedBefore,
 	}
 
 	err = r.eachBatch(ctx)
@@ -172,18 +184,13 @@ func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore boo
 		return err
 	case r.failure != nil:
 		return r.failure
-	case r.sent > 0 && r.rejected == r.sent && r.refused(r.rejectedKnown):
+	// Hosts ServiceNow never accepted, on a connection that accepted others,
+	// are bad records and not a failed sync. They're sent on every run, so the
+	// same failure would be recorded again and again.
+	case r.sent > 0 && r.rejected == r.sent && (r.rejectedKnown > 0 || !r.acceptedBefore):
 		return &externalsvc.ServiceNowError{Err: fmt.Errorf("ServiceNow rejected every record: %w", r.rejection)}
 	}
 	return nil
-}
-
-// refused reports whether rejections mean ServiceNow refuses what Fleet sends.
-// Hosts it never accepted, on an instance that accepted others, are bad
-// records instead. They're sent on every run, so treating them as an outage
-// would stop every run at the same hosts and record a failure again and again.
-func (r *run) refused(rejectedKnown int) bool {
-	return rejectedKnown > 0 || (!r.acceptedBefore && r.sent == r.rejected)
 }
 
 // eachBatch writes the hosts that need an update, batchSize at a time. Batches
@@ -227,46 +234,43 @@ func (r *run) eachBatch(ctx context.Context) error {
 
 // Checked during the run so nothing else is written to an instance the admin
 // disconnected or replaced.
-func (r *run) connectionChanged(ctx context.Context) error {
-	cfg, err := r.ds.AppConfig(ctx)
+func connectionChanged(ctx context.Context, ds fleet.Datastore, url string) error {
+	cfg, err := ds.AppConfig(ctx)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "get app config")
 	}
-	if conn := cfg.Integrations.ServiceNow; conn == nil || conn.URL != r.url {
+	if conn := cfg.Integrations.ServiceNow; conn == nil || conn.URL != url {
 		return errConnectionChanged
 	}
 	return nil
 }
 
-// batch returns an error only when the run has to stop. A batch ServiceNow
-// fails is skipped: nothing was saved for its hosts, so the next run sends them.
+// batch returns an error only when the run has to stop. A batch whose request
+// fails is skipped: nothing was saved for its hosts, so the next run sends
+// them. Records ServiceNow rejects don't count as a failed batch: it answered,
+// and stopping at bad hosts would keep every run from reaching the hosts
+// after them.
 func (r *run) batch(ctx context.Context, computers []*computer) error {
-	if err := r.connectionChanged(ctx); err != nil {
+	if err := connectionChanged(ctx, r.ds, r.url); err != nil {
 		return err
 	}
-	res, err := r.write(ctx, computers)
+	err := r.write(ctx, computers)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	_, fromServiceNow := errors.AsType[*externalsvc.ServiceNowError](err)
-	if err != nil && !fromServiceNow {
+	if _, fromServiceNow := errors.AsType[*externalsvc.ServiceNowError](err); err != nil && !fromServiceNow {
 		return err
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	switch {
-	case err != nil:
-		r.logger.WarnContext(ctx, "servicenow sync skipped a batch of hosts", "hosts", len(computers), "err", err)
-		if r.failure == nil {
-			r.failure = err
-		}
-	case res.accepted == 0 && res.rejected > 0 && r.refused(res.rejectedKnown):
-		err = &externalsvc.ServiceNowError{Err: fmt.Errorf(
-			"ServiceNow rejected every record in %d batches of hosts in a row: %w", maxFailedBatches, r.rejection)}
-	default:
+	if err == nil {
 		r.failedInARow = 0
 		return nil
+	}
+	r.logger.WarnContext(ctx, "servicenow sync skipped a batch of hosts", "hosts", len(computers), "err", err)
+	if r.failure == nil {
+		r.failure = err
 	}
 	if r.failedInARow++; r.failedInARow >= maxFailedBatches {
 		return err
@@ -297,14 +301,50 @@ func (r *run) accept() {
 	r.sent++
 }
 
-// A host that isn't the first in this run to claim the CI waits for the next
-// run, which sees the other host's link and decides between them.
-func (r *run) reserve(hostID uint, claimKey string) bool {
+// reserve claims what a host is about to write for the rest of the run, or
+// reports that another host got there first. That host waits for the next
+// run, which sees the other one's link and decides between them.
+func (r *run) reserve(c *computer) bool {
+	id, linked, name := c.host.ID, c.claim().linked, c.nameKey()
+	keys := []string{c.claimKey()}
+	if !linked {
+		// ServiceNow can match a host with no link to a CI that another
+		// batch is creating right now, which the dry run didn't see.
+		keys = append(keys, c.matchKeys()...)
+	}
+	withSerial, named := c.serial() != "", c.values["name"] != ""
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if holder, ok := r.claimed[claimKey]; ok && holder != hostID {
+	for _, key := range keys {
+		if holder, ok := r.claimed[key]; ok && holder != id {
+			return false
+		}
+	}
+	if !linked && named {
+		// ServiceNow matches two records by name unless both have a serial number.
+		holder, held := r.claimed[name]
+		_, shared := r.namesWithSerial[name]
+		if (held && holder != id) || (!withSerial && shared) {
+			return false
+		}
+	}
+	for _, key := range keys {
+		r.claimed[key] = id
+	}
+	if withSerial && named {
+		r.namesWithSerial[name] = struct{}{}
+	}
+	return true
+}
+
+// keep claims the CI ServiceNow returned for a host's write.
+func (r *run) keep(hostID uint, sysID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if holder, ok := r.claimed[sysID]; ok && holder != hostID {
 		return false
 	}
-	r.claimed[claimKey] = hostID
+	r.claimed[sysID] = hostID
 	return true
 }

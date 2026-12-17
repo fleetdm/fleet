@@ -50,6 +50,11 @@ type fakeServiceNow struct {
 	// integration user can't read the filtered field.
 	ignoreUserFilter bool
 	onWrite          func()
+	// afterWrite runs once a write was applied, before it's answered, without
+	// the lock: the time a response is on its way back to Fleet.
+	afterWrite func(names []string)
+	// hidden holds the CIs the integration user can't read. They still match.
+	hidden map[string]bool
 }
 
 var ciFields = []string{
@@ -132,6 +137,18 @@ func (f *fakeServiceNow) resetLog() {
 	f.set(func() { f.writes, f.dryRuns = nil, 0 })
 }
 
+func (f *fakeServiceNow) dryRunCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dryRuns
+}
+
+// delete removes a CI. The caller holds the lock.
+func (f *fakeServiceNow) delete(sysID string) {
+	f.rows["cmdb_ci"] = slices.DeleteFunc(f.rows["cmdb_ci"], func(row map[string]string) bool { return row["sys_id"] == sysID })
+	maps.DeleteFunc(f.sourceKeys, func(_, id string) bool { return id == sysID })
+}
+
 func (f *fakeServiceNow) fail(w http.ResponseWriter, status int, message string) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"message": message}, "status": "failure"})
@@ -183,7 +200,7 @@ func (f *fakeServiceNow) query(w http.ResponseWriter, r *http.Request, table str
 
 	matched := []map[string]string{}
 	for _, row := range f.rows[f.store(table)] {
-		if slices.ContainsFunc(matches, func(match func(map[string]string) bool) bool { return !match(row) }) {
+		if f.hidden[row["sys_id"]] || slices.ContainsFunc(matches, func(match func(map[string]string) bool) bool { return !match(row) }) {
 			continue
 		}
 		out := map[string]string{}
@@ -216,6 +233,7 @@ func (f *fakeServiceNow) identifyReconcile(w http.ResponseWriter, r *http.Reques
 		f.fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	var names []string
 	if dryRun {
 		f.dryRuns++
 	} else {
@@ -229,7 +247,7 @@ func (f *fakeServiceNow) identifyReconcile(w http.ResponseWriter, r *http.Reques
 			f.fail(w, http.StatusInternalServerError, "write failed")
 			return
 		}
-		names := make([]string, len(body.Items))
+		names = make([]string, len(body.Items))
 		for i, item := range body.Items {
 			names[i] = item.Values["name"]
 		}
@@ -278,6 +296,13 @@ func (f *fakeServiceNow) identifyReconcile(w http.ResponseWriter, r *http.Reques
 		default:
 			results[i] = f.reconcile(item, source, dryRun)
 		}
+	}
+	if hook := f.afterWrite; hook != nil && !dryRun {
+		func() {
+			f.mu.Unlock()
+			defer f.mu.Lock()
+			hook(names)
+		}()
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"items": results}})
 }
