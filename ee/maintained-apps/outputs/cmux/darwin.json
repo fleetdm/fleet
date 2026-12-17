@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.0",
+      "version": "0.65.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.cmuxterm.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.cmuxterm.app' AND version_compare(bundle_short_version, '2.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.cmuxterm.app' AND version_compare(bundle_short_version, '0.65.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.cmuxterm.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/manaflow-ai/cmux/releases/download/v2.0.0/cmux-macos.dmg",
+      "installer_url": "https://github.com/manaflow-ai/cmux/releases/download/v0.65.2.2/cmux-macos.dmg",
       "install_script_ref": "3874ec78",
       "uninstall_script_ref": "b5d481fb",
-      "sha256": "d7ba754b78b89b7cfbb52f4b98cfe8308f72e9f80b9c1df9f99692bae8de016d",
+      "sha256": "18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f",
       "default_categories": [
         "Productivity"
       ]
