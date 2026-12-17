@@ -386,6 +386,34 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 	return response, nil
 }
 
+// applyUnassignedConditionalAccess returns whether the desktop switch changed for
+// the policy automation activity. Mobile settings trigger their own sync after save.
+func (svc *Service) applyUnassignedConditionalAccess(
+	ctx context.Context,
+	appConfig *fleet.AppConfig,
+	incoming *fleet.Integrations,
+	oldEnabled bool,
+	lic *fleet.LicenseInfo,
+) (bool, error) {
+	// An explicitly supplied object replaces all checks, just as on a named fleet.
+	if checks := incoming.AppleMobileCompliance; checks != nil {
+		if !lic.IsPremium() && *checks != (fleet.AppleMobileCompliance{}) {
+			return false, fleet.ErrMissingLicense
+		}
+		appConfig.Integrations.AppleMobileCompliance = checks
+	}
+
+	enabled := incoming.ConditionalAccessEnabled
+	if !enabled.Set {
+		return false, nil
+	}
+	if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, appConfig.ConditionalAccess, oldEnabled, enabled.Value); err != nil {
+		return false, err
+	}
+	appConfig.Integrations.ConditionalAccessEnabled = enabled
+	return oldEnabled != enabled.Value, nil
+}
+
 // applyAndValidateConditionalAccessOktaFields merges incoming Okta conditional-access fields
 // into appConfig and validates the combination. Extracted from ModifyAppConfig so the parent
 // function's CFG block count stays under nilaway's limit.
@@ -1294,20 +1322,9 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
-	var conditionalAccessNoTeamUpdated bool
-	// An explicitly supplied object replaces all checks, just as on a named fleet.
-	if checks := newAppConfig.Integrations.AppleMobileCompliance; checks != nil {
-		if !lic.IsPremium() && *checks != (fleet.AppleMobileCompliance{}) {
-			return nil, fleet.ErrMissingLicense
-		}
-		appConfig.Integrations.AppleMobileCompliance = checks
-	}
-	if newAppConfig.Integrations.ConditionalAccessEnabled.Set {
-		if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, appConfig.ConditionalAccess, oldConditionalAccessEnabled.Value, newAppConfig.Integrations.ConditionalAccessEnabled.Value); err != nil {
-			return nil, err
-		}
-		conditionalAccessNoTeamUpdated = oldConditionalAccessEnabled.Value != newAppConfig.Integrations.ConditionalAccessEnabled.Value
-		appConfig.Integrations.ConditionalAccessEnabled = newAppConfig.Integrations.ConditionalAccessEnabled
+	conditionalAccessNoTeamUpdated, err := svc.applyUnassignedConditionalAccess(ctx, appConfig, &newAppConfig.Integrations, oldConditionalAccessEnabled.Value, lic)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := svc.validateMDM(ctx, lic, &oldAppConfig.MDM, &appConfig.MDM, requestOnly.MDM.MacOSSetup.BootstrapPackage, invalid, applyOpts.Overwrite); err != nil {
