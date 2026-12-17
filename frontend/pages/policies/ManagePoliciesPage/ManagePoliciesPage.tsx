@@ -178,6 +178,12 @@ const ManagePolicyPage = ({
   const [isUpdatingPolicies, setIsUpdatingPolicies] = useState(false);
 
   const [selectedPolicyIds, setSelectedPolicyIds] = useState<number[]>([]);
+  // New Table's selection state (RowSelectionState shape).
+  // selectedPolicyIds is still used by the delete flow; keeping both lets the
+  // modal confirm path stay unchanged while the Table owns display selection.
+  const [tableSelection, setTableSelection] = useState<
+    import("components/Table").RowSelectionState
+  >({});
   const [showDeletePoliciesModal, setShowDeletePoliciesModal] = useState(false);
   const [showAutomationsModal, setShowAutomationsModal] = useState(false);
   const [
@@ -589,6 +595,58 @@ const ManagePolicyPage = ({
     setSelectedPolicyIds(selectedTableIds);
   };
 
+  // New Table URL-sync handlers (replace the old all-in-one onQueryChange).
+  const onTableSortChange = (
+    next: import("components/Table").SortState | null
+  ) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          order_key: next?.id ?? undefined,
+          order_direction: next?.desc ? "desc" : "asc",
+          page: "0",
+        },
+      })
+    );
+  };
+
+  const onTablePageChange = (pageIndex: number) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: { ...queryParams, page: String(pageIndex) },
+      })
+    );
+  };
+
+  const onTableSearchChange = (next: string) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          query: next || undefined,
+          page: "0",
+        },
+      })
+    );
+  };
+
+  const onTablePlatformChange = (next: string) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          page: "0",
+          platform: next === "all" ? undefined : next,
+        },
+      })
+    );
+  };
+
   const onDeletePolicySubmit = useCallback(async () => {
     setIsUpdatingPolicies(true);
     try {
@@ -606,6 +664,7 @@ const ManagePolicyPage = ({
     } finally {
       setResetSelectedRows(true);
       setSelectedPolicyIds([]);
+      setTableSelection({});
       invalidateAllPolicies();
       toggleDeletePoliciesModal();
       setIsUpdatingPolicies(false);
@@ -850,28 +909,26 @@ const ManagePolicyPage = ({
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
           isPremiumTier={isPremiumTier}
-          renderPoliciesCount={() =>
-            renderPoliciesCountAndLastUpdated(
-              globalPoliciesCount,
-              globalPolicies
-            )
-          }
           count={globalPoliciesCount || 0}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
           page={page}
-          onQueryChange={onQueryChange}
-          customControl={renderAutomationFilter}
+          onSortChange={onTableSortChange}
+          onPageChange={onTablePageChange}
+          onSearchChange={onTableSearchChange}
+          onPlatformChange={onTablePlatformChange}
+          additionalHeaderControls={renderAutomationFilter?.() ?? null}
           isFiltered={!!automationFilter || !!targetedPlatformParam}
           router={router}
-          queryParams={queryParams}
           platform={targetedPlatformParam}
           otherAutomationType={otherAutomationType}
           inheritedOtherAutomationType={inheritedOtherAutomationType}
           onOpenManageAutomationsModal={
             canAddOrDeletePolicies ? onOpenManageAutomationsModal : undefined
           }
+          selection={tableSelection}
+          onSelectionChange={setTableSelection}
         />
       );
     }
@@ -896,29 +953,27 @@ const ManagePolicyPage = ({
           canAddOrDeletePolicies={canAddOrDeletePolicies}
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
-          renderPoliciesCount={() =>
-            renderPoliciesCountAndLastUpdated(
-              teamPoliciesCountMergeInherited,
-              displayedTeamPolicies
-            )
-          }
           isPremiumTier={isPremiumTier}
           count={teamPoliciesCountMergeInherited || 0}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
           page={page}
-          onQueryChange={onQueryChange}
-          customControl={renderAutomationFilter}
+          onSortChange={onTableSortChange}
+          onPageChange={onTablePageChange}
+          onSearchChange={onTableSearchChange}
+          onPlatformChange={onTablePlatformChange}
+          additionalHeaderControls={renderAutomationFilter?.() ?? null}
           isFiltered={!!automationFilter || !!targetedPlatformParam}
           router={router}
-          queryParams={queryParams}
           platform={targetedPlatformParam}
           otherAutomationType={otherAutomationType}
           inheritedOtherAutomationType={inheritedOtherAutomationType}
           onOpenManageAutomationsModal={
             canAddOrDeletePolicies ? onOpenManageAutomationsModal : undefined
           }
+          selection={tableSelection}
+          onSelectionChange={setTableSelection}
         />
       </div>
     );
