@@ -7,7 +7,7 @@ Fleet will support Fleet 4.96 with security fixes through June 30, 2027.
 #### How to upgrade
 
 1. [Upgrade](https://fleetdm.com/docs/deploy/upgrading-fleet#upgrading-fleet) to the **latest Fleet 4 release**.
-2. Update fleetd to **1.64.0 or later** on your hosts. Fleet 5 is tested with fleetd 1.64.0 and later. If you turned off [fleetd updates](https://fleetdm.com/guides/fleetd-updates) or manage your own update server, update fleetd yourself first. Learn more in [Update fleetd before you upgrade](#update-fleetd-before-you-upgrade).
+2. Like any Fleet release, update fleetd to the versions in the [release notes](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.0.0) before you upgrade. Fleet doesn't test older fleetd with Fleet 5, and some new features need the newer version.
 3. Work through the list of [breaking changes](#breaking-changes). Best practice is to use your AI tool of choice (e.g. Claude, Codex, Copilot). Point it at your GitOps repository, scripts, and automations, along with this guide. Ask it to find and update everything that changes in Fleet 5.
 4. Back up your Fleet database. If you need to go back to Fleet 4 after upgrading, restore this backup. Fleet 4 can't read the settings Fleet 5 renames, so it would turn off features like Windows MDM.
 5. Upgrade to the **latest Fleet 5 release**. Why? If you upgrade to an earlier version of Fleet 5, you'll miss database migrations included in later Fleet 4 releases (e.g. 4.96.0 or 4.96.1).
@@ -1680,14 +1680,6 @@ Update anything that parses report activities, like SIEM rules and log pipelines
 GitHub issue: [#53926](https://github.com/fleetdm/fleet/issues/53926)
 
 ## fleetd
-
-### Update fleetd before you upgrade
-
-Fleet 5 is tested with fleetd 1.64.0 and later. Fleet doesn't test older fleetd versions with Fleet 5, and some features need 1.64.0, like [Microsoft Entra conditional access](https://fleetdm.com/guides/entra-conditional-access-integration) on macOS.
-
-#### What to do
-
-Update fleetd to 1.64.0 or later on all hosts before you upgrade to Fleet 5. Fleet's [release notes](https://github.com/fleetdm/fleet/releases/tag/fleet-v5.0.0) list the fleetd version each Fleet release is tested with.
 
 ### Process and app names are Fleet on Windows and Linux
 
