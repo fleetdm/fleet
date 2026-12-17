@@ -2129,7 +2129,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
 		return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
 	}
-	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
+	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, c.Bool("windows-zero-touch"), orbitClient, updateRunner,
 		func(r *zerotouch.Runner) {
 			runner.Store(r)
 			registerConfigReceiver(orbitClient, gate, "windows zero-touch runner", r, agentSelfManagement)

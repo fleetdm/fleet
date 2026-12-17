@@ -77,6 +77,8 @@ const (
 	// setupItemsWait is how long after starting the setup experience an empty status still means its steps aren't visible
 	// yet (a read replica behind the write that queued them), not that there's nothing to do.
 	setupItemsWait = time.Minute
+	// signInScreenCheckMaxWaits is how many steps the sign-in screen check may hold the sign-in step back.
+	signInScreenCheckMaxWaits = 10
 	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
 	setupElapsedSaveInterval = time.Minute
 
@@ -122,6 +124,12 @@ type State struct {
 	BoundEnrollmentID string `json:"bound_enrollment_id,omitempty"`
 	// SetupAccountDeleted is set once the account from unattend.xml is gone, after Windows setup.
 	SetupAccountDeleted bool `json:"setup_account_deleted,omitempty"`
+	// KeptUser is set, with the inactive phase, when a reset kept the device's accounts: zero-touch doesn't run, and only the
+	// setup account the reset's answer file creates is retired.
+	KeptUser bool `json:"kept_user,omitempty"`
+	// AfterReset is set at the first start when fleetd's answer file was already in the reset folder: only then can accounts
+	// on the device be ones a reset kept.
+	AfterReset bool `json:"after_reset,omitempty"`
 	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
 	// Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
@@ -133,6 +141,19 @@ type State struct {
 func (st State) ended() bool {
 	return st.EndedEarly || st.BrokeOut
 }
+
+// SignInScreenCheck is what System.ReloadSignInScreen found.
+type SignInScreenCheck int
+
+const (
+	// SignInScreenReady means the sign-in screen has the credential provider, or started after it was registered and loads it.
+	SignInScreenReady SignInScreenCheck = iota
+	// SignInScreenStarting means the sign-in screen started too recently to tell.
+	SignInScreenStarting
+	// SignInScreenReloaded means the sign-in screen didn't load the credential provider and was ended, for Winlogon to start one
+	// that does.
+	SignInScreenReloaded
+)
 
 // SignInState is what the credential provider reads.
 type SignInState struct {
@@ -170,6 +191,14 @@ type Client interface {
 type System interface {
 	// SetupInProgress reports whether Windows setup (OOBE) is still running.
 	SetupInProgress() (bool, error)
+	// ResetPending reports whether the device was reset with fleetd's answer file and its setup account is still there.
+	ResetPending() (bool, error)
+	// ResetArmed reports whether fleetd's answer file is in the reset folder: an earlier fleetd set this device up, so this
+	// start follows a reset.
+	ResetArmed() (bool, error)
+	// KeptUser reports whether an account someone can sign in with has a profile on the device, other than Windows' own and
+	// zero-touch's: a reset that kept the user's files kept their accounts too.
+	KeptUser() (bool, error)
 	// RunsEmulated reports whether fleetd is an x64 build running on an Arm device, where the sign-in screen can't load the x64
 	// credential provider the package bundles.
 	RunsEmulated() (bool, error)
@@ -184,6 +213,9 @@ type System interface {
 	InstallCredentialProvider(componentsDir, dir string) error
 	// RemoveCredentialProvider unregisters the credential provider and its filter.
 	RemoveCredentialProvider() error
+	// ReloadSignInScreen ends the console's LogonUI if it started before this run registered the credential provider, didn't load
+	// it, and nobody is signed in, so Winlogon starts one that loads it.
+	ReloadSignInScreen() (SignInScreenCheck, error)
 	// PrepareViewAccount creates the hidden account that runs the view, and its profile.
 	PrepareViewAccount() error
 	// DeleteViewAccount deletes the view's account and its profile.
@@ -277,6 +309,10 @@ type Runner struct {
 	viewAccountReady bool
 	// providerInstalled is set once this run installed the credential provider, and cleared when it's removed.
 	providerInstalled bool
+	// signInScreenChecked is set once this run checked that the sign-in screen has the credential provider, and
+	// signInScreenCheckWaits counts the steps the check held the sign-in step back.
+	signInScreenChecked    bool
+	signInScreenCheckWaits int
 	// waitingForFleetLogged is set once this run logged that Fleet's status doesn't let the sign-in step go on yet.
 	waitingForFleetLogged bool
 	// notHeld is set while Fleet doesn't hold this host before the IdP sign-in, so the change is logged once.
@@ -340,9 +376,33 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 			if inSetup, err = sys.SetupInProgress(); err != nil {
 				return false, fmt.Errorf("check windows setup: %w", err)
 			}
+			// After a reset fleetd installs at the first boot, so Windows setup may have ended before it starts.
+			if !inSetup {
+				if inSetup, err = sys.ResetPending(); err != nil {
+					return false, fmt.Errorf("check for a reset: %w", err)
+				}
+			}
+			if inSetup {
+				// Only after a reset: a first deployment's image may hold IT's own accounts. A failed check goes on
+				// with zero-touch: a regular install would leave a reset device that kept no accounts with nobody able
+				// to sign in, while a kept account still gets in after Ctrl+Shift+X.
+				if st.AfterReset, err = sys.ResetArmed(); err != nil {
+					log.Error().Err(err).Msg("windows zero-touch: check for a reset, going on with zero-touch")
+					st.AfterReset = false
+				}
+				if st.AfterReset {
+					if st.KeptUser, err = sys.KeptUser(); err != nil {
+						log.Error().Err(err).Msg("windows zero-touch: check for kept accounts, " +
+							"going on with zero-touch")
+						st.KeptUser = false
+					}
+				}
+			}
 		}
 		st.Phase = PhaseInactive
-		if requested && inSetup {
+		if st.KeptUser {
+			log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
+		} else if requested && inSetup {
 			st.Phase = PhasePreparing
 			// Only Windows on Arm emulates x64, and it always has the API behind this check, so a failed check goes on.
 			if emulated, err := sys.RunsEmulated(); err != nil {
@@ -390,19 +450,19 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Phase == "" || st.Phase == PhaseInactive || st.Finished {
+	if st.Phase == "" || (st.Phase == PhaseInactive && !st.KeptUser) || st.Finished {
 		return nil, nil
 	}
 	r.state = st
 	r.held.Store(st.FleetHeld)
-	r.released.Store(st.Phase == PhaseDone)
+	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
 	r.asksForHold.Store(r.wantsHold())
 	return r, nil
 }
 
 // ComponentsNeeded reports whether setup still needs the sign-in screen components, so fleetd keeps them updated.
 func (r *Runner) ComponentsNeeded() bool {
-	return r.state.Phase != PhaseDone
+	return r.state.Phase != PhaseDone && r.state.Phase != PhaseInactive
 }
 
 // SignInScreenReleased reports whether zero-touch no longer holds the sign-in screen: setup finished or ended early.
@@ -525,7 +585,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.heldUnsaved = err != nil
 	}
 
-	if r.state.Phase != PhaseDone {
+	if r.state.Phase != PhaseDone && r.state.Phase != PhaseInactive {
 		canceled := cfg != nil && cfg.Status == fleet.WindowsZeroTouchCanceled
 		// Someone signed in during Windows setup, for example an Entra user after Autopilot, has an account without zero-touch.
 		user := r.sys.ConsoleUser()
@@ -566,7 +626,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		}
 	}
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
-	if r.state.Phase != PhasePreparing {
+	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
@@ -587,7 +647,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	case PhaseDone:
 		return r.finish(cfg, received)
 	case PhaseInactive:
-		return true, nil
+		return r.cleanUpForKeptUser()
 	default:
 		// A phase this fleetd doesn't know, saved by a newer one before a downgrade: it can't resume setup, and leaving
 		// the sign-in screen components in place would lock everyone out.
@@ -597,6 +657,26 @@ func (r *Runner) step(now time.Time) (bool, error) {
 }
 
 func (r *Runner) prepare() error {
+	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
+	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
+	if r.state.AfterReset {
+		if kept, err := r.sys.KeptUser(); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: check for kept accounts")
+		} else if kept {
+			log.Info().Msg("windows zero-touch: a reset kept this device's accounts, so zero-touch doesn't run")
+			st := r.state
+			st.Phase, st.KeptUser = PhaseInactive, true
+			if err := r.writeState(st); err != nil {
+				return err
+			}
+			r.state = st
+			// As after ending early: fleetd's regular setup experience only starts at fleetd's start.
+			if r.restart != nil {
+				r.restart("windows zero-touch doesn't run on a device whose reset kept its accounts")
+			}
+			return nil
+		}
+	}
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
@@ -646,6 +726,29 @@ func (r *Runner) prepare() error {
 	}
 	if !r.sys.SignInScreenUp() {
 		return nil
+	}
+	if !r.signInScreenChecked {
+		// LogonUI loads credential providers only when it starts. When fleetd is installed after Windows setup, as after a reset
+		// or when Windows applies a provisioning package again, LogonUI was already up and would offer Windows' own sign-in.
+		check, err := r.sys.ReloadSignInScreen()
+		if err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: check the sign-in screen loaded the credential provider")
+		}
+		switch {
+		case err != nil || check == SignInScreenStarting:
+			// Bounded, so a check that keeps failing or can't tell doesn't keep the end user from signing in.
+			if r.signInScreenCheckWaits++; r.signInScreenCheckWaits < signInScreenCheckMaxWaits {
+				return nil
+			}
+			r.signInScreenChecked = true
+		case check == SignInScreenReloaded:
+			log.Info().Msg("windows zero-touch: restarted the sign-in screen so it loads the credential provider")
+			r.signInScreenChecked = true
+			// The next steps wait for the new LogonUI, so the view comes up after it, as on a normal setup.
+			return nil
+		default:
+			r.signInScreenChecked = true
+		}
 	}
 	if r.prewarm != nil && !r.prewarm.Exited() {
 		// The prewarm's browser holds the view's profile until it exits.
@@ -1055,6 +1158,38 @@ func (r *Runner) removeComponents() error {
 	return errors.Join(errs...)
 }
 
+// cleanUpForKeptUser removes what an earlier step may have put in place, and waits for the setup account to be retired, on a
+// device whose reset kept its accounts.
+func (r *Runner) cleanUpForKeptUser() (bool, error) {
+	// As Decide does for a device that doesn't run zero-touch.
+	if !r.shiftF10Allowed {
+		if err := r.sys.AllowShiftF10(); err != nil {
+			return false, fmt.Errorf("allow shift+f10: %w", err)
+		}
+		r.shiftF10Allowed = true
+	}
+	if !r.cleanedUp {
+		if err := r.removeComponents(); err != nil {
+			return false, err
+		}
+		r.cleanedUp = true
+	}
+	if !r.leftoversRemoved {
+		if err := r.removeLeftovers(); err != nil {
+			return false, err
+		}
+		r.leftoversRemoved = true
+	}
+	if !r.state.SetupAccountDeleted {
+		return false, nil
+	}
+	r.state.Finished = true
+	if err := r.writeState(r.state); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // removeLeftovers deletes what the sign-in screen no longer needs. sign-in.json stays: a LogonUI that still has the credential
 // provider loaded reads it until the next restart. The view account goes here: Windows can keep its profile busy a while.
 func (r *Runner) removeLeftovers() error {
@@ -1267,6 +1402,24 @@ func (r *Runner) setPhase(p Phase) error {
 	log.Info().Str("from", string(r.state.Phase)).Str("to", string(p)).Msg("windows zero-touch: phase")
 	r.state = st
 	return nil
+}
+
+// SetUpWithZeroTouch reports whether zero-touch set this device up: this fleetd ran it, or found that a reset kept the accounts of
+// a device it had set up. Not a zero-touch package installed after Windows setup, or an x64 one on Arm. known is false while
+// no decision is saved, as after a failed first start.
+func SetUpWithZeroTouch(rootDir string) (setUp, known bool) {
+	st, err := readState(filepath.Join(rootDir, dirName))
+	if err != nil {
+		return false, false
+	}
+	switch st.Phase {
+	case "", phaseUnreadable:
+		return false, false
+	case PhaseInactive:
+		return st.KeptUser, true
+	default:
+		return true, true
+	}
 }
 
 func readState(dir string) (State, error) {

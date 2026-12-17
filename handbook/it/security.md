@@ -394,6 +394,8 @@ We configure Chrome on company-owned devices with a basic policy.
 The use of personal devices is allowed for some applications, so long as the iOS or Android device's OS
 is kept up to date.
 
+To work on Keynote presentations from a personal iPhone or iPad, [sign in to your Managed Apple Account at work](https://fleetdm.com/handbook/company/communications#collaborate-from-an-iphone-or-ipad).
+
 
 ## GitHub security
 
