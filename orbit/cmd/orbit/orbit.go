@@ -2122,7 +2122,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 		return
 	}
 	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL, 10*time.Second, 2*time.Minute)
-	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
+	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, c.Bool("windows-zero-touch"), orbitClient, updateRunner,
 		func(r *zerotouch.Runner) {
 			runner.Store(r)
 			registerConfigReceiver(orbitClient, gate, "windows zero-touch runner", r, agentSelfManagement)
