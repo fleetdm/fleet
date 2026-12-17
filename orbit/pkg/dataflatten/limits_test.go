@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/stretchr/testify/require"
 )
@@ -188,16 +189,41 @@ func sharedArrayPlist(object []byte, n int) []byte {
 
 func TestFlattenRowLimit(t *testing.T) {
 	t.Parallel()
-	inner := sharedArrayPlist([]byte{0x09}, 1024)
-	data := append([]byte{0x4f, 0x11, byte(len(inner) >> 8), byte(len(inner))}, inner...) //nolint:gosec // test sizes are small
-	outer := sharedArrayPlist(data, 1024)
-
-	_, err := Plist(outer, WithNestedPlist())
+	// Callers such as ioreg flatten decoded data directly.
+	values := make([]any, MaxFlattenRows+1)
+	for i := range values {
+		values[i] = true
+	}
+	_, err := Flatten(values)
 	require.ErrorContains(t, err, "exceeds maximum of 1000000 rows")
 
-	rows, err := Plist(sharedArrayPlist(data, 8), WithNestedPlist())
+	rows, err := Flatten(values[:MaxFlattenRows])
 	require.NoError(t, err)
-	require.Len(t, rows, 8*1024)
+	require.Len(t, rows, MaxFlattenRows)
+}
+
+func dataObject(b []byte) []byte {
+	n := len(b)
+	return append([]byte{0x4f, 0x12, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}, b...) //nolint:gosec // test sizes are small
+}
+
+// Nested plists share one budget, however many times a plist is referenced.
+func TestNestedPlistSharedBudget(t *testing.T) { //nolint:paralleltest // measures process-wide allocations
+	big := sharedArrayPlist(dataObject(bytes.Repeat([]byte("A"), 32*1024)), 1024) // 32 MiB of values
+	wide := sharedArrayPlist([]byte{0xa0}, 60_000)                                // 60k nodes, no rows
+
+	for name, inner := range map[string][]byte{"bytes": big, "nodes": wide} {
+		_, err := Plist(sharedArrayPlist(dataObject(inner), 1), WithNestedPlist())
+		require.NoError(t, err, name)
+
+		var m0, m1 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+		_, err = Plist(sharedArrayPlist(dataObject(inner), 64), WithNestedPlist())
+		runtime.ReadMemStats(&m1)
+		require.ErrorContains(t, err, "nested plists exceed shared limits", name)
+		require.Less(t, m1.TotalAlloc-m0.TotalAlloc, uint64(128*units.MiB), name)
+	}
 }
 
 func TestLimitErrorsWrapErrLimit(t *testing.T) {

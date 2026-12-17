@@ -168,3 +168,36 @@ func TestUnmarshalMalformedBinary(t *testing.T) {
 		require.Error(t, Unmarshal(data, &v, enroll), name)
 	}
 }
+
+func TestBudgetSpentAcrossDecodes(t *testing.T) {
+	t.Parallel()
+	five := bplist(barr(), barr(0, 0, 0, 0)) // 5 nodes
+	b := Budget{Limits{MaxDepth: 4, MaxNodes: 12, MaxBytes: units.MiB}}
+	var v any
+	require.NoError(t, b.Unmarshal(five, &v))
+	require.NoError(t, b.Unmarshal(five, &v))
+	require.Equal(t, 2, b.MaxNodes)
+	require.False(t, b.Spent())
+
+	// A failed decode spends what it walked.
+	require.ErrorContains(t, b.Unmarshal(five, &v), "more than 2 nodes")
+	require.True(t, b.Spent())
+
+	// XML spends its length in bytes.
+	x := xmlPlist("<true/>")
+	b = Budget{Limits{MaxDepth: 4, MaxNodes: 10, MaxBytes: uint64(len(x))}}
+	require.NoError(t, b.Unmarshal(x, &v))
+	require.True(t, b.Spent())
+	require.ErrorContains(t, b.Unmarshal(x, &v), "more than 0 bytes")
+}
+
+// Binary data after a prefix is decoded as XML by micromdm too, so the check
+// must not wave it through as binary.
+func TestUnmarshalPrefixedBinary(t *testing.T) {
+	t.Parallel()
+	data := append([]byte("xx"), shared(bstr(strings.Repeat("A", 9000)), 4, 7)...)
+	b := Budget{enroll}
+	var v any
+	require.Error(t, b.Unmarshal(data, &v))
+	require.Equal(t, enroll.MaxBytes-uint64(len(data)), b.MaxBytes)
+}

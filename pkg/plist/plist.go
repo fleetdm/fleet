@@ -26,16 +26,41 @@ var DefaultLimits = Limits{MaxDepth: 64, MaxNodes: 262_144, MaxBytes: 32 * units
 
 // Unmarshal is plist.Unmarshal, failing first if data exceeds l.
 func Unmarshal(data []byte, v any, l Limits) error {
+	b := Budget{l}
+	return b.Unmarshal(data, v)
+}
+
+// Budget is Limits shared by several decodes: each spends the nodes and bytes
+// its check counted, even when it fails.
+type Budget struct{ Limits }
+
+// Unmarshal is plist.Unmarshal, failing first if data exceeds what remains of b.
+func (b *Budget) Unmarshal(data []byte, v any) error {
+	var nodes int
+	var n uint64
 	var err error
 	if bytes.HasPrefix(data, []byte("bplist0")) {
-		err = checkBinary(data, l)
+		nodes, n, err = checkBinary(data, b.Limits)
 	} else {
-		err = checkXML(data, l)
+		// XML can't share objects, so its payload is at most its length.
+		n = uint64(len(data))
+		if n > b.MaxBytes {
+			err = fmt.Errorf("plist: more than %d bytes of strings and data", b.MaxBytes)
+		} else {
+			nodes, err = checkXML(data, b.Limits)
+		}
 	}
+	b.MaxNodes -= nodes
+	b.MaxBytes -= min(n, b.MaxBytes)
 	if err != nil {
 		return err
 	}
 	return plist.Unmarshal(data, v)
+}
+
+// Spent reports whether a decode can no longer fit in b.
+func (b Budget) Spent() bool {
+	return b.MaxNodes <= 0 || b.MaxBytes == 0
 }
 
 var errMalformed = errors.New("plist: malformed binary plist")
@@ -56,9 +81,10 @@ type walker struct {
 	bytes      uint64
 }
 
-func checkBinary(data []byte, l Limits) error {
+// checkBinary walks data against l, returning the nodes and bytes it counted.
+func checkBinary(data []byte, l Limits) (int, uint64, error) {
 	if len(data) < headerSize+trailerSize {
-		return errMalformed
+		return 0, 0, errMalformed
 	}
 	t := data[len(data)-trailerSize:]
 	w := walker{
@@ -74,9 +100,10 @@ func checkBinary(data []byte, l Limits) error {
 	if w.offSize == 0 || w.offSize > 8 || w.refSize == 0 || w.refSize > 8 ||
 		w.tableOff < headerSize || w.tableOff > end ||
 		w.numObjects > (end-w.tableOff)/w.offSize || root >= w.numObjects {
-		return errMalformed
+		return 0, 0, errMalformed
 	}
-	return w.visit(root, 0)
+	err := w.visit(root, 0)
+	return w.nodes, w.bytes, err
 }
 
 // visit walks the object at idx, where depth is the number of enclosing
@@ -166,17 +193,16 @@ func readUint(b []byte) uint64 {
 	return n
 }
 
-// checkXML counts elements in one streaming pass. XML can't share objects, so
-// bytes are bounded by the input. Syntax errors are left to the decoder,
-// which rejects them at the same token; RawToken skips Token's namespace and
-// tag-matching work.
-func checkXML(data []byte, l Limits) error {
+// checkXML counts elements in one streaming pass, returning how many it
+// counted. Syntax errors are left to the decoder, which rejects them at the
+// same token; RawToken skips Token's namespace and tag-matching work.
+func checkXML(data []byte, l Limits) (int, error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	depth, nodes := 0, 0
 	for {
 		tok, err := d.RawToken()
 		if err != nil {
-			return nil
+			return nodes, nil
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -186,12 +212,12 @@ func checkXML(data []byte, l Limits) error {
 			case "array", "dict":
 				depth++
 				if depth > l.MaxDepth {
-					return fmt.Errorf("plist: nesting deeper than %d", l.MaxDepth)
+					return nodes, fmt.Errorf("plist: nesting deeper than %d", l.MaxDepth)
 				}
 			}
 			nodes++
 			if nodes > l.MaxNodes {
-				return fmt.Errorf("plist: more than %d nodes", l.MaxNodes)
+				return nodes, fmt.Errorf("plist: more than %d nodes", l.MaxNodes)
 			}
 		case xml.EndElement:
 			if t.Name.Local == "array" || t.Name.Local == "dict" {
