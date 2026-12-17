@@ -638,6 +638,7 @@ A successful response contains an HTTP cookie `__Host-FLEETSSOSESSIONID` that ne
 | initiator | string | body | Used to differentiate between account driven enrollment and DEP or other flows for SSO callback purposes. The callback will use the Account Driven Enrollment behavior if `account_driven_enroll` is passed as the value of this parameter. Use `setup_experience` to initiate a web-based SSO login outside of the DEP flow. |
 | user_identifier | string | body | Passed by Apple for account-driven enrollment.
 | host_uuid | string | body | The hardware UUID of the device to enroll when using the `setup_experience` value for `initiator`.
+| sign_in_token | string | body | _Available in Fleet Premium._ The sign-in token of a Windows host that Fleet holds for Windows zero-touch setup, with the `setup_experience` value for `initiator`. fleetd gets it in the `sign_in_url` of its [Orbit config](#get-orbit-config) and the sign-in page passes it on. Requires Windows MDM to be turned on. |
 | deviceinfo | string | body | **Required** when `initiator` is `mdm_sso`, which the Fleet UI sends for automatic enrollment (ADE) end user authentication. The base64-encoded `x-apple-aspen-deviceinfo` value that Setup Assistant sent with the enrollment web view request. Fleet verifies Apple's signature on it and binds the enrollment to that device. |
 
 #### Example
@@ -657,7 +658,31 @@ Example response cookie in the HTTP `Set-Cookie` header:
 Set-Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=None
 ```
 
-`Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes.
+`Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes. For a Windows zero-touch sign-in, it's at least 60 minutes, because the end user may step away from the new computer before they finish at the IdP.
+
+For a Windows host held for Windows zero-touch setup, only a request with the host's current `sign_in_token` starts the sign-in, and the callback ends the host's hold and records the IdP account as its end user. A request without the token, with a token that was used or replaced, or for another host returns `401`.
+
+##### Error response
+
+If the sign-in can't start because of the IdP, the response includes `sign_in_error`, which the end user authentication page shows its own text for:
+
+- `idp_not_configured`: no IdP is connected for end user authentication. A Windows zero-touch sign-in with the right `sign_in_token` returns `409`. Other sign-ins return `400`.
+- `idp_unavailable`: Fleet can't download or parse the IdP's metadata, or the metadata has no HTTP-Redirect sign-in endpoint with a host. Returns `400`.
+
+`Status: 409`
+
+```json
+{
+  "message": "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again."
+    }
+  ],
+  "sign_in_error": "idp_not_configured"
+}
+```
 
 ### Complete SSO during DEP or Account Driven enrollment
 
@@ -2951,6 +2976,8 @@ _Available in Fleet Premium_
 }
 ```
 
+For a Windows host set up with Windows zero-touch, `setup_experience_results` also includes `zero_touch_status`: `awaiting_sign_in`, `setting_up`, `completed`, or `failed` (see [`mdm.zero_touch_status`](https://fleetdm.com/docs/rest-api/rest-api#get-host)). `failed` can come with no failed step, for example when a device profile was still pending after 3 hours in a fleet that requires every software install to succeed.
+
 ---
 
 ### Report an agent error
@@ -2984,6 +3011,8 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 - [Escrow LUKS data](#escrow-luks-data)
 - [Get the status of a device in the setup experience](#get-the-status-of-a-device-in-the-setup-experience)
+- [Report the account of a Windows MDM enrollment](#report-the-account-of-a-windows-mdm-enrollment)
+- [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)
 - [Set or update device token](#set-or-update-device-token)
 - [Report Entra device token](#report-entra-device-token)
 - [Get orbit script](#get-orbit-script)
@@ -3119,6 +3148,10 @@ Notifies the server about an agent error, resulting in two outcomes:
 }
 ```
 
+On Windows hosts, the response also includes `require_all_software`, which is `true` when the host's fleet requires every software install to succeed.
+
+On a Windows host set up with Windows zero-touch, `configuration_profiles` lists the host's device-scoped Windows profiles for 24 hours after its end user signed in with the IdP, the same window Fleet gives other hosts' setup experience after enrollment. This includes profiles Fleet hasn't queued yet, which this request queues. User-scoped profiles aren't listed, because they're applied after the end user's first sign-in to Windows. No profiles are listed while the host is still held, after its setup ended, or if it isn't enrolled in Windows MDM. Other Windows hosts list no profiles.
+
 ### Start the setup experience
 
 `POST /api/fleet/orbit/setup_experience/init`
@@ -3145,7 +3178,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 `Status: 200`
 
-Returns `enabled` set to `true` if items (e.g. software) for the setup experience were queued for the host.
+Returns `enabled` set to `true` if items (e.g. software) for the setup experience were queued for the host. For a Windows host held for Windows zero-touch setup, nothing is queued and `enabled` is `false` until its end user signs in with the IdP.
 
 On Windows and Linux hosts, if any queued software has associated policies (policies whose **Install software** automation points at it), this endpoint also clears the host's existing results for those policies and requests a host refetch, so the skip-or-install decisions use policy results reported after enrollment.
 
@@ -3156,6 +3189,76 @@ On Windows and Linux hosts, if any queued software has associated policies (poli
   }
 }
 ```
+
+### Report the account of a Windows MDM enrollment
+
+fleetd reports the account that the host's Windows MDM enrollment is tied to, after it moved the enrollment to another account. Fleet holds user-scoped profiles from an enrollment on SYSTEM (`S-1-5-18`), since Windows would apply them to SYSTEM, not to a person.
+
+Only a Windows host that's enrolled in Fleet's Windows MDM, and owns its hardware UUID's enrollment, can report. Only a host set up with Windows zero-touch can report SYSTEM, and the account of a Microsoft Entra ID enrollment can't change. Requires Windows MDM to be turned on.
+
+`POST /api/fleet/orbit/windows_mdm/enrollment_account`
+
+##### Parameters
+
+| Name           | Type   | In   | Description                                                                 |
+| -------------- | ------ | ---- | --------------------------------------------------------------------------- |
+| orbit_node_key | string | body | The Orbit node key for authentication.                                      |
+| account_sid    | string | body | **Required**. The security identifier (SID) of the account the enrollment is tied to now. |
+
+##### Example
+
+`POST /api/fleet/orbit/windows_mdm/enrollment_account`
+
+##### Request body
+
+```json
+{
+  "orbit_node_key": "FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/",
+  "account_sid": "S-1-5-18"
+}
+```
+
+##### Default response
+
+`Status: 204`
+
+A report that breaks any of the rules above returns `400`.
+
+### Report the result of Windows zero-touch setup
+
+_Available in Fleet Premium._
+
+fleetd reports how Windows zero-touch setup ended on the host. Only a host whose end user signed in with the IdP, and whose setup hasn't ended yet, changes. For any other host the request does nothing, so fleetd can send it again.
+
+`failed` cancels the host's setup steps that are still pending and adds a [`canceled_setup_experience`](https://fleetdm.com/docs/api/global-audit-logs#canceled-setup-experience) activity, unless Fleet already added one because a required software install failed.
+
+`POST /api/fleet/orbit/windows_zero_touch/result`
+
+##### Parameters
+
+| Name           | Type   | In   | Description                                                                                                                                         |
+| -------------- | ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| orbit_node_key | string | body | The Orbit node key for authentication.                                                                                                              |
+| status         | string | body | **Required**. `completed` once the end user signed in to Windows, or `failed` when setup couldn't finish: a required software install failed, or setup ran for more than 3 hours while the fleet requires every software install to succeed. |
+
+##### Example
+
+`POST /api/fleet/orbit/windows_zero_touch/result`
+
+##### Request body
+
+```json
+{
+  "orbit_node_key": "FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/",
+  "status": "completed"
+}
+```
+
+##### Default response
+
+`Status: 204`
+
+Any other `status` returns `400`.
 
 ### Set or update device token
 
@@ -3276,9 +3379,25 @@ An Entra device ID can belong to only one host. If another host already has it, 
     "orbit": "stable",
     "osqueryd": "stable",
     "desktop": "stable"
+  },
+  "windows_zero_touch": {
+    "status": "awaiting_sign_in",
+    "sign_in_url": "https://fleet.example.com/mdm/sso?host_uuid=...&initiator=setup_experience&sign_in_token=...",
+    "allowed_origins": [
+      "https://fleet.example.com",
+      "https://example.okta.com"
+    ]
   }
 }
 ```
+
+`windows_zero_touch` is included only for a Windows host set up with Windows zero-touch (_Available in Fleet Premium_). fleetd asks for it when it enrolls, with `windows_zero_touch` set to `true` in its enroll request. Fleet holds a new host until its end user signs in with the IdP: no configuration profiles, scripts, or software are sent to it, except a lock or unlock script.
+
+- `status`: `awaiting_sign_in` while the host is held, `setting_up` once the end user signed in with the IdP and setup runs, or `completed` or `failed` once setup ended (see [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)). A held host gets `canceled` instead of `awaiting_sign_in`, with no `sign_in_url`, while Windows MDM is off or the license isn't Premium, because nobody can sign in. Fleet keeps holding the host, and `awaiting_sign_in` comes back with the same `sign_in_url` once both are back.
+- `sign_in_url`: Fleet's sign-in page for this host on Fleet's MDM URL, set while the host is held. It carries the host's sign-in token, so it's a secret.
+- `sign_in_error`: why the end user can't sign in yet, set while the host is held: `idp_not_configured` when no IdP is connected for end user authentication, or `idp_unavailable` when Fleet can't download or parse the IdP's metadata, or the metadata has no HTTP-Redirect sign-in endpoint with a host. Not set when Fleet sees nothing wrong.
+- `allowed_origins`: the only origins the sign-in screen may load: Fleet, Fleet's MDM URL if it differs, and the IdP.
+- `end_user`: set once the end user signed in with the IdP. `idp_username` and `full_name` are the IdP account that signed in, which fleetd creates the local Windows account from.
 
 ### Get script execution result by execution ID
 

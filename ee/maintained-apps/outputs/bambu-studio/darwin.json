@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "02.09.02.62",
+      "version": "02.09.02.65",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.bambulab.bambu-studio';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bambulab.bambu-studio' AND version_compare(bundle_short_version, '02.09.02.62') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bambulab.bambu-studio' AND version_compare(bundle_short_version, '02.09.02.65') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.bambulab.bambu-studio' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.62/Bambu_Studio_mac-v02.09.02.62-20261124164959.dmg",
+      "installer_url": "https://github.com/bambulab/BambuStudio/releases/download/v02.09.02.65/Bambu_Studio_v02.09.02.65-20261207204539.dmg",
       "install_script_ref": "c7e671dd",
       "uninstall_script_ref": "f3159f31",
-      "sha256": "bcd8bbec4b95e673badb156de56fe6a9d86987425a7cf7d89807771373a20213",
+      "sha256": "9e7b79a3f78fa1513fc9521db5f8d38b8d96140660b318cdfe978df53e02f1c8",
       "default_categories": [
         "Productivity"
       ]

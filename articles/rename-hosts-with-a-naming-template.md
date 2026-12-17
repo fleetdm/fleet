@@ -72,7 +72,7 @@ Fleet tries up to 3 times. After that, the host lands on **Failed** until you se
 
 ## Set a name template with GitOps
 
-Add `name_template` under `controls` in a fleet's YAML, or in `no_team.yml` or `default.yml` controls to apply it to "Unassigned" hosts:
+Add `name_template` under `controls` in a fleet's YAML, or in `fleets/unassigned.yml` or `default.yml` controls to apply it to "Unassigned" hosts:
 
 ```yaml
 controls:
@@ -90,10 +90,10 @@ Removing the key clears the template. For all controls options, see the [YAML fi
 
 ## Verify
 
-Open a host's **OS settings** to see its host name status:
+Open a host's **Controls** tab to see its host name status:
 
 1. Select **Hosts**, then select a host.
-2. Select **Actions > Show details**, then open the **OS settings** modal.
+2. Select the **Controls** tab.
 3. Find the **Host name** row. Its status moves from **Enforcing** to **Verifying** (the device applied the name) to **Verified** (Fleet confirmed the name from the device).
 
 Controls > OS settings also rolls host name statuses into the **Verified**, **Verifying**, **Pending**, and **Failed** aggregate cards.
@@ -102,7 +102,7 @@ Controls > OS settings also rolls host name statuses into the **Verified**, **Ve
 
 **A host's Host name row shows Failed.** The status is Failed when the resolved name was too long, the host is missing IdP data a variable in the template needs, a custom variable in the template is no longer defined, or Fleet used up its 3 automatic retries because the device kept rejecting the command or kept being renamed off-template. The row's tooltip shows the error. Select **Resend** on the row to try again.
 
-**An iPhone or iPad shows Failed with a supervision error.** Apple only applies MDM name changes to supervised iOS and iPadOS hosts. Supervise the host (for example, by enrolling it through Apple Business Manager), then select **Resend**.
+**An iPhone or iPad shows Failed with a supervision error.** Apple only applies MDM name changes to supervised iOS and iPadOS hosts. Supervise the host (for example, by enrolling it through Apple Business), then select **Resend**.
 
 **A host has no Host name row.** Fleet omits the row for hosts it doesn't enforce: hosts whose fleet (or "Unassigned") has no template, non-MDM hosts, and personally enrolled (BYOD) hosts.
 

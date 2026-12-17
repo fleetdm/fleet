@@ -139,17 +139,17 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 		{
 			testName:     "AllFileVaultScreened",
 			payloadTypes: []string{"com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryRedirect"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FileVault2Screened",
 			payloadTypes: []string{"com.apple.security.firewall", "com.apple.MCX.FileVault2"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FDERecoveryKeyEscrowScreened",
 			payloadTypes: []string{"com.apple.security.FDERecoveryKeyEscrow"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FDERecoveryRedirectScreened",
@@ -164,7 +164,7 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 		{
 			testName:     "FileVaultMixedWithOtherPayloadTypes",
 			payloadTypes: []string{"com.apple.MCX.FileVault2", "com.apple.security.firewall", "com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "NoPayloadContent",
@@ -181,7 +181,7 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 			require.Equal(t, "ValidName", parsed.Name)
 			require.Equal(t, "ValidIdentifier", parsed.Identifier)
 
-			// Test with allowCustomOSUpdatesAndFileVault = false (default behavior)
+			// Fleet Free
 			err = parsed.ValidateUserProvided(false)
 			for _, pt := range c.shouldFail {
 				require.Error(t, err)
@@ -225,11 +225,21 @@ func TestMDMAppleConfigProfileAllowCustomFileVault(t *testing.T) {
 			require.Equal(t, "ValidName", parsed.Name)
 			require.Equal(t, "ValidIdentifier", parsed.Identifier)
 
-			// When allowCustomFileVault = true, these profiles should be allowed
+			// Fleet Premium allows them
 			err = parsed.ValidateUserProvided(true)
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestMDMAppleConfigProfileUnsupportedPayloadTypesError(t *testing.T) {
+	mc := MobileconfigForTest("ValidName", "ValidIdentifier", uuid.NewString(),
+		mcPayloadContentForTest([]string{"com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryRedirect"}))
+	parsed, err := NewMDMAppleConfigProfile(mc, nil)
+	require.NoError(t, err)
+
+	err = parsed.ValidateUserProvided(true)
+	require.EqualError(t, err, "unsupported PayloadType(s): com.apple.security.FDERecoveryRedirect")
 }
 
 func TestMDMAppleRawDeclarationValidateUserProvided(t *testing.T) {

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.32.9",
+      "version": "1.32.10",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.linear';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.linear' AND version_compare(bundle_short_version, '1.32.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.linear' AND version_compare(bundle_short_version, '1.32.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.linear' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.linear.app/Linear-1.32.9-universal.dmg",
+      "installer_url": "https://releases.linear.app/Linear-1.32.10-universal.dmg",
       "install_script_ref": "0cdcd95a",
       "uninstall_script_ref": "21d91916",
-      "sha256": "e68d7a425f298d69112a10f6ad64bea79b917befc0a365799065bd26aea20351",
+      "sha256": "fa72d2d12aed675c5c03119fdba78d38c0db12068a22112c2556ae72f8b1dbb8",
       "default_categories": [
         "Developer tools"
       ]

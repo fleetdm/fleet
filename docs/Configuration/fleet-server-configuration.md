@@ -991,6 +991,8 @@ Minimum time since a certificate was removed from a host before Fleet's hourly c
 
 How long an SSO authentication process can take between initiation and callback. Applies to both users logging into the Fleet web UI and end users during MDM enrollment.
 
+For Windows zero-touch sign-ins, Fleet allows 60 minutes, even if this is set lower. If you set a longer value, Fleet uses it.
+
 > Note: Once logged in, `session_duration` determines how long a user stays logged into Fleet.
 
 - Default value: `15m` (15 minutes)
@@ -4102,6 +4104,8 @@ When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt f
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
 
+When `false`, osquery can also only enroll into a host that fleetd already enrolled, so hosts that run osquery without fleetd, including ChromeOS hosts, can't enroll into a fleet that requires end user authentication.
+
 Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again. A Windows host's Microsoft Entra sign-in counts as end user authentication. Fleet verifies it with the host's one-time enroll secret when [`mdm.windows_one_time_enroll_secrets`](#mdm-windows-one-time-enroll-secrets) is on, and with an end user authentication token when it's off.
 
 - Default value: `true`
@@ -4120,9 +4124,9 @@ Fleet delivers the secret on the fleetd install command and through the Fleet-ma
 
 - Recovery: a host that has to enroll again, for example because its node key was deleted, needs a new one-time enroll secret. To issue one, resend the "Fleetd enroll secret" profile from **Host details > OS settings**. fleetd picks it up at the host's next MDM check-in, without a reinstall or restart (requires fleetd v1.63.0). Hosts with an older fleetd need fleetd reinstalled instead. End users can't resend this profile from the **My device** page.
 - Deleted hosts: a deleted Windows host that has MDM turned on enrolls again on its own. [Learn more](https://fleetdm.com/guides/enroll-hosts#delete-a-host).
-- Shared enroll secrets: Fleet doesn't let a global or fleet-level enroll secret enroll fleetd as a Windows host that has MDM turned on or is registered in Windows Autopilot. This includes a deleted host whose device still has MDM turned on. Refused attempts are recorded as `host_enrollment_rejected` activities.
+- Shared enroll secrets: Fleet doesn't let a global or fleet-level enroll secret enroll fleetd as a Windows host that has MDM turned on or is registered in Windows Autopilot. After you delete, reset, or wipe a host in Fleet, its device can enroll fleetd once with a global or fleet-level enroll secret, for example from a provisioning package. A reset or wipe counts once the device acknowledges it. Refused attempts are recorded as `host_enrollment_rejected` activities.
 - Okta conditional access: Fleet doesn't let a global enroll secret get a [conditional access](https://fleetdm.com/guides/okta-conditional-access-integration) certificate for a Windows host. Certificate profiles copied from Fleet before one-time challenges stop renewing until you copy and redeploy them.
-- Re-imaged devices: Fleet isn't notified when MDM is turned off on a device (re-imaged, disconnected in **Settings > Accounts > Access work or school**, or unenrolled with a script), so Fleet still treats the device as enrolled, even after you delete its host. Such a device can't enroll fleetd with a package. To bring it back, enroll it in MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Fleet then replaces the old enrollment and installs fleetd with a one-time enroll secret. If the device can't enroll in MDM again, delete its host in Fleet. Fleet removes the old enrollment after the `mdm.windows_enrollment_retention` period (30 days by default), and fleetd can then enroll with a package.
+- Re-imaged devices: Fleet isn't notified when MDM is turned off on a device (re-imaged, disconnected in **Settings > Accounts > Access work or school**, or unenrolled with a script), so Fleet still treats the device as enrolled and refuses a package built with a global or fleet-level enroll secret. To bring it back, delete its host in Fleet, then install the package. Or enroll it in MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Fleet then replaces the old enrollment and installs fleetd with a one-time enroll secret.
 - Reserved names: custom configuration profiles can't be named "Fleetd enroll secret". Custom configuration profiles and MDM commands can't use `$FLEET_HOST_SECRET_` variables.
 
 When you turn this setting off, Fleet removes the "Fleetd enroll secret" profiles and stops accepting the one-time enroll secrets it delivered. Secrets that weren't used yet work again if you turn the setting back on. Hosts that enrolled with a one-time enroll secret can't enroll again, for example after losing their node key, until you turn the setting back on or reinstall fleetd with a package built with a global or fleet-level enroll secret.

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "18.5",
+      "version": "18.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.fournova.Tower3';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.fournova.Tower3' AND version_compare(bundle_short_version, '18.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.fournova.Tower3' AND version_compare(bundle_short_version, '18.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.fournova.Tower3' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.git-tower.com/apps/tower3-mac/568-1befb557/Tower-18.5-568.zip",
+      "installer_url": "https://www.git-tower.com/apps/tower3-mac/573-b4b7f6f9/Tower-18.6-573.zip",
       "install_script_ref": "6c6c0355",
       "uninstall_script_ref": "29e6f9a6",
-      "sha256": "950898ff838223c99851c0409382d5632e336df45b6f8f8a4c55275b2094a2c0",
+      "sha256": "569c5760cac0d5436ead425bac6e01c5a9222b459808025b5c193ad7a9426ff8",
       "default_categories": [
         "Developer tools"
       ]

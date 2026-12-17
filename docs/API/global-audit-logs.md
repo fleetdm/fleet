@@ -1146,7 +1146,7 @@ This activity contains the following fields:
 - "reason": Why the attempt was refused. One of:
   - "one_time_secret_spent": the host's one-time enroll secret was already used. Resend the "Fleetd configuration" profile (macOS) or the "Fleetd enroll secret" profile (Windows) to issue a new one.
   - "one_time_secret_identifier_mismatch": a one-time enroll secret was presented with a different serial number or hardware UUID than it was issued for.
-  - "shared_secret_for_mdm_managed_host": a global or fleet-level enroll secret was used for a host that is enrolled in Fleet MDM, assigned to Fleet in Apple Business, or registered in Windows Autopilot. On Windows, this also covers a deleted host whose device checked in with Fleet MDM after it was deleted.
+  - "shared_secret_for_mdm_managed_host": a global or fleet-level enroll secret was used for a host that is enrolled in Fleet MDM, assigned to Fleet in Apple Business, or registered in Windows Autopilot. On Windows, osquery on a deleted host is also refused until orbit enrolls the host again.
   - "uuid_of_another_mdm_host": an enrollment tried to add a host with the hardware UUID of another host that is enrolled in Fleet MDM. "host_id" is that other host.
   - "end_user_authentication_required": the host is in a fleet that requires end user authentication, but the device tried to enroll without completing it. This happens when the device got its automatic enrollment configuration before its fleet required end user authentication, or before it moved to that fleet. Erase and reactivate the device so it goes through end user authentication. Fleet only records this reason when every other enrollment check passed.
 
@@ -2787,7 +2787,7 @@ This activity contains the following fields:
 
 ### canceled_setup_experience
 
-Generated when macOS setup experience is canceled due to software install failure.
+Generated when the setup experience on macOS or Windows is canceled: a required software install failed, Windows Autopilot setup ran for more than 3 hours, or Windows zero-touch setup ran for more than 3 hours while the fleet requires every software install to succeed. "software_title" and "software_title_id" are the software that was still installing, or empty if none was.
 
 This activity contains the following fields:
 - "host_id": ID of the host.

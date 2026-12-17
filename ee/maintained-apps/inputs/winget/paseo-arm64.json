@@ -1,0 +1,14 @@
+{
+  "name": "Paseo (ARM64)",
+  "slug": "paseo-arm64/windows",
+  "package_identifier": "Paseo.Paseo",
+  "unique_identifier": "Paseo",
+  "fuzzy_match_name": true,
+  "open_process_names": ["paseo.exe"],
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/paseo_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/paseo_uninstall.ps1",
+  "installer_arch": "arm64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}
