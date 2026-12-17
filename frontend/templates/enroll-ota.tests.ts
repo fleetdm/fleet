@@ -484,10 +484,13 @@ describe("enroll-ota.html — /enroll, mobile=false", () => {
       });
 
       expect(doc.querySelector(".mobile-enroll-sidebar")).toBeNull();
-      // Centered rather than left in place of the sidebar.
+      const wrapper = doc.querySelector<HTMLElement>(
+        "#main-content .device-instructions-content"
+      )?.parentElement;
+      expect(wrapper).toBeTruthy();
       expect(
-        doc.querySelector(".content-with-sidebar--sidebar-hidden")
-      ).not.toBeNull();
+        dom.window.getComputedStyle(wrapper as HTMLElement).justifyContent
+      ).toBe("center");
       expect(mainContentText()).not.toContain(
         "Trying to enroll your mobile device?"
       );
