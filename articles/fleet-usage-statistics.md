@@ -72,6 +72,8 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "globalActivityWebhookEnabled": true,
   "oktaConditionalAccessConfigured": true,
   "entraConditionalAccessConfigured": true,
+  "entraConditionalAccessIOSIPadOSEnabled": true,
+  "entraConditionalAccessAdditionalChecksRequired": true,
   "googleConditionalAccessConfigured": true,
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
