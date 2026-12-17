@@ -2,6 +2,8 @@
 # HKLM\SOFTWARE\TempAdmin\Grants (SID = expiry in Unix seconds), and schedules a SYSTEM task
 # that removes it. Running it again during a grant resets the timer.
 # The "Windows - Temporary admin removed on time" policy removes grants the task missed.
+# This cleans up on a cooperative host. A temporary admin can delete the task or record, so
+# it doesn't enforce expiry against someone who wants to keep admin rights.
 
 param([int]$AdminMinutes = 20)
 $ErrorActionPreference = 'Stop'
@@ -39,17 +41,18 @@ $demote = "`$ErrorActionPreference = 'Stop'; `$k = '$GrantsKey'; " +
     "if (Renewed) { exit }; Remove-ItemProperty `$k '$sid'; Unregister-ScheduledTask -TaskName 'TempAdmin $sid' -Confirm:`$false"
 $expires = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $AdminMinutes * 60
 try {
-    # Record the grant before adding the user, so the policy never sees an admin without one.
+    # Record the grant and schedule the removal before adding the user, so a failed or
+    # interrupted run never leaves an admin that nothing will remove.
     # New-Item -Force would empty an existing key and drop other users' grants.
     if (-not (Test-Path $GrantsKey)) { New-Item $GrantsKey -Force | Out-Null }
     New-ItemProperty $GrantsKey -Name $sid -Value ([string]$expires) -PropertyType String -Force | Out-Null
-    if (-not $isAdmin) { $admins.Add("WinNT://$sid") }
     # -Force replaces the task on renewal, so it always runs at the latest expiry.
     Register-ScheduledTask -TaskName "TempAdmin $sid" -Force `
         -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($demote)))") `
         -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes($AdminMinutes)) `
         -Principal (New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\SYSTEM' -LogonType ServiceAccount -RunLevel Highest) `
         -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable) | Out-Null
+    if (-not $isAdmin) { $admins.Add("WinNT://$sid") }
 } catch {
     # Expire the grant, so the policy removes whatever this run left behind.
     New-ItemProperty $GrantsKey -Name $sid -Value '0' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
