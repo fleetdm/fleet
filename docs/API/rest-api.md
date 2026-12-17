@@ -3903,6 +3903,7 @@ None.
 - [Update hosts' fleet by filter](#update-hosts-fleet-by-filter)
 - [Turn off host's MDM](#turn-off-hosts-mdm)
 - [Batch-delete hosts](#batch-delete-hosts)
+- [Renew hosts' MDM certificates](#renew-hosts-mdm-certificates)
 - [Update human-device mapping](#update-human-device-mapping)
 - [Delete host's IdP username](#delete-hosts-idp-username)
 - [Update host's Google device ID](#update-hosts-google-device-id)
@@ -5972,6 +5973,62 @@ Request (`filters` is specified and empty, to delete all hosts):
 
 If a host is registered with [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration), Fleet also unmarks it as managed in Google.
 
+
+### Renew hosts' MDM certificates
+
+((Admin)) ((Maintainer))
+
+Renews the MDM identity certificate on the selected macOS, iOS, and iPadOS hosts, before Fleet's automatic renewal (every 180 days).
+
+Fleet only renews hosts it renews automatically: Apple hosts with MDM turned on in Fleet. If `only_allow_apple_business_enrollment` is enabled, hosts that aren't in Apple Business (AB) are skipped. Other hosts are skipped.
+
+Fleet renews about 100 hosts per hour, so renewing many hosts takes time. Offline hosts renew the next time they come online. Hosts that are already waiting to renew aren't added again.
+
+`POST /api/v1/fleet/hosts/renew_mdm_certificate`
+
+#### Parameters
+
+| Name    | Type   | In   | Description |
+| ------- | ------ | ---- | ----------- |
+| ids     | array  | body | A list of the host IDs you'd like to renew. Required if `filters` not specified. Only one of `ids` or `filters` may be included in the request. |
+| filters | object | body | See [filters](#filters-renew-mdm-certificates). Required if `ids` not specified. Only one of `ids` or `filters` may be included in the request. |
+
+##### Filters {#filters-renew-mdm-certificates}
+
+| Name     | Type   | Description |
+| -------- | ------ | ----------- |
+| label_id | number | ID of a label to filter by. |
+| fleet_id | number | _Available in Fleet Premium_. ID of the fleet to filter by. Use `0` to filter by "Unassigned" hosts. |
+
+If both `label_id` and `fleet_id` are specified, only hosts that match both are renewed.
+
+#### Example
+
+`POST /api/v1/fleet/hosts/renew_mdm_certificate`
+
+##### Request body
+
+```json
+{
+  "filters": {
+    "fleet_id": 2,
+    "label_id": 14
+  }
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "queued_count": 120,
+  "skipped_count": 8
+}
+```
+
+> To check whether hosts renewed, use the [List hosts](#list-hosts) endpoint and check each host's `last_mdm_enrolled_at` timestamp.
 
 ### Update human-device mapping
 
