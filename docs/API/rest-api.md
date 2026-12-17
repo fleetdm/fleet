@@ -16298,7 +16298,7 @@ You can add more than one version of the same app to a fleet. Fleet always insta
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
-For iOS and iPadOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Other keys inside `Command` are rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
+For iOS, iPadOS, and tvOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Other keys inside `Command` are rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
 
 The older format, a `<dict>` that holds the managed configuration keys directly (without `Command`), still works but is deprecated. Put those keys under `Command` > `Configuration` instead.
 
@@ -16421,7 +16421,7 @@ All settings are set per version, so updating one version doesn't change any oth
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
-For iOS and iPadOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Other keys inside `Command` are rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
+For iOS, iPadOS, and tvOS apps, `configuration` is a `<dict>` whose only key is `Command`. `Command` supports `ManagementFlags`, `Configuration` (the app's managed configuration), and `Attributes` (e.g. `VPNUUID` for per-app VPN). Other keys inside `Command` are rejected. Learn more about [iOS and iPadOS managed configuration](https://fleetdm.com/learn-more-about/ios-software-managed-configuration).
 
 The older format, a `<dict>` that holds the managed configuration keys directly (without `Command`), still works but is deprecated. Put those keys under `Command` > `Configuration` instead.
 
