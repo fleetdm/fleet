@@ -659,16 +659,9 @@ func deleteSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 		logDeprecatedSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
 			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
 	default:
-		// Without a selector the old route deletes packages or App Store apps, so name both replacements.
-		if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
-			logging.WithLevel(ctx, slog.LevelWarn)
-			logging.WithExtras(ctx,
-				"deprecated_path", "DELETE /software/titles/:software_title_id/available_for_install",
-				"deprecation_warning", `The "DELETE /software/titles/:software_title_id/available_for_install" endpoint is deprecated. `+
-					`Use "DELETE /software/titles/:software_title_id/packages/:package_id" for Fleet-maintained apps, custom packages, and in-house apps, `+
-					`or "DELETE /software/titles/:software_title_id/app_store_apps/:version_id" for App Store apps.`,
-			)
-		}
+		logDeprecatedAmbiguousSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/packages/:package_id",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
 	}
 	err := svc.DeleteSoftwareInstaller(ctx, req.TitleID, req.TeamID, installerID, versionID)
 	if err != nil {
@@ -684,6 +677,17 @@ func logDeprecatedSoftwarePath(ctx context.Context, deprecatedPath, path string)
 		logging.WithExtras(ctx,
 			"deprecated_path", deprecatedPath,
 			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q instead.", deprecatedPath, path),
+		)
+	}
+}
+
+func logDeprecatedAmbiguousSoftwarePath(ctx context.Context, deprecatedPath string, packagePath string, appStoreAppPath string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_path", deprecatedPath,
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q for Fleet-maintained apps, custom packages, and in-house apps, or %q for App Store apps.",
+				deprecatedPath, packagePath, appStoreAppPath),
 		)
 	}
 }
