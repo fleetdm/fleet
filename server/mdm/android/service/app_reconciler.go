@@ -177,10 +177,11 @@ func (r *profileReconciler) prepareHostAppList(
 			}
 		case install.InstallType != installTypeByAppID[app.AdamID]:
 			needsSend = true
-		case install.Status == fleet.AndroidSoftwareInstallStatusRequestFailed:
-			// Add the app with a failed request to the changed apps, so the retry below will set it back to pending
-		case install.Status == fleet.AndroidSoftwareInstallStatusFailed:
-			// Add the failed app to the changed apps, so it will be set back to pending
+		case install.Status == fleet.AndroidSoftwareInstallStatusRequestFailed, install.Status == fleet.AndroidSoftwareInstallStatusFailed:
+			// Add the app with a failed request or a failed install to the changed apps, so it will be set back to pending.
+			// For a setup experience app, also set its setup experience install back to pending in the policy that sends
+			// it, as a skipped app's first send can be this retry.
+			configChangedAppIDs = append(configChangedAppIDs, app.AdamID)
 		default:
 			continue
 		}

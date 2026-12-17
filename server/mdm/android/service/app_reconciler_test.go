@@ -737,6 +737,28 @@ func TestReconcileAndroidApps(t *testing.T) {
 		require.Equal(t, 1, state.recordedRetries)
 	})
 
+	t.Run("a host whose first send of a skipped setup experience app failed gets it preinstalled on the retry", func(t *testing.T) {
+		setupAppInstall := appOneInstall(hostA.ID, fleet.AndroidSoftwareInstallStatusRequestFailed, false, time.Now().Add(-2*time.Hour))
+		setupAppInstall.InstallType = android.AppStatusPreinstalled
+		*state = androidAppReconcileState{
+			hosts: []*fleet.Host{hostA},
+			installs: []*fleet.HostAndroidSoftwareInstall{
+				setupAppInstall,
+				agentInstall(hostA.ID, fleet.AndroidSoftwareInstallStatusRequestFailed, false),
+			},
+			appsInScopeByHostID: map[uint][]fleet.VPPAppTeam{hostA.ID: {appOne}},
+			setupApps:           []*fleet.HostAndroidVPPSoftwareInstall{{HostID: hostA.ID, AdamID: appOne.AdamID, VPPAppTeamID: firstVersionID}},
+		}
+
+		// run the cron, host A should get the app preinstalled and its setup experience install should be set back to
+		// pending, as the failed send never did
+		err := reconcile(0)
+		require.NoError(t, err)
+		require.Equal(t, []androidAppReconcileSentList{{hostUUID: "host-a", packages: []string{"com.example.one", "com.fleetdm.agent"}}}, state.sent)
+		require.Equal(t, android.AppStatusPreinstalled, state.sentInstallTypesByHostUUID["host-a"]["com.example.one"])
+		require.Equal(t, []string{"com.example.one"}, state.pendingApplyConfigAppIDs)
+	})
+
 	t.Run("a host retried twice gets no request until its retry count expires", func(t *testing.T) {
 		*state = androidAppReconcileState{
 			hosts: []*fleet.Host{hostA},
