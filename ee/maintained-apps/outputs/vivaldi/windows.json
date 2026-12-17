@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.3.4191.57",
+      "version": "8.3.4191.59",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Vivaldi' AND publisher = 'Vivaldi Technologies AS.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Vivaldi' AND publisher = 'Vivaldi Technologies AS.' AND version_compare(version, '8.3.4191.57') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Vivaldi' AND publisher = 'Vivaldi Technologies AS.' AND version_compare(version, '8.3.4191.59') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'vivaldi.exe');"
       },
-      "installer_url": "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe",
+      "installer_url": "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.59.x64.exe",
       "install_script_ref": "c9b65623",
       "uninstall_script_ref": "e64aa275",
-      "sha256": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5",
+      "sha256": "f802f00bc8d30ecf16affd01c2efd17079b925b88d1f85621d41b8568ffe14cf",
       "default_categories": [
         "Browsers"
       ]
