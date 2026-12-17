@@ -524,9 +524,12 @@ func TestLogJSONMasksSensitiveValues(t *testing.T) {
 		{
 			name: "osquery results as maybeDebugHost logs them",
 			value: fleet.OsqueryDistributedQueryResults{
-				"fleet_detail_query_orbit_info": {{"version": "1.50.0", "device_auth_token": "device-token-value"}},
+				"fleet_detail_query_orbit_info": {{
+					"version": "1.50.0", "device_auth_token": "device-token-value",
+					"fleet_detail_query_token": "column-value",
+				}},
 			},
-			masked: []string{"device-token-value"},
+			masked: []string{"device-token-value", "column-value"},
 			kept:   []string{"1.50.0"},
 		},
 		{
@@ -546,15 +549,19 @@ func TestLogJSONMasksSensitiveValues(t *testing.T) {
 				"client_credential": "credential-value", "private_key": "private-key-value",
 				"OrbitNodeKey": "camel-node-key-value", "passwd": "passwd-value",
 				"token_request":  map[string]string{"tenant_id": "request-tenant-value", "token": "request-token-value"},
-				"token_values":   []any{"list-item-value", 246810},
+				"token_values":   []any{"list-item-value", 246810, true, nil, "", []any{"nested-item-value"}},
 				"token_requests": []map[string]string{{"tenant_id": "list-tenant-value"}},
+				"tpm_pin_set":    []string{"exception-item-value"}, "fleet_label_query_pin": []string{"label-item-value"},
 			},
 			masked: []string{
 				"device-token-value", "id-token-value", "987654", "plural-value", "credentials-user-value",
 				"credential-value", "private-key-value", "camel-node-key-value", "passwd-value", "request-token-value",
-				"list-item-value", "246810",
+				"list-item-value", "246810", "nested-item-value",
 			},
-			kept: []string{"1.2.3", "18446744073709551615", "request-tenant-value", "list-tenant-value"},
+			kept: []string{
+				"1.2.3", "18446744073709551615", "request-tenant-value", "list-tenant-value", "exception-item-value",
+				"label-item-value", `"token_values":["********","********",true,null,"",["********"]]`,
+			},
 		},
 		{
 			name: "my device software icon URL",

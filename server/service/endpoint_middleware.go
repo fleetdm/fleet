@@ -70,7 +70,8 @@ var debugLogSensitiveKeys = map[string]struct{}{
 
 // debugLogWordExceptions hold no secret despite a sensitive word. Query names
 // are keys too, and their values (SQL, status, error text) are what a debug
-// log is for; their result rows are still walked.
+// log is for; their result rows are still walked. Query names are never inside
+// a list, so there (an osquery result row) the prefixes exempt nothing.
 var (
 	debugLogWordExceptionKeys     = map[string]struct{}{"tpm_pin_set": {}}
 	debugLogWordExceptionPrefixes = []string{
@@ -96,18 +97,18 @@ func marshalForDebugLog(ctx context.Context, v any) ([]byte, error) {
 	if err := dec.Decode(&decoded); err != nil {
 		return nil, err
 	}
-	return json.Marshal(maskForDebugLog(ctx, decoded))
+	return json.Marshal(maskForDebugLog(ctx, decoded, false))
 }
 
-func maskForDebugLog(ctx context.Context, v any) any {
+func maskForDebugLog(ctx context.Context, v any, inList bool) any {
 	switch v := v.(type) {
 	case map[string]any:
 		for k, val := range v {
-			v[k] = maskDebugLogEntry(ctx, k, val)
+			v[k] = maskDebugLogValue(ctx, classifyDebugLogKey(k, inList), val, inList)
 		}
 	case []any:
 		for i, val := range v {
-			v[i] = maskForDebugLog(ctx, val)
+			v[i] = maskForDebugLog(ctx, val, true)
 		}
 	case string:
 		v = debugLogDevicePath.ReplaceAllString(v, "${1}"+fleet.MaskedPassword)
@@ -118,69 +119,74 @@ func maskForDebugLog(ctx context.Context, v any) any {
 	return v
 }
 
-// maskDebugLogEntry masks the value under key. A list's items are judged under
-// the list's key, so the strings in "token_values" are masked like a string
-// under "token_value".
-func maskDebugLogEntry(ctx context.Context, key string, val any) any {
-	if debugLogValueIsSensitive(key, val) {
-		return fleet.MaskedPassword
-	}
-	if list, ok := val.([]any); ok {
-		for i, item := range list {
-			list[i] = maskDebugLogEntry(ctx, key, item)
-		}
-		return list
-	}
-	return maskForDebugLog(ctx, val)
+// debugLogKey says which values under a key are masked. It's worked out once
+// per key, not once per list item.
+type debugLogKey struct {
+	scalar    bool // a string or number
+	container bool // an object or list, masked whole
 }
 
-// debugLogValueIsSensitive keeps empty values visible, so the log still shows
-// whether the host sent one, and booleans, which are flags.
-func debugLogValueIsSensitive(key string, val any) bool {
-	switch val := val.(type) {
-	case nil, bool:
-		return false
-	case string:
-		if val == "" {
-			return false
-		}
-	case map[string]any:
-		if len(val) == 0 {
-			return false
-		}
-	case []any:
-		if len(val) == 0 {
-			return false
-		}
-	}
+func classifyDebugLogKey(key string, inList bool) debugLogKey {
 	words := debugLogKeyWords(key)
 	snake := strings.Join(words, "_")
 	if _, ok := debugLogSensitiveKeys[snake]; ok {
-		return true
+		return debugLogKey{scalar: true, container: true}
 	}
 	if _, ok := debugLogWordExceptionKeys[snake]; ok {
-		return false
+		return debugLogKey{}
 	}
-	for _, prefix := range debugLogWordExceptionPrefixes {
-		if strings.HasPrefix(strings.ToLower(key), prefix) {
-			return false
+	if !inList {
+		lower := strings.ToLower(key)
+		for _, prefix := range debugLogWordExceptionPrefixes {
+			if strings.HasPrefix(lower, prefix) {
+				return debugLogKey{}
+			}
 		}
 	}
-	switch val.(type) {
-	case map[string]any, []any:
-		// An object or list is masked whole only when its name ends in one of
-		// the words ("credentials"); others, like entra_device_token_request,
-		// are walked.
-		if len(words) > 0 {
-			words = words[len(words)-1:]
-		}
-	}
+	var k debugLogKey
 	for _, word := range words {
 		if _, ok := debugLogSensitiveWords[word]; ok {
-			return true
+			k.scalar = true
 		}
 	}
-	return false
+	// An object or list is masked whole only when its name ends in one of the
+	// words ("credentials"); others, like entra_device_token_request, are walked.
+	if len(words) > 0 {
+		_, k.container = debugLogSensitiveWords[words[len(words)-1]]
+	}
+	return k
+}
+
+// maskDebugLogValue keeps empty values visible, so the log still shows whether
+// the host sent one, and booleans, which are flags. A list's items are judged
+// under the list's key, so the strings in "token_values" are masked like a
+// string under "token_value".
+func maskDebugLogValue(ctx context.Context, key debugLogKey, val any, inList bool) any {
+	switch val := val.(type) {
+	case nil, bool:
+		return val
+	case string:
+		if val != "" && key.scalar {
+			return fleet.MaskedPassword
+		}
+	case json.Number:
+		if key.scalar {
+			return fleet.MaskedPassword
+		}
+	case map[string]any:
+		if len(val) > 0 && key.container {
+			return fleet.MaskedPassword
+		}
+	case []any:
+		if len(val) > 0 && key.container {
+			return fleet.MaskedPassword
+		}
+		for i, item := range val {
+			val[i] = maskDebugLogValue(ctx, key, item, true)
+		}
+		return val
+	}
+	return maskForDebugLog(ctx, val, inList)
 }
 
 // debugLogKeyWords splits a JSON key into lowercase words at non-alphanumeric
