@@ -14,7 +14,7 @@
 
 Fleet tells you which computers pass each policy right now. That's what you need to fix things today. It's not what an auditor asks for. Auditors ask what your disk encryption coverage looked like on a specific date last quarter, and "it's fine now" isn't an answer.
 
-The Policies dashboard keeps the history Fleet doesn't.
+Fleet already collects every policy result from every computer. The Policies dashboard saves a copy each day, so the history is there when someone asks.
 
 ## Today's answer isn't the audit answer
 
@@ -58,7 +58,9 @@ Policy history is useful for more than audits. Fletcher Previn, CIO at Cisco, de
 CIO, Cisco
 </div>
 
-Dustin Davis of Pinterest put the pressure plainly: "The best practices are becoming kind of bare minimum, not just best practice." When the bar keeps rising, a record of where you stood each day is how you show you've kept up.
+Dustin Davis, senior manager of IT platform engineering at Pinterest, put the pressure plainly: "The best practices are becoming kind of bare minimum, not just best practice." When the bar keeps rising, a record of where you stood each day is how you show you've kept up.
+
+The dashboard is the record. When you need today's answer, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which computers are failing the disk encryption policy?", or open the policy in Fleet.
 
 ## Compliance has a history now
 
@@ -66,7 +68,7 @@ A pass rate is a snapshot. A pass rate on any day you pick is evidence. The seco
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Policies and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Policies and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about policies and patching across macOS, Windows, and Linux.
 
 *This is day 9 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: how to check the data behind every dashboard.*
