@@ -46,9 +46,9 @@ type profilesBatchResult struct {
 	ran       bool
 }
 
-// serveProfilesBatchPreAuth serves one request through mw; next blocks on release when it is non-nil.
+// serveProfilesBatchPreAuth serves one request through mw.
 func serveProfilesBatchPreAuth(t *testing.T, mw func(http.Handler) http.Handler, route uploadPreAuthRoute, bearer string,
-	header http.Header, release <-chan struct{},
+	header http.Header,
 ) profilesBatchResult {
 	t.Helper()
 	body := &uploadPreAuthBody{Reader: strings.NewReader(strings.Repeat("x", 8192))}
@@ -60,9 +60,6 @@ func serveProfilesBatchPreAuth(t *testing.T, mw func(http.Handler) http.Handler,
 			if _, err := r.Body.Read(buf); err != nil {
 				break
 			}
-		}
-		if release != nil {
-			<-release
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -81,8 +78,8 @@ func serveProfilesBatchPreAuth(t *testing.T, mw func(http.Handler) http.Handler,
 	return res
 }
 
-func newProfilesBatchPreAuth(svc fleet.Service, slots int, slotWait time.Duration) func(http.Handler) http.Handler {
-	return profilesBatchPreAuth(svc, slog.New(slog.DiscardHandler), make(chan struct{}, slots), slotWait)
+func newProfilesBatchPreAuth(svc fleet.Service) func(http.Handler) http.Handler {
+	return profilesBatchPreAuth(svc, slog.New(slog.DiscardHandler))
 }
 
 func TestProfilesBatchPreAuthRoles(t *testing.T) {
@@ -116,10 +113,10 @@ func TestProfilesBatchPreAuthRoles(t *testing.T) {
 				u.ID = uint(i + 1)
 				users[tc.name] = &u
 			}
-			mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, users), 1, time.Second)
+			mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, users))
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
-					res := serveProfilesBatchPreAuth(t, mw, route, tc.name, nil, nil)
+					res := serveProfilesBatchPreAuth(t, mw, route, tc.name, nil)
 					assert.Equal(t, tc.status, res.w.Code)
 					allowed := tc.status == http.StatusNoContent
 					assert.Equal(t, allowed, res.ran)
@@ -148,13 +145,13 @@ func TestProfilesBatchPreAuthRoles(t *testing.T) {
 }
 
 func TestProfilesBatchPreAuthUnauthenticated(t *testing.T) {
-	mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, nil), 1, time.Second)
+	mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, nil))
 	for _, route := range profilesBatchPreAuthRoutes {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
 			for name, bearer := range map[string]string{"no token": "", "unknown token": "nope"} {
 				t.Run(name, func(t *testing.T) {
 					// The report's payload is gzipped; it must be rejected before the gzip reader is set up too.
-					res := serveProfilesBatchPreAuth(t, mw, route, bearer, http.Header{"Content-Encoding": {"gzip"}}, nil)
+					res := serveProfilesBatchPreAuth(t, mw, route, bearer, http.Header{"Content-Encoding": {"gzip"}})
 					assert.Equal(t, http.StatusUnauthorized, res.w.Code)
 					assert.False(t, res.ran)
 					assert.Zero(t, res.bytesRead)
@@ -163,67 +160,6 @@ func TestProfilesBatchPreAuthUnauthenticated(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestProfilesBatchPreAuthConcurrencyCap(t *testing.T) {
-	users := map[string]*fleet.User{"gitops": {ID: 1, GlobalRole: new(fleet.RoleGitOps)}}
-	svc := newUploadPreAuthTestService(t, users)
-	route := profilesBatchPreAuthRoutes[0]
-
-	t.Run("rejects with 429 once the wait runs out, without reading the body", func(t *testing.T) {
-		slots := make(chan struct{}, 1)
-		mw := profilesBatchPreAuth(svc, slog.New(slog.DiscardHandler), slots, 50*time.Millisecond)
-		release := make(chan struct{})
-		first := make(chan profilesBatchResult)
-		go func() { first <- serveProfilesBatchPreAuth(t, mw, route, "gitops", nil, release) }()
-		require.Eventually(t, func() bool { return len(slots) == 1 }, 5*time.Second, 10*time.Millisecond)
-
-		res := serveProfilesBatchPreAuth(t, mw, route, "gitops", nil, nil)
-		assert.Equal(t, http.StatusTooManyRequests, res.w.Code)
-		assert.Equal(t, "30", res.w.Header().Get("Retry-After"))
-		assert.False(t, res.ran)
-		assert.Zero(t, res.bytesRead)
-		assert.Empty(t, res.w.readDeadlines)
-		assert.Contains(t, res.w.Body.String(), "Too many configuration profile batch requests")
-
-		close(release)
-		assert.Equal(t, http.StatusNoContent, (<-first).w.Code)
-
-		// The slot is released once the first request finishes.
-		res = serveProfilesBatchPreAuth(t, mw, route, "gitops", nil, nil)
-		assert.Equal(t, http.StatusNoContent, res.w.Code)
-	})
-
-	t.Run("a waiting request proceeds when a slot frees", func(t *testing.T) {
-		slots := make(chan struct{}, 1)
-		mw := profilesBatchPreAuth(svc, slog.New(slog.DiscardHandler), slots, 5*time.Second)
-		release := make(chan struct{})
-		first := make(chan profilesBatchResult)
-		go func() { first <- serveProfilesBatchPreAuth(t, mw, route, "gitops", nil, release) }()
-		require.Eventually(t, func() bool { return len(slots) == 1 }, 5*time.Second, 10*time.Millisecond)
-		second := make(chan profilesBatchResult)
-		go func() { second <- serveProfilesBatchPreAuth(t, mw, route, "gitops", nil, nil) }()
-		select {
-		case <-second:
-			t.Fatal("second request ran while the first held the only slot")
-		case <-time.After(200 * time.Millisecond):
-		}
-		close(release)
-		assert.Equal(t, http.StatusNoContent, (<-first).w.Code)
-		res := <-second
-		assert.Equal(t, http.StatusNoContent, res.w.Code)
-		assert.Equal(t, 8192, res.bytesRead)
-	})
-
-	t.Run("rejected requests don't take a slot", func(t *testing.T) {
-		users := map[string]*fleet.User{"gitops": {ID: 1, GlobalRole: new(fleet.RoleGitOps)}, "observer": {ID: 2, GlobalRole: new(fleet.RoleObserver)}}
-		mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, users), 1, 10*time.Millisecond)
-		for range 3 {
-			assert.Equal(t, http.StatusForbidden, serveProfilesBatchPreAuth(t, mw, route, "observer", nil, nil).w.Code)
-			assert.Equal(t, http.StatusUnauthorized, serveProfilesBatchPreAuth(t, mw, route, "", nil, nil).w.Code)
-		}
-		assert.Equal(t, http.StatusNoContent, serveProfilesBatchPreAuth(t, mw, route, "gitops", nil, nil).w.Code)
-	})
 }
 
 func TestProfilesBatchPreAuthMatchesAuthz(t *testing.T) {
@@ -245,7 +181,7 @@ func TestProfilesBatchPreAuthMatchesAuthz(t *testing.T) {
 		i++
 		users[name] = &u
 	}
-	mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, users), 1, time.Second)
+	mw := newProfilesBatchPreAuth(newUploadPreAuthTestService(t, users))
 	authorizer := authz.Must()
 	for name, user := range users {
 		t.Run(name, func(t *testing.T) {
@@ -257,7 +193,7 @@ func TestProfilesBatchPreAuthMatchesAuthz(t *testing.T) {
 				}
 			}
 			for _, route := range profilesBatchPreAuthRoutes {
-				assert.Equal(t, want, serveProfilesBatchPreAuth(t, mw, route, name, nil, nil).ran, route.path)
+				assert.Equal(t, want, serveProfilesBatchPreAuth(t, mw, route, name, nil).ran, route.path)
 			}
 		})
 	}

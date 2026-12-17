@@ -338,7 +338,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 ) {
 	// user-authenticated endpoints
 	ue := newUserAuthenticatedEndpointer(svc, opts, r, apiVersions...)
-	profilesBatchMW := profilesBatchPreAuth(svc, logger, make(chan struct{}, profilesBatchMaxConcurrent), profilesBatchSlotWait)
+	profilesBatchMW := profilesBatchPreAuth(svc, logger)
 
 	ue.POST("/api/_version_/fleet/trigger", triggerEndpoint, triggerRequest{})
 
@@ -1657,27 +1657,12 @@ func preAuthWriteRoleOnAnyFleet(ctx context.Context, r *http.Request, svc fleet.
 	return nil
 }
 
-const (
-	// GitOps sends profile batches one at a time, so a few slots leave room for concurrent pipelines.
-	profilesBatchMaxConcurrent = 4
-	profilesBatchSlotWait      = time.Minute
-	// Large batches take a while to read and to apply across many hosts.
-	profilesBatchDeadline = 5 * time.Minute
-)
+// Large batches take a while to read and to apply across many hosts.
+const profilesBatchDeadline = 5 * time.Minute
 
-type profilesBatchBusyError struct{}
-
-func (profilesBatchBusyError) Error() string {
-	return "Too many configuration profile batch requests are in progress. Try again later."
-}
-func (profilesBatchBusyError) StatusCode() int     { return http.StatusTooManyRequests }
-func (profilesBatchBusyError) RetryAfter() int     { return 30 }
-func (profilesBatchBusyError) IsClientError() bool { return true }
-
-// profilesBatchPreAuth rejects profile batches without a profile write role before the body is read. A decoded batch
-// can take many times its body size in memory, so it also bounds how many run at once on this server via slots; a
-// request waits up to slotWait for one. Read and write deadlines are extended only once a request holds a slot.
-func profilesBatchPreAuth(svc fleet.Service, logger *slog.Logger, slots chan struct{}, slotWait time.Duration) func(http.Handler) http.Handler {
+// profilesBatchPreAuth rejects profile batches without a profile write role before the body is read, and extends the
+// read and write deadlines only after that check.
+func profilesBatchPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -1687,19 +1672,6 @@ func profilesBatchPreAuth(svc fleet.Service, logger *slog.Logger, slots chan str
 				encodeError(ctx, err, w)
 				return
 			}
-
-			timer := time.NewTimer(slotWait)
-			defer timer.Stop()
-			select {
-			case slots <- struct{}{}:
-			case <-timer.C:
-				logger.WarnContext(ctx, "profile batch rejected: too many in progress", "path", r.URL.Path, "remote_addr", r.RemoteAddr)
-				encodeError(ctx, profilesBatchBusyError{}, w)
-				return
-			case <-ctx.Done():
-				return
-			}
-			defer func() { <-slots }()
 
 			rc := http.NewResponseController(w)
 			deadline := time.Now().Add(profilesBatchDeadline)
