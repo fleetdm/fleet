@@ -103,11 +103,7 @@ func maskForDebugLog(ctx context.Context, v any) any {
 	switch v := v.(type) {
 	case map[string]any:
 		for k, val := range v {
-			if debugLogValueIsSensitive(k, val) {
-				v[k] = fleet.MaskedPassword
-			} else {
-				v[k] = maskForDebugLog(ctx, val)
-			}
+			v[k] = maskDebugLogEntry(ctx, k, val)
 		}
 	case []any:
 		for i, val := range v {
@@ -120,6 +116,22 @@ func maskForDebugLog(ctx context.Context, v any) any {
 		return string(redact.ScrubJSON(ctx, []byte(v)))
 	}
 	return v
+}
+
+// maskDebugLogEntry masks the value under key. A list's items are judged under
+// the list's key, so the strings in "token_values" are masked like a string
+// under "token_value".
+func maskDebugLogEntry(ctx context.Context, key string, val any) any {
+	if debugLogValueIsSensitive(key, val) {
+		return fleet.MaskedPassword
+	}
+	if list, ok := val.([]any); ok {
+		for i, item := range list {
+			list[i] = maskDebugLogEntry(ctx, key, item)
+		}
+		return list
+	}
+	return maskForDebugLog(ctx, val)
 }
 
 // debugLogValueIsSensitive keeps empty values visible, so the log still shows

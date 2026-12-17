@@ -545,13 +545,16 @@ func TestLogJSONMasksSensitiveValues(t *testing.T) {
 				"credentials":       map[string]string{"username": "credentials-user-value"},
 				"client_credential": "credential-value", "private_key": "private-key-value",
 				"OrbitNodeKey": "camel-node-key-value", "passwd": "passwd-value",
-				"token_request": map[string]string{"tenant_id": "request-tenant-value", "token": "request-token-value"},
+				"token_request":  map[string]string{"tenant_id": "request-tenant-value", "token": "request-token-value"},
+				"token_values":   []any{"list-item-value", 246810},
+				"token_requests": []map[string]string{{"tenant_id": "list-tenant-value"}},
 			},
 			masked: []string{
 				"device-token-value", "id-token-value", "987654", "plural-value", "credentials-user-value",
 				"credential-value", "private-key-value", "camel-node-key-value", "passwd-value", "request-token-value",
+				"list-item-value", "246810",
 			},
-			kept: []string{"1.2.3", "18446744073709551615", "request-tenant-value"},
+			kept: []string{"1.2.3", "18446744073709551615", "request-tenant-value", "list-tenant-value"},
 		},
 		{
 			name: "my device software icon URL",
