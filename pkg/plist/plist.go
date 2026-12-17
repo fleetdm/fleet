@@ -102,8 +102,13 @@ func checkBinary(data []byte, l Limits) (int, uint64, error) {
 		w.numObjects > (end-w.tableOff)/w.offSize || root >= w.numObjects {
 		return 0, 0, errMalformed
 	}
+	// The decoder builds a table entry for every object, reachable or not, so
+	// the object count is charged as nodes too.
+	if l.MaxNodes < 0 || w.numObjects > uint64(l.MaxNodes) {
+		return l.MaxNodes + 1, 0, fmt.Errorf("plist: more than %d nodes", l.MaxNodes)
+	}
 	err := w.visit(root, 0)
-	return w.nodes, w.bytes, err
+	return max(w.nodes, int(w.numObjects)), w.bytes, err //nolint:gosec // dismiss G115, numObjects <= MaxNodes
 }
 
 // visit walks the object at idx, where depth is the number of enclosing
@@ -125,6 +130,10 @@ func (w *walker) visit(idx uint64, depth int) error {
 	marker := w.data[off]
 	pos := off + 1
 	switch marker >> 4 {
+	case 0x2: // real: the decoder accepts only 4 and 8 bytes, after allocating the declared size
+		if marker != 0x22 && marker != 0x23 {
+			return errMalformed
+		}
 	case 0x4, 0x5, 0x6: // data, ASCII string, UTF-16 string
 		n, _, err := w.readCount(marker, pos)
 		if err != nil {

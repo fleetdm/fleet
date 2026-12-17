@@ -155,6 +155,8 @@ func TestUnmarshalSharedReferenceLimits(t *testing.T) {
 
 func TestUnmarshalMalformedBinary(t *testing.T) {
 	t.Parallel()
+	// Rejected before the decoder allocates the declared 32 KiB.
+	require.ErrorIs(t, Unmarshal(bplist(append([]byte{0x2f}, make([]byte, 1<<15)...)), new(any), enroll), errMalformed)
 	good := bplist(bstr("a"), barr(0))
 	var v any
 	require.NoError(t, Unmarshal(good, &v, enroll))
@@ -200,4 +202,29 @@ func TestUnmarshalPrefixedBinary(t *testing.T) {
 	var v any
 	require.Error(t, b.Unmarshal(data, &v))
 	require.Equal(t, enroll.MaxBytes-uint64(len(data)), b.MaxBytes)
+}
+
+// The decoder builds a table entry for every object, even unreferenced ones.
+func TestUnmarshalUnreferencedObjects(t *testing.T) { //nolint:paralleltest // measures process-wide allocations
+	objs := make([][]byte, 1_000_000)
+	for i := range objs {
+		objs[i] = []byte{0x09}
+	}
+	data := bplist(objs...) // root is the last object, a bool
+
+	var m0, m1 runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&m0)
+	b := Budget{DefaultLimits}
+	var v any
+	err := b.Unmarshal(data, &v)
+	runtime.ReadMemStats(&m1)
+	require.ErrorContains(t, err, "more than 262144 nodes")
+	require.True(t, b.Spent())
+	require.Less(t, m1.TotalAlloc-m0.TotalAlloc, uint64(units.MiB))
+
+	// Every object counts, even within the limit.
+	b = Budget{DefaultLimits}
+	require.NoError(t, b.Unmarshal(bplist(objs[:1000]...), &v))
+	require.Equal(t, DefaultLimits.MaxNodes-1000, b.MaxNodes)
 }
