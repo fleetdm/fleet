@@ -1025,6 +1025,7 @@ This activity contains the following field:
 ## Hosts
 
 - [transferred_hosts](#transferred-hosts)
+- [renewed_mdm_certificates](#renewed-mdm-certificates)
 - [deleted_host](#deleted-host)
 - [fleet_enrolled](#fleet-enrolled)
 - [host_enrollment_rejected](#host-enrollment-rejected)
@@ -1080,6 +1081,33 @@ This activity contains the following fields:
   "fleet_name": "Workstations",
   "host_ids": [1, 2, 3],
   "host_display_names": ["alice-macbook-air", "bob-macbook-pro", "linux-server"]
+}
+```
+
+### renewed_mdm_certificates
+
+Generated when a user renews the MDM identity certificate on one or more hosts.
+
+This activity contains the following fields:
+- "host_count": Number of hosts queued for renewal.
+- "host_id": ID of the host, if one host was renewed. `null` if more than one host was renewed.
+- "host_display_name": Display name of the host, if one host was renewed. `null` if more than one host was renewed.
+- "fleet_id": ID of the fleet used to select hosts. `null` if no fleet was used.
+- "fleet_name": Name of the fleet used to select hosts. `null` if no fleet was used.
+- "label_id": ID of the label used to select hosts. `null` if no label was used.
+- "label_name": Name of the label used to select hosts. `null` if no label was used.
+
+#### Example
+
+```json
+{
+  "host_count": 120,
+  "host_id": null,
+  "host_display_name": null,
+  "fleet_id": 2,
+  "fleet_name": "Workstations",
+  "label_id": 14,
+  "label_name": "Engineering Macs"
 }
 ```
 
