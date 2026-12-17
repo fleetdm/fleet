@@ -266,13 +266,17 @@ if [ -d "$APPDIR/MindManager.app" ] && ! mv "$APPDIR/MindManager.app" "$TMPDIR/M
 fi
 if ! mv "$APPDIR/.MindManager.app.fleet-new/MindManager.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.MindManager.app.fleet-new"
-	restored=0
+	previous_in_place=0
 	if [ -e "$APPDIR/MindManager.app" ]; then
 		echo "MindManager.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+		# reopen it below if it's still the version that was quit
+		if [[ -n "$OLD_BUNDLE_ID" && "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APPDIR/MindManager.app/Contents/Info.plist" 2>/dev/null)" == "$OLD_BUNDLE_ID" ]]; then
+			previous_in_place=1
+		fi
 	elif [ -d "$TMPDIR/MindManager.app.bkp" ] && mv "$TMPDIR/MindManager.app.bkp" "$APPDIR/MindManager.app"; then
-		restored=1
+		previous_in_place=1
 	fi
-	reopen_quit_apps "$restored"
+	reopen_quit_apps "$previous_in_place"
 	exit 1
 fi
 rmdir "$APPDIR/.MindManager.app.fleet-new"
