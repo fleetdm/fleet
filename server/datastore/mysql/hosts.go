@@ -1835,12 +1835,14 @@ func filterHostsByPolicy(sql string, opt fleet.HostListOptions, params []interfa
 	return sql, params
 }
 
-// hostMDMSeenTimeJoin joins on nano enrollment (for the type filter; consistent reads take no
-// locks) and its seen time so that the effective last-seen time can fall back to the Apple MDM
-// protocol's seen time for hosts that never check in via osquery (ios/ipados).
-// It uses a dedicated alias (nes) to avoid colliding with the connected-to-Fleet join (ne)
-const hostMDMSeenTimeJoin = `
-	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')
+// hostMDMEnrollmentJoin uses a dedicated alias (nes) to avoid colliding with
+// the connected-to-Fleet join (ne).
+const hostMDMEnrollmentJoin = `
+	LEFT JOIN nano_enrollments nes ON nes.id = h.uuid AND nes.type IN ('Device', 'User Enrollment (Device)')`
+
+// hostMDMSeenTimeJoin provides the Apple MDM last-seen time for hosts that
+// never check in via osquery (iOS and iPadOS).
+const hostMDMSeenTimeJoin = hostMDMEnrollmentJoin + `
 	LEFT JOIN nano_seen_times nst ON nst.id = nes.id`
 
 // hostMobileMDMSeenTimeJoin is the mobile online/offline join. Filters to
@@ -4300,7 +4302,7 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 				if err := cleanupLabelMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete label membership")
 				}
-				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
+				if err := cleanupConditionalAccessOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete conditional access")
 				}
 				if err := cleanupPatchNotificationsOnTeamChange(ctx, tx, hostIDsBatch, teamID); err != nil {
