@@ -25,17 +25,26 @@ Enforce settings like passcode policies, account configurations, and more.
 
 The following configurations are not supported:
 
-- com.apple.configuration.management.status-subscriptions
 - com.apple.configuration.watch.enrollment
+- com.apple.configuration.account.google
+- com.apple.management.server-capabilities
+- com.apple.configuration.management.status-subscriptions
 - com.apple.configuration.package
 
-> `com.apple.configuration.app.managed` is supported. For App Store apps, install the app with Fleet first so the host has a license. For in-house apps (.ipa), host the app and its manifest yourself and set `ManifestURL` in the declaration.
+To allow them, set [`mdm.allow_all_declarations`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-all-declarations) to `true`. This turns off all of Fleet's declaration checks.
+
+> `com.apple.configuration.app.managed` is supported:
+> - **App Store apps:** Install the app with Fleet first so the host has a license.
+> - **In-house iOS/iPadOS apps (.ipa):** Host the app and its manifest yourself and set `ManifestURL` in the declaration.
+> - **In-house macOS apps (macOS 26+):** Set `AppComposedIdentifier` to `bundle-id (TEAMID)`. The Mac manages the app however it was installed, as long as the code signature matches. See Apple's [app.managed schema](https://github.com/apple/device-management/blob/release/declarative/declarations/configurations/app.managed.yaml).
 
 #### Activations (`com.apple.activation.simple`)
 
-For advanced setups, you can provide a custom activation instead of having Fleet automatically create the activation when you upload a configuration profile.
+For advanced setups, you can provide a custom activation instead of having Fleet automatically create the activation when you upload a configuration profile. Custom activations are blocked by default. To allow them, set [`mdm.allow_custom_activations`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-custom-activations) to `true`.
 
-The activation must include `Type`, `Identifier`, and `Payload` key. `Payload` must have a `StandardConfiguration` containing a reference to a **single** configuration profile that already exists in Fleet. Adding a `Predicate` is allowed, however, best practices is to use labels for scoping.
+The activation must include `Type`, `Identifier`, and `Payload` keys. `Payload` must have a `StandardConfigurations` containing a reference to a **single** configuration profile that already exists in Fleet.
+
+> Adding a `Predicate` is allowed, but an invalid `Predicate` can leave hosts unable to respond to MDM, with no remote fix. Best practice is to use labels for scoping instead.
 
 Example:
 
@@ -55,7 +64,9 @@ Example:
 
 Deploy credentials, certificates, and other assets referenced by configurations.
 
-Each asset must include a `Type`, `Identifier`, and `Payload` key. 
+Each asset must include `Type`, `Identifier`, and `Payload` keys.
+
+> Fleet doesn't host asset files. Host the file at `DataURL` yourself, somewhere your hosts can reach.
 
 Example:
 
@@ -65,14 +76,14 @@ Example:
   "Identifier": "com.example.sudo-config-asset",
   "Payload": {
     "Reference": {
-      "DataURL": "https://mdm.yourcompany.com/assets/sudo-config.zip",
+      "DataURL": "https://files.example.com/assets/sudo-config.zip",
       "ContentType": "application/zip"
     }
   }
 }
 ```
 
-To upload an asset declaration, use the same workflow (UI, API, or GitOps) as configuration profiles. 
+To upload an asset declaration, use the same workflow (UI, API, or GitOps) as configuration profiles.
 
 For more complex workflows, such as deploying an in-house app package (`.ipa`), the recommended approach is to host the manifest and package on your own infrastructure and upload the corresponding asset declaration to Fleet. Asset files are raw JSON following Apple's [DDM schema](https://developer.apple.com/documentation/devicemanagement).
 
