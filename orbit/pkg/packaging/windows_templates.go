@@ -681,6 +681,8 @@ function Force-Remove-Orbit {
       foreach ($name in $resetFiles) {
         Remove-Item -LiteralPath ("C:\Recovery\AutoApply\" + $name) -Force -ErrorAction "SilentlyContinue"
       }
+    } else {
+      Write-Host "Kept fleetd's reset files: if C:\Recovery\AutoApply\unattend.xml is fleetd's, remove it, or a reset installs fleetd again"
     }
 
     #Remove Service
