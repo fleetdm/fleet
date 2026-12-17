@@ -1284,12 +1284,19 @@ func registerMDMServiceDiscovery(
 
 		ctx := r.Context()
 		serviceDiscoveryLogger.InfoContext(ctx, "serving MDM service discovery response", "url", mdmEnrollmentURL)
+		type server struct {
+			Version string `json:"Version"`
+			BaseURL string `json:"BaseURL"`
+		}
+		resp := struct {
+			Servers []server `json:"Servers"`
+		}{Servers: []server{{Version: "mdm-byod", BaseURL: mdmEnrollmentURL}}}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, err = fmt.Fprintf(w, `{"Servers":[{"Version": "mdm-byod", "BaseURL": "%s"}]}`, mdmEnrollmentURL)
-		if err != nil {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(resp); err != nil {
 			serviceDiscoveryLogger.ErrorContext(ctx, "error writing service discovery response", "err", err)
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
 	})
 	mux.Handle(apple_mdm.ServiceDiscoveryTokenPath, otel.WrapHandler(serviceDiscoveryHandler, apple_mdm.ServiceDiscoveryTokenPath, fleetConfig))
