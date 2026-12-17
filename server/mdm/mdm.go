@@ -154,9 +154,13 @@ func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) ([]byte, er
 	}, key)
 }
 
-// decryptPKCS7 decrypts p7 like p7.Decrypt, except that a content key wrapped with PKCS #1 v1.5 for another key is an
-// error. p7.Decrypt continues with a random content key instead, and CBC content then sometimes decrypts to garbage
-// without an error. Messages can come from hosts, so a panic in p7.Decrypt is returned as an error.
+var errContentKeyNotDecrypted = errors.New("decrypt CMS message: content key does not decrypt with the private key")
+
+// decryptPKCS7 decrypts p7 like p7.Decrypt, except that it is an error when a content key wrapped with PKCS #1 v1.5
+// doesn't decrypt with key. p7.Decrypt continues with a random content key instead, and CBC content then sometimes
+// decrypts to garbage without an error. The content is still decrypted with the random key, so that both cases do the
+// same work, and the error is returned after that. Messages can come from hosts, so a panic in p7.Decrypt is returned
+// as an error.
 func decryptPKCS7(p7 *pkcs7.PKCS7, cert *x509.Certificate, key crypto.PrivateKey) (plain []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -164,21 +168,40 @@ func decryptPKCS7(p7 *pkcs7.PKCS7, cert *x509.Certificate, key crypto.PrivateKey
 		}
 	}()
 
-	if decrypter, ok := key.(crypto.Decrypter); ok {
-		key = explicitPKCS1v15Decrypter{decrypter}
+	decrypter, ok := key.(crypto.Decrypter)
+	if !ok {
+		return p7.Decrypt(cert, key)
 	}
-	return p7.Decrypt(cert, key)
+	d := &contentKeyDecrypter{Decrypter: decrypter}
+	plain, err = p7.Decrypt(cert, d)
+	if d.failed {
+		return nil, errContentKeyNotDecrypted
+	}
+	return plain, err
 }
 
-type explicitPKCS1v15Decrypter struct {
+// contentKeyDecrypter returns a random key of rsa.PKCS1v15DecryptOptions.SessionKeyLen bytes when a PKCS #1 v1.5
+// ciphertext doesn't decrypt to a key of that length, as crypto/rsa does, and records that it did.
+type contentKeyDecrypter struct {
 	crypto.Decrypter
+	failed bool
 }
 
-func (d explicitPKCS1v15Decrypter) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	if _, ok := opts.(*rsa.PKCS1v15DecryptOptions); ok {
-		opts = &rsa.PKCS1v15DecryptOptions{}
+func (d *contentKeyDecrypter) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
+	v15, ok := opts.(*rsa.PKCS1v15DecryptOptions)
+	if !ok || v15.SessionKeyLen == 0 {
+		return d.Decrypter.Decrypt(rand, ciphertext, opts)
 	}
-	return d.Decrypter.Decrypt(rand, ciphertext, opts)
+	contentKey := make([]byte, v15.SessionKeyLen)
+	if _, err := io.ReadFull(rand, contentKey); err != nil {
+		return nil, err
+	}
+	unwrapped, err := d.Decrypter.Decrypt(rand, ciphertext, &rsa.PKCS1v15DecryptOptions{})
+	d.failed = err != nil || len(unwrapped) != len(contentKey)
+	if !d.failed {
+		copy(contentKey, unwrapped)
+	}
+	return contentKey, nil
 }
 
 // maxCMSMessageSize is far above the size of an escrowed disk encryption key, which is a few hundred bytes.

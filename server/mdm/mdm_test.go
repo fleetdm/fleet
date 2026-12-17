@@ -538,10 +538,39 @@ func TestDecryptBase64CMSForAnotherKey(t *testing.T) {
 			// A random content key decrypts CBC content without an error about once in 250 tries.
 			for range 1000 {
 				_, err := decrypt()
-				require.ErrorAs(t, err, new(*pkcs7.DecryptError))
+				require.ErrorIs(t, err, errContentKeyNotDecrypted)
 			}
 		})
 	}
+}
+
+func TestContentKeyDecrypter(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	contentKey := []byte("01234567")
+	wrapped, err := rsa.EncryptPKCS1v15(rand.Reader, &key.PublicKey, contentKey) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
+	require.NoError(t, err)
+	opts := &rsa.PKCS1v15DecryptOptions{SessionKeyLen: len(contentKey)}
+
+	d := &contentKeyDecrypter{Decrypter: key}
+	unwrapped, err := d.Decrypt(rand.Reader, wrapped, opts)
+	require.NoError(t, err)
+	require.Equal(t, contentKey, unwrapped)
+	require.False(t, d.failed)
+
+	d = &contentKeyDecrypter{Decrypter: key}
+	unwrapped, err = d.Decrypt(rand.Reader, wrapped, &rsa.PKCS1v15DecryptOptions{SessionKeyLen: 16})
+	require.NoError(t, err)
+	require.Len(t, unwrapped, 16)
+	require.True(t, d.failed)
+
+	d = &contentKeyDecrypter{Decrypter: otherKey}
+	unwrapped, err = d.Decrypt(rand.Reader, wrapped, opts)
+	require.NoError(t, err)
+	require.Len(t, unwrapped, len(contentKey))
+	require.True(t, d.failed)
 }
 
 type panickingDecrypter struct {

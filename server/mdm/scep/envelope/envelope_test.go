@@ -80,7 +80,7 @@ func TestDecryptUndecryptable(t *testing.T) {
 	msg, err := scep.ParsePKIMessage(req.Raw)
 	require.NoError(t, err)
 
-	require.ErrorAs(t, msg.DecryptPKIEnvelope(caCert, caKey), new(*pkcs7.DecryptError))
+	require.ErrorAs(t, msg.DecryptPKIEnvelope(caCert, caKey), new(*scep.PKIEnvelopeError))
 	err = envelope.Decrypt(msg, caCert, caKey)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, rsa.ErrDecryption)
