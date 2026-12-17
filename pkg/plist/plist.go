@@ -45,7 +45,7 @@ func (b *Budget) Unmarshal(data []byte, v any) error {
 		// XML can't share objects, so its payload is at most its length.
 		n = uint64(len(data))
 		if n > b.MaxBytes {
-			err = fmt.Errorf("plist: more than %d bytes of strings and data", b.MaxBytes)
+			err = fmt.Errorf("plist: more than %d bytes of strings and data: %w", b.MaxBytes, ErrLimit)
 		} else {
 			nodes, err = checkXML(data, b.Limits)
 		}
@@ -62,6 +62,9 @@ func (b *Budget) Unmarshal(data []byte, v any) error {
 func (b Budget) Spent() bool {
 	return b.MaxNodes <= 0 || b.MaxBytes == 0
 }
+
+// ErrLimit is wrapped by every error for input over a Limits field.
+var ErrLimit = errors.New("limit exceeded")
 
 var errMalformed = errors.New("plist: malformed binary plist")
 
@@ -105,7 +108,7 @@ func checkBinary(data []byte, l Limits) (int, uint64, error) {
 	// The decoder builds a table entry for every object, reachable or not, so
 	// the object count is charged as nodes too.
 	if l.MaxNodes < 0 || w.numObjects > uint64(l.MaxNodes) {
-		return l.MaxNodes + 1, 0, fmt.Errorf("plist: more than %d nodes", l.MaxNodes)
+		return l.MaxNodes + 1, 0, fmt.Errorf("plist: more than %d nodes: %w", l.MaxNodes, ErrLimit)
 	}
 	err := w.visit(root, 0)
 	return max(w.nodes, int(w.numObjects)), w.bytes, err //nolint:gosec // dismiss G115, numObjects <= MaxNodes
@@ -117,7 +120,7 @@ func checkBinary(data []byte, l Limits) (int, uint64, error) {
 func (w *walker) visit(idx uint64, depth int) error {
 	w.nodes++
 	if w.nodes > w.l.MaxNodes {
-		return fmt.Errorf("plist: more than %d nodes", w.l.MaxNodes)
+		return fmt.Errorf("plist: more than %d nodes: %w", w.l.MaxNodes, ErrLimit)
 	}
 	if idx >= w.numObjects {
 		return errMalformed
@@ -147,11 +150,11 @@ func (w *walker) visit(idx uint64, depth int) error {
 		}
 		w.bytes += n
 		if w.bytes > w.l.MaxBytes {
-			return fmt.Errorf("plist: more than %d bytes of strings and data", w.l.MaxBytes)
+			return fmt.Errorf("plist: more than %d bytes of strings and data: %w", w.l.MaxBytes, ErrLimit)
 		}
 	case 0xa, 0xd: // array, dict (keys then values)
 		if depth >= w.l.MaxDepth {
-			return fmt.Errorf("plist: nesting deeper than %d", w.l.MaxDepth)
+			return fmt.Errorf("plist: nesting deeper than %d: %w", w.l.MaxDepth, ErrLimit)
 		}
 		n, pos, err := w.readCount(marker, pos)
 		if err != nil {
@@ -221,12 +224,12 @@ func checkXML(data []byte, l Limits) (int, error) {
 			case "array", "dict":
 				depth++
 				if depth > l.MaxDepth {
-					return nodes, fmt.Errorf("plist: nesting deeper than %d", l.MaxDepth)
+					return nodes, fmt.Errorf("plist: nesting deeper than %d: %w", l.MaxDepth, ErrLimit)
 				}
 			}
 			nodes++
 			if nodes > l.MaxNodes {
-				return nodes, fmt.Errorf("plist: more than %d nodes", l.MaxNodes)
+				return nodes, fmt.Errorf("plist: more than %d nodes: %w", l.MaxNodes, ErrLimit)
 			}
 		case xml.EndElement:
 			if t.Name.Local == "array" || t.Name.Local == "dict" {

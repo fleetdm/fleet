@@ -257,6 +257,15 @@ func TestLimitErrorsWrapErrLimit(t *testing.T) {
 			return err
 		},
 		"flatten rows": func() error { _, err := Flatten(rows); return err },
+		"plist decode": func() error {
+			_, err := Plist([]byte(`<plist version="1.0"><array>` + strings.Repeat("<true/>", plist.DefaultLimits.MaxNodes) + `</array></plist>`))
+			return err
+		},
+		"nested plist budget": func() error {
+			inner := sharedArrayPlist([]byte{0xa0}, 60_000)
+			_, err := Plist(sharedArrayPlist(dataObject(inner), 64), WithNestedPlist())
+			return err
+		},
 	} {
 		require.ErrorIs(t, fn(), ErrLimit, name)
 	}

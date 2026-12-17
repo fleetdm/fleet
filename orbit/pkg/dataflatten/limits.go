@@ -1,17 +1,18 @@
 package dataflatten
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"syscall"
 
 	"github.com/docker/go-units"
+	"github.com/fleetdm/fleet/v4/pkg/plist"
 )
 
-// ErrLimit is wrapped by every error for input over one of the limits below.
-var ErrLimit = errors.New("limit exceeded")
+// ErrLimit is wrapped by every error for input over one of the limits below,
+// including the plist decode limits.
+var ErrLimit = plist.ErrLimit
 
 // MaxFileSize caps how much of a source file is read.
 const MaxFileSize = 10 * units.MiB

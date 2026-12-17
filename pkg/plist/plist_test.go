@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -227,4 +228,21 @@ func TestUnmarshalUnreferencedObjects(t *testing.T) { //nolint:paralleltest // m
 	b = Budget{DefaultLimits}
 	require.NoError(t, b.Unmarshal(bplist(objs[:1000]...), &v))
 	require.Equal(t, DefaultLimits.MaxNodes-1000, b.MaxNodes)
+}
+
+func TestLimitErrorsWrapErrLimit(t *testing.T) {
+	t.Parallel()
+	var v any
+	for name, data := range map[string][]byte{
+		"binary depth":   nested(17),
+		"binary nodes":   shared([]byte{0x09}, 2, 16),
+		"binary bytes":   shared(bstr(strings.Repeat("A", 9000)), 4, 7),
+		"binary objects": bplist(slices.Repeat([][]byte{{0x09}}, 70_000)...),
+		"xml depth":      xmlPlist(strings.Repeat("<array>", 17) + strings.Repeat("</array>", 17)),
+		"xml nodes":      xmlPlist("<array>" + strings.Repeat("<true/>", 70_000) + "</array>"),
+		"xml bytes":      xmlPlist(strings.Repeat(" ", int(units.MiB))),
+	} {
+		require.ErrorIs(t, Unmarshal(data, &v, enroll), ErrLimit, name)
+	}
+	require.NotErrorIs(t, Unmarshal(bplist(barr(5)), &v, enroll), ErrLimit)
 }

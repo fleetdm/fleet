@@ -337,7 +337,7 @@ func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth, level 
 		// Falling back to a string once the budget is spent would let the next
 		// copy of the same plist be checked again.
 		if fl.nestedBudget.Spent() {
-			return fmt.Errorf("nested plists exceed shared limits: %w", err)
+			return fmt.Errorf("nested plists exceed shared limits: %w: %w", ErrLimit, err)
 		}
 		logger.Info().Err(err).Str("path", strings.Join(path, "/")).Msg("plist parsing failed")
 		return fl.handleStringLike(logger, path, data, depth)
