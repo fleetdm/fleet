@@ -19,7 +19,7 @@ import {
 } from "@tanstack/table-core";
 import type { ColumnDef, Row, RowData } from "@tanstack/table-core";
 
-import { withTieBreaker } from "./sortingFns";
+import withTieBreaker from "./sortingFns";
 
 // NOTE: feature order matters — row-model slots come AFTER their prereq features
 // (rowSortingFeature before sortedRowModel, etc.). Global filtering requires
@@ -54,9 +54,10 @@ export type FleetTableFeatures = typeof fleetTableFeatures;
 
 // Features-aware aliases so page code doesn't carry `typeof fleetTableFeatures`
 // in every ColumnDef annotation.
-export type FleetColumnDef<
-  TData extends RowData,
-  TValue = unknown
-> = ColumnDef<FleetTableFeatures, TData, TValue>;
+export type FleetColumnDef<TData extends RowData, TValue = unknown> = ColumnDef<
+  FleetTableFeatures,
+  TData,
+  TValue
+>;
 
 export type FleetRow<TData extends RowData> = Row<FleetTableFeatures, TData>;

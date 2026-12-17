@@ -96,12 +96,12 @@ export const useUrlSyncedTableState = <
         next.sort && next.sort.id !== defaults.sort?.id
           ? next.sort.id
           : undefined;
-      nextQuery.order_direction =
-        next.sort && next.sort.desc !== (defaults.sort?.desc ?? false)
-          ? next.sort.desc
-            ? "desc"
-            : "asc"
-          : undefined;
+      const getOrderDirection = (): string | undefined => {
+        if (!next.sort) return undefined;
+        if (next.sort.desc === (defaults.sort?.desc ?? false)) return undefined;
+        return next.sort.desc ? "desc" : "asc";
+      };
+      nextQuery.order_direction = getOrderDirection();
       extraKeys.forEach((k) => {
         nextQuery[k] = next.extras[k] || undefined;
       });

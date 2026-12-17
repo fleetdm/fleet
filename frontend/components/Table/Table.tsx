@@ -1,6 +1,3 @@
-import classnames from "classnames";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useDebouncedCallback } from "use-debounce";
 import { useTable, flexRender } from "@tanstack/react-table";
 import type {
   PaginationState as V9PaginationState,
@@ -8,6 +5,15 @@ import type {
   RowSelectionState as V9RowSelectionState,
   SortingState,
 } from "@tanstack/table-core";
+import classnames from "classnames";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useDebouncedCallback } from "use-debounce";
 
 import Button from "components/buttons/Button";
 import Checkbox from "components/forms/fields/Checkbox";
@@ -139,8 +145,9 @@ export const Table = <TData extends RowData>(
   const [internalSearch, setInternalSearch] = useState<string>(
     search?.defaultValue ?? ""
   );
-  const [internalSelection, setInternalSelection] =
-    useState<RowSelectionState>({});
+  const [internalSelection, setInternalSelection] = useState<RowSelectionState>(
+    {}
+  );
 
   // ─── Effective (merged) values flowing to v9 ─
   const effectiveSort = sort?.value !== undefined ? sort.value : internalSort;
@@ -197,8 +204,7 @@ export const Table = <TData extends RowData>(
       "sort: both `value` and `defaultValue` are set. Pick one."
     );
     warnDev(
-      pagination?.value !== undefined &&
-        pagination?.defaultValue !== undefined,
+      pagination?.value !== undefined && pagination?.defaultValue !== undefined,
       "pagination: both `value` and `defaultValue` are set. Pick one."
     );
     warnDev(
@@ -250,10 +256,9 @@ export const Table = <TData extends RowData>(
     () => (effectiveSort ? [effectiveSort] : []),
     [effectiveSort]
   );
-  const v9Pagination = useMemo<V9PaginationState>(
-    () => effectivePage,
-    [effectivePage]
-  );
+  const v9Pagination = useMemo<V9PaginationState>(() => effectivePage, [
+    effectivePage,
+  ]);
   const v9RowSelection = useMemo<V9RowSelectionState>(
     () => effectiveSelection as V9RowSelectionState,
     [effectiveSelection]
@@ -283,8 +288,7 @@ export const Table = <TData extends RowData>(
         ? pagination.totalCount
         : undefined,
     onSortingChange: (updater) => {
-      const next =
-        typeof updater === "function" ? updater(v9Sorting) : updater;
+      const next = typeof updater === "function" ? updater(v9Sorting) : updater;
       const first = next[0] ?? null;
       handleSortChange(first as SortState | null);
     },
@@ -402,7 +406,11 @@ export const Table = <TData extends RowData>(
           </tr>
         ))}
       </thead>
-      <tbody>{table.getRowModel().rows.map((row) => renderRow(row as FleetRow<TData>))}</tbody>
+      <tbody>
+        {table
+          .getRowModel()
+          .rows.map((row) => renderRow(row as FleetRow<TData>))}
+      </tbody>
     </table>
   );
 
@@ -431,11 +439,12 @@ export const Table = <TData extends RowData>(
     const { pageIndex, pageSize } = v9Pagination;
     const canPrev = pageIndex > 0;
     const totalCount = pagination.totalCount;
-    const canNext = pagination.manual
-      ? totalCount === undefined
-        ? data.length === pageSize
-        : (pageIndex + 1) * pageSize < totalCount
-      : pageIndex + 1 < table.getPageCount();
+    const getCanNext = (): boolean => {
+      if (!pagination.manual) return pageIndex + 1 < table.getPageCount();
+      if (totalCount === undefined) return data.length === pageSize;
+      return (pageIndex + 1) * pageSize < totalCount;
+    };
+    const canNext = getCanNext();
 
     return (
       <div className={`${baseClass}__pager`}>
@@ -538,31 +547,31 @@ export const Table = <TData extends RowData>(
           [`${baseClass}__header-row--stacked`]: stackHeaderControls,
         })}
       >
-        {showBulk
-          ? renderBulkActionBar()
-          : (
-            <>
-              {headerControls && (
-                <div className={`${baseClass}__header-controls`}>
-                  {headerControls}
-                </div>
-              )}
-              {search && (
-                <div className={`${baseClass}__search`}>
-                  <input
-                    type="search"
-                    placeholder={search.placeholder}
-                    value={searchInput}
-                    onChange={(e) => {
-                      setSearchInput(e.target.value);
-                      debouncedUpstream(e.target.value);
-                    }}
-                    aria-label="Search"
-                  />
-                </div>
-              )}
-            </>
-          )}
+        {showBulk ? (
+          renderBulkActionBar()
+        ) : (
+          <>
+            {headerControls && (
+              <div className={`${baseClass}__header-controls`}>
+                {headerControls}
+              </div>
+            )}
+            {search && (
+              <div className={`${baseClass}__search`}>
+                <input
+                  type="search"
+                  placeholder={search.placeholder}
+                  value={searchInput}
+                  onChange={(e) => {
+                    setSearchInput(e.target.value);
+                    debouncedUpstream(e.target.value);
+                  }}
+                  aria-label="Search"
+                />
+              </div>
+            )}
+          </>
+        )}
       </div>
     );
   };
@@ -579,9 +588,7 @@ export const Table = <TData extends RowData>(
     >
       {renderHeaderRow()}
       {renderContent()}
-      {helpContent && (
-        <div className={`${baseClass}__help`}>{helpContent}</div>
-      )}
+      {helpContent && <div className={`${baseClass}__help`}>{helpContent}</div>}
       <div className={`${baseClass}__footer`}>
         {countContent && (
           <div className={`${baseClass}__count`}>{countContent}</div>

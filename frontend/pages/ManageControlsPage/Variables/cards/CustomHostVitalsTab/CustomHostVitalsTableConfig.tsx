@@ -8,8 +8,8 @@ import {
   createFleetColumnHelper,
   HeaderCell,
   TooltipTruncatedTextCell,
-  type FleetColumnDef,
 } from "components/Table";
+import type { FleetColumnDef } from "components/Table";
 import { ICustomHostVital } from "interfaces/custom_host_vitals";
 
 export const getTokenFromVitalId = (id: number): string =>
@@ -54,7 +54,9 @@ export const generateCustomHostVitalsColumns = ({
     helper.accessor("updated_at", {
       header: "Updated",
       enableSorting: false,
-      cell: ({ getValue }) => <HumanTimeDiffWithDateTip timeString={getValue()} />,
+      cell: ({ getValue }) => (
+        <HumanTimeDiffWithDateTip timeString={getValue()} />
+      ),
     }),
     helper.display({
       id: "actions",

@@ -1,5 +1,5 @@
-import React from "react";
 import { screen } from "@testing-library/react";
+import React from "react";
 
 import { createFleetColumnHelper, Table } from "components/Table";
 import { createMockRouter, renderWithSetup } from "test/test-utils";

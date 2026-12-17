@@ -1,12 +1,17 @@
 import { createColumnHelper } from "@tanstack/react-table";
 import type { RowData } from "@tanstack/table-core";
 
-import { type FleetTableFeatures } from "./features";
+import type { FleetTableFeatures } from "./features";
 
 export { default, Table } from "./Table";
 export { default as entityChrome } from "./entityChrome";
-export { HeaderCell, LinkCell, TextCell, TooltipTruncatedTextCell } from "./cells";
-export { withTieBreaker } from "./sortingFns";
+export {
+  HeaderCell,
+  LinkCell,
+  TextCell,
+  TooltipTruncatedTextCell,
+} from "./cells";
+export { default as withTieBreaker } from "./sortingFns";
 export { fleetTableFeatures } from "./features";
 export type { FleetColumnDef, FleetRow, FleetTableFeatures } from "./features";
 
