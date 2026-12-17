@@ -95,9 +95,10 @@ const (
 	// updateGateLimit is how long the sign-in page waits for that check, and for the update it finds, once Fleet answered.
 	// After it, setup goes on with this version.
 	updateGateLimit = 5 * time.Minute
-	// updateHoldLimit is how long one run of fleetd holds its updates back for a setup in progress. A device left at the
-	// sign-in page or the password step takes updates again after it: an update is the only remote fix for one that's stuck.
-	updateHoldLimit = 2 * time.Hour
+	// updateHoldLimit is how long one run of fleetd holds its updates back for a setup in progress. It covers the longest
+	// setup Fleet allows, plus time at the sign-in page and the password step. A device left there takes updates again
+	// after it: an update is the only remote fix for one that's stuck.
+	updateHoldLimit = fleet.WindowsZeroTouchSetupTimeLimit + time.Hour
 
 	// phaseUnreadable stands for a state file that can't be parsed (cut short by a power loss): like an unknown phase,
 	// setup can't resume, and the sign-in screen gate is taken down.
