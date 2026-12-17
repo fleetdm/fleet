@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Manage Fleet Premium trial instances',
 
 
-  description: 'Provisions and sets up a configurable number of Fleet Premium instances in Render to be used by eligable users signing up for a fleetdm.com account.',
+  description: 'Provisions and sets up a configurable number of Fleet Premium instances in Render to be used by eligable users signing up for a fleetdm.com account, and suspends them until they are assigned.',
 
 
   fn: async function () {
@@ -535,6 +535,56 @@ module.exports = {
       });// End of simultaneouslyForEach(renderInstancesToCreate)
 
     }//ﬁ
+
+
+    //
+    //  ╔═╗╦ ╦╔═╗╔═╗╔═╗╔╗╔╔╦╗  ╦ ╦╔╗╔╔═╗╔═╗╔═╗╦╔═╗╔╗╔╔═╗╔╦╗  ╦╔╗╔╔═╗╔╦╗╔═╗╔╗╔╔═╗╔═╗╔═╗
+    //  ╚═╗║ ║╚═╗╠═╝║╣ ║║║ ║║  ║ ║║║║╠═╣╚═╗╚═╗║║ ╦║║║║╣  ║║  ║║║║╚═╗ ║ ╠═╣║║║║  ║╣ ╚═╗
+    //  ╚═╝╚═╝╚═╝╩  ╚═╝╝╚╝═╩╝  ╚═╝╝╚╝╩ ╩╚═╝╚═╝╩╚═╝╝╚╝╚═╝═╩╝  ╩╝╚╝╚═╝ ╩ ╩ ╩╝╚╝╚═╝╚═╝╚═╝
+    //
+    // Suspend the Fleet service of any unassigned instances that have finished deploying. It is resumed when the instance is assigned to a user (see api/controllers/entrance/signup.js).
+    // Note: Instances provisioned during this run will not be live yet, so they will be suspended on a later run.
+    let unassignedInstances = await RenderProofOfValue.find({status: 'ready for assignment', user: null});
+    for(let unassignedInstance of unassignedInstances) {
+      let fleetService = await sails.helpers.http.get.with({
+        url: `https://api.render.com/v1/services/${unassignedInstance.renderFleetServiceId}`,
+        headers: {
+          authorization: `Bearer ${sails.config.custom.renderApiToken}`
+        },
+      }).tolerate((err)=>{
+        sails.log.warn(`When checking whether the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV is suspended, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
+      });
+      if(!fleetService || fleetService.suspended === 'suspended') {
+        continue;
+      }
+
+      // Only suspend this instance if the Fleet service's first deploy (which runs the database migrations) is live.
+      let latestFleetDeploys = await sails.helpers.http.get.with({
+        url: `https://api.render.com/v1/services/${unassignedInstance.renderFleetServiceId}/deploys?limit=1`,
+        headers: {
+          authorization: `Bearer ${sails.config.custom.renderApiToken}`
+        },
+      }).tolerate((err)=>{
+        sails.log.warn(`When checking the latest deploy of the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
+      });
+      if(!latestFleetDeploys || !latestFleetDeploys[0] || latestFleetDeploys[0].deploy.status !== 'live') {
+        continue;
+      }
+
+      let suspendFailed = false;
+      await sails.helpers.http.post.with({
+        url: `https://api.render.com/v1/services/${unassignedInstance.renderFleetServiceId}/suspend`,
+        headers: {
+          authorization: `Bearer ${sails.config.custom.renderApiToken}`
+        },
+      }).tolerate((err)=>{
+        suspendFailed = true;
+        sails.log.warn(`When suspending the Fleet service (id: ${unassignedInstance.renderFleetServiceId}) of an unassigned Render POV, the Render API returned an error. Error from Render API: ${util.inspect(err)}`);
+      });
+      if(!suspendFailed) {
+        sails.log(`(id: ${unassignedInstance.id}) Suspended the Fleet service for ${unassignedInstance.slug}.`);
+      }
+    }//∞
 
 
     //
