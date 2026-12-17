@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.5",
+      "version": "2.0.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Rectangle';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Rectangle' AND version_compare(bundle_short_version, '2.0.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.knollsoft.Rectangle' AND version_compare(bundle_short_version, '2.0.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.knollsoft.Rectangle' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/rxhanson/Rectangle/releases/download/v2.0.5/Rectangle2.0.5.dmg",
+      "installer_url": "https://github.com/rxhanson/Rectangle/releases/download/v2.0.6/Rectangle2.0.6.dmg",
       "install_script_ref": "ba036ea9",
       "uninstall_script_ref": "4e875e21",
-      "sha256": "4dec773a2f550d64147d88e07d987ce8119bdff045f1c6993a9a5eeb9f68496c",
+      "sha256": "139cf4dc8ad8602ec942b72a10d0758b24619196246546bd3fb96f0299d6b8af",
       "default_categories": [
         "Productivity"
       ]

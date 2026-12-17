@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.6",
+      "version": "8.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.smileonmymac.textexpander';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.smileonmymac.textexpander' AND version_compare(bundle_short_version, '8.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.smileonmymac.textexpander' AND version_compare(bundle_short_version, '8.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.smileonmymac.textexpander' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.textexpander.com/electron-mac/908.6.999/TextExpander_8.6.dmg",
+      "installer_url": "https://cdn.textexpander.com/electron-mac/908.7.999/TextExpander_8.7.dmg",
       "install_script_ref": "0e9ca2f1",
       "uninstall_script_ref": "712245ab",
-      "sha256": "c4bf220e40b48170d272e586514535ba56f77365ec0b59addb78ea4a020c1b1e",
+      "sha256": "b1bb80c692000b96ccf04a2bd3f6c1bc80052ed1a294ae4f387c375edd4c92d4",
       "default_categories": [
         "Productivity"
       ]

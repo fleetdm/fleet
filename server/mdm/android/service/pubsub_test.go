@@ -47,7 +47,7 @@ func createAndroidServiceWithActivity(t *testing.T, newActivity fleet.NewActivit
 	mockDS.Store.GetEnterpriseFunc = func(ctx context.Context) (*android.Enterprise, error) {
 		return &android.Enterprise{EnterpriseID: "mock-enterprise-id"}, nil
 	}
-	svc, err := NewServiceWithClient(logger, mockDS, &androidAPIClient, "test-private-key", &mockDS.DataStore, newActivity, config.AndroidAgentConfig{}, opts...)
+	svc, err := NewServiceWithClient(logger, mockDS, &androidAPIClient, &mockDS.DataStore, newActivity, config.AndroidAgentConfig{}, opts...)
 	require.NoError(t, err)
 
 	return svc, mockDS
@@ -4160,7 +4160,7 @@ func TestClearReusedHostPolicyApps(t *testing.T) {
 				replacedHostIDs = append(replacedHostIDs, hostID)
 				return nil
 			}
-			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), mockDS, &client, "test-private-key", &mockDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), mockDS, &client, &mockDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 			require.NoError(t, err)
 
 			svc.(*Service).clearReusedHostPolicyApps(t.Context(), enterpriseName, 7, hostUUID, c.appliedPolicyID)

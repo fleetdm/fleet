@@ -215,8 +215,6 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 			FleetConfig:         &premiumConfig,
 			SkipCreateTestUsers: true,
 		})
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
 		registrationsBefore := registrationCount()
 
 		reqBody, err := json.Marshal(map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"})
@@ -227,7 +225,7 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode, "works without a private key")
+		require.Equal(t, http.StatusOK, resp.StatusCode)
 
 		assert.Equal(t, registrationsBefore, registrationCount())
 		mu.Lock()
@@ -611,23 +609,6 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		setGenerationResponse(t, http.StatusUnauthorized, `Unauthorized`)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"}, "base", "The AI service is unavailable.")
 		assert.Equal(t, before, registrationCount())
-	})
-
-	t.Run("without a private key, Fleet Free is a 422 with no outbound call", func(t *testing.T) {
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
-		before := callCount()
-
-		requireContentError(t, map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"}, "base", fleet.AutofillConfigProfileMissingPrivateKeyReason)
-		resp := s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/name_description", map[string]any{
-			"natural_language_instructions": "Turn off AirDrop", "platform": "apple",
-		}, http.StatusUnprocessableEntity)
-		var body autofillErrorBody
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		assert.Equal(t, fleet.AutofillConfigProfileNameDescriptionErrorMessage, body.Message)
-		assert.Equal(t, []map[string]string{{"name": "base", "reason": fleet.AutofillConfigProfileMissingPrivateKeyReason}}, body.Errors)
-
-		assert.Equal(t, before, callCount())
 	})
 
 	t.Run("nothing is saved and no activity is created", func(t *testing.T) {

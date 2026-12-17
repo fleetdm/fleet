@@ -410,19 +410,6 @@ func (svc *Service) profileGeneratorCredential(ctx context.Context, errMessage s
 		}
 	}
 
-	// The secret is stored encrypted with the server private key.
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-	if privateKey == "" {
-		return profileGeneratorCredential{}, ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
-			Message: errMessage,
-			Field:   "base",
-			Reason:  fleet.AutofillConfigProfileMissingPrivateKeyReason,
-		}, "no server private key to store the profile generator secret")
-	}
-
 	secret, err := svc.storedProfileGeneratorSecret(ctx)
 	if err != nil {
 		return profileGeneratorCredential{}, err

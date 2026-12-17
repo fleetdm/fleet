@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.17",
+      "version": "2.0.19",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.superset.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superset.desktop' AND version_compare(bundle_short_version, '2.0.17') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superset.desktop' AND version_compare(bundle_short_version, '2.0.19') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.superset.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/ParadevAI/Paradev/releases/download/desktop-v2.0.17/Paradev-arm64.dmg",
+      "installer_url": "https://github.com/ParadevAI/Paradev/releases/download/desktop-v2.0.19/Paradev-arm64.dmg",
       "install_script_ref": "34e60ea2",
       "uninstall_script_ref": "734f42ee",
-      "sha256": "198e168b4c6523bd96c7ade9f74dbaee8aa95ff17f6d6b839c7114d4ffc40e60",
+      "sha256": "ec188600c5ed32910a351f916511a444262e181a022b63f52f4973e369f32073",
       "default_categories": [
         "Developer tools"
       ]
