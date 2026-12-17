@@ -12,6 +12,7 @@ import (
 	"time"
 
 	eefleetctl "github.com/fleetdm/fleet/v4/ee/fleetctl"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/packaging"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/fleetdm/fleet/v4/pkg/filepath_windows"
@@ -361,6 +362,12 @@ func packageCommand() *cli.Command {
 			// so it has to carry its URL and secret.
 			if opt.WindowsZeroTouch && (opt.FleetURL == "" || opt.EnrollSecret == "") {
 				return errors.New("--zero-touch requires --fleet-url and --enroll-secret")
+			}
+			if opt.WindowsZeroTouch && opt.FleetURL == constant.UnusedFlagKeyword {
+				return fmt.Errorf("--zero-touch and --fleet-url=%s may not be provided together", constant.UnusedFlagKeyword)
+			}
+			if opt.WindowsZeroTouch && opt.EnrollSecret == constant.UnusedFlagKeyword {
+				return fmt.Errorf("--zero-touch and --enroll-secret=%s may not be provided together", constant.UnusedFlagKeyword)
 			}
 
 			if runtime.GOOS == "windows" && c.String("type") != "msi" {

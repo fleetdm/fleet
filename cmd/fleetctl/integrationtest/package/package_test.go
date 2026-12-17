@@ -137,6 +137,22 @@ func TestPackage(t *testing.T) {
 			[]string{"package", "--type=msi", "--zero-touch"},
 			"--zero-touch requires --fleet-url and --enroll-secret",
 		)
+		for _, tc := range []struct{ fleetURL, enrollSecret, placeholder string }{
+			{"--fleet-url=dummy", "--enroll-secret=abc", "--fleet-url=dummy"},
+			{"--fleet-url=https://fleet.example.com", "--enroll-secret=dummy", "--enroll-secret=dummy"},
+		} {
+			fleetctltest.RunAppCheckErr(
+				t,
+				[]string{"package", "--type=msi", "--zero-touch", tc.fleetURL, tc.enrollSecret},
+				fmt.Sprintf("--zero-touch and %s may not be provided together", tc.placeholder),
+			)
+		}
+		// Without --zero-touch the placeholders are still accepted: the build reaches the later email check.
+		fleetctltest.RunAppCheckErr(
+			t,
+			[]string{"package", "--type=msi", "--fleet-url=dummy", "--enroll-secret=dummy", "--end-user-email=x"},
+			"Invalid email address specified for --end-user-email.",
+		)
 	})
 
 	// fleet-windows-amd64.msi
