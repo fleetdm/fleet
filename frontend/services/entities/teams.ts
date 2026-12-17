@@ -147,7 +147,6 @@ export default {
         zendesk,
         google_calendar,
         conditional_access_enabled,
-        apple_mobile_compliance,
       } = integrations;
       const teamIntegrationProps = [
         "enable_failing_policies",
@@ -160,7 +159,6 @@ export default {
         zendesk: zendesk?.map((z) => pick(z, teamIntegrationProps)),
         google_calendar,
         conditional_access_enabled,
-        apple_mobile_compliance,
       };
     }
     if (mdm) {

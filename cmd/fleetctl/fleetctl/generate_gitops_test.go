@@ -1491,24 +1491,19 @@ func configureFMAManifestServer(t *testing.T) {
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 }
 
-func TestGenerateGitopsAppleMobileCompliance(t *testing.T) {
+func TestGenerateGitopsEntraConditionalAccess(t *testing.T) {
 	cfg, err := (&MockClient{}).GetAppConfig()
 	require.NoError(t, err)
 	cmd := &GenerateGitopsCommand{AppConfig: cfg}
-	checks := &fleet.AppleMobileCompliance{Enabled: true, MaxMDMCheckInHours: 24, RequireMinimumOSVersion: true}
-	for _, integrations := range []*GlobalOrTeamIntegrations{
-		{GlobalIntegrations: &fleet.Integrations{AppleMobileCompliance: checks}},
-		{TeamIntegrations: &fleet.TeamIntegrations{AppleMobileCompliance: checks}},
-	} {
-		result, err := cmd.generateIntegrations("example.yml", integrations)
-		require.NoError(t, err)
-		require.Equal(t, map[string]any{
-			"enabled":                    true,
-			"require_minimum_os_version": true,
-			"max_mdm_check_in_hours":     float64(24),
-			"require_lost_mode_disabled": false,
-		}, result["apple_mobile_compliance"])
-	}
+	integrations := &GlobalOrTeamIntegrations{GlobalIntegrations: &fleet.Integrations{
+		EntraConditionalAccess: fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true},
+	}}
+	result, err := cmd.generateIntegrations("default.yml", integrations)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"enable_ios_ipados": true, "require_additional_checks": false}, result["entra_conditional_access"])
+	result, err = cmd.generateIntegrations("fleet.yml", &GlobalOrTeamIntegrations{TeamIntegrations: &fleet.TeamIntegrations{}})
+	require.NoError(t, err)
+	require.NotContains(t, result, "entra_conditional_access")
 }
 
 func TestGenerateGitops(t *testing.T) {

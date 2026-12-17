@@ -22,8 +22,6 @@ type TeamIntegrations struct {
 	GoogleCalendar *TeamGoogleCalendarIntegration `json:"google_calendar"`
 	// ConditionalAccessEnabled indicates whether the conditional access feature is enabled on this team.
 	ConditionalAccessEnabled optjson.Bool `json:"conditional_access_enabled,omitempty"`
-	// AppleMobileCompliance controls Microsoft reporting independently of desktop policies.
-	AppleMobileCompliance *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
 }
 
 // Copy returns a deep copy of TeamIntegrations
@@ -60,9 +58,6 @@ func (ti TeamIntegrations) Copy() TeamIntegrations {
 
 	// Copy ConditionalAccessEnabled
 	result.ConditionalAccessEnabled = ti.ConditionalAccessEnabled
-	if ti.AppleMobileCompliance != nil {
-		result.AppleMobileCompliance = new(*ti.AppleMobileCompliance)
-	}
 
 	return result
 }
@@ -499,6 +494,7 @@ type Integrations struct {
 	GoogleWorkspace []*GoogleWorkspaceIntegration `json:"google_workspace,omitempty"`
 	// GoogleConditionalAccess is nil when the integration isn't configured; a nil value in a PATCH keeps the existing settings.
 	GoogleConditionalAccess *GoogleConditionalAccessIntegration `json:"google_conditional_access,omitempty"`
+	EntraConditionalAccess  EntraConditionalAccessSettings      `json:"entra_conditional_access"`
 	// CertificatesIdPIntrospectionURLs allowlists the OAuth 2.0 token introspection endpoints permitted
 	// to vouch for certificate requests. Closed by default: while empty, no IdP credentials are
 	// accepted. Once populated, credentials are mandatory and the endpoint must be listed. URLs are
@@ -512,8 +508,6 @@ type Integrations struct {
 	CertificatesDisableHostEndUserBinding optjson.Bool `json:"certificates_disable_host_end_user_binding"`
 	// ConditionalAccessEnabled indicates whether conditional access is enabled/disabled for "No team".
 	ConditionalAccessEnabled optjson.Bool `json:"conditional_access_enabled"`
-	// AppleMobileCompliance applies to Unassigned hosts.
-	AppleMobileCompliance *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
 }
 
 // CheckCertIdPIntrospection enforces the IdP allowlists against one request whose credentials have

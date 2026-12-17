@@ -1076,8 +1076,7 @@ type TeamSpecIntegrations struct {
 	// If value is nil, we don't want to change the existing value.
 	GoogleCalendar *TeamGoogleCalendarIntegration `json:"google_calendar"`
 	// ConditionalAccessEnabled indicates whether "Conditional access" is enabled/disabled for the team.
-	ConditionalAccessEnabled *bool                  `json:"conditional_access_enabled"`
-	AppleMobileCompliance    *AppleMobileCompliance `json:"apple_mobile_compliance,omitempty"`
+	ConditionalAccessEnabled *bool `json:"conditional_access_enabled"`
 }
 
 // TeamSpecsDryRunAssumptions holds the assumptions that are made when applying team specs in dry-run mode.
@@ -1159,7 +1158,6 @@ func TeamSpecFromTeam(t *Team) (*TeamSpec, error) {
 	}
 
 	var integrations TeamSpecIntegrations
-	integrations.AppleMobileCompliance = t.Config.Integrations.AppleMobileCompliance
 	if t.Config.Integrations.GoogleCalendar != nil {
 		integrations.GoogleCalendar = t.Config.Integrations.GoogleCalendar
 	}

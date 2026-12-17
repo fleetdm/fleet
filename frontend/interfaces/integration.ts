@@ -89,13 +89,6 @@ export interface IGlobalGoogleWorkspaceIntegration {
   api_key_json: Record<string, string>;
 }
 
-export interface IAppleMobileCompliance {
-  enabled: boolean;
-  require_minimum_os_version: boolean;
-  max_mdm_check_in_hours: number;
-  require_lost_mode_disabled: boolean;
-}
-
 export interface IGlobalGoogleConditionalAccessIntegration {
   /** Includes the leading "C". */
   customer_id: string;
@@ -110,12 +103,14 @@ export interface IGlobalIntegrations extends IZendeskJiraIntegrations {
   google_conditional_access?: IGlobalGoogleConditionalAccessIntegration | null;
   // whether or not conditional access is enabled for "No team"
   conditional_access_enabled?: boolean;
-  apple_mobile_compliance?: IAppleMobileCompliance;
+  entra_conditional_access?: {
+    enable_ios_ipados: boolean;
+    require_additional_checks: boolean;
+  };
 }
 
 export interface ITeamIntegrations extends IZendeskJiraIntegrations {
   google_calendar?: ITeamCalendarSettings | null;
   // whether or not conditional access is enabled for each team other than "No team" (see `IGlobalIntegrations.conditional_access_enabled`)
   conditional_access_enabled?: boolean;
-  apple_mobile_compliance?: IAppleMobileCompliance;
 }

@@ -1,1 +1,1 @@
-- Added opt-in Microsoft Entra reporting for iPhones and iPads in Policies > Manage automations and GitOps. Fleet reports MDM enrollment separately. With mobile reporting enabled and all checks off, Fleet reports registered devices as compliant even after unenrollment.
+- Added global Microsoft Entra conditional access settings for iOS and iPadOS. Fleet can report enrolled devices as compliant and optionally require a recent MDM check-in, Lost Mode off, and the fleet's minimum OS version.

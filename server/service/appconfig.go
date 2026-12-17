@@ -386,31 +386,30 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 	return response, nil
 }
 
-// applyUnassignedConditionalAccess returns whether the desktop switch changed for
-// the policy automation activity. Mobile settings trigger their own sync after save.
-func (svc *Service) applyUnassignedConditionalAccess(
-	ctx context.Context,
-	appConfig *fleet.AppConfig,
-	incoming *fleet.Integrations,
-	oldEnabled bool,
-	lic *fleet.LicenseInfo,
-) (bool, error) {
-	// An explicitly supplied object replaces all checks, just as on a named fleet.
-	if checks := incoming.AppleMobileCompliance; checks != nil {
-		if !lic.IsPremium() && *checks != (fleet.AppleMobileCompliance{}) {
+// validateConditionalAccessIntegrations returns whether the Unassigned desktop
+// automation changed. The mobile settings apply to the whole organization.
+func (svc *Service) validateConditionalAccessIntegrations(ctx context.Context, previous, cfg *fleet.AppConfig, incoming *fleet.Integrations) (bool, error) {
+	if previous.Integrations.EntraConditionalAccess != cfg.Integrations.EntraConditionalAccess {
+		if !license.IsPremium(ctx) {
 			return false, fleet.ErrMissingLicense
 		}
-		appConfig.Integrations.AppleMobileCompliance = checks
+		integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
+		if err != nil {
+			return false, err
+		}
+		if integration == nil {
+			return false, fleet.NewInvalidArgumentError("integrations.entra_conditional_access", "Connect Microsoft Entra before configuring conditional access.")
+		}
 	}
 
 	enabled := incoming.ConditionalAccessEnabled
 	if !enabled.Set {
 		return false, nil
 	}
-	if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, appConfig.ConditionalAccess, oldEnabled, enabled.Value); err != nil {
+	oldEnabled := previous.Integrations.ConditionalAccessEnabled.Value
+	if err := fleet.ValidateConditionalAccessIntegration(ctx, svc, cfg.ConditionalAccess, oldEnabled, enabled.Value); err != nil {
 		return false, err
 	}
-	appConfig.Integrations.ConditionalAccessEnabled = enabled
 	return oldEnabled != enabled.Value, nil
 }
 
@@ -782,8 +781,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	if appConfig.AgentOptions != nil {
 		oldAgentOptions = string(*appConfig.AgentOptions)
 	}
-
-	oldConditionalAccessEnabled := appConfig.Integrations.ConditionalAccessEnabled
 
 	storedJiraByProjectKey, err := fleet.IndexJiraIntegrations(appConfig.Integrations.Jira)
 	if err != nil {
@@ -1322,7 +1319,7 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		return nil, err
 	}
 
-	conditionalAccessNoTeamUpdated, err := svc.applyUnassignedConditionalAccess(ctx, appConfig, &newAppConfig.Integrations, oldConditionalAccessEnabled.Value, lic)
+	conditionalAccessNoTeamUpdated, err := svc.validateConditionalAccessIntegrations(ctx, oldAppConfig, appConfig, &newAppConfig.Integrations)
 	if err != nil {
 		return nil, err
 	}
@@ -1581,7 +1578,8 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	mobileTargetChanged := oldAppConfig.MDM.IOSUpdates.MinimumVersion.Value != appConfig.MDM.IOSUpdates.MinimumVersion.Value ||
 		oldAppConfig.MDM.IPadOSUpdates.MinimumVersion.Value != appConfig.MDM.IPadOSUpdates.MinimumVersion.Value
-	if appConfig.Integrations.AppleMobileCompliance.NeedsSync(oldAppConfig.Integrations.AppleMobileCompliance, mobileTargetChanged) {
+	entra := appConfig.Integrations.EntraConditionalAccess
+	if entra.EnableIOSIPadOS && (entra != oldAppConfig.Integrations.EntraConditionalAccess || (entra.RequireAdditionalChecks && mobileTargetChanged)) {
 		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
@@ -2179,6 +2177,12 @@ func (svc *Service) processSavedAppConfigChanges(
 		}
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
 			return ctxerr.Wrapf(ctx, err, "create activity %s", act.ActivityName())
+		}
+	}
+
+	if settings := appConfig.Integrations.EntraConditionalAccess; settings != oldAppConfig.Integrations.EntraConditionalAccess {
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeEditedConditionalAccessIntegrationMicrosoft(settings)); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for editing Microsoft Entra conditional access")
 		}
 	}
 

@@ -121,6 +121,9 @@ github.com/fleetdm/fleet/v4/server/fleet/Integrations	GoogleConditionalAccess	*f
 github.com/fleetdm/fleet/v4/server/fleet/GoogleConditionalAccessIntegration	CustomerID	string
 github.com/fleetdm/fleet/v4/server/fleet/GoogleConditionalAccessIntegration	AdminEmail	string
 github.com/fleetdm/fleet/v4/server/fleet/GoogleConditionalAccessIntegration	APIKeyJSON	fleet.GoogleServiceAccountKey	string
+github.com/fleetdm/fleet/v4/server/fleet/Integrations	EntraConditionalAccess	fleet.EntraConditionalAccessSettings
+github.com/fleetdm/fleet/v4/server/fleet/EntraConditionalAccessSettings	EnableIOSIPadOS	bool
+github.com/fleetdm/fleet/v4/server/fleet/EntraConditionalAccessSettings	RequireAdditionalChecks	bool
 github.com/fleetdm/fleet/v4/server/fleet/Integrations	CertificatesIdPIntrospectionURLs	optjson.Slice[string]
 github.com/fleetdm/fleet/v4/pkg/optjson/Slice[string]	Set	bool
 github.com/fleetdm/fleet/v4/pkg/optjson/Slice[string]	Valid	bool
@@ -131,11 +134,6 @@ github.com/fleetdm/fleet/v4/pkg/optjson/Bool	Set	bool
 github.com/fleetdm/fleet/v4/pkg/optjson/Bool	Valid	bool
 github.com/fleetdm/fleet/v4/pkg/optjson/Bool	Value	bool
 github.com/fleetdm/fleet/v4/server/fleet/Integrations	ConditionalAccessEnabled	optjson.Bool
-github.com/fleetdm/fleet/v4/server/fleet/Integrations	AppleMobileCompliance	*fleet.AppleMobileCompliance
-github.com/fleetdm/fleet/v4/server/fleet/AppleMobileCompliance	Enabled	bool
-github.com/fleetdm/fleet/v4/server/fleet/AppleMobileCompliance	RequireMinimumOSVersion	bool
-github.com/fleetdm/fleet/v4/server/fleet/AppleMobileCompliance	MaxMDMCheckInHours	uint16
-github.com/fleetdm/fleet/v4/server/fleet/AppleMobileCompliance	RequireLostModeDisabled	bool
 github.com/fleetdm/fleet/v4/server/fleet/AppConfig	MDM	fleet.MDM
 github.com/fleetdm/fleet/v4/server/fleet/MDM	AppleServerURL	string
 github.com/fleetdm/fleet/v4/server/fleet/MDM	AppleBusinessManager	optjson.Slice[github.com/fleetdm/fleet/v4/server/fleet.MDMAppleABMAssignmentInfo]

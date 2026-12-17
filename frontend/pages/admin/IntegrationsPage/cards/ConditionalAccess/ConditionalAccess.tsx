@@ -34,6 +34,7 @@ import {
 import SectionCard from "../MdmSettings/components/SectionCard";
 
 import EntraConditionalAccessModal from "./components/EntraConditionalAccessModal";
+import EntraSettingsModal from "./components/EntraSettingsModal";
 import GoogleConditionalAccessModal from "./components/GoogleConditionalAccessModal";
 import OktaConditionalAccessModal from "./components/OktaConditionalAccessModal";
 import OktaProfilesModal from "./components/OktaProfilesModal";
@@ -63,8 +64,7 @@ const PROVIDER_PLATFORMS: Record<
 > = {
   "microsoft-entra": {
     icons: ["darwin", "windows", "ios", "ipados"],
-    tip:
-      "Supported for macOS and Windows. iOS and iPadOS require a verified Entra registration and an iOS partner policy.",
+    tip: "Supported for macOS, Windows, iOS, and iPadOS",
   },
   okta: {
     icons: ["darwin", "windows"],
@@ -255,6 +255,7 @@ const ConditionalAccess = () => {
 
   // Modal states
   const [showEntraModal, setShowEntraModal] = useState(false);
+  const [showEntraSettings, setShowEntraSettings] = useState(false);
   const [showOktaModal, setShowOktaModal] = useState(false);
   const [showOktaProfilesModal, setShowOktaProfilesModal] = useState(false);
   const [showGoogleModal, setShowGoogleModal] = useState(false);
@@ -629,17 +630,24 @@ const ConditionalAccess = () => {
 
     let entraCta: React.JSX.Element | undefined;
     if (entraIsConfigured) {
-      // Entra setup is DB-backed (POST/DELETE /conditional-access/microsoft),
-      // not AppConfig. GitOps YAML can't manage it, so delete isn't gated.
       entraCta = (
-        <Button
-          variant="subdued"
-          onClick={handleEntraDelete}
-          icon="trash"
-          iconPosition="right"
-        >
-          Delete
-        </Button>
+        <div className={`${baseClass}__card-actions`}>
+          <Button
+            variant="subdued"
+            onClick={() => setShowEntraSettings(true)}
+            icon="settings"
+          >
+            Settings
+          </Button>
+          <Button
+            variant="subdued"
+            onClick={handleEntraDelete}
+            icon="trash"
+            iconPosition="right"
+          >
+            Delete
+          </Button>
+        </div>
       );
     } else if (!entraIsAwaitingOAuth) {
       entraCta = <Button onClick={toggleEntraModal}>Connect</Button>;
@@ -800,6 +808,9 @@ const ConditionalAccess = () => {
             onCancel={toggleEntraModal}
             onSuccess={handleEntraModalSuccess}
           />
+        )}
+        {showEntraSettings && (
+          <EntraSettingsModal onExit={() => setShowEntraSettings(false)} />
         )}
         {showOktaModal && (
           <OktaConditionalAccessModal

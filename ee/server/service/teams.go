@@ -184,7 +184,6 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 	if err != nil {
 		return nil, err
 	}
-	oldMobileCompliance := team.Config.Integrations.AppleMobileCompliance
 	var oldName string
 	if payload.Name != nil {
 		*payload.Name = strings.TrimSpace(*payload.Name)
@@ -591,10 +590,6 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			team.Config.Integrations.GoogleCalendar = payload.Integrations.GoogleCalendar
 		}
 
-		if checks := payload.Integrations.AppleMobileCompliance; checks != nil {
-			team.Config.Integrations.AppleMobileCompliance = checks
-		}
-
 		// Only update conditional_access_enabled if it's not nil.
 		if payload.Integrations.ConditionalAccessEnabled.Set {
 			if err := fleet.ValidateConditionalAccessIntegration(ctx,
@@ -654,7 +649,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 	if err != nil {
 		return nil, err
 	}
-	if team.Config.Integrations.AppleMobileCompliance.NeedsSync(oldMobileCompliance, iOSMinVersionUpdated || iPadOSMinVersionUpdated) {
+	if entra := appCfg.Integrations.EntraConditionalAccess; entra.EnableIOSIPadOS && entra.RequireAdditionalChecks && (iOSMinVersionUpdated || iPadOSMinVersionUpdated) {
 		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
@@ -2041,7 +2036,6 @@ func (svc *Service) createTeamFromSpec(
 			Integrations: fleet.TeamIntegrations{
 				GoogleCalendar:           spec.Integrations.GoogleCalendar,
 				ConditionalAccessEnabled: conditionalAccessEnabled,
-				AppleMobileCompliance:    spec.Integrations.AppleMobileCompliance,
 			},
 			Software: spec.Software,
 		},
@@ -2050,9 +2044,6 @@ func (svc *Service) createTeamFromSpec(
 	tm, err := svc.ds.NewTeam(ctx, newTeam)
 	if err != nil {
 		return nil, err
-	}
-	if tm.Config.Integrations.AppleMobileCompliance.NeedsSync(nil, false) {
-		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
 	if tm.Config.MDM.WindowsUpdates.DeadlineDays.Valid {
@@ -2517,10 +2508,6 @@ func (svc *Service) editTeamFromSpec(
 	}
 
 	oldConditionalAccessEnabled := team.Config.Integrations.ConditionalAccessEnabled.Value
-	oldMobileCompliance := team.Config.Integrations.AppleMobileCompliance
-	if checks := spec.Integrations.AppleMobileCompliance; checks != nil {
-		team.Config.Integrations.AppleMobileCompliance = checks
-	}
 	if spec.Integrations.ConditionalAccessEnabled != nil {
 		if err := fleet.ValidateConditionalAccessIntegration(ctx,
 			svc,
@@ -2556,7 +2543,7 @@ func (svc *Service) editTeamFromSpec(
 	if _, err := svc.ds.SaveTeam(ctx, team); err != nil {
 		return err
 	}
-	if team.Config.Integrations.AppleMobileCompliance.NeedsSync(oldMobileCompliance, mdmIOSUpdatesEdited || mdmIPadOSUpdatesEdited) {
+	if entra := appCfg.Integrations.EntraConditionalAccess; entra.EnableIOSIPadOS && entra.RequireAdditionalChecks && (mdmIOSUpdatesEdited || mdmIPadOSUpdatesEdited) {
 		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
@@ -3123,10 +3110,7 @@ func (svc *Service) modifyDefaultTeamConfig(ctx context.Context, payload fleet.T
 
 	// Apply integrations if provided
 	if payload.Integrations != nil {
-		if payload.Integrations.AppleMobileCompliance != nil {
-			return nil, fleet.NewInvalidArgumentError("integrations.apple_mobile_compliance",
-				"Configure Unassigned mobile compliance checks in the global settings.")
-		}
+		// Note: GoogleCalendar and ConditionalAccessEnabled are currently not supported for "No team"
 		// Reject unsupported fields for "No team"
 		if payload.Integrations.GoogleCalendar != nil ||
 			payload.Integrations.ConditionalAccessEnabled.Set {

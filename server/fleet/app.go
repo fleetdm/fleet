@@ -1332,9 +1332,6 @@ func (c *AppConfig) Copy() *AppConfig {
 		gca := *c.Integrations.GoogleConditionalAccess
 		clone.Integrations.GoogleConditionalAccess = &gca
 	}
-	if c.Integrations.AppleMobileCompliance != nil {
-		clone.Integrations.AppleMobileCompliance = new(*c.Integrations.AppleMobileCompliance)
-	}
 	if c.Integrations.CertificatesIdPIntrospectionURLs.Value != nil {
 		clone.Integrations.CertificatesIdPIntrospectionURLs.Value = slices.Clone(c.Integrations.CertificatesIdPIntrospectionURLs.Value)
 	}

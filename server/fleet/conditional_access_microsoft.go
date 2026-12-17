@@ -47,21 +47,10 @@ type HostConditionalAccessStatus struct {
 	UpdateCreateTimestamps
 }
 
-// AppleMobileCompliance is shared by fleet settings and the Unassigned
-// configuration. A zero value means no optional compliance checks.
-type AppleMobileCompliance struct {
-	// Enabled opts this fleet into reporting iPhones and iPads independently of desktop policies.
-	Enabled                 bool `json:"enabled"`
-	RequireMinimumOSVersion bool `json:"require_minimum_os_version"`
-	// Zero disables the check. Only an actual MDM check-in counts.
-	MaxMDMCheckInHours      uint16 `json:"max_mdm_check_in_hours"`
-	RequireLostModeDisabled bool   `json:"require_lost_mode_disabled"`
-}
-
-// NeedsSync reports whether a settings change can affect mobile reports.
-// Disabling sync stops future uploads, without withdrawing previous reports.
-func (c *AppleMobileCompliance) NeedsSync(previous *AppleMobileCompliance, osTargetChanged bool) bool {
-	return c != nil && c.Enabled && (previous == nil || *previous != *c || (osTargetChanged && c.RequireMinimumOSVersion))
+// EntraConditionalAccessSettings applies to iPhones and iPads across all fleets.
+type EntraConditionalAccessSettings struct {
+	EnableIOSIPadOS         bool `json:"enable_ios_ipados"`
+	RequireAdditionalChecks bool `json:"require_additional_checks"`
 }
 
 // AppleMobileConditionalAccessHost combines the last reported Microsoft status

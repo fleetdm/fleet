@@ -2555,23 +2555,19 @@ func cleanupQueryResultsOnTeamChange(ctx context.Context, tx sqlx.ExtContext, ho
 	return nil
 }
 
-func cleanupConditionalAccessOnTeamChange(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint, teamID *uint) error {
-	// Desktop agents resubmit their registration. Keep a verified iPhone or iPad
-	// registration only for an active enrollment moving between enabled teams.
-	// The "No team" setting lives in app configuration on either side of the move.
+func cleanupConditionalAccessOnTeamChange(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
+	// Mobile reporting is organization-wide. Retain the same verified, enrolled
+	// iPhone or iPad when it changes fleets. Desktop agents resubmit their registration.
 	const cleanupQuery = `
 		DELETE s FROM microsoft_compliance_partner_host_statuses s
 		LEFT JOIN hosts h ON h.id = s.host_id
-		LEFT JOIN teams src ON src.id = h.team_id
-		LEFT JOIN teams dst ON dst.id = ?
 		LEFT JOIN app_config_json ac ON ac.id = 1
 		` + appleMobileEnrollmentJoins + `
 		WHERE s.host_id IN (?) AND NOT COALESCE(
 			` + appleMobileRegistration + ` AND ` + appleMobileEnrolled + `
-			AND JSON_EXTRACT(IF(h.team_id IS NULL, ac.json_value, src.config), '$.integrations.apple_mobile_compliance.enabled') = true
-			AND JSON_EXTRACT(IF(? IS NULL, ac.json_value, dst.config), '$.integrations.apple_mobile_compliance.enabled') = true,
+			AND JSON_EXTRACT(ac.json_value, '$.integrations.entra_conditional_access.enable_ios_ipados') = true,
 			FALSE)`
-	query, args, err := sqlx.In(cleanupQuery, teamID, fleet.MDMAppleStatusAcknowledged, hostIDs, teamID)
+	query, args, err := sqlx.In(cleanupQuery, fleet.MDMAppleStatusAcknowledged, hostIDs)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "build cleanup conditional access")
 	}

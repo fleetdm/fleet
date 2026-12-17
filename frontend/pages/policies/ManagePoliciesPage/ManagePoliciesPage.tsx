@@ -30,7 +30,7 @@ import { AppContext } from "context/app";
 import { PolicyContext } from "context/policy";
 import { TableContext } from "context/table";
 import useTeamIdParam from "hooks/useTeamIdParam";
-import { IConfig, isEntraConditionalAccessConfigured } from "interfaces/config";
+import { IConfig } from "interfaces/config";
 import { isQueryablePlatform } from "interfaces/platform";
 import {
   IPolicyStats,
@@ -652,13 +652,6 @@ const ManagePolicyPage = ({
   const hasPoliciesToDelete =
     hasPoliciesToAutomate || (isPrimoMode && (teamPolicies?.length ?? 0) > 0); // in Primo mode, allow deleting inherited policies, which will be included in teamPolicies, from this view
 
-  // iOS and iPadOS checks use MDM inventory and don't need an osquery policy.
-  const canConfigureMobileChecks =
-    isPremiumTier &&
-    !isAllTeamsSelected &&
-    isEntraConditionalAccessConfigured(globalConfig);
-  const hasAutomations = hasPoliciesToAutomate || canConfigureMobileChecks;
-
   // Open the Manage automations modal via deep-link (e.g. from the
   // command palette). Gate on the same predicate the in-page button
   // uses — the param alone must not surface a privileged modal to
@@ -672,8 +665,8 @@ const ManagePolicyPage = ({
     const countSettled = isAllTeamsSelected
       ? globalPoliciesCount !== undefined || isErrorGlobalPoliciesCount
       : teamOwnPoliciesCount !== undefined || isErrorTeamOwnPoliciesCount;
-    if (!countSettled || (!hasAutomations && isFetchingGlobalConfig)) return;
-    if (canEditAutomationsSettings && hasAutomations) {
+    if (!countSettled) return;
+    if (canEditAutomationsSettings && hasPoliciesToAutomate) {
       setShowAutomationsModal(true);
     }
     const rest = { ...location.query };
@@ -684,8 +677,7 @@ const ManagePolicyPage = ({
     location.pathname,
     router,
     canEditAutomationsSettings,
-    hasAutomations,
-    isFetchingGlobalConfig,
+    hasPoliciesToAutomate,
     isAllTeamsSelected,
     globalPoliciesCount,
     teamOwnPoliciesCount,
@@ -937,10 +929,10 @@ const ManagePolicyPage = ({
     automationsButton = (
       <AutomationsButton
         onClick={toggleAutomationsModal}
-        disabled={!hasAutomations}
+        disabled={!hasPoliciesToAutomate}
       />
     );
-    if (!hasAutomations) {
+    if (!hasPoliciesToAutomate) {
       const tipContent =
         isPremiumTier &&
         currentTeamId !== APP_CONTEXT_ALL_TEAMS_ID &&
