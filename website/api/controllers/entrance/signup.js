@@ -183,6 +183,19 @@ the account verification message.)`,
           user: newUserRecord.id,
         });
 
+        // The Fleet service of an unassigned instance is suspended by the manage-fleet-premium-trial-instances script, so resume it.
+        // Note: When every retry fails, .retry() throws a UsageError from inside its own handler, so the request is wrapped in build() to tolerate that error here.
+        await sails.helpers.flow.build(async ()=>{
+          await sails.helpers.http.post.with({
+            url: `https://api.render.com/v1/services/${instanceToAssign.renderFleetServiceId}/resume`,
+            headers: {
+              authorization: `Bearer ${sails.config.custom.renderApiToken}`
+            },
+          }).retry();
+        }).tolerate((err)=>{
+          sails.log.warn(`p1: When a user (email: ${newEmailAddress}) signed up and was assigned a Render trial instance (slug: ${instanceToAssign.slug}), the Fleet service (id: ${instanceToAssign.renderFleetServiceId}) could not be resumed. It will need to be resumed manually in the Render dashboard. Full error: ${require('util').inspect(err)}`);
+        });
+
         await sails.helpers.sendTemplateEmail.with({
           to: newEmailAddress,
           from: sails.config.custom.fromEmailAddress,
