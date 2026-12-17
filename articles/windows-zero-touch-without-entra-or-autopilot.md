@@ -2,7 +2,7 @@
 
 Zero touch with Fleet signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. It doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID. Watch a [preview](https://www.youtube.com/watch?v=dhcDhM1-Vbg) of what end users see.
 
-You prepare each computer with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and an `Unattend.xml` file, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give the image to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
+You generate a folder with `fleetctl` that has a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and an `Unattend.xml` file, and copy its files to each computer, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give the image to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
 
 <div purpose="embedded-content">
    <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
@@ -22,7 +22,7 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 
 - Fleet Premium 5.1.0 or later, with [Windows MDM turned on](https://fleetdm.com/guides/windows-mdm-setup).
 - Your IdP connected in **Settings > Integrations > Authentication (SSO) > End users**. If you haven't connected an IdP, end users see an error during setup.
-- Windows 11 Pro or Enterprise.
+- Windows 10 or 11.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
@@ -43,66 +43,14 @@ Learn more in the [Windows and Linux setup experience guide](https://fleetdm.com
 
 Follow the provisioning package guide's [Build the zero-touch folder](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#build-the-zero-touch-folder).
 
-## Step 3: Create an Unattend.xml file
 
-An `Unattend.xml` file creates a required account so that the logon screen loads, and to tell Windows which pages to skip during out of box experience (OOBE). To author one, use [Windows System Image Manager](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/wsim/windows-system-image-manager-technical-reference), which is part of the Windows Assessment and Deployment Kit (ADK).
+## Step 3: Put the files on the computers
 
-This example hides five Windows setup pages.
+If your OEM or partner prepares the computers, give them the folder.
 
-| Setting | Page Windows hides |
-|---|---|
-| `HideEULAPage` | Microsoft Software License Terms |
-| `HideOEMRegistrationScreen` | OEM registration |
-| `HideOnlineAccountScreens` | Sign in with a Microsoft account |
-| `HideLocalAccountScreen` | Create a local account |
-| `ProtectYourPC` | Help protect your computer and improve Windows automatically |
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-  <settings pass="oobeSystem">
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <OOBE>
-        <HideEULAPage>true</HideEULAPage>
-        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
-        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <HideLocalAccountScreen>true</HideLocalAccountScreen>
-        <ProtectYourPC>3</ProtectYourPC>
-      </OOBE>
-      <UserAccounts>
-        <LocalAccounts>
-          <LocalAccount wcm:action="add"><Name>_fleetsetup</Name><Description>Temporary account for Fleet zero-touch setup</Description><Group>Administrators</Group><Password><Value>PLACEHOLDER</Value><PlainText>true</PlainText></Password></LocalAccount>
-        </LocalAccounts>
-      </UserAccounts>
-    </component>
-  </settings>
-</unattend>
-```
-
-> **Note:** For Arm computers, change `processorArchitecture="amd64"` to `processorArchitecture="arm64"`. Windows skips the component on Arm computers if the architecture doesn't match.
-
-> **Note:** Leave the `_fleetsetup` password as `PLACEHOLDER`. Early in setup, fleetd replaces it with a random password, and it deletes the account when setup ends.
-
-See Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe) for every page you can hide and the other values each setting accepts.
-
-> **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
-
-## Step 4: Put the files on the computers
-
-Windows reads `Unattend.xml` before the first setup screen, so copy both files to each computer before anyone turns Windows on for the first time. To do this, start the computer in Windows PE (WinPE), a small version of Windows that runs from a USB drive.
-
-1. Create a bootable WinPE USB drive by following Microsoft's [WinPE: Create USB bootable drive](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-create-usb-bootable-drive).
-2. Copy the `.ppkg` file and `Unattend.xml` to the USB drive.
-3. Turn on the computer and start it from the USB drive.
-4. In WinPE, find the drive letter of the drive that has the `Windows` folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts, so the Windows drive isn't always `C:`.
-5. Copy the files to these locations on that drive:
-   - The `.ppkg` file to `\ProgramData\Microsoft\Provisioning\`.
-   - `Unattend.xml` to `\Windows\Panther\Unattend\`.
-6. Shut down the computer by running `wpeutil shutdown`.
+Windows reads `Unattend.xml` before the first setup screen, so copy the files to each computer before anyone turns Windows on for the first time. Follow the provisioning package guide's [Copy the files to each device](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#copy-the-files-to-each-device).
 
 > **Note:** Don't turn the computer on again after you shut it down. The end user turns it on for the first time.
-
-If your OEM or partner prepares the computers, give them both files and these locations.
 
 ## Optional: Make an image
 
@@ -116,7 +64,7 @@ After you place the files on a computer, you can capture it as an image to keep 
 4. Fleet installs their software and shows progress on screen.
 5. They choose a password for their new Windows account. Windows signs them in.
 
-> **Note:** A Windows password that matches the end user's IdP password is coming soon. Today, the end user chooses a new password at point 5 above.
+> **Note:** A Windows password that matches the end user's IdP password is [coming soon](https://github.com/fleetdm/fleet/issues/57799).
 
 Setup takes a few minutes, depending on how much software you add.
 

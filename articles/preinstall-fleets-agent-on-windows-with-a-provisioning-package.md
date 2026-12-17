@@ -32,7 +32,8 @@ fleetctl package --type=msi --zero-touch --enable-scripts --fleet-desktop --flee
 The folder has these files:
 
 - `fleet-zero-touch.ppkg`: a bundle with the zero-touch fleetd MSI.
-- `Unattend.xml`: creates a temporary local account that zero-touch requires, and skips some setup pages. fleetd replaces the account's placeholder password during setup and deletes the account automatically.
+- `Unattend.xml`: creates a temporary local account that zero-touch requires, and skips some setup pages.
+> **Note:** Keep the `_fleetsetup` account and don't change its password. Early in setup, fleetd replaces the placeholder password with a random one, and it deletes the account automatically when setup ends.
 - `easy-install.cmd`: copies the files where they need to go and powers off the device.
 
 
@@ -43,6 +44,8 @@ The folder has these files:
 If a vendor prepares your computers, give them the folder. They don't need to follow these steps.
 
 To set which enrollment screens are skipped, edit `Unattend.xml`. Learn more in Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe).
+
+> **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
 
 Follow these steps before the device boots into Windows for the first time.
 
