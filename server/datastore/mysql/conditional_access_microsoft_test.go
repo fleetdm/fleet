@@ -2,9 +2,11 @@ package mysql
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
@@ -19,6 +21,7 @@ func TestConditionalAccess(t *testing.T) {
 		{"Setup", testConditionalAccessSetup},
 		{"Hosts", testConditionalAccessHosts},
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
+		{"DeviceIDSignedEnrollment", testConditionalAccessDeviceIDSignedEnrollment},
 	}
 
 	for _, c := range cases {
@@ -373,4 +376,107 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	assertDeviceID(win2.ID, "macDeviceID")
+}
+
+func testConditionalAccessDeviceIDSignedEnrollment(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	owner := newTestHostWithPlatform(t, ds, "owner", "windows", nil)
+	enrolledOther := newTestHostWithPlatform(t, ds, "enrolled-other", "windows", nil)
+	other := newTestHostWithPlatform(t, ds, "other", "windows", nil)
+	otherMac := newTestHostWithPlatform(t, ds, "other-mac", "darwin", nil)
+	var conflictErr *fleet.ConflictError
+	assertDeviceID := func(hostID uint, deviceID string) {
+		var got []string
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &got,
+			`SELECT device_id FROM microsoft_compliance_partner_host_statuses WHERE host_id = ?`, hostID))
+		if deviceID == "" {
+			require.Empty(t, got)
+			return
+		}
+		require.Equal(t, []string{deviceID}, got)
+	}
+	enroll := func(hostUUID, entraDeviceID string) {
+		insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hostUUID: hostUUID, entraDeviceID: entraDeviceID})
+	}
+
+	// A device ID signed into another host's enrollment can't be claimed, even by the first verified claim.
+	ownerID := uuid.NewString()
+	enroll(owner.UUID, ownerID)
+	_, err := ds.CreateHostConditionalAccessStatus(ctx, other.ID, ownerID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, otherMac.ID, ownerID, "user@example.com", true)
+	require.ErrorAs(t, err, &conflictErr)
+	assertDeviceID(other.ID, "")
+	assertDeviceID(otherMac.ID, "")
+
+	// A host whose enrollment has a device ID can't claim another one, signed for a host or not.
+	enrolledOtherID := uuid.NewString()
+	enroll(enrolledOther.UUID, enrolledOtherID)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, enrolledOther.ID, uuid.NewString(), "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, enrolledOther.ID, "not-a-uuid", "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	assertDeviceID(enrolledOther.ID, "")
+
+	// Hosts claim the device IDs their enrollments have, compared ignoring case.
+	changed, err := ds.CreateHostConditionalAccessStatus(ctx, owner.ID, strings.ToUpper(ownerID), "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(owner.ID, strings.ToUpper(ownerID))
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, enrolledOther.ID, enrolledOtherID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	// A host re-enrolled with a new device ID (as after rejoining Entra) can claim either.
+	newOwnerID := uuid.NewString()
+	enroll(owner.UUID, newOwnerID)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, owner.ID, newOwnerID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(owner.ID, newOwnerID)
+
+	// The owner takes its device ID over from a host whose verified claim came before the enrollment.
+	lateID := uuid.NewString()
+	late := newTestHostWithPlatform(t, ds, "late", "windows", nil)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, lateID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	enroll(late.UUID, lateID)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, late.ID, lateID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(late.ID, lateID)
+	assertDeviceID(other.ID, "")
+
+	// Enrollments that don't belong to a host with an agent don't block the claim: one for a deleted
+	// host, and one whose host UUID several hosts report while none owns its Windows MDM state.
+	deletedID := uuid.NewString()
+	enroll(uuid.NewString(), deletedID)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, deletedID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	sharedUUID := uuid.NewString()
+	shared1 := newTestHostWithPlatform(t, ds, "shared1", "windows", nil)
+	shared2 := newTestHostWithPlatform(t, ds, "shared2", "windows", nil)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE hosts SET uuid = ? WHERE id IN (?, ?)`, sharedUUID, shared1.ID, shared2.ID)
+	require.NoError(t, err)
+	sharedID := uuid.NewString()
+	enroll(sharedUUID, sharedID)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, other.ID, sharedID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, shared1.ID, sharedID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+
+	// Once one of them owns the UUID's Windows MDM state, the enrollment's device ID is that host's.
+	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), sharedUUID, shared2.ID, windowsMDMOwnerClaimedByLink))
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, shared1.ID, sharedID, "", true)
+	require.ErrorAs(t, err, &conflictErr)
+	changed, err = ds.CreateHostConditionalAccessStatus(ctx, shared2.ID, sharedID, "", true)
+	require.NoError(t, err)
+	require.True(t, changed)
+	assertDeviceID(shared2.ID, sharedID)
+	assertDeviceID(other.ID, "")
 }
