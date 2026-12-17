@@ -2,98 +2,50 @@ import React from "react";
 
 import ActionsDropdown from "components/ActionsDropdown";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
-import LinkCell from "components/TableContainer/DataTable/LinkCell";
-import TextCell from "components/TableContainer/DataTable/TextCell";
+import {
+  createFleetColumnHelper,
+  LinkCell,
+  TextCell,
+  TooltipTruncatedTextCell,
+  type FleetColumnDef,
+} from "components/Table";
 import { IDropdownOption } from "interfaces/dropdownOption";
 import { ITeam as IFleet } from "interfaces/team";
-import PATHS from "router/paths";
 
-interface IHeaderProps {
-  column: {
-    title: string;
-    isSortedDesc: boolean;
-  };
-}
-
-interface IRowProps {
-  row: {
-    original: IFleet;
-  };
-}
-interface ICellProps extends IRowProps {
-  cell: {
-    value: string;
-  };
-}
-
-interface IDropdownCellProps extends IRowProps {
-  cell: {
-    value: IDropdownOption[];
-  };
-}
-
-interface IDataColumn {
-  title: string;
-  Header: ((props: IHeaderProps) => JSX.Element) | string;
-  accessor: string;
-  Cell:
-    | ((props: ICellProps) => JSX.Element)
-    | ((props: IDropdownCellProps) => JSX.Element);
-  disableHidden?: boolean;
-  disableSortBy?: boolean;
-  sortType?: string;
-}
-
-interface IFleetTableData extends IFleet {
+export interface IFleetTableData extends IFleet {
   actions: IDropdownOption[];
 }
 
-// NOTE: cellProps come from react-table
-// more info here https://react-table.tanstack.com/docs/api/useTable#cell-properties
-const generateTableHeaders = (
+const helper = createFleetColumnHelper<IFleetTableData>();
+
+export const generateFleetsColumns = (
   actionSelectHandler: (value: string, fleet: IFleet) => void
-): IDataColumn[] => {
-  return [
-    {
-      title: "Name",
-      Header: "Name",
-      disableSortBy: true,
-      sortType: "caseInsensitive",
-      accessor: "name",
-      Cell: (cellProps: ICellProps) => (
+): FleetColumnDef<IFleetTableData>[] =>
+  helper.columns([
+    helper.accessor("name", {
+      header: "Name",
+      enableSorting: false,
+      cell: ({ getValue }) => (
         <LinkCell
           className="w400"
-          value={cellProps.cell.value}
-          path={PATHS.FLEET_DETAILS_USERS(cellProps.row.original.id)}
-          tooltipTruncate
+          value={<TooltipTruncatedTextCell value={getValue()} />}
         />
       ),
-    },
-    // TODO: need to add this info to API
-    {
-      title: "Hosts",
-      Header: "Hosts",
-      disableSortBy: true,
-      accessor: "host_count",
-      Cell: (cellProps: ICellProps) => (
-        <TextCell value={cellProps.cell.value} />
-      ),
-    },
-    {
-      title: "Users",
-      Header: "Users",
-      disableSortBy: true,
-      accessor: "user_count",
-      Cell: (cellProps: ICellProps) => (
-        <TextCell value={cellProps.cell.value} />
-      ),
-    },
-    {
-      title: "Actions",
-      Header: "",
-      disableSortBy: true,
-      accessor: "actions",
-      Cell: (cellProps: IDropdownCellProps) => (
+    }),
+    helper.accessor("host_count", {
+      header: "Hosts",
+      enableSorting: false,
+      cell: ({ getValue }) => <TextCell value={getValue()} />,
+    }),
+    helper.accessor("user_count", {
+      header: "Users",
+      enableSorting: false,
+      cell: ({ getValue }) => <TextCell value={getValue()} />,
+    }),
+    helper.display({
+      id: "actions",
+      header: "",
+      cell: ({ row }) => (
         <GitOpsModeTooltipWrapper
           position="left"
           renderChildren={(disableChildren) => (
@@ -105,9 +57,9 @@ const generateTableHeaders = (
               }
             >
               <ActionsDropdown
-                options={cellProps.cell.value}
+                options={row.original.actions}
                 onChange={(value: string) =>
-                  actionSelectHandler(value, cellProps.row.original)
+                  actionSelectHandler(value, row.original)
                 }
                 placeholder="Actions"
                 disabled={disableChildren}
@@ -117,41 +69,20 @@ const generateTableHeaders = (
           )}
         />
       ),
-    },
-  ];
-};
+    }),
+  ]);
 
-// NOTE: may need current user ID later for permission on actions.
-const generateActionDropdownOptions = (): IDropdownOption[] => {
-  return [
-    {
-      label: "Rename",
-      disabled: false,
-      value: "rename",
-    },
-    {
-      label: "Delete",
-      disabled: false,
-      value: "delete",
-    },
-  ];
-};
+const generateActionDropdownOptions = (): IDropdownOption[] => [
+  { label: "Rename", disabled: false, value: "rename" },
+  { label: "Delete", disabled: false, value: "delete" },
+];
 
-const enhanceFleetData = (fleets: IFleet[]): IFleetTableData[] => {
-  return Object.values(fleets).map((fleet) => {
-    return {
-      description: fleet.description,
-      name: fleet.name,
-      host_count: fleet.host_count,
-      user_count: fleet.user_count,
-      actions: generateActionDropdownOptions(),
-      id: fleet.id,
-    };
-  });
-};
-
-const generateDataSet = (fleets: IFleet[]): IFleetTableData[] => {
-  return [...enhanceFleetData(fleets)];
-};
-
-export { generateTableHeaders, generateDataSet };
+export const generateDataSet = (fleets: IFleet[]): IFleetTableData[] =>
+  Object.values(fleets).map((fleet) => ({
+    description: fleet.description,
+    name: fleet.name,
+    host_count: fleet.host_count,
+    user_count: fleet.user_count,
+    actions: generateActionDropdownOptions(),
+    id: fleet.id,
+  }));
