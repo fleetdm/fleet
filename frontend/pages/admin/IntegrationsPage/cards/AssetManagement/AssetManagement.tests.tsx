@@ -232,6 +232,30 @@ describe("Asset management", () => {
       expect(notify.success).not.toHaveBeenCalled();
     });
 
+    it("keeps a reopened modal and its draft when a cancelled save finishes", async () => {
+      let releaseSave: () => void = noop;
+      const saveReleased = new Promise<void>((resolve) => {
+        releaseSave = resolve;
+      });
+      mockServer.use(createPatchConfigHandler(jest.fn(), saveReleased));
+      const { user } = renderPage();
+
+      await user.click(await screen.findByRole("button", { name: "Add tool" }));
+      await user.type(screen.getByLabelText("URL"), SERVICENOW_URL);
+      await user.type(screen.getByLabelText("API key"), API_KEY);
+      await user.click(screen.getByRole("button", { name: "Add" }));
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await user.click(screen.getByRole("button", { name: "Add tool" }));
+      await user.type(screen.getByLabelText("URL"), NEW_SERVICENOW_URL);
+
+      releaseSave();
+      expect(
+        await screen.findByText(SERVICENOW_URL, CELL_TEXT)
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("URL")).toHaveValue(NEW_SERVICENOW_URL);
+      expect(notify.success).not.toHaveBeenCalled();
+    });
+
     it("shows every field error on submit without calling the API", async () => {
       const patchSpy = jest.fn();
       mockServer.use(createPatchConfigHandler(patchSpy));

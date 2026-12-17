@@ -59,18 +59,19 @@ const validate = (
 
 interface IAssetManagementToolModalProps {
   serviceNow?: IServiceNowIntegration | null;
-  onCancel: () => void;
-  onSuccess: (updatedConfig: IConfig) => void;
+  onExit: () => void;
+  onSaved: (updatedConfig: IConfig) => void;
 }
 
 const AssetManagementToolModal = ({
   serviceNow,
-  onCancel,
-  onSuccess,
+  onExit,
+  onSaved,
 }: IAssetManagementToolModalProps) => {
   const isEditing = !!serviceNow;
 
-  // Cancel doesn't abort the request, so a late result must not toast.
+  // Cancel doesn't abort the request, so a late result must not toast or
+  // close a modal that was opened since.
   const isMountedRef = useRef(true);
   useEffect(() => {
     isMountedRef.current = true;
@@ -111,8 +112,9 @@ const AssetManagementToolModal = ({
             ? "Successfully edited ServiceNow."
             : "Successfully added ServiceNow."
         );
+        onExit();
       }
-      onSuccess(updatedConfig);
+      onSaved(updatedConfig);
     } catch (e) {
       if (isMountedRef.current) {
         const fallback = isEditing
@@ -128,7 +130,7 @@ const AssetManagementToolModal = ({
       title={
         isEditing ? "Edit asset management tool" : "Add asset management tool"
       }
-      onExit={onCancel}
+      onExit={onExit}
       className={baseClass}
     >
       <form onSubmit={handleSubmit(onValidSubmit)} autoComplete="off">
@@ -177,7 +179,7 @@ const AssetManagementToolModal = ({
           >
             {isEditing ? "Save" : "Add"}
           </Button>
-          <Button onClick={onCancel} variant="secondary">
+          <Button onClick={onExit} variant="secondary">
             Cancel
           </Button>
         </div>

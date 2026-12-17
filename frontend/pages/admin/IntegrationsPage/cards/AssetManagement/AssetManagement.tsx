@@ -56,11 +56,6 @@ const AssetManagement = ({ appConfig }: IAppConfigFormProps) => {
     setConfig(updatedConfig);
   };
 
-  const onSavedTool = (updatedConfig: IConfig) => {
-    setShowToolModal(false);
-    updateConfig(updatedConfig);
-  };
-
   const onDeletedTool = (updatedConfig: IConfig) => {
     setShowDeleteToolModal(false);
     updateConfig(updatedConfig);
@@ -103,8 +98,8 @@ const AssetManagement = ({ appConfig }: IAppConfigFormProps) => {
       {showToolModal && (
         <AssetManagementToolModal
           serviceNow={serviceNow}
-          onCancel={() => setShowToolModal(false)}
-          onSuccess={onSavedTool}
+          onExit={() => setShowToolModal(false)}
+          onSaved={updateConfig}
         />
       )}
       {showDeleteToolModal && (
