@@ -308,6 +308,7 @@ describe("AddHostsModal", () => {
       zeroTouchOnly = true,
       androidMdmOn = true,
       isGlobalAdmin = true,
+      tier = "premium",
     } = {}) => {
       const baseConfig = createMockConfig();
       const render = createCustomRenderer({
@@ -319,6 +320,7 @@ describe("AddHostsModal", () => {
             isPreviewMode: false,
             config: {
               ...baseConfig,
+              license: { ...baseConfig.license, tier },
               mdm: {
                 ...baseConfig.mdm,
                 android_enabled_and_configured: androidMdmOn,
@@ -396,6 +398,31 @@ describe("AddHostsModal", () => {
           "Android hosts can only enroll with zero-touch enrollment."
         )
       ).not.toBeInTheDocument();
+      expectNoEnrollLink();
+    });
+
+    it("shows the enroll link on Fleet Free when the setting was left on", async () => {
+      await renderAndroidTab({ tier: "free" });
+
+      expect(
+        screen.getByText("Share this link with your end users:")
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("enroll-qr-code")).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the empty state on a trial license", async () => {
+      await renderAndroidTab({ tier: "trial" });
+
+      expect(
+        screen.getByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).toBeInTheDocument();
       expectNoEnrollLink();
     });
 

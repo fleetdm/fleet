@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/android"
 	android_mock "github.com/fleetdm/fleet/v4/server/mdm/android/mock"
@@ -182,6 +183,7 @@ func TestCreateEnrollmentTokenZeroTouchOnly(t *testing.T) {
 		androidConfigured bool
 		zeroTouchOnly     bool
 		fullyManaged      bool
+		free              bool
 		wantStatus        int
 	}{
 		{name: "fully managed blocked", validSecret: true, androidConfigured: true, zeroTouchOnly: true, fullyManaged: true, wantStatus: http.StatusForbidden},
@@ -190,6 +192,8 @@ func TestCreateEnrollmentTokenZeroTouchOnly(t *testing.T) {
 		{name: "android not configured keeps conflict", validSecret: true, zeroTouchOnly: true, wantStatus: http.StatusConflict},
 		{name: "fully managed allowed when off", validSecret: true, androidConfigured: true, fullyManaged: true, wantStatus: http.StatusOK},
 		{name: "work profile allowed when off", validSecret: true, androidConfigured: true, wantStatus: http.StatusOK},
+		{name: "fully managed allowed on free when left on", validSecret: true, androidConfigured: true, zeroTouchOnly: true, fullyManaged: true, free: true, wantStatus: http.StatusOK},
+		{name: "work profile allowed on free when left on", validSecret: true, androidConfigured: true, zeroTouchOnly: true, free: true, wantStatus: http.StatusOK},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -224,7 +228,12 @@ func TestCreateEnrollmentTokenZeroTouchOnly(t *testing.T) {
 			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 			require.NoError(t, err)
 
-			token, err := svc.CreateEnrollmentToken(t.Context(), "secret", "", c.fullyManaged)
+			tier := fleet.TierPremium
+			if c.free {
+				tier = fleet.TierFree
+			}
+			ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: tier})
+			token, err := svc.CreateEnrollmentToken(ctx, "secret", "", c.fullyManaged)
 			if c.wantStatus == http.StatusOK {
 				require.NoError(t, err)
 				require.NotNil(t, token)

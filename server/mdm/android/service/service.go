@@ -22,6 +22,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
@@ -650,7 +651,8 @@ func (svc *Service) CreateEnrollmentToken(ctx context.Context, enrollSecret, idp
 	if err != nil {
 		return nil, err
 	}
-	if appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+	// The setting is Premium-only; a value left on after a downgrade to Free is ignored.
+	if appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment && license.IsPremium(ctx) {
 		return nil, &fleet.ZeroTouchOnlyEnrollmentForbiddenError{}
 	}
 
