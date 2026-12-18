@@ -52,7 +52,7 @@ variable "database_name" {
 
 variable "fleet_image" {
   description = "the name of the container image to run"
-  default     = "fleetdm/fleet:v5.0.0"
+  default     = "fleetdm/fleet:v5.0.1"
 }
 
 variable "software_inventory" {
