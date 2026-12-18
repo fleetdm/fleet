@@ -81,8 +81,84 @@ module.exports = {
     // with eslint-config-airbnb, so we will just turn off for now.
     "jsx-a11y/heading-has-content": "off",
     "jsx-a11y/anchor-has-content": "off",
+    // Blocks new uses of the old `TableContainer` component. Migrate the page
+    // to the new `components/Table` instead. Files that still import the old
+    // component are listed in the override below; delete your file's entry
+    // when its migration PR lands. When the list reaches zero, the rule can
+    // come out entirely and `components/TableContainer` can be deleted.
+    "no-restricted-imports": [
+      "error",
+      {
+        paths: [
+          {
+            name: "components/TableContainer",
+            message:
+              "Use the new Table component from `components/Table` instead.",
+          },
+        ],
+      },
+    ],
   },
-  overrides: [],
+  overrides: [
+    {
+      // Legacy TableContainer consumers not yet migrated to `components/Table`.
+      // When a file in this list migrates, delete its entry.
+      files: [
+        "frontend/components/TargetsInput/TargetsInput.tsx",
+        "frontend/pages/admin/IntegrationsPage/cards/Integrations/TicketDestinations.tsx",
+        "frontend/pages/admin/IntegrationsPage/cards/MdmSettings/AppleBusinessManagerPage/components/AppleBusinessManagerTable/AppleBusinessManagerTable.tsx",
+        "frontend/pages/admin/IntegrationsPage/cards/MdmSettings/VppPage/components/VppTable/VppTable.tsx",
+        "frontend/pages/admin/ManageFleetsPage/TeamDetailsWrapper/UsersPage/UsersPage.tsx",
+        "frontend/pages/admin/ManageUsersPage/components/ApiEndpointSelectorTable/ApiEndpointSelectorTable.tsx",
+        "frontend/pages/admin/ManageUsersPage/components/UsersTable/UsersTable.tsx",
+        "frontend/pages/DashboardPage/cards/MDM/MDM.tsx",
+        "frontend/pages/DashboardPage/cards/Software/Software.tsx",
+        "frontend/pages/DashboardPage/components/MdmSolutionModal/MdmSolutionModal.tsx",
+        "frontend/pages/hosts/details/cards/AISessions/AISessions.tsx",
+        "frontend/pages/hosts/details/cards/Certificates/CertificatesTable/CertificatesTable.tsx",
+        "frontend/pages/hosts/details/cards/Controls/Controls.tsx",
+        "frontend/pages/hosts/details/cards/HostSoftwareLibrary/HostSoftwareLibraryTable/HostSoftwareLibraryTable.tsx",
+        "frontend/pages/hosts/details/cards/LocalUserAccounts/LocalUserAccounts.tsx",
+        "frontend/pages/hosts/details/cards/MunkiIssues/MunkiIssues.tsx",
+        "frontend/pages/hosts/details/cards/Policies/HostPolicies.tsx",
+        "frontend/pages/hosts/details/cards/Queries/HostQueries.tsx",
+        "frontend/pages/hosts/details/cards/Software/HostSoftwareTable/HostSoftwareTable.tsx",
+        "frontend/pages/hosts/details/cards/Software/SelfService/components/SelfServiceTable/SelfServiceTable.tsx",
+        "frontend/pages/hosts/details/DeviceUserPage/components/SettingUpYourDevice/SetupStatusTable/SetupStatusTable.tsx",
+        "frontend/pages/hosts/details/HostQueryReport/HQRTable/HQRTable.tsx",
+        "frontend/pages/hosts/ManageHostsPage/ManageHostsPage.tsx",
+        "frontend/pages/labels/ManageLabelsPage/LabelsTable/LabelsTable.tsx",
+        "frontend/pages/ManageControlsPage/OSSettings/cards/ConfigurationProfiles/components/ConfigProfileStatusTable/ConfigProfileStatusTable.tsx",
+        "frontend/pages/ManageControlsPage/OSSettings/cards/DiskEncryption/components/DiskEncryptionTable/DiskEncryptionTable.tsx",
+        "frontend/pages/ManageControlsPage/OSUpdates/components/OSVersionTable/OSVersionTable.tsx",
+        "frontend/pages/ManageControlsPage/Scripts/ScriptBatchDetailsPage/components/ScriptBatchHostsTable/ScriptBatchHostsTable.tsx",
+        "frontend/pages/ManageControlsPage/SetupExperience/cards/BootstrapPackage/components/BootstrapPackageTable/BootstrapPackageTable.tsx",
+        "frontend/pages/ManageControlsPage/SetupExperience/cards/InstallSoftware/components/InstallSoftwareTable/InstallSoftwareTable.tsx",
+        "frontend/pages/ManageControlsPage/Variables/cards/GlobalVariables/GlobalVariables.tsx",
+        "frontend/pages/policies/details/components/PolicyAutomationsActivitiesTable/PolicyAutomationsActivitiesTable.tsx",
+        "frontend/pages/policies/edit/components/PolicyErrorsTable/PolicyErrorsTable.tsx",
+        "frontend/pages/policies/edit/components/PolicyResultsTable/PolicyResultsTable.tsx",
+        "frontend/pages/queries/details/components/QueryReport/QueryReport.tsx",
+        "frontend/pages/queries/edit/components/QueryResults/QueryResults.tsx",
+        "frontend/pages/queries/ManageQueriesPage/components/QueriesTable/QueriesTable.tsx",
+        "frontend/pages/SoftwarePage/components/modals/CategoriesEndUserExperienceModal/CategoriesEndUserExperienceModal.tsx",
+        "frontend/pages/SoftwarePage/components/tables/OSKernelsTable/OSKernelsTable.tsx",
+        "frontend/pages/SoftwarePage/components/tables/SoftwareVulnerabilitiesTable/SoftwareVulnerabilitiesTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareAddPage/SoftwareFleetMaintained/FleetMaintainedAppsTable/FleetMaintainedAppsTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareInventory/SoftwareInventoryTable/SoftwareInventoryTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareLibrary/SoftwareLibraryTable/SoftwareLibraryTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareOS/SoftwareOSTable/SoftwareOSTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareTitleDetailsPage/SoftwareInstallerCard/InstallerPoliciesTable/InstallerPoliciesTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareTitleDetailsPage/TitleVersionsTable/TitleVersionsTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareVulnerabilities/SoftwareVulnerabilitiesTable/SoftwareVulnerabilitiesTable.tsx",
+        "frontend/pages/SoftwarePage/SoftwareVulnerabilityDetailsPage/SoftwareVulnOSVersions/SoftwareVulnOSVersions.tsx",
+        "frontend/pages/SoftwarePage/SoftwareVulnerabilityDetailsPage/SoftwareVulnSoftwareVersions/SoftwareVulnSoftwareVersions.tsx",
+      ],
+      rules: {
+        "no-restricted-imports": "off",
+      },
+    },
+  ],
   settings: {
     "import/resolver": {
       webpack: {
