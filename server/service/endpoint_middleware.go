@@ -54,9 +54,6 @@ func instrumentHostLogger(ctx context.Context, hostID uint, extras ...interface{
 	)
 }
 
-// authenticatedDevice checks the validity of the device auth token
-// provided in the request, and attaches the corresponding host to the
-// context for the request.
 type deviceAuthResult struct {
 	identifier  string
 	host        *fleet.Host
@@ -80,6 +77,9 @@ func authenticateDeviceIdentifier(ctx context.Context, svc fleet.Service, identi
 	return res
 }
 
+// authenticatedDevice checks the validity of the device auth token
+// provided in the request, and attaches the corresponding host to the
+// context for the request.
 func authenticatedDevice(svc fleet.Service, logger *slog.Logger, next endpoint.Endpoint) endpoint.Endpoint {
 	authDeviceFunc := func(ctx context.Context, request any) (any, error) {
 		identifier, err := getDeviceAuthToken(request)
