@@ -1,0 +1,1 @@
+- Fixed `fleetctl gitops --dry-run` failing when a configuration profile uses a certificate authority added in the same run. The dry run now also fails when a profile uses a certificate authority that the same run deletes.

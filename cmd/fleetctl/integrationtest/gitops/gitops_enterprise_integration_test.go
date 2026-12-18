@@ -1095,6 +1095,170 @@ software:
 	require.NotContains(t, out, "certificate authority \"")
 }
 
+// TestDryRunCertificateAuthorityAddedInSameRun checks that a dry run validates the Fleet variables of profiles against the CAs
+// in the incoming YAML, as the real run does once it has saved them, rather than against the CAs saved before the run.
+func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunCertificateAuthorityAddedInSameRun() {
+	t := s.T()
+	ctx := t.Context()
+	fleetctlConfig := s.createFleetctlConfig(t, s.createGitOpsUser(t))
+	scepURL := scep_server.StartTestSCEPServer(t).URL + "/scep"
+	t.Setenv("FLEET_URL", s.Server.URL)
+	t.Cleanup(func() {
+		mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(context.WithoutCancel(ctx), `DELETE FROM mdm_apple_configuration_profiles WHERE team_id = 0`)
+			return err
+		})
+	})
+
+	const fleetName = "CA Dry Run Fleet"
+	profileDir := t.TempDir()
+	// scepProfile writes a custom SCEP profile that uses the named CA and returns its path.
+	scepProfile := func(name, caName string) string {
+		p := filepath.Join(profileDir, name+".mobileconfig")
+		require.NoError(t, os.WriteFile(p, fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadContent</key>
+			<dict>
+				<key>Challenge</key>
+				<string>$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_%[2]s</string>
+				<key>URL</key>
+				<string>$FLEET_VAR_CUSTOM_SCEP_PROXY_URL_%[2]s</string>
+				<key>Subject</key>
+				<array>
+					<array><array><string>CN</string><string>%[1]s</string></array></array>
+					<array><array><string>OU</string><string>$FLEET_VAR_CERTIFICATE_RENEWAL_ID</string></array></array>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>SCEP</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.test.%[1]s.scep</string>
+			<key>PayloadType</key>
+			<string>com.apple.security.scep</string>
+			<key>PayloadUUID</key>
+			<string>%[3]s</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDisplayName</key>
+	<string>%[1]s</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.test.%[1]s</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>%[4]s</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
+`, name, caName, uuid.NewString(), uuid.NewString()), 0o600))
+		return p
+	}
+	profiles := func(paths ...string) string {
+		if len(paths) == 0 {
+			return ""
+		}
+		var sb strings.Builder
+		sb.WriteString("  apple_settings:\n    configuration_profiles:\n")
+		for _, p := range paths {
+			fmt.Fprintf(&sb, "      - path: %s\n", p)
+		}
+		return sb.String()
+	}
+	// gitops runs default.yml with the custom SCEP CAs and the profiles given, and the fleet's file with its profiles.
+	gitops := func(caNames []string, globalProfiles, fleetProfiles []string, flags ...string) (string, error) {
+		var cas strings.Builder
+		if len(caNames) > 0 {
+			cas.WriteString("  certificate_authorities:\n    custom_scep_proxy:\n")
+			for _, name := range caNames {
+				fmt.Fprintf(&cas, "      - name: %s\n        url: %s\n        challenge: challenge\n", name, scepURL)
+			}
+		}
+		globalFile := s.writeConfigFile(t, fmt.Sprintf(`
+agent_options:
+controls:
+%sorg_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+%spolicies:
+reports:
+`, profiles(globalProfiles...), cas.String()))
+		fleetFile := s.writeConfigFile(t, fmt.Sprintf(`
+name: %s
+controls:
+%ssettings:
+  secrets:
+    - secret: ca_dry_run_fleet_secret
+agent_options:
+policies:
+reports:
+software:
+`, fleetName, profiles(fleetProfiles...)))
+		out, err := fleetctltest.RunAppNoChecks(append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", fleetFile}, flags...))
+		return out.String(), err
+	}
+	savedCustomSCEPCAs := func() []string {
+		groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(ctx, false)
+		require.NoError(t, err)
+		var names []string
+		for _, ca := range groupedCAs.CustomScepProxy {
+			names = append(names, ca.Name)
+		}
+		return names
+	}
+
+	// A dry run only checks the profiles of a fleet that already exists.
+	_, err := gitops(nil, nil, nil)
+	require.NoError(t, err)
+	team, err := s.DS.TeamByName(ctx, fleetName)
+	require.NoError(t, err)
+
+	globalProfile := scepProfile("GlobalSCEP", "NEW_SCEP")
+	fleetProfile := scepProfile("FleetSCEP", "NEW_SCEP")
+
+	// The CA that default.yml adds is enough for both default.yml's profile and the fleet's, and the dry run saves no CA.
+	out, err := gitops([]string{"NEW_SCEP"}, []string{globalProfile}, []string{fleetProfile}, "--dry-run")
+	require.NoError(t, err)
+	s.assertDryRunOutput(t, out)
+	require.Contains(t, out, `[+] would've added certificate authority "NEW_SCEP" (custom_scep_proxy)`)
+	require.Empty(t, savedCustomSCEPCAs())
+
+	// A CA in neither the database nor the YAML is still rejected, from default.yml and from a fleet's file.
+	_, err = gitops([]string{"NEW_SCEP"}, []string{scepProfile("GlobalTypo", "TYPO_SCEP")}, []string{fleetProfile}, "--dry-run")
+	require.ErrorContains(t, err, "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist.")
+	_, err = gitops([]string{"NEW_SCEP"}, []string{globalProfile}, []string{scepProfile("FleetTypo", "TYPO_SCEP")}, "--dry-run")
+	require.ErrorContains(t, err, "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist.")
+	require.Empty(t, savedCustomSCEPCAs())
+
+	// The real run accepts what the dry run accepted.
+	out, err = gitops([]string{"NEW_SCEP"}, []string{globalProfile}, []string{fleetProfile})
+	require.NoError(t, err)
+	s.assertRealRunOutput(t, out)
+	require.Equal(t, []string{"NEW_SCEP"}, savedCustomSCEPCAs())
+	for _, teamID := range []*uint{nil, &team.ID} {
+		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
+		require.NoError(t, err)
+		require.Len(t, profs, 1)
+	}
+
+	// default.yml's CAs are the whole set the run leaves, so a saved CA that default.yml leaves out is rejected.
+	_, err = gitops(nil, []string{globalProfile}, []string{fleetProfile}, "--dry-run")
+	require.ErrorContains(t, err, "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.")
+	_, err = gitops(nil, nil, []string{fleetProfile}, "--dry-run")
+	require.ErrorContains(t, err, "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.")
+	require.Equal(t, []string{"NEW_SCEP"}, savedCustomSCEPCAs())
+}
+
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
 	t.Helper()
 	f, err := os.CreateTemp(t.TempDir(), "*.yml")
