@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/crewjam/saml"
 	"github.com/fleetdm/fleet/v4/server"
@@ -15,7 +16,8 @@ import (
 
 const cacheLifetimeSeconds = uint(300) // in seconds (5 minutes)
 
-func getDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
+// DestinationURL returns the IdP endpoint that the sign-in sends the user to: the first one with the HTTP-Redirect binding.
+func DestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
 	for _, ssoDescriptor := range idpMetadata.IDPSSODescriptors {
 		for _, ssos := range ssoDescriptor.SingleSignOnServices {
 			if ssos.Binding == saml.HTTPRedirectBinding {
@@ -24,6 +26,19 @@ func getDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
 		}
 	}
 	return "", errors.New("IDP does not support redirect binding")
+}
+
+// SignInDestinationURL is DestinationURL for a sign-in that must reach the IdP: the metadata parser checks only the endpoint's
+// scheme, so it also requires a host.
+func SignInDestinationURL(idpMetadata *saml.EntityDescriptor) (string, error) {
+	signIn, err := DestinationURL(idpMetadata)
+	if err != nil {
+		return "", err
+	}
+	if u, err := url.Parse(signIn); err != nil || u.Hostname() == "" {
+		return "", fmt.Errorf("sign-in endpoint %q has no host", signIn)
+	}
+	return signIn, nil
 }
 
 // CreateAuthorizationRequest creates a new SAML AuthnRequest and creates a new session in sessionStore.
@@ -39,7 +54,7 @@ func CreateAuthorizationRequest(
 	relayState fleet.SSORelayState,
 	requestData SSORequestData,
 ) (sessionID string, idpURL string, err error) {
-	idpURL, err = getDestinationURL(samlProvider.IDPMetadata)
+	idpURL, err = DestinationURL(samlProvider.IDPMetadata)
 	if err != nil {
 		return "", "", fmt.Errorf("get idp url: %w", err)
 	}

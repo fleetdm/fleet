@@ -1,15 +1,18 @@
-package update
+// Package windowsmdm enrolls the device in Fleet's Windows MDM and manages that enrollment through the Windows APIs and registry.
+package windowsmdm
 
 import (
+	"errors"
 	"regexp"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 )
 
-// Exported so that it can be used in tools/ (so that it can be built for
-// Windows and tested on a Windows machine). Otherwise not meant to be used
-// from outside this package.
-type WindowsMDMEnrollmentArgs struct {
+// ErrWindowsServer is returned when enrollment is attempted on Windows Server, which Fleet MDM doesn't support.
+var ErrWindowsServer = errors.New("device is a Windows Server")
+
+// EnrollmentArgs are what Enroll needs to enroll the device in Fleet's Windows MDM.
+type EnrollmentArgs struct {
 	DiscoveryURL string
 	HostUUID     string
 	OrbitNodeKey string
