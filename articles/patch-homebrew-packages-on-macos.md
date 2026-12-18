@@ -47,21 +47,16 @@ sudo -u "$BREW_USER" -H "$BREW" upgrade "$PACKAGE"
 
 ```sql
 SELECT 1 WHERE NOT EXISTS (
-  SELECT 1 FROM homebrew_outdated o
-  WHERE o.name = 'ffmpeg'
-    AND NOT EXISTS (
-      SELECT 1 FROM homebrew_packages p
-      WHERE p.name = o.name AND p.version = o.current_version
-    )
+  SELECT 1 FROM homebrew_outdated WHERE name = 'ffmpeg'
 );
 ```
-
-The `homebrew_outdated` table caches its results for up to 5 minutes. The query also checks `homebrew_packages`, so the host passes as soon as the latest version is installed.
 
 4. Name the policy `macOS - ffmpeg is up to date` and set the platform to macOS.
 5. Set the automation to run `patch-homebrew-package.sh`, then save the policy.
 
 When a host fails the policy, Fleet runs the script. Repeat these steps for each package you want to patch.
+
+> **Note:** When you test the policy, wait 5 minutes after you install, update, or remove a package before you refetch the host. The `homebrew_outdated` table caches its results for up to 5 minutes, so a refetch sooner can show the package's old state.
 
 ## Troubleshoot
 
