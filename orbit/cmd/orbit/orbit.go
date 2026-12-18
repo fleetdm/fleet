@@ -1087,7 +1087,7 @@ func orbitAction(c *cli.Context) error {
 		HardwareModel:  osqueryHostInfo.HardwareModel,
 	}
 	// A zero-touch device asks Fleet to hold it until its end user signs in at the Windows sign-in screen.
-	windowsZeroTouch := decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"), serviceStop)
+	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"), serviceStop)
 	orbitHostInfo.WindowsZeroTouch = windowsZeroTouch
 	// Lets Fleet match the device to its pending Autopilot host exactly, which the serial cannot do reliably.
 	if autopilotDeviceID, err := autopilot.RegistrationID(); err != nil {

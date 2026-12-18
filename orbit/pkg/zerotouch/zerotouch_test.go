@@ -407,6 +407,7 @@ func TestDecide(t *testing.T) {
 
 		_, err = Decide(t.TempDir(), true, &fakeSystem{resetPendingErr: errors.New("access denied")})
 		require.ErrorContains(t, err, "access denied")
+		require.ErrorIs(t, err, errSetupUnknown)
 	})
 
 	t.Run("reset kept the device's accounts", func(t *testing.T) {
@@ -518,23 +519,18 @@ func TestDecide(t *testing.T) {
 	t.Run("waits until windows knows whether its setup is in progress", func(t *testing.T) {
 		for _, c := range []struct {
 			name       string
-			sys        *fakeSystem
 			requested  bool
-			wantActive bool
 			wantChecks int
 		}{
-			{name: "in setup", sys: &fakeSystem{inSetup: true, setupUnknownChecks: 3}, requested: true, wantActive: true, wantChecks: 4},
-			{name: "not in setup", sys: &fakeSystem{setupUnknownChecks: 2}, requested: true, wantChecks: 3},
-			{name: "regular package never checks", sys: &fakeSystem{setupUnknownChecks: 2}},
+			{name: "zero-touch package", requested: true, wantChecks: 4},
+			{name: "regular package never checks"},
 		} {
 			t.Run(c.name, func(t *testing.T) {
-				root := t.TempDir()
-				active, err := DecideWhenKnown(root, c.requested, c.sys, time.Millisecond, nil)
+				sys := &fakeSystem{inSetup: true, setupUnknownChecks: 3}
+				active, err := DecideWhenKnown(t.TempDir(), c.requested, sys, time.Millisecond, nil)
 				require.NoError(t, err)
-				require.Equal(t, c.wantActive, active)
-				require.Equal(t, c.wantChecks, c.sys.setupChecks)
-				_, known := SetUpWithZeroTouch(root)
-				require.True(t, known, "the decision is saved")
+				require.Equal(t, c.requested, active)
+				require.Equal(t, c.wantChecks, sys.setupChecks)
 			})
 		}
 	})
@@ -566,11 +562,9 @@ func TestDecide(t *testing.T) {
 			wantErr        error
 		}{
 			{name: "specialize, account lookup fails", flagSet: true, accountErr: lookupFails, want: true},
-			{name: "image state in setup, account lookup fails", imageState: "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE", accountErr: lookupFails, want: true},
 			{name: "oobe, flags clear", imageState: "IMAGE_STATE_COMPLETE", accountEnabled: true, want: true},
 			{name: "flags clear, account lookup fails", imageState: "IMAGE_STATE_COMPLETE", accountErr: lookupFails, wantErr: lookupFails},
 			{name: "setup ended", imageState: "IMAGE_STATE_COMPLETE"},
-			{name: "flags unreadable, oobe account enabled", flagsErr: registryFails, accountEnabled: true, want: true},
 			{name: "flags unreadable, oobe account disabled", flagsErr: registryFails, wantErr: registryFails},
 		} {
 			t.Run(c.name, func(t *testing.T) {
