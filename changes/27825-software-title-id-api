@@ -1,0 +1,1 @@
+- Added `software_title_id` to the `GET /api/v1/fleet/software/versions/:id` and `GET /api/v1/fleet/vulnerabilities/:cve` API responses.

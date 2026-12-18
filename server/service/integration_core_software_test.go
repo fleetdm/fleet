@@ -366,6 +366,11 @@ func (s *integrationTestSuite) TestListSoftwareAndSoftwareDetails() {
 			var detailsResp getSoftwareResponse
 			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/software/versions/%d", sw.ID), nil, http.StatusOK, &detailsResp, "fleet_id", team)
 			assert.Equal(t, sw.ID, detailsResp.Software.ID)
+			if sw.TitleID != nil {
+				assert.Equal(t, sw.TitleID, detailsResp.Software.TitleID)
+			} else {
+				assert.NotNil(t, detailsResp.Software.TitleID)
+			}
 			assert.Equal(t, sw.Name, detailsResp.Software.Name)
 			assert.Equal(t, sw.Version, detailsResp.Software.Version)
 			assert.Equal(t, sw.Source, detailsResp.Software.Source)
@@ -957,6 +962,8 @@ func (s *integrationTestSuite) TestListVulnerabilities() {
 	require.Empty(t, gResp.Vulnerability.EPSSProbability)
 	require.Empty(t, gResp.Vulnerability.CVEPublished)
 	require.Len(t, gResp.Software, 1)
+	require.NotNil(t, gResp.Software[0].TitleID)
+	require.NotZero(t, *gResp.Software[0].TitleID)
 	require.Equal(t, "Google Chrome", gResp.Software[0].Name)
 	require.Equal(t, "0.0.1", gResp.Software[0].Version)
 	require.Equal(t, "programs", gResp.Software[0].Source)

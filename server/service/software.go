@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/rawjson"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 
@@ -200,6 +201,66 @@ type getSoftwareResponse struct {
 }
 
 func (r getSoftwareResponse) Error() error { return r.Err }
+
+type softwareWithTitleID struct {
+	*fleet.Software
+	SoftwareTitleID *uint `json:"software_title_id,omitempty"`
+}
+
+func (s softwareWithTitleID) MarshalJSON() ([]byte, error) {
+	swData, err := json.Marshal(s.Software)
+	if err != nil {
+		return nil, err
+	}
+	if s.SoftwareTitleID == nil {
+		return swData, nil
+	}
+	titleData, err := json.Marshal(struct {
+		SoftwareTitleID *uint `json:"software_title_id,omitempty"`
+	}{SoftwareTitleID: s.SoftwareTitleID})
+	if err != nil {
+		return nil, err
+	}
+	return rawjson.CombineRoots(swData, titleData)
+}
+
+// MarshalJSON exposes software_title_id only on GET /software/versions/:id
+// without adding it to other endpoints that serialize fleet.Software.
+func (r getSoftwareResponse) MarshalJSON() ([]byte, error) {
+	if r.Software == nil || r.Software.TitleID == nil {
+		type alias getSoftwareResponse
+		return json.Marshal(alias(r))
+	}
+	return json.Marshal(struct {
+		Software softwareWithTitleID `json:"software,omitempty"`
+		Err      error               `json:"error,omitempty"`
+	}{
+		Software: softwareWithTitleID{
+			Software:        r.Software,
+			SoftwareTitleID: r.Software.TitleID,
+		},
+		Err: r.Err,
+	})
+}
+
+func (r *getSoftwareResponse) UnmarshalJSON(b []byte) error {
+	type alias getSoftwareResponse
+	if err := json.Unmarshal(b, (*alias)(r)); err != nil {
+		return err
+	}
+	if r.Software != nil {
+		var aux struct {
+			Software struct {
+				SoftwareTitleID *uint `json:"software_title_id"`
+			} `json:"software"`
+		}
+		if err := json.Unmarshal(b, &aux); err != nil {
+			return err
+		}
+		r.Software.TitleID = aux.Software.SoftwareTitleID
+	}
+	return nil
+}
 
 func getSoftwareEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareRequest)
