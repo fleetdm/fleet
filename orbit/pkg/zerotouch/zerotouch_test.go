@@ -2665,9 +2665,13 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		require.Equal(t, signInURL, h.viewConfig().URL)
 
 		h.checkForUpdates = updateCheck.check
-		h.runner = h.mustNewRunner()
-		h.step()
-		require.True(t, h.runner.HoldsUpdates(), "the view keeps its page until Fleet answers")
+		// Twice while Fleet can't be reached: the view's config loses the URL, and the view keeps its page.
+		for range 2 {
+			h.runner = h.mustNewRunner()
+			h.step()
+			require.Empty(t, h.viewConfig().URL)
+			require.True(t, h.runner.HoldsUpdates(), "the view keeps its page until Fleet answers")
+		}
 		h.held()
 		h.step()
 		requireSignInPage(t, h)

@@ -64,6 +64,8 @@ type WindowsSystem struct {
 	// staleLogonUI holds the console's LogonUI processes that were already running when this process registered the credential
 	// provider. Only they may have missed it. Kept by process ID and start time, so no clock is compared.
 	staleLogonUI map[uint32]*staleLogonUI
+	// registeredDLL is the file name of the credential provider copy this process registered.
+	registeredDLL string
 }
 
 type staleLogonUI struct {
@@ -232,6 +234,7 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 	if err != nil {
 		return err // registered again on the next step, which lists them again
 	}
+	s.registeredDLL = filepath.Base(dll)
 	s.staleLogonUI = make(map[uint32]*staleLogonUI)
 	var startErr error
 	for _, pid := range pids {
@@ -266,7 +269,7 @@ func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 			// It started after the credential provider was registered, so it loads it.
 			continue
 		}
-		check, err := reloadLogonUI(pid, session, stale)
+		check, err := reloadLogonUI(pid, session, stale, s.registeredDLL)
 		log.Info().Uint32("pid", pid).Int("not_loaded", stale.notLoaded).Int("check", int(check)).Err(err).
 			Msg("windows zero-touch: checked a sign-in screen that started before the credential provider was registered")
 		if err != nil {
@@ -292,7 +295,7 @@ func processStartTime(pid uint32) (windows.Filetime, error) {
 	return created, err
 }
 
-func reloadLogonUI(pid, session uint32, stale *staleLogonUI) (SignInScreenCheck, error) {
+func reloadLogonUI(pid, session uint32, stale *staleLogonUI, registeredDLL string) (SignInScreenCheck, error) {
 	// The handle keeps the process ID from being reused until the checks below are done.
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
@@ -315,7 +318,8 @@ func reloadLogonUI(pid, session uint32, stale *staleLogonUI) (SignInScreenCheck,
 		// The process ID was reused by a LogonUI that started after the credential provider was registered.
 		return SignInScreenReady, nil
 	}
-	loaded, err := moduleLoaded(pid, strings.TrimSuffix(CredentialProviderDLL, ".dll"))
+	// The registered copy, not any copy: after a fleetd update, LogonUI may still have the earlier credential provider loaded.
+	loaded, err := moduleLoaded(pid, registeredDLL)
 	if err != nil {
 		return SignInScreenReady, err
 	}

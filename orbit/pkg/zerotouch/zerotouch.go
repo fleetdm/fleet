@@ -144,6 +144,9 @@ type State struct {
 	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
 	// Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
+	// SignInPageShown is set while the view has Fleet's sign-in page. The view's own config doesn't tell: it loses the URL
+	// while Fleet can't be reached, and the view keeps its page.
+	SignInPageShown bool `json:"sign_in_page_shown,omitempty"`
 	// Finished is set once nothing is left to do.
 	Finished bool `json:"finished,omitempty"`
 }
@@ -507,7 +510,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 	}
 	r.state = st
 	// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
-	if view, err := r.readViewConfig(); err == nil && st.Phase == PhaseSignIn && view.URL != "" {
+	if st.Phase == PhaseSignIn && st.SignInPageShown {
 		r.update, r.signInPageShown = updateSettled, true
 	}
 	r.held.Store(st.FleetHeld)
@@ -629,6 +632,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.asksForHold.Store(r.wantsHold())
 		r.inReady.Store(r.state.Phase == PhaseReady)
 		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
@@ -697,7 +701,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	if cfg != nil && r.updateGateStarted.IsZero() {
 		r.updateGateStarted = now
 		if r.update == updateChecking {
-			log.Info().Dur("limit", updateGateLimit).Msg("windows zero-touch: the sign-in page waits for fleetd's update check")
+			log.Info().Stringer("limit", updateGateLimit).Msg("windows zero-touch: the sign-in page waits for fleetd's update check")
 		}
 	}
 	r.updateBeforeSignIn(now)
@@ -849,8 +853,8 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 			case res.updated:
 				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
 				r.update = updateRestarting
-				// The next run prepares again, which registers the updated credential provider. The sign-in screen loads it at
-				// its next start.
+				// The next run prepares again: it registers the updated credential provider and restarts a sign-in screen
+				// that has the earlier one loaded.
 				if r.state.Phase == PhaseSignIn {
 					if err := r.setPhase(PhasePreparing); err != nil {
 						log.Error().Err(err).Msg("windows zero-touch: prepare again after the update")
@@ -892,6 +896,22 @@ func (r *Runner) waitsForUpdate(now time.Time) bool {
 	return false
 }
 
+// saveSignInPageShown keeps the saved copy of signInPageShown current, for a fleetd that restarts at the sign-in page. A failed
+// save is retried on the next step.
+func (r *Runner) saveSignInPageShown() {
+	shown := r.signInPageShown && r.state.Phase == PhaseSignIn
+	if r.state.SignInPageShown == shown {
+		return
+	}
+	st := r.state
+	st.SignInPageShown = shown
+	if err := r.writeState(st); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save whether the sign-in page is shown")
+		return
+	}
+	r.state = st
+}
+
 func (r *Runner) updatesHeldNow() bool {
 	return (r.state.Phase == PhaseSignIn && r.signInPageShown) || r.state.Phase == PhaseSetup || r.state.Phase == PhaseReady
 }
@@ -930,12 +950,19 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 				view.URL = current.URL
 			}
 		}
+		// The hold goes up before the view gets the page: a periodic update that finishes in between mustn't restart fleetd.
+		pageShown := r.signInPageShown
+		if view.URL != "" {
+			r.signInPageShown = true
+			r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+		}
 		if err := r.writeViewConfig(view); err != nil {
+			r.signInPageShown = pageShown
 			return errors.Join(err, r.keepBrokerWithoutViewConfig())
 		}
 		// A view keeps its page while it gets no other: after a restart at the sign-in page, until Fleet answers.
-		if view.URL != "" || view.Waiting || view.Updating {
-			r.signInPageShown = view.URL != ""
+		if view.Waiting || view.Updating {
+			r.signInPageShown = false
 		}
 		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: status}); err != nil {
 			return errors.Join(err, r.keepBroker())

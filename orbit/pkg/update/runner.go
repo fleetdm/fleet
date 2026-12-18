@@ -57,6 +57,10 @@ type Runner struct {
 	actionMu sync.Mutex
 	// held reports whether Execute skips its update checks for now, see SetHold.
 	held func() bool
+	// restartPending is set once an update was installed while updates were held, see RestartAfterHold. Guarded by mu.
+	restartPending bool
+	// installedHashes holds the targets this process installed and hasn't restarted for. Guarded by mu.
+	installedHashes map[string][]byte
 }
 
 // AddRunnerOptTarget adds the given target to the RunnerOptions.Targets.
@@ -213,6 +217,21 @@ func (r *Runner) updatesHeld() bool {
 	return held != nil && held()
 }
 
+// RestartAfterHold makes Execute exit at its first check that isn't held, for an update that was installed without
+// restarting fleetd. Checking again instead would install the same target twice: local hashes aren't refreshed after an
+// update, and on Windows moving orbit's link aside a second time can fail.
+func (r *Runner) RestartAfterHold() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restartPending = true
+}
+
+func (r *Runner) restartIsPending() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.restartPending
+}
+
 // Execute begins a loop checking for updates.
 func (r *Runner) Execute() error {
 	// Randomize the initial interval so that all agents don't synchronize their updates
@@ -242,6 +261,11 @@ func (r *Runner) Execute() error {
 				continue
 			}
 
+			if r.restartIsPending() {
+				log.Info().Msg("exiting due to an update installed earlier")
+				return nil
+			}
+
 			if r.opt.SignaturesExpiredAtStartup {
 				if r.updater.SignaturesExpired() {
 					log.Debug().Msg("signatures still expired")
@@ -256,8 +280,9 @@ func (r *Runner) Execute() error {
 				log.Info().Err(err).Msg("update failed")
 			}
 			if didUpdate && r.updatesHeld() {
-				// The hold started while this check ran. The next check after the hold finds the update again and exits.
+				// The hold started while this check ran. The first check after the hold exits for the update.
 				log.Info().Msg("updated, not exiting while updates are held")
+				r.RestartAfterHold()
 				continue
 			}
 			if didUpdate {
@@ -318,14 +343,29 @@ func (r *Runner) UpdateAction() (bool, error) {
 		r.mu.Unlock()
 		localBinaryOutdated := !bytes.Equal(localHash, metaHash)
 
-		if targetNeedsUpdate(localBinaryOutdated, symlinkStatus, runtime.GOOS) {
+		r.mu.Lock()
+		installed := symlinkStatus == orbitSymlinkOK && bytes.Equal(r.installedHashes[target], metaHash)
+		r.mu.Unlock()
+		switch {
+		case installed:
+			// An earlier check of this process installed it, and fleetd hasn't restarted yet: local hashes are only read at
+			// fleetd's start. Installing again would move orbit's link aside a second time.
+			log.Debug().Str("target", target).Msg("update already installed, waiting for fleetd's restart")
+			didUpdate = true
+		case targetNeedsUpdate(localBinaryOutdated, symlinkStatus, runtime.GOOS):
 			log.Info().Str("target", target).Msg("update detected")
 			if err := r.updateTarget(target); err != nil {
 				return didUpdate, fmt.Errorf("update %s: %w", target, err)
 			}
 			log.Info().Str("target", target).Msg("update completed")
 			didUpdate = true
-		} else {
+			r.mu.Lock()
+			if r.installedHashes == nil {
+				r.installedHashes = make(map[string][]byte)
+			}
+			r.installedHashes[target] = metaHash
+			r.mu.Unlock()
+		default:
 			log.Debug().Str("target", target).Msg("no update")
 		}
 	}

@@ -54,6 +54,11 @@ func TestNewRunner(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, didUpdate)
 
+	// Until fleetd restarts, another check reports the update again without installing it twice.
+	didUpdate, err = r.UpdateAction()
+	require.NoError(t, err)
+	require.True(t, didUpdate)
+
 	// ExecutableLocalPath should now succeed.
 	execPath, err = u.ExecutableLocalPath(constant.OsqueryTUFTargetName)
 	require.NoError(t, err)
@@ -319,4 +324,25 @@ func TestExecuteSkipsHeldUpdates(t *testing.T) {
 	require.Eventually(t, func() bool { return holdChecks.Load() >= 3 }, 5*time.Second, time.Millisecond)
 	r.Interrupt(nil)
 	require.NoError(t, <-done)
+
+	t.Run("exits after the hold for an update installed during it", func(t *testing.T) {
+		var held atomic.Bool
+		held.Store(true)
+		r := &Runner{opt: RunnerOptions{CheckInterval: time.Millisecond}, cancel: make(chan struct{}, 1), restartPending: true}
+		r.SetHold(held.Load)
+		done := make(chan error, 1)
+		go func() { done <- r.Execute() }()
+		select {
+		case <-done:
+			require.Fail(t, "exited while updates are held")
+		case <-time.After(50 * time.Millisecond):
+		}
+		held.Store(false)
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			require.Fail(t, "didn't exit for the installed update")
+		}
+	})
 }

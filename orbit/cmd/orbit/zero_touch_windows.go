@@ -56,7 +56,14 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 	}
 	var checkForUpdates func() (bool, error)
 	if updateRunner != nil {
-		checkForUpdates = updateRunner.UpdateAction
+		checkForUpdates = func() (bool, error) {
+			updated, err := updateRunner.UpdateAction()
+			if updated {
+				// For an update that lands once setup holds updates: zero-touch doesn't restart fleetd for it then.
+				updateRunner.RestartAfterHold()
+			}
+			return updated, err
+		}
 	}
 	r, err := zerotouch.NewRunner(zerotouch.Options{
 		RootDir:       rootDir,
