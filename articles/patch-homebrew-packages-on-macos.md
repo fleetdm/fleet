@@ -1,0 +1,70 @@
+# Patch Homebrew packages on macOS
+
+Fleet detects vulnerable Homebrew packages, but it doesn't update them. Use a policy and a script to patch a package automatically when it's out of date.
+
+## Prerequisites
+
+- macOS hosts with Homebrew and fleetd 1.63.0 or later.
+- Scripts enabled. If you deploy fleetd without MDM, pass the `--enable-scripts` flag during installation.
+- Fleet Premium, to run a script when a host fails a policy.
+
+## Find outdated packages
+
+In Fleet, go to **Reports** and run this report:
+
+```sql
+SELECT name, type, installed_version, current_version FROM homebrew_outdated;
+```
+
+> **Note:** The `homebrew_outdated` table runs as the logged-in user. Hosts with no one logged in return no rows.
+
+## Patch a package
+
+1. Save this script as `patch-homebrew-package.sh`. Replace `ffmpeg` with the package to patch.
+
+```bash
+#!/bin/bash
+
+PACKAGE="ffmpeg"
+
+if [ -x /opt/homebrew/bin/brew ]; then
+  BREW=/opt/homebrew/bin/brew
+elif [ -x /usr/local/bin/brew ]; then
+  BREW=/usr/local/bin/brew
+else
+  echo "Homebrew not found"
+  exit 0
+fi
+
+# Homebrew doesn't run as root, so run brew as the user who owns it.
+BREW_USER=$(stat -f%Su "$BREW")
+cd /tmp
+sudo -u "$BREW_USER" -H "$BREW" upgrade "$PACKAGE"
+```
+
+2. Go to **Controls > Scripts** and upload the script.
+3. Go to **Policies**, select your fleet, and select **Add policy**. Use this query, with the same package name:
+
+```sql
+SELECT 1 WHERE NOT EXISTS (
+  SELECT 1 FROM homebrew_outdated WHERE name = 'ffmpeg'
+);
+```
+
+4. Name the policy `macOS - ffmpeg is up to date` and set the platform to macOS.
+5. Set the automation to run `patch-homebrew-package.sh`, then save the policy.
+
+When a host fails the policy, Fleet runs the script. Repeat these steps for each package you want to patch.
+
+## Further reading
+
+- [`homebrew_outdated` table](https://fleetdm.com/tables/homebrew_outdated)
+- [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script)
+- [Block Homebrew packages on macOS](https://fleetdm.com/guides/block-homebrew-packages-on-macos)
+
+<meta name="articleTitle" value="Patch Homebrew packages on macOS">
+<meta name="authorFullName" value="Noah Talerman">
+<meta name="authorGitHubUsername" value="noahtalerman">
+<meta name="publishedOn" value="2026-12-17">
+<meta name="category" value="guides">
+<meta name="description" value="Patch outdated Homebrew packages on macOS hosts automatically with Fleet policies and scripts.">
