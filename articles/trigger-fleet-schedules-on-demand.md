@@ -42,7 +42,7 @@ Cleans up expired live report data in Redis.
 
 ### policy_membership_cleanup
 
-Removes outdated policy results after you change a policy's query, platforms, labels, or automations, or reset its results, and removes results for deleted policies. Fleet also starts it right after each change.
+Removes outdated policy results after you change a policy's query, platforms, labels, or automations, or reset its results. It also removes results for deleted policies. Fleet starts it right after each change.
 
 - **Default interval:** 1 hour
 - **Note:** Fleet 5.1 and later.

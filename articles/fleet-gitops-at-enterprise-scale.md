@@ -176,7 +176,7 @@ fleetctl user create --name GitOps --email gitops@example.com \
   --global-role gitops --api-only
 ```
 
-API-only users authenticate with their API token only, so don't pass `--password`. `fleetctl` returns an error if you do.
+API-only users authenticate with their API token only. If you pass `--password`, `fleetctl` returns an error.
 
 On any Fleet tier, the `gitops` role can be granted globally. On Fleet Premium, it can also be scoped to a single fleet, so a pipeline that only manages `fleets/servers.yml` can't reconfigure workstations even if its workflow is misconfigured or its token leaks. Give each pipeline its own token rather than sharing one global token across every team.
 

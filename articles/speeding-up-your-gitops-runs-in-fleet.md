@@ -29,7 +29,7 @@ policies:
 
 This approach also has organizational benefits. It makes your GitOps repository easier to navigate and allows teams to own specific configuration files without conflicts.
 
-> If the directory part of a `paths:` glob doesn't exist, for example because of a typo like `../lib/reprots/*.yml`, `fleetctl gitops` fails, including with `--dry-run`. This keeps a typo from deleting everything the glob used to define. If the directory exists but the glob matches no files, `fleetctl gitops` only logs a warning and treats the glob as an empty list.
+> If the directory part of a `paths:` glob doesn't exist, `fleetctl gitops` fails, including with `--dry-run`. For example, a typo like `../lib/reprots/*.yml` causes this. This keeps a typo from deleting everything the glob used to define. If the directory exists but the glob matches no files, `fleetctl gitops` only logs a warning and treats the glob as an empty list.
 
 > You can see how Fleet uses path-based references for patch policies in [Fleet's own GitOps configuration](https://github.com/fleetdm/fleet/tree/main/it-and-security).
 
