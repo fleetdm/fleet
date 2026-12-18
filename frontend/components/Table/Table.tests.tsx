@@ -218,6 +218,50 @@ describe("Table", () => {
       expect(onButton).toHaveBeenCalled();
       expect(router.push).not.toHaveBeenCalled();
     });
+
+    it("clicks on an SVG child of an in-row <button> do NOT navigate", async () => {
+      // SVG elements are Element but not HTMLElement; the interactive-target
+      // check must walk up to the parent <button> regardless.
+      const router = createMockRouter();
+      const onButton = jest.fn();
+      const columns = columnHelper.columns([
+        columnHelper.accessor("name", {
+          header: "Name",
+          cell: ({ getValue, row }) => (
+            <div>
+              <span>{getValue()}</span>
+              <button
+                type="button"
+                aria-label={`act-${row.original.id}`}
+                onClick={onButton}
+              >
+                <svg
+                  data-testid={`svg-${row.original.id}`}
+                  width="10"
+                  height="10"
+                >
+                  <circle cx="5" cy="5" r="4" />
+                </svg>
+              </button>
+            </div>
+          ),
+        }),
+      ]);
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={columns}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          rowLinkTo={(r) => `/items/${r.id}`}
+          router={router}
+        />
+      );
+      await user.click(screen.getByTestId("svg-1"));
+      expect(onButton).toHaveBeenCalled();
+      expect(router.push).not.toHaveBeenCalled();
+    });
   });
 
   describe("selection", () => {
@@ -271,6 +315,82 @@ describe("Table", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toEqual({ id: 1, name: "Beta", count: 5 });
       expect(allPages).toBe(false);
+    });
+
+    it("selection WITHOUT bulk actions leaves search + header controls in place", () => {
+      // Selection is valid on its own (e.g. parent uses rows for a side panel);
+      // the bulk bar should not replace controls when no action can be shown.
+      renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          search={{ value: "", onChange: jest.fn(), placeholder: "Search" }}
+          headerControls={<div data-testid="hdr">Filter</div>}
+          selection={{
+            mode: "multi",
+            value: { "1": true },
+            onChange: jest.fn(),
+          }}
+        />
+      );
+      expect(
+        screen.getByRole("searchbox", { name: "Search" })
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("hdr")).toBeInTheDocument();
+    });
+  });
+
+  describe("search", () => {
+    it("page resets to 0 when the search value changes", () => {
+      const onPageChange = jest.fn();
+      const { rerender } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          pagination={{
+            value: { pageIndex: 2, pageSize: 10 },
+            onChange: onPageChange,
+          }}
+          search={{ value: "", onChange: jest.fn() }}
+        />
+      );
+      rerender(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          pagination={{
+            value: { pageIndex: 2, pageSize: 10 },
+            onChange: onPageChange,
+          }}
+          search={{ value: "foo", onChange: jest.fn() }}
+        />
+      );
+      expect(onPageChange).toHaveBeenCalledWith({ pageIndex: 0, pageSize: 10 });
+    });
+
+    it("client-side search shows emptyOnSearchContent when the filter matches nothing", () => {
+      renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>No results exist.</div>}
+          emptyOnSearchContent={<div>No matches.</div>}
+          search={{ value: "nope-no-match", onChange: jest.fn() }}
+        />
+      );
+      expect(screen.getByText("No matches.")).toBeInTheDocument();
+      expect(screen.queryByText("No results exist.")).not.toBeInTheDocument();
     });
   });
 });
