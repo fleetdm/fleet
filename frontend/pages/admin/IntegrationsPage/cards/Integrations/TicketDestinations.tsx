@@ -66,12 +66,12 @@ const TicketDestinations = (): JSX.Element => {
   const [testingConnection, setTestingConnection] = useState(false);
 
   // Closing the modal doesn't abort the request, so a failure that arrives
-  // after the modal it was submitted from is gone must not toast.
-  const isAddModalGoneRef = useRef(false);
+  // after the modal it was submitted from is closed must not toast.
+  const isAddModalOpenRef = useRef(false);
   useEffect(() => {
     if (!showAddTicketDestinationModal) return undefined;
     return () => {
-      isAddModalGoneRef.current = true;
+      isAddModalOpenRef.current = false;
     };
   }, [showAddTicketDestinationModal]);
 
@@ -134,7 +134,7 @@ const TicketDestinations = (): JSX.Element => {
         };
       };
 
-      isAddModalGoneRef.current = false;
+      isAddModalOpenRef.current = true;
       setTestingConnection(true);
       return configAPI
         .update({ integrations: destination() })
@@ -155,7 +155,7 @@ const TicketDestinations = (): JSX.Element => {
           refetchIntegrations();
         })
         .catch((addError: { data: IApiError }) => {
-          if (isAddModalGoneRef.current) {
+          if (!isAddModalOpenRef.current) {
             return;
           }
           if (addError.data?.message.includes("Validation Failed")) {
