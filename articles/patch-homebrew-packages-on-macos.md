@@ -56,6 +56,28 @@ SELECT 1 WHERE NOT EXISTS (
 
 When a host fails the policy, Fleet runs the script. Repeat these steps for each package you want to patch.
 
+## Troubleshoot
+
+**The script fails**
+
+Open the script run in the host's activity feed to see Homebrew's error. A common cause is an out-of-date Command Line Tools, often right after a macOS upgrade: `Your Command Line Tools (CLT) does not support macOS`.
+
+To fix it, run this script on the host. It installs the latest Command Line Tools from Software Update. Then run `patch-homebrew-package.sh` again.
+
+```bash
+#!/bin/bash
+
+# Makes Software Update list the Command Line Tools.
+touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+LABEL=$(softwareupdate --list 2>/dev/null | grep -E '\* Label: Command Line Tools' | tail -1 | sed 's/^.*Label: //')
+if [ -n "$LABEL" ]; then
+  softwareupdate --install "$LABEL" --verbose
+fi
+rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
+```
+
+If Homebrew says Xcode is out of date, update Xcode from the App Store.
+
 ## Further reading
 
 - [`homebrew_outdated` table](https://fleetdm.com/tables/homebrew_outdated)
