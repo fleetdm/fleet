@@ -98,6 +98,10 @@ Xcode is installed but older than your macOS version supports. Homebrew won't in
 rm -rf /Applications/Xcode.app
 ```
 
+**`Warning: You are using macOS on Intel x86_64`** on an Apple silicon Mac
+
+Homebrew is installed in `/usr/local` and runs under Rosetta, which Homebrew doesn't support. Packages build from source instead of downloading, and builds can fail. Install Homebrew in `/opt/homebrew`, reinstall the packages the end user needs, then run `patch-homebrew-package.sh` again.
+
 ## Further reading
 
 - [`homebrew_outdated` table](https://fleetdm.com/tables/homebrew_outdated)
