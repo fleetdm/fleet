@@ -72,4 +72,3 @@ If you didn't check the box above, follow this checklist for GitOps-enabled sett
 - [ ] Verified compatibility with the latest released version of Fleet (see [Must rule](https://github.com/fleetdm/fleet/blob/main/docs/Contributing/workflows/fleetd-development-and-release-strategy.md))
 - [ ] If the change applies to only one platform, confirmed that `runtime.GOOS` is used as needed to isolate changes
 - [ ] Verified that fleetd runs on macOS, Linux and Windows
-- [ ] Verified auto-update works from the released version of component to the new version (see [tools/tuf/test](../tools/tuf/test/README.md))
