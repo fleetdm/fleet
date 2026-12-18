@@ -754,10 +754,6 @@ module.exports.routes = {
     }
   },
 
-  'GET /configuration-generator': {
-    action: 'view-configuration-generator'
-  },
-
   'GET /arch-linux-management': {
     action: 'view-arch-linux-management',
     locals: {
@@ -1751,7 +1747,6 @@ module.exports.routes = {
   '/api/v1/unsubscribe-from-marketing-emails': { action: 'unsubscribe-from-marketing-emails' },
   'POST /api/v1/customers/get-stripe-checkout-session-url': { action: 'customers/get-stripe-checkout-session-url' },
   '/api/v1/query-generator/get-llm-generated-sql': { action: 'query-generator/get-llm-generated-sql' },
-  'POST /api/v1/get-llm-generated-configuration-profile': { action: 'get-llm-generated-configuration-profile', hasSocketFeatures: true },
   'POST /api/profile-generator/v1/register': { action: 'profile-generator/register-one-fleet-instance', csrf: false },
   'POST /api/profile-generator/v1/name-and-description': { action: 'profile-generator/generate-one-name-and-description', csrf: false },
   'POST /api/profile-generator/v1/profile': { action: 'profile-generator/generate-one-profile', csrf: false },
