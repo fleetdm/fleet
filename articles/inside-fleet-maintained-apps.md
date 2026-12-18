@@ -6,10 +6,10 @@
 
 - **Installers come straight from the vendor.** Fleet never re-hosts or modifies an installer. Your Fleet server downloads each app from the vendor's official distribution URL and verifies its SHA-256 hash before storing it.
 - **The catalog updates itself.** Fleet checks upstream package sources every 4 hours, so a new release from an app vendor becomes an update candidate the same day it ships.
-- **Nothing is published untested.** Every catalog change installs and uninstalls on real macOS and Windows hosts before a Fleet team member reviews and merges it.
+- **Nothing is published untested.** Every catalog change installs and uninstalls on real macOS and Windows hosts before a Fleet team member reviews and merges it. On macOS, Gatekeeper must also accept the app's code signature and notarization.
 - **Broken updates get frozen, not shipped.** If a new version fails validation, Fleet holds the app at the last version that worked and files a bug, so a bad update never replaces a good one.
 - **Your hosts stay current without babysitting.** Apps update to the latest validated version by default, you can pin versions for change control, and patch policies remediate hosts running outdated software automatically.
-- **Everything is auditable.** App manifests and install and uninstall scripts are open source, so you can read exactly what runs on your hosts and see the history of every change.
+- **Scripts are hardened, and you can read them.** Install and uninstall scripts treat package metadata and user-writable files as untrusted input. Every script is open source, so you can audit exactly what runs on your hosts and see the history of every change.
 
 <a purpose="cta-button" href="/software-catalog">Browse the app catalog</a>
 
@@ -27,6 +27,8 @@ New apps enter the catalog the same way. A Fleet team member or community contri
 
 Before any change merges, automated tests download each changed app and put it through the full lifecycle on real hardware: install it, confirm the app actually exists on the host afterward, then uninstall it and confirm it's gone. macOS apps validate on macOS hosts, and Windows apps validate on x64 or Arm hardware to match the installer's architecture.
 
+On macOS, validation also asks Gatekeeper, the macOS check that decides whether an app is allowed to launch, to assess the installed app. An app that's unsigned, isn't notarized by Apple, or has a broken code signature fails validation, the same as an app that doesn't install.
+
 A change that passes still doesn't merge on its own. A Fleet team member reviews every pull request before it's published. A change that fails doesn't ship at all: Fleet freezes the app at the last version that installed successfully and files a bug. Freezing has one honest trade-off. If the vendor removes the download link for the older version while the app is frozen, installs of that app fail until Fleet publishes a fixed version. We think that beats the alternative of silently shipping an update we couldn't verify.
 
 ## The lifecycle at a glance
@@ -37,7 +39,7 @@ graph TD;
     upstream --> ingest["Fleet checks upstream sources every 4 hours"];
     ingest --> pr["Pull request with updated version, download URL,<br>SHA-256 hash, and regenerated scripts"];
     contributor["New app from a Fleet team member<br>or community contributor"] --> pr;
-    pr --> ci["Automated validation on real macOS and Windows hosts:<br>download, install, verify, uninstall"];
+    pr --> ci["Automated validation on real macOS and Windows hosts:<br>download, install, verify, Gatekeeper check (macOS), uninstall"];
     ci -- Pass --> review["Fleet team member reviews and merges"];
     ci -- Fail --> freeze["App frozen at last working version, bug filed"];
     review --> publish["Published to the Fleet-maintained apps catalog"];
@@ -62,6 +64,16 @@ The catalog's security rests on a few plain commitments:
 - **Open source, end to end.** Every manifest, install script, and uninstall script lives in the public Fleet repository, and every change arrives as a pull request with its validation results attached. You never have to wonder what a Fleet-maintained app will run on your hosts. You can read it.
 
 If you find a suspected security issue in a Fleet-maintained app, report it through Fleet's [vulnerability disclosure program](https://github.com/fleetdm/fleet/blob/main/SECURITY.md).
+
+## How install and uninstall scripts are hardened
+
+Install and uninstall scripts run as root on Macs and as SYSTEM on Windows. Some of what they act on comes from places Fleet doesn't control: package metadata from Homebrew and winget, files inside the installer, and the signed-in user's home folder and registry. Fleet treats all of it as untrusted input.
+
+- **Metadata stays data.** When Fleet generates a macOS script from a Homebrew cask, it escapes every value it copies in, so a tampered app name or path can't run as a command. Values with a fixed shape, like bundle IDs, MSI product codes, and version numbers, must match that shape. If one doesn't, the update stops instead of shipping the script. macOS scripts pass bundle IDs to AppleScript as arguments rather than writing them into the AppleScript code.
+- **Files a user owns are removed as that user.** When a macOS uninstall deletes files from a user's home folder, it runs as that user, not as root. A symlink the user planted can't redirect the delete to a system file. Deletes that do run as root skip any path that passes through a symlinked folder.
+- **Per-user Windows apps uninstall as their owner.** A per-user app records its uninstall command in the user's own registry hive, which that user can edit. Fleet's uninstall scripts run that command as the user who owns it, never as SYSTEM, so a standard user can't plant a command that runs with full system rights.
+
+Script changes go through the same validation on real hosts and the same human review as everything else in the catalog.
 
 ## Our service level objectives
 
