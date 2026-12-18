@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.62.1",
+      "version": "1.62.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'company.thebrowser.dia';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'company.thebrowser.dia' AND version_compare(bundle_short_version, '1.62.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'company.thebrowser.dia' AND version_compare(bundle_short_version, '1.62.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'company.thebrowser.dia' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://releases.diabrowser.com/release/Dia-1.62.1-93741.zip",
+      "installer_url": "https://releases.diabrowser.com/release/Dia-1.62.2-93918.zip",
       "install_script_ref": "f82cae71",
       "uninstall_script_ref": "13f05ac0",
-      "sha256": "9eae57600a58ea4b4ad8297b893eb0d87cda6672011e461a63d6a6738af1cec5",
+      "sha256": "5571f287963588eb3d67099422c11de9dbb9e187276061ba07bbf86720c9c2ed",
       "default_categories": [
         "Browsers"
       ]
