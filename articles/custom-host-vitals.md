@@ -90,6 +90,12 @@ You can also reference a custom host vital in an iOS, iPadOS, tvOS, or Android a
 
 A custom host vital can also be referenced in a host name template (Fleet Premium), for example `WS-$FLEET_HOST_VITAL_1`. When a host's value changes, Fleet automatically re-applies its resolved name.
 
+In scripts, Fleet passes the host's value exactly as set, even if it contains `$`, quotes, or backticks. A few rules apply:
+
+- Shell scripts don't fill in the vital inside single quotes or a quoted heredoc (`<<'EOF'`). Use double quotes, for example `echo "Asset tag: $FLEET_HOST_VITAL_1"`.
+- Python scripts fill in the vital inside string literals, but not inside raw (`r"..."`) or bytes (`b"..."`) literals.
+- If the host has no value for a vital the script uses, the script fails and the result names the missing vital. Set the host's value, then run the script again.
+
 > **Caveats:**
 > - Custom host vital values are **not** masked in the Fleet UI, API, or script results. Use [custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) (`$FLEET_SECRET_*`) for sensitive values.
 > - A custom host vital **can't be deleted while it's referenced** by a script, software install script, setup experience script, configuration profile, managed app configuration, host name template, or Host vitals label. Edit or delete the reference first, then delete the vital.
