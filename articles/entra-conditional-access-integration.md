@@ -10,6 +10,8 @@ Migrating from your current MDM solution to Fleet? The best practice is to switc
 
 Before you switch to Fleet, let your team know that there will be a gap in conditional access coverage. Microsoft only allows one compliance partner to be configured for macOS hosts. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune).
 
+> To skip end user authentication on Linux hosts joined to Entra with Himmelblau, you only need steps 1 to 3. [Learn more](https://fleetdm.com/guides/windows-linux-setup-experience#linux-hosts-joined-to-entra-with-himmelblau)
+
 ## Step 1: Create a "Fleet conditional access" group in Entra
 
 To enforce conditional access, end users must be a member of a group called "Fleet conditional access" in Entra. First create this group in Entra and then assign users to it.
