@@ -1084,3 +1084,20 @@ func TestSyncMLTargetsBitLockerCSP(t *testing.T) {
 		})
 	}
 }
+
+func TestMDMWindowsConfigProfileValidateUserProvidedSetsBitLockerFlag(t *testing.T) {
+	for locURI, want := range map[string]bool{
+		"./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption":      true,
+		"./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption": true, // allowlisted settings still target the CSP
+		"./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera":       false,
+	} {
+		t.Run(locURI, func(t *testing.T) {
+			cp := MDMWindowsConfigProfile{
+				Name:   "P",
+				SyncML: []byte(`<Replace><Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item></Replace>`),
+			}
+			require.NoError(t, cp.ValidateUserProvided(true))
+			require.Equal(t, want, cp.TargetsBitLockerCSP)
+		})
+	}
+}

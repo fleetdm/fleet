@@ -377,7 +377,9 @@ func validateNoSecretsInProfileKey(xmlContent []byte, key string, topLevelOnly b
 	}
 }
 
-func (cp MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
+// ValidateUserProvided also sets the stored disk encryption flags (HasFileVaultPayload,
+// HasFDERecoveryKeyEscrowPayload), so every user path that validates a profile stores them.
+func (cp *MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// first screen the top-level object for reserved identifiers and names
 	if _, ok := mobileconfig.FleetPayloadIdentifiers()[cp.Identifier]; ok {
 		return fmt.Errorf("payload identifier %s is not allowed", cp.Identifier)
@@ -393,6 +395,14 @@ func (cp MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 			return ErrMissingLicense
 		}
 		return err
+	}
+
+	var err error
+	cp.HasFileVaultPayload, cp.HasFDERecoveryKeyEscrowPayload, err = cp.Mobileconfig.DiskEncryptionPayloads()
+	// Content ScreenPayloads accepts without inspecting (empty or encrypted) stays unflagged; any other parse error, like a
+	// non-boolean FileVault option, rejects the profile rather than storing a wrong flag.
+	if err != nil && !errors.Is(err, mobileconfig.ErrEmptyPayloadContent) && !errors.Is(err, mobileconfig.ErrEncryptedPayloadContent) {
+		return fmt.Errorf("checking for disk encryption payloads: %w", err)
 	}
 	return nil
 }

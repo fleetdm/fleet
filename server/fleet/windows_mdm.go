@@ -116,7 +116,8 @@ var validTopLevelElements = map[string]struct{}{
 //
 // Note that we only need to check for well-formedness, but validation is not required.
 //
-// Returns an error if these conditions are not met.
+// Returns an error if these conditions are not met. On success it also sets TargetsBitLockerCSP, so every user path that
+// validates a profile stores it.
 //
 // [1]: http://www.w3.org/TR/2006/REC-xml-20060816
 // [2]: https://winprotocoldoc.blob.core.windows.net/productionwindowsarchives/MS-MDM/%5bMS-MDM%5d.pdf
@@ -140,7 +141,11 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// also flip this flag, but the only consequence is skipping the top-level element check on that upload, which is
 	// acceptable.
 	validator.containsServerSecret = bytes.Contains(m.SyncML, []byte(ServerSecretPrefix))
-	return validator.validate()
+	if err := validator.validate(); err != nil {
+		return err
+	}
+	m.TargetsBitLockerCSP = SyncMLTargetsBitLockerCSP(m.SyncML)
+	return nil
 }
 
 // SyncMLTargetsBitLockerCSP reports whether any <Target><LocURI> in the profile targets the BitLocker CSP. It reads every
