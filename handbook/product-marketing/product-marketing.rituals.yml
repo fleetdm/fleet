@@ -217,5 +217,5 @@
   moreInfoUrl: ""
   dri: "eashaw"
   autoIssue:
-    labels: [ ":help-product-marketing",":mktg-ritual" ]
+    labels: [ "#g-first-impressions" ]
     repo: "confidential"
