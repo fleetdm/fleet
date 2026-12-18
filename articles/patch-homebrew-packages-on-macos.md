@@ -85,7 +85,7 @@ agent_options:
   script_execution_timeout: 1800
 ```
 
-**`Your Xcode is too outdated`**
+**`Your Xcode (<version>) at /Applications/Xcode.app is too outdated`**
 
 Xcode is installed but older than your macOS version supports. Homebrew won't install or update packages until you update Xcode, for example from the App Store, or delete it if the host doesn't need it. Then run `patch-homebrew-package.sh` again.
 
