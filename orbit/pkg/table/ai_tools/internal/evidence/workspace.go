@@ -1,6 +1,7 @@
 package evidence
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -159,13 +160,16 @@ func detectMarkers(d fsutil.WalkedDir) []string {
 }
 
 func fileMentionsMCP(path string) bool {
-	b, err := fsutil.ReadFileBounded(path)
+	f, err := fsutil.OpenRegular(path)
 	if err != nil {
 		return false
 	}
-	// Cap read
-	if len(b) > 64<<10 {
-		b = b[:64<<10]
+	defer func() { _ = f.Close() }()
+	// Only the head is inspected, so only the head is read: the file is the
+	// user's, and one is probed in every candidate directory.
+	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return false
 	}
 	s := string(b)
 	return strings.Contains(s, "mcpServers") || strings.Contains(s, `"servers"`) ||

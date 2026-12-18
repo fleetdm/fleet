@@ -1,0 +1,1 @@
+* Reduced how much of each config file the fleetd `ai_tools` table reads when it looks for AI agent workspaces.
