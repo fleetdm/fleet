@@ -61,7 +61,7 @@ Follow these steps before the device boots into Windows for the first time.
 
 ### Easy mode
 
-1. Switch to the drive that has the folder, and open the folder. For example, if the drive is `D:` and the folder is `fleet-windows-amd64`, run:
+1. Switch to the drive that has the folder, and `cd` to it. For example, if the drive is `D:` and the folder is `fleet-windows-amd64`, run:
 
 ```
 D:
@@ -74,8 +74,8 @@ cd fleet-windows-amd64
 ### Manual mode
 
 1. Find the drive letter of the drive that has the `Windows` folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts, so the Windows drive isn't always `C:`. Use this in place of `%WINDIR%` below.
-2. Copy `fleet-zero-touch.ppkg` to `%WINDIR%\ProgramData\Microsoft\Provisioning\` on that drive.
-3. Copy `Unattend.xml` to `%WINDIR%\Windows\Panther\Unattend\` on that drive.
+2. Copy `fleet-zero-touch.ppkg` to `%WINDIR%\ProgramData\Microsoft\Provisioning\`.
+3. Copy `Unattend.xml` to `%WINDIR%\Windows\Panther\Unattend\`.
 4. Shut down the device by running `wpeutil shutdown`.
 
 
