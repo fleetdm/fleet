@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.1.1",
+      "version": "5.1.24",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.melodics.Melodics';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.melodics.Melodics' AND version_compare(bundle_short_version, '5.1.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.melodics.Melodics' AND version_compare(bundle_short_version, '5.1.24') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.melodics.Melodics' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://web-cdn.melodics.com/download/EAD2093C-B33F-46EC-B9EC-D3986464B91C.zip",
+      "installer_url": "https://web-cdn.melodics.com/download/34186C89-6B91-49BA-AB58-EBB43B7A0405.zip",
       "install_script_ref": "87fbd4e5",
       "uninstall_script_ref": "e1f65d5c",
-      "sha256": "1848499f31a732648059f0c966e19ffd640ac2ff22db154a4a9e213dbbfe2a7a",
+      "sha256": "eea4adc737b9fddd9e9e7475a1f4f44804a0b682c443e8a04a40316bb0e4525f",
       "default_categories": [
         "Productivity"
       ]

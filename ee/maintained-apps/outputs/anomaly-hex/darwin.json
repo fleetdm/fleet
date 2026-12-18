@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.8.1",
+      "version": "3.9.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'anomaly.hex';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'anomaly.hex' AND version_compare(bundle_short_version, '3.8.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'anomaly.hex' AND version_compare(bundle_short_version, '3.9.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'anomaly.hex' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/anomalyco/hex/releases/download/v3.8.1/hex-3.8.1-macos-arm64.dmg",
+      "installer_url": "https://github.com/anomalyco/hex/releases/download/v3.9.0/hex-3.9.0-macos-arm64.dmg",
       "install_script_ref": "19b9d05c",
       "uninstall_script_ref": "65b11f10",
-      "sha256": "6241d7bba6169257c976c7f01a5d292b45a529664a6d2d20321d8548ac62e27d",
+      "sha256": "7ec94fe75de01eece272099f4d677552559978b0ff067bebe793faaead511a38",
       "default_categories": [
         "Productivity"
       ]
