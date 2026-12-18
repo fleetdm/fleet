@@ -25,6 +25,7 @@ import (
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 )
@@ -91,6 +92,17 @@ const (
 	reportRetryMinDelay = 10 * time.Second
 	reportRetryMaxDelay = 10 * time.Minute
 
+	// Before the sign-in page, fleetd's update check is tried again this often until one gets through: the device usually
+	// starts offline, and the end user connects it during Windows setup.
+	updateCheckInterval = 10 * time.Second
+	// updateGateLimit is how long the sign-in page waits for that check, and for the update it finds, once Fleet answered.
+	// After it, setup goes on with this version.
+	updateGateLimit = 5 * time.Minute
+	// updateHoldLimit is how long one run of fleetd holds its updates back for a setup in progress. It covers the longest
+	// setup Fleet allows, plus time at the sign-in page and the password step. A device left there takes updates again
+	// after it: an update is the only remote fix for one that's stuck.
+	updateHoldLimit = fleet.WindowsZeroTouchSetupTimeLimit + time.Hour
+
 	// phaseUnreadable stands for a state file that can't be parsed (cut short by a power loss): like an unknown phase,
 	// setup can't resume, and the sign-in screen gate is taken down.
 	phaseUnreadable Phase = "unreadable"
@@ -133,6 +145,9 @@ type State struct {
 	// FleetHeld is set once Fleet holds this install for the sign-in, so the MDM enrollment is moved to SYSTEM also while
 	// Fleet can't be reached, and osquery starts.
 	FleetHeld bool `json:"fleet_held,omitempty"`
+	// SignInPageShown is set while the view has Fleet's sign-in page. The view's own config doesn't tell: it loses the URL
+	// while Fleet can't be reached, and the view keeps its page.
+	SignInPageShown bool `json:"sign_in_page_shown,omitempty"`
 	// Finished is set once nothing is left to do.
 	Finished bool `json:"finished,omitempty"`
 }
@@ -177,6 +192,9 @@ type ViewConfig struct {
 	// Waiting asks the view for its waiting page, also after it showed another: Fleet doesn't hold the host, so no sign-in
 	// page can work. Without it, a view keeps its page while URL is empty, as when fleetd restarts during the sign-in.
 	Waiting bool `json:"waiting,omitempty"`
+	// Updating asks the view for its updating page while it has no page to show: fleetd checks for its own update before the
+	// sign-in page.
+	Updating bool `json:"updating,omitempty"`
 }
 
 // Client is what zero-touch needs from Fleet.
@@ -274,6 +292,8 @@ type Runner struct {
 
 	disableSetupExperience     bool
 	removeDownloadedComponents func() error
+	checkForUpdates            func() (bool, error)
+	restartAfterHold           func()
 
 	mu     sync.Mutex
 	config *fleet.OrbitWindowsZeroTouch
@@ -288,6 +308,10 @@ type Runner struct {
 	asksForHold atomic.Bool
 	// inReady is set while the password step is open, where the credential provider creates the account between two steps.
 	inReady atomic.Bool
+	// holdsUpdates is set while fleetd's updates wait for setup, see HoldsUpdates.
+	holdsUpdates atomic.Bool
+	// updateHoldDeadline is updateHoldUntil in Unix nanoseconds, for HoldsUpdates.
+	updateHoldDeadline atomic.Int64
 
 	// Only used by the loop goroutine.
 	state           State
@@ -340,6 +364,33 @@ type Runner struct {
 	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
 	failedReportDelay       time.Duration
 	failedReportNextAttempt time.Time
+	// update is how far this run of fleetd is with its update check before the sign-in page.
+	update updateState
+	// updateCheck is the update check under way, if any, and updateCheckNext when the next one may start.
+	updateCheck     chan updateCheckResult
+	updateCheckNext time.Time
+	// updateGateStarted is when Fleet first answered in this run: the sign-in page's wait for the update check counts from it.
+	updateGateStarted time.Time
+	// signInPageShown is set while the view has Fleet's sign-in page.
+	signInPageShown bool
+	// updateHoldUntil is when this run stops holding fleetd's updates back. It's set when the hold first begins and never
+	// moved: a hold that lapses for a moment mustn't start the limit again.
+	updateHoldUntil time.Time
+}
+
+type updateState int
+
+const (
+	updateChecking updateState = iota
+	// updateSettled: this run of fleetd knows it's the latest version, or gave up finding out.
+	updateSettled
+	// updateRestarting: an update asked for fleetd's restart, and the sign-in page waits for the new version.
+	updateRestarting
+)
+
+type updateCheckResult struct {
+	updated bool
+	err     error
 }
 
 // Options configure a Runner.
@@ -359,6 +410,13 @@ type Options struct {
 	DisableSetupExperience bool
 	// RemoveDownloadedComponents deletes the sign-in screen components' TUF target and stops its updates, once setup is over.
 	RemoveDownloadedComponents func() error
+	// CheckForUpdates checks for fleetd's updates and installs them, and reports whether it installed any. Nil if fleetd
+	// doesn't update itself. The check at fleetd's start doesn't count: it runs before the sign-in screen components are
+	// registered for updates.
+	CheckForUpdates func() (bool, error)
+	// RestartAfterHold has fleetd restart once updates are no longer held, for an update CheckForUpdates installed that
+	// zero-touch didn't restart for.
+	RestartAfterHold func()
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -445,6 +503,11 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 
 		disableSetupExperience:     opts.DisableSetupExperience,
 		removeDownloadedComponents: opts.RemoveDownloadedComponents,
+		checkForUpdates:            opts.CheckForUpdates,
+		restartAfterHold:           opts.RestartAfterHold,
+	}
+	if opts.CheckForUpdates == nil {
+		r.update = updateSettled
 	}
 	st, err := readState(r.dir)
 	if err != nil {
@@ -454,6 +517,15 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		return nil, nil
 	}
 	r.state = st
+	switch {
+	case st.Phase == PhaseSignIn && st.SignInPageShown:
+		// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
+		r.update, r.signInPageShown = updateSettled, true
+	case st.Phase == PhaseSignIn:
+		// Before the sign-in page, a restart may follow an update of the credential provider, whichever update check restarted
+		// fleetd for it. Preparing again registers it and restarts a sign-in screen that has the earlier one loaded.
+		r.state.Phase = PhasePreparing
+	}
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
 	r.asksForHold.Store(r.wantsHold())
@@ -491,6 +563,13 @@ func (r *Runner) AsksForHold() bool {
 		}
 	}
 	return true
+}
+
+// HoldsUpdates reports whether fleetd's periodic updates wait: an update restarts fleetd, and the end user is at the sign-in
+// page, in the setup experience or at the password step. Not on a device that's waiting for Fleet or whose setup failed.
+func (r *Runner) HoldsUpdates() bool {
+	// The limit is checked here too: a step loop that's stuck mustn't keep an update from fixing it.
+	return r.holdsUpdates.Load() && time.Now().UnixNano() < r.updateHoldDeadline.Load()
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -566,6 +645,8 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		}
 		r.asksForHold.Store(r.wantsHold())
 		r.inReady.Store(r.state.Phase == PhaseReady)
+		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
 	// Before anything that can fail in this step: the password in unattend.xml must stop working as soon as possible.
@@ -630,11 +711,24 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.bindMDMEnrollment(cfg, received, now)
 	}
 
+	// The sign-in page's wait for the update check counts from Fleet's first answer, also during Windows setup.
+	if cfg != nil && r.updateGateStarted.IsZero() {
+		r.updateGateStarted = now
+		if r.update == updateChecking {
+			log.Info().Stringer("limit", updateGateLimit).Msg("windows zero-touch: the sign-in page waits for fleetd's update check")
+		}
+	}
+	r.updateBeforeSignIn(now)
+	if r.update == updateRestarting {
+		// fleetd is about to restart on its new version, which goes on from here.
+		return false, nil
+	}
+
 	switch r.state.Phase {
 	case PhasePreparing:
 		return false, r.prepare()
 	case PhaseSignIn:
-		return false, r.signIn(cfg)
+		return false, r.signIn(cfg, now)
 	case PhaseSetup:
 		return false, r.setup(now)
 	case PhaseSetupFailed:
@@ -757,7 +851,99 @@ func (r *Runner) prepare() error {
 	return r.setPhase(PhaseSignIn)
 }
 
-func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
+// updateBeforeSignIn checks for fleetd's update until one check gets through, and restarts fleetd on an update. It runs from
+// fleetd's start, so the update usually lands during Windows setup. The check runs on its own goroutine: a download takes
+// minutes, and the steps must go on.
+func (r *Runner) updateBeforeSignIn(now time.Time) {
+	if r.updateCheck != nil {
+		select {
+		case res := <-r.updateCheck:
+			r.updateCheck = nil
+			switch {
+			case res.updated && r.updatesHeldNow():
+				// The sign-in page stopped waiting. The new version starts with fleetd's next start.
+				log.Info().Msg("windows zero-touch: fleetd updated after the sign-in page showed, not restarting during setup")
+				r.update = updateSettled
+				if r.restartAfterHold != nil {
+					r.restartAfterHold()
+				}
+			case res.updated:
+				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
+				r.update = updateRestarting
+				r.restart("windows zero-touch: updated before the sign-in page")
+			case errors.As(res.err, new(*retry.ExcessRetriesError)):
+				// fleetd skips a target for a day after its download failed three times, so no retry can get it in time.
+				log.Warn().Err(res.err).Msg("windows zero-touch: fleetd's update can't be downloaded for now, setting up with " +
+					"this version")
+				r.update = updateSettled
+			case res.err != nil:
+				log.Debug().Err(res.err).Msg("windows zero-touch: update check before the sign-in page")
+				r.updateCheckNext = now.Add(updateCheckInterval)
+			default:
+				log.Info().Msg("windows zero-touch: fleetd is up to date")
+				r.update = updateSettled
+			}
+		default:
+		}
+		return
+	}
+	if r.update != updateChecking || (r.state.Phase != PhasePreparing && r.state.Phase != PhaseSignIn) || now.Before(r.updateCheckNext) {
+		return
+	}
+	results := make(chan updateCheckResult, 1)
+	r.updateCheck = results
+	go func() {
+		updated, err := r.checkForUpdates()
+		results <- updateCheckResult{updated: updated, err: err}
+	}()
+}
+
+// waitsForUpdate reports whether the sign-in page waits for fleetd's update check, for updateGateLimit at most.
+func (r *Runner) waitsForUpdate(now time.Time) bool {
+	if r.update != updateChecking {
+		return r.update == updateRestarting
+	}
+	if now.Sub(r.updateGateStarted) < updateGateLimit {
+		return true
+	}
+	log.Warn().Msg("windows zero-touch: fleetd's update check didn't finish in time, setting up with this version")
+	r.update = updateSettled
+	return false
+}
+
+// saveSignInPageShown keeps the saved copy of signInPageShown current, for a fleetd that restarts at the sign-in page. A failed
+// save is retried on the next step.
+func (r *Runner) saveSignInPageShown() {
+	shown := r.signInPageShown && r.state.Phase == PhaseSignIn
+	if r.state.SignInPageShown == shown {
+		return
+	}
+	st := r.state
+	st.SignInPageShown = shown
+	if err := r.writeState(st); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save whether the sign-in page is shown")
+		return
+	}
+	r.state = st
+}
+
+func (r *Runner) updatesHeldNow() bool {
+	return (r.state.Phase == PhaseSignIn && r.signInPageShown) || r.state.Phase == PhaseSetup || r.state.Phase == PhaseReady
+}
+
+// wantsUpdatesHeld reports whether fleetd's updates wait for setup, see HoldsUpdates.
+func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
+	if !r.updatesHeldNow() {
+		return false
+	}
+	if r.updateHoldUntil.IsZero() {
+		r.updateHoldUntil = now.Add(updateHoldLimit)
+		r.updateHoldDeadline.Store(r.updateHoldUntil.UnixNano())
+	}
+	return now.Before(r.updateHoldUntil)
+}
+
+func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 	// prepare() checked it, but a restart resumes here.
 	if r.webViewMissing() {
 		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
@@ -768,7 +954,11 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 		view := ViewConfig{AllowedOrigins: r.allowedOrigins(cfg), Waiting: cfg == nil && r.notHeld}
 		status := statusWaiting
 		// Not before the hold is saved: after a restart, this install's own sign-in would look like an earlier install's.
-		if cfg != nil && !r.heldUnsaved {
+		switch {
+		case cfg == nil || r.heldUnsaved:
+		case r.waitsForUpdate(now):
+			view.Updating, status = true, statusUpdating
+		default:
 			view.URL, view.LatestURL, status = cfg.SignInURL, cfg.SignInURL, statusSignIn
 			// The view loads any new URL, and the end user may be signing in at the IdP: a link that differs only in its error
 			// keeps the page the view has. Sign in checks again.
@@ -776,8 +966,21 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch) error {
 				view.URL = current.URL
 			}
 		}
+		// The hold goes up before the view gets the page: a periodic update that finishes in between mustn't restart fleetd.
+		pageShown := r.signInPageShown
+		if view.URL != "" {
+			r.signInPageShown = true
+			r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+			// Saved first too: a fleetd that stops right after the view has the page must still hold updates at its next start.
+			r.saveSignInPageShown()
+		}
 		if err := r.writeViewConfig(view); err != nil {
+			r.signInPageShown = pageShown
 			return errors.Join(err, r.keepBrokerWithoutViewConfig())
+		}
+		// A view keeps its page while it gets no other: after a restart at the sign-in page, until Fleet answers.
+		if view.Waiting || view.Updating {
+			r.signInPageShown = false
 		}
 		if err := r.writeSignInState(SignInState{Phase: PhaseSignIn, Status: status}); err != nil {
 			return errors.Join(err, r.keepBroker())
@@ -1524,6 +1727,7 @@ var brokerExitWait = 15 * time.Second
 const (
 	// The view's waiting page says the same.
 	statusWaiting     = "Getting this computer ready. If this takes more than a few minutes, contact your IT team."
+	statusUpdating    = "Checking for updates."
 	statusSignIn      = "Sign in with your company account to set up this computer."
 	statusSetup       = "Setting up this computer. This can take a few minutes."
 	statusSetupFailed = "Setup couldn't finish. Contact your IT team."

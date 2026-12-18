@@ -54,6 +54,11 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 		// The view loads Fleet's frontend once during Windows setup, so it's cached at the sign-in screen.
 		PrewarmURL: fleetURL + "/login",
 	}
+	var checkForUpdates func() (bool, error)
+	var restartAfterHold func()
+	if updateRunner != nil {
+		checkForUpdates, restartAfterHold = updateRunner.UpdateAction, updateRunner.RestartAfterHold
+	}
 	r, err := zerotouch.NewRunner(zerotouch.Options{
 		RootDir:       rootDir,
 		FleetURL:      fleetURL,
@@ -62,6 +67,8 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 		Restart:       restart,
 
 		DisableSetupExperience: disableSetupExperience,
+		CheckForUpdates:        checkForUpdates,
+		RestartAfterHold:       restartAfterHold,
 		RemoveDownloadedComponents: func() error {
 			if updateRunner != nil {
 				updateRunner.RemoveRunnerOptTarget(update.WindowsSignInTargetName)
@@ -93,6 +100,9 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 		if err := updateRunner.StoreLocalHash(update.WindowsSignInTargetName); err != nil {
 			log.Info().Err(err).Msg("windows zero-touch: sign-in components not downloaded yet")
 		}
+	}
+	if updateRunner != nil {
+		updateRunner.SetHold(r.HoldsUpdates)
 	}
 	registerReceiver(r)
 	r.Start()
