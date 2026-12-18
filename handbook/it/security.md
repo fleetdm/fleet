@@ -397,6 +397,49 @@ is kept up to date.
 To work on Keynote presentations from a personal iPhone or iPad, [sign in to your Managed Apple Account at work](https://fleetdm.com/handbook/company/communications#collaborate-from-an-iphone-or-ipad).
 
 
+### Endpoint detection and response
+
+Fleet doesn't deploy a separate endpoint detection and response (EDR) agent on company-owned devices. We take a layered approach instead, and Fleet itself provides the detection and response capabilities an EDR is usually bought for.
+
+**Prevention**
+
+These controls are enforced on every company-owned device:
+
+- **Built-in malware protection**, kept current through [enforced updates](https://fleetdm.com/handbook/it/security#enabling-automatic-updates): XProtect on macOS, and Microsoft Defender Antivirus on Windows, with real-time protection, cloud-delivered protection, and tamper protection turned on
+- **Only trusted apps run:** on macOS, [Gatekeeper](https://fleetdm.com/handbook/it/security#encryption-gatekeeper-and-firewall) only lets apps from identified developers that Apple has notarized run. On Windows, Microsoft Defender SmartScreen blocks unrecognized apps, downloads, and sites
+- **Application and binary allowlisting and blocklisting:** [Santa](https://northpole.dev) on macOS and App Control for Business (formerly Windows Defender Application Control, or WDAC) on Windows
+- Patch enforcement policies for the OS, browsers, and key business applications
+- **Host firewalls:** the [macOS firewall](https://fleetdm.com/handbook/it/security#encryption-gatekeeper-and-firewall) and Windows Defender Firewall
+- **Full-disk encryption:** FileVault on macOS and BitLocker on Windows
+- Least-privilege access
+- Secure configuration baselines, based on the [CIS Benchmarks](https://fleetdm.com/handbook/it/security#macos-devices)
+
+Windows also includes attack surface reduction rules and controlled folder access (ransomware protection).
+
+In addition, we require MFA to access sensitive data, and conditional access policies block access from any device that falls out of compliance. Every code change goes through automated secure code review, and our source code is public, so anyone can review it.
+
+**Detection**
+
+- **Live reports:** ask every device a question and get answers within seconds, for example during an investigation or when a new indicator of compromise is published.
+- **Scheduled reports:** collect data on an interval and send results to our log destination or webhook for alerting and retention.
+- **Policies:** continuously check every device against a yes/no question (is the firewall on, is a known-bad file present, is this app patched) and flag any device that drifts.
+- **Built-in protection health:** policies confirm that expected security configurations are enabled and signatures are current, and flag any device where they aren't.
+- **Vulnerability detection:** match installed software and OS versions against known CVEs, including CISA's Known Exploited Vulnerabilities catalog.
+- **Event-based telemetry:** we record process, file, and network events (file integrity monitoring and process auditing) on macOS, Windows, and Linux devices.
+
+**Response**
+
+- **Automated remediation:** when a device fails a policy, Fleet can run a script, install or update software, or open a ticket or send a webhook, with no human in the loop.
+- **Patching:** OS updates are enforced with deadlines, and third-party apps are patched automatically.
+- **MDM commands:** remotely lock or wipe a device, or send any other MDM command.
+- **Conditional access:** block a non-compliant device from signing in to company apps until it's fixed.
+- **Scripts:** run any script on one device or many, on demand.
+
+We use these capabilities as needed and can turn on more of them if our risk changes. Together with the prevention controls above, they cover the risks an EDR is meant to reduce. Adding an EDR on top wouldn't measurably improve the security of anything that affects our customers.
+
+If a specific control requirement or a risk to customer data or the Fleet service is behind a request for an EDR, reach out in [#help-it](https://fleetdm.slack.com/archives/C09861YJUJ2). We're happy to walk customers through how our current controls address it.
+
+
 ## GitHub security
 
 Since Fleet makes open source software; we need to host and collaborate on code. We do this using GitHub.
@@ -773,6 +816,13 @@ We use Google Drive and related applications for internal and external collabora
 | Question | Answer                                                                                                                                                 |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Will Fleet allow us to conduct our own penetration test?   | Yes                                                               |
+
+
+## Endpoint security
+
+| Question | Answer |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does Fleet deploy an endpoint detection and response (EDR) agent on company-owned devices? | No. Fleet uses layered prevention controls, plus Fleet's own detection and response capabilities. See [endpoint detection and response](https://fleetdm.com/handbook/it/security#endpoint-detection-and-response). |
 
 
 ## Service monitoring and logging
