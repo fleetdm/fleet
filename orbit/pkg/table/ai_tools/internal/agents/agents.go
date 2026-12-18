@@ -74,6 +74,10 @@ func knownAgents() []known {
 		{"amazon-q", []string{"q", "kiro"}, "", "", "native", nil, ""},
 		// Catalog sugar for common CLIs; multi-signal evidence still covers unknowns.
 		{"grok", []string{"grok"}, "", "", "native", nil, ""},
+		// No binary: "pi" is too common a name to claim from a system bin dir
+		// (Debian ships an unrelated /usr/bin/pi). Pi's own installer is found
+		// through its tool home instead.
+		{"pi", nil, "@earendil-works/pi-coding-agent", "", "node", nil, ""},
 	}
 }
 
@@ -260,8 +264,11 @@ func detect(k known, home string, binDirs, nmDirs []string) (Agent, bool) {
 	} else if a.Path == "" {
 		return Agent{}, false
 	}
-	if a.Binary == "" && len(k.binaries) > 0 {
-		a.Binary = k.binaries[0]
+	if a.Binary == "" {
+		a.Binary = k.name
+		if len(k.binaries) > 0 {
+			a.Binary = k.binaries[0]
+		}
 	}
 	return a, true
 }
