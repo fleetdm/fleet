@@ -35,16 +35,19 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 
 | Product group                              | Goal _(value for customers and/or community)_                                                                          |
 |:-------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------|
-| [Orchestration](#orchestration-group)      | Increase Fleet's integration footprint. Measured by the number of configured third-party integrations. |
+| [AI native](https://fleetdm.com/handbook/company/product-groups#ai-native-group) | Increase Fleet's integration footprint. Measured by the number of configured third-party integrations. |
 | [Supply Chain](#supply-chain-group)        | Help customers secure the software and dependencies running on their fleet, reduce exposure to vulnerabilities, and ensure compliance across the device lifecycle. Measured by increase in number of [software types](https://fleetdm.com/guides/software-inventory-reference) supported (increase surface area of software inventory, including plugins, including mobile apps, surfaced -- with the goal of preventing supply chain compromises)                                            |
-| [Apple @ Work](#apple-work-group)         | Empower Apple users to fully leverage Fleet as an MDM. Measured by Apple devices enrolled with MDM turned on.                                                     |
+| [Apple @ Work](https://fleetdm.com/handbook/company/product-groups#apple-work-group) | Make Fleet the best MDM for Apple devices at work. Measured by Apple devices enrolled with MDM turned on.                                                     |
 | [Auto Patching](#auto-patching-group)      | Reduce the amount of time before software is patched after vulnerabilities are discovered. Measured by number of policies with software automations enabled. |
-| [Power to the PC](#power-to-the-pc-group)  | Empower Windows users to fully leverage Fleet as an MDM. Measured by Windows devices enrolled with MDM turned on. |
-| [BYOD](#byod-group)                        | The goal of BYOD product group is to increase enrollment of Android devices in Fleet. Measured by Android devices enrolled. |
-| [First impressions](#first-impressions) | Improve first impressions of Fleet and increase and exceed Fleet's product maturity goals for fleetdm.com. Measured by new ICP logo opportunities created. |
+| [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Give customers the freedom to choose best-in-breed tools, and control over their PCs' setup experience alongside their Macs, so every employee gets a consistent first day. Measured by customers in production on Fleet factory direct for Windows and Linux. |
+| [BYOD](#byod-group)                        | The goal of BYOD product group is to increase % of Fleet employees enrolled in Fleet via their personal smartphones. |
+| [First impressions](https://fleetdm.com/handbook/company/product-groups#first-impressions) | Put Fleet's best foot forward, so first meetings with ideal buyers become opportunities. Measured by new ICP logo opportunities created. |
+| [Cowork (remote control)](https://fleetdm.com/handbook/company/product-groups#cowork-remote-control-group) | Replace the remote-control tools customers pay for separately. Measured by the number of times Fleet replaces a customer's remote-control tool. |
+| [Agent and employee analytics (DEX)](https://fleetdm.com/handbook/company/product-groups#agent-and-employee-analytics-dex-group) | TODO |
+| [Ultra rugged](https://fleetdm.com/handbook/company/product-groups#ultra-rugged-group) | Manage frontline devices in the same place as laptops and phones. Measured by the number of retailers that consolidate their store devices on Fleet, plus customers managing Zebra, Brady, or Samsung Knox devices in Fleet. |
 
 
-### Orchestration group
+### AI native group
 
 | Responsibility                    | Human(s)                  |
 |:----------------------------------|:--------------------------|
@@ -66,7 +69,7 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 - GitOps engine
 - MCP server
 
-> The [Slack channel](https://fleetdm.slack.com/archives/C084F4MKYSJ), [kanban release board](https://github.com/orgs/fleetdm/projects/71), and [GitHub label](https://github.com/fleetdm/fleet/labels/%23g-orchestration) for this product group is `#g-orchestration`.
+> The [Slack channel](https://fleetdm.slack.com/archives/C084F4MKYSJ), [kanban release board](https://github.com/orgs/fleetdm/projects/71), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-ai-native) for this product group is `#g-ai-native`.
 
 
 ### Supply Chain group
@@ -177,7 +180,7 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 
 ### First impressions
 
-The goal of the First impressions product group is to improve first impressions of Fleet and to increase and exceed Fleet's product maturity goals for fleetdm.com. The primary focus is the Fleet website, landing pages, marketing operations, Go-To-Market (GTM) systems, followed by core product improvements.
+The goal of the First impressions product group is to put Fleet's best foot forward, so first meetings with ideal buyers become opportunities. The primary focus is the Fleet website, landing pages, marketing operations, Go-To-Market (GTM) systems, followed by core product improvements.
 
 | Responsibility                    | Human(s)                  |
 |:----------------------------------|:--------------------------|
@@ -189,6 +192,60 @@ The goal of the First impressions product group is to improve first impressions 
 | Software Engineer                 | [Eric Shaw](https://www.linkedin.com/in/eric-shaw-1423831a9/) _([@eashaw](https://github.com/eashaw))_
 
 > The [Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR), [kanban board](https://github.com/orgs/fleetdm/projects/105), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-first-impressions) for this product group is `#g-first-impressions`.
+
+
+### Cowork (remote control) group
+
+| Responsibility                    | Human(s)                  |
+|:----------------------------------|:--------------------------|
+| Product Designer                  | TODO
+| Engineering Manager               | TODO
+| Tech Lead                         | TODO
+| Quality Assurance                 | TODO
+| Software Engineer                 | TODO
+
+**Areas of expertise**:
+- Self-service
+- WebRTC
+
+> The Slack channel (TODO: link), kanban board (TODO: link), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-cowork) for this product group is `#g-cowork`.
+
+
+### Agent and employee analytics (DEX) group
+
+| Responsibility                    | Human(s)                  |
+|:----------------------------------|:--------------------------|
+| Product Designer                  | TODO
+| Engineering Manager               | TODO
+| Tech Lead                         | TODO
+| Quality Assurance                 | TODO
+| Software Engineer                 | TODO
+
+**Areas of expertise**:
+- Software usage
+
+> The Slack channel (TODO: link), kanban board (TODO: link), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-dex) for this product group is `#g-dex`.
+
+
+### Ultra rugged group
+
+| Responsibility                    | Human(s)                  |
+|:----------------------------------|:--------------------------|
+| Product Designer                  | TODO
+| Engineering Manager               | TODO
+| Tech Lead                         | TODO
+| Quality Assurance                 | TODO
+| Software Engineer                 | TODO
+
+**Areas of expertise**:
+- Android and AOSP
+- Samsung Knox
+- SOTI
+- Zebra StageNow
+- OEMConfig
+- Honeywell (now Brady) Enterprise Provisioner
+
+> The Slack channel (TODO: link), kanban board (TODO: link), and [GitHub label](https://github.com/fleetdm/fleet/labels?q=%23g-rugged) for this product group is `#g-rugged`.
 
 
 <!--
