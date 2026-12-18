@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -4151,10 +4152,11 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 
 	// setup returns the service plus a reader for whatever payload reached the
 	// datastore, which is where the computed flags land.
-	setup := func(t *testing.T, installEdited bool, uninstallEdited bool, extensions ...string) (*Service, context.Context, func() *fleet.UpdateSoftwareInstallerPayload) {
+	setup := func(t *testing.T, installEdited bool, uninstallEdited bool, manifestVersion string, pinnedVersion string, extensions ...string) (*Service, context.Context, func() *fleet.UpdateSoftwareInstallerPayload) {
 		t.Helper()
 		ds := new(mock.Store)
 		svc, baseSvc := newTestServiceWithMock(t, ds)
+		svc.logger = slog.New(slog.DiscardHandler)
 		teamID := uint(0)
 		fmaID := uint(3)
 		extension := "pkg"
@@ -4180,7 +4182,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 		manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.NoError(t, json.NewEncoder(w).Encode(ma.FMAManifestFile{
 				Versions: []*ma.FMAManifestApp{{
-					Version:            "2.0",
+					Version:            manifestVersion,
 					InstallerURL:       "https://example.com/app." + extension,
 					InstallScriptRef:   "installscript",
 					UninstallScriptRef: "uninstallscript",
@@ -4212,6 +4214,30 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 		ds.GetPatchPolicyFunc = func(context.Context, *uint, uint) (*fleet.PatchPolicyData, error) {
 			return nil, &notFoundError{}
 		}
+		ds.GetPinnedVersionFunc = func(context.Context, *uint, uint) (*string, error) {
+			if pinnedVersion == "" {
+				return nil, sql.ErrNoRows
+			}
+			return &pinnedVersion, nil
+		}
+		// cache the manifest version next to the installer's version, newest first, like the
+		// FMA auto-update does
+		manifestInstallerID := installerID + 1
+		ds.GetFleetMaintainedVersionsByTitleIDFunc = func(context.Context, *uint, uint) ([]fleet.FleetMaintainedVersion, error) {
+			return []fleet.FleetMaintainedVersion{
+				{ID: manifestInstallerID, Version: manifestVersion},
+				{ID: installerID, Version: "1.0"},
+			}, nil
+		}
+		// switch the active installer to a copy of the installer on the manifest version, the FMA
+		// auto-update copies the edited flags and scripts across
+		ds.SetFleetMaintainedAppActiveInstallerFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload, activeInstallerID uint) error {
+			manifestVersionInstaller := *installer
+			manifestVersionInstaller.InstallerID = activeInstallerID
+			manifestVersionInstaller.Version = manifestVersion
+			installer = &manifestVersionInstaller
+			return nil
+		}
 		ds.ProcessInstallerUpdateSideEffectsFunc = func(context.Context, uint, bool, bool) error { return nil }
 		ds.GetSummaryHostSoftwareInstallsFunc = func(context.Context, uint) (*fleet.SoftwareInstallerStatusSummary, error) {
 			return nil, nil
@@ -4240,7 +4266,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	}
 
 	t.Run("editing the install script marks only the install script", func(t *testing.T) {
-		svc, ctx, saved := setup(t, false, false)
+		svc, ctx, saved := setup(t, false, false, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			InstallScript: new("#!/bin/sh\necho custom\n"),
@@ -4252,7 +4278,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("editing the uninstall script marks only the uninstall script", func(t *testing.T) {
-		svc, ctx, saved := setup(t, false, false)
+		svc, ctx, saved := setup(t, false, false, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			UninstallScript: new("#!/bin/sh\necho custom uninstall\n"),
@@ -4264,7 +4290,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("resubmitting the stored script is not an edit", func(t *testing.T) {
-		svc, ctx, saved := setup(t, false, false)
+		svc, ctx, saved := setup(t, false, false, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			InstallScript:   new(storedInstall),
@@ -4277,7 +4303,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("an existing edit survives an update that leaves the scripts alone", func(t *testing.T) {
-		svc, ctx, saved := setup(t, true, false)
+		svc, ctx, saved := setup(t, true, false, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			PreInstallQuery: new("SELECT 1"),
@@ -4289,7 +4315,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("clearing an edited install script returns it to Fleet management", func(t *testing.T) {
-		svc, ctx, saved := setup(t, true, false)
+		svc, ctx, saved := setup(t, true, false, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			InstallScript: new(""),
@@ -4302,7 +4328,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("clearing an edited install script works without a package default", func(t *testing.T) {
-		svc, ctx, saved := setup(t, true, false, "dmg")
+		svc, ctx, saved := setup(t, true, false, "1.0", "", "dmg")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			InstallScript: new(""),
@@ -4314,7 +4340,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("clearing an edited uninstall script returns it to Fleet management", func(t *testing.T) {
-		svc, ctx, saved := setup(t, false, true)
+		svc, ctx, saved := setup(t, false, true, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			UninstallScript: new(""),
@@ -4327,7 +4353,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("clearing an edited uninstall script works without a package default", func(t *testing.T) {
-		svc, ctx, saved := setup(t, false, true, "dmg")
+		svc, ctx, saved := setup(t, false, true, "1.0", "", "dmg")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			UninstallScript: new(""),
@@ -4339,7 +4365,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 	})
 
 	t.Run("clearing an edited uninstall script leaves an edited install script marked", func(t *testing.T) {
-		svc, ctx, saved := setup(t, true, true)
+		svc, ctx, saved := setup(t, true, true, "1.0", "")
 
 		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
 			UninstallScript: new(""),
@@ -4348,6 +4374,72 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 		require.NotNil(t, saved())
 		require.True(t, saved().InstallScriptEdited)
 		require.False(t, saved().UninstallScriptEdited)
+	})
+
+	t.Run("clearing an unedited install script on a pkg installer", func(t *testing.T) {
+		svc, ctx, saved := setup(t, false, false, "1.0", "")
+
+		// send an empty install script, the manifest script should replace the stored one
+		// instead of the generic pkg script, and the edited flag should be left unset
+		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+			InstallScript: new(""),
+		})
+
+		require.NotNil(t, saved())
+		require.Equal(t, manifestInstall, *saved().InstallScript)
+		require.False(t, saved().InstallScriptEdited)
+		require.False(t, saved().UninstallScriptEdited)
+	})
+
+	t.Run("clearing both unedited scripts on a dmg installer", func(t *testing.T) {
+		svc, ctx, saved := setup(t, false, false, "1.0", "", "dmg")
+
+		// send both scripts empty, the update should succeed with the manifest scripts
+		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+			InstallScript:   new(""),
+			UninstallScript: new(""),
+		})
+
+		require.NotNil(t, saved())
+		require.Equal(t, manifestInstall, *saved().InstallScript)
+		require.Equal(t, manifestUninstall, *saved().UninstallScript)
+		require.False(t, saved().InstallScriptEdited)
+		require.False(t, saved().UninstallScriptEdited)
+	})
+
+	t.Run("clearing both edited scripts on an installer older than the manifest version", func(t *testing.T) {
+		svc, ctx, saved := setup(t, true, true, "2.0", "")
+
+		// send both scripts empty, the installer should move to the manifest version and get the
+		// manifest scripts with the flags cleared
+		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+			InstallScript:   new(""),
+			UninstallScript: new(""),
+		})
+
+		require.NotNil(t, saved())
+		require.Equal(t, installerID+1, saved().InstallerID)
+		require.Equal(t, "2.0", saved().Version)
+		require.Equal(t, manifestInstall, *saved().InstallScript)
+		require.Equal(t, manifestUninstall, *saved().UninstallScript)
+		require.False(t, saved().InstallScriptEdited)
+		require.False(t, saved().UninstallScriptEdited)
+	})
+
+	t.Run("clearing an edited install script on an installer pinned to an older version", func(t *testing.T) {
+		svc, ctx, saved := setup(t, true, false, "2.0", "1.0")
+		teamID := uint(0)
+
+		// send an empty install script, the pin should keep the installer on its version and the
+		// update should be rejected without saving
+		_, err := svc.UpdateSoftwareInstaller(ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TitleID:       titleID,
+			TeamID:        &teamID,
+			InstallScript: new(""),
+		})
+
+		require.ErrorContains(t, err, "Default scripts are only available for version 2.0, and this software is on version 1.0")
+		require.Nil(t, saved())
 	})
 }
 

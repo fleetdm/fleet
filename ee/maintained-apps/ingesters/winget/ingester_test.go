@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"sync"
 	"testing"
 
@@ -1453,5 +1456,44 @@ func TestNormalizeSourceForgeURL(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			assert.Equal(t, tt.want, normalizeSourceForgeURL(tt.in))
 		})
+	}
+}
+
+// TestOutputScriptsWorkForOtherVersions covers the stored manifests. Fleet writes the latest
+// manifest scripts onto installers of other versions, such as a pinned older one, so a script
+// that names the version fails on those installers.
+func TestOutputScriptsWorkForOtherVersions(t *testing.T) {
+	paths, err := filepath.Glob("../../outputs/*/windows.json")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		var manifest struct {
+			Versions []struct {
+				Version            string `json:"version"`
+				InstallScriptRef   string `json:"install_script_ref"`
+				UninstallScriptRef string `json:"uninstall_script_ref"`
+			} `json:"versions"`
+			Refs map[string]string `json:"refs"`
+		}
+		require.NoError(t, json.Unmarshal(b, &manifest), path)
+		for _, v := range manifest.Versions {
+			versionPattern := regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(v.Version) + `($|[^0-9])`)
+			for _, line := range strings.Split(manifest.Refs[v.InstallScriptRef], "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "#") {
+					continue
+				}
+				require.False(t, versionPattern.MatchString(trimmed), "%s install script names version %s: %s", path, v.Version, trimmed)
+			}
+			for _, line := range strings.Split(manifest.Refs[v.UninstallScriptRef], "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "#") {
+					continue
+				}
+				require.False(t, versionPattern.MatchString(trimmed), "%s uninstall script names version %s: %s", path, v.Version, trimmed)
+			}
+		}
 	}
 }

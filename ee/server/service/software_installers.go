@@ -540,6 +540,71 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		return existingInstaller, nil // no payload, noop
 	}
 
+	// Reset a cleared Fleet-maintained app script to the manifest script. Update the installer to the
+	// manifest version first because the manifest scripts sometimes only work with that version.
+	var releaseInstallScriptToFleet bool
+	var releaseUninstallScriptToFleet bool
+	if existingInstaller.FleetMaintainedAppID != nil {
+		if payload.InstallScript != nil && *payload.InstallScript == "" {
+			releaseInstallScriptToFleet = true
+		}
+		if payload.UninstallScript != nil && *payload.UninstallScript == "" {
+			releaseUninstallScriptToFleet = true
+		}
+	}
+
+	if releaseInstallScriptToFleet || releaseUninstallScriptToFleet {
+		fmaUpdateCandidate := fleet.FMAAutoUpdateCandidate{
+			TeamID:               existingInstaller.TeamID,
+			TitleID:              payload.TitleID,
+			FleetMaintainedAppID: *existingInstaller.FleetMaintainedAppID,
+			InstallerID:          existingInstaller.InstallerID,
+			Version:              existingInstaller.Version,
+			Slug:                 existingInstaller.FleetMaintainedAppSlug,
+		}
+		manifests := map[string]*manifestEntry{}
+		var maintainedApp *fleet.MaintainedApp
+		maintainedApp, err = hydrateLatestManifest(ctx, svc.ds, fmaUpdateCandidate, manifests)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "hydrating maintained app from manifest")
+		}
+
+		if maintainedApp.Version != existingInstaller.Version {
+			// Download the manifest version into a new installer row and make it active. The new row
+			// copies the edited scripts and flags, and the save below overwrites them in a separate step.
+			client := fleethttp.NewClient(fleethttp.WithTimeout(maintained_apps.InstallerTimeout))
+			err = autoUpdateOneFleetMaintainedApp(ctx, svc.ds, svc.softwareInstallStore, client, svc.logger, fmaUpdateCandidate, manifests)
+			if err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "updating Fleet-maintained app to manifest version")
+			}
+			existingInstaller, err = svc.ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctxdb.RequirePrimary(ctx, true), payload.TeamID, payload.TitleID, true)
+			if err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "getting installer after update")
+			}
+		}
+
+		// The version can still differ when the pinned version blocks the update or the download fails.
+		if maintainedApp.Version != existingInstaller.Version {
+			return nil, &fleet.BadRequestError{
+				Message: fmt.Sprintf("Couldn't edit. Default scripts are only available for version %s, and this software is on version %s.", maintainedApp.Version, existingInstaller.Version),
+			}
+		}
+
+		// Mark as changed so the edited flags get cleared even when the reset script matches the stored one.
+		if releaseInstallScriptToFleet {
+			payload.InstallScript = &maintainedApp.InstallScript
+			if existingInstaller.InstallScriptEdited {
+				dirty["InstallScriptManagement"] = true
+			}
+		}
+		if releaseUninstallScriptToFleet {
+			payload.UninstallScript = &maintainedApp.UninstallScript
+			if existingInstaller.UninstallScriptEdited {
+				dirty["UninstallScriptManagement"] = true
+			}
+		}
+	}
+
 	payload.InstallerID = existingInstaller.InstallerID
 
 	// The patch controls only apply to Fleet-maintained apps.
@@ -700,35 +765,6 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	isScriptPackage := fleet.IsScriptPackage(existingInstaller.Extension)
-	releaseInstallScriptToFleet := existingInstaller.FleetMaintainedAppID != nil &&
-		existingInstaller.InstallScriptEdited && payload.InstallScript != nil && *payload.InstallScript == ""
-	releaseUninstallScriptToFleet := existingInstaller.FleetMaintainedAppID != nil &&
-		existingInstaller.UninstallScriptEdited && payload.UninstallScript != nil && *payload.UninstallScript == ""
-	// Mark as changed so the edited flags get cleared even when the manifest script matches the stored one.
-	if releaseInstallScriptToFleet {
-		dirty["InstallScriptManagement"] = true
-	}
-	if releaseUninstallScriptToFleet {
-		dirty["UninstallScriptManagement"] = true
-	}
-	if releaseInstallScriptToFleet || releaseUninstallScriptToFleet {
-		// Fill in the scripts from the latest manifest, same as the FMA auto-update.
-		var maintainedApp *fleet.MaintainedApp
-		maintainedApp, err = svc.ds.GetMaintainedAppByID(ctx, *existingInstaller.FleetMaintainedAppID, payload.TeamID)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "getting maintained app by id")
-		}
-		maintainedApp, err = maintained_apps.Hydrate(ctx, maintainedApp, "", payload.TeamID, nil)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "hydrating maintained app from manifest")
-		}
-		if releaseInstallScriptToFleet {
-			payload.InstallScript = &maintainedApp.InstallScript
-		}
-		if releaseUninstallScriptToFleet {
-			payload.UninstallScript = &maintainedApp.UninstallScript
-		}
-	}
 
 	// default pre-install query is blank, so blanking out the query doesn't have a semantic meaning we have to take care of
 	if payload.PreInstallQuery != nil {
