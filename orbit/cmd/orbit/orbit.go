@@ -2144,14 +2144,14 @@ type deviceTokenRotator interface {
 // not know that token yet: fleetd registers it at startup only when Fleet answers, so a device that joined Wi-Fi during
 // Windows setup gets it registered by the periodic check minutes later, and the page would say its URL is invalid until
 // then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The check runs on
-// its own, and the caller waits for it at most wait, so a Fleet that doesn't answer doesn't hold up the zero-touch runner,
-// which calls this from its one loop. The device client has no request timeout, so a check still running after giveUp is
-// left behind and a new one starts. A check left behind before Fleet answered it registers no token; one already
-// registering finishes.
+// its own, and the caller waits at most wait for the run's first check only, so a Fleet that doesn't answer, or keeps
+// refusing the registration, doesn't hold up the zero-touch runner, which calls this from its one loop. The device client
+// has no request timeout, so a check still running after giveUp is left behind and a new one starts. A check left behind
+// before Fleet answered it registers no token; one already registering finishes.
 func zeroTouchSetupPageURL(
 	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string, wait, giveUp time.Duration,
 ) func() (string, error) {
-	var checked bool
+	var checked, waited bool
 	// running receives whether Fleet knows the token on disk, once the check that's running ends.
 	var running chan bool
 	var started time.Time
@@ -2178,10 +2178,13 @@ func zeroTouchSetupPageURL(
 			go func(done chan<- bool, leftBehind *atomic.Bool) {
 				done <- registerDeviceToken(trw, checkToken, token, leftBehind)
 			}(running, leftBehind)
-			select {
-			case checked = <-running:
-				running = nil
-			case <-time.After(wait):
+			if !waited {
+				waited = true
+				select {
+				case checked = <-running:
+					running = nil
+				case <-time.After(wait):
+				}
 			}
 		}
 		token, err := trw.Read()

@@ -604,7 +604,8 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, pageURLFor(tc.wantToken), got)
 			}
-			assert.Equal(t, tc.wantChecks, checks.Load())
+			// A check after the first one runs in the background.
+			require.Eventually(t, func() bool { return checks.Load() == tc.wantChecks }, 5*time.Second, 10*time.Millisecond)
 			assert.Equal(t, tc.wantRotations, trw.rotationCount())
 		})
 	}
@@ -619,10 +620,34 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		assert.Equal(t, pageURLFor("sent"), got)
 
 		trw.setRotateErr(nil)
-		got, err = pageURL()
-		require.NoError(t, err)
-		assert.Equal(t, pageURLFor("rotated-1"), got)
+		require.Eventually(t, func() bool {
+			got, err := pageURL()
+			return err == nil && got == pageURLFor("rotated-1")
+		}, 5*time.Second, 10*time.Millisecond)
 		assert.EqualValues(t, 2, checks.Load())
+	})
+
+	t.Run("only the run's first check is waited for", func(t *testing.T) {
+		trw := &fakeDeviceToken{token: "sent", rotateErr: errors.New("registration refused")}
+		var checks, calls atomic.Int32
+		hang := make(chan struct{})
+		t.Cleanup(func() { close(hang) })
+		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
+		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
+			if calls.Add(1) > 1 {
+				<-hang
+			}
+			return check(token)
+		}, browserURL, 2*time.Second, time.Hour)
+		// The first check fails at once. The next one gets no answer, and the caller doesn't wait for it.
+		for range 3 {
+			start := time.Now()
+			got, err := pageURL()
+			require.NoError(t, err)
+			assert.Equal(t, pageURLFor("sent"), got)
+			assert.Less(t, time.Since(start), time.Second)
+		}
+		require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*time.Second, 10*time.Millisecond)
 	})
 
 	t.Run("a check Fleet doesn't answer doesn't hold up the caller", func(t *testing.T) {
