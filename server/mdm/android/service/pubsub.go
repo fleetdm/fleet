@@ -540,11 +540,6 @@ func (svc *Service) handlePubSubStatusReport(ctx context.Context, token string, 
 		return ctxerr.Wrap(ctx, err, "unmarshal Android status report message")
 	}
 
-	// Validate the device payload up front.
-	if err := svc.validateDevice(ctx, &device); err != nil {
-		return err
-	}
-
 	eventTime := svc.pubSubEventTime(device.LastStatusReportTime, publishTime)
 
 	// NOTE: uncomment as needed, can be useful for debugging as the pubsub report
@@ -567,6 +562,11 @@ func (svc *Service) handlePubSubStatusReport(ctx context.Context, token string, 
 		if strings.ToUpper(alt.AppliedState) == string(android.DeviceStateDeleted) || strings.ToUpper(alt.State) == string(android.DeviceStateDeleted) {
 			isDeleted = true
 		}
+	}
+
+	// Validate the device payload up front.
+	if err := svc.validatePubSubDevice(ctx, &device, isDeleted); err != nil {
+		return err
 	}
 
 	if isDeleted {
@@ -756,12 +756,6 @@ func (svc *Service) handlePubSubEnrollment(ctx context.Context, token string, ra
 		return ctxerr.Wrap(ctx, err, "unmarshal Android enrollment message")
 	}
 
-	// Validate up front so the DELETED branch below (getExistingHost/getComputerName)
-	// cannot dereference a nil *HardwareInfo before enrollHost's own validateDevice runs.
-	if err := svc.validateDevice(ctx, &device); err != nil {
-		return err
-	}
-
 	eventTime := svc.pubSubEventTime(device.LastStatusReportTime, publishTime)
 
 	// Some deployments may report work profile removal under ENROLLMENT notifications.
@@ -777,6 +771,13 @@ func (svc *Service) handlePubSubEnrollment(ctx context.Context, token string, ra
 			isDeleted = true
 		}
 	}
+
+	// Validate up front so the DELETED branch below (getExistingHost/getComputerName)
+	// cannot dereference a nil *HardwareInfo before enrollHost's own validateDevice runs.
+	if err := svc.validatePubSubDevice(ctx, &device, isDeleted); err != nil {
+		return err
+	}
+
 	if isDeleted {
 		// Bypass re-enrollment and flip host to unenrolled.
 		host, herr := svc.getExistingHost(ctx, &device)
@@ -947,11 +948,22 @@ func (svc *Service) getExistingHost(ctx context.Context, device *androidmanageme
 	return host, nil
 }
 
-func (svc *Service) validateDevice(ctx context.Context, device *androidmanagement.Device) error {
-	// Validation errors are returned with HTTP 200 so Pub/Sub acks the delivery
-	// instead of retrying. The missing field is either a permanent payload shape
-	// issue or a policy setting (e.g. softwareInfoEnabled) — retrying the same
-	// message will not change either.
+// validatePubSubDevice validates a Pub/Sub device payload. A DELETED notice only
+// needs hardwareInfo to find the host: AMAPI can send it without softwareInfo or
+// memoryInfo (e.g. after a company-owned device is wiped), and rejecting it would
+// leave the host enrolled until the device reconciler runs.
+func (svc *Service) validatePubSubDevice(ctx context.Context, device *androidmanagement.Device, isDeleted bool) error {
+	if isDeleted {
+		return svc.validateDeviceHardwareInfo(ctx, device)
+	}
+	return svc.validateDevice(ctx, device)
+}
+
+// Validation errors are returned with HTTP 200 so Pub/Sub acks the delivery
+// instead of retrying. The missing field is either a permanent payload shape
+// issue or a policy setting (e.g. softwareInfoEnabled) — retrying the same
+// message will not change either.
+func (svc *Service) validateDeviceHardwareInfo(ctx context.Context, device *androidmanagement.Device) error {
 	if device.HardwareInfo == nil {
 		svc.logger.WarnContext(ctx, "Android device payload missing hardwareInfo",
 			"device.name", device.Name,
@@ -959,6 +971,13 @@ func (svc *Service) validateDevice(ctx context.Context, device *androidmanagemen
 			"device.state", device.State,
 		)
 		return fleet.NewInvalidArgumentError("device", fmt.Sprintf("missing hardware info for Android device %s", device.Name)).WithStatus(http.StatusOK)
+	}
+	return nil
+}
+
+func (svc *Service) validateDevice(ctx context.Context, device *androidmanagement.Device) error {
+	if err := svc.validateDeviceHardwareInfo(ctx, device); err != nil {
+		return err
 	}
 	if device.SoftwareInfo == nil {
 		svc.logger.WarnContext(ctx, "Android device payload missing softwareInfo",
