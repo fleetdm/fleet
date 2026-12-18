@@ -1,0 +1,54 @@
+name: windows_yellowkey
+description: |-
+  Whether the host is exposed to YellowKey ([CVE-2026-45585](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585)), a BitLocker bypass that uses the Windows Recovery Environment (WinRE) to open a command prompt with the BitLocker volume unlocked. Returns one row.
+platforms:
+  - windows
+evented: false
+examples: |-
+  Find exposed hosts, starting with the ones that use TPM-only BitLocker:
+
+  ```
+  SELECT state, state_reason, tpm_only FROM windows_yellowkey WHERE needs_action = 1 ORDER BY tpm_only DESC;
+  ```
+
+  Count hosts by state:
+
+  ```
+  SELECT state, COUNT(*) AS hosts FROM windows_yellowkey GROUP BY state;
+  ```
+columns:
+  - name: state
+    type: text
+    required: false
+    description: |-
+      Verdict. The first match wins, in this order: `not_affected` (Windows 10 or an unrecognized edition), `mitigated` (the mitigation marker is set), `mitigated_winre_off` (WinRE is disabled), `bitlocker_off` (no BitLocker-protected volume), or `exposed` (affected Windows version, BitLocker on, no mitigation).
+  - name: state_reason
+    type: text
+    required: false
+    description: |-
+      Short explanation of `state`.
+  - name: needs_action
+    type: integer
+    required: false
+    description: |-
+      `1` if `state` is `exposed`, otherwise `0`.
+  - name: winre_enabled
+    type: text
+    required: false
+    description: |-
+      WinRE status from `reagentc /info`. `Enabled`, `Disabled`, or `unknown`.
+  - name: tpm_only
+    type: integer
+    required: false
+    description: |-
+      `1` if a BitLocker volume is protected by the TPM without a PIN, which is what the public proof of concept targets.
+  - name: mitigated
+    type: integer
+    required: false
+    description: |-
+      `1` if the `HKLM\SOFTWARE\Fleet\YellowKey\BootExecMitigated` marker is set.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Affects Windows 11, Windows Server 2022, and Windows Server 2025.
+  - `mitigated` reflects the `BootExecMitigated` registry marker, not a live check of the WinRE image. The marker isn't cleared automatically. When Microsoft ships a patch, clear the marker.
+  - `reagentc /info` output is parsed in English only. On non-English Windows, `winre_enabled` is `unknown` and `state` falls back to `exposed`, the safer verdict.

@@ -7,13 +7,11 @@
 - **The deadline is real, but nothing breaks on day one.** Three 2011-era certificates begin expiring in June 2026. Affected devices keep booting and running normally; what they lose is the ability to receive new signed boot updates, dbx revocations of vulnerable components, and anti-bootkit lists.
 - **Microsoft's rollout is gradual and silent.** Updates arrive per hardware "bucket" based on telemetry confidence, so plenty of devices sit in limbo with no error, no progress, and no obvious signal that anything is waiting.
 - **Three failure modes stall the rollout for good.** Secure Boot turned off, an OEM that never shipped the required key update, and known blocking firmware issues each leave a device stuck in a state the automatic process can't resolve on its own.
-- **One query tells you where every device stands.** The extension returns a derived state and a needs-action flag per host, so you can triage a whole fleet with a single grouped query instead of reading registry keys and event logs by hand.
+- **One query tells you where every device stands.** The `secureboot_cert_update` table returns a derived state and a needs-action flag per host, so you can triage a whole fleet with a single grouped query instead of reading registry keys and event logs by hand.
 - **You have three ways to push it through.** Microsoft Intune's Secure Boot certificate settings, a registry value, or a configuration profile (CSP). The profile is the cleanest option for a managed fleet.
-- **Looking now beats scrambling in June.** Deploy the extension today and you can count blocked devices, group them by bucket, and validate a fix on one machine before rolling it out to the rest.
+- **Looking now beats scrambling in June.** Query your hosts today and you can count blocked devices, group them by bucket, and validate a fix on one machine before rolling it out to the rest.
 
-Grab the [secure boot certificate extension](https://github.com/allenhouchins/fleet-extensions/tree/main/secureboot_cert_update).
-
-<a purpose="cta-button" href="/articles/deploying-custom-osquery-extensions-in-fleet">Deploy the extension</a>
+<a purpose="cta-button" href="/tables/secureboot_cert_update">See the table</a>
 
 If you manage Windows devices, this one is going to sneak up on you. Per Microsoft's guidance, an affected device keeps starting normally, Windows keeps installing most updates, and everyday app use, networking, and browsing stay unchanged, so there's no alarm to trip.
 
@@ -45,7 +43,7 @@ For a managed fleet, none of these resolve on their own. You need to see them, c
 
 ## Surfacing all of this in Fleet
 
-The `secureboot_cert_update` osquery extension ([grab it on GitHub](https://github.com/allenhouchins/fleet-extensions/tree/main/secureboot_cert_update)) produces one row per device with a derived state field that does the triage work for you. The full schema is in the [README](https://github.com/allenhouchins/fleet-extensions/blob/main/secureboot_cert_update/README.md), but the most useful columns are:
+The `secureboot_cert_update` table, built into Fleet's agent (fleetd), produces one row per device with a derived state field that does the triage work for you. The full schema is in [Fleet's table docs](https://fleetdm.com/tables/secureboot_cert_update), but the most useful columns are:
 
 ```
 state              -- Updated, InProgress, RebootPending,
@@ -92,15 +90,15 @@ This is by no means exhaustive. Run it across your devices, see what comes back,
 
 ## Great, how do I fix this?
 
-Microsoft provides a few ways to handle the upgrade. The first is Microsoft Intune, via the Enable Secure Boot Certificate Updates settings, which also offers a few other options. You can also modify the registry directly, under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\SecureBoot`: set the `AvailableUpdates` DWORD to `0x5944`, then watch `UEFICA2023Status` and `UEFICA2023Error` to confirm the device is making progress. (The extension surfaces this too.)
+Microsoft provides a few ways to handle the upgrade. The first is Microsoft Intune, via the Enable Secure Boot Certificate Updates settings, which also offers a few other options. You can also modify the registry directly, under `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\SecureBoot`: set the `AvailableUpdates` DWORD to `0x5944`, then watch `UEFICA2023Status` and `UEFICA2023Error` to confirm the device is making progress. (The `secureboot_cert_update` table surfaces this too.)
 
 The way I'd recommend, though, is a CSP. There's an [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/configuration-profiles/secureboot-update.xml) in the Fleet repo. Setting the CSP value to `22852` (decimal for `0x5944`) writes `AvailableUpdatesPolicy` in the registry. The next time the `Microsoft\Windows\PI\Secure-Boot-Update` scheduled task runs (roughly every 12 hours), Windows copies that policy value into the active `AvailableUpdates` and starts applying the stages in order.
 
 ## What's next?
 
-If you've never thought about Secure Boot certificate expiration before, welcome to the party. Deploy the extension with this [guide](https://fleetdm.com/articles/deploying-custom-osquery-extensions-in-fleet), then start querying your devices to understand where you need to focus as we march toward June.
+If you've never thought about Secure Boot certificate expiration before, welcome to the party. The `secureboot_cert_update` table is built into Fleet's agent, so you can start querying your devices to understand where you need to focus as we march toward June.
 
-*See where your fleet stands before the deadline forces the question: deploy the extension, run the fleet health summary, and start with the devices that need a nudge.*
+*See where your fleet stands before the deadline forces the question: run the fleet health summary, and start with the devices that need a nudge.*
 
 <meta name="articleTitle" value="Microsoft is rotating every Windows PC's Secure Boot keys. Is your fleet ready?">
 <meta name="authorFullName" value="Harry Ravazzolo">
