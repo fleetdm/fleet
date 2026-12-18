@@ -419,6 +419,63 @@ type Options struct {
 	RestartAfterHold func()
 }
 
+// errSetupUnknown is Decide's error while Windows can't tell whether its setup is in progress.
+var errSetupUnknown = errors.New("windows setup state unknown")
+
+// ErrStopped is DecideWhenKnown's error when fleetd was told to stop while it waited.
+var ErrStopped = errors.New("stopped while waiting for the windows setup state")
+
+// DecideWhenKnown calls Decide until Windows can tell whether its setup is in progress, which it can't always do early in
+// Windows setup. Carrying on without the decision would enroll a zero-touch device as a regular install: Fleet holds a
+// host only when it enrolls, so the device would wait at the sign-in screen for a sign-in page that never comes.
+// After maxWait, a check that still fails counts as setup in progress, so the device enrolls instead of waiting unseen.
+// It returns ErrStopped once stop is closed.
+func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval, maxWait time.Duration,
+	stop <-chan struct{},
+) (bool, error) {
+	waitEnded := time.After(maxWait)
+	for failures := 0; ; failures++ {
+		active, err := Decide(rootDir, requested, sys)
+		if !errors.Is(err, errSetupUnknown) {
+			if failures > 0 {
+				log.Info().Int("failed_checks", failures).Msg("windows zero-touch: decided after failed windows setup checks")
+			}
+			return active, err
+		}
+		if failures == 0 {
+			log.Error().Err(err).Dur("retry_interval", retryInterval).Dur("max_wait", maxWait).Msg("windows zero-touch: " +
+				"waiting to enroll until windows can tell whether its setup is in progress")
+		}
+		select {
+		case <-stop:
+			return false, ErrStopped
+		case <-waitEnded:
+			sys = setupAssumed{sys}
+		case <-time.After(retryInterval):
+		}
+	}
+}
+
+// setupAssumed is a System whose failed setup checks count as setup in progress, as a failed reset check does in Decide.
+type setupAssumed struct{ System }
+
+func (s setupAssumed) SetupInProgress() (bool, error) {
+	return assumeSetup(s.System.SetupInProgress, "windows zero-touch: check windows setup, going on with zero-touch")
+}
+
+func (s setupAssumed) ResetPending() (bool, error) {
+	return assumeSetup(s.System.ResetPending, "windows zero-touch: check for a reset, going on with zero-touch")
+}
+
+func assumeSetup(check func() (bool, error), msg string) (bool, error) {
+	inSetup, err := check()
+	if err != nil {
+		log.Error().Err(err).Msg(msg)
+		return true, nil
+	}
+	return inSetup, nil
+}
+
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
 // was in progress at fleetd's first start. The decision is made once and persisted. While it's true, fleetd asks Fleet to
 // hold the host when it enrolls, and doesn't start its regular setup experience.
@@ -432,12 +489,12 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		inSetup := false
 		if requested {
 			if inSetup, err = sys.SetupInProgress(); err != nil {
-				return false, fmt.Errorf("check windows setup: %w", err)
+				return false, fmt.Errorf("%w: check windows setup: %w", errSetupUnknown, err)
 			}
 			// After a reset fleetd installs at the first boot, so Windows setup may have ended before it starts.
 			if !inSetup {
 				if inSetup, err = sys.ResetPending(); err != nil {
-					return false, fmt.Errorf("check for a reset: %w", err)
+					return false, fmt.Errorf("%w: check for a reset: %w", errSetupUnknown, err)
 				}
 			}
 			if inSetup {
