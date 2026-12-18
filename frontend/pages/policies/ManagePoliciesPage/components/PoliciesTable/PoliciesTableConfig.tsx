@@ -12,8 +12,8 @@ import {
   HeaderCell,
   LinkCell as StylingLinkCell,
   TooltipTruncatedTextCell,
-  type FleetColumnDef,
 } from "components/Table";
+import type { FleetColumnDef } from "components/Table";
 // Today's LinkCell (still a real <a>) is used for the pass/fail counts — those
 // link to a DIFFERENT destination than rowLinkTo, so they stay as real anchors.
 import TodayLinkCell from "components/TableContainer/DataTable/LinkCell/LinkCell";
@@ -263,11 +263,7 @@ export const generatePoliciesColumns = ({
           </>
         );
         return (
-          <StylingLinkCell
-            className="w250"
-            value={value}
-            suffix={suffix}
-          />
+          <StylingLinkCell className="w250" value={value} suffix={suffix} />
         );
       },
       // Name column keeps the default "textCaseSensitive" sortFn + tie-breaker.

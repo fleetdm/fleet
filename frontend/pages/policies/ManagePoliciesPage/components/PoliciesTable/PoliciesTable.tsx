@@ -243,8 +243,7 @@ const PoliciesTable = ({
                 mode: "multi",
                 value: selection,
                 onChange: onSelectionChange,
-                canSelectRow: (p) =>
-                  isPrimoMode || p.fleet_id !== null,
+                canSelectRow: (p) => isPrimoMode || p.fleet_id !== null,
                 primaryAction: {
                   label: "Delete",
                   icon: "trash",
@@ -255,7 +254,9 @@ const PoliciesTable = ({
             : undefined
         }
         headerControls={headerControls}
-        emptyContent={isSearchingOrFiltered ? emptyOnSearchContent : emptyContent}
+        emptyContent={
+          isSearchingOrFiltered ? emptyOnSearchContent : emptyContent
+        }
         emptyOnSearchContent={emptyOnSearchContent}
         countContent={<TableCount name="policies" count={count} />}
       />
