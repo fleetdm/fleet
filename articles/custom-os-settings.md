@@ -314,6 +314,8 @@ In the Fleet UI, head to the **Controls > OS settings** tab.
 
 To see the status of a specific setting, hover over the setting's row in the **Configuration profiles** table and select the information (**i**) icon.
 
+To find a profile, use **Search by name** above the table. To show only profiles scoped to certain labels, select the settings (gear) button and choose **Include labels** or **Exclude labels**. Filters are kept in the URL, so you can share a link to the filtered list.
+
 When editing a profile via Fleet's GitOps workflow, the profile's status will begin updating to "Pending" within 30 seconds. In larger installations, it may take a few minutes for the status to apply to all hosts.
 
 Editing a profile's labels sets the status to "Pending" for newly targeted hosts.
