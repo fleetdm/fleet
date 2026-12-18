@@ -7,8 +7,8 @@ import {
   LinkCell,
   TextCell,
   TooltipTruncatedTextCell,
-  type FleetColumnDef,
 } from "components/Table";
+import type { FleetColumnDef } from "components/Table";
 import { IDropdownOption } from "interfaces/dropdownOption";
 import { ITeam as IFleet } from "interfaces/team";
 
