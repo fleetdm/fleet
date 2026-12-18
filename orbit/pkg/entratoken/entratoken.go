@@ -1,11 +1,10 @@
 // Package entratoken gets an Entra ID token carrying the device's Entra device ID.
 //
 // On macOS the authorize request goes through Apple's URL loading system so the Microsoft
-// Enterprise SSO extension (Company Portal) can attach the device's Platform SSO
-// credentials. The extension only does so for processes whose signing identifier is in
-// its AppAllowList, and only in the session of the user that registered the device, so
-// the resulting token proves the request came from that device. On Windows it carries the
-// logged-in user's PRT SSO cookies, which Windows binds to the device.
+// Enterprise SSO extension (Company Portal) can authenticate the registered device
+// with or without Platform SSO. Orbit must be in the extension's AppAllowList and run
+// in the registered user's session. On Windows the request carries the logged-in
+// user's PRT SSO cookies, which Windows binds to the device.
 package entratoken
 
 import (
@@ -17,10 +16,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 )
 
@@ -32,7 +33,7 @@ const (
 	authority = "https://login.microsoftonline.com"
 	// No offline_access: the token is only used to prove the device ID, so no refresh token is requested.
 	scope = "openid profile"
-	// essential makes Entra fail the request instead of omitting the device ID.
+	// Request the device ID. Fleet rejects tokens that omit it.
 	claims = `{"id_token":{"deviceid":{"essential":true}}}`
 )
 
@@ -134,7 +135,7 @@ func extractCode(resp *authorizeResponse, redirectURI string) (string, error) {
 			return code, nil
 		}
 		if e := q.Get("error"); e != "" {
-			return "", fmt.Errorf("authorize: %s: %s", e, q.Get("error_description"))
+			return "", entraError("authorize", e, q.Get("error_description"))
 		}
 		return "", errors.New("authorize: redirect without code")
 	}
@@ -185,10 +186,47 @@ func redeemCode(ctx context.Context, r Request, code string) (string, error) {
 		return "", fmt.Errorf("decode token response (status %d): %w", resp.StatusCode, err)
 	}
 	if tok.Error != "" {
-		return "", fmt.Errorf("token: %s: %s", tok.Error, tok.ErrorDescription)
+		return "", entraError("token", tok.Error, tok.ErrorDescription)
 	}
 	if tok.IDToken == "" {
 		return "", errors.New("token response without id_token")
 	}
+	if runtime.GOOS == "darwin" {
+		if err := checkMacDeviceToken(tok.IDToken, r.Nonce); err != nil {
+			return "", err
+		}
+	}
 	return tok.IDToken, nil
+}
+
+// A silent sign-in can identify only the user. Skip that report and retry later.
+// These checks only discard unusable responses. Fleet verifies the signature and
+// the host binding before it associates a device ID with a host.
+func checkMacDeviceToken(raw, nonce string) error {
+	c := jwt.MapClaims{}
+	token, parts, err := jwt.NewParser().ParseUnverified(raw, c)
+	if err != nil || token.Method != jwt.SigningMethodRS256 || parts[2] == "" {
+		return errors.New("invalid Entra ID token")
+	}
+	id, _ := c["deviceid"].(string)
+	if id == "" {
+		return errors.New("Entra ID token missing deviceid")
+	}
+	deviceID, err := uuid.Parse(id)
+	if err != nil || deviceID == uuid.Nil {
+		return errors.New("Entra ID token has invalid deviceid")
+	}
+	if c["nonce"] != nonce {
+		return errors.New("Entra ID token nonce mismatch")
+	}
+	return nil
+}
+
+// Keep the diagnostic code without logging personal data from error_description.
+func entraError(step, code, description string) error {
+	msg := step + ": " + code
+	if detail := aadErrorRe.FindString(description); detail != "" {
+		msg += ": " + detail
+	}
+	return errors.New(msg)
 }

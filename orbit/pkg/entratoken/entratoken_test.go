@@ -56,7 +56,7 @@ func TestExtractCode(t *testing.T) {
 		{
 			name:    "redirect with error",
 			resp:    authorizeResponse{redirectURL: redirect + "?error=login_required&error_description=AADSTS50058%3a+no+user"},
-			errPart: "login_required: AADSTS50058: no user",
+			errPart: "login_required: AADSTS50058",
 		},
 		{
 			name: "code in body",
