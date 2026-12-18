@@ -383,8 +383,6 @@ func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval t
 		if failures == 0 {
 			log.Error().Err(err).Dur("retry_interval", retryInterval).Msg("windows zero-touch: waiting to enroll until windows " +
 				"can tell whether its setup is in progress")
-		} else {
-			log.Debug().Err(err).Msg("windows zero-touch: windows setup state still unknown")
 		}
 		select {
 		case <-stop:
