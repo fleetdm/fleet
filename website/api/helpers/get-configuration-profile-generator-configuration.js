@@ -1179,6 +1179,16 @@ ${naturalLanguageInstructions}
         windowsCspAreasProvided.push('DeviceLock');
       }
 
+      // The Bluetooth area covers discovery and pairing. The switch for the radio lives in Connectivity.
+      let needsBluetoothReference = _.contains(windowsCspAreasProvided, 'Bluetooth') || /\bbluetooth\b|\bbt\s*:\s*off\b/i.test(naturalLanguageInstructions);
+      if (needsBluetoothReference) {
+        // Keep an empty shortlist unrestricted so other requested settings can still be generated.
+        if (windowsCspAreasProvided.length > 0 && !_.contains(windowsCspAreasProvided, 'Connectivity')) {
+          windowsCspAreasProvided.push('Connectivity');
+        }
+        promptConfig.rules = promptConfig.rules.concat('To turn off Bluetooth itself (including "bt:off"), set ./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth to 0 (int).  Discovery and pairing restrictions leave already paired devices working.  Do not turn off the radio when only discovery or pairing is restricted.');
+      }
+
       // Record which templates' policies the model is being shown, for the caller.
       admxTemplatesProvided = _.uniq(_.compact(_.map(windowsCspAreasProvided, (areaName)=>{ return _.first(nodesByArea[areaName]).admxTemplate; })));
 

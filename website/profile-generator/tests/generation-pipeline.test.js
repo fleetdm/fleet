@@ -318,6 +318,35 @@ describe('configuration profile generation pipeline', function() {
       assert.doesNotMatch(configuration.systemPrompt, /\/MSFT\/(AppLocker|DMClient)\//);
     });
 
+    it('includes the radio switch when the lookup only finds Bluetooth discovery and pairing', async function() {
+      windowsAreasTheLookupNames = ['Bluetooth'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Block USB storage and disable Bluetooth' });
+      assert(configuration.windowsCspAreasProvided.includes('Connectivity'));
+      assert.match(configuration.systemPrompt, /AllowBluetooth int 0=Disallow Bluetooth/);
+      assert.match(configuration.systemPrompt, /Connectivity\/AllowBluetooth to 0/);
+    });
+
+    it('keeps the unrestricted fallback and radio guidance when no Windows areas are found', async function() {
+      windowsAreasTheLookupNames = [];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Disable Bluetooth and require a PIN to unlock the device' });
+      assert.deepStrictEqual(configuration.windowsCspAreasProvided, []);
+      assert.match(configuration.systemPrompt, /Connectivity\/AllowBluetooth to 0/);
+      assert.doesNotMatch(configuration.systemPrompt, /the nodes for this request are provided below/);
+    });
+
+    it('recognizes bt:off even when the lookup only finds the other settings', async function() {
+      windowsAreasTheLookupNames = ['DeviceLock'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'firewall:on; bt:off; idle-lock:600s' });
+      assert(configuration.windowsCspAreasProvided.includes('Connectivity'));
+    });
+
+    it('distinguishes pairing restrictions from disabling the radio without duplicating Connectivity', async function() {
+      windowsAreasTheLookupNames = ['Bluetooth', 'Connectivity'];
+      let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Disable Bluetooth pairing only' });
+      assert.strictEqual(configuration.windowsCspAreasProvided.filter((area)=>{ return area === 'Connectivity'; }).length, 1);
+      assert.match(configuration.systemPrompt, /Do not turn off the radio when only discovery or pairing is restricted/);
+    });
+
     it('gives the account lockout format, and keeps the failed-attempt limit for wiping the device', async function() {
       windowsAreasTheLookupNames = ['DeviceLock'];
       let configuration = await sails.helpers.getConfigurationProfileGeneratorConfiguration.with({ profileType: 'csp', naturalLanguageInstructions: 'Lock the account after 5 failed sign-in attempts' });
