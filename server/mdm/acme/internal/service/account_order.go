@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
@@ -140,7 +141,10 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	ctx, span := tracer.Start(ctx, "acme.service.FinalizeOrder")
 	defer span.End()
 
-	order, authorizations, err := s.store.GetOrderByID(ctx, account.ID, orderID)
+	// The checks below need the order's current state, which a replica may not have yet.
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+
+	order, authorizations, err := s.store.GetOrderByID(primaryCtx, account.ID, orderID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "getting order from datastore")
 	}
@@ -165,7 +169,7 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 		if authz.Status != types.AuthorizationStatusValid {
 			return nil, types.OrderNotReadyError(fmt.Sprintf("Order has correct status but authorization %s has status %s.", authzURL, authz.Status))
 		}
-		challenges, err := s.store.GetChallengesByAuthorizationID(ctx, authz.ID)
+		challenges, err := s.store.GetChallengesByAuthorizationID(primaryCtx, authz.ID)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "getting challenges for authorization from datastore")
 		}
