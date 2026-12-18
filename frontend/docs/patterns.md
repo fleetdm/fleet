@@ -314,6 +314,38 @@ const AccountPage = ({ router }: IAccountPageProps): JSX.Element => {
 export default AccountPage;
 ```
 
+### Table migration (TableContainer → Table)
+
+Fleet is migrating from `TableContainer` (react-table 7, unmaintained) to `Table` (`@tanstack/react-table` 9). Use `Table` for new work. Existing consumers migrate opportunistically; an ESLint rule (`no-restricted-imports` on `components/TableContainer` and `react-table`) blocks new imports, and each migrated file removes its own path from the exception list.
+
+#### Migrating a consumer
+
+1. Rewrite the column defs with `createFleetColumnHelper<TData>()`. v7's `{Header, accessor, Cell}` becomes v9's `.accessor(key, {header, cell, sortFn})`.
+2. Drop the `TableContainer` wrapper's manual URL plumbing (`onQueryChange`, local `useState` for search/sort/page). Replace with one `useUrlSyncedTableState({router, location, pathPrefix, defaults})` call, and pass its `[state, update]` into `<Table>` via the `sort`, `pagination`, and `search` capability bundles.
+3. If the server handles sort/page/filter, set `sort.manual`, `pagination.manual`, `search.manual` on the matching bundle. Manual pagination also requires `totalCount` so the pager can disable Next correctly.
+4. Row-click-to-navigate: pass `rowLinkTo={(row) => path}` + `router`. Do NOT render a nested `<a>`; the row is the nav target. Use real `<button>` / `<a>` for in-row controls; `isInteractiveTarget` walks up from the click target and bails before row nav fires.
+5. Bulk selection: `selection={{ mode: "multi", value, onChange, primaryAction, secondaryActions }}`. Table auto-prepends the select-all + per-row checkbox columns. `canSelectRow` filters both the header batch-select and the per-row gate.
+6. Custom per-column CSS: target `.fleet-table__cell--<columnId>`. The `columnId` is whatever you passed to `.accessor()`.
+7. Remove the file path from `.eslintrc.js`'s `no-restricted-imports` exception list.
+8. Run `make lint-js` and the consumer's test suite.
+
+#### Deliberate v7 behavior restored on v9
+
+- Single-column sort (`enableMultiSort: false`)
+- No third-click clear (`enableSortingRemoval: false`)
+- Ascending-first (`sortDescFirst: false`)
+- Case-sensitive text sort (`sortFn: textCaseSensitive`)
+- Undefined values sort as empty string (`sortUndefined: -1`, so direction flip applies)
+- No page-reset-on-refetch (`autoResetPageIndex: false`). A refetch on page N stays on page N; search changes still reset to page 0.
+- Deterministic tie-breaking via `withTieBreaker`, so tied rows don't reorder across refetches.
+
+#### Gotchas
+
+- `<td>` carries `fleet-table__cell--<columnId>`, not the legacy `td.actions__cell` / `td.name__cell` naming. Port any existing per-cell SCSS.
+- `useUrlSyncedTableState` parses `order_key` and `order_direction` independently, so sorting the default column in the non-default direction still round-trips through the URL.
+- `@tanstack/react-table` and `@tanstack/table-core` ship ESM-only; they live in `transformIgnorePatterns` in `frontend/test/jest.config.js`.
+- Dev-mode `warnDev()` fires on prop misuse (both `value` and `defaultValue` set, `manual: true` without `onChange`, `allPages` without `mode: "multi"`, etc.). Watch the browser console on first integration.
+
 ## Forms
 
 ### Form field labels
