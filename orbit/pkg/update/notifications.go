@@ -12,6 +12,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/bitlocker"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/profiles"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/scripts"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	fleetscripts "github.com/fleetdm/fleet/v4/pkg/scripts"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
@@ -123,7 +124,7 @@ func (h *renewEnrollmentProfileConfigReceiver) Run(config *fleet.OrbitConfig) er
 	return nil
 }
 
-type execWinAPIFunc func(WindowsMDMEnrollmentArgs) error
+type execWinAPIFunc func(windowsmdm.EnrollmentArgs) error
 
 type windowsMDMEnrollmentConfigReceiver struct {
 	// Frequency is the minimum amount of time that must pass between two
@@ -136,7 +137,7 @@ type windowsMDMEnrollmentConfigReceiver struct {
 	nodeKeyGetter OrbitNodeKeyGetter
 
 	// for tests, to be able to mock API commands. If nil, will use
-	// RunWindowsMDMEnrollment and RunWindowsMDMUnenrollment respectively.
+	// windowsmdm.Enroll and windowsmdm.Unenroll respectively.
 	execEnrollFn   execWinAPIFunc
 	execUnenrollFn execWinAPIFunc
 
@@ -163,8 +164,6 @@ func ApplyWindowsMDMEnrollmentFetcherMiddleware(
 		nodeKeyGetter: nodeKeyGetter,
 	}
 }
-
-var errIsWindowsServer = errors.New("device is a Windows Server")
 
 // Run checks if the fleet server set the "needs windows {un}enrollment" flag
 // to true, and executes the command to {un}enroll into Windows MDM (or not, if
@@ -214,15 +213,15 @@ func (w *windowsMDMEnrollmentConfigReceiver) attemptEnrollment(notifs fleet.Orbi
 
 		fn := w.execEnrollFn
 		if fn == nil {
-			fn = RunWindowsMDMEnrollment
+			fn = windowsmdm.Enroll
 		}
-		args := WindowsMDMEnrollmentArgs{
+		args := windowsmdm.EnrollmentArgs{
 			DiscoveryURL: notifs.WindowsMDMDiscoveryEndpoint,
 			HostUUID:     w.HostUUID,
 			OrbitNodeKey: nodeKey,
 		}
 		if err := fn(args); err != nil {
-			if errors.Is(err, errIsWindowsServer) {
+			if errors.Is(err, windowsmdm.ErrWindowsServer) {
 				w.isWindowsServer = true
 				log.Info().Msg("device is a Windows Server, skipping enrollment")
 			} else {
@@ -253,13 +252,13 @@ func (w *windowsMDMEnrollmentConfigReceiver) attemptUnenrollment(actionLabel str
 
 		fn := w.execUnenrollFn
 		if fn == nil {
-			fn = RunWindowsMDMUnenrollment
+			fn = windowsmdm.Unenroll
 		}
 		// NOTE: args is actually unused by unenrollment, it is just for the
 		// function signature consistency.
-		args := WindowsMDMEnrollmentArgs{}
+		args := windowsmdm.EnrollmentArgs{}
 		if err := fn(args); err != nil {
-			if errors.Is(err, errIsWindowsServer) {
+			if errors.Is(err, windowsmdm.ErrWindowsServer) {
 				w.isWindowsServer = true
 				log.Info().Msgf("device is a Windows Server, skipping %s", actionLabel)
 			} else {
@@ -274,7 +273,7 @@ func (w *windowsMDMEnrollmentConfigReceiver) attemptUnenrollment(actionLabel str
 }
 
 // execSyncFunc starts an on-demand Windows MDM (OMA-DM) session with the Fleet server. Indirected so tests can mock it; if nil the receiver
-// uses TriggerWindowsMDMSync.
+// uses windowsmdm.TriggerSync.
 type execSyncFunc func() error
 
 // windowsMDMSyncConfigReceiver reacts to the server's WindowsMDMSyncRequest notification by starting an on-demand OMA-DM session, so queued
@@ -286,13 +285,21 @@ type windowsMDMSyncConfigReceiver struct {
 	// not trigger back-to-back sessions.
 	Frequency time.Duration
 
-	// for tests, to mock the sync trigger. If nil, uses TriggerWindowsMDMSync.
+	// for tests, to mock the sync trigger. If nil, uses windowsmdm.TriggerSync.
 	execSyncFn execSyncFunc
 
 	// Held for the duration of the async sync goroutine so only one sync runs at a time; also protects lastRun.
 	mu      sync.Mutex
 	lastRun time.Time
+
+	// attempts counts the syncs started while the server kept requesting one; reset when it stops. Not protected by mu, which is held
+	// for the whole sync.
+	attempts atomic.Int32
 }
+
+// windowsMDMSyncFastAttempts is how many syncs are attempted at the default config poll interval while the server keeps requesting one.
+// Past it, attempts follow the slower poll that orbit config nudges allow: newly queued commands are nudged anyway.
+const windowsMDMSyncFastAttempts = 3
 
 func ApplyWindowsMDMSyncFetcherMiddleware(frequency time.Duration) fleet.OrbitConfigReceiver {
 	return &windowsMDMSyncConfigReceiver{Frequency: frequency}
@@ -301,10 +308,20 @@ func ApplyWindowsMDMSyncFetcherMiddleware(frequency time.Duration) fleet.OrbitCo
 // Run starts an on-demand Windows MDM sync when the server sets WindowsMDMSyncRequest, so queued commands are delivered promptly even when
 // the device's OMA-DM poll schedule has been relaxed. It returns immediately; the sync itself runs in the background (see attemptSync).
 func (w *windowsMDMSyncConfigReceiver) Run(cfg *fleet.OrbitConfig) error {
-	if cfg.Notifications.WindowsMDMSyncRequest {
-		w.attemptSync()
+	if !cfg.Notifications.WindowsMDMSyncRequest {
+		w.attempts.Store(0)
+		return nil
 	}
+	w.attemptSync()
 	return nil
+}
+
+// QuietNotifications stops WindowsMDMSyncRequest from holding the config poll at its default interval once several syncs haven't cleared
+// it, e.g. a failing deviceenroller or a command the device never acks (see client.NotificationQuieter).
+func (w *windowsMDMSyncConfigReceiver) QuietNotifications(n *fleet.OrbitConfigNotifications) {
+	if w.attempts.Load() >= windowsMDMSyncFastAttempts {
+		n.WindowsMDMSyncRequest = false
+	}
 }
 
 func (w *windowsMDMSyncConfigReceiver) attemptSync() {
@@ -322,8 +339,9 @@ func (w *windowsMDMSyncConfigReceiver) attemptSync() {
 
 	fn := w.execSyncFn
 	if fn == nil {
-		fn = TriggerWindowsMDMSync
+		fn = windowsmdm.TriggerSync
 	}
+	w.attempts.Add(1)
 
 	// Run the sync in the background so deviceenroller latency never gates the config-receiver loop
 	go func() {
@@ -603,6 +621,17 @@ func ApplyWindowsMDMBitlockerFetcherMiddleware(
 	}
 }
 
+// NeedsFrequentPolling reports whether a PIN outcome or recovery key is held for retry on later config runs (see
+// client.FrequentPoller).
+func (w *windowsMDMBitlockerConfigReceiver) NeedsFrequentPolling() bool {
+	if !w.mu.TryLock() {
+		// Busy with an operation whose result may need retrying.
+		return true
+	}
+	defer w.mu.Unlock()
+	return w.heldPINOutcome != nil || w.pendingRecoveryKey != ""
+}
+
 // GetConfig calls the wrapped Fetcher's GetConfig method, and if the fleet
 // server set the "EnforceBitLockerEncryption" flag to true, executes the command
 // to attempt BitlockerEncryption (or not, if the device is a Windows Server).
@@ -673,7 +702,7 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptSetBitLockerPIN() {
 
 func (w *windowsMDMBitlockerConfigReceiver) setBitLockerPIN(pin string) error {
 	// Checking for server here is defense in depth, just in case the flow gets here.
-	isServer, err := IsRunningOnWindowsServer()
+	isServer, err := windowsmdm.IsWindowsServer()
 	if err != nil {
 		return fmt.Errorf("checking if the host is a Windows server: %w", err)
 	}
@@ -756,7 +785,7 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptEnableBitlockerProtection() {
 		return
 	}
 
-	if isServer, err := IsRunningOnWindowsServer(); isServer || err != nil {
+	if isServer, err := windowsmdm.IsWindowsServer(); isServer || err != nil {
 		if err != nil {
 			log.Error().Err(err).Msg("checking if the host is a Windows server")
 		}
@@ -916,7 +945,7 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption() {
 	}
 
 	// Windows servers are not supported. Check and skip if that's the case.
-	if isServer, err := IsRunningOnWindowsServer(); isServer || err != nil {
+	if isServer, err := windowsmdm.IsWindowsServer(); isServer || err != nil {
 		if err != nil {
 			log.Error().Err(err).Msg("checking if the host is a Windows server")
 		} else {

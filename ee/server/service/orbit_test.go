@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
+	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
@@ -24,9 +26,16 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 		logger:  slog.Default(),
 	}
 
+	// No display-name override in these tests; the activity should carry
+	// an empty SoftwareDisplayName so the raw software_title is what renders.
+	ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) {
+		return nil, nil
+	}
+
 	hostID := uint(42)
 	hostUUID := "host-uuid-1"
 	hostDisplayName := "Test Host"
+	hostPlatform := "darwin"
 
 	t.Run("skips non-cancelled results", func(t *testing.T) {
 		var activityCreated bool
@@ -61,7 +70,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 		assert.False(t, activityCreated, "no activity should be created for non-cancelled results")
 		assert.False(t, ds.UpdateSetupExperienceStatusResultFuncInvoked, "no update should be called for non-cancelled results")
@@ -105,7 +114,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Status should have been changed to failure
@@ -167,7 +176,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Status should have been changed to failure
@@ -182,6 +191,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 		assert.Equal(t, hostID, canceledAct.HostID)
 		assert.Equal(t, hostDisplayName, canceledAct.HostDisplayName)
 		assert.Equal(t, "VPPApp", canceledAct.SoftwareTitle)
+		assert.Equal(t, hostPlatform, canceledAct.HostPlatform)
 		assert.Equal(t, softwareTitleID, canceledAct.SoftwareTitleID)
 		assert.True(t, canceledAct.FromSetupExperience)
 		assert.True(t, canceledAct.WasFromAutomation())
@@ -245,7 +255,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Only the two cancelled results should have their status changed
@@ -292,7 +302,7 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Status should still be changed to failure
@@ -302,10 +312,10 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 	})
 
 	t.Run("empty results returns nil", func(t *testing.T) {
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, nil)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, nil)
 		require.NoError(t, err)
 
-		err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, []*fleet.SetupExperienceStatusResult{})
+		err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, []*fleet.SetupExperienceStatusResult{})
 		require.NoError(t, err)
 	})
 
@@ -337,13 +347,63 @@ func TestRecordCanceledSetupExperienceSoftwareActivities(t *testing.T) {
 			},
 		}
 
-		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, results)
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, nil, results)
 		require.NoError(t, err)
 
 		// Should only have the canceled install activity
 		require.Len(t, createdActivities, 1)
 		_, ok := createdActivities[0].(fleet.ActivityTypeCanceledInstallSoftware)
 		require.True(t, ok)
+	})
+
+	t.Run("stamps software display name override onto canceled install activities", func(t *testing.T) {
+		ds.UpdateSetupExperienceStatusResultFunc = func(ctx context.Context, status *fleet.SetupExperienceStatusResult) error {
+			return nil
+		}
+		override := "Firefox (renamed)"
+		var lookedUpTeamID *uint
+		var lookedUpTitleID uint
+		// Override the default nil-returning mock for this subtest.
+		ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) {
+			lookedUpTeamID = teamID
+			lookedUpTitleID = titleID
+			return &override, nil
+		}
+		t.Cleanup(func() {
+			ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) {
+				return nil, nil
+			}
+		})
+
+		var createdActivities []fleet.ActivityDetails
+		baseSvc.NewActivityFunc = func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+			createdActivities = append(createdActivities, activity)
+			return nil
+		}
+
+		installerID := uint(50)
+		titleID := uint(500)
+		teamID := new(uint(9))
+		results := []*fleet.SetupExperienceStatusResult{
+			{
+				HostUUID:                        hostUUID,
+				Name:                            "Firefox",
+				Status:                          fleet.SetupExperienceStatusCancelled,
+				SoftwareInstallerID:             &installerID,
+				SoftwareTitleID:                 &titleID,
+				HostSoftwareInstallsExecutionID: new("exec-uuid-display"),
+			},
+		}
+
+		err := svc.recordCanceledSetupExperienceSoftwareActivities(ctx, hostID, hostUUID, hostDisplayName, hostPlatform, teamID, results)
+		require.NoError(t, err)
+
+		require.Equal(t, teamID, lookedUpTeamID, "should look up display name using the passed team id")
+		require.Equal(t, titleID, lookedUpTitleID)
+		require.Len(t, createdActivities, 1)
+		act, ok := createdActivities[0].(fleet.ActivityTypeCanceledInstallSoftware)
+		require.True(t, ok)
+		require.Equal(t, override, act.SoftwareDisplayName)
 	})
 }
 
@@ -375,4 +435,37 @@ func TestCanceledActivityWasFromAutomation(t *testing.T) {
 		act.FromSetupExperience = true
 		assert.True(t, act.WasFromAutomation())
 	})
+}
+
+func TestSetupExperienceInitWindowsReadsPrimary(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		status      fleet.WindowsZeroTouchStatus
+		wantEnqueue bool
+	}{
+		// The end user's sign-in, which ends the hold, happened just before fleetd asks.
+		{name: "signed in", status: fleet.WindowsZeroTouchSettingUp, wantEnqueue: true},
+		{name: "held", status: fleet.WindowsZeroTouchAwaitingSignIn},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc := &Service{ds: ds, logger: slog.Default()}
+			host := &fleet.Host{ID: 1, UUID: "zt-uuid", OsqueryHostID: new("zt-osquery-id"), Platform: "windows"}
+
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				assert.True(t, ctxdb.IsPrimaryRequired(ctx), "zero-touch status must be read from the primary")
+				return &fleet.WindowsZeroTouchHost{HostID: hostID, Status: tc.status}, nil
+			}
+			ds.EnqueueSetupExperienceItemsFunc = func(ctx context.Context, hostPlatform, hostPlatformLike, hostUUID string, teamID uint) (bool, error) {
+				assert.True(t, ctxdb.IsPrimaryRequired(ctx), "the age guard must read the end of the hold from the primary")
+				return false, nil
+			}
+
+			res, err := svc.SetupExperienceInit(hostctx.NewContext(t.Context(), host))
+			require.NoError(t, err)
+			assert.False(t, res.Enabled)
+			assert.True(t, ds.GetWindowsZeroTouchHostFuncInvoked)
+			assert.Equal(t, tc.wantEnqueue, ds.EnqueueSetupExperienceItemsFuncInvoked)
+		})
+	}
 }

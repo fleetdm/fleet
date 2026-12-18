@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { notify } from "components/ToastNotification";
+import { formatFleet5RemovalMessage } from "utilities/helpers";
 
 /**
  * `fieldName` -> error message. Only invalid fields appear.
@@ -16,9 +17,26 @@ export type IFormErrors = Record<string, string>;
  * read component state other than what it closes over, and must not fire side
  * effects (no toasts) — the hook calls it on every blur and submit.
  *
+ * Receives trimmed data (except `skipTrim` fields), so a whitespace-only value
+ * arrives as "" and needs no `.trim()` here.
+ *
  * Does not need to be memoized; the hook always calls the latest one.
  */
 export type ValidateFn<TFormData> = (formData: TFormData) => IFormErrors;
+
+export type TextFieldName<TFormData> = {
+  [K in keyof TFormData]-?: TFormData[K] extends string | undefined ? K : never;
+}[keyof TFormData] &
+  string;
+
+export interface ITextFieldProps {
+  name: string;
+  value: string;
+  error: string | undefined;
+  onChange: (value: string) => void;
+  onFocus: () => void;
+  onBlur: () => void;
+}
 
 interface IUseFormValidationOptions<TFormData> {
   initialFormData: TFormData;
@@ -37,7 +55,8 @@ interface IUseFormValidationOptions<TFormData> {
   isSubmitting?: boolean;
   /**
    * String fields that must reach the API verbatim. Everything else is trimmed
-   * on submit. Passwords belong here — trimming changes the credential.
+   * before `validate` runs (blur, `commitFields`, submit) and in the data
+   * submit sends. Passwords belong here — trimming changes the credential.
    */
   skipTrim?: readonly (keyof TFormData & string)[];
 }
@@ -66,12 +85,27 @@ interface IUseFormValidationReturn<TFormData> {
   errors: IFormErrors;
   /** Feeds a field's `error` prop. */
   getError: (name: string) => string | undefined;
+  /**
+   * Spread onto a text input (e.g. `InputField`, `InputFieldWithIcon`) to wire
+   * `name`, `value`, `error`, `onChange`, `onFocus` and `onBlur` in one go.
+   * Props written after the spread win, so a field that needs extra work on
+   * change can still pass its own `onChange` (and must call `setField`).
+   */
+  getTextFieldProps: (name: TextFieldName<TFormData>) => ITextFieldProps;
   /** Wire to a field's `onFocus`. Clears that field's error, client or server. */
   clearFieldError: (name: string) => void;
-  setFieldError: (name: string, message: string) => void;
+  /** `fromServer` keeps the error through other fields' changes, like a
+   * `serverErrors` entry, without its toast. */
+  setFieldError: (
+    name: string,
+    message: string,
+    options?: { fromServer?: boolean }
+  ) => void;
   /**
    * Wire to a field's `onBlur`. Validates that one field, and only once it is
-   * dirty, so a pristine required field stays silent until submit.
+   * dirty, so a pristine required field stays silent until submit. Also drops
+   * any other field's shown error that the new value made irrelevant (e.g.
+   * filling one of two either-or fields), without adding new ones.
    */
   validateField: (name: string) => void;
   clearErrors: () => void;
@@ -110,6 +144,26 @@ export const trimFormData = <TFormData>(
 
 const NO_SKIP_TRIM: readonly never[] = [];
 
+// Returns `shown` itself when nothing was dropped, so a no-op skips the render.
+const pruneErrors = (
+  shown: IFormErrors,
+  current: IFormErrors,
+  serverErrorFields: Set<string>
+): IFormErrors => {
+  const kept: IFormErrors = {};
+  let dropped = false;
+  Object.keys(shown).forEach((key) => {
+    if (current[key] || serverErrorFields.has(key)) {
+      // Keep the message already on screen rather than the freshly computed
+      // one — a server error must not be overwritten by a client rule.
+      kept[key] = shown[key];
+    } else {
+      dropped = true;
+    }
+  });
+  return dropped ? kept : shown;
+};
+
 /**
  * Single source of truth for the form validation behavior specified in
  * `frontend/docs/patterns.md#data-validation`. Read that first — the rules it
@@ -123,26 +177,18 @@ const NO_SKIP_TRIM: readonly never[] = [];
  * ```tsx
  * const validate = (data: IFormData): IFormErrors => {
  *   const errors: IFormErrors = {};
- *   if (!validatePresence(data.name)) errors.name = "Enter a name";
+ *   if (!isPresent(data.name)) errors.name = "Enter a name";
  *   return errors;
  * };
  *
- * const {
- *   formData, setField, getError, clearFieldError, validateField, handleSubmit,
- *   isSubmitting,
- * } = useFormValidation({ initialFormData: { name: "" }, validate });
+ * const { getTextFieldProps, handleSubmit, isSubmitting } = useFormValidation({
+ *   initialFormData: { name: "" },
+ *   validate,
+ * });
  *
  * return (
  *   <form onSubmit={handleSubmit(onSave)}>
- *     <InputField
- *       name="name"
- *       value={formData.name}
- *       error={getError("name")}
- *       onChange={(value: string) => setField("name", value)}
- *       onFocus={() => clearFieldError("name")}
- *       onBlur={() => validateField("name")}
- *       disabled={isSubmitting}
- *     />
+ *     <InputField {...getTextFieldProps("name")} disabled={isSubmitting} />
  *     <Button type="submit" isLoading={isSubmitting} disabled={isSubmitting}>
  *       Save
  *     </Button>
@@ -220,7 +266,11 @@ const useFormValidation = <TFormData extends object>({
       });
       return next;
     });
-    fresh.forEach((field) => notify.error(incoming[field]));
+    fresh.forEach((field) =>
+      notify.error(
+        formatFleet5RemovalMessage(incoming[field]) ?? incoming[field]
+      )
+    );
   }, [serverErrors]);
 
   const setField = useCallback(
@@ -244,21 +294,12 @@ const useFormValidation = <TFormData extends object>({
     Object.keys(changes).forEach((key) => dirtyFieldsRef.current.add(key));
     setIsDirty(true);
 
-    const currentErrors = validateRef.current(next);
-    setErrors((prev) => {
-      const kept: IFormErrors = {};
-      let dropped = false;
-      Object.keys(prev).forEach((key) => {
-        if (currentErrors[key] || serverErrorFieldsRef.current.has(key)) {
-          // Keep the message already on screen rather than the freshly computed
-          // one — a server error must not be overwritten by a client rule.
-          kept[key] = prev[key];
-        } else {
-          dropped = true;
-        }
-      });
-      return dropped ? kept : prev;
-    });
+    const currentErrors = validateRef.current(
+      trimFormData(next, skipTrimRef.current)
+    );
+    setErrors((prev) =>
+      pruneErrors(prev, currentErrors, serverErrorFieldsRef.current)
+    );
   }, []);
 
   const reset = useCallback((data: TFormData) => {
@@ -284,9 +325,15 @@ const useFormValidation = <TFormData extends object>({
     });
   }, []);
 
-  const setFieldError = useCallback((name: string, message: string) => {
-    setErrors((prev) => ({ ...prev, [name]: message }));
-  }, []);
+  const setFieldError = useCallback(
+    (name: string, message: string, options?: { fromServer?: boolean }) => {
+      if (options?.fromServer) {
+        serverErrorFieldsRef.current.add(name);
+      }
+      setErrors((prev) => ({ ...prev, [name]: message }));
+    },
+    []
+  );
 
   const validateField = useCallback((name: string) => {
     if (!dirtyFieldsRef.current.has(name)) {
@@ -295,12 +342,22 @@ const useFormValidation = <TFormData extends object>({
     // Blur hands the field back to client validation, so a server verdict on it
     // no longer applies.
     serverErrorFieldsRef.current.delete(name);
-    const message = validateRef.current(formDataRef.current)[name];
+    // Validate what submit would send (trimmed, see `skipTrim`), so blur and
+    // submit never disagree about a whitespace-only or padded value.
+    const currentErrors = validateRef.current(
+      trimFormData(formDataRef.current, skipTrimRef.current)
+    );
+    const message = currentErrors[name];
     setErrors((prev) => {
-      if (prev[name] === message || (!message && !(name in prev))) {
-        return prev;
+      const pruned = pruneErrors(
+        prev,
+        currentErrors,
+        serverErrorFieldsRef.current
+      );
+      if (pruned[name] === message || (!message && !(name in pruned))) {
+        return pruned;
       }
-      const next = { ...prev };
+      const next = { ...pruned };
       if (message) {
         next[name] = message;
       } else {
@@ -368,6 +425,18 @@ const useFormValidation = <TFormData extends object>({
     []
   );
 
+  const getTextFieldProps = (
+    name: TextFieldName<TFormData>
+  ): ITextFieldProps => ({
+    name,
+    value: (formData[name] as string | undefined) ?? "",
+    error: errors[name],
+    onChange: (value: string) =>
+      setField(name, value as TFormData[typeof name]),
+    onFocus: () => clearFieldError(name),
+    onBlur: () => validateField(name),
+  });
+
   return {
     formData,
     setField,
@@ -375,6 +444,7 @@ const useFormValidation = <TFormData extends object>({
     reset,
     errors,
     getError,
+    getTextFieldProps,
     clearFieldError,
     setFieldError,
     validateField,

@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,6 +61,32 @@ func setReenrollGracePeriod(t *testing.T, d time.Duration) {
 	orig := unauthenticatedReenrollGracePeriod
 	unauthenticatedReenrollGracePeriod = d
 	t.Cleanup(func() { unauthenticatedReenrollGracePeriod = orig })
+}
+
+func TestEnrollEndUserAuthRequiredHook(t *testing.T) {
+	t.Setenv("FLEETD_ENROLL_RETRY_INTERVAL", "1ms")
+	_, nodeKeyPath := newNodeKeyFile(t, "")
+
+	var enrollCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enrollCalls++
+		if enrollCalls == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"message": fleet.OrbitIDPAuthRequiredMessage}))
+			return
+		}
+		writeEnrollResponse(t, w, "new-key")
+	}))
+	defer srv.Close()
+
+	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+	var hookCalls int
+	oc.SetOnEndUserAuthRequired(func() { hookCalls++ })
+	key, err := oc.getNodeKeyOrEnroll()
+	require.NoError(t, err)
+	require.Equal(t, "new-key", key)
+	require.Equal(t, 2, enrollCalls)
+	require.Equal(t, 1, hookCalls)
 }
 
 func TestGetNodeKeyOrEnrollEmptyFileEnrolls(t *testing.T) {
@@ -220,6 +247,10 @@ func TestAuthenticatedRequest401Debounce(t *testing.T) {
 		defer srv.Close()
 
 		oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+		// A refresher that finds only the secret orbit already holds must not restart it.
+		oc.SetEnrollSecretRefresher(func() string { return "secret" })
+		var restarts int
+		oc.receiverUpdateCancelFunc = func() { restarts++ }
 
 		// First request: 401 -> re-enroll armed, but the existing key is NOT deleted yet.
 		err := oc.authenticatedRequest("POST", "/api/fleet/orbit/config", &fleet.OrbitGetConfigRequest{}, &fleet.OrbitConfig{})
@@ -241,6 +272,65 @@ func TestAuthenticatedRequest401Debounce(t *testing.T) {
 		require.GreaterOrEqual(t, gotEnrollCalls, 1)
 		require.False(t, oc.reenrollForced(), "re-enroll state should be cleared after success")
 		requireNodeKey(t, nodeKeyPath, "new-key")
+		require.Zero(t, restarts)
+	})
+
+	t.Run("re-enroll rejected with a spent secret picks up a resent one and restarts", func(t *testing.T) {
+		setReenrollGracePeriod(t, 0)
+		t.Setenv("FLEETD_ENROLL_RETRY_INTERVAL", "1ms")
+		_, nodeKeyPath := newNodeKeyFile(t, "existing-key")
+
+		// The enroll endpoint accepts only the secret an administrator resent, as the server does for a host whose one-time
+		// secret was used. The authenticated endpoint rejects the node key until orbit has re-enrolled.
+		var mu sync.Mutex
+		var presented []string
+		reenrolled := false
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if strings.HasSuffix(r.URL.Path, "/orbit/enroll") {
+				var req fleet.EnrollOrbitRequest
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				presented = append(presented, req.EnrollSecret)
+				if req.EnrollSecret != "resent" {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				reenrolled = true
+				writeEnrollResponse(t, w, "new-key")
+				return
+			}
+			if !reenrolled {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			assert.NoError(t, json.NewEncoder(w).Encode(fleet.OrbitConfig{}))
+		}))
+		defer srv.Close()
+
+		oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+		var refreshes, rejections, restarts int
+		oc.SetEnrollSecretRefresher(func() string {
+			refreshes++
+			if refreshes == 1 {
+				return "" // the resend lands between the first rejected attempt and the retry
+			}
+			return "resent"
+		})
+		oc.SetOnEnrollRejected(func() { rejections++ })
+		oc.receiverUpdateCancelFunc = func() { restarts++ }
+
+		err := oc.authenticatedRequest("POST", "/api/fleet/orbit/config", &fleet.OrbitGetConfigRequest{}, &fleet.OrbitConfig{})
+		require.ErrorIs(t, err, ErrUnauthenticated)
+
+		err = oc.authenticatedRequest("POST", "/api/fleet/orbit/config", &fleet.OrbitGetConfigRequest{}, &fleet.OrbitConfig{})
+		require.NoError(t, err)
+		requireNodeKey(t, nodeKeyPath, "new-key")
+		mu.Lock()
+		require.Equal(t, []string{"secret", "resent"}, presented)
+		mu.Unlock()
+		require.Equal(t, 1, rejections)
+		require.Equal(t, 1, restarts, "osquery holds the old secret until orbit restarts")
 	})
 
 	t.Run("host identity cert is removed only after the grace period, not on the first 401", func(t *testing.T) {
@@ -272,4 +362,83 @@ func TestAuthenticatedRequest401Debounce(t *testing.T) {
 		require.NoFileExists(t, certPath)
 		require.Equal(t, 1, restartCalls)
 	})
+}
+
+func TestGetNodeKeyOrEnrollMissingDirDoesNotEnroll(t *testing.T) {
+	// A long interval makes a retry hang the test instead of passing.
+	t.Setenv("FLEETD_ENROLL_RETRY_INTERVAL", "1h")
+	nodeKeyPath := filepath.Join(t.TempDir(), "removed", "secret-orbit-node-key.txt")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("server must not be called when the node key directory is missing, got %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+	var restarts int
+	oc.receiverUpdateCancelFunc = func() { restarts++ }
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := oc.getNodeKeyOrEnroll()
+		errCh <- err
+	}()
+	select {
+	case err := <-errCh:
+		require.ErrorIs(t, err, errNodeKeyDirMissing)
+		require.Equal(t, 1, restarts, "orbit should exit when its root dir is gone")
+	case <-time.After(10 * time.Second):
+		t.Fatal("getNodeKeyOrEnroll retried instead of failing on a missing directory")
+	}
+}
+
+func TestEnrollAndWriteNodeKeyFileRetriesWriteWithoutReenrolling(t *testing.T) {
+	dir := t.TempDir()
+	nodeKeyPath := filepath.Join(dir, "secret-orbit-node-key.txt")
+	// A non-empty directory at the key's path makes the final rename fail after a successful enroll.
+	require.NoError(t, os.MkdirAll(filepath.Join(nodeKeyPath, "blocker"), 0o700))
+
+	var enrollCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		enrollCalls++
+		writeEnrollResponse(t, w, fmt.Sprintf("key-%d", enrollCalls))
+	}))
+	defer srv.Close()
+
+	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+	for range 2 {
+		_, err := oc.enrollAndWriteNodeKeyFile()
+		require.ErrorContains(t, err, "replace orbit node key file")
+	}
+	require.Equal(t, 1, enrollCalls, "a failed write must be retried without enrolling again")
+
+	require.NoError(t, os.RemoveAll(nodeKeyPath))
+	key, err := oc.enrollAndWriteNodeKeyFile()
+	require.NoError(t, err)
+	require.Equal(t, "key-1", key)
+	require.Equal(t, 1, enrollCalls)
+	requireNodeKey(t, nodeKeyPath, "key-1")
+	require.Empty(t, oc.unsavedNodeKey)
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "temp files should have been cleaned up")
+}
+
+func TestGetNodeKeyOrEnrollSavesUnsavedKeyOverStaleOne(t *testing.T) {
+	_, nodeKeyPath := newNodeKeyFile(t, "stale-key")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("server must not be called when an unsaved node key is pending, got %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+	oc.unsavedNodeKey = "pending-key"
+	key, err := oc.getNodeKeyOrEnroll()
+	require.NoError(t, err)
+	require.Equal(t, "pending-key", key)
+	requireNodeKey(t, nodeKeyPath, "pending-key")
+	require.Empty(t, oc.unsavedNodeKey)
 }

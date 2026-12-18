@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server"
+	chart_api "github.com/fleetdm/fleet/v4/server/chart/api"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -43,21 +44,10 @@ func (s *integrationTestSuite) TestBulkDeleteHostsFromTeam() {
 	team1, err := s.ds.NewTeam(context.Background(), &fleet.Team{Name: t.Name() + "team1"})
 	require.NoError(t, err)
 
-	p, err := s.ds.NewPack(context.Background(), &fleet.Pack{
-		Name: t.Name(),
-		Hosts: []fleet.Target{
-			{
-				Type:     fleet.TargetHost,
-				TargetID: hosts[0].ID,
-			},
-		},
-	})
-	require.NoError(t, err)
-
 	require.NoError(t, s.ds.AddHostsToTeam(context.Background(), fleet.NewAddHostsToTeamParams(&team1.ID, []uint{hosts[0].ID})))
 
 	req := deleteHostsRequest{
-		Filters: &map[string]any{"team_id": float64(team1.ID)},
+		Filters: &map[string]any{"fleet_id": float64(team1.ID)},
 	}
 	resp := deleteHostsResponse{}
 	s.DoJSON("POST", "/api/latest/fleet/hosts/delete", req, http.StatusOK, &resp)
@@ -71,11 +61,6 @@ func (s *integrationTestSuite) TestBulkDeleteHostsFromTeam() {
 
 	err = s.ds.DeleteHosts(context.Background(), []uint{hosts[1].ID, hosts[2].ID})
 	require.NoError(t, err)
-
-	newP, err := s.ds.Pack(context.Background(), p.ID)
-	require.NoError(t, err)
-	require.Empty(t, newP.Hosts)
-	require.NoError(t, s.ds.DeletePack(context.Background(), newP.Name))
 }
 
 func (s *integrationTestSuite) TestBulkDeleteHostsInLabel() {
@@ -207,6 +192,46 @@ func (s *integrationTestSuite) TestBulkDeleteHostsErrors() {
 	s.DoJSON("POST", "/api/latest/fleet/hosts/delete", req, http.StatusBadRequest, &resp)
 }
 
+func (s *integrationTestSuite) TestTechnicianCannotDeleteHostsOnFree() {
+	t := s.T()
+	ctx := t.Context()
+
+	hosts := s.createHosts(t)
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{hosts[1].ID})))
+
+	newTechnicianSession := func(email string, globalRole *string, teams []fleet.UserTeam) string {
+		u := &fleet.User{Name: email, Email: email, GlobalRole: globalRole, Teams: teams}
+		require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+		u, err := s.ds.NewUser(ctx, u)
+		require.NoError(t, err)
+		return createSession(t, u.ID, s.ds).Key
+	}
+	globalTechnician := newTechnicianSession("free.global.technician@example.com", new(fleet.RoleTechnician), nil)
+	teamTechnician := newTechnicianSession("free.team.technician@example.com", nil,
+		[]fleet.UserTeam{{Team: *team, Role: fleet.RoleTechnician}})
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	teamFilter := &map[string]any{"fleet_id": float64(team.ID)}
+
+	s.token = globalTechnician
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", hosts[0].ID), nil, http.StatusPaymentRequired)
+	s.Do("POST", "/api/latest/fleet/hosts/delete", deleteHostsRequest{IDs: []uint{hosts[0].ID}}, http.StatusPaymentRequired)
+	s.Do("POST", "/api/latest/fleet/hosts/delete", deleteHostsRequest{Filters: teamFilter}, http.StatusPaymentRequired)
+
+	s.token = teamTechnician
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", hosts[1].ID), nil, http.StatusPaymentRequired)
+	s.Do("POST", "/api/latest/fleet/hosts/delete", deleteHostsRequest{IDs: []uint{hosts[1].ID}}, http.StatusPaymentRequired)
+	s.Do("POST", "/api/latest/fleet/hosts/delete", deleteHostsRequest{Filters: teamFilter}, http.StatusPaymentRequired)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", hosts[0].ID), nil, http.StatusNotFound)
+
+	for _, h := range hosts {
+		_, err := s.ds.HostLite(ctx, h.ID)
+		require.NoError(t, err)
+	}
+}
+
 func (s *integrationTestSuite) TestHostsCount() {
 	t := s.T()
 
@@ -239,6 +264,14 @@ func (s *integrationTestSuite) TestHostsCount() {
 		"GET", "/api/latest/fleet/hosts/count", req, http.StatusOK, &resp,
 		"additional_info_filters", "*",
 		"label_id", fmt.Sprint(label.ID),
+	)
+	assert.Equal(t, 1, resp.Count)
+
+	// the count by label accepts the list's sort keys and ignores its page
+	resp = countHostsResponse{}
+	s.DoJSON(
+		"GET", "/api/latest/fleet/hosts/count", req, http.StatusOK, &resp,
+		"label_id", fmt.Sprint(label.ID), "order_key", "issues", "page", "1",
 	)
 	assert.Equal(t, 1, resp.Count)
 
@@ -304,16 +337,22 @@ func (s *integrationTestSuite) TestHostsCount() {
 	// but it is still validated for a correct value when provided (as that happens in a middleware before the handler)
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &resp, "low_disk_space", "123456")
 
+	// the count accepts the list's sort keys
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "order_key", "issues")
+	require.Equal(t, len(hosts), resp.Count)
+
 	// filter by MDM criteria without any host having such information
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_id", fmt.Sprint(999))
 	require.Equal(t, 0, resp.Count)
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_enrollment_status", "manual")
 	require.Equal(t, 0, resp.Count)
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "connected_to_fleet", "true", "fleet_id", "0")
+	require.Equal(t, 0, resp.Count)
 
 	// set MDM information on a host
-	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), hosts[1].ID, false, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "", false))
+	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), hosts[1].ID, false, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "", fleet.PersonalEnrollmentTypeNone))
 	// also create server with MDM information, which is ignored.
-	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), hosts[2].ID, true, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "", false))
+	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), hosts[2].ID, true, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "", fleet.PersonalEnrollmentTypeNone))
 	var mdmID uint
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(context.Background(), q, &mdmID,
@@ -327,7 +366,7 @@ func (s *integrationTestSuite) TestHostsCount() {
 		HardwareModel:  "MacBook Pro",
 	})
 	require.NoError(t, err)
-	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), pendingMDMHost.ID, false, false, "https://fleetdm.com", true, fleet.WellKnownMDMFleet, "", false))
+	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), pendingMDMHost.ID, false, false, "https://fleetdm.com", true, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
 
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &resp, "mdm_id", fmt.Sprint(mdmID))
 	require.Equal(t, 1, resp.Count)
@@ -349,7 +388,7 @@ func (s *integrationTestSuite) TestHostsCount() {
 	require.Equal(t, "Pending", *hostResp.Host.MDM.EnrollmentStatus)
 	require.Equal(t, "https://fleetdm.com", *hostResp.Host.MDM.ServerURL)
 
-	// no macos_settings is returned when MDM is not configured
+	// no apple_settings is returned when MDM is not configured
 	require.Nil(t, hostResp.Host.MDM.MacOSSettings)
 }
 
@@ -396,6 +435,30 @@ func (s *integrationTestSuite) TestListHosts() {
 	// invalid order_key returns 422
 	resp = listHostsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusUnprocessableEntity, &resp, "order_key", "invalid_column")
+
+	t.Run("order by fleet_name", func(t *testing.T) {
+		ctx := t.Context()
+		// created in reverse name order, so that sorting by fleet_id or by name gives different results
+		fleetB, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "-b"})
+		require.NoError(t, err)
+		fleetA, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "-a"})
+		require.NoError(t, err)
+		require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&fleetB.ID, []uint{hosts[0].ID})))
+		require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&fleetA.ID, []uint{hosts[1].ID})))
+
+		// hosts[2] has no fleet, which sorts first
+		for direction, want := range map[string][]uint{
+			"asc":  {hosts[2].ID, hosts[1].ID, hosts[0].ID},
+			"desc": {hosts[0].ID, hosts[1].ID, hosts[2].ID},
+		} {
+			var sorted listHostsResponse
+			s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &sorted, "order_key", "fleet_name", "order_direction", direction)
+			require.Len(t, sorted.Hosts, len(hosts))
+			for i, h := range sorted.Hosts {
+				assert.Equal(t, want[i], h.ID, "order_direction=%s, position %d", direction, i)
+			}
+		}
+	})
 
 	time.Sleep(1 * time.Second)
 
@@ -458,7 +521,7 @@ func (s *integrationTestSuite) TestListHosts() {
 
 	// foo v0.0.1 is only installed on host2
 	resp = listHostsResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "software_id", fmt.Sprint(fooV1ID))
+	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "software_version_id", fmt.Sprint(fooV1ID))
 	require.Len(t, resp.Hosts, 1)
 	assert.Equal(t, host2.ID, resp.Hosts[0].ID)
 	assert.Equal(t, "foo", resp.Software.Name)
@@ -466,7 +529,7 @@ func (s *integrationTestSuite) TestListHosts() {
 	assert.Nil(t, resp.SoftwareTitle)
 
 	var countResp countHostsResponse
-	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &countResp, "software_id", fmt.Sprint(fooV1ID))
+	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusOK, &countResp, "software_version_id", fmt.Sprint(fooV1ID))
 	require.Equal(t, 1, countResp.Count)
 
 	// foo v0.0.2 is installed on hosts 0 and 1
@@ -503,21 +566,40 @@ func (s *integrationTestSuite) TestListHosts() {
 	require.Equal(t, 3, countResp.Count)
 
 	// verify invalid combinations of software filters
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusBadRequest, &resp, "software_title_id", fmt.Sprint(fooTitleID), "software_id", fmt.Sprint(fooV1ID))
 	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusBadRequest, &resp, "software_title_id", fmt.Sprint(fooTitleID), "software_version_id", fmt.Sprint(fooV1ID))
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusBadRequest, &resp, "software_id", fmt.Sprint(fooV1ID), "software_version_id", fmt.Sprint(fooV1ID))
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusBadRequest, &resp, "software_id", fmt.Sprint(fooV1ID), "software_version_id", fmt.Sprint(fooV1ID), "software_title_id", fmt.Sprint(fooTitleID))
-	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &countResp, "software_title_id", fmt.Sprint(fooTitleID), "software_id", fmt.Sprint(fooV1ID))
 	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &countResp, "software_title_id", fmt.Sprint(fooTitleID), "software_version_id", fmt.Sprint(fooV1ID))
-	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &countResp, "software_id", fmt.Sprint(fooV1ID), "software_version_id", fmt.Sprint(fooV1ID))
-	s.DoJSON("GET", "/api/latest/fleet/hosts/count", nil, http.StatusBadRequest, &countResp, "software_id", fmt.Sprint(fooV1ID), "software_version_id", fmt.Sprint(fooV1ID), "software_title_id", fmt.Sprint(fooTitleID))
+
+	removedSoftwareIDMessage := `The "software_id" parameter is not available anymore. ` +
+		`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`
+	allHostsLabelIDs, err := s.ds.LabelIDsByName(context.Background(), []string{"All Hosts"}, fleet.TeamFilter{})
+	require.NoError(t, err)
+	labelHostsPath := fmt.Sprintf("/api/latest/fleet/labels/%d/hosts", allHostsLabelIDs["All Hosts"])
+	idParam := fmt.Sprint(fooV1ID)
+	getUnprocessableErrorText := func(path string, queryParams ...string) string {
+		res := s.DoRaw("GET", path, nil, http.StatusUnprocessableEntity, queryParams...)
+		return extractServerErrorText(res.Body)
+	}
+
+	// send software_id to each hosts endpoint, the request should be rejected with the Fleet 5 message
+	require.Contains(t, getUnprocessableErrorText("/api/latest/fleet/hosts", "software_id", idParam), removedSoftwareIDMessage)
+	require.Contains(t, getUnprocessableErrorText("/api/latest/fleet/hosts/count", "software_id", idParam), removedSoftwareIDMessage)
+	require.Contains(t, getUnprocessableErrorText("/api/latest/fleet/hosts/report", "software_id", idParam, "format", "csv"), removedSoftwareIDMessage)
+	require.Contains(t, getUnprocessableErrorText(labelHostsPath, "software_id", idParam), removedSoftwareIDMessage)
+
+	// send software_id with software_version_id to each hosts endpoint, the request should be rejected with the Fleet 5 message
+	require.Contains(t, getUnprocessableErrorText("/api/latest/fleet/hosts", "software_id", idParam, "software_version_id", idParam), removedSoftwareIDMessage)
+	require.Contains(t, getUnprocessableErrorText("/api/latest/fleet/hosts/count", "software_id", idParam, "software_version_id", idParam), removedSoftwareIDMessage)
+	require.Contains(t, getUnprocessableErrorText("/api/latest/fleet/hosts/report", "software_id", idParam, "software_version_id", idParam, "format", "csv"), removedSoftwareIDMessage)
+	require.Contains(t, getUnprocessableErrorText(labelHostsPath, "software_id", idParam, "software_version_id", idParam), removedSoftwareIDMessage)
 
 	user1 := test.NewUser(t, s.ds, "Alice", "alice@example.com", true)
 	q := test.NewQuery(t, s.ds, nil, "query1", "select 1", 0, true)
 	defer s.cleanupQuery(q.ID)
 	globalPolicy0, err := s.ds.NewGlobalPolicy(
 		context.Background(), &user1.ID, fleet.PolicyPayload{
-			QueryID: &q.ID,
+			Name:        q.Name,
+			Query:       q.Query,
+			Description: q.Description,
 		},
 	)
 	require.NoError(t, err)
@@ -528,7 +610,7 @@ func (s *integrationTestSuite) TestListHosts() {
 	)
 
 	resp = listHostsResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "software_id", fmt.Sprint(fooV1ID))
+	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "software_version_id", fmt.Sprint(fooV1ID))
 	require.Len(t, resp.Hosts, 1)
 	assert.Equal(t, uint64(1), resp.Hosts[0].HostIssues.FailingPoliciesCount)
 	assert.Equal(t, uint64(1), resp.Hosts[0].HostIssues.TotalIssuesCount)
@@ -564,6 +646,9 @@ func (s *integrationTestSuite) TestListHosts() {
 	assert.Nil(t, resp.Software)
 	assert.Nil(t, resp.MDMSolution)
 	assert.Nil(t, resp.MunkiIssue)
+	resp = listHostsResponse{}
+	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "connected_to_fleet", "true", "fleet_id", "0")
+	require.Empty(t, resp.Hosts)
 	// and same by munki issue id
 	resp = listHostsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "munki_issue_id", fmt.Sprint(999))
@@ -573,7 +658,7 @@ func (s *integrationTestSuite) TestListHosts() {
 	assert.Nil(t, resp.MunkiIssue)
 
 	// set MDM information on a host
-	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), host2.ID, false, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "", false))
+	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), host2.ID, false, true, "https://simplemdm.com", false, fleet.WellKnownMDMSimpleMDM, "", fleet.PersonalEnrollmentTypeNone))
 	var mdmID uint
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		return sqlx.GetContext(context.Background(), q, &mdmID,
@@ -594,7 +679,7 @@ func (s *integrationTestSuite) TestListHosts() {
 		require.NoError(t, err)
 		return err
 	})
-	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), pendingMDMHost.ID, false, false, "https://fleetdm.com", true, fleet.WellKnownMDMFleet, "", false))
+	require.NoError(t, s.ds.SetOrUpdateMDMData(context.Background(), pendingMDMHost.ID, false, false, "https://fleetdm.com", true, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
 
 	// generate aggregated stats
 	require.NoError(t, s.ds.GenerateAggregatedMunkiAndMDM(context.Background()))
@@ -650,11 +735,6 @@ func (s *integrationTestSuite) TestListHosts() {
 
 	// Filter by inexistent software.
 	resp = listHostsResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "software_id", fmt.Sprint(9999))
-	require.Empty(t, resp.Hosts)
-	assert.Nil(t, resp.Software)
-
-	resp = listHostsResponse{}
 	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusOK, &resp, "software_version_id", fmt.Sprint(9999))
 	require.Empty(t, resp.Hosts)
 	assert.Nil(t, resp.Software)
@@ -666,7 +746,7 @@ func (s *integrationTestSuite) TestListHosts() {
 
 	// Filter by non-existent team.
 	resp = listHostsResponse{}
-	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusBadRequest, &resp, "team_id", fmt.Sprint(9999))
+	s.DoJSON("GET", "/api/latest/fleet/hosts", nil, http.StatusBadRequest, &resp, "fleet_id", fmt.Sprint(9999))
 
 	// set munki information on a host
 	require.NoError(t, s.ds.SetOrUpdateMunkiInfo(context.Background(), host2.ID, "1.2.3", []string{"err"}, []string{"warn"}))
@@ -927,7 +1007,7 @@ func (s *integrationTestSuite) TestListHostsPopulateSoftwareWithInstalledPaths()
 	require.Len(t, hostSoftware.CurrInstalled(), 1)
 
 	// Add installed paths and signature information
-	swPaths := map[string]struct{}{}
+	swPaths := map[string]fleet.ExecutableHashes{}
 	testCdHash := "abc123hash"
 	testExecHash := "def456hash"
 	testExecPath := "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -946,7 +1026,7 @@ func (s *integrationTestSuite) TestListHostsPopulateSoftwareWithInstalledPaths()
 				"%s%s%s%s%s%s%s%s%s%s%s",
 				path, fleet.SoftwareFieldSeparator, teamIdentifier, fleet.SoftwareFieldSeparator, cdHash, fleet.SoftwareFieldSeparator, eHash, fleet.SoftwareFieldSeparator, ePath, fleet.SoftwareFieldSeparator, s.ToUniqueStr(),
 			)
-			swPaths[key] = struct{}{}
+			swPaths[key] = nil
 		}
 	}
 	err = s.ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, swPaths, hostSoftware)
@@ -981,7 +1061,6 @@ func (s *integrationTestSuite) TestListHostsPopulateSoftwareWithInstalledPaths()
 	assert.Equal(t, "chrome_extensions", sw.Source)
 	assert.Equal(t, "test-extension-id", sw.ExtensionID)
 	assert.Equal(t, "chrome", sw.ExtensionFor)
-	assert.Equal(t, "chrome", sw.Browser) // backward compatibility field
 	assert.Equal(t, "com.google.Chrome", sw.BundleIdentifier)
 
 	// Verify installed_paths is populated and not empty
@@ -1125,8 +1204,11 @@ func (s *integrationTestSuite) TestGetHostSummary() {
 	}
 	require.ElementsMatch(t, wantPlatforms, gotPlatforms)
 	require.Nil(t, resp.TeamID)
-	require.Equal(t, uint(3), resp.AllLinuxCount)
 	assert.NotEmpty(t, resp.BuiltinLabels)
+	// the Linux total was removed; the "All Linux" label count replaces it
+	rawSummary, err := io.ReadAll(s.DoRaw("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK).Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(rawSummary), "all_linux_count")
 	for _, lbl := range resp.BuiltinLabels {
 		assert.Equal(t, fleet.LabelTypeBuiltIn, lbl.LabelType)
 	}
@@ -1161,35 +1243,30 @@ func (s *integrationTestSuite) TestGetHostSummary() {
 	s.DoJSON("GET", "/api/latest/fleet/labels", nil, http.StatusOK, &listResp, "order_key", "name", "include_host_counts", "false")
 
 	// team filter, no host
-	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "team_id", fmt.Sprint(team2.ID))
+	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "fleet_id", fmt.Sprint(team2.ID))
 	require.Equal(t, uint(0), resp.TotalsHostsCount)
 	require.Empty(t, resp.Platforms)
-	require.Equal(t, uint(0), resp.AllLinuxCount)
 	require.Equal(t, team2.ID, *resp.TeamID)
 
 	// team filter, one host, low_disk_count is ignored as not premium
-	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "team_id", fmt.Sprint(team1.ID), "low_disk_space", "2")
+	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "fleet_id", fmt.Sprint(team1.ID), "low_disk_space", "2")
 	require.Equal(t, uint(1), resp.TotalsHostsCount)
 	require.Nil(t, resp.LowDiskSpaceCount)
 	require.Len(t, resp.Platforms, 1)
 	require.Equal(t, "debian", resp.Platforms[0].Platform)
 	require.Equal(t, uint(1), resp.Platforms[0].HostsCount)
-	require.Equal(t, uint(1), resp.AllLinuxCount)
 	require.Equal(t, team1.ID, *resp.TeamID)
 
-	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "team_id", fmt.Sprint(team1.ID), "platform", "linux")
+	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "fleet_id", fmt.Sprint(team1.ID), "platform", "linux")
 	require.Equal(t, uint(1), resp.TotalsHostsCount)
 	require.Equal(t, "debian", resp.Platforms[0].Platform)
-	require.Equal(t, uint(1), resp.AllLinuxCount)
 
 	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "platform", "rhel")
 	require.Equal(t, uint(1), resp.TotalsHostsCount)
 	require.Equal(t, "rhel", resp.Platforms[0].Platform)
-	require.Equal(t, uint(1), resp.AllLinuxCount)
 
 	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "platform", "linux")
 	require.Equal(t, uint(3), resp.TotalsHostsCount)
-	require.Equal(t, uint(3), resp.AllLinuxCount)
 	require.Len(t, resp.Platforms, 3)
 	for i, p := range resp.Platforms {
 		gotPlatforms[i] = p.Platform
@@ -1200,7 +1277,6 @@ func (s *integrationTestSuite) TestGetHostSummary() {
 
 	s.DoJSON("GET", "/api/latest/fleet/host_summary", nil, http.StatusOK, &resp, "platform", "darwin")
 	require.Equal(t, uint(0), resp.TotalsHostsCount)
-	require.Equal(t, uint(0), resp.AllLinuxCount)
 	require.Empty(t, resp.Platforms)
 
 	// invalid low_disk_space value is still validated and results in error
@@ -1265,10 +1341,10 @@ func (s *integrationTestSuite) TestHostsAddToTeam() {
 
 	// get by identifier unknown
 	var getResp getHostResponse
-	s.DoJSON("GET", "/api/latest/fleet/hosts/identifier/no-such-host", nil, http.StatusNotFound, &getResp)
+	s.DoJSON("GET", "/api/latest/fleet/hosts/no-such-host", nil, http.StatusNotFound, &getResp)
 
 	// get by identifier valid
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/identifier/%s", hosts[0].UUID), nil, http.StatusOK, &getResp)
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%s", hosts[0].UUID), nil, http.StatusOK, &getResp)
 	require.Equal(t, hosts[0].ID, getResp.Host.ID)
 	require.Nil(t, getResp.Host.TeamID)
 
@@ -1280,8 +1356,8 @@ func (s *integrationTestSuite) TestHostsAddToTeam() {
 	}, http.StatusOK, &addResp)
 	s.lastActivityOfTypeMatches(
 		fleet.ActivityTypeTransferredHostsToTeam{}.ActivityName(),
-		fmt.Sprintf(`{"fleet_id": %d, "fleet_name": %q, "team_id": %d, "team_name": %q, "host_ids": [%d, %d], "host_display_names": [%q, %q]}`,
-			tm1.ID, tm1.Name, tm1.ID, tm1.Name, hosts[0].ID, hosts[1].ID, hosts[0].DisplayName(), hosts[1].DisplayName()),
+		fmt.Sprintf(`{"fleet_id": %d, "fleet_name": %q, "host_ids": [%d, %d], "host_display_names": [%q, %q]}`,
+			tm1.ID, tm1.Name, hosts[0].ID, hosts[1].ID, hosts[0].DisplayName(), hosts[1].DisplayName()),
 		0,
 	)
 
@@ -1303,12 +1379,24 @@ func (s *integrationTestSuite) TestHostsAddToTeam() {
 	}, http.StatusNotFound, &addResp)
 	s.lastActivityOfTypeMatches(fleet.ActivityTypeTransferredHostsToTeam{}.ActivityName(), "", lastTransferActivityID)
 
+	// a host listed more than once is recorded once
+	s.DoJSON("POST", "/api/latest/fleet/hosts/transfer", addHostsToTeamRequest{
+		TeamID:  &tm1.ID,
+		HostIDs: []uint{hosts[0].ID, hosts[0].ID, hosts[1].ID, hosts[0].ID},
+	}, http.StatusOK, &addResp)
+	s.lastActivityOfTypeMatches(
+		fleet.ActivityTypeTransferredHostsToTeam{}.ActivityName(),
+		fmt.Sprintf(`{"fleet_id": %d, "fleet_name": %q, "host_ids": [%d, %d], "host_display_names": [%q, %q]}`,
+			tm1.ID, tm1.Name, hosts[0].ID, hosts[1].ID, hosts[0].DisplayName(), hosts[1].DisplayName()),
+		0,
+	)
+
 	// check that hosts are now part of team 1
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hosts[0].ID), nil, http.StatusOK, &getResp)
 	require.NotNil(t, getResp.Host.TeamID)
 	require.Equal(t, tm1.ID, *getResp.Host.TeamID)
 
-	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/identifier/%s", hosts[0].UUID), nil, http.StatusOK, &getResp)
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%s", hosts[0].UUID), nil, http.StatusOK, &getResp)
 	require.NotNil(t, getResp.Host.TeamID)
 	require.Equal(t, tm1.ID, *getResp.Host.TeamID)
 	require.NotNil(t, getResp.Host.TeamName)
@@ -1330,8 +1418,8 @@ func (s *integrationTestSuite) TestHostsAddToTeam() {
 	s.DoJSON("POST", "/api/latest/fleet/hosts/transfer/filter", req, http.StatusOK, &addfResp)
 	s.lastActivityOfTypeMatches(
 		fleet.ActivityTypeTransferredHostsToTeam{}.ActivityName(),
-		fmt.Sprintf(`{"team_id": %d, "team_name": %q, "fleet_id": %d, "fleet_name": %q, "host_ids": [%d], "host_display_names": [%q]}`,
-			tm2.ID, tm2.Name, tm2.ID, tm2.Name, hosts[2].ID, hosts[2].DisplayName()),
+		fmt.Sprintf(`{"fleet_id": %d, "fleet_name": %q, "host_ids": [%d], "host_display_names": [%q]}`,
+			tm2.ID, tm2.Name, hosts[2].ID, hosts[2].DisplayName()),
 		0,
 	)
 
@@ -1400,7 +1488,7 @@ func (s *integrationTestSuite) TestHostsAddToTeam() {
 	}, http.StatusOK, &addResp)
 	s.lastActivityOfTypeMatches(
 		fleet.ActivityTypeTransferredHostsToTeam{}.ActivityName(),
-		fmt.Sprintf(`{"team_id": null, "team_name": null, "fleet_id": null, "fleet_name": null, "host_ids": [%d], "host_display_names": [%q]}`,
+		fmt.Sprintf(`{"fleet_id": null, "fleet_name": null, "host_ids": [%d], "host_display_names": [%q]}`,
 			hosts[1].ID, hosts[1].DisplayName()),
 		0,
 	)
@@ -1413,41 +1501,234 @@ func (s *integrationTestSuite) TestHostsAddToTeam() {
 	require.ElementsMatch(t, ids, []uint{hosts[1].ID, hosts[2].ID})
 }
 
-func (s *integrationTestSuite) TestGetHostByIdentifier() {
+func (s *integrationTestSuite) TestHostsAddToTeamByFilterActivityNames() {
 	t := s.T()
-	ctx := context.Background()
+	ctx := t.Context()
 
-	hosts := make([]*fleet.Host, 6)
-	for i := range hosts {
-		h, err := s.ds.NewHost(ctx, &fleet.Host{
-			Hostname:       fmt.Sprintf("test-host%d-name", i),
-			OsqueryHostID:  new(fmt.Sprintf("osquery-%d", i)),
-			NodeKey:        new(fmt.Sprintf("nodekey-%d", i)),
-			UUID:           fmt.Sprintf("test-uuid-%d", i),
-			Platform:       "darwin",
-			HardwareSerial: fmt.Sprintf("serial-%d", i),
-		})
-		require.NoError(t, err)
-		hosts[i] = h
+	tmA, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "A"})
+	require.NoError(t, err)
+	tmB, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + "B"})
+	require.NoError(t, err)
+
+	// alternate fleets so a user on both lists the hosts out of ID order
+	hosts := s.createHosts(t, "debian", "debian", "debian", "debian")
+	nameByID := make(map[uint]string, len(hosts))
+	for i, h := range hosts {
+		tm := tmA.ID
+		if i%2 == 0 {
+			tm = tmB.ID
+		}
+		require.NoError(t, s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm, []uint{h.ID})))
+		nameByID[h.ID] = h.DisplayName()
 	}
 
-	var resp getHostResponse
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/osquery-1", nil, http.StatusOK, &resp)
-	require.Equal(t, hosts[1].ID, resp.Host.ID)
+	password := test.GoodPassword
+	admin := &fleet.User{
+		Name:  "two fleets admin",
+		Email: t.Name() + "_admin@example.com",
+		Teams: []fleet.UserTeam{{Team: *tmA, Role: fleet.RoleAdmin}, {Team: *tmB, Role: fleet.RoleAdmin}},
+	}
+	require.NoError(t, admin.SetPassword(password, 10, 10))
+	_, err = s.ds.NewUser(ctx, admin)
+	require.NoError(t, err)
+	s.setTokenForTest(t, admin.Email, password)
 
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/serial-2", nil, http.StatusOK, &resp)
-	require.Equal(t, hosts[2].ID, resp.Host.ID)
+	var resp addHostsToTeamByFilterResponse
+	s.DoJSON("POST", "/api/latest/fleet/hosts/transfer/filter", addHostsToTeamByFilterRequest{
+		TeamID:  &tmA.ID,
+		Filters: &map[string]any{"query": t.Name() + "foo.local"},
+	}, http.StatusOK, &resp)
 
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/nodekey-3", nil, http.StatusOK, &resp)
-	require.Equal(t, hosts[3].ID, resp.Host.ID)
+	s.token = s.getTestAdminToken()
+	var listActivities listActivitiesResponse
+	s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &listActivities,
+		"order_key", "id", "order_direction", "desc", "per_page", "1")
+	require.Len(t, listActivities.Activities, 1)
+	require.Equal(t, fleet.ActivityTypeTransferredHostsToTeam{}.ActivityName(), listActivities.Activities[0].Type)
+	var details fleet.ActivityTypeTransferredHostsToTeam
+	require.NoError(t, json.Unmarshal(*listActivities.Activities[0].Details, &details))
 
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/test-uuid-4", nil, http.StatusOK, &resp)
-	require.Equal(t, hosts[4].ID, resp.Host.ID)
+	require.Len(t, details.HostIDs, len(hosts))
+	require.Len(t, details.HostDisplayNames, len(hosts))
+	for i, id := range details.HostIDs {
+		require.Equal(t, nameByID[id], details.HostDisplayNames[i], "host %d listed with the wrong name", id)
+	}
+}
 
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/test-host5-name", nil, http.StatusOK, &resp)
-	require.Equal(t, hosts[5].ID, resp.Host.ID)
+func (s *integrationTestSuite) TestGetHostByIDOrIdentifier() {
+	t := s.T()
+	ctx := t.Context()
 
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/no-such-host", nil, http.StatusNotFound, &resp)
+	newHost := func(name string, mutate func(*fleet.Host)) *fleet.Host {
+		host := &fleet.Host{
+			Hostname:       "any-identifier-hostname-" + name,
+			OsqueryHostID:  new("any-identifier-osquery-" + name),
+			NodeKey:        new("any-identifier-nodekey-" + name),
+			UUID:           "any-identifier-uuid-" + name,
+			Platform:       "darwin",
+			HardwareSerial: "any-identifier-serial-" + name,
+		}
+		if mutate != nil {
+			mutate(host)
+		}
+		created, err := s.ds.NewHost(ctx, host)
+		require.NoError(t, err)
+		return created
+	}
+	target := newHost("target", nil)
+	// Another host whose serial is the target's ID: the ID has to win.
+	newHost("numeric-serial", func(h *fleet.Host) { h.HardwareSerial = fmt.Sprint(target.ID) })
+	// A blank or zero width identifier must not match this host's empty serial.
+	newHost("empty-serial", func(h *fleet.Host) { h.HardwareSerial = "" })
+	// A numeric hostname that no host ID uses resolves as a hostname.
+	const unusedHostID = "4294967295"
+	numericHostname := newHost("numeric-hostname", func(h *fleet.Host) { h.Hostname = unusedHostID })
+	// A serial with leading zeros resolves as a serial when the number is not a host ID.
+	const leadingZerosSerial = "0004294967293"
+	leadingZeros := newHost("leading-zeros", func(h *fleet.Host) { h.HardwareSerial = leadingZerosSerial })
+
+	testCases := []struct {
+		name       string
+		identifier string
+		wantHostID uint
+	}{
+		{name: "id beats a matching serial", identifier: fmt.Sprint(target.ID), wantHostID: target.ID},
+		{name: "serial", identifier: target.HardwareSerial, wantHostID: target.ID},
+		{name: "uuid", identifier: target.UUID, wantHostID: target.ID},
+		{name: "hostname", identifier: target.Hostname, wantHostID: target.ID},
+		{name: "numeric hostname that is not an id", identifier: unusedHostID, wantHostID: numericHostname.ID},
+		{name: "id with leading zeros", identifier: fmt.Sprintf("000%d", target.ID), wantHostID: target.ID},
+		{name: "serial with leading zeros that is not an id", identifier: leadingZerosSerial, wantHostID: leadingZeros.ID},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var resp getHostResponse
+			s.DoJSON("GET", "/api/latest/fleet/hosts/"+tc.identifier, nil, http.StatusOK, &resp)
+			require.Equal(t, tc.wantHostID, resp.Host.ID)
+		})
+	}
+
+	t.Run("not found", func(t *testing.T) {
+		s.Do("GET", "/api/latest/fleet/hosts/"+*target.OsqueryHostID, nil, http.StatusNotFound)
+		s.Do("GET", "/api/latest/fleet/hosts/"+*target.NodeKey, nil, http.StatusNotFound)
+		s.Do("GET", "/api/latest/fleet/hosts/no-such-host", nil, http.StatusNotFound)
+		s.Do("GET", "/api/latest/fleet/hosts/4294967294", nil, http.StatusNotFound)
+		s.Do("GET", "/api/latest/fleet/hosts/%20", nil, http.StatusNotFound)
+		s.Do("GET", "/api/latest/fleet/hosts/%E2%80%8B", nil, http.StatusNotFound)
+		s.Do("GET", "/api/latest/fleet/hosts/99999999999999999999", nil, http.StatusNotFound)
+	})
+}
+
+func (s *integrationTestSuite) TestHostEndpointsAcceptIdentifiers() {
+	t := s.T()
+	ctx := t.Context()
+
+	newHost := func(name string, mutate func(*fleet.Host)) *fleet.Host {
+		host := &fleet.Host{
+			Hostname:        "endpoint-identifier-hostname-" + name,
+			OsqueryHostID:   new("endpoint-identifier-osquery-" + name),
+			NodeKey:         new("endpoint-identifier-nodekey-" + name),
+			UUID:            "endpoint-identifier-uuid-" + name,
+			Platform:        "darwin",
+			HardwareSerial:  "endpoint-identifier-serial-" + name,
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			// Offline, so a live report returns right away instead of waiting for the host.
+			SeenTime: time.Now().Add(-time.Hour),
+		}
+		if mutate != nil {
+			mutate(host)
+		}
+		created, err := s.ds.NewHost(ctx, host)
+		require.NoError(t, err)
+		return created
+	}
+	target := newHost("target", nil)
+
+	admin := s.users[TestAdminUserEmail]
+	report, err := s.ds.NewQuery(ctx, &fleet.Query{
+		Name:     t.Name(),
+		Query:    "SELECT 1",
+		AuthorID: &admin.ID,
+		Saved:    true,
+		Logging:  fleet.LoggingSnapshot,
+	})
+	require.NoError(t, err)
+
+	// Error responses carry a random uuid, so compare everything else.
+	responseFor := func(t *testing.T, path string, wantStatus int) map[string]any {
+		var body map[string]any
+		s.DoJSON("GET", path, nil, wantStatus, &body)
+		delete(body, "uuid")
+		return body
+	}
+
+	endpoints := []struct {
+		path string
+		// wantStatus is not 200 for the endpoints that need something this host doesn't have (MDM, a premium license); they must still
+		// resolve the host the same way.
+		wantStatus int
+		// unknownHostStatus overrides the 404 for an endpoint whose middleware answers before it looks up the host.
+		unknownHostStatus int
+	}{
+		{path: "/api/latest/fleet/hosts/%s/health", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/mdm", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/macadmins", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/software", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/encryption_key", wantStatus: http.StatusBadRequest},
+		{path: "/api/latest/fleet/hosts/%s/recovery_lock_password", wantStatus: http.StatusPaymentRequired},
+		{path: "/api/latest/fleet/hosts/%s/certificates", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/configuration_profiles", wantStatus: http.StatusBadRequest, unknownHostStatus: http.StatusBadRequest},
+		{path: "/api/latest/fleet/hosts/%s/activities", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/activities/upcoming", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/managed_account_password", wantStatus: http.StatusPaymentRequired},
+		{path: "/api/latest/fleet/hosts/%s/reports", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/reports/" + fmt.Sprint(report.ID), wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/scripts", wantStatus: http.StatusOK},
+		{path: "/api/latest/fleet/hosts/%s/ai_sessions", wantStatus: http.StatusPaymentRequired},
+		{path: "/api/latest/fleet/hosts/%s/ai_sessions/1", wantStatus: http.StatusPaymentRequired},
+		{path: "/api/latest/fleet/hosts/%s/ai_sessions/1/events", wantStatus: http.StatusPaymentRequired},
+	}
+	identifiers := map[string]string{"serial": target.HardwareSerial, "uuid": target.UUID, "hostname": target.Hostname}
+	for _, endpoint := range endpoints {
+		t.Run(endpoint.path, func(t *testing.T) {
+			byID := responseFor(t, fmt.Sprintf(endpoint.path, fmt.Sprint(target.ID)), endpoint.wantStatus)
+			for name, identifier := range identifiers {
+				require.Equal(t, byID, responseFor(t, fmt.Sprintf(endpoint.path, identifier), endpoint.wantStatus), name)
+			}
+			unknownHostStatus := http.StatusNotFound
+			if endpoint.unknownHostStatus != 0 {
+				unknownHostStatus = endpoint.unknownHostStatus
+			}
+			s.Do("GET", fmt.Sprintf(endpoint.path, "no-such-host"), nil, unknownHostStatus)
+		})
+	}
+
+	t.Run("live report", func(t *testing.T) {
+		for _, identifier := range []string{fmt.Sprint(target.ID), target.HardwareSerial, target.UUID, target.Hostname} {
+			var resp runLiveQueryOnHostResponse
+			s.DoJSON("POST", "/api/latest/fleet/hosts/"+identifier+"/query", runLiveQueryOnHostRequest{Query: "SELECT 1"}, http.StatusOK, &resp)
+			require.Equal(t, target.ID, resp.HostID, identifier)
+			require.Equal(t, fleet.StatusOffline, resp.Status, identifier)
+		}
+		s.Do("POST", "/api/latest/fleet/hosts/no-such-host/query", runLiveQueryOnHostRequest{Query: "SELECT 1"}, http.StatusBadRequest)
+	})
+
+	t.Run("newest host wins on a shared serial", func(t *testing.T) {
+		const sharedSerial = "endpoint-identifier-shared-serial"
+		newHost("stale-duplicate", func(h *fleet.Host) { h.HardwareSerial = sharedSerial })
+		newest := newHost("newest-duplicate", func(h *fleet.Host) { h.HardwareSerial = sharedSerial })
+
+		var hostResp getHostResponse
+		s.DoJSON("GET", "/api/latest/fleet/hosts/"+sharedSerial, nil, http.StatusOK, &hostResp)
+		require.Equal(t, newest.ID, hostResp.Host.ID)
+	})
+
+	t.Run("device url only takes a host ID", func(t *testing.T) {
+		s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_url", target.ID), nil, http.StatusOK)
+		s.Do("GET", "/api/latest/fleet/hosts/"+target.HardwareSerial+"/device_url", nil, http.StatusNotFound)
+	})
 }
 
 func (s *integrationTestSuite) TestHostDeviceMapping() {
@@ -1465,7 +1746,7 @@ func (s *integrationTestSuite) TestHostDeviceMapping() {
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_mapping", hosts[0].ID), nil, http.StatusOK, &listResp)
 	require.Empty(t, listResp.DeviceMapping)
 	var hostResp getHostResponse
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+hosts[0].UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+hosts[0].UUID, nil, http.StatusOK, &hostResp)
 	assert.Empty(t, hostResp.Host.EndUsers)
 	hostResp = getHostResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/v1/fleet/hosts/%d", hosts[0].ID), nil, http.StatusOK, &hostResp)
@@ -1499,7 +1780,7 @@ func (s *integrationTestSuite) TestHostDeviceMapping() {
 	})
 	// Check that mappings show up in host details
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+hosts[0].UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+hosts[0].UUID, nil, http.StatusOK, &hostResp)
 	checkEndUser := func() {
 		require.Len(t, hostResp.Host.EndUsers, 1)
 		endUser := hostResp.Host.EndUsers[0]
@@ -1665,7 +1946,7 @@ func (s *integrationTestSuite) TestHostDeviceMappingIDP() {
 
 	// Test 4: Verify custom mappings appear in host details via getHostEndpoint
 	var hostResp getHostResponse
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+host.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+host.UUID, nil, http.StatusOK, &hostResp)
 
 	// Should have at least 1 end user with device mappings
 	require.GreaterOrEqual(t, len(hostResp.Host.EndUsers), 1)
@@ -1752,6 +2033,72 @@ func (s *integrationTestSuite) TestListHostsDeviceMappingSize() {
 	require.Len(t, dm, testSize)
 }
 
+func (s *integrationTestSuite) TestListHostsDeviceMappingManyChromeProfiles() {
+	t := s.T()
+	ctx := t.Context()
+
+	// The noisy host is created first so the other hosts sort after it.
+	noisyHost := createOrbitEnrolledHost(t, "darwin", "noisy", s.ds)
+	otherHosts := []*fleet.Host{
+		createOrbitEnrolledHost(t, "linux", "other1", s.ds),
+		createOrbitEnrolledHost(t, "windows", "other2", s.ds),
+	}
+
+	label, err := s.ds.NewLabel(ctx, &fleet.Label{Name: t.Name(), Query: "select 1"})
+	require.NoError(t, err)
+	for _, h := range append([]*fleet.Host{noisyHost}, otherHosts...) {
+		require.NoError(t, s.ds.AddLabelsToHost(ctx, h.ID, []uint{label.ID}))
+	}
+
+	// Enough long emails that a GROUP_CONCAT of all of them exceeds group_concat_max_len (4 MiB),
+	// led by one email longer than the column that MySQL would reject.
+	rows := []map[string]string{{"email": strings.Repeat("a", 256-len("@example.com")) + "@example.com"}}
+	for i := range 14500 {
+		rows = append(rows, map[string]string{"email": fmt.Sprintf("%05d%s@example.com", i, strings.Repeat("a", 230))})
+	}
+	rowsJSON, err := json.Marshal(rows)
+	require.NoError(t, err)
+	distributedResp := submitDistributedQueryResultsResponse{}
+	s.DoJSON("POST", "/api/osquery/distributed/write", submitDistributedQueryResultsRequestShim{
+		NodeKey:  *noisyHost.NodeKey,
+		Results:  map[string]json.RawMessage{hostDetailQueryPrefix + "google_chrome_profiles": rowsJSON},
+		Statuses: map[string]any{hostDistributedQueryPrefix + "google_chrome_profiles": 0},
+		Messages: map[string]string{},
+		Stats:    map[string]*fleet.Stats{},
+	}, http.StatusOK, &distributedResp)
+
+	stored, err := s.ds.ListHostDeviceMapping(ctx, noisyHost.ID)
+	require.NoError(t, err)
+	require.Len(t, stored, 100)
+	assert.Equal(t, rows[1]["email"], stored[0].Email)
+	assert.Equal(t, rows[100]["email"], stored[99].Email)
+
+	for _, path := range []string{
+		"/api/latest/fleet/hosts",
+		fmt.Sprintf("/api/latest/fleet/labels/%d/hosts", label.ID),
+	} {
+		t.Run(path, func(t *testing.T) {
+			res := s.Do("GET", path, nil, http.StatusOK, "device_mapping", "true", "order_key", "id")
+			var listResp struct {
+				Hosts []fleet.HostResponse `json:"hosts"`
+				Error string               `json:"error"`
+			}
+			require.NoError(t, json.NewDecoder(res.Body).Decode(&listResp))
+			require.NoError(t, res.Body.Close())
+
+			require.Empty(t, listResp.Error)
+			require.Len(t, listResp.Hosts, 3)
+			assert.Equal(t, noisyHost.ID, listResp.Hosts[0].ID)
+			assert.Equal(t, otherHosts[0].ID, listResp.Hosts[1].ID)
+			assert.Equal(t, otherHosts[1].ID, listResp.Hosts[2].ID)
+
+			var dm []*fleet.HostDeviceMapping
+			require.NoError(t, json.Unmarshal(*listResp.Hosts[0].DeviceMapping, &dm))
+			assert.Len(t, dm, 100)
+		})
+	}
+}
+
 func (s *integrationTestSuite) TestSearchHosts() {
 	t := s.T()
 	ctx := context.Background()
@@ -1822,6 +2169,28 @@ func (s *integrationTestSuite) TestSearchHosts() {
 
 	// search for non-existent email, shouldn't get anything back
 	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "not@found.com"}, http.StatusOK, &searchResp)
+	require.Empty(t, searchResp.Hosts)
+
+	iosHost, err := s.ds.NewHost(ctx, &fleet.Host{
+		Hostname:        "search-ios-host",
+		Platform:        "ios",
+		OsqueryHostID:   new(t.Name() + "-ios"),
+		NodeKey:         new(t.Name() + "-ios"),
+		UUID:            t.Name() + "-ios",
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+	})
+	require.NoError(t, err)
+
+	searchResp = searchHostsResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "search-ios-host"}, http.StatusOK, &searchResp)
+	require.Len(t, searchResp.Hosts, 1)
+	require.Equal(t, iosHost.ID, searchResp.Hosts[0].ID)
+
+	searchResp = searchHostsResponse{}
+	s.DoJSON("POST", "/api/latest/fleet/hosts/search", searchHostsRequest{MatchQuery: "search-ios-host", ExcludeMobileHosts: true}, http.StatusOK, &searchResp)
 	require.Empty(t, searchResp.Hosts)
 }
 
@@ -1904,25 +2273,32 @@ func (s *integrationTestSuite) TestHostSoftwareWithTeamIdentifier() {
 		Source:           "apps",
 	}
 	ghCli := fleet.Software{
-		Name:   "gh",
-		Source: "homebrew_packages",
+		Name:    "gh",
+		Version: "2.55.0",
+		Source:  "homebrew_packages",
+	}
+	axiosPackage := fleet.Software{
+		Name:    "axios",
+		Version: "1.7.7",
+		Source:  "npm_packages",
 	}
 
 	// Update the host's software.
 	software := []fleet.Software{
-		safariApp, googleChromeApp, ghCli,
+		safariApp, googleChromeApp, ghCli, axiosPackage,
 	}
 	hostSoftware, err := s.ds.UpdateHostSoftware(context.Background(), host.ID, software)
 	require.NoError(t, err)
-	require.Len(t, hostSoftware.CurrInstalled(), 3)
+	require.Len(t, hostSoftware.CurrInstalled(), 4)
 
 	// Update the host's software installed paths for the software above.
 	// Google Chrome.app will have two installed paths one with team identifier set
 	// the other one set to empty.
-	swPaths := map[string]struct{}{}
+	swPaths := map[string]fleet.ExecutableHashes{}
 	testCdHash := "e5b4ca9dd782162e526b95b2a37b25a55ddc8fdb"
 	testExecHash := "f5b4ca9dd782162e526b95b2a37b25a55ddc8fdb"
 	testExecPath := "/some/path/Google Chrome.app/Contents/MacOS/Google Chrome"
+	ghKegPath := "/opt/homebrew/Cellar/gh"
 	for _, s := range software {
 		pathItems := [][5]string{{fmt.Sprintf("/some/path/%s", s.Name), "", "", "", ""}}
 		if s.Name == "Safari.app" {
@@ -1936,6 +2312,10 @@ func (s *integrationTestSuite) TestHostSoftwareWithTeamIdentifier() {
 				{fmt.Sprintf("/some/other/path/%s", s.Name), "", "", "", ""},
 			}
 		}
+		if s.Name == "gh" {
+			// A Homebrew keg is one row carrying the executables it installs.
+			pathItems = [][5]string{{ghKegPath, "", "", "", ""}}
+		}
 		for _, pathItem := range pathItems {
 			path := pathItem[0]
 			teamIdentifier := pathItem[1]
@@ -1946,7 +2326,15 @@ func (s *integrationTestSuite) TestHostSoftwareWithTeamIdentifier() {
 				"%s%s%s%s%s%s%s%s%s%s%s",
 				path, fleet.SoftwareFieldSeparator, teamIdentifier, fleet.SoftwareFieldSeparator, cdHash, fleet.SoftwareFieldSeparator, execHash, fleet.SoftwareFieldSeparator, execPath, fleet.SoftwareFieldSeparator, s.ToUniqueStr(),
 			)
-			swPaths[key] = struct{}{}
+			swPaths[key] = nil
+			if path == ghKegPath {
+				// gh-deferred is a file fleetd found but has not hashed yet.
+				swPaths[key] = fleet.ExecutableHashes{
+					"2.55.0/bin/gh":          "1111",
+					"2.55.0/bin/gh-helper":   "2222",
+					"2.55.0/bin/gh-deferred": "",
+				}
+			}
 		}
 	}
 	err = s.ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, swPaths, hostSoftware)
@@ -1962,7 +2350,7 @@ func (s *integrationTestSuite) TestHostSoftwareWithTeamIdentifier() {
 		nil, http.StatusOK, &getHostSoftwareResp,
 		"per_page", "5", "page", "0", "order_key", "name", "order_direction", "desc",
 	)
-	require.Len(t, getHostSoftwareResp.Software, 3)
+	require.Len(t, getHostSoftwareResp.Software, 4)
 	require.Equal(t, "Safari.app", getHostSoftwareResp.Software[0].Name)
 	require.Len(t, getHostSoftwareResp.Software[0].InstalledVersions, 1)
 	require.Len(t, getHostSoftwareResp.Software[0].InstalledVersions[0].InstalledPaths, 1)
@@ -1995,11 +2383,51 @@ func (s *integrationTestSuite) TestHostSoftwareWithTeamIdentifier() {
 	require.Equal(t, "/some/path/Google Chrome.app", getHostSoftwareResp.Software[1].InstalledVersions[0].SignatureInformation[1].InstalledPath)
 	require.Equal(t, "EQHXZ8M8AV", getHostSoftwareResp.Software[1].InstalledVersions[0].SignatureInformation[1].TeamIdentifier)
 
+	// The Homebrew keg lists its path once, and expands its executables into one signature
+	// information entry each. The one fleetd has not hashed yet is left out.
 	require.Equal(t, "gh", getHostSoftwareResp.Software[2].Name)
 	require.Len(t, getHostSoftwareResp.Software[2].InstalledVersions, 1)
-	require.Len(t, getHostSoftwareResp.Software[2].InstalledVersions[0].InstalledPaths, 1)
-	require.Equal(t, "/some/path/gh", getHostSoftwareResp.Software[2].InstalledVersions[0].InstalledPaths[0])
-	require.Nil(t, getHostSoftwareResp.Software[2].InstalledVersions[0].SignatureInformation)
+	ghVersion := getHostSoftwareResp.Software[2].InstalledVersions[0]
+	require.Equal(t, []string{ghKegPath}, ghVersion.InstalledPaths)
+	require.Len(t, ghVersion.SignatureInformation, 2)
+	sort.Slice(ghVersion.SignatureInformation, func(i, j int) bool {
+		return *ghVersion.SignatureInformation[i].ExecutablePath < *ghVersion.SignatureInformation[j].ExecutablePath
+	})
+	for i, binary := range []string{"gh", "gh-helper"} {
+		sigInfo := ghVersion.SignatureInformation[i]
+		require.Equal(t, ghKegPath, sigInfo.InstalledPath)
+		require.Empty(t, sigInfo.TeamIdentifier)
+		require.Nil(t, sigInfo.CDHashSHA256)
+		require.Equal(t, ghKegPath+"/2.55.0/bin/"+binary, *sigInfo.ExecutablePath)
+	}
+	require.Equal(t, "1111", *ghVersion.SignatureInformation[0].ExecutableSHA256)
+	require.Equal(t, "2222", *ghVersion.SignatureInformation[1].ExecutableSHA256)
+
+	// Sources that report no hashes keep an empty signature information list.
+	require.Equal(t, "axios", getHostSoftwareResp.Software[3].Name)
+	require.Len(t, getHostSoftwareResp.Software[3].InstalledVersions, 1)
+	require.Equal(t, []string{"/some/path/axios"}, getHostSoftwareResp.Software[3].InstalledVersions[0].InstalledPaths)
+	require.Nil(t, getHostSoftwareResp.Software[3].InstalledVersions[0].SignatureInformation)
+
+	// filter by source
+	for _, c := range softwareTypeFilterErrorCases {
+		res := s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID), nil, http.StatusUnprocessableEntity, c.params...)
+		require.Contains(t, extractServerErrorText(res.Body), c.reason)
+	}
+	res := s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID), nil, http.StatusPaymentRequired, "ai_tool", "true")
+	require.NoError(t, res.Body.Close())
+	res = s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID), nil, http.StatusOK, "source", "mcp_servers")
+	require.NoError(t, res.Body.Close())
+	getHostSoftwareResp = getHostSoftwareResponse{}
+	s.DoJSON(
+		"GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/software", host.ID),
+		nil, http.StatusOK, &getHostSoftwareResp,
+		"source", "homebrew_packages,npm_packages", "order_key", "name", "order_direction", "desc",
+	)
+	require.Equal(t, 2, getHostSoftwareResp.Count)
+	require.Len(t, getHostSoftwareResp.Software, 2)
+	require.Equal(t, "gh", getHostSoftwareResp.Software[0].Name)
+	require.Equal(t, "axios", getHostSoftwareResp.Software[1].Name)
 }
 
 func (s *integrationTestSuite) TestHostReenrollWithSameHostRowRefetchOsquery() {
@@ -2167,6 +2595,16 @@ func (s *integrationTestSuite) TestHostDeviceURL() {
 	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_url", ipadHost.ID), nil, http.StatusOK, &ipadResp)
 	require.Equal(t, "https://fleet.example.com/device/"+ipadHost.UUID+"/self-service", ipadResp.DeviceURL)
 
+	// An iOS host assigned in Apple Business but not yet enrolled has no UUID to
+	// build the URL from.
+	pendingIOSHost := createOrbitEnrolledHost(t, "ios", "device-url-ios-pending", s.ds)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE hosts SET uuid = '' WHERE id = ?`, pendingIOSHost.ID)
+		return err
+	})
+	res := s.Do("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_url", pendingIOSHost.ID), nil, http.StatusBadRequest)
+	require.Contains(t, extractServerErrorText(res.Body), fleet.MyDeviceURLNotEnrolledMessage)
+
 	// Android and ChromeOS have no My device page at all, so the endpoint explains
 	// that rather than minting a URL that leads nowhere. See #48439.
 	for _, platform := range []string{"android", "chrome", "CrOS"} {
@@ -2186,4 +2624,52 @@ func (s *integrationTestSuite) TestHostDeviceURL() {
 		s.setTokenForTest(t, TestObserverUserEmail, test.GoodPassword)
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/device_url", host.ID), nil, http.StatusForbidden, &resp)
 	})
+}
+
+func (s *integrationTestSuite) TestAndroidHostRefetchNotSupported() {
+	t := s.T()
+
+	hostID := createAndroidHostForTest(t, s.ds, nil, false)
+
+	res := s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/refetch", hostID), nil, http.StatusBadRequest)
+	require.Contains(t, extractServerErrorText(res.Body), "Refetch is not supported for Android hosts")
+
+	// Nothing ever clears refetch_requested for an Android host, so a request that
+	// will never be acted on must not set it.
+	var hostResp getHostResponse
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &hostResp)
+	require.NotNil(t, hostResp.Host)
+	require.False(t, hostResp.Host.RefetchRequested)
+
+	// The device-authenticated route is rejected too. GET /hosts/:id/device_url no
+	// longer mints a token for Android (#48439), but one issued by an earlier version
+	// still reaches this route.
+	const androidDeviceToken = "android-refetch-device-token" //nolint:gosec // G101 false positive, test fixture value
+	createDeviceTokenForHost(t, s.ds, hostID, androidDeviceToken)
+
+	res = s.DoRawNoAuth("POST", fmt.Sprintf("/api/latest/fleet/device/%s/refetch", androidDeviceToken), nil, http.StatusBadRequest)
+	require.Contains(t, extractServerErrorText(res.Body), "Refetch is not supported for Android hosts")
+
+	hostResp = getHostResponse{}
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &hostResp)
+	require.NotNil(t, hostResp.Host)
+	require.False(t, hostResp.Host.RefetchRequested)
+}
+
+func (s *integrationTestSuite) TestChartsLinuxPlatformFilter() {
+	t := s.T()
+	s.createHosts(t, "ubuntu", "rhel", "debian", "linux", "darwin")
+
+	var resp chart_api.Response
+	s.DoJSON("GET", "/api/latest/fleet/charts/uptime", nil, http.StatusOK, &resp, "days", "7", "platforms", "linux")
+	assert.Equal(t, 4, resp.TotalHosts)
+	assert.Equal(t, []string{"linux"}, resp.Filters.Platforms)
+
+	resp = chart_api.Response{}
+	s.DoJSON("GET", "/api/latest/fleet/charts/uptime", nil, http.StatusOK, &resp, "days", "7", "platforms", "ubuntu")
+	assert.Equal(t, 1, resp.TotalHosts)
+
+	resp = chart_api.Response{}
+	s.DoJSON("GET", "/api/latest/fleet/charts/uptime", nil, http.StatusOK, &resp, "days", "7", "platforms", "darwin")
+	assert.Equal(t, 1, resp.TotalHosts)
 }

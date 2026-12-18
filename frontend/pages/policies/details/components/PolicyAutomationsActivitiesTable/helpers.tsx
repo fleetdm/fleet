@@ -1,34 +1,97 @@
-import { SKIPPED_INSTALL_DETAILS } from "components/ActivityDetails/InstallDetails/constants";
+import {
+  PRE_INSTALL_QUERY_FAIL_OUTPUT,
+  SKIPPED_INSTALL_DETAILS,
+} from "components/ActivityDetails/InstallDetails/constants";
+import {
+  getAutomationNotifiedMessage,
+  getCaveatMessage,
+  SKIPPED_INSTALL_DEADLINE_EXPLANATION,
+  SKIPPED_INSTALL_NOTIFY_EXPLANATION,
+} from "components/ActivityDetails/NotifyBeforePatchingDetailsModal/helpers";
 import { ActivityType } from "interfaces/activity";
 import { IPolicyAutomationActivity } from "interfaces/policy";
+import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import { Colors } from "styles/var/colors";
 
 const withName = (base: string, name?: string) =>
   name ? `${base} (${name})` : base;
 
-/**
- * Human-readable label for the "Automation" column. Failure rows mirror the
- * success wording with "failed" — e.g. "Software installed (1Password)" vs
- * "Software failed (1Password)".
- */
+// The automation activities endpoint returns raw pre_install_output (empty on
+// skips, since EnhanceOutputDetails runs only on the single-install-result
+// path), so the deadline/notify discriminator must come from the dedicated
+// booleans on the activity details. Both are undefined on legacy skip rows.
+export const isDeadlineSkip = (activity: IPolicyAutomationActivity): boolean =>
+  activity.details?.patch_deadline === true;
+
+export const isNotifySkip = (activity: IPolicyAutomationActivity): boolean =>
+  activity.details?.notify_before_patching === true ||
+  (activity.details?.notify_before_patching === undefined &&
+    activity.details?.patch_when_closed === false &&
+    !isDeadlineSkip(activity));
+
+// One notify activity can cover several policies (bundled toast). The row is
+// scoped to a single policy, so pick the title paired with currentPolicyId
+// from the parallel software / software_titles / policy_ids arrays. Pairing
+// is only safe when the array used and policy_ids have the same length (the
+// BE skips policy_ids entries for deleted policies, which desyncs indexing).
+// Prefer `software` so admin display-name overrides win; fall back to the
+// legacy flat `software_titles` for pre-override activity rows.
+const getNotifySoftwareName = (
+  details: IPolicyAutomationActivity["details"] | undefined,
+  currentPolicyId?: number
+): string | undefined => {
+  const software = details?.software;
+  const titles = details?.software_titles;
+  const policyIds = details?.policy_ids;
+  const pickIndex = (len: number): number | undefined => {
+    if (currentPolicyId === undefined || !policyIds) return undefined;
+    if (policyIds.length !== len) return undefined;
+    const i = policyIds.indexOf(currentPolicyId);
+    return i === -1 ? undefined : i;
+  };
+  if (software && software.length > 0) {
+    const i = pickIndex(software.length) ?? 0;
+    return getDisplayedSoftwareName(
+      software[i].title,
+      software[i].display_name
+    );
+  }
+  if (titles && titles.length > 0) {
+    const i = pickIndex(titles.length);
+    if (i !== undefined) return titles[i];
+  }
+  return details?.software_title || titles?.[0];
+};
+
+/** Label for the "Automation" column. `currentPolicyId` scopes multi-title
+ *  notify activities to the title patched by that policy. */
 export const getAutomationRunDisplayName = (
-  activity: IPolicyAutomationActivity
+  activity: IPolicyAutomationActivity,
+  currentPolicyId?: number
 ): string => {
   const { type, status, details } = activity;
   const failed = status === "error";
 
   switch (type) {
     case ActivityType.InstalledSoftware:
-    case ActivityType.InstalledAppStoreApp:
-      // A patch-when-closed skip is recorded as a failed_install, but it was
-      // deferred because the app was open — not a failure. Label it distinctly,
-      // matching the activity feed and install-details treatment.
+    case ActivityType.InstalledAppStoreApp: {
+      const installedName = getDisplayedSoftwareName(
+        details?.software_title,
+        details?.software_display_name
+      );
+      // App-open skips are recorded as failed_install but aren't failures.
       if (details?.skipped_install) {
-        return withName("Patch skipped", details?.software_title);
+        return withName("Patch skipped", installedName);
       }
       return withName(
         failed ? "Software failed" : "Software installed",
-        details?.software_title
+        installedName
+      );
+    }
+    case ActivityType.NotifiedEndUserBeforePatching:
+      return withName(
+        failed ? "Failed to notify" : "Notified end user",
+        getNotifySoftwareName(details, currentPolicyId)
       );
     case ActivityType.RanScript:
       return withName(
@@ -60,18 +123,21 @@ export const getAutomationRunDisplayName = (
   }
 };
 
-/** Status icon paired with an automation outcome: a patch-when-closed skip is
- *  the same "!" glyph as a failure but muted grey (deferred, not a failure),
- *  a red outline for other failures, and a green one for successes. */
+/** Grey "!" for deliberate non-successes (app-open skips, notify success);
+ *  red for failures, green for successes. */
 export const getAutomationStatusIcon = (
   activity: IPolicyAutomationActivity
-): { name: "error-outline" | "success-outline"; color?: Colors } => {
+): { name: "error" | "success"; color?: Colors } => {
   if (activity.details?.skipped_install) {
-    return { name: "error-outline", color: "ui-fleet-black-50" };
+    return { name: "error", color: "ui-fleet-black-50" };
   }
-  return activity.status === "error"
-    ? { name: "error-outline" }
-    : { name: "success-outline" };
+  if (
+    activity.type === ActivityType.NotifiedEndUserBeforePatching &&
+    activity.status === "success"
+  ) {
+    return { name: "error", color: "ui-fleet-black-50" };
+  }
+  return activity.status === "error" ? { name: "error" } : { name: "success" };
 };
 
 /**
@@ -82,16 +148,45 @@ export const getAutomationStatusIcon = (
 export const getDetailOutputText = (
   activity: IPolicyAutomationActivity
 ): string => {
+  // Notify success/deferral: computed sentence keyed on time_before.
+  if (
+    activity.type === ActivityType.NotifiedEndUserBeforePatching &&
+    activity.status === "success"
+  ) {
+    return getAutomationNotifiedMessage(activity.details?.time_before);
+  }
+  // Notify failure: reason keyed on the notification script's exit code (e.g.
+  // screen locked → 41). Falls through to the generic output fallback below
+  // when neither the exit code nor a deferred-notification signal is present.
+  if (
+    activity.type === ActivityType.NotifiedEndUserBeforePatching &&
+    activity.status === "error"
+  ) {
+    const reason = getCaveatMessage(
+      "failed",
+      activity.details?.script_execution_id,
+      activity.details?.exit_code
+    );
+    if (reason) return reason;
+  }
   if (activity.details?.skipped_install) {
+    if (isDeadlineSkip(activity)) return SKIPPED_INSTALL_DEADLINE_EXPLANATION;
+    if (isNotifySkip(activity)) return SKIPPED_INSTALL_NOTIFY_EXPLANATION;
     return SKIPPED_INSTALL_DETAILS;
   }
   if (activity.status === "error" && activity.details?.error_response) {
     return activity.details.error_response;
   }
-  // For software installs, the install-script output is the primary preview, but
-  // a failure at the pre-install query or post-install script stage leaves it
-  // empty — fall back to those so the row still shows the failing stage's output.
-  // Other activity types have null pre/post output, so this is just `output`.
+  // An empty (not null) pre-install output means the installer's own query ran and returned nothing.
+  // Only a software install activity carries a pre-install query at all.
+  if (
+    activity.type === ActivityType.InstalledSoftware &&
+    activity.status === "error" &&
+    activity.pre_install_output === ""
+  ) {
+    return PRE_INSTALL_QUERY_FAIL_OUTPUT;
+  }
+  // Fall back through the install stages so the failing stage's output shows.
   return (
     activity.output ||
     activity.post_install_output ||

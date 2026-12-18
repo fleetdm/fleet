@@ -24,7 +24,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd/schema"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/providers/nvd"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/wfn"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 const (
@@ -34,7 +34,7 @@ const (
 // DownloadNVDCVEFeed downloads CVEs information from the NVD 2.0 API
 // and supplements the data with CPE information from the Vulncheck API.
 // This is used to download CVE information to vulnPath.
-func GenerateCVEFeeds(vulnPath string, debug bool, logger *slog.Logger) error {
+func GenerateCVEFeeds(ctx context.Context, vulnPath string, debug bool, logger *slog.Logger) error {
 	cveSyncer, err := nvdsync.NewCVE(
 		vulnPath,
 		nvdsync.WithLogger(logger),
@@ -44,11 +44,11 @@ func GenerateCVEFeeds(vulnPath string, debug bool, logger *slog.Logger) error {
 		return err
 	}
 
-	if err := cveSyncer.Do(context.Background()); err != nil {
+	if err := cveSyncer.Do(ctx); err != nil {
 		return fmt.Errorf("download nvd cve feed: %w", err)
 	}
 
-	if err := cveSyncer.DoVulnCheck(context.Background()); err != nil {
+	if err := cveSyncer.DoVulnCheck(ctx); err != nil {
 		return fmt.Errorf("download nvd cve feed: %w", err)
 	}
 
@@ -59,7 +59,7 @@ func DownloadCVEFeed(vulnPath, cveFeedPrefixURL string, debug bool, logger *slog
 	var err error
 
 	if cveFeedPrefixURL == "" {
-		cveFeedPrefixURL, err = GetGitHubCVEAssetPath()
+		cveFeedPrefixURL, err = GetGitHubCVEAssetPath(context.Background())
 		if err != nil {
 			return fmt.Errorf("get cve asset path: %w", err)
 		}
@@ -73,44 +73,63 @@ func DownloadCVEFeed(vulnPath, cveFeedPrefixURL string, debug bool, logger *slog
 	return nil
 }
 
-func GetGitHubCVEAssetPath() (string, error) {
+const (
+	// cveReleasesPerPage keeps each request small: releases list their assets
+	// inline, and Fleet servers make this request on every vulnerability sync.
+	cveReleasesPerPage = 10
+	// maxPublishedReleasesScanned bounds the search. Drafts don't count toward it:
+	// GitHub lists them first (only to callers with push access) and they can
+	// accumulate, so they must not be able to exhaust the search.
+	maxPublishedReleasesScanned = 100
+)
+
+var cveReleaseTagRegex = regexp.MustCompile(`cve-\d+`)
+
+// GetGitHubCVEAssetPath returns the download URL prefix of the latest published
+// CVE release.
+func GetGitHubCVEAssetPath(ctx context.Context) (string, error) {
 	vulnOwner := os.Getenv("TEST_VULN_GITHUB_OWNER")
 	if vulnOwner == "" {
 		vulnOwner = owner
 	}
 
-	ghClient := github.NewClient(fleethttp.NewGithubClient())
-
-	releases, _, err := ghClient.Repositories.ListReleases(
-		context.Background(),
-		vulnOwner,
-		vulnRepo,
-		&github.ListOptions{Page: 0, PerPage: 10},
-	)
+	ghClient, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		return "", err
+	}
+	found, err := findLatestCVEReleaseTag(ctx, ghClient, vulnOwner)
 	if err != nil {
 		return "", err
 	}
 
-	nvdregex := regexp.MustCompile(`cve-\d+`)
-	var found string
-
-	for _, release := range releases {
-		// Skip draft releases
-		if release.GetDraft() {
-			continue
-		}
-
-		if nvdregex.MatchString(release.GetTagName()) {
-			found = release.GetTagName()
-			break
-		}
-	}
-
-	if found == "" {
-		return "", errors.New("no CVE feed found")
-	}
-
 	return fmt.Sprintf("https://github.com/%s/%s/releases/download/%s/", vulnOwner, vulnRepo, found), nil
+}
+
+// findLatestCVEReleaseTag returns the tag of the newest non-draft CVE release.
+func findLatestCVEReleaseTag(ctx context.Context, ghClient *github.Client, vulnOwner string) (string, error) {
+	opts := &github.ListOptions{PerPage: cveReleasesPerPage}
+	var scanned int
+	for {
+		releases, resp, err := ghClient.Repositories.ListReleases(ctx, vulnOwner, vulnRepo, opts)
+		if err != nil {
+			return "", err
+		}
+		for _, release := range releases {
+			if release.GetDraft() {
+				continue
+			}
+			if cveReleaseTagRegex.MatchString(release.GetTagName()) {
+				return release.GetTagName(), nil
+			}
+			if scanned++; scanned >= maxPublishedReleasesScanned {
+				return "", errors.New("no CVE feed found")
+			}
+		}
+		if resp.NextPage == 0 {
+			return "", errors.New("no CVE feed found")
+		}
+		opts.Page = resp.NextPage
+	}
 }
 
 func downloadNVDCVELegacy(vulnPath string, cveFeedPrefixURL string) error {
@@ -742,6 +761,17 @@ func expandCPEAliases(cpeItem *wfn.Attributes) []*wfn.Attributes {
 		}
 	}
 
+	// NVD pins Claude Code CVEs to target_sw=node.js (the npm package), but the same releases
+	// also ship as native builds, e.g. the Homebrew cask. WFN attributes keep the "." escaped.
+	const nodeJSTargetSW = `node\.js`
+	for _, cpeItem := range cpeItems {
+		if cpeItem.Vendor == "anthropic" && cpeItem.Product == "claude_code" && cpeItem.TargetSW != nodeJSTargetSW {
+			newItem := *cpeItem
+			newItem.TargetSW = nodeJSTargetSW
+			cpeItems = append(cpeItems, &newItem)
+		}
+	}
+
 	// Python pre-release versions can have the pre-release part in the version field or in the
 	// update field (the technically correct place). We generate the "correct" CPEs (with the
 	// pre-release part in the update field), so we have to create an alias here with the
@@ -810,11 +840,6 @@ func getMatchingVersionEndExcluding(ctx context.Context, cve string, hostSoftwar
 		return "", nil
 	}
 
-	cpeMatch := findCPEMatch(nodes)
-	if len(cpeMatch) == 0 {
-		return "", nil
-	}
-
 	// Check if the host software version matches any of the CPEMatch rules.
 	// CPEMatch rules can include version strings for the following:
 	// - versionStartIncluding
@@ -826,8 +851,12 @@ func getMatchingVersionEndExcluding(ctx context.Context, cve string, hostSoftwar
 	// comparison works correctly. See https://github.com/fleetdm/fleet/issues/25991.
 	hostSoftwareVersion := wfn.StripSlashes(hostSoftwareMeta.Version)
 
-	for _, rule := range cpeMatch {
-		if rule.VersionEndExcluding == "" {
+	// CVE matching accepts ranges of any edition for a host CPE without an edition. Fall back to
+	// one of those only when no range for the host's own edition gives a fixed version for it:
+	// Citrix Workspace lists its LTSR channel before the current release channel.
+	var otherEditionVersionEnd string
+	for _, rule := range allCPEMatches(nodes) {
+		if !rule.Vulnerable || rule.VersionEndExcluding == "" {
 			continue
 		}
 
@@ -837,12 +866,14 @@ func getMatchingVersionEndExcluding(ctx context.Context, cve string, hostSoftwar
 			return "", ctxerr.Wrap(ctx, err, "parsing cpe23Uri")
 		}
 
-		// ensure the product and vendor match
-		if attr.Product != hostSoftwareMeta.Product || attr.Vendor != hostSoftwareMeta.Vendor {
+		// Same check as CVE matching: NVD often lists a range per platform (target_sw) for one product.
+		if attr.Product != hostSoftwareMeta.Product || attr.Vendor != hostSoftwareMeta.Vendor ||
+			!attr.MatchWithoutVersion(hostSoftwareMeta) {
 			continue
 		}
-		if attr.SWEdition != wfn.Any && attr.SWEdition != hostSoftwareMeta.SWEdition &&
-			!(hostSoftwareMeta.SWEdition == wfn.Any && attr.SWEdition == wfn.NA) {
+		sameEdition := attr.SWEdition == wfn.Any || attr.SWEdition == hostSoftwareMeta.SWEdition ||
+			(hostSoftwareMeta.SWEdition == wfn.Any && attr.SWEdition == wfn.NA)
+		if !sameEdition && (hostSoftwareMeta.SWEdition != wfn.Any || otherEditionVersionEnd != "") {
 			continue
 		}
 
@@ -852,29 +883,27 @@ func getMatchingVersionEndExcluding(ctx context.Context, cve string, hostSoftwar
 			return "", ctxerr.Wrap(ctx, err, "checking version")
 		}
 
-		if versionEnd != "" {
+		if versionEnd == "" {
+			continue
+		}
+		if sameEdition {
 			return versionEnd, nil
 		}
+		otherEditionVersionEnd = versionEnd
 	}
 
-	return "", nil
+	return otherEditionVersionEnd, nil
 }
 
-// CPEMatch can be nested in Children nodes. Recursively search the nodes for a CPEMatch
-func findCPEMatch(nodes []*schema.NVDCVEFeedJSON10DefNode) []*schema.NVDCVEFeedJSON10DefCPEMatch {
+// allCPEMatches returns the CPE matches of every node, depth first in feed order. NVD often puts
+// each version branch in its own node.
+func allCPEMatches(nodes []*schema.NVDCVEFeedJSON10DefNode) []*schema.NVDCVEFeedJSON10DefCPEMatch {
+	var matches []*schema.NVDCVEFeedJSON10DefCPEMatch
 	for _, node := range nodes {
-		if len(node.CPEMatch) > 0 {
-			return node.CPEMatch
-		}
-
-		if len(node.Children) > 0 {
-			match := findCPEMatch(node.Children)
-			if match != nil {
-				return match
-			}
-		}
+		matches = append(matches, node.CPEMatch...)
+		matches = append(matches, allCPEMatches(node.Children)...)
 	}
-	return nil
+	return matches
 }
 
 // checkVersion checks if the host software version matches the CPEMatch rule
@@ -896,9 +925,11 @@ func checkVersion(rule *schema.NVDCVEFeedJSON10DefCPEMatch, softwareVersionStr s
 			return rule.VersionEndExcluding, nil
 		}
 	}
-	// "softwareVersionStr > startExcluding && softwareVersionStr < endExcluding"
-	if feednvd.SmartVerCmp(softwareVersionStr, rule.VersionStartExcluding) == 1 && feednvd.SmartVerCmp(softwareVersionStr, rule.VersionEndExcluding) == -1 {
-		return rule.VersionEndExcluding, nil
+	if rule.VersionStartExcluding != "" {
+		// "softwareVersionStr > startExcluding && softwareVersionStr < endExcluding"
+		if feednvd.SmartVerCmp(softwareVersionStr, rule.VersionStartExcluding) == 1 && feednvd.SmartVerCmp(softwareVersionStr, rule.VersionEndExcluding) == -1 {
+			return rule.VersionEndExcluding, nil
+		}
 	}
 
 	return "", nil

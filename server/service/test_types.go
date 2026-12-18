@@ -7,16 +7,19 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/WatchBeam/clock"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	android_mock "github.com/fleetdm/fleet/v4/server/mdm/android/mock"
 	nanodep_storage "github.com/fleetdm/fleet/v4/server/mdm/nanodep/storage"
 	nanomdm_push "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	scep_depot "github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
 	fleet_mock "github.com/fleetdm/fleet/v4/server/mock"
+	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 
@@ -80,30 +83,51 @@ type TestServerOpts struct {
 	HTTPServerConfig                *http.Server
 	StartCronSchedules              []TestNewScheduleFunc
 	UseMailService                  bool
+	MailService                     fleet.MailService
 	APNSTopic                       string
-	ProfileMatcher                  fleet.ProfileMatcher
 	EnableCachedDS                  bool
 	NoCacheDatastore                bool
 	SoftwareInstallStore            fleet.SoftwareInstallerStore
 	BootstrapPackageStore           fleet.MDMBootstrapPackageStore
 	SoftwareTitleIconStore          fleet.SoftwareTitleIconStore
+	StagedUploadStore               fleet.StagedUploadStore
 	KeyValueStore                   fleet.KeyValueStore
 	EnableSCEPProxy                 bool
 	WithDEPWebview                  bool
 	FeatureRoutes                   []endpointer.HandlerRoutesFunc
 	SCEPConfigService               fleet.SCEPConfigService
 	DigiCertService                 fleet.DigiCertService
+	GoogleCASService                fleet.GoogleCASService
 	EnableSCIM                      bool
 	ConditionalAccessMicrosoftProxy ConditionalAccessMicrosoftProxy
-	HostIdentity                    *HostIdentity
-	AndroidMockClient               *android_mock.Client
-	AndroidModule                   android.Service
-	ConditionalAccess               *ConditionalAccess
-	DBConns                         *common_mysql.DBConnections
+	// ConditionalAccessGoogleClient replaces fleetdm.com and Google.
+	ConditionalAccessGoogleClient *GoogleConditionalAccessClient
+	HostIdentity                  *HostIdentity
+	AndroidMockClient             *android_mock.Client
+	AndroidModule                 android.Service
+	ConditionalAccess             *ConditionalAccess
+	// AIProviderClient replaces the customer's AI provider.
+	AIProviderClient func(llm.Provider, string) (llm.Client, error)
+	// AIProfileGenerator generates with the customer's AI provider.
+	AIProfileGenerator fleet.NewAIProfileGeneratorFunc
+	DBConns            *common_mysql.DBConnections
 
 	// ActivityMock is populated automatically when a test service is built.
 	// After setup, tests can use it to intercept or assert on activity creation.
 	ActivityMock *fleet_mock.MockActivityService
+
+	// NotificationsSvc is populated automatically when DBConns is set and a
+	// real notifications bounded context is built. Tests can use it to
+	// dispatch notifications directly instead of going through the cron.
+	NotificationsSvc notifications_api.Service
+
+	// PatchNotificationKind is populated alongside NotificationsSvc, so tests can
+	// run RemindAndInstallDuePatches directly instead of going through the cron.
+	PatchNotificationKind PatchNotificationKind
+
+	// NotificationsMock is populated automatically when a test service is built,
+	// and is what the service uses unless DBConns replaced it with NotificationsSvc.
+	NotificationsMock *fleet_mock.MockNotificationsService
 
 	// MicrosoftGraphClientFactory overrides the Graph client used to verify a credential on config write.
 	MicrosoftGraphClientFactory msgraph.ClientFactory
@@ -264,4 +288,56 @@ func (m *memSoftwareInstallAttemptCounter) ResetInstallerAttempts(ctx context.Co
 		}
 	}
 	return nil
+}
+
+// immediatePolicyMembershipCleanup stands in for the policy_membership_cleanup schedule in tests: a trigger runs the
+// cleanup before returning, so a test sees the results of a policy change right after it.
+type immediatePolicyMembershipCleanup struct {
+	ds fleet.Datastore
+}
+
+// RegisterImmediatePolicyMembershipCleanup makes triggers of the policy_membership_cleanup schedule run the cleanup
+// immediately. A mocked datastore is skipped, since it only implements what a test sets, including one wrapped in the
+// cached datastore, as fleetctl tests do.
+func RegisterImmediatePolicyMembershipCleanup(schedules *fleet.CronSchedules, ds fleet.Datastore) {
+	switch unwrapDatastore(ds).(type) {
+	case *fleet_mock.Store, *fleet_mock.DataStore:
+		return
+	}
+	schedules.Schedules[string(fleet.CronPolicyMembershipCleanup)] = immediatePolicyMembershipCleanup{ds: ds}
+}
+
+// unwrapDatastore returns the datastore that ds wraps through an embedded fleet.Datastore, as the cached datastore does.
+func unwrapDatastore(ds fleet.Datastore) fleet.Datastore {
+	for {
+		v := reflect.ValueOf(ds)
+		if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
+			return ds
+		}
+		field, ok := v.Elem().Type().FieldByName("Datastore")
+		if !ok || !field.Anonymous {
+			return ds
+		}
+		inner, ok := reflect.TypeAssert[fleet.Datastore](v.Elem().FieldByIndex(field.Index))
+		if !ok || inner == nil {
+			return ds
+		}
+		ds = inner
+	}
+}
+
+func (c immediatePolicyMembershipCleanup) Trigger(ctx context.Context) (*fleet.CronStats, bool, error) {
+	return nil, true, c.ds.CleanupPendingPolicyMembership(ctx)
+}
+
+func (c immediatePolicyMembershipCleanup) Name() string {
+	return string(fleet.CronPolicyMembershipCleanup)
+}
+
+func (c immediatePolicyMembershipCleanup) Start() {}
+
+// SetAIProviderClientForTests replaces how a service made by NewService creates the client for the customer's AI
+// provider.
+func SetAIProviderClientForTests(svc fleet.Service, newClient func(llm.Provider, string) (llm.Client, error)) {
+	svc.(validationMiddleware).Service.(*Service).newAIProviderClient = newClient
 }

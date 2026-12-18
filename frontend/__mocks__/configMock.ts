@@ -3,20 +3,20 @@ import { IConfig, ILicense, IMdmConfig } from "interfaces/config";
 const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
   apple_server_url: "",
   enable_disk_encryption: false,
-  enable_recovery_lock_password: false,
+  macos_recovery_lock_password_enabled: false,
   windows_require_bitlocker_pin: false,
   enable_turn_on_windows_mdm_manually: false,
-  windows_enabled_and_configured: true,
+  windows_mdm_enabled: true,
   windows_entra_tenant_ids: [],
   windows_entra_client_ids: [],
   microsoft_graph_credential_invalid: false,
-  apple_bm_default_team: "Apples",
-  apple_bm_enabled_and_configured: true,
-  apple_bm_terms_expired: false,
+  apple_business_enabled_and_configured: true,
+  apple_business_terms_expired: false,
   enabled_and_configured: true,
   android_enabled_and_configured: false,
   apple_require_hardware_attestation: false,
   only_allow_apple_business_enrollment: false,
+  only_allow_android_zero_touch_enrollment: false,
   macos_updates: {
     minimum_version: "",
     deadline: "",
@@ -28,6 +28,11 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
     deadline_days: null,
   },
   ipados_updates: {
+    minimum_version: "",
+    deadline: "",
+    deadline_days: null,
+  },
+  tvos_updates: {
     minimum_version: "",
     deadline: "",
     deadline_days: null,
@@ -46,12 +51,14 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
   },
   setup_experience: {
     macos_bootstrap_package: "",
+    macos_enable_bootstrap_package_during_manual_enrollment: false,
+    macos_enable_bootstrap_package_during_migration: false,
     macos_manual_agent_install: false,
     enable_end_user_authentication: false,
     apple_setup_assistant: null,
     apple_enable_release_device_manually: false,
-    require_all_software_macos: false,
-    require_all_software_windows: false,
+    macos_require_all_software: false,
+    windows_require_all_software: false,
     lock_end_user_info: false,
   },
   macos_migration: {
@@ -63,7 +70,7 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
     deadline_days: null,
     grace_period_days: null,
   },
-  windows_migration_enabled: false,
+  windows_mdm_migration_enabled: false,
   end_user_authentication: {
     entity_id: "",
     issuer_uri: "",
@@ -71,6 +78,7 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
     metadata_url: "",
     idp_name: "",
   },
+  enable_profile_validation: true,
 };
 
 export const createMockMdmConfig = (
@@ -91,18 +99,25 @@ export const DEFAULT_LICENSE_MOCK: ILicense = {
 const DEFAULT_CONFIG_MOCK: IConfig = {
   org_info: {
     org_name: "fleet",
-    org_logo_url: "",
-    org_logo_url_light_background: "",
+    org_logo_url_dark_mode: "",
+    org_logo_url_light_mode: "",
     contact_url: "https://fleetdm.com/company/contact",
   },
   server_settings: {
     server_url: "https://localhost:8080",
-    live_query_disabled: false,
+    live_reporting_disabled: false,
     enable_analytics: true,
     deferred_save_host: false,
-    query_reports_disabled: false,
-    scripts_disabled: false,
+    discard_reports_data: false,
     ai_features_disabled: false,
+    mcp_disabled: false,
+    ai_sessions_disabled: false,
+  },
+  ai_provider: {
+    provider: "",
+    api_key: "",
+    low_model: "",
+    high_model: "",
   },
   smtp_settings: {
     enable_smtp: false,
@@ -160,7 +175,6 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     failing_policies_webhook: {
       enable_failing_policies_webhook: true,
       destination_url: "https://server.com",
-      policy_ids: [1, 2, 3],
       host_batch_size: 1000,
     },
     vulnerabilities_webhook: {
@@ -249,6 +263,7 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     },
   },
   max_software_package_size: 10 * 1024 * 1024 * 1024,
+  staged_upload_available: false,
 };
 
 export const createMockConfig = (overrides?: Partial<IConfig>): IConfig => {

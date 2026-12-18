@@ -26,7 +26,7 @@ func getQueryEndpoint(ctx context.Context, request interface{}, svc fleet.Servic
 	if err != nil {
 		return fleet.GetQueryResponse{Err: err}, nil
 	}
-	return fleet.GetQueryResponse{Query: query, Report: query}, nil
+	return fleet.GetQueryResponse{Report: query}, nil
 }
 
 func (svc *Service) GetQuery(ctx context.Context, id uint) (*fleet.Query, error) {
@@ -39,27 +39,7 @@ func (svc *Service) GetQuery(ctx context.Context, id uint) (*fleet.Query, error)
 	if err := svc.authz.Authorize(ctx, query, fleet.ActionRead); err != nil {
 		return nil, err
 	}
-	svc.filterQueryPacksForUser(ctx, query)
 	return query, nil
-}
-
-// filterQueryPacksForUser removes from the given queries the packs that the
-// requesting user is not authorized to read. Packs are associated to queries
-// by name (see loadPacksForQueries), so a query's Packs field may include
-// packs of same-named queries scoped to teams the user has no access to.
-func (svc *Service) filterQueryPacksForUser(ctx context.Context, queries ...*fleet.Query) {
-	for _, query := range queries {
-		if len(query.Packs) == 0 {
-			continue
-		}
-		authorizedPacks := make([]fleet.Pack, 0, len(query.Packs))
-		for _, pack := range query.Packs {
-			if err := svc.authz.Authorize(ctx, &pack, fleet.ActionRead); err == nil {
-				authorizedPacks = append(authorizedPacks, pack)
-			}
-		}
-		query.Packs = authorizedPacks
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -137,8 +117,6 @@ func (svc *Service) ListQueries(ctx context.Context, opt fleet.ListOptions, team
 		return nil, 0, 0, nil, err
 	}
 
-	svc.filterQueryPacksForUser(ctx, queries...)
-
 	return queries, count, inheritedCount, meta, nil
 }
 
@@ -148,7 +126,7 @@ func (svc *Service) ListQueries(ctx context.Context, opt fleet.ListOptions, team
 
 func getQueryReportEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*fleet.GetQueryReportRequest)
-	queryReportResults, reportClipped, err := svc.GetQueryReportResults(ctx, req.ID, req.TeamID)
+	queryReportResults, count, meta, reportClipped, err := svc.GetQueryReportResults(ctx, req.ID, req.TeamID, req.ListOptions)
 	if err != nil {
 		return fleet.GetQueryReportResponse{Err: err}, nil
 	}
@@ -161,50 +139,81 @@ func getQueryReportEndpoint(ctx context.Context, request interface{}, svc fleet.
 		QueryID:       req.ID,
 		Results:       results,
 		ReportClipped: reportClipped,
+		Count:         count,
+		Meta:          meta,
 	}, nil
 }
 
-func (svc *Service) GetQueryReportResults(ctx context.Context, id uint, teamID *uint) ([]fleet.HostQueryResultRow, bool, error) {
+func (svc *Service) GetQueryReportResults(ctx context.Context, id uint, teamID *uint, opts fleet.ListOptions) ([]fleet.HostQueryResultRow, int, *fleet.PaginationMetadata, bool, error) {
 	// Load query first to get its teamID.
 	query, err := svc.ds.Query(ctx, id)
 	if err != nil {
 		setAuthCheckedOnPreAuthErr(ctx)
-		return nil, false, ctxerr.Wrap(ctx, err, "get query from datastore")
+		return nil, 0, nil, false, ctxerr.Wrap(ctx, err, "get query from datastore")
 	}
 	if err := svc.authz.Authorize(ctx, query, fleet.ActionRead); err != nil {
-		return nil, false, err
+		return nil, 0, nil, false, err
 	}
 
 	if query.DiscardData {
-		return nil, false, nil
+		return nil, 0, nil, false, nil
 	}
 
 	vc, ok := viewer.FromContext(ctx)
 	if !ok {
-		return nil, false, fleet.ErrNoContext
+		return nil, 0, nil, false, fleet.ErrNoContext
 	}
 	filter := fleet.TeamFilter{User: vc.User, IncludeObserver: true, TeamID: teamID}
 
-	queryReportResultRows, err := svc.ds.QueryResultRows(ctx, id, filter)
+	// Only paginate when the caller asks for a page size; otherwise return every row,
+	// which is what existing API consumers expect.
+	opts.IncludeMetadata = opts.PerPage > 0
+	if opts.OrderKey == "" {
+		opts.OrderKey = "last_fetched"
+		opts.OrderDirection = fleet.OrderDescending
+	}
+
+	queryReportResultRows, count, meta, err := svc.ds.QueryResultRows(ctx, id, filter, opts)
 	if err != nil {
-		return nil, false, ctxerr.Wrap(ctx, err, "get query report results")
+		return nil, 0, nil, false, ctxerr.Wrap(ctx, err, "get query report results")
 	}
 	queryReportResults, err := fleet.MapQueryReportResultsToRows(queryReportResultRows)
 	if err != nil {
-		return nil, false, ctxerr.Wrap(ctx, err, "map db rows to results")
+		return nil, 0, nil, false, ctxerr.Wrap(ctx, err, "map db rows to results")
 	}
-	appConfig, err := svc.ds.AppConfig(ctx)
+	reportClipped, err := svc.QueryReportIsClipped(ctx, id)
 	if err != nil {
-		return nil, false, ctxerr.Wrap(ctx, err, "get app config")
+		return nil, 0, nil, false, ctxerr.Wrap(ctx, err, "check query report is clipped")
 	}
-	reportClipped, err := svc.QueryReportIsClipped(ctx, id, appConfig.ServerSettings.GetQueryReportCap())
-	if err != nil {
-		return nil, false, ctxerr.Wrap(ctx, err, "check query report is clipped")
-	}
-	return queryReportResults, reportClipped, nil
+	return queryReportResults, count, meta, reportClipped, nil
 }
 
-func (svc *Service) QueryReportIsClipped(ctx context.Context, queryID uint, maxQueryReportRows int) (bool, error) {
+// queryReportCap returns the effective report cap, raised to the total host count cached in
+// Redis by the query results cleanup cron. On a cache miss the count is read from the database
+// and seeded into Redis. Falls back to the configured cap if the count is unavailable.
+func (svc *Service) queryReportCap(ctx context.Context, serverSettings fleet.ServerSettings) int {
+	if svc.liveQueryStore == nil {
+		return serverSettings.GetEffectiveQueryReportCap(0)
+	}
+	hostCount, ok, err := svc.liveQueryStore.GetQueryReportsHostCount()
+	if err != nil {
+		svc.logger.DebugContext(ctx, "get query reports host count", "err", err)
+		return serverSettings.GetEffectiveQueryReportCap(0)
+	}
+	if !ok {
+		hostCount, err = svc.ds.CountAllHosts(ctx)
+		if err != nil {
+			svc.logger.DebugContext(ctx, "count hosts for query report cap", "err", err)
+			return serverSettings.GetEffectiveQueryReportCap(0)
+		}
+		if err := svc.liveQueryStore.SetQueryReportsHostCountIfAbsent(hostCount); err != nil {
+			svc.logger.DebugContext(ctx, "seed query reports host count in redis", "err", err)
+		}
+	}
+	return serverSettings.GetEffectiveQueryReportCap(hostCount)
+}
+
+func (svc *Service) QueryReportIsClipped(ctx context.Context, queryID uint) (bool, error) {
 	query, err := svc.ds.Query(ctx, queryID)
 	if err != nil {
 		setAuthCheckedOnPreAuthErr(ctx)
@@ -214,11 +223,46 @@ func (svc *Service) QueryReportIsClipped(ctx context.Context, queryID uint, maxQ
 		return false, err
 	}
 
-	count, err := svc.ds.ResultCountForQuery(ctx, queryID)
+	clipped, err := svc.queryReportsClipped(ctx, []uint{queryID})
 	if err != nil {
 		return false, err
 	}
-	return count >= maxQueryReportRows, nil
+	return clipped[queryID], nil
+}
+
+// queryReportsClipped returns the reports flagged as clipped in Redis because a host's results
+// were rejected by the cap (see saveResultLogsToQueryReports). A report whose stored rows merely
+// reach the cap is not clipped: nothing has been dropped yet.
+func (svc *Service) queryReportsClipped(ctx context.Context, queryIDs []uint) (map[uint]bool, error) {
+	if svc.liveQueryStore == nil {
+		return nil, nil
+	}
+	clipped, err := svc.liveQueryStore.QueryReportsClipped(queryIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get query reports clipped from redis")
+	}
+	return clipped, nil
+}
+
+// clearQueryReportState resets the Redis state of a report whose results were discarded or
+// deleted. Errors are logged, not returned: the count is re-synced by the query_results_cleanup
+// job and the clipped marker expires on its own.
+func (svc *Service) clearQueryReportState(ctx context.Context, queryID uint, deleted bool) {
+	if svc.liveQueryStore == nil {
+		return
+	}
+	var err error
+	if deleted {
+		err = svc.liveQueryStore.DeleteQueryResultsCount(queryID)
+	} else {
+		err = svc.liveQueryStore.SetQueryResultsCount(queryID, 0)
+	}
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "failed to reset query results count", "err", err, "query_id", queryID)
+	}
+	if err := svc.liveQueryStore.ClearQueryReportsClipped([]uint{queryID}); err != nil {
+		svc.logger.ErrorContext(ctx, "failed to clear query report clipped", "err", err, "query_id", queryID)
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -231,7 +275,7 @@ func createQueryEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	if err != nil {
 		return fleet.CreateQueryResponse{Err: err}, nil
 	}
-	return fleet.CreateQueryResponse{Query: query, Report: query}, nil
+	return fleet.CreateQueryResponse{Report: query}, nil
 }
 
 func (svc *Service) NewQuery(ctx context.Context, p fleet.QueryPayload) (*fleet.Query, error) {
@@ -272,8 +316,13 @@ func (svc *Service) NewQuery(ctx context.Context, p fleet.QueryPayload) (*fleet.
 		query.AuthorEmail = vc.Email()
 	}
 
-	if err := verifyLabelsToAssociate(ctx, svc.ds, p.TeamID, slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll), vc.User); err != nil {
+	labelNames := slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll)
+	labels, err := loadLabelsToAssociate(ctx, svc.ds, p.TeamID, labelNames, vc.User)
+	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "verify labels to associate")
+	}
+	if err := verifyNoBuiltInLabels(ctx, labelNames, labels); err != nil {
+		return nil, err
 	}
 
 	if p.Name != nil {
@@ -315,7 +364,7 @@ func (svc *Service) NewQuery(ctx context.Context, p fleet.QueryPayload) (*fleet.
 
 	logging.WithExtras(ctx, "name", query.Name, "sql", query.Query)
 
-	query, err := svc.ds.NewQuery(ctx, query)
+	query, err = svc.ds.NewQuery(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +411,7 @@ func modifyQueryEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 	if err != nil {
 		return fleet.ModifyQueryResponse{Err: err}, nil
 	}
-	return fleet.ModifyQueryResponse{Query: query, Report: query}, nil
+	return fleet.ModifyQueryResponse{Report: query}, nil
 }
 
 func (svc *Service) ModifyQuery(ctx context.Context, id uint, p fleet.QueryPayload) (*fleet.Query, error) {
@@ -372,12 +421,6 @@ func (svc *Service) ModifyQuery(ctx context.Context, id uint, p fleet.QueryPaylo
 		setAuthCheckedOnPreAuthErr(ctx)
 		return nil, err
 	}
-	return svc.modifyLoadedQuery(ctx, query, p)
-}
-
-// modifyLoadedQuery is ModifyQuery for callers that already hold the query,
-// so the schedule endpoints don't load it a second time to scope-check it.
-func (svc *Service) modifyLoadedQuery(ctx context.Context, query *fleet.Query, p fleet.QueryPayload) (*fleet.Query, error) {
 	notFoundErr := ctxerr.Wrap(ctx, common_mysql.NotFound("Report").WithID(query.ID), "get query to modify")
 	if err := svc.authz.AuthorizeOrNotFound(ctx, query, fleet.ActionWrite, notFoundErr); err != nil {
 		return nil, err
@@ -399,8 +442,13 @@ func (svc *Service) modifyLoadedQuery(ctx context.Context, query *fleet.Query, p
 	}
 
 	// We use query.TeamID because we do not allow changing the team.
-	if err := verifyLabelsToAssociate(ctx, svc.ds, query.TeamID, slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll), authz.UserFromContext(ctx)); err != nil {
+	labelNames := slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll)
+	labels, err := loadLabelsToAssociate(ctx, svc.ds, query.TeamID, labelNames, authz.UserFromContext(ctx))
+	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "verify labels to associate")
+	}
+	if err := verifyNoBuiltInLabels(ctx, labelNames, labels); err != nil {
+		return nil, err
 	}
 
 	shouldDiscardQueryResults, shouldDeleteStats := false, false
@@ -466,14 +514,8 @@ func (svc *Service) modifyLoadedQuery(ctx context.Context, query *fleet.Query, p
 		return nil, err
 	}
 
-	// If the query was modified in a way that requires discarding results,
-	// reset the Redis count as well.
-	if shouldDiscardQueryResults && svc.liveQueryStore != nil {
-		if err := svc.liveQueryStore.SetQueryResultsCount(query.ID, 0); err != nil {
-			// Log the error but don't fail the request; this will get cleaned up
-			// in the "query_results_cleanup" job.
-			svc.logger.ErrorContext(ctx, "failed to set query results count", "err", err, "query_id", query.ID)
-		}
+	if shouldDiscardQueryResults {
+		svc.clearQueryReportState(ctx, query.ID, false)
 	}
 
 	var teamID int64
@@ -505,7 +547,6 @@ func (svc *Service) modifyLoadedQuery(ctx context.Context, query *fleet.Query, p
 		return nil, ctxerr.Wrap(ctx, err, "create activity for query modification")
 	}
 
-	svc.filterQueryPacksForUser(ctx, query)
 	return query, nil
 }
 
@@ -518,78 +559,6 @@ func comparePlatforms(platform1, platform2 string) bool {
 	p2s := strings.Split(platform2, ",")
 	slices.Sort(p2s)
 	return slices.Compare(p1s, p2s) == 0
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// Delete Query
-////////////////////////////////////////////////////////////////////////////////
-
-func deleteQueryEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
-	req := request.(*fleet.DeleteQueryRequest)
-	var teamID *uint
-	if req.TeamID != 0 {
-		teamID = &req.TeamID
-	}
-	err := svc.DeleteQuery(ctx, teamID, req.Name)
-	if err != nil {
-		return fleet.DeleteQueryResponse{Err: err}, nil
-	}
-	return fleet.DeleteQueryResponse{}, nil
-}
-
-func (svc *Service) DeleteQuery(ctx context.Context, teamID *uint, name string) error {
-	// Load query first to determine if the user can delete it.
-	query, err := svc.ds.QueryByName(ctx, teamID, name)
-	if err != nil {
-		setAuthCheckedOnPreAuthErr(ctx)
-		return err
-	}
-	notFoundErr := ctxerr.Wrap(ctx, common_mysql.NotFound("Report").WithName(name), "get query to delete")
-	if err := svc.authz.AuthorizeOrNotFound(ctx, query, fleet.ActionWrite, notFoundErr); err != nil {
-		return err
-	}
-
-	if err := svc.ds.DeleteQuery(ctx, teamID, name); err != nil {
-		return err
-	}
-
-	// Delete the Redis counter for query results
-	if svc.liveQueryStore != nil {
-		if err := svc.liveQueryStore.DeleteQueryResultsCount(query.ID); err != nil {
-			// Log the error but don't fail the request; this will get cleaned up
-			// in the "query_results_cleanup" job.
-			svc.logger.ErrorContext(ctx, "failed to delete query results count", "err", err, "query_id", query.ID)
-		}
-	}
-
-	var logTeamID int64
-	var teamName *string
-	if query.TeamID != nil {
-		logTeamID = int64(*query.TeamID) //nolint:gosec // dismiss G115
-		if svc.EnterpriseOverrides != nil && svc.EnterpriseOverrides.TeamByIDOrName != nil {
-			team, err := svc.EnterpriseOverrides.TeamByIDOrName(ctx, query.TeamID, nil)
-			if err != nil {
-				return err
-			}
-			teamName = &team.Name
-		}
-	} else {
-		logTeamID = -1
-		teamName = nil
-	}
-
-	if err := svc.NewActivity(
-		ctx,
-		authz.UserFromContext(ctx),
-		fleet.ActivityTypeDeletedSavedQuery{
-			Name:     name,
-			TeamID:   logTeamID,
-			TeamName: teamName,
-		},
-	); err != nil {
-		return ctxerr.Wrap(ctx, err, "create activity for query deletion")
-	}
-	return nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -613,12 +582,6 @@ func (svc *Service) DeleteQueryByID(ctx context.Context, id uint) error {
 		setAuthCheckedOnPreAuthErr(ctx)
 		return ctxerr.Wrap(ctx, err, "lookup query by ID")
 	}
-	return svc.deleteLoadedQuery(ctx, query)
-}
-
-// deleteLoadedQuery is DeleteQueryByID for callers that already hold the
-// query, so the schedule endpoints don't load it a second time.
-func (svc *Service) deleteLoadedQuery(ctx context.Context, query *fleet.Query) error {
 	notFoundErr := ctxerr.Wrap(ctx, common_mysql.NotFound("Report").WithID(query.ID), "lookup query by ID")
 	if err := svc.authz.AuthorizeOrNotFound(ctx, query, fleet.ActionWrite, notFoundErr); err != nil {
 		return err
@@ -628,14 +591,7 @@ func (svc *Service) deleteLoadedQuery(ctx context.Context, query *fleet.Query) e
 		return ctxerr.Wrap(ctx, err, "delete query")
 	}
 
-	// Delete the Redis counter for query results
-	if svc.liveQueryStore != nil {
-		if err := svc.liveQueryStore.DeleteQueryResultsCount(query.ID); err != nil {
-			// Log the error but don't fail the request; this will get cleaned up
-			// in the "query_results_cleanup" job.
-			svc.logger.ErrorContext(ctx, "failed to delete query results count", "err", err, "query_id", query.ID)
-		}
-	}
+	svc.clearQueryReportState(ctx, query.ID, true)
 
 	var logTeamID int64
 	var teamName *string
@@ -713,15 +669,8 @@ func (svc *Service) DeleteQueries(ctx context.Context, ids []uint) (uint, error)
 		return n, err
 	}
 
-	// Delete the Redis counters for query results
-	if svc.liveQueryStore != nil {
-		for _, id := range ids {
-			if err = svc.liveQueryStore.DeleteQueryResultsCount(id); err != nil {
-				// Log the error but don't fail the request; this will get cleaned up
-				// in the "query_results_cleanup" job.
-				svc.logger.ErrorContext(ctx, "failed to delete query results count", "err", err, "query_id", id)
-			}
-		}
+	for _, id := range ids {
+		svc.clearQueryReportState(ctx, id, true)
 	}
 
 	if err := svc.NewActivity(
@@ -750,6 +699,27 @@ func applyQuerySpecsEndpoint(ctx context.Context, request interface{}, svc fleet
 		return fleet.ApplyQuerySpecsResponse{Err: err}, nil
 	}
 	return fleet.ApplyQuerySpecsResponse{}, nil
+}
+
+// validateQueryNamesUnderCollation rejects two queries for the same team whose names the name column's collation treats as equal,
+// which would otherwise be upserted into one row.
+func (svc *Service) validateQueryNamesUnderCollation(ctx context.Context, queries []*fleet.Query) error {
+	namesByTeam := make(map[uint][]string)
+	for _, query := range queries {
+		teamID := ptr.ValOrZero(query.TeamID)
+		namesByTeam[teamID] = append(namesByTeam[teamID], query.Name)
+	}
+	for _, names := range namesByTeam {
+		duplicateIndex, found, err := findDuplicateNameUnderCollation(ctx, svc.ds, names)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "checking for duplicate report names")
+		}
+		if found {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("name",
+				fmt.Sprintf("Couldn't edit reports. More than one report has the same name: %q", names[duplicateIndex])))
+		}
+	}
+	return nil
 }
 
 func (svc *Service) ApplyQuerySpecs(ctx context.Context, specs []*fleet.QuerySpec) error {
@@ -792,6 +762,9 @@ func (svc *Service) ApplyQuerySpecs(ctx context.Context, specs []*fleet.QuerySpe
 			})
 		}
 	}
+	if err := svc.validateQueryNamesUnderCollation(ctx, queries); err != nil {
+		return err
+	}
 	// 3. Apply the queries.
 
 	// first, find out if we should delete query results
@@ -825,15 +798,8 @@ func (svc *Service) ApplyQuerySpecs(ctx context.Context, specs []*fleet.QuerySpe
 		return ctxerr.Wrap(ctx, err, "applying queries")
 	}
 
-	// Reset the Redis counters for queries whose results were discarded
-	if svc.liveQueryStore != nil {
-		for queryID := range queriesToDiscardResults {
-			if err = svc.liveQueryStore.SetQueryResultsCount(queryID, 0); err != nil {
-				// Log the error but don't fail the request; this will get cleaned up
-				// in the "query_results_cleanup" job.
-				svc.logger.ErrorContext(ctx, "failed to set query results count", "err", err, "query_id", queryID)
-			}
-		}
+	for queryID := range queriesToDiscardResults {
+		svc.clearQueryReportState(ctx, queryID, false)
 	}
 
 	if err := svc.NewActivity(
@@ -877,6 +843,9 @@ func (svc *Service) queryFromSpec(ctx context.Context, spec *fleet.QuerySpec) (*
 			if _, ok := labelsMap[name]; !ok {
 				return nil, ctxerr.New(ctx, "label not found")
 			}
+		}
+		if err := verifyNoBuiltInLabels(ctx, allLabelNames, labelsMap); err != nil {
+			return nil, err
 		}
 	}
 	// LabelID is left zero — updateQueryLabelsInTx resolves names to IDs.

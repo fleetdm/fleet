@@ -40,7 +40,7 @@ First, you'll need to set up the Platform Single Sign-on app in your Okta Admin 
 
 **Note:** If you have devices running macOS 14 Sonoma or later, you must configure Device Access SCEP certificates before proceeding with Platform SSO deployment.
 
-Okta supports two SCEP challenge types: **dynamic** and **static**. When using the dynamic option with Fleet as a SCEP proxy, Fleet automatically renews certificates 30 days before expiration (or at half the validity period if ≤30 days) when `$FLEET_VAR_SCEP_RENEWAL_ID` is included in the OU field of your certificate profile. 
+Okta supports two SCEP challenge types: **dynamic** and **static**. When using the dynamic option with Fleet as a SCEP proxy, Fleet automatically renews certificates 30 days before expiration (or at half the validity period if ≤30 days) when `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` is included in the OU field of your certificate profile. 
 
 Static challenges require manual redeployment before expiry. See [Okta's Device Access certificates documentation](https://help.okta.com/oie/en-us/content/topics/oda/oda-as-scep.htm) for a full overview.
 
@@ -62,7 +62,7 @@ The recommended approach is to use Fleet as a SCEP proxy with Okta's dynamic cha
 
 #### Step 2: Add Okta as a CA in Fleet
 
-In Fleet, go to **Settings** → **Integrations** → **Certificate enrollment** and click **Add CA**. Select **Okta CA or Microsoft Device Enrollment service (NDES)** and enter the values from step 7:
+In Fleet, go to **Settings** → **Integrations** → **Certificate authorities** and click **Add CA**. Select **Dynamic SCEP - Okta CA or Microsoft Network Device Enrollment Service (NDES)** and enter the values from step 7:
 
 - **SCEP URL:** The SCEP URL from Okta
 - **Admin URL:** The Challenge URL from Okta
@@ -94,15 +94,13 @@ Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new 
 **Under SCEP:**
 - **URL:** `$FLEET_VAR_NDES_SCEP_PROXY_URL`
 - **Challenge:** `$FLEET_VAR_NDES_SCEP_CHALLENGE`
-- **Subject:** `CN=managementAttestation %HardwareUUID%`
-- **Subject Alt Names:** Add an OU field with value `$FLEET_VAR_SCEP_RENEWAL_ID`
+- **Subject:** `CN=managementAttestation %HardwareUUID% $FLEET_VAR_CERTIFICATE_RENEWAL_ID`
 - **Key Size:** 2048
 - **Key Usage:** Signing
 - **Key is Extractable:** Unchecked
 - **Allow All Apps Access:** Checked
-- **Certificate Expiration Notification:** Set to 30 days before expiration
 
-**Important:** The Subject must include both the CN and an OU field with `$FLEET_VAR_SCEP_RENEWAL_ID`. In raw XML, the Subject array should look like this:
+**Important:** The Subject CN must include `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`. For most certificate authorities, this variable goes in the OU. Okta is different: it keeps only the CN from the certificate request and drops the OU, so the variable must go in the CN. In raw XML, the Subject array should look like this:
 
 ```xml
 <key>Subject</key>
@@ -110,19 +108,15 @@ Open [iMazing Profile Editor](https://imazing.com/profile-editor), create a new 
     <array>
         <array>
             <string>CN</string>
-            <string>managementAttestation %HardwareUUID%</string>
-        </array>
-        <array>
-            <string>OU</string>
-            <string>$FLEET_VAR_SCEP_RENEWAL_ID</string>
+            <string>managementAttestation %HardwareUUID% $FLEET_VAR_CERTIFICATE_RENEWAL_ID</string>
         </array>
     </array>
 </array>
 ```
 
-Fleet replaces `$FLEET_VAR_NDES_SCEP_PROXY_URL`, `$FLEET_VAR_NDES_SCEP_CHALLENGE`, and `$FLEET_VAR_SCEP_RENEWAL_ID` with the appropriate values each time the profile is delivered to a host. Each host receives a unique, short-lived challenge rather than a shared static secret.
+Fleet replaces `$FLEET_VAR_NDES_SCEP_PROXY_URL`, `$FLEET_VAR_NDES_SCEP_CHALLENGE`, and `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` with the appropriate values each time the profile is delivered to a host. Each host receives a unique, short-lived challenge rather than a shared static secret.
 
-> **Important:** Fleet automatically renews this certificate when `$FLEET_VAR_SCEP_RENEWAL_ID` is in the OU field (already included above). Use the osquery policy below to monitor certificate expiry across your fleet.
+> **Important:** Fleet automatically renews this certificate when `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` is in the CN (already included above). Fleet only reads the first 255 characters of the CN, so keep the text before the variable short. Use the osquery policy below to monitor certificate expiry across your fleet.
 
 ```sql
 -- Returns 1 if all Okta certs are valid for >30 days (PASSING)
@@ -176,9 +170,8 @@ On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). 
 - **Key Usage:** Signing
 - **Key is Extractable:** Unchecked
 - **Allow All Apps Access:** Checked
-- **Certificate Expiration Notification:** Set to 14 days before expiration
 
-> **Important:** Static SCEP challenges require manual redeployment — Fleet's automatic renewal via `$FLEET_VAR_SCEP_RENEWAL_ID` only works when Fleet is acting as a SCEP proxy (dynamic option). Use the osquery policy below to identify hosts with certificates expiring within 14 days.
+> **Important:** Static SCEP challenges require manual redeployment — Fleet's automatic renewal via `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` only works when Fleet is acting as a SCEP proxy (dynamic option). Use the osquery policy below to identify hosts with certificates expiring within 14 days.
 
 ```sql
 SELECT 1
@@ -210,7 +203,7 @@ On your Fleet server, select the fleet you want to deploy Platform SSO to. Navig
 
 Select the `OktaVerify-Installer.pkg` file on your computer, then click the **Add software** button.
 
-Choose if you want to manually install the Okta Verify app on your hosts or have Fleet automatically do it. If you select **Automatic**, Fleet will create a policy to detect which hosts do not have the Okta Verify app and install it. If you select **Manual**, you'll need to trigger the install from the Software tab on individual hosts from the host's details page.
+Turn on **Deploy** to have Fleet create a policy that installs Okta Verify on hosts that don't have it. Leave it off to install manually from each host's **Software** tab.
 
 ## Build the Platform SSO Configuration Profiles
 
@@ -428,7 +421,7 @@ For best results, don't use labels to scope Platform SSO profiles to ensure they
 
 ### Step 2: Add Okta Verify as a setup experience app
 
-Download the latest `OktaVerify-Installer.pkg` from your Fleet-maintined apps or Okta Admin Console (**Settings > Downloads**). Don't use the App Store version as it lacks the required MDM integration features.
+Download the latest `OktaVerify-Installer.pkg` from your Fleet-maintained apps or Okta Admin Console (**Settings > Downloads**). Don't use the App Store version as it lacks the required MDM integration features.
 
 If downloading from Okta Admin Console, in Fleet navigate to the target fleet and go to **Controls > Setup experience > Install software**. Upload the Okta Verify installer so that it is installed on the host during setup experience.
 
@@ -500,6 +493,6 @@ For Device Access SCEP certificate configuration details, see [Use Okta as a CA 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="tux234">
 <meta name="authorFullName" value="Mitch Francese">
-<meta name="publishedOn" value="2026-03-08">
+<meta name="publishedOn" value="2026-07-30">
 <meta name="articleTitle" value="Deploying Platform SSO with Okta Device Access">
 <meta name="description" value="Learn how to use Fleet to deploy the Okta Platform SSO Extension">

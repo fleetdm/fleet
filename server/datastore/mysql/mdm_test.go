@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"context"
+	"crypto/md5" //nolint:gosec // content comparison, not security
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"database/sql"
@@ -45,12 +46,14 @@ func TestMDMShared(t *testing.T) {
 		{"TestMDMCommands", testMDMCommands},
 		{"TestListMDMCommandsWithTeamFilter", testListMDMCommandsWithTeamFilter},
 		{"TestListMDMCommandsOrderKeys", testListMDMCommandsOrderKeys},
-		{"TestListMDMAppleCommandsOrderKeys", testListMDMAppleCommandsOrderKeys},
 		{"TestListMDMCommandsRequiresPerPage", testListMDMCommandsRequiresPerPage},
-		{"TestListMDMCommandsPagination", testListMDMCommandsPagination},
 		{"TestBatchSetMDMProfiles", testBatchSetMDMProfiles},
+		{"TestGetMDMProfileChecksums", testGetMDMProfileChecksums},
 		{"TestBatchSetMDMProfilesSoftwareUpdateTracking", testBatchSetMDMProfilesSoftwareUpdateTracking},
 		{"TestListMDMConfigProfiles", testListMDMConfigProfiles},
+		{"TestMDMConfigProfilesDescription", testMDMConfigProfilesDescription},
+		{"TestMDMConfigProfileRenameShowsOnHosts", testMDMConfigProfileRenameShowsOnHosts},
+		{"TestMDMConfigProfileRenameThenDeleteShowsOnHosts", testMDMConfigProfileRenameThenDeleteShowsOnHosts},
 		{"TestGetHostMDMProfilesExpectedForVerification", testGetHostMDMProfilesExpectedForVerification},
 		{"TestBatchSetProfileLabelAssociations", testBatchSetProfileLabelAssociations},
 		{"TestMDMEULA", testMDMEULA},
@@ -63,6 +66,7 @@ func TestMDMShared(t *testing.T) {
 		{"TestAreHostsConnectedToFleetMDM", testAreHostsConnectedToFleetMDM},
 		{"TestBulkSetPendingMDMHostProfilesExcludeAny", testBulkSetPendingMDMHostProfilesExcludeAny},
 		{"TestBatchResendProfileToHosts", testBatchResendProfileToHosts},
+		{"TestProfileResendResetsRetries", testProfileResendResetsRetries},
 		{"TestGetMDMConfigProfileStatus", testGetMDMConfigProfileStatus},
 		{"TestDeleteMDMProfilesCancelsInstalls", testDeleteMDMProfilesCancelsInstalls},
 		{"TestDeleteTeamCancelsWindowsProfileInstalls", testDeleteTeamCancelsWindowsProfileInstalls},
@@ -87,10 +91,13 @@ func TestMDMShared(t *testing.T) {
 func testMDMCommands(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
-	// no commands or devices enrolled => no results
-	cmds, _, _, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{}, &fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}})
-	require.NoError(t, err)
-	require.Empty(t, cmds)
+	// no devices enrolled => the host is not found
+	_, _, _, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{}, &fleet.MDMCommandListOptions{
+		PerPage: 100,
+		Filters: fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+	})
+	require.True(t, fleet.IsNotFound(err), err)
+	var cmds []*fleet.MDMCommand
 
 	// enroll a windows device
 	windowsH, err := ds.NewHost(ctx, &fleet.Host{
@@ -114,12 +121,14 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
 	windowsEnrollment.ID = mdmWindowsEnrollmentIDByHardwareID(ctx, t, ds, windowsEnrollment.MDMHardwareID)
 	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(
 		ctx,
+		windowsH.ID,
 		windowsEnrollment.HostUUID,
 		windowsEnrollment.MDMDeviceID,
 	)
@@ -146,7 +155,10 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 	cmds, _, _, err = ds.ListMDMCommands(
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
-		&fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}},
+		&fleet.MDMCommandListOptions{
+			PerPage: 100,
+			Filters: fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+		},
 	)
 	require.NoError(t, err)
 	require.Empty(t, cmds)
@@ -157,14 +169,17 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri",
 	}
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd, windowsEnrollment)
 	require.NoError(t, err)
 
 	// we get one result
 	cmds, total, _, err := ds.ListMDMCommands(
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
-		&fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}},
+		&fleet.MDMCommandListOptions{
+			PerPage: 100,
+			Filters: fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+		},
 	)
 	require.NoError(t, err)
 	require.Len(t, cmds, 1)
@@ -184,8 +199,14 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
-			ListOptions: fleet.ListOptions{OrderKey: "hostname", PerPage: 100},
-		})
+			// Both hosts are named "test-host"; break the tie so the order is defined.
+			OrderKey:                    "hostname",
+			PerPage:                     100,
+			TestSecondaryOrderKey:       "request_type",
+			TestSecondaryOrderDirection: fleet.OrderDescending,
+			Filters:                     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+		},
+	)
 	require.NoError(t, err)
 	require.Len(t, cmds, 2)
 	require.Equal(t, appleCmdUUID, cmds[0].CommandUUID)
@@ -223,8 +244,14 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
-			ListOptions: fleet.ListOptions{OrderKey: "hostname", PerPage: 100},
-		})
+			// Both hosts are named "test-host"; break the tie so the order is defined.
+			OrderKey:                    "hostname",
+			PerPage:                     100,
+			TestSecondaryOrderKey:       "request_type",
+			TestSecondaryOrderDirection: fleet.OrderDescending,
+			Filters:                     fleet.MDMCommandFilters{HostIdentifier: "test-host"},
+		},
+	)
 	require.NoError(t, err)
 	require.Len(t, cmds, 2)
 	require.Equal(t, appleCmdUUID, cmds[0].CommandUUID)
@@ -246,9 +273,9 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		RawCommand:   []byte("<Exec></Exec>"),
 		TargetLocURI: "./test/uri3",
 	}
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd2)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd2, windowsEnrollment)
 	require.NoError(t, err)
-	err = ds.MDMWindowsInsertCommandForHosts(ctx, []string{windowsEnrollment.MDMDeviceID}, winCmd3)
+	err = insertWindowsMDMCommandForEnrollments(t, ds, winCmd3, windowsEnrollment)
 	require.NoError(t, err)
 
 	// add more macos commands
@@ -263,7 +290,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// non-existent host identifier
-	cmds, _, _, err = ds.ListMDMCommands(
+	_, _, _, err = ds.ListMDMCommands(
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
@@ -273,8 +300,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 			},
 		},
 	)
-	require.NoError(t, err)
-	require.Len(t, cmds, 0)
+	require.True(t, fleet.IsNotFound(err), err)
 
 	// non-existent request type
 	cmds, _, _, err = ds.ListMDMCommands(
@@ -283,7 +309,8 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		&fleet.MDMCommandListOptions{
 			ListOptions: fleet.ListOptions{PerPage: 100},
 			Filters: fleet.MDMCommandFilters{
-				RequestType: "non-existent",
+				HostIdentifier: "test-host",
+				RequestType:    "non-existent",
 			},
 		},
 	)
@@ -398,16 +425,16 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		ctx,
 		fleet.TeamFilter{User: test.UserAdmin},
 		&fleet.MDMCommandListOptions{
-			ListOptions: fleet.ListOptions{OrderKey: "hostname", OrderDirection: fleet.OrderAscending, PerPage: 100},
+			PerPage: 100,
 			Filters: fleet.MDMCommandFilters{
-				RequestType: "InstallProfile",
+				RequestType:    "InstallProfile",
+				HostIdentifier: macH2.UUID,
 			},
 		},
 	)
 	require.NoError(t, err)
-	require.Len(t, cmds, 2)
+	require.Len(t, cmds, 1)
 	require.Equal(t, appleCmdUUID4, cmds[0].CommandUUID)
-	require.Equal(t, appleCmdUUID2, cmds[1].CommandUUID)
 
 	// filter by request_type and host_identifier
 	cmds, _, _, err = ds.ListMDMCommands(
@@ -438,7 +465,7 @@ func testMDMCommands(t *testing.T, ds *Datastore) {
 		},
 	)
 	require.Error(t, err)
-	require.ErrorContains(t, err, `"command_status" filter is only available for macOS, iOS, iPadOS, and Android hosts`)
+	require.ErrorContains(t, err, `"command_status" filter is only available for macOS, iOS, iPadOS, tvOS, and Android hosts`)
 	require.Nil(t, cmds)
 	require.Nil(t, total)
 
@@ -748,23 +775,21 @@ func testListMDMCommandsWithTeamFilter(t *testing.T, ds *Datastore) {
 		Teams: []fleet.UserTeam{{Team: *team, Role: fleet.RoleMaintainer}},
 	}
 
-	// List commands with team filter (no host identifier) - this would trigger the bug hit by customer
-	cmds, _, _, err := ds.ListMDMCommands(
-		ctx,
-		fleet.TeamFilter{User: teamUser},
-		&fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}},
-	)
-	require.NoError(t, err)
+	listForHost := func(filter fleet.TeamFilter, h *fleet.Host) []*fleet.MDMCommand {
+		cmds, _, _, err := ds.ListMDMCommands(ctx, filter, &fleet.MDMCommandListOptions{
+			PerPage: 100,
+			Filters: fleet.MDMCommandFilters{HostIdentifier: h.UUID},
+		})
+		require.NoError(t, err)
+		return cmds
+	}
+
+	cmds := listForHost(fleet.TeamFilter{User: teamUser}, teamHost)
 	require.Len(t, cmds, 1)
 	require.Equal(t, teamCmdUUID, cmds[0].CommandUUID)
 
 	// Test with a specific team filter
-	cmds, _, _, err = ds.ListMDMCommands(
-		ctx,
-		fleet.TeamFilter{User: teamUser, TeamID: &team.ID},
-		&fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}},
-	)
-	require.NoError(t, err)
+	cmds = listForHost(fleet.TeamFilter{User: teamUser, TeamID: &team.ID}, teamHost)
 	require.Len(t, cmds, 1)
 	require.Equal(t, teamCmdUUID, cmds[0].CommandUUID)
 
@@ -787,27 +812,23 @@ func testListMDMCommandsWithTeamFilter(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Team user should only see team command
-	cmds, _, _, err = ds.ListMDMCommands(
-		ctx,
-		fleet.TeamFilter{User: teamUser},
-		&fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}},
-	)
-	require.NoError(t, err)
+	cmds = listForHost(fleet.TeamFilter{User: teamUser}, teamHost)
 	require.Len(t, cmds, 1)
 	require.Equal(t, teamCmdUUID, cmds[0].CommandUUID)
+	// a host in another team is not found, like one that doesn't exist
+	_, _, _, err = ds.ListMDMCommands(ctx, fleet.TeamFilter{User: teamUser}, &fleet.MDMCommandListOptions{
+		PerPage: 100,
+		Filters: fleet.MDMCommandFilters{HostIdentifier: globalHost.UUID},
+	})
+	require.True(t, fleet.IsNotFound(err), err)
 
 	// Test with admin user (should see all commands)
 	adminUser := test.UserAdmin
-	cmds, _, _, err = ds.ListMDMCommands(
-		ctx,
-		fleet.TeamFilter{User: adminUser},
-		&fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}},
-	)
-	require.NoError(t, err)
-	require.Len(t, cmds, 2)
 	var got []string
-	for _, cmd := range cmds {
-		got = append(got, cmd.CommandUUID)
+	for _, h := range []*fleet.Host{teamHost, globalHost} {
+		cmds = listForHost(fleet.TeamFilter{User: adminUser}, h)
+		require.Len(t, cmds, 1)
+		got = append(got, cmds[0].CommandUUID)
 	}
 	require.ElementsMatch(t, []string{teamCmdUUID, globalCmdUUID}, got)
 }
@@ -822,166 +843,6 @@ func testListMDMCommandsRequiresPerPage(t *testing.T, ds *Datastore) {
 	_, _, _, err = ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "PerPage")
-}
-
-// testListMDMCommandsPagination exercises the all-hosts per-branch
-// pagination across both Apple and Windows branches. The path inflates the
-// inner LIMIT to per_page*page+per_page so that page N is correct even if all
-// matching rows came from a single branch, and the outer wrap clears
-// After/Page when cursor pagination is used.
-func testListMDMCommandsPagination(t *testing.T, ds *Datastore) {
-	ctx := t.Context()
-
-	// Enroll one Windows host and one macOS host.
-	winHost := test.NewHost(t, ds, "paginate-win", "1.2.3.4", "paginate-node-win", uuid.NewString(), time.Now(), test.WithPlatform("windows"))
-	winDeviceID := windowsEnroll(t, ds, winHost)
-	winEnrollment, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, winDeviceID)
-	require.NoError(t, err)
-
-	macHost := test.NewHost(t, ds, "paginate-mac", "1.2.3.5", "paginate-node-mac", uuid.NewString(), time.Now())
-	nanoEnroll(t, ds, macHost, false)
-
-	// Insert 3 Apple commands and 3 Windows commands so both branches contribute.
-	commander, _ := createMDMAppleCommanderAndStorage(t, ds)
-	const totalApple = 3
-	const totalWin = 3
-	allUUIDs := make([]string, 0, totalApple+totalWin)
-	for range totalApple {
-		cmdUUID := uuid.NewString()
-		raw := createRawAppleCmd("ProfileList", cmdUUID)
-		require.NoError(t, commander.EnqueueCommand(ctx, []string{macHost.UUID}, raw))
-		allUUIDs = append(allUUIDs, cmdUUID)
-	}
-	winUUIDs := make([]string, 0, totalWin)
-	for range totalWin {
-		cmdUUID := uuid.NewString()
-		require.NoError(t, ds.MDMWindowsInsertCommandForHosts(ctx, []string{winDeviceID}, &fleet.MDMWindowsCommand{
-			CommandUUID:  cmdUUID,
-			RawCommand:   []byte("<Exec></Exec>"),
-			TargetLocURI: "./test/uri",
-		}))
-		winUUIDs = append(winUUIDs, cmdUUID)
-		allUUIDs = append(allUUIDs, cmdUUID)
-	}
-
-	// Mark one Windows command as responded so the results-backed branch of the
-	// internal Windows UNION ALL is exercised. The dedupe NOT EXISTS clause
-	// must still keep the command from appearing twice across the pagination.
-	respondedWinUUID := winUUIDs[0]
-	_, err = ds.MDMWindowsSaveResponse(ctx, winEnrollment, fleet.EnrichedSyncML{
-		SyncML: &fleet.SyncML{Raw: []byte("<xml></xml>")},
-		CmdRefUUIDToStatus: map[string]fleet.SyncMLCmd{
-			respondedWinUUID: {Data: ptr.String("200")},
-		},
-		CmdRefUUIDs: []string{respondedWinUUID},
-	}, []string{})
-	require.NoError(t, err)
-
-	sort.Strings(allUUIDs)
-	totalCount := len(allUUIDs)
-
-	t.Run("page-based across branches", func(t *testing.T) {
-		// PerPage=2 across 6 commands => 3 pages of 2 each.
-		const perPage = 2
-		seen := make(map[string]bool)
-		for page := uint(0); page*perPage < uint(totalCount); page++ { //nolint:gosec
-			cmds, _, meta, err := ds.ListMDMCommands(
-				ctx,
-				fleet.TeamFilter{User: test.UserAdmin},
-				&fleet.MDMCommandListOptions{
-					ListOptions: fleet.ListOptions{
-						OrderKey:        "command_uuid",
-						OrderDirection:  fleet.OrderAscending,
-						Page:            page,
-						PerPage:         perPage,
-						IncludeMetadata: true,
-					},
-				},
-			)
-			require.NoError(t, err)
-			require.LessOrEqual(t, len(cmds), perPage)
-
-			start := int(page * perPage)
-			end := min(start+perPage, totalCount)
-			expected := allUUIDs[start:end]
-			got := make([]string, 0, len(cmds))
-			for _, c := range cmds {
-				require.False(t, seen[c.CommandUUID], "duplicate command UUID across pages: %s", c.CommandUUID)
-				seen[c.CommandUUID] = true
-				got = append(got, c.CommandUUID)
-			}
-			require.Equal(t, expected, got, "page %d", page)
-
-			require.Equal(t, page > 0, meta.HasPreviousResults, "page %d HasPreviousResults", page)
-			require.Equal(t, end < totalCount, meta.HasNextResults, "page %d HasNextResults", page)
-		}
-		require.Len(t, seen, totalCount)
-	})
-
-	t.Run("cursor walks all rows without overlap", func(t *testing.T) {
-		const perPage = 2
-		seen := make(map[string]bool)
-		var after string
-		for {
-			cmds, _, _, err := ds.ListMDMCommands(
-				ctx,
-				fleet.TeamFilter{User: test.UserAdmin},
-				&fleet.MDMCommandListOptions{
-					ListOptions: fleet.ListOptions{
-						OrderKey:        "command_uuid",
-						OrderDirection:  fleet.OrderAscending,
-						PerPage:         perPage,
-						After:           after,
-						IncludeMetadata: true,
-					},
-				},
-			)
-			require.NoError(t, err)
-			if len(cmds) == 0 {
-				break
-			}
-			for _, c := range cmds {
-				require.False(t, seen[c.CommandUUID], "duplicate command UUID across cursor pages: %s", c.CommandUUID)
-				seen[c.CommandUUID] = true
-			}
-			after = cmds[len(cmds)-1].CommandUUID
-			if len(cmds) < perPage {
-				break
-			}
-		}
-		require.Len(t, seen, totalCount)
-	})
-
-	t.Run("outer clears Page when After is set", func(t *testing.T) {
-		// Without the outer-wrap clearing of Page, Page=99 with PerPage=2 would
-		// add OFFSET 198 on top of the cursor filter and return zero rows even
-		// though plenty of rows follow allUUIDs[0]. With the clearing, the call
-		// must return the page-sized slice immediately after the cursor.
-		cmds, _, _, err := ds.ListMDMCommands(
-			ctx,
-			fleet.TeamFilter{User: test.UserAdmin},
-			&fleet.MDMCommandListOptions{
-				ListOptions: fleet.ListOptions{
-					OrderKey:        "command_uuid",
-					OrderDirection:  fleet.OrderAscending,
-					PerPage:         2,
-					Page:            99,
-					After:           allUUIDs[0],
-					IncludeMetadata: true,
-				},
-			},
-		)
-		require.NoError(t, err)
-		require.Equal(t, allUUIDs[1:3], extractCommandUUIDs(cmds))
-	})
-}
-
-func extractCommandUUIDs(cmds []*fleet.MDMCommand) []string {
-	out := make([]string, 0, len(cmds))
-	for _, c := range cmds {
-		out = append(out, c.CommandUUID)
-	}
-	return out
 }
 
 func testListMDMCommandsOrderKeys(t *testing.T, ds *Datastore) {
@@ -1011,6 +872,7 @@ func testListMDMCommandsOrderKeys(t *testing.T, ds *Datastore) {
 				fleet.TeamFilter{User: test.UserAdmin},
 				&fleet.MDMCommandListOptions{
 					ListOptions: fleet.ListOptions{OrderKey: key, PerPage: 5},
+					Filters:     fleet.MDMCommandFilters{HostIdentifier: macH.UUID},
 				},
 			)
 			require.NoError(t, err)
@@ -1024,6 +886,7 @@ func testListMDMCommandsOrderKeys(t *testing.T, ds *Datastore) {
 			fleet.TeamFilter{User: test.UserAdmin},
 			&fleet.MDMCommandListOptions{
 				ListOptions: fleet.ListOptions{OrderKey: "not_a_real_column", PerPage: 5},
+				Filters:     fleet.MDMCommandFilters{HostIdentifier: macH.UUID},
 			},
 		)
 		require.Error(t, err)
@@ -1052,6 +915,7 @@ func testListMDMCommandsOrderKeys(t *testing.T, ds *Datastore) {
 			fleet.TeamFilter{User: test.UserAdmin},
 			&fleet.MDMCommandListOptions{
 				ListOptions: fleet.ListOptions{OrderKey: "command_uuid", PerPage: 1, IncludeMetadata: true},
+				Filters:     fleet.MDMCommandFilters{HostIdentifier: macH.UUID},
 			},
 		)
 		require.NoError(t, err)
@@ -1062,75 +926,7 @@ func testListMDMCommandsOrderKeys(t *testing.T, ds *Datastore) {
 			fleet.TeamFilter{User: test.UserAdmin},
 			&fleet.MDMCommandListOptions{
 				ListOptions: fleet.ListOptions{OrderKey: "command_uuid", PerPage: 1, After: afterCursor},
-			},
-		)
-		require.NoError(t, err)
-		require.Len(t, next, 1)
-		require.NotEqual(t, afterCursor, next[0].CommandUUID)
-	})
-}
-
-func testListMDMAppleCommandsOrderKeys(t *testing.T, ds *Datastore) {
-	ctx := t.Context()
-
-	macH, err := ds.NewHost(ctx, &fleet.Host{
-		Hostname:       "ord-apple-host",
-		OsqueryHostID:  ptr.String("ord-apple-osq"),
-		NodeKey:        ptr.String("ord-apple-nk"),
-		UUID:           uuid.NewString(),
-		Platform:       "darwin",
-		HardwareSerial: "ORDA1",
-	})
-	require.NoError(t, err)
-	nanoEnroll(t, ds, macH, false)
-
-	commander, _ := createMDMAppleCommanderAndStorage(t, ds)
-	for range 2 {
-		err = commander.EnqueueCommand(ctx, []string{macH.UUID}, createRawAppleCmd("ProfileList", uuid.NewString()))
-		require.NoError(t, err)
-	}
-
-	for _, key := range []string{"command_uuid", "request_type", "status", "updated_at", "hostname", "device_id"} {
-		t.Run("order_"+key, func(t *testing.T) {
-			cmds, err := ds.ListMDMAppleCommands(
-				ctx,
-				fleet.TeamFilter{User: test.UserAdmin},
-				&fleet.MDMCommandListOptions{
-					ListOptions: fleet.ListOptions{OrderKey: key, PerPage: 5},
-				},
-			)
-			require.NoError(t, err)
-			require.Len(t, cmds, 2)
-		})
-	}
-
-	t.Run("rejects_unknown_key", func(t *testing.T) {
-		_, err := ds.ListMDMAppleCommands(
-			ctx,
-			fleet.TeamFilter{User: test.UserAdmin},
-			&fleet.MDMCommandListOptions{
-				ListOptions: fleet.ListOptions{OrderKey: "not_a_real_column"},
-			},
-		)
-		require.Error(t, err)
-	})
-
-	t.Run("after_pagination_with_allowed_key", func(t *testing.T) {
-		cmds, err := ds.ListMDMAppleCommands(
-			ctx,
-			fleet.TeamFilter{User: test.UserAdmin},
-			&fleet.MDMCommandListOptions{
-				ListOptions: fleet.ListOptions{OrderKey: "command_uuid", PerPage: 1},
-			},
-		)
-		require.NoError(t, err)
-		require.Len(t, cmds, 1)
-		afterCursor := cmds[0].CommandUUID
-		next, err := ds.ListMDMAppleCommands(
-			ctx,
-			fleet.TeamFilter{User: test.UserAdmin},
-			&fleet.MDMCommandListOptions{
-				ListOptions: fleet.ListOptions{OrderKey: "command_uuid", PerPage: 1, After: afterCursor},
+				Filters:     fleet.MDMCommandFilters{HostIdentifier: macH.UUID},
 			},
 		)
 		require.NoError(t, err)
@@ -1379,7 +1175,8 @@ func testBatchSetMDMProfiles(t *testing.T, ds *Datastore) {
 	)
 
 	// Test Case 8: Clear profiles for a specific team
-	applyAndExpect(nil, nil, nil, nil, ptr.Uint(1), nil, nil, nil, nil,
+	applyAndExpect(
+		nil, nil, nil, nil, new(uint(1)), nil, nil, nil, nil,
 		fleet.MDMProfilesUpdates{AppleConfigProfile: true, WindowsConfigProfile: true, AppleDeclaration: true, AndroidConfigProfile: true},
 	)
 
@@ -1399,10 +1196,11 @@ func testBatchSetMDMProfiles(t *testing.T, ds *Datastore) {
 
 	// we only care about declarations here, as batch-setting labels for profiles
 	// is tested elsewhere.
-	applyAndExpect(nil, nil, []*fleet.MDMAppleDeclaration{
-		declForTest("D1", "D1", "foo", lblExcl, lblExcl2),
-		declForTest("D2", "D2", "foo", lblInclAll, lblInclAll2),
-	}, nil, nil,
+	applyAndExpect(
+		nil, nil, []*fleet.MDMAppleDeclaration{
+			declForTest("D1", "D1", "foo", lblExcl, lblExcl2),
+			declForTest("D2", "D2", "foo", lblInclAll, lblInclAll2),
+		}, nil, nil,
 		nil, nil, []*fleet.MDMAppleDeclaration{
 			declForTest("D1", "D1", "foo", lblExcl, lblExcl2),
 			declForTest("D2", "D2", "foo", lblInclAll, lblInclAll2),
@@ -1411,19 +1209,21 @@ func testBatchSetMDMProfiles(t *testing.T, ds *Datastore) {
 		fleet.MDMProfilesUpdates{AppleConfigProfile: true, WindowsConfigProfile: true, AppleDeclaration: true, AndroidConfigProfile: true},
 	)
 
-	applyAndExpect(nil, nil, []*fleet.MDMAppleDeclaration{
-		declForTest("D1", "D1", "foo", lblInclAny, lblInclAny2),
-		declForTest("D2", "D2", "foo"),
-	}, nil, nil,
+	applyAndExpect(
+		nil, nil, []*fleet.MDMAppleDeclaration{
+			declForTest("D1", "D1", "foo", lblInclAny, lblInclAny2),
+			declForTest("D2", "D2", "foo"),
+		}, nil, nil,
 		nil, nil, []*fleet.MDMAppleDeclaration{
 			declForTest("D1", "D1", "foo", lblInclAny, lblInclAny2),
 			declForTest("D2", "D2", "foo"),
 		}, nil,
 		fleet.MDMProfilesUpdates{AppleConfigProfile: false, WindowsConfigProfile: false, AppleDeclaration: true, AndroidConfigProfile: false},
 	)
-	applyAndExpect(nil, nil, []*fleet.MDMAppleDeclaration{
-		declForTest("D1", "D1", "foo"),
-	}, nil, nil,
+	applyAndExpect(
+		nil, nil, []*fleet.MDMAppleDeclaration{
+			declForTest("D1", "D1", "foo"),
+		}, nil, nil,
 		nil, nil, []*fleet.MDMAppleDeclaration{
 			declForTest("D1", "D1", "foo"),
 		}, nil,
@@ -1488,10 +1288,12 @@ func testBatchSetMDMProfilesSoftwareUpdateTracking(t *testing.T, ds *Datastore) 
 func simulateBrokenLabel(t *testing.T, ds *Datastore, ctx context.Context, labelName string) {
 	t.Helper()
 	ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE label_name = ?`, labelName); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE mdm_configuration_profile_labels mcpl JOIN labels l ON l.id = mcpl.label_id
+			SET mcpl.label_id = NULL WHERE l.name = ?`, labelName); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE mdm_declaration_labels SET label_id = NULL WHERE label_name = ?`, labelName)
+		_, err := tx.ExecContext(ctx, `UPDATE mdm_declaration_labels mdl JOIN labels l ON l.id = mdl.label_id
+			SET mdl.label_id = NULL WHERE l.name = ?`, labelName)
 		return err
 	})
 }
@@ -1507,7 +1309,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// both profile tables are empty
-	profs, meta, err := ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
@@ -1521,12 +1323,12 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	// still returns no result
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
 
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
@@ -1548,12 +1350,12 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 
 	// still returns no result
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
 
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 0)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
@@ -1569,14 +1371,14 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// get global profiles returns the mac one
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Equal(t, profA.Name, profs[0].Name)
 	require.Equal(t, *meta, fleet.PaginationMetadata{})
 
 	// get team profiles returns the Windows one
-	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, opts)
+	profs, meta, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, opts)
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Equal(t, profB.Name, profs[0].Name)
@@ -1686,10 +1488,10 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 		},
 		"D": {
 			{LabelName: labels[2].Name, LabelID: labels[2].ID, RequireAll: true},
-			{LabelName: labels[3].Name, LabelID: 0, Broken: true, RequireAll: true},
+			{LabelID: 0, Broken: true, RequireAll: true},
 		},
 		"E": {
-			{LabelName: labels[4].Name, LabelID: 0, Broken: true, RequireAll: true},
+			{LabelID: 0, Broken: true, RequireAll: true},
 			{LabelName: labels[5].Name, LabelID: labels[5].ID, RequireAll: true},
 		},
 		"F": {
@@ -1697,7 +1499,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 			{LabelName: labels[7].Name, LabelID: labels[7].ID, RequireAll: true},
 		},
 		"G": {
-			{LabelName: labels[8].Name, Broken: true, RequireAll: true},
+			{Broken: true, RequireAll: true},
 			{LabelName: labels[9].Name, LabelID: labels[9].ID, RequireAll: true},
 		},
 		"H": {
@@ -1901,7 +1703,7 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
-			profs, meta, err := ds.ListMDMConfigProfiles(ctx, c.tmID, c.opts)
+			profs, meta, err := ds.ListMDMConfigProfiles(ctx, c.tmID, fleet.MDMConfigProfileLabelFilter{}, c.opts)
 			require.NoError(t, err)
 			require.Len(t, profs, len(c.wantNames))
 
@@ -1930,8 +1732,62 @@ func testListMDMConfigProfiles(t *testing.T, ds *Datastore) {
 		})
 	}
 
+	t.Run("filters by query and labels", func(t *testing.T) {
+		excludeLbl, err := ds.NewLabel(ctx, &fleet.Label{Name: "exclude-filter", Query: "select 1"})
+		require.NoError(t, err)
+		// A global DDM declaration that includes label 9 (shared with Android
+		// profile G) and excludes excludeLbl.
+		_, err = ds.NewMDMAppleDeclaration(ctx, declForTest("Z", "Z", "Z", labels[9], excludeLbl), nil)
+		require.NoError(t, err)
+		// A global Apple profile that excludes label 0, which C includes.
+		acp := *generateAppleCP("Y", "Y", 0)
+		acp.LabelsExcludeAny = []fleet.ConfigurationProfileLabel{{LabelName: labels[0].Name, LabelID: labels[0].ID}}
+		_, err = ds.NewMDMAppleConfigProfile(ctx, acp, nil)
+		require.NoError(t, err)
+
+		type labelFilter = fleet.MDMConfigProfileLabelFilter
+		filterCases := []struct {
+			desc      string
+			tmID      *uint
+			filter    labelFilter
+			opts      fleet.ListOptions
+			wantNames []string
+			wantMeta  fleet.PaginationMetadata
+		}{
+			{"query matches name", nil, labelFilter{}, fleet.ListOptions{MatchQuery: "c"}, []string{"C"}, fleet.PaginationMetadata{}},
+			{"query no match", nil, labelFilter{}, fleet.ListOptions{MatchQuery: "nope"}, []string{}, fleet.PaginationMetadata{}},
+			{"query wrong fleet", &team.ID, labelFilter{}, fleet.ListOptions{MatchQuery: "C"}, []string{}, fleet.PaginationMetadata{}},
+			{"include apple label", nil, labelFilter{LabelIDs: []uint{labels[0].ID}}, fleet.ListOptions{}, []string{"C"}, fleet.PaginationMetadata{}},
+			{"include windows label", nil, labelFilter{LabelIDs: []uint{labels[5].ID}}, fleet.ListOptions{}, []string{"E"}, fleet.PaginationMetadata{}},
+			{"include any of several labels", nil, labelFilter{LabelIDs: []uint{labels[0].ID, labels[5].ID}}, fleet.ListOptions{}, []string{"C", "E"}, fleet.PaginationMetadata{}},
+			{"include android and declaration label", nil, labelFilter{LabelIDs: []uint{labels[9].ID}}, fleet.ListOptions{}, []string{"G", "Z"}, fleet.PaginationMetadata{}},
+			{"include doesn't match excluded label", nil, labelFilter{LabelIDs: []uint{excludeLbl.ID}}, fleet.ListOptions{}, []string{}, fleet.PaginationMetadata{}},
+			{"exclude apple label", nil, labelFilter{ExcludeLabelIDs: []uint{labels[0].ID}}, fleet.ListOptions{}, []string{"Y"}, fleet.PaginationMetadata{}},
+			{"exclude declaration label", nil, labelFilter{ExcludeLabelIDs: []uint{excludeLbl.ID}}, fleet.ListOptions{}, []string{"Z"}, fleet.PaginationMetadata{}},
+			{"include and exclude", nil, labelFilter{LabelIDs: []uint{labels[9].ID}, ExcludeLabelIDs: []uint{excludeLbl.ID}}, fleet.ListOptions{}, []string{"Z"}, fleet.PaginationMetadata{}},
+			{"include wrong fleet", &team.ID, labelFilter{LabelIDs: []uint{labels[0].ID}}, fleet.ListOptions{}, []string{}, fleet.PaginationMetadata{}},
+			{"include and query", &team.ID, labelFilter{LabelIDs: []uint{labels[6].ID}}, fleet.ListOptions{MatchQuery: "F"}, []string{"F"}, fleet.PaginationMetadata{}},
+			{"include and non-matching query", &team.ID, labelFilter{LabelIDs: []uint{labels[6].ID}}, fleet.ListOptions{MatchQuery: "R"}, []string{}, fleet.PaginationMetadata{}},
+			{"include paginated", nil, labelFilter{LabelIDs: []uint{labels[9].ID}}, fleet.ListOptions{PerPage: 1}, []string{"G"}, fleet.PaginationMetadata{HasNextResults: true}},
+		}
+		for _, c := range filterCases {
+			t.Run(c.desc, func(t *testing.T) {
+				c.opts.OrderKey = "name"
+				c.opts.IncludeMetadata = true
+				profs, meta, err := ds.ListMDMConfigProfiles(ctx, c.tmID, c.filter, c.opts)
+				require.NoError(t, err)
+				got := make([]string, 0, len(profs))
+				for _, p := range profs {
+					got = append(got, p.Name)
+				}
+				require.Equal(t, c.wantNames, got)
+				require.Equal(t, c.wantMeta, *meta)
+			})
+		}
+	})
+
 	t.Run("rejects_unknown_order_key", func(t *testing.T) {
-		_, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{OrderKey: "h.node_key"})
+		_, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{OrderKey: "h.node_key"})
 		require.Error(t, err)
 	})
 }
@@ -1951,6 +1807,255 @@ type anyProfile struct {
 // Scoped to only the Windows hosts present in the want map so that rows
 // belonging to hosts not in the current assertion are left untouched. This
 // prevents implicitly hiding issues for hosts the test phase doesn't check.
+
+func testMDMConfigProfilesDescription(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	opts := fleet.ListOptions{OrderKey: "name"}
+
+	apple, err := ds.NewMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		Name:         "apple",
+		Identifier:   "com.example.apple",
+		Description:  "apple desc",
+		Mobileconfig: mobileconfig.Mobileconfig("<plist/>"),
+		Scope:        fleet.PayloadScopeSystem,
+	}, nil)
+	require.NoError(t, err)
+	require.Equal(t, "apple desc", apple.Description)
+
+	decl := declForTest("decl", "decl", "decl")
+	decl.Description = "decl desc"
+	decl, err = ds.NewMDMAppleDeclaration(ctx, decl, nil)
+	require.NoError(t, err)
+
+	win, err := ds.NewMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{
+		Name:        "windows",
+		Description: "windows desc",
+		SyncML:      []byte("<Replace></Replace>"),
+	}, nil)
+	require.NoError(t, err)
+	require.Equal(t, "windows desc", win.Description)
+
+	android := androidConfigProfileForTest(t, "android", nil)
+	android.Description = "android desc"
+	android, err = ds.NewMDMAndroidConfigProfile(ctx, *android, nil)
+	require.NoError(t, err)
+	require.Equal(t, "android desc", android.Description)
+
+	gotApple, err := ds.GetMDMAppleConfigProfile(ctx, apple.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "apple desc", gotApple.Description)
+	gotDecl, err := ds.GetMDMAppleDeclaration(ctx, decl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Equal(t, "decl desc", gotDecl.Description)
+	gotWin, err := ds.GetMDMWindowsConfigProfile(ctx, win.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "windows desc", gotWin.Description)
+	gotAndroid, err := ds.GetMDMAndroidConfigProfile(ctx, android.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "android desc", gotAndroid.Description)
+
+	appleListed, err := ds.ListMDMAppleConfigProfiles(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, appleListed, 1)
+	require.Equal(t, "apple desc", appleListed[0].Description)
+	byIdent, err := ds.GetMDMAppleConfigProfileByTeamAndIdentifier(ctx, nil, apple.Identifier)
+	require.NoError(t, err)
+	require.Equal(t, "apple desc", byIdent.Description)
+
+	listed, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
+	require.NoError(t, err)
+	require.Len(t, listed, 4)
+	descByName := make(map[string]string, len(listed))
+	for _, p := range listed {
+		descByName[p.Name] = p.Description
+	}
+	require.Equal(t, map[string]string{
+		"android": "android desc",
+		"apple":   "apple desc",
+		"decl":    "decl desc",
+		"windows": "windows desc",
+	}, descByName)
+
+	// backdated, since uploaded_at only has one-second precision
+	backdateProfiles := func() {
+		for _, table := range []string{
+			"mdm_apple_configuration_profiles", "mdm_apple_declarations",
+			"mdm_windows_configuration_profiles", "mdm_android_configuration_profiles",
+		} {
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE `+table+` SET uploaded_at = '2020-01-01 00:00:00'`)
+				return err
+			})
+		}
+	}
+	backdateProfiles()
+	gotApple, err = ds.GetMDMAppleConfigProfile(ctx, apple.ProfileUUID)
+	require.NoError(t, err)
+	gotDecl, err = ds.GetMDMAppleDeclaration(ctx, decl.DeclarationUUID)
+	require.NoError(t, err)
+	gotWin, err = ds.GetMDMWindowsConfigProfile(ctx, win.ProfileUUID)
+	require.NoError(t, err)
+	gotAndroid, err = ds.GetMDMAndroidConfigProfile(ctx, android.ProfileUUID)
+	require.NoError(t, err)
+
+	// a rename without content keeps uploaded_at and checksums too, and is
+	// checked against the other platforms' names
+	_, err = ds.UpdateMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		ProfileUUID: apple.ProfileUUID,
+		Identifier:  apple.Identifier,
+		Name:        "apple renamed",
+		Description: "apple desc 2",
+	}, nil)
+	require.NoError(t, err)
+	renamedApple, err := ds.GetMDMAppleConfigProfile(ctx, apple.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "apple renamed", renamedApple.Name)
+	require.Equal(t, gotApple.UploadedAt, renamedApple.UploadedAt)
+	require.Equal(t, gotApple.Checksum, renamedApple.Checksum)
+	// so is a rename that resends identical contents
+	_, err = ds.UpdateMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		ProfileUUID:  apple.ProfileUUID,
+		Identifier:   apple.Identifier,
+		Name:         "apple renamed again",
+		Description:  "apple desc 2",
+		Mobileconfig: apple.Mobileconfig,
+		Scope:        fleet.PayloadScopeSystem,
+	}, nil)
+	require.NoError(t, err)
+	renamedApple, err = ds.GetMDMAppleConfigProfile(ctx, apple.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "apple renamed again", renamedApple.Name)
+	require.Equal(t, gotApple.UploadedAt, renamedApple.UploadedAt)
+	_, err = ds.UpdateMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		ProfileUUID: apple.ProfileUUID,
+		Identifier:  apple.Identifier,
+		Name:        "windows",
+	}, nil)
+	require.Error(t, err)
+	var existsErr *existsError
+	require.ErrorAs(t, err, &existsErr)
+
+	_, err = ds.UpdateMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{
+		ProfileUUID: win.ProfileUUID,
+		Name:        "windows renamed",
+		Description: "windows desc 2",
+	}, nil)
+	require.NoError(t, err)
+	renamedWin, err := ds.GetMDMWindowsConfigProfile(ctx, win.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "windows renamed", renamedWin.Name)
+	require.Equal(t, gotWin.UploadedAt, renamedWin.UploadedAt)
+	_, err = ds.UpdateMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{
+		ProfileUUID: win.ProfileUUID,
+		Name:        "windows renamed again",
+		Description: "windows desc 2",
+		SyncML:      win.SyncML,
+	}, nil)
+	require.NoError(t, err)
+	renamedWin, err = ds.GetMDMWindowsConfigProfile(ctx, win.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "windows renamed again", renamedWin.Name)
+	require.Equal(t, gotWin.UploadedAt, renamedWin.UploadedAt)
+	_, err = ds.UpdateMDMWindowsConfigProfile(ctx, fleet.MDMWindowsConfigProfile{
+		ProfileUUID: win.ProfileUUID,
+		Name:        "android",
+	}, nil)
+	require.ErrorAs(t, err, &existsErr)
+
+	_, err = ds.UpdateMDMAndroidConfigProfile(ctx, fleet.MDMAndroidConfigProfile{
+		ProfileUUID: android.ProfileUUID,
+		Name:        "android renamed",
+		Description: "android desc 2",
+	}, nil)
+	require.NoError(t, err)
+	renamedAndroid, err := ds.GetMDMAndroidConfigProfile(ctx, android.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "android renamed", renamedAndroid.Name)
+	require.Equal(t, gotAndroid.UploadedAt, renamedAndroid.UploadedAt)
+	_, err = ds.UpdateMDMAndroidConfigProfile(ctx, fleet.MDMAndroidConfigProfile{
+		ProfileUUID: android.ProfileUUID,
+		Name:        "decl",
+	}, nil)
+	require.ErrorAs(t, err, &existsErr)
+
+	// declarations are renamed through the upsert, which must land on the
+	// existing row (same identifier) and refuse another declaration's name
+	gotDecl.Name = "decl renamed"
+	_, err = ds.SetOrUpdateMDMAppleDeclaration(ctx, gotDecl, nil, fleet.MDMAppleActivationKeep)
+	require.NoError(t, err)
+	renamedDecl, err := ds.GetMDMAppleDeclaration(ctx, decl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Equal(t, "decl renamed", renamedDecl.Name)
+	// uploaded_at orders the hosts' DDM token, so a rename must not move it
+	require.Equal(t, gotDecl.UploadedAt, renamedDecl.UploadedAt)
+	require.Equal(t, gotDecl.Token, renamedDecl.Token)
+	otherDecl := declForTest("other decl", "other", "other")
+	otherDecl, err = ds.NewMDMAppleDeclaration(ctx, otherDecl, nil)
+	require.NoError(t, err)
+	gotDecl.Name = "other decl"
+	_, err = ds.SetOrUpdateMDMAppleDeclaration(ctx, gotDecl, nil, fleet.MDMAppleActivationKeep)
+	require.ErrorAs(t, err, &existsErr)
+	// ...and onto another platform's name, which the INSERT's NOT EXISTS
+	// clauses don't cover on the update side of the upsert
+	for _, taken := range []string{"windows renamed again", "android renamed", "apple renamed again"} {
+		gotDecl.Name = taken
+		_, err = ds.SetOrUpdateMDMAppleDeclaration(ctx, gotDecl, nil, fleet.MDMAppleActivationKeep)
+		require.ErrorAs(t, err, &existsErr, taken)
+	}
+	gotDecl.Name = "decl renamed"
+	stillOther, err := ds.GetMDMAppleDeclaration(ctx, otherDecl.DeclarationUUID)
+	require.NoError(t, err)
+	require.Equal(t, decl.Identifier+"", renamedDecl.Identifier)
+	require.Equal(t, otherDecl.Identifier, stillOther.Identifier)
+
+	// the batch path writes the description too, and a description-only
+	// change there leaves uploaded_at alone, so nothing is re-delivered
+	bApple := generateAppleCP("batch-apple", "com.example.batch-apple", 0)
+	bApple.Description = "batch apple"
+	bDecl := declForTest("batch-decl", "batch-decl", "batch-decl")
+	bDecl.Description = "batch decl"
+	bWin := windowsConfigProfileForTest(t, "batch-windows", "./Batch")
+	bWin.Description = "batch windows"
+	bAndroid := androidConfigProfileForTest(t, "batch-android", nil)
+	bAndroid.Description = "batch android"
+	_, err = ds.BatchSetMDMProfiles(ctx, nil,
+		[]*fleet.MDMAppleConfigProfile{bApple}, []*fleet.MDMWindowsConfigProfile{bWin},
+		[]*fleet.MDMAppleDeclaration{bDecl}, []*fleet.MDMAndroidConfigProfile{bAndroid}, nil)
+	require.NoError(t, err)
+
+	listed, _, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
+	require.NoError(t, err)
+	require.Len(t, listed, 4)
+	descByName = make(map[string]string, len(listed))
+	for _, p := range listed {
+		descByName[p.Name] = p.Description
+	}
+	require.Equal(t, map[string]string{
+		"batch-android": "batch android",
+		"batch-apple":   "batch apple",
+		"batch-decl":    "batch decl",
+		"batch-windows": "batch windows",
+	}, descByName)
+
+	backdateProfiles()
+	bApple.Description = "batch apple 2"
+	bDecl.Description = "batch decl 2"
+	bWin.Description = "batch windows 2"
+	bAndroid.Description = "batch android 2"
+	_, err = ds.BatchSetMDMProfiles(ctx, nil,
+		[]*fleet.MDMAppleConfigProfile{bApple}, []*fleet.MDMWindowsConfigProfile{bWin},
+		[]*fleet.MDMAppleDeclaration{bDecl}, []*fleet.MDMAndroidConfigProfile{bAndroid}, nil)
+	require.NoError(t, err)
+
+	listed, _, err = ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, opts)
+	require.NoError(t, err)
+	require.Len(t, listed, 4)
+	for _, p := range listed {
+		require.Equal(t, descByName[p.Name]+" 2", p.Description, p.Name)
+		require.Equal(t, 2020, p.UploadedAt.Year(), p.Name)
+	}
+}
+
 func cleanupStaleWindowsRemoveRows(t *testing.T, ds *Datastore, want map[*fleet.Host][]anyProfile) {
 	// Collect the set of Windows host UUIDs in the assertion and the
 	// (profile_uuid, host_uuid) pairs that are expected as remove rows.
@@ -1974,7 +2079,8 @@ func cleanupStaleWindowsRemoveRows(t *testing.T, ds *Datastore, want map[*fleet.
 		// Only select remove rows for hosts in the current assertion's want map.
 		stmt, args, err := sqlx.In(
 			`SELECT profile_uuid, host_uuid FROM host_mdm_windows_profiles WHERE operation_type = 'remove' AND host_uuid IN (?)`,
-			wantWindowsHostUUIDs)
+			wantWindowsHostUUIDs,
+		)
 		if err != nil {
 			return err
 		}
@@ -2132,7 +2238,7 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 		assert.False(t, updates.WindowsConfigProfile)
 		assert.False(t, updates.AppleDeclaration)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 2)
 
@@ -2202,16 +2308,15 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					label.Name,
 					label.ID,
 				)
 				return err
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2284,9 +2389,8 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel2.Name,
 					testLabel2.ID,
 				)
 				return err
@@ -2298,16 +2402,15 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel3.Name,
 					testLabel3.ID,
 				)
 				return err
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2377,16 +2480,15 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			t, ds, func(db sqlx.ExtContext) error {
 				_, err := db.ExecContext(
 					context.Background(),
-					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_name, label_id) VALUES (?, ?, ?)",
+					"INSERT INTO mdm_configuration_profile_labels (apple_profile_uuid, label_id) VALUES (?, ?)",
 					uid,
-					testLabel4.Name,
 					testLabel4.ID,
 				)
 				return err
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2434,7 +2536,7 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 		assert.False(t, updates.WindowsConfigProfile)
 		assert.False(t, updates.AppleDeclaration)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 3)
 
@@ -2608,18 +2710,97 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 			},
 		)
 
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 15)
 
 		return team.ID, host
 	}
 
+	// One self-service profile pair per label-rule branch of the verification query: the "_opt" profile is
+	// opted in on this host, the "_noopt" one only on another host. Only the opted-in ones are expected.
+	macosSelfServiceSetup := func() (uint, *fleet.Host) {
+		host, err := ds.NewHost(ctx, &fleet.Host{
+			Hostname:      "macos-test-7",
+			OsqueryHostID: new("osquery-macos-7"),
+			NodeKey:       new("node-key-macos-7"),
+			UUID:          uuid.NewString(),
+			Platform:      "darwin",
+		})
+		require.NoError(t, err)
+		nanoEnroll(t, ds, host, false)
+
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: "macos team 7"})
+		require.NoError(t, err)
+		err = ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID}))
+		require.NoError(t, err)
+
+		includeAny, err := ds.NewLabel(ctx, &fleet.Label{Name: "include-any-macos-ss-matched"})
+		require.NoError(t, err)
+		includeAll, err := ds.NewLabel(ctx, &fleet.Label{Name: "include-all-macos-ss-matched"})
+		require.NoError(t, err)
+		exclude, err := ds.NewLabel(ctx, &fleet.Label{Name: "exclude-macos-ss-unmatched"})
+		require.NoError(t, err)
+
+		branches := map[string][]*fleet.Label{
+			"nolabel":    nil,
+			"incall":     {includeAll},
+			"exc":        {exclude},
+			"incany":     {includeAny},
+			"incall_exc": {includeAll, exclude},
+			"incany_exc": {includeAny, exclude},
+		}
+		profiles := []*fleet.MDMAppleConfigProfile{configProfileForTest(t, "T7.1", "T7.1", "v")}
+		for branch, labels := range branches {
+			for _, suffix := range []string{"opt", "noopt"} {
+				ident := "ss_" + branch + "_" + suffix
+				profiles = append(profiles, configProfileForTest(t, ident, ident, ident, labels...))
+			}
+		}
+		_, err = ds.BatchSetMDMProfiles(ctx, &team.ID, profiles, nil, nil, nil, nil)
+		require.NoError(t, err)
+
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(
+				ctx,
+				`INSERT INTO label_membership (host_id, label_id) VALUES (?, ?), (?, ?)`,
+				host.ID, includeAny.ID, host.ID, includeAll.ID,
+			); err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(
+				ctx,
+				`UPDATE mdm_apple_configuration_profiles SET self_service = 1 WHERE team_id = ? AND identifier LIKE 'ss\_%'`,
+				team.ID,
+			); err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(
+				ctx, `
+				INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid)
+				SELECT ?, profile_uuid FROM mdm_apple_configuration_profiles WHERE team_id = ? AND identifier LIKE '%\_opt'`,
+				host.UUID, team.ID,
+			); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(
+				ctx, `
+				INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid)
+				SELECT ?, profile_uuid FROM mdm_apple_configuration_profiles WHERE team_id = ? AND identifier LIKE '%\_noopt'`,
+				uuid.NewString(), team.ID,
+			)
+			return err
+		})
+
+		return team.ID, host
+	}
+
 	tests := []struct {
-		name      string
-		setupFunc func() (uint, *fleet.Host)
-		wantMac   map[string]*fleet.ExpectedMDMProfile
-		os        string
+		name       string
+		setupFunc  func() (uint, *fleet.Host)
+		wantMac    map[string]*fleet.ExpectedMDMProfile
+		notWantMac []string
+		os         string
 	}{
 		{
 			name:      "macos basic team profiles no labels",
@@ -2677,8 +2858,26 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 				"include_any_one_matches_prof": {Identifier: "include_any_one_matches_prof"},
 				"include_all_all_match_prof":   {Identifier: "include_all_all_match_prof"},
 				"exclude_none_match_prof":      {Identifier: "exclude_none_match_prof"},
+
 				"include_all_and_exclude_none_match_prof": {Identifier: "include_all_and_exclude_none_match_prof"},
 				"include_any_and_exclude_none_match_prof": {Identifier: "include_any_and_exclude_none_match_prof"},
+			},
+		},
+		{
+			name:      "macos self-service profiles only expected when opted in",
+			setupFunc: macosSelfServiceSetup,
+			wantMac: map[string]*fleet.ExpectedMDMProfile{
+				"T7.1":              {Identifier: "T7.1"},
+				"ss_nolabel_opt":    {Identifier: "ss_nolabel_opt"},
+				"ss_incall_opt":     {Identifier: "ss_incall_opt"},
+				"ss_exc_opt":        {Identifier: "ss_exc_opt"},
+				"ss_incany_opt":     {Identifier: "ss_incany_opt"},
+				"ss_incall_exc_opt": {Identifier: "ss_incall_exc_opt"},
+				"ss_incany_exc_opt": {Identifier: "ss_incany_exc_opt"},
+			},
+			notWantMac: []string{
+				"ss_nolabel_noopt", "ss_incall_noopt", "ss_exc_noopt",
+				"ss_incany_noopt", "ss_incall_exc_noopt", "ss_incany_exc_noopt",
 			},
 		},
 	}
@@ -2696,6 +2895,9 @@ func testGetHostMDMProfilesExpectedForVerification(t *testing.T, ds *Datastore) 
 					if v.EarliestInstallDate != timeZero {
 						require.Equal(t, v.EarliestInstallDate, got[k].EarliestInstallDate)
 					}
+				}
+				for _, k := range tt.notWantMac {
+					require.NotContains(t, got, k)
 				}
 			}
 		})
@@ -2788,7 +2990,7 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 			}
 
 			query := fmt.Sprintf(
-				"SELECT %s_profile_uuid as profile_uuid, label_id, label_name, exclude FROM mdm_configuration_profile_labels WHERE %s_profile_uuid = ?",
+				"SELECT mcpl.%s_profile_uuid as profile_uuid, mcpl.label_id, l.name as label_name, mcpl.exclude FROM mdm_configuration_profile_labels mcpl JOIN labels l ON l.id = mcpl.label_id WHERE mcpl.%s_profile_uuid = ?",
 				p,
 				p,
 			)
@@ -2975,8 +3177,8 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 			}
 			ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
 				_, err := tx.ExecContext(ctx,
-					fmt.Sprintf(`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE %s_profile_uuid = ? AND label_name = ?`, p),
-					uuid, startingLabel.Name)
+					fmt.Sprintf(`UPDATE mdm_configuration_profile_labels SET label_id = NULL WHERE %s_profile_uuid = ? AND label_id = ?`, p),
+					uuid, startingLabel.ID)
 				return err
 			})
 
@@ -3128,11 +3330,14 @@ func testBatchSetProfileLabelAssociations(t *testing.T, ds *Datastore) {
 
 func testMDMEULA(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
+	const darwin, windows = fleet.MDMEULAPlatformDarwin, fleet.MDMEULAPlatformWindows
+
 	eula := &fleet.MDMEULA{
-		Token:  uuid.New().String(),
-		Name:   "eula.pdf",
-		Bytes:  []byte("contents"),
-		Sha256: []byte("test-sha256"),
+		Token:    uuid.New().String(),
+		Name:     "eula.pdf",
+		Bytes:    []byte("contents"),
+		Sha256:   []byte("test-sha256"),
+		Platform: darwin,
 	}
 
 	err := ds.MDMInsertEULA(ctx, eula)
@@ -3141,31 +3346,89 @@ func testMDMEULA(t *testing.T, ds *Datastore) {
 	var ae fleet.AlreadyExistsError
 	err = ds.MDMInsertEULA(ctx, eula)
 	require.ErrorAs(t, err, &ae)
+	// The unique key is on platform, so that is what the conflict names.
+	require.ErrorContains(t, err, string(darwin))
 
-	gotEULA, err := ds.MDMGetEULAMetadata(ctx)
+	gotEULA, err := ds.MDMGetEULAMetadata(ctx, darwin)
 	require.NoError(t, err)
 	require.NotEmpty(t, gotEULA.CreatedAt)
 	require.Equal(t, eula.Token, gotEULA.Token)
 	require.Equal(t, eula.Name, gotEULA.Name)
+	require.Equal(t, darwin, gotEULA.Platform)
 
-	gotEULABytes, err := ds.MDMGetEULABytes(ctx, eula.Token)
+	gotEULABytes, err := ds.MDMGetEULABytes(ctx, darwin, eula.Token)
 	require.NoError(t, err)
 	require.EqualValues(t, eula.Bytes, gotEULABytes.Bytes)
 	require.Equal(t, eula.Name, gotEULABytes.Name)
 
-	err = ds.MDMDeleteEULA(ctx, eula.Token)
+	err = ds.MDMDeleteEULA(ctx, darwin, eula.Token)
 	require.NoError(t, err)
 
 	var nfe fleet.NotFoundError
-	_, err = ds.MDMGetEULAMetadata(ctx)
+	_, err = ds.MDMGetEULAMetadata(ctx, darwin)
 	require.ErrorAs(t, err, &nfe)
-	_, err = ds.MDMGetEULABytes(ctx, eula.Token)
+	_, err = ds.MDMGetEULABytes(ctx, darwin, eula.Token)
 	require.ErrorAs(t, err, &nfe)
-	err = ds.MDMDeleteEULA(ctx, eula.Token)
+	err = ds.MDMDeleteEULA(ctx, darwin, eula.Token)
 	require.ErrorAs(t, err, &nfe)
 
 	err = ds.MDMInsertEULA(ctx, eula)
 	require.NoError(t, err)
+
+	t.Run("unsupported platform", func(t *testing.T) {
+		for _, platform := range []fleet.MDMEULAPlatform{"", "window", "macos"} {
+			err := ds.MDMInsertEULA(ctx, &fleet.MDMEULA{Token: uuid.New().String(), Name: "eula.pdf", Bytes: []byte("x"), Platform: platform})
+			require.ErrorContains(t, err, "unsupported platform", platform)
+		}
+	})
+
+	t.Run("one agreement per platform, isolated by platform", func(t *testing.T) {
+		terms := &fleet.MDMEULA{
+			Token:    uuid.New().String(),
+			Name:     "terms.md",
+			Bytes:    []byte("# Terms"),
+			Sha256:   []byte("windows-sha256"),
+			Platform: windows,
+		}
+		require.NoError(t, ds.MDMInsertEULA(ctx, terms))
+
+		gotDarwin, err := ds.MDMGetEULAMetadata(ctx, darwin)
+		require.NoError(t, err)
+		require.Equal(t, eula.Token, gotDarwin.Token)
+		gotWindows, err := ds.MDMGetEULAMetadata(ctx, windows)
+		require.NoError(t, err)
+		require.Equal(t, terms.Token, gotWindows.Token)
+		require.Equal(t, windows, gotWindows.Platform)
+
+		gotTerms, err := ds.MDMGetEULABytes(ctx, windows, terms.Token)
+		require.NoError(t, err)
+		require.Equal(t, terms.Bytes, gotTerms.Bytes)
+
+		// The token alone tells the agreements apart.
+		platform, err := ds.MDMGetEULAPlatform(ctx, terms.Token)
+		require.NoError(t, err)
+		require.Equal(t, windows, platform)
+		platform, err = ds.MDMGetEULAPlatform(ctx, eula.Token)
+		require.NoError(t, err)
+		require.Equal(t, darwin, platform)
+		_, err = ds.MDMGetEULAPlatform(ctx, uuid.New().String())
+		require.ErrorAs(t, err, &nfe)
+
+		// A token only reaches the file of the platform asked for.
+		_, err = ds.MDMGetEULABytes(ctx, windows, eula.Token)
+		require.ErrorAs(t, err, &nfe)
+		_, err = ds.MDMGetEULABytes(ctx, darwin, terms.Token)
+		require.ErrorAs(t, err, &nfe)
+		err = ds.MDMDeleteEULA(ctx, windows, eula.Token)
+		require.ErrorAs(t, err, &nfe)
+
+		// Deleting one platform's agreement leaves the other in place.
+		require.NoError(t, ds.MDMDeleteEULA(ctx, windows, terms.Token))
+		_, err = ds.MDMGetEULAMetadata(ctx, windows)
+		require.ErrorAs(t, err, &nfe)
+		_, err = ds.MDMGetEULAMetadata(ctx, darwin)
+		require.NoError(t, err)
+	})
 }
 
 func testSCEPRenewalHelpers(t *testing.T, ds *Datastore) {
@@ -3603,6 +3866,8 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 	}
 
 	checkSummaryMac := func(t *testing.T, teamID *uint, expected fleet.MDMProfilesSummary) {
+		// Like Windows, the Apple summary reads maintained rollups that this test bypasses by seeding rows directly.
+		require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
 		ps, err := ds.GetMDMAppleProfilesSummary(ctx, teamID)
 		require.NoError(t, err)
 		require.NotNil(t, ps)
@@ -3610,6 +3875,7 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 	}
 
 	checkListHostsFilterOSSettings := func(t *testing.T, teamID *uint, status fleet.OSSettingsStatus, expectedIDs []uint) {
+		require.NoError(t, ds.ReconcileAppleMDMStatusRollups(ctx))
 		gotHosts, err := ds.ListHosts(
 			ctx,
 			fleet.TeamFilter{User: test.UserAdmin},
@@ -3864,6 +4130,7 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 				MDMEnrollClientVersion: "10.0.19045.2965",
 				MDMNotInOOBE:           false,
 				HostUUID:               h.UUID,
+				LinkedHostID:           &h.ID,
 			}
 			err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 			require.NoError(t, err)
@@ -3880,7 +4147,7 @@ func testMDMProfilesSummaryAndHostFilters(t *testing.T, ds *Datastore) {
 				false,
 				fleet.WellKnownMDMFleet,
 				"",
-				false,
+				fleet.PersonalEnrollmentTypeNone,
 			),
 		)
 	}
@@ -4081,7 +4348,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 	nanoEnroll(t, ds, connectedMac, false)
-	err = ds.SetOrUpdateMDMData(ctx, connectedMac.ID, false, true, "http://foo.com", false, "foo", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, connectedMac.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	disconnectedWithoutCheckoutMac, err := ds.NewHost(ctx, &fleet.Host{
@@ -4093,7 +4360,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 	nanoEnroll(t, ds, disconnectedWithoutCheckoutMac, false)
-	err = ds.SetOrUpdateMDMData(ctx, disconnectedWithoutCheckoutMac.ID, false, false, "", false, "", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, disconnectedWithoutCheckoutMac.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	notConnectedWin, err := ds.NewHost(ctx, &fleet.Host{
@@ -4126,10 +4393,11 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               connectedWin.UUID,
+		LinkedHostID:           &connectedWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
-	err = ds.SetOrUpdateMDMData(ctx, connectedWin.ID, false, true, "http://foo.com", false, "foo", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, connectedWin.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	disconnectedWithoutCheckoutWin, err := ds.NewHost(ctx, &fleet.Host{
@@ -4152,10 +4420,11 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               disconnectedWithoutCheckoutWin.UUID,
+		LinkedHostID:           &disconnectedWithoutCheckoutWin.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollmentDisconnectedWithoutCheckout)
 	require.NoError(t, err)
-	err = ds.SetOrUpdateMDMData(ctx, disconnectedWithoutCheckoutWin.ID, false, false, "", false, "", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, disconnectedWithoutCheckoutWin.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	connectedMap, err := ds.AreHostsConnectedToFleetMDM(ctx, []*fleet.Host{
@@ -4213,7 +4482,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		Platform:      "android",
 	})
 	require.NoError(t, err)
-	err = ds.SetOrUpdateMDMData(ctx, connectedAndroid.ID, false, true, "https://android.example.com", true, "Android", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, connectedAndroid.ID, false, true, "https://android.example.com", true, "Android", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	// Android: host without MDM enrollment should not be connected
@@ -4235,7 +4504,7 @@ func testAreHostsConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		Platform:      "android",
 	})
 	require.NoError(t, err)
-	err = ds.SetOrUpdateMDMData(ctx, unenrolledAndroid.ID, false, false, "", false, "", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, unenrolledAndroid.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	connectedMap, err = ds.AreHostsConnectedToFleetMDM(ctx, []*fleet.Host{
@@ -4289,7 +4558,7 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 	requireConnected(t, macH, false)
 
 	nanoEnroll(t, ds, macH, false)
-	err = ds.SetOrUpdateMDMData(ctx, macH.ID, false, true, "http://foo.com", false, "foo", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, macH.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	requireConnected(t, macH, true)
@@ -4304,10 +4573,30 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	nanoEnrollUserDevice(t, ds, byodIpadH)
-	err = ds.SetOrUpdateMDMData(ctx, byodIpadH.ID, false, true, "http://foo.com", false, "foo", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, byodIpadH.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	requireConnected(t, byodIpadH, true)
+
+	// An Apple TV enrolls over MDM like any other Apple device. Leaving tvos out
+	// of the platform switch makes every MDM-gated action (wipe, install, MDM
+	// commands) report the host as not enrolled.
+	tvOSH, err := ds.NewHost(ctx, &fleet.Host{
+		Hostname:      "tvos-test",
+		OsqueryHostID: new("osquery-tvos"),
+		NodeKey:       new("node-key-tvos"),
+		UUID:          uuid.NewString(),
+		Platform:      "tvos",
+	})
+	require.NoError(t, err)
+
+	requireConnected(t, tvOSH, false)
+
+	nanoEnroll(t, ds, tvOSH, false)
+	err = ds.SetOrUpdateMDMData(ctx, tvOSH.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
+	require.NoError(t, err)
+
+	requireConnected(t, tvOSH, true)
 
 	windowsH, err := ds.NewHost(ctx, &fleet.Host{
 		Hostname:      "windows-test",
@@ -4331,18 +4620,19 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 		MDMEnrollClientVersion: "10.0.19045.2965",
 		MDMNotInOOBE:           false,
 		HostUUID:               windowsH.UUID,
+		LinkedHostID:           &windowsH.ID,
 	}
 	err = ds.MDMWindowsInsertEnrolledDevice(ctx, windowsEnrollment)
 	require.NoError(t, err)
-	err = ds.SetOrUpdateMDMData(ctx, windowsH.ID, false, true, "http://foo.com", false, "foo", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, windowsH.ID, false, true, "http://foo.com", false, "foo", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	requireConnected(t, windowsH, true)
 
 	// now simulate an un-enrollment without checkout, in this case, osquery reports the host as not-enrolled
-	err = ds.SetOrUpdateMDMData(ctx, macH.ID, false, false, "", false, "", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, macH.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
-	err = ds.SetOrUpdateMDMData(ctx, windowsH.ID, false, false, "", false, "", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, windowsH.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	requireConnected(t, macH, false)
@@ -4369,12 +4659,12 @@ func testIsHostConnectedToFleetMDM(t *testing.T, ds *Datastore) {
 
 	requireConnected(t, androidH, false)
 
-	err = ds.SetOrUpdateMDMData(ctx, androidH.ID, false, true, "http://foo.com", false, fleet.WellKnownMDMFleet, "", false)
+	err = ds.SetOrUpdateMDMData(ctx, androidH.ID, false, true, "http://foo.com", false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	requireConnected(t, androidH, true)
 
-	err = ds.SetOrUpdateMDMData(ctx, androidH.ID, false, false, "", false, "", "", false)
+	err = ds.SetOrUpdateMDMData(ctx, androidH.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone)
 	require.NoError(t, err)
 
 	requireConnected(t, androidH, false)
@@ -4406,7 +4696,7 @@ func testBulkSetPendingMDMHostProfilesExcludeAny(t *testing.T, ds *Datastore) {
 	getProfs := func(teamID *uint) []*fleet.MDMConfigProfilePayload {
 		// TODO(roberto): the docs says that you can pass a comma separated
 		// list of columns to OrderKey, but that doesn't seem to work
-		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.ListOptions{})
+		profs, _, err := ds.ListMDMConfigProfiles(ctx, teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		sort.Slice(profs, func(i, j int) bool {
 			l, r := profs[i], profs[j]
@@ -4469,12 +4759,7 @@ func testBulkSetPendingMDMHostProfilesExcludeAny(t *testing.T, ds *Datastore) {
 
 	// make all hosts members of labels[1], [2], [3], [6] so that all profiles are
 	// excluded
-	err = ds.AsyncBatchInsertLabelMembership(ctx, [][2]uint{
-		{labels[1].ID, androidHost.ID},
-		{labels[2].ID, androidHost.ID},
-		{labels[3].ID, androidHost.ID},
-		{labels[6].ID, androidHost.ID},
-	})
+	err = ds.AddLabelsToHost(ctx, androidHost.ID, []uint{labels[1].ID, labels[2].ID, labels[3].ID, labels[6].ID})
 	require.NoError(t, err)
 
 	updates, err = ds.BulkSetPendingMDMHostProfiles(ctx, []uint{androidHost.ID}, nil, nil, nil)
@@ -4494,11 +4779,7 @@ func testBulkSetPendingMDMHostProfilesExcludeAny(t *testing.T, ds *Datastore) {
 
 	// make apple host member of labels[2], and windows and android host member of [3], which are irrelevant
 	// for their platforms' profiles, so they get all profiles
-	err = ds.AsyncBatchDeleteLabelMembership(ctx, [][2]uint{
-		{labels[1].ID, androidHost.ID},
-		{labels[2].ID, androidHost.ID},
-		{labels[6].ID, androidHost.ID},
-	})
+	err = ds.RemoveLabelsFromHost(ctx, androidHost.ID, []uint{labels[1].ID, labels[2].ID, labels[6].ID})
 	require.NoError(t, err)
 
 	updates, err = ds.BulkSetPendingMDMHostProfiles(ctx, []uint{androidHost.ID}, nil, nil, nil)
@@ -4617,6 +4898,129 @@ func testBulkSetPendingDefersWindowsReconciliation(t *testing.T, ds *Datastore) 
 
 	// The batched reconciler walks all enrolled Windows hosts each pass, so no
 	// per-host pending signal is needed for the deferred work to be picked up.
+}
+
+func testProfileResendResetsRetries(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "host1", "1", "host1key", "host1uuid", time.Now())
+	winHost := test.NewHost(t, ds, "winhost", "2", "winhostkey", "winhostuuid", time.Now(), test.WithPlatform("windows"))
+	otherWinHost := test.NewHost(t, ds, "otherwinhost", "3", "otherwinhostkey", "otherwinhostuuid", time.Now(), test.WithPlatform("windows"))
+
+	ca := newDigiCertCA(t, ds, "ca", fleet.FleetVarHostEndUserIDPUsername.WithPrefix(), "seat", nil)
+	caProf := newDigiCertProfile(t, ds, "ca_prof", "ca", 0)
+	idpProf, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("idp_prof", "idp_prof", 0),
+		[]fleet.FleetVarName{fleet.FleetVarHostEndUserIDPUsername})
+	require.NoError(t, err)
+	plainProf, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("plain_prof", "plain_prof", 0), nil)
+	require.NoError(t, err)
+	winIDPProf, err := ds.NewMDMWindowsConfigProfile(ctx, *generateWindowsCP("win_idp_prof", "win_idp_prof", 0),
+		[]fleet.FleetVarName{fleet.FleetVarHostEndUserIDPUsername})
+	require.NoError(t, err)
+	winPlainProf, err := ds.NewMDMWindowsConfigProfile(ctx, *generateWindowsCP("win_plain_prof", "win_plain_prof", 0), nil)
+	require.NoError(t, err)
+
+	// failAfterRetries leaves the profile failed on the host with its retries used up.
+	failAfterRetries := func(p *fleet.MDMAppleConfigProfile) {
+		forceSetAppleHostProfileStatus(t, ds, host.UUID, p, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryFailed)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_mdm_apple_profiles SET retries = 3 WHERE host_uuid = ? AND profile_uuid = ?`,
+				host.UUID, p.ProfileUUID)
+			return err
+		})
+	}
+	retries := func(p *fleet.MDMAppleConfigProfile) uint {
+		var n uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &n, `SELECT retries FROM host_mdm_apple_profiles WHERE host_uuid = ? AND profile_uuid = ?`,
+				host.UUID, p.ProfileUUID)
+		})
+		return n
+	}
+	failWindowsAfterRetries := func(h *fleet.Host, p *fleet.MDMWindowsConfigProfile) {
+		forceSetWindowsHostProfileStatus(t, ds, h.UUID, p, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryFailed)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_mdm_windows_profiles SET retries = ? WHERE host_uuid = ? AND profile_uuid = ?`,
+				mdm_types.MaxWindowsProfileRetries, h.UUID, p.ProfileUUID)
+			return err
+		})
+	}
+	windowsRetries := func(h *fleet.Host, p *fleet.MDMWindowsConfigProfile) uint {
+		var n uint
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &n, `SELECT retries FROM host_mdm_windows_profiles WHERE host_uuid = ? AND profile_uuid = ?`,
+				h.UUID, p.ProfileUUID)
+		})
+		return n
+	}
+
+	// The Windows manual resend is tested in testWindowsSCEPProfileVerification.
+	t.Run("manual resend", func(t *testing.T) {
+		failAfterRetries(plainProf)
+		require.NoError(t, ds.ResendHostMDMProfile(ctx, host.UUID, plainProf.ProfileUUID))
+		require.Zero(t, retries(plainProf))
+	})
+
+	t.Run("batch resend", func(t *testing.T) {
+		failAfterRetries(plainProf)
+		n, err := ds.BatchResendMDMProfileToHosts(ctx, plainProf.ProfileUUID, fleet.BatchResendMDMProfileFilters{ProfileStatus: fleet.MDMDeliveryFailed})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, n)
+		require.Zero(t, retries(plainProf))
+
+		failWindowsAfterRetries(winHost, winPlainProf)
+		n, err = ds.BatchResendMDMProfileToHosts(ctx, winPlainProf.ProfileUUID, fleet.BatchResendMDMProfileFilters{ProfileStatus: fleet.MDMDeliveryFailed})
+		require.NoError(t, err)
+		require.EqualValues(t, 1, n)
+		require.Zero(t, windowsRetries(winHost, winPlainProf))
+	})
+
+	t.Run("IdP user change", func(t *testing.T) {
+		failAfterRetries(idpProf)
+		failAfterRetries(caProf)
+		failAfterRetries(plainProf)
+		failWindowsAfterRetries(winHost, winIDPProf)
+		failWindowsAfterRetries(winHost, winPlainProf)
+		failWindowsAfterRetries(otherWinHost, winIDPProf)
+		ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
+			return triggerResendProfilesUsingVariables(ctx, tx, []uint{host.ID, winHost.ID}, []fleet.FleetVarName{fleet.FleetVarHostEndUserIDPUsername})
+		})
+		require.Zero(t, retries(idpProf))
+		require.Zero(t, retries(caProf))
+		require.Zero(t, windowsRetries(winHost, winIDPProf))
+		// not resent, so their retries stay
+		require.EqualValues(t, 3, retries(plainProf))
+		require.EqualValues(t, mdm_types.MaxWindowsProfileRetries, windowsRetries(winHost, winPlainProf))
+		require.EqualValues(t, mdm_types.MaxWindowsProfileRetries, windowsRetries(otherWinHost, winIDPProf))
+	})
+
+	t.Run("custom host vital change", func(t *testing.T) {
+		vitalID := createCustomHostVital(t, ds, "DEPARTMENT")
+		vitalRef := fmt.Sprintf("$%s%d", fleet.CustomHostVitalPrefix, vitalID)
+		vitalProf, err := ds.NewMDMAppleConfigProfile(ctx, *generateAppleCP("vital_prof", vitalRef, 0), nil)
+		require.NoError(t, err)
+		winVitalProf, err := ds.NewMDMWindowsConfigProfile(ctx, *generateWindowsCP("win_vital_prof", vitalRef, 0), nil)
+		require.NoError(t, err)
+		failAfterRetries(vitalProf)
+		failAfterRetries(plainProf)
+		failWindowsAfterRetries(winHost, winVitalProf)
+		failWindowsAfterRetries(winHost, winPlainProf)
+		failWindowsAfterRetries(otherWinHost, winVitalProf)
+		require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, host.ID, vitalID, "Engineering"))
+		require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, winHost.ID, vitalID, "Engineering"))
+		require.Zero(t, retries(vitalProf))
+		require.EqualValues(t, 3, retries(plainProf))
+		require.Zero(t, windowsRetries(winHost, winVitalProf))
+		require.EqualValues(t, mdm_types.MaxWindowsProfileRetries, windowsRetries(winHost, winPlainProf))
+		require.EqualValues(t, mdm_types.MaxWindowsProfileRetries, windowsRetries(otherWinHost, winVitalProf))
+	})
+
+	t.Run("certificate authority edit", func(t *testing.T) {
+		failAfterRetries(caProf)
+		require.NoError(t, ds.UpdateCertificateAuthorityByID(ctx, ca.ID, &fleet.CertificateAuthority{
+			Type: string(fleet.CATypeDigiCert), CertificateCommonName: new("new-cn"),
+		}))
+		require.Zero(t, retries(caProf))
+	})
 }
 
 func testBatchResendProfileToHosts(t *testing.T, ds *Datastore) {
@@ -4830,12 +5234,12 @@ func testGetMDMConfigProfileStatus(t *testing.T, ds *Datastore) {
 
 	// collect the profiles in a lookup table by name
 	profNameToProf := make(map[string]*fleet.MDMConfigProfilePayload)
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	for _, prof := range profs {
 		profNameToProf[prof.Name] = prof
 	}
-	profs, _, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err = ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	for _, prof := range profs {
 		profNameToProf[prof.Name] = prof
@@ -4890,7 +5294,7 @@ func testGetMDMConfigProfileStatus(t *testing.T, ds *Datastore) {
 	host11 := newHost.Host
 
 	for _, h := range []*fleet.Host{host1, host2, host3, host4, host5, host6, host7, host8} {
-		err = ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://fleetdm.com", false, fleet.WellKnownMDMFleet, "", false)
+		err = ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://fleetdm.com", false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 		require.NoError(t, err)
 	}
 
@@ -5109,7 +5513,7 @@ func testDeleteMDMProfilesCancelsInstalls(t *testing.T, ds *Datastore) {
 
 	// collect the profiles in a lookup table by name
 	profNameToProf := make(map[string]*fleet.MDMConfigProfilePayload)
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	for _, prof := range profs {
 		profNameToProf[prof.Name] = prof
@@ -5154,7 +5558,7 @@ func testDeleteMDMProfilesCancelsInstalls(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	for _, h := range []*fleet.Host{host1, host2, host3, host4, host5, host6} {
-		err = ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://fleetdm.com", false, fleet.WellKnownMDMFleet, "", false)
+		err = ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://fleetdm.com", false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone)
 		require.NoError(t, err)
 	}
 
@@ -5186,7 +5590,7 @@ func testDeleteMDMProfilesCancelsInstalls(t *testing.T, ds *Datastore) {
 
 	// Windows profile removal is async now (#46993): the delete retains the profile content, and the profile-manager cron flips the
 	// surviving host rows to remove+pending and enqueues the <Delete>.
-	require.NoError(t, service.ReconcileWindowsProfiles(ctx, ds, ds.logger))
+	require.NoError(t, service.ReconcileWindowsProfiles(ctx, ds, ds.logger, false))
 
 	assertHostProfileOpStatus(t, ds, host3.UUID,
 		hostProfileOpStatus{profNameToProf["W2"].ProfileUUID, fleet.MDMDeliveryPending, fleet.MDMOperationTypeRemove})
@@ -5363,7 +5767,7 @@ func testDeleteTeamCancelsWindowsProfileInstalls(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Collect profile UUIDs.
-	profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 2)
 	profUUIDs := make([]string, len(profs))
@@ -5411,11 +5815,11 @@ func testDeleteTeamCancelsWindowsProfileInstalls(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Config profiles should be gone.
-	teamProfs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	teamProfs, _, err := ds.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, teamProfs, 0)
 
-	require.NoError(t, service.ReconcileWindowsProfiles(ctx, ds, ds.logger))
+	require.NoError(t, service.ReconcileWindowsProfiles(ctx, ds, ds.logger, false))
 
 	// Host-profile rows should be remove+pending (not remove+NULL, not deleted).
 	assertHostProfileOpStatus(t, ds, host1.UUID,
@@ -5585,7 +5989,10 @@ func testEnqueueCommandWithName(t *testing.T, ds *Datastore) {
 	require.Equal(t, "Test Profile Name", storedName.String)
 
 	// Also verify via ListMDMCommands
-	cmds, _, _, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}})
+	cmds, _, _, err := ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{
+		PerPage: 100,
+		Filters: fleet.MDMCommandFilters{HostIdentifier: macH.UUID},
+	})
 	require.NoError(t, err)
 	require.Len(t, cmds, 1)
 	require.NotNil(t, cmds[0].Name)
@@ -5606,7 +6013,10 @@ func testEnqueueCommandWithName(t *testing.T, ds *Datastore) {
 
 	// Verify name is null in the API
 	// Verify ListMDMCommands also exposes nil Name for unnamed commands
-	cmds, _, _, err = ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{ListOptions: fleet.ListOptions{PerPage: 100}})
+	cmds, _, _, err = ds.ListMDMCommands(ctx, fleet.TeamFilter{User: test.UserAdmin}, &fleet.MDMCommandListOptions{
+		PerPage: 100,
+		Filters: fleet.MDMCommandFilters{HostIdentifier: macH.UUID},
+	})
 	require.NoError(t, err)
 	require.Len(t, cmds, 2)
 
@@ -6316,20 +6726,6 @@ func testListMDMCommandsAndroid(t *testing.T, ds *Datastore) {
 	require.Len(t, cmds, 1)
 	assert.Equal(t, "LOCK", cmds[0].RequestType)
 
-	// List all commands (non-host-scoped path) — should include our Android commands.
-	cmds, _, _, err = ds.ListMDMCommands(ctx, fleet.TeamFilter{User: &fleet.User{GlobalRole: new("admin")}}, &fleet.MDMCommandListOptions{
-		ListOptions: fleet.ListOptions{PerPage: 100},
-	})
-	require.NoError(t, err)
-
-	// Find our Android commands in the results.
-	var androidCount int
-	for _, cmd := range cmds {
-		if cmd.HostUUID == host.UUID {
-			androidCount++
-		}
-	}
-	assert.Equal(t, 3, androidCount, "expected 3 Android commands in all-hosts listing")
 }
 
 func testGetDeviceInfoForACMERenewal(t *testing.T, ds *Datastore) {
@@ -6399,4 +6795,235 @@ func testGetDeviceInfoForACMERenewal(t *testing.T, ds *Datastore) {
 		{HostUUID: iOS.UUID, HardwareSerial: iOS.HardwareSerial, HardwareModel: "iPhone14,2", OSVersion: "17.5.1"},
 		{HostUUID: iPadOS.UUID, HardwareSerial: iPadOS.HardwareSerial, HardwareModel: "iPad13,1", OSVersion: "17.5.1"},
 	}, got)
+}
+
+func testMDMConfigProfileRenameShowsOnHosts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	apple, err := ds.NewMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		Name:         "apple",
+		Identifier:   "com.example.apple",
+		Mobileconfig: mobileconfig.Mobileconfig("<plist/>"),
+		Scope:        fleet.PayloadScopeSystem,
+	}, nil)
+	require.NoError(t, err)
+	decl, err := ds.NewMDMAppleDeclaration(ctx, declForTest("decl", "decl", "decl"), nil)
+	require.NoError(t, err)
+	android := androidConfigProfileForTest(t, "android", nil)
+	android, err = ds.NewMDMAndroidConfigProfile(ctx, *android, nil)
+	require.NoError(t, err)
+
+	// each profile is installed on a host, which keeps a copy of its name
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_profiles
+			(host_uuid, profile_uuid, profile_identifier, profile_name, command_uuid, checksum, operation_type)
+			VALUES ('host-1', ?, ?, 'apple', 'cmd-1', UNHEX(MD5('x')), 'install')`,
+			apple.ProfileUUID, apple.Identifier); err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_declarations
+			(host_uuid, declaration_uuid, declaration_identifier, declaration_name, token, operation_type)
+			VALUES ('host-1', ?, ?, 'decl', UNHEX(MD5('x')), 'install')`,
+			decl.DeclarationUUID, decl.Identifier); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_android_profiles
+			(host_uuid, profile_uuid, profile_name, operation_type)
+			VALUES ('host-1', ?, 'android', 'install')`, android.ProfileUUID)
+		return err
+	})
+
+	// renames without new contents are never resent, so host details must
+	// still show the new name
+	_, err = ds.UpdateMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+		ProfileUUID: apple.ProfileUUID,
+		Identifier:  apple.Identifier,
+		Name:        "apple renamed",
+	}, nil)
+	require.NoError(t, err)
+	decl.Name = "decl renamed"
+	_, err = ds.SetOrUpdateMDMAppleDeclaration(ctx, decl, nil, fleet.MDMAppleActivationKeep)
+	require.NoError(t, err)
+	_, err = ds.UpdateMDMAndroidConfigProfile(ctx, fleet.MDMAndroidConfigProfile{
+		ProfileUUID: android.ProfileUUID,
+		Name:        "android renamed",
+	}, nil)
+	require.NoError(t, err)
+
+	appleNames := func() []string {
+		profs, err := ds.GetHostMDMAppleProfiles(ctx, "host-1")
+		require.NoError(t, err)
+		names := make([]string, 0, len(profs))
+		for _, p := range profs {
+			names = append(names, p.Name)
+		}
+		return names
+	}
+	require.ElementsMatch(t, []string{"apple renamed", "decl renamed"}, appleNames())
+	androidProfs, err := ds.GetHostMDMAndroidProfiles(ctx, "host-1")
+	require.NoError(t, err)
+	require.Len(t, androidProfs, 1)
+	require.Equal(t, "android renamed", androidProfs[0].Name)
+
+	// a batch (GitOps) rename with unchanged contents shows on hosts too, and
+	// isn't treated as a new upload
+	before, err := ds.GetMDMAppleConfigProfile(ctx, apple.ProfileUUID)
+	require.NoError(t, err)
+	batchApple := *before
+	batchApple.Name = "apple batch renamed"
+	_, err = ds.BatchSetMDMProfiles(ctx, nil, []*fleet.MDMAppleConfigProfile{&batchApple}, nil, []*fleet.MDMAppleDeclaration{decl}, nil, nil)
+	require.NoError(t, err)
+	after, err := ds.GetMDMAppleConfigProfile(ctx, apple.ProfileUUID)
+	require.NoError(t, err)
+	require.Equal(t, "apple batch renamed", after.Name)
+	require.Equal(t, before.UploadedAt, after.UploadedAt)
+	require.ElementsMatch(t, []string{"apple batch renamed", "decl renamed"}, appleNames())
+}
+
+func testMDMConfigProfileRenameThenDeleteShowsOnHosts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	// Installs one profile of each type on host and renames them without new
+	// contents, which leaves the host's copy of each name stale.
+	setup := func(host string, teamID *uint) (appleUUID, declUUID, androidUUID string) {
+		apple, err := ds.NewMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+			Name:         "apple " + host,
+			Identifier:   "com.example.apple." + host,
+			Mobileconfig: mobileconfig.Mobileconfig("<plist/>"),
+			Scope:        fleet.PayloadScopeSystem,
+			TeamID:       teamID,
+		}, nil)
+		require.NoError(t, err)
+		decl := declForTest("decl "+host, "decl."+host, "decl")
+		decl.TeamID = teamID
+		decl, err = ds.NewMDMAppleDeclaration(ctx, decl, nil)
+		require.NoError(t, err)
+		android := androidConfigProfileForTest(t, "android "+host, nil)
+		android.TeamID = teamID
+		android, err = ds.NewMDMAndroidConfigProfile(ctx, *android, nil)
+		require.NoError(t, err)
+
+		// verified, so a deletion marks the rows for removal instead of
+		// dropping them
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_profiles
+				(host_uuid, profile_uuid, profile_identifier, profile_name, command_uuid, checksum, operation_type, status)
+				VALUES (?, ?, ?, ?, ?, UNHEX(MD5('x')), 'install', 'verified')`,
+				host, apple.ProfileUUID, apple.Identifier, apple.Name, "cmd-"+host); err != nil {
+				return err
+			}
+			if _, err := q.ExecContext(ctx, `INSERT INTO host_mdm_apple_declarations
+				(host_uuid, declaration_uuid, declaration_identifier, declaration_name, token, operation_type, status)
+				VALUES (?, ?, ?, ?, UNHEX(MD5('x')), 'install', 'verified')`,
+				host, decl.DeclarationUUID, decl.Identifier, decl.Name); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_android_profiles
+				(host_uuid, profile_uuid, profile_name, operation_type, status)
+				VALUES (?, ?, ?, 'install', 'verified')`, host, android.ProfileUUID, android.Name)
+			return err
+		})
+
+		_, err = ds.UpdateMDMAppleConfigProfile(ctx, fleet.MDMAppleConfigProfile{
+			ProfileUUID: apple.ProfileUUID,
+			Identifier:  apple.Identifier,
+			Name:        apple.Name + " renamed",
+			TeamID:      teamID,
+		}, nil)
+		require.NoError(t, err)
+		decl.Name += " renamed"
+		_, err = ds.SetOrUpdateMDMAppleDeclaration(ctx, decl, nil, fleet.MDMAppleActivationKeep)
+		require.NoError(t, err)
+		_, err = ds.UpdateMDMAndroidConfigProfile(ctx, fleet.MDMAndroidConfigProfile{
+			ProfileUUID: android.ProfileUUID,
+			Name:        android.Name + " renamed",
+			TeamID:      teamID,
+		}, nil)
+		require.NoError(t, err)
+		return apple.ProfileUUID, decl.DeclarationUUID, android.ProfileUUID
+	}
+
+	// once the profiles are gone, the host's copy is what's shown
+	requireHostNames := func(host string) {
+		appleProfs, err := ds.GetHostMDMAppleProfiles(ctx, host)
+		require.NoError(t, err)
+		androidProfs, err := ds.GetHostMDMAndroidProfiles(ctx, host)
+		require.NoError(t, err)
+		var names []string
+		for _, p := range appleProfs {
+			names = append(names, p.Name)
+		}
+		for _, p := range androidProfs {
+			names = append(names, p.Name)
+		}
+		require.ElementsMatch(t, []string{
+			"apple " + host + " renamed", "decl " + host + " renamed", "android " + host + " renamed",
+		}, names)
+	}
+
+	// deleted one by one
+	appleUUID, declUUID, androidUUID := setup("single", nil)
+	require.NoError(t, ds.DeleteMDMAppleConfigProfile(ctx, appleUUID))
+	require.NoError(t, ds.DeleteMDMAppleDeclaration(ctx, declUUID))
+	require.NoError(t, ds.DeleteMDMAndroidConfigProfile(ctx, androidUUID))
+	requireHostNames("single")
+
+	// dropped by a batch (GitOps) run
+	batchTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "rename then batch"})
+	require.NoError(t, err)
+	setup("batch", &batchTeam.ID)
+	_, err = ds.BatchSetMDMProfiles(ctx, &batchTeam.ID, nil, nil, nil, nil, nil)
+	require.NoError(t, err)
+	requireHostNames("batch")
+
+	// deleted with their team
+	deletedTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "rename then delete team"})
+	require.NoError(t, err)
+	setup("team", &deletedTeam.ID)
+	require.NoError(t, ds.DeleteTeam(ctx, deletedTeam.ID))
+	requireHostNames("team")
+}
+
+func testGetMDMProfileChecksums(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	md5Of := func(b []byte) []byte {
+		sum := md5.Sum(b) //nolint:gosec // content comparison, not security
+		return sum[:]
+	}
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "checksums-team"})
+	require.NoError(t, err)
+
+	empty, err := ds.GetMDMProfileChecksums(ctx, team.ID)
+	require.NoError(t, err)
+	require.Empty(t, empty.AppleByIdentifier)
+	require.Empty(t, empty.DeclarationsByName)
+	require.Empty(t, empty.WindowsByName)
+
+	noTeamApple := configProfileForTest(t, "N1", "checksums.noteam", "a")
+	noTeamDecl := declForTest("Decl-NoTeam", "checksums.noteam", "a")
+	noTeamWin := windowsConfigProfileForTest(t, "W-NoTeam", "./Device/NoTeam")
+	_, err = ds.BatchSetMDMProfiles(ctx, nil, []*fleet.MDMAppleConfigProfile{noTeamApple}, []*fleet.MDMWindowsConfigProfile{noTeamWin},
+		[]*fleet.MDMAppleDeclaration{noTeamDecl}, nil, nil)
+	require.NoError(t, err)
+
+	teamApple := configProfileForTest(t, "T1", "checksums.team", "b")
+	teamDecl := declForTest("Decl-Team", "checksums.team", "b")
+	teamWin := windowsConfigProfileForTest(t, "W-Team", "./Device/Team")
+	_, err = ds.BatchSetMDMProfiles(ctx, &team.ID, []*fleet.MDMAppleConfigProfile{teamApple}, []*fleet.MDMWindowsConfigProfile{teamWin},
+		[]*fleet.MDMAppleDeclaration{teamDecl}, nil, nil)
+	require.NoError(t, err)
+
+	noTeam, err := ds.GetMDMProfileChecksums(ctx, 0)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]byte{"checksums.noteam": md5Of(noTeamApple.Mobileconfig)}, noTeam.AppleByIdentifier)
+	// keys are lowercased, matching the columns' case-insensitive unique keys
+	require.Equal(t, map[string][]byte{"decl-noteam": md5Of(noTeamDecl.RawJSON)}, noTeam.DeclarationsByName)
+	require.Equal(t, map[string][]byte{"w-noteam": md5Of(noTeamWin.SyncML)}, noTeam.WindowsByName)
+
+	forTeam, err := ds.GetMDMProfileChecksums(ctx, team.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[string][]byte{"checksums.team": md5Of(teamApple.Mobileconfig)}, forTeam.AppleByIdentifier)
+	require.Equal(t, map[string][]byte{"decl-team": md5Of(teamDecl.RawJSON)}, forTeam.DeclarationsByName)
+	require.Equal(t, map[string][]byte{"w-team": md5Of(teamWin.SyncML)}, forTeam.WindowsByName)
 }

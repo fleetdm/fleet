@@ -1,0 +1,51 @@
+name: sshd_config
+platforms:
+  - darwin
+  - linux
+description: |-
+  The keyword and argument pairs in an OpenSSH server configuration file, as written. Returns one row per line.
+
+  Fleet has two tables for the OpenSSH server's configuration:
+
+  - [`fleetd_sshd_config`](https://fleetdm.com/tables/fleetd_sshd_config), included in fleetd, returns the configuration sshd actually uses. It includes compiled-in defaults and `Include`d files, and can evaluate `Match` blocks for a given connection. Use it to check what sshd enforces, for example in policies based on a security baseline. It requires sshd to be installed.
+  - `sshd_config`, built into osquery 5.25.0 and later, returns the lines of one configuration file as written. You must pass the file in `path`. It doesn't follow `Include`, evaluate `Match` blocks, or return defaults, and it doesn't need sshd to be installed. Use it to see what a specific file contains, for example to find which file sets a value.
+evented: false
+columns:
+  - name: keyword
+    description: The configuration keyword, with its case preserved as written in the file. For `Match` and `Subsystem` lines, the first argument is added to the keyword after a slash (for example, `Match/User` or `Subsystem/sftp`).
+    required: false
+    type: text
+  - name: argument
+    description: The keyword's argument, as written in the file.
+    required: false
+    type: text
+  - name: match
+    description: The arguments of the `Match` block the line belongs to (for example, `User admin`). Empty for lines before the first `Match` block.
+    required: false
+    type: text
+  - name: path
+    description: The path of the configuration file to read.
+    required: true
+    type: text
+examples: |-
+  Show every line of the main configuration file.
+
+  ```
+  SELECT keyword, argument, match FROM sshd_config
+  WHERE path = '/etc/ssh/sshd_config';
+  ```
+
+  Find which drop-in file sets `PasswordAuthentication`.
+
+  ```
+  SELECT f.path, c.argument
+  FROM file f
+  CROSS JOIN sshd_config c ON c.path = f.path
+  WHERE f.path LIKE '/etc/ssh/sshd_config.d/%.conf'
+    AND lower(c.keyword) = 'passwordauthentication';
+  ```
+notes: |-
+  - This table is built into osquery 5.25.0 and later. Hosts running earlier versions of osquery don't have it.
+  - Keywords keep the case they're written in, so compare them with `lower()`.
+  - Comment lines are skipped. An `Include` line is returned as a row, but the files it includes aren't read. Query them by passing their paths.
+  - If the file can't be read, the table returns no rows.

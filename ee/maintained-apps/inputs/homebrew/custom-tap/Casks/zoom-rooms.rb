@@ -1,6 +1,6 @@
 cask "zoom-rooms" do
-  version "7.1.5.13403"
-  sha256 "3b303bc150a3a5d639f09439abf84f2117784a2124ba660f7c73917ba5ef9ab6"
+  version "7.2.7.14907"
+  sha256 "71ac79b8e570aeb3e7684b6201f9e4def5354c4493498b2839ce7c21800d1db4"
 
   url "https://cdn.zoom.us/prod/#{version}/ZoomRooms.pkg"
   name "Zoom Rooms"
@@ -10,8 +10,6 @@ cask "zoom-rooms" do
   livecheck do
     skip "Zoom does not expose a parseable Zoom Rooms version feed; bump manually"
   end
-
-  depends_on macos: ">= :catalina"
 
   pkg "ZoomRooms.pkg"
 

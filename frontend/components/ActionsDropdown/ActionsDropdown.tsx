@@ -89,7 +89,6 @@ const CustomDropdownIndicator = (
       <Icon
         name="chevron-down"
         color={color}
-        size={variant === "secondary" ? "small" : undefined}
         className={`${baseClass}__icon`}
       />
     </components.DropdownIndicator>
@@ -104,7 +103,9 @@ const CustomOption: React.FC<OptionProps<IDropdownOption, false>> = (props) => {
       className={`${baseClass}__option`}
       data-testid="dropdown-option"
       ref={innerRef}
-      tabIndex={isDisabled ? -1 : 0} // Tabbing skipped when disabled
+      tabIndex={
+        isDisabled || props.selectProps.tabSelectsValue === false ? -1 : 0
+      } // Tabbing skipped when disabled
       aria-disabled={isDisabled}
     >
       {data.label}
@@ -160,6 +161,9 @@ const ActionsDropdown = ({
   // ourselves — same approach as UserMenu.tsx — so the focus ring only
   // shows up for keyboard tabbing.
   const [isKeyboardFocus, setIsKeyboardFocus] = useState(false);
+  const wasMenuOpen = useRef(false);
+  const restoreFocusOnClose = useRef(false);
+  const keyboardActivation = useRef(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -169,6 +173,7 @@ const ActionsDropdown = ({
     };
 
     const handleMouseDown = () => {
+      keyboardActivation.current = false;
       setIsKeyboardFocus(false);
     };
 
@@ -181,6 +186,43 @@ const ActionsDropdown = ({
     };
   }, []);
 
+  // Move keyboard focus into the menu when it opens, and return focus to
+  // the trigger after Escape or a trigger click.
+  useEffect(() => {
+    if (menuIsOpen) {
+      wasMenuOpen.current = true;
+      if (keyboardActivation.current) {
+        selectRef.current?.focus();
+      }
+      return;
+    }
+
+    if (wasMenuOpen.current) {
+      wasMenuOpen.current = false;
+      if (restoreFocusOnClose.current) {
+        restoreFocusOnClose.current = false;
+        wrapperRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+    }
+  }, [menuIsOpen]);
+
+  useEffect(() => {
+    if (!menuIsOpen) return undefined;
+
+    const handleMenuKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        restoreFocusOnClose.current = true;
+      } else if (event.key === "Tab") {
+        // Let Tab move focus naturally instead of pulling it back to the trigger.
+        restoreFocusOnClose.current = false;
+      }
+    };
+
+    document.addEventListener("keydown", handleMenuKeyDown, true);
+    return () =>
+      document.removeEventListener("keydown", handleMenuKeyDown, true);
+  }, [menuIsOpen]);
+
   // Close on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -190,7 +232,15 @@ const ActionsDropdown = ({
       // Trigger button (wrapper) or portaled menu both count as "inside" —
       // since menuPortalTarget renders the menu in document.body, a contains()
       // check on wrapperRef alone would treat option clicks as outside.
-      if (wrapperRef.current.contains(target)) return;
+      if (wrapperRef.current.contains(target)) {
+        // Keep the select input focused until the trigger click. Otherwise
+        // blur closes the menu first and the click opens it again.
+        const trigger = wrapperRef.current.querySelector(":scope > button");
+        if (event.button === 0 && trigger?.contains(target)) {
+          event.preventDefault();
+        }
+        return;
+      }
       if (
         target instanceof Element &&
         target.closest(`.${baseClass}-select__menu-portal`)
@@ -208,7 +258,38 @@ const ActionsDropdown = ({
   const isPrimary = variant === "primary";
   const hasIconTrigger = !!triggerIcon;
 
-  const toggleMenu = () => setMenuIsOpen((isOpen) => !isOpen);
+  const toggleMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
+    keyboardActivation.current = event.detail === 0;
+    restoreFocusOnClose.current = menuIsOpen;
+    setMenuIsOpen((isOpen) => !isOpen);
+  };
+
+  const handleTriggerKeyDown = (event: React.KeyboardEvent) => {
+    if (!menuIsOpen) return;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      // A mouse-opened menu leaves focus on the button. Hand the first
+      // navigation key to react-select without waiting for another keypress.
+      event.preventDefault();
+      keyboardActivation.current = true;
+      selectRef.current?.focus();
+      selectRef.current?.focusOption(event.key === "ArrowDown" ? "down" : "up");
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      restoreFocusOnClose.current = event.key === "Escape";
+      setMenuIsOpen(false);
+    }
+  };
+
+  const handleSelectKeyDown = (event: React.KeyboardEvent) => {
+    if (
+      (isPrimary || hasIconTrigger) &&
+      menuIsOpen &&
+      (event.key === "Enter" || event.key === " ")
+    ) {
+      // The input can receive focus from a mouse-opened menu as well.
+      keyboardActivation.current = true;
+    }
+  };
 
   // Same Control-replacement approach as the primary variant: the trigger is a
   // real Button so it gets Fleet's button styles — including the square
@@ -218,16 +299,7 @@ const ActionsDropdown = ({
       type="button"
       variant="secondary"
       onClick={toggleMenu}
-      // Button also invokes onClick from its own Enter-keydown handler, and
-      // the native <button> fires a click on Enter — a toggle would run twice
-      // and the menu would stay closed. preventDefault suppresses the native
-      // click so Enter toggles exactly once.
-      customOnKeyDown={(event) => {
-        if (event.key === "Enter") {
-          event.preventDefault();
-          toggleMenu();
-        }
-      }}
+      customOnKeyDown={handleTriggerKeyDown}
       className={`${baseClass}__icon-trigger`}
       disabled={disabled}
       ariaHasPopup="listbox"
@@ -243,11 +315,12 @@ const ActionsDropdown = ({
   const renderPrimaryButton = () => (
     <Button
       type="button"
-      onClick={() => setMenuIsOpen((v) => !v)}
+      onClick={toggleMenu}
+      customOnKeyDown={handleTriggerKeyDown}
       className={`${baseClass}__button`}
       disabled={disabled}
-      aria-haspopup="listbox"
-      aria-expanded={menuIsOpen}
+      ariaHasPopup="listbox"
+      ariaExpanded={menuIsOpen}
     >
       <span>{buttonLabel || "Actions"}</span>
       <Icon
@@ -262,6 +335,9 @@ const ActionsDropdown = ({
 
   const handleChange = (newValue: IDropdownOption | null) => {
     if (newValue) {
+      if (keyboardActivation.current) {
+        restoreFocusOnClose.current = true;
+      }
       onChange(newValue.value.toString());
       setMenuIsOpen(false); // close menu on select
     }
@@ -277,6 +353,20 @@ const ActionsDropdown = ({
       // Need minHeight to override default
       minHeight: variant === "secondary" ? "28px" : "32px", // Match button height
       padding: variant === "secondary" ? "4px 8px" : "8px", // Match button padding
+      ...(isPrimary || hasIconTrigger
+        ? {
+            // Keep react-select's input mounted for keyboard navigation while
+            // visually removing its control (the Fleet Button is the trigger).
+            position: "absolute" as const,
+            width: "1px",
+            height: "1px",
+            minHeight: "1px",
+            padding: 0,
+            overflow: "hidden",
+            clipPath: "inset(50%)",
+            whiteSpace: "nowrap" as const,
+          }
+        : {}),
       backgroundColor: getControlBackgroundColor(variant),
       border:
         variant === "secondary"
@@ -292,7 +382,7 @@ const ActionsDropdown = ({
           color: COLORS["ui-fleet-black-75-over"],
         },
         ".actions-dropdown-select__indicator path": {
-          stroke: COLORS["ui-fleet-black-75-over"],
+          fill: COLORS["ui-fleet-black-75-over"],
         },
       },
       "&:active": {
@@ -301,7 +391,7 @@ const ActionsDropdown = ({
             ? COLORS["ui-fleet-black-10"] // Match secondary button active — see #35329
             : COLORS["ui-fleet-black-5"], // Match button hover
         ".actions-dropdown-select__indicator path": {
-          stroke: COLORS["ui-fleet-black-75-down"],
+          fill: COLORS["ui-fleet-black-75-down"],
         },
       },
       ...(state.menuIsOpen && {
@@ -446,8 +536,12 @@ const ActionsDropdown = ({
         options={options}
         placeholder={isPrimary || hasIconTrigger ? "" : placeholder}
         onChange={handleChange}
+        onKeyDown={handleSelectKeyDown}
         isDisabled={disabled}
         isSearchable={isSearchable}
+        tabIndex={isPrimary || hasIconTrigger ? -1 : undefined}
+        tabSelectsValue={!(isPrimary || hasIconTrigger)}
+        aria-label={placeholder}
         styles={customStyles}
         menuIsOpen={menuIsOpen}
         onMenuOpen={() => setMenuIsOpen(true)} // Needed abstraction for the primary Action button
@@ -458,7 +552,8 @@ const ActionsDropdown = ({
           Option: CustomOption,
           SingleValue: () => null, // Doesn't replace placeholder text with selected text
           // Note: react-select doesn't support skipping disabled options when keyboarding through
-          ...((isPrimary || hasIconTrigger) && { Control: () => null }), // Remove Control entirely and render a custom trigger button instead
+          // Keep the default Control mounted but visually hidden for custom triggers;
+          // its input is required for react-select's keyboard handlers.
         }}
         controlShouldRenderValue={false} // Doesn't change placeholder text to selected text
         isOptionSelected={() => false} // Hides any styling on selected option
@@ -468,6 +563,21 @@ const ActionsDropdown = ({
         isOptionDisabled={(option) => !!option.disabled}
         menuPlacement={menuPlacement ?? (insideTable ? "auto" : "bottom")}
         menuPortalTarget={insideTable ? document.body : undefined}
+        // react-select repositions a portaled menu on window scroll but not on
+        // nested scroll containers. Close it when any ancestor scrolls so the
+        // menu never strands over empty space.
+        closeMenuOnScroll={
+          insideTable
+            ? (e: Event) => {
+                const { target } = e;
+                return (
+                  target instanceof Element &&
+                  !!wrapperRef.current &&
+                  target.contains(wrapperRef.current)
+                );
+              }
+            : undefined
+        }
         {...{ variant }} // Allows CustomDropdownIndicator to be ui-fleet-black-75 for variant: "subdued"
       />
     </div>

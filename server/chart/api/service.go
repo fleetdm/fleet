@@ -37,7 +37,7 @@ type Service interface {
 	ScrubDatasetGlobal(ctx context.Context, dataset string) error
 
 	// ScrubDatasetFleet clears bits for every host currently in any of
-	// fleetIDs from every host_scd_data row for the dataset. Invoked by the
+	// fleetIDs from every host set stored for the dataset. Invoked by the
 	// chart_scrub_dataset_fleet worker after an admin disables the dataset
 	// for one or more fleets in a single operation. Idempotent.
 	ScrubDatasetFleet(ctx context.Context, dataset string, fleetIDs []uint) error
@@ -45,6 +45,12 @@ type Service interface {
 
 // CollectScopeFn resolves per-dataset collection scope. See Service.CollectDatasets.
 type CollectScopeFn func(datasetName string) (skip bool, disabledFleetIDs []uint)
+
+// PlatformExpanderFn maps one platform filter value to the hosts.platform
+// values it covers. Linux hosts store their distro ("ubuntu", "rhel", ...,
+// even "linux") in hosts.platform, so the caller must expand that family; other
+// platforms map to themselves. Implemented in server/acl/chartacl.
+type PlatformExpanderFn func(platform string) []string
 
 // ViewerProvider exposes authorization-relevant information about the current
 // authenticated viewer. Implementations typically read the viewer context, so

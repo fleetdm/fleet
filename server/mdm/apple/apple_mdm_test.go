@@ -2,7 +2,11 @@ package apple_mdm
 
 import (
 	"context"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"io"
 	"log/slog"
@@ -10,10 +14,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
@@ -22,6 +28,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	nanodep_mock "github.com/fleetdm/fleet/v4/server/mock/nanodep"
 	"github.com/micromdm/plist"
+	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -998,6 +1005,9 @@ func TestSendRecoveryLockCommands(t *testing.T) {
 		ds.SoftDeleteRecoveryLockPasswordsForUnenrolledHostsFunc = func(ctx context.Context) (int64, error) {
 			return 0, nil
 		}
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return nil, nil
+		}
 		ds.GetHostsForRecoveryLockActionFunc = func(ctx context.Context) (map[string]bool, error) {
 			return nil, nil
 		}
@@ -1032,6 +1042,9 @@ func TestSendRecoveryLockCommands(t *testing.T) {
 		}
 		ds.SoftDeleteRecoveryLockPasswordsForUnenrolledHostsFunc = func(ctx context.Context) (int64, error) {
 			return 0, nil
+		}
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return nil, nil
 		}
 		hostUUID := "host-uuid-1"
 		ds.GetHostsForRecoveryLockActionFunc = func(ctx context.Context) (map[string]bool, error) {
@@ -1089,6 +1102,9 @@ func TestSendRecoveryLockCommands(t *testing.T) {
 		ds.SoftDeleteRecoveryLockPasswordsForUnenrolledHostsFunc = func(ctx context.Context) (int64, error) {
 			return 0, nil
 		}
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return nil, nil
+		}
 		hostUUID := "host-uuid-1"
 		ds.GetHostsForRecoveryLockActionFunc = func(ctx context.Context) (map[string]bool, error) {
 			return map[string]bool{hostUUID: false}, nil
@@ -1145,6 +1161,9 @@ func TestSendRecoveryLockCommands(t *testing.T) {
 		ds.SoftDeleteRecoveryLockPasswordsForUnenrolledHostsFunc = func(ctx context.Context) (int64, error) {
 			return 0, nil
 		}
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return nil, nil
+		}
 		hostUUID := "host-uuid-1"
 		ds.GetHostsForRecoveryLockActionFunc = func(ctx context.Context) (map[string]bool, error) {
 			return map[string]bool{hostUUID: false}, nil
@@ -1170,23 +1189,71 @@ func TestSendRecoveryLockCommands(t *testing.T) {
 			return nil
 		}
 
-		mockCommander := &mockRecoveryLockCommander{
-			setRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
-				callOrder = append(callOrder, "SetRecoveryLock")
-				// Return APNs delivery error - command was persisted but push failed
-				return &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}}
-			},
+		for name, pushErr := range pushFailures(ctx, hostUUID) {
+			callOrder = nil
+			mockCommander := &mockRecoveryLockCommander{
+				setRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+					callOrder = append(callOrder, "SetRecoveryLock")
+					return pushErr
+				},
+			}
+
+			err := sendRecoveryLockCommandsWithCommander(ctx, ds, mockCommander, logger, nil)
+			// Should NOT return error - command was persisted, just push failed
+			require.NoError(t, err, name)
+
+			// Verify ClearRecoveryLockPendingStatus was NOT called (status should stay pending)
+			// Command is queued and will be delivered when device checks in
+			require.Equal(t, []string{"SetHostsRecoveryLockPasswords", "SetRecoveryLock"}, callOrder,
+				"ClearRecoveryLockPendingStatus should NOT be called when APNs push fails (command is already queued): "+name)
 		}
-
-		err := sendRecoveryLockCommandsWithCommander(ctx, ds, mockCommander, logger, nil)
-		// Should NOT return error - command was persisted, just push failed
-		require.NoError(t, err)
-
-		// Verify ClearRecoveryLockPendingStatus was NOT called (status should stay pending)
-		// Command is queued and will be delivered when device checks in
-		require.Equal(t, []string{"SetHostsRecoveryLockPasswords", "SetRecoveryLock"}, callOrder,
-			"ClearRecoveryLockPendingStatus should NOT be called when APNs push fails (command is already queued)")
 	})
+}
+
+// pushFailures returns, by kind, the errors the commander gives when a command is
+// enqueued but its push fails: rejected for the device, or failed as a whole.
+func pushFailures(ctx context.Context, hostUUID string) map[string]error {
+	return map[string]error{
+		"per device": ctxerr.Wrap(ctx, &NotificationFailedError{
+			err: &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}},
+		}, "sending notifications"),
+		"not per device": ctxerr.Wrap(ctx, &NotificationFailedError{err: errors.New("push certificate expired")}, "sending notifications"),
+	}
+}
+
+func TestSendAutoRotationCommandsPushFailure(t *testing.T) {
+	ctx := t.Context()
+	logger := slog.New(slog.DiscardHandler)
+	host := fleet.HostAutoRotationInfo{HostUUID: "host-uuid-1", HostID: 1, DisplayName: "host-1"}
+
+	for name, pushErr := range pushFailures(ctx, host.HostUUID) {
+		t.Run(name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostAutoRotationInfo, error) {
+				return []fleet.HostAutoRotationInfo{host}, nil
+			}
+			ds.InitiateRecoveryLockRotationFunc = func(ctx context.Context, hostUUID, setCommandUUID, newPassword string) error {
+				return nil
+			}
+			ds.ClearRecoveryLockRotationFunc = func(ctx context.Context, hostUUID string) error {
+				t.Fatal("ClearRecoveryLockRotation must not be called when only the push failed")
+				return nil
+			}
+			mockCommander := &mockRecoveryLockCommander{
+				rotateRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+					return pushErr
+				},
+			}
+			var acts []fleet.ActivityDetails
+			newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+				acts = append(acts, activity)
+				return nil
+			}
+
+			require.NoError(t, sendAutoRotationCommands(ctx, ds, mockCommander, logger, newActivityFn))
+			require.Len(t, acts, 1)
+		})
+	}
 }
 
 // mockRecoveryLockCommander implements RecoveryLockCommander for testing.
@@ -1194,6 +1261,22 @@ type mockRecoveryLockCommander struct {
 	setRecoveryLockFn    func(ctx context.Context, hostUUIDs []string, cmdUUID string) error
 	clearRecoveryLockFn  func(ctx context.Context, hostUUIDs []string, cmdUUID string) error
 	rotateRecoveryLockFn func(ctx context.Context, hostUUIDs []string, cmdUUID string) error
+	verifyRecoveryLockFn func(ctx context.Context, hostUUID, cmdUUID string) error
+	verifyClearFn        func(ctx context.Context, hostUUID, cmdUUID string) error
+}
+
+func (m *mockRecoveryLockCommander) VerifyRecoveryLock(ctx context.Context, hostUUID, cmdUUID string) error {
+	if m.verifyRecoveryLockFn != nil {
+		return m.verifyRecoveryLockFn(ctx, hostUUID, cmdUUID)
+	}
+	return nil
+}
+
+func (m *mockRecoveryLockCommander) VerifyClearRecoveryLock(ctx context.Context, hostUUID, cmdUUID string) error {
+	if m.verifyClearFn != nil {
+		return m.verifyClearFn(ctx, hostUUID, cmdUUID)
+	}
+	return nil
 }
 
 func (m *mockRecoveryLockCommander) SetRecoveryLock(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
@@ -1217,6 +1300,81 @@ func (m *mockRecoveryLockCommander) RotateRecoveryLock(ctx context.Context, host
 	return nil
 }
 
+func TestSendRecoveryLockVerifyCommands(t *testing.T) {
+	ctx := t.Context()
+	logger := slog.New(slog.DiscardHandler)
+
+	claims := []fleet.HostRecoveryLockVerifyClaim{
+		{HostUUID: "install-host", OperationType: fleet.MDMOperationTypeInstall, VerifyCommandUUID: "verify-1"},
+		{HostUUID: "remove-host", OperationType: fleet.MDMOperationTypeRemove, VerifyCommandUUID: "verify-2"},
+	}
+
+	t.Run("sends the verify matching each operation", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return claims, nil
+		}
+		var verified, verifiedClear []string
+		commander := &mockRecoveryLockCommander{
+			verifyRecoveryLockFn: func(ctx context.Context, hostUUID, cmdUUID string) error {
+				verified = append(verified, hostUUID+"/"+cmdUUID)
+				return nil
+			},
+			verifyClearFn: func(ctx context.Context, hostUUID, cmdUUID string) error {
+				verifiedClear = append(verifiedClear, hostUUID+"/"+cmdUUID)
+				return nil
+			},
+		}
+
+		require.NoError(t, sendRecoveryLockVerifyCommands(ctx, ds, commander, logger))
+		require.Equal(t, []string{"install-host/verify-1"}, verified)
+		require.Equal(t, []string{"remove-host/verify-2"}, verifiedClear)
+		require.False(t, ds.UnclaimHostForRecoveryLockVerifyFuncInvoked)
+	})
+
+	t.Run("a verify that wasn't enqueued is unclaimed, one whose push failed is kept", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return claims, nil
+		}
+		var unclaimed []string
+		ds.UnclaimHostForRecoveryLockVerifyFunc = func(ctx context.Context, hostUUID, verifyCommandUUID string) error {
+			unclaimed = append(unclaimed, hostUUID+"/"+verifyCommandUUID)
+			return nil
+		}
+		commander := &mockRecoveryLockCommander{
+			verifyRecoveryLockFn: func(ctx context.Context, hostUUID, cmdUUID string) error {
+				return errors.New("enqueue failed")
+			},
+			verifyClearFn: func(ctx context.Context, hostUUID, cmdUUID string) error {
+				// as enqueueAndNotify returns it once the command is persisted
+				return ctxerr.Wrap(ctx, &NotificationFailedError{
+					err: &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}},
+				}, "sending notifications")
+			},
+		}
+
+		err := sendRecoveryLockVerifyCommands(ctx, ds, commander, logger)
+		require.ErrorContains(t, err, "enqueue failed")
+		require.Equal(t, []string{"install-host/verify-1"}, unclaimed)
+	})
+
+	t.Run("a push failure that isn't per device keeps the claim", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return claims[:1], nil
+		}
+		commander := &mockRecoveryLockCommander{
+			verifyRecoveryLockFn: func(ctx context.Context, hostUUID, cmdUUID string) error {
+				return ctxerr.Wrap(ctx, &NotificationFailedError{err: errors.New("push certificate expired")}, "sending notifications")
+			},
+		}
+
+		require.NoError(t, sendRecoveryLockVerifyCommands(ctx, ds, commander, logger))
+		require.False(t, ds.UnclaimHostForRecoveryLockVerifyFuncInvoked)
+	})
+}
+
 func TestSendClearRecoveryLockCommands(t *testing.T) {
 	ctx := t.Context()
 	logger := slog.New(slog.DiscardHandler)
@@ -1230,6 +1388,9 @@ func TestSendClearRecoveryLockCommands(t *testing.T) {
 		}
 		ds.SoftDeleteRecoveryLockPasswordsForUnenrolledHostsFunc = func(ctx context.Context) (int64, error) {
 			return 0, nil
+		}
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return nil, nil
 		}
 		// No hosts need SET
 		ds.GetHostsForRecoveryLockActionFunc = func(ctx context.Context) (map[string]bool, error) {
@@ -1270,6 +1431,9 @@ func TestSendClearRecoveryLockCommands(t *testing.T) {
 		ds.SoftDeleteRecoveryLockPasswordsForUnenrolledHostsFunc = func(ctx context.Context) (int64, error) {
 			return 0, nil
 		}
+		ds.ClaimHostsForRecoveryLockVerifyFunc = func(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+			return nil, nil
+		}
 		// No hosts need SET
 		ds.GetHostsForRecoveryLockActionFunc = func(ctx context.Context) (map[string]bool, error) {
 			return nil, nil
@@ -1293,6 +1457,26 @@ func TestSendClearRecoveryLockCommands(t *testing.T) {
 		err := sendRecoveryLockCommandsWithCommander(ctx, ds, mockCommander, logger, nil)
 		require.NoError(t, err)
 	})
+
+	for name, pushErr := range pushFailures(ctx, "host-uuid-1") {
+		t.Run("push failure keeps the clear pending: "+name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.ClaimHostsForRecoveryLockClearFunc = func(ctx context.Context, clearCommandUUID string) ([]string, error) {
+				return []string{"host-uuid-1"}, nil
+			}
+			ds.ClearRecoveryLockPendingStatusFunc = func(ctx context.Context, hostUUIDs []string) error {
+				t.Fatal("ClearRecoveryLockPendingStatus must not be called when only the push failed")
+				return nil
+			}
+			mockCommander := &mockRecoveryLockCommander{
+				clearRecoveryLockFn: func(ctx context.Context, hostUUIDs []string, cmdUUID string) error {
+					return pushErr
+				},
+			}
+
+			require.NoError(t, sendClearRecoveryLockCommands(ctx, ds, mockCommander, logger))
+		})
+	}
 }
 
 // mockManagedLocalAccountCommander implements ManagedLocalAccountRotationCommander for testing.
@@ -1403,35 +1587,37 @@ func TestSendManagedLocalAccountRotationCommands(t *testing.T) {
 		require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, nil))
 	})
 
-	t.Run("APNs error keeps pending state and still logs activity", func(t *testing.T) {
-		ds := new(mock.Store)
-		ds.GetManagedLocalAccountsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostManagedLocalAccountAutoRotationInfo, error) {
-			return []fleet.HostManagedLocalAccountAutoRotationInfo{
-				{HostUUID: "uuid-4", HostID: 4, DisplayName: "host-4", AccountUUID: "acct-4", InitiatedByFleet: true},
-			}, nil
-		}
-		ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, plaintextPassword, cmdUUID string) error {
-			return nil
-		}
-		var clearCalled bool
-		ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error {
-			clearCalled = true
-			return nil
-		}
-		mockCommander := &mockManagedLocalAccountCommander{
-			setAutoAdminPasswordFn: func(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
-				return &APNSDeliveryError{errorsByUUID: map[string]error{hostUUID: errors.New("push failed")}}
-			},
-		}
-		var loggedActivities []fleet.ActivityDetails
-		newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
-			loggedActivities = append(loggedActivities, activity)
-			return nil
-		}
-		require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, newActivityFn))
-		require.False(t, clearCalled, "APNs failures must not roll back pending rotation — the command is persisted")
-		require.Len(t, loggedActivities, 1)
-	})
+	for name, pushErr := range pushFailures(ctx, "uuid-4") {
+		t.Run("APNs error keeps pending state and still logs activity: "+name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetManagedLocalAccountsForAutoRotationFunc = func(ctx context.Context) ([]fleet.HostManagedLocalAccountAutoRotationInfo, error) {
+				return []fleet.HostManagedLocalAccountAutoRotationInfo{
+					{HostUUID: "uuid-4", HostID: 4, DisplayName: "host-4", AccountUUID: "acct-4", InitiatedByFleet: true},
+				}, nil
+			}
+			ds.InitiateManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID, plaintextPassword, cmdUUID string) error {
+				return nil
+			}
+			var clearCalled bool
+			ds.ClearManagedLocalAccountRotationFunc = func(ctx context.Context, hostUUID string) error {
+				clearCalled = true
+				return nil
+			}
+			mockCommander := &mockManagedLocalAccountCommander{
+				setAutoAdminPasswordFn: func(ctx context.Context, hostUUID, guid string, passwordHashPlist []byte, cmdUUID string) error {
+					return pushErr
+				},
+			}
+			var loggedActivities []fleet.ActivityDetails
+			newActivityFn := func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
+				loggedActivities = append(loggedActivities, activity)
+				return nil
+			}
+			require.NoError(t, sendManagedLocalAccountRotationCommandsWithCommander(ctx, ds, mockCommander, logger, newActivityFn))
+			require.False(t, clearCalled, "APNs failures must not roll back pending rotation — the command is persisted")
+			require.Len(t, loggedActivities, 1)
+		})
+	}
 
 	t.Run("persistence error rolls back pending rotation and skips activity", func(t *testing.T) {
 		ds := new(mock.Store)
@@ -1462,5 +1648,159 @@ func TestSendManagedLocalAccountRotationCommands(t *testing.T) {
 		require.Error(t, err)
 		require.True(t, clearCalled)
 		require.Empty(t, loggedActivities)
+	})
+}
+
+func TestParseAppleMDMCertificateBindingExtension(t *testing.T) {
+	utf8Value := func(t *testing.T, s string) []byte {
+		v, err := asn1.MarshalWithParams(s, "utf8")
+		require.NoError(t, err)
+		return v
+	}
+	bindingExt := func(value []byte) pkix.Extension {
+		return pkix.Extension{Id: AppleMDMCertificateBindingExtensionOID, Value: value}
+	}
+	certWith := func(exts ...pkix.Extension) *x509.Certificate {
+		return &x509.Certificate{Extensions: exts}
+	}
+
+	t.Run("no extension", func(t *testing.T) {
+		otherExt := pkix.Extension{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 63991, 1, 1}, Value: utf8Value(t, "host-identity")}
+		binding, err := ParseAppleMDMCertificateBindingExtension(certWith(otherExt))
+		require.NoError(t, err)
+		require.Nil(t, binding)
+	})
+
+	t.Run("round trips a built extension", func(t *testing.T) {
+		ext, err := BuildAppleMDMCertificateBindingExtension(AppleMDMCertificateBindingExtension{
+			Purpose: fleet.AppleMDMCertPurposeADE, UDID: new("udid"), Serial: new("serial"),
+		})
+		require.NoError(t, err)
+		binding, err := ParseAppleMDMCertificateBindingExtension(certWith(ext))
+		require.NoError(t, err)
+		require.Equal(t, &AppleMDMCertificateBindingExtension{
+			Version: 1, Purpose: fleet.AppleMDMCertPurposeADE, UDID: new("udid"), Serial: new("serial"),
+		}, binding)
+	})
+
+	valid := bindingExt(utf8Value(t, `{"v":1,"purpose":"ade","udid":"udid","serial":"serial"}`))
+	octetString, err := asn1.Marshal([]byte(`{"v":1,"purpose":"ade"}`))
+	require.NoError(t, err)
+	printableString, err := asn1.MarshalWithParams("v1", "printable")
+	require.NoError(t, err)
+
+	rejected := []struct {
+		name string
+		cert *x509.Certificate
+	}{
+		{"duplicate extension", certWith(valid, valid)},
+		{"raw JSON instead of DER", certWith(bindingExt([]byte(`{"v":1,"purpose":"ade"}`)))},
+		{"empty value", certWith(bindingExt(nil))},
+		{"truncated DER", certWith(bindingExt(valid.Value[:len(valid.Value)-3]))},
+		{"octet string instead of UTF8String", certWith(bindingExt(octetString))},
+		{"printable string instead of UTF8String", certWith(bindingExt(printableString))},
+		{"trailing bytes after the UTF8String", certWith(bindingExt(append(append([]byte{}, valid.Value...), 0x00)))},
+		{"malformed JSON", certWith(bindingExt(utf8Value(t, `{"v":1,"purpose":`)))},
+		{"JSON of the wrong shape", certWith(bindingExt(utf8Value(t, `["ade"]`)))},
+		{"version as a string", certWith(bindingExt(utf8Value(t, `{"v":"1","purpose":"ade"}`)))},
+		{"missing version", certWith(bindingExt(utf8Value(t, `{"purpose":"ade","udid":"udid","serial":"serial"}`)))},
+		{"version 0", certWith(bindingExt(utf8Value(t, `{"v":0,"purpose":"ade","udid":"udid","serial":"serial"}`)))},
+		{"unsupported version 2", certWith(bindingExt(utf8Value(t, `{"v":2,"purpose":"ade","udid":"udid","serial":"serial"}`)))},
+	}
+	for _, c := range rejected {
+		t.Run("rejects "+c.name, func(t *testing.T) {
+			binding, err := ParseAppleMDMCertificateBindingExtension(c.cert)
+			require.Error(t, err)
+			require.Nil(t, binding)
+		})
+	}
+}
+
+func TestSilentMigrationRenewalProfile(t *testing.T) {
+	const static = "static/><challenge"
+	placeholder := fleet.HostSecretPlaceholder(fleet.HostSecretSCEPChallenge)
+	profileWith := func(challenge, description string) string {
+		var c, d strings.Builder
+		require.NoError(t, xml.EscapeText(&c, []byte(challenge)))
+		require.NoError(t, xml.EscapeText(&d, []byte(description)))
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>PayloadContent</key><array>
+<dict><key>PayloadType</key><string>com.apple.security.scep</string>
+<key>PayloadContent</key><dict><key>Challenge</key><string>` + c.String() + `</string><key>Keysize</key><integer>2048</integer></dict></dict>
+<dict><key>PayloadType</key><string>com.apple.mdm</string><key>ServerURL</key><string>https://example.com/mdm/apple/mdm</string></dict>
+</array>
+<key>PayloadDescription</key><string>` + d.String() + `</string>
+<key>PayloadType</key><string>Configuration</string>
+</dict></plist>`
+	}
+	// returns the SCEP Challenge and PayloadDescription of a renewal profile
+	parse := func(t *testing.T, profile []byte) (string, string) {
+		var root map[string]any
+		err := plist.Unmarshal(profile, &root)
+		require.NoError(t, err)
+		scep := root["PayloadContent"].([]any)[0].(map[string]any)["PayloadContent"].(map[string]any)
+		require.EqualValues(t, 2048, scep["Keysize"])
+		return scep["Challenge"].(string), root["PayloadDescription"].(string)
+	}
+
+	cases := []struct {
+		name      string
+		challenge string
+	}{
+		{"variable", fleet.FleetVarSilentMigrationSCEPChallenge.WithPrefix()},
+		{"variable with braces", fleet.FleetVarSilentMigrationSCEPChallenge.WithBraces()},
+		{"legacy static challenge", static},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := SilentMigrationRenewalProfile([]byte(profileWith(c.challenge, "desc")), static)
+			require.NoError(t, err)
+			challenge, desc := parse(t, got)
+			require.Equal(t, placeholder, challenge)
+			require.Equal(t, "desc", desc)
+		})
+	}
+
+	t.Run("signed profile is unwrapped", func(t *testing.T) {
+		cert, key, err := NewSCEPCACertKey()
+		require.NoError(t, err)
+		signedData, err := pkcs7.NewSignedData([]byte(profileWith(fleet.FleetVarSilentMigrationSCEPChallenge.WithPrefix(), "desc")))
+		require.NoError(t, err)
+		require.NoError(t, signedData.AddSigner(cert, key, pkcs7.SignerInfoConfig{}))
+		signed, err := signedData.Finish()
+		require.NoError(t, err)
+
+		got, err := SilentMigrationRenewalProfile(signed, static)
+		require.NoError(t, err)
+		challenge, _ := parse(t, got)
+		require.Equal(t, placeholder, challenge)
+	})
+
+	t.Run("works without a static challenge", func(t *testing.T) {
+		got, err := SilentMigrationRenewalProfile([]byte(profileWith(fleet.FleetVarSilentMigrationSCEPChallenge.WithPrefix(), "desc")), "")
+		require.NoError(t, err)
+		challenge, _ := parse(t, got)
+		require.Equal(t, placeholder, challenge)
+	})
+
+	t.Run("only the SCEP Challenge is replaced", func(t *testing.T) {
+		got, err := SilentMigrationRenewalProfile([]byte(profileWith(static, "uses "+static)), static)
+		require.NoError(t, err)
+		challenge, desc := parse(t, got)
+		require.Equal(t, placeholder, challenge)
+		require.Equal(t, "uses "+static, desc)
+	})
+
+	t.Run("profile without a recognized Challenge is rejected", func(t *testing.T) {
+		_, err := SilentMigrationRenewalProfile([]byte(profileWith("other-challenge", "")), static)
+		require.Error(t, err)
+		_, err = SilentMigrationRenewalProfile([]byte(profileWith("other-challenge", "")), "")
+		require.Error(t, err)
+		// the marker outside the Challenge field doesn't count
+		_, err = SilentMigrationRenewalProfile([]byte(profileWith("other-challenge", fleet.FleetVarSilentMigrationSCEPChallenge.WithPrefix())), static)
+		require.Error(t, err)
+		_, err = SilentMigrationRenewalProfile([]byte("not a plist"), static)
+		require.Error(t, err)
 	})
 }

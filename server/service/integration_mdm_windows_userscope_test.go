@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -101,9 +103,9 @@ func windowsHostProfilesByName(t *testing.T, ds fleet.Datastore, hostUUID string
 // enrollWindowsHostInMDMViaOrbit it ignores whether the link changed a row, because a programmatic enrollment already
 // carries the host UUID from the orbit node key it enrolled with.
 func linkWindowsHostToMDMEnrollment(t *testing.T, ds fleet.Datastore, fleetServerURL string, host *fleet.Host, d *mdmtest.TestWindowsMDMClient) {
-	_, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.UUID, d.DeviceID)
+	_, err := ds.UpdateMDMWindowsEnrollmentsHostUUID(t.Context(), host.ID, host.UUID, d.DeviceID)
 	require.NoError(t, err)
-	require.NoError(t, ds.SetOrUpdateMDMData(t.Context(), host.ID, false, true, fleetServerURL, false, fleet.WellKnownMDMFleet, "", false))
+	require.NoError(t, ds.SetOrUpdateMDMData(t.Context(), host.ID, false, true, fleetServerURL, false, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
 }
 
 // windowsProfileRetries returns the host's retry count for one profile, which must stay at zero for a profile the
@@ -147,7 +149,7 @@ func (s *integrationMDMTestSuite) TestWindowsUserScopedProfileHold() {
 		{Name: "device-scoped", Contents: syncml.ForTestWithData([]syncml.TestCommand{
 			{Verb: fleet.CmdReplace, LocURI: userScopeTestDeviceLocURI, Data: "0"},
 		})},
-	}}, http.StatusNoContent, "team_id", fmt.Sprint(tm.ID))
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
 
 	awaiting := func(t *testing.T, d *mdmtest.TestWindowsMDMClient) fleet.WindowsMDMAwaitingConfiguration {
 		enrolledDevice, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, d.DeviceID)
@@ -268,7 +270,7 @@ func (s *integrationMDMTestSuite) TestWindowsUserScopedProfileRemovalAndScope() 
 	})
 	setTeamProfiles := func(teamID uint, profiles []fleet.MDMProfileBatchPayload) {
 		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: profiles},
-			http.StatusNoContent, "team_id", fmt.Sprint(teamID))
+			http.StatusNoContent, "fleet_id", fmt.Sprint(teamID))
 	}
 	// enrollEntraHost enrolls a UPN-bound (Entra) device outside OOBE, reporting the given login status, and links it
 	// to a fresh host on the given team.
@@ -309,7 +311,7 @@ func (s *integrationMDMTestSuite) TestWindowsUserScopedProfileRemovalAndScope() 
 
 		// The user signs out, then the profile is unassigned.
 		reportLoginStatus(t, d, fleet.WindowsMDMLoginStatusNone)
-		setTeamProfiles(tm.ID, nil)
+		setTeamProfiles(tm.ID, []fleet.MDMProfileBatchPayload{})
 
 		s.awaitTriggerProfileSchedule(t)
 		cmds, err = d.StartManagementSession()
@@ -351,7 +353,7 @@ func (s *integrationMDMTestSuite) TestWindowsUserScopedProfileRemovalAndScope() 
 		require.Contains(t, windowsHostProfilesByName(t, s.ds, host.UUID), "user-scoped")
 
 		// Unassigning a held profile resolves without contacting the device: nothing was ever written.
-		setTeamProfiles(tm.ID, nil)
+		setTeamProfiles(tm.ID, []fleet.MDMProfileBatchPayload{})
 		s.awaitTriggerProfileSchedule(t)
 		cmds, err = d.StartManagementSession()
 		require.NoError(t, err)
@@ -440,4 +442,92 @@ func (s *integrationMDMTestSuite) TestWindowsUserScopedProfileRemovalAndScope() 
 			*byName["user-scoped"].Status)
 		assert.Empty(t, byName["user-scoped"].Detail)
 	})
+}
+
+// TestWindowsUserScopedProfilesMovedToSystem covers an enrollment that fleetd moved to the SYSTEM account and reported.
+func (s *integrationMDMTestSuite) TestWindowsUserScopedProfilesMovedToSystem() {
+	t := s.T()
+	ctx := t.Context()
+	const deviceLocURI = "./Device/Vendor/MSFT/Policy/Config/Experience/AllowCortana"
+
+	tm, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	host := createOrbitEnrolledHost(t, "windows", "moved-to-system", s.ds)
+	s.DoJSON("POST", "/api/latest/fleet/hosts/transfer", addHostsToTeamRequest{
+		TeamID: &tm.ID, HostIDs: []uint{host.ID},
+	}, http.StatusOK, &addHostsToTeamResponse{})
+
+	report := func(accountSID string, wantStatus int) {
+		s.Do("POST", "/api/fleet/orbit/windows_mdm/enrollment_account",
+			fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{OrbitNodeKey: *host.OrbitNodeKey, AccountSID: accountSID}, wantStatus)
+	}
+	// syncProfiles runs the profile reconciler and one management session, and returns what Fleet sent.
+	syncProfiles := func(d *mdmtest.TestWindowsMDMClient) map[string]fleet.ProtoCmdOperation {
+		s.awaitTriggerProfileSchedule(t)
+		cmds, err := d.StartManagementSession()
+		require.NoError(t, err)
+		ackWindowsCmds(t, d, cmds)
+		return cmds
+	}
+
+	// Refused: the host has no enrollment yet.
+	report(fleet.WindowsSystemAccountSID, http.StatusBadRequest)
+
+	// Windows reports LoginStatus "user" for SYSTEM, which without the report reads as a person who is signed in.
+	enroll := func() *mdmtest.TestWindowsMDMClient {
+		d := mdmtest.NewTestMDMClientWindowsProgramatic(s.server.URL, *host.OrbitNodeKey,
+			mdmtest.TestWindowsMDMClientWithLoginStatus(string(fleet.WindowsMDMLoginStatusUser)))
+		require.NoError(t, d.Enroll())
+		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
+		cmds, err := d.StartManagementSession()
+		require.NoError(t, err)
+		ackWindowsCmds(t, d, cmds)
+		return d
+	}
+	d := enroll()
+	// Only a zero-touch host moves its enrollment to SYSTEM.
+	report(fleet.WindowsSystemAccountSID, http.StatusBadRequest)
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO windows_zero_touch_hosts (host_id, status) VALUES (?, ?)`, host.ID, fleet.WindowsZeroTouchCompleted)
+		return err
+	})
+	report(fleet.WindowsSystemAccountSID, http.StatusNoContent)
+
+	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
+		{Name: "user-scoped", Contents: syncml.ForTestWithData([]syncml.TestCommand{
+			{Verb: fleet.CmdReplace, LocURI: userScopeTestUserLocURI, Data: "0"},
+		})},
+		{Name: "device-scoped", Contents: syncml.ForTestWithData([]syncml.TestCommand{
+			{Verb: fleet.CmdReplace, LocURI: deviceLocURI, Data: "0"},
+		})},
+	}}, http.StatusNoContent, "fleet_id", fmt.Sprint(tm.ID))
+
+	cmds := syncProfiles(d)
+	require.NotNil(t, findWindowsCmdForURI(cmds, fleet.CmdReplace, deviceLocURI), "device-scoped profiles are delivered as usual")
+	require.Nil(t, findWindowsCmdForURI(cmds, fleet.CmdReplace, userScopeTestUserLocURI))
+
+	held := windowsHostProfilesByName(t, s.ds, host.UUID)["user-scoped"]
+	require.NotNil(t, held.Status)
+	require.Equal(t, fleet.MDMDeliveryPending, *held.Status)
+	require.Equal(t, fleet.WindowsUserScopeHoldDetailSystem, held.Detail)
+	require.Empty(t, held.CommandUUID)
+
+	requireDelivered := func() {
+		delivered := windowsHostProfilesByName(t, s.ds, host.UUID)["user-scoped"]
+		require.NotNil(t, delivered.Status)
+		require.Contains(t, []fleet.MDMDeliveryStatus{fleet.MDMDeliveryVerifying, fleet.MDMDeliveryVerified}, *delivered.Status)
+		require.Empty(t, delivered.Detail)
+	}
+
+	// The enrollment moves from SYSTEM to a person, so the login status is about them.
+	report("S-1-5-21-3465137791-141957962-587370870-1001", http.StatusNoContent)
+	require.NotNil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, userScopeTestUserLocURI))
+	requireDelivered()
+
+	// The device unenrolls from SYSTEM, which osquery reports, and enrolls again. Windows ties the new enrollment to the account that
+	// made it, so Fleet goes back to trusting the login status.
+	report(fleet.WindowsSystemAccountSID, http.StatusNoContent)
+	require.NoError(t, s.ds.SetOrUpdateMDMData(ctx, host.ID, false, false, "", false, "", "", fleet.PersonalEnrollmentTypeNone))
+	syncProfiles(enroll())
+	requireDelivered()
 }

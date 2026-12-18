@@ -3,7 +3,7 @@ name: Check critical vulnerabilities in released docker images
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 6 * * *"
+    - cron: "0 6 * * 1-5"
 
 # A newly queued run on the same ref interrupts an in-flight one. github.ref is
 # always defined (refs/heads/<default_branch> on schedule, the dispatched ref on
@@ -17,16 +17,17 @@ defaults:
     # fail-fast using bash -eo pipefail. See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#exit-codes-and-error-action-preference
     shell: bash
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   build-and-check:
+    permissions:
+      contents: read
     runs-on: ubuntu-22.04
     environment: Docker Hub
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -72,8 +73,10 @@ jobs:
       # VEX files yet and looks like we can't run the action on multiple images.
       - name: Run trivy vulnerability scanner on fleetdm/fleet images
         env:
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db
-          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db
+          # Fallbacks: each registry throttles anonymous pulls per source IP, which
+          # GitHub-hosted runners share with every other tenant.
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db,mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
+          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db,mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
         run: |
           mkdir trivy-download
           cd trivy-download
@@ -111,8 +114,10 @@ jobs:
       # We use the trivy command and not the github action because it doesn't support loading VEX files yet.
       - name: Run trivy vulnerability scanner on latest released fleetdm/fleetctl image
         env:
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db
-          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db
+          # Fallbacks: each registry throttles anonymous pulls per source IP, which
+          # GitHub-hosted runners share with every other tenant.
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db,mirror.gcr.io/aquasec/trivy-db,ghcr.io/aquasecurity/trivy-db
+          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db,mirror.gcr.io/aquasec/trivy-java-db,ghcr.io/aquasecurity/trivy-java-db
         run: |
           ./trivy image \
             --exit-code=1 \
@@ -148,13 +153,18 @@ jobs:
               | unique_by(.VulnerabilityID + "|" + (.PkgName // "") + "|" + .image)
               | sort_by(.Severity, .VulnerabilityID, .image)
               | map("• *\(.VulnerabilityID)* (\(.Severity // "UNKNOWN")) in `\(safe(.image))` — \(safe(.PkgName // "?")) \(safe(.InstalledVersion // "?")) → \(safe(.FixedVersion // "?"))\\n    _\(safe(.Title // "(no title)"))_")
+              # Slack rejects section text over 3000 chars (invalid_blocks), so cap the list.
+              | (reduce .[] as $l ({kept: [], len: 0, full: false};
+                  if .full or (.len + ($l | length) + 2 > 2500) then .full = true
+                  else .kept += [$l] | .len += ($l | length) + 2 end)) as $r
+              | $r.kept + (if length > ($r.kept | length) then ["…and \(length - ($r.kept | length)) more — see job logs"] else [] end)
               | join("\\n")
             ' "${files[@]}")
           fi
           echo "cve_list=${cve_list:-(no CVE list available — check job logs)}" >> "$GITHUB_OUTPUT"
 
       - name: Slack notification
-        if: github.event.schedule == '0 6 * * *' && failure()
+        if: github.event_name == 'schedule' && failure()
         uses: slackapi/slack-github-action@e28cf165c92ffef168d23c5c9000cffc8a25e117 # v1.24.0
         with:
           payload: |

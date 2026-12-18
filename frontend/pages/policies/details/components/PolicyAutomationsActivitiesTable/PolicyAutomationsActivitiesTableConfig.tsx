@@ -25,7 +25,8 @@ type ICellProps = CellProps<IPolicyAutomationActivity>;
 
 const generateColumnConfigs = (
   baseClass: string,
-  onShowDetails: (activity: IPolicyAutomationActivity) => void
+  onShowDetails: (activity: IPolicyAutomationActivity) => void,
+  currentPolicyId: number
 ): ITableConfig[] => [
   {
     Header: (cellProps: ITableHeaderProps) => (
@@ -42,7 +43,9 @@ const generateColumnConfigs = (
       return (
         <div className={`${baseClass}__automation-cell`}>
           <Icon name={statusIcon.name} color={statusIcon.color} />
-          <TooltipTruncatedText value={getAutomationRunDisplayName(activity)} />
+          <TooltipTruncatedText
+            value={getAutomationRunDisplayName(activity, currentPolicyId)}
+          />
         </div>
       );
     },
@@ -60,6 +63,8 @@ const generateColumnConfigs = (
       }
       return (
         <LinkCell
+          className="w400"
+          tooltipTruncate
           value={host_display_name}
           path={PATHS.HOST_DETAILS(host_id)}
           customOnClick={(e) => e.stopPropagation()}
@@ -101,7 +106,7 @@ const generateColumnConfigs = (
             {primaryText || "---"}
           </span>
           <Icon
-            name="info-outline"
+            name="info"
             className="row-hover-button"
             color="ui-fleet-black-50"
           />

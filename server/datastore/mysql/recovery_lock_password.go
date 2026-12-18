@@ -10,6 +10,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -135,14 +136,19 @@ func (ds *Datastore) SetHostsRecoveryLockPasswords(ctx context.Context, password
 		INSERT INTO host_recovery_key_passwords (host_uuid, pending_encrypted_password, status, operation_type, pending_set_command_uuid)
 		VALUES %s
 		ON DUPLICATE KEY UPDATE
+			-- Must come before deleted = 0: MySQL applies assignments left to right. A retried
+			-- rotation keeps it so the prior password stays readable; a re-enrollment drops it.
+			verify_command_uuid = IF(deleted = 1, NULL, verify_command_uuid),
 			pending_encrypted_password = VALUES(pending_encrypted_password),
 			status = VALUES(status),
 			operation_type = VALUES(operation_type),
 			error_message = NULL,
+			-- Before deleted is reset: only a row revived by re-enrollment loses its last verify. A retry of a
+			-- live row (e.g. a rotation after a transient error) keeps it, so it isn't taken for a new set.
+			verify_command_uuid = IF(deleted = 1, NULL, verify_command_uuid),
 			deleted = 0,
 			auto_rotate_at = NULL,
 			set_command_uuid = NULL,
-			verify_command_uuid = NULL,
 			pending_set_command_uuid = VALUES(pending_set_command_uuid),
 			pending_verify_command_uuid = NULL
 	`
@@ -158,8 +164,26 @@ func (ds *Datastore) SetHostsRecoveryLockPasswords(ctx context.Context, password
 	})
 }
 
+// viewableRecoveryLockPasswordExpr is the password an admin can view, shared by the lookup and the
+// availability flag so they agree. Once the device accepts a Set, its password is shown even before the
+// verify comes back. Otherwise the stored password is shown if Fleet verified it on the current
+// enrollment: verify_command_uuid is only set by a passing verify and is cleared on re-enrollment.
+// The pending_encrypted_password guard sends the last-known-password verify, which clears it, to the
+// stored password.
+//
+//nolint:gosec // sql query, not a credential
+const viewableRecoveryLockPasswordExpr = `
+	CASE
+		WHEN status <=> 'verifying' AND operation_type = 'install' AND pending_encrypted_password IS NOT NULL
+			THEN pending_encrypted_password
+		WHEN status <=> 'verified' OR verify_command_uuid IS NOT NULL THEN encrypted_password
+	END`
+
 func (ds *Datastore) GetHostRecoveryLockPassword(ctx context.Context, hostUUID string) (*fleet.HostRecoveryLockPassword, error) {
-	const stmt = `SELECT encrypted_password, status, updated_at, auto_rotate_at FROM host_recovery_key_passwords WHERE host_uuid = ? AND deleted = 0`
+	stmt := `
+		SELECT ` + viewableRecoveryLockPasswordExpr + ` AS encrypted_password, status, updated_at, auto_rotate_at
+		FROM host_recovery_key_passwords
+		WHERE host_uuid = ? AND deleted = 0`
 
 	var row struct {
 		EncryptedPassword []byte                   `db:"encrypted_password"`
@@ -194,12 +218,12 @@ func (ds *Datastore) GetHostRecoveryLockPassword(ctx context.Context, hostUUID s
 }
 
 func (ds *Datastore) GetHostRecoveryLockPasswordStatus(ctx context.Context, hostUUID string) (*fleet.HostMDMRecoveryLockPassword, error) {
-	const stmt = `
+	stmt := `
 		SELECT
 			status,
 			operation_type,
 			COALESCE(error_message, '') AS detail,
-			(encrypted_password IS NOT NULL AND status <=> 'verified') AS password_available
+			(` + viewableRecoveryLockPasswordExpr + `) IS NOT NULL AS password_available
 		FROM host_recovery_key_passwords
 		WHERE host_uuid = ? AND deleted = 0`
 
@@ -232,7 +256,7 @@ func (ds *Datastore) GetHostRecoveryLockPasswordStatus(ctx context.Context, host
 
 func (ds *Datastore) GetHostsForRecoveryLockAction(ctx context.Context) (map[string]bool, error) {
 	// Query hosts that:
-	// - Have enable_recovery_lock_password = true (from team config or appconfig for no-team hosts)
+	// - Have macos_recovery_lock_password_enabled = true (from team config or appconfig for no-team hosts)
 	// - Are Apple Silicon (ARM CPU)
 	// - Are MDM enrolled (enabled = 1 and device enrollment type)
 	// - Are NOT personally-owned (BYOD) enrollments. Personal enrollments have the
@@ -257,10 +281,10 @@ func (ds *Datastore) GetHostsForRecoveryLockAction(ctx context.Context) (map[str
 		  AND hm.is_personal_enrollment = 0
 		  AND (
 		      -- Team hosts: check team config
-		      (h.team_id IS NOT NULL AND JSON_EXTRACT(t.config, '$.mdm.enable_recovery_lock_password') = true)
+		      (h.team_id IS NOT NULL AND JSON_EXTRACT(t.config, '$.mdm.macos_recovery_lock_password_enabled') = true)
 		      OR
 		      -- No-team hosts: check appconfig
-		      (h.team_id IS NULL AND JSON_EXTRACT(ac.json_value, '$.mdm.enable_recovery_lock_password') = true)
+		      (h.team_id IS NULL AND JSON_EXTRACT(ac.json_value, '$.mdm.macos_recovery_lock_password_enabled') = true)
 		  )
 		  AND (rkp.host_uuid IS NULL OR rkp.status IS NULL)
 		  AND rkp.pending_set_command_uuid IS NULL
@@ -315,9 +339,9 @@ func (ds *Datastore) RestoreRecoveryLockForReenabledHosts(ctx context.Context) (
 		  AND rkp.operation_type = '%s'
 		  AND (rkp.status = '%s' OR rkp.status IS NULL)
 		  AND (
-		      (h.team_id IS NOT NULL AND JSON_EXTRACT(t.config, '$.mdm.enable_recovery_lock_password') = true)
+		      (h.team_id IS NOT NULL AND JSON_EXTRACT(t.config, '$.mdm.macos_recovery_lock_password_enabled') = true)
 		      OR
-		      (h.team_id IS NULL AND JSON_EXTRACT(ac.json_value, '$.mdm.enable_recovery_lock_password') = true)
+		      (h.team_id IS NULL AND JSON_EXTRACT(ac.json_value, '$.mdm.macos_recovery_lock_password_enabled') = true)
 		  )
 	`, fleet.MDMOperationTypeInstall, fleet.MDMDeliveryVerified, fleet.MDMOperationTypeRemove, fleet.MDMDeliveryPending)
 
@@ -339,7 +363,6 @@ func (ds *Datastore) SetRecoveryLockVerified(ctx context.Context, hostUUID strin
 			pending_set_command_uuid = NULL,
 			pending_verify_command_uuid = NULL,
 			error_message = NULL,
-			auto_rotate_at = NULL,
 			retry = 0
 		WHERE host_uuid = ?
 		  AND pending_verify_command_uuid = ?
@@ -381,7 +404,8 @@ func (ds *Datastore) SetRecoveryLockFailed(ctx context.Context, hostUUID, comman
 		    error_message = ?,
 			pending_encrypted_password = NULL,
 			pending_set_command_uuid = NULL,
-			pending_verify_command_uuid = NULL
+			pending_verify_command_uuid = NULL,
+			auto_rotate_at = NULL
 		WHERE host_uuid = ?
 		  AND (pending_set_command_uuid = ? OR pending_verify_command_uuid = ?)
 		  AND deleted = 0
@@ -451,9 +475,9 @@ func (ds *Datastore) ClaimHostsForRecoveryLockClear(ctx context.Context, clearCo
 		      (rkp.operation_type = '%s' AND rkp.status IS NULL)
 		  )
 		  AND (
-		      (h.team_id IS NOT NULL AND JSON_EXTRACT(t.config, '$.mdm.enable_recovery_lock_password') = false)
+		      (h.team_id IS NOT NULL AND JSON_EXTRACT(t.config, '$.mdm.macos_recovery_lock_password_enabled') = false)
 		      OR
-		      (h.team_id IS NULL AND JSON_EXTRACT(ac.json_value, '$.mdm.enable_recovery_lock_password') = false)
+		      (h.team_id IS NULL AND JSON_EXTRACT(ac.json_value, '$.mdm.macos_recovery_lock_password_enabled') = false)
 		  )
 		LIMIT 500
 		FOR UPDATE
@@ -497,6 +521,52 @@ func (ds *Datastore) ClaimHostsForRecoveryLockClear(ctx context.Context, clearCo
 	}
 
 	return hostUUIDs, nil
+}
+
+func (ds *Datastore) ClaimHostsForRecoveryLockVerify(ctx context.Context) ([]fleet.HostRecoveryLockVerifyClaim, error) {
+	// Every result handler that moves a row to verifying also records its verify command, so
+	// only the upgrade repair (migration 20261029055700) leaves one without. Unlike the set and
+	// clear claims there are no enrollment checks: these rows already passed them, and the cron
+	// soft-deletes rows of unenrolled hosts before this runs.
+	selectStmt := fmt.Sprintf(`
+		SELECT host_uuid, operation_type
+		FROM host_recovery_key_passwords
+		WHERE deleted = 0
+		  AND status = '%s'
+		  AND pending_verify_command_uuid IS NULL
+		LIMIT 500
+		FOR UPDATE
+	`, fleet.MDMDeliveryVerifying)
+
+	var claims []fleet.HostRecoveryLockVerifyClaim
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		claims = nil
+		if err := sqlx.SelectContext(ctx, tx, &claims, selectStmt); err != nil {
+			return ctxerr.Wrap(ctx, err, "select hosts for recovery lock verify")
+		}
+		for i := range claims {
+			claims[i].VerifyCommandUUID = uuid.NewString()
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE host_recovery_key_passwords SET pending_verify_command_uuid = ?
+				WHERE host_uuid = ? AND deleted = 0`,
+				claims[i].VerifyCommandUUID, claims[i].HostUUID); err != nil {
+				return ctxerr.Wrap(ctx, err, "claim host for recovery lock verify")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
+func (ds *Datastore) UnclaimHostForRecoveryLockVerify(ctx context.Context, hostUUID, verifyCommandUUID string) error {
+	_, err := ds.writer(ctx).ExecContext(ctx, `
+		UPDATE host_recovery_key_passwords SET pending_verify_command_uuid = NULL
+		WHERE host_uuid = ? AND pending_verify_command_uuid = ? AND deleted = 0`,
+		hostUUID, verifyCommandUUID)
+	return ctxerr.Wrap(ctx, err, "unclaim host for recovery lock verify")
 }
 
 // DeleteHostRecoveryLockPassword hard deletes the host's recovery lock password row from the database.
@@ -768,6 +838,10 @@ func (ds *Datastore) GetPendingRecoveryLock(ctx context.Context, hostUUID string
 			pending_set_command_uuid, pending_verify_command_uuid,
 			operation_type,
 			encrypted_password IS NOT NULL AS has_current_password,
+			-- verify_command_uuid is NULL until a password is verified, and again after re-enrollment; rotations
+			-- and their retries keep it. The upgrade repair of a failed rotation re-stages the current password.
+			(verify_command_uuid IS NULL AND pending_encrypted_password IS NOT NULL
+				AND (encrypted_password IS NULL OR pending_encrypted_password <> encrypted_password)) AS sets_new_password,
 			retry
 		FROM host_recovery_key_passwords
 		WHERE host_uuid = ?

@@ -22,6 +22,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
@@ -33,9 +34,6 @@ import (
 	"google.golang.org/api/androidmanagement/v1"
 	"google.golang.org/api/googleapi"
 )
-
-// Used for overriding the private key validation in testing
-var testSetEmptyPrivateKey bool
 
 const (
 	DefaultSignupSSEInterval = 3 * time.Second
@@ -51,7 +49,6 @@ type Service struct {
 	fleetDS          fleet.Datastore
 	androidAPIClient androidmgmt.Client
 	newActivity      fleet.NewActivityFunc
-	serverPrivateKey string
 
 	// Android agent configuration
 	androidAgentConfig config.AndroidAgentConfig
@@ -62,6 +59,10 @@ type Service struct {
 	AllowLocalhostServerURL bool
 	keyValueStore           fleet.KeyValueStore
 	clock                   clock.Clock
+	installReapTimeout      time.Duration
+	// oneTimeEnrollSecrets puts a one-time, host-bound enroll secret in the Fleet agent's managed configuration instead of the
+	// host's fleet enroll secret.
+	oneTimeEnrollSecrets bool
 }
 
 func NewService(
@@ -69,14 +70,15 @@ func NewService(
 	logger *slog.Logger,
 	ds fleet.AndroidDatastore,
 	licenseKey string,
-	serverPrivateKey string,
 	fleetDS fleet.Datastore,
 	newActivity fleet.NewActivityFunc,
 	androidAgentConfig config.AndroidAgentConfig,
 	keyValueStore fleet.KeyValueStore,
+	opts ...ServiceOption,
 ) (android.Service, error) {
-	client := newAMAPIClient(ctx, logger, licenseKey)
-	return NewServiceWithClient(logger, ds, client, serverPrivateKey, fleetDS, newActivity, androidAgentConfig, WithKeyValueStore(keyValueStore))
+	client := NewAMAPIClient(ctx, logger, licenseKey)
+	opts = append([]ServiceOption{WithKeyValueStore(keyValueStore)}, opts...)
+	return NewServiceWithClient(logger, ds, client, fleetDS, newActivity, androidAgentConfig, opts...)
 }
 
 // ServiceOption configures optional dependencies of the android service.
@@ -92,11 +94,21 @@ func WithClock(clk clock.Clock) ServiceOption {
 	return func(s *Service) { s.clock = clk }
 }
 
+// WithInstallReapTimeout sets how long a setup experience app install can go unreported
+// by the device before it is marked failed. Zero or less keeps it pending indefinitely.
+func WithInstallReapTimeout(d time.Duration) ServiceOption {
+	return func(s *Service) { s.installReapTimeout = d }
+}
+
+// WithOneTimeEnrollSecrets mirrors the mdm.android_one_time_enroll_secrets server configuration.
+func WithOneTimeEnrollSecrets(enabled bool) ServiceOption {
+	return func(s *Service) { s.oneTimeEnrollSecrets = enabled }
+}
+
 func NewServiceWithClient(
 	logger *slog.Logger,
 	ds fleet.AndroidDatastore,
 	client androidmgmt.Client,
-	serverPrivateKey string,
 	fleetDS fleet.Datastore,
 	newActivity fleet.NewActivityFunc,
 	androidAgentConfig config.AndroidAgentConfig,
@@ -113,7 +125,6 @@ func NewServiceWithClient(
 		authz:              authorizer,
 		ds:                 ds,
 		androidAPIClient:   client,
-		serverPrivateKey:   serverPrivateKey,
 		SignupSSEInterval:  DefaultSignupSSEInterval,
 		fleetDS:            fleetDS,
 		newActivity:        newActivity,
@@ -136,7 +147,8 @@ func NewServiceWithClient(
 	return svc, nil
 }
 
-func newAMAPIClient(ctx context.Context, logger *slog.Logger, licenseKey string) androidmgmt.Client {
+// NewAMAPIClient creates the appropriate AMAPI client based on environment configuration.
+func NewAMAPIClient(ctx context.Context, logger *slog.Logger, licenseKey string) androidmgmt.Client {
 	var client androidmgmt.Client
 	getEnv := dev_mode.Env
 	if getEnv("FLEET_DEV_ANDROID_GOOGLE_CLIENT") == "1" || strings.ToUpper(getEnv("FLEET_DEV_ANDROID_GOOGLE_CLIENT")) == "ON" {
@@ -144,7 +156,7 @@ func newAMAPIClient(ctx context.Context, logger *slog.Logger, licenseKey string)
 	} else {
 		client = androidmgmt.NewProxyClient(ctx, logger, licenseKey, getEnv)
 	}
-	return client
+	return androidmgmt.NewRetryClient(client, logger)
 }
 
 func newErrResponse(err error) android.DefaultResponse {
@@ -161,11 +173,6 @@ func enterpriseSignupEndpoint(ctx context.Context, _ interface{}, svc android.Se
 
 func (svc *Service) EnterpriseSignup(ctx context.Context) (*android.SignupDetails, error) {
 	if err := svc.authz.Authorize(ctx, &android.Enterprise{}, fleet.ActionWrite); err != nil {
-		return nil, err
-	}
-
-	// Check if server private key is configured (required for Android MDM)
-	if err := svc.checkServerPrivateKey(ctx); err != nil {
 		return nil, err
 	}
 
@@ -229,22 +236,6 @@ func (svc *Service) EnterpriseSignup(ctx context.Context) (*android.SignupDetail
 	}
 
 	return signupDetails, nil
-}
-
-func (svc *Service) checkServerPrivateKey(ctx context.Context) error {
-	if testSetEmptyPrivateKey {
-		return &fleet.BadRequestError{
-			Message: "missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key",
-		}
-	}
-
-	if svc.serverPrivateKey == "" {
-		return &fleet.BadRequestError{
-			Message: "missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key",
-		}
-	}
-
-	return nil
 }
 
 func (svc *Service) checkIfAndroidAlreadyConfigured(ctx context.Context) (*fleet.AppConfig, error) {
@@ -472,6 +463,11 @@ func (svc *Service) DeleteEnterprise(ctx context.Context) error {
 		}
 	}
 
+	err = svc.ds.DeleteZeroTouchEnrollmentTokens(ctx)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "deleting zero-touch enrollment tokens")
+	}
+
 	err = svc.ds.DeleteAllEnterprises(ctx)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "deleting enterprises")
@@ -580,6 +576,9 @@ func (r enrollmentTokenResponse) SetCookies(_ context.Context, w http.ResponseWr
 }
 
 func enrollmentTokenEndpoint(ctx context.Context, request interface{}, svc android.Service) fleet.Errorer {
+	// This endpoint is unauthenticated (gated only by the enroll secret), so don't let requests hold
+	// connections open for minutes while the AMAPI quota is exhausted; the device can request again.
+	ctx = androidmgmt.WithoutRetry(ctx)
 	req := request.(*enrollmentTokenRequest)
 	token, err := svc.CreateEnrollmentToken(ctx, req.EnrollSecret, req.IdpSessionID, req.FullyManaged)
 	if err != nil {
@@ -599,7 +598,7 @@ func (svc *Service) CreateEnrollmentToken(ctx context.Context, enrollSecret, idp
 	// Verify the enroll secret before anything that could reveal server
 	// configuration state, so callers without a valid secret always get the
 	// same response.
-	_, err := svc.ds.VerifyEnrollSecret(ctx, enrollSecret)
+	verifiedSecret, err := svc.ds.VerifyEnrollSecret(ctx, enrollSecret)
 	switch {
 	case fleet.IsNotFound(err):
 		return nil, fleet.NewAuthFailedError("invalid secret")
@@ -620,13 +619,13 @@ func (svc *Service) CreateEnrollmentToken(ctx context.Context, enrollSecret, idp
 		}
 	}
 
-	if _, err := svc.checkIfAndroidNotConfigured(ctx, http.StatusConflict); err != nil {
+	appCfg, err := svc.checkIfAndroidNotConfigured(ctx, http.StatusConflict)
+	if err != nil {
 		return nil, err
 	}
-
-	appCfg, err := svc.ds.AppConfig(ctx)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting app config")
+	// The setting is Premium-only; a value left on after a downgrade to Free is ignored.
+	if appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment && license.IsPremium(ctx) {
+		return nil, &fleet.ZeroTouchOnlyEnrollmentForbiddenError{}
 	}
 
 	requiresIdPUUID, err := shared_mdm.RequiresEnrollOTAAuthentication(ctx, svc.ds, enrollSecret, appCfg.MDM.MacOSSetup.EnableEndUserAuthentication)
@@ -671,12 +670,25 @@ func (svc *Service) CreateEnrollmentToken(ctx context.Context, enrollSecret, idp
 		personalUsageSetting = "PERSONAL_USAGE_DISALLOWED"
 	}
 
+	var teamID uint
+	if id := verifiedSecret.GetTeamID(); id != nil {
+		teamID = *id
+	}
+	policyName, err := svc.EnsureFleetDefaultPolicy(ctx, enterprise.Name(), teamID)
+	if err != nil {
+		// Enrolling without the setup passcode beats not enrolling; the host still gets it once it's
+		// moved to its own policy.
+		svc.logger.ErrorContext(ctx, "failed to ensure the fleet's android default policy, enrolling with the global one",
+			"fleet_id", teamID, "err", err)
+		policyName = fmt.Sprintf("%s/policies/%d", enterprise.Name(), android.DefaultAndroidPolicyID)
+	}
+
 	token := &androidmanagement.EnrollmentToken{
 		// Default duration is 1 hour
 
 		AdditionalData:     string(enrollmentTokenRequest),
 		AllowPersonalUsage: personalUsageSetting,
-		PolicyName:         fmt.Sprintf("%s/policies/%d", enterprise.Name(), android.DefaultAndroidPolicyID),
+		PolicyName:         policyName,
 		OneTimeOnly:        true,
 	}
 	token, err = svc.androidAPIClient.EnterprisesEnrollmentTokensCreate(ctx, enterprise.Name(), token)
@@ -889,6 +901,11 @@ func (svc *Service) cleanupDeletedEnterprise(ctx context.Context, enterprise *an
 		svc.logger.WarnContext(ctx, "failed to delete proxy records after enterprise deletion (may not exist)", "err", deleteErr)
 	}
 
+	// Delete zero-touch enrollment tokens (they reference the enterprise being deleted)
+	if deleteErr := svc.ds.DeleteZeroTouchEnrollmentTokens(ctx); deleteErr != nil {
+		svc.logger.ErrorContext(ctx, "failed to delete zero-touch enrollment tokens after enterprise deletion", "err", deleteErr)
+	}
+
 	// Delete local enterprise records
 	if deleteErr := svc.ds.DeleteAllEnterprises(ctx); deleteErr != nil {
 		svc.logger.ErrorContext(ctx, "failed to delete local enterprise records after deletion", "err", deleteErr)
@@ -936,6 +953,30 @@ func (svc *Service) UnenrollAndroidHost(ctx context.Context, hostID uint) error 
 		return nil // no-op for non-Android hosts
 	}
 
+	// BYO unenroll runs an AMAPI WIPE command (which on a BYO/personal device only wipes the work profile, leaving the personal side
+	// intact) instead of the EnterprisesDevicesDelete call. host_mdm_actions.wipe_ref is written to drive the work-profile wipe, and
+	// the resulting transient "wiping" status is reported as a pending unenroll for BYO Android (see suppressAndroidBYODWipeStatus).
+	// The mdm_unenrolled activity is emitted later, when the device removes its work profile and AMAPI sends the resulting
+	// STATUS_REPORT (or ENROLLMENT) notification with state=DELETED
+	hostMDM, err := svc.fleetDS.GetHostMDM(ctx, host.ID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "getting host_mdm for android unenrollment")
+	}
+	isBYO := hostMDM != nil && hostMDM.IsPersonalEnrollment
+
+	if isBYO {
+		// A work-profile wipe already in flight (from an earlier Unenroll or Wipe) will unenroll the host when it comes online,
+		// so another one would only leave an extra WIPE pending on AMAPI. Read from the primary so a quick second request
+		// sees the first one's wipe_ref.
+		lockWipe, err := svc.fleetDS.GetHostLockWipeStatus(ctxdb.RequirePrimary(ctx, true), host)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "getting host lock/wipe status for android unenrollment")
+		}
+		if lockWipe.IsPendingWipe() {
+			return ctxerr.Wrap(ctx, &fleet.ConflictError{Message: fleet.CantUnenrollPendingUnenrollMessage}, "unenroll android host")
+		}
+	}
+
 	// Resolve Android device and enterprise
 	ah, err := svc.ds.AndroidHostLiteByHostUUID(ctx, host.UUID)
 	if err != nil {
@@ -956,17 +997,6 @@ func (svc *Service) UnenrollAndroidHost(ctx context.Context, hostID uint) error 
 	}
 	_ = svc.androidAPIClient.SetAuthenticationSecret(secret)
 	deviceName := fmt.Sprintf("enterprises/%s/devices/%s", enterprise.EnterpriseID, ah.Device.DeviceID)
-
-	// BYO unenroll runs an AMAPI WIPE command (which on a BYO/personal device only wipes the work profile, leaving the personal side
-	// intact) instead of the EnterprisesDevicesDelete call. host_mdm_actions.wipe_ref is written to drive the work-profile wipe, but
-	// the resulting transient "wiping" status is suppressed for BYO Android (see suppressAndroidBYODWipeStatus) so no pending badge is
-	// shown. The mdm_unenrolled activity is emitted later, when the device removes its work profile and AMAPI sends the resulting
-	// STATUS_REPORT (or ENROLLMENT) notification with state=DELETED
-	hostMDM, err := svc.fleetDS.GetHostMDM(ctx, host.ID)
-	if err != nil && !fleet.IsNotFound(err) {
-		return ctxerr.Wrap(ctx, err, "getting host_mdm for android unenrollment")
-	}
-	isBYO := hostMDM != nil && hostMDM.IsPersonalEnrollment
 
 	if isBYO {
 		op, err := svc.androidAPIClient.EnterprisesDevicesIssueCommand(ctx, deviceName, &androidmanagement.Command{
@@ -1119,44 +1149,66 @@ func (svc *Service) resolveAndroidCommandTarget(ctx context.Context, hostID uint
 	return host, deviceName, nil
 }
 
-// LockAndroidHost issues an AMAPI LOCK command and persists state. The Pub/Sub COMMAND
-// notification (see ProcessPubSubPush) transitions the row from pending to acknowledged/error.
-func (svc *Service) LockAndroidHost(ctx context.Context, hostID uint) error {
+// LockAndroidHost issues an AMAPI RESET_PASSWORD command with a Fleet-generated password and the LOCK_NOW flag, and
+// persists state. The Pub/Sub COMMAND notification (see ProcessPubSubPush) transitions the row from pending to
+// acknowledged/error.
+func (svc *Service) LockAndroidHost(ctx context.Context, hostID uint) (string, error) {
 	host, deviceName, err := svc.resolveAndroidCommandTarget(ctx, hostID, "lock")
 	if err != nil {
-		return err
+		return "", err
 	}
 
+	// appliedPasswordPolicies is what the device actually enforces, including Google's mapping of device-scoped
+	// policies onto personally-owned work profiles, so it's read from AMAPI rather than rebuilt from Fleet's profiles.
+	var policies []*androidmanagement.PasswordRequirements
+	device, err := svc.androidAPIClient.EnterprisesDevicesGet(ctx, deviceName)
+	if err != nil {
+		svc.logger.WarnContext(ctx, "android lock: couldn't read applied password policies, using default PIN",
+			"host_id", host.ID, "err", err)
+	} else if device != nil {
+		policies = device.AppliedPasswordPolicies
+	}
+	unlockPIN, err := generateUnlockPassword(policies)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "generate android unlock password")
+	}
+
+	cmdType := string(android.MDMAndroidCommandTypeResetPassword)
+	// No REQUIRE_ENTRY: it would block Clear passcode and a re-lock with a new PIN until the user enters this one.
+	flags := []string{"LOCK_NOW"}
 	op, err := svc.androidAPIClient.EnterprisesDevicesIssueCommand(ctx, deviceName, &androidmanagement.Command{
-		Type:     string(android.MDMAndroidCommandTypeLock),
-		Duration: longCommandDuration,
+		Type:               cmdType,
+		NewPassword:        unlockPIN,
+		ResetPasswordFlags: flags,
+		Duration:           longCommandDuration,
 	})
 	if err != nil {
 		if fleetErr := androidmgmt.FleetErrFromAMAPI(err); fleetErr != nil {
-			return fleetErr
+			return "", fleetErr
 		}
-		return ctxerr.Wrap(ctx, err, "amapi issue lock command")
+		return "", ctxerr.Wrap(ctx, err, "amapi issue lock command")
 	}
 
 	cmd := &android.MDMAndroidCommand{
 		CommandUUID:   uuid.NewString(),
 		HostUUID:      host.UUID,
 		OperationName: op.Name,
-		CommandType:   string(android.MDMAndroidCommandTypeLock),
-		RawCommand:    marshalRawCommand(&androidmanagement.Command{Type: string(android.MDMAndroidCommandTypeLock), Duration: longCommandDuration}),
-		Status:        string(android.MDMAndroidCommandStatusPending),
+		CommandType:   cmdType,
+		// newPassword is left out because raw_command is served by the MDM commands API.
+		RawCommand: marshalRawCommand(&androidmanagement.Command{Type: cmdType, ResetPasswordFlags: flags, Duration: longCommandDuration}),
+		Status:     string(android.MDMAndroidCommandStatusPending),
 	}
-	if err := svc.fleetDS.LockHostViaAndroidMDM(ctx, host, cmd); err != nil {
+	if err := svc.fleetDS.LockHostViaAndroidMDM(ctx, host, cmd, unlockPIN); err != nil {
 		// AMAPI already accepted the command at this point; log the orphan but surface the error
 		// so the caller knows the local state is out of sync.
 		svc.logger.ErrorContext(ctx, "amapi lock issued but local state write failed",
 			"host_id", host.ID, "operation_name", op.Name, "err", err)
-		return ctxerr.Wrap(ctx, err, "persist android lock command")
+		return "", ctxerr.Wrap(ctx, err, "persist android lock command")
 	}
 
 	svc.logger.InfoContext(ctx, "android lock command issued",
 		"host_id", host.ID, "command_uuid", cmd.CommandUUID, "operation_name", op.Name)
-	return nil
+	return unlockPIN, nil
 }
 
 // ClearAndroidPasscode issues an AMAPI RESET_PASSWORD with newPassword="" and persists the row plus host_mdm_actions.clear_passcode_ref.
@@ -1391,12 +1443,18 @@ func (svc *Service) IssueCustomCommand(ctx context.Context, hostID uint, rawJSON
 }
 
 func (svc *Service) EnterprisesApplications(ctx context.Context, enterpriseName, applicationID string) (*androidmanagement.Application, error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return nil, err
+	}
 	return svc.androidAPIClient.EnterprisesApplications(ctx, enterpriseName, applicationID)
 }
 
 // Adds the specified apps to the host-specific Android policy of the provided hosts, and
 // returns a map of host UUID to the policy request object of their updated policy on success.
 func (svc *Service) AddAppsToAndroidPolicy(ctx context.Context, enterpriseName string, appPolicies []*androidmanagement.ApplicationPolicy, hostUUIDs map[string]string) (map[string]*android.MDMAndroidPolicyRequest, error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return nil, err
+	}
 	var errs []error
 	hostToPolicyRequest := make(map[string]*android.MDMAndroidPolicyRequest, len(hostUUIDs))
 	for uuid, policyID := range hostUUIDs {
@@ -1421,6 +1479,9 @@ func (svc *Service) AddAppsToAndroidPolicy(ctx context.Context, enterpriseName s
 }
 
 func (svc *Service) RemoveAppsFromAndroidPolicy(ctx context.Context, enterpriseName string, packageNames []string, hostUUIDs map[string]string) (map[string]*android.MDMAndroidPolicyRequest, error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return nil, err
+	}
 	var errs []error
 	hostToPolicyRequest := make(map[string]*android.MDMAndroidPolicyRequest, len(hostUUIDs))
 	for uuid, policyID := range hostUUIDs {
@@ -1483,6 +1544,16 @@ func buildFleetAgentAppPolicy(packageName, sha256Fingerprint string, managedConf
 func (svc *Service) AddFleetAgentToAndroidPolicy(ctx context.Context, enterpriseName string,
 	hostConfigs map[string]android.AgentManagedConfiguration,
 ) error {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return err
+	}
+	return svc.addFleetAgentToAndroidPolicy(ctx, enterpriseName, hostConfigs)
+}
+
+// addFleetAgentToAndroidPolicy is AddFleetAgentToAndroidPolicy for callers that already set the client's secret.
+func (svc *Service) addFleetAgentToAndroidPolicy(ctx context.Context, enterpriseName string,
+	hostConfigs map[string]android.AgentManagedConfiguration,
+) error {
 	packageName, sha256Fingerprint := svc.getFleetAgentPackageInfo()
 	if packageName == "" {
 		return nil
@@ -1498,10 +1569,33 @@ func (svc *Service) AddFleetAgentToAndroidPolicy(ctx context.Context, enterprise
 			continue
 		}
 
-		_, err = svc.androidAPIClient.EnterprisesPoliciesModifyPolicyApplications(ctx, policyName,
+		policyBuiltAt := time.Now()
+		policy, err := svc.androidAPIClient.EnterprisesPoliciesModifyPolicyApplications(ctx, policyName,
 			[]*androidmanagement.ApplicationPolicy{fleetAgentApp})
 		if err != nil {
 			errs = append(errs, ctxerr.Wrapf(ctx, err, "google api: modify fleet agent application for host %s", uuid))
+			continue
+		}
+		androidHost, err := svc.ds.AndroidHostLiteByHostUUID(ctx, uuid)
+		if err != nil {
+			errs = append(errs, ctxerr.Wrapf(ctx, err, "get android host %s", uuid))
+			continue
+		}
+		var inPolicyVersion *int64
+		if policy != nil && policy.Version > 0 {
+			inPolicyVersion = &policy.Version
+		}
+		// Save the sent Fleet agent like the Android app reconciler does, so the next status report will verify it
+		err = svc.fleetDS.BulkUpsertHostAndroidSoftwareInstalls(ctx, []fleet.HostAndroidSoftwareInstall{{
+			HostID:          androidHost.Host.ID,
+			AdamID:          packageName,
+			InstallType:     android.AppStatusForceInstalled,
+			Status:          fleet.AndroidSoftwareInstallStatusPending,
+			InPolicyVersion: inPolicyVersion,
+			PolicyBuiltAt:   policyBuiltAt,
+		}}, nil)
+		if err != nil {
+			errs = append(errs, ctxerr.Wrapf(ctx, err, "save fleet agent install for host %s", uuid))
 		}
 	}
 	return errors.Join(errs...)
@@ -1536,12 +1630,11 @@ func (svc *Service) buildAgentManagedConfig(ctx context.Context, hostUUID string
 		return nil, ctxerr.Wrapf(ctx, err, "get android host %s", hostUUID)
 	}
 
-	enrollSecrets, err := svc.fleetDS.GetEnrollSecrets(ctx, androidHost.Host.TeamID)
+	enrollSecret, err := svc.agentEnrollSecret(ctx, androidHost, func(teamID *uint) ([]*fleet.EnrollSecret, error) {
+		return svc.fleetDS.GetEnrollSecrets(ctx, teamID)
+	})
 	if err != nil {
-		return nil, ctxerr.Wrapf(ctx, err, "get enroll secrets for team %v", androidHost.Host.TeamID)
-	}
-	if len(enrollSecrets) == 0 {
-		return nil, ctxerr.Errorf(ctx, "no enroll secrets found for team %v", androidHost.Host.TeamID)
+		return nil, err
 	}
 
 	// Get certificate templates for the host (all templates, regardless of status)
@@ -1570,9 +1663,31 @@ func (svc *Service) buildAgentManagedConfig(ctx context.Context, hostUUID string
 	return &android.AgentManagedConfiguration{
 		ServerURL:              appConfig.ServerSettings.ServerURL,
 		HostUUID:               hostUUID,
-		EnrollSecret:           enrollSecrets[0].Secret,
+		EnrollSecret:           enrollSecret,
 		CertificateTemplateIDs: certificateTemplateIDs,
 	}, nil
+}
+
+// agentEnrollSecret returns the enroll secret for the Fleet agent's managed configuration: the host's one-time secret when
+// one-time enroll secrets are on, otherwise the first enroll secret of the host's fleet.
+func (svc *Service) agentEnrollSecret(
+	ctx context.Context, androidHost *fleet.AndroidHost, getEnrollSecrets func(teamID *uint) ([]*fleet.EnrollSecret, error),
+) (string, error) {
+	if svc.oneTimeEnrollSecrets {
+		secret, err := svc.fleetDS.MintAndroidOneTimeEnrollSecret(ctx, androidHost.Host.ID)
+		if err != nil {
+			return "", ctxerr.Wrapf(ctx, err, "mint one-time enroll secret for android host %d", androidHost.Host.ID)
+		}
+		return secret, nil
+	}
+	enrollSecrets, err := getEnrollSecrets(androidHost.Host.TeamID)
+	if err != nil {
+		return "", ctxerr.Wrapf(ctx, err, "get enroll secrets for team %v", androidHost.Host.TeamID)
+	}
+	if len(enrollSecrets) == 0 {
+		return "", ctxerr.Errorf(ctx, "no enroll secrets found for fleet %v", androidHost.Host.TeamID)
+	}
+	return enrollSecrets[0].Secret, nil
 }
 
 func (svc *Service) EnableAppReportsOnDefaultPolicy(ctx context.Context) error {
@@ -1615,6 +1730,9 @@ func (svc *Service) EnableAppReportsOnDefaultPolicy(ctx context.Context) error {
 }
 
 func (svc *Service) PatchDevice(ctx context.Context, policyID, deviceName string, device *androidmanagement.Device) (skip bool, apiErr error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return false, err
+	}
 	deviceRequest, err := newAndroidDeviceRequest(policyID, deviceName, device)
 	if err != nil {
 		return false, ctxerr.Wrapf(ctx, err, "prepare device request %s", deviceName)
@@ -1647,9 +1765,21 @@ func (svc *Service) PatchDevice(ctx context.Context, policyID, deviceName string
 func (svc *Service) PatchPolicy(ctx context.Context, policyID, policyName string,
 	policy *androidmanagement.Policy, metadata map[string]string,
 ) (skip bool, err error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return false, err
+	}
+	skip, _, err = svc.patchPolicy(ctx, policyID, policyName, policy, metadata)
+	return skip, err
+}
+
+// patchPolicy is PatchPolicy that also returns the AMAPI error, which is otherwise only recorded in the
+// policy request.
+func (svc *Service) patchPolicy(ctx context.Context, policyID, policyName string,
+	policy *androidmanagement.Policy, metadata map[string]string,
+) (skip bool, apiErr error, err error) {
 	policyRequest, err := newAndroidPolicyRequest(policyID, policyName, policy, metadata)
 	if err != nil {
-		return false, ctxerr.Wrapf(ctx, err, "prepare policy request %s", policyName)
+		return false, nil, ctxerr.Wrapf(ctx, err, "prepare policy request %s", policyName)
 	}
 
 	applied, apiErr := svc.androidAPIClient.EnterprisesPoliciesPatch(ctx, policyName, policy, androidmgmt.PoliciesPatchOpts{ExcludeApps: true})
@@ -1678,9 +1808,9 @@ func (svc *Service) PatchPolicy(ctx context.Context, policyID, policyName string
 	}
 
 	if err := svc.fleetDS.NewAndroidPolicyRequest(ctx, policyRequest); err != nil {
-		return false, ctxerr.Wrap(ctx, err, "save android policy request")
+		return false, apiErr, ctxerr.Wrap(ctx, err, "save android policy request")
 	}
-	return skip, nil
+	return skip, apiErr, nil
 }
 
 func (svc *Service) MigrateToPerDevicePolicy(ctx context.Context) error {
@@ -1759,8 +1889,23 @@ func (svc *Service) MigrateToPerDevicePolicy(ctx context.Context) error {
 // - delivering: Cron is actively sending to AMAPI
 // - delivered: AMAPI confirmed receipt
 func (svc *Service) BuildAndSendFleetAgentConfig(ctx context.Context, enterpriseName string, hostUUIDs []string, skipHostsWithoutNewCerts bool) error {
+	return svc.buildAndSendFleetAgentConfig(ctx, enterpriseName, hostUUIDs, skipHostsWithoutNewCerts, false)
+}
+
+// SendFleetAgentConfig builds and sends the host's Fleet agent configuration like BuildAndSendFleetAgentConfig, but returns
+// the error when the Android Management API call fails, so the caller can retry.
+func (svc *Service) SendFleetAgentConfig(ctx context.Context, enterpriseName string, hostUUID string) error {
+	return svc.buildAndSendFleetAgentConfig(ctx, enterpriseName, []string{hostUUID}, false, true)
+}
+
+func (svc *Service) buildAndSendFleetAgentConfig(
+	ctx context.Context, enterpriseName string, hostUUIDs []string, skipHostsWithoutNewCerts, failOnSendError bool,
+) error {
 	if len(hostUUIDs) == 0 {
 		return nil
+	}
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return err
 	}
 
 	appConfig, err := svc.fleetDS.AppConfig(ctx)
@@ -1798,12 +1943,9 @@ func (svc *Service) BuildAndSendFleetAgentConfig(ctx context.Context, enterprise
 			return nil, ctxerr.Wrapf(ctx, err, "get android host %s", hostUUID)
 		}
 
-		enrollSecrets, err := getEnrollSecretsForTeam(androidHost.Host.TeamID)
+		enrollSecret, err := svc.agentEnrollSecret(ctx, androidHost, getEnrollSecretsForTeam)
 		if err != nil {
-			return nil, ctxerr.Wrapf(ctx, err, "get enroll secrets for team %v", androidHost.Host.TeamID)
-		}
-		if len(enrollSecrets) == 0 {
-			return nil, ctxerr.Errorf(ctx, "no enroll secrets found for team %v", androidHost.Host.TeamID)
+			return nil, err
 		}
 
 		var certificateTemplateIDs []android.AgentCertificateTemplate
@@ -1819,7 +1961,7 @@ func (svc *Service) BuildAndSendFleetAgentConfig(ctx context.Context, enterprise
 		return &android.AgentManagedConfiguration{
 			ServerURL:              appConfig.ServerSettings.ServerURL,
 			HostUUID:               hostUUID,
-			EnrollSecret:           enrollSecrets[0].Secret,
+			EnrollSecret:           enrollSecret,
 			CertificateTemplateIDs: certificateTemplateIDs,
 		}, nil
 	}
@@ -1846,8 +1988,11 @@ func (svc *Service) BuildAndSendFleetAgentConfig(ctx context.Context, enterprise
 				return ctxerr.Wrapf(ctx, err, "build host config without certs for host %s", hostUUID)
 			}
 			hostConfigs := map[string]android.AgentManagedConfiguration{hostUUID: *config}
-			if err := svc.AddFleetAgentToAndroidPolicy(ctx, enterpriseName, hostConfigs); err != nil {
+			if err := svc.addFleetAgentToAndroidPolicy(ctx, enterpriseName, hostConfigs); err != nil {
 				svc.logger.ErrorContext(ctx, "failed to send AMAPI config without certs", "host_uuid", hostUUID, "err", err)
+				if failOnSendError {
+					return ctxerr.Wrapf(ctx, err, "send fleet agent config for host %s", hostUUID)
+				}
 				// Not a critical failure. We will retry installing Fleet Agent when certificates are added to the host's team
 			}
 			continue
@@ -1857,16 +2002,23 @@ func (svc *Service) BuildAndSendFleetAgentConfig(ctx context.Context, enterprise
 		config, err := buildHostConfig(hostUUID, certTemplates.Templates)
 		if err != nil {
 			svc.logger.ErrorContext(ctx, "failed to build host config", "host_uuid", hostUUID, "err", err)
+			// Put the templates back, or they wait in delivering for the stale revert.
+			if revertErr := svc.fleetDS.RevertHostCertificateTemplatesToPending(ctx, hostUUID, certTemplates.DeliveringTemplateIDs); revertErr != nil {
+				svc.logger.ErrorContext(ctx, "failed to revert to pending after host config failure", "host_uuid", hostUUID, "err", revertErr)
+			}
 			return ctxerr.Wrapf(ctx, err, "build host config for %s", hostUUID)
 		}
 
 		hostConfigs := map[string]android.AgentManagedConfiguration{hostUUID: *config}
-		if err := svc.AddFleetAgentToAndroidPolicy(ctx, enterpriseName, hostConfigs); err != nil {
+		if err := svc.addFleetAgentToAndroidPolicy(ctx, enterpriseName, hostConfigs); err != nil {
 			// AMAPI call failed, revert to pending for retry later
 			svc.logger.ErrorContext(ctx, "failed to send to AMAPI", "host_uuid", hostUUID, "err", err)
 			if revertErr := svc.fleetDS.RevertHostCertificateTemplatesToPending(ctx, hostUUID, certTemplates.DeliveringTemplateIDs); revertErr != nil {
 				svc.logger.ErrorContext(ctx, "failed to revert to pending after AMAPI failure", "host_uuid", hostUUID, "err", revertErr)
 				return ctxerr.Wrapf(ctx, revertErr, "revert certificate templates to pending after AMAPI failure for host %s", hostUUID)
+			}
+			if failOnSendError {
+				return ctxerr.Wrapf(ctx, err, "send fleet agent config for host %s", hostUUID)
 			}
 			continue
 		}
@@ -1884,30 +2036,38 @@ func (svc *Service) BuildAndSendFleetAgentConfig(ctx context.Context, enterprise
 // SetAppsForAndroidPolicy sets the available apps for the given hosts' Android MDM policy to the given list of apps.
 // Note that unlike AddAppsToAndroidPolicy, this method replaces the existing app list with the given one, it is
 // not additive/PATCH semantics.
-func (svc *Service) SetAppsForAndroidPolicy(ctx context.Context, enterpriseName string, appPolicies []*androidmanagement.ApplicationPolicy, hostUUIDs map[string]string) error {
+func (svc *Service) SetAppsForAndroidPolicy(ctx context.Context, enterpriseName string, appPolicies []*androidmanagement.ApplicationPolicy, hostUUIDs map[string]string) (map[string]*android.MDMAndroidPolicyRequest, error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return nil, err
+	}
 	var errs []error
+	hostToPolicyRequest := make(map[string]*android.MDMAndroidPolicyRequest, len(hostUUIDs))
 	for uuid, policyID := range hostUUIDs {
 		policyName := fmt.Sprintf("%s/policies/%s", enterpriseName, policyID)
 		policyRequest, err := newAndroidPolicyApplicationsRequest(policyID, policyName, appPolicies)
 		if err != nil {
-			return ctxerr.Wrapf(ctx, err, "prepare policy request %s", policyName)
+			return nil, ctxerr.Wrapf(ctx, err, "prepare policy request %s", policyName)
 		}
 
 		var apiErr error
 		policy := &androidmanagement.Policy{Applications: appPolicies}
 		policy, apiErr = svc.androidAPIClient.EnterprisesPoliciesPatch(ctx, policyName, policy, androidmgmt.PoliciesPatchOpts{OnlyUpdateApps: true})
 		if _, err := recordAndroidRequestResult(ctx, svc.fleetDS, policyRequest, policy, nil, apiErr); err != nil {
-			return ctxerr.Wrapf(ctx, err, "save android policy request for host %s", uuid)
+			return nil, ctxerr.Wrapf(ctx, err, "save android policy request for host %s", uuid)
 		}
 
 		if apiErr != nil {
 			errs = append(errs, ctxerr.Wrapf(ctx, apiErr, "google api: modify policy applications for host %s", uuid))
 		}
+		hostToPolicyRequest[uuid] = policyRequest
 	}
-	return errors.Join(errs...)
+	return hostToPolicyRequest, errors.Join(errs...)
 }
 
 func (svc *Service) CreateAndroidWebApp(ctx context.Context, enterpriseName string, app *androidmanagement.WebApp) (*androidmanagement.WebApp, error) {
+	if err := svc.setAMAPIClientSecret(ctx); err != nil {
+		return nil, err
+	}
 	app, err := svc.androidAPIClient.EnterprisesWebAppsCreate(ctx, enterpriseName, app)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating Android web app")

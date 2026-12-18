@@ -49,16 +49,19 @@ const STATUS_FILTER_OPTIONS: CustomOptionType[] = [
 
 interface IPolicyAutomationsActivitiesTableProps {
   policy: IPolicy;
-  currentAutomatedPolicies: number[];
   otherAutomationType?: OtherAutomationType;
   canResetPolicy: boolean;
+  /** Prefills the host search, e.g. when linked from a host's policy. */
+  initialSearchQuery?: string;
+  onSearchQueryChange?: (query: string) => void;
 }
 
 const PolicyAutomationsActivitiesTable = ({
   policy,
-  currentAutomatedPolicies,
   otherAutomationType,
   canResetPolicy,
+  initialSearchQuery = "",
+  onSearchQueryChange,
 }: IPolicyAutomationsActivitiesTableProps): JSX.Element => {
   const { id: policyId } = policy;
   const queryClient = useQueryClient();
@@ -70,7 +73,7 @@ const PolicyAutomationsActivitiesTable = ({
   } = config?.activity_expiry_settings ?? {};
 
   const [page, setPage] = useState(0);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("");
   const [
     sortHeader,
@@ -85,11 +88,12 @@ const PolicyAutomationsActivitiesTable = ({
     setSelectedActivity,
   ] = useState<IPolicyAutomationActivity | null>(null);
   const [showResetModal, setShowResetModal] = useState(false);
-  const [resetHostDisplayName, setResetHostDisplayName] = useState<
-    string | undefined
+  // Set when the reset is opened from a specific run, scoping it to that host.
+  const [resetHost, setResetHost] = useState<
+    { id: number; displayName: string } | undefined
   >(undefined);
 
-  const { data, isLoading, isError } = useQuery<
+  const { data, isFetching, isError } = useQuery<
     IPolicyAutomationActivitiesResponse,
     AxiosError
   >(
@@ -113,11 +117,13 @@ const PolicyAutomationsActivitiesTable = ({
         query: searchQuery,
         status: statusFilter,
       }),
-    { ...DEFAULT_USE_QUERY_OPTIONS, keepPreviousData: true }
+    // A short staleTime lets paging back to a just-visited page reuse its rows
+    // instead of refetching behind the loading spinner.
+    { ...DEFAULT_USE_QUERY_OPTIONS, keepPreviousData: true, staleTime: 5000 }
   );
 
   const { mutateAsync: resetPolicy, isLoading: isResetting } = useMutation(
-    () => policiesAPI.reset(policyId),
+    () => policiesAPI.reset(policyId, resetHost?.id),
     {
       onSuccess: () => {
         notify.success("Policy reset successfully.");
@@ -147,10 +153,14 @@ const PolicyAutomationsActivitiesTable = ({
     setPage(newPage);
   }, []);
 
-  const onSearchChange = useCallback((value: string) => {
-    setSearchQuery(value);
-    setPage(0);
-  }, []);
+  const onSearchChange = useCallback(
+    (value: string) => {
+      setSearchQuery(value);
+      setPage(0);
+      onSearchQueryChange?.(value);
+    },
+    [onSearchQueryChange]
+  );
 
   const onStatusFilterChange = useCallback(
     (option: CustomOptionType | null) => {
@@ -161,14 +171,19 @@ const PolicyAutomationsActivitiesTable = ({
   );
 
   const onClickResetPolicy = useCallback(() => {
-    setResetHostDisplayName(undefined);
+    setResetHost(undefined);
     setShowResetModal(true);
   }, []);
 
-  // The reset is always policy-wide; the host name is only used to make the
-  // confirmation copy concrete when the reset is opened from a specific run.
   const onResetFromActivity = useCallback(() => {
-    setResetHostDisplayName(selectedActivity?.host_display_name);
+    setResetHost(
+      selectedActivity
+        ? {
+            id: selectedActivity.host_id,
+            displayName: selectedActivity.host_display_name,
+          }
+        : undefined
+    );
     setSelectedActivity(null);
     setShowResetModal(true);
   }, [selectedActivity]);
@@ -195,8 +210,8 @@ const PolicyAutomationsActivitiesTable = ({
   }, [isFiltered, activityExpiryEnabled, activityExpiryWindow]);
 
   const columnConfigs = useMemo(
-    () => generateColumnConfigs(baseClass, setSelectedActivity),
-    []
+    () => generateColumnConfigs(baseClass, setSelectedActivity, policyId),
+    [policyId]
   );
 
   const count = data?.count ?? 0;
@@ -227,7 +242,7 @@ const PolicyAutomationsActivitiesTable = ({
               <Button
                 variant="subdued"
                 onClick={onClickResetPolicy}
-                icon="refresh"
+                icon="retry"
                 iconPosition="right"
               >
                 Reset policy
@@ -236,6 +251,7 @@ const PolicyAutomationsActivitiesTable = ({
             {showControls && (
               <>
                 <DropdownWrapper
+                  ariaLabel="Filter by automation status"
                   name="automation-status-filter"
                   className={`${baseClass}__status-filter`}
                   options={STATUS_FILTER_OPTIONS}
@@ -266,7 +282,7 @@ const PolicyAutomationsActivitiesTable = ({
         getRowId={(row: IPolicyAutomationActivity) =>
           `${row.id}-${row.host_id}`
         }
-        isLoading={isLoading}
+        isLoading={isFetching}
         manualSortBy
         pageIndex={page}
         pageSize={DEFAULT_PAGE_SIZE}
@@ -287,6 +303,7 @@ const PolicyAutomationsActivitiesTable = ({
       {selectedActivity && (
         <PolicyAutomationActivityDetailsModal
           activity={selectedActivity}
+          currentPolicyId={policyId}
           onCancel={() => setSelectedActivity(null)}
           onResetPolicy={canResetPolicy ? onResetFromActivity : undefined}
         />
@@ -294,8 +311,7 @@ const PolicyAutomationsActivitiesTable = ({
       {showResetModal && (
         <PolicyResetModal
           policy={policy}
-          hostDisplayName={resetHostDisplayName}
-          currentAutomatedPolicies={currentAutomatedPolicies}
+          host={resetHost}
           otherAutomationType={otherAutomationType}
           isResetting={isResetting}
           onSubmit={resetPolicy}

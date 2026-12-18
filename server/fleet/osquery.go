@@ -17,6 +17,10 @@ type OsqueryStatus int
 
 var ErrLegacyQueryPack = errors.New("legacy query pack, storage not supported")
 
+// ErrOsqueryEnrollRequiresOrbitEnrolledHost is returned by the datastore's EnrollOsquery when the enrollment requires a
+// host that orbit already enrolled and it didn't match one.
+var ErrOsqueryEnrollRequiresOrbitEnrolledHost = errors.New("osquery enrollment requires a host enrolled by orbit")
+
 // Stats contains the performance statistics about the execution of a specific osquery query.
 type Stats struct {
 	WallTimeMs uint64 `json:"wall_time_ms"`
@@ -85,16 +89,35 @@ type DatastoreEnrollOsqueryConfig struct {
 	TeamID         *uint
 	Cooldown       time.Duration
 	IdentityCert   *types.HostIdentityCertificate
+
 	// OneTimeEnrollSecretID is set when the agent presented a one-time enroll
 	// secret; the enrollment consumes it for the osquery plane.
 	OneTimeEnrollSecretID *uint
-	// RejectSharedSecretForMDMHosts refuses a shared enroll secret that would
+	// RejectSharedSecretForAppleMDMHosts refuses a shared enroll secret that would
 	// claim an Apple host enrolled in Fleet MDM or assigned to Fleet in ABM.
-	RejectSharedSecretForMDMHosts bool
+	RejectSharedSecretForAppleMDMHosts bool
+	// RejectSharedSecretForWindowsMDMHosts refuses a shared enroll secret that would claim a Windows host enrolled in Fleet MDM.
+	RejectSharedSecretForWindowsMDMHosts bool
+	// RejectSharedSecretForAndroidMDMHosts refuses a shared enroll secret that would claim an Android host enrolled in Fleet MDM.
+	RejectSharedSecretForAndroidMDMHosts bool
+	// RequireOrbitEnrolledHost refuses the enrollment unless it lands on a host that orbit already enrolled, which passed
+	// orbit's end user authentication check.
+	RequireOrbitEnrolledHost bool
+
+	// Created, when non-nil, is set to true if enrollment inserted a new hosts row.
+	Created *bool
 }
 
 // DatastoreEnrollOsqueryOption is a functional option for configuring datastore Host enrollment
 type DatastoreEnrollOsqueryOption func(*DatastoreEnrollOsqueryConfig)
+
+// WithEnrollOsqueryCreated sets *created to true when enrollment inserts a new hosts row
+// rather than re-enrolling an existing one.
+func WithEnrollOsqueryCreated(created *bool) DatastoreEnrollOsqueryOption {
+	return func(c *DatastoreEnrollOsqueryConfig) {
+		c.Created = created
+	}
+}
 
 // WithEnrollOsqueryMDMEnabled sets the MDM enabled flag for datastore Host enrollment
 func WithEnrollOsqueryMDMEnabled(enabled bool) DatastoreEnrollOsqueryOption {
@@ -151,9 +174,27 @@ func WithEnrollOsqueryOneTimeEnrollSecret(id uint) DatastoreEnrollOsqueryOption 
 	}
 }
 
-func WithEnrollOsqueryRejectSharedSecretForMDMHosts(reject bool) DatastoreEnrollOsqueryOption {
+func WithEnrollOsqueryRejectSharedSecretForAppleMDMHosts(reject bool) DatastoreEnrollOsqueryOption {
 	return func(c *DatastoreEnrollOsqueryConfig) {
-		c.RejectSharedSecretForMDMHosts = reject
+		c.RejectSharedSecretForAppleMDMHosts = reject
+	}
+}
+
+func WithEnrollOsqueryRejectSharedSecretForWindowsMDMHosts(reject bool) DatastoreEnrollOsqueryOption {
+	return func(c *DatastoreEnrollOsqueryConfig) {
+		c.RejectSharedSecretForWindowsMDMHosts = reject
+	}
+}
+
+func WithEnrollOsqueryRejectSharedSecretForAndroidMDMHosts(reject bool) DatastoreEnrollOsqueryOption {
+	return func(c *DatastoreEnrollOsqueryConfig) {
+		c.RejectSharedSecretForAndroidMDMHosts = reject
+	}
+}
+
+func WithEnrollOsqueryRequireOrbitEnrolledHost(require bool) DatastoreEnrollOsqueryOption {
+	return func(c *DatastoreEnrollOsqueryConfig) {
+		c.RequireOrbitEnrolledHost = require
 	}
 }
 

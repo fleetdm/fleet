@@ -35,7 +35,7 @@ describe("generateTableData - host name row", () => {
     detail: "",
   };
 
-  it.each(["darwin", "ios", "ipados"])(
+  it.each(["darwin", "ios", "ipados", "tvos"])(
     "appends the host name row for %s hosts when os_settings.host_name is present",
     (platform) => {
       const mdmData = createMockHostMdmData({
@@ -57,7 +57,7 @@ describe("generateTableData - host name row", () => {
     }
   );
 
-  it.each(["darwin", "ios", "ipados"])(
+  it.each(["darwin", "ios", "ipados", "tvos"])(
     "does not append the host name row for %s hosts when os_settings.host_name is omitted",
     (platform) => {
       const mdmData = createMockHostMdmData();
@@ -70,7 +70,7 @@ describe("generateTableData - host name row", () => {
     }
   );
 
-  it.each(["darwin", "ios", "ipados"])(
+  it.each(["darwin", "ios", "ipados", "tvos"])(
     "does not append the host name row for %s hosts that are not enrolled in MDM",
     (platform) => {
       const mdmData = createMockHostMdmData({
@@ -124,6 +124,8 @@ describe("generateTableData - host name row", () => {
           detail: "",
           scope: "device",
           managed_local_account: null,
+          hidden: false,
+          self_service: false,
         },
       ],
       os_settings: {
@@ -138,6 +140,32 @@ describe("generateTableData - host name row", () => {
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => r.name)).toEqual(["Wi-Fi", "Host name"]);
   });
+});
+
+describe("generateTableData - Linux disk encryption row", () => {
+  const mdmData = createMockHostMdmData({
+    os_settings: {
+      disk_encryption: { status: "action_required", detail: "" },
+      certificates: [],
+    },
+  });
+
+  it.each(["ubuntu", "zorin", "rhel", "omarchy"])(
+    "builds the disk encryption row for %s hosts",
+    (platform) => {
+      const rows = generateTableData(mdmData, platform) ?? [];
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0].status).toBe("action_required");
+    }
+  );
+
+  it.each(["arch", "cachyos", "manjaro", "debian"])(
+    "builds no rows for %s hosts, which Fleet cannot escrow keys for",
+    (platform) => {
+      expect(generateTableData(mdmData, platform)).toBeNull();
+    }
+  );
 });
 
 describe("countFailedControls", () => {
@@ -200,6 +228,45 @@ describe("getRowActionProps", () => {
     expect(getRowActionProps(row, true, true)).toMatchObject({
       canResendProfiles: false,
       canRotateRecoveryLockPassword: true,
+    });
+  });
+
+  describe("canResendWhileVerifying", () => {
+    const fleetdRow = () =>
+      createMockHostMdmProfile({
+        profile_uuid: "a-fleetd",
+        name: "Fleetd configuration",
+        platform: "darwin",
+        status: "verifying",
+      });
+
+    it("is offered for the Fleetd configuration profile when one-time enroll secrets are on", () => {
+      expect(
+        getRowActionProps(fleetdRow(), true, false, false, true)
+          .canResendWhileVerifying
+      ).toBe(true);
+    });
+
+    it("is not offered when one-time enroll secrets are off", () => {
+      expect(
+        getRowActionProps(fleetdRow(), true, false, false, false)
+          .canResendWhileVerifying
+      ).toBe(false);
+      expect(getRowActionProps(fleetdRow(), true).canResendWhileVerifying).toBe(
+        false
+      );
+    });
+
+    it("is not offered for other profiles", () => {
+      const row = createMockHostMdmProfile({
+        profile_uuid: "a-custom",
+        name: "Custom profile",
+        platform: "darwin",
+        status: "verifying",
+      });
+      expect(
+        getRowActionProps(row, true, false, false, true).canResendWhileVerifying
+      ).toBe(false);
     });
   });
 

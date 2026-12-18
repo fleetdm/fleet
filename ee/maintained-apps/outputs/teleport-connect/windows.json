@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "18.11.1",
+      "version": "19.0.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Teleport Connect %' AND publisher = 'Gravitational, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Teleport Connect %' AND publisher = 'Gravitational, Inc.' AND version_compare(version, '18.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Teleport Connect %' AND publisher = 'Gravitational, Inc.' AND version_compare(version, '19.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'teleport connect.exe');"
       },
-      "installer_url": "https://cdn.teleport.dev/Teleport%20Connect%20Setup-18.11.1.exe",
+      "installer_url": "https://cdn.teleport.dev/Teleport%20Connect%20Setup-19.0.3.exe",
       "install_script_ref": "5203db2b",
       "uninstall_script_ref": "df260b5b",
-      "sha256": "42c5520a162059ea1f1f22329508d5cf104db5a91e451e31096cf3f4e71525a5",
+      "sha256": "f9ba643e68b52c70bf3e58065ae97aca24c4d6f73fb7fd9536b9965ed13bb15c",
       "default_categories": [
         "Productivity"
       ]

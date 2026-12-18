@@ -76,7 +76,7 @@ module.exports = {
       await sails.helpers.flow.simultaneouslyForEach(newRenderPovRecordsToCreate, async()=>{
         await sails.helpers.flow.build(async ()=>{
           let slugForThisInstance = await sails.helpers.ai.prompt.with({
-            prompt: 'You are a creative developer. Return a unique, lowercase, two-word slug joined by a hyphen (e.g. "bumbling-bumblesaur"). Return only the slug as JSON string.',
+            prompt: 'You are a creative developer naming a server. Return a unique, lowercase, two-word slug joined by a hyphen (e.g. "bumbling-bumblesaur"): an adjective followed by a concrete noun. Choose words you would almost never choose. The noun must be specific and a little obscure, not a common household object, and the adjective must not be a mood word. Avoid the dreamy, cosmic, fantasy-novel register (whispering, luminous, ethereal, zephyr, whimsical) and avoid the kitchen-and-appliance register (spatula, toaster, kettle, colander). Keep it friendly: nothing about illness, death, violence, or anatomy. Return only the slug as JSON string.',
             baseModel:'claude-haiku-4-5',
             expectJson: true,
           }).retry();
@@ -481,6 +481,33 @@ module.exports = {
         await RenderProofOfValue.updateOne({id: povRecord.id}).set({
           renderFleetServiceId,
         });
+
+        //
+        //  ╔═╗╔╗╔╔═╗╔╗ ╦  ╔═╗  ╔╦╗╔═╗╦╔╗╔╔╦╗╔═╗╔╗╔╔═╗╔╗╔╔═╗╔═╗  ╔╦╗╔═╗╔╦╗╔═╗
+        //  ║╣ ║║║╠═╣╠╩╗║  ║╣   ║║║╠═╣║║║║ ║ ║╣ ║║║╠═╣║║║║  ║╣   ║║║║ ║ ║║║╣
+        //  ╚═╝╝╚╝╩ ╩╚═╝╩═╝╚═╝  ╩ ╩╩ ╩╩╝╚╝ ╩ ╚═╝╝╚╝╩ ╩╝╚╝╚═╝╚═╝  ╩ ╩╚═╝═╩╝╚═╝
+        // Put the Fleet service in maintenance mode so Render blocks all public requests to it (including requests to Fleet's unauthenticated setup endpoint) until it is assigned to a user.
+        // Maintenance mode is disabled when this instance is assigned (see api/controllers/entrance/signup.js).
+        await sails.helpers.http.patch.with({
+          url: `https://api.render.com/v1/services/${renderFleetServiceId}`,
+          data: {
+            serviceDetails: {
+              maintenanceMode: {
+                enabled: true,
+                uri: '',
+              }
+            }
+          },
+          headers: {
+            authorization: `Bearer ${sails.config.custom.renderApiToken}`
+          },
+        }).timeout(10000).tolerate((err)=>{
+          errorReportById[instanceIdAsString] = new Error(`Could not enable maintenance mode on the Fleet service created for a new Render POV. Error from Render API: ${util.inspect(err)}`);
+        });
+
+        if(errorReportById[instanceIdAsString]){
+          return;
+        }
 
         //
         //  ╔═╗╔╦╗╔╦╗  ╔═╗╦ ╦╔═╗╔╦╗╔═╗╔╦╗  ╔╦╗╔═╗╔╦╗╔═╗╦╔╗╔

@@ -99,6 +99,10 @@ wish to override the default value.
 	return rootCmd
 }
 
+// devServerPrivateKey is used by --dev when no key is configured, so prepare db
+// and serve encrypt and decrypt with the same key.
+const devServerPrivateKey = "insecure-dev-private-key-0000000"
+
 func applyDevFlags(cfg *config.FleetConfig) {
 	// set database and object storage configs to work with local docker-compose setup if a given value is missing
 	setIfEmpty := func(target *string, value string) {
@@ -110,6 +114,9 @@ func applyDevFlags(cfg *config.FleetConfig) {
 	// We don't set defaults for database and username here because there are already defaults in config.go
 	// that match our default dev setup.
 	setIfEmpty(&cfg.Mysql.Password, "insecure")
+	if cfg.Server.PrivateKeySecretArn == "" {
+		setIfEmpty(&cfg.Server.PrivateKey, devServerPrivateKey)
+	}
 
 	if useS3DevConfig() {
 		setIfEmpty(&cfg.S3.CarvesBucket, "carves-dev")

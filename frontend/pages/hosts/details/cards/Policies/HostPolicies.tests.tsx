@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { noop } from "lodash";
 import React, { useCallback, useState } from "react";
 
@@ -20,7 +20,7 @@ const createMockHostPolicy = (
   author_email: "test@test.com",
   resolution: "Fix it",
   platform: "darwin",
-  team_id: null,
+  fleet_id: null,
   created_at: "2024-01-01T00:00:00Z",
   updated_at: "2024-01-01T00:00:00Z",
   critical: false,
@@ -78,10 +78,51 @@ describe("HostPolicies", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("renders the show hidden policies toggle for device users only", async () => {
+    const onToggleShowHiddenPolicies = jest.fn();
+    const { user } = createCustomRenderer()(
+      <HostPolicies
+        {...baseProps}
+        deviceUser
+        showHiddenPolicies={false}
+        hasHiddenPolicies
+        onToggleShowHiddenPolicies={onToggleShowHiddenPolicies}
+      />
+    );
+
+    expect(screen.getByText("Show hidden policies")).toBeInTheDocument();
+    const toggle = screen.getByRole("switch", { name: "Show hidden policies" });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    expect(onToggleShowHiddenPolicies).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not render the show hidden policies toggle when the device has no hidden policies", () => {
+    renderWithContext({
+      policies: [createMockHostPolicy()],
+      deviceUser: true,
+      showHiddenPolicies: false,
+      hasHiddenPolicies: false,
+      onToggleShowHiddenPolicies: noop,
+    });
+
+    expect(screen.getAllByText("Test Policy").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("does not render the show hidden policies toggle on the admin host page", () => {
+    renderWithContext({ canManagePolicies: true, onManagePolicies: noop });
+
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByText("Show hidden policies")).not.toBeInTheDocument();
+  });
+
   it("renders device user copy when deviceUser is true", () => {
     renderWithContext({
       deviceUser: true,
-      canManagePolicies: false,
+      showHiddenPolicies: false,
+      hasHiddenPolicies: false,
+      onToggleShowHiddenPolicies: noop,
     });
 
     expect(
@@ -101,6 +142,72 @@ describe("HostPolicies", () => {
     renderWithContext({ policies });
 
     expect(screen.getByText("3 policies")).toBeInTheDocument();
+  });
+
+  describe("search", () => {
+    const policies = [
+      createMockHostPolicy({
+        id: 1,
+        name: "Disk encryption",
+        response: "pass",
+      }),
+      createMockHostPolicy({
+        id: 2,
+        name: "Firewall enabled",
+        response: "fail",
+      }),
+      createMockHostPolicy({
+        id: 3,
+        name: "Gatekeeper enabled",
+        response: "pass",
+      }),
+    ];
+
+    it("filters policies by name, case-insensitively, and updates the count", async () => {
+      const { user } = renderWithSetup(
+        <HostPolicies {...baseProps} policies={policies} />
+      );
+
+      await user.type(screen.getByPlaceholderText("Search by name"), "ENABLED");
+
+      await waitFor(() =>
+        expect(screen.getByText("2 policies")).toBeInTheDocument()
+      );
+      expect(screen.queryAllByText("Firewall enabled").length).toBeGreaterThan(
+        0
+      );
+      expect(
+        screen.queryAllByText("Gatekeeper enabled").length
+      ).toBeGreaterThan(0);
+      expect(screen.queryAllByText("Disk encryption")).toHaveLength(0);
+    });
+
+    it("shows a no-match empty state when nothing matches", async () => {
+      const { user } = renderWithSetup(
+        <HostPolicies {...baseProps} policies={policies} canManagePolicies />
+      );
+
+      await user.type(screen.getByPlaceholderText("Search by name"), "zzz");
+
+      expect(
+        await screen.findByText("No items match the current search criteria")
+      ).toBeInTheDocument();
+      expect(screen.queryByText("No policies checked")).not.toBeInTheDocument();
+    });
+
+    it("does not render search for device users", () => {
+      renderWithContext({
+        policies,
+        deviceUser: true,
+        showHiddenPolicies: false,
+        hasHiddenPolicies: false,
+        onToggleShowHiddenPolicies: noop,
+      });
+
+      expect(
+        screen.queryByPlaceholderText("Search by name")
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("does not render for iOS hosts", () => {

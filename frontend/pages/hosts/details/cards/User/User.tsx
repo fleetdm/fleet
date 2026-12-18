@@ -63,13 +63,13 @@ const User = ({
   if (endUser?.idp_department) {
     userDepartment.push(endUser.idp_department);
   }
+  const userExternalId = [];
+  if (endUser?.idp_id) {
+    userExternalId.push(endUser.idp_id);
+  }
 
   return (
-    <Card
-      className={classNames}
-      borderRadiusSize="xxlarge"
-      paddingSize="xlarge"
-    >
+    <Card className={classNames} paddingSize="xlarge">
       <div className={`${baseClass}__header`}>
         <CardHeader header="User" />
         <div className={`${baseClass}__header-actions`}>
@@ -127,6 +127,10 @@ const User = ({
             </TooltipWrapper>
           }
           value={<UserValue values={userDepartment} />}
+        />
+        <DataSet
+          title="External ID (IdP)"
+          value={<UserValue values={userExternalId} />}
         />
         {showChromeProfiles && (
           <DataSet

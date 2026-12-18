@@ -98,11 +98,7 @@ const Activity = ({
   const commandCount = commands?.count ?? 0;
 
   return (
-    <Card
-      borderRadiusSize="xxlarge"
-      paddingSize="xlarge"
-      className={classNames}
-    >
+    <Card paddingSize="xlarge" className={classNames}>
       {isLoading && (
         <div className={`${baseClass}__loading-overlay`}>
           <Spinner centered />
@@ -124,7 +120,7 @@ const Activity = ({
             <Tab disabled={isUpcomingDisabled}>
               {isUpcomingDisabled ? (
                 <TooltipWrapper
-                  tipContent="Currently, upcoming activity is only supported for macOS, Windows, Linux, iOS, and iPadOS hosts."
+                  tipContent="Currently, upcoming activity is only supported for macOS, Windows, Linux, iOS, iPadOS, and tvOS hosts."
                   showArrow
                   underline={false}
                 >

@@ -260,16 +260,13 @@ Each label is referenced by `labels_exclude_any` on both the policy and the conf
 We do not apply ultra restrictive Data Loss Prevention style policies to our devices. Instead, by using our company Google Drive, we make sure that the most critical company data never reaches our laptops, so it can remain secure while our laptops can remain productive.
 
 
-| #       | Setting                                                   |
-| ------- | --------------------------------------------------------- |
-| 2.6.1.4 | Ensure iCloud Drive Documents and Desktop sync is disabled |
-
 **Why?**
-* We do not use managed Apple IDs and allow contributors to use their own iCloud accounts. We disable iCloud Documents and Desktop sync to avoid accidentally copying data to iCloud, but we do allow iCloud drive.
+* Every Fleetie has a Managed Apple Account for work. Fleet-issued Macs should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet checks this. You can still use a personal Apple Account for the App Store. We allow iCloud Drive so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
+* Desktop and Documents sync is turned off unless the Mac's primary iCloud account is your Managed Apple Account. This keeps work files out of personal iCloud accounts. A dynamic label, `Macs signed in to iCloud with a Managed Apple Account`, removes the restriction once the Mac signs in with a Managed Apple Account.
 
 **User experience impact**
 
-* iCloud remains permitted, but the Desktop and Documents folders will not be synchronized. Make sure you put your documents in our Google Drive, so you do not lose them if your laptop has an issue.
+* iCloud Drive is permitted. Desktop and Documents sync is permitted only after you sign in to iCloud with your Managed Apple Account. Keep company documents in our Google Drive so the rest of Fleet can find them and you don't lose them if your laptop has an issue.
 
 
 #### Miscellaneous security settings
@@ -397,6 +394,61 @@ We configure Chrome on company-owned devices with a basic policy.
 The use of personal devices is allowed for some applications, so long as the iOS or Android device's OS
 is kept up to date.
 
+To work on Keynote presentations from a personal iPhone or iPad, [sign in to your Managed Apple Account at work](https://fleetdm.com/handbook/company/communications#collaborate-from-an-iphone-or-ipad).
+
+
+### Endpoint detection and response
+
+Fleet doesn't deploy a separate endpoint detection and response (EDR) agent on company-owned devices. We take a layered approach instead, and Fleet itself provides the detection and response capabilities an EDR is usually bought for.
+
+**Prevention**
+
+These controls are enforced on every company-owned device:
+
+- **Built-in malware protection**, kept current through [enforced updates](https://fleetdm.com/handbook/it/security#enabling-automatic-updates): XProtect on macOS, and Microsoft Defender Antivirus on Windows, with real-time protection, cloud-delivered protection, and tamper protection turned on
+- **Only trusted apps run:** on macOS, [Gatekeeper](https://fleetdm.com/handbook/it/security#encryption-gatekeeper-and-firewall) only lets apps from identified developers that Apple has notarized run. On Windows, Microsoft Defender SmartScreen blocks unrecognized apps, downloads, and sites
+- **Application and binary allowlisting and blocklisting:** [Santa](https://northpole.dev) on macOS and App Control for Business (formerly Windows Defender Application Control, or WDAC) on Windows
+- Patch enforcement policies for the OS, browsers, and key business applications
+- **Host firewalls:** the [macOS firewall](https://fleetdm.com/handbook/it/security#encryption-gatekeeper-and-firewall) and Windows Defender Firewall
+- **Full-disk encryption:** FileVault on macOS and BitLocker on Windows
+- Least-privilege access
+- Secure configuration baselines, based on the [CIS Benchmarks](https://fleetdm.com/handbook/it/security#macos-devices)
+
+Windows also includes attack surface reduction rules and controlled folder access (ransomware protection).
+
+In addition, we require MFA to access sensitive data, and conditional access policies block access from any device that falls out of compliance.
+
+**Detection**
+
+- **Live reports:** ask every device a question and get answers within seconds, for example during an investigation or when a new indicator of compromise is published.
+- **Scheduled reports:** collect data on an interval and send results to our log destination or webhook for alerting and retention.
+- **Policies:** continuously check every device against a yes/no question (is the firewall on, is a known-bad file present, is this app patched) and flag any device that drifts.
+- **Built-in protection health:** policies confirm that expected security configurations are enabled and signatures are current, and flag any device where they aren't.
+- **Vulnerability detection:** match installed software and OS versions against known CVEs, including CISA's Known Exploited Vulnerabilities catalog.
+- **Event-based telemetry:** we record process, file, and network events (file integrity monitoring and process auditing) on macOS, Windows, and Linux devices.
+
+**Response**
+
+- **Automated remediation:** when a device fails a policy, Fleet can run a script, install or update software, or open a ticket or send a webhook, with no human in the loop.
+- **Patching:** OS updates are enforced with deadlines, and third-party apps are patched automatically.
+- **MDM commands:** remotely lock or wipe a device, or send any other MDM command.
+- **Conditional access:** block a non-compliant device from signing in to company apps until it's fixed.
+- **Scripts:** run any script on one device or many, on demand.
+
+**Why our security doesn't depend on any one device**
+
+Fleet is open source, and hundreds of people outside the company have contributed to it. We don't manage their devices, so the security of the code we ship can't depend on how any one laptop is configured, including ours. It depends on the controls every change has to pass, no matter who wrote it:
+
+- Every change to a protected branch needs an approving review and passes [automated security scanning](https://fleetdm.com/handbook/it/security#scanning-tools) before it merges. See [branch protection](https://fleetdm.com/handbook/it/security#branch-protection).
+- Access to Fleet's hosted environment follows least privilege, requires MFA, and is blocked by conditional access from any device that falls out of compliance.
+- Our source code is public, so customers and anyone else can review it.
+
+An EDR on our team's laptops wouldn't change any of these controls, and that's where the risk to customers lives.
+
+We use these capabilities as needed and can turn on more of them if our risk changes. Together with the prevention controls above, they cover the risks an EDR is meant to reduce. Adding an EDR on top wouldn't measurably improve the security of anything that affects our customers.
+
+If a specific control requirement or a risk to customer data or the Fleet service is behind a request for an EDR, reach out in [#help-it](https://fleetdm.slack.com/archives/C09861YJUJ2). We're happy to walk customers through how our current controls address it.
+
 
 ## GitHub security
 
@@ -490,7 +542,7 @@ Though not technically a part of GitHub itself, we feel like the security tools 
 | Scanning Tool                                       | Purpose                                                                                                                                              | Configuration                                                                                                  |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | [OSSF Scorecard](https://github.com/ossf/scorecard) | Scan our GitHub repository for best practices and send problems to GitHub Security.                                                                  | [scorecard-analysis.yml](https://github.com/fleetdm/fleet/blob/main/.github/workflows/scorecards-analysis.yml) |
-| [CodeQL](https://codeql.github.com/)                | Discover vulnerabilities across our codebase, both in the backend and frontend code.                                                                 | [codeql-analysis.yml](https://github.com/fleetdm/fleet/blob/main/.github/workflows/codeql-analysis.yml)        |
+| [CodeQL](https://codeql.github.com/)                | Discover vulnerabilities across our codebase, both in the backend and frontend code.                                                                 | [codeql-analysis.yml](https://github.com/fleetdm/fleet/blob/main/.github/workflows/codeql-advanced-manual.yml)        |
 | [gosec](https://github.com/securego/gosec)          | Scan golang code for common security mistakes. We use gosec as one of the linters(static analysis tools used to identify problems in code) used by [golangci-lint](https://github.com/golangci/golangci-lint) | [golangci-lint.yml](https://github.com/fleetdm/fleet/blob/main/.github/workflows/golangci-lint.yml)             |
 | [Trivy](https://github.com/aquasecurity/trivy)     | Scan Docker container images and build artifacts for vulnerabilities before each release.                                                            | Run as part of the release checklist                                                                           |
 
@@ -776,12 +828,19 @@ We use Google Drive and related applications for internal and external collabora
 | Will Fleet allow us to conduct our own penetration test?   | Yes                                                               |
 
 
+## Endpoint security
+
+| Question | Answer |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does Fleet deploy an endpoint detection and response (EDR) agent on company-owned devices? | No. Fleet uses layered prevention controls, plus Fleet's own detection and response capabilities. See [endpoint detection and response](https://fleetdm.com/handbook/it/security#endpoint-detection-and-response). |
+
+
 ## Service monitoring and logging
 
 | Question | Answer                                                                                                                                                 |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Does your service system/application write/export logs to a SIEM or cloud-based log management solution?    |   Yes, Fleet Cloud service logs are written to AWS Cloudwatch |
-| How are logs managed (stored, secured, retained)?    |   Alerting triggers manual review of the logs on an as-needed basis. Logs are retained for a period of 30 days by default. Logging access is enabled by IAM rules within AWS.   |
+| How are logs managed (stored, secured, retained)?    |   Alerting triggers manual review of the logs on an as-needed basis. Logs are retained for a period of 365 days by default. Logging access is enabled by IAM rules within AWS.   |
 | Can Fleet customers access service logs?    |    Logs will not be accessible by default, but can be provided upon request. |
 
 
@@ -817,7 +876,7 @@ Please also see [privacy](https://fleetdm.com/legal/privacy)
 
 | Question | Answer |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Do your systems or staff use artificial intelligence, machine learning, or automated decision making  (ChatGPT, Google Bard, etc.) to provide the in-scope services? | Yes. All AI functionality is opt-in. Fleet only uses AI in one place to help create descriptions of queries. |
+| Do your systems or staff use artificial intelligence, machine learning, or automated decision making  (ChatGPT, Google Bard, etc.) to provide the in-scope services? | Yes. Fleet uses AI in one place: when a user clicks **Autofill** while creating a policy, Fleet sends the policy's SQL to Anthropic to generate a description and resolution. Nothing is sent unless a user clicks **Autofill**, and admins can turn the feature off with `ai_features_disabled`. |
 
 | Question | Answer |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1307,6 +1366,7 @@ Encryption and key management for local disk encryption of end-user devices foll
 | Sub-processor Name | Purpose | Location |
 | ------------------ | ------- | -------- |
 | Amazon Web Services, Inc. and sub-processors located at https://aws.amazon.com/compliance/sub-processors/ | Database hosting platform | USA |
+| Anthropic, PBC | AI model provider for policy autofill, which generates policy descriptions and resolutions from a policy's SQL when a user clicks **Autofill**. Admins can turn this off with `ai_features_disabled`. | USA |
 
 
 ### Human resources security policy
@@ -1338,6 +1398,7 @@ Fleet policy requires that:
 - Background checks of an employee or contractor must be performed by operations and/or the hiring team before we grant the new employee or contractor access to the Fleet production environment.
 - A list of employees and contractors will be maintained, including their titles and managers, and made available to everyone internally.
 - An [anonymous](https://docs.google.com/forms/d/e/1FAIpQLSdv2abLfCUUSxFCrSwh4Ou5yF80c4V2K_POoYbHt3EU1IY-sQ/viewform?vc=0&c=0&w=1&flr=0&fbzx=4276110450338060288) form to report unethical behavior will be provided to employees.
+- Account access will be suspended for any employee or contractor on leave or otherwise absent for longer than six weeks.
 
 
 ### Incident response policy
@@ -2083,11 +2144,20 @@ If Fleet confirms the vulnerability:
 
 1. Fleet's security team creates a private GitHub security advisory.
 2. Fleet asks the researcher if they want credit or anonymity. If the researcher wishes to be credited, we invite them to the private advisory on GitHub.
-3. We request a CVE through GitHub.
+3. If the advisory meets the [CVE criteria](#when-to-request-a-cve), we request a CVE through GitHub.
 4. Developers address the issue in a private branch.
 5. As we release the fix, we make the advisory public.
 
 Example Fleet vulnerability advisory: [CVE-2022-23600](https://github.com/fleetdm/fleet/security/advisories/GHSA-ch68-7cf4-35vr)
+
+#### When to request a CVE
+
+- Request a CVE for every advisory rated Critical or High.
+- Request a CVE for a Medium advisory when an unauthenticated attacker can exploit the vulnerability in a default configuration.
+- For other Medium advisories and all Low advisories, don't request a CVE unless the reporter asks for one.
+- Don't request a CVE for hardening-level fixes.
+
+Published advisories for `github.com/fleetdm/fleet` are indexed in the GitHub Advisory Database and OSV without a CVE. Every CVE flows into customers' scanners and patch SLAs, so we reserve CVEs for issues where self-hosted customers may need to act.
 
 
 ### Vulnerabilities in dependencies
@@ -2108,6 +2178,23 @@ questions and more on [https://fleetdm.com/trust](https://fleetdm.com/trust)
 ## Security audits
 
 This section contains explanations of the latest external security audits performed on Fleet software.
+
+
+### June 2026 penetration testing of Fleet 4.86.0
+
+In June 2026, [Aikido Security](https://www.aikido.dev/) performed a white box penetration test of the Fleet application. This was Fleet's first agentic penetration test: a large swarm of AI agents with access to Fleet's source code attacked a dedicated test environment running Fleet 4.86.0 over a 24-hour period. Testing covered authentication, authorization, input handling, business logic, and API behavior. Over the following weeks, we re-ran targeted agent tests to validate each fix.
+
+Because a swarm of agents covers far more surface area in parallel than a single human tester, the assessment surfaced more findings than previous black box penetration tests. The assessment identified findings across high, medium, and low severities, and no critical severity findings. Findings were concentrated in these categories:
+
+- Authorization and access controls
+- Authentication and device enrollment
+- MDM protocol handling
+- Information disclosure in API responses and error messages
+- Input validation and hardening opportunities
+
+Fleet triaged every finding. Each one was fixed in a subsequent Fleet release, accepted with documented rationale, or determined to be a false positive. All findings are resolved.
+
+You can find the remediation report here: [2026-06-05-fleet-penetration-test-remediation.pdf](https://github.com/fleetdm/fleet/raw/main/docs/files/2026-06-05-fleet-penetration-test-remediation.pdf).
 
 
 ### July 2025 penetration testing of Fleet 4.70.1

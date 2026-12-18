@@ -85,23 +85,30 @@ Do not add the `:help-solutions-consulting` label to FMA-related issues. That la
 
 #### Handle a security report
 
-Security reports come in through the private [fleetdm/security](https://github.com/fleetdm/security) repo. Whatever the source — GitHub security advisory, pen test finding, bug bounty, disclosure email, or scan result — file it with the [security report issue form](https://github.com/fleetdm/security/issues/new?template=security-report.yml), which standardizes the format for the engineers reviewing it and cross-links the original report. Issues labeled `security` are added to the [🔓 :help-security project](https://github.com/orgs/fleetdm/projects/113) automatically.
+Security reports arrive through Fleet's [vulnerability disclosure program on Bugbop](https://bugbop.com/programs/b5f2f20e-fe4d-466b-a474-6db65b4d2bb3), [GitHub security advisories](https://github.com/fleetdm/fleet/security/advisories) on fleetdm/fleet, and the security inbox named in the [repository security policy](https://github.com/fleetdm/fleet/security/policy). The security triage DRI (see [rituals](https://fleetdm.com/handbook/engineering#rituals)) checks all three every business day, confirms each report, talks to the reporter, and files valid findings in the private [fleetdm/security](https://github.com/fleetdm/security) repo. 
 
-If a report names or otherwise identifies a Fleet customer, keep that context in [fleetdm/confidential](https://github.com/fleetdm/confidential) and link to it — never copy customer-identifying details or `customer-*` labels into fleetdm/security.
+**Triage with Claude Code.** Open the fleetdm/fleet repo in Claude Code and run `/security-triage`. The skill walks you through the daily intake pass and each report after that: acknowledging the reporter, checking for duplicates, verifying the claim against `main`, rating severity, filing the fleetdm/security issue with the right labels and assignee, and keeping the reporter updated until the fix ships. Run it once a day for the intake pass, and again whenever a new report or reporter reply comes in. To do this work, the DRI needs maintainer access to fleetdm/security and [fleetdm/confidential](https://github.com/fleetdm/confidential), staff access to the Bugbop program, and access to the security inbox.
 
-**Initial review:** An engineer or Engineering Manager reviews every new security report within **one business day** to confirm the report, assign a severity, and decide on a remediation path.
+**When triage is done.** A report is either accepted or rejected. If rejected, the reporter is told why. If accepted, it's filed as an issue in our security repo and assigned to an Engineering Manager, who is responsible for following up with a fix.
+
+
+**Keep customers and vulnerability details private.** If a report names or otherwise identifies a Fleet customer, keep that context in fleetdm/confidential and link to it. Never copy customer-identifying details or `customer-*` labels into fleetdm/security. Never describe the vulnerability in a public pull request, commit, or changes file.
 
 **Severity timelines:**
 
-- **Critical** — Cut a patch release as soon as the fix is ready. Do not wait for the next scheduled release.
-- **High** — Merge the fix into `main` within the next **2-3 weeks**. Schedule the fix for the next patch release.
-- **Medium** — Address in the next minor release.
+- **Critical:** Cut a patch release as soon as the fix is ready. Do not wait for the next scheduled release.
+- **High:** Merge the fix into `main` within the next **2-3 weeks**. Schedule the fix for the next patch release.
+- **Medium:** Address in the next minor release.
+
+The remediation deadlines Fleet commits to are in the [vulnerability management policy](https://fleetdm.com/handbook/it/security#vulnerability-management). When a fix will miss one, the CTO documents an exception on the issue following that policy before the deadline passes, not after.
 
 **New High reports during an in-flight patch:**
 
 When a patch release branch has already been cut to ship previously fixed High issues, newly reported High issues should be scheduled for the patch release *after* the in-flight one. This keeps the in-flight patch focused and avoids destabilizing it with last-minute additions.
 
-**Exception — high-impact reports:** If we believe a newly reported High issue would affect a large number of customers, we pull it into the in-flight patch instead of deferring it. The EM and on-call engineer make this call.
+**Exception for high-impact reports:** If we believe a newly reported High issue would affect a large number of customers, we pull it into the in-flight patch instead of deferring it. The EM and on-call engineer make this call.
+
+**Close the issue when the fix merges.** Closing the fleetdm/security issue is what stops the compliance clock, so it happens at merge, not at release. The `/security-triage` skill closes the issue, keeps the fix in release QA, and records the advisory follow-ups when you tell it a fix has merged.
 
 
 #### Stage a fix for a security report
@@ -147,24 +154,7 @@ Fleet uses AI tools extensively to accelerate code development. This means that 
 
 Because of this shift, the review effort for any change is the same regardless of who wrote the code. Every contribution receives the same depth of review that Fleet applies to its own work. Larger or more complex PRs may take longer to review as the team fits them into their planned work. Bug reports with clear reproduction steps, feature requests, and design feedback remain especially valuable.
 
-#### Review a community pull request
-
-The goal is to not go more than one business day without responding to the contributor and routing the PR to the right team. This applies to PRs from Fleeties, open source contributors, members of the Customer Success team, etc.
-
-1. **On-call triage**: All community PRs are first reviewed by the on-call engineer, who routes the PR to the appropriate product group's EM. Internal Fleeties who already know the owning team can go directly to the EM.
-
-2. **Classification** (EM): The Engineering Manager (EM) of the owning product group determines what type of change this is: bug fix, reliability improvement, product change, or something else.
-
-3. **Decision gate**: Based on the type, the right person decides whether this is something we want to pursue:
-   - Product changes (UI, user-facing behavior, API responses or endpoints, configuration options, CLI commands, or significant documentation changes that alter the product definition or meaning): the Product Designer (PD) decides.
-   - Bug fixes, typo fixes, minor documentation improvements, and reliability issues: the Engineering Manager decides.
-
-If the PR is not something we want to pursue, thank the contributor, explain the reasoning, optionally invite them to file a [feature request](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=%3Aproduct&projects=&template=feature-request.md&title=), and close the PR.
-
-4. **Track the work**: Create an issue using the relevant [work item](https://fleetdm.com/handbook/company/product-groups#work-items) issue template. The issue then moves across the relevant product group's board following the [standard process](https://fleetdm.com/handbook/company/product-groups#how-issues-move).
-
-5. **Testing locally**: For community PRs, reviewers should complete code review first, then check out the PR locally, run it, and verify expected behavior.
-
+To route and review a community PR, see [review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 #### Merge a community pull request
 
@@ -174,7 +164,7 @@ When merging a pull request from a community contributor:
 - Verify that all necessary reviews have been approved.
 - Merge the PR.
 - Thank and congratulate the contributor.
-- Share the merged PR with the team in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
+- Share the merged PR with the team in the [#help-product-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
 
 
 #### Close a stale community issue
@@ -191,11 +181,12 @@ If a community PR hasn't had any updates or response from the author after one w
 
 #### AI code review
 
-Fleet uses AI code review tools to supplement human review on pull requests. Three options are available:
+Fleet uses AI code review tools to supplement human review on pull requests. Four options are available:
 
 1. **GitHub Copilot**: Automatically reviews every PR for contributors with a Copilot seat. No action needed.
 2. **CodeRabbit**: Available for free as an open source project. To request a review, add a comment on the PR: `@coderabbitai full review`.
 3. **Qodo**: Available for free as an open source project. Qodo does not review PRs automatically. To request a review, add a comment on the PR: `/agentic_review`.
+4. **BugBunny**: Focused on potential security issues. Use it when a change touches authentication, authorization, MDM, or other sensitive areas. To request a review, add a comment on the PR: `@BugBunnyBot security review`. Reviews take about 20 minutes, and results are posted back to the PR as comments and a check run.
 
 
 #### AI coding tools
@@ -322,13 +313,7 @@ Sometimes automated tests fail intermittently, causing PRs to become blocked and
 - Implementing an attempted fix to the test (or the related code, if there's an actual bug).
 - Running the test multiple times to try and verify that the test no longer fails.
 
-To aid in this process, we have the Stress Test Go Test action (aka the RandoKiller™).  This is a Github Actions workflow that can be used to run one or more Go tests repeatedly until they fail (or until they pass a certain number of times).  To use the RandoKiller:
-
-- Create a branch whose name ends with `-randokiller` (for example `sgress454/enqueue-mdm-command-randokiller`).
-- Modify the [.github/workflows/config/randokiller.json](https://github.com/fleetdm/fleet/blob/main/.github/workflows/config/randokiller.json) file to your specifications (choosing the packages and tests to run, the mysql matrix, and the number of runs to do).
-- Push up the branch with whatever logs/changes you need to help diagnose or fix the flaky test.
-- Monitor the [Stress Test Go Test](https://github.com/fleetdm/fleet/actions/workflows/randokiller-go.yml) workflow for your branch.
-- Repeat until the stress test passes!  Every push to your branch will trigger a new run of the workflow.
+To run a test repeatedly, use `go test`'s `-count` flag (for example, `go test -run '^TestName$' -count=50 ./server/service/`).
 
 
 #### Create and use Architectural Decision Records (ADRs)
@@ -440,21 +425,46 @@ Steps to renew the certificate:
 11. Adjust calendar event to be between 2-4 weeks before the next expiration.
 
 
+### Respond to changes in cryptographic standards
+
+Cryptographic standards change. Standards bodies retire algorithms, platform vendors raise their requirements, and customers bring new compliance needs. Fleet responds the same way each time, so that a new standard becomes a configuration choice instead of a rewrite. The CTO is the DRI for this process.
+
+A run starts when any of these changes a cryptographic requirement that applies to Fleet or its customers:
+
+- A standards body publishes or updates a standard or advisory (for example, NIST or the NSA's CNSA suite).
+- Apple, Microsoft, Google, or another platform vendor changes the algorithms its protocols require or accept.
+- A customer or prospect brings a cryptographic requirement Fleet doesn't meet.
+
+Each run is one story with a sub-issue for each piece of work. The [first run](https://github.com/fleetdm/confidential/issues/18739) is the example to copy.
+
+When a run starts, follow these steps:
+
+1. **Open a tracking story.** Create a story in the [confidential repo](https://github.com/fleetdm/confidential) with the same sections as the example: goal, context, exposure, work, and definition of done. In the context, name the standard, the dates it sets, and who it applies to. The inventory lists unfixed gaps, so it stays out of the public repo.
+2. **Update the cryptographic inventory.** Keep it as a table in the story's exposure section, with one row for every place Fleet uses cryptography: the product, fleetd, Fleet's managed cloud, and the release pipeline. Each row records the algorithm in use today, what the new standard requires, and who controls the choice.
+3. **Classify each item.** An item is Fleet-controlled, vendor-controlled (a platform vendor, identity provider, or cloud provider dictates it), or customer-configured.
+4. **Offer the approved option.** For Fleet-controlled items, ship a way to opt in to the new standard first. Don't change a default in the same release. File each change as a sub-issue.
+5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
+6. **Write the mitigation plan.** File it as a sub-issue. Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
+7. **Publish.** Update the cryptographic readiness document in our vendor collateral drive and share with the customer or prospect.
+8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Book calendar reminders to check open mitigation plan rows on their check-again dates.
+
+
 ### Hiring
 
 #### Interview a developer candidate
 
 Ensure the interview process follows these steps in order. This process must follow [creating a new position](https://fleetdm.com/handbook/company/leadership#creating-a-new-position) through [receiving job applications](https://fleetdm.com/handbook/company/leadership#receiving-job-applications). Once the position is approved manage this process per candidate in a [hiring pipeline](https://drive.google.com/drive/folders/1dLZaor9dQmAxcxyU6prm-MWNd-C-U8_1?usp=drive_link)
 
-1. **Reach out**: Send an email or LinkedIn message introducing yourself. Include the URL for the position, your Calendly URL, and invite the candidate to schedule a 30-minute introduction call.
-2. **Conduct screening call**: Discuss the requirements of the position with the candidate, and answer any questions they have about Fleet. Look for alignment with [Fleet's values](https://fleetdm.com/handbook/company#values) and technical expertise necessary to meet the requirements of the role. Check for any existing non-competes that could impact a candidate’s ability to join Fleet.
-3. **Deliver technical assessment**: Download the zip of the [code challenge](https://github.com/fleetdm/wordgame) and ask them to complete and send their project back within 5 business days.
-4. **Test technical assessment**: Verify the code runs and completes the challenge correctly. Check the code for best practices, good style, and tests that meet our standards.
-5. **Start the interview process**: Follow the process documented in [hiring a new team member](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member) to create a "Why hire" document that will be used to consolidate interview feedback.
+The Head of People (HOP) is responsible for outreach to the candidate, for scheduling the candidate for each interview stage, and for moving the candidate through the process, including handing the candidate off to the next stage after each interview. The CTO is responsible for reviewing candidate profiles and allocating them to a product team.
+
+1. **Reach out** (Head of People): Send an email or LinkedIn message introducing yourself. Include the URL for the position, your Calendly URL, and invite the candidate to schedule a 30-minute introduction call.
+2. **Schedule HOP interview**: This is the first interview stage. Send the candidate a calendly link for 30m talk with the Head of People @ireedy. Check for any existing non-competes that could impact a candidate’s ability to join Fleet. For the first interview, follow the process documented in [hiring a new team member](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member) to create a "Why hire" document that will be used to consolidate interview feedback.
+3. **Conduct screening call** (engineering manager): Discuss the requirements of the position with the candidate, and answer any questions they have about Fleet. Look for alignment with [Fleet's values](https://fleetdm.com/handbook/company#values) and technical expertise necessary to meet the requirements of the role.
+4. **Deliver technical assessment** (engineering manager): Download the zip of the [code challenge](https://github.com/fleetdm/wordgame) and ask them to complete and send their project back within 5 business days.
+5. **Test technical assessment** (engineering manager): Verify the code runs and completes the challenge correctly. Check the code for best practices, good style, and tests that meet our standards.
 6. **Schedule technical interview**: Send the candidate a calendly link for 1hr to talk to a Software Engineer on your team where the goal is to understand the technical capabilities of the candidate. An additional Software Engineer can optionally join if available. Share the candidate's project with the Software Engineers and ask them to review in advance so they are prepared with questions about the candidate's code.
-7. **Schedule HOP interview**: Send the candidate a calendly link for 30m talk with the Head of People @ireedy.
-8. **Schedule HOPD interview**: Send the candidate a calendly link for 30m talk with the Head of Product Design @noahtalerman.
-9. **Schedule CTO interview**: Send the candidate a calendly link for 30m talk with our CTO @lukeheath.
+7. **Schedule HOPD interview**: Send the candidate a calendly link for 30m talk with the Head of Product Design @noahtalerman.
+8. **Schedule CTO interview**: Send the candidate a calendly link for 30m talk with our CTO @lukeheath.
 
 If the candidate passes all of these steps, then continue with scheduling a CEO interview following the process documented in [hiring a new team member](https://fleetdm.com/handbook/company/leadership#hiring-a-new-team-member).
 
@@ -471,7 +481,7 @@ Processes for maintaining and releasing changes to fleetdm.com (local testing, d
 
 ## Runbooks
 
-Step-by-step guides for handling specific situations engineers encounter. Add new runbooks to the [`runbooks/`](./runbooks) subdirectory and link them here.
+Step-by-step guides for handling specific situations engineers encounter. Add new runbooks to the [`runbooks/`](https://github.com/fleetdm/fleet/tree/main/handbook/engineering/runbooks) subdirectory and link them here.
 
 - [AI coding tool outage](./runbooks/ai-coding-tool-outage.md): fall back to GitHub Copilot when Claude Code is unavailable.
 
@@ -484,9 +494,9 @@ Step-by-step guides for handling specific situations engineers encounter. Add ne
 
 The following stubs are included only to make links backward compatible.
 
-##### Provide same-day support for major version macOS releases
+##### Provide same-day support for major OS releases
 
-Please see [Fleet supports Apple’s latest operating systems: macOS Tahoe 26, iOS 26, and iPadOS 26](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)
+Please see [Validate support for major OS releases](https://fleetdm.com/handbook/engineering/releases#validate-support-for-major-os-releases).
 
 ##### Draft an engineering-initiated story
 
@@ -532,9 +542,9 @@ Please see [Confirm latest versions of dependencies](https://fleetdm.com/handboo
 
 Please see [Indicate your product group is release-ready](https://fleetdm.com/handbook/engineering/releases#indicate-your-product-group-is-release-ready).
 
-##### Submit test coverage requests to QA Wolf
+##### Request Playwright test coverage
 
-Please see [Submit test coverage requests to QA Wolf](https://fleetdm.com/handbook/engineering/releases#submit-test-coverage-requests-to-qa-wolf).
+Please see [Request Playwright test coverage](https://fleetdm.com/handbook/engineering/releases#request-playwright-test-coverage).
 
 ##### Prepare Fleet release
 
@@ -607,6 +617,10 @@ Please see [Change the "Integrations admin" Salesforce account password](https:/
 ##### Re-run the "Deploy Fleet Website" action
 
 Please see [Re-run the "Deploy Fleet Website" action](https://fleetdm.com/handbook/engineering/website#re-run-the-deploy-fleet-website-action).
+
+##### Review a community pull request
+
+Please see [Review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 ##### Enable merge commits to allow large features branches with multiple contributors to retain git history
 

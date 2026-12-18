@@ -48,14 +48,19 @@ type SetupExperienceStatusResult struct {
 	VPPAppTeamID                    *uint                             `db:"vpp_app_team_id" json:"-" `
 	VPPAppAdamID                    *string                           `db:"vpp_app_adam_id" json:"-"`
 	VPPAppPlatform                  *string                           `db:"vpp_app_platform" json:"-"`
-	NanoCommandUUID                 *string                           `db:"nano_command_uuid" json:"-" `
-	InHouseAppID                    *uint                             `db:"in_house_app_id" json:"-"`
-	SetupExperienceScriptID         *uint                             `db:"setup_experience_script_id" json:"-" `
-	ScriptContentID                 *uint                             `db:"script_content_id" json:"-"`
-	ScriptExecutionID               *string                           `db:"script_execution_id" json:"execution_id,omitempty" `
-	Error                           *string                           `db:"error" json:"error" `
+	// VPPAppVersionName is the admin-provided label of the targeted App Store
+	// app version (e.g. "Production"). Populated by ListSetupExperienceResultsByHostUUID
+	// via a JOIN on vpp_apps_teams. Nil for installer / in-house / script items.
+	VPPAppVersionName       *string `db:"vpp_app_version_name" json:"-"`
+	VPPAppVPPTokenID        *uint   `db:"vpp_app_vpp_token_id" json:"-"`
+	NanoCommandUUID         *string `db:"nano_command_uuid" json:"-" `
+	InHouseAppID            *uint   `db:"in_house_app_id" json:"-"`
+	SetupExperienceScriptID *uint   `db:"setup_experience_script_id" json:"-" `
+	ScriptContentID         *uint   `db:"script_content_id" json:"-"`
+	ScriptExecutionID       *string `db:"script_execution_id" json:"execution_id,omitempty" `
+	Error                   *string `db:"error" json:"error" `
 	// PolicyGated marks a Windows/Linux setup-experience software item whose installer has at least one gating policy (a
-	// team policy with an install-software automation pointing at the same installer). It is resolved server-side at
+	// non-patch team policy with an install-software automation pointing at the same installer). It is resolved server-side at
 	// enqueue time and is internal (json:"-"). When set, the item is installed only if some in-scope gating policy
 	// fails, and skipped if every one passes; the set of gating policies is derived from the installer at decision time.
 	// False for un-gated items. It only ever qualifies a software-installer row.
@@ -83,7 +88,10 @@ func (s *SetupExperienceStatusResult) IsValid() error {
 	}
 	if s.VPPAppTeamID != nil {
 		colsSet++
-		if s.HostSoftwareInstallsExecutionID != nil || s.ScriptExecutionID != nil {
+		// Microsoft Store (Windows) versions install through fleetd and pair with the install execution ID; Apple and
+		// Android versions pair with the MDM command.
+		isWindows := s.VPPAppPlatform != nil && *s.VPPAppPlatform == string(WindowsPlatform)
+		if s.ScriptExecutionID != nil || (isWindows && s.NanoCommandUUID != nil) || (!isWindows && s.HostSoftwareInstallsExecutionID != nil) {
 			return fmt.Errorf("invalid setup experience status row, vpp_app_team set with incorrect secondary value column: %d", s.ID)
 		}
 	}
@@ -143,11 +151,6 @@ func (s *SetupExperienceStatusResult) IsForSoftwarePackage() bool {
 
 func (s *SetupExperienceStatusResult) IsForVPPApp() bool {
 	return s.VPPAppTeamID != nil
-}
-
-// IsForInHouseApp indicates if this result is for a setup experience in-house app (.ipa) step.
-func (s *SetupExperienceStatusResult) IsForInHouseApp() bool {
-	return s.InHouseAppID != nil
 }
 
 func (s *SetupExperienceStatusResult) ForMyDevicePage(token string) {
@@ -244,7 +247,7 @@ type SetupExperienceStatusPayload struct {
 // TODO: Setup Experience supports a wide range of platforms now but has a feature matrix where not all
 // platforms support all features. May be worth refactoring to check for supported features instead
 func IsSetupExperienceSupported(hostPlatform string) bool {
-	return hostPlatform == "darwin" || hostPlatform == "ios" || hostPlatform == "ipados" ||
+	return hostPlatform == "darwin" || IsAppleMDMOnlyPlatform(hostPlatform) ||
 		hostPlatform == "windows" || hostPlatform == "android" || IsLinux(hostPlatform)
 }
 
@@ -254,6 +257,9 @@ type DeviceSetupExperienceStatusPayload struct {
 	Software []*SetupExperienceStatusResult `json:"software,omitempty"`
 	// Scripts holds the status of the scripts to run on the device.
 	Scripts []*SetupExperienceStatusResult `json:"scripts,omitempty"`
+	// ZeroTouchStatus is set for a Windows host set up with zero-touch. fleetd can fail setup for a reason no step shows,
+	// such as a device profile still pending at the time limit, and the setup page on the sign-in screen needs to know.
+	ZeroTouchStatus WindowsZeroTouchStatus `json:"zero_touch_status,omitempty"`
 }
 
 // HostUUIDForSetupExperience returns the host "UUID" to use during the "Setup experience"
@@ -266,7 +272,7 @@ type DeviceSetupExperienceStatusPayload struct {
 // use the host.OsqueryHostID as UUID. For Windows/Linux devices, the "Setup experience" will be triggered after orbit
 // and osquery enrollment, thus host.OsqueryHostID will always be set and unique.
 func HostUUIDForSetupExperience(host *Host) (string, error) {
-	if host.Platform == string(MacOSPlatform) || host.Platform == string(IOSPlatform) || host.Platform == string(IPadOSPlatform) ||
+	if host.Platform == string(MacOSPlatform) || IsAppleMDMOnlyPlatform(host.Platform) ||
 		host.Platform == string(AndroidPlatform) {
 		return host.UUID, nil
 	}
@@ -339,6 +345,7 @@ var SetupExperienceSupportedPlatforms = []string{
 	"macos",
 	"ios",
 	"ipados",
+	"tvos",
 	"windows",
 	"linux",
 	"android",

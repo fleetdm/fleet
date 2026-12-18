@@ -222,7 +222,7 @@ serve:
 		./build/fleet serve $(FORWARDED_ARGS); \
 	else \
 		if ! [[ -f ~/.fleet/last-serve-invocation ]]; then \
-			echo "./build/fleet serve --server_address=localhost:8080 --dev --dev_license" > ~/.fleet/last-serve-invocation; \
+			echo "./build/fleet serve --server_address=localhost:8080 --dev --dev_license --server_private_key=insecure-serve-dev-private-key-00" > ~/.fleet/last-serve-invocation; \
 		fi; \
 		cat ~/.fleet/last-serve-invocation; \
 		$$(cat ~/.fleet/last-serve-invocation); \
@@ -376,6 +376,7 @@ FAST_PKGS_TO_TEST := \
 	./orbit/pkg/cryptoinfo \
 	./orbit/pkg/dataflatten \
 	./orbit/pkg/keystore \
+	./server/fleetmcp \
 	./server/goose \
 	./server/mdm/apple/appmanifest \
 	./server/mdm/lifecycle \
@@ -495,15 +496,9 @@ mock: .prefix
 	go generate github.com/fleetdm/fleet/v4/server/mock github.com/fleetdm/fleet/v4/server/mock/mockresult github.com/fleetdm/fleet/v4/server/service/mock github.com/fleetdm/fleet/v4/server/mdm/android/mock
 generate-mock: mock
 
-.help-short--fleet-mcp-generate:
-	@echo "Run go generate for the fleet-mcp module"
-generate-fleet-mcp: .prefix
-	cd cmd/fleet-mcp && go generate ./...
-
-
 .help-short--doc:
 	@echo "Generate updated API documentation for activities, osquery flags"
-doc: .prefix generate-fleet-mcp
+doc: .prefix
 	go generate github.com/fleetdm/fleet/v4/server/fleet
 	go generate github.com/fleetdm/fleet/v4/server/service/osquery_utils
 
@@ -527,9 +522,10 @@ update-go-cloner:
 	go run ./tools/cloner-check/main.go --update
 
 .help-short--migration:
-	@echo "Create a database migration file (supply name=TheNameOfYourMigration)"
+	@echo "Create a database migration file (supply name=TheNameOfYourMigration title=\"Sentence case title\")"
 migration:
-	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name)
+	@if [ -z "$(name)" ] || [ -z "$$title" ]; then echo 'Usage: make migration name=CamelCaseName title="Sentence case title"'; exit 1; fi
+	go run ./server/goose/cmd/goose -dir server/datastore/mysql/migrations/tables create $(name) "$$title"
 	gofmt -w server/datastore/mysql/migrations/tables/*_$(name)*.go
 
 .help-short--clean:
@@ -541,7 +537,7 @@ clean: clean-assets
 .help-short--clean-assets:
 	@echo "Clean assets only"
 clean-assets:
-	git clean -fx assets
+	git clean -fqx assets
 
 fleetctl-docker: xp-fleetctl
 	docker build -t fleetdm/fleetctl --platform=linux/amd64 -f tools/fleetctl-docker/Dockerfile .
@@ -609,10 +605,15 @@ binary-arch: .pre-binary-arch .pre-binary-bundle .pre-fleet
 	cd build/binary-bundle/${GOARCH}-${GOOS} && tar -czf fleetctl-${GOARCH}-${GOOS}.tar.gz fleetctl fleet
 
 
+# e2e prepare and serve must use the same key, since migrations can encrypt with it.
+E2E_SERVER_PRIVATE_KEY ?= insecure-e2e-private-key-0000000
+# Exported so recipes pass it as one argument without the shell interpreting it.
+export E2E_SERVER_PRIVATE_KEY
+
 # Drop, create, and migrate the e2e test database
 e2e-reset-db:
 	docker compose exec -T mysql_test bash -c 'echo "drop database if exists e2e; create database e2e;" | MYSQL_PWD=toor mysql -uroot'
-	./build/fleet prepare db --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307}  --mysql_username=root --mysql_password=toor --mysql_database=e2e
+	./build/fleet prepare db --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307}  --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY"
 
 e2e-setup:
 	./build/fleetctl config set --context e2e --address https://localhost:8642 --tls-skip-verify true
@@ -632,17 +633,10 @@ e2e-setup-with-software:
 	./tools/backup_db/restore_e2e_software_test.sh
 
 e2e-serve-free: e2e-reset-db
-	./build/fleet serve --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_address=0.0.0.0:8642
+	./build/fleet serve --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY" --server_address=0.0.0.0:8642
 
 e2e-serve-premium: e2e-reset-db
-	./build/fleet serve  --dev_license --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_address=0.0.0.0:8642
-
-# Associate a host with a Fleet Desktop token.
-#
-# Usage:
-# make e2e-set-desktop-token host_id=1 token=foo
-e2e-set-desktop-token:
-	docker compose exec -T mysql_test bash -c 'echo "INSERT INTO e2e.host_device_auth (host_id, token) VALUES ($(host_id), \"$(token)\") ON DUPLICATE KEY UPDATE token=VALUES(token)" | MYSQL_PWD=toor mysql -uroot'
+	./build/fleet serve  --dev_license --mysql_address=localhost:$${FLEET_MYSQL_TEST_PORT:-3307} --mysql_username=root --mysql_password=toor --mysql_database=e2e --server_private_key="$$E2E_SERVER_PRIVATE_KEY" --server_address=0.0.0.0:8642
 
 changelog:
 	find changes -type f ! -name .keep -exec awk 'NF' {} + > new-CHANGELOG.md
@@ -823,11 +817,13 @@ else
 endif
 
 # Download the osqueryd Linux executable from a pull request in osquery/osquery
-# and extract it into out-path.
+# and extract it into out-path. It is extracted from the deb (default) or rpm
+# package artifact. Supported on macOS and Linux (rpm requires bsdtar, or
+# rpm2cpio and cpio).
 #
 # Usage:
 # make osqueryd-linux pr=8844 arch=amd64 out-path=.
-# make osqueryd-linux pr=8844 arch=arm64 out-path=.
+# make osqueryd-linux pr=8844 arch=arm64 pkg=rpm out-path=.
 osqueryd-linux:
 ifndef pr
 	@echo "Error: pr argument is required (e.g. make osqueryd-linux pr=8844 arch=amd64 out-path=.)"
@@ -837,10 +833,15 @@ ifndef out-path
 	@echo "Error: out-path argument is required (e.g. make osqueryd-linux pr=8844 arch=amd64 out-path=.)"
 	@exit 1
 endif
+	$(eval PKG := $(or $(pkg),deb))
+ifeq ($(filter $(or $(pkg),deb),deb rpm),)
+	@echo "Error: pkg must be 'deb' or 'rpm' (got '$(pkg)')"
+	@exit 1
+endif
 ifeq ($(arch),amd64)
-	$(eval ARTIFACT_NAME := linux_unsigned_release_tgz)
+	$(eval ARTIFACT_NAME := linux_unsigned_release_$(PKG))
 else ifeq ($(arch),arm64)
-	$(eval ARTIFACT_NAME := linux_unsigned_release_tgz_aarch64)
+	$(eval ARTIFACT_NAME := linux_unsigned_release_$(PKG)_aarch64)
 else
 	@echo "Error: arch must be 'amd64' or 'arm64' (got '$(arch)')"
 	@exit 1
@@ -869,17 +870,25 @@ endif
 			rm -rf $(TMP_DIR); \
 			exit 1; \
 		fi
-	@INNER_TGZ=$$(find $(TMP_DIR)/artifact -name '*.tar.gz' -o -name '*.tgz' | head -1) && \
-		if [ -z "$$INNER_TGZ" ]; then \
-			echo "Error: no tarball found inside downloaded artifact"; \
+	@PKG_FILE=$$(find $(TMP_DIR)/artifact -name '*.$(PKG)' | head -1) && \
+		if [ -z "$$PKG_FILE" ]; then \
+			echo "Error: no .$(PKG) package found inside downloaded artifact"; \
 			rm -rf $(TMP_DIR); \
 			exit 1; \
 		fi && \
 		mkdir -p $(TMP_DIR)/extracted && \
-		tar xf "$$INNER_TGZ" -C $(TMP_DIR)/extracted
-	@OSQUERYD=$$(find $(TMP_DIR)/extracted -type f -name 'osqueryd' | head -1) && \
-		if [ -z "$$OSQUERYD" ]; then \
-			echo "Error: osqueryd not found in extracted artifact. Contents:"; \
+		if [ "$(PKG)" = "deb" ]; then \
+			mkdir -p $(TMP_DIR)/deb && \
+			(cd $(TMP_DIR)/deb && ar x "$$PKG_FILE") && \
+			tar xf $(TMP_DIR)/deb/data.tar.* -C $(TMP_DIR)/extracted; \
+		elif command -v bsdtar >/dev/null 2>&1; then \
+			bsdtar xf "$$PKG_FILE" -C $(TMP_DIR)/extracted; \
+		else \
+			(cd $(TMP_DIR)/extracted && rpm2cpio "$$PKG_FILE" | cpio -idm --quiet); \
+		fi || { rm -rf $(TMP_DIR); exit 1; }
+	@OSQUERYD=$(TMP_DIR)/extracted/opt/osquery/bin/osqueryd && \
+		if [ ! -f "$$OSQUERYD" ]; then \
+			echo "Error: opt/osquery/bin/osqueryd not found in extracted package. Contents:"; \
 			find $(TMP_DIR)/extracted -type f; \
 			rm -rf $(TMP_DIR); \
 			exit 1; \
@@ -889,23 +898,67 @@ endif
 		echo "Extracted osqueryd to $(out-path)/osqueryd"
 	rm -rf $(TMP_DIR)
 
-# Generate nudge.app.tar.gz bundle from nudge repo.
+# Download the osqueryd.exe Windows executable from a pull request in
+# osquery/osquery and extract it into out-path. It is extracted from the
+# unsigned release package data artifact. Supported on macOS and Linux
+# (requires unzip).
 #
 # Usage:
-# make nudge-app-tar-gz version=1.1.10.81462 out-path=.
-nudge-app-tar-gz:
-ifneq ($(shell uname), Darwin)
-	@echo "Makefile target nudge-app-tar-gz is only supported on macOS"
+# make osqueryd-windows pr=8844 out-path=.
+# make osqueryd-windows-arm64 pr=8844 out-path=.
+osqueryd-windows: ARTIFACT_NAME := windows64_unsigned_release_package_data
+osqueryd-windows-arm64: ARTIFACT_NAME := windowsarm64_unsigned_release_package_data
+osqueryd-windows osqueryd-windows-arm64:
+ifndef pr
+	@echo "Error: pr argument is required (e.g. make $@ pr=8844 out-path=.)"
+	@exit 1
+endif
+ifndef out-path
+	@echo "Error: out-path argument is required (e.g. make $@ pr=8844 out-path=.)"
 	@exit 1
 endif
 	$(eval TMP_DIR := $(shell mktemp -d))
-	curl -L https://github.com/macadmins/nudge/releases/download/v$(version)/Nudge-$(version).pkg --output $(TMP_DIR)/nudge-$(version).pkg
-	pkgutil --expand $(TMP_DIR)/nudge-$(version).pkg $(TMP_DIR)/nudge_pkg_expanded
-	mkdir -p $(TMP_DIR)/nudge_pkg_payload_expanded
-	tar xvf $(TMP_DIR)/nudge_pkg_expanded/nudge-$(version).pkg/Payload --directory $(TMP_DIR)/nudge_pkg_payload_expanded
-	$(TMP_DIR)/nudge_pkg_payload_expanded/Nudge.app/Contents/MacOS/Nudge --version
-	tar czf $(out-path)/nudge.app.tar.gz -C $(TMP_DIR)/nudge_pkg_payload_expanded/ Nudge.app
-	rm -r $(TMP_DIR)
+	@echo "Fetching $(ARTIFACT_NAME) artifact from osquery/osquery PR $(pr)..."
+	@PR_SHA=$$(gh pr view -R osquery/osquery $(pr) --json headRefOid -q .headRefOid) && \
+		echo "PR head SHA: $$PR_SHA" && \
+		RUN_IDS=$$(gh api "repos/osquery/osquery/actions/runs?head_sha=$$PR_SHA" \
+			-q '[.workflow_runs[] | .id] | .[]') && \
+		if [ -z "$$RUN_IDS" ]; then \
+			echo "Error: no workflow runs found for PR $(pr)"; \
+			rm -rf $(TMP_DIR); \
+			exit 1; \
+		fi && \
+		DOWNLOADED=false && \
+		for run_id in $$RUN_IDS; do \
+			if gh run download -R osquery/osquery $$run_id -n $(ARTIFACT_NAME) -D $(TMP_DIR)/artifact 2>/dev/null; then \
+				DOWNLOADED=true; \
+				echo "Downloaded artifact from run $$run_id"; \
+				break; \
+			fi; \
+		done && \
+		if [ "$$DOWNLOADED" != "true" ]; then \
+			echo "Error: $(ARTIFACT_NAME) artifact not found in any workflow run for PR $(pr)"; \
+			rm -rf $(TMP_DIR); \
+			exit 1; \
+		fi
+	@ZIP_FILE=$$(find $(TMP_DIR)/artifact -name '*.zip' | head -1) && \
+		if [ -z "$$ZIP_FILE" ]; then \
+			echo "Error: no .zip found inside downloaded artifact"; \
+			rm -rf $(TMP_DIR); \
+			exit 1; \
+		fi && \
+		mkdir -p $(TMP_DIR)/extracted && \
+		unzip -q "$$ZIP_FILE" -d $(TMP_DIR)/extracted || { rm -rf $(TMP_DIR); exit 1; }
+	@OSQUERYD="$(TMP_DIR)/extracted/package_data/Program Files/osquery/osqueryd/osqueryd.exe" && \
+		if [ ! -f "$$OSQUERYD" ]; then \
+			echo "Error: package_data/Program Files/osquery/osqueryd/osqueryd.exe not found in extracted artifact. Contents:"; \
+			find $(TMP_DIR)/extracted -type f; \
+			rm -rf $(TMP_DIR); \
+			exit 1; \
+		fi && \
+		cp "$$OSQUERYD" "$(out-path)/osqueryd.exe" && \
+		echo "Extracted osqueryd.exe to $(out-path)/osqueryd.exe"
+	rm -rf $(TMP_DIR)
 
 # Generate swiftDialog.app.tar.gz bundle from the swiftDialog repo.
 #
@@ -1092,10 +1145,10 @@ UPDATE_GO_MODS := \
 	./tools/qacheck/go.mod \
 	./tools/screencap/go.mod \
 	./tools/hangar/go.mod \
-	./cmd/fleet-mcp/go.mod \
 	./tools/dibble/go.mod \
 	./tools/gitops-auto-complete/go.mod \
-	./tools/upgrade/go.mod
+	./tools/upgrade/go.mod \
+	./tools/mdm/migration/micromdm/touchless/go.mod
 # The index digest is scraped from the default `imagetools inspect` output rather than requested with
 # `--format '{{.Manifest.Digest}}'`: buildx >= v0.32 silently ignores that template and prints the full
 # report, which then gets written into the Dockerfile as the digest.
@@ -1104,11 +1157,21 @@ update-go:
 	@for dockerfile in $(UPDATE_GO_DOCKERFILES) ; do \
 		go run ./tools/tuf/replace $$dockerfile "golang:.+-" "golang:$(version)-" ; \
 		tag=$$(grep -oE 'golang:[^@[:space:]]+' $$dockerfile | head -n1) ; \
-		echo "Resolving index digest for $$tag ..." ; \
-		digest=$$(docker buildx imagetools inspect $$tag | awk '/^Digest:/ { print $$2 ; exit }') ; \
-		echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' || { echo "Failed to resolve digest for $$tag (got: $$digest)" ; exit 1 ; } ; \
-		go run ./tools/tuf/replace $$dockerfile "$$tag@sha256:[0-9a-f]+" "$$tag@$$digest" ; \
-		echo "* Updated $$dockerfile -> $$tag@$$digest" ; \
+		newtag=$$tag ; \
+		echo "Resolving index digest for $$newtag ..." ; \
+		digest=$$(docker buildx imagetools inspect $$newtag | awk '/^Digest:/ { print $$2 }') ; \
+		case "$$tag" in *-alpine*.*) \
+			prefix=$${tag%-alpine*} ; alpine=$${tag##*-alpine} ; major=$${alpine%%.*} ; minor=$${alpine#*.} ; \
+			for next in $$(seq $$((minor + 5)) -1 $$((minor + 1))) ; do \
+				echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' && break ; \
+				newtag="$$prefix-alpine$$major.$$next" ; \
+				echo "Resolving index digest for $$newtag ..." ; \
+				digest=$$(docker buildx imagetools inspect $$newtag | awk '/^Digest:/ { print $$2 }') ; \
+			done ;; \
+		esac ; \
+		echo "$$digest" | grep -qE '^sha256:[0-9a-f]{64}$$' || { echo "Failed to resolve digest for $$newtag (got: $$digest)" ; exit 1 ; } ; \
+		go run ./tools/tuf/replace $$dockerfile "$$tag@sha256:[0-9a-f]+" "$$newtag@$$digest" ; \
+		echo "* Updated $$dockerfile -> $$newtag@$$digest" ; \
 	done
 	@for gomod in $(UPDATE_GO_MODS) ; do \
 		go run ./tools/tuf/replace $$gomod "(?m)^go .+$$" "go $(version)" ; \

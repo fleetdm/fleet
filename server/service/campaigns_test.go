@@ -29,7 +29,11 @@ func (nopLiveQuery) QueriesForHost(hostID uint) (map[string]string, error) {
 	return map[string]string{}, nil
 }
 
-func (nopLiveQuery) QueryCompletedByHost(name string, hostID uint) error {
+func (nopLiveQuery) QueryCompletedByHost(name string, hostID uint) (bool, error) {
+	return true, nil
+}
+
+func (nopLiveQuery) RestoreQueryTargetForHost(name string, hostID uint) error {
 	return nil
 }
 
@@ -54,6 +58,58 @@ func (q nopLiveQuery) SetQueryResultsCount(uint, int) error {
 }
 
 func (q nopLiveQuery) DeleteQueryResultsCount(uint) error {
+	return nil
+}
+
+func (q nopLiveQuery) SetQueryReportsHostCount(int) error {
+	return nil
+}
+
+func (q nopLiveQuery) GetQueryReportsHostCount() (int, bool, error) {
+	return 0, false, nil
+}
+
+func (q nopLiveQuery) SetQueryReportsHostCountIfAbsent(int) error {
+	return nil
+}
+
+func (q nopLiveQuery) SetQueryResultsCountsIfAbsent(map[uint]int) error {
+	return nil
+}
+
+func (q nopLiveQuery) IncrQueryReportsHostCount(int) error {
+	return nil
+}
+
+func (q nopLiveQuery) MarkQueryReportsClipped(map[uint]time.Duration) error {
+	return nil
+}
+
+func (q nopLiveQuery) QueryReportsClipped([]uint) (map[uint]bool, error) {
+	return map[uint]bool{}, nil
+}
+
+func (q nopLiveQuery) ClearQueryReportsClipped([]uint) error {
+	return nil
+}
+
+func (q nopLiveQuery) RecordQueryResultsLastFetched([]uint, time.Time) error {
+	return nil
+}
+
+func (q nopLiveQuery) LoadQueryResultsLastFetched() (map[uint]time.Time, error) {
+	return map[uint]time.Time{}, nil
+}
+
+func (q nopLiveQuery) ClearProcessedQueryResultsLastFetched() error {
+	return nil
+}
+
+func (q nopLiveQuery) AcquireQueryReportWriteSlot(string, int, time.Duration) (bool, error) {
+	return true, nil
+}
+
+func (q nopLiveQuery) ReleaseQueryReportWriteSlot(string) error {
 	return nil
 }
 
@@ -108,7 +164,7 @@ func TestLiveQueryAuth(t *testing.T) {
 	ds.HostIDsByIdentifierFunc = func(ctx context.Context, filter fleet.TeamFilter, identifiers []string) ([]uint, error) {
 		return nil, nil
 	}
-	ds.LabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]uint, error) {
+	ds.AllLabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string][]uint, error) {
 		return nil, nil
 	}
 	ds.CountHostsInTargetsFunc = func(ctx context.Context, filters fleet.TeamFilter, targets fleet.HostTargets, now time.Time) (fleet.TargetMetrics, error) {
@@ -299,8 +355,8 @@ func TestLiveQueryLabelValidation(t *testing.T) {
 		return query, nil
 	}
 
-	ds.LabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]uint, error) {
-		return map[string]uint{"label1": uint(1)}, nil
+	ds.AllLabelIDsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string][]uint, error) {
+		return map[string][]uint{"label1": {1}}, nil
 	}
 
 	testCases := []struct {
@@ -435,6 +491,26 @@ func (c *captureAgentNotifier) NotifyAgentsForLiveQuery(ctx context.Context, hos
 	c.hostIDs = hostIDs
 	c.campaignID = campaignID
 	return c.err
+}
+
+func (c *captureAgentNotifier) NotifyOrbitConfigHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return nil
+}
+
+func (c *captureAgentNotifier) NotifyOrbitConfigScope(ctx context.Context, scope fleet.AgentNotificationScope, reason string) error {
+	return nil
+}
+
+func (c *captureAgentNotifier) NotifyOsqueryConfigHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return nil
+}
+
+func (c *captureAgentNotifier) NotifyOsqueryConfigScope(ctx context.Context, scope fleet.AgentNotificationScope, reason string) error {
+	return nil
+}
+
+func (c *captureAgentNotifier) NotifyDesktopHosts(ctx context.Context, hostIDs []uint, reason string) error {
+	return nil
 }
 
 func TestNewDistributedQueryCampaignNotifiesAgents(t *testing.T) {

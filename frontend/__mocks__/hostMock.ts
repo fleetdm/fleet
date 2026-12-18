@@ -1,6 +1,12 @@
 import { pick } from "lodash";
 
-import { IHost, IHostEndUser, IGeoLocation } from "interfaces/host";
+import {
+  GeometryType,
+  IHost,
+  IHostEndUser,
+  IGeoLocation,
+  LocationSource,
+} from "interfaces/host";
 import { IHostMdmProfile } from "interfaces/mdm";
 import {
   IHostAppStoreApp,
@@ -20,6 +26,8 @@ const DEFAULT_HOST_PROFILE_MOCK: IHostMdmProfile = {
   detail: "This is verified",
   scope: "device",
   managed_local_account: "",
+  hidden: false,
+  self_service: false,
 };
 
 export const createMockHostMdmProfile = (
@@ -52,7 +60,8 @@ const DEFAULT_HOST_MOCK: IHost = {
   osquery_version: "4.9.0",
   orbit_version: "1.22.0",
   fleet_desktop_version: "1.22.1",
-  os_version: "Ubuntu 18.4.0",
+  os_name: "Ubuntu",
+  os_version: "18.4.0",
   build: "",
   platform_like: "debian",
   code_name: "",
@@ -99,9 +108,9 @@ const DEFAULT_HOST_MOCK: IHost = {
   distributed_interval: 10,
   config_tls_refresh: 10,
   logger_tls_period: 10,
-  team_id: null,
+  fleet_id: null,
   pack_stats: null,
-  team_name: null,
+  fleet_name: null,
   gigs_disk_space_available: 100.0,
   percent_disk_space_available: 50,
   issues: {
@@ -112,7 +121,6 @@ const DEFAULT_HOST_MOCK: IHost = {
   status: "offline",
   scripts_enabled: false,
   labels: [],
-  packs: [],
   software: [],
   users: [],
   policies: [],
@@ -131,11 +139,12 @@ export const createMockHostGeolocation = (
   overrides: Partial<IGeoLocation> = {}
 ): IGeoLocation => {
   return {
+    source: LocationSource.PublicIp,
     country_iso: "US",
     city_name: "Minneapolis",
     geometry: {
-      type: "Point",
-      coordinates: [-93.2602, 44.9844], // [lng, lat]
+      type: GeometryType.Point,
+      coordinates: [44.9844, -93.2602], // [lat, lng]
     },
     ...overrides,
   };
@@ -157,10 +166,11 @@ export const createMockIosHostResponse = {
   host: createMockHost({
     hostname: "Test device (iPhone)",
     display_name: "Test device (iPhone)",
-    team_id: 2,
-    team_name: "Mobile",
+    fleet_id: 2,
+    fleet_name: "Mobile",
     platform: "ios",
-    os_version: "iOS 14.7.1",
+    os_name: "iOS",
+    os_version: "14.7.1",
     hardware_serial: "C8QH6T96DPNA",
     created_at: "2024-01-01T12:00:00Z",
     updated_at: "2024-05-02T12:00:00Z",
@@ -229,7 +239,7 @@ const DEFAULT_HOST_SOFTWARE_MOCK: IHostSoftware = {
   name: "mock software.app",
   display_name: "Mock Software",
   icon_url: null,
-  software_package: createMockHostSoftwarePackage(),
+  package: createMockHostSoftwarePackage(),
   app_store_app: null,
   source: "apps",
   bundle_identifier: "com.test.mock",

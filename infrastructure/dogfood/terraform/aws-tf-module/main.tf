@@ -34,8 +34,6 @@ variable "fleet_image" {
 }
 variable "geolite2_license" {}
 variable "fleet_sentry_dsn" {}
-variable "elastic_url" {}
-variable "elastic_token" {}
 variable "fleet_calendar_periodicity" {
   default     = "30s"
   description = "The refresh period for the calendar integration."
@@ -55,46 +53,43 @@ variable "otel_bearer_token" {
 data "aws_caller_identity" "current" {}
 
 locals {
-  customer       = "fleet-dogfood"
-  fleet_image    = var.fleet_image # Set this to the version of fleet to be deployed
+  customer    = "fleet-dogfood"
+  fleet_image = var.fleet_image # Set this to the version of fleet to be deployed
   # Tag component for the geolite2 image. Handle both ":tag" and "@sha256:digest" refs
   # so deploying a digest-pinned image (e.g. from main) yields a clean tag, not a 64-char hex.
   # For tag refs, take the last ":" segment so registries with a port (host:5000/repo:tag) still resolve to the tag.
   fleet_image_tag = strcontains(var.fleet_image, "@sha256:") ? "sha256-${substr(split("@sha256:", var.fleet_image)[1], 0, 12)}" : reverse(split(":", var.fleet_image))[0]
   geolite2_image  = "${aws_ecr_repository.fleet.repository_url}:${local.fleet_image_tag}-geolite2-${formatdate("YYYYMMDDhhmm", timestamp())}"
   extra_environment_variables = {
-    FLEET_LICENSE_KEY             = var.fleet_license
-    FLEET_LOGGING_DEBUG           = "true"
-    FLEET_LOGGING_JSON            = "true"
-    FLEET_LOGGING_TRACING_ENABLED = "true"
-    FLEET_LOGGING_TRACING_TYPE    = "opentelemetry"
-    OTEL_SERVICE_NAME             = "fleet"
-    OTEL_RESOURCE_ATTRIBUTES      = "deployment.environment.name=${local.customer},deployment.environment=${local.customer}"
-    OTEL_EXPORTER_OTLP_ENDPOINT   = "https://otlp.signoz.dogfood.fleetdm.com"
-    # FLEET_LOGGING_TRACING_ENABLED              = "true"
-    # FLEET_LOGGING_TRACING_TYPE                 = "elasticapm"
+    FLEET_LICENSE_KEY                          = var.fleet_license
+    FLEET_LOGGING_DEBUG                        = "true"
+    FLEET_LOGGING_JSON                         = "true"
+    FLEET_LOGGING_TRACING_ENABLED              = "true"
+    FLEET_LOGGING_TRACING_TYPE                 = "opentelemetry"
+    OTEL_SERVICE_NAME                          = "fleet"
+    OTEL_RESOURCE_ATTRIBUTES                   = "deployment.environment.name=${local.customer},deployment.environment=${local.customer}"
+    OTEL_EXPORTER_OTLP_ENDPOINT                = "https://otlp.signoz.dogfood.fleetdm.com"
     FLEET_LOGGING_ENABLE_TOPICS                = "deprecated-field-names"
     FLEET_MYSQL_MAX_OPEN_CONNS                 = "10"
     FLEET_MYSQL_READ_REPLICA_MAX_OPEN_CONNS    = "10"
     FLEET_MYSQL_CONN_MAX_LIFETIME              = "14400"
     FLEET_MYSQL_READ_REPLICA_CONN_MAX_LIFETIME = "14400"
     FLEET_VULNERABILITIES_DATABASES_PATH       = "/home/fleet"
-    FLEET_OSQUERY_ENABLE_ASYNC_HOST_PROCESSING = "false"
     FLEET_OSQUERY_POLICY_UPDATE_INTERVAL       = "30m"
-    # ELASTIC_APM_SERVER_URL                     = var.elastic_url
-    # ELASTIC_APM_SECRET_TOKEN                   = var.elastic_token
-    # ELASTIC_APM_SERVICE_NAME                   = "dogfood"
-    FLEET_CALENDAR_PERIODICITY = var.fleet_calendar_periodicity
+    FLEET_CALENDAR_PERIODICITY                 = var.fleet_calendar_periodicity
     # Webhook Results & Status Logging Destination
     FLEET_SERVER_VPP_VERIFY_TIMEOUT = "20m"
     FLEET_SERVER_GZIP_RESPONSES     = "true"
     # https://github.com/fleetdm/fleet/issues/38366
-    FLEET_MDM_ALLOW_ALL_DECLARATIONS = "true"
-    FLEET_MDM_ALLOW_CUSTOM_ACTIVATIONS = "true"
-    FLEET_WEBSOCKET_TRANSPORT_ENABLED = "true"
-    FLEET_OSQUERY_CONFIG_ETAGS = "true"
-    FLEET_OSQUERY_REDIS_CONFIG_ETAGS = "true"
-    FLEET_OSQUERY_CONFIG_IN_MEMORY_CACHE = "true"
+    FLEET_MDM_ALLOW_ALL_DECLARATIONS          = "true"
+    FLEET_MDM_ALLOW_CUSTOM_ACTIVATIONS        = "true"
+    FLEET_MDM_WINDOWS_ONE_TIME_ENROLL_SECRETS = "true"
+    FLEET_WEBSOCKET_TRANSPORT_ENABLED         = "true"
+    FLEET_WEBSOCKET_ORBIT_CONFIG_ENABLED      = "true"
+    FLEET_OSQUERY_CONFIG_ETAGS                = "true"
+    FLEET_OSQUERY_REDIS_CONFIG_ETAGS          = "true"
+    FLEET_OSQUERY_CONFIG_IN_MEMORY_CACHE      = "true"
+    # FLEET_SERVER_ENABLE_CSP              = "true"
 
     # Load TLS Certificate for RDS Authentication
     FLEET_MYSQL_TLS_CA                  = local.cert_path
@@ -157,7 +152,7 @@ locals {
 }
 
 module "main" {
-  source          = "github.com/fleetdm/fleet-terraform?ref=tf-mod-root-v1.30.0"
+  source          = "github.com/fleetdm/fleet-terraform?ref=tf-mod-root-v1.31.1"
   certificate_arn = module.acm.acm_certificate_arn
   vpc = {
     name                                            = local.customer
@@ -188,6 +183,9 @@ module "main" {
     preferred_maintenance_window = "fri:04:00-fri:05:00"
     name                         = "${local.customer}-1"
     engine_version               = "8.0.mysql_aurora.3.10.3"
+    instance_class               = "db.t4g.medium"
+    replicas                     = 2
+
     restore_to_point_in_time = {
       source_cluster_identifier = local.customer
       restore_to_time           = "2026-03-09T22:40:59Z"
@@ -213,6 +211,8 @@ module "main" {
     engine         = "redis"
     engine_version = "7.1"
     family         = "redis7"
+    # Reference-architecture size for <=5k hosts
+    instance_type = "cache.t4g.small"
     log_delivery_configuration = [{
       destination      = "dogfood-redis-logs"
       destination_type = "cloudwatch-logs"
@@ -569,7 +569,7 @@ module "migrations" {
   depends_on = [
     module.geolite2
   ]
-  source                   = "github.com/fleetdm/fleet-terraform//addons/migrations?ref=tf-mod-addon-migrations-v2.2.2"
+  source                   = "github.com/fleetdm/fleet-terraform//addons/migrations?ref=tf-mod-addon-migrations-v2.5.0"
   ecs_cluster              = module.main.byo-vpc.byo-db.byo-ecs.service.cluster
   task_definition          = module.main.byo-vpc.byo-db.byo-ecs.task_definition.family
   task_definition_revision = module.main.byo-vpc.byo-db.byo-ecs.task_definition.revision
@@ -580,6 +580,12 @@ module "migrations" {
   min_capacity             = module.main.byo-vpc.byo-db.byo-ecs.appautoscaling_target.min_capacity
   max_capacity             = module.main.byo-vpc.byo-db.byo-ecs.appautoscaling_target.max_capacity
   vuln_service             = module.vuln-processing.vuln_service_arn
+
+  # Serve the "Fleet is updating" page while the service is scaled down for migrations.
+  # Must be evaluated before the forward (100) and catch-all 403 (200) listener rules.
+  maintenance_page_listener_arn  = module.main.byo-vpc.byo-db.alb.listeners["https"].arn
+  maintenance_page_host_headers  = ["dogfood.fleetdm.com"]
+  maintenance_page_rule_priority = 50
 }
 
 module "mdm" {

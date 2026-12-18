@@ -33,17 +33,16 @@ func TestIsLUKSSupported(t *testing.T) {
 	}{
 		{platform: "ubuntu", expected: true},
 		{platform: "zorin", expected: true},
+		{platform: "omarchy", expected: true},
 		// Fedora hosts report their platform as "rhel", so they are identified by OS version.
 		{platform: "rhel", osVersion: "Fedora Linux 41", expected: true},
 		{platform: "rhel", osVersion: "CentOS Linux 7.9.2009", expected: false},
-		// Arch and its derivatives.
-		{platform: "arch", expected: true},
-		{platform: "archarm", expected: true},
-		{platform: "manjaro", expected: true},
-		{platform: "manjaro-arm", expected: true},
-		{platform: "cachyos", expected: true},
-		{platform: "omarchy", expected: true},
 		// Linux platforms without LUKS support, and non-Linux platforms.
+		{platform: "arch", expected: false},
+		{platform: "archarm", expected: false},
+		{platform: "manjaro", expected: false},
+		{platform: "manjaro-arm", expected: false},
+		{platform: "cachyos", expected: false},
 		{platform: "debian", expected: false},
 		{platform: "amd-ryzen-ai-developer-platform", expected: false},
 		{platform: "darwin", expected: false},
@@ -117,6 +116,16 @@ func TestHostStatusMobile(t *testing.T) {
 		{
 			name: "ios offline when MDM signal is stale and nothing else",
 			h:    Host{Platform: "ios", LabelUpdatedAt: neverTS, LastMDMCheckedInAt: &stale},
+			want: StatusOffline,
+		},
+		{
+			name: "tvos online via a recent MDM check-in",
+			h:    Host{Platform: "tvos", LabelUpdatedAt: neverTS, LastMDMCheckedInAt: &recent},
+			want: StatusOnline,
+		},
+		{
+			name: "tvos ignores SeenTime",
+			h:    Host{Platform: "tvos", LabelUpdatedAt: neverTS, SeenTime: recent},
 			want: StatusOffline,
 		},
 		{
@@ -283,6 +292,10 @@ func TestPlatformFromHost(t *testing.T) {
 			expPlatform: "linux",
 		},
 		{
+			host:        "chainguard",
+			expPlatform: "linux",
+		},
+		{
 			host:        "darwin",
 			expPlatform: "darwin",
 		},
@@ -339,31 +352,72 @@ func TestHostDisplayName(t *testing.T) {
 
 func TestMDMEnrollmentStatus(t *testing.T) {
 	for _, tc := range []struct {
+		name     string
 		hostMDM  HostMDM
 		expected string
 	}{
 		{
-			hostMDM:  HostMDM{Enrolled: true, InstalledFromDep: true, IsPersonalEnrollment: false},
-			expected: "On (automatic)",
+			name:     "ADE",
+			hostMDM:  HostMDM{Enrolled: true, InstalledFromDep: true},
+			expected: MDMEnrollmentStatusAutomatic,
 		},
 		{
-			hostMDM:  HostMDM{Enrolled: true, InstalledFromDep: false, IsPersonalEnrollment: false},
-			expected: "On (manual)",
+			name:     "manual company-owned",
+			hostMDM:  HostMDM{Enrolled: true},
+			expected: MDMEnrollmentStatusManual,
 		},
 		{
-			hostMDM:  HostMDM{Enrolled: true, InstalledFromDep: false, IsPersonalEnrollment: true},
-			expected: "On (manual - personal)",
+			name:     "manual BYOD",
+			hostMDM:  HostMDM{Enrolled: true, IsPersonalEnrollment: true, PersonalEnrollmentType: PersonalEnrollmentTypeManualProfile},
+			expected: MDMEnrollmentStatusManualPersonal,
 		},
 		{
-			hostMDM:  HostMDM{Enrolled: false, InstalledFromDep: true},
-			expected: "Pending",
+			name:     "account-driven user enrollment",
+			hostMDM:  HostMDM{Enrolled: true, IsPersonalEnrollment: true, PersonalEnrollmentType: PersonalEnrollmentTypeAccountDriven},
+			expected: MDMEnrollmentStatusPersonal,
 		},
 		{
-			hostMDM:  HostMDM{Enrolled: false, InstalledFromDep: false},
-			expected: "Off",
+			name:     "android work profile",
+			hostMDM:  HostMDM{Enrolled: true, IsPersonalEnrollment: true, PersonalEnrollmentType: PersonalEnrollmentTypeWorkProfile},
+			expected: MDMEnrollmentStatusPersonal,
+		},
+		{
+			name:     "unclassified personal",
+			hostMDM:  HostMDM{Enrolled: true, IsPersonalEnrollment: true},
+			expected: MDMEnrollmentStatusPersonal,
+		},
+		{
+			name:     "manual profile type without personal flag",
+			hostMDM:  HostMDM{Enrolled: true, PersonalEnrollmentType: PersonalEnrollmentTypeManualProfile},
+			expected: MDMEnrollmentStatusManual,
+		},
+		{
+			name:     "pending",
+			hostMDM:  HostMDM{InstalledFromDep: true},
+			expected: MDMEnrollmentStatusPending,
+		},
+		{
+			name:     "unenrolled BYOD",
+			hostMDM:  HostMDM{IsPersonalEnrollment: true, PersonalEnrollmentType: PersonalEnrollmentTypeManualProfile},
+			expected: MDMEnrollmentStatusOff,
+		},
+		{
+			name:     "off",
+			hostMDM:  HostMDM{},
+			expected: MDMEnrollmentStatusOff,
 		},
 	} {
-		require.Equal(t, tc.expected, tc.hostMDM.EnrollmentStatus())
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.expected, tc.hostMDM.EnrollmentStatus())
+		})
+	}
+}
+
+func TestIsPersonalEnrollmentStatus(t *testing.T) {
+	require.True(t, IsPersonalEnrollmentStatus(MDMEnrollmentStatusPersonal))
+	require.True(t, IsPersonalEnrollmentStatus(MDMEnrollmentStatusManualPersonal))
+	for _, status := range []string{MDMEnrollmentStatusManual, MDMEnrollmentStatusAutomatic, MDMEnrollmentStatusPending, MDMEnrollmentStatusOff, ""} {
+		require.False(t, IsPersonalEnrollmentStatus(status), status)
 	}
 }
 
@@ -671,6 +725,36 @@ func TestHostMDMHostNameSettingJSON(t *testing.T) {
 	require.Contains(t, string(b), `"host_name":{"status":"failed","detail":"boom"}`)
 }
 
+func TestApplePlatformPredicates(t *testing.T) {
+	for _, tc := range []struct {
+		platform      string
+		apple         bool
+		mobile        bool
+		appleTV       bool
+		mdmOnly       bool
+		supportsOsq   bool
+		fleetPlatform string
+	}{
+		{platform: "darwin", apple: true, supportsOsq: true, fleetPlatform: "darwin"},
+		{platform: "ios", apple: true, mobile: true, mdmOnly: true, fleetPlatform: "ios"},
+		{platform: "ipados", apple: true, mobile: true, mdmOnly: true, fleetPlatform: "ipados"},
+		{platform: "tvos", apple: true, appleTV: true, mdmOnly: true, fleetPlatform: "tvos"},
+		{platform: "android", supportsOsq: false, fleetPlatform: "android"},
+		{platform: "windows", supportsOsq: true, fleetPlatform: "windows"},
+		{platform: "ubuntu", supportsOsq: true, fleetPlatform: "linux"},
+		{platform: "watchos", supportsOsq: true},
+	} {
+		t.Run(tc.platform, func(t *testing.T) {
+			assert.Equal(t, tc.apple, IsApplePlatform(tc.platform), "IsApplePlatform")
+			assert.Equal(t, tc.mobile, IsAppleMobilePlatform(tc.platform), "IsAppleMobilePlatform")
+			assert.Equal(t, tc.appleTV, IsAppleTVPlatform(tc.platform), "IsAppleTVPlatform")
+			assert.Equal(t, tc.mdmOnly, IsAppleMDMOnlyPlatform(tc.platform), "IsAppleMDMOnlyPlatform")
+			assert.Equal(t, tc.supportsOsq, PlatformSupportsOsquery(tc.platform), "PlatformSupportsOsquery")
+			assert.Equal(t, tc.fleetPlatform, PlatformFromHost(tc.platform), "PlatformFromHost")
+		})
+	}
+}
+
 func TestPopulateOSSettingsAndMacOSSettingsMatrix(t *testing.T) {
 	const fvIdent = "com.fleetdm.fleet.mdm.filevault"
 
@@ -786,6 +870,9 @@ func TestPopulateOSSettingsAndMacOSSettingsMatrix(t *testing.T) {
 					for diskName, disk := range diskSignals {
 						exp := delivered.keyBasedWant[keyName]
 						switch {
+						case combo.cfg.MacOSFileVaultOff():
+							// the fleet delivers no FileVault profile, so this one is awaiting removal
+							exp = w(DiskEncryptionRemovingEnforcement, "")
 						case !combo.keyBased:
 							exp = delivered.diskBasedWant[diskName]
 						case combo.cfg.MacOSEscrowEnabled && !combo.cfg.MacOSEnabled && diskName == "unencrypted" && exp.action == ActionRequiredRotateKey:
@@ -850,4 +937,100 @@ func TestHostMDMDiskEncryptionNeedsBitLockerPIN(t *testing.T) {
 			require.Equal(t, tc.want, tc.de.NeedsBitLockerPIN())
 		})
 	}
+}
+
+func TestHostSoftwareInstalledPathKey(t *testing.T) {
+	t.Run("round trips every field", func(t *testing.T) {
+		key := HostSoftwareInstalledPathKey{
+			InstalledPath:     "/opt/homebrew/Cellar/git",
+			TeamIdentifier:    "TEAM123456",
+			CDHashSHA256:      "cdhash",
+			ExecutableSHA256:  "exechash",
+			ExecutablePath:    "/opt/homebrew/Cellar/git/2.46.0/bin/git",
+			SoftwareUniqueStr: Software{Name: "git", Version: "2.46.0", Source: "homebrew_packages"}.ToUniqueStr(),
+		}
+
+		parsed, ok := ParseHostSoftwareInstalledPathKey(key.String())
+		require.True(t, ok)
+		require.Equal(t, key, parsed)
+	})
+
+	t.Run("round trips a unique string holding separators", func(t *testing.T) {
+		// ToUniqueStr joins with the same separator the key does, so the software unique string
+		// is only recoverable because it is the last field.
+		unqStr := Software{
+			Name: "Foo", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.foo",
+			Vendor: "Example", ExtensionID: "ext", UpgradeCode: new("code"),
+		}.ToUniqueStr()
+		require.Contains(t, unqStr, SoftwareFieldSeparator)
+
+		key := HostSoftwareInstalledPathKey{InstalledPath: "/Applications/Foo.app", SoftwareUniqueStr: unqStr}
+		parsed, ok := ParseHostSoftwareInstalledPathKey(key.String())
+		require.True(t, ok)
+		require.Equal(t, unqStr, parsed.SoftwareUniqueStr)
+		require.Equal(t, key, parsed)
+	})
+
+	t.Run("rejects a key with too few fields", func(t *testing.T) {
+		_, ok := ParseHostSoftwareInstalledPathKey("/Applications/Foo.app" + SoftwareFieldSeparator + "TEAM123456")
+		require.False(t, ok)
+	})
+
+	t.Run("empty fields are preserved", func(t *testing.T) {
+		key := HostSoftwareInstalledPathKey{
+			InstalledPath:     "/usr/local/Cellar/fortune",
+			SoftwareUniqueStr: Software{Name: "fortune", Version: "9708", Source: "homebrew_packages"}.ToUniqueStr(),
+		}
+		parsed, ok := ParseHostSoftwareInstalledPathKey(key.String())
+		require.True(t, ok)
+		require.Equal(t, key, parsed)
+		require.Empty(t, parsed.ExecutablePath)
+	})
+}
+
+func TestExecutableHashes(t *testing.T) {
+	t.Run("an empty document is stored as NULL", func(t *testing.T) {
+		for _, execs := range []ExecutableHashes{nil, {}} {
+			v, err := execs.Value()
+			require.NoError(t, err)
+			require.Nil(t, v)
+		}
+	})
+
+	t.Run("round trips through a driver value", func(t *testing.T) {
+		execs := ExecutableHashes{
+			"2.46.0/bin/git":           "9a881b9b",
+			"2.46.0/bin/git-cvsserver": "",
+		}
+		v, err := execs.Value()
+		require.NoError(t, err)
+
+		var got ExecutableHashes
+		require.NoError(t, got.Scan(v))
+		require.Equal(t, execs, got)
+
+		// MySQL hands back bytes.
+		got = nil
+		require.NoError(t, got.Scan([]byte(v.(string))))
+		require.Equal(t, execs, got)
+	})
+
+	t.Run("keys are serialized in a stable order", func(t *testing.T) {
+		execs := ExecutableHashes{"b": "2", "a": "1", "c": "3"}
+		v, err := execs.Value()
+		require.NoError(t, err)
+		// Not JSONEq: the point is the key order, which an equality of documents ignores.
+		require.Equal(t, `{"a":"1","b":"2","c":"3"}`, v) //nolint:testifylint
+	})
+
+	t.Run("a NULL column scans to a nil document", func(t *testing.T) {
+		got := ExecutableHashes{"stale": "value"}
+		require.NoError(t, got.Scan(nil))
+		require.Nil(t, got)
+	})
+
+	t.Run("an unsupported type is rejected", func(t *testing.T) {
+		var got ExecutableHashes
+		require.Error(t, got.Scan(42))
+	})
 }

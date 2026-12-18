@@ -13,7 +13,7 @@ import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import { notify } from "components/ToastNotification";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { ISoftwareTitleDetails, IAppStoreApp } from "interfaces/software";
+import { ISoftwareTitleDetails } from "interfaces/software";
 import {
   CUSTOM_TARGET_OPTIONS,
   generateSelectedLabels,
@@ -66,15 +66,14 @@ const EditAutoUpdateConfigModal = ({
   });
 
   const [isUpdatingConfiguration, setIsUpdatingConfiguration] = useState(false);
+  const firstAppStoreApp = softwareTitle.app_store_apps?.[0];
   const [formData, setFormData] = useState<ISoftwareAutoUpdateConfigFormData>({
     autoUpdateEnabled: softwareTitle.auto_update_enabled || false,
     autoUpdateStartTime: softwareTitle.auto_update_window_start || "",
     autoUpdateEndTime: softwareTitle.auto_update_window_end || "",
-    targetType: getTargetType(softwareTitle.app_store_app as IAppStoreApp),
-    customTarget: getCustomTarget(softwareTitle.app_store_app as IAppStoreApp),
-    labelTargets: generateSelectedLabels(
-      softwareTitle.app_store_app as IAppStoreApp
-    ),
+    targetType: getTargetType(firstAppStoreApp),
+    customTarget: getCustomTarget(firstAppStoreApp),
+    labelTargets: generateSelectedLabels(firstAppStoreApp),
   });
 
   // Fetch labels for DropdownTargetLabelSelector
@@ -98,6 +97,7 @@ const EditAutoUpdateConfigModal = ({
   const onSubmitForm = async (evt: React.MouseEvent<HTMLFormElement>) => {
     evt.preventDefault();
 
+    if (!firstAppStoreApp) return false;
     const newValidation = validateFormData(formData, true);
     setFormValidation(newValidation);
 
@@ -108,7 +108,12 @@ const EditAutoUpdateConfigModal = ({
     setIsUpdatingConfiguration(true);
 
     try {
-      await softwareAPI.editAppStoreApp(softwareTitle.id, teamId, formData);
+      await softwareAPI.editAppStoreApp(
+        softwareTitle.id,
+        teamId,
+        firstAppStoreApp.id,
+        formData
+      );
 
       notify.success(
         <>
@@ -199,7 +204,7 @@ const EditAutoUpdateConfigModal = ({
     <Modal className={baseClass} title="Schedule auto updates" onExit={onExit}>
       <div className={formClassNames}>
         <div className={`${formClass}__form-frame`}>
-          <Card paddingSize="medium" borderRadiusSize="medium">
+          <Card paddingSize="medium">
             <div className={`${formClass}__auto-update-config`}>
               <div className={`form-field`}>
                 <div className="form-field__label">Auto updates</div>
@@ -267,7 +272,7 @@ const EditAutoUpdateConfigModal = ({
               )}
             </div>
           </Card>
-          <Card paddingSize="medium" borderRadiusSize="medium">
+          <Card paddingSize="medium">
             <DropdownTargetLabelSelector
               selectedTargetType={formData.targetType}
               selectedCustomTarget={formData.customTarget}

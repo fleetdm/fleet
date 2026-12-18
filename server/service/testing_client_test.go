@@ -20,15 +20,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
+	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
+	"github.com/fleetdm/fleet/v4/server/service/redis_key_value"
 	"github.com/fleetdm/fleet/v4/server/test"
 	fleet_httptest "github.com/fleetdm/fleet/v4/server/test/httptest"
 	"github.com/ghodss/yaml"
@@ -98,6 +103,32 @@ type withServer struct {
 	redisPool fleet.RedisPool
 
 	fleetSvc fleet.Service
+
+	notificationsSvc      notifications_api.Service
+	patchNotificationKind PatchNotificationKind
+
+	// aiProvider stands in for the customer's AI provider, and aiProviderCheckedKeys is the key each check used.
+	aiProvider            fakeAIProviderClient
+	aiProviderCheckedKeys []string
+	// aiProfileGenerator stands in for generation with the customer's AI provider, and aiProfileGeneratorKeys is the
+	// key each generator was made with.
+	aiProfileGenerator     fakeAIProfileGenerator
+	aiProfileGeneratorKeys []string
+}
+
+// aiProviderClientFactory gives the suite's server a fake AI provider, so saving ai_provider never reaches a real one.
+func (ts *withServer) aiProviderClientFactory() func(llm.Provider, string) (llm.Client, error) {
+	return func(_ llm.Provider, key string) (llm.Client, error) {
+		ts.aiProviderCheckedKeys = append(ts.aiProviderCheckedKeys, key)
+		return &ts.aiProvider, nil
+	}
+}
+
+func (ts *withServer) aiProfileGeneratorFactory() func(fleet.AIProviderSettings, string) (fleet.AIProfileGenerator, error) {
+	return func(_ fleet.AIProviderSettings, key string) (fleet.AIProfileGenerator, error) {
+		ts.aiProfileGeneratorKeys = append(ts.aiProfileGeneratorKeys, key)
+		return &ts.aiProfileGenerator, nil
+	}
 }
 
 func (ts *withServer) SetupSuite(dbName string) {
@@ -113,6 +144,9 @@ func (ts *withServer) SetupSuite(dbName string) {
 		FleetConfig: &cfg,
 		Pool:        redisPool,
 		DBConns:     ts.dbConns,
+
+		AIProviderClient:   ts.aiProviderClientFactory(),
+		AIProfileGenerator: ts.aiProfileGeneratorFactory(),
 	}
 	if os.Getenv("FLEET_INTEGRATION_TESTS_DISABLE_LOG") != "" {
 		opts.Logger = slog.New(slog.DiscardHandler)
@@ -123,6 +157,8 @@ func (ts *withServer) SetupSuite(dbName string) {
 	ts.token = ts.getTestAdminToken()
 	ts.cachedAdminToken = ts.token
 	ts.redisPool = redisPool
+	ts.notificationsSvc = opts.NotificationsSvc
+	ts.patchNotificationKind = opts.PatchNotificationKind
 }
 
 func (ts *withServer) TearDownSuite() {
@@ -203,7 +239,7 @@ func (ts *withServer) commonTearDownTest(t *testing.T) {
 				_, err := q.ExecContext(ctx, `UPDATE mdm_declaration_labels SET label_id = NULL WHERE label_id = ?`, lbl.ID)
 				return err
 			})
-			err := ts.ds.DeleteLabel(ctx, lbl.Name, filter)
+			err := ts.ds.DeleteLabel(ctx, lbl.ID)
 			require.NoError(t, err)
 		}
 	}
@@ -243,13 +279,6 @@ func (ts *withServer) commonTearDownTest(t *testing.T) {
 			globalPolicyIDs = append(globalPolicyIDs, gp.ID)
 		}
 		_, err = ts.ds.DeleteGlobalPolicies(ctx, globalPolicyIDs)
-		require.NoError(t, err)
-	}
-
-	packs, err := ts.ds.ListPacks(ctx, fleet.PackListOptions{})
-	require.NoError(t, err)
-	for _, pack := range packs {
-		err := ts.ds.DeletePack(ctx, pack.Name)
 		require.NoError(t, err)
 	}
 
@@ -456,7 +485,7 @@ func (ts *withServer) applyTeamSpec(yamlSpec []byte) {
 	specsReq := map[string]any{
 		"specs": []any{teamSpec},
 	}
-	ts.Do("POST", "/api/latest/fleet/spec/teams", specsReq, http.StatusOK)
+	ts.Do("POST", "/api/latest/fleet/spec/fleets", specsReq, http.StatusOK)
 }
 
 func (ts *withServer) LoginSSOUser(username, password string) string {
@@ -468,27 +497,50 @@ func (ts *withServer) LoginSSOUser(username, password string) string {
 	return string(body)
 }
 
-// LoginMDMSSOUser initiates the MDM SSO flow, as Apple DEP enrollment would.
-func (ts *withServer) LoginMDMSSOUser(username, password string) *http.Response {
-	body, err := json.Marshal(initiateMDMSSORequest{Initiator: fleet.SSOInitiatorAppleMDMSSO})
+// LoginMDMSSOUser initiates the MDM SSO flow, as Apple DEP enrollment would,
+// for the device that presented deviceInfo (a base64 x-apple-aspen-deviceinfo).
+func (ts *withServer) LoginMDMSSOUser(username, password, deviceInfo string) *http.Response {
+	body, err := json.Marshal(initiateMDMSSORequest{Initiator: fleet.SSOInitiatorAppleMDMSSO, DeviceInfo: deviceInfo})
 	require.NoError(ts.s.T(), err)
 	res := ts.loginSSOUserWithBody(username, password, "/api/v1/fleet/mdm/sso", http.StatusSeeOther, body)
 	return res
 }
 
 // LoginMDMSSOUserSetupExperience drives the Orbit Setup Experience MDM SSO flow
-// (Linux/Windows), which carries the device's host UUID through the SSO request
-// data. This exercises the mdmSSOHandleCallbackAuth path that persists the IdP
-// account for a known host, unlike LoginMDMSSOUser (Apple flow) where the host
-// UUID is not yet known. Returns the callback response (a redirect).
-func (ts *withServer) LoginMDMSSOUserSetupExperience(username, password, hostUUID string) *http.Response {
+// (Linux/Windows), where the host UUID travels in the SSO request data and the
+// callback binds the resulting IdP account to that host. Unlike
+// LoginMDMSSOUser (Apple flow), the host UUID is known up front. The flow only
+// opens for a device Fleet answered with END_USER_AUTH_REQUIRED, so the prompt
+// is seeded first, as orbit enrollment does for real devices. An optional
+// beforeCallback runs after the IdP sign-in but before the assertion reaches
+// Fleet, so a test can change server state mid-flow. Returns the callback
+// response (a redirect).
+func (ts *withServer) LoginMDMSSOUserSetupExperience(username, password, hostUUID string, beforeCallback ...func()) *http.Response {
+	ts.SeedEndUserAuthPrompt(hostUUID)
 	body, err := json.Marshal(initiateMDMSSORequest{
 		Initiator: fleet.SSOInitiatorOrbitSetupExperience,
 		HostUUID:  hostUUID,
 	})
 	require.NoError(ts.s.T(), err)
-	res := ts.loginSSOUserWithBody(username, password, "/api/v1/fleet/mdm/sso", http.StatusSeeOther, body)
-	return res
+	return ts.loginSSOUserWithBody(username, password, "/api/v1/fleet/mdm/sso", http.StatusSeeOther, body, beforeCallback...)
+}
+
+// SeedEndUserAuthPrompt records that Fleet asked hostUUID's end user to sign in.
+func (ts *withServer) SeedEndUserAuthPrompt(hostUUID string) {
+	t := ts.s.T()
+	require.NoError(t, shared_mdm.RecordEndUserAuthPrompt(
+		t.Context(), redis_key_value.New(ts.redisPool), hostUUID, clock.C.Now(),
+	))
+}
+
+// ClearEndUserAuthPrompt puts the server in the state it reaches once hostUUID
+// has enrolled: a sign-in that started earlier may still fill in a missing IdP
+// binding, but may no longer take over one.
+func (ts *withServer) ClearEndUserAuthPrompt(hostUUID string) {
+	t := ts.s.T()
+	require.NoError(t, shared_mdm.ClearEndUserAuthPrompt(
+		t.Context(), redis_key_value.New(ts.redisPool), hostUUID,
+	))
 }
 
 // newSSOTestClient returns an HTTP client with its own cookie jar for driving a
@@ -678,7 +730,10 @@ func (ts *withServer) loginSSOUser(username, password string, basePath string, c
 	return ts.loginSSOUserWithBody(username, password, basePath, callbackStatus, []byte(`{}`))
 }
 
-func (ts *withServer) loginSSOUserWithBody(username, password string, basePath string, callbackStatus int, requestBody []byte) *http.Response {
+// loginSSOUserWithBody drives an SP-initiated SSO login end to end. Any
+// beforeCallback hooks run after the IdP sign-in and before the assertion is
+// posted to Fleet.
+func (ts *withServer) loginSSOUserWithBody(username, password string, basePath string, callbackStatus int, requestBody []byte, beforeCallback ...func()) *http.Response {
 	client := ts.newSSOTestClient()
 
 	var resIni initiateSSOResponse
@@ -687,6 +742,10 @@ func (ts *withServer) loginSSOUserWithBody(username, password string, basePath s
 	require.NoError(ts.s.T(), resIni.Error())
 
 	samlResponse := ts.completeSAMLLogin(client, resIni.URL, username, password)
+
+	for _, hook := range beforeCallback {
+		hook()
+	}
 
 	return ts.doWithClient(client, "POST", basePath+"/callback", nil, callbackStatus, nil, "SAMLResponse", samlResponse)
 }
@@ -893,7 +952,7 @@ func (ts *withServer) uploadSoftwareInstallerWithErrorNameReason(
 
 	// Determine which file to use: either provided by test or opened from testdata
 	var installerFile io.Reader
-	if payload.InstallerFile == nil {
+	if payload.InstallerFile == nil && payload.StagedUploadID == "" {
 		// Open file from testdata and close it when done
 		tfr, err := fleet.NewKeepFileReader(filepath.Join("testdata", "software-installers", payload.Filename))
 		// Try the test installers in the pkg/file testdata (to reduce clutter/copies).
@@ -915,16 +974,21 @@ func (ts *withServer) uploadSoftwareInstallerWithErrorNameReason(
 	var b bytes.Buffer
 	w := multipart.NewWriter(&b)
 
-	// add the software field
-	fw, err := w.CreateFormFile("software", payload.Filename)
-	require.NoError(t, err)
-	n, err := io.Copy(fw, installerFile)
-	require.NoError(t, err)
-	require.NotZero(t, n)
+	if payload.StagedUploadID != "" {
+		require.NoError(t, w.WriteField("upload_id", payload.StagedUploadID))
+		require.NoError(t, w.WriteField("filename", payload.Filename))
+	} else {
+		// add the software field
+		fw, err := w.CreateFormFile("software", payload.Filename)
+		require.NoError(t, err)
+		n, err := io.Copy(fw, installerFile)
+		require.NoError(t, err)
+		require.NotZero(t, n)
+	}
 
 	// add the team_id field
 	if payload.TeamID != nil {
-		require.NoError(t, w.WriteField("team_id", fmt.Sprintf("%d", *payload.TeamID)))
+		require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", *payload.TeamID)))
 	}
 	if payload.TitleID != nil {
 		require.NoError(t, w.WriteField("software_title_id", fmt.Sprintf("%d", *payload.TitleID)))
@@ -1000,13 +1064,17 @@ func (ts *withServer) updateSoftwareInstaller(
 		require.NoError(t, err)
 		require.NotZero(t, n)
 	}
+	if payload.StagedUploadID != "" {
+		require.NoError(t, w.WriteField("upload_id", payload.StagedUploadID))
+		require.NoError(t, w.WriteField("filename", payload.Filename))
+	}
 
 	// add the team_id field
 	var tmID uint
 	if payload.TeamID != nil {
 		tmID = *payload.TeamID
 	}
-	require.NoError(t, w.WriteField("team_id", fmt.Sprintf("%d", tmID)))
+	require.NoError(t, w.WriteField("fleet_id", fmt.Sprintf("%d", tmID)))
 	if payload.InstallerID != 0 {
 		require.NoError(t, w.WriteField("installer_id", fmt.Sprintf("%d", payload.InstallerID)))
 	}

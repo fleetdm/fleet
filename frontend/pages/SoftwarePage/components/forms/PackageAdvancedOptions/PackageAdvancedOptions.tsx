@@ -212,13 +212,14 @@ interface IPackageAdvancedOptionsProps {
   showSchemaButton?: boolean;
   onClickShowSchema?: () => void;
   onChangePreInstallQuery: (value?: string) => void;
+  onBlurPreInstallQuery?: () => void;
   onChangeInstallScript: (value: string) => void;
   onChangePostInstallScript: (value?: string) => void;
   onChangeUninstallScript: (value?: string) => void;
   /** Currently for editing FMA only, users cannot edit */
   gitopsCompatible?: boolean;
   gitOpsModeEnabled?: boolean;
-  patchWhenClosed?: boolean;
+  preInstallQueryLocked?: boolean;
 }
 
 const PackageAdvancedOptions = ({
@@ -231,12 +232,13 @@ const PackageAdvancedOptions = ({
   uninstallScript,
   onClickShowSchema = noop,
   onChangePreInstallQuery,
+  onBlurPreInstallQuery,
   onChangeInstallScript,
   onChangePostInstallScript,
   onChangeUninstallScript,
   gitopsCompatible = false,
   gitOpsModeEnabled = false,
-  patchWhenClosed = false,
+  preInstallQueryLocked = false,
 }: IPackageAdvancedOptionsProps) => {
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const name = selectedPackage?.name || "";
@@ -265,12 +267,13 @@ const PackageAdvancedOptions = ({
         uninstallScript={uninstallScript}
         onClickShowSchema={onClickShowSchema}
         onChangePreInstallQuery={onChangePreInstallQuery}
+        onBlurPreInstallQuery={onBlurPreInstallQuery}
         onChangeInstallScript={onChangeInstallScript}
         onChangePostInstallScript={onChangePostInstallScript}
         onChangeUninstallScript={onChangeUninstallScript}
         gitopsCompatible={gitopsCompatible}
         gitOpsModeEnabled={gitOpsModeEnabled}
-        patchWhenClosed={patchWhenClosed}
+        preInstallQueryLocked={preInstallQueryLocked}
       />
     );
   };

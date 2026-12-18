@@ -3,6 +3,7 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -48,7 +49,7 @@ func probe(path string) RepoProbe {
 	if !strings.Contains(string(contents), "github.com/fleetdm/fleet") {
 		return invalid(p, "go.mod module is not github.com/fleetdm/fleet")
 	}
-	return RepoProbe{Path: p, Valid: true}
+	return RepoProbe{Path: paths.OnDisk(p), Valid: true}
 }
 
 // ProbeOne validates the given path as a Fleet repo.
@@ -56,7 +57,8 @@ func ProbeOne(path string) RepoProbe { return probe(path) }
 
 // DiscoverFleetRepos walks the well-known dev-root parents (plus ~/fleet)
 // and returns every directory that looks like a Fleet clone, deduped by
-// canonical path so a clone reached via a symlink appears once.
+// identity so a clone reached via a symlink, or via both ~/code and ~/Code
+// on a case-insensitive volume, appears once.
 func DiscoverFleetRepos() []RepoProbe {
 	home, _ := os.UserHomeDir()
 	roots := make([]string, len(devRoots))
@@ -68,23 +70,23 @@ func DiscoverFleetRepos() []RepoProbe {
 
 func discoverFleetRepos(home string, roots []string) []RepoProbe {
 	var results []RepoProbe
-	seen := map[string]bool{}
-
-	canonical := func(p string) string {
-		if c, err := filepath.EvalSymlinks(p); err == nil {
-			return c
-		}
-		return p
-	}
-	maybeAdd := func(path string) {
-		pr := probe(path)
-		if !pr.Valid {
+	var seen []os.FileInfo
+	add := func(pr RepoProbe) {
+		fi, err := os.Stat(pr.Path)
+		if err != nil {
 			return
 		}
-		key := canonical(path)
-		if !seen[key] {
-			seen[key] = true
-			results = append(results, pr)
+		for _, s := range seen {
+			if os.SameFile(s, fi) {
+				return
+			}
+		}
+		seen = append(seen, fi)
+		results = append(results, pr)
+	}
+	maybeAdd := func(path string) {
+		if pr := probe(path); pr.Valid {
+			add(pr)
 		}
 	}
 
@@ -105,11 +107,7 @@ func discoverFleetRepos(home string, roots []string) []RepoProbe {
 			child := filepath.Join(root, entry.Name())
 			// Depth-1 hit?
 			if pr := probe(child); pr.Valid {
-				key := canonical(child)
-				if !seen[key] {
-					seen[key] = true
-					results = append(results, pr)
-				}
+				add(pr)
 				continue // don't descend into a known repo
 			}
 			// Not itself a repo (no go.mod) → treat as a potential org
@@ -133,15 +131,21 @@ func discoverFleetRepos(home string, roots []string) []RepoProbe {
 	return results
 }
 
+var fleetConfigNames = []string{"fleet.yml", "fleet.yaml"}
+
 // DetectFleetConfig returns the relative name (fleet.yml / fleet.yaml) of a
 // serve config in the repo root, or "" if none exists. Relative because
 // serve always runs with the repo as cwd.
 func DetectFleetConfig(repo string) string {
 	root := paths.Expand(repo)
-	for _, name := range []string{"fleet.yml", "fleet.yaml"} {
+	for _, name := range fleetConfigNames {
 		if fi, err := os.Stat(filepath.Join(root, name)); err == nil && fi.Mode().IsRegular() {
 			return name
 		}
 	}
 	return ""
 }
+
+// IsDetectedFleetConfig reports whether p is a name DetectFleetConfig returns.
+// Such a path is relative to the slot's worktree, so it follows the worktree.
+func IsDetectedFleetConfig(p string) bool { return slices.Contains(fleetConfigNames, p) }

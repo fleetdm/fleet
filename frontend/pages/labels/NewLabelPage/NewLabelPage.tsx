@@ -45,6 +45,7 @@ import {
   DEFAULT_USE_QUERY_OPTIONS,
   MAX_ENTITY_CHAR_LENGTH,
 } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 
 import PlatformField from "../components/PlatformField";
 
@@ -109,7 +110,7 @@ const NewLabelPage = ({
   location,
 }: RouteComponentProps<never, never>) => {
   // page-level state
-  const { selectedOsqueryTable, setSelectedOsqueryTable } = useContext(
+  const { selectedOsqueryTableName, setSelectedOsqueryTable } = useContext(
     QueryContext
   );
   const { isPremiumTier } = useContext(AppContext);
@@ -150,6 +151,9 @@ const NewLabelPage = ({
   const [formErrors, setFormErrors] = useState<INewLabelFormValidation>({
     isValid: true,
   });
+  // Kept out of formErrors because a syntax error doesn't block saving, as in
+  // the report and policy editors.
+  const [querySyntaxError, setQuerySyntaxError] = useState<string | null>(null);
 
   const {
     name,
@@ -190,6 +194,7 @@ const NewLabelPage = ({
   const {
     data: targetsSearchResults,
     isLoading: isLoadingTargetsSearchResults,
+    isPreviousData: isPreviousTargetsSearchResults,
     isError: isErrorTargetsSearchResults,
   } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
     [
@@ -207,8 +212,11 @@ const NewLabelPage = ({
       });
     },
     {
+      ...DEFAULT_USE_QUERY_OPTIONS,
       select: (data) => data.hosts,
       enabled: type === "manual" && !!targetsSearchQuery,
+      // Keeps the last results under the loading overlay while typing.
+      keepPreviousData: true,
     }
   );
 
@@ -288,31 +296,21 @@ const NewLabelPage = ({
   }: IInputFieldParseTarget) => {
     const newFormData = { ...formData, [fieldName]: value };
     setFormData(newFormData);
+  };
 
-    const fullValidation = validateNewLabelFormData(newFormData);
-
+  // Clear the field's error on focus to match Fleet's validation pattern
+  // (reports and policies clear name errors on focus, not on becoming valid).
+  const onFieldFocus = (fieldName: "name" | "vitalValue") => {
     setFormErrors((prev) => {
-      const next: INewLabelFormValidation = { ...prev, isValid: true };
+      if (fieldName === "name" && !prev.name) return prev;
+      if (fieldName === "vitalValue" && !prev.criteria) return prev;
 
-      // start from previous errors
-      if (prev.name) next.name = prev.name;
-      if (prev.labelQuery) next.labelQuery = prev.labelQuery;
-      if (prev.criteria) next.criteria = prev.criteria;
-
-      // ONLY CLEAR existing error on this field if it is now valid.
-      if (fieldName === "name") {
-        if (prev.name && fullValidation.name?.isValid) {
-          next.name = undefined;
-        }
-      } else if (fieldName === "vitalValue") {
-        if (prev.criteria && fullValidation.criteria?.isValid) {
-          next.criteria = undefined;
-        }
-      }
+      const next: INewLabelFormValidation = { ...prev };
+      if (fieldName === "name") next.name = undefined;
+      if (fieldName === "vitalValue") next.criteria = undefined;
 
       const fields = [next.name, next.labelQuery, next.criteria];
       next.isValid = fields.every((f) => !f || f.isValid);
-
       return next;
     });
   };
@@ -423,35 +421,51 @@ const NewLabelPage = ({
     setIsUpdating(false);
   };
 
-  const debounceValidateSQL = useDebouncedCallback((queryString: string) => {
-    const { error } = validateQuery(queryString);
-    return error || null;
-  }, 500);
+  // Also validate 3s after the user stops typing, so a stale pause surfaces
+  // a syntax error without flashing mid-token. Blur / submit still fire
+  // immediately.
+  const debounceValidateSql = useDebouncedCallback((query: string) => {
+    if (!query.trim()) {
+      setQuerySyntaxError(null);
+      return;
+    }
+    setQuerySyntaxError(validateQuery(query).error);
+  }, 3000);
 
   const onQueryChange = (newQuery: string) => {
-    const newFormData = { ...formData, labelQuery: newQuery };
-    setFormData(newFormData);
+    setFormData({ ...formData, labelQuery: newQuery });
 
-    const fullValidation = validateNewLabelFormData(newFormData);
+    // Clear any existing syntax error immediately on change — the 3s debounce
+    // will re-add it if the query is still invalid once the user stops typing.
+    if (querySyntaxError) {
+      setQuerySyntaxError(null);
+    }
+    debounceValidateSql(newQuery);
+  };
 
+  // Clear the labelQuery required-field error on focus, matching the pattern
+  // reports and policies use for name / query errors.
+  const onQueryFocus = () => {
     setFormErrors((prev) => {
-      const next: INewLabelFormValidation = { ...prev, isValid: true };
-
-      if (prev.name) next.name = prev.name;
-      if (prev.labelQuery) next.labelQuery = prev.labelQuery;
-      if (prev.criteria) next.criteria = prev.criteria;
-
-      if (prev.labelQuery && fullValidation.labelQuery?.isValid) {
-        next.labelQuery = undefined;
-      }
-
+      if (!prev.labelQuery) return prev;
+      const next: INewLabelFormValidation = { ...prev, labelQuery: undefined };
       const fields = [next.name, next.labelQuery, next.criteria];
       next.isValid = fields.every((f) => !f || f.isValid);
-
       return next;
     });
+  };
 
-    debounceValidateSQL(newQuery);
+  // Validate SQL on blur so incomplete queries don't flash a syntax error
+  // mid-type. Also run the full form validation on blur so the required-
+  // field error ("Enter a query") still appears when the user clears the
+  // query and tabs away.
+  const onQueryBlur = () => {
+    setFormErrors(validateNewLabelFormData(formData));
+    if (!formData.labelQuery.trim()) {
+      setQuerySyntaxError(null);
+      return;
+    }
+    setQuerySyntaxError(validateQuery(formData.labelQuery).error);
   };
 
   // form rendering helpers
@@ -490,8 +504,7 @@ const NewLabelPage = ({
       targetedHosts: targetedHosts.filter((h) => h.id !== row.original.id),
     }));
   };
-  const resultsTableConfig = generateTableHeaders();
-  const selectedHostsTableConfig = generateTableHeaders(onHostRemove);
+  const tableConfig = generateTableHeaders();
 
   const renderVariableFields = () => {
     switch (type) {
@@ -499,10 +512,11 @@ const NewLabelPage = ({
         return (
           <>
             <SQLEditor
-              error={formErrors.labelQuery?.message}
+              error={formErrors.labelQuery?.message || querySyntaxError}
               name="query"
               onChange={onQueryChange}
-              onBlur={onInputBlur}
+              onBlur={onQueryBlur}
+              onFocus={onQueryFocus}
               value={labelQuery}
               label="Query"
               labelActionComponent={
@@ -570,6 +584,7 @@ const NewLabelPage = ({
                 name="vitalValue"
                 onChange={onInputChange}
                 onBlur={onInputBlur}
+                onFocus={() => onFieldFocus("vitalValue")}
                 value={vitalValue}
                 inputClassName={`${baseClass}__vital-value`}
                 placeholder={getVitalValuePlaceholder(vital)}
@@ -589,16 +604,18 @@ const NewLabelPage = ({
             label={LABEL_TARGET_HOSTS_INPUT_LABEL}
             placeholder={LABEL_TARGET_HOSTS_INPUT_PLACEHOLDER}
             searchText={targetsSearchQuery}
-            searchResultsTableConfig={resultsTableConfig}
-            selectedHostsTableConifg={selectedHostsTableConfig}
+            tableConfig={tableConfig}
             isTargetsLoading={
-              isLoadingTargetsSearchResults || isDebouncingTargetsSearch
+              isLoadingTargetsSearchResults ||
+              isPreviousTargetsSearchResults ||
+              isDebouncingTargetsSearch
             }
             hasFetchError={isErrorTargetsSearchResults}
             searchResults={targetsSearchResults ?? []}
             targetedHosts={targetedHosts}
             setSearchText={onChangeSearchQuery}
             handleRowSelect={onHostSelect}
+            handleRowRemove={onHostRemove}
           />
         );
       default:
@@ -613,6 +630,7 @@ const NewLabelPage = ({
         name="name"
         onChange={onInputChange}
         onBlur={onInputBlur}
+        onFocus={() => onFieldFocus("name")}
         value={name}
         inputClassName={`${baseClass}__label-name`}
         label="Name"
@@ -672,7 +690,7 @@ const NewLabelPage = ({
             <Button
               type="submit"
               isLoading={isUpdating}
-              disabled={disableChildren || isUpdating || !formErrors.isValid}
+              disabled={disableChildren || isUpdating}
             >
               Save
             </Button>
@@ -708,7 +726,7 @@ const NewLabelPage = ({
             <QuerySidePanel
               key="query-side-panel"
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSidebar}
             />
           </SidePanelContent>

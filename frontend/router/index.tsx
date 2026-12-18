@@ -18,7 +18,7 @@ import {
 
 import App from "components/App";
 import EmailTokenRedirect from "components/EmailTokenRedirect";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import AppProvider from "context/app";
 import RoutingProvider from "context/routing";
 import CoreLayout from "layouts/CoreLayout";
@@ -28,6 +28,7 @@ import AccountPage from "pages/AccountPage";
 import ApiOnlyUser from "pages/ApiOnlyUser";
 import ConfirmInvitePage from "pages/ConfirmInvitePage";
 import ConfirmSSOInvitePage from "pages/ConfirmSSOInvitePage";
+import DeviceNotificationPage from "pages/DeviceNotificationPage";
 import DeviceUserSSOErrorPage from "pages/DeviceUserSSOErrorPage";
 import Fleet403 from "pages/errors/Fleet403";
 import Fleet404 from "pages/errors/Fleet404";
@@ -47,7 +48,6 @@ import AuthAnyMaintainerAdminObserverPlusRoutes from "./components/AuthAnyMainta
 import AuthAnyMaintainerAdminTechnicianRoutes from "./components/AuthAnyMaintainerAdminTechnicianRoutes/AuthAnyMaintainerAdminTechnicianRoutes";
 import AuthAnyMaintainerAnyAdminRoutes from "./components/AuthAnyMaintainerAnyAdminRoutes";
 import AuthenticatedRoutes from "./components/AuthenticatedRoutes";
-import AuthGlobalAdminMaintainerRoutes from "./components/AuthGlobalAdminMaintainerRoutes";
 import AuthGlobalAdminRoutes from "./components/AuthGlobalAdminRoutes";
 import ExcludeInSandboxRoutes from "./components/ExcludeInSandboxRoutes";
 import PremiumRoutes from "./components/PremiumRoutes";
@@ -82,9 +82,8 @@ const setChunkReloadTried = (tried: boolean) => {
  * A page whose code is fetched when the route is first entered, so it stays out
  * of the entry chunk.
  *
- * Suspense covers the download. Spinner has its own 250ms delay, so a chunk
- * that arrives quickly shows nothing at all and only a genuinely slow load
- * produces a spinner.
+ * Suspense covers the download with the shared page-loading spinner, which
+ * stays hidden for quick loads and hands off seamlessly to the page's own wait.
  *
  * A failed download is retried once by reloading, which is the remedy when a
  * deploy has replaced the chunk while this tab was open. The retry marker
@@ -114,7 +113,7 @@ const lazyPage = (load: () => Promise<{ default: RouteComponent }>) => {
   );
 
   const LazyPage = (props: Record<string, unknown>) => (
-    <Suspense fallback={<Spinner />}>
+    <Suspense fallback={<PageLoadingSpinner />}>
       <Lazy {...props} />
     </Suspense>
   );
@@ -216,6 +215,12 @@ const LazyScriptBatchDetailsPage = lazyPage(
       /* webpackChunkName: "controls" */ "pages/ManageControlsPage/Scripts/ScriptBatchDetailsPage"
     )
 );
+const LazyProfileFormPage = lazyPage(
+  () =>
+    import(
+      /* webpackChunkName: "controls" */ "pages/ManageControlsPage/OSSettings/cards/ConfigurationProfiles/ProfileFormPage"
+    )
+);
 const LazySoftwarePage = lazyPage(
   () => import(/* webpackChunkName: "software" */ "pages/SoftwarePage")
 );
@@ -241,10 +246,10 @@ const LazySoftwareLibrary = lazyPage(
       /* webpackChunkName: "software" */ "pages/SoftwarePage/SoftwareLibrary"
     )
 );
-const LazySelfServiceCategoriesPage = lazyPage(
+const LazySoftwareLibrarySettingsPage = lazyPage(
   () =>
     import(
-      /* webpackChunkName: "software" */ "pages/SoftwarePage/SoftwareLibrary/SelfServiceCategoriesPage"
+      /* webpackChunkName: "software" */ "pages/SoftwarePage/SoftwareLibrary/SoftwareLibrarySettingsPage"
     )
 );
 const LazySoftwareTitleDetailsPage = lazyPage(
@@ -274,7 +279,7 @@ const LazySoftwareVulnerabilityDetailsPage = lazyPage(
 const LazySoftwareAddPage = lazyPage(
   () =>
     import(
-      /* webpackChunkName: "software" */ "pages/SoftwarePage/SoftwareAddPage"
+      /* webpackChunkName: "software-add" */ "pages/SoftwarePage/SoftwareAddPage"
     )
 );
 const LazySoftwareFleetMaintained = lazyPage(
@@ -389,6 +394,12 @@ const LazyAndroidMdmPage = lazyPage(
       /* webpackChunkName: "admin" */ "pages/admin/IntegrationsPage/cards/MdmSettings/AndroidMdmPage"
     )
 );
+const LazyAndroidZeroTouchPage = lazyPage(
+  () =>
+    import(
+      /* webpackChunkName: "admin" */ "pages/admin/IntegrationsPage/cards/MdmSettings/AndroidZeroTouchPage"
+    )
+);
 const LazyWindowsEnrollmentPage = lazyPage(
   () =>
     import(
@@ -412,15 +423,6 @@ const LazyVppPage = lazyPage(
     import(
       /* webpackChunkName: "admin" */ "pages/admin/IntegrationsPage/cards/MdmSettings/VppPage"
     )
-);
-const LazyManagePacksPage = lazyPage(
-  () => import(/* webpackChunkName: "packs" */ "pages/packs/ManagePacksPage")
-);
-const LazyPackComposerPage = lazyPage(
-  () => import(/* webpackChunkName: "packs" */ "pages/packs/PackComposerPage")
-);
-const LazyEditPackPage = lazyPage(
-  () => import(/* webpackChunkName: "packs" */ "pages/packs/EditPackPage")
 );
 const LazyDeviceUserPage = lazyPage(
   () =>
@@ -502,15 +504,9 @@ const routes = (
         <Route path="logout" component={LogoutPage} />
         <Route component={CoreLayout}>
           <IndexRedirect to="dashboard" />
-          <Route path="dashboard" component={LazyDashboardPage}>
-            <Route path="linux" component={LazyDashboardPage} />
-            <Route path="mac" component={LazyDashboardPage} />
-            <Route path="windows" component={LazyDashboardPage} />
-            <Route path="chrome" component={LazyDashboardPage} />
-            <Route path="ios" component={LazyDashboardPage} />
-            <Route path="ipados" component={LazyDashboardPage} />
-            <Route path="android" component={LazyDashboardPage} />
-          </Route>
+          <Route path="dashboard" component={LazyDashboardPage} />
+          {/* The dashboard no longer filters by platform; keep old links working. */}
+          <Redirect from="dashboard/:platform" to="dashboard" />
           <Route path="settings" component={AuthAnyAdminRoutes}>
             <IndexRedirect to="organization/info" />
             <Route component={LazySettingsWrapper}>
@@ -552,42 +548,57 @@ const routes = (
                   <Route path="users" component={LazyAdminManageUsersPage} />
                 </Route>
                 <Route component={PremiumRoutes}>
-                  <Redirect from="teams" to="fleets" />
                   <Route path="fleets" component={LazyAdminManageFleetsPage} />
                 </Route>
               </Route>
             </Route>
-            <Route
-              path="integrations/mdm/windows"
-              component={LazyWindowsMdmPage}
-            />
-            <Route path="integrations/mdm/apple" component={LazyAppleMdmPage} />
-            <Route
-              path="integrations/mdm/android"
-              component={LazyAndroidMdmPage}
-            />
-            {/* This redirect is used to handle old apple automatic enrollments page */}
-            <Redirect
-              from="integrations/automatic-enrollment/apple"
-              to="integrations/mdm/ab"
-            />
-            {/* Redirect old /abm URL to /ab */}
-            <Redirect from="integrations/mdm/abm" to="integrations/mdm/ab" />
-            <Route
-              path="integrations/mdm/ab"
-              component={LazyAppleBusinessManagerPage}
-            />
-            <Route
-              path="integrations/automatic-enrollment/windows"
-              component={LazyWindowsEnrollmentPage}
-            />
-            <Route
-              path="integrations/mdm/microsoft-graph"
-              component={LazyMicrosoftGraphPage}
-            />
-            {/* This redirect is used to handle old vpp setup page */}
-            <Redirect from="integrations/vpp/setup" to="integrations/mdm/vpp" />
-            <Route path="integrations/mdm/vpp" component={LazyVppPage} />
+            <Route component={AuthGlobalAdminRoutes}>
+              <Route
+                path="integrations/mdm/windows"
+                component={LazyWindowsMdmPage}
+              />
+              <Route
+                path="integrations/mdm/apple"
+                component={LazyAppleMdmPage}
+              />
+              <Route
+                path="integrations/mdm/android"
+                component={LazyAndroidMdmPage}
+              />
+              <Route
+                path="integrations/mdm/android-zero-touch"
+                component={LazyAndroidZeroTouchPage}
+              />
+              {/* This redirect is used to handle old apple automatic enrollments page */}
+              <Redirect
+                from="integrations/automatic-enrollment/apple"
+                to="integrations/mdm/ab"
+              />
+              {/* Redirect old /abm URL to /ab */}
+              <Redirect from="integrations/mdm/abm" to="integrations/mdm/ab" />
+              <Route
+                path="integrations/mdm/ab"
+                component={LazyAppleBusinessManagerPage}
+              />
+              <Route
+                path="integrations/automatic-enrollment/windows"
+                component={LazyWindowsEnrollmentPage}
+              />
+              <Route
+                path="integrations/mdm/microsoft-graph"
+                component={LazyMicrosoftGraphPage}
+              />
+              {/* This redirect is used to handle old vpp setup page */}
+              <Redirect
+                from="integrations/vpp/setup"
+                to="integrations/mdm/vpp"
+              />
+              <Route path="integrations/mdm/vpp" component={LazyVppPage} />
+              <Redirect
+                from="integrations/conditional-access/okta"
+                to="integrations/conditional-access"
+              />
+            </Route>
             <Route component={ExcludeInSandboxRoutes}>
               <Route component={AuthGlobalAdminRoutes}>
                 <Route path="users/new/human" component={LazyCreateUserPage} />
@@ -599,19 +610,12 @@ const routes = (
               </Route>
             </Route>
 
-            <Redirect from="teams" to="fleets" />
-            <Redirect from="teams/users" to="fleets/users" />
-            <Redirect from="teams/options" to="fleets/options" />
-            <Redirect from="teams/settings" to="fleets/settings" />
             <Route path="fleets" component={LazyTeamDetailsWrapper}>
               <Redirect from="members" to="users" />
               <Route path="users" component={LazyUsersPage} />
               <Route path="options" component={LazyAgentOptionsPage} />
               <Route path="settings" component={LazyTeamSettings} />
             </Route>
-            <Redirect from="teams/:team_id" to="fleets" />
-            <Redirect from="teams/:team_id/users" to="fleets" />
-            <Redirect from="teams/:team_id/options" to="fleets" />
           </Route>
           <Route path="labels">
             <IndexRedirect to="manage" />
@@ -655,6 +659,22 @@ const routes = (
             />
           </Route>
           <Route component={ExcludeInSandboxRoutes}>
+            {/* Before the controls group, whose os-settings/:section/:platform
+                route would otherwise match these. */}
+            <Route component={AuthAnyMaintainerAdminTechnicianRoutes}>
+              <Route
+                path="controls/os-settings/configuration-profiles/new"
+                component={LazyProfileFormPage}
+              />
+              <Route
+                path="controls/os-settings/configuration-profiles/new/manual"
+                component={LazyProfileFormPage}
+              />
+              <Route
+                path="controls/os-settings/configuration-profiles/:profile_uuid"
+                component={LazyProfileFormPage}
+              />
+            </Route>
             <Route
               path="controls"
               component={AuthAnyMaintainerAdminTechnicianRoutes}
@@ -736,8 +756,26 @@ const routes = (
               <Redirect from=":id" to="versions/:id" />
             </Route>
             <Route
+              path="library/settings"
+              component={LazySoftwareLibrarySettingsPage}
+            />
+            <Route
+              path="library/settings/:section"
+              component={LazySoftwareLibrarySettingsPage}
+            />
+            {/*
+              Static <Redirect to="/path"> strips the query. Use onEnter so
+              fleet_id (and any deep-link params like add_category=1) survive
+              the hop from the pre-rename URL.
+            */}
+            <Route
               path="library/categories"
-              component={LazySelfServiceCategoriesPage}
+              onEnter={(nextState, replace) =>
+                replace({
+                  pathname: PATHS.SOFTWARE_LIBRARY_SETTINGS_CATEGORIES,
+                  query: nextState.location.query,
+                })
+              }
             />
             <Route path="titles/:id" component={LazySoftwareTitleDetailsPage} />
             <Route
@@ -749,17 +787,6 @@ const routes = (
               path="vulnerabilities/:cve"
               component={LazySoftwareVulnerabilityDetailsPage}
             />
-          </Route>
-          <Route component={AuthGlobalAdminMaintainerRoutes}>
-            <Route path="packs">
-              <IndexRedirect to="manage" />
-              <Route path="manage" component={LazyManagePacksPage} />
-              <Route path="new" component={LazyPackComposerPage} />
-              <Route path=":id">
-                <IndexRoute component={LazyEditPackPage} />
-                <Route path="edit" component={LazyEditPackPage} />
-              </Route>
-            </Route>
           </Route>
           <Redirect from="queries" to="reports" />
           <Redirect from="queries/manage" to="reports/manage" />
@@ -803,7 +830,14 @@ const routes = (
         </Route>
       </Route>
       <Route path="device">
-        <IndexRedirect to=":device_auth_token" />
+        <IndexRedirect to={PATHS.FLEET_404} />
+        {/* Standalone toast route — kept outside the DeviceUserPage wrapper so
+        the Fleet Desktop notification window doesn't inherit the My device
+        header, nav, or chrome. */}
+        <Route
+          path=":device_auth_token/notifications/:notification_uuid"
+          component={DeviceNotificationPage}
+        />
         <Route path="sso-error" component={DeviceUserSSOErrorPage} />
         <Route component={LazyDeviceUserPage}>
           <Route path=":device_auth_token" component={LazyDeviceUserPage}>

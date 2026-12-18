@@ -78,15 +78,12 @@ $max-width: 2560px;
   &__list-item-actions {
     display: flex;
     justify-content: flex-end;
+    gap: $pad-medium;
   }
 
   &__list-item-button {
     width: 40px;
     height: 40px;
-  }
-
-  &__list-item-button:not(:last-child) {
-    margin-right: $pad-medium;
   }
 }
 
@@ -191,18 +188,6 @@ $max-width: 2560px;
   max-width: $max-width;
 }
 
-@mixin color-contrasted-sections {
-  .section {
-    display: flex;
-    flex-direction: column;
-    background-color: $core-fleet-white;
-    border-radius: 16px;
-    border: 1px solid $ui-fleet-black-10;
-    padding: $pad-xxlarge;
-    box-shadow: 0px 3px 0px rgba(226, 228, 234, 0.4);
-  }
-}
-
 @mixin tooltip-text {
   width: max-content;
   max-width: 280px;
@@ -292,7 +277,7 @@ $max-width: 2560px;
 @mixin tab-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: $pad-medium;
 }
 
@@ -386,7 +371,7 @@ $max-width: 2560px;
 
     &:not(.is-open) {
       .Select-control:hover .Select-arrow {
-        content: url("../assets/images/icon-chevron-blue-16x16@2x.png");
+        content: url("./assets/images/icon-chevron-blue-16x16@2x.png");
       }
     }
 
@@ -511,6 +496,36 @@ $max-width: 2560px;
   background-color: $core-fleet-white; // area below gradient — transitionable
 }
 
+// Bordered, scrollable list of checkbox rows with a status line for loading,
+// error, and no-match states. Used by the Software filters modal's Types picker
+// and the dashboard chart filter's host and CVE pickers.
+@mixin scrollable-checkbox-list($max-height) {
+  max-height: $max-height;
+  overflow-y: auto;
+  border: 1px solid $ui-fleet-black-10;
+  border-radius: $border-radius;
+}
+
+@mixin scrollable-checkbox-list-row {
+  padding: $pad-small $pad-medium;
+  border-bottom: 1px solid $ui-fleet-black-10;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  .fleet-checkbox {
+    margin: 0;
+  }
+}
+
+@mixin scrollable-checkbox-list-status {
+  padding: $pad-medium;
+  text-align: center;
+  font-size: $x-small;
+  color: $ui-fleet-black-50;
+}
+
 // Shared styling for a search input rendered inside a dropdown menu (icon on
 // the left, 36px tall, Fleet-black-10 border). Used by FleetsDropdown,
 // CategoryFilter, and ActivityTypeDropdown.
@@ -541,5 +556,18 @@ $max-width: 2560px;
     + .icon svg path {
       fill: $ui-fleet-black-75;
     }
+  }
+}
+
+// One block of a staggered page entrance: fades in and rises, later rows
+// after earlier ones and, within a row, left to right. `backwards` hides the
+// block during its delay without leaving a transform behind afterwards (a
+// leftover transform would trap position: fixed descendants such as modals).
+@mixin main-content-enter($row, $column: 0) {
+  $delay: $row * 100ms + $column * 40ms;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: main-content-enter 750ms cubic-bezier(0.2, 0.8, 0.2, 1) $delay
+      backwards;
   }
 }

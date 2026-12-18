@@ -2,10 +2,37 @@ package android
 
 import (
 	"database/sql"
+	"encoding/json"
+	"maps"
+	"strconv"
+	"strings"
 	"time"
 )
 
+// DefaultAndroidPolicyID is the global policy that enrollment tokens pointed at before fleets got their own
+// default policy. Zero-touch tokens created back then still point at it.
 const DefaultAndroidPolicyID = 1
+
+// fleetDefaultPolicyPrefix is letters only, since AMAPI doesn't document which characters policy IDs allow.
+const fleetDefaultPolicyPrefix = "fleet"
+
+// FleetDefaultPolicyID returns the ID of the policy a fleet's hosts enroll with. teamID 0 is Unassigned.
+func FleetDefaultPolicyID(teamID uint) string {
+	return fleetDefaultPolicyPrefix + strconv.FormatUint(uint64(teamID), 10)
+}
+
+// IsDefaultPolicyID reports whether policyID is an enrollment policy rather than a host's own policy.
+func IsDefaultPolicyID(policyID string) bool {
+	if policyID == strconv.Itoa(DefaultAndroidPolicyID) {
+		return true
+	}
+	digits, ok := strings.CutPrefix(policyID, fleetDefaultPolicyPrefix)
+	if !ok {
+		return false
+	}
+	teamID, err := strconv.ParseUint(digits, 10, 32)
+	return err == nil && FleetDefaultPolicyID(uint(teamID)) == policyID
+}
 
 type SignupDetails struct {
 	Url  string
@@ -41,6 +68,18 @@ type EnrollmentToken struct {
 	EnrollmentToken  string `json:"android_enrollment_token"`
 	EnrollmentURL    string `json:"android_enrollment_url"`
 	EnrollmentQRCode string `json:"android_enrollment_qr_code"`
+}
+
+type ZeroTouchToken struct {
+	ID         uint      `db:"id" json:"id"`
+	TeamID     *uint     `db:"team_id" json:"fleet_id"`
+	TokenName  string    `db:"token_name" json:"token_name"`
+	TokenValue string    `db:"token_value" json:"token_value"`
+	ExpiresAt  time.Time `db:"expires_at" json:"expires_at"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
+	// UsesFleetPolicy is false for tokens created against the global DefaultAndroidPolicyID.
+	UsesFleetPolicy bool `db:"uses_fleet_policy" json:"-"`
 }
 
 type Device struct {
@@ -81,7 +120,11 @@ type MDMAndroidPolicyRequest struct {
 	PolicyVersion        sql.Null[int64]  `db:"policy_version"`
 }
 
-const AppStatusAvailable = "AVAILABLE"
+const (
+	AppStatusAvailable      = "AVAILABLE"
+	AppStatusPreinstalled   = "PREINSTALLED"
+	AppStatusForceInstalled = "FORCE_INSTALLED"
+)
 
 // MDMAndroidCommand represents a single AMAPI command Fleet issued via EnterprisesDevicesService.IssueCommand (Lock,
 // Wipe, Clear passcode). One row is inserted at issue time and updated by the Pub/Sub COMMAND handler when the device
@@ -116,6 +159,46 @@ const (
 	MDMAndroidCommandTypeStartLostMode       MDMAndroidCommandType = "START_LOST_MODE"
 	MDMAndroidCommandTypeStopLostMode        MDMAndroidCommandType = "STOP_LOST_MODE"
 )
+
+// OperationWithoutCommandInputs returns a stored AMAPI Operation (JSON) whose Command metadata keeps only the fields that
+// identify the command and report its outcome. It returns nil if rawOperation isn't a JSON object.
+func OperationWithoutCommandInputs(rawOperation []byte) []byte {
+	if len(rawOperation) == 0 {
+		return rawOperation
+	}
+	var op map[string]json.RawMessage
+	if err := json.Unmarshal(rawOperation, &op); err != nil || op == nil {
+		return nil
+	}
+	if rawMetadata, ok := op["metadata"]; ok {
+		var metadata map[string]json.RawMessage
+		if err := json.Unmarshal(rawMetadata, &metadata); err != nil {
+			delete(op, "metadata")
+		} else {
+			maps.DeleteFunc(metadata, func(field string, _ json.RawMessage) bool { return !isCommandOutputField(field) })
+			b, err := json.Marshal(metadata)
+			if err != nil {
+				return nil
+			}
+			op["metadata"] = b
+		}
+	}
+	b, err := json.Marshal(op)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// isCommandOutputField reports whether an AMAPI Command field identifies the command or reports its outcome. AMAPI names
+// each command's result field after the command plus "Status" (clearAppsDataStatus), so other fields are treated as inputs.
+func isCommandOutputField(field string) bool {
+	switch field {
+	case "@type", "type", "createTime", "userName", "errorCode":
+		return true
+	}
+	return strings.HasSuffix(field, "Status")
+}
 
 // AndroidMDMRequiresPremiumCmdMessage is the error message displayed by fleetctl mdm
 // run-command when a Premium license is required for an Android command. Keep in sync

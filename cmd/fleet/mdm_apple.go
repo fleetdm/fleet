@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
@@ -110,6 +112,32 @@ func checkMDMAssetsExist(ctx context.Context, ds fleet.Datastore, names []fleet.
 	return true, nil
 }
 
+// checkSilentMigrationEnrollmentProfile logs an error when FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE is set but the
+// renewal cron can't place a per-host SCEP challenge in it, so the misconfiguration shows up before renewals are due.
+func checkSilentMigrationEnrollmentProfile(ctx context.Context, ds fleet.Datastore, logger *slog.Logger) {
+	encoded := os.Getenv("FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE")
+	if encoded == "" {
+		return
+	}
+	profile, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		logger.ErrorContext(ctx, "decoding FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE", "err", err)
+		return
+	}
+	var staticChallenge string
+	assets, err := ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetSCEPChallenge}, nil) // nolint:nilaway // serve exits before this when initRedis returns a nil ds
+	switch {
+	case err == nil:
+		staticChallenge = string(assets[fleet.MDMAssetSCEPChallenge].Value)
+	case !fleet.IsNotFound(err):
+		logger.ErrorContext(ctx, "loading SCEP challenge to check FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE", "err", err)
+		return
+	}
+	if _, err := apple_mdm.SilentMigrationRenewalProfile(profile, staticChallenge); err != nil {
+		logger.ErrorContext(ctx, "FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE can't be used for SCEP renewals", "err", err)
+	}
+}
+
 // reconcileAppleMDMAPNsAndSCEPAssets reconciles APNs and SCEP cert/key
 // assets between the server configuration and the datastore. If either
 // APNs or SCEP is configured, the function requires a server private key,
@@ -125,11 +153,6 @@ func reconcileAppleMDMAPNsAndSCEPAssets(
 	initFatal func(err error, msg string),
 ) {
 	if !cfg.MDM.IsAppleAPNsSet() && !cfg.MDM.IsAppleSCEPSet() {
-		return
-	}
-	if len(cfg.Server.PrivateKey) == 0 {
-		initFatal(errors.New("inserting MDM APNs and SCEP assets"),
-			"missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 		return
 	}
 
@@ -221,11 +244,6 @@ func reconcileAppleMDMABMAssets(
 	initFatal func(err error, msg string),
 ) {
 	if !cfg.MDM.IsAppleBMSet() {
-		return
-	}
-	if len(cfg.Server.PrivateKey) == 0 {
-		initFatal(errors.New("inserting MDM ABM assets"),
-			"missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 		return
 	}
 

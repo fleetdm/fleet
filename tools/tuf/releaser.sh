@@ -7,14 +7,14 @@
 set -e
 
 clean_up () {
+    local status=$?; set +e # Keep the release's status, and attempt every removal even if one fails.
     echo "Cleaning up directories..."
 
     # Make sure (best effort) to remove the keys after we are done.
     rm -rf "$KEYS_DIRECTORY"
     rm -rf "$ARTIFACTS_DOWNLOAD_DIRECTORY"
     rm -rf "$GO_TOOLS_DIRECTORY"
-    ARG=$?
-    exit $ARG
+    exit $status
 }
 
 setup () {
@@ -53,7 +53,7 @@ setup () {
     # Passphrases need to be exported for use by `fleetctl updates` commands.
     #
 
-    if [[ $ACTION == "release-to-edge" ]] || [[ $ACTION == "promote-edge-to-stable" ]] || [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
+    if [[ $ACTION == "release-to-edge" ]] || [[ $ACTION == "promote-edge-to-stable" ]] || [[ $ACTION == "release-swiftDialog-to-stable" ]] || [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
         FLEET_TARGETS_PASSPHRASE=$(op read "op://$TARGETS_PASSPHRASE_1PASSWORD_PATH")
         export FLEET_TARGETS_PASSPHRASE
         FLEET_SNAPSHOT_PASSPHRASE=$(op read "op://$SNAPSHOT_PASSPHRASE_1PASSWORD_PATH")
@@ -316,13 +316,53 @@ release_to_production () {
     echo "These temporary failures are expected because it takes some time for caches to be invalidated (these errors should go away after a few minutes minutes)."
 
     if [[ $COMPONENT == "fleetd" ]]; then
-        milestone_url=$(curl -s 'https://api.github.com/repos/fleetdm/fleet/milestones?per_page=100' | jq -r ".[]|select(.title | contains(\"$VERSION\")).html_url")
+        # Match the version as a whole token so e.g. 1.2.3 doesn't match a 1.2.30 milestone.
+        milestones=$(curl -s 'https://api.github.com/repos/fleetdm/fleet/milestones?per_page=100' | jq -c --arg v "$VERSION" '[.[]|select(.title | test("(^|[^0-9.])" + ($v | gsub("\\."; "\\.")) + "($|[^0-9.])"))]')
+        milestone_count=$(jq 'length' <<< "$milestones")
+        milestone_title=""
+        milestone_url=""
+        if [[ $milestone_count == "1" ]]; then
+            milestone_title=$(jq -r '.[0].title' <<< "$milestones")
+            milestone_url=$(jq -r '.[0].html_url' <<< "$milestones")
+        fi
         prompt "Sleep 5 minutes and trigger workflow to update orbit/TUF.md"
         # Sleeping 5 minutes to allow for Cloudflare caches to clear.
         sleep 300
         gh workflow run "Update documentation of current versions of TUF fleetd components"
-        prompt "When releasing to stable, make sure to close the issues and $milestone_url milestone following https://fleetdm.com/handbook/engineering#conclude-current-milestone."
+        conclude_fleetd_milestone
     fi
+}
+
+# Stories must go through confirm and celebrate instead of being closed with the rest of the milestone.
+conclude_fleetd_milestone () {
+    if [[ -z $milestone_title ]]; then
+        if [[ $milestone_count -gt 1 ]]; then
+            echo "Multiple milestones match fleetd $VERSION:"
+            jq -r '.[] | "  \(.title) \(.html_url)"' <<< "$milestones"
+        else
+            echo "No milestone found for fleetd $VERSION."
+        fi
+        prompt "When releasing to stable, conclude the milestone manually following https://fleetdm.com/handbook/engineering#conclude-current-milestone."
+        return
+    fi
+    printf "Is this a stable release? If so, this script will attempt to move %s stories to 'Confirm and celebrate' and close its bugs and sub-tasks now. [yes/no] " "$milestone_title"
+    confirmed=false
+    while read -r word; do
+        if [[ "$word" == "yes" ]]; then
+            confirmed=true
+            printf "\n"
+            break
+        elif [[ "$word" == "no" ]]; then
+            printf "\n"
+            return
+        fi
+    done
+    if [[ $confirmed != true ]]; then
+        return
+    fi
+    echo "Running 'gm milestone view $milestone_title --all-issues --workflow milestone-close' (press q to exit when it finishes)..."
+    (cd "$GIT_REPOSITORY_DIRECTORY/tools/github-manage" && go run ./cmd/gm milestone view "$milestone_title" --all-issues --workflow milestone-close)
+    prompt "Confirm all $milestone_title stories are in 'Confirm and celebrate' on https://github.com/orgs/fleetdm/projects/67, then close the $milestone_url milestone following https://fleetdm.com/handbook/engineering#conclude-current-milestone."
 }
 
 prompt () {
@@ -368,6 +408,8 @@ print_reminder () {
         :
     elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
         prompt "We don't have/use edge channel for swiftDialog, so (currently) we can only release to stable."
+    elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+        prompt "We don't have/use edge channel for windows-sign-in, so (currently) we can only release to stable."
     else
         echo "Unsupported action: $ACTION"
         exit 1
@@ -384,6 +426,60 @@ release_swiftDialog_to_stable () {
     pushd "$TUF_DIRECTORY"
     "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$SWIFT_DIALOG_PATH" --platform macos --name swiftDialog --version "$VERSION" -t stable
     popd
+}
+
+release_windows_sign_in_to_stable () {
+    echo "Releasing windows-sign-in to stable..."
+    local tag="windows-sign-in-v$VERSION" commit dir amd64_path arm64_path
+    if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
+        prompt "A tag will be pushed to trigger a Github Action to build and sign windows-sign-in."
+        pushd "$GIT_REPOSITORY_DIRECTORY"
+        git tag "$tag"
+        git push origin "$tag"
+        popd
+    fi
+    if ! commit=$(git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify "$tag^{commit}"); then
+        echo "Tag $tag isn't in $GIT_REPOSITORY_DIRECTORY, fetch it first."
+        exit 1
+    fi
+    dir="$ARTIFACTS_DOWNLOAD_DIRECTORY/windows-sign-in"
+    mkdir -p "$dir"
+    "$GO_TOOLS_DIRECTORY/download-artifacts" windows-sign-in \
+        --git-tag "$tag" \
+        --git-commit "$commit" \
+        --output-directory "$dir" \
+        --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
+        --retry
+    amd64_path="$dir/windows/windows-sign-in.tar.gz"
+    arm64_path="$dir/windows-arm64/windows-sign-in.tar.gz"
+    check_windows_sign_in_arch "$amd64_path" 6486 amd64
+    check_windows_sign_in_arch "$arm64_path" 64aa arm64
+    pushd "$TUF_DIRECTORY"
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$amd64_path" --platform windows --name windows-sign-in --version "$VERSION" -t stable
+    "$GIT_REPOSITORY_DIRECTORY/build/fleetctl" updates add --target "$arm64_path" --platform windows-arm64 --name windows-sign-in --version "$VERSION" -t stable
+    popd
+}
+
+# Both archives pass the other checks when swapped, so read each binary's PE machine type.
+check_windows_sign_in_arch () {
+    local archive=$1 want=$2 arch=$3 dir file offset bytes
+    dir=$(mktemp -d)
+    if ! tar -xzf "$archive" -C "$dir" windows-sign-in/fleet_credential_provider.dll windows-sign-in/fleet-sign-in-view.exe; then
+        rm -rf "$dir"
+        echo "'$archive' must hold windows-sign-in/fleet_credential_provider.dll and windows-sign-in/fleet-sign-in-view.exe."
+        exit 1
+    fi
+    for file in fleet_credential_provider.dll fleet-sign-in-view.exe; do
+        # PE offset (little-endian) at 0x3C, then "PE\0\0" and the machine type: 64 86 for amd64, 64 aa for arm64.
+        read -r -a bytes <<< "$(od -An -tu1 -j60 -N4 "$dir/windows-sign-in/$file")"
+        offset=$(( ${bytes[0]:-0} + ${bytes[1]:-0} * 256 + ${bytes[2]:-0} * 65536 + ${bytes[3]:-0} * 16777216 ))
+        if [[ $(od -An -tx1 -j"$offset" -N6 "$dir/windows-sign-in/$file" | tr -d ' \n') != "50450000$want" ]]; then
+            rm -rf "$dir"
+            echo "$file in '$archive' isn't a Windows $arch binary."
+            exit 1
+        fi
+    done
+    rm -rf "$dir"
 }
 
 print_reminder
@@ -419,6 +515,20 @@ elif [[ $ACTION == "release-swiftDialog-to-stable" ]]; then
     pull_from_staging
     release_swiftDialog_to_stable
     push_to_staging
+elif [[ $ACTION == "release-windows-sign-in-to-stable" ]]; then
+    for var in VERSION GITHUB_USERNAME GITHUB_TOKEN_1PASSWORD_PATH; do
+        if [[ -z ${!var} ]]; then
+            echo "Missing $var"
+            exit 1
+        fi
+    done
+
+    trap clean_up EXIT
+    setup
+    fleetctl_version_check
+    pull_from_staging
+    release_windows_sign_in_to_stable
+    push_to_staging
 elif [[ $ACTION == "update-timestamp" ]]; then
     trap clean_up EXIT
     setup
@@ -431,20 +541,6 @@ elif [[ $ACTION == "release-to-production" ]]; then
 elif [[ $ACTION == "create-fleetd-release-pr" ]]; then
     create_fleetd_release_pr
 elif [[ $ACTION == "update-osquery-schema" ]]; then
-    pushd website
-    # Strip leading 'v' from `node --version` and get major
-    NODE_VERSION=$(node --version | sed 's/^v//')
-    NODE_MAJOR=${NODE_VERSION%%.*}
-    EXPECTED_NODE_RANGE=$(jq -r '.engines.node' package.json)
-    # Extract the first numeric sequence (major) from the range, e.g., 24 from "^24.10.0"
-    EXPECTED_MAJOR=$(echo "$EXPECTED_NODE_RANGE" | sed -E 's/^[^0-9]*([0-9]+).*/\1/')
-    if [[ "$NODE_MAJOR" != "$EXPECTED_MAJOR" ]]; then
-      echo "Your Node.js $NODE_VERSION does not satisfy engines.node ($EXPECTED_NODE_RANGE)."
-      echo "Please use Node $EXPECTED_MAJOR.x (e.g., 24.10.0)."
-      exit 1
-    fi
-    popd
-
     update_osquery_schema_and_flags "$VERSION"
 else
     echo "Unsupported action: $ACTION"

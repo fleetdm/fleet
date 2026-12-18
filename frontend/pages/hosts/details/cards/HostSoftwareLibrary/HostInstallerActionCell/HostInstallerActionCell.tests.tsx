@@ -205,6 +205,55 @@ describe("getButtonActionState helper function", () => {
     expect(result.installTooltip).toBeUndefined();
     expect(result.uninstallTooltip).toBeUndefined();
   });
+
+  // Microsoft Store apps install via fleetd scripts, not MDM. Script gating
+  // applies and the MDM gate does not.
+  const msStoreAppStoreApp = createMockHostAppStoreApp({ platform: "windows" });
+
+  it("gates a Microsoft Store app on host scripts, not MDM", () => {
+    const scriptsOff = getActionButtonState({
+      hostScriptsEnabled: false,
+      status: null,
+      appStoreApp: msStoreAppStoreApp,
+      softwareId: 1,
+      softwarePackage: null,
+      hostMDMEnrolled: false,
+      installedVersionsDetected: false,
+    });
+    expect(scriptsOff.installDisabled).toBe(true);
+    expect(scriptsOff.installTooltip).toBe("To install, turn on host scripts.");
+
+    const scriptsOnMdmOff = getActionButtonState({
+      hostScriptsEnabled: true,
+      status: null,
+      appStoreApp: msStoreAppStoreApp,
+      softwareId: 1,
+      softwarePackage: null,
+      hostMDMEnrolled: false,
+      installedVersionsDetected: false,
+    });
+    expect(scriptsOnMdmOff.installDisabled).toBe(false);
+    expect(scriptsOnMdmOff.uninstallDisabled).toBe(false);
+    expect(scriptsOnMdmOff.installTooltip).toBeUndefined();
+  });
+
+  it.each(["ios", "ipados", "tvos"] as const)(
+    "doesn't need host scripts to install an in-house app on %s",
+    (platform) => {
+      const result = getActionButtonState({
+        hostScriptsEnabled: false,
+        softwareId: 1,
+        status: null,
+        softwarePackage: createMockHostSoftwarePackage({ platform }),
+        appStoreApp: null,
+        hostMDMEnrolled: true,
+        installedVersionsDetected: false,
+      });
+      expect(result.installDisabled).toBe(false);
+      expect(result.installTooltip).toBeUndefined();
+      expect(result.uninstallDisabled).toBe(true);
+    }
+  );
 });
 
 describe("HostInstallerActionCell component", () => {
@@ -226,7 +275,7 @@ describe("HostInstallerActionCell component", () => {
     // Install button
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Reinstall");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).not.toBeDisabled();
 
     // Uninstall button
@@ -259,7 +308,7 @@ describe("HostInstallerActionCell component", () => {
       <HostInstallerActionCell
         software={{
           ...defaultSoftware,
-          software_package: null,
+          package: null,
           app_store_app: mockAppStoreApp,
           ui_status: "installed",
         }}
@@ -283,7 +332,7 @@ describe("HostInstallerActionCell component", () => {
         software={{
           ...defaultSoftware,
           ui_status: "installed",
-          software_package: null,
+          package: null,
         }}
         onClickInstallAction={noop}
         onClickUninstallAction={noop}
@@ -346,7 +395,7 @@ describe("HostInstallerActionCell component", () => {
     expect(
       screen.getByTestId(`${baseClass}__install-button--test`)
     ).toHaveTextContent("Reinstall");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
 
     expect(
       screen.getByTestId(`${baseClass}__uninstall-button--test`)
@@ -394,7 +443,7 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn).toHaveTextContent("Retry");
 
     const uninstallBtn = screen.getByTestId(
@@ -411,7 +460,7 @@ describe("HostInstallerActionCell component", () => {
           ...defaultSoftware,
           status: "failed_install",
           ui_status: "failed_install",
-          software_package: null,
+          package: null,
         }}
         onClickInstallAction={noop}
         onClickUninstallAction={noop}
@@ -421,7 +470,7 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn).toHaveTextContent("Retry");
     // Uninstall does not exist
     expect(
@@ -446,7 +495,7 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn).toHaveTextContent("Retry");
     const uninstallBtn = screen.getByTestId(
       `${baseClass}__uninstall-button--test`
@@ -471,8 +520,8 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     // Both reinstall and retry uninstall have the same icon
-    const refreshIcons = screen.getAllByTestId("refresh-icon");
-    expect(refreshIcons).toHaveLength(2);
+    const retryIcons = screen.getAllByTestId("retry-icon");
+    expect(retryIcons).toHaveLength(2);
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Reinstall");
@@ -489,7 +538,7 @@ describe("HostInstallerActionCell component", () => {
           ...defaultSoftware,
           status: "failed_uninstall",
           ui_status: "failed_uninstall",
-          software_package: null,
+          package: null,
         }}
         onClickInstallAction={noop}
         onClickUninstallAction={noop}
@@ -499,7 +548,7 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn).toHaveTextContent("Reinstall");
 
     expect(
@@ -522,9 +571,8 @@ describe("HostInstallerActionCell component", () => {
         hostMDMEnrolled
       />
     );
-    // Both reinstall and retry uninstall have the same icon
-    const refreshIcons = screen.getAllByTestId("refresh-icon");
-    expect(refreshIcons).toHaveLength(2);
+    expect(screen.getByTestId("update-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Update");
@@ -550,7 +598,7 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("update-icon")).toBeInTheDocument();
     expect(installBtn).toHaveTextContent("Update");
     expect(installBtn.closest("button")).toBeDisabled();
 
@@ -578,7 +626,7 @@ describe("HostInstallerActionCell component", () => {
       />
     );
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("update-icon")).toBeInTheDocument();
     expect(installBtn).toHaveTextContent("Update");
     expect(installBtn.closest("button")).toBeDisabled();
 
@@ -608,7 +656,7 @@ describe("HostInstallerActionCell component", () => {
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Update");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("update-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).not.toBeDisabled();
 
     const uninstallBtn = screen.getByTestId(
@@ -638,7 +686,7 @@ describe("HostInstallerActionCell component", () => {
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Update");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("update-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).not.toBeDisabled();
   });
 
@@ -660,7 +708,7 @@ describe("HostInstallerActionCell component", () => {
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Reinstall");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).toBeDisabled();
 
     const uninstallBtn = screen.getByTestId(
@@ -689,7 +737,7 @@ describe("HostInstallerActionCell component", () => {
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Reinstall");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).toBeDisabled();
 
     const uninstallBtn = screen.getByTestId(
@@ -707,7 +755,7 @@ describe("HostInstallerActionCell component", () => {
           source: "tgz_packages",
           ui_status: "installed",
           status: "installed",
-          software_package: mockSoftwarePackage,
+          package: mockSoftwarePackage,
           installed_versions: [], // no versions ever show for tgz packages
           app_store_app: null,
         }}
@@ -721,7 +769,7 @@ describe("HostInstallerActionCell component", () => {
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Reinstall");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).toBeEnabled();
 
     const uninstallBtn = screen.getByTestId(
@@ -739,7 +787,7 @@ describe("HostInstallerActionCell component", () => {
           source: "tgz_packages",
           ui_status: "pending_uninstall",
           status: "pending_uninstall",
-          software_package: mockSoftwarePackage,
+          package: mockSoftwarePackage,
           installed_versions: [], // no versions ever show for tgz packages
           app_store_app: null,
         }}
@@ -753,7 +801,7 @@ describe("HostInstallerActionCell component", () => {
 
     const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
     expect(installBtn).toHaveTextContent("Reinstall");
-    expect(screen.getByTestId("refresh-icon")).toBeInTheDocument();
+    expect(screen.getByTestId("retry-icon")).toBeInTheDocument();
     expect(installBtn.closest("button")).toBeDisabled();
 
     const uninstallBtn = screen.getByTestId(
@@ -771,7 +819,7 @@ describe("HostInstallerActionCell component", () => {
           source: "tgz_packages",
           ui_status: "failed_uninstall",
           status: "failed_uninstall",
-          software_package: mockSoftwarePackage,
+          package: mockSoftwarePackage,
           installed_versions: [], // no versions ever show for tgz packages
           app_store_app: null,
         }}
@@ -794,8 +842,8 @@ describe("HostInstallerActionCell component", () => {
     expect(uninstallBtn.closest("button")).toBeEnabled();
 
     // Both reinstall and retry uninstall have the same icon
-    const refreshIcons = screen.getAllByTestId("refresh-icon");
-    expect(refreshIcons).toHaveLength(2);
+    const retryIcons = screen.getAllByTestId("retry-icon");
+    expect(retryIcons).toHaveLength(2);
   });
 
   it.each([["installed" as const], ["recently_installed" as const]])(
@@ -807,7 +855,7 @@ describe("HostInstallerActionCell component", () => {
             ...defaultSoftware,
             status: "installed",
             ui_status: uiStatus,
-            software_package: mockSoftwarePackage,
+            package: mockSoftwarePackage,
             installed_versions: [],
             app_store_app: null,
           }}
@@ -837,7 +885,7 @@ describe("HostInstallerActionCell component", () => {
           source: "tgz_packages",
           ui_status: "installed",
           status: "installed",
-          software_package: createMockHostSoftwarePackage({
+          package: createMockHostSoftwarePackage({
             has_uninstall_script: false,
           }),
           installed_versions: [],
@@ -870,7 +918,7 @@ describe("HostInstallerActionCell component", () => {
             source,
             status: "installed",
             ui_status: "ran_script",
-            software_package: mockSoftwarePackage,
+            package: mockSoftwarePackage,
             installed_versions: [],
             app_store_app: null,
           }}
@@ -898,7 +946,7 @@ describe("HostInstallerActionCell component", () => {
           source: "ps1_packages",
           status: "installed",
           ui_status: "ran_script",
-          software_package: createMockHostSoftwarePackage({
+          package: createMockHostSoftwarePackage({
             has_uninstall_script: false,
           }),
           installed_versions: [],
@@ -925,7 +973,7 @@ describe("HostInstallerActionCell component", () => {
           source: "sh_packages",
           status: null,
           ui_status: "never_ran_script",
-          software_package: mockSoftwarePackage,
+          package: mockSoftwarePackage,
           installed_versions: [],
           app_store_app: null,
         }}
@@ -1027,7 +1075,7 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
       <HostInstallerActionCell
         software={{
           ...createMockHostSoftware({
-            software_package: null,
+            package: null,
             app_store_app: createMockAppStoreApp({
               version: "",
             }) as IHostAppStoreApp,
@@ -1144,7 +1192,7 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
       <HostInstallerActionCell
         software={{
           ...createMockHostSoftware({
-            software_package: null,
+            package: null,
             app_store_app: createMockHostAppStoreApp(),
           }),
           ui_status: "installed",
@@ -1163,6 +1211,35 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
     expect(screen.queryByText("How to open")).toBeInTheDocument();
   });
 
+  it("renders Reinstall and Uninstall for an installed Microsoft Store app", () => {
+    render(
+      <HostInstallerActionCell
+        software={{
+          ...createMockHostSoftware({
+            package: null,
+            app_store_app: createMockHostAppStoreApp({ platform: "windows" }),
+            source: "programs",
+          }),
+          status: "installed",
+          ui_status: "installed",
+        }}
+        onClickInstallAction={noop}
+        onClickUninstallAction={noop}
+        baseClass={baseClass}
+        hostScriptsEnabled
+      />
+    );
+
+    const installBtn = screen.getByTestId(`${baseClass}__install-button--test`);
+    expect(installBtn).toHaveTextContent("Reinstall");
+    const uninstallBtn = screen.getByTestId(
+      `${baseClass}__uninstall-button--test`
+    );
+    expect(uninstallBtn).toHaveTextContent("Uninstall");
+    expect(installBtn.closest("button")).not.toBeDisabled();
+    expect(uninstallBtn.closest("button")).not.toBeDisabled();
+  });
+
   it.each([["installed" as const], ["recently_installed" as const]])(
     "renders standalone Uninstall button on My Device when ui_status is %s but installed_versions is empty (title-id mismatch, fleet#42026)",
     (uiStatus) => {
@@ -1172,7 +1249,7 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
         <HostInstallerActionCell
           software={{
             ...createMockHostSoftware({
-              software_package: mockSoftwarePackage,
+              package: mockSoftwarePackage,
               installed_versions: [],
             }),
             status: "installed",
@@ -1202,7 +1279,7 @@ describe("HostInstallerActionCell dropdown on My Device page", () => {
       <HostInstallerActionCell
         software={{
           ...createMockHostSoftware({
-            software_package: mockSoftwarePackage,
+            package: mockSoftwarePackage,
             installed_versions: [],
           }),
           status: "installed",

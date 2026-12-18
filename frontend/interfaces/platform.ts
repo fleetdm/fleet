@@ -3,6 +3,7 @@ export const APPLE_PLATFORM_DISPLAY_NAMES = {
   darwin: "macOS",
   ios: "iOS",
   ipados: "iPadOS",
+  tvos: "tvOS",
 } as const;
 
 export type ApplePlatform = keyof typeof APPLE_PLATFORM_DISPLAY_NAMES;
@@ -25,7 +26,12 @@ export const QUERYABLE_PLATFORMS = [
   "chrome",
 ] as const;
 
-export const NON_QUERYABLE_PLATFORMS = ["ios", "ipados", "android"] as const;
+export const NON_QUERYABLE_PLATFORMS = [
+  "ios",
+  "ipados",
+  "tvos",
+  "android",
+] as const;
 
 export type Platform = keyof typeof PLATFORM_DISPLAY_NAMES;
 export type DisplayPlatform = typeof PLATFORM_DISPLAY_NAMES[keyof typeof PLATFORM_DISPLAY_NAMES];
@@ -98,6 +104,7 @@ export const HOST_LINUX_PLATFORMS = [
   "ubuntu", // covers Kubuntu
   "zorin", // Zorin OS (Ubuntu-based)
   "debian",
+  "parrot", // Parrot OS (Debian-based)
   "rhel", // covers Fedora
   "centos",
   "sles",
@@ -122,9 +129,15 @@ export const HOST_LINUX_PLATFORMS = [
   "cachyos", // CachyOS (Arch-based)
   "omarchy", // Omarchy (Arch-based)
   "amd-ryzen-ai-developer-platform", // AMD Ryzen AI Developer Platform (Debian-based)
+  "chainguard", // Chainguard OS (bootc, apk packages)
 ] as const;
 
-export const HOST_APPLE_PLATFORMS = ["darwin", "ios", "ipados"] as const;
+export const HOST_APPLE_PLATFORMS = [
+  "darwin",
+  "ios",
+  "ipados",
+  "tvos",
+] as const;
 
 export type HostPlatform =
   | typeof HOST_LINUX_PLATFORMS[number]
@@ -152,14 +165,37 @@ export const isAppleDevice = (platform = "") => {
   );
 };
 
-export const isWindows = (platform: string | HostPlatform) =>
-  platform === "windows";
+// Accept both the single-value host platform (`"windows"`, `"darwin"`,
+// `"macos"`) and the comma-joined `CommaSeparatedPlatformString` from
+// policies (`"darwin,linux"`) so the same predicate works at the wire
+// boundary for patch policies without a second helper. `undefined` is
+// allowed so callers with `string | undefined` don't need to `?? ""`.
+export const isWindows = (platform: string | HostPlatform | undefined) =>
+  !!platform && platform.split(",").includes("windows");
 
-export const isMacOS = (platform: string | HostPlatform) =>
-  ["darwin", "macos"].includes(platform);
+export const isMacOS = (platform: string | HostPlatform | undefined) => {
+  if (!platform) return false;
+  const parts = platform.split(",");
+  return parts.includes("darwin") || parts.includes("macos");
+};
 
 export const isIPadOrIPhone = (platform: string | HostPlatform) =>
   ["ios", "ipados"].includes(platform);
+
+export const isAppleTV = (platform: string | HostPlatform) =>
+  platform === "tvos";
+
+/**
+ * isAppleMdmOnlyPlatform checks for the Apple platforms Fleet manages purely
+ * over MDM, with no osquery: iOS, iPadOS and tvOS.
+ *
+ * Prefer this over isIPadOrIPhone for anything Apple TV shares with
+ * iPhone/iPad — no queries, scripts, policies or vulnerabilities, and MDM
+ * refetch semantics. Keep isIPadOrIPhone for what Apple TV lacks: battery,
+ * location, lost mode and cellular.
+ */
+export const isAppleMdmOnlyPlatform = (platform: string | HostPlatform) =>
+  isIPadOrIPhone(platform) || isAppleTV(platform);
 
 export const isAndroid = (
   platform: string | HostPlatform
@@ -172,8 +208,20 @@ export const isChrome = (platform: string | HostPlatform) =>
 export const isMobilePlatform = (platform: string | HostPlatform) =>
   isIPadOrIPhone(platform) || isAndroid(platform);
 
+/**
+ * isNonQueryablePlatform checks for platforms Fleet manages without osquery, so
+ * they report none of the osquery-sourced vitals (CPU, memory, disk, uptime)
+ * and can't run queries, scripts or policies.
+ */
+export const isNonQueryablePlatform = (platform: string | HostPlatform) =>
+  NON_QUERYABLE_PLATFORMS.includes(
+    platform as typeof NON_QUERYABLE_PLATFORMS[number]
+  );
+
 // --- OS Settings and Disk Encryption support by Platform ---
 
+/** Linux platforms whose disk encryption status Fleet displays (host vitals, OS settings card).
+ * Display only: escrow eligibility is LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS below. */
 export const DISK_ENCRYPTION_SUPPORTED_LINUX_PLATFORMS = [
   "ubuntu", // covers Kubuntu
   "zorin", // Zorin OS (Ubuntu-based)
@@ -186,13 +234,24 @@ export const DISK_ENCRYPTION_SUPPORTED_LINUX_PLATFORMS = [
   "omarchy", // Omarchy (Arch-based)
 ] as const;
 
+/** Linux distributions Fleet escrows LUKS keys for. Must match LUKSSupportedPlatforms on the
+ * server. Fedora reports rhel and is matched on OS version instead. */
+export const LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS = [
+  "ubuntu", // covers Kubuntu
+  "zorin",
+  "omarchy", // Omarchy 4+; earlier versions report "arch"
+] as const;
+
 export const isDiskEncryptionSupportedLinuxPlatform = (
   platform: HostPlatform,
   os_version: string
 ) => {
-  const isFedora =
-    platform === "rhel" && os_version.toLowerCase().includes("fedora");
-  return isFedora || platform === "ubuntu" || platform === "zorin";
+  if (platform === "rhel") {
+    return os_version.toLowerCase().includes("fedora");
+  }
+  return LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS.includes(
+    platform as typeof LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS[number]
+  );
 };
 
 const DISK_ENCRYPTION_SUPPORTED_PLATFORMS = [
@@ -224,6 +283,7 @@ const OS_SETTINGS_DISPLAY_PLATFORMS = [
   ...DISK_ENCRYPTION_SUPPORTED_PLATFORMS,
   "ios",
   "ipados",
+  "tvos",
   "android",
 ];
 
@@ -245,6 +305,7 @@ export const SETUP_EXPERIENCE_PLATFORMS = [
   "linux",
   "ios",
   "ipados",
+  "tvos",
   "android",
 ] as const;
 
@@ -285,6 +346,7 @@ export const VULN_SUPPORTED_PLATFORMS: Platform[] = [
 export const VULN_UNSUPPORTED_PLATFORMS: Platform[] = [
   "ipados",
   "ios",
+  "tvos",
   "chrome",
 ];
 

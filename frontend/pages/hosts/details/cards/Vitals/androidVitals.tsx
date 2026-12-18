@@ -66,6 +66,13 @@ const displayBoolean = (value?: boolean | null) => {
   return value ? "True" : "False";
 };
 
+const displayEnabledDisabled = (value?: boolean | null) => {
+  if (value === undefined || value === null) {
+    return DEFAULT_EMPTY_CELL_VALUE;
+  }
+  return value ? "Enabled" : "Disabled";
+};
+
 const displayText = (value?: string | null) =>
   value ? <TooltipTruncatedText value={value} /> : DEFAULT_EMPTY_CELL_VALUE;
 
@@ -149,14 +156,16 @@ const titleWithLearnMore = (
 );
 
 /** Renders a per-SIM value. A dual-SIM device reports one telephonyInfo per
- * card, so the first is shown with a tooltip listing all of them.
+ * card, so the first is shown with a tooltip listing all of them. With
+ * `countMore`, the first is followed by "+ N more".
  *
  * Distinct values only: both SIMs of a dual-SIM device are usually on the same
  * carrier, and a tooltip reading "Verizon / Verizon" tells the user nothing.
  * Deduplicating also keeps the value usable as a React key. */
 const displayTelephonyValue = (
   telephonyInfos: IHostMdmAndroidTelephonyInfo[] | undefined,
-  getValue: (info: IHostMdmAndroidTelephonyInfo) => string | undefined
+  getValue: (info: IHostMdmAndroidTelephonyInfo) => string | undefined,
+  { countMore = false }: { countMore?: boolean } = {}
 ) => {
   // normalizeEmptyValues rewrites an empty array to the empty-cell string
   // before the card ever sees it, so this can't assume an array.
@@ -175,7 +184,7 @@ const displayTelephonyValue = (
 
   return (
     <TooltipTruncatedText
-      value={values[0]}
+      value={countMore ? `${values[0]} + ${values.length - 1} more` : values[0]}
       alwaysShowTooltip
       tooltip={
         // Left-align to override the tooltip's default centered text.
@@ -197,8 +206,8 @@ interface IAndroidVital {
   value: React.ReactNode;
 }
 
-/** Builds the Android-only host vitals. Every row renders for an Android host
- * whether or not the device reported it — AMAPI populates each section only
+/** Builds the Android-only host vitals. Every AMAPI row renders for an Android
+ * host whether or not the device reported it — AMAPI populates each section only
  * when the applied policy enables the matching status reporting setting, so an
  * unreported vital shows as empty rather than vanishing. */
 const buildAndroidHostVitals = (
@@ -219,6 +228,8 @@ const buildAndroidHostVitals = (
     imei,
     meid,
     telephony_infos: telephonyInfos,
+    is_roaming: isRoaming,
+    carrier: agentCarrier,
   } = vitalsData;
 
   const rows: IAndroidVital[] = [
@@ -237,9 +248,9 @@ const buildAndroidHostVitals = (
       value: displayEnum(encryptionType, ENCRYPTION_STATUS_LABELS),
     },
     {
-      sortKey: "Play Protect enabled",
-      title: "Play Protect enabled",
-      value: displayBoolean(playProtectEnabled),
+      sortKey: "Play Protect",
+      title: "Play Protect",
+      value: displayEnabledDisabled(playProtectEnabled),
     },
     {
       sortKey: "Kernel version",
@@ -280,9 +291,9 @@ const buildAndroidHostVitals = (
       value: displayEnum(systemUpdateStatus, SYSTEM_UPDATE_STATUS_LABELS),
     },
     {
-      sortKey: "USB debugging enabled",
-      title: "USB debugging enabled",
-      value: displayBoolean(adbEnabled),
+      sortKey: "USB debugging",
+      title: "USB debugging",
+      value: displayEnabledDisabled(adbEnabled),
     },
   ];
 
@@ -302,16 +313,41 @@ const buildAndroidHostVitals = (
     mdm?.is_personal_enrollment === false &&
     !wasBYODEnrolled(mdm.enrollment_status, mdm.is_personal_enrollment);
 
+  // The Fleet Android agent reports these on any host, so they show once it
+  // has, whatever the ownership. Until then the fields are absent.
+  if (typeof isRoaming === "boolean") {
+    rows.push({
+      sortKey: "Roaming",
+      title: "Roaming",
+      value: displayEnabledDisabled(isRoaming),
+    });
+  }
+
+  // AMAPI lists every SIM, but only for company-owned hosts, so it wins when
+  // it has a carrier. The agent reports the default SIM, and an empty value
+  // (normalized to the empty-cell string) means no SIM.
+  const hasAgentCarrier = agentCarrier !== undefined && agentCarrier !== null;
+  if (isCompanyOwned || hasAgentCarrier) {
+    const amapiCarriers = isCompanyOwned
+      ? displayTelephonyValue(telephonyInfos, (info) => info.carrier_name, {
+          countMore: true,
+        })
+      : DEFAULT_EMPTY_CELL_VALUE;
+    const useAgentCarrier =
+      amapiCarriers === DEFAULT_EMPTY_CELL_VALUE && hasAgentCarrier;
+    rows.push({
+      sortKey: "Carriers",
+      title: "Carriers",
+      value: useAgentCarrier
+        ? displayText(
+            agentCarrier === DEFAULT_EMPTY_CELL_VALUE ? "" : agentCarrier
+          )
+        : amapiCarriers,
+    });
+  }
+
   if (isCompanyOwned) {
     rows.push(
-      {
-        sortKey: "Carrier",
-        title: "Carrier",
-        value: displayTelephonyValue(
-          telephonyInfos,
-          (info) => info.carrier_name
-        ),
-      },
       {
         sortKey: "IMEI",
         title: "IMEI",

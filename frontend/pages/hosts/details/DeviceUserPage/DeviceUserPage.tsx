@@ -1,6 +1,6 @@
 import { AxiosError } from "axios";
 import classNames from "classnames";
-import { pick } from "lodash";
+import { omit, pick } from "lodash";
 import React, { useState, useCallback, useEffect, useMemo } from "react";
 import { useQuery } from "react-query";
 import { InjectedRouter, Params } from "react-router/lib/Router";
@@ -31,7 +31,7 @@ import {
   isWindows,
 } from "interfaces/platform";
 import { IHostPolicy } from "interfaces/policy";
-import { ISetupStep } from "interfaces/setup";
+import { IDeviceSetupStatus } from "interfaces/setup";
 import { IHostSoftware } from "interfaces/software";
 import UnsupportedScreenSize from "layouts/UnsupportedScreenSize";
 import shouldShowUnsupportedScreen from "layouts/UnsupportedScreenSize/helpers";
@@ -48,8 +48,9 @@ import {
   HOST_VITALS_DATA,
   HOST_SUMMARY_DATA,
 } from "utilities/constants";
-import { normalizeEmptyValues } from "utilities/helpers";
+import { getHostOSDisplayName, normalizeEmptyValues } from "utilities/helpers";
 import { isDarkMode } from "utilities/theme";
+import { getPathWithQueryParams } from "utilities/url";
 
 import CertificatesCard from "../cards/Certificates";
 import ControlsCard from "../cards/Controls";
@@ -74,6 +75,7 @@ import CertificateDetailsModal from "../modals/CertificateDetailsModal";
 import InventoryVersionsModal from "../modals/InventoryVersionsModal";
 
 import AutoEnrollMdmModal from "./AutoEnrollMdmModal";
+import BitLockerPinInstructionsModal from "./BitLockerPinInstructionsModal";
 import BitLockerPinModal from "./BitLockerPinModal";
 import BypassModal from "./BypassModal";
 import DeviceUserBanners from "./components/DeviceUserBanners";
@@ -88,9 +90,12 @@ import {
   isIPad,
   isRecentlyEnrolled,
   isMismatchedSSOUserError,
+  shouldPollSetupStatus,
+  toEndUserIssues,
 } from "./helpers";
 import InfoModal from "./InfoModal";
 import useDeviceSSO from "./useDeviceSSO";
+import useGoogleConditionalAccessSignIn from "./useGoogleConditionalAccessSignIn";
 
 const baseClass = "device-user";
 
@@ -122,6 +127,15 @@ const FREE_TAB_PATHS = [
 const DEFAULT_CERTIFICATES_PAGE_SIZE = 10;
 const DEFAULT_CERTIFICATES_PAGE = 0;
 
+const BITLOCKER_PIN_POLL_INTERVAL = 5000;
+
+/** Whether a submitted BitLocker PIN is still in the agent's hands, so its outcome is still coming. */
+const hasPINRequestInFlight = (data?: IDUPDetails) => {
+  const status =
+    data?.host.mdm.os_settings?.disk_encryption.pin_request?.status;
+  return status === "pending" || status === "delivered";
+};
+
 interface IDeviceUserPageProps {
   location: {
     pathname: string;
@@ -135,7 +149,11 @@ interface IDeviceUserPageProps {
       order_key?: string;
       order_direction?: "asc" | "desc";
       setup_only?: string;
+      /** Set by fleetd when the page shows on the Windows sign-in screen, where links do nothing. */
+      sign_in_screen?: string;
       sso_error?: string;
+      create_pin?: string;
+      mobile?: string;
     };
     search?: string;
   };
@@ -151,9 +169,15 @@ const DeviceUserPage = ({
   const deviceAuthToken = device_auth_token;
   const isMobileView = useIsMobileWidth();
   const isMobileDevice = isIPhone(navigator) || isIPad(navigator);
+  // ?mobile=1 dev override: latch at mount so SelfService navigations
+  // (which drop the param from the URL) don't flip us back to desktop.
+  const [mobileOverride] = useState(() => location.query.mobile === "1");
+  const isMobile = isMobileDevice || mobileOverride;
 
   const [showBypassModal, setShowBypassModal] = useState(false);
   const [showBitLockerPINModal, setShowBitLockerPINModal] = useState(false);
+  /** Whether the Create PIN modal is still owed an answer about a PIN it handed to Fleet. */
+  const [isAwaitingPINOutcome, setIsAwaitingPINOutcome] = useState(false);
   const [showInfoModal, setShowInfoModal] = useState(false);
   const [showEnrollMdmModal, setShowEnrollMdmModal] = useState(false);
   const [enrollUrlError, setEnrollUrlError] = useState<string | null>(null);
@@ -161,6 +185,7 @@ const DeviceUserPage = ({
     null
   );
   const [showPolicyDetailsModal, setShowPolicyDetailsModal] = useState(false);
+  const [showHiddenPolicies, setShowHiddenPolicies] = useState(false);
   const [showBootstrapPackageModal, setShowBootstrapPackageModal] = useState(
     false
   );
@@ -191,7 +216,12 @@ const DeviceUserPage = ({
   const [queuedSelfServiceRefetch, setQueuedSelfServiceRefetch] = useState(
     false
   );
-  const [refetchStartTime, setRefetchStartTime] = useState<number | null>(null);
+  const [refetchStart, setRefetchStart] = useState<{
+    at: number;
+    byUser: boolean;
+  } | null>(null);
+  const refetchStartTime = refetchStart?.at ?? null;
+  const isUserRequestedRefetch = !!refetchStart?.byUser;
   const [showRefetchSpinner, setShowRefetchSpinner] = useState(false);
 
   const [darkMode, setDarkMode] = useState(() => isDarkMode());
@@ -262,7 +292,7 @@ const DeviceUserPage = ({
    */
   const resetHostRefetchStates = () => {
     setShowRefetchSpinner(false);
-    setRefetchStartTime(null);
+    setRefetchStart(null);
   };
 
   const isRefetching = ({
@@ -282,22 +312,32 @@ const DeviceUserPage = ({
 
   const {
     data: dupDetails,
+    dataUpdatedAt: dupDetailsUpdatedAt,
     isLoading: isLoadingDupDetails,
+    isPreviousData: isDupDetailsPreviousData,
     error: dupDetailsError,
     refetch: refetchDupDetails,
   } = useQuery<IDUPDetails, AxiosError>(
-    ["host", deviceAuthToken],
+    ["host", deviceAuthToken, showHiddenPolicies],
     () =>
       deviceUserAPI.loadHostDetails({
         token: deviceAuthToken,
         exclude_software: true,
+        include_hidden_policies: showHiddenPolicies,
       }),
     {
       enabled: !!deviceAuthToken,
+      keepPreviousData: true,
       refetchOnMount: false,
       refetchOnReconnect: false,
       refetchOnWindowFocus: false,
       retry: false,
+      // A PIN the agent has not reported on yet resolves without the end user doing anything, so the banner clears itself.
+      // A modal still owed an answer keeps polling on its own account. The modal gives up after a deadline, which is what bounds this.
+      refetchInterval: (data) =>
+        isAwaitingPINOutcome || hasPINRequestInFlight(data)
+          ? BITLOCKER_PIN_POLL_INTERVAL
+          : false,
       onSuccess: ({ host: responseHost }) => {
         // If we're just showing the setup screen,
         // we don't need to refetch or alert on offline hosts.
@@ -307,6 +347,9 @@ const DeviceUserPage = ({
         // Handle spinner and timer for refetch
         if (isRefetching(responseHost)) {
           setShowRefetchSpinner(true);
+          // Automatic refetches (enrollment, software installs, admin requests) can catch a busy host between osquery check-ins,
+          // and the end user is at the host, so only their own refetch gets toasts. The status card still shows a real outage.
+          const shouldNotify = isUserRequestedRefetch;
 
           // Only set timer if not already running
           if (!refetchStartTime) {
@@ -322,16 +365,13 @@ const DeviceUserPage = ({
               isIOSOrIPadOS ||
               isRecentlyEnrolled(responseHost.last_enrolled_at)
             ) {
-              setRefetchStartTime(Date.now());
+              setRefetchStart({ at: Date.now(), byUser: false });
               setTimeout(() => {
                 refetchDupDetails();
                 refetchExtensions();
               }, REFETCH_HOST_DETAILS_POLLING_INTERVAL);
             } else {
               resetHostRefetchStates();
-              notify.error(
-                `This host is offline. Please try refetching host vitals later.`
-              );
             }
           } else {
             const totalElapsedTime = Date.now() - refetchStartTime;
@@ -350,9 +390,11 @@ const DeviceUserPage = ({
                 }, REFETCH_HOST_DETAILS_POLLING_INTERVAL);
               } else {
                 resetHostRefetchStates();
-                notify.error(
-                  `This host is offline. Please try refetching host vitals later.`
-                );
+                if (shouldNotify) {
+                  notify.error(
+                    `This host is offline. Please try refetching host vitals later.`
+                  );
+                }
               }
             } else {
               // Timeout reached (3 minutes)
@@ -360,7 +402,7 @@ const DeviceUserPage = ({
               const isIOSOrIPadOS =
                 responseHost.platform === "ios" ||
                 responseHost.platform === "ipados";
-              if (!isIOSOrIPadOS) {
+              if (!isIOSOrIPadOS && shouldNotify) {
                 notify.error(
                   "Refetch sent but vitals are taking longer than expected to load. You’ll see an update when the host responds."
                 );
@@ -381,18 +423,34 @@ const DeviceUserPage = ({
   const {
     host,
     license,
-    org_logo_url: orgLogoUrl = "",
-    org_logo_url_light_background: orgLogoUrlLightBackground = "",
     org_logo_url_dark_mode: orgLogoUrlDarkMode = "",
     org_logo_url_light_mode: orgLogoUrlLightMode = "",
     org_contact_url: orgContactURL = "",
     global_config: globalConfig = null as IDeviceGlobalConfig | null,
     self_service: hasSelfService = false,
   } = dupDetails || {};
-  const darkLogoURL = orgLogoUrlDarkMode || orgLogoUrl;
-  const lightLogoURL = orgLogoUrlLightMode || orgLogoUrlLightBackground;
-  const orgLogoURL = darkMode ? darkLogoURL : lightLogoURL;
+  const orgLogoURL = darkMode ? orgLogoUrlDarkMode : orgLogoUrlLightMode;
   const isPremiumTier = license?.tier === "premium";
+  const diskEncryptionSetting = host?.mdm.os_settings?.disk_encryption;
+  const needsBitLockerPIN =
+    diskEncryptionSetting?.action_required === "create_pin";
+
+  // The Fleet Desktop toast links here with ?create_pin=1. The parameter is dropped once the page has acted on it.
+  useEffect(() => {
+    if (!location.query.create_pin || !host) {
+      return;
+    }
+    if (needsBitLockerPIN) {
+      setShowBitLockerPINModal(true);
+    }
+    router.replace(
+      getPathWithQueryParams(
+        location.pathname,
+        omit(location.query, "create_pin")
+      )
+    );
+  }, [host, needsBitLockerPIN, location, router]);
+
   const isAppleHost = isAppleDevice(host?.platform);
   const isIOSIPadOS = host?.platform === "ios" || host?.platform === "ipados";
   const isSetupExperienceSoftwareEnabledPlatform =
@@ -422,40 +480,51 @@ const DeviceUserPage = ({
 
   const summaryData = normalizeEmptyValues(pick(host, HOST_SUMMARY_DATA));
 
+  const deviceSummaryData = host?.issues
+    ? { ...summaryData, issues: toEndUserIssues(host.issues) }
+    : summaryData;
+
   const vitalsData = normalizeEmptyValues(pick(host, HOST_VITALS_DATA));
 
+  const onSignInScreen =
+    isWindows(host?.platform) && !!location.query.sign_in_screen;
+
   const {
-    data: setupStepStatuses,
+    data: setupStatus,
     isLoading: isLoadingSetupSteps,
     isError: isErrorSetupSteps,
     error: setupStepsError,
   } = useQuery<
     IGetSetupExperienceStatusesResponse,
     AxiosError,
-    ISetupStep[] | null | undefined
+    IDeviceSetupStatus
   >(
     ["software-setup-statuses", deviceAuthToken],
     () => deviceUserAPI.getSetupExperienceStatuses({ token: deviceAuthToken }),
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
       enabled: checkForSetupExperienceSoftware, // this can only become true once the above `dupResponse` is defined by its associated API call response, ensuring this call only fires once the frontend knows if this is a Fleet Premium instance
-      refetchInterval: (data) => (hasRemainingSetupSteps(data) ? 5000 : false), // refetch every 5s until finished
+      refetchInterval: (data) =>
+        shouldPollSetupStatus(data, onSignInScreen) ? 5000 : false, // refetch every 5s until finished
       refetchIntervalInBackground: true,
       select: (response) => {
         // Marshal the response to include a `type` property so we can differentiate
         // between software, script-only software, and script setup steps in the UI.
-        return [
-          ...(response.setup_experience_results.software ?? []).map((s) => ({
-            ...s,
-            type: isSoftwareScriptSetup(s)
-              ? "software_script_run" // used for script-only software
-              : "software_install",
-          })),
-          ...(response.setup_experience_results.scripts ?? []).map((s) => ({
-            ...s,
-            type: "script_run" as const,
-          })),
-        ];
+        return {
+          steps: [
+            ...(response.setup_experience_results.software ?? []).map((s) => ({
+              ...s,
+              type: isSoftwareScriptSetup(s)
+                ? "software_script_run" // used for script-only software
+                : "software_install",
+            })),
+            ...(response.setup_experience_results.scripts ?? []).map((s) => ({
+              ...s,
+              type: "script_run" as const,
+            })),
+          ],
+          zeroTouchStatus: response.setup_experience_results.zero_touch_status,
+        };
       },
     }
   );
@@ -495,6 +564,16 @@ const DeviceUserPage = ({
     ssoErrorParam: location.query.sso_error,
     isSetupOnly: !!location.query.setup_only,
     hasSession: !!dupDetails,
+  });
+
+  const {
+    isChecking: isCheckingGoogleSignIn,
+    isRedirecting: isRedirectingToGoogle,
+  } = useGoogleConditionalAccessSignIn({
+    deviceAuthToken,
+    isSignInRequired:
+      !!dupDetails?.google_conditional_access_sign_in_required &&
+      !isSSORequired,
   });
 
   const { bypassConditionalAccess } = deviceUserAPI;
@@ -548,40 +627,45 @@ const DeviceUserPage = ({
     setSelectedPolicy(null);
   }, [setShowPolicyDetailsModal, setSelectedPolicy]);
 
-  // User-initiated refetch always starts a new timer!
-  const onRefetchHost = useCallback(async () => {
-    if (!host) return;
-    setShowRefetchSpinner(true);
+  // A refetch always starts a new timer!
+  const startRefetch = useCallback(
+    async (byUser: boolean) => {
+      if (!host) return;
+      setShowRefetchSpinner(true);
 
-    // Trigger APNS ping independently of the main refetch
-    if (canTriggerAPNSPing(host)) {
-      deviceUserAPI.apnsPing(deviceAuthToken).catch((error) => {
-        notify.error("Failed to send APNS ping", { response: error });
-      });
-    }
+      // Trigger APNS ping independently of the main refetch
+      if (canTriggerAPNSPing(host)) {
+        deviceUserAPI.apnsPing(deviceAuthToken).catch((error) => {
+          notify.error("Failed to send APNS ping", { response: error });
+        });
+      }
 
-    try {
-      await deviceUserAPI.refetch(deviceAuthToken);
-      setRefetchStartTime(Date.now());
-      setTimeout(() => {
-        refetchDupDetails();
-        refetchExtensions();
-      }, REFETCH_HOST_DETAILS_POLLING_INTERVAL);
-    } catch (error) {
-      notify.error(getErrorMessage(error, host.display_name), {
-        response: error,
-      });
-      resetHostRefetchStates();
-    }
-  }, [host, deviceAuthToken, refetchDupDetails, refetchExtensions]);
+      try {
+        await deviceUserAPI.refetch(deviceAuthToken);
+        setRefetchStart({ at: Date.now(), byUser });
+        setTimeout(() => {
+          refetchDupDetails();
+          refetchExtensions();
+        }, REFETCH_HOST_DETAILS_POLLING_INTERVAL);
+      } catch (error) {
+        notify.error(getErrorMessage(error, host.display_name), {
+          response: error,
+        });
+        resetHostRefetchStates();
+      }
+    },
+    [host, deviceAuthToken, refetchDupDetails, refetchExtensions]
+  );
+
+  const onRefetchHost = useCallback(() => startRefetch(true), [startRefetch]);
 
   // Handles the queue: If there's a queued refetch and not actively refetching, run refetch
   useEffect(() => {
     if (queuedSelfServiceRefetch && !showRefetchSpinner) {
       setQueuedSelfServiceRefetch(false);
-      onRefetchHost();
+      startRefetch(false);
     }
-  }, [queuedSelfServiceRefetch, showRefetchSpinner, onRefetchHost]);
+  }, [queuedSelfServiceRefetch, showRefetchSpinner, startRefetch]);
 
   // Triggered when a software update finishes
   const requestRefetch = () => {
@@ -590,7 +674,7 @@ const DeviceUserPage = ({
       setQueuedSelfServiceRefetch(true);
     } else {
       // Otherwise, run it now
-      onRefetchHost();
+      startRefetch(false);
     }
   };
 
@@ -644,8 +728,24 @@ const DeviceUserPage = ({
     [deviceAuthToken]
   );
 
+  const installProfile = useCallback(
+    (profileUUID: string): Promise<void> =>
+      deviceUserAPI.installProfile(deviceAuthToken, profileUUID),
+    [deviceAuthToken]
+  );
+
+  const uninstallProfile = useCallback(
+    (profileUUID: string): Promise<void> =>
+      deviceUserAPI.uninstallProfile(deviceAuthToken, profileUUID),
+    [deviceAuthToken]
+  );
+
   const renderDeviceUserPage = () => {
-    const failingPoliciesCount = host?.issues?.failing_policies_count || 0;
+    const displayedPolicies = host?.policies || [];
+    // Counted from the list the tab shows, so it follows the hidden-policies toggle.
+    const failingPoliciesCount = displayedPolicies.filter(
+      (p) => p.response === "fail"
+    ).length;
 
     const failedControlsCount = countFailedControls(controls);
 
@@ -653,7 +753,7 @@ const DeviceUserPage = ({
       !!host &&
       shouldShowControlsTab({
         platform: host.platform,
-        osVersion: host.os_version,
+        osVersion: getHostOSDisplayName(host.os_name, host.os_version),
         enrollmentStatus: host.mdm?.enrollment_status ?? null,
         hasControls: controls.length > 0,
       });
@@ -723,24 +823,38 @@ const DeviceUserPage = ({
     }
     if (
       checkForSetupExperienceSoftware &&
-      (hasRemainingSetupSteps(setupStepStatuses) || location.query.setup_only)
+      (hasRemainingSetupSteps(setupStatus?.steps) || location.query.setup_only)
     ) {
+      // Fleet enforces the Windows setting only during Windows setup; on the desktop, a failed install doesn't stop the others.
+      const requireAllSoftware = isAppleHost
+        ? !!globalConfig?.mdm?.macos_require_all_software
+        : onSignInScreen && !!globalConfig?.mdm?.windows_require_all_software;
       // at this point, softwareSetupStatuses will be non-empty
       return (
         <SettingUpYourDevice
-          setupSteps={setupStepStatuses || []}
-          requireAllSoftware={
-            (isAppleHost && globalConfig?.mdm?.require_all_software_macos) ??
-            false
+          setupSteps={setupStatus?.steps || []}
+          requireAllSoftware={requireAllSoftware}
+          onSignInScreen={onSignInScreen}
+          setupFailed={
+            onSignInScreen && setupStatus?.zeroTouchStatus === "failed"
           }
-          toggleInfoModal={toggleInfoModal}
+          settingUp={
+            onSignInScreen && setupStatus?.zeroTouchStatus === "setting_up"
+          }
+          toggleInfoModal={
+            location.query.sign_in_screen ? undefined : toggleInfoModal
+          }
           platform={host.platform}
         />
       );
     }
 
-    // iOS/iPadOS devices or narrow screens should show mobile UI
-    const shouldShowMobileUI = isIOSIPadOS || isMobileView;
+    if (isCheckingGoogleSignIn || isRedirectingToGoogle) {
+      return <Spinner {...(isMobileView && { variant: "mobile" })} />;
+    }
+
+    // isIOSIPadOS: Fleet platform. isMobile: user agent or ?mobile=1.
+    const shouldShowMobileUI = isIOSIPadOS || isMobile;
 
     if (shouldShowMobileUI) {
       // Force redirect to self-service route for iOS/iPadOS devices
@@ -786,7 +900,7 @@ const DeviceUserPage = ({
         <div className={`${baseClass} main-content`}>
           <DeviceUserBanners
             hostPlatform={host.platform}
-            hostOsVersion={host.os_version}
+            hostOsVersion={getHostOSDisplayName(host.os_name, host.os_version)}
             mdmEnrollmentStatus={host.mdm.enrollment_status}
             mdmEnabledAndConfigured={!!globalConfig?.mdm.enabled_and_configured}
             connectedToFleetMdm={!!host.mdm.connected_to_fleet}
@@ -873,7 +987,7 @@ const DeviceUserPage = ({
               <TabPanel className={`${baseClass}__details-panel`}>
                 <HostSummaryCard
                   className={fullWidthCardClass}
-                  summaryData={summaryData}
+                  summaryData={deviceSummaryData}
                   bootstrapPackageData={bootstrapPackageData}
                   isPremiumTier={isPremiumTier}
                 />
@@ -881,6 +995,7 @@ const DeviceUserPage = ({
                   className={fullWidthCardClass}
                   vitalsData={vitalsData}
                   munki={deviceMacAdminsData?.munki}
+                  onMyDevicePage
                 />
                 <UserCard
                   className={fullWidthCardClass}
@@ -917,6 +1032,13 @@ const DeviceUserPage = ({
                     canResendProfiles={isAppleHost || isWindows(host.platform)}
                     resendRequest={resendProfile}
                     onProfileResent={refetchDupDetails}
+                    isMacOSHost={host.platform === "darwin"}
+                    canManageSelfServiceProfiles={
+                      isPremiumTier && host.platform === "darwin"
+                    }
+                    isPremiumTier={isPremiumTier}
+                    installRequest={installProfile}
+                    uninstallRequest={uninstallProfile}
                     router={router}
                   />
                 </TabPanel>
@@ -932,7 +1054,7 @@ const DeviceUserPage = ({
                     isMyDevicePage
                     isPremiumTier={isPremiumTier}
                     platform={host.platform}
-                    hostTeamId={host.team_id || 0}
+                    hostTeamId={host.fleet_id || 0}
                     isSoftwareEnabled={isSoftwareEnabled}
                     onShowInventoryVersions={setHostSWForInventoryVersions}
                   />
@@ -941,9 +1063,14 @@ const DeviceUserPage = ({
               {isPremiumTier && (
                 <TabPanel>
                   <PoliciesCard
-                    policies={host?.policies || []}
-                    isLoading={isLoadingDupDetails}
+                    policies={displayedPolicies}
+                    isLoading={isDupDetailsPreviousData}
                     deviceUser
+                    showHiddenPolicies={showHiddenPolicies}
+                    hasHiddenPolicies={!!host?.issues?.hidden_policies_count}
+                    onToggleShowHiddenPolicies={() =>
+                      setShowHiddenPolicies((current) => !current)
+                    }
                     togglePolicyDetailsModal={togglePolicyDetailsModal}
                     closePolicyDetailsModal={onCancelPolicyDetailsModal}
                     hostPlatform={host?.platform || ""}
@@ -961,11 +1088,30 @@ const DeviceUserPage = ({
           {showEnrollMdmModal && host.dep_assigned_to_fleet ? (
             <AutoEnrollMdmModal host={host} onCancel={toggleEnrollMdmModal} />
           ) : null}
-          {showBitLockerPINModal && (
-            <BitLockerPinModal
-              onCancel={() => setShowBitLockerPINModal(false)}
-            />
-          )}
+          {showBitLockerPINModal &&
+            (diskEncryptionSetting?.fleetd_can_set_pin ? (
+              <BitLockerPinModal
+                deviceAuthToken={deviceAuthToken}
+                diskEncryption={diskEncryptionSetting}
+                dataUpdatedAt={dupDetailsUpdatedAt}
+                onWaitingChange={(isWaiting) => {
+                  setIsAwaitingPINOutcome(isWaiting);
+                  // A request already in flight would answer from before the submit, and react-query hands it back
+                  // rather than starting a second one unless it is cancelled.
+                  if (isWaiting) {
+                    refetchDupDetails({ cancelRefetch: true });
+                  }
+                }}
+                onExit={() => {
+                  setIsAwaitingPINOutcome(false);
+                  setShowBitLockerPINModal(false);
+                }}
+              />
+            ) : (
+              <BitLockerPinInstructionsModal
+                onExit={() => setShowBitLockerPINModal(false)}
+              />
+            ))}
         </div>
         {!!host && showPolicyDetailsModal && (
           <PolicyDetailsModal
@@ -1022,7 +1168,7 @@ const DeviceUserPage = ({
   const renderDeviceSSOState = () => {
     if (isRedirectingToSSO) {
       return (
-        <div className={`${baseClass}__sso-redirect`} role="status">
+        <div className={`${baseClass}__redirect`} role="status">
           <Spinner {...(isMobileView && { variant: "mobile" })} />
           <span>Redirecting to your organization’s sign-in page…</span>
         </div>
@@ -1039,12 +1185,24 @@ const DeviceUserPage = ({
     );
   };
 
+  // Auth errors (expired token, SSO required, bad enroll URL) are actionable;
+  // the "enlarge your browser" overlay is not. Let the error page win.
+  const hasDeviceUserError =
+    isSSORequired ||
+    (dupDetailsError && !dupDetails) ||
+    isAuthenticationError ||
+    !!enrollUrlError;
+
+  const showUnsupportedScreen =
+    !hasDeviceUserError &&
+    shouldShowUnsupportedScreen(location.pathname, isMobile);
+
   const coreWrapperClassnames = classNames("core-wrapper", {
-    "low-width-supported": !shouldShowUnsupportedScreen(location.pathname),
+    "low-width-supported": !showUnsupportedScreen,
   });
 
   const siteNavContainerClassnames = classNames("site-nav-container", {
-    "low-width-supported": !shouldShowUnsupportedScreen(location.pathname),
+    "low-width-supported": !showUnsupportedScreen,
   });
 
   // The SSO branch has to come first: a refused device call is an error to
@@ -1053,7 +1211,13 @@ const DeviceUserPage = ({
     if (isSSORequired) {
       return renderDeviceSSOState();
     }
-    if (dupDetailsError || enrollUrlError) {
+    // Only a failure that leaves nothing to show takes over the page. An expired token still takes over, because
+    // nothing here will work again without signing in.
+    if (
+      (dupDetailsError && !dupDetails) ||
+      isAuthenticationError ||
+      enrollUrlError
+    ) {
       return (
         <DeviceUserError
           isMobileView={isMobileView}
@@ -1074,9 +1238,7 @@ const DeviceUserPage = ({
 
   return (
     <div className="app-wrap">
-      {shouldShowUnsupportedScreen(location.pathname) && (
-        <UnsupportedScreenSize />
-      )}
+      {showUnsupportedScreen && <UnsupportedScreenSize />}
       <nav className={siteNavContainerClassnames}>
         <div className="site-nav-content">
           <ul className="site-nav-left">
@@ -1092,7 +1254,7 @@ const DeviceUserPage = ({
               </div>
             </li>
           </ul>
-          {isMobileView && (
+          {isMobileView && !location.query.sign_in_screen && (
             <div className="site-nav-better-link">
               <CustomLink
                 url={PATHS.DEVICE_TRANSPARENCY(deviceAuthToken)}

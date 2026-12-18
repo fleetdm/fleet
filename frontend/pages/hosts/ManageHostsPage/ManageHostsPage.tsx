@@ -1,3 +1,4 @@
+import { AxiosError } from "axios";
 import { format } from "date-fns";
 import FileSaver from "file-saver";
 import { find, isEmpty, isEqual, omit } from "lodash";
@@ -8,7 +9,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
-import { useMutation, useQuery } from "react-query";
+import { useMutation, useQuery, useQueryClient } from "react-query";
 import { RouteProps } from "react-router/lib/Route";
 import { InjectedRouter, Params } from "react-router/lib/Router";
 import { SingleValue } from "react-select-5";
@@ -23,7 +24,7 @@ import DropdownWrapper from "components/forms/fields/DropdownWrapper";
 import { CustomOptionType } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import InfoBanner from "components/InfoBanner/InfoBanner";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TableContainer from "components/TableContainer";
 import { IActionButtonProps } from "components/TableContainer/DataTable/ActionButton/ActionButton";
 import { ITableQueryData } from "components/TableContainer/TableContainer";
@@ -79,7 +80,7 @@ import {
 import policiesAPI from "services/entities/policies";
 import scriptsAPI, {
   IScriptBatchSummaryQueryKey,
-  IScriptBatchSummaryV1,
+  IScriptBatchSummaryV2,
   ScriptBatchHostCountV1,
 } from "services/entities/scripts";
 import teamsAPI, {
@@ -104,6 +105,7 @@ import DeleteSecretModal from "../../../components/EnrollSecrets/DeleteSecretMod
 import EnrollSecretModal from "../../../components/EnrollSecrets/EnrollSecretModal";
 import SecretEditorModal from "../../../components/EnrollSecrets/SecretEditorModal";
 import DeleteHostModal from "../components/DeleteHostModal";
+import { getSharedDeleteHostTarget } from "../components/DeleteHostModal/helpers";
 import TransferHostModal from "../components/TransferHostModal";
 
 import DeleteLabelModal from "./components/DeleteLabelModal";
@@ -114,7 +116,11 @@ import { IHostActivityAutomationsFormData } from "./components/HostActivityAutom
 import HostsFilterBlock from "./components/HostsFilterBlock";
 import LabelFilterSelect from "./components/LabelFilterSelect";
 import RunScriptBatchModal from "./components/RunScriptBatchModal";
-import { isAcceptableStatus } from "./helpers";
+import {
+  getHostsReportColumns,
+  isAcceptableStatus,
+  STRIP_FLEET_SCOPED_FILTERS_ON_ALL_FLEETS,
+} from "./helpers";
 import {
   LABEL_SLUG_PREFIX,
   DEFAULT_SORT_HEADER,
@@ -128,6 +134,7 @@ import {
 } from "./HostsPageConfig";
 import {
   defaultHiddenColumns,
+  toFleetColumnId,
   generateVisibleTableColumns,
   generateAvailableTableHeaders,
 } from "./HostTableConfig";
@@ -176,8 +183,9 @@ const ManageHostsPage = ({
   const isPrimoMode = config?.partnerships?.enable_primo;
 
   const { setResetSelectedRows } = useContext(TableContext);
+  const queryClient = useQueryClient();
 
-  const shouldStripScriptBatchExecParamOnTeamChange = (
+  const shouldStripParamOnTeamChange = (
     newTeamId?: number,
     curTeamId?: number
   ) => newTeamId !== curTeamId;
@@ -201,12 +209,12 @@ const ManageHostsPage = ({
     includeAllTeams: true,
     includeNoTeam: true,
     overrideParamsOnTeamChange: {
-      // remove the software status filter when selecting All teams
-      [HOSTS_QUERY_PARAMS.SOFTWARE_STATUS]: (newTeamId?: number) =>
-        newTeamId === API_ALL_TEAMS_ID,
+      ...STRIP_FLEET_SCOPED_FILTERS_ON_ALL_FLEETS,
       // remove batch script summary results filters on team change
-      [HOSTS_QUERY_PARAMS.SCRIPT_BATCH_EXECUTION_ID]: shouldStripScriptBatchExecParamOnTeamChange,
-      [HOSTS_QUERY_PARAMS.SCRIPT_BATCH_EXECUTION_STATUS]: shouldStripScriptBatchExecParamOnTeamChange,
+      [HOSTS_QUERY_PARAMS.SCRIPT_BATCH_EXECUTION_ID]: shouldStripParamOnTeamChange,
+      [HOSTS_QUERY_PARAMS.SCRIPT_BATCH_EXECUTION_STATUS]: shouldStripParamOnTeamChange,
+      // remove the App Store app version filter on team change, versions belong to one fleet
+      [HOSTS_QUERY_PARAMS.APP_STORE_APP_VERSION_ID]: shouldStripParamOnTeamChange,
     },
   });
 
@@ -217,7 +225,7 @@ const ManageHostsPage = ({
 
     if (queryParams) {
       const { order_key, order_direction } = queryParams;
-      key = order_key || key;
+      key = toFleetColumnId(order_key || key);
       direction = order_direction || direction;
     }
 
@@ -261,7 +269,8 @@ const ManageHostsPage = ({
     if (canEnrollHosts) {
       setShowAddHostsModal(true);
     }
-    const { add_hosts, ...rest } = queryParams;
+    const rest = { ...queryParams };
+    delete rest.add_hosts;
     router.replace({ pathname: location.pathname, query: rest });
   }, [
     queryParams,
@@ -280,7 +289,8 @@ const ManageHostsPage = ({
     if (canEnrollHosts) {
       setShowEnrollSecretModal(true);
     }
-    const { manage_enroll_secrets, ...rest } = queryParams;
+    const rest = { ...queryParams };
+    delete rest.manage_enroll_secrets;
     router.replace({ pathname: location.pathname, query: rest });
   }, [
     queryParams,
@@ -319,8 +329,19 @@ const ManageHostsPage = ({
     isRouteOk,
   ]);
 
+  useEffect(() => {
+    if (queryParams?.software_id === undefined) return;
+    const nextQuery = omit(queryParams, "software_id");
+    if (nextQuery.software_version_id === undefined) {
+      nextQuery.software_version_id = queryParams.software_id;
+    }
+    router.replace({ pathname: location.pathname, query: nextQuery });
+  }, [queryParams, location.pathname, router]);
+
   const [hiddenColumns, setHiddenColumns] = useState<string[]>(
-    userSettings?.hidden_host_columns || defaultHiddenColumns
+    (userSettings?.hidden_host_columns || defaultHiddenColumns).map(
+      toFleetColumnId
+    )
   );
 
   const [selectedLabel, setSelectedLabel] = useState<ILabel>();
@@ -339,12 +360,7 @@ const ManageHostsPage = ({
   // ========= queryParams
   const policyId = queryParams?.policy_id;
   const policyResponse: PolicyResponse = queryParams?.policy_response;
-  const macSettingsStatus =
-    queryParams?.apple_settings ?? queryParams?.macos_settings;
-  const softwareId =
-    queryParams?.software_id !== undefined
-      ? parseInt(queryParams.software_id, 10)
-      : undefined;
+  const macSettingsStatus = queryParams?.apple_settings;
   const softwareVersionId =
     queryParams?.software_version_id !== undefined
       ? parseInt(queryParams.software_version_id, 10)
@@ -360,6 +376,10 @@ const ManageHostsPage = ({
         HOSTS_QUERY_PARAMS.SOFTWARE_STATUS
       ] as SoftwareAggregateStatus)
     : undefined;
+  const appStoreAppVersionId =
+    queryParams?.app_store_app_version_id !== undefined
+      ? parseInt(queryParams.app_store_app_version_id, 10)
+      : undefined;
   const status = isAcceptableStatus(queryParams?.status)
     ? queryParams?.status
     : undefined;
@@ -387,7 +407,7 @@ const ManageHostsPage = ({
   const diskEncryptionStatus: DiskEncryptionStatus | undefined =
     queryParams?.[PARAMS.DISK_ENCRYPTION];
   const bootstrapPackageStatus: BootstrapPackageStatus | undefined =
-    queryParams?.macos_bootstrap_package ?? queryParams?.bootstrap_package;
+    queryParams?.macos_bootstrap_package;
   const configProfileStatus = queryParams?.profile_status;
   const configProfileUUID = queryParams?.profile_uuid;
   const scriptBatchExecutionId =
@@ -417,7 +437,6 @@ const ManageHostsPage = ({
   //   policyId ||
   //   macSettingsStatus ||
   //   policyResponse ||
-  //   softwareId ||
   //   softwareTitleId ||
   //   softwareVersionId ||
   //   softwareStatus ||
@@ -448,7 +467,6 @@ const ManageHostsPage = ({
       policyId ||
       macSettingsStatus ||
       policyResponse ||
-      softwareId ||
       softwareTitleId ||
       softwareVersionId ||
       softwareStatus ||
@@ -544,6 +562,10 @@ const ManageHostsPage = ({
     }
   );
 
+  const useOneTimeEnrollSecrets =
+    !!config?.auth?.mdm_apple_one_time_enroll_secrets ||
+    !!config?.auth?.mdm_windows_one_time_enroll_secrets;
+
   const {
     data: teams,
     isLoading: isLoadingTeams,
@@ -554,7 +576,9 @@ const ManageHostsPage = ({
     {
       enabled: isRouteOk && !!isPremiumTier,
       select: (data: ILoadTeamsResponse) =>
-        data.teams.sort((a, b) => sortUtils.caseInsensitiveAsc(a.name, b.name)),
+        data.fleets.sort((a, b) =>
+          sortUtils.caseInsensitiveAsc(a.name, b.name)
+        ),
     }
   );
 
@@ -584,29 +608,32 @@ const ManageHostsPage = ({
     }
   );
   const hostActivityAutomations =
-    teamResponse?.team?.webhook_settings?.host_activities_webhook;
+    teamResponse?.fleet?.webhook_settings?.host_activities_webhook;
 
   const {
     data: policy,
     isLoading: isLoadingPolicy,
     error: errorPolicy,
-  } = useQuery<IStoredPolicyResponse, Error, IPolicy>(
+  } = useQuery<IStoredPolicyResponse, AxiosError, IPolicy>(
     ["policy", policyId],
     () => policiesAPI.load(policyId),
     {
       enabled: isRouteOk && !!policyId,
+      retry: (failureCount, error) => error.status !== 404 && failureCount < 3,
       select: (data) => data.policy,
     }
   );
+
+  const isPolicyNotFound = errorPolicy?.status === 404;
 
   const {
     data: scriptBatchSummary,
     isLoading: isLoadingScriptBatchSummary,
     isError: isErrorScriptBatchSummary,
   } = useQuery<
-    IScriptBatchSummaryV1,
+    IScriptBatchSummaryV2,
     Error,
-    IScriptBatchSummaryV1,
+    IScriptBatchSummaryV2,
     IScriptBatchSummaryQueryKey[]
   >(
     [
@@ -616,7 +643,7 @@ const ManageHostsPage = ({
       },
     ],
     ({ queryKey: [{ batch_execution_id }] }) =>
-      scriptsAPI.getRunScriptBatchSummaryV1({ batch_execution_id }),
+      scriptsAPI.getRunScriptBatchSummaryV2({ batch_execution_id }),
     {
       enabled: !!scriptBatchExecutionId && isRouteOk,
       ...DEFAULT_USE_QUERY_OPTIONS,
@@ -669,10 +696,10 @@ const ManageHostsPage = ({
         teamId: teamIdForApi,
         policyId,
         policyResponse,
-        softwareId,
         softwareTitleId,
         softwareVersionId,
         softwareStatus,
+        appStoreAppVersionId,
         status,
         mdmId,
         mdmEnrollmentStatus,
@@ -719,10 +746,10 @@ const ManageHostsPage = ({
         teamId: teamIdForApi,
         policyId,
         policyResponse,
-        softwareId,
         softwareTitleId,
         softwareVersionId,
         softwareStatus,
+        appStoreAppVersionId,
         status,
         mdmId,
         mdmEnrollmentStatus,
@@ -740,6 +767,8 @@ const ManageHostsPage = ({
         configProfileUUID,
         scriptBatchExecutionStatus,
         scriptBatchExecutionId,
+        depProfileError: strToBool(depProfileError),
+        depAssignProfileResponse,
       },
     ],
     ({ queryKey }) => hostCountAPI.load(queryKey[0]),
@@ -761,7 +790,9 @@ const ManageHostsPage = ({
         // for type checker
         return;
       }
-      const parsed = JSON.parse(locallyHiddenCols) as string[];
+      const parsed = (JSON.parse(locallyHiddenCols) as string[]).map(
+        toFleetColumnId
+      );
       try {
         await usersAPI.update(currentUser.id, {
           settings: { ...userSettings, hidden_host_columns: parsed },
@@ -782,7 +813,7 @@ const ManageHostsPage = ({
   const hasErrors =
     !!errorHosts ||
     !!errorHostsCount ||
-    !!errorPolicy ||
+    (!!errorPolicy && !isPolicyNotFound) ||
     !!errorConfigProfile ||
     isErrorScriptBatchSummary;
 
@@ -901,11 +932,15 @@ const ManageHostsPage = ({
   useEffect(() => {
     if (
       location.search.match(
-        /software_id|software_version_id|software_title_id|software_status/gi
+        /software_version_id|software_title_id|software_status|software_id/gi
       )
     ) {
-      // regex matches any of "software_id", "software_version_id", "software_title_id", or "software_status"
-      // so we don't set the filtered hosts path in those cases
+      // Match the legacy `software_id` too so the one-frame overlap before the
+      // software_id → software_version_id redirect doesn't stash a stale URL.
+      // Clear any earlier list's path so hosts opened from here don't return to it.
+      if (filteredHostsPath) {
+        setFilteredHostsPath("");
+      }
       return;
     }
     const path = location.pathname + location.search;
@@ -1225,8 +1260,6 @@ const ManageHostsPage = ({
         newQueryParams.policy_response = policyResponse;
       } else if (macSettingsStatus) {
         newQueryParams.apple_settings = macSettingsStatus;
-      } else if (softwareId) {
-        newQueryParams.software_id = softwareId;
       } else if (softwareVersionId) {
         newQueryParams.software_version_id = softwareVersionId;
         // Software version can be combined with os name and os version
@@ -1241,6 +1274,7 @@ const ManageHostsPage = ({
         if (softwareStatus && teamIdForApi !== API_ALL_TEAMS_ID) {
           // software_status is only valid when software_title_id is present and a subset of hosts ('No team' or a team) is selected
           newQueryParams[HOSTS_QUERY_PARAMS.SOFTWARE_STATUS] = softwareStatus;
+          newQueryParams.app_store_app_version_id = appStoreAppVersionId;
         }
       } else if (mdmId) {
         newQueryParams.mdm_id = mdmId;
@@ -1302,7 +1336,6 @@ const ManageHostsPage = ({
       policyId,
       policyResponse,
       macSettingsStatus,
-      softwareId,
       softwareVersionId,
       softwareTitleId,
       mdmId,
@@ -1326,6 +1359,7 @@ const ManageHostsPage = ({
       routeTemplate,
       routeParams,
       softwareStatus,
+      appStoreAppVersionId,
       depProfileError,
       depAssignProfileResponse,
     ]
@@ -1507,7 +1541,6 @@ const ManageHostsPage = ({
           currentTeam: teamIdForApi,
           policyId,
           policyResponse,
-          softwareId,
           softwareTitleId,
           softwareVersionId,
           softwareStatus,
@@ -1564,7 +1597,6 @@ const ManageHostsPage = ({
             labelId: selectedLabel?.id,
             policyId,
             policyResponse,
-            softwareId,
             softwareTitleId,
             softwareVersionId,
             softwareStatus,
@@ -1589,6 +1621,7 @@ const ManageHostsPage = ({
       setResetSelectedRows(true);
       refetchHosts();
       refetchLabels();
+      queryClient.invalidateQueries(["hosts_count_for_license"]);
       toggleDeleteHostModal();
       setSelectedHostIds([]);
       setIsAllMatchingHostsSelected(false);
@@ -1659,8 +1692,8 @@ const ManageHostsPage = ({
 
   const renderAddHostsModal = () => {
     const enrollSecret = isAnyTeamSelected
-      ? teamSecrets?.[0].secret
-      : globalSecrets?.[0].secret;
+      ? teamSecrets?.[0]?.secret
+      : globalSecrets?.[0]?.secret;
     return (
       <AddHostsModal
         currentTeamName={currentTeamName || "Fleet"}
@@ -1691,16 +1724,35 @@ const ManageHostsPage = ({
     );
   };
 
-  const renderDeleteHostModal = () => (
-    <DeleteHostModal
-      selectedHostIds={selectedHostIds}
-      onSubmit={onDeleteHostSubmit}
-      onCancel={toggleDeleteHostModal}
-      isAllMatchingHostsSelected={isAllMatchingHostsSelected}
-      hostsCount={totalFilteredHostsCount}
-      isUpdating={isUpdating}
-    />
-  );
+  const renderDeleteHostModal = () => {
+    // Only the rows on the current page are known, so a "select all matching"
+    // delete keeps the generic copy.
+    const selectedHosts = isAllMatchingHostsSelected
+      ? []
+      : (hostsData?.hosts ?? []).filter((host) =>
+          selectedHostIds.includes(host.id)
+        );
+    const sharedTarget =
+      selectedHosts.length === selectedHostIds.length
+        ? getSharedDeleteHostTarget(selectedHosts)
+        : undefined;
+    return (
+      <DeleteHostModal
+        selectedHostIds={selectedHostIds}
+        hostName={
+          selectedHosts.length === 1 ? selectedHosts[0].display_name : undefined
+        }
+        platform={sharedTarget?.platform}
+        isMdmEnrolledInFleet={sharedTarget?.isMdmEnrolledInFleet}
+        mdmEnrollmentStatus={sharedTarget?.mdmEnrollmentStatus}
+        onSubmit={onDeleteHostSubmit}
+        onCancel={toggleDeleteHostModal}
+        isAllMatchingHostsSelected={isAllMatchingHostsSelected}
+        hostsCount={totalFilteredHostsCount}
+        isUpdating={isUpdating}
+      />
+    );
+  };
 
   const renderHeaderContent = () => {
     if (isPremiumTier && !isPrimoMode && userTeams) {
@@ -1743,27 +1795,9 @@ const ManageHostsPage = ({
           teamId: teamIdForApi,
         });
 
-        const columnIds = tableColumns
-          .map((column) => (column.id ? column.id : ""))
-          // "selection" column does not include any relevant data for the CSV
-          // so we filter it out.
-          .filter((element) => element !== "" && element !== "selection")
-          // "agent" is a display-only column that coalesces orbit and osquery
-          // versions; it has no corresponding CSV field on the backend, so we
-          // substitute the real fields it's derived from. Likewise, the
-          // "hardware_model" column also surfaces the Apple marketing name in
-          // the UI, so we export both fields separately.
-          .reduce((acc: string[], element) => {
-            if (element === "agent") {
-              acc.push("orbit_version", "osquery_version");
-            } else if (element === "hardware_model") {
-              acc.push("hardware_model", "hardware_marketing_name");
-            } else {
-              acc.push(element);
-            }
-            return acc;
-          }, []);
-        visibleColumns = columnIds.join(",");
+        visibleColumns = getHostsReportColumns(
+          tableColumns.map((column) => column.id ?? "")
+        ).join(",");
       }
 
       let options = {
@@ -1774,10 +1808,10 @@ const ManageHostsPage = ({
         policyId,
         policyResponse,
         macSettingsStatus,
-        softwareId,
         softwareTitleId,
         softwareVersionId,
         softwareStatus,
+        appStoreAppVersionId,
         status,
         mdmId,
         mdmEnrollmentStatus,
@@ -1840,10 +1874,10 @@ const ManageHostsPage = ({
       policyId,
       policyResponse,
       macSettingsStatus,
-      softwareId,
       softwareTitleId,
       softwareVersionId,
       softwareStatus,
+      appStoreAppVersionId,
       status,
       mdmId,
       mdmEnrollmentStatus,
@@ -1920,6 +1954,7 @@ const ManageHostsPage = ({
         </div>
         <div className={`${baseClass}__filter-dropdowns`}>
           <DropdownWrapper
+            ariaLabel="Filter by status"
             name="status-filter"
             value={status || mdmEnrollmentStatus || ""}
             className={`${baseClass}__status-filter`}
@@ -1954,7 +1989,7 @@ const ManageHostsPage = ({
 
   const renderTable = () => {
     if (!config || !currentUser || !isRouteOk) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
 
     if (hasErrors) {
@@ -1962,11 +1997,7 @@ const ManageHostsPage = ({
     }
 
     let disableRunScriptBatchTooltipContent: React.ReactNode;
-    if (config?.server_settings?.scripts_disabled) {
-      disableRunScriptBatchTooltipContent = (
-        <>Running scripts is disabled in organization settings.</>
-      );
-    } else if (isAllTeamsSelected && isPremiumTier) {
+    if (isAllTeamsSelected && isPremiumTier) {
       disableRunScriptBatchTooltipContent = "Select a fleet to run a script.";
     } else if (isAllMatchingHostsSelected) {
       if (runScriptBatchFilterNotSupported) {
@@ -2004,19 +2035,18 @@ const ManageHostsPage = ({
       },
     ];
 
-    // Global technicians can transfer hosts between fleets on Fleet Premium,
-    // so they need the selection checkbox column for bulk transfer.
-    const canTransferHostsInBulk =
-      isGlobalTechnician && isPremiumTier && !isPrimoMode;
-
+    // Technician is a Premium-only role, but its sessions outlive a downgrade to Free.
+    const isTechnicianOnFree =
+      !isPremiumTier && (isGlobalTechnician || isTeamTechnician);
     const tableColumns = generateVisibleTableColumns({
       hiddenColumns,
       isFreeTier,
+      // The selection column is only for roles that can bulk delete hosts.
       isOnlyObserver:
-        !canTransferHostsInBulk &&
-        (isOnlyObserver ||
-          isGlobalTechnician ||
-          (!isOnGlobalTeam && !isTeamMaintainerOrTeamAdmin)),
+        isTechnicianOnFree ||
+        (isOnGlobalTeam
+          ? isOnlyObserver
+          : !isTeamMaintainerOrTeamAdmin && !isTeamTechnician),
       teamId: teamIdForApi,
     });
 
@@ -2031,7 +2061,11 @@ const ManageHostsPage = ({
           </Button>
         ) : undefined,
       };
-      if (isTrulyEmpty) {
+      if (isPolicyNotFound) {
+        emptyHosts.header = "This policy doesn't exist";
+        emptyHosts.info = "It was deleted.";
+        emptyHosts.primaryButton = undefined;
+      } else if (isTrulyEmpty) {
         emptyHosts.header = "No hosts";
         if (canEnrollHosts) {
           emptyHosts.info = (
@@ -2065,7 +2099,6 @@ const ManageHostsPage = ({
     const unsupportedFilter = !!(
       policyId ||
       policyResponse ||
-      softwareId ||
       softwareTitleId ||
       softwareVersionId ||
       osName ||
@@ -2100,19 +2133,13 @@ const ManageHostsPage = ({
         pageSize={DEFAULT_PAGE_SIZE}
         additionalQueries={JSON.stringify(selectedLabels)}
         inputPlaceHolder={HOSTS_SEARCH_BOX_PLACEHOLDER}
-        primarySelectAction={
-          // Global technicians cannot delete hosts, so hide the bulk Delete
-          // action while still allowing them to select hosts for transfer.
-          canTransferHostsInBulk
-            ? undefined
-            : {
-                name: "delete host",
-                buttonText: "Delete",
-                iconSvg: "trash",
-                variant: "secondary",
-                onClick: onDeleteHostsClick,
-              }
-        }
+        primarySelectAction={{
+          name: "delete host",
+          buttonText: "Delete",
+          iconSvg: "trash",
+          variant: "secondary",
+          onClick: onDeleteHostsClick,
+        }}
         secondarySelectActions={secondarySelectActions}
         showMarkAllPages={!unsupportedFilter} // Shortterm fix for #17257
         isAllPagesSelected={isAllMatchingHostsSelected}
@@ -2138,6 +2165,9 @@ const ManageHostsPage = ({
   };
 
   const renderNoEnrollSecretBanner = () => {
+    if (useOneTimeEnrollSecrets) {
+      return null;
+    }
     const noTeamEnrollSecrets =
       isAnyTeamSelected && !isTeamSecretsLoading && !teamSecrets?.length;
     const noGlobalEnrollSecrets =
@@ -2152,17 +2182,19 @@ const ManageHostsPage = ({
         <InfoBanner
           className={`${baseClass}__no-enroll-secret-banner`}
           color="yellow"
+          cta={
+            <Button
+              variant="link"
+              onClick={() => setShowEnrollSecretModal(true)}
+            >
+              Add enroll secret
+            </Button>
+          }
         >
           <div>
             <span>
-              You have no enroll secrets.{" "}
-              <Button
-                variant="link"
-                onClick={() => setShowEnrollSecretModal(true)}
-              >
-                Manage enroll secrets
-              </Button>{" "}
-              to enroll hosts to{" "}
+              You have no enroll secrets. New hosts will not enroll until an
+              enroll secret is added to{" "}
               <b>{isAnyTeamSelected ? currentTeamName : "Fleet"}</b>.
             </span>
           </div>
@@ -2240,8 +2272,8 @@ const ManageHostsPage = ({
             policyResponse,
             policyId,
             policy,
+            isPolicyNotFound,
             macSettingsStatus,
-            softwareId,
             softwareTitleId,
             softwareVersionId,
             softwareStatus,

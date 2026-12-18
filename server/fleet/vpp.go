@@ -1,13 +1,16 @@
 package fleet
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"howett.net/plist"
+	"github.com/micromdm/plist"
 )
 
 type VPPAppID struct {
@@ -27,6 +30,10 @@ type VPPAppTeam struct {
 
 	AppTeamID   uint `db:"id" json:"-"`
 	SelfService bool `db:"self_service" json:"self_service"`
+	// VPPTokenID is the VPP token the app was added from on this fleet. Nil for Google Play apps.
+	VPPTokenID *uint `db:"vpp_token_id" json:"-"`
+	// VersionName is the name of this version of the app on the fleet. Empty means DefaultAppStoreAppVersionName.
+	VersionName string `db:"version_name" json:"-"`
 
 	// InstallDuringSetup is either the stored value of that flag for the VPP app
 	// or the value to set to that VPP app when batch-setting it. When used to
@@ -59,21 +66,19 @@ type VPPAppTeam struct {
 	// automatically created when a VPP app is added to Fleet. This field should be set after VPP
 	// app creation if AddAutoInstallPolicy is true.
 	AddedAutomaticInstallPolicy *Policy `json:"-"`
-	DisplayName                 *string `json:"display_name"`
+	DisplayName                 *string `db:"display_name" json:"display_name"`
 	// Configuration is the managed app configuration payload.
 	// JSON for Android, XML for iOS / iPadOS.
 	Configuration       []byte  `json:"configuration,omitempty"`
-	AutoUpdateEnabled   *bool   `json:"-"`
-	AutoUpdateStartTime *string `json:"-"`
-	AutoUpdateEndTime   *string `json:"-"`
-}
+	AutoUpdateEnabled   *bool   `db:"auto_update_enabled" json:"-"`
+	AutoUpdateStartTime *string `db:"auto_update_window_start" json:"-"`
+	AutoUpdateEndTime   *string `db:"auto_update_window_end" json:"-"`
 
-func (v VPPAppTeam) GetPlatform() string {
-	return string(v.Platform)
-}
-
-func (v VPPAppTeam) GetAppStoreID() string {
-	return v.AdamID
+	// Microsoft Store apps only. Nil install and uninstall scripts on add mean the defaults.
+	InstallScript     *string `db:"install_script" json:"-"`
+	UninstallScript   *string `db:"uninstall_script" json:"-"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"-"`
+	PostInstallScript *string `db:"post_install_script" json:"-"`
 }
 
 // VPPApp represents a VPP (Volume Purchase Program) application,
@@ -99,7 +104,7 @@ type VPPApp struct {
 	// TeamID is used for authorization, it must be json serialized to be available
 	// to the rego script. We don't set it outside authorization anyway, so it
 	// won't render otherwise.
-	TeamID  *uint `db:"-" json:"team_id,omitempty" renameto:"fleet_id"`
+	TeamID  *uint `db:"-" json:"fleet_id,omitempty"`
 	TitleID uint  `db:"title_id" json:"-"`
 
 	CreatedAt time.Time `db:"created_at" json:"-"`
@@ -115,13 +120,23 @@ func (v *VPPApp) AuthzType() string {
 // endpoint to represent an App Store app (VPP app).
 type VPPAppStoreApp struct {
 	VPPAppID
-	Name          string               `db:"name" json:"name"`
-	LatestVersion string               `db:"latest_version" json:"latest_version"`
+	Name          string               `db:"name" json:"-"`
+	LatestVersion string               `db:"latest_version" json:"version"`
 	IconURL       *string              `db:"icon_url" json:"-"`
 	Status        *VPPAppStatusSummary `db:"-" json:"status"`
 	SelfService   bool                 `db:"self_service" json:"self_service"`
-	// only filled by GetVPPAppMetadataByTeamAndTitleID
-	VPPAppsTeamsID uint `db:"vpp_apps_teams_id" json:"-"`
+	// VPPAppsTeamsID is the id of this App Store app version on the fleet.
+	VPPAppsTeamsID uint `db:"vpp_apps_teams_id" json:"id"`
+	// VPPTokenID is the token the app was added from on this fleet. Nil for Google Play apps.
+	VPPTokenID *uint            `db:"vpp_token_id" json:"-"`
+	VPPToken   *VPPTokenSummary `db:"-" json:"vpp_token"`
+
+	VersionName         string  `db:"version_name" json:"name"`
+	AutoUpdateEnabled   *bool   `db:"auto_update_enabled" json:"auto_update_enabled"`
+	AutoUpdateStartTime *string `db:"auto_update_window_start" json:"auto_update_window_start"`
+	AutoUpdateEndTime   *string `db:"auto_update_window_end" json:"auto_update_window_end"`
+	InstallDuringSetup  *bool   `db:"install_during_setup" json:"-"`
+	TitleID             uint    `db:"title_id" json:"-"`
 	// AutomaticInstallPolicies is the list of policies that trigger automatic
 	// installation of this software.
 	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies" db:"-"`
@@ -131,6 +146,8 @@ type VPPAppStoreApp struct {
 	LabelsExcludeAny []SoftwareScopeLabel `json:"labels_exclude_any" db:"labels_exclude_any"`
 	// LabelsIncludeAll is the list of "include all" labels for this app store app (if not nil).
 	LabelsIncludeAll []SoftwareScopeLabel `json:"labels_include_all" db:"labels_include_all"`
+	// HasLabels is whether this app store app has any labels, only filled by GetAppStoreAppVersionsByFleetAndTitle.
+	HasLabels bool `json:"-" db:"has_labels"`
 	// BundleIdentifier is the bundle identifier for this app.
 	BundleIdentifier string `json:"-" db:"bundle_identifier"`
 	// AddedAt is when the VPP app was added to the team
@@ -142,6 +159,34 @@ type VPPAppStoreApp struct {
 	// Configuration is the managed app configuration payload.
 	// JSON for Android, XML for iOS / iPadOS.
 	Configuration json.RawMessage `json:"configuration,omitempty"`
+	// ConfigurationUpdatedAt is when the configuration last changed.
+	ConfigurationUpdatedAt *time.Time `db:"configuration_updated_at" json:"-"`
+
+	// Microsoft Store apps only; nil on other platforms.
+	InstallScript     *string `db:"install_script" json:"install_script,omitempty"`
+	UninstallScript   *string `db:"uninstall_script" json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `db:"post_install_script" json:"post_install_script,omitempty"`
+}
+
+const (
+	// DefaultAppStoreAppVersionName is the name given to an App Store app version added without a name.
+	DefaultAppStoreAppVersionName = "Default version"
+	// MaxAppStoreAppVersions is the most versions an App Store app can have on one fleet.
+	MaxAppStoreAppVersions = 10
+	// MaxAppStoreAppVersionNameLength is the most characters a version name can have, the size of its column.
+	MaxAppStoreAppVersionNameLength = 255
+)
+
+type AppStoreAppListItem struct {
+	ID                       uint                      `json:"id"`
+	Name                     string                    `json:"name"`
+	AppStoreID               string                    `json:"app_store_id"`
+	Platform                 InstallableDevicePlatform `json:"platform"`
+	Version                  string                    `json:"version"`
+	SelfService              bool                      `json:"self_service"`
+	AutomaticInstallPolicies []AutomaticInstallPolicy  `json:"automatic_install_policies"`
+	InstallDuringSetup       *bool                     `json:"install_during_setup,omitempty"`
 }
 
 // VPPAppStatusSummary represents aggregated status metrics for a VPP app.
@@ -154,15 +199,6 @@ type VPPAppStatusSummary struct {
 	Failed uint `json:"failed" db:"failed"`
 }
 
-type ErrVPPTokenTeamConstraint struct {
-	Name string
-	ID   *uint
-}
-
-func (e ErrVPPTokenTeamConstraint) Error() string {
-	return fmt.Sprintf("Error: %q team already has a VPP token. Each team can only have one VPP token.", e.Name)
-}
-
 // HostVPPSoftwareInstall represents a VPP software install attempt on a host.
 type HostVPPSoftwareInstall struct {
 	InstallCommandUUID   string     `db:"command_uuid"`
@@ -172,6 +208,15 @@ type HostVPPSoftwareInstall struct {
 	BundleIdentifier     string     `db:"bundle_identifier"`
 	RetryCount           int        `db:"retry_count"`
 	ExpectedVersion      string     `db:"expected_version"`
+	PolicyID             *uint      `db:"policy_id"`
+	VPPAppTeamID         *uint      `db:"vpp_app_team_id"`
+	CreatedAt            time.Time  `db:"created_at"`
+	NeedsResend          bool       `db:"needs_resend"`
+}
+
+type HostVPPInstallWithUpcoming struct {
+	HostVPPSoftwareInstall
+	UpcomingVPPAppTeamID *uint `db:"upcoming_vpp_app_team_id"`
 }
 
 type HostVPPSoftwareInstallLite struct {
@@ -189,18 +234,53 @@ type HostVPPSoftwareInstallLite struct {
 // are always null and self-service is always false, while platform is
 // always android.
 type HostAndroidVPPSoftwareInstall struct {
-	HostID            uint   `db:"host_id"`
-	AdamID            string `db:"adam_id"`             // for Android, this is the e.g. com.chrome application ID
-	CommandUUID       string `db:"command_uuid"`        // uuid of the corresponding android_policy_request row
-	AssociatedEventID string `db:"associated_event_id"` // for Android (for the current setup-experience-only approach), we overload this field to store the Android policy version ID
+	HostID            uint       `db:"host_id"`
+	AdamID            string     `db:"adam_id"`             // for Android, this is the e.g. com.chrome application ID
+	CommandUUID       string     `db:"command_uuid"`        // uuid of the corresponding android_policy_request row
+	AssociatedEventID string     `db:"associated_event_id"` // for Android (for the current setup-experience-only approach), we overload this field to store the Android policy version ID
+	VPPAppTeamID      uint       `db:"vpp_app_team_id"`
+	CreatedAt         *time.Time `db:"created_at"` // read-only, the column is nullable
+}
+
+// HostAndroidSoftwareInstall is the app Fleet last put in an Android host's policy, one per host and app.
+type HostAndroidSoftwareInstall struct {
+	HostID          uint      `db:"host_id"`
+	AdamID          string    `db:"adam_id"`
+	VPPAppTeamID    *uint     `db:"vpp_app_team_id"`
+	InstallType     string    `db:"install_type"`
+	Status          string    `db:"status"`
+	NeedsResend     bool      `db:"needs_resend"`
+	InPolicyVersion *int64    `db:"in_policy_version"`
+	PolicyBuiltAt   time.Time `db:"policy_built_at"`
+	CreatedAt       time.Time `db:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at"`
 }
 
 const (
-	DefaultVPPInstallVerifyTimeout = 10 * time.Minute
-	DefaultVPPVerifyRequestDelay   = 5 * time.Second
+	// AndroidSoftwareInstallStatusPending means the app was sent in the host's
+	// policy and the device hasn't applied that policy version yet.
+	AndroidSoftwareInstallStatusPending = "pending"
+	// AndroidSoftwareInstallStatusVerified means the device applied a policy version that includes the app.
+	AndroidSoftwareInstallStatusVerified = "verified"
+	// AndroidSoftwareInstallStatusFailed means Fleet couldn't send the app to the host, e.g. because its
+	// configuration uses a Fleet variable that has no value for the host.
+	AndroidSoftwareInstallStatusFailed = "failed"
+	// AndroidSoftwareInstallStatusRequestFailed means the request that sent the host's app list failed.
+	AndroidSoftwareInstallStatusRequestFailed = "request_failed"
+)
+
+const (
+	// Time to wait between auto-update or configuration resend attempts (1 hour)
+	VPPAutomaticInstallWaitSeconds = 3600
+	MaxVPPAutomaticInstallRetries  = 2
+	// Time to wait after reaching maximum failed attempts
+	VPPAutomaticInstallRetryTimeout = 24 * time.Hour
 )
 
 type AppStoreAppUpdatePayload struct {
+	// VersionID is the vpp_apps_teams id of the version to update, required when the title has more than one version on the fleet.
+	VersionID        *uint
+	VersionName      *string
 	SelfService      *bool
 	LabelsIncludeAny []string
 	LabelsExcludeAny []string
@@ -209,6 +289,11 @@ type AppStoreAppUpdatePayload struct {
 	DisplayName      *string
 	Configuration    []byte
 	SoftwareAutoUpdateConfig
+	// Microsoft Store apps only. Nil means unchanged.
+	InstallScript     *string
+	UninstallScript   *string
+	PreInstallQuery   *string
+	PostInstallScript *string
 }
 
 // VPPClientUserStatus is the lifecycle state of a row in vpp_client_users.
@@ -248,12 +333,12 @@ var FleetVarsSupportedInAppleAppConfig = []FleetVarName{
 	FleetVarHostUUID,
 	FleetVarHostHardwareSerial,
 	FleetVarHostPlatform,
-	FleetVarHostEndUserEmailIDP,
 	FleetVarHostEndUserIDPUsername,
 	FleetVarHostEndUserIDPUsernameLocalPart,
 	FleetVarHostEndUserIDPGroups,
 	FleetVarHostEndUserIDPDepartment,
 	FleetVarHostEndUserIDPFullname,
+	FleetVarHostEndUserIDPExternalID,
 }
 
 // ValidateAppleAppConfiguration validates a managed app configuration payload
@@ -266,30 +351,121 @@ func ValidateAppleAppConfiguration(config []byte) error {
 		return nil
 	}
 
-	var root map[string]any
-	format, err := plist.Unmarshal(config, &root)
-	if err != nil {
-		return NewInvalidArgumentError("configuration", fmt.Sprintf("invalid plist: %s", err))
-	}
 	// Apple's MDM InstallApplication only accepts XML plist for the
 	// Configuration dict; reject binary, OpenStep and GNUStep formats up front
 	// so admins don't get surprised when devices reject the install.
-	if format != plist.XMLFormat {
-		return NewInvalidArgumentError("configuration", "configuration must be an XML plist")
+	var root map[string]any
+	err := plist.NewXMLDecoder(bytes.NewReader(config)).Decode(&root)
+	if err != nil {
+		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
+	}
+
+	// A root dict whose only key is Command needs to set keys in the InstallApplication command.
+	commandValue, hasCommandKey := root["Command"]
+	if hasCommandKey {
+		if len(root) != 1 {
+			return NewInvalidArgumentError("configuration", `"Command" must be the only key in the root <dict>`)
+		}
+		err = validateAppleAppConfigurationCommand(commandValue)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Raw-bytes scan catches structural bypasses (duplicate keys, trailing
 	// siblings) invisible to the decoded tree. The decoded-tree walk below
 	// catches XML-entity-encoded tokens the regex won't match.
-	for _, name := range variables.Find(string(config)) {
+	rawVars := variables.Find(string(config))
+	if err := FindRemovedFleetVariable(rawVars...); err != nil {
+		return err
+	}
+	for _, name := range rawVars {
 		if !slices.Contains(FleetVarsSupportedInAppleAppConfig, FleetVarName(name)) {
-			return NewInvalidArgumentError("configuration", fmt.Sprintf("unsupported variable $FLEET_VAR_%s", name))
+			return unsupportedAppleAppConfigVarError(name)
 		}
 	}
 	if name, ok := findUnsupportedFleetVar(root); ok {
-		return NewInvalidArgumentError("configuration", fmt.Sprintf("unsupported variable $FLEET_VAR_%s", name))
+		return unsupportedAppleAppConfigVarError(name)
+	}
+	// Also checked here, not only by ds.ValidateReferencedCustomHostVitals,
+	// because fleetctl runs this validator where there's no database.
+	if malformed := ContainsMalformedCustomHostVitalRefs(string(config)); len(malformed) > 0 {
+		return NewInvalidArgumentError("configuration", (&InvalidCustomHostVitalRefError{Refs: malformed}).Error())
 	}
 	return nil
+}
+
+func validateAppleAppConfigurationCommand(commandValue any) error {
+	command, ok := commandValue.(map[string]any)
+	if !ok {
+		return NewInvalidArgumentError("configuration", `"Command" must be a <dict>`)
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(command)) {
+		value := command[key]
+
+		switch key {
+		case "ManagementFlags":
+			managementFlags, ok := value.(uint64)
+			if !ok || (managementFlags != 0 && managementFlags != 1 && managementFlags != 4 && managementFlags != 5) {
+				return NewInvalidArgumentError("configuration", `"ManagementFlags" must be 0, 1, 4, or 5`)
+			}
+		case "Configuration":
+			_, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Configuration" must be a <dict>`)
+			}
+		case "Attributes":
+			attributes, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Attributes" must be a <dict>`)
+			}
+
+			// Attributes keys and types of Apple's InstallApplication command.
+			// https://github.com/apple/device-management/blob/release/mdm/commands/application.install.yaml
+			for _, attributeKey := range slices.Sorted(maps.Keys(attributes)) {
+				attributeValue := attributes[attributeKey]
+
+				switch attributeKey {
+				case "VPNUUID", "DNSProxyUUID", "ContentFilterUUID", "RelayUUID", "CellularSliceUUID":
+					_, ok := attributeValue.(string)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be a <string>`, attributeKey))
+					}
+				case "Removable", "Hideable", "Lockable", "TapToPayScreenLock", "AssociatedDomainsEnableDirectDownloads":
+					_, ok := attributeValue.(bool)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be <true/> or <false/>`, attributeKey))
+					}
+				case "AssociatedDomains":
+					domains, ok := attributeValue.([]any)
+					if !ok {
+						return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+					}
+
+					for _, domain := range domains {
+						_, ok := domain.(string)
+						if !ok {
+							return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+						}
+					}
+				default:
+					return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Attributes" doesn't support "%s"`, attributeKey))
+				}
+			}
+		default:
+			return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Command" doesn't support "%s"`, key))
+		}
+	}
+
+	return nil
+}
+
+func unsupportedAppleAppConfigVarError(name string) error {
+	if err := FindRemovedFleetVariable(name); err != nil {
+		return err
+	}
+	return NewInvalidArgumentError("configuration", fmt.Sprintf("unsupported variable $FLEET_VAR_%s", name))
 }
 
 // findUnsupportedFleetVar walks v's keys and string values and returns the
@@ -332,4 +508,56 @@ type VPPInstallReleaseInfo struct {
 	AdamID                string
 	AssociatedEventID     string
 	HasOtherActiveInstall bool
+	// VPPTokenID is the token that assigned the license. Nil when unknown.
+	VPPTokenID *uint
 }
+
+// VPPTokenSummary is the VPP token an App Store app was added from, in the software title response.
+type VPPTokenSummary struct {
+	ID          uint   `json:"id"`
+	OrgName     string `json:"org_name"`
+	Location    string `json:"location"`
+	CountryCode string `json:"country_code"`
+}
+
+// ActivityVPPToken is the VPP token snapshot in App Store app activities.
+type ActivityVPPToken struct {
+	ID          uint   `json:"id"`
+	Location    string `json:"location"`
+	CountryCode string `json:"country_code"`
+}
+
+// ActivityVPPTokenByID returns the activity snapshot of the token with id, or
+// nil when id is nil or the token was deleted.
+func ActivityVPPTokenByID(ctx context.Context, ds Datastore, id *uint) (*ActivityVPPToken, error) {
+	if id == nil {
+		return nil, nil
+	}
+	tok, err := ds.GetVPPToken(ctx, *id)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ActivityVPPToken{ID: tok.ID, Location: tok.Location, CountryCode: tok.CountryCode}, nil
+}
+
+type DuplicateStringGroup struct {
+	// Indices in the provided input slice
+	Indices []int
+}
+
+// HostAppStoreAppVersion is the App Store app version a host gets for a software title: the first-added version
+// the host is in label scope for, or the first-added version with InScope false when the host is in scope for none.
+type HostAppStoreAppVersion struct {
+	VPPAppTeamID uint   `db:"id"`
+	AdamID       string `db:"adam_id"`
+	TitleID      uint   `db:"title_id"`
+	Name         string `db:"name"`
+	InScope      bool   `db:"in_scope"`
+	VersionCount int    `db:"-"`
+}
+
+// AppStoreAppVersionsByFleetAndTitleID holds App Store app versions indexed by fleet id and then software title id, first-added first.
+type AppStoreAppVersionsByFleetAndTitleID map[uint]map[uint][]*VPPAppStoreApp

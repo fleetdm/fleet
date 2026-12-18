@@ -25,7 +25,6 @@ on multiple platforms, so it can be shared.
 Fleet variables supported across systems:
 - $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_<CA_NAME>
 - $FLEET_VAR_CUSTOM_SCEP_PROXY_URL_<CA_NAME>
-- $FLEET_VAR_HOST_END_USER_EMAIL_IDP
 
 Once more is needed it should be placed here, and the main replacement logic can be taken from the apple_mdm.go
 under server/service folder. Inside the `preprocessProfileContents` under the `fleetVarLoop` loop.
@@ -66,7 +65,7 @@ func ReplaceCustomSCEPProxyURLVariable(ctx context.Context, logger *slog.Logger,
 		return "", nil, false, nil
 	}
 	// Generate a new SCEP challenge for the profile
-	challenge, err := ds.NewChallenge(ctx)
+	challenge, err := ds.NewChallenge(ctx, fleet.ChallengeScope{HostUUID: hostUUID, ProfileUUID: profUUID, CAName: caName})
 	if err != nil {
 		return "", nil, false, ctxerr.Wrap(ctx, err, "generating SCEP challenge")
 	}
@@ -134,6 +133,9 @@ func ResolveHostEndUserIDPValue(ctx context.Context, ds fleet.Datastore,
 	case string(fleet.FleetVarHostEndUserIDPFullname):
 		rx = fleet.FleetVarHostEndUserIDPFullnameRegexp
 		value = strings.TrimSpace(user.IdpFullName)
+	case string(fleet.FleetVarHostEndUserIDPExternalID):
+		rx = fleet.FleetVarHostEndUserIDPExternalIDRegexp
+		value = user.IdpID
 	default:
 		return "", nil, false, nil
 	}
@@ -162,14 +164,19 @@ func getHostEndUserIDPUser(ctx context.Context, ds fleet.Datastore,
 		hostIDForUUIDCache[hostUUID] = hostID
 	}
 
-	users, err := fleet.GetEndUsers(ctx, ds, hostID)
+	users, deviceReported, err := fleet.GetEndUsersForIdentity(ctx, ds, hostID)
 	if err != nil {
 		return nil, false, ctxerr.Wrap(ctx, err, "get end users for host")
+	}
+	if deviceReported {
+		// the host shows this user, so "no IdP username" would contradict the host details
+		return nil, false, onError(fleet.DeviceReportedIdPUserDetail(fleetVar))
 	}
 
 	noGroupsErr := fmt.Sprintf("There are no IdP groups for this host. Fleet couldn't populate $FLEET_VAR_%s.", fleet.FleetVarHostEndUserIDPGroups)
 	noDepartmentErr := fmt.Sprintf("There is no IdP department for this host. Fleet couldn't populate $FLEET_VAR_%s.", fleet.FleetVarHostEndUserIDPDepartment)
 	noFullnameErr := fmt.Sprintf("There is no IdP full name for this host. Fleet couldn't populate $FLEET_VAR_%s.", fleet.FleetVarHostEndUserIDPFullname)
+	noExternalIDErr := fmt.Sprintf("There is no IdP external ID for this host. Fleet couldn't populate $FLEET_VAR_%s.", fleet.FleetVarHostEndUserIDPExternalID)
 	if len(users) > 0 && users[0].IdpUserName != "" {
 		idpUser := users[0]
 
@@ -181,6 +188,9 @@ func getHostEndUserIDPUser(ctx context.Context, ds fleet.Datastore,
 		}
 		if fleetVar == string(fleet.FleetVarHostEndUserIDPFullname) && strings.TrimSpace(idpUser.IdpFullName) == "" {
 			return nil, false, onError(noFullnameErr)
+		}
+		if fleetVar == string(fleet.FleetVarHostEndUserIDPExternalID) && idpUser.IdpID == "" {
+			return nil, false, onError(noExternalIDErr)
 		}
 
 		return &idpUser, true, nil
@@ -198,6 +208,8 @@ func getHostEndUserIDPUser(ctx context.Context, ds fleet.Datastore,
 		detail = noDepartmentErr
 	case string(fleet.FleetVarHostEndUserIDPFullname):
 		detail = noFullnameErr
+	case string(fleet.FleetVarHostEndUserIDPExternalID):
+		detail = noExternalIDErr
 	}
 	return nil, false, onError(detail)
 }
@@ -255,6 +267,14 @@ func BuildNDESSCEPProxyURL(mdmURL string, hostUUID string, profileUUID string) s
 // ReplaceNDESSCEPProxyURLVariable replaces the NDES SCEP proxy URL variable in profile contents.
 func ReplaceNDESSCEPProxyURLVariable(mdmURL string, hostUUID string, profileUUID string, profileContents string) string {
 	proxyURL := BuildNDESSCEPProxyURL(mdmURL, hostUUID, profileUUID)
+	return ReplaceFleetVariableInXML(fleet.FleetVarNDESSCEPProxyURLRegexp, profileContents, proxyURL)
+}
+
+// ReplaceWindowsNDESSCEPProxyURLVariable replaces the NDES SCEP proxy URL variable in a Windows profile. The URL carries
+// the install command UUID, which the proxy requires to match the host's current delivery.
+func ReplaceWindowsNDESSCEPProxyURLVariable(mdmURL, hostUUID, profileUUID, commandUUID, profileContents string) string {
+	proxyURL := fmt.Sprintf("%s%s%s", mdmURL, SCEPProxyPath,
+		url.PathEscape(fmt.Sprintf("%s,%s,NDES,%s", hostUUID, profileUUID, commandUUID)))
 	return ReplaceFleetVariableInXML(fleet.FleetVarNDESSCEPProxyURLRegexp, profileContents, proxyURL)
 }
 

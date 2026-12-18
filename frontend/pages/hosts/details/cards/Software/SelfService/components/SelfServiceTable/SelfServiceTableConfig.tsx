@@ -2,6 +2,7 @@ import React from "react";
 import { CellProps, Column } from "react-table";
 
 import { ISWUninstallDetailsParentState } from "components/ActivityDetails/InstallDetails/SoftwareUninstallDetailsModal/SoftwareUninstallDetailsModal";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import { IHeaderProps, IStringCellProps } from "interfaces/datatable_config";
@@ -9,9 +10,12 @@ import {
   IDeviceSoftware,
   IDeviceSoftwareWithUiStatus,
   IHostSoftware,
+  isMsStoreApp,
   IVPPHostSoftware,
 } from "interfaces/software";
-import VersionCell from "pages/SoftwarePage/components/tables/VersionCell";
+import VersionCell, {
+  VersionsColumnCell,
+} from "pages/SoftwarePage/components/tables/VersionCell";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 
 import HostInstallerActionCell from "../../../../HostSoftwareLibrary/HostInstallerActionCell/HostInstallerActionCell";
@@ -25,13 +29,9 @@ type IStatusCellProps = CellProps<
   IDeviceSoftwareWithUiStatus,
   IDeviceSoftwareWithUiStatus["ui_status"]
 >;
-type IVersionsCellProps = CellProps<
-  IDeviceSoftwareWithUiStatus,
-  IDeviceSoftwareWithUiStatus["installed_versions"]
->;
 type IAvailableVersionCellProps = CellProps<
   IDeviceSoftwareWithUiStatus,
-  | IDeviceSoftwareWithUiStatus["software_package"]
+  | IDeviceSoftwareWithUiStatus["package"]
   | IDeviceSoftwareWithUiStatus["app_store_app"]
 >;
 type IActionCellProps = CellProps<
@@ -137,22 +137,28 @@ export const generateSoftwareTableHeaders = ({
       // need to access the same data. This is not supported with a string
       // accessor.
       accessor: (originalRow) => originalRow.installed_versions,
-      Cell: (cellProps: IVersionsCellProps) => {
-        return <VersionCell versions={cellProps.cell.value} />;
-      },
+      Cell: VersionsColumnCell,
     },
     {
       Header: "Available version",
       id: "available_version",
       disableSortBy: true,
       accessor: (originalRow) =>
-        originalRow.software_package || originalRow.app_store_app,
+        originalRow.package || originalRow.app_store_app,
       Cell: (cellProps: IAvailableVersionCellProps) => {
         const softwareTitle = cellProps.row.original;
+        if (isMsStoreApp(softwareTitle.app_store_app)) {
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
+        }
         const installerData =
-          softwareTitle.software_package ?? softwareTitle.app_store_app;
+          softwareTitle.package ?? softwareTitle.app_store_app;
         return (
-          <VersionCell versions={[{ version: installerData?.version || "" }]} />
+          <VersionCell
+            versions={[{ version: installerData?.version || "" }]}
+            source={cellProps.row.original.source}
+          />
         );
       },
     },

@@ -2,6 +2,7 @@ import React, { useContext } from "react";
 
 import ActionsDropdown from "components/ActionsDropdown";
 import { AppContext } from "context/app";
+import { RecoveryLockPasswordStatus } from "interfaces/host";
 import { isEnrolledInMdm, MdmEnrollmentStatus } from "interfaces/mdm";
 import permissions from "utilities/permissions";
 
@@ -27,8 +28,9 @@ interface IHostActionsDropdownProps {
   onSelect: (value: string) => void;
   hostScriptsEnabled: boolean | null;
   isRecoveryLockPasswordEnabled?: boolean;
-  diskEncryptionProfileStatus?: string;
+  diskEncryptionProfileStatus?: string | null;
   recoveryLockPasswordAvailable?: boolean;
+  recoveryLockPasswordStatus?: RecoveryLockPasswordStatus;
   isManagedLocalAccountEnabled?: boolean;
   managedAccountStatus?: string | null;
   managedAccountDetail?: string;
@@ -41,6 +43,7 @@ interface IHostActionsDropdownProps {
   wipeAllowed?: boolean;
   lockAllowed?: boolean;
   clearPasscodeAllowed?: boolean;
+  unlockPinAvailable?: boolean;
 }
 
 const HostActionsDropdown = ({
@@ -59,6 +62,7 @@ const HostActionsDropdown = ({
   isRecoveryLockPasswordEnabled = false,
   diskEncryptionProfileStatus,
   recoveryLockPasswordAvailable = false,
+  recoveryLockPasswordStatus,
   isManagedLocalAccountEnabled = false,
   managedAccountStatus,
   managedAccountDetail,
@@ -66,6 +70,7 @@ const HostActionsDropdown = ({
   wipeAllowed,
   lockAllowed,
   clearPasscodeAllowed,
+  unlockPinAvailable,
 }: IHostActionsDropdownProps) => {
   const {
     isPremiumTier = false,
@@ -111,20 +116,19 @@ const HostActionsDropdown = ({
     isDEPAssignedToFleet,
     isMacMdmEnabledAndConfigured,
     isAppleBusinessEnabledAndConfigured:
-      globalConfig?.mdm?.apple_bm_enabled_and_configured ?? false,
+      globalConfig?.mdm?.apple_business_enabled_and_configured ?? false,
     isWindowsMdmEnabledAndConfigured,
     isAndroidMdmEnabledAndConfigured,
     isEncryptionKeyAvailable: isEncryptionKeyAvailable ?? false,
     isEncryptionKeyArchived: isEncryptionKeyArchived ?? false,
     hostMdmDeviceStatus,
     hostScriptsEnabled,
-    scriptsGloballyDisabled:
-      globalConfig?.server_settings?.scripts_disabled ?? false,
     isPrimoMode: globalConfig?.partnerships?.enable_primo ?? false,
     hostMdmEnrollmentStatus,
     isRecoveryLockPasswordEnabled,
     diskEncryptionProfileStatus,
     recoveryLockPasswordAvailable,
+    recoveryLockPasswordStatus,
     isManagedLocalAccountEnabled,
     managedAccountStatus,
     managedAccountDetail,
@@ -132,6 +136,7 @@ const HostActionsDropdown = ({
     wipeAllowed,
     lockAllowed,
     clearPasscodeAllowed,
+    unlockPinAvailable,
   });
 
   // No options to render. Exit early

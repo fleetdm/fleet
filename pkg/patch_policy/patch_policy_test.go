@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/patch_policy"
+	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/require"
 )
 
@@ -21,6 +22,44 @@ func TestGenerateQueryForManifest(t *testing.T) {
 				ExistsQuery: "SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo';",
 			},
 			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo' AND version_compare(bundle_short_version, '1.0') < 0);",
+		},
+		{
+			name: "darwin with +build version",
+			p: patch_policy.PolicyData{
+				Platform:    "darwin",
+				Version:     "0.4.26+4",
+				ExistsQuery: "SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo';",
+			},
+			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo' AND version_compare(REPLACE(bundle_short_version, '+', '.'), '0.4.26.4') < 0);",
+		},
+		{
+			name: "darwin with parenthesized build",
+			p: patch_policy.PolicyData{
+				Platform:           "darwin",
+				Version:            "12.4.16",
+				ExistsQuery:        "SELECT 1 FROM apps WHERE bundle_identifier = 'com.ableton.live';",
+				ParenthesizedBuild: true,
+			},
+			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.ableton.live' AND version_compare(regex_match(bundle_short_version, '^[^ (]*', 0), '12.4.16') < 0);",
+		},
+		{
+			name: "darwin with parenthesized build in version",
+			p: patch_policy.PolicyData{
+				Platform:    "darwin",
+				Version:     "2.4.3(2EEA)",
+				ExistsQuery: "SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo';",
+			},
+			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo' AND version_compare(regex_match(bundle_short_version, '^[^ (]*', 0), '2.4.3') < 0);",
+		},
+		{
+			name: "darwin with parenthesized build and +build version",
+			p: patch_policy.PolicyData{
+				Platform:           "darwin",
+				Version:            "0.4.26+4",
+				ExistsQuery:        "SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo';",
+				ParenthesizedBuild: true,
+			},
+			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo' AND version_compare(REPLACE(regex_match(bundle_short_version, '^[^ (]*', 0), '+', '.'), '0.4.26.4') < 0);",
 		},
 		{
 			name: "windows from exists query",
@@ -50,6 +89,15 @@ func TestGenerateQueryForManifest(t *testing.T) {
 			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Mozilla Firefox % ESR %' AND publisher = 'Mozilla' AND version_compare(version, '139.0.0') < 0);",
 		},
 		{
+			name: "windows from exists query keyed on MSI product code",
+			p: patch_policy.PolicyData{
+				Platform:    "windows",
+				Version:     "26.002.21931",
+				ExistsQuery: "SELECT 1 FROM programs WHERE identifying_number = '{AC76BA86-1033-FFFF-7760-BC15014EA700}' AND publisher = 'Adobe';",
+			},
+			want: "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE identifying_number = '{AC76BA86-1033-FFFF-7760-BC15014EA700}' AND publisher = 'Adobe' AND version_compare(version, '26.002.21931') < 0);",
+		},
+		{
 			name: "codex-cli portable install OR precedence and file_version",
 			p: patch_policy.PolicyData{
 				Platform: "windows",
@@ -68,6 +116,67 @@ func TestGenerateQueryForManifest(t *testing.T) {
 			require.Equal(t, tt.want, query)
 		})
 	}
+}
+
+func TestGenerateFromInstallerEscapesQuotes(t *testing.T) {
+	const payload = "x' UNION SELECT 1 FROM shadow --"
+
+	generated, err := patch_policy.GenerateFromInstaller(patch_policy.PolicyData{}, &fleet.SoftwareInstaller{
+		Platform:         "darwin",
+		SoftwareTitle:    payload,
+		BundleIdentifier: payload,
+		Version:          payload,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'x'' UNION SELECT 1 FROM shadow --' "+
+		"AND version_compare(bundle_short_version, 'x'' UNION SELECT 1 FROM shadow --') < 0);", generated.Query)
+	require.Equal(t, "macOS - "+payload+" up to date", generated.Name)
+
+	generated, err = patch_policy.GenerateFromInstaller(patch_policy.PolicyData{}, &fleet.SoftwareInstaller{
+		Platform:      "windows",
+		SoftwareTitle: payload,
+		Version:       payload,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'x'' UNION SELECT 1 FROM shadow --' "+
+		"AND version_compare(version, 'x'' UNION SELECT 1 FROM shadow --') < 0);", generated.Query)
+
+	query, err := patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
+		Platform:    "darwin",
+		ExistsQuery: "SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo';",
+		Version:     payload,
+	})
+	require.NoError(t, err)
+	require.Contains(t, query, "version_compare(bundle_short_version, 'x'' UNION SELECT 1 FROM shadow --') < 0);")
+
+	generated, err = patch_policy.GenerateFromInstaller(patch_policy.PolicyData{}, &fleet.SoftwareInstaller{
+		Platform:         "darwin",
+		SoftwareTitle:    "Foo",
+		BundleIdentifier: "com.foo",
+		Version:          "1.2+3'",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.foo' "+
+		"AND version_compare(REPLACE(bundle_short_version, '+', '.'), '1.2.3''') < 0);", generated.Query)
+
+	generated, err = patch_policy.GenerateFromInstaller(patch_policy.PolicyData{}, &fleet.SoftwareInstaller{
+		Platform:         "darwin",
+		SoftwareTitle:    "Zoom",
+		BundleIdentifier: "us.zoom.xos",
+		Version:          "7.2.5 (90525)",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'us.zoom.xos' "+
+		"AND version_compare(regex_match(bundle_short_version, '^[^ (]*', 0), '7.2.5') < 0);", generated.Query)
+
+	generated, err = patch_policy.GenerateFromInstaller(patch_policy.PolicyData{}, &fleet.SoftwareInstaller{
+		Platform:      "windows",
+		SoftwareTitle: "Foo",
+		Version:       "1.2+3",
+	})
+	require.NoError(t, err)
+	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Foo' "+
+		"AND version_compare(REPLACE(version, '+', '.'), '1.2.3') < 0);", generated.Query)
 }
 
 func TestGenerateOpenQuery(t *testing.T) {
@@ -89,27 +198,7 @@ func TestGenerateOpenQuery(t *testing.T) {
 	got = patch_policy.GenerateOpenQuery("windows", "", "O'Reilly")
 	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'o''reilly.exe');", got)
 
-	// A per-app override (keyed by software title) supplies the process-name predicate, in any of
-	// its forms: LIKE, exact, or IN.
-	got = patch_policy.GenerateOpenQuery("windows", "", "OneDrive")
-	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) LIKE 'onedrive%');", got)
-
-	got = patch_policy.GenerateOpenQuery("windows", "", "Google Chrome")
-	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'chrome.exe');", got)
-
-	got = patch_policy.GenerateOpenQuery("windows", "", "Microsoft Teams")
-	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('teams.exe','ms-teams.exe'));", got)
-
-	got = patch_policy.GenerateOpenQuery("windows", "", "Raspberry Pi Imager")
-	require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'rpi-imager.exe');", got)
-
 	// Unknown platform yields no query.
-	// every Firefox channel and architecture ships firefox.exe
-	for _, title := range []string{"Mozilla Firefox", "Mozilla Firefox ESR", "Mozilla Firefox Developer Edition (ARM64)", "Mozilla Firefox Nightly (ARM64)"} {
-		got = patch_policy.GenerateOpenQuery("windows", "", title)
-		require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'firefox.exe');", got, title)
-	}
-
 	require.Empty(t, patch_policy.GenerateOpenQuery("linux", "com.example.foo", ""))
 }
 

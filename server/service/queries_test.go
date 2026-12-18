@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/assert"
@@ -46,6 +48,101 @@ func TestNewQueryLabelsIncludeAnyRequiresPremium(t *testing.T) {
 		LabelsIncludeAny: []string{"some-label"},
 	})
 	require.ErrorIs(t, err, fleet.ErrMissingLicense)
+}
+
+func TestQueryRejectsBuiltInLabels(t *testing.T) {
+	ds := new(mock.Store)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.NewQueryFunc = func(ctx context.Context, query *fleet.Query, opts ...fleet.OptionalArg) (*fleet.Query, error) {
+		return query, nil
+	}
+	ds.QueryFunc = func(ctx context.Context, id uint) (*fleet.Query, error) {
+		return &fleet.Query{ID: id, Name: "test query", Query: "select 1"}, nil
+	}
+	ds.SaveQueryFunc = func(ctx context.Context, query *fleet.Query, shouldDiscardResults bool, shouldDeleteStats bool) error {
+		return nil
+	}
+	ds.QueryByNameFunc = func(ctx context.Context, teamID *uint, name string) (*fleet.Query, error) {
+		return nil, newNotFoundError()
+	}
+	ds.ApplyQueriesFunc = func(ctx context.Context, authorID uint, queries []*fleet.Query, queriesToDiscardResults map[uint]struct{}) error {
+		return nil
+	}
+	ds.LabelsByNameFunc = func(ctx context.Context, names []string, filter fleet.TeamFilter) (map[string]*fleet.Label, error) {
+		labels := make(map[string]*fleet.Label)
+		for _, name := range names {
+			labelType := fleet.LabelTypeRegular
+			if name == fleet.BuiltinLabelNameMacOS {
+				labelType = fleet.LabelTypeBuiltIn
+			}
+			labels[name] = &fleet.Label{Name: name, LabelType: labelType}
+		}
+		return labels, nil
+	}
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+
+	for _, tc := range []struct {
+		name    string
+		payload fleet.QueryPayload
+	}{
+		{"include any", fleet.QueryPayload{LabelsIncludeAny: []string{"custom", fleet.BuiltinLabelNameMacOS}}},
+		{"include all", fleet.QueryPayload{LabelsIncludeAll: []string{fleet.BuiltinLabelNameMacOS, "custom"}}},
+	} {
+		t.Run("create "+tc.name, func(t *testing.T) {
+			ds.NewQueryFuncInvoked = false
+			payload := tc.payload
+			payload.Name = new("test query")
+			payload.Query = new("select 1")
+			_, err := svc.NewQuery(ctx, payload)
+			var badReq *fleet.BadRequestError
+			require.ErrorAs(t, err, &badReq)
+			require.ErrorContains(t, err, "'macOS' label is built-in. Only custom labels are supported.")
+			require.False(t, ds.NewQueryFuncInvoked)
+		})
+		t.Run("modify "+tc.name, func(t *testing.T) {
+			ds.SaveQueryFuncInvoked = false
+			_, err := svc.ModifyQuery(ctx, 1, tc.payload)
+			var badReq *fleet.BadRequestError
+			require.ErrorAs(t, err, &badReq)
+			require.ErrorContains(t, err, "'macOS' label is built-in. Only custom labels are supported.")
+			require.False(t, ds.SaveQueryFuncInvoked)
+		})
+		t.Run("apply spec "+tc.name, func(t *testing.T) {
+			ds.ApplyQueriesFuncInvoked = false
+			err := svc.ApplyQuerySpecs(ctx, []*fleet.QuerySpec{{
+				Name:             "test query",
+				Query:            "select 1",
+				LabelsIncludeAny: tc.payload.LabelsIncludeAny,
+				LabelsIncludeAll: tc.payload.LabelsIncludeAll,
+			}})
+			var badReq *fleet.BadRequestError
+			require.ErrorAs(t, err, &badReq)
+			require.ErrorContains(t, err, "'macOS' label is built-in. Only custom labels are supported.")
+			require.False(t, ds.ApplyQueriesFuncInvoked)
+		})
+	}
+
+	_, err := svc.NewQuery(ctx, fleet.QueryPayload{
+		Name:             new("test query"),
+		Query:            new("select 1"),
+		LabelsIncludeAny: []string{"custom"},
+	})
+	require.NoError(t, err)
+	require.True(t, ds.NewQueryFuncInvoked)
+
+	_, err = svc.ModifyQuery(ctx, 1, fleet.QueryPayload{LabelsIncludeAll: []string{"custom"}})
+	require.NoError(t, err)
+	require.True(t, ds.SaveQueryFuncInvoked)
+
+	require.NoError(t, svc.ApplyQuerySpecs(ctx, []*fleet.QuerySpec{{
+		Name:             "test query",
+		Query:            "select 1",
+		LabelsIncludeAny: []string{"custom"},
+	}}))
+	require.True(t, ds.ApplyQueriesFuncInvoked)
 }
 
 func TestQueryPayloadValidationCreate(t *testing.T) {
@@ -581,10 +678,6 @@ func TestQueryAuth(t *testing.T) {
 		return nil, newNotFoundError()
 	}
 
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
-	}
-
 	ds.SaveQueryFunc = func(ctx context.Context, query *fleet.Query, shouldDiscardResults bool, shouldDeleteStats bool) error {
 		return nil
 	}
@@ -826,9 +919,6 @@ func TestQueryAuth(t *testing.T) {
 			_, err = svc.ModifyQuery(ctx, tt.qid, fleet.QueryPayload{})
 			checkQueryWriteAuthErr(t, tt.shouldFailWrite, tt.shouldFailRead, err)
 
-			err = svc.DeleteQuery(ctx, query.TeamID, query.Name)
-			checkQueryWriteAuthErr(t, tt.shouldFailWrite, tt.shouldFailRead, err)
-
 			err = svc.DeleteQueryByID(ctx, tt.qid)
 			checkQueryWriteAuthErr(t, tt.shouldFailWrite, tt.shouldFailRead, err)
 
@@ -838,7 +928,7 @@ func TestQueryAuth(t *testing.T) {
 			_, err = svc.GetQuery(ctx, tt.qid)
 			checkAuthErr(t, tt.shouldFailRead, err)
 
-			_, err = svc.QueryReportIsClipped(ctx, tt.qid, fleet.DefaultMaxQueryReportRows)
+			_, err = svc.QueryReportIsClipped(ctx, tt.qid)
 			checkAuthErr(t, tt.shouldFailRead, err)
 
 			_, _, _, _, err = svc.ListQueries(ctx, fleet.ListOptions{}, query.TeamID, nil, false, nil)
@@ -867,96 +957,73 @@ func TestQueryAuth(t *testing.T) {
 	}
 }
 
-func TestQueryResponsesFilterUnauthorizedPacks(t *testing.T) {
-	ds := new(mock.Store)
-	svc, ctx := newTestService(t, ds, nil, nil)
-
-	teamID := uint(1)
-	// Simulates a pack scoped to another team that got associated to this
-	// query via the name-based join in loadPacksForQueries.
-	otherTeamPack := fleet.Pack{ID: 123, Name: "other team pack", Description: "secret"}
-	teamQuery := fleet.Query{
-		ID:     88,
-		Name:   "shared name",
-		TeamID: &teamID,
-	}
-
-	ds.QueryFunc = func(ctx context.Context, id uint) (*fleet.Query, error) {
-		q := teamQuery
-		q.Packs = []fleet.Pack{otherTeamPack}
-		return &q, nil
-	}
-	ds.ListQueriesFunc = func(ctx context.Context, opts fleet.ListQueryOptions) ([]*fleet.Query, int, int, *fleet.PaginationMetadata, error) {
-		q := teamQuery
-		q.Packs = []fleet.Pack{otherTeamPack}
-		return []*fleet.Query{&q}, 1, 0, nil, nil
-	}
-
-	// A team observer can read the team query but is not authorized to read
-	// packs, so pack metadata must be filtered out of the response.
-	teamObserver := &fleet.User{
-		ID: 44,
-		Teams: []fleet.UserTeam{
-			{
-				Team: fleet.Team{ID: teamID},
-				Role: fleet.RoleObserver,
-			},
-		},
-	}
-	observerCtx := viewer.NewContext(ctx, viewer.Viewer{User: teamObserver})
-
-	query, err := svc.GetQuery(observerCtx, teamQuery.ID)
-	require.NoError(t, err)
-	require.Empty(t, query.Packs)
-
-	queries, _, _, _, err := svc.ListQueries(observerCtx, fleet.ListOptions{}, &teamID, nil, false, nil)
-	require.NoError(t, err)
-	require.Len(t, queries, 1)
-	require.Empty(t, queries[0].Packs)
-
-	// A global admin is authorized to read packs, so pack metadata is kept.
-	globalAdmin := &fleet.User{
-		ID:         1,
-		GlobalRole: new(fleet.RoleAdmin),
-	}
-	adminCtx := viewer.NewContext(ctx, viewer.Viewer{User: globalAdmin})
-
-	query, err = svc.GetQuery(adminCtx, teamQuery.ID)
-	require.NoError(t, err)
-	require.Equal(t, []fleet.Pack{otherTeamPack}, query.Packs)
-
-	queries, _, _, _, err = svc.ListQueries(adminCtx, fleet.ListOptions{}, &teamID, nil, false, nil)
-	require.NoError(t, err)
-	require.Len(t, queries, 1)
-	require.Equal(t, []fleet.Pack{otherTeamPack}, queries[0].Packs)
-}
-
 func TestQueryReportIsClipped(t *testing.T) {
 	ds := new(mock.Store)
-	svc, ctx := newTestService(t, ds, nil, nil)
+	lq := live_query_mock.New(t)
+	svc, ctx := newTestService(t, ds, nil, lq)
 	viewerCtx := viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{
 		ID:         1,
-		GlobalRole: ptr.String(fleet.RoleAdmin),
+		GlobalRole: new(fleet.RoleAdmin),
 	}})
 
 	ds.QueryFunc = func(ctx context.Context, queryID uint) (*fleet.Query, error) {
 		return &fleet.Query{}, nil
 	}
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
-	}
 
-	isClipped, err := svc.QueryReportIsClipped(viewerCtx, 1, fleet.DefaultMaxQueryReportRows)
+	// Only the Redis rejection marker decides; the stored row count is not consulted.
+	var askedIDs []uint
+	lq.QueryReportsClippedOverride = func(queryIDs []uint) (map[uint]bool, error) {
+		askedIDs = queryIDs
+		return map[uint]bool{}, nil
+	}
+	isClipped, err := svc.QueryReportIsClipped(viewerCtx, 1)
 	require.NoError(t, err)
 	require.False(t, isClipped)
+	require.Equal(t, []uint{1}, askedIDs)
 
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return fleet.DefaultMaxQueryReportRows, nil
+	lq.QueryReportsClippedOverride = func(queryIDs []uint) (map[uint]bool, error) {
+		return map[uint]bool{1: true}, nil
 	}
-
-	isClipped, err = svc.QueryReportIsClipped(viewerCtx, 1, fleet.DefaultMaxQueryReportRows)
+	isClipped, err = svc.QueryReportIsClipped(viewerCtx, 1)
 	require.NoError(t, err)
 	require.True(t, isClipped)
+
+	lq.QueryReportsClippedOverride = func(queryIDs []uint) (map[uint]bool, error) {
+		return nil, errors.New("redis down")
+	}
+	_, err = svc.QueryReportIsClipped(viewerCtx, 1)
+	require.ErrorContains(t, err, "redis down")
+}
+
+func TestDeleteQueryClearsReportState(t *testing.T) {
+	ds := new(mock.Store)
+	lq := live_query_mock.New(t)
+	opts := &TestServerOpts{}
+	svc, ctx := newTestService(t, ds, nil, lq, opts)
+	opts.ActivityMock.NewActivityFunc = func(context.Context, *activity_api.User, activity_api.ActivityDetails) error { return nil }
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 1, GlobalRole: new(fleet.RoleAdmin)}})
+
+	query := &fleet.Query{ID: 7, Name: "q"}
+	ds.QueryFunc = func(ctx context.Context, id uint) (*fleet.Query, error) { return query, nil }
+	ds.DeleteQueryFunc = func(ctx context.Context, teamID *uint, name string) error { return nil }
+	ds.DeleteQueriesFunc = func(ctx context.Context, ids []uint) (uint, error) { return uint(len(ids)), nil }
+
+	var deletedCounts, clearedMarkers []uint
+	lq.DeleteQueryResultsCountOverride = func(queryID uint) error {
+		deletedCounts = append(deletedCounts, queryID)
+		return nil
+	}
+	lq.ClearQueryReportsClippedOverride = func(queryIDs []uint) error {
+		clearedMarkers = append(clearedMarkers, queryIDs...)
+		return nil
+	}
+
+	require.NoError(t, svc.DeleteQueryByID(ctx, query.ID))
+	_, err := svc.DeleteQueries(ctx, []uint{query.ID, 8})
+	require.NoError(t, err)
+
+	require.Equal(t, []uint{7, 7, 8}, deletedCounts)
+	require.Equal(t, deletedCounts, clearedMarkers)
 }
 
 func TestQueryReportReturnsNilIfDiscardDataIsTrue(t *testing.T) {
@@ -972,7 +1039,7 @@ func TestQueryReportReturnsNilIfDiscardDataIsTrue(t *testing.T) {
 			DiscardData: true,
 		}, nil
 	}
-	ds.QueryResultRowsFunc = func(ctx context.Context, queryID uint, opts fleet.TeamFilter) ([]*fleet.ScheduledQueryResultRow, error) {
+	ds.QueryResultRowsFunc = func(ctx context.Context, queryID uint, filter fleet.TeamFilter, opts fleet.ListOptions) ([]*fleet.ScheduledQueryResultRow, int, *fleet.PaginationMetadata, error) {
 		return []*fleet.ScheduledQueryResultRow{
 			{
 				QueryID:     1,
@@ -980,10 +1047,10 @@ func TestQueryReportReturnsNilIfDiscardDataIsTrue(t *testing.T) {
 				Data:        ptr.RawMessage(json.RawMessage(`{"foo": "bar"}`)),
 				LastFetched: time.Now(),
 			},
-		}, nil
+		}, 1, nil, nil
 	}
 
-	results, reportClipped, err := svc.GetQueryReportResults(viewerCtx, 1, nil)
+	results, _, _, reportClipped, err := svc.GetQueryReportResults(viewerCtx, 1, nil, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Nil(t, results)
 	require.False(t, reportClipped)
@@ -1061,7 +1128,7 @@ func TestInheritedQueryReportTeamPermissions(t *testing.T) {
 			Data:        ptr.RawMessage([]byte(`{"model": "USB Keyboard", "vendor": "Apple Inc."}`)),
 		},
 	}
-	_, err = ds.OverwriteQueryResultRows(ctx, host2Row, fleet.DefaultMaxQueryReportRows)
+	_, err = ds.OverwriteQueryResultRows(ctx, host2Row, fleet.DefaultMaxQueryReportRows, 0)
 	require.NoError(t, err)
 	host1Row := []*fleet.ScheduledQueryResultRow{
 		{
@@ -1071,7 +1138,7 @@ func TestInheritedQueryReportTeamPermissions(t *testing.T) {
 			Data:        ptr.RawMessage([]byte(`{"model": "USB Mouse", "vendor": "Apple Inc."}`)),
 		},
 	}
-	_, err = ds.OverwriteQueryResultRows(ctx, host1Row, fleet.DefaultMaxQueryReportRows)
+	_, err = ds.OverwriteQueryResultRows(ctx, host1Row, fleet.DefaultMaxQueryReportRows, 0)
 	require.NoError(t, err)
 
 	team2Admin := &fleet.User{
@@ -1083,7 +1150,7 @@ func TestInheritedQueryReportTeamPermissions(t *testing.T) {
 		},
 	}
 
-	queryReportResults, _, err := svc.GetQueryReportResults(viewer.NewContext(ctx, viewer.Viewer{User: team2Admin}), globalQuery.ID, &team2.ID)
+	queryReportResults, _, _, _, err := svc.GetQueryReportResults(viewer.NewContext(ctx, viewer.Viewer{User: team2Admin}), globalQuery.ID, &team2.ID, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, queryReportResults, 1)
 
@@ -1146,7 +1213,7 @@ func TestInheritedQueryReportTeamPermissions(t *testing.T) {
 
 	for _, tt := range testCases {
 		t.Run(tt.name, func(t *testing.T) {
-			queryReportResults, _, err := svc.GetQueryReportResults(viewer.NewContext(ctx, viewer.Viewer{User: tt.user}), globalQuery.ID, &team2.ID)
+			queryReportResults, _, _, _, err := svc.GetQueryReportResults(viewer.NewContext(ctx, viewer.Viewer{User: tt.user}), globalQuery.ID, &team2.ID, fleet.ListOptions{})
 			require.NoError(t, err)
 			require.Len(t, queryReportResults, 0)
 		})

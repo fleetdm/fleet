@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockresult "github.com/fleetdm/fleet/v4/server/mock/mockresult"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
 	"github.com/fleetdm/fleet/v4/server/service/async"
@@ -47,6 +48,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/service/redis_policy_set"
 	kithttp "github.com/go-kit/kit/transport/http"
 	"github.com/stretchr/testify/assert"
+	testify_mock "github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -81,8 +83,11 @@ func setUpBatchResultLogsTest(t *testing.T) (*Service, context.Context, *mock.St
 	ds.QueriesPerHostFunc = func(ctx context.Context, hostID uint, teamID *uint) ([]uint, error) {
 		return nil, nil
 	}
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
-		return len(rows), nil
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
+	}
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		return fleet.QueryReportWriteResult{RowsAdded: len(rows)}, nil
 	}
 	serv := ((svc.(validationMiddleware)).Service).(*Service)
 	serv.osqueryLogWriter = &OsqueryLogger{Result: &testJSONLogger{}}
@@ -167,8 +172,11 @@ func TestSubmitResultLogsCappedNamesDoNotBypassScheduleCheck(t *testing.T) {
 			return out, nil
 		}
 		ds.QueriesPerHostFunc = func(ctx context.Context, hostID uint, teamID *uint) ([]uint, error) { return nil, nil }
-		ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, m int) (int, error) {
-			return len(rows), nil
+		ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+			return nil, nil
+		}
+		ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, m, currentCount int) (fleet.QueryReportWriteResult, error) {
+			return fleet.QueryReportWriteResult{RowsAdded: len(rows)}, nil
 		}
 		logDest := &testJSONLogger{}
 		serv := ((svc.(validationMiddleware)).Service).(*Service)
@@ -186,6 +194,18 @@ func TestSubmitResultLogsCappedNamesDoNotBypassScheduleCheck(t *testing.T) {
 
 	require.Equal(t, 0, run(t, false), "unscheduled query must be dropped when under the cap")
 	require.Equal(t, 0, run(t, true), "filling the cap must not let an unscheduled query through")
+}
+
+func TestSubmitResultLogsDropsOverlongNames(t *testing.T) {
+	serv, ctx, ds := setUpBatchResultLogsTest(t)
+	ds.QueriesByNameFunc = func(ctx context.Context, names []fleet.TeamScopedQueryName) (map[string]*fleet.Query, error) {
+		return map[string]*fleet.Query{}, nil
+	}
+
+	name := "pack/Global/" + strings.Repeat("a", maxScheduledQueryNameLen)
+	result := fmt.Sprintf(`{"snapshot":[{"a":"b"}],"action":"snapshot","name":%q,"hostIdentifier":"h","unixTime":1484078931}`, name)
+	require.NoError(t, serv.SubmitResultLogs(ctx, []json.RawMessage{json.RawMessage(result)}))
+	assert.Empty(t, serv.osqueryLogWriter.Result.(*testJSONLogger).logs)
 }
 
 // TestSubmitResultLogsCapWarningOnlyWhenNamesDropped pins the cap's warning to
@@ -229,27 +249,6 @@ func TestGetClientConfig(t *testing.T) {
 	ds.TeamAgentOptionsFunc = func(ctx context.Context, teamID uint) (*json.RawMessage, error) {
 		return nil, nil
 	}
-	ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Pack, error) {
-		return []*fleet.Pack{}, nil
-	}
-	ds.ListScheduledQueriesInPackFunc = func(ctx context.Context, pid uint) (fleet.ScheduledQueryList, error) {
-		tru := true
-		fals := false
-		fortytwo := uint(42)
-		switch pid {
-		case 1:
-			return []*fleet.ScheduledQuery{
-				{Name: "time", Query: "select * from time", Interval: 30, Removed: &fals},
-			}, nil
-		case 4:
-			return []*fleet.ScheduledQuery{
-				{Name: "foobar", Query: "select 3", Interval: 20, Shard: &fortytwo},
-				{Name: "froobing", Query: "select 'guacamole'", Interval: 60, Snapshot: &tru},
-			}, nil
-		default:
-			return []*fleet.ScheduledQuery{}, nil
-		}
-	}
 	ds.ListScheduledQueriesForAgentsFunc = func(ctx context.Context, teamID *uint, hostID *uint, queryReportsDisabled bool) ([]*fleet.Query, error) {
 		if teamID == nil {
 			return nil, nil
@@ -290,90 +289,17 @@ func TestGetClientConfig(t *testing.T) {
 	svc, ctx := newTestService(t, ds, nil, nil)
 
 	ctx1 := hostctx.NewContext(ctx, &fleet.Host{ID: 1})
-	ctx2 := hostctx.NewContext(ctx, &fleet.Host{ID: 2})
-	ctx3 := hostctx.NewContext(ctx, &fleet.Host{ID: 1, TeamID: ptr.Uint(1)})
+	ctx2 := hostctx.NewContext(ctx, &fleet.Host{ID: 2, TeamID: new(uint(1))})
 
-	expectedOptions := map[string]interface{}{
-		"baz": "bar",
-	}
-
-	expectedConfig := map[string]interface{}{
-		"options": expectedOptions,
-	}
-
-	// No packs loaded yet
+	// No reports in scope: no packs key at all.
 	conf, err := svc.GetClientConfig(ctx1)
 	require.NoError(t, err)
-	assert.Equal(t, expectedConfig, conf)
+	assert.Equal(t, map[string]any{"options": map[string]any{"baz": "bar"}}, conf)
 
+	// Only the team-N report entry is served.
 	conf, err = svc.GetClientConfig(ctx2)
 	require.NoError(t, err)
-	assert.Equal(t, expectedConfig, conf)
-
-	// Now add packs
-	ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Pack, error) {
-		switch hid {
-		case 1:
-			return []*fleet.Pack{
-				{ID: 1, Name: "pack_by_label"},
-				{ID: 4, Name: "pack_by_other_label"},
-			}, nil
-
-		case 2:
-			return []*fleet.Pack{
-				{ID: 1, Name: "pack_by_label"},
-			}, nil
-		}
-		return []*fleet.Pack{}, nil
-	}
-
-	conf, err = svc.GetClientConfig(ctx1)
-	require.NoError(t, err)
-	assert.Equal(t, expectedOptions, conf["options"])
 	assert.JSONEq(t, `{
-		"pack_by_other_label": {
-			"queries": {
-				"foobar":{"query":"select 3","interval":20,"shard":42},
-				"froobing":{"query":"select 'guacamole'","interval":60,"snapshot":true}
-			}
-		},
-		"pack_by_label": {
-			"queries":{
-				"time":{"query":"select * from time","interval":30,"removed":false}
-			}
-		}
-	}`,
-		string(conf["packs"].(json.RawMessage)),
-	)
-
-	conf, err = svc.GetClientConfig(ctx2)
-	require.NoError(t, err)
-	assert.Equal(t, expectedOptions, conf["options"])
-	assert.JSONEq(t, `{
-		"pack_by_label": {
-			"queries":{
-				"time":{"query":"select * from time","interval":30,"removed":false}
-			}
-		}
-	}`,
-		string(conf["packs"].(json.RawMessage)),
-	)
-
-	// Check scheduled queries are loaded properly
-	conf, err = svc.GetClientConfig(ctx3)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{
-		"pack_by_label": {
-			"queries":{
-				"time":{"query":"select * from time","interval":30,"removed":false}
-			}
-		},
-		"pack_by_other_label": {
-			"queries": {
-				"foobar":{"query":"select 3","interval":20,"shard":42},
-				"froobing":{"query":"select 'guacamole'","interval":60,"snapshot":true}
-			}
-		},
 		"team-1": {
 			"queries": {
 				"Some strings carry more weight than others": {
@@ -399,24 +325,17 @@ func TestGetClientConfig(t *testing.T) {
 
 // TestGetClientConfigNullConfig is a regression test for a panic
 // ("assignment to entry in nil map") that occurred when a host's agent options
-// had a null "config" and the host also had packs/scheduled queries. See
-// https://github.com/fleetdm/fleet/issues/47388.
+// had a null "config" and the host also had scheduled reports.
 func TestGetClientConfigNullConfig(t *testing.T) {
 	ds := new(mock.Store)
 
 	ds.TeamAgentOptionsFunc = func(ctx context.Context, teamID uint) (*json.RawMessage, error) {
 		return nil, nil
 	}
-	ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Pack, error) {
-		return []*fleet.Pack{{ID: 1, Name: "pack_by_label"}}, nil
-	}
-	ds.ListScheduledQueriesInPackFunc = func(ctx context.Context, pid uint) (fleet.ScheduledQueryList, error) {
-		return []*fleet.ScheduledQuery{
-			{Name: "time", Query: "select * from time", Interval: 30, Removed: new(false)},
-		}, nil
-	}
 	ds.ListScheduledQueriesForAgentsFunc = func(ctx context.Context, teamID *uint, hostID *uint, queryReportsDisabled bool) ([]*fleet.Query, error) {
-		return nil, nil
+		return []*fleet.Query{
+			{Name: "time", Query: "select * from time", Interval: 30, Logging: fleet.LoggingSnapshot},
+		}, nil
 	}
 	// Global agent options with a null config. This unmarshals into a nil map,
 	// which previously caused a panic once packs were added to the config.
@@ -433,9 +352,9 @@ func TestGetClientConfigNullConfig(t *testing.T) {
 	conf, err := svc.GetClientConfig(ctx)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{
-		"pack_by_label": {
+		"Global": {
 			"queries":{
-				"time":{"query":"select * from time","interval":30,"removed":false}
+				"time":{"query":"select * from time","interval":30,"platform":"","version":"","snapshot":true}
 			}
 		}
 	}`,
@@ -446,9 +365,6 @@ func TestGetClientConfigNullConfig(t *testing.T) {
 func TestGetClientConfigStripsDistributedPluginWhenWebSocketTransportEnabled(t *testing.T) {
 	setup := func(t *testing.T, wsEnabled bool) (fleet.Service, context.Context) {
 		ds := new(mock.Store)
-		ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Pack, error) {
-			return nil, nil
-		}
 		ds.ListScheduledQueriesForAgentsFunc = func(ctx context.Context, teamID *uint, hostID *uint, queryReportsDisabled bool) ([]*fleet.Query, error) {
 			return nil, nil
 		}
@@ -565,7 +481,7 @@ func TestAgentOptionsForHost(t *testing.T) {
 var allDetailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{Vulnerabilities: config.VulnerabilitiesConfig{DisableWinOSVulnerabilities: true}}, nil, &fleet.Features{
 	EnableHostUsers:         true,
 	EnableSoftwareInventory: true,
-}, osquery_utils.Integrations{}, nil)
+}, nil)
 
 func expectedDetailQueriesForPlatform(platform string) map[string]osquery_utils.DetailQuery {
 	queries := make(map[string]osquery_utils.DetailQuery)
@@ -587,12 +503,15 @@ func TestEnrollOsquery(t *testing.T) {
 			return nil, errors.New("not found")
 		}
 	}
+	newHost := true
 	ds.EnrollOsqueryFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOsqueryOption) (*fleet.Host, error) {
 		enrollConfig := &fleet.DatastoreEnrollOsqueryConfig{}
 		for _, opt := range opts {
 			opt(enrollConfig)
 		}
 		assert.Equal(t, ptr.Uint(3), enrollConfig.TeamID)
+		require.NotNil(t, enrollConfig.Created)
+		*enrollConfig.Created = newHost
 		return &fleet.Host{
 			OsqueryHostID: &enrollConfig.OsqueryHostID, NodeKey: &enrollConfig.NodeKey,
 		}, nil
@@ -604,11 +523,113 @@ func TestEnrollOsquery(t *testing.T) {
 		return nil, newNotFoundError()
 	}
 
-	svc, ctx := newTestService(t, ds, nil, nil)
+	lq := live_query_mock.New(t)
+	var hostCountIncrs []int
+	lq.IncrQueryReportsHostCountOverride = func(delta int) error {
+		hostCountIncrs = append(hostCountIncrs, delta)
+		return nil
+	}
+	svc, ctx := newTestService(t, ds, nil, lq)
 
+	// A new host raises the cached host count behind the report cap.
 	nodeKey, err := svc.EnrollOsquery(ctx, "valid_secret", "host123", nil)
 	require.NoError(t, err)
 	assert.NotEmpty(t, nodeKey)
+	require.Equal(t, []int{1}, hostCountIncrs)
+
+	// A re-enrollment doesn't.
+	newHost = false
+	nodeKey, err = svc.EnrollOsquery(ctx, "valid_secret", "host123", nil)
+	require.NoError(t, err)
+	assert.NotEmpty(t, nodeKey)
+	require.Equal(t, []int{1}, hostCountIncrs)
+
+	// The identity cert is looked up by the derived identifier, not the raw provided one.
+	uuidCfg := config.TestConfig()
+	uuidCfg.Osquery.HostIdentifier = "uuid"
+	uuidSvc, uuidCtx := newTestServiceWithConfig(t, ds, uuidCfg, nil, lq)
+	var certLookupNames []string
+	ds.GetHostIdentityCertByNameFunc = func(ctx context.Context, name string) (*types.HostIdentityCertificate, error) {
+		certLookupNames = append(certLookupNames, name)
+		return nil, newNotFoundError()
+	}
+	ds.UpdateHostFunc = func(ctx context.Context, host *fleet.Host) error { return nil }
+	_, err = uuidSvc.EnrollOsquery(uuidCtx, "valid_secret", "provided-junk", map[string]map[string]string{
+		"osquery_info": {"uuid": "derived-uuid"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"derived-uuid"}, certLookupNames)
+}
+
+func TestEnrollOsqueryEndUserAuthStrictMode(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		allowBypass bool
+		globalEUA   bool
+		teamEUA     bool
+		teamSecret  bool
+		wantRequire bool
+	}{
+		{name: "bypass allowed, fleet requires end user auth", allowBypass: true, teamEUA: true, teamSecret: true},
+		{name: "strict, fleet requires end user auth", teamEUA: true, teamSecret: true, wantRequire: true},
+		{name: "strict, fleet doesn't require end user auth", globalEUA: true, teamSecret: true},
+		{name: "strict, global secret, end user auth required globally", globalEUA: true, wantRequire: true},
+		{name: "strict, global secret, end user auth not required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.VerifyEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.EnrollSecret, error) {
+				if tc.teamSecret {
+					return &fleet.EnrollSecret{Secret: secret, TeamID: new(uint(3))}, nil
+				}
+				return &fleet.EnrollSecret{Secret: secret}, nil
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.MDM.MacOSSetup.EnableEndUserAuthentication = tc.globalEUA
+				return cfg, nil
+			}
+			ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
+				require.EqualValues(t, 3, tid)
+				team := &fleet.TeamLite{ID: tid}
+				team.Config.MDM.MacOSSetup.EnableEndUserAuthentication = tc.teamEUA
+				return team, nil
+			}
+			ds.GetHostIdentityCertByNameFunc = func(ctx context.Context, name string) (*types.HostIdentityCertificate, error) {
+				return nil, newNotFoundError()
+			}
+			var required bool
+			ds.EnrollOsqueryFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOsqueryOption) (*fleet.Host, error) {
+				enrollConfig := &fleet.DatastoreEnrollOsqueryConfig{}
+				for _, opt := range opts {
+					opt(enrollConfig)
+				}
+				required = enrollConfig.RequireOrbitEnrolledHost
+				if required {
+					return nil, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost
+				}
+				return &fleet.Host{OsqueryHostID: &enrollConfig.OsqueryHostID, NodeKey: &enrollConfig.NodeKey}, nil
+			}
+
+			cfg := config.TestConfig()
+			cfg.MDM.AllowOrbitEndUserAuthBypass = tc.allowBypass
+			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
+
+			nodeKey, err := svc.EnrollOsquery(ctx, "secret", "host123", nil)
+			require.Equal(t, tc.wantRequire, required)
+			if tc.wantRequire {
+				var osqueryErr *OsqueryError
+				require.ErrorAs(t, err, &osqueryErr)
+				require.True(t, osqueryErr.NodeInvalid())
+				require.Contains(t, err.Error(), "end user authentication required")
+				require.Empty(t, nodeKey)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, nodeKey)
+			require.Equal(t, tc.teamSecret && !tc.allowBypass, ds.TeamLiteFuncInvoked)
+		})
+	}
 }
 
 func TestEnrollOsqueryCertLoadError(t *testing.T) {
@@ -784,7 +805,7 @@ func TestEnrollOsqueryDetails(t *testing.T) {
 
 func TestAuthenticateHost(t *testing.T) {
 	ds := new(mock.Store)
-	task := async.NewTask(ds, nil, clock.C, nil)
+	task := async.NewTask(ds, false)
 	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{Task: task})
 
 	var gotKey string
@@ -845,7 +866,7 @@ func TestAuthenticateHostFailure(t *testing.T) {
 
 func TestAuthenticateHostOrbitNodeKeyFallback(t *testing.T) {
 	ds := new(mock.Store)
-	task := async.NewTask(ds, nil, clock.C, nil)
+	task := async.NewTask(ds, false)
 	cfg := config.TestConfig()
 	cfg.WebSocket.TransportEnabled = true
 	svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{Task: task})
@@ -1030,6 +1051,56 @@ func TestAuthenticateHostContextCanceled(t *testing.T) {
 	require.False(t, errors.As(err, &osqueryErr), "context.Canceled should not be wrapped in OsqueryError")
 }
 
+func TestAuthenticateHostRejectsNonOsqueryPlatforms(t *testing.T) {
+	ds := new(mock.Store)
+	task := async.NewTask(ds, false)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{Task: task})
+
+	ds.MarkHostsSeenFunc = func(ctx context.Context, hostIDs []uint, t time.Time) error {
+		return nil
+	}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+
+	for _, platform := range []string{"android", "ios", "ipados"} {
+		t.Run(platform, func(t *testing.T) {
+			ds.LoadHostByNodeKeyFunc = func(ctx context.Context, nodeKey string) (*fleet.Host, error) {
+				return &fleet.Host{
+					ID:                  1,
+					Hostname:            "test-host",
+					Platform:            platform,
+					HasHostIdentityCert: new(false),
+				}, nil
+			}
+
+			_, _, err := svc.AuthenticateHost(ctx, "node-key-"+platform)
+			require.Error(t, err)
+			var osqueryErr *OsqueryError
+			require.ErrorAs(t, err, &osqueryErr)
+			assert.True(t, osqueryErr.NodeInvalid(), "expected invalid node error for platform %s", platform)
+		})
+	}
+
+	// Verify that osquery-supported platforms still authenticate successfully.
+	for _, platform := range []string{"darwin", "windows", "ubuntu", "linux"} {
+		t.Run(platform, func(t *testing.T) {
+			ds.LoadHostByNodeKeyFunc = func(ctx context.Context, nodeKey string) (*fleet.Host, error) {
+				return &fleet.Host{
+					ID:                  2,
+					Hostname:            "test-host",
+					Platform:            platform,
+					HasHostIdentityCert: new(false),
+				}, nil
+			}
+
+			host, _, err := svc.AuthenticateHost(ctx, "node-key-"+platform)
+			require.NoError(t, err)
+			assert.Equal(t, uint(2), host.ID)
+		})
+	}
+}
+
 func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	deadlineErr := &net.OpError{
 		Op:  "read",
@@ -1046,6 +1117,24 @@ func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	require.True(t, errors.As(err, &osqueryErr), "expected OsqueryError wrapping deadline exceeded")
 	require.True(t, osqueryErr.IsClientError(), "deadline exceeded during body read should be a client error")
 	require.Equal(t, http.StatusRequestTimeout, osqueryErr.StatusCode)
+	require.NotContains(t, osqueryErr.Error(), "i/o timeout")
+
+	var logs bytes.Buffer
+	handler := &endpointer.ErrorHandler{Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	handler.Handle(t.Context(), err)
+	require.Contains(t, logs.String(), `internal="request body read error: `+deadlineErr.Error()+`"`)
+	require.Contains(t, logs.String(), `err="request body read timed out"`)
+}
+
+func TestOsqueryErrorRequestLogKeepsMessage(t *testing.T) {
+	logCtx := &fleetLogging.LoggingContext{}
+	ctx := fleetLogging.NewContext(t.Context(), logCtx)
+	fleetLogging.WithErr(ctx, NewOsqueryError("invalid node key: abc", true))
+
+	var logs bytes.Buffer
+	logCtx.Log(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	require.Contains(t, logs.String(), `err="invalid node key: abc"`)
+	require.NotContains(t, logs.String(), "internal=")
 }
 
 // errorReader is an io.Reader that returns the given error on Read.
@@ -1187,13 +1276,13 @@ func TestSubmitResultLogsToLogDestination(t *testing.T) {
 			123, 444, 555, 777, 1234,
 		}, nil
 	}
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
-	}
 	teamQueryResultsStored := false
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
+	}
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
 		if len(rows) == 0 {
-			return 0, nil
+			return fleet.QueryReportWriteResult{}, nil
 		}
 		if rows[0].QueryID == 777 {
 			require.Len(t, rows, 3)
@@ -1234,7 +1323,7 @@ func TestSubmitResultLogsToLogDestination(t *testing.T) {
 			require.NotZero(t, rows[1].LastFetched)
 			require.JSONEq(t, `{"hour":"21","minutes":"9"}`, string(*rows[1].Data))
 		}
-		return 0, nil
+		return fleet.QueryReportWriteResult{}, nil
 	}
 
 	// Hack to get at the service internals and modify the writer
@@ -1262,7 +1351,7 @@ func TestSubmitResultLogsToLogDestination(t *testing.T) {
 		// Fleet doesn't know of this query, so this result should be streamed as is (This is to support streaming results for osquery nodes that are configured outside of Fleet, e.g. `--config_plugin=filesystem`).
 		`{"snapshot":[{"hour":"20","minutes":"8"}],"action":"snapshot","name":"pack/Global/doesntexist","hostIdentifier":"1379f59d98f4","calendarTime":"Tue Jan 10 20:08:51 2017 UTC","unixTime":1484078931,"decorations":{"host_uuid":"EB714C9D-C1F8-A436-B6DA-3F853C5502EA"}}`,
 
-		// If a global query belongs to a 2017/legacy pack, it should be automated even if the global query has automations turned off.
+		// Results for a pack that isn't Global or team-N (e.g. a removed 2017 pack still in a host's cached config) pass through to the log destination.
 		`{"snapshot":[{"hour":"20","minutes":"8"}],"action":"snapshot","name":"pack/Some Pack Name/query_not_automated","hostIdentifier":"1379f59d98f4","calendarTime":"Tue Jan 10 20:08:51 2017 UTC","unixTime":1484078931,"decorations":{"host_uuid":"EB714C9D-C1F8-A436-B6DA-3F853C5502EA"}}`,
 
 		// The "name" field has invalid format, so this result will be streamed as is (This is to support streaming results for osquery nodes that are configured outside of Fleet, e.g. `--config_plugin=filesystem`).
@@ -1389,8 +1478,11 @@ func TestSaveResultLogsToQueryReports(t *testing.T) {
 			Logging:     fleet.LoggingSnapshot,
 		},
 	}
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
-		return 0, nil
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
+	}
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		return fleet.QueryReportWriteResult{}, nil
 	}
 	serv.saveResultLogsToQueryReports(ctx, results, discardDataFalse, fleet.DefaultMaxQueryReportRows)
 	require.True(t, ds.OverwriteQueryResultRowsFuncInvoked)
@@ -1398,8 +1490,6 @@ func TestSaveResultLogsToQueryReports(t *testing.T) {
 
 func TestSaveResultLogsToQueryReportsWithTableOverLimit(t *testing.T) {
 	ds := new(mock.Store)
-	// We allow 10% overage on the limit so that the cleanup job helps to rotate the rows.
-	// So we want to do 1000 + 10% + 1 here.
 	liveQueryStore := makeLiveQueryStore(t, 1101)
 	svc, ctx := newTestService(t, ds, nil, liveQueryStore)
 
@@ -1427,14 +1517,160 @@ func TestSaveResultLogsToQueryReportsWithTableOverLimit(t *testing.T) {
 			Logging:     fleet.LoggingSnapshot,
 		},
 	}
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
-		return 0, nil
+	// The datastore decides whether the host's rows fit under the cap, so it must
+	// receive the cap and the current count even when the report is full.
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
 	}
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		require.Equal(t, fleet.DefaultMaxQueryReportRows, maxQueryReportRows)
+		require.Equal(t, 1101, currentCount)
+		return fleet.QueryReportWriteResult{}, nil
 	}
 	serv.saveResultLogsToQueryReports(ctx, results, discardDataFalse, fleet.DefaultMaxQueryReportRows)
-	require.False(t, ds.OverwriteQueryResultRowsFuncInvoked)
+	require.True(t, ds.OverwriteQueryResultRowsFuncInvoked)
+}
+
+func TestSaveResultLogsToQueryReportsMarksClipped(t *testing.T) {
+	ds := new(mock.Store)
+	liveQueryStore := makeLiveQueryStore(t, 0)
+	svc, ctx := newTestService(t, ds, nil, liveQueryStore)
+	serv := ((svc.(validationMiddleware)).Service).(*Service)
+	ctx = hostctx.NewContext(ctx, &fleet.Host{ID: 42})
+
+	results := []*fleet.ScheduledQueryResult{
+		{
+			QueryName:     "pack/Global/Hourly",
+			OsqueryHostID: "1379f59d98f4",
+			Snapshot:      []*json.RawMessage{new(json.RawMessage(`{"v":"a"}`))},
+			UnixTime:      1484078931,
+		},
+		{
+			QueryName:     "pack/Global/Weekly",
+			OsqueryHostID: "1379f59d98f4",
+			Snapshot:      []*json.RawMessage{new(json.RawMessage(`{"v":"b"}`))},
+			UnixTime:      1484078931,
+		},
+		{
+			QueryName:     "pack/Global/Fits",
+			OsqueryHostID: "1379f59d98f4",
+			Snapshot:      []*json.RawMessage{new(json.RawMessage(`{"v":"c"}`))},
+			UnixTime:      1484078931,
+		},
+		{
+			QueryName:     "pack/Global/Fast",
+			OsqueryHostID: "1379f59d98f4",
+			Snapshot:      []*json.RawMessage{new(json.RawMessage(`{"v":"d"}`))},
+			UnixTime:      1484078931,
+		},
+	}
+	queries := map[string]*fleet.Query{
+		"pack/Global/Hourly": {ID: 1, Interval: 3600, Logging: fleet.LoggingSnapshot},
+		"pack/Global/Fast":   {ID: 4, Interval: 60, Logging: fleet.LoggingSnapshot},
+		"pack/Global/Weekly": {ID: 2, Interval: 7 * 24 * 3600, Logging: fleet.LoggingSnapshot},
+		"pack/Global/Fits":   {ID: 3, Interval: 3600, Logging: fleet.LoggingSnapshot},
+	}
+
+	// The report is full for every query but 3, which admits the host for the first time.
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
+	}
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		if rows[0].QueryID == 3 {
+			return fleet.QueryReportWriteResult{RowsAdded: len(rows), NewHost: true}, nil
+		}
+		return fleet.QueryReportWriteResult{Rejected: true}, nil
+	}
+	var marked map[uint]time.Duration
+	markCalls := 0
+	liveQueryStore.MarkQueryReportsClippedOverride = func(ttlByQueryID map[uint]time.Duration) error {
+		markCalls++
+		marked = ttlByQueryID
+		return nil
+	}
+	var cleared []uint
+	liveQueryStore.ClearQueryReportsClippedOverride = func(queryIDs []uint) error {
+		cleared = queryIDs
+		return nil
+	}
+
+	serv.saveResultLogsToQueryReports(ctx, results, queries, fleet.DefaultMaxQueryReportRows)
+	require.True(t, ds.OverwriteQueryResultRowsFuncInvoked)
+
+	// Rejected queries are marked in one call; the marker outlives two runs of each report.
+	require.Equal(t, 1, markCalls)
+	require.Equal(t, map[uint]time.Duration{
+		1: 2 * time.Hour,
+		2: 14 * 24 * time.Hour,
+		4: time.Hour,
+	}, marked)
+
+	// Admitting a host the report didn't cover yet clears its marker.
+	require.Equal(t, []uint{3}, cleared)
+}
+
+func TestSaveResultLogsToQueryReportsSnapshotTooLarge(t *testing.T) {
+	ds := new(mock.Store)
+	liveQueryStore := makeLiveQueryStore(t, 0)
+	svc, ctx := newTestService(t, ds, nil, liveQueryStore)
+	serv := ((svc.(validationMiddleware)).Service).(*Service)
+
+	host := fleet.Host{ID: 42}
+	ctx = hostctx.NewContext(ctx, &host)
+
+	// Two rows whose combined size is just above the per-host byte limit.
+	bigValue := strings.Repeat("a", maxQueryReportSnapshotBytes/2)
+	results := []*fleet.ScheduledQueryResult{
+		{
+			QueryName:     "pack/Global/Big",
+			OsqueryHostID: "1379f59d98f4",
+			Snapshot: []*json.RawMessage{
+				new(json.RawMessage(`{"v":"` + bigValue + `"}`)),
+				new(json.RawMessage(`{"v":"` + bigValue + `"}`)),
+			},
+			UnixTime: 1484078931,
+		},
+	}
+	queries := map[string]*fleet.Query{
+		"pack/Global/Big": {ID: 1, DiscardData: false, Logging: fleet.LoggingSnapshot},
+	}
+
+	var savedRows []*fleet.ScheduledQueryResultRow
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
+	}
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		savedRows = rows
+		dataRows := 0
+		for _, row := range rows {
+			if row.Data != nil {
+				dataRows++
+			}
+		}
+		return fleet.QueryReportWriteResult{RowsAdded: dataRows}, nil
+	}
+	var incremented map[uint]int
+	liveQueryStore.IncrQueryResultsCountsOverride = func(queryIDsToAmounts map[uint]int) error {
+		incremented = queryIDsToAmounts
+		return nil
+	}
+
+	serv.saveResultLogsToQueryReports(ctx, results, queries, fleet.DefaultMaxQueryReportRows)
+	require.True(t, ds.OverwriteQueryResultRowsFuncInvoked)
+
+	// Only the null placeholder row is stored, and it doesn't count against the cap.
+	require.Len(t, savedRows, 1)
+	require.Nil(t, savedRows[0].Data)
+	require.Equal(t, uint(1), savedRows[0].QueryID)
+	require.Equal(t, uint(42), savedRows[0].HostID)
+	require.Equal(t, map[uint]int{1: 0}, incremented)
+
+	// Just under the limit is stored as-is.
+	results[0].Snapshot = results[0].Snapshot[:1]
+	serv.saveResultLogsToQueryReports(ctx, results, queries, fleet.DefaultMaxQueryReportRows)
+	require.Len(t, savedRows, 1)
+	require.NotNil(t, savedRows[0].Data)
+	require.Equal(t, map[uint]int{1: 1}, incremented)
 }
 
 func TestSubmitResultLogsToQueryResultsWithEmptySnapShot(t *testing.T) {
@@ -1476,16 +1712,15 @@ func TestSubmitResultLogsToQueryResultsWithEmptySnapShot(t *testing.T) {
 		return []uint{1}, nil
 	}
 
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
 	}
-
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
 		require.Len(t, rows, 1)
 		require.Equal(t, uint(999), rows[0].HostID)
 		require.NotZero(t, rows[0].LastFetched)
 		require.Nil(t, rows[0].Data)
-		return 0, nil
+		return fleet.QueryReportWriteResult{}, nil
 	}
 
 	err = svc.SubmitResultLogs(ctx, results)
@@ -1532,16 +1767,15 @@ func TestSubmitResultLogsToQueryResultsDoesNotCountNullDataRows(t *testing.T) {
 		return []uint{1}, nil
 	}
 
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
 	}
-
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
 		require.Len(t, rows, 1)
 		require.Equal(t, uint(999), rows[0].HostID)
 		require.NotZero(t, rows[0].LastFetched)
 		require.Nil(t, rows[0].Data)
-		return 0, nil
+		return fleet.QueryReportWriteResult{}, nil
 	}
 
 	err = svc.SubmitResultLogs(ctx, results)
@@ -1588,8 +1822,11 @@ func TestSubmitResultLogsQueryNotScheduledForHost(t *testing.T) {
 			}
 			return []uint{reportQueryID}, nil
 		}
-		ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
-			return len(rows), nil
+		ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+			return nil, nil
+		}
+		ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+			return fleet.QueryReportWriteResult{RowsAdded: len(rows)}, nil
 		}
 
 		logDestination := &testJSONLogger{}
@@ -1727,11 +1964,11 @@ func TestSubmitResultLogsFail(t *testing.T) {
 	ds.QueriesPerHostFunc = func(ctx context.Context, hostID uint, teamID *uint) ([]uint, error) {
 		return []uint{1}, nil
 	}
-	ds.ResultCountForQueryFunc = func(ctx context.Context, queryID uint) (int, error) {
-		return 0, nil
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
 	}
-	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows int) (int, error) {
-		return 0, nil
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		return fleet.QueryReportWriteResult{}, nil
 	}
 
 	// Expect an error when unable to write to logging destination.
@@ -1763,6 +2000,7 @@ func TestGetQueryNameAndTeamIDFromResult(t *testing.T) {
 		{"packteam-1team-1team-1team-1", ptr.Uint(1), "team-1", false},                     // pack_delimiter=team-1
 		{"pack/Global/GlobalInQueryName", nil, "GlobalInQueryName", false},                 // query name contains Global
 		{"pack/team-1/team-1InQueryName", ptr.Uint(1), "team-1InQueryName", false},         // query name contains team-1
+		{"pack123😁123team-1123😁123GlobalQuery", new(uint(1)), "GlobalQuery", false},        // pack_delimiter=123😁123, query name contains Global
 
 		{"InvalidString", nil, "", true},
 		{"Invalid/Query", nil, "", true},
@@ -1798,6 +2036,19 @@ func TestGetQueryNameAndTeamIDFromResult(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetQueryNameAndTeamIDFromResultMaxLength(t *testing.T) {
+	prefix := "pack/Global/Global"
+	atMax := prefix + strings.Repeat("a", maxScheduledQueryNameLen-len(prefix))
+
+	teamID, name, err := getQueryNameAndTeamIDFromResult(atMax)
+	require.NoError(t, err)
+	assert.Nil(t, teamID)
+	assert.Equal(t, atMax[len("pack/Global/"):], name)
+
+	_, _, err = getQueryNameAndTeamIDFromResult(atMax + "a")
+	require.ErrorIs(t, err, errScheduledQueryNameTooLong)
 }
 
 func TestGetMostRecentResults(t *testing.T) {
@@ -1851,30 +2102,32 @@ func verifyDiscovery(t *testing.T, queries, discovery map[string]string) {
 	assert.Equal(t, len(queries), len(discovery))
 	// discoveryUsed holds the queries where we know use the distributed discovery feature.
 	discoveryUsed := map[string]struct{}{
-		hostDetailQueryPrefix + "google_chrome_profiles":                  {},
-		hostDetailQueryPrefix + "mdm":                                     {},
-		hostDetailQueryPrefix + "munki_info":                              {},
-		hostDetailQueryPrefix + "kubequery_info":                          {},
-		hostDetailQueryPrefix + "orbit_info":                              {},
-		hostDetailQueryPrefix + "software_vscode_extensions":              {},
-		hostDetailQueryPrefix + "software_jetbrains_plugins":              {},
-		hostDetailQueryPrefix + "software_adobe_plugins":                  {},
-		hostDetailQueryPrefix + "software_linux_fleetd_pacman":            {},
-		hostDetailQueryPrefix + "software_go_binaries":                    {},
-		hostDetailQueryPrefix + "software_python_packages":                {},
-		hostDetailQueryPrefix + "software_python_packages_with_users_dir": {},
-		hostDetailQueryPrefix + "software_macos_firefox":                  {},
-		hostDetailQueryPrefix + "battery":                                 {},
-		hostDetailQueryPrefix + "software_macos_codesign":                 {},
-		hostDetailQueryPrefix + "software_macos_executable_sha256":        {},
-		hostDetailQueryPrefix + "software_rpm_last_opened_at":             {},
-		hostDetailQueryPrefix + "software_deb_last_opened_at":             {},
-		hostDetailQueryPrefix + "disk_space_darwin":                       {},
-		hostDetailQueryPrefix + "disk_space_darwin_legacy":                {},
-		hostDetailQueryPrefix + "certificates_windows":                    {},
-		hostDetailQueryPrefix + "tpm_pin_config_verify":                   {},
-		hostDetailQueryPrefix + "bitlocker_startup_policy_relax":          {},
-		hostDetailQueryPrefix + "bitlocker_key_protectors_verify":         {},
+		hostDetailQueryPrefix + "google_chrome_profiles":                    {},
+		hostDetailQueryPrefix + "mdm":                                       {},
+		hostDetailQueryPrefix + "munki_info":                                {},
+		hostDetailQueryPrefix + "kubequery_info":                            {},
+		hostDetailQueryPrefix + "orbit_info":                                {},
+		hostDetailQueryPrefix + "software_vscode_extensions":                {},
+		hostDetailQueryPrefix + "software_jetbrains_plugins":                {},
+		hostDetailQueryPrefix + "software_adobe_plugins":                    {},
+		hostDetailQueryPrefix + "software_linux_fleetd_pacman":              {},
+		hostDetailQueryPrefix + "software_go_binaries":                      {},
+		hostDetailQueryPrefix + "software_python_packages":                  {},
+		hostDetailQueryPrefix + "software_python_packages_with_users_dir":   {},
+		hostDetailQueryPrefix + "software_macos_firefox":                    {},
+		hostDetailQueryPrefix + "battery":                                   {},
+		hostDetailQueryPrefix + "software_macos_codesign":                   {},
+		hostDetailQueryPrefix + "software_macos_executable_sha256":          {},
+		hostDetailQueryPrefix + "software_macos_homebrew_executable_sha256": {},
+		hostDetailQueryPrefix + "software_rpm_last_opened_at":               {},
+		hostDetailQueryPrefix + "software_deb_last_opened_at":               {},
+		hostDetailQueryPrefix + "disk_space_darwin":                         {},
+		hostDetailQueryPrefix + "disk_space_darwin_legacy":                  {},
+		hostDetailQueryPrefix + "certificates_windows":                      {},
+		hostDetailQueryPrefix + "tpm_pin_config_verify":                     {},
+		hostDetailQueryPrefix + "bitlocker_startup_policy_relax":            {},
+		hostDetailQueryPrefix + "bitlocker_key_protectors_verify":           {},
+		hostDetailQueryPrefix + "timezone_unix":                             {},
 	}
 	for name := range queries {
 		require.NotEmpty(t, discovery[name])
@@ -2117,6 +2370,9 @@ func TestQueriesAndHostFeatures(t *testing.T) {
 	ds.GetHostAwaitingConfigurationFunc = func(ctx context.Context, hostuuid string) (bool, error) {
 		return false, nil
 	}
+	ds.ListHostAISessionsNeedingEventsFunc = func(ctx context.Context, hostID uint, limit int, maxEvents uint) ([]*fleet.HostAISessionEventsCursor, error) {
+		return nil, nil
+	}
 
 	lq := live_query_mock.New(t)
 	lq.On("QueriesForHost", uint(1)).Return(map[string]string{}, nil)
@@ -2338,6 +2594,45 @@ func TestLabelQueries(t *testing.T) {
 
 	mockClock.AddTime(1 * time.Second)
 
+	// Results for labels that are not dynamic labels applicable to the host
+	// (manual labels, other teams' labels, unknown IDs) must be discarded, not
+	// recorded as false: a false becomes a membership DELETE, which would let a
+	// host remove itself from a manual label.
+	gotResults = map[uint]*bool{}
+	err = svc.SubmitDistributedQueryResults(
+		ctx,
+		map[string][]map[string]string{
+			hostLabelQueryPrefix + "1":  {{"col1": "val1"}},
+			hostLabelQueryPrefix + "98": {{"col1": "val1"}},
+			hostLabelQueryPrefix + "99": {},
+		},
+		map[string]fleet.OsqueryStatus{},
+		map[string]string{},
+		map[string]*fleet.Stats{},
+	)
+	require.NoError(t, err)
+	require.Len(t, gotResults, 1)
+	assert.True(t, *gotResults[1])
+	assert.NotContains(t, gotResults, uint(98))
+	assert.NotContains(t, gotResults, uint(99))
+
+	// When every reported label is inapplicable, nothing is recorded at all.
+	ds.RecordLabelQueryExecutionsFuncInvoked = false
+	err = svc.SubmitDistributedQueryResults(
+		ctx,
+		map[string][]map[string]string{
+			hostLabelQueryPrefix + "98": {{"col1": "val1"}},
+			hostLabelQueryPrefix + "99": {},
+		},
+		map[string]fleet.OsqueryStatus{},
+		map[string]string{},
+		map[string]*fleet.Stats{},
+	)
+	require.NoError(t, err)
+	assert.False(t, ds.RecordLabelQueryExecutionsFuncInvoked)
+
+	mockClock.AddTime(1 * time.Second)
+
 	// Record a query execution
 	err = svc.SubmitDistributedQueryResults(
 		ctx,
@@ -2430,6 +2725,181 @@ func TestLabelQueries(t *testing.T) {
 	assert.Zero(t, acc)
 }
 
+func TestDistributedReadSkipsUnsavedResend(t *testing.T) {
+	ds := new(mock.Store)
+	mockClock := clock.NewMockClock()
+	lq := live_query_mock.New(t)
+	kv := memoryKVStore()
+	var ttls []time.Duration
+	set := kv.SetFunc
+	kv.SetFunc = func(ctx context.Context, key, value string, expireTime time.Duration) error {
+		ttls = append(ttls, expireTime)
+		return set(ctx, key, value, expireTime)
+	}
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, lq, &TestServerOpts{Clock: mockClock, KeyValueStore: kv})
+
+	host := &fleet.Host{ID: 1, Platform: "linux", OsqueryHostID: new("very_random")}
+	ctx = hostctx.NewContext(ctx, host)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.LabelQueriesForHostFunc = func(context.Context, *fleet.Host) (map[string]string, error) {
+		return map[string]string{}, nil
+	}
+	ds.PolicyQueriesForHostFunc = func(ctx context.Context, host *fleet.Host) (map[string]string, error) {
+		return map[string]string{"1": "SELECT 1;"}, nil
+	}
+	ds.GetHostAwaitingConfigurationFunc = func(ctx context.Context, hostuuid string) (bool, error) {
+		return false, nil
+	}
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		return nil, nil
+	}
+	lq.On("QueriesForHost", host.ID).Return(map[string]string{}, nil)
+
+	sent := func() (detail, policy bool) {
+		queries, _, _, err := svc.GetDistributedQueries(ctx)
+		require.NoError(t, err)
+		for name := range queries {
+			detail = detail || strings.HasPrefix(name, hostDetailQueryPrefix)
+			policy = policy || strings.HasPrefix(name, hostPolicyQueryPrefix)
+		}
+		return detail, policy
+	}
+
+	detail, policy := sent()
+	require.True(t, detail)
+	require.True(t, policy)
+
+	// The results were never saved (e.g. the write failed), so the next check-in doesn't resend them or look up the
+	// host's policies.
+	mockClock.AddTime(10 * time.Second)
+	ds.PolicyQueriesForHostFuncInvoked = false
+	detail, policy = sent()
+	require.False(t, detail)
+	require.False(t, policy)
+	require.False(t, ds.PolicyQueriesForHostFuncInvoked)
+
+	// If Redis fails, they're sent as before.
+	get := kv.GetFunc
+	kv.GetFunc = func(ctx context.Context, key string) (*string, error) {
+		return nil, errors.New("redis down")
+	}
+	detail, policy = sent()
+	require.True(t, detail)
+	require.True(t, policy)
+	kv.GetFunc = get
+
+	// A refetch isn't held back.
+	host.RefetchRequested = true
+	detail, policy = sent()
+	require.True(t, detail)
+	require.True(t, policy)
+	host.RefetchRequested = false
+
+	// Once a write saves the timestamps, they're sent again when next due, and held back again after that.
+	host.DetailUpdatedAt = mockClock.Now()
+	host.PolicyUpdatedAt = mockClock.Now()
+	mockClock.AddTime(2 * time.Hour)
+	detail, policy = sent()
+	require.True(t, detail)
+	require.True(t, policy)
+	detail, policy = sent()
+	require.False(t, detail)
+	require.False(t, policy)
+
+	// Setup experience can send no policies without saving the timestamp, so that doesn't hold them back afterwards.
+	host.PolicyUpdatedAt = time.Time{}
+	inSetup := true
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		if !inSetup {
+			return nil, nil
+		}
+		return []*fleet.SetupExperienceStatusResult{{SoftwareInstallerID: new(uint(1)), Status: fleet.SetupExperienceStatusPending}}, nil
+	}
+	ds.GetSetupExperiencePolicyIDsForHostFunc = func(ctx context.Context, hostUUID string) ([]uint, error) {
+		return nil, nil
+	}
+	_, policy = sent()
+	require.False(t, policy)
+	inSetup = false
+	_, policy = sent()
+	require.True(t, policy)
+
+	// The check alone records nothing.
+	serv := ((svc.(validationMiddleware)).Service).(*Service)
+	unsaved, ok := serv.hasUnsavedSend(ctx, "policy", host.ID, mockClock.Now())
+	require.True(t, ok)
+	require.False(t, unsaved)
+
+	require.Len(t, ttls, 5)
+	for _, ttl := range ttls {
+		require.Equal(t, unsavedResendTTL, ttl)
+	}
+}
+
+func TestDistributedReadDoesNotHoldBackNewHosts(t *testing.T) {
+	ds := new(mock.Store)
+	mockClock := clock.NewMockClock()
+	lq := live_query_mock.New(t)
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, lq, &TestServerOpts{Clock: mockClock, KeyValueStore: memoryKVStore()})
+
+	// A host that enrolled just now, and one in a fleet that enrolled a day ago.
+	newHost := &fleet.Host{ID: 1, Platform: "linux", OsqueryHostID: new("new_host"), LastEnrolledAt: mockClock.Now()}
+	oldHost := &fleet.Host{ID: 2, Platform: "linux", OsqueryHostID: new("old_host"), TeamID: new(uint(1)), LastEnrolledAt: mockClock.Now().Add(-24 * time.Hour)}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{}, nil
+	}
+	ds.TeamMDMConfigFunc = func(ctx context.Context, teamID uint) (*fleet.TeamMDM, error) {
+		return &fleet.TeamMDM{}, nil
+	}
+	ds.LabelQueriesForHostFunc = func(context.Context, *fleet.Host) (map[string]string, error) {
+		return map[string]string{}, nil
+	}
+	ds.PolicyQueriesForHostFunc = func(ctx context.Context, host *fleet.Host) (map[string]string, error) {
+		return map[string]string{"1": "SELECT 1;"}, nil
+	}
+	ds.ListSetupExperienceResultsByHostUUIDFunc = func(ctx context.Context, hostUUID string, teamID uint) ([]*fleet.SetupExperienceStatusResult, error) {
+		return nil, nil
+	}
+	lq.On("QueriesForHost", newHost.ID).Return(map[string]string{}, nil)
+	lq.On("QueriesForHost", oldHost.ID).Return(map[string]string{}, nil)
+
+	sent := func(host *fleet.Host) (detail, policy bool) {
+		queries, _, _, err := svc.GetDistributedQueries(hostctx.NewContext(ctx, host))
+		require.NoError(t, err)
+		for name := range queries {
+			detail = detail || strings.HasPrefix(name, hostDetailQueryPrefix)
+			policy = policy || strings.HasPrefix(name, hostPolicyQueryPrefix)
+		}
+		return detail, policy
+	}
+
+	for _, host := range []*fleet.Host{newHost, oldHost} {
+		detail, policy := sent(host)
+		require.True(t, detail)
+		require.True(t, policy)
+	}
+
+	// Neither host's results were saved. A minute later the new host gets its queries again and the old one is held back.
+	mockClock.AddTime(time.Minute)
+	detail, policy := sent(newHost)
+	require.True(t, detail)
+	require.True(t, policy)
+	detail, policy = sent(oldHost)
+	require.False(t, detail)
+	require.False(t, policy)
+
+	// 15 minutes after enrolling it's held back too. Nothing was recorded while it was new, so it's sent once more first.
+	mockClock.AddTime(15 * time.Minute)
+	detail, policy = sent(newHost)
+	require.True(t, detail)
+	require.True(t, policy)
+	detail, policy = sent(newHost)
+	require.False(t, detail)
+	require.False(t, policy)
+}
+
 func TestDetailQueriesWithEmptyStrings(t *testing.T) {
 	ds := new(mock.Store)
 	mockClock := clock.NewMockClock()
@@ -2443,8 +2913,8 @@ func TestDetailQueriesWithEmptyStrings(t *testing.T) {
 	}
 	ctx = hostctx.NewContext(ctx, host)
 
-	ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, hostUUID, reportedName string) error {
-		return nil
+	ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, hostUUID, reportedName string) (fleet.DeviceNameRetryOutcome, error) {
+		return fleet.DeviceNameNotRetried, nil
 	}
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{Features: fleet.Features{
@@ -2460,6 +2930,9 @@ func TestDetailQueriesWithEmptyStrings(t *testing.T) {
 	}
 	ds.GetHostAwaitingConfigurationFunc = func(ctx context.Context, hostuuid string) (bool, error) {
 		return false, nil
+	}
+	ds.OtherMDMHostIDWithUUIDFunc = func(ctx context.Context, uuid string, excludeHostID uint) (uint, error) {
+		return 0, nil
 	}
 	ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
 		if id != 1 {
@@ -2648,8 +3121,11 @@ func TestDetailQueries(t *testing.T) {
 
 	lq.On("QueriesForHost", host.ID).Return(map[string]string{}, nil)
 
-	ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, hostUUID, reportedName string) error {
-		return nil
+	ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, hostUUID, reportedName string) (fleet.DeviceNameRetryOutcome, error) {
+		return fleet.DeviceNameNotRetried, nil
+	}
+	ds.OtherMDMHostIDWithUUIDFunc = func(ctx context.Context, uuid string, excludeHostID uint) (uint, error) {
+		return 0, nil
 	}
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{Features: fleet.Features{
@@ -2664,13 +3140,13 @@ func TestDetailQueries(t *testing.T) {
 		return map[string]string{}, nil
 	}
 	ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string, installedFromDep bool, name string,
-		fleetEnrollmentRef string, isPersonalEnrollment bool,
+		fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType,
 	) error {
 		require.True(t, enrolled)
 		require.False(t, installedFromDep)
 		require.Equal(t, "hi.com", serverURL)
 		require.Empty(t, fleetEnrollmentRef)
-		require.False(t, isPersonalEnrollment)
+		require.Equal(t, fleet.PersonalEnrollmentTypeNone, personalType)
 		return nil
 	}
 	ds.SetOrUpdateMunkiInfoFunc = func(ctx context.Context, hostID uint, version string, errs, warns []string) error {
@@ -2890,7 +3366,7 @@ func TestDetailQueries(t *testing.T) {
 		return nil
 	}
 	var gotSoftware []fleet.Software
-	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software) (*fleet.UpdateHostSoftwareDBResult, error) {
+	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, _ ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 		if hostID != 1 {
 			return nil, errors.New("not found")
 		}
@@ -2898,10 +3374,13 @@ func TestDetailQueries(t *testing.T) {
 		return nil, nil
 	}
 
-	ds.UpdateHostSoftwareInstalledPathsFunc = func(ctx context.Context, hostID uint, paths map[string]struct{},
+	ds.UpdateHostSoftwareInstalledPathsFunc = func(ctx context.Context, hostID uint, paths map[string]fleet.ExecutableHashes,
 		result *fleet.UpdateHostSoftwareDBResult,
 	) error {
 		return nil
+	}
+	ds.GetHostOrbitInfoFunc = func(ctx context.Context, hostID uint) (*fleet.HostOrbitInfo, error) {
+		return nil, newNotFoundError()
 	}
 
 	// Verify that results are ingested properly
@@ -3254,7 +3733,7 @@ func TestDistributedQueryResults(t *testing.T) {
 		},
 		nil,
 	)
-	lq.On("QueryCompletedByHost", fmt.Sprint(campaign.ID), host.ID).Return(nil)
+	lq.On("QueryCompletedByHost", fmt.Sprint(campaign.ID), host.ID).Return(true, nil)
 
 	// Now we should get the active distributed query
 	queries, discovery, acc, err := svc.GetDistributedQueries(hostCtx)
@@ -3378,9 +3857,38 @@ func TestIngestDistributedQueryOrphanedCampaignLoadError(t *testing.T) {
 
 	host := fleet.Host{ID: 1}
 
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
 	err := svc.ingestDistributedQuery(context.Background(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "loading orphaned campaign")
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
+}
+
+// A failed stop means Redis or MySQL is down, so no restore is attempted.
+func TestIngestDistributedQueryOrphanedCampaignLoadStopError(t *testing.T) {
+	ds := new(mock.Store)
+	rs := pubsub.NewInmemQueryResults()
+	lq := live_query_mock.New(t)
+	svc := &Service{
+		ds:             ds,
+		resultStore:    rs,
+		liveQueryStore: lq,
+		logger:         slog.New(slog.DiscardHandler),
+		clock:          clock.NewMockClock(),
+	}
+
+	ds.DistributedQueryCampaignFunc = func(ctx context.Context, id uint) (*fleet.DistributedQueryCampaign, error) {
+		return nil, errors.New("missing campaign")
+	}
+	lq.On("StopQuery", "42").Return(errors.New("redis down"))
+
+	host := fleet.Host{ID: 1}
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
+
+	err := svc.ingestDistributedQuery(t.Context(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stop orphaned campaign after load failure")
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
 }
 
 func TestIngestDistributedQueryOrphanedCampaignWaitListener(t *testing.T) {
@@ -3411,9 +3919,12 @@ func TestIngestDistributedQueryOrphanedCampaignWaitListener(t *testing.T) {
 
 	host := fleet.Host{ID: 1}
 
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
+	lq.On("RestoreQueryTargetForHost", "42", host.ID).Return(nil)
 	err := svc.ingestDistributedQuery(context.Background(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "campaignID=42 waiting for listener")
+	lq.AssertExpectations(t)
 }
 
 func TestIngestDistributedQueryOrphanedCloseError(t *testing.T) {
@@ -3447,9 +3958,11 @@ func TestIngestDistributedQueryOrphanedCloseError(t *testing.T) {
 
 	host := fleet.Host{ID: 1}
 
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
 	err := svc.ingestDistributedQuery(context.Background(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "closing orphaned campaign")
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
 }
 
 func TestIngestDistributedQueryOrphanedStopError(t *testing.T) {
@@ -3484,9 +3997,11 @@ func TestIngestDistributedQueryOrphanedStopError(t *testing.T) {
 
 	host := fleet.Host{ID: 1}
 
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
 	err := svc.ingestDistributedQuery(context.Background(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stopping orphaned campaign")
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
 }
 
 func TestIngestDistributedQueryOrphanedStop(t *testing.T) {
@@ -3521,9 +4036,11 @@ func TestIngestDistributedQueryOrphanedStop(t *testing.T) {
 
 	host := fleet.Host{ID: 1}
 
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
 	err := svc.ingestDistributedQuery(context.Background(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "campaignID=42 stopped")
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
 	lq.AssertExpectations(t)
 }
 
@@ -3543,18 +4060,12 @@ func TestIngestDistributedQueryRecordCompletionError(t *testing.T) {
 	campaign := &fleet.DistributedQueryCampaign{ID: 42}
 	host := fleet.Host{ID: 1}
 
-	lq.On("QueryCompletedByHost", fmt.Sprint(campaign.ID), host.ID).Return(errors.New("fail"))
-
-	go func() {
-		ch, err := rs.ReadChannel(context.Background(), *campaign)
-		require.NoError(t, err)
-		<-ch
-	}()
-	time.Sleep(10 * time.Millisecond)
+	lq.On("QueryCompletedByHost", fmt.Sprint(campaign.ID), host.ID).Return(false, errors.New("fail"))
 
 	err := svc.ingestDistributedQuery(context.Background(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "record query completion")
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
 	lq.AssertExpectations(t)
 }
 
@@ -3574,7 +4085,7 @@ func TestIngestDistributedQuery(t *testing.T) {
 	campaign := &fleet.DistributedQueryCampaign{ID: 42}
 	host := fleet.Host{ID: 1}
 
-	lq.On("QueryCompletedByHost", fmt.Sprint(campaign.ID), host.ID).Return(nil)
+	lq.On("QueryCompletedByHost", fmt.Sprint(campaign.ID), host.ID).Return(true, nil)
 
 	go func() {
 		ch, err := rs.ReadChannel(context.Background(), *campaign)
@@ -3588,6 +4099,60 @@ func TestIngestDistributedQuery(t *testing.T) {
 	lq.AssertExpectations(t)
 }
 
+func TestIngestDistributedQueryNotTargetingHost(t *testing.T) {
+	ds := new(mock.Store)
+	rs := pubsub.NewInmemQueryResults()
+	lq := live_query_mock.New(t)
+	svc := &Service{
+		ds:             ds,
+		resultStore:    rs,
+		liveQueryStore: lq,
+		logger:         slog.New(slog.DiscardHandler),
+		clock:          clock.NewMockClock(),
+	}
+
+	host := fleet.Host{ID: 1}
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(false, nil)
+
+	// No subscriber and no DistributedQueryCampaignFunc: reaching WriteResult
+	// would take the orphaned-campaign path and crash on the nil datastore func.
+	err := svc.ingestDistributedQuery(t.Context(), host, "fleet_distributed_query_42", []map[string]string{{"col": "forged"}}, "", nil)
+	require.NoError(t, err)
+	lq.AssertNotCalled(t, "RestoreQueryTargetForHost", testify_mock.Anything, testify_mock.Anything)
+	lq.AssertExpectations(t)
+}
+
+type failingResultStore struct {
+	fleet.QueryResultStore
+}
+
+func (failingResultStore) WriteResult(fleet.DistributedQueryResult) error {
+	return errors.New("publish failed")
+}
+
+// A publish failure other than "no subscriber" must re-target the host: it was
+// already marked complete, so without the restore it would never retry.
+func TestIngestDistributedQueryWriteErrorRestoresTarget(t *testing.T) {
+	ds := new(mock.Store)
+	lq := live_query_mock.New(t)
+	svc := &Service{
+		ds:             ds,
+		resultStore:    failingResultStore{},
+		liveQueryStore: lq,
+		logger:         slog.New(slog.DiscardHandler),
+		clock:          clock.NewMockClock(),
+	}
+
+	host := fleet.Host{ID: 1}
+	lq.On("QueryCompletedByHost", "42", host.ID).Return(true, nil)
+	lq.On("RestoreQueryTargetForHost", "42", host.ID).Return(nil)
+
+	err := svc.ingestDistributedQuery(t.Context(), host, "fleet_distributed_query_42", []map[string]string{}, "", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "writing results")
+	lq.AssertExpectations(t)
+}
+
 func TestUpdateHostIntervals(t *testing.T) {
 	ds := new(mock.Store)
 
@@ -3597,9 +4162,6 @@ func TestUpdateHostIntervals(t *testing.T) {
 		return nil, nil
 	}
 
-	ds.ListPacksForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Pack, error) {
-		return []*fleet.Pack{}, nil
-	}
 	ds.ListQueriesFunc = func(ctx context.Context, opt fleet.ListQueryOptions) ([]*fleet.Query, int, int, *fleet.PaginationMetadata, error) {
 		return nil, 0, 0, nil, nil
 	}
@@ -4718,11 +5280,21 @@ func TestPolicyWebhooks(t *testing.T) {
 			},
 			WebhookSettings: fleet.WebhookSettings{
 				FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{
-					Enable:    true,
-					PolicyIDs: []uint{1, 2, 3},
+					Enable: true,
 				},
 			},
 		}, nil
+	}
+
+	// Policies 1, 2 and 3 are "All fleets" policies with the webhook or ticket automation on.
+	ds.FilterWebhooksAndTicketsPoliciesFunc = func(ctx context.Context, policyIDs []uint) ([]fleet.PolicyIDAndTeam, error) {
+		var policies []fleet.PolicyIDAndTeam
+		for _, id := range policyIDs {
+			if id >= 1 && id <= 3 {
+				policies = append(policies, fleet.PolicyIDAndTeam{ID: id})
+			}
+		}
+		return policies, nil
 	}
 
 	// Since the host doesn't have a team, DefaultTeamConfig will be called
@@ -4733,8 +5305,7 @@ func TestPolicyWebhooks(t *testing.T) {
 				Config: fleet.TeamConfigLite{
 					WebhookSettings: fleet.TeamWebhookSettings{
 						FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{
-							Enable:    true,
-							PolicyIDs: []uint{1, 2, 3},
+							Enable: true,
 						},
 					},
 				},
@@ -5096,7 +5667,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"type":              "Application (macOS)",
 		"bundle_identifier": "com.zoobar.foobar",
 		"extension_id":      "",
-		"browser":           "",
+		"extension_for":     "",
 		"source":            "apps",
 		"vendor":            "",
 		"last_opened_at":    "0",
@@ -5108,7 +5679,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"type":              "Application (macOS)",
 		"bundle_identifier": "com.acme.zoobar",
 		"extension_id":      "",
-		"browser":           "",
+		"extension_for":     "",
 		"source":            "apps",
 		"vendor":            "",
 		"last_opened_at":    "0",
@@ -5120,7 +5691,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"type":              "IDE extension (VS Code)",
 		"bundle_identifier": "",
 		"extension_id":      "",
-		"browser":           "",
+		"extension_for":     "",
 		"source":            "vscode_extensions",
 		"vendor":            "VendorX",
 		"last_opened_at":    "",
@@ -5132,7 +5703,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"type":              "IDE extension (VS Code)",
 		"bundle_identifier": "",
 		"extension_id":      "",
-		"browser":           "",
+		"extension_for":     "",
 		"source":            "vscode_extensions",
 		"vendor":            "VendorX",
 		"last_opened_at":    "",
@@ -5160,6 +5731,22 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"last_opened_at":    "",
 		"installed_path":    "/Library/Application Support/Adobe/UXP/extensions/com.vendory.colorizer",
 	}
+	gitKeg := map[string]string{
+		"name":              "git",
+		"version":           "2.46.0",
+		"bundle_identifier": "",
+		"extension_id":      "",
+		"extension_for":     "",
+		"source":            "homebrew_packages",
+		"vendor":            "",
+		"last_opened_at":    "",
+		"installed_path":    "/opt/homebrew/Cellar/git",
+	}
+	gitKegWithExecutables := func(executables string) map[string]string {
+		row := maps.Clone(gitKeg)
+		row["executable_hashes"] = executables
+		return row
+	}
 	someRow := map[string]string{
 		"1": "1",
 	}
@@ -5169,7 +5756,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"type":              "Application (macOS)",
 		"bundle_identifier": "com.zoobar.overrideme",
 		"extension_id":      "",
-		"browser":           "",
+		"extension_for":     "",
 		"source":            "apps",
 		"vendor":            "OverrideMe",
 		"last_opened_at":    "0",
@@ -5182,7 +5769,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"type":              "Application (macOS)",
 		"bundle_identifier": "com.zoobar.overrideme",
 		"extension_id":      "",
-		"browser":           "",
+		"extension_for":     "",
 		"source":            "apps",
 		"vendor":            "OverrideMe",
 		"last_opened_at":    "0",
@@ -5193,7 +5780,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"name":           "cryptography",
 		"version":        "41.0.7",
 		"extension_id":   "",
-		"browser":        "",
+		"extension_for":  "",
 		"source":         "python_packages",
 		"vendor":         "",
 		"installed_path": "/usr/lib/python3/dist-packages",
@@ -5202,7 +5789,7 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		"name":           "pip",
 		"version":        "25.0.1",
 		"extension_id":   "",
-		"browser":        "",
+		"extension_for":  "",
 		"source":         "python_packages",
 		"vendor":         "",
 		"installed_path": "/Users/fleetdm/.pyenv/versions/3.13.1/lib/python3.13/site-packages",
@@ -5217,6 +5804,9 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 		overrides  map[string]osquery_utils.DetailQuery
 
 		resultsExpected fleet.OsqueryDistributedQueryResults
+		// extra query names expected in, and absent from, the returned skipped list
+		skipped []string
+		ran     []string
 	}{
 		{
 			name: "python packages using original query in extras adds results",
@@ -5761,6 +6351,45 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 			},
 		},
 		{
+			name: "macos homebrew executable hashes are carried on the keg's row",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos":                            fleet.StatusOK,
+				hostDetailQueryPrefix + "software_macos_homebrew_executable_sha256": fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					foobarApp,
+					gitKeg,
+				},
+				hostDetailQueryPrefix + "software_macos_homebrew_executable_sha256": []map[string]string{
+					{
+						"keg_path":          "/opt/homebrew/Cellar/git",
+						"version":           "2.46.0",
+						"executable_path":   "/opt/homebrew/Cellar/git/2.46.0/bin/git",
+						"executable_sha256": "aaaa",
+						"hash_state":        "hashed",
+					},
+					{
+						"keg_path":          "/opt/homebrew/Cellar/git",
+						"version":           "2.46.0",
+						"executable_path":   "/opt/homebrew/Cellar/git/2.46.0/bin/git-shell",
+						"executable_sha256": "",
+						"hash_state":        "deferred",
+					},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					foobarApp,
+					gitKegWithExecutables(`{"2.46.0/bin/git":"aaaa","2.46.0/bin/git-shell":""}`),
+				},
+			},
+			overrides: map[string]osquery_utils.DetailQuery{
+				"macos_homebrew_executable_sha256": osquery_utils.SoftwareOverrideQueries["macos_homebrew_executable_sha256"],
+			},
+		},
+		{
 			name: "macos executable_hashes query with sha256 column",
 			host: &fleet.Host{ID: 1, Platform: "darwin"},
 			statusesIn: map[string]fleet.OsqueryStatus{
@@ -5783,6 +6412,187 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "ai_tools rows are merged after the other extra queries",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos":       fleet.StatusOK,
+				hostDetailQueryPrefix + "software_go_binaries": fleet.StatusOK,
+				hostDetailQueryPrefix + "software_ai_tools":    fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Claude", "version": "1.2.4", "source": "apps", "installed_path": "/Applications/Claude.app"},
+				},
+				hostDetailQueryPrefix + "software_go_binaries": []map[string]string{
+					{"name": "crush", "version": "v0.1.0", "source": "go_binaries", "installed_path": "/Users/a/go/bin/crush"},
+				},
+				hostDetailQueryPrefix + "software_ai_tools": []map[string]string{
+					{"name": "Claude", "source": "ai_tools", "ai_type": "apps", "installed_path": "/Applications/Claude.app"},
+					{"name": "crush", "source": "ai_clis", "ai_type": "agents", "installed_path": "/Users/a/go/bin/crush"},
+					{"name": "github", "source": "mcp_servers", "ai_type": "mcp_server", "installed_path": "/Users/a/.cursor/mcp.json"},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Claude", "version": "1.2.4", "source": "apps", "installed_path": "/Applications/Claude.app", "ai_tool": "1"},
+					{"name": "crush", "version": "v0.1.0", "source": "go_binaries", "installed_path": "/Users/a/go/bin/crush", "ai_tool": "1"},
+					{"name": "github", "source": "mcp_servers", "ai_type": "mcp_server", "installed_path": "/Users/a/.cursor/mcp.json", "ai_tool": "1"},
+				},
+			},
+		},
+		{
+			name: "ai_tool reported by the host without ai_tools results is dropped",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos":       fleet.StatusOK,
+				hostDetailQueryPrefix + "software_go_binaries": fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Google Chrome", "version": "130.0", "source": "apps", "installed_path": "/Applications/Google Chrome.app", "ai_tool": "1"},
+				},
+				hostDetailQueryPrefix + "software_go_binaries": []map[string]string{
+					{"name": "crush", "version": "v0.1.0", "source": "go_binaries", "installed_path": "/Users/a/go/bin/crush", "ai_tool": "1"},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Google Chrome", "version": "130.0", "source": "apps", "installed_path": "/Applications/Google Chrome.app"},
+					{"name": "crush", "version": "v0.1.0", "source": "go_binaries", "installed_path": "/Users/a/go/bin/crush"},
+				},
+			},
+		},
+		{
+			name: "ai_tool reported by the host in software_chrome is dropped",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_chrome": fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_chrome": []map[string]string{
+					{"name": "Google Chrome", "version": "130.0", "source": "chrome_extensions", "ai_tool": "1"},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_chrome": []map[string]string{
+					{"name": "Google Chrome", "version": "130.0", "source": "chrome_extensions"},
+				},
+			},
+		},
+		{
+			name: "ai_tool reported by the host is replaced by the ai_tools match",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos":    fleet.StatusOK,
+				hostDetailQueryPrefix + "software_ai_tools": fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Google Chrome", "version": "130.0", "source": "apps", "installed_path": "/Applications/Google Chrome.app", "ai_tool": "1"},
+					{"name": "Claude", "version": "1.2.4", "source": "apps", "installed_path": "/Applications/Claude.app"},
+				},
+				hostDetailQueryPrefix + "software_ai_tools": []map[string]string{
+					{"name": "Claude", "source": "ai_tools", "ai_type": "apps", "installed_path": "/Applications/Claude.app"},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Google Chrome", "version": "130.0", "source": "apps", "installed_path": "/Applications/Google Chrome.app"},
+					{"name": "Claude", "version": "1.2.4", "source": "apps", "installed_path": "/Applications/Claude.app", "ai_tool": "1"},
+				},
+			},
+		},
+		{
+			name:      "ai_tools rows can flag software added by the override queries",
+			host:      &fleet.Host{ID: 1, Platform: "windows"},
+			overrides: osquery_utils.SoftwareOverrideQueries,
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_windows":                    fleet.StatusOK,
+				hostDetailQueryPrefix + "software_windows_program_files_scan": fleet.StatusOK,
+				hostDetailQueryPrefix + "software_ai_tools":                   fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_windows": []map[string]string{
+					{"name": "Notepad++", "version": "8.0", "source": "programs", "installed_path": `C:\Program Files\Notepad++`},
+				},
+				hostDetailQueryPrefix + "software_windows_program_files_scan": []map[string]string{
+					{"path": `C:\Program Files\ChatGPT\ChatGPT.exe`, "filename": "ChatGPT.exe", "product_version": "1.2025.209"},
+				},
+				hostDetailQueryPrefix + "software_ai_tools": []map[string]string{
+					{"name": "ChatGPT", "source": "ai_tools", "ai_type": "apps", "installed_path": `C:\Program Files\ChatGPT`},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_windows": []map[string]string{
+					{"name": "Notepad++", "version": "8.0", "source": "programs", "installed_path": `C:\Program Files\Notepad++`},
+					{
+						"name": "ChatGPT.exe", "version": "1.2025.209", "source": "programs", "vendor": "",
+						"installed_path": `C:\Program Files\ChatGPT`, "extension_id": "", "extension_for": "",
+						"upgrade_code": "", "release": "", "arch": "", "bundle_identifier": "", "last_opened_at": "",
+						"ai_tool": "1",
+					},
+				},
+			},
+		},
+		{
+			name: "ai_tools discovery found no table: no status, the query is skipped",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos": fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Safari", "version": "18.0", "source": "apps", "installed_path": "/Applications/Safari.app"},
+				},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Safari", "version": "18.0", "source": "apps", "installed_path": "/Applications/Safari.app"},
+				},
+			},
+			skipped: []string{"software_ai_tools"},
+		},
+		{
+			name: "ai_tools query failed: the query is skipped",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos":    fleet.StatusOK,
+				hostDetailQueryPrefix + "software_ai_tools": 1,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Safari", "version": "18.0", "source": "apps", "installed_path": "/Applications/Safari.app"},
+				},
+				hostDetailQueryPrefix + "software_ai_tools": []map[string]string{},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Safari", "version": "18.0", "source": "apps", "installed_path": "/Applications/Safari.app"},
+				},
+			},
+			skipped: []string{"software_ai_tools"},
+		},
+		{
+			name: "ai_tools query ran and found nothing: the query is not skipped",
+			host: &fleet.Host{ID: 1, Platform: "darwin"},
+			statusesIn: map[string]fleet.OsqueryStatus{
+				hostDetailQueryPrefix + "software_macos":    fleet.StatusOK,
+				hostDetailQueryPrefix + "software_ai_tools": fleet.StatusOK,
+			},
+			resultsIn: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Safari", "version": "18.0", "source": "apps", "installed_path": "/Applications/Safari.app"},
+				},
+				hostDetailQueryPrefix + "software_ai_tools": []map[string]string{},
+			},
+			resultsExpected: fleet.OsqueryDistributedQueryResults{
+				hostDetailQueryPrefix + "software_macos": []map[string]string{
+					{"name": "Safari", "version": "18.0", "source": "apps", "installed_path": "/Applications/Safari.app"},
+				},
+			},
+			ran: []string{"software_ai_tools"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			host := &fleet.Host{ID: 1}
@@ -5790,8 +6600,14 @@ func TestPreProcessSoftwareResults(t *testing.T) {
 				host = tc.host
 			}
 			// mutates tc.resultsIn
-			preProcessSoftwareResults(t.Context(), host, tc.resultsIn, tc.statusesIn, tc.messagesIn, tc.overrides, slog.New(slog.DiscardHandler))
+			skipped := preProcessSoftwareResults(t.Context(), host, tc.resultsIn, tc.statusesIn, tc.messagesIn, tc.overrides, slog.New(slog.DiscardHandler))
 			require.Equal(t, tc.resultsExpected, tc.resultsIn)
+			for _, name := range tc.skipped {
+				require.Contains(t, skipped, name)
+			}
+			for _, name := range tc.ran {
+				require.NotContains(t, skipped, name)
+			}
 		})
 	}
 }
@@ -6054,9 +6870,9 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	installed := fleet.SoftwareInstalled
 	failedInstall := fleet.SoftwareInstallFailed
 
-	setLastInstall := func(status *fleet.SoftwareInstallerStatus, updatedAt time.Time) {
+	setLastInstall := func(status *fleet.SoftwareInstallerStatus, installedAt time.Time) {
 		ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
-			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, UpdatedAt: updatedAt}, nil
+			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, ExecutionStatus: status, CreatedAt: installedAt, UpdatedAt: installedAt}, nil
 		}
 	}
 
@@ -6098,6 +6914,23 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	}
 	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
 	require.True(t, insertCalled, "install should fire when there is no prior install")
+
+	// Continuous re-fire with a recent successful install that was later marked removed => throttled.
+	insertCalled = false
+	ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
+		return &fleet.HostLastInstallData{ExecutionID: "prev-exec", ExecutionStatus: &installed, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.False(t, insertCalled, "continuous install should be throttled when the recent install was marked removed")
+
+	// Continuous re-fire with a recent successful install of a package that was replaced after it => fires.
+	insertCalled = false
+	setLastInstall(&installed, now.Add(-10*time.Minute))
+	ds.GetSoftwareInstallerMetadataByIDFunc = func(ctx context.Context, id uint) (*fleet.SoftwareInstaller, error) {
+		return &fleet.SoftwareInstaller{InstallerID: installerID, TitleID: &titleID, Platform: "darwin", UploadedAt: now.Add(-5 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.True(t, insertCalled, "continuous install should fire when the package was replaced after the recent install")
 }
 
 // TestProcessVPPForNewlyFailingPoliciesContinuousCooldown is the VPP analog of
@@ -6121,7 +6954,7 @@ func TestProcessVPPForNewlyFailingPoliciesContinuousCooldown(t *testing.T) {
 	ds.GetPoliciesWithAssociatedVPPFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicyVPPData, error) {
 		return []fleet.PolicyVPPData{{ID: policyID, AdamID: adamID, Platform: fleet.MacOSPlatform, ContinuousAutomationsEnabled: true}}, nil
 	}
-	ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
+	ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
 		return &fleet.Host{ID: hostID, Platform: "darwin"}, nil
 	}
 	ds.MapAdamIDsPendingInstallFunc = func(ctx context.Context, hostID uint) (map[string]struct{}, error) {
@@ -6133,16 +6966,19 @@ func TestProcessVPPForNewlyFailingPoliciesContinuousCooldown(t *testing.T) {
 	ds.GetVPPAppMetadataByAdamIDPlatformTeamIDFunc = func(ctx context.Context, adamID string, platform fleet.InstallableDevicePlatform, teamID *uint) (*fleet.VPPApp, error) {
 		return &fleet.VPPApp{VPPAppTeam: fleet.VPPAppTeam{AppTeamID: 1, VPPAppID: fleet.VPPAppID{AdamID: adamID, Platform: platform}}}, nil
 	}
-	ds.IsVPPAppLabelScopedFunc = func(ctx context.Context, vppAppTeamID, hostID uint) (bool, error) {
-		return true, nil
+	ds.ListHostAppStoreAppVersionsFunc = func(ctx context.Context, host *fleet.Host) (map[uint]*fleet.HostAppStoreAppVersion, error) {
+		return map[uint]*fleet.HostAppStoreAppVersion{0: {VPPAppTeamID: 1, AdamID: adamID, InScope: true}}, nil
+	}
+	ds.GetVPPAppByTeamAndTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint, vppAppTeamID uint) (*fleet.VPPApp, error) {
+		return &fleet.VPPApp{AppTeamID: 1, AdamID: adamID, Platform: fleet.MacOSPlatform}, nil
 	}
 
 	var installCalled bool
 	svcImpl.SetEnterpriseOverrides(fleet.EnterpriseOverrides{
-		GetVPPTokenIfCanInstallVPPApps: func(ctx context.Context, appleDevice bool, host *fleet.Host) (string, error) {
-			return "vpp-token", nil
+		CheckCanInstallVPPApps: func(ctx context.Context, appleDevice bool, host *fleet.Host) error {
+			return nil
 		},
-		InstallVPPAppPostValidation: func(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, token string, opts fleet.HostSoftwareInstallOptions) (string, error) {
+		InstallVPPAppPostValidation: func(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, opts fleet.HostSoftwareInstallOptions) (string, error) {
 			installCalled = true
 			return "command-uuid", nil
 		},
@@ -6198,7 +7034,7 @@ func TestProcessVPPForNewlyFailingPoliciesSkipsQueuedInstalls(t *testing.T) {
 	ds.GetPoliciesWithAssociatedVPPFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicyVPPData, error) {
 		return []fleet.PolicyVPPData{{ID: policyID, AdamID: adamID, Platform: fleet.MacOSPlatform, ContinuousAutomationsEnabled: continuousAutomations}}, nil
 	}
-	ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
+	ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
 		return &fleet.Host{ID: hostID, Platform: "darwin"}, nil
 	}
 	// A stuck queue leaves the command delivered and acknowledged, so neither of the existing
@@ -6219,8 +7055,11 @@ func TestProcessVPPForNewlyFailingPoliciesSkipsQueuedInstalls(t *testing.T) {
 	ds.GetVPPAppMetadataByAdamIDPlatformTeamIDFunc = func(ctx context.Context, adamID string, platform fleet.InstallableDevicePlatform, teamID *uint) (*fleet.VPPApp, error) {
 		return &fleet.VPPApp{VPPAppTeam: fleet.VPPAppTeam{AppTeamID: 1, VPPAppID: fleet.VPPAppID{AdamID: adamID, Platform: platform}}}, nil
 	}
-	ds.IsVPPAppLabelScopedFunc = func(ctx context.Context, vppAppTeamID, hostID uint) (bool, error) {
-		return true, nil
+	ds.ListHostAppStoreAppVersionsFunc = func(ctx context.Context, host *fleet.Host) (map[uint]*fleet.HostAppStoreAppVersion, error) {
+		return map[uint]*fleet.HostAppStoreAppVersion{0: {VPPAppTeamID: 1, AdamID: adamID, InScope: true}}, nil
+	}
+	ds.GetVPPAppByTeamAndTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint, vppAppTeamID uint) (*fleet.VPPApp, error) {
+		return &fleet.VPPApp{AppTeamID: 1, AdamID: adamID, Platform: fleet.MacOSPlatform}, nil
 	}
 
 	var (
@@ -6228,10 +7067,10 @@ func TestProcessVPPForNewlyFailingPoliciesSkipsQueuedInstalls(t *testing.T) {
 		installPolicyIDs []uint
 	)
 	svcImpl.SetEnterpriseOverrides(fleet.EnterpriseOverrides{
-		GetVPPTokenIfCanInstallVPPApps: func(ctx context.Context, appleDevice bool, host *fleet.Host) (string, error) {
-			return "vpp-token", nil
+		CheckCanInstallVPPApps: func(ctx context.Context, appleDevice bool, host *fleet.Host) error {
+			return nil
 		},
-		InstallVPPAppPostValidation: func(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, token string, opts fleet.HostSoftwareInstallOptions) (string, error) {
+		InstallVPPAppPostValidation: func(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, opts fleet.HostSoftwareInstallOptions) (string, error) {
 			installs = append(installs, vppApp.AdamID)
 			if opts.PolicyID != nil {
 				installPolicyIDs = append(installPolicyIDs, *opts.PolicyID)
@@ -6302,14 +7141,90 @@ func TestProcessVPPForNewlyFailingPoliciesSkipsQueuedInstalls(t *testing.T) {
 			{ID: policyID, AdamID: adamID, Platform: fleet.MacOSPlatform, ContinuousAutomationsEnabled: true},
 		}, nil
 	}
-	ds.IsVPPAppLabelScopedFunc = func(ctx context.Context, vppAppTeamID, hostID uint) (bool, error) {
-		return false, nil
+	ds.ListHostAppStoreAppVersionsFunc = func(ctx context.Context, host *fleet.Host) (map[uint]*fleet.HostAppStoreAppVersion, error) {
+		return map[uint]*fleet.HostAppStoreAppVersion{0: {VPPAppTeamID: 1, AdamID: adamID, InScope: false}}, nil
 	}
 	installs = nil
 	outOfScope := newFailingMap()
 	require.NoError(t, svcImpl.processVPPForNewlyFailingPolicies(ctx, hostID, nil, "darwin", outOfScope, noNewlyFailing))
 	require.Empty(t, installs, "an out-of-scope app must not be installed")
 	require.Nil(t, outOfScope[policyID], "an out-of-scope app must clear the policy result")
+}
+
+// TestProcessVPPForNewlyFailingPoliciesExpiredTokenFailsOnlyItsApp verifies that an install failing
+// on one app's bound token does not stop another app on the same host, bound to a valid token, from
+// queuing.
+func TestProcessVPPForNewlyFailingPoliciesExpiredTokenFailsOnlyItsApp(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, &TestServerOpts{})
+	svcImpl := svc.(validationMiddleware).Service.(*Service)
+
+	const (
+		hostID        = uint(42)
+		expiredTokID  = uint(2)
+		validTokID    = uint(3)
+		expiredAdamID = "adam-expired"
+		validAdamID   = "adam-valid"
+	)
+	titleIDs := map[string]uint{expiredAdamID: 10, validAdamID: 11}
+	tokenIDs := map[uint]uint{10: expiredTokID, 11: validTokID}
+
+	ds.GetPoliciesWithAssociatedVPPFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicyVPPData, error) {
+		// The expired app sorts first, so the valid one is only reached if the loop continues.
+		return []fleet.PolicyVPPData{
+			{ID: 1, AdamID: expiredAdamID, Platform: fleet.MacOSPlatform},
+			{ID: 2, AdamID: validAdamID, Platform: fleet.MacOSPlatform},
+		}, nil
+	}
+	ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
+		return &fleet.Host{ID: hostID, Platform: "darwin"}, nil
+	}
+	empty := func(ctx context.Context, hostID uint) (map[string]struct{}, error) { return map[string]struct{}{}, nil }
+	ds.MapAdamIDsPendingInstallFunc = empty
+	ds.MapAdamIDsQueuedInstallsFunc = empty
+	ds.MapAdamIDsRecentlyVerifiedInstallsFunc = func(ctx context.Context, hostID uint, seconds int) (map[string]struct{}, error) {
+		return map[string]struct{}{}, nil
+	}
+	ds.GetVPPAppMetadataByAdamIDPlatformTeamIDFunc = func(ctx context.Context, adamID string, platform fleet.InstallableDevicePlatform, teamID *uint) (*fleet.VPPApp, error) {
+		return &fleet.VPPApp{TitleID: titleIDs[adamID], AdamID: adamID, Platform: platform}, nil
+	}
+	ds.ListHostAppStoreAppVersionsFunc = func(ctx context.Context, host *fleet.Host) (map[uint]*fleet.HostAppStoreAppVersion, error) {
+		return map[uint]*fleet.HostAppStoreAppVersion{
+			10: {VPPAppTeamID: 1, AdamID: expiredAdamID, InScope: true},
+			11: {VPPAppTeamID: 2, AdamID: validAdamID, InScope: true},
+		}, nil
+	}
+	ds.GetVPPAppByTeamAndTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint, vppAppTeamID uint) (*fleet.VPPApp, error) {
+		adamID := expiredAdamID
+		if titleID == 11 {
+			adamID = validAdamID
+		}
+		return &fleet.VPPApp{
+			TitleID:    titleID,
+			AppTeamID:  vppAppTeamID,
+			AdamID:     adamID,
+			Platform:   fleet.MacOSPlatform,
+			VPPTokenID: new(tokenIDs[titleID]),
+		}, nil
+	}
+
+	var installedTokenIDs []uint
+	svcImpl.SetEnterpriseOverrides(fleet.EnterpriseOverrides{
+		CheckCanInstallVPPApps: func(ctx context.Context, appleDevice bool, host *fleet.Host) error {
+			return nil
+		},
+		InstallVPPAppPostValidation: func(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, opts fleet.HostSoftwareInstallOptions) (string, error) {
+			if *vppApp.VPPTokenID == expiredTokID {
+				return "", fleet.NewUserMessageError(errors.New(`Couldn't install. VPP token "Expired" is expired. Please renew it and try again.`), http.StatusUnprocessableEntity)
+			}
+			installedTokenIDs = append(installedTokenIDs, *vppApp.VPPTokenID)
+			return "command-uuid", nil
+		},
+	})
+
+	failing := map[uint]*bool{1: new(false), 2: new(false)}
+	require.NoError(t, svcImpl.processVPPForNewlyFailingPolicies(ctx, hostID, nil, "darwin", failing, map[uint]struct{}{1: {}, 2: {}}))
+	require.Equal(t, []uint{validTokID}, installedTokenIDs)
 }
 
 // TestProcessSoftwareForNewlyFailingPoliciesSuppressedDuringSetupExperience verifies that a failing install-software policy does
@@ -6365,6 +7280,74 @@ func TestProcessSoftwareForNewlyFailingPoliciesSuppressedDuringSetupExperience(t
 		require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "windows", &orbitKey, "setup-host-uuid", failing, newlyFailing))
 		require.True(t, insertCalled, "outside setup experience the policy automation installs normally")
 	})
+}
+
+// A patch policy whose app is on a displayed patch notification queues no install, because that
+// notification's countdown is what installs the app.
+func TestProcessSoftwareForNewlyFailingPoliciesPatchNotification(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, &TestServerOpts{})
+	svcImpl := svc.(validationMiddleware).Service.(*Service)
+
+	const (
+		policyID    = uint(1)
+		installerID = uint(100)
+		hostID      = uint(42)
+	)
+	titleID := uint(7)
+
+	var canSkipWhileAppIsOpen bool
+	ds.GetPoliciesWithAssociatedInstallerFunc = func(_ context.Context, _ uint, _ []uint) ([]fleet.PolicySoftwareInstallerData, error) {
+		return []fleet.PolicySoftwareInstallerData{{
+			ID:                      policyID,
+			InstallerID:             installerID,
+			OverridePreInstallQuery: canSkipWhileAppIsOpen,
+		}}, nil
+	}
+	ds.GetSoftwareInstallerMetadataByIDFunc = func(_ context.Context, _ uint) (*fleet.SoftwareInstaller, error) {
+		return &fleet.SoftwareInstaller{InstallerID: installerID, TitleID: &titleID, Platform: "darwin"}, nil
+	}
+	ds.IsSoftwareInstallerLabelScopedFunc = func(_ context.Context, _, _ uint) (bool, error) {
+		return true, nil
+	}
+	ds.GetHostLastInstallDataFunc = func(_ context.Context, _, _ uint) (*fleet.HostLastInstallData, error) {
+		return nil, nil
+	}
+	var appHasDisplayedPatchNotification bool
+	ds.DisplayedPatchNotificationExistsForAppFunc = func(_ context.Context, _ uint, _ uint) (bool, error) {
+		return appHasDisplayedPatchNotification, nil
+	}
+	var insertCalled bool
+	ds.InsertSoftwareInstallRequestFunc = func(_ context.Context, _, _ uint, _ fleet.HostSoftwareInstallOptions) (string, error) {
+		insertCalled = true
+		return "exec-uuid", nil
+	}
+
+	orbitKey := "orbit-key"
+	failing := map[uint]*bool{policyID: new(false)}
+	newlyFailing := map[uint]struct{}{policyID: {}}
+
+	// a notification the end user has seen lists the app, so its countdown installs it
+	canSkipWhileAppIsOpen = true
+	appHasDisplayedPatchNotification = true
+	insertCalled = false
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, newlyFailing))
+	require.False(t, insertCalled, "a displayed patch notification already covers this app, so no second install should queue")
+
+	// no displayed notification lists the app, so the policy automation installs it
+	appHasDisplayedPatchNotification = false
+	insertCalled = false
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, newlyFailing))
+	require.True(t, insertCalled, "an app with no displayed patch notification should install")
+
+	// an install that cannot skip never opens a notification, so the check is not made
+	canSkipWhileAppIsOpen = false
+	appHasDisplayedPatchNotification = true
+	insertCalled = false
+	ds.DisplayedPatchNotificationExistsForAppFuncInvoked = false
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, newlyFailing))
+	require.True(t, insertCalled, "an install that cannot skip should not be held back by a notification")
+	require.False(t, ds.DisplayedPatchNotificationExistsForAppFuncInvoked)
 }
 
 // TestPolicyAutomationDeferredActivation verifies that policy-automation
@@ -6911,6 +7894,20 @@ func TestGetClientConfigRequest_DecodeRequest(t *testing.T) {
 		assert.Nil(t, req.ETag)
 	})
 
+	t.Run("fallback change header", func(t *testing.T) {
+		body := []byte(`{"node_key": "test-key"}`)
+		r := httptest.NewRequest("POST", "/api/osquery/config", bytes.NewReader(body))
+		result, err := decoder.DecodeRequest(t.Context(), r)
+		require.NoError(t, err)
+		assert.False(t, result.(*getClientConfigRequest).fallbackChange)
+
+		r = httptest.NewRequest("POST", "/api/osquery/config", bytes.NewReader(body))
+		r.Header.Set(fleet.OsqueryConfigFallbackChangeHeader, "1")
+		result, err = decoder.DecodeRequest(t.Context(), r)
+		require.NoError(t, err)
+		assert.True(t, result.(*getClientConfigRequest).fallbackChange)
+	})
+
 	t.Run("If-None-Match header is ignored", func(t *testing.T) {
 		body := []byte(`{"node_key": "test-key"}`)
 		r := httptest.NewRequest("POST", "/api/osquery/config", bytes.NewReader(body))
@@ -6930,4 +7927,322 @@ func TestGetClientConfigRequest_DecodeRequest(t *testing.T) {
 		_, err := decoder.DecodeRequest(context.Background(), r)
 		assert.Error(t, err)
 	})
+}
+
+func TestSaveResultLogsToQueryReportsReadsMissingCountsFromDB(t *testing.T) {
+	ds := new(mock.Store)
+	lq := live_query_mock.New(t)
+	svc, ctx := newTestService(t, ds, nil, lq)
+	serv := ((svc.(validationMiddleware)).Service).(*Service)
+	ctx = hostctx.NewContext(ctx, &fleet.Host{ID: 42})
+
+	results := []*fleet.ScheduledQueryResult{
+		{QueryName: "pack/Global/Cached", OsqueryHostID: "h", Snapshot: []*json.RawMessage{new(json.RawMessage(`{"v":"a"}`))}, UnixTime: 1484078931},
+		{QueryName: "pack/Global/Missing", OsqueryHostID: "h", Snapshot: []*json.RawMessage{new(json.RawMessage(`{"v":"b"}`))}, UnixTime: 1484078931},
+		{QueryName: "pack/Global/Empty", OsqueryHostID: "h", Snapshot: []*json.RawMessage{new(json.RawMessage(`{"v":"c"}`))}, UnixTime: 1484078931},
+	}
+	queries := map[string]*fleet.Query{
+		"pack/Global/Cached":  {ID: 1, Logging: fleet.LoggingSnapshot},
+		"pack/Global/Missing": {ID: 2, Logging: fleet.LoggingSnapshot},
+		"pack/Global/Empty":   {ID: 3, Logging: fleet.LoggingSnapshot},
+	}
+
+	// Redis only knows about query 1.
+	lq.GetQueryResultsCountsOverride = func(queryIDs []uint) (map[uint]int, error) {
+		return map[uint]int{1: 10}, nil
+	}
+	lq.IncrQueryResultsCountsOverride = func(map[uint]int) error { return nil }
+	var seeded map[uint]int
+	lq.SetQueryResultsCountsIfAbsentOverride = func(counts map[uint]int) error {
+		seeded = counts
+		return nil
+	}
+	// The database has rows for query 2 and none for query 3.
+	var askedDB []uint
+	ds.ResultCountsForQueriesFunc = func(ctx context.Context, queryIDs []uint) (map[uint]int, error) {
+		askedDB = queryIDs
+		return map[uint]int{2: 20}, nil
+	}
+	currentCounts := map[uint]int{}
+	ds.QueryResultRowsForHostByQueryFunc = func(ctx context.Context, hostID uint, queryIDs []uint) (map[uint][]*fleet.StoredQueryResultRow, error) {
+		return nil, nil
+	}
+	ds.OverwriteQueryResultRowsFunc = func(ctx context.Context, rows []*fleet.ScheduledQueryResultRow, maxQueryReportRows, currentCount int) (fleet.QueryReportWriteResult, error) {
+		currentCounts[rows[0].QueryID] = currentCount
+		return fleet.QueryReportWriteResult{RowsAdded: len(rows)}, nil
+	}
+
+	serv.saveResultLogsToQueryReports(ctx, results, queries, fleet.DefaultMaxQueryReportRows)
+
+	require.ElementsMatch(t, []uint{2, 3}, askedDB)
+	require.Equal(t, map[uint]int{2: 20, 3: 0}, seeded)
+	require.Equal(t, map[uint]int{1: 10, 2: 20, 3: 0}, currentCounts)
+}
+
+func TestQueryReportCapReadsMissingHostCountFromDB(t *testing.T) {
+	ds := new(mock.Store)
+	lq := live_query_mock.New(t)
+	svc, ctx := newTestService(t, ds, nil, lq)
+	serv := ((svc.(validationMiddleware)).Service).(*Service)
+	settings := fleet.ServerSettings{QueryReportCap: 3}
+
+	// Cache hit: the database isn't consulted.
+	lq.GetQueryReportsHostCountOverride = func() (int, bool, error) { return 500, true, nil }
+	require.Equal(t, 500, serv.queryReportCap(ctx, settings))
+	require.False(t, ds.CountAllHostsFuncInvoked)
+
+	// Cache miss: the count comes from the database and is seeded without clobbering.
+	lq.GetQueryReportsHostCountOverride = func() (int, bool, error) { return 0, false, nil }
+	ds.CountAllHostsFunc = func(ctx context.Context) (int, error) { return 700, nil }
+	seeded := 0
+	lq.SetQueryReportsHostCountIfAbsentOverride = func(count int) error {
+		seeded = count
+		return nil
+	}
+	require.Equal(t, 700, serv.queryReportCap(ctx, settings))
+	require.True(t, ds.CountAllHostsFuncInvoked)
+	require.Equal(t, 700, seeded)
+
+	// Database failure falls back to the configured cap.
+	ds.CountAllHostsFunc = func(ctx context.Context) (int, error) { return 0, errors.New("db down") }
+	require.Equal(t, 3, serv.queryReportCap(ctx, settings))
+}
+
+func TestSubmitDistributedQueryResultsReportsDeviceNameAfterSave(t *testing.T) {
+	cases := []struct {
+		name       string
+		deferred   bool
+		saveErr    error
+		wantReport bool
+	}{
+		{"deferred save succeeds", true, nil, true},
+		{"deferred save fails", true, errors.New("boom"), false},
+		{"synchronous save fails", false, errors.New("boom"), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			lq := live_query_mock.New(t)
+			svc, ctx := newTestServiceWithClock(t, ds, nil, lq, clock.NewMockClock())
+
+			host := &fleet.Host{ID: 1, UUID: "mac-uuid", Platform: "darwin", OsqueryHostID: new("mac")}
+			ctx = hostctx.NewContext(ctx, host)
+
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				ac := &fleet.AppConfig{}
+				ac.ServerSettings.DeferredSaveHost = c.deferred
+				ac.MDM.EnabledAndConfigured = true
+				return ac, nil
+			}
+			saved := make(chan struct{})
+			save := func(h *fleet.Host) error {
+				assert.Equal(t, "Renamed by user", h.ComputerName)
+				close(saved)
+				return c.saveErr
+			}
+			ds.SerialUpdateHostFunc = func(ctx context.Context, h *fleet.Host) error { return save(h) }
+			ds.UpdateHostFunc = func(ctx context.Context, h *fleet.Host) error { return save(h) }
+			reported := make(chan string, 1)
+			ds.UpdateHostDeviceNameStatusFromReportFunc = func(ctx context.Context, hostUUID, reportedName string) (fleet.DeviceNameRetryOutcome, error) {
+				select {
+				case <-saved:
+				default:
+					t.Error("device name reported before the host save landed")
+				}
+				assert.Equal(t, "mac-uuid", hostUUID)
+				reported <- reportedName
+				return fleet.DeviceNameRetried, nil
+			}
+
+			results := map[string][]map[string]string{
+				"fleet_detail_query_system_info": {{
+					"computer_name":      "Renamed by user",
+					"hostname":           "Renamed by user",
+					"uuid":               "mac-uuid",
+					"hardware_serial":    "SERIAL1",
+					"hardware_model":     "MacBookPro16,1",
+					"physical_memory":    "16000000000",
+					"cpu_physical_cores": "8",
+					"cpu_logical_cores":  "8",
+				}},
+			}
+			require.NoError(t, svc.SubmitDistributedQueryResults(ctx, results,
+				map[string]fleet.OsqueryStatus{"fleet_detail_query_system_info": 0}, map[string]string{}, map[string]*fleet.Stats{}))
+
+			select {
+			case <-saved:
+			case <-time.After(5 * time.Second):
+				t.Fatal("host was never saved")
+			}
+			if !c.wantReport {
+				// Give a deferred report (if any) time to run before asserting it didn't.
+				select {
+				case name := <-reported:
+					t.Fatalf("device name %q reported after a failed host save", name)
+				case <-time.After(200 * time.Millisecond):
+				}
+				return
+			}
+			select {
+			case name := <-reported:
+				require.Equal(t, "Renamed by user", name)
+			case <-time.After(5 * time.Second):
+				t.Fatal("device name was never reported after the host save")
+			}
+		})
+	}
+}
+
+func TestPolicyAutomationSkipsDeletedInstaller(t *testing.T) {
+	const hostID = uint(42)
+	titleID := uint(7)
+
+	// A GitOps run deleted installer 100 while the host's other policy, with installer 200, still needs its install.
+	for name, failure := range map[string]struct{ metadataErr, insertErr error }{
+		"metadata lookup": {metadataErr: newNotFoundError()},
+		"install insert":  {insertErr: newNotFoundError()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, &TestServerOpts{})
+			svcImpl := svc.(validationMiddleware).Service.(*Service)
+			ds.GetPoliciesWithAssociatedInstallerFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicySoftwareInstallerData, error) {
+				return []fleet.PolicySoftwareInstallerData{{ID: 1, InstallerID: 100}, {ID: 2, InstallerID: 200}}, nil
+			}
+			ds.GetSoftwareInstallerMetadataByIDFunc = func(ctx context.Context, id uint) (*fleet.SoftwareInstaller, error) {
+				if id == 100 && failure.metadataErr != nil {
+					return nil, failure.metadataErr
+				}
+				return &fleet.SoftwareInstaller{InstallerID: id, TitleID: &titleID, Platform: "windows"}, nil
+			}
+			ds.IsSoftwareInstallerLabelScopedFunc = func(ctx context.Context, installerID, hostID uint) (bool, error) { return true, nil }
+			ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
+				return nil, nil
+			}
+			var queued []uint
+			ds.InsertSoftwareInstallRequestFunc = func(ctx context.Context, hostID, swInstallerID uint, opts fleet.HostSoftwareInstallOptions) (string, error) {
+				if swInstallerID == 100 && failure.insertErr != nil {
+					return "", failure.insertErr
+				}
+				queued = append(queued, swInstallerID)
+				return "exec-uuid", nil
+			}
+
+			orbitKey := "orbit-key"
+			policyFailed := false
+			failing := map[uint]*bool{1: &policyFailed, 2: &policyFailed}
+			newlyFailing := map[uint]struct{}{1: {}, 2: {}}
+			require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "windows", &orbitKey, "", failing, newlyFailing))
+			require.Equal(t, []uint{200}, queued)
+		})
+	}
+}
+
+func TestWebhookAndTicketPolicyResults(t *testing.T) {
+	ds := new(mock.Store)
+	svc := &Service{ds: ds}
+	ctx := t.Context()
+
+	// Policies 1 (global) and 10, 11 (the host's fleet) have the automation on.
+	var filterCalls [][]uint
+	ds.FilterWebhooksAndTicketsPoliciesFunc = func(ctx context.Context, policyIDs []uint) ([]fleet.PolicyIDAndTeam, error) {
+		filterCalls = append(filterCalls, policyIDs)
+		var out []fleet.PolicyIDAndTeam
+		for _, id := range policyIDs {
+			switch id {
+			case 1:
+				out = append(out, fleet.PolicyIDAndTeam{ID: id})
+			case 10, 11:
+				out = append(out, fleet.PolicyIDAndTeam{ID: id, TeamID: new(uint(3))})
+			}
+		}
+		return out, nil
+	}
+	teamEnabled := true
+	var teamLoads int
+	ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) {
+		teamLoads++
+		require.Equal(t, uint(3), id)
+		return &fleet.TeamLite{ID: id, Config: fleet.TeamConfigLite{WebhookSettings: fleet.TeamWebhookSettings{
+			FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{Enable: teamEnabled},
+		}}}, nil
+	}
+	globalOn := &fleet.AppConfig{WebhookSettings: fleet.WebhookSettings{FailingPoliciesWebhook: fleet.FailingPoliciesWebhookSettings{Enable: true}}}
+	results := map[uint]*bool{1: new(false), 2: new(false), 10: new(true), 11: new(false), 12: new(true)}
+
+	// No flipped policies: no lookup at all.
+	require.Empty(t, svc.webhookAndTicketPolicyResults(ctx, globalOn, results, nil, nil))
+	require.Empty(t, filterCalls)
+	require.Zero(t, teamLoads)
+
+	// Only the flipped IDs are looked up, and the fleet is loaded once.
+	got := svc.webhookAndTicketPolicyResults(ctx, globalOn, results, []uint{1, 2, 11}, []uint{10, 12})
+	require.Equal(t, [][]uint{{1, 2, 11, 10, 12}}, filterCalls)
+	require.Equal(t, map[uint]*bool{1: new(false), 10: new(true), 11: new(false)}, got)
+	require.Equal(t, 1, teamLoads)
+
+	// A scope whose destinations are off sends nothing.
+	teamEnabled = false
+	got = svc.webhookAndTicketPolicyResults(ctx, &fleet.AppConfig{}, results, []uint{1, 11}, []uint{10})
+	require.Empty(t, got)
+
+	// Only global policies flipped: the fleet isn't loaded.
+	teamLoads = 0
+	got = svc.webhookAndTicketPolicyResults(ctx, globalOn, results, []uint{1}, nil)
+	require.Equal(t, map[uint]*bool{1: new(false)}, got)
+	require.Zero(t, teamLoads)
+}
+
+func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
+	const (
+		policyID = uint(1)
+		scriptID = uint(7)
+		hostID   = uint(42)
+	)
+
+	tests := []struct {
+		name       string
+		scriptName string
+		platform   string
+		wantRun    bool
+	}{
+		{"lowercase sh skipped on windows", "run.sh", "windows", false},
+		{"uppercase sh skipped on windows", "RUN.SH", "windows", false},
+		{"lowercase ps1 skipped on darwin", "win.ps1", "darwin", false},
+		{"uppercase ps1 skipped on darwin", "WIN.PS1", "darwin", false},
+		{"uppercase ps1 runs on windows", "WIN.PS1", "windows", true},
+		{"lowercase sh runs on darwin", "run.sh", "darwin", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			svcImpl := svc.(validationMiddleware).Service.(*Service)
+
+			ds.GetPoliciesWithAssociatedScriptFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicyScriptData, error) {
+				return []fleet.PolicyScriptData{{ID: policyID, ScriptID: scriptID}}, nil
+			}
+			ds.ScriptFunc = func(ctx context.Context, id uint) (*fleet.Script, error) {
+				return &fleet.Script{ID: scriptID, Name: tt.scriptName}, nil
+			}
+			ds.ListPendingHostScriptExecutionsFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostScriptResult, error) {
+				return nil, nil
+			}
+			ds.IsExecutionPendingForHostFunc = func(ctx context.Context, hostID, scriptID uint) (bool, error) {
+				return false, nil
+			}
+			ds.GetScriptContentsFunc = func(ctx context.Context, id uint) ([]byte, error) {
+				return []byte("echo hi"), nil
+			}
+			ds.NewHostScriptExecutionRequestFunc = func(ctx context.Context, request *fleet.HostScriptRequestPayload) (*fleet.HostScriptResult, error) {
+				return &fleet.HostScriptResult{HostID: request.HostID, ExecutionID: "exec-id"}, nil
+			}
+
+			failing := map[uint]*bool{policyID: new(false)}
+			newlyFailing := map[uint]struct{}{policyID: {}}
+			require.NoError(t, svcImpl.processScriptsForNewlyFailingPolicies(ctx, hostID, nil, tt.platform, new("orbit-key"), nil, failing, newlyFailing))
+			require.Equal(t, tt.wantRun, ds.NewHostScriptExecutionRequestFuncInvoked)
+		})
+	}
 }

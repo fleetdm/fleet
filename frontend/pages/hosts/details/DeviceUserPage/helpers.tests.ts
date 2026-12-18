@@ -6,6 +6,8 @@ import {
   isSoftwareScriptSetup,
   isSSORequiredError,
   recordDeviceSSOAttempt,
+  shouldPollSetupStatus,
+  toEndUserIssues,
 } from "./helpers";
 
 const setupStep = (source?: ISetupStep["source"]): ISetupStep => ({
@@ -28,6 +30,51 @@ describe("isSoftwareScriptSetup", () => {
 
   it("returns false when source is missing", () => {
     expect(isSoftwareScriptSetup(setupStep(undefined))).toBe(false);
+  });
+});
+
+describe("shouldPollSetupStatus", () => {
+  const done = { steps: [setupStep()] };
+
+  it.each([
+    {
+      when: "a step is pending",
+      status: { steps: [{ ...setupStep(), status: "pending" as const }] },
+      onSignInScreen: false,
+      polls: true,
+    },
+    {
+      when: "zero-touch is setting up on the sign-in screen",
+      status: { ...done, zeroTouchStatus: "setting_up" as const },
+      onSignInScreen: true,
+      polls: true,
+    },
+    {
+      when: "zero-touch is setting up outside the sign-in screen",
+      status: { ...done, zeroTouchStatus: "setting_up" as const },
+      onSignInScreen: false,
+      polls: false,
+    },
+    {
+      when: "zero-touch failed",
+      status: { ...done, zeroTouchStatus: "failed" as const },
+      onSignInScreen: true,
+      polls: false,
+    },
+    {
+      when: "nothing is left",
+      status: done,
+      onSignInScreen: true,
+      polls: false,
+    },
+    {
+      when: "the status isn't known yet",
+      status: undefined,
+      onSignInScreen: true,
+      polls: false,
+    },
+  ])("returns $polls when $when", ({ status, onSignInScreen, polls }) => {
+    expect(shouldPollSetupStatus(status, onSignInScreen)).toBe(polls);
   });
 });
 
@@ -98,5 +145,31 @@ describe("device SSO attempt flag", () => {
       .mockImplementation(() => undefined);
 
     expect(recordDeviceSSOAttempt("token-a")).toBe(false);
+  });
+});
+
+describe("toEndUserIssues", () => {
+  it("drops hidden failing policies from both counts", () => {
+    expect(
+      toEndUserIssues({
+        total_issues_count: 5,
+        critical_vulnerabilities_count: 2,
+        failing_policies_count: 3,
+        failing_unhidden_policies_count: 1,
+      })
+    ).toEqual({
+      total_issues_count: 3,
+      critical_vulnerabilities_count: 2,
+      failing_policies_count: 1,
+      failing_unhidden_policies_count: 1,
+    });
+  });
+
+  it("passes issues through when the server does not report the unhidden count", () => {
+    const issues = {
+      total_issues_count: 3,
+      failing_policies_count: 3,
+    };
+    expect(toEndUserIssues(issues)).toBe(issues);
   });
 });

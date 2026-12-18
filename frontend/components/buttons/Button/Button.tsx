@@ -60,6 +60,8 @@ export interface IButtonProps {
           | React.KeyboardEvent<HTMLButtonElement>
       ) => void);
   isLoading?: boolean;
+  /** Label to who beside the spinner. */
+  loadingText?: React.ReactNode;
   customOnKeyDown?: (e: React.KeyboardEvent) => void;
   ariaHasPopup?:
     | boolean
@@ -77,8 +79,8 @@ export interface IButtonProps {
   /** Small: 1/2 the padding, Wide: 200px */
   size?: "small" | "wide" | "default";
   /**
-   * Icon rendered inside the button. Sized automatically (16px on default,
-   * 12px on `size="small"`) and colored to match the variant's text.
+   * Icon rendered inside the button. Always 16px, colored to match the
+   * variant's text.
    * With no `children`, renders an icon-only square (secondary/subdued only).
    */
   icon?: IconNames;
@@ -149,6 +151,7 @@ class Button extends React.Component<IButtonProps, IButtonState> {
       title,
       variant,
       isLoading,
+      loadingText,
       customOnKeyDown,
       ariaHasPopup,
       ariaExpanded,
@@ -192,8 +195,6 @@ class Button extends React.Component<IButtonProps, IButtonState> {
     // Variants with white text (dark backgrounds) — icons and the loading
     // spinner both render white so they're visible.
     const hasWhiteText = WHITE_TEXT_VARIANTS.includes(variant!);
-    // Icons: 16px on default-size buttons, 12px on small-size buttons.
-    const iconSize = size === "small" ? "small" : "medium";
     // Match the icon to the button text: white on dark-fill variants,
     // ui-fleet-black-75 on the light secondary/subdued variants.
     let iconColor: "core-fleet-white" | "ui-fleet-black-75" | undefined;
@@ -206,7 +207,7 @@ class Button extends React.Component<IButtonProps, IButtonState> {
     // renders unspaced against the label, since the `--with-icon` gap rule is
     // scoped to ICON_ENABLED_VARIANTS in _styles.scss.
     const iconElement = icon && ICON_ENABLED_VARIANTS.includes(variant!) && (
-      <Icon name={icon} size={iconSize} color={iconColor} />
+      <Icon name={icon} size="medium" color={iconColor} />
     );
     // Icon-only buttons need an explicit accessible name. Browsers fall back
     // to `title` when `aria-label` is missing, so either satisfies a screen
@@ -245,14 +246,26 @@ class Button extends React.Component<IButtonProps, IButtonState> {
       >
         <div
           className={classnames("children-wrapper", {
-            "transparent-text": isLoading,
+            "transparent-text": isLoading && !loadingText,
+            "children-wrapper--loading-text": isLoading && !!loadingText,
           })}
         >
-          {iconPosition === "left" && iconElement}
-          {children}
-          {iconPosition === "right" && iconElement}
+          {isLoading && loadingText ? (
+            <>
+              <Spinner size="x-small" centered={false} delay={0} />
+              {loadingText}
+            </>
+          ) : (
+            <>
+              {iconPosition === "left" && iconElement}
+              {children}
+              {iconPosition === "right" && iconElement}
+            </>
+          )}
         </div>
-        {isLoading && <Spinner small button white={hasWhiteText} delay={0} />}
+        {isLoading && !loadingText && (
+          <Spinner small button white={hasWhiteText} delay={0} />
+        )}
       </button>
     );
   }

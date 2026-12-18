@@ -1,4 +1,3 @@
-import { find } from "lodash";
 import React, {
   createContext,
   useReducer,
@@ -8,9 +7,7 @@ import React, {
 } from "react";
 
 import { ILabelPolicy } from "interfaces/label";
-import { IOsQueryTable, DEFAULT_OSQUERY_TABLE } from "interfaces/osquery_table";
 import { CommaSeparatedPlatformString } from "interfaces/platform";
-import { osqueryTables } from "utilities/osquery_tables";
 
 enum ACTIONS {
   SET_LAST_EDITED_QUERY_INFO = "SET_LAST_EDITED_QUERY_INFO",
@@ -26,6 +23,7 @@ interface ISetLastEditedQueryInfo {
   lastEditedQueryBody?: string;
   lastEditedQueryResolution?: string;
   lastEditedQueryCritical?: boolean;
+  lastEditedQueryHidden?: boolean;
   lastEditedQueryPlatform?: CommaSeparatedPlatformString | null;
   lastEditedQueryLabelsIncludeAny?: ILabelPolicy[];
   lastEditedQueryLabelsExcludeAny?: ILabelPolicy[];
@@ -60,6 +58,7 @@ type InitialStateType = {
   lastEditedQueryBody: string;
   lastEditedQueryResolution: string;
   lastEditedQueryCritical: boolean;
+  lastEditedQueryHidden: boolean;
   lastEditedQueryPlatform: CommaSeparatedPlatformString | null;
   lastEditedQueryLabelsIncludeAny: ILabelPolicy[];
   lastEditedQueryLabelsIncludeAll: ILabelPolicy[];
@@ -72,6 +71,7 @@ type InitialStateType = {
   setLastEditedQueryBody: (value: string) => void;
   setLastEditedQueryResolution: (value: string) => void;
   setLastEditedQueryCritical: (value: boolean) => void;
+  setLastEditedQueryHidden: (value: boolean) => void;
   setLastEditedQueryPlatform: (
     value: CommaSeparatedPlatformString | null
   ) => void;
@@ -82,13 +82,9 @@ type InitialStateType = {
   setDefaultPolicy: (value: boolean) => void;
   policyTeamId: number;
   setPolicyTeamId: (id: number) => void;
-  selectedOsqueryTable: IOsQueryTable;
+  selectedOsqueryTableName: string;
   setSelectedOsqueryTable: (tableName: string) => void;
 };
-
-const initTable =
-  osqueryTables.find((table) => table.name === "users") ||
-  DEFAULT_OSQUERY_TABLE;
 
 export type IPolicyContext = InitialStateType;
 
@@ -99,6 +95,7 @@ const initialState = {
   lastEditedQueryBody: "",
   lastEditedQueryResolution: "",
   lastEditedQueryCritical: false,
+  lastEditedQueryHidden: false,
   lastEditedQueryPlatform: null,
   lastEditedQueryLabelsIncludeAny: [],
   lastEditedQueryLabelsIncludeAll: [],
@@ -111,6 +108,7 @@ const initialState = {
   setLastEditedQueryBody: () => null,
   setLastEditedQueryResolution: () => null,
   setLastEditedQueryCritical: () => null,
+  setLastEditedQueryHidden: () => null,
   setLastEditedQueryPlatform: () => null,
   setLastEditedQueryLabelsIncludeAny: () => null,
   setLastEditedQueryLabelsIncludeAll: () => null,
@@ -119,7 +117,7 @@ const initialState = {
   setDefaultPolicy: () => null,
   policyTeamId: 0,
   setPolicyTeamId: () => null,
-  selectedOsqueryTable: initTable,
+  selectedOsqueryTableName: "users",
   setSelectedOsqueryTable: () => null,
 };
 
@@ -133,9 +131,7 @@ const reducer = (state: InitialStateType, action: IAction) => {
     case ACTIONS.SET_SELECTED_OSQUERY_TABLE:
       return {
         ...state,
-        selectedOsqueryTable:
-          find(osqueryTables, { name: action.tableName }) ||
-          DEFAULT_OSQUERY_TABLE,
+        selectedOsqueryTableName: action.tableName,
       };
     case ACTIONS.SET_LAST_EDITED_QUERY_INFO:
       return {
@@ -164,6 +160,10 @@ const reducer = (state: InitialStateType, action: IAction) => {
           typeof action.lastEditedQueryCritical === "undefined"
             ? state.lastEditedQueryCritical
             : action.lastEditedQueryCritical,
+        lastEditedQueryHidden:
+          typeof action.lastEditedQueryHidden === "undefined"
+            ? state.lastEditedQueryHidden
+            : action.lastEditedQueryHidden,
         lastEditedQueryPlatform:
           typeof action.lastEditedQueryPlatform === "undefined"
             ? state.lastEditedQueryPlatform
@@ -254,6 +254,15 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
     },
     []
   );
+  const setLastEditedQueryHidden = useCallback(
+    (lastEditedQueryHidden: boolean) => {
+      dispatch({
+        type: ACTIONS.SET_LAST_EDITED_QUERY_INFO,
+        lastEditedQueryHidden,
+      });
+    },
+    []
+  );
   const setLastEditedQueryPlatform = useCallback(
     (
       lastEditedQueryPlatform: CommaSeparatedPlatformString | null | undefined
@@ -320,6 +329,7 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       lastEditedQueryBody: state.lastEditedQueryBody,
       lastEditedQueryResolution: state.lastEditedQueryResolution,
       lastEditedQueryCritical: state.lastEditedQueryCritical,
+      lastEditedQueryHidden: state.lastEditedQueryHidden,
       lastEditedQueryPlatform: state.lastEditedQueryPlatform,
       lastEditedQueryLabelsIncludeAny: state.lastEditedQueryLabelsIncludeAny,
       lastEditedQueryLabelsIncludeAll: state.lastEditedQueryLabelsIncludeAll,
@@ -332,6 +342,7 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       setLastEditedQueryBody,
       setLastEditedQueryResolution,
       setLastEditedQueryCritical,
+      setLastEditedQueryHidden,
       setLastEditedQueryPlatform,
       setLastEditedQueryLabelsIncludeAny,
       setLastEditedQueryLabelsIncludeAll,
@@ -340,13 +351,14 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       setDefaultPolicy,
       policyTeamId: state.policyTeamId,
       setPolicyTeamId,
-      selectedOsqueryTable: state.selectedOsqueryTable,
+      selectedOsqueryTableName: state.selectedOsqueryTableName,
       setSelectedOsqueryTable,
     }),
     [
       setDefaultPolicy,
       setLastEditedQueryBody,
       setLastEditedQueryCritical,
+      setLastEditedQueryHidden,
       setLastEditedQueryDescription,
       setLastEditedQueryId,
       setLastEditedQueryName,
@@ -361,6 +373,7 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       state.defaultPolicy,
       state.lastEditedQueryBody,
       state.lastEditedQueryCritical,
+      state.lastEditedQueryHidden,
       state.lastEditedQueryDescription,
       state.lastEditedQueryId,
       state.lastEditedQueryName,
@@ -371,7 +384,7 @@ const PolicyProvider = ({ children }: Props): JSX.Element => {
       state.lastEditedQueryLabelsExcludeAll,
       state.lastEditedQueryResolution,
       state.policyTeamId,
-      state.selectedOsqueryTable,
+      state.selectedOsqueryTableName,
     ]
   );
 

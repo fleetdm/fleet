@@ -9,13 +9,15 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
-	"golang.org/x/oauth2"
 )
 
 // NetworkBlockingMode controls how outbound HTTP connections are filtered.
@@ -56,18 +58,31 @@ func SetNetworkBlockingMode(mode NetworkBlockingMode) {
 // address is blocked.
 var ErrPrivateNetworkBlocked = errors.New("connections to private network addresses are blocked")
 
+// metadataCIDRs are kept apart from the rest of the always-blocked tier
+// because WithMetadataBlocked refuses them on their own: loopback has to stay
+// reachable there.
+var metadataCIDRs = parseCIDRs([]string{
+	"169.254.0.0/16", // link-local (includes cloud IMDS at 169.254.169.254)
+	"fe80::/10",      // IPv6 link-local
+	// Cloud metadata addresses outside link-local. Their enclosing range
+	// (fc00::/7) is only in the private tier.
+	"fd00:ec2::254/128", // AWS IMDS over IPv6
+	"fd20:ce::254/128",  // GCP metadata server over IPv6
+	// Link-local in the deprecated IPv4-compatible form, which the
+	// always-blocked tier already covers through ::/96.
+	"::169.254.0.0/112",
+})
+
 // alwaysBlockedCIDRs are blocked unconditionally, even when
 // --allow_private_network_integrations is set. No legitimate integration
 // should ever target these addresses.
-var alwaysBlockedCIDRs = parseCIDRs([]string{
-	"0.0.0.0/8",      // "this" network (RFC 1122); 0.0.0.0 itself routes to loopback
-	"127.0.0.0/8",    // loopback
-	"169.254.0.0/16", // link-local (includes cloud IMDS at 169.254.169.254)
+var alwaysBlockedCIDRs = append(parseCIDRs([]string{
+	"0.0.0.0/8",   // "this" network (RFC 1122); 0.0.0.0 itself routes to loopback
+	"127.0.0.0/8", // loopback
 	// Covers the unspecified address (::), IPv6 loopback (::1) and the
 	// deprecated IPv4-compatible form (::a.b.c.d, e.g. ::127.0.0.1).
 	"::/96",
-	"fe80::/10", // IPv6 link-local
-})
+}), metadataCIDRs...)
 
 // privateNetworkCIDRs are blocked when private network blocking is enabled.
 // Customers with on-prem integrations (e.g. EJBCA, Jira, SCEP servers on
@@ -180,6 +195,23 @@ func privateNetworkBlockingDialContext(dialer *net.Dialer) func(ctx context.Cont
 	}
 }
 
+// blockMetadata is a net.Dialer.Control hook rather than a check on the
+// requested host: it runs on the address of every connection attempt, after
+// DNS resolution, so a redirect or a changed DNS answer can't get around it.
+func blockMetadata(_, address string, _ syscall.RawConn) error {
+	addrPort, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	ip := net.IP(addrPort.Addr().AsSlice())
+	for _, check := range []net.IP{ip, embeddedIPv4(ip)} {
+		if check != nil && ipInCIDRs(check, metadataCIDRs) {
+			return fmt.Errorf("%w: %s", ErrPrivateNetworkBlocked, ip)
+		}
+	}
+	return nil
+}
+
 // DefaultTimeout is the request timeout applied by NewClient when the caller does not provide WithTimeout or WithNoTimeout.
 const DefaultTimeout = 60 * time.Second
 
@@ -189,6 +221,10 @@ type clientOpts struct {
 	noFollow    bool
 	cookieJar   http.CookieJar
 	maxRespSize int64
+	noOTEL      bool
+
+	responseHeaderTimeout time.Duration
+	metadataBlocked       bool
 }
 
 // ClientOpt is the type for the client-specific options.
@@ -206,6 +242,24 @@ func WithTimeout(t time.Duration) ClientOpt {
 func WithNoTimeout() ClientOpt {
 	return func(o *clientOpts) {
 		o.timeout = 0
+	}
+}
+
+// WithoutOTEL leaves the transport without OpenTelemetry instrumentation, for
+// clients in processes that never configure a provider (e.g. orbit). It also
+// keeps http.Client.CloseIdleConnections working, which otelhttp.Transport
+// doesn't forward.
+func WithoutOTEL() ClientOpt {
+	return func(o *clientOpts) {
+		o.noOTEL = true
+	}
+}
+
+// WithResponseHeaderTimeout bounds how long the client waits for response
+// headers after sending the request. Without it, the client waits indefinitely.
+func WithResponseHeaderTimeout(t time.Duration) ClientOpt {
+	return func(o *clientOpts) {
+		o.responseHeaderTimeout = t
 	}
 }
 
@@ -241,11 +295,19 @@ func WithMaxResponseSize(maxSizeBytes int64) ClientOpt {
 	}
 }
 
+// WithMetadataBlocked makes the client refuse link-local and cloud metadata
+// addresses whatever the network blocking mode.
+func WithMetadataBlocked() ClientOpt {
+	return func(o *clientOpts) {
+		o.metadataBlocked = true
+	}
+}
+
 // defaultBaseTransport falls back to http.DefaultTransport when a test has
 // replaced it with a non-*http.Transport, so mock chains are preserved.
-func defaultBaseTransport() http.RoundTripper {
+func defaultBaseTransport(opts ...TransportOpt) http.RoundTripper {
 	if _, ok := http.DefaultTransport.(*http.Transport); ok {
-		return NewTransport()
+		return NewTransport(opts...)
 	}
 	return http.DefaultTransport
 }
@@ -265,28 +327,50 @@ func NewClient(opts ...ClientOpt) *http.Client {
 	if co.noFollow {
 		cli.CheckRedirect = noFollowRedirect
 	}
+	var transportOptions []TransportOpt
+	if co.metadataBlocked {
+		transportOptions = append(transportOptions, func(o *transportOpts) { o.metadataBlocked = true })
+	}
 	// Always create a custom transport (even without TLS config) so that
 	// every client gets the private network blocking DialContext from
 	// NewTransport. Without this, nil would fall back to Go's default
 	// transport which has no IP blocking.
 	var baseTransport http.RoundTripper
 	if co.tlsConf != nil {
-		baseTransport = NewTransport(WithTLSConfig(co.tlsConf))
+		baseTransport = NewTransport(append(transportOptions, WithTLSConfig(co.tlsConf))...)
 	} else {
-		baseTransport = defaultBaseTransport()
+		baseTransport = defaultBaseTransport(transportOptions...)
+	}
+	if tr, ok := baseTransport.(*http.Transport); ok {
+		tr.ResponseHeaderTimeout = co.responseHeaderTimeout
 	}
 	if co.maxRespSize > 0 {
 		baseTransport = newSizeLimitTransport(baseTransport, co.maxRespSize)
 	}
-	cli.Transport = otelhttp.NewTransport(baseTransport)
+	if co.noOTEL {
+		cli.Transport = baseTransport
+	} else {
+		cli.Transport = otelhttp.NewTransport(baseTransport)
+	}
 	if co.cookieJar != nil {
 		cli.Jar = co.cookieJar
 	}
 	return cli
 }
 
+// HTTP/2 health check timeouts: a pooled connection that receives nothing for
+// http2SendPingTimeout is pinged, and closed if no reply arrives within
+// http2PingTimeout. Without them, a connection silently dropped by the network
+// (e.g. after sleep or a VPN reconnect) stays pooled and every request on it
+// times out until the OS gives up on the socket, which takes ~15 min on Linux.
+const (
+	http2SendPingTimeout = 30 * time.Second
+	http2PingTimeout     = 15 * time.Second
+)
+
 type transportOpts struct {
-	tlsConf *tls.Config
+	tlsConf         *tls.Config
+	metadataBlocked bool
 }
 
 // TransportOpt is the type for transport-specific options.
@@ -320,12 +404,19 @@ func NewTransport(opts ...TransportOpt) *http.Transport {
 	if to.tlsConf != nil {
 		tr.TLSClientConfig = to.tlsConf
 	}
-	tr.DialContext = privateNetworkBlockingDialContext(&net.Dialer{
+	dialer := &net.Dialer{
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
-	})
-	// Timeout on response headers missing after fully sending the request if 45 seconds pass.
-	tr.ResponseHeaderTimeout = 45 * time.Second
+	}
+	if to.metadataBlocked {
+		dialer.Control = blockMetadata
+	}
+	tr.DialContext = privateNetworkBlockingDialContext(dialer)
+	if tr.HTTP2 == nil {
+		tr.HTTP2 = &http.HTTP2Config{}
+	}
+	tr.HTTP2.SendPingTimeout = http2SendPingTimeout
+	tr.HTTP2.PingTimeout = http2PingTimeout
 	return tr
 }
 
@@ -333,23 +424,58 @@ func noFollowRedirect(*http.Request, []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
+// githubAPIHost is the only host that receives the GitHub token. Tests override it.
+var githubAPIHost = "api.github.com"
+
 // NewGithubClient returns an HTTP client customized for accessing Github.
 //
-// - If the NETWORK_TEST_GITHUB_TOKEN variable is empty, then this is equivalent to
-// call `NewClient(WithNoTimeout())`.
-// - If the NETWORK_TEST_GITHUB_TOKEN variable is set, then the client will use the
-// token for authentication (as OAuth2 static token).
+// The token is read from NETWORK_TEST_GITHUB_TOKEN (network tests) or, if that
+// is empty, FLEET_VULNERABILITIES_GITHUB_TOKEN.
+//
+// - If no token is set, then this is equivalent to call `NewClient(WithNoTimeout())`.
+// - If a token is set, then the client sends it as a bearer token, but only on
+// HTTPS requests to the GitHub API host.
+//
+// Ambient variables such as GITHUB_TOKEN or GH_TOKEN are deliberately ignored so
+// that a Fleet server never authenticates to GitHub unless explicitly configured to.
 func NewGithubClient() *http.Client {
-	if githubToken := os.Getenv("NETWORK_TEST_GITHUB_TOKEN"); githubToken != "" {
-		cli := oauth2.NewClient(context.Background(), oauth2.StaticTokenSource(
-			&oauth2.Token{
-				AccessToken: githubToken,
-			},
-		))
-		cli.Transport = otelhttp.NewTransport(cli.Transport)
-		return cli
+	cli := NewClient(WithNoTimeout())
+	githubToken := os.Getenv("NETWORK_TEST_GITHUB_TOKEN")
+	if githubToken == "" {
+		// Internal only, not a supported Fleet server setting. The generate-cve
+		// workflow in fleetdm/vulnerabilities sets it to the job's GITHUB_TOKEN:
+		// that runner's IP is shared with other Actions jobs, so the anonymous
+		// limit of 60 requests an hour can run out before the CVE generator
+		// finds the latest release.
+		githubToken = os.Getenv("FLEET_VULNERABILITIES_GITHUB_TOKEN")
 	}
-	return NewClient(WithNoTimeout())
+	if githubToken != "" {
+		cli.Transport = &githubTokenTransport{token: githubToken, base: cli.Transport}
+	}
+	return cli
+}
+
+// githubTokenTransport authenticates HTTPS requests to the GitHub API only. The same
+// client also downloads from configurable mirror URLs and follows redirects to
+// asset hosts, none of which should see the token. Deciding per request (rather
+// than setting the header once) also covers redirects, because the client
+// re-sends each hop through the transport.
+type githubTokenTransport struct {
+	token string
+	base  http.RoundTripper
+}
+
+func (t *githubTokenTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "https" || !strings.EqualFold(req.URL.Host, githubAPIHost) {
+		return t.base.RoundTrip(req)
+	}
+	// A RoundTripper must not modify the caller's request.
+	req = req.Clone(req.Context())
+	if req.Header == nil {
+		req.Header = make(http.Header)
+	}
+	req.Header.Set("Authorization", "Bearer "+t.token)
+	return t.base.RoundTrip(req)
 }
 
 // HostnamesMatch is an utility function to parse two strings as

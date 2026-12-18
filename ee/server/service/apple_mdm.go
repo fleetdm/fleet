@@ -12,11 +12,13 @@ import (
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
+	ctx_authz "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	mdmcrypto "github.com/fleetdm/fleet/v4/server/mdm/crypto"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/client"
+	"github.com/fleetdm/fleet/v4/server/mdm/reconcile"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 )
 
@@ -73,18 +75,19 @@ func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enr
 		return nil, ctxerr.Wrap(ctx, err, "extracting topic from APNs cert")
 	}
 
-	assets, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{
-		fleet.MDMAssetSCEPChallenge,
-	}, nil)
+	scepChallenge, err := svc.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+		Purpose:        fleet.AppleMDMCertPurposeADUE,
+		IDPAccountUUID: &enrollChallenge.IdPAccountUUID,
+	}, fleet.AppleSCEPEnrollmentChallengeTTL)
 	if err != nil {
-		return nil, fmt.Errorf("loading SCEP challenge from the database: %w", err)
+		return nil, ctxerr.Wrap(ctx, err, "creating account driven enrollment SCEP challenge")
 	}
 	enrollURL := appConfig.MDMUrl()
 
 	enrollmentProf, err := apple_mdm.GenerateAccountDrivenEnrollmentProfileMobileconfig(
 		appConfig.OrgInfo.OrgName,
 		enrollURL,
-		string(assets[fleet.MDMAssetSCEPChallenge].Value),
+		scepChallenge,
 		topic,
 		idpAccount.Email,
 		true, // fresh enrollment
@@ -155,6 +158,10 @@ func (svc *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name 
 		return "", authzErr
 	}
 
+	if err := validateAppleDDMAssetName(name); err != nil {
+		return "", err
+	}
+
 	identifier, _, err := svc.validateAppleDDMAsset(ctx, data)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "validating Apple DDM asset")
@@ -165,9 +172,9 @@ func (svc *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name 
 		if alreadyExistsErr, ok := err.(fleet.AlreadyExistsError); ok && alreadyExistsErr.IsExists() {
 			switch {
 			case strings.Contains(alreadyExistsErr.Error(), "asset_name"):
-				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the name %q already exists for this team", name)}
+				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the name %q already exists for this fleet", name)}
 			case strings.Contains(alreadyExistsErr.Error(), "asset_identifier"):
-				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the identifier %q already exists for this team", identifier)}
+				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the identifier %q already exists for this fleet", identifier)}
 			}
 		}
 		return "", ctxerr.Wrap(ctx, err, "creating Apple DDM asset")
@@ -199,6 +206,13 @@ func (svc *Service) assetActivityTeam(ctx context.Context, teamID *uint) (*uint,
 		return nil, nil, ctxerr.Wrap(ctx, err, "loading team for asset activity")
 	}
 	return teamID, &tm.Name, nil
+}
+
+func validateAppleDDMAssetName(name string) error {
+	if strings.ContainsAny(name, `/\`) {
+		return &fleet.BadRequestError{Message: `Asset name must not contain "/" or "\".`}
+	}
+	return nil
 }
 
 func (svc *Service) validateAppleDDMAsset(ctx context.Context, data []byte) (identifier, assetType string, err error) {
@@ -289,7 +303,7 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 	}
 	if teamID != nil && tmName != nil {
 		svc.authz.SkipAuthorization(ctx)
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("team_name", "cannot specify both team_id and team_name"))
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("fleet_name", "cannot specify both fleet_id and fleet_name"))
 	}
 
 	var resolvedTeamName string
@@ -299,7 +313,7 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 			return ctxerr.Wrap(ctx, err, "resolving team for assets batch")
 		}
 		if tm == nil {
-			return ctxerr.Wrap(ctx, common_mysql.NotFound("Team"))
+			return ctxerr.Wrap(ctx, common_mysql.NotFound("Fleet"))
 		}
 		teamID = &tm.ID
 		resolvedTeamName = tm.Name
@@ -307,6 +321,26 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 
 	if err := svc.authz.Authorize(ctx, &fleet.DDMAssetAuthz{TeamID: teamID}, fleet.ActionWrite); err != nil {
 		return err
+	}
+
+	// A name already saved in this fleet can be sent again even with a path separator, which new names can't have.
+	savedNames := map[string]struct{}{}
+	if slices.ContainsFunc(assets, func(a fleet.MDMAppleDDMAssetBatchPayload) bool { return strings.ContainsAny(a.Name, `/\`) }) {
+		saved, err := svc.ds.ListAppleDDMAssets(ctx, teamID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "listing saved assets")
+		}
+		for _, sa := range saved {
+			savedNames[sa.Name] = struct{}{}
+		}
+	}
+	for _, a := range assets {
+		if _, saved := savedNames[a.Name]; saved {
+			continue
+		}
+		if err := validateAppleDDMAssetName(a.Name); err != nil {
+			return ctxerr.Wrapf(ctx, err, "validating asset %q", a.Name)
+		}
 	}
 
 	// Secrets may not be available during a dry run (e.g. GitOps), so skip
@@ -634,4 +668,299 @@ func (svc *Service) ReleaseABDevices(ctx context.Context, hostIDs []uint) ([]*fl
 	})
 
 	return sliceResponse, nil
+}
+
+func (svc *Service) InstallSelfServiceConfigurationProfile(ctx context.Context, hostID uint, profileUUID string) error {
+	// first we perform a basic authz check, we use selective list action to include gitops users
+	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionSelectiveList); err != nil {
+		return ctxerr.Wrap(ctx, err)
+	}
+
+	liteHost, err := svc.ds.HostLite(ctx, hostID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "fetching host lite")
+	}
+
+	// now we can do a specific authz check based on team id of the host before proceeding
+	// We re-use the resend action here to match the same role levels
+	if err := svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{TeamID: liteHost.TeamID}, fleet.ActionResend); err != nil {
+		return ctxerr.Wrap(ctx, err)
+	}
+
+	profileName, err := svc.handleInstallSelfServiceConfigurationProfile(ctx, liteHost, profileUUID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "handling install self-service configuration profile")
+	}
+
+	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeInstalledOptInConfigurationProfile{
+		HostID:          hostID,
+		HostDisplayName: liteHost.DisplayName(),
+		SelfService:     false, // IT admin triggered the opt-in
+		ProfileName:     profileName,
+	}); err != nil {
+		// do not fail, but log an error
+		svc.logger.ErrorContext(ctx, "failed logging activity for installed opt-in configuration profile", "err", err)
+	}
+
+	return nil
+}
+
+func (svc *Service) UninstallSelfServiceConfigurationProfile(ctx context.Context, hostID uint, profileUUID string) error {
+	// first we perform a basic authz check, we use selective list action to include gitops users
+	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionSelectiveList); err != nil {
+		return ctxerr.Wrap(ctx, err)
+	}
+
+	liteHost, err := svc.ds.HostLite(ctx, hostID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "fetching host lite")
+	}
+
+	// now we can do a specific authz check based on team id of the host before proceeding
+	// We re-use the resend action here to match the same role levels
+	if err := svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{TeamID: liteHost.TeamID}, fleet.ActionResend); err != nil {
+		return ctxerr.Wrap(ctx, err)
+	}
+
+	profileName, err := svc.handleUninstallSelfServiceConfigurationProfile(ctx, liteHost, profileUUID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "handling uninstall self-service configuration profile")
+	}
+
+	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeUninstalledOptInConfigurationProfile{
+		HostID:          hostID,
+		HostDisplayName: liteHost.DisplayName(),
+		SelfService:     false, // IT admin triggered the opt-out
+		ProfileName:     profileName,
+	}); err != nil {
+		// do not fail, but log an error
+		svc.logger.ErrorContext(ctx, "failed logging activity for uninstalled opt-in configuration profile", "err", err)
+	}
+	return nil
+}
+
+func (svc *Service) DeviceInstallSelfServiceConfigurationProfile(ctx context.Context, host *fleet.Host, profileUUID string) error {
+	// Check auth was actually done by device token to avoid outside callers.
+	if !svc.authz.IsAuthenticatedWith(ctx, ctx_authz.AuthnDeviceToken) {
+		return authz.ForbiddenWithInternal("device token authentication required", nil, "self-service configuration profile", "install")
+	}
+
+	profileName, err := svc.handleInstallSelfServiceConfigurationProfile(ctx, host, profileUUID)
+	if err != nil {
+		return err
+	}
+
+	if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeInstalledOptInConfigurationProfile{
+		HostID:          host.ID,
+		HostDisplayName: host.DisplayName(),
+		SelfService:     true,
+		ProfileName:     profileName,
+	}); err != nil {
+		// do not fail, but log an error
+		svc.logger.ErrorContext(ctx, "failed logging activity for installed opt-in configuration profile", "err", err)
+	}
+	return nil
+}
+
+func (svc *Service) DeviceUninstallSelfServiceConfigurationProfile(ctx context.Context, host *fleet.Host, profileUUID string) error {
+	// Check auth was actually done by device token to avoid outside callers.
+	if !svc.authz.IsAuthenticatedWith(ctx, ctx_authz.AuthnDeviceToken) {
+		return authz.ForbiddenWithInternal("device token authentication required", nil, "self-service configuration profile", "uninstall")
+	}
+
+	profileName, err := svc.handleUninstallSelfServiceConfigurationProfile(ctx, host, profileUUID)
+	if err != nil {
+		return err
+	}
+
+	if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeUninstalledOptInConfigurationProfile{
+		HostID:          host.ID,
+		HostDisplayName: host.DisplayName(),
+		SelfService:     true,
+		ProfileName:     profileName,
+	}); err != nil {
+		// do not fail, but log an error
+		svc.logger.ErrorContext(ctx, "failed logging activity for uninstalled opt-in configuration profile", "err", err)
+	}
+	return nil
+}
+
+func (svc *Service) handleInstallSelfServiceConfigurationProfile(ctx context.Context, host *fleet.Host, profileUUID string) (string, error) {
+	if host == nil {
+		return "", fleet.NewInvalidArgumentError("host", "host cannot be nil")
+	}
+	if profileUUID == "" {
+		return "", fleet.NewInvalidArgumentError("profileUUID", "profileUUID cannot be empty")
+	}
+	if !fleet.IsMacOSPlatform(host.Platform) {
+		return "", &fleet.BadRequestError{
+			Message: "Self-service configuration profiles are only supported on macOS",
+		}
+	}
+	if connected, err := svc.ds.IsHostConnectedToFleetMDM(ctx, host); err != nil {
+		return "", ctxerr.Wrap(ctx, err, "checking if host is connected to Fleet MDM")
+	} else if !connected {
+		return "", &fleet.BadRequestError{Message: "Host does not have MDM turned on."}
+	}
+
+	if optedIn, err := svc.ds.HasHostMDMProfileOptIn(ctx, host.UUID, profileUUID); err != nil {
+		return "", ctxerr.Wrap(ctx, err, "checking host MDM profile opt-in")
+	} else if optedIn {
+		return "", &fleet.ConflictError{
+			Message: "This profile is already installed or installing for this host.",
+		}
+	}
+	if hp, err := svc.hostSelfServiceProfileRow(ctx, host.UUID, profileUUID); err != nil {
+		return "", err
+	} else if hp != nil && hp.OperationType == fleet.MDMOperationTypeRemove && hp.Status != nil && *hp.Status == fleet.MDMDeliveryPending {
+		return "", &fleet.ConflictError{
+			Message: "This profile is being removed from this host. Try again once it's removed.",
+		}
+	}
+
+	profile, err := svc.ds.GetAppleProfileForReconcile(ctx, host.EffectiveTeamID(), profileUUID)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "getting Apple profile for reconcile")
+	}
+	if profile == nil {
+		// Same error for not found and does not apply, to avoid leaking information about profile availability
+		return "", &fleet.BadRequestError{
+			Message: "This profile is not available for self-service installation on this host.",
+		}
+	}
+
+	if !profile.SelfService {
+		return "", &fleet.BadRequestError{
+			Message: "This is not a valid self-service profile.",
+		}
+	}
+
+	profileLabelIds := []uint{}
+	for _, label := range slices.Concat(profile.GetIncludeLabels(), profile.GetExcludeLabels()) {
+		if label.LabelID == nil {
+			continue
+		}
+		profileLabelIds = append(profileLabelIds, *label.LabelID)
+	}
+
+	bulkHostLabelMemberships, err := svc.ds.BulkGetHostLabelMemberships(ctx, []uint{host.ID}, profileLabelIds)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "getting host label memberships")
+	}
+	hostLabelMemberships := map[uint]struct{}{}
+	if memberships, ok := bulkHostLabelMemberships[host.ID]; ok {
+		hostLabelMemberships = memberships
+	}
+
+	// entityOnHost=false matches the reconciler, which won't install a new opt-in until dynamic label membership is known.
+	if !reconcile.EntityAppliesToHost(profile, host.EffectiveTeamID(), host.LabelUpdatedAt, hostLabelMemberships, false) {
+		return "", &fleet.BadRequestError{
+			Message: "This profile is not available for self-service installation on this host.",
+		}
+	}
+
+	if err := svc.ds.ApplyHostMDMProfileOptInChanges(ctx, &fleet.MDMProfileOptInChanges{
+		Add: []fleet.HostProfileUUID{
+			{
+				HostUUID:    host.UUID,
+				ProfileUUID: profile.ProfileUUID,
+			},
+		},
+	}); err != nil {
+		return "", ctxerr.Wrap(ctx, err, "applying host MDM profile opt-in changes")
+	}
+
+	// Surfaces the install as pending right away; on failure the reconciler still acts on the opt-in next pass.
+	if err := svc.ds.QueueHostMDMAppleProfileInstall(ctx, host.UUID, profile); err != nil {
+		svc.logger.ErrorContext(ctx, "queue self-service profile install", "host.uuid", host.UUID, "profile.uuid", profile.ProfileUUID, "err", err)
+	}
+
+	return profile.ProfileName, nil
+}
+
+func (svc *Service) handleUninstallSelfServiceConfigurationProfile(ctx context.Context, host *fleet.Host, profileUUID string) (profileName string, err error) {
+	if host == nil {
+		return "", fleet.NewInvalidArgumentError("host", "host cannot be nil")
+	}
+	if profileUUID == "" {
+		return "", fleet.NewInvalidArgumentError("profileUUID", "profileUUID cannot be empty")
+	}
+	if !fleet.IsMacOSPlatform(host.Platform) {
+		return "", &fleet.BadRequestError{
+			Message: "Self-service configuration profiles are only supported on macOS",
+		}
+	}
+
+	if optedIn, err := svc.ds.HasHostMDMProfileOptIn(ctx, host.UUID, profileUUID); err != nil {
+		return "", ctxerr.Wrap(ctx, err, "checking host MDM profile opt-in")
+	} else if !optedIn {
+		return "", NewNotFoundError(
+			"This profile is not installed for this host.",
+		)
+	}
+	// An install still in flight would land after the removal and leave the profile on the device.
+	if hp, err := svc.hostSelfServiceProfileRow(ctx, host.UUID, profileUUID); err != nil {
+		return "", err
+	} else if hp != nil && (hp.OperationType == fleet.MDMOperationTypeRemove || hp.Status == nil || *hp.Status == fleet.MDMDeliveryPending) {
+		return "", &fleet.ConflictError{
+			Message: "This profile is still being installed or removed on this host. Try again once it's finished.",
+		}
+	}
+
+	profile, err := svc.ds.GetAppleProfileForReconcile(ctx, host.EffectiveTeamID(), profileUUID)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "getting Apple profile for reconcile")
+	}
+	if profile == nil {
+		// If the profile is not found for reconciliation, it means it is not available for self-service uninstallation.
+		// Shouldn't happen, as on profile deletion we clear out opt-in rows.
+		return "", &fleet.BadRequestError{
+			Message: "This profile is not available for self-service uninstallation on this host.",
+		}
+	}
+
+	if !profile.SelfService {
+		return "", &fleet.BadRequestError{
+			Message: "This is not a valid self-service profile.",
+		}
+	}
+
+	if profile.HasBrokenLabel() {
+		return "", &fleet.BadRequestError{
+			Message: "This profile has a broken label and cannot be uninstalled through self-service.",
+		}
+	}
+
+	if err := svc.ds.ApplyHostMDMProfileOptInChanges(ctx, &fleet.MDMProfileOptInChanges{
+		Purge: []fleet.HostProfileUUID{
+			{
+				HostUUID:    host.UUID,
+				ProfileUUID: profileUUID,
+			},
+		},
+	}); err != nil {
+		return "", ctxerr.Wrap(ctx, err, "applying host MDM profile opt-in changes")
+	}
+
+	// Surfaces the removal as pending right away; on failure the reconciler still acts on the missing opt-in next pass.
+	if err := svc.ds.QueueHostMDMAppleProfileRemoval(ctx, host.UUID, profileUUID); err != nil {
+		svc.logger.ErrorContext(ctx, "queue self-service profile removal", "host.uuid", host.UUID, "profile.uuid", profileUUID, "err", err)
+	}
+
+	return profile.ProfileName, nil
+}
+
+// hostSelfServiceProfileRow returns the host's profile row as the host details show it (a NULL status reads as pending),
+// or nil if the profile isn't on the host.
+func (svc *Service) hostSelfServiceProfileRow(ctx context.Context, hostUUID, profileUUID string) (*fleet.HostMDMAppleProfile, error) {
+	profs, err := svc.ds.GetHostMDMAppleProfiles(ctx, hostUUID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting host MDM Apple profiles")
+	}
+	for _, p := range profs {
+		if p.ProfileUUID == profileUUID {
+			return &p, nil
+		}
+	}
+	return nil, nil
 }

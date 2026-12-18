@@ -120,7 +120,7 @@ describe("AccountProvisioning", () => {
       await user.tab();
       await waitFor(() => {
         expect(
-          screen.getByText(/must be a valid https url/i)
+          screen.getByText(/enter a valid https url/i)
         ).toBeInTheDocument();
       });
     });
@@ -134,7 +134,7 @@ describe("AccountProvisioning", () => {
       await user.tab();
       await waitFor(() => {
         expect(
-          screen.getByText(/must be a valid https url/i)
+          screen.getByText(/enter a valid https url/i)
         ).toBeInTheDocument();
       });
     });
@@ -145,7 +145,7 @@ describe("AccountProvisioning", () => {
       await user.tab();
       await waitFor(() => {
         expect(
-          screen.getByText(/must be a valid https url/i)
+          screen.getByText(/enter a valid https url/i)
         ).toBeInTheDocument();
       });
       // After the error shows, FormField replaces the label text with the error
@@ -160,7 +160,7 @@ describe("AccountProvisioning", () => {
       );
       await waitFor(() => {
         expect(
-          screen.queryByText(/must be a valid https url/i)
+          screen.queryByText(/enter a valid https url/i)
         ).not.toBeInTheDocument();
       });
     });
@@ -242,7 +242,7 @@ describe("AccountProvisioning", () => {
       await user.click(screen.getByRole("button", { name: /save/i }));
       await waitFor(() => {
         expect(
-          screen.getByText(/must be a valid https url/i)
+          screen.getByText(/enter a valid https url/i)
         ).toBeInTheDocument();
       });
       expect(configAPI.update).not.toHaveBeenCalled();
@@ -273,6 +273,24 @@ describe("AccountProvisioning", () => {
       expect(
         screen.queryByText(/client secret must be re-entered/i)
       ).not.toBeInTheDocument();
+    });
+
+    it("drops the re-entry error once every field is emptied", async () => {
+      const { user } = render(<AccountProvisioning {...savedConfigProps} />);
+      await user.clear(screen.getByLabelText(/token url/i));
+      expect(
+        screen.getByText(/client secret must be re-entered/i)
+      ).toBeInTheDocument();
+
+      await user.clear(screen.getByLabelText(/client id/i));
+      // Not `tab()`: that would focus the client secret, and focus clears its
+      // error on its own.
+      await user.click(document.body);
+
+      expect(
+        screen.queryByText(/client secret must be re-entered/i)
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/is required/i)).not.toBeInTheDocument();
     });
 
     it("keeps the masked client secret when only the client ID is edited", async () => {
@@ -322,7 +340,7 @@ describe("AccountProvisioning", () => {
       await user.click(screen.getByRole("button", { name: /save/i }));
     };
 
-    it("surfaces field-level server errors inline on the matching fields and in the toast", async () => {
+    it("surfaces field-level server errors inline and toasts each once", async () => {
       (configAPI.update as jest.Mock).mockRejectedValue({
         status: 422,
         data: {
@@ -353,9 +371,61 @@ describe("AccountProvisioning", () => {
         screen.getByText(/must be a valid https url/i)
       ).toBeInTheDocument();
       expect(notify.error).toHaveBeenCalledWith(
-        expect.stringContaining("must be provided when changing"),
+        "oauth_idp_client_secret must be provided when changing oauth_idp_token_url"
+      );
+      expect(notify.error).toHaveBeenCalledWith("must be a valid https URL");
+      // The form's validation hook toasts field errors; the save handler must
+      // not toast them again.
+      expect(notify.error).toHaveBeenCalledTimes(2);
+    });
+
+    it("toasts a non-field reason alongside field errors in the same response", async () => {
+      (configAPI.update as jest.Mock).mockRejectedValue({
+        status: 422,
+        data: {
+          message: "Validation Failed",
+          errors: [
+            {
+              name: "mdm.apple_account_provisioning.oauth_idp_token_url",
+              reason: "must be a valid https URL",
+            },
+            {
+              name: "mdm.apple_account_provisioning",
+              reason: "Invalid client secret",
+            },
+          ],
+        },
+      });
+
+      const { user } = render(<AccountProvisioning {...defaultProps} />);
+      await fillValidForm(user);
+
+      await waitFor(() => {
+        expect(
+          screen.getByText(/must be a valid https url/i)
+        ).toBeInTheDocument();
+      });
+      expect(notify.error).toHaveBeenCalledWith(
+        "Failed to update settings: Invalid client secret",
         expect.anything()
       );
+      expect(notify.error).toHaveBeenCalledWith("must be a valid https URL");
+      expect(notify.error).toHaveBeenCalledTimes(2);
+    });
+
+    it("toasts a generic failure when the response has no errors", async () => {
+      (configAPI.update as jest.Mock).mockRejectedValue({ status: 500 });
+
+      const { user } = render(<AccountProvisioning {...defaultProps} />);
+      await fillValidForm(user);
+
+      await waitFor(() => {
+        expect(notify.error).toHaveBeenCalledWith(
+          "Failed to update settings.",
+          expect.anything()
+        );
+      });
+      expect(notify.error).toHaveBeenCalledTimes(1);
     });
 
     it("includes the server reason in the error toast for non-field errors", async () => {
@@ -366,7 +436,7 @@ describe("AccountProvisioning", () => {
           errors: [
             {
               name: "mdm.apple_account_provisioning",
-              reason: "Missing required private key",
+              reason: "Invalid client secret",
             },
           ],
         },
@@ -377,7 +447,7 @@ describe("AccountProvisioning", () => {
 
       await waitFor(() => {
         expect(notify.error).toHaveBeenCalledWith(
-          expect.stringContaining("Missing required private key"),
+          expect.stringContaining("Invalid client secret"),
           expect.anything()
         );
       });

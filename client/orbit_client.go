@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"mime"
 	"net"
 	"net/http"
@@ -16,15 +17,18 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/fleetdm/fleet/v4/orbit/pkg/backoff"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/logging"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/luks"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/platform"
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
@@ -50,10 +54,13 @@ type OrbitClient struct {
 	// re-enrolls (overwriting the existing key).
 	forceReenroll bool
 
+	// unsavedNodeKey is a node key the server issued that couldn't be written to disk. Writing it is retried instead of enrolling
+	// again, because every enroll rotates the server-side key and is recorded as a new enrollment. Guarded by enrollLock.
+	unsavedNodeKey string
+
 	lastRecordedErrMu sync.Mutex
 	lastRecordedErr   error
 
-	configCache                 configCache
 	onGetConfigErrFns           *OnGetConfigErrFuncs
 	lastNetErrOnGetConfigLogged time.Time
 
@@ -65,8 +72,10 @@ type OrbitClient struct {
 
 	// Interfaces that will receive updated configs
 	ConfigReceivers []fleet.OrbitConfigReceiver
-	// How frequently a new config will be fetched
-	ReceiverUpdateInterval time.Duration
+	// DefaultConfigPollInterval is how often the config is fetched unless the server nudges this agent on changes,
+	// which allows slower fallback polling (see nextConfigInterval). It is also the minimum poll interval and the
+	// retry interval after errors.
+	DefaultConfigPollInterval time.Duration
 	// receiverUpdateContext used by ExecuteConfigReceivers to cancel the update loop.
 	receiverUpdateContext context.Context
 	// receiverUpdateCancelFunc is used to cancel receiverUpdateContext.
@@ -89,29 +98,108 @@ type OrbitClient struct {
 
 	// openSSOWindow is a function that opens a browser window to the SSO URL.
 	openSSOWindow func() error
+
+	// refreshEnrollSecret, when set, runs before every enroll attempt. A non-empty result replaces enrollSecret, so a secret
+	// delivered while orbit runs is used without a restart.
+	refreshEnrollSecret func() string
+	// enrollSecretRefreshed records that refreshEnrollSecret replaced enrollSecret since the last successful enroll.
+	enrollSecretRefreshed bool
+
+	// onEnrollRejected, when set, runs each time the server rejects the secret an enroll attempt presented.
+	onEnrollRejected func()
+	// onEndUserAuthRequired, when set, runs each time the server refuses to enroll until the end user authenticates.
+	onEndUserAuthRequired func()
+	// asksForWindowsZeroTouchHold, when set, reports whether enrollments still ask for a Windows zero-touch hold.
+	asksForWindowsZeroTouchHold func() bool
+
+	// refreshCh (size 1) holds a request to fetch the config now instead of at the next tick, see TriggerConfigRefresh.
+	refreshCh chan struct{}
+	// transportConnected, when set, reports whether the WebSocket transport is connected, see SetTransportConnectedFunc.
+	transportConnected func() bool
+	// disconnectedCh (size 1) holds a notification that the WebSocket transport disconnected, see TransportDisconnected.
+	disconnectedCh chan struct{}
+	// connectedCh (size 1) holds a notification that the WebSocket transport connected, see TransportConnected.
+	connectedCh chan struct{}
+
+	// fallbackChangesMu protects fallbackChanges.
+	fallbackChangesMu sync.Mutex
+	// fallbackChanges lists the config fields that a fallback poll found changed, to report to the server on the next
+	// config request (fleet.OrbitConfigFallbackChangesHeader).
+	fallbackChanges string
 }
 
-// time-to-live for config cache
-const configCacheTTL = 3 * time.Second
+// FrequentPoller is implemented by config receivers that hold local work retried on config runs (e.g. a result Fleet
+// has not accepted yet): while NeedsFrequentPolling returns true, the config keeps being fetched at the default
+// interval even when Fleet nudges this agent on changes.
+type FrequentPoller interface {
+	NeedsFrequentPolling() bool
+}
+
+// NotificationQuieter is implemented by config receivers that can tell a notification flag they handle no longer needs the config poll
+// as its retry clock (e.g. retrying at that pace has stopped helping), so the flag doesn't keep the config from being fetched at Fleet's
+// slower fallback interval.
+type NotificationQuieter interface {
+	// QuietNotifications clears from n the flags that don't need frequent polling. n is a copy of the fetched notifications.
+	QuietNotifications(n *fleet.OrbitConfigNotifications)
+}
 
 // ssoWindowReopenInterval is the minimum time between SSO window open attempts.
 // If the user closes the SSO browser window before completing authentication,
 // the window will be re-opened after this interval.
 const ssoWindowReopenInterval = 5 * time.Minute
 
+// ErrSSOWindowNotOpened is what the function set with SetOpenSSOWindowFunc returns when the end user authenticates somewhere
+// else for now. It isn't a failure, and the client asks again at the next retry.
+var ErrSSOWindowNotOpened = errors.New("sso window not opened")
+
 // unauthenticatedReenrollGracePeriod is how long authenticated requests must keep failing with a 401 before orbit re-enrolls.
 // It is a var (not a const) so tests can shorten it.
 var unauthenticatedReenrollGracePeriod = 45 * time.Second
 
-type configCache struct {
-	mu          sync.Mutex
-	lastUpdated time.Time
-	config      *fleet.OrbitConfig
-	err         error
-}
-
 func (oc *OrbitClient) SetOpenSSOWindowFunc(f func() error) {
 	oc.openSSOWindow = f
+}
+
+// openSSOWindowIfDue opens the SSO window unless it was opened less than ssoWindowReopenInterval ago. It returns false if that
+// failed.
+func (oc *OrbitClient) openSSOWindowIfDue() bool {
+	if !oc.lastSSOWindowOpen.IsZero() && time.Since(oc.lastSSOWindowOpen) < ssoWindowReopenInterval {
+		return true
+	}
+	if oc.openSSOWindow == nil {
+		log.Error().Msg("SSO window open function not set")
+		return false
+	}
+	log.Debug().Msg("opening SSO window")
+	switch err := oc.openSSOWindow(); {
+	case errors.Is(err, ErrSSOWindowNotOpened):
+	case err != nil:
+		log.Error().Err(err).Msg("opening SSO window")
+		return false
+	default:
+		oc.lastSSOWindowOpen = time.Now()
+	}
+	return true
+}
+
+// SetEnrollSecretRefresher sets a function consulted before every enroll attempt for a newer enroll secret.
+func (oc *OrbitClient) SetEnrollSecretRefresher(f func() string) {
+	oc.refreshEnrollSecret = f
+}
+
+// SetOnEnrollRejected sets a function called each time the server rejects an enroll attempt's secret.
+func (oc *OrbitClient) SetOnEnrollRejected(f func()) {
+	oc.onEnrollRejected = f
+}
+
+// SetOnEndUserAuthRequired sets a function called each time the server refuses to enroll until the end user authenticates.
+func (oc *OrbitClient) SetOnEndUserAuthRequired(f func()) {
+	oc.onEndUserAuthRequired = f
+}
+
+// SetAsksForWindowsZeroTouchHold sets a function that reports whether a zero-touch host's enrollments still ask Fleet to hold it.
+func (oc *OrbitClient) SetAsksForWindowsZeroTouchHold(f func() bool) {
+	oc.asksForWindowsZeroTouchHold = f
 }
 
 func (oc *OrbitClient) request(verb string, path string, params any, resp any) error {
@@ -159,10 +247,14 @@ func (oc *OrbitClient) requestWithExternal(ctx context.Context, verb string, pat
 			return fmt.Errorf("parsing URL: %w", err)
 		}
 
+		requestURL, err := oc.RequestURL(parsedURL.EscapedPath(), parsedURL.RawQuery)
+		if err != nil {
+			return err
+		}
 		request, err = http.NewRequestWithContext(
 			ctx,
 			verb,
-			oc.URL(parsedURL.Path, parsedURL.RawQuery).String(),
+			requestURL,
 			bytes.NewBuffer(bodyBytes),
 		)
 		if err != nil {
@@ -199,14 +291,16 @@ type OnGetConfigErrFuncs struct {
 }
 
 var (
-	netErrInterval                     = 5 * time.Minute
-	configRetryOnNetworkError          = 30 * time.Second
-	defaultOrbitConfigReceiverInterval = 30 * time.Second
-	maxConfigBackoff                   = 5 * time.Minute
+	netErrInterval            = 5 * time.Minute
+	configRetryOnNetworkError = 30 * time.Second
+	defaultConfigPollInterval = 30 * time.Second
 	// downloadStallTimeout bounds a software-installer download that makes no
 	// progress (e.g. a network filter dropping packets mid-transfer). It resets
 	// on any received bytes, so slow-but-healthy downloads are unaffected.
 	downloadStallTimeout = 60 * time.Second
+	// responseHeaderTimeout bounds the wait for response headers, which
+	// downloadStallTimeout doesn't cover. Downloads have no request deadline.
+	responseHeaderTimeout = 45 * time.Second
 )
 
 // NewOrbitClient creates a new OrbitClient.
@@ -235,7 +329,8 @@ func NewOrbitClient(
 		// Don't advertise the end-user auth capability so the Fleet server enrolls this host without prompting for EUA.
 		delete(orbitCapabilities, fleet.CapabilityEndUserAuth)
 	}
-	bc, err := NewBaseClient(addr, insecureSkipVerify, rootCA, "", fleetClientCert, orbitCapabilities, httpSignerWrapper)
+	bc, err := NewBaseClient(addr, insecureSkipVerify, rootCA, "", fleetClientCert, orbitCapabilities, httpSignerWrapper,
+		fleethttp.WithResponseHeaderTimeout(responseHeaderTimeout))
 	if err != nil {
 		return nil, err
 	}
@@ -251,11 +346,54 @@ func NewOrbitClient(
 		enrolled:                   false,
 		onGetConfigErrFns:          onGetConfigErrFns,
 		lastIdleConnectionsCleanup: time.Now(),
-		ReceiverUpdateInterval:     defaultOrbitConfigReceiverInterval,
+		DefaultConfigPollInterval:  defaultConfigPollInterval,
 		receiverUpdateContext:      ctx,
 		receiverUpdateCancelFunc:   cancelFunc,
 		hostIdentityCertPath:       hostIdentityCertPath,
+		refreshCh:                  make(chan struct{}, 1),
+		disconnectedCh:             make(chan struct{}, 1),
+		connectedCh:                make(chan struct{}, 1),
 	}, nil
+}
+
+// TriggerConfigRefresh asks ExecuteConfigReceivers to fetch the config and run the receivers now, bypassing the config
+// cache. Triggers arriving while a run is in progress are merged into a single follow-up run.
+func (oc *OrbitClient) TriggerConfigRefresh() {
+	select {
+	case oc.refreshCh <- struct{}{}:
+	default:
+	}
+}
+
+// TransportConnected tells ExecuteConfigReceivers that the WebSocket transport connected: changes made between the
+// last fetch and the server registering the connection were not nudged, so the config is fetched now, if the server
+// nudges (its last config had a fallback poll interval) and the last fetch is at least DefaultConfigPollInterval old (a
+// flapping connection must not poll faster than without the transport). Non-blocking.
+func (oc *OrbitClient) TransportConnected() {
+	select {
+	case oc.connectedCh <- struct{}{}:
+	default:
+	}
+}
+
+// TransportDisconnected tells ExecuteConfigReceivers that the WebSocket transport disconnected, so changes are no
+// longer nudged: a slow fallback poll is shortened to DefaultConfigPollInterval. Non-blocking.
+//
+// It also drops pooled HTTP connections: a drop often follows sleep or a network change, which leaves them bound
+// to a dead local address, so reusing them would stall the next request.
+func (oc *OrbitClient) TransportDisconnected() {
+	oc.CloseIdleConnections()
+	select {
+	case oc.disconnectedCh <- struct{}{}:
+	default:
+	}
+}
+
+// SetTransportConnectedFunc sets the function reporting whether the WebSocket transport is connected. While it is,
+// and the server sends a fallback poll interval, quiet configs are fetched at that interval instead of
+// DefaultConfigPollInterval, as the server nudges this agent on changes (see TriggerConfigRefresh).
+func (oc *OrbitClient) SetTransportConnectedFunc(f func() bool) {
+	oc.transportConnected = f
 }
 
 // SetEUAToken sets a one-time EUA token to include in the enrollment request.
@@ -296,24 +434,19 @@ func (oc *OrbitClient) closeIdleConnections() {
 	}
 
 	oc.lastIdleConnectionsCleanup = time.Now()
-
-	rawClient := oc.GetRawHTTPClient()
-	c, ok := rawClient.(*http.Client)
-	if !ok {
-		return
-	}
-	t, ok := c.Transport.(*http.Transport)
-	if !ok {
-		return
-	}
-
-	t.CloseIdleConnections()
+	oc.CloseIdleConnections()
 }
 
 func (oc *OrbitClient) RunConfigReceivers() error {
+	_, err := oc.runConfigReceivers()
+	return err
+}
+
+// runConfigReceivers fetches the config, runs the receivers with it and returns it.
+func (oc *OrbitClient) runConfigReceivers() (*fleet.OrbitConfig, error) {
 	config, err := oc.GetConfig()
 	if err != nil {
-		return fmt.Errorf("RunConfigReceivers get config: %w", err)
+		return nil, fmt.Errorf("RunConfigReceivers get config: %w", err)
 	}
 
 	var errs []error
@@ -344,10 +477,10 @@ func (oc *OrbitClient) RunConfigReceivers() error {
 	wg.Wait()
 
 	if len(errs) != 0 {
-		return errors.Join(errs...)
+		return config, errors.Join(errs...)
 	}
 
-	return nil
+	return config, nil
 }
 
 func (oc *OrbitClient) RegisterConfigReceiver(cr fleet.OrbitConfigReceiver) {
@@ -355,34 +488,146 @@ func (oc *OrbitClient) RegisterConfigReceiver(cr fleet.OrbitConfigReceiver) {
 }
 
 func (oc *OrbitClient) ExecuteConfigReceivers() error {
-	ticker := time.NewTicker(oc.ReceiverUpdateInterval)
-	defer ticker.Stop()
+	interval := oc.DefaultConfigPollInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 
-	// Backoff tracker for the config polling loop. See #45553.
-	configBackoff := backoff.New(oc.ReceiverUpdateInterval, maxConfigBackoff)
-
+	var lastConfig *fleet.OrbitConfig
+	var lastRun time.Time
+	// lastFetchFailed reports whether the last run failed to fetch the config.
+	lastFetchFailed := false
 	for {
+		// The timer firing on the slow interval is the fallback poll: a change it finds was not nudged.
+		fallbackPoll := false
 		select {
 		case <-oc.receiverUpdateContext.Done():
 			return nil
-		case <-ticker.C:
-			if err := oc.RunConfigReceivers(); err != nil {
-				configBackoff.RecordFailure()
-				nextRetry := configBackoff.Interval()
-				ticker.Reset(nextRetry)
-				log.Error().Err(err).
-					Str("next_retry", nextRetry.String()).
-					Msg("running config receivers, backing off")
-			} else {
-				if configBackoff.InBackoff() {
-					log.Info().
-						Str("backoff_duration", configBackoff.TimeSinceBackoffStarted().String()).
-						Msg("config receivers succeeded, exiting backoff")
-				}
-				configBackoff.RecordSuccess()
-				ticker.Reset(oc.ReceiverUpdateInterval)
+		case <-timer.C:
+			// interval is only above the default while nudges are trusted.
+			fallbackPoll = interval > oc.DefaultConfigPollInterval
+		case <-oc.disconnectedCh:
+			if interval > oc.DefaultConfigPollInterval {
+				interval = oc.DefaultConfigPollInterval
+				// Spread out: a server restart disconnects every agent at once.
+				timer.Reset(rand.N(interval)) //nolint:gosec // jitter does not need cryptographic randomness
 			}
+			continue
+		case <-oc.connectedCh:
+			nudged := lastConfig != nil && lastConfig.WebSocketTransport != nil &&
+				lastConfig.WebSocketTransport.OrbitConfigPollInterval != nil
+			if !nudged || lastFetchFailed || time.Since(lastRun) < oc.DefaultConfigPollInterval {
+				continue
+			}
+			timer.Stop()
+		case <-oc.refreshCh:
+			if lastFetchFailed {
+				// Fetching the config is failing; leave the retry to the timer.
+				continue
+			}
+			timer.Stop()
 		}
+
+		lastRun = time.Now()
+		cfg, err := oc.runConfigReceivers()
+		lastFetchFailed = cfg == nil
+		if cfg != nil {
+			if fallbackPoll && lastConfig != nil {
+				oc.recordFallbackChanges(lastConfig, cfg)
+			}
+			lastConfig = cfg
+		}
+		if err != nil {
+			log.Error().Err(err).Msg("running config receivers")
+		}
+		// After a failed fetch cfg is nil, so the retry is at the default interval.
+		if next := oc.nextConfigInterval(cfg); next != interval {
+			log.Debug().Str("interval", next.String()).Msg("orbit config poll interval changed")
+			interval = next
+		}
+		timer.Reset(interval)
+	}
+}
+
+// nextConfigInterval returns how long to wait before polling the config again after a run that fetched cfg: the
+// server's fallback interval when the WebSocket transport is connected (so changes are nudged) and nothing is
+// pending, otherwise DefaultConfigPollInterval, as many receivers use the poll as their clock while they have work.
+func (oc *OrbitClient) nextConfigInterval(cfg *fleet.OrbitConfig) time.Duration {
+	if cfg == nil || cfg.WebSocketTransport == nil || cfg.WebSocketTransport.OrbitConfigPollInterval == nil ||
+		oc.transportConnected == nil || !oc.transportConnected() {
+		return oc.DefaultConfigPollInterval
+	}
+	notifs := cfg.Notifications
+	for _, receiver := range oc.ConfigReceivers {
+		if q, ok := receiver.(NotificationQuieter); ok {
+			q.QuietNotifications(&notifs)
+		}
+	}
+	if !notifs.IsQuiet() {
+		return oc.DefaultConfigPollInterval
+	}
+	for _, receiver := range oc.ConfigReceivers {
+		if p, ok := receiver.(FrequentPoller); ok && p.NeedsFrequentPolling() {
+			return oc.DefaultConfigPollInterval
+		}
+	}
+	return max(oc.DefaultConfigPollInterval, time.Duration(*cfg.WebSocketTransport.OrbitConfigPollInterval)*time.Second)
+}
+
+// recordFallbackChanges records the fields that differ between prev and cur, to report on the next config request.
+func (oc *OrbitClient) recordFallbackChanges(prev, cur *fleet.OrbitConfig) {
+	changed := diffJSONFields(prev, cur, "")
+	if prevNotifs, curNotifs := prev.Notifications, cur.Notifications; !reflect.DeepEqual(prevNotifs, curNotifs) {
+		changed = slices.DeleteFunc(changed, func(f string) bool { return f == "notifications" })
+		changed = append(changed, diffJSONFields(prevNotifs, curNotifs, "notifications.")...)
+	}
+	if len(changed) == 0 {
+		return
+	}
+	log.Debug().Strs("fields", changed).Msg("orbit config change found by fallback poll")
+
+	oc.fallbackChangesMu.Lock()
+	defer oc.fallbackChangesMu.Unlock()
+	// Merged with any not yet reported.
+	fields := slices.Concat(strings.Split(oc.fallbackChanges, ","), changed)
+	fields = slices.DeleteFunc(fields, func(f string) bool { return f == "" })
+	slices.Sort(fields)
+	oc.fallbackChanges = strings.Join(slices.Compact(fields), ",")
+}
+
+// diffJSONFields returns the JSON fields (prefixed) whose values differ between a and b.
+func diffJSONFields(a, b any, prefix string) []string {
+	toFields := func(v any) map[string]json.RawMessage {
+		var fields map[string]json.RawMessage
+		if raw, err := json.Marshal(v); err == nil {
+			_ = json.Unmarshal(raw, &fields)
+		}
+		return fields
+	}
+	fa, fb := toFields(a), toFields(b)
+	var changed []string
+	for name := range fa {
+		if _, ok := fb[name]; !ok {
+			changed = append(changed, prefix+name)
+		}
+	}
+	for name, vb := range fb {
+		if va, ok := fa[name]; !ok || !bytes.Equal(va, vb) {
+			changed = append(changed, prefix+name)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
+// orbitGetConfigRequest adds the fallback changes header to the config request.
+type orbitGetConfigRequest struct {
+	fleet.OrbitGetConfigRequest
+	fallbackChanges string
+}
+
+func (r *orbitGetConfigRequest) setRequestHeaders(req *http.Request) {
+	if r.fallbackChanges != "" {
+		req.Header.Set(fleet.OrbitConfigFallbackChangesHeader, r.fallbackChanges)
 	}
 }
 
@@ -391,49 +636,45 @@ func (oc *OrbitClient) InterruptConfigReceivers(err error) {
 }
 
 // GetConfig returns the Orbit config fetched from Fleet server for this instance of OrbitClient.
-// Since this method is called in multiple places, we use a cache with configCacheTTL time-to-live
-// to reduce traffic to the Fleet server.
 // On network or 5XX errors the request is retried once before returning the error
-// to the caller. The caller (ExecuteConfigReceivers) handles sustained failures
-// with exponential backoff. See #45553.
+// to the caller.
 func (oc *OrbitClient) GetConfig() (*fleet.OrbitConfig, error) {
-	oc.configCache.mu.Lock()
-	defer oc.configCache.mu.Unlock()
-
-	// If time-to-live passed, we update the config cache
-	now := time.Now()
-	if now.After(oc.configCache.lastUpdated.Add(configCacheTTL)) {
-		verb, path := "POST", "/api/fleet/orbit/config"
+	verb, path := "POST", "/api/fleet/orbit/config"
+	var (
+		resp fleet.OrbitConfig
+		err  error
+	)
+	oc.fallbackChangesMu.Lock()
+	req := &orbitGetConfigRequest{fallbackChanges: oc.fallbackChanges}
+	oc.fallbackChanges = ""
+	oc.fallbackChangesMu.Unlock()
+	// Retry once on transient errors.
+	_ = retry.Do(func() error {
+		err = oc.authenticatedRequest(verb, path, req, &resp)
 		var (
-			resp fleet.OrbitConfig
-			err  error
+			netErr        net.Error
+			statusCodeErr *StatusCodeErr
 		)
-		// Retry once on transient errors. Sustained failures are handled
-		// by the exponential backoff in ExecuteConfigReceivers.
-		_ = retry.Do(func() error {
-			err = oc.authenticatedRequest(verb, path, &fleet.OrbitGetConfigRequest{}, &resp)
-			var (
-				netErr        net.Error
-				statusCodeErr *StatusCodeErr
-			)
-			if err != nil && oc.onGetConfigErrFns != nil && oc.onGetConfigErrFns.DebugErrFunc != nil {
-				oc.onGetConfigErrFns.DebugErrFunc(err)
+		if err != nil && oc.onGetConfigErrFns != nil && oc.onGetConfigErrFns.DebugErrFunc != nil {
+			oc.onGetConfigErrFns.DebugErrFunc(err)
+		}
+		if errors.As(err, &netErr) || (errors.As(err, &statusCodeErr) && statusCodeErr.StatusCode() >= 500) {
+			now := time.Now()
+			if oc.onGetConfigErrFns != nil && oc.onGetConfigErrFns.OnNetErrFunc != nil && now.After(oc.lastNetErrOnGetConfigLogged.Add(netErrInterval)) {
+				oc.onGetConfigErrFns.OnNetErrFunc(err)
+				oc.lastNetErrOnGetConfigLogged = now
 			}
-			if errors.As(err, &netErr) || (errors.As(err, &statusCodeErr) && statusCodeErr.StatusCode() >= 500) {
-				now := time.Now()
-				if oc.onGetConfigErrFns != nil && oc.onGetConfigErrFns.OnNetErrFunc != nil && now.After(oc.lastNetErrOnGetConfigLogged.Add(netErrInterval)) {
-					oc.onGetConfigErrFns.OnNetErrFunc(err)
-					oc.lastNetErrOnGetConfigLogged = now
-				}
-				return err // retry on network or server 5XX errors
-			}
-			return nil
-		}, retry.WithInterval(configRetryOnNetworkError), retry.WithMaxAttempts(2))
-		oc.configCache.config = &resp
-		oc.configCache.err = err
-		oc.configCache.lastUpdated = now
+			return err // retry on network or server 5XX errors
+		}
+		return nil
+	}, retry.WithInterval(configRetryOnNetworkError), retry.WithMaxAttempts(2))
+	if err != nil && req.fallbackChanges != "" {
+		// Not reported; retried with the next request.
+		oc.fallbackChangesMu.Lock()
+		oc.fallbackChanges = strings.Trim(oc.fallbackChanges+","+req.fallbackChanges, ",")
+		oc.fallbackChangesMu.Unlock()
 	}
-	return oc.configCache.config, oc.configCache.err
+	return &resp, err
 }
 
 // SetOrUpdateDeviceToken sends a request to the server to set or update the device token.
@@ -574,6 +815,14 @@ func (oc *OrbitClient) Ping() error {
 }
 
 func (oc *OrbitClient) enroll() (string, error) {
+	// Callers hold enrollLock, which is what makes updating enrollSecret here safe.
+	if oc.refreshEnrollSecret != nil {
+		if secret := oc.refreshEnrollSecret(); secret != "" && secret != oc.enrollSecret {
+			oc.enrollSecret = secret
+			oc.enrollSecretRefreshed = true
+		}
+	}
+
 	verb, path := "POST", "/api/fleet/orbit/enroll"
 	params := fleet.EnrollOrbitRequest{
 		EnrollSecret:      oc.enrollSecret,
@@ -586,6 +835,11 @@ func (oc *OrbitClient) enroll() (string, error) {
 		ComputerName:      oc.hostInfo.ComputerName,
 		HardwareModel:     oc.hostInfo.HardwareModel,
 		EUAToken:          oc.euaToken,
+		AutopilotDeviceID: oc.hostInfo.AutopilotDeviceID,
+		WindowsZeroTouch:  oc.hostInfo.WindowsZeroTouch,
+	}
+	if oc.asksForWindowsZeroTouchHold != nil && !oc.asksForWindowsZeroTouchHold() {
+		params.WindowsZeroTouch = false
 	}
 	var resp fleet.EnrollOrbitResponse
 	err := oc.request(verb, path, params, &resp)
@@ -616,11 +870,14 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 	// A present, non-empty key is reused unless the server has been rejecting it (forceReenroll). Read it once so the reuse check and
 	// the log message below agree even if a concurrent 401 flips it.
 	forced := oc.reenrollForced()
-	if err == nil && len(bytes.TrimSpace(orbitNodeKey)) > 0 && !forced {
+	if err == nil && len(bytes.TrimSpace(orbitNodeKey)) > 0 && !forced && oc.unsavedNodeKey == "" {
 		return string(orbitNodeKey), nil
 	}
 
 	switch {
+	case oc.unsavedNodeKey != "":
+		// The server already rotated the key, so the one on disk (if any) is stale.
+		log.Info().Str("server", oc.BaseURL.String()).Msg("retrying write of orbit node key from a previous enroll")
 	case forced:
 		// The node key on disk was repeatedly rejected with a 401; re-enroll to obtain a fresh one.
 		log.Info().Str("server", oc.BaseURL.String()).Msg("orbit node key was rejected by the server, re-enrolling")
@@ -650,6 +907,9 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 			case IsNotFoundErr(err):
 				// Do not retry if the endpoint does not exist.
 				return retry.ErrorOutcomeDoNotRetry
+			case errors.Is(err, errNodeKeyDirMissing):
+				// Retrying won't recreate the directory; only a reinstall does.
+				return retry.ErrorOutcomeDoNotRetry
 			case errors.Is(err, ErrEndUserAuthRequired):
 				// If we get an ErrEndUserAuthRequired error, then the user
 				// needs to authenticate with the identity provider.
@@ -657,23 +917,19 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 				// Open a browser window to the sign-on page and
 				// then keep retrying until they authenticate.
 				log.Debug().Msg("enroll unauthenticated, waiting for end-user to authenticate via SSO")
-				if oc.lastSSOWindowOpen.IsZero() || time.Since(oc.lastSSOWindowOpen) >= ssoWindowReopenInterval {
-					if oc.openSSOWindow == nil {
-						log.Error().Msg("SSO window open function not set")
-						return retry.ErrorOutcomeNormalRetry
-					}
-					log.Debug().Msg("opening SSO window")
-					openWindowErr := oc.openSSOWindow()
-					if openWindowErr != nil {
-						log.Error().Err(openWindowErr).Msg("opening SSO window")
-						return retry.ErrorOutcomeNormalRetry
-					}
-					oc.lastSSOWindowOpen = time.Now()
+				if oc.onEndUserAuthRequired != nil {
+					oc.onEndUserAuthRequired()
+				}
+				if !oc.openSSOWindowIfDue() {
+					return retry.ErrorOutcomeNormalRetry
 				}
 				// Sleep for 20 seconds, making the total retry interval 30 seconds
 				time.Sleep(20 * time.Second)
 				return retry.ErrorOutcomeResetAttempts
 			default:
+				if errors.Is(err, ErrUnauthenticated) && oc.onEnrollRejected != nil {
+					oc.onEnrollRejected()
+				}
 				logging.LogErrIfEnvNotSet(constant.SilenceEnrollLogErrorEnvVar, err, "enroll failed, retrying")
 				return retry.ErrorOutcomeNormalRetry
 			}
@@ -682,10 +938,28 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 		if IsNotFoundErr(err) {
 			return "", errors.New("enroll endpoint does not exist")
 		}
+		if errors.Is(err, errNodeKeyDirMissing) {
+			// Orbit can't work without its root dir. Once it exits, the service manager usually can't relaunch it (the binary lived under
+			// that dir) until fleetd is reinstalled.
+			if oc.receiverUpdateCancelFunc != nil {
+				log.Info().Err(err).Msg("orbit root directory is gone, exiting")
+				oc.receiverUpdateCancelFunc()
+			}
+			return "", err
+		}
 		return "", fmt.Errorf("orbit node key enroll failed, attempts=%d", constant.OrbitEnrollMaxRetries)
 	}
 	// Enrollment succeeded and the new key has been written, so clear any armed re-enroll / 401 streak.
 	oc.clearReenrollState()
+	// osquery was started with the enroll secret orbit held then, so it would keep re-enrolling with the old one. Restarting hands
+	// it the new secret, and only now is that safe: the node key on disk is valid, so the restarted orbit does not need to enroll.
+	if oc.enrollSecretRefreshed {
+		oc.enrollSecretRefreshed = false
+		if oc.receiverUpdateCancelFunc != nil {
+			log.Info().Msg("enrolled with a newly delivered enroll secret, restarting so osquery uses it")
+			oc.receiverUpdateCancelFunc()
+		}
+	}
 	return orbitNodeKey_, nil
 }
 
@@ -698,18 +972,41 @@ func (oc *OrbitClient) GetNodeKey() (string, error) {
 	return string(orbitNodeKey), nil
 }
 
+// errNodeKeyDirMissing is returned instead of enrolling when the node key's directory is gone (e.g. the root dir was removed while
+// orbit runs): the key couldn't be saved, so the enroll would only rotate the server-side key.
+var errNodeKeyDirMissing = errors.New("orbit node key directory does not exist")
+
+// enrollAndWriteNodeKeyFile enrolls and saves the new node key. If a previous call enrolled but failed to save the key, it retries
+// saving that key without enrolling again. Callers must hold enrollLock.
 func (oc *OrbitClient) enrollAndWriteNodeKeyFile() (string, error) {
-	orbitNodeKey, err := oc.enroll()
-	if err != nil {
-		return "", fmt.Errorf("enroll request: %w", err)
+	dir := filepath.Dir(oc.nodeKeyFilePath)
+	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("%w: %s", errNodeKeyDirMissing, dir)
 	}
 
+	orbitNodeKey := oc.unsavedNodeKey
+	if orbitNodeKey == "" {
+		var err error
+		orbitNodeKey, err = oc.enroll()
+		if err != nil {
+			return "", fmt.Errorf("enroll request: %w", err)
+		}
+	}
+	if err := oc.writeNodeKeyFile(orbitNodeKey); err != nil {
+		oc.unsavedNodeKey = orbitNodeKey
+		return "", err
+	}
+	oc.unsavedNodeKey = ""
+	return orbitNodeKey, nil
+}
+
+func (oc *OrbitClient) writeNodeKeyFile(orbitNodeKey string) error {
 	// Write the new node key atomically: write+restrict a temp file in the same directory, then rename it over the destination. This
 	// guarantees we never truncate or remove an existing, still-valid node key until the new key is fully on disk, so a crash
 	// mid-write (or an enroll that is ultimately rejected) cannot leave the host with an empty or missing node key file.
 	tmp, err := os.CreateTemp(filepath.Dir(oc.nodeKeyFilePath), ".orbit-node-key-*")
 	if err != nil {
-		return "", fmt.Errorf("create temp orbit node key file: %w", err)
+		return fmt.Errorf("create temp orbit node key file: %w", err)
 	}
 	tmpPath := tmp.Name()
 	renamed := false
@@ -732,29 +1029,29 @@ func (oc *OrbitClient) enrollAndWriteNodeKeyFile() (string, error) {
 		// Restrict file access before the key material is written so the secret is never on disk
 		// with default (inherited) permissions.
 		if err := platform.ChmodRestrictFile(tmpPath); err != nil {
-			return "", fmt.Errorf("apply ACLs: %w", err)
+			return fmt.Errorf("apply ACLs: %w", err)
 		}
 	}
 	if _, err := tmp.WriteString(orbitNodeKey); err != nil {
-		return "", fmt.Errorf("write temp orbit node key file: %w", err)
+		return fmt.Errorf("write temp orbit node key file: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
-		return "", fmt.Errorf("sync temp orbit node key file: %w", err)
+		return fmt.Errorf("sync temp orbit node key file: %w", err)
 	}
 	if err := closeTmp(); err != nil {
-		return "", fmt.Errorf("close temp orbit node key file: %w", err)
+		return fmt.Errorf("close temp orbit node key file: %w", err)
 	}
 	// os.Rename atomically replaces the destination; this matches orbit's existing atomic-write pattern (e.g. pkg/update). On Windows
 	// a rename can fail with a sharing violation if another process (e.g. antivirus/EDR) holds the destination open at this instant
 	// (orbit already contends with Windows file-in-use locking elsewhere, see orbit/pkg/platform). On failure we don't leave an empty
-	// or partial file: the prior key stays on disk. enroll() has already rotated the server-side key by this point, so that on-disk
-	// key is now stale and the host will 401 and re-enroll via the debounce path on a later attempt (self-healing).
+	// or partial file: the prior key stays on disk. That key is stale (the server already rotated it), so the caller keeps the new
+	// key in unsavedNodeKey and retries this write instead of using it.
 	if err := os.Rename(tmpPath, oc.nodeKeyFilePath); err != nil {
-		return "", fmt.Errorf("replace orbit node key file: %w", err)
+		return fmt.Errorf("replace orbit node key file: %w", err)
 	}
 	renamed = true
 
-	return orbitNodeKey, nil
+	return nil
 }
 
 func (oc *OrbitClient) authenticatedRequest(verb string, path string, params any, resp any) error {
@@ -958,6 +1255,13 @@ func (oc *OrbitClient) SendLinuxKeyEscrowResponse(lr luks.LuksResponse) error {
 	return nil
 }
 
+// SendEntraDeviceToken reports the Entra ID token that proves the host's Entra device ID.
+func (oc *OrbitClient) SendEntraDeviceToken(idToken string) error {
+	verb, path := "POST", "/api/fleet/orbit/entra_device_token"
+	var resp fleet.OrbitPostEntraDeviceTokenResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostEntraDeviceTokenRequest{IDToken: idToken}, &resp)
+}
+
 // SendLinuxKeyEscrowStatus reports progress on a LUKS escrow request.
 func (oc *OrbitClient) SendLinuxKeyEscrowStatus(status string) error {
 	verb, path := "POST", "/api/fleet/orbit/luks_data"
@@ -978,6 +1282,20 @@ func (oc *OrbitClient) SendManagedLocalAccountPassword(password, clientError str
 		return err
 	}
 	return nil
+}
+
+// ReportWindowsMDMEnrollmentAccount tells Fleet which account fleetd moved this host's Windows MDM enrollment to.
+func (oc *OrbitClient) ReportWindowsMDMEnrollmentAccount(accountSID string) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_mdm/enrollment_account"
+	var resp fleet.OrbitPostWindowsMDMEnrollmentAccountResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{AccountSID: accountSID}, &resp)
+}
+
+// ReportWindowsZeroTouchResult tells Fleet how Windows zero-touch setup ended on this host.
+func (oc *OrbitClient) ReportWindowsZeroTouchResult(status fleet.WindowsZeroTouchStatus) error {
+	verb, path := "POST", "/api/fleet/orbit/windows_zero_touch/result"
+	var resp fleet.OrbitPostWindowsZeroTouchResultResponse
+	return oc.authenticatedRequest(verb, path, &fleet.OrbitPostWindowsZeroTouchResultRequest{Status: status}, &resp)
 }
 
 func (oc *OrbitClient) InitiateSetupExperience() (fleet.SetupExperienceInitResult, error) {

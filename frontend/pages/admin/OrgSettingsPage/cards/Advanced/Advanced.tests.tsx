@@ -10,12 +10,23 @@ const renderAdvanced = (
   overrides: {
     historicalData?: { uptime: boolean; vulnerabilities: boolean };
     handleSubmit?: jest.Mock;
+    gitOpsModeEnabled?: boolean;
+    tier?: string;
+    mcpDisabled?: boolean;
+    aiSessionsDisabled?: boolean;
+    mdm?: Partial<ReturnType<typeof createMockConfig>["mdm"]>;
   } = {}
 ) => {
   const baseConfig = createMockConfig();
   const config = {
     ...baseConfig,
-    license: { ...baseConfig.license, tier: "premium" },
+    license: { ...baseConfig.license, tier: overrides.tier ?? "premium" },
+    mdm: { ...baseConfig.mdm, ...overrides.mdm },
+    server_settings: {
+      ...baseConfig.server_settings,
+      mcp_disabled: overrides.mcpDisabled ?? false,
+      ai_sessions_disabled: overrides.aiSessionsDisabled ?? false,
+    },
     features: {
       ...baseConfig.features,
       historical_data:
@@ -25,7 +36,21 @@ const renderAdvanced = (
   const handleSubmit =
     overrides.handleSubmit ?? jest.fn().mockResolvedValue(true);
   const render = createCustomRenderer({
-    context: { app: { isPremiumTier: true } },
+    context: {
+      app: {
+        isPremiumTier: (overrides.tier ?? "premium") === "premium",
+        config: {
+          ...config,
+          gitops: {
+            ...config.gitops,
+            gitops_mode_enabled: !!overrides.gitOpsModeEnabled,
+            repository_url: overrides.gitOpsModeEnabled
+              ? "https://github.com/example/fleet-gitops"
+              : config.gitops.repository_url,
+          },
+        },
+      },
+    },
   });
   const utils = render(
     <Advanced
@@ -126,5 +151,235 @@ describe("Advanced settings — Activity & data retention", () => {
     ).not.toBeInTheDocument();
     const payload = handleSubmit.mock.calls[0][0];
     expect(payload.features.historical_data.uptime).toBe(true);
+  });
+});
+
+describe("Advanced settings — Host lifecycle", () => {
+  it("disables the host expiry window until host expiry is enabled", async () => {
+    const { user } = renderAdvanced();
+
+    expect(screen.getByLabelText("Host expiry window")).toBeDisabled();
+
+    await user.click(screen.getByText("Host expiry"));
+
+    expect(screen.getByLabelText("Host expiry window")).toBeEnabled();
+  });
+});
+
+describe("Advanced settings — Allow only Apple Business enrollments", () => {
+  const getCheckbox = () =>
+    screen.getByLabelText(/Allow only Apple Business enrollments/);
+
+  it("is enabled when Apple MDM is on and Apple Business is connected", () => {
+    renderAdvanced();
+
+    expect(getCheckbox()).toBeEnabled();
+  });
+
+  it("is disabled with a tooltip when Apple Business isn't connected", async () => {
+    const { user } = renderAdvanced({
+      mdm: { apple_business_enabled_and_configured: false },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+
+    await user.hover(screen.getByText("Allow only Apple Business enrollments"));
+
+    expect(await screen.findByText(/to use this feature/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Apple MDM" })).toHaveAttribute(
+      "href",
+      "/settings/integrations/mdm/apple"
+    );
+    expect(
+      screen.getByRole("link", { name: "Apple Business" })
+    ).toHaveAttribute("href", "/settings/integrations/mdm/ab");
+  });
+
+  it("is disabled when Apple MDM is off", () => {
+    renderAdvanced({ mdm: { enabled_and_configured: false } });
+
+    expect(getCheckbox()).toBeDisabled();
+  });
+});
+
+describe("Advanced settings — Allow only Android zero-touch enrollments", () => {
+  const LABEL = "Allow only Android zero-touch enrollments";
+  const getCheckbox = () => screen.getByLabelText(new RegExp(LABEL));
+
+  it("is enabled with help text when Android MDM is on", () => {
+    renderAdvanced({ mdm: { android_enabled_and_configured: true } });
+
+    expect(getCheckbox()).toBeEnabled();
+    expect(getCheckbox()).not.toBeChecked();
+    expect(
+      screen.getByText(
+        "Only allow Android hosts to enroll via Android zero-touch."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("starts checked when the setting is on in config", () => {
+    renderAdvanced({
+      mdm: {
+        android_enabled_and_configured: true,
+        only_allow_android_zero_touch_enrollment: true,
+      },
+    });
+
+    expect(getCheckbox()).toBeChecked();
+  });
+
+  it("sends only_allow_android_zero_touch_enrollment after checking it", async () => {
+    const { user, handleSubmit } = renderAdvanced({
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "onlyAllowAndroidZeroTouchEnrollment",
+      })
+    );
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    expect(
+      handleSubmit.mock.calls[0][0].mdm.only_allow_android_zero_touch_enrollment
+    ).toBe(true);
+  });
+
+  it("is disabled with a tooltip linking to Android MDM when Android MDM is off", async () => {
+    const { user } = renderAdvanced({
+      mdm: { android_enabled_and_configured: false },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+
+    await user.hover(screen.getByText(LABEL));
+
+    expect(
+      await screen.findByRole("link", { name: "Android MDM" })
+    ).toHaveAttribute("href", "/settings/integrations/mdm/android");
+    expect(screen.getByText(/to use this feature/)).toBeInTheDocument();
+  });
+
+  it("stays checked but disabled when Android MDM is off after it was turned on", () => {
+    renderAdvanced({
+      mdm: {
+        android_enabled_and_configured: false,
+        only_allow_android_zero_touch_enrollment: true,
+      },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+    expect(getCheckbox()).toBeChecked();
+  });
+
+  it("is disabled without the Android MDM tooltip in GitOps mode", async () => {
+    const { user } = renderAdvanced({
+      gitOpsModeEnabled: true,
+      mdm: { android_enabled_and_configured: false },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+
+    await user.hover(screen.getByText(LABEL));
+
+    expect(await screen.findByRole("link", { name: "YAML" })).toBeVisible();
+    // Both wrappers open on a 250ms group-hover timer, so let the inner one fire too.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(
+      screen.queryByRole("link", { name: "Android MDM" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("is disabled in GitOps mode even when Android MDM is on", () => {
+    renderAdvanced({
+      gitOpsModeEnabled: true,
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    expect(getCheckbox()).toBeDisabled();
+  });
+
+  it("is hidden on Fleet Free", () => {
+    renderAdvanced({
+      tier: "free",
+      mdm: { android_enabled_and_configured: true },
+    });
+
+    expect(screen.queryByText(LABEL)).not.toBeInTheDocument();
+  });
+});
+
+describe("Advanced settings — Features", () => {
+  it("disables the Profile validation checkbox in GitOps mode", () => {
+    renderAdvanced({ gitOpsModeEnabled: true });
+
+    expect(screen.getByLabelText("Profile validation")).toBeDisabled();
+  });
+});
+
+describe("Advanced settings — Server & authentication", () => {
+  it("disables the SMTP fields and Save in GitOps mode", () => {
+    renderAdvanced({ gitOpsModeEnabled: true });
+
+    expect(screen.getByLabelText("Domain")).toBeDisabled();
+    expect(screen.getByLabelText("Verify SSL certs")).toBeDisabled();
+    expect(screen.getByLabelText("Enable STARTTLS")).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeDisabled();
+  });
+
+  it("enables the SMTP fields and Save outside GitOps mode", () => {
+    renderAdvanced();
+
+    expect(screen.getByLabelText("Domain")).toBeEnabled();
+    expect(screen.getByLabelText("Verify SSL certs")).toBeEnabled();
+    expect(screen.getByLabelText("Enable STARTTLS")).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeEnabled();
+  });
+});
+
+describe("Advanced settings — Generative AI and MCP server", () => {
+  it("leaves both checkboxes to the AI and MCP page", () => {
+    renderAdvanced();
+    expect(screen.queryByLabelText(/Generative AI/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/MCP server/)).not.toBeInTheDocument();
+  });
+
+  it("doesn't send their settings on save", async () => {
+    const { user, handleSubmit } = renderAdvanced();
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    const serverSettings = handleSubmit.mock.calls[0][0].server_settings;
+    expect(serverSettings).not.toHaveProperty("ai_features_disabled");
+    expect(serverSettings).not.toHaveProperty("mcp_disabled");
+  });
+});
+
+describe("Advanced settings — AI sessions", () => {
+  it("shows the Store host AI sessions checkbox checked by default on Premium", () => {
+    renderAdvanced();
+    expect(screen.getByLabelText(/Store host AI sessions/)).toBeChecked();
+  });
+
+  it("sends ai_sessions_disabled true after unchecking it", async () => {
+    const { user, handleSubmit } = renderAdvanced();
+    await user.click(
+      screen.getByRole("checkbox", { name: "disableAISessions" })
+    );
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    expect(
+      handleSubmit.mock.calls[0][0].server_settings.ai_sessions_disabled
+    ).toBe(true);
+  });
+
+  it("starts unchecked when AI sessions are disabled in config", () => {
+    renderAdvanced({ aiSessionsDisabled: true });
+    expect(screen.getByLabelText(/Store host AI sessions/)).not.toBeChecked();
+  });
+
+  it("hides the Store host AI sessions checkbox on Fleet Free", () => {
+    renderAdvanced({ tier: "free" });
+    expect(
+      screen.queryByLabelText(/Store host AI sessions/)
+    ).not.toBeInTheDocument();
   });
 });

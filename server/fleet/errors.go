@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	platform_errors "github.com/fleetdm/fleet/v4/server/platform/errors"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/rs/zerolog"
@@ -19,42 +20,59 @@ var (
 	ErrWindowsMDMNotConfigured = &WindowsMDMNotConfiguredError{}
 	ErrAndroidMDMNotConfigured = &AndroidMDMNotConfiguredError{}
 	ErrNotConfigured           = &NotConfiguredError{}
+	// ErrMDMConfigAssetUndecryptable is a stored config asset that the server's private key can't decrypt, usually
+	// because the private key changed.
+	ErrMDMConfigAssetUndecryptable = errors.New("mdm config asset can't be decrypted")
 
 	MDMNotConfiguredMessage                      = "MDM features aren't turned on in Fleet. For more information about setting up MDM, please visit https://fleetdm.com/docs/using-fleet"
 	WindowsMDMNotConfiguredMessage               = "Windows MDM isn't turned on. For more information about setting up MDM, please visit https://fleetdm.com/learn-more-about/windows-mdm"
 	AndroidMDMNotConfiguredMessage               = "Android MDM isn't turned on. For more information about setting up MDM, please visit https://fleetdm.com/learn-more-about/how-to-connect-android-enterprise"
 	AppleMDMNotConfiguredMessage                 = "macOS MDM isn't turned on. Visit https://fleetdm.com/docs/using-fleet to learn how to turn on MDM."
-	AppleABMDefaultTeamDeprecatedMessage         = "mdm.apple_bm_default_team has been deprecated. Please use the new mdm.apple_business key documented here: https://fleetdm.com/learn-more-about/apple-business-manager-gitops"
 	AppleOSVersionUnsupportedMessage             = "The minimum version isn't supported by Apple."
 	AppleOSVersionDeadlineInvalidMessage         = "The deadline isn't a valid date."
 	CantDeleteHostUnverifiedABMMessage           = "Couldn't delete host. Fleet couldn't reach Apple Business to check whether this host is still assigned. Please try again."
 	MyDeviceURLUnsupportedPlatformMessage        = "The My device page is only supported for macOS, Windows, Linux, and iOS/iPadOS hosts."
+	MyDeviceURLNotEnrolledMessage                = "The My device page isn't available until this host enrolls in MDM."
 	CantTurnOffMDMForWindowsHostsMessage         = "Can't turn off MDM for Windows hosts."
 	CantTurnOffMDMAlreadyTurnedOffMessage        = "Couldn't turn off MDM. This host already has MDM turned off."
-	CantTurnOffMDMForPersonalHostsMessage        = "Couldn't turn off MDM. This command isn't available for personal hosts."
+	CantUnenrollPendingUnenrollMessage           = "Couldn't unenroll. This host already has a pending unenroll. It will unenroll when it comes online."
 	CantWipePersonalHostsMessage                 = "Couldn't wipe. This command isn't available for personal hosts."
 	CantLockPersonalHostsMessage                 = "Couldn't lock. This command isn't available for personal hosts."
 	CantClearPasscodePersonalHostsMessage        = "Unlock token is not available for this device. Unable to issue ClearPasscode command."
 	CantClearPasscodeAccessRightsMessage         = "Clear passcode permissions are disabled for this host. Unable to issue ClearPasscode command."
 	CantLockManualIOSIpadOSHostsMessage          = "Couldn't lock. This command isn't available for manually enrolled iOS/iPadOS hosts."
+	CantLockTvOSHostsMessage                     = "Couldn't lock. Apple TVs don't support lock."
+	CantUnlockTvOSHostsMessage                   = "Couldn't unlock. Apple TVs don't support lock."
 	CantDisableDiskEncryptionIfPINRequiredErrMsg = "Couldn't disable disk encryption, you need to disable the BitLocker PIN requirement first."
 	CantEnablePINRequiredIfDiskEncryptionEnabled = "Couldn't enable BitLocker PIN requirement, you must enable disk encryption first."
 	CantResendAppleDeclarationProfilesMessage    = "Can't resend declaration (DDM) profiles. Unlike configuration profiles (.mobileconfig), the host automatically checks in to get the latest DDM profiles."
-	CantAddSoftwareConflictMessage               = "Couldn't add software. %s already has an installer available for the %s fleet."
+	CantAddSoftwareConflictMessage               = "Couldn't add. %s already has a package available for the %s fleet."
 	// Args: the two conflicting app names (order not significant).
 	CantAddConflictingFMAMessage = "Couldn't add software. Only one of %s or %s can be added to the same fleet."
+	// Args: the Fleet-maintained app name.
+	FleetMaintainedAppManifestUnreachableMessage = "Fleet couldn't fetch the manifest for %s. Please try again."
 	// AddMaintainedAppTimeoutErrMsg is returned when Fleet's own 15-minute installer
 	// download timeout is exceeded (context.DeadlineExceeded).
 	AddMaintainedAppTimeoutErrMsg = "Couldn't add. Downloading the installer took longer than Fleet's 15-minute limit. This can happen with very large installers or a slow connection to the vendor's content delivery network (CDN). Try again, and make sure any proxy, gateway, or load balancer in front of Fleet allows the request to run at least that long."
 	// AddMaintainedAppCanceledErrMsg is returned when an upstream proxy, gateway, or
 	// load balancer cancels the request before the download finishes (context.Canceled).
-	AddMaintainedAppCanceledErrMsg               = "Couldn't add. The request was canceled before the installer finished downloading. This usually means a proxy, gateway, or load balancer in front of Fleet (for example, Envoy, or an AWS/GCP load balancer) closed the connection first. Increase its request and idle timeout above the time it takes to download large installers."
-	SoftwarePackageHashConflictMessage           = "%s package is already added (same SHA-256 hash)."
-	SoftwarePackageTitleMismatchMessage          = "Couldn't add. %s doesn't match the software title. To add it, go to Software and add it as new software."
-	SoftwareAlreadyHasVPPAppMessage              = "%s already has an Apple App Store (VPP) on the %s fleet."
+	AddMaintainedAppCanceledErrMsg             = "Couldn't add. The request was canceled before the installer finished downloading. This usually means a proxy, gateway, or load balancer in front of Fleet (for example, Envoy, or an AWS/GCP load balancer) closed the connection first. Increase its request and idle timeout above the time it takes to download large installers."
+	SoftwarePackageHashConflictMessage         = "%s package is already added (same SHA-256 hash)."
+	SoftwarePackageTitleMismatchMessage        = "Couldn't add. %s doesn't match the software title. To add it, go to Software and add it as new software."
+	SoftwareAlreadyHasVPPAppMessage            = "%s already has an Apple App Store (VPP) on the %s fleet."
+	SoftwareAlreadyHasMicrosoftStoreAppMessage = "%s already has a Microsoft Store app on the %s fleet."
+	// Args: the app name, the store's article and name ("a Microsoft Store app", "an App Store app"), the fleet name.
+	AppStoreAppAlreadyAddedMessage        = "Couldn't add. %s already has %s on the %s fleet. To add another version, go to the software's details page and select Add version."
+	MicrosoftStorePlatformRequiredMessage = "Couldn't add software. platform is required for Microsoft Store apps."
+	MicrosoftStoreNoListingMessage        = "Couldn't add. This app isn't available in the Microsoft Store. Check the application ID and try again."
+	MicrosoftStoreInvalidIDMessage        = "Couldn't add. That doesn't look like a Microsoft Store ID. Store IDs are 12 to 14 letters and numbers, like 9NBLGGH4NNS1."
+	MicrosoftStoreNoPackageMessage        = "Couldn't add. Microsoft doesn't provide a package for this app, so Fleet can't install it. This is common for games."
+	MicrosoftStoreUnreachableMessage      = "Couldn't add. Fleet couldn't reach the Microsoft Store. Please try again."
+	// Args: the app name from the Microsoft Store.
+	MicrosoftStoreClassicAppMessage              = "Couldn't add. Fleet doesn't support %s as a Microsoft Store app. Add it as a Fleet-maintained app or a custom package instead."
 	SoftwareAlreadyHasFleetMaintainedAppMessage  = "%s already has a Fleet-maintained app on the %s fleet."
 	SoftwareAlreadyHasPackageMessage             = "%s already has a software package on the %s fleet."
-	SoftwarePackageLimitMessage                  = "%s already has %d packages. Before adding, delete one you no longer use."
+	SoftwarePackageLimitMessage                  = "%s already has %d versions. Before adding, delete one you no longer use."
 	SoftwareSelfServiceCategoriesConflictMessage = "Couldn't add software (%q). self_service and categories can be specified either in the fleet-level file or in the package YAML file."
 	SoftwareSetupExperienceFleetLevelOnlyMessage = "Couldn't add software (%q). setup_experience can be specified only in the fleet-level file."
 	SoftwareLabelsPackageLevelOnlyMessage        = "Couldn't add software (%q). Labels can be specified only in the package-level file when adding multiple packages of the same software."
@@ -62,6 +80,8 @@ var (
 	ConfigProfileLabelScopingPremiumCauseMsg     = "Scoping configuration profiles with labels"
 	DDMCustomActivationPremiumCauseMsg           = "Custom activations for declaration (DDM) profiles"
 )
+
+const Fleet5MigrationGuide = "https://fleetdm.com/learn-more-about/fleet-5-upgrade"
 
 // ErrWithStatusCode is an interface for errors that should set a specific HTTP
 // status code.
@@ -176,6 +196,66 @@ func (e *InvalidArgumentError) Invalid() []map[string]string {
 // BadRequestError is an alias for platform_http.BadRequestError.
 type BadRequestError = platform_http.BadRequestError
 
+// ParamRequiredDeprecationError is a bad request for a parameter that Fleet 5 made required, so that every
+// such change returns the same message and migration link.
+type ParamRequiredDeprecationError struct {
+	Param string
+}
+
+// NewParamRequiredDeprecationError returns a ParamRequiredDeprecationError for the named parameter.
+func NewParamRequiredDeprecationError(param string) *ParamRequiredDeprecationError {
+	return &ParamRequiredDeprecationError{Param: param}
+}
+
+func (e *ParamRequiredDeprecationError) Error() string {
+	return fmt.Sprintf(`The %q parameter is now required. Learn more: https://fleetdm.com/learn-more-about/fleet-5-upgrade`, e.Param)
+}
+
+// Messages returned to GitOps users for actions the role lost in Fleet 5.
+const (
+	GitOpsMDMCommandErrorMessage = "Users with the GitOps role can no longer run MDM commands. What to use instead: " +
+		Fleet5MigrationGuide
+	GitOpsViewHostByIdentifierErrorMessage = "Users with the GitOps role can no longer view hosts by identifier. What to use instead: " +
+		Fleet5MigrationGuide
+	GitOpsDeleteHostErrorMessage = "Users with the GitOps role can no longer delete hosts. What to use instead: " +
+		Fleet5MigrationGuide
+	GitOpsTransferHostErrorMessage = "Users with the GitOps role can no longer transfer hosts between fleets. What to use instead: " +
+		Fleet5MigrationGuide
+)
+
+// BadRequestError makes the error encoder return a 400.
+func (e *ParamRequiredDeprecationError) BadRequestError() []map[string]string { return nil }
+
+// IsClientError implements ErrWithIsClientError.
+func (e *ParamRequiredDeprecationError) IsClientError() bool { return true }
+
+// RemovedFleetVariableError is a Fleet variable that Fleet 5 removed. It renders as a 422 with the variable's removal message, which is
+// also the failure detail when a profile, app configuration, or certificate authority saved before the upgrade still uses it.
+type RemovedFleetVariableError struct {
+	message string
+}
+
+// FindRemovedFleetVariable returns a *RemovedFleetVariableError for the first of names that Fleet 5 removed, and nil if there is none.
+// Names are without the FLEET_VAR_ prefix, as variables.Find returns them.
+func FindRemovedFleetVariable(names ...string) error {
+	for _, name := range names {
+		if entry, ok := removednames.Find(removednames.KindFleetVariable, FleetVarName(name).WithPrefix(), ""); ok {
+			return &RemovedFleetVariableError{message: entry.Message()}
+		}
+	}
+	return nil
+}
+
+func (e *RemovedFleetVariableError) Error() string { return e.message }
+
+// Invalid makes the error encoder return a 422.
+func (e *RemovedFleetVariableError) Invalid() []map[string]string {
+	return []map[string]string{{"name": "base", "reason": e.message}}
+}
+
+// IsClientError implements ErrWithIsClientError.
+func (e *RemovedFleetVariableError) IsClientError() bool { return true }
+
 // AuthFailedError is an alias for platform_http.AuthFailedError.
 type AuthFailedError = platform_http.AuthFailedError
 
@@ -187,6 +267,12 @@ type AuthRequiredError = platform_http.AuthRequiredError
 
 // NewAuthRequiredError is an alias for platform_http.NewAuthRequiredError.
 var NewAuthRequiredError = platform_http.NewAuthRequiredError
+
+// AuthUnavailableError is an alias for platform_http.AuthUnavailableError.
+type AuthUnavailableError = platform_http.AuthUnavailableError
+
+// NewAuthUnavailableError is an alias for platform_http.NewAuthUnavailableError.
+var NewAuthUnavailableError = platform_http.NewAuthUnavailableError
 
 // DeviceSSORequiredError is an alias for platform_http.DeviceSSORequiredError.
 type DeviceSSORequiredError = platform_http.DeviceSSORequiredError
@@ -521,34 +607,44 @@ func (e OrbitError) IsClientError() bool {
 	return code >= 400 && code < 500
 }
 
+// OrbitIDPAuthRequiredMessage is matched verbatim by fleetd to decide it must
+// open the IdP sign-in window, so it must not change.
+const OrbitIDPAuthRequiredMessage = "END_USER_AUTH_REQUIRED"
+
 func NewOrbitIDPAuthRequiredError() *OrbitError {
 	return &OrbitError{
-		Message: "END_USER_AUTH_REQUIRED",
+		Message: OrbitIDPAuthRequiredMessage,
 		code:    http.StatusUnauthorized,
 	}
+}
+
+// IsOrbitIDPAuthRequired reports whether err is the response EnrollOrbit
+// returns when the device's end user must authenticate before enrolling.
+func IsOrbitIDPAuthRequired(err error) bool {
+	orbitErr, ok := errors.AsType[*OrbitError](err)
+	return ok && orbitErr.Message == OrbitIDPAuthRequiredMessage
 }
 
 // Messages that may be surfaced by the server or the fleetctl client.
 const (
 	// Hosts, general
-	HostNotFoundErrMsg           = "Host doesn't exist. Make sure you provide a valid hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
+	HostNotFoundErrMsg           = "Host doesn't exist. Make sure you provide a valid host ID, hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
 	NoHostsTargetedErrMsg        = "No hosts targeted. Make sure you provide a valid hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
-	TargetedHostsDontExistErrMsg = "One or more targeted hosts don't exist. Make sure you provide a valid hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
+	TargetedHostsDontExistErrMsg = "One or more targeted hosts don't exist. Make sure you provide a valid host ID, hostname, UUID, or serial number. Learn more about host identifiers: https://fleetdm.com/learn-more-about/host-identifiers"
 
 	// Scripts
-	RunScriptInvalidTypeErrMsg             = "File type not supported. Only .sh (Shell), .py (Python), and .ps1 (PowerShell) file types are allowed."
-	RunScriptHostOfflineErrMsg             = "Script can't run on offline host."
-	RunScriptForbiddenErrMsg               = "You don't have the right permissions in Fleet to run the script."
-	RunScriptAlreadyRunningErrMsg          = "A script is already running on this host. Please wait about 5 minutes to let it finish."
-	RunScriptHostTimeoutErrMsg             = "Fleet didn't hear back from the host in under 5 minutes (timeout for live scripts). Fleet doesn't know if the script ran because it didn't receive the result. Go to Fleet and check Host details > Activities to see script results."
-	RunScriptScriptsDisabledGloballyErrMsg = "Running scripts is disabled in organization settings."
-	RunScriptDisabledErrMsg                = "Scripts are disabled for this host. To run scripts, deploy the fleetd agent with scripts enabled."
-	RunScriptsOrbitDisabledErrMsg          = "Couldn't run script. To run a script, deploy the fleetd agent with --enable-scripts."
-	RunScriptAsyncScriptEnqueuedMsg        = "Script is running or will run when the host comes online."
-	RunScriptSavedMaxLenErrMsg             = "Script is too large. It's limited to 500,000 characters (approximately 10,000 lines)."
-	RunScripUnsavedMaxLenErrMsg            = "Script is too large. It's limited to 10,000 characters (approximately 125 lines)."
-	RunScriptGatewayTimeoutErrMsg          = "Gateway timeout. Fleet didn't hear back from the host and doesn't know if the script ran. Please make sure your load balancer timeout isn't shorter than the Fleet server timeout."
-	RunScriptFleetVarsFailedErrMsg         = "Fleet couldn't resolve variables in this script. See the script output for details."
+	RunScriptInvalidTypeErrMsg      = "File type not supported. Only .sh (Shell), .py (Python), and .ps1 (PowerShell) file types are allowed."
+	RunScriptHostOfflineErrMsg      = "Script can't run on offline host."
+	RunScriptForbiddenErrMsg        = "You don't have the right permissions in Fleet to run the script."
+	RunScriptAlreadyRunningErrMsg   = "A script is already running on this host. Please wait about 5 minutes to let it finish."
+	RunScriptHostTimeoutErrMsg      = "Fleet didn't hear back from the host in under 5 minutes (timeout for live scripts). Fleet doesn't know if the script ran because it didn't receive the result. Go to Fleet and check Host details > Activities to see script results."
+	RunScriptDisabledErrMsg         = "Scripts are disabled for this host. To run scripts, deploy the fleetd agent with scripts enabled."
+	RunScriptsOrbitDisabledErrMsg   = "Couldn't run script. To run a script, deploy the fleetd agent with --enable-scripts."
+	RunScriptAsyncScriptEnqueuedMsg = "Script is running or will run when the host comes online."
+	RunScriptSavedMaxLenErrMsg      = "Script is too large. It's limited to 500,000 characters (approximately 10,000 lines)."
+	RunScripUnsavedMaxLenErrMsg     = "Script is too large. It's limited to 10,000 characters (approximately 125 lines)."
+	RunScriptGatewayTimeoutErrMsg   = "Gateway timeout. Fleet didn't hear back from the host and doesn't know if the script ran. Please make sure your load balancer timeout isn't shorter than the Fleet server timeout."
+	RunScriptFleetVarsFailedErrMsg  = "Fleet couldn't resolve variables in this script. See the script output for details."
 
 	// Software
 	InstallSoftwarePersonalAppleDeviceErrMsg = "Couldn't install. Currently, software install isn't supported on personal (BYOD) iOS and iPadOS hosts."
@@ -570,13 +666,20 @@ const (
 	SCEPVariablesNotInSCEPPayloadErrMsg = "Variables prefixed with \"$FLEET_VAR_SCEP_\", \"$FLEET_VAR_CUSTOM_SCEP_\", \"$FLEET_VAR_NDES_SCEP\" and \"$FLEET_VAR_SMALLSTEP_\" must only be in the SCEP payload."
 
 	// Invalid list options combinations
-	FilterTitlesByPlatformNeedsTeamIdErrMsg = "The 'platform' and 'team_id' parameters must be used together to filter the software available for install."
+	FilterTitlesByPlatformNeedsTeamIdErrMsg = "The 'platform' and 'fleet_id' parameters must be used together to filter the software available for install."
+
+	softwareTypeFilterDocsURL                   = "https://fleetdm.com/docs/rest-api/rest-api#list-software"
+	InvalidSoftwareSourceErrMsg                 = "Invalid source: %q isn't a valid source. See the options: " + softwareTypeFilterDocsURL
+	InvalidSoftwareExtensionForErrMsg           = "Invalid extension_for: %q isn't a valid browser or IDE. See the options: " + softwareTypeFilterDocsURL
+	SoftwareExtensionForRequiresSourceErrMsg    = "extension_for requires source. Specify a browser or IDE extension source, like source=chrome_extensions&extension_for=brave."
+	SoftwareExtensionForSourceNotSelectedErrMsg = "%q is a %q value, but source doesn't include %[2]q."
 )
 
 // Error message variables
 var (
-	NDESSCEPVariablesMissingErrMsg         = fmt.Sprintf("SCEP profile for NDES certificate authority requires: $FLEET_VAR_%s, $FLEET_VAR_%s, and $FLEET_VAR_%s variables.", FleetVarNDESSCEPChallenge, FleetVarNDESSCEPProxyURL, FleetVarCertificateRenewalID)
-	SCEPRenewalIDWithoutURLChallengeErrMsg = "Variable \"$FLEET_VAR_" + string(FleetVarCertificateRenewalID) + "\" can't be used if variables for SCEP URL and Challenge are not specified."
+	NDESSCEPVariablesMissingErrMsg              = fmt.Sprintf("SCEP profile for NDES certificate authority requires: $FLEET_VAR_%s, $FLEET_VAR_%s, and $FLEET_VAR_%s variables.", FleetVarNDESSCEPChallenge, FleetVarNDESSCEPProxyURL, FleetVarCertificateRenewalID)
+	SCEPRenewalIDWithoutURLChallengeErrMsg      = "Variable \"$FLEET_VAR_" + string(FleetVarCertificateRenewalID) + "\" can't be used if variables for SCEP URL and Challenge are not specified."
+	ConditionalAccessSCEPVariablesMissingErrMsg = fmt.Sprintf("SCEP profile for conditional access requires: $FLEET_VAR_%s and $FLEET_VAR_%s variables.", FleetVarConditionalAccessSCEPURL, FleetVarCertificateRenewalID)
 )
 
 const (
@@ -598,6 +701,39 @@ func (e ConflictError) Error() string {
 func (e ConflictError) StatusCode() int {
 	return http.StatusConflict
 }
+
+// HostGoogleDeviceIDConflictError is returned when a host is already bound to a different Google device ID.
+type HostGoogleDeviceIDConflictError struct {
+	StoredID string
+}
+
+func (e *HostGoogleDeviceIDConflictError) Error() string {
+	return "This host already has a different Google device ID."
+}
+
+func (e *HostGoogleDeviceIDConflictError) Invalid() []map[string]string {
+	return []map[string]string{{"name": "google_device_id", "reason": e.Error()}}
+}
+
+func (e *HostGoogleDeviceIDConflictError) Status() int { return http.StatusConflict }
+
+func (e *HostGoogleDeviceIDConflictError) IsClientError() bool { return true }
+
+// CertificateAuthorityTransientError is the 503 for a certificate request the CA could not
+// serve for a reason expected to clear on its own, such as no response or an HTTP 5xx.
+// Retry-After tells callers such as curl --retry when to try again.
+type CertificateAuthorityTransientError struct {
+	Message           string
+	RetryAfterSeconds int
+}
+
+func (e CertificateAuthorityTransientError) Error() string { return e.Message }
+
+// StatusCode implements the kithttp.StatusCoder interface.
+func (e CertificateAuthorityTransientError) StatusCode() int { return http.StatusServiceUnavailable }
+
+// RetryAfter implements platform_http.ErrWithRetryAfter.
+func (e CertificateAuthorityTransientError) RetryAfter() int { return e.RetryAfterSeconds }
 
 // LinuxEscrowInFlightError is the 409 for a LUKS escrow request refused because fleetd is already
 // handling one. Retry-After is how long until that state expires if fleetd sends nothing further.
@@ -654,4 +790,113 @@ func (e *ABOnlyEnrollmentForbiddenError) Internal() string {
 	return ""
 }
 
+// ZeroTouchOnlyEnrollmentForbiddenError is returned by the Android enrollment token endpoint
+// when only zero-touch enrollment is allowed.
+type ZeroTouchOnlyEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) Error() string {
+	return "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
+}
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) IsClientError() bool { return true }
+
+func (e *ZeroTouchOnlyEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// PersonalEnrollmentForbiddenError is returned by device-facing enrollment endpoints when a company-owned device
+// asks to enroll as personal.
+type PersonalEnrollmentForbiddenError struct {
+	ErrorWithUUID
+	InternalErr error
+}
+
+func (e *PersonalEnrollmentForbiddenError) Error() string {
+	return "Personal enrollment is not available. This device is company-owned. Please contact your IT administrator."
+}
+
+func (e *PersonalEnrollmentForbiddenError) StatusCode() int { return http.StatusForbidden }
+
+func (e *PersonalEnrollmentForbiddenError) Internal() string {
+	if e.InternalErr != nil {
+		return e.InternalErr.Error()
+	}
+	return ""
+}
+
+// IsClientError implements ErrWithIsClientError.
+func (e *PersonalEnrollmentForbiddenError) IsClientError() bool {
+	return true
+}
+
+// AutomaticEnrollmentRefusedError is returned when the Apple automatic enrollment profile request is refused. Setup
+// Assistant treats a 401 there as a request for a username and password, so it's a 403, and the reason is only logged.
+type AutomaticEnrollmentRefusedError struct {
+	ErrorWithUUID
+	Reason string
+}
+
+func (e *AutomaticEnrollmentRefusedError) Error() string {
+	return "This device can't enroll right now. Please contact your IT administrator."
+}
+
+func (e *AutomaticEnrollmentRefusedError) StatusCode() int { return http.StatusForbidden }
+
+func (e *AutomaticEnrollmentRefusedError) Internal() string { return e.Reason }
+
+func (e *AutomaticEnrollmentRefusedError) IsClientError() bool { return true }
+
 const AdminOnlyEnrollmentForbiddenErrMsg = "Manual enrollment is not available because only Apple Business enrollment is allowed for this organization."
+
+// This is a unique deprecation notice only used very few places, where a default was changed and thereby blocked, therefore not part of the pkg/removednames
+type NotAllowedByDefaultDeprecationError struct {
+	Method   string
+	Endpoint string
+}
+
+func (e *NotAllowedByDefaultDeprecationError) Error() string {
+	return fmt.Sprintf(`The "%s %s" endpoint is not available anymore by default. What to use instead: %s`, e.Method, e.Endpoint, Fleet5MigrationGuide)
+}
+
+func (e *NotAllowedByDefaultDeprecationError) StatusCode() int { return http.StatusGone }
+
+func (e *NotAllowedByDefaultDeprecationError) IsClientError() bool { return true }
+
+// GitOpsAppStoreAppError names the app in a GitOps App Store app error. msg is a sentence without a "Couldn't add."
+// or "Couldn't apply." prefix.
+func GitOpsAppStoreAppError(appStoreID, msg string) string {
+	return fmt.Sprintf("Couldn't apply (app_store_id %q). %s", appStoreID, msg)
+}
+
+// AppStoreAppScriptFieldUnsupportedMessage is the sentence, without a prefix, for a Microsoft Store script or query
+// field set on another App Store app platform. gitOps names the YAML keys in the macOS advice.
+func AppStoreAppScriptFieldUnsupportedMessage(field string, platform InstallableDevicePlatform, gitOps bool) string {
+	if platform == MacOSPlatform {
+		alternatives := "a custom package or Fleet-maintained app"
+		if gitOps {
+			alternatives = "a custom package (packages) or Fleet-maintained app (fleet_maintained_apps)"
+		}
+		return fmt.Sprintf("%s isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as %s instead.", field, alternatives)
+	}
+	platformName := platform.DisplayName()
+	if platform == AndroidPlatform {
+		platformName = "Android"
+	}
+	device := "mobile"
+	if platform == TVOSPlatform {
+		device = "Apple TV"
+	}
+	reason := "scripts aren't supported on " + device
+	if field == "pre_install_query" {
+		reason = "queries aren't supported on " + device
+	}
+	return fmt.Sprintf("%s isn't supported for %s apps, because %s.", field, platformName, reason)
+}

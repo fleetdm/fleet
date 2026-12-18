@@ -4,16 +4,21 @@ import React from "react";
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
 import InfoBanner from "components/InfoBanner";
+import { IDeviceDiskEncryptionSetting } from "interfaces/host";
 import {
   isAppleDevice,
   isDiskEncryptionSupportedLinuxPlatform,
 } from "interfaces/platform";
 import { IHostBannersBaseProps } from "pages/hosts/details/HostDetailsPage/components/HostDetailsBanners/HostDetailsBanners";
-import { INITIAL_FLEET_DATE } from "utilities/constants";
+import {
+  INITIAL_FLEET_DATE,
+  LEARN_MORE_ABOUT_BASE_LINK,
+} from "utilities/constants";
 
 const baseClass = "device-user-banners";
 
 interface IDeviceUserBannersProps extends IHostBannersBaseProps {
+  diskEncryptionOSSetting?: IDeviceDiskEncryptionSetting;
   mdmEnabledAndConfigured: boolean;
   mdmManualEnrolmentUrl?: string;
   onClickCreatePIN: () => void;
@@ -141,8 +146,9 @@ const DeviceUserBanners = ({
           <InfoBanner
             cta={
               <CustomLink
-                url="https://fleetdm.com/learn-more-about/encrypt-linux-device"
+                url={`${LEARN_MORE_ABOUT_BASE_LINK}/encrypt-linux-device`}
                 text="Guide"
+                newTab
                 variant="banner-link"
               />
             }
@@ -204,9 +210,15 @@ const DeviceUserBanners = ({
               </Button>
             }
           >
-            Disk encryption: Create a BitLocker PIN to safeguard your data in
-            case your device is lost or stolen. After, select{" "}
-            <strong>Refetch</strong> to clear this banner.
+            Disk encryption: Create a BitLocker PIN to protect your data if your
+            device is lost or stolen.
+            {/* Fleet clears the banner on its own once its agent applies the PIN. */}
+            {!diskEncryptionOSSetting.fleetd_can_set_pin && (
+              <>
+                {" "}
+                After, select <strong>Refetch</strong> to clear this banner.
+              </>
+            )}
           </InfoBanner>
         );
       }

@@ -9,8 +9,8 @@ import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import { ILabelSummary } from "interfaces/label";
-import { PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
-import { IAppStoreApp, isIpadOrIphoneSoftware } from "interfaces/software";
+import { isAppleTV, PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
+import { IAppStoreApp, isAppleMdmOnlySoftware } from "interfaces/software";
 import SoftwareOptionsSelector from "pages/SoftwarePage/components/forms/SoftwareOptionsSelector";
 import SoftwareIcon from "pages/SoftwarePage/components/icons/SoftwareIcon";
 import {
@@ -28,11 +28,16 @@ import { generateFormValidation, getUniqueAppId } from "./helpers";
 
 const baseClass = "software-vpp-form";
 
+// An Apple TV has no end user surface to install from, and the API rejects
+// self-service for tvOS apps.
+const supportsSelfService = (platform: string) => !isAppleTV(platform);
+
 interface IVppAppListItemProps {
   app: IVppApp;
   selected: boolean;
   uniqueAppId: string;
   onSelect: (software: IVppApp) => void;
+  disabled?: boolean;
 }
 
 const VppAppListItem = ({
@@ -40,6 +45,7 @@ const VppAppListItem = ({
   selected,
   uniqueAppId,
   onSelect,
+  disabled,
 }: IVppAppListItemProps) => {
   return (
     <li className={`${baseClass}__list-item`}>
@@ -55,6 +61,7 @@ const VppAppListItem = ({
         value={uniqueAppId}
         name="vppApp"
         onChange={() => onSelect(app)}
+        disabled={disabled}
       />
       {app.platform && (
         <div className="app-platform">
@@ -69,9 +76,15 @@ interface IVppAppListProps {
   apps: IVppApp[];
   selectedApp: IVppApp | null;
   onSelect: (app: IVppApp) => void;
+  disabled?: boolean;
 }
 
-const VppAppList = ({ apps, selectedApp, onSelect }: IVppAppListProps) => {
+const VppAppList = ({
+  apps,
+  selectedApp,
+  onSelect,
+  disabled,
+}: IVppAppListProps) => {
   const uniqueSelectedAppId = selectedApp ? getUniqueAppId(selectedApp) : null;
   return (
     <div className={`${baseClass}__list-container`}>
@@ -85,6 +98,7 @@ const VppAppList = ({ apps, selectedApp, onSelect }: IVppAppListProps) => {
               selected={uniqueSelectedAppId === uniqueAppId}
               uniqueAppId={uniqueAppId}
               onSelect={onSelect}
+              disabled={disabled}
             />
           );
         })}
@@ -101,6 +115,7 @@ export interface ISoftwareVppFormData {
   labelTargets: Record<string, boolean>;
   selectedApp?: IVppApp | null;
   categories: string[];
+  vppTokenId?: number;
 }
 
 export interface IFormValidation {
@@ -164,17 +179,12 @@ const SoftwareVppForm = ({
 
   const onSelectApp = (app: IVppApp) => {
     if ("selectedApp" in formData) {
+      const isMdmOnlyApp = isAppleMdmOnlySoftware(app.platform);
       const newFormData = {
         ...formData,
         selectedApp: app,
-        selfService:
-          app.platform === "ios" || app.platform === "ipados"
-            ? false
-            : formData.selfService,
-        automaticInstall:
-          app.platform === "ios" || app.platform === "ipados"
-            ? false
-            : formData.automaticInstall,
+        selfService: isMdmOnlyApp ? false : formData.selfService,
+        automaticInstall: isMdmOnlyApp ? false : formData.automaticInstall,
       };
       setFormData(newFormData);
       setFormValidation(generateFormValidation(newFormData));
@@ -250,7 +260,7 @@ const SoftwareVppForm = ({
   const renderContent = () => {
     // Edit VPP form
     if (softwareVppForEdit) {
-      const isAppleMobile = isIpadOrIphoneSoftware(softwareVppForEdit.platform);
+      const isAppleMobile = isAppleMdmOnlySoftware(softwareVppForEdit.platform);
       return (
         <div className={`${baseClass}__form-fields`}>
           <FileDetails
@@ -262,17 +272,20 @@ const SoftwareVppForm = ({
             canEdit={false}
           />
           <div className={`${baseClass}__form-frame`}>
-            <SoftwareOptionsSelector
-              platform={softwareVppForEdit.platform}
-              formData={formData}
-              onToggleSelfService={onToggleSelfService}
-              onSelectCategory={onSelectCategory}
-              isEditingSoftware
-              onClickPreviewEndUserExperience={() =>
-                onClickPreviewEndUserExperience(isAppleMobile)
-              }
-              teamId={teamId}
-            />
+            {supportsSelfService(softwareVppForEdit.platform) && (
+              <SoftwareOptionsSelector
+                platform={softwareVppForEdit.platform}
+                formData={formData}
+                onToggleSelfService={onToggleSelfService}
+                onSelectCategory={onSelectCategory}
+                isEditingSoftware
+                onClickPreviewEndUserExperience={() =>
+                  onClickPreviewEndUserExperience(isAppleMobile)
+                }
+                teamId={teamId}
+                disableOptions={gitOpsModeEnabled}
+              />
+            )}
             <DropdownTargetLabelSelector
               selectedTargetType={formData.targetType}
               selectedCustomTarget={formData.customTarget}
@@ -291,6 +304,7 @@ const SoftwareVppForm = ({
                   ? "Changing this will also apply to targets for auto-updates."
                   : ""
               }
+              disableOptions={gitOpsModeEnabled}
             />
           </div>
         </div>
@@ -298,10 +312,10 @@ const SoftwareVppForm = ({
     }
 
     // Hides deploy slider until app is selected
-    // Hides deploy slider for iOS/iPadOS apps
+    // Hides deploy slider for iOS/iPadOS/tvOS apps
     const showDeploySoftwareSlider =
       !!formData.selectedApp &&
-      !isIpadOrIphoneSoftware(formData.selectedApp.platform);
+      !isAppleMdmOnlySoftware(formData.selectedApp.platform);
 
     // Add VPP form
     // 4.83+ has no additional options to select beyond the app
@@ -312,29 +326,33 @@ const SoftwareVppForm = ({
             apps={vppApps}
             selectedApp={formData.selectedApp || null}
             onSelect={onSelectApp}
+            disabled={gitOpsModeEnabled}
           />
           <div className={`${baseClass}__help-text`}>
             These apps were added in Apple Business (AB). To add more apps, head
             to <CustomLink url="https://business.apple.com" text="AB" newTab />
           </div>
-          {formData.selectedApp && (
-            <SoftwareOptionsSelector
-              platform={formData.selectedApp.platform}
-              formData={formData}
-              onToggleSelfService={onToggleSelfService}
-              onSelectCategory={onSelectCategory}
-              onClickPreviewEndUserExperience={() =>
-                onClickPreviewEndUserExperience(
-                  isIpadOrIphoneSoftware(formData.selectedApp?.platform || "")
-                )
-              }
-              teamId={teamId}
-            />
-          )}
+          {formData.selectedApp &&
+            supportsSelfService(formData.selectedApp.platform) && (
+              <SoftwareOptionsSelector
+                platform={formData.selectedApp.platform}
+                formData={formData}
+                onToggleSelfService={onToggleSelfService}
+                onSelectCategory={onSelectCategory}
+                onClickPreviewEndUserExperience={() =>
+                  onClickPreviewEndUserExperience(
+                    isAppleMdmOnlySoftware(formData.selectedApp?.platform || "")
+                  )
+                }
+                teamId={teamId}
+                disableOptions={gitOpsModeEnabled}
+              />
+            )}
           {showDeploySoftwareSlider && (
             <SoftwareDeploySlider
               deploySoftware={formData.automaticInstall}
               onToggleDeploySoftware={onToggleAutomaticInstall}
+              disabled={gitOpsModeEnabled}
             />
           )}
         </div>
@@ -348,15 +366,11 @@ const SoftwareVppForm = ({
     [`${baseClass}__content-disabled`]: isLoading,
   });
 
-  const formContentClasses = classnames(`${baseClass}__form-content`, {
-    [`${baseClass}__form-content--disabled`]: gitOpsModeEnabled,
-  });
-
   return (
     <form className={baseClass} onSubmit={onFormSubmit}>
       {isLoading && <div className={`${baseClass}__overlay`} />}
       <div className={contentWrapperClasses}>
-        <div className={formContentClasses}>
+        <div className={`${baseClass}__form-content`}>
           <>{renderContent()}</>
         </div>
         <div className={`${baseClass}__action-buttons`}>

@@ -51,7 +51,7 @@ func (ds *Datastore) listAppleMDMHostsForReconcileBatchTransaction(
 		JOIN nano_devices nd
 			ON nd.id = ne.device_id
 		WHERE
-			(h.platform = 'darwin' OR h.platform = 'ios' OR h.platform = 'ipados')
+			h.platform IN ('darwin', 'ios', 'ipados', 'tvos')
 			AND h.uuid > ?
 			AND EXISTS (
 				SELECT 1 FROM host_mdm hmdm WHERE hmdm.enrolled = 1 AND hmdm.host_id = h.id
@@ -120,7 +120,7 @@ func (ds *Datastore) GetAppleMDMHostForReconcile(
 		JOIN nano_devices nd
 			ON nd.id = ne.device_id
 		WHERE
-			(h.platform = 'darwin' OR h.platform = 'ios' OR h.platform = 'ipados')
+			h.platform IN ('darwin', 'ios', 'ipados', 'tvos')
 			AND h.uuid = ?
 		ORDER BY h.id DESC
 		LIMIT 1
@@ -144,7 +144,18 @@ func (ds *Datastore) GetAppleMDMHostForReconcile(
 // concern in suites that accumulate profile rows across many sub-tests
 // without cleanup.
 func (ds *Datastore) ListAppleProfilesForReconcileByTeam(ctx context.Context, teamID uint) ([]*fleet.AppleProfileForReconcile, error) {
-	return ds.listAppleProfilesForReconcileTransaction(ctx, ds.reader(ctx), &teamID)
+	return ds.listAppleProfilesForReconcileTransaction(ctx, ds.reader(ctx), &teamID, nil)
+}
+
+func (ds *Datastore) GetAppleProfileForReconcile(ctx context.Context, teamID uint, profileUUID string) (*fleet.AppleProfileForReconcile, error) {
+	profiles, err := ds.listAppleProfilesForReconcileTransaction(ctx, ds.reader(ctx), &teamID, []string{profileUUID})
+	if err != nil {
+		return nil, err
+	}
+	if len(profiles) == 0 {
+		return nil, nil
+	}
+	return profiles[0], nil
 }
 
 // listAppleProfilesForReconcileTransaction loads Apple configuration profiles
@@ -157,7 +168,7 @@ func (ds *Datastore) ListAppleProfilesForReconcileByTeam(ctx context.Context, te
 // in-memory handlers can apply the same "broken-label" semantics as the
 // legacy SQL: broken include-* profiles do not apply, and broken profiles
 // are exempted from removal.
-func (ds *Datastore) listAppleProfilesForReconcileTransaction(ctx context.Context, tx common_mysql.DBReadTx, teamID *uint) ([]*fleet.AppleProfileForReconcile, error) {
+func (ds *Datastore) listAppleProfilesForReconcileTransaction(ctx context.Context, tx common_mysql.DBReadTx, teamID *uint, filterProfileUUIDs []string) ([]*fleet.AppleProfileForReconcile, error) {
 	type profileRow struct {
 		ProfileUUID       string             `db:"profile_uuid"`
 		ProfileIdentifier string             `db:"identifier"`
@@ -166,24 +177,39 @@ func (ds *Datastore) listAppleProfilesForReconcileTransaction(ctx context.Contex
 		Checksum          []byte             `db:"checksum"`
 		SecretsUpdatedAt  sql.NullTime       `db:"secrets_updated_at"`
 		Scope             fleet.PayloadScope `db:"scope"`
+		SelfService       bool               `db:"self_service"`
+		Hidden            bool               `db:"hidden"`
 	}
 
 	profStmt := `
-		SELECT profile_uuid, identifier, name, team_id, checksum, secrets_updated_at, scope
-		FROM mdm_apple_configuration_profiles
+		SELECT profile_uuid, identifier, name, team_id, checksum, secrets_updated_at, scope, self_service, hidden
+		FROM mdm_apple_configuration_profiles WHERE %s
 	`
+	var whereFilters string
 	var profArgs []any
 	if teamID != nil {
 		// team_id=0 is the "no team" / global team — its own scope.
 		// A host with a real team only matches profiles for that team;
 		// it does NOT also inherit team_id=0 profiles. EffectiveTeamID()
 		// on the host already maps nil → 0, so equality is correct.
-		profStmt += ` WHERE team_id = ?`
+		whereFilters = `team_id = ? AND `
 		profArgs = append(profArgs, *teamID)
 	}
 
+	if len(filterProfileUUIDs) > 0 {
+		inQuery, inArgs, err := sqlx.In("profile_uuid IN (?) AND ", filterProfileUUIDs)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "building profile UUID filter")
+		}
+		whereFilters += inQuery
+		profArgs = append(profArgs, inArgs...)
+	}
+
+	// To satisfy the last WHERE AND clause.
+	whereFilters += "TRUE"
+
 	var rows []profileRow
-	if err := sqlx.SelectContext(ctx, tx, &rows, profStmt, profArgs...); err != nil {
+	if err := sqlx.SelectContext(ctx, tx, &rows, fmt.Sprintf(profStmt, whereFilters), profArgs...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "list apple profiles for reconcile")
 	}
 	if len(rows) == 0 {
@@ -201,6 +227,8 @@ func (ds *Datastore) listAppleProfilesForReconcileTransaction(ctx context.Contex
 			TeamID:            r.TeamID,
 			Checksum:          r.Checksum,
 			Scope:             r.Scope,
+			SelfService:       r.SelfService,
+			Hidden:            r.Hidden,
 		}
 		if r.SecretsUpdatedAt.Valid {
 			t := r.SecretsUpdatedAt.Time
@@ -333,7 +361,7 @@ func (ds *Datastore) listAppleProfilesForReconcileTransaction(ctx context.Contex
 			p.IncludeLabels = nil
 			p.IncludeMode = fleet.AppleProfileIncludeNone
 			errMsg := "apple profile has mixed include label modes; ignoring include labels"
-			ds.logger.ErrorContext(ctx, errMsg, "profile_uuid", uuid, "team_id", p.TeamID)
+			ds.logger.ErrorContext(ctx, errMsg, "profile_uuid", uuid, "fleet_id", p.TeamID)
 			ctxerr.Handle(ctx, ctxerr.New(ctx, errMsg))
 			continue
 		}
@@ -377,7 +405,8 @@ func (ds *Datastore) bulkGetHostMDMAppleProfilesByUUIDsTransaction(
 			COALESCE(detail, '') AS detail,
 			command_uuid,
 			ignore_error,
-			scope
+			scope,
+			variables_updated_at
 		FROM host_mdm_apple_profiles
 		WHERE host_uuid IN (?)
 	`
@@ -425,6 +454,7 @@ func (ds *Datastore) GetAppleProfileReconcileSnapshot(
 	allProfiles []*fleet.AppleProfileForReconcile,
 	hostLabels map[uint]map[uint]struct{},
 	currentByHost map[string][]*fleet.MDMAppleProfilePayload,
+	optInsByHost map[string]map[string]struct{},
 	pageFull bool,
 	err error,
 ) {
@@ -438,7 +468,7 @@ func (ds *Datastore) GetAppleProfileReconcileSnapshot(
 			return nil
 		}
 
-		allProfiles, inner = ds.listAppleProfilesForReconcileTransaction(ctx, tx, nil)
+		allProfiles, inner = ds.listAppleProfilesForReconcileTransaction(ctx, tx, nil, nil)
 		if inner != nil {
 			return inner
 		}
@@ -474,12 +504,17 @@ func (ds *Datastore) GetAppleProfileReconcileSnapshot(
 		}
 
 		currentByHost, inner = ds.bulkGetHostMDMAppleProfilesByUUIDsTransaction(ctx, tx, hostUUIDs)
+		if inner != nil {
+			return inner
+		}
+
+		optInsByHost, inner = ds.bulkGetHostMDMProfileOptInsTransaction(ctx, tx, hostUUIDs)
 		return inner
 	})
 	if err != nil {
-		return nil, nil, nil, nil, false, ctxerr.Wrap(ctx, err, "apple profile reconcile snapshot")
+		return nil, nil, nil, nil, nil, false, ctxerr.Wrap(ctx, err, "apple profile reconcile snapshot")
 	}
-	return hosts, allProfiles, hostLabels, currentByHost, pageFull, nil
+	return hosts, allProfiles, hostLabels, currentByHost, optInsByHost, pageFull, nil
 }
 
 // GetMDMAppleReconcileCursor returns the persisted host_uuid cursor used by
@@ -638,7 +673,7 @@ func (ds *Datastore) listAppleDeclarationsForReconcileTransaction(ctx context.Co
 			d.IncludeMode = fleet.AppleProfileIncludeNone
 
 			errMsg := "apple declaration has mixed include label modes; ignoring include labels"
-			ds.logger.ErrorContext(ctx, errMsg, "declaration_uuid", uuid, "team_id", d.TeamID)
+			ds.logger.ErrorContext(ctx, errMsg, "declaration_uuid", uuid, "fleet_id", d.TeamID)
 			ctxerr.Handle(ctx, ctxerr.New(ctx, errMsg))
 			continue
 		}
@@ -885,9 +920,11 @@ func (ds *Datastore) BulkDeleteMDMAppleHostDeclarations(ctx context.Context, row
 
 		var sb strings.Builder
 		args := make([]any, 0, len(batch)*2)
+		hostUUIDs := make([]string, 0, len(batch))
 		for _, r := range batch {
 			sb.WriteString("(?,?),")
 			args = append(args, r.HostUUID, r.DeclarationUUID)
+			hostUUIDs = append(hostUUIDs, r.HostUUID)
 		}
 		stmt := fmt.Sprintf(
 			`DELETE FROM host_mdm_apple_declarations WHERE (host_uuid, declaration_uuid) IN (%s)`,
@@ -895,6 +932,9 @@ func (ds *Datastore) BulkDeleteMDMAppleHostDeclarations(ctx context.Context, row
 		)
 		if _, err := ds.writer(ctx).ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "bulk delete host mdm apple declarations")
+		}
+		if err := appleDeclarationsStatusRollup.refreshDB(ctx, ds.writer(ctx), hostUUIDs, false); err != nil {
+			return ctxerr.Wrap(ctx, err, "updating apple declarations status rollup after bulk delete")
 		}
 	}
 	return nil
@@ -1030,14 +1070,17 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		// statement at 65535 placeholders, and each batch binds batchSize rows.
 		args := make([]any, 0, len(batch)*12)
 		batchByKey := make(map[string]*fleet.MDMAppleHostDeclaration, len(batch))
+		hostUUIDs := make([]string, 0, len(batch))
 		for _, r := range batch {
+			hostUUIDs = append(hostUUIDs, r.HostUUID)
 			// Scope defaults to System
 			scope := r.Scope
 			if scope == "" {
 				scope = fleet.PayloadScopeSystem
 			}
 			valueParts = append(valueParts, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-			args = append(args,
+			args = append(
+				args,
 				r.HostUUID, r.DeclarationUUID, r.Identifier, r.Name,
 				r.Status, r.OperationType, r.Token, r.SecretsUpdatedAt, r.VariablesUpdatedAt, r.AssetsUpdatedAt,
 				r.ActivationUpdatedAt, scope,
@@ -1050,7 +1093,10 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 			if _, ierr := tx.ExecContext(ctx, stmt, args...); ierr != nil {
 				return ierr
 			}
-			return cleanUpDuplicateRemoveInstall(ctx, tx, batchByKey)
+			if ierr := cleanUpDuplicateRemoveInstall(ctx, tx, batchByKey); ierr != nil {
+				return ierr
+			}
+			return appleDeclarationsStatusRollup.refreshDB(ctx, tx, hostUUIDs, true)
 		})
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "bulk upsert mdm apple host declarations")

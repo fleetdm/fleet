@@ -32,6 +32,9 @@ func extractDeviceSSOSessionFromCookie(ctx context.Context, r *http.Request) con
 }
 
 func logJSON(ctx context.Context, logger *slog.Logger, v any, key string) {
+	if r, ok := v.(interface{ DebugLogValue() any }); ok {
+		v = r.DebugLogValue()
+	}
 	jsonV, err := json.Marshal(v)
 	if err != nil {
 		logger.DebugContext(ctx, "error marshaling for debug", "key", key, "err", err)
@@ -54,6 +57,29 @@ func instrumentHostLogger(ctx context.Context, hostID uint, extras ...interface{
 	)
 }
 
+type deviceAuthResult struct {
+	identifier  string
+	host        *fleet.Host
+	debug       bool
+	authnMethod authz_ctx.AuthenticationMethod
+	err         error
+}
+
+func authenticateDeviceIdentifier(ctx context.Context, svc fleet.Service, identifier string) *deviceAuthResult {
+	res := &deviceAuthResult{identifier: identifier}
+	// Try token auth first (hot path for Fleet Desktop).
+	res.host, res.debug, res.err = svc.AuthenticateDevice(ctx, identifier)
+	if res.err == nil {
+		res.authnMethod = authz_ctx.AuthnDeviceToken
+		return res
+	}
+	// Fallback to UUID auth for iOS/iPadOS self-service via URL.
+	// The identifier (from {token}) is treated as the device UUID.
+	res.host, res.debug, res.err = svc.AuthenticateIDeviceByURL(ctx, identifier)
+	res.authnMethod = authz_ctx.AuthnDeviceURL
+	return res
+}
+
 // authenticatedDevice checks the validity of the device auth token
 // provided in the request, and attaches the corresponding host to the
 // context for the request.
@@ -64,21 +90,17 @@ func authenticatedDevice(svc fleet.Service, logger *slog.Logger, next endpoint.E
 			return nil, err
 		}
 
-		var host *fleet.Host
-		var debug bool
-		var authnMethod authz_ctx.AuthenticationMethod
-
-		// Try token auth first (hot path for Fleet Desktop).
-		host, debug, err = svc.AuthenticateDevice(ctx, identifier)
-		if err == nil {
-			authnMethod = authz_ctx.AuthnDeviceToken
+		var res *deviceAuthResult
+		if pre, ok := devicePreAuthFromContext(ctx); ok && pre.identifier == identifier {
+			// deviceTokenPreAuth already authenticated this identifier, before the authorization context existed.
+			if ac, ok := authz_ctx.FromContext(ctx); ok {
+				ac.SetChecked()
+			}
+			res = pre
 		} else {
-			// Fallback to UUID auth for iOS/iPadOS self-service via URL.
-			// The identifier (from {token}) is treated as the device UUID.
-			host, debug, err = svc.AuthenticateIDeviceByURL(ctx, identifier)
-			authnMethod = authz_ctx.AuthnDeviceURL
+			res = authenticateDeviceIdentifier(ctx, svc, identifier)
 		}
-
+		host, debug, authnMethod, err := res.host, res.debug, res.authnMethod, res.err
 		if err != nil {
 			logging.WithErr(ctx, err)
 			return nil, err
@@ -112,6 +134,27 @@ func authenticatedDevice(svc fleet.Service, logger *slog.Logger, next endpoint.E
 	return middleware_log.Logged(authDeviceFunc)
 }
 
+// DeviceAuthMiddleware authenticates a device token for endpoints owned by a
+// bounded context. Those contexts can't read the host that authenticatedDevice
+// leaves in hostctx, since it's a *fleet.Host, so the endpoint passed below
+// sits between the two: it takes the host's ID and hands it to onHost, which
+// stores it however the context wants. That keeps this signature free of any
+// bounded context's types, and their contexts free of fleet ones.
+func DeviceAuthMiddleware(
+	svc fleet.Service,
+	logger *slog.Logger,
+	onHost func(ctx context.Context, hostID uint) context.Context,
+) endpoint.Middleware {
+	return func(next endpoint.Endpoint) endpoint.Endpoint {
+		return authenticatedDevice(svc, logger, func(ctx context.Context, request any) (any, error) {
+			if host, ok := hostctx.FromContext(ctx); ok {
+				ctx = onHost(ctx, host.ID)
+			}
+			return next(ctx, request)
+		})
+	}
+}
+
 // requireDeviceSSOSession enforces the Fleet Desktop SSO gate. It runs after
 // authenticatedDevice, so it applies however the host was identified: token or
 // device UUID in the URL.
@@ -140,6 +183,13 @@ func requireDeviceSSOSession(svc fleet.Service) endpoint.Middleware {
 func getDeviceAuthToken(r interface{}) (string, error) {
 	if dat, ok := r.(interface{ deviceAuthToken() string }); ok {
 		return dat.deviceAuthToken(), nil
+	}
+	// Go qualifies an unexported method name by the package declaring the
+	// interface, so a request type from another package can't satisfy the
+	// assertion above no matter how it spells the method. Bounded contexts
+	// define their own request types, so they implement the exported name.
+	if dat, ok := r.(interface{ DeviceAuthToken() string }); ok {
+		return dat.DeviceAuthToken(), nil
 	}
 	return "", fleet.NewAuthRequiredError("request type does not implement deviceAuthToken method. This is likely a Fleet programmer error.")
 }
@@ -232,7 +282,17 @@ func authenticatedOrbitHost(
 			return nil, err
 		}
 
-		host, debug, err := svc.AuthenticateOrbitHost(ctx, nodeKey)
+		var host *fleet.Host
+		var debug bool
+		if pre, ok := orbitPreAuthFromContext(ctx); ok && pre.nodeKey == nodeKey {
+			// orbitNodeKeyPreAuth already authenticated this key, before the authorization context existed.
+			if ac, ok := authz_ctx.FromContext(ctx); ok {
+				ac.SetChecked()
+			}
+			host, debug, err = pre.host, pre.debug, pre.err
+		} else {
+			host, debug, err = svc.AuthenticateOrbitHost(ctx, nodeKey)
+		}
 		if err != nil {
 			logging.WithErr(ctx, err)
 			return nil, err

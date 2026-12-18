@@ -15,9 +15,14 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/psso/regtoken"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"github.com/smallstep/pkcs7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,6 +38,7 @@ func TestSecretVariables(t *testing.T) {
 		{"ValidateEmbeddedSecrets", testValidateEmbeddedSecrets},
 		{"ExpandEmbeddedSecrets", testExpandEmbeddedSecrets},
 		{"ExpandHostSecrets", testExpandHostSecrets},
+		{"ExpandHostSecretsFileVaultKey", testExpandHostSecretsFileVaultKey},
 		{"CreateSecretVariable", testCreateSecretVariable},
 		{"ListSecretVariables", testListSecretVariables},
 		{"DeleteSecretVariable", testDeleteSecretVariable},
@@ -125,6 +131,7 @@ $FLEET_VAR_XX $HOSTNAME ${SOMETHING_ELSE}
 	validSecret := `
 This document contains a valid ${FLEET_SECRET_VALID}.
 Another $FLEET_SECRET_ALSO_VALID.
+Set $FLEET_SECRET_ in CI.
 `
 
 	invalidSecret := `
@@ -162,6 +169,10 @@ Hello doc${FLEET_SECRET_INVALID}. $FLEET_SECRET_ALSO_INVALID
 	err = ds.ValidateEmbeddedSecrets(ctx, []string{noSecrets, validSecret, invalidSecret})
 	require.ErrorContains(t, err, "$FLEET_SECRET_INVALID")
 	require.ErrorContains(t, err, "$FLEET_SECRET_ALSO_INVALID")
+
+	// Not a bare prefix: a variable follows it.
+	err = ds.ValidateEmbeddedSecrets(ctx, []string{"$FLEET_SECRET_$X"})
+	require.ErrorContains(t, err, `"$FLEET_SECRET_" missing`)
 }
 
 func testExpandEmbeddedSecrets(t *testing.T, ds *Datastore) {
@@ -173,10 +184,12 @@ $FLEET_VAR_XX $HOSTNAME ${SOMETHING_ELSE}
 	validSecret := `
 This document contains a valid ${FLEET_SECRET_VALID}.
 Another $FLEET_SECRET_ALSO_VALID.
+Set $FLEET_SECRET_ in CI.
 `
 	validSecretExpanded := `
 This document contains a valid testValue1.
 Another testValue2.
+Set $FLEET_SECRET_ in CI.
 `
 
 	invalidSecret := `
@@ -652,7 +665,7 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 		require.Equal(t, "FOOBAR", s.SecretName)
 		require.Equal(t, "apple_profile", s.Entity.Type)
 		require.Equal(t, "Name0", s.Entity.Name)
-		require.Equal(t, "No team", s.Entity.TeamName)
+		require.Equal(t, "Unassigned", s.Entity.TeamName)
 
 		// Deleting an unused variable is allowed.
 		_, err = ds.DeleteSecretVariable(ctx, id2)
@@ -706,7 +719,7 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 		require.Equal(t, "FOOBAR", s.SecretName)
 		require.Equal(t, "apple_declaration", s.Entity.Type)
 		require.Equal(t, "decl-1", s.Entity.Name)
-		require.Equal(t, "No team", s.Entity.TeamName)
+		require.Equal(t, "Unassigned", s.Entity.TeamName)
 
 		err = ds.DeleteMDMAppleDeclaration(ctx, appleDeclaration.DeclarationUUID)
 		require.NoError(t, err)
@@ -751,7 +764,7 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 		require.Equal(t, "FOOBAR", s.SecretName)
 		require.Equal(t, "windows_profile", s.Entity.Type)
 		require.Equal(t, "zoo", s.Entity.Name)
-		require.Equal(t, "No team", s.Entity.TeamName)
+		require.Equal(t, "Unassigned", s.Entity.TeamName)
 
 		err = ds.DeleteMDMWindowsConfigProfile(ctx, windowsProfile.ProfileUUID)
 		require.NoError(t, err)
@@ -794,7 +807,7 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 		require.Equal(t, "FOOBAR", s.SecretName)
 		require.Equal(t, "script", s.Entity.Type)
 		require.Equal(t, "foobar.sh", s.Entity.Name)
-		require.Equal(t, "No team", s.Entity.TeamName)
+		require.Equal(t, "Unassigned", s.Entity.TeamName)
 
 		err = ds.DeleteScript(ctx, script.ID)
 		require.NoError(t, err)
@@ -819,6 +832,74 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 
 		err = ds.DeleteScript(ctx, script.ID)
 		require.NoError(t, err)
+	})
+
+	t.Run("software installer scripts", func(t *testing.T) {
+		u, err := ds.NewUser(ctx, &fleet.User{
+			Name:       "installer-owner",
+			Email:      "installer-owner@example.com",
+			Password:   []byte("p4ssw0rd.123"),
+			GlobalRole: new(fleet.RoleAdmin),
+		})
+		require.NoError(t, err)
+
+		type scripts struct {
+			install, uninstall, postInstall string
+		}
+		cases := []struct {
+			title    string
+			scripts  scripts
+			teamID   *uint
+			teamName string
+		}{
+			{
+				title:    "secret-install",
+				scripts:  scripts{install: "echo $FLEET_SECRET_FOOBAR", uninstall: "echo bye"},
+				teamName: "Unassigned",
+			},
+			{
+				title:    "secret-uninstall",
+				scripts:  scripts{install: "echo hi", uninstall: "echo $FLEET_SECRET_FOOBAR"},
+				teamID:   &foobarTeam.ID,
+				teamName: "Foobar",
+			},
+			{
+				title:    "secret-post-install",
+				scripts:  scripts{install: "echo hi", uninstall: "echo bye", postInstall: "echo $FLEET_SECRET_FOOBAR"},
+				teamName: "Unassigned",
+			},
+		}
+
+		for _, c := range cases {
+			installerFile, err := fleet.NewTempFileReader(strings.NewReader("echo"), t.TempDir)
+			require.NoError(t, err)
+			installerID, _, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+				InstallScript:     c.scripts.install,
+				UninstallScript:   c.scripts.uninstall,
+				PostInstallScript: c.scripts.postInstall,
+				InstallerFile:     installerFile,
+				StorageID:         uuid.NewString(),
+				Filename:          c.title + ".pkg",
+				Title:             c.title,
+				Source:            "apps",
+				Version:           "1.0.0",
+				UserID:            u.ID,
+				TeamID:            c.teamID,
+				ValidatedLabels:   &fleet.LabelIdentsWithScope{},
+			})
+			require.NoError(t, err)
+
+			_, err = ds.DeleteSecretVariable(ctx, id)
+			require.Error(t, err)
+			s := &fleet.SecretUsedError{}
+			require.ErrorAs(t, err, &s)
+			require.Equal(t, "FOOBAR", s.SecretName)
+			require.Equal(t, "software_package", s.Entity.Type)
+			require.Equal(t, c.title, s.Entity.Name)
+			require.Equal(t, c.teamName, s.Entity.TeamName)
+
+			require.NoError(t, ds.DeleteSoftwareInstaller(ctx, installerID))
+		}
 	})
 
 	t.Run("host name templates", func(t *testing.T) {
@@ -864,4 +945,54 @@ func testDeleteUsedSecretVariable(t *testing.T, ds *Datastore) {
 	// Finally attempt to delete the secret again now that no entity is using it.
 	_, err = ds.DeleteSecretVariable(ctx, id)
 	require.NoError(t, err)
+}
+
+func testExpandHostSecretsFileVaultKey(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "fv-secret.local", "1.1.1.1", "fv-secret-osquery", "fv-secret-node", time.Now())
+	doc := `<dict><key>Password</key><string>$FLEET_HOST_SECRET_FILEVAULT_KEY</string></dict>`
+
+	_, err := ds.ExpandHostSecrets(ctx, doc, host.UUID)
+	require.True(t, fleet.IsNotFound(err), "no key stored: %v", err)
+
+	caCert, caKey, err := apple_mdm.NewSCEPCACertKey()
+	require.NoError(t, err)
+	require.NoError(t, ds.InsertMDMConfigAssets(ctx, []fleet.MDMConfigAsset{
+		{Name: fleet.MDMAssetCACert, Value: tokenpki.PEMCertificate(caCert.Raw)},
+		{Name: fleet.MDMAssetCAKey, Value: tokenpki.PEMRSAPrivateKey(caKey)},
+	}, nil))
+
+	encrypted, err := pkcs7.Encrypt([]byte("ABCD-<&>-EFGH"), []*x509.Certificate{caCert})
+	require.NoError(t, err)
+	_, err = ds.SetOrUpdateHostDiskEncryptionKey(ctx, host, base64.StdEncoding.EncodeToString(encrypted), "", new(true))
+	require.NoError(t, err)
+
+	// hosts.uuid isn't unique: a second row with the same UUID and its own key
+	duplicate, err := ds.NewHost(ctx, &fleet.Host{
+		UUID: host.UUID, Hostname: "fv-secret-duplicate.local", OsqueryHostID: new("fv-secret-duplicate"),
+		NodeKey: new("fv-secret-duplicate-node"), DetailUpdatedAt: time.Now(), LabelUpdatedAt: time.Now(),
+		PolicyUpdatedAt: time.Now(), SeenTime: time.Now(),
+	})
+	require.NoError(t, err)
+	otherKey, err := pkcs7.Encrypt([]byte("OTHER-KEY"), []*x509.Certificate{caCert})
+	require.NoError(t, err)
+	_, err = ds.SetOrUpdateHostDiskEncryptionKey(ctx, duplicate, base64.StdEncoding.EncodeToString(otherKey), "", new(true))
+	require.NoError(t, err)
+
+	_, err = ds.ExpandHostSecrets(ctx, doc, host.UUID)
+	require.True(t, fleet.IsNotFound(err), "no rotation pending: %v", err)
+
+	ok, err := ds.SetHostDiskEncryptionKeyRotationCommand(ctx, host.ID, "cmd-1")
+	require.NoError(t, err)
+	require.True(t, ok)
+	expanded, err := ds.ExpandHostSecrets(ctx, doc, host.UUID)
+	require.NoError(t, err)
+	require.Equal(t, `<dict><key>Password</key><string>ABCD-&lt;&amp;&gt;-EFGH</string></dict>`, expanded)
+
+	replaced, err := ds.ReplaceHostDiskEncryptionKeyBlob(ctx, host.ID, base64.StdEncoding.EncodeToString(encrypted),
+		base64.StdEncoding.EncodeToString([]byte("not cms")))
+	require.NoError(t, err)
+	require.True(t, replaced)
+	_, err = ds.ExpandHostSecrets(ctx, doc, host.UUID)
+	require.ErrorContains(t, err, "decrypting disk encryption key")
 }

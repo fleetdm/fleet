@@ -12,6 +12,7 @@ import (
 	"time"
 
 	eefleetctl "github.com/fleetdm/fleet/v4/ee/fleetctl"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/packaging"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/fleetdm/fleet/v4/pkg/filepath_windows"
@@ -34,6 +35,7 @@ func packageCommand() *cli.Command {
 		Usage:       "Create a fleetd agent",
 		Description: "An easy way to create fully boot-strapped installer packages for Windows, macOS, or Linux",
 		Flags: []cli.Flag{
+			configFlag(),
 			&cli.StringFlag{
 				Name:     "type",
 				Usage:    "Type of package to build",
@@ -134,6 +136,11 @@ func packageCommand() *cli.Command {
 				Name:        "bypass-end-user-auth",
 				Usage:       "Skip the end-user authentication prompt during fleetd enrollment (applies to Linux and Windows hosts; macOS only handles end-user auth during MDM enrollment)",
 				Destination: &opt.BypassEndUserAuth,
+			},
+			&cli.BoolFlag{
+				Name:        "zero-touch",
+				Usage:       "Bundles components for Windows zero-touch",
+				Destination: &opt.WindowsZeroTouch,
 			},
 			&cli.StringFlag{
 				Name:        "update-url",
@@ -268,7 +275,7 @@ func packageCommand() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:        "outfile",
-				Usage:       "Output file for the generated package",
+				Usage:       "Output file for the generated package (default: named after the platform, architecture and, if fleetctl is logged in to --fleet-url, the fleet)",
 				Value:       "",
 				Destination: &opt.CustomOutfile,
 			},
@@ -340,6 +347,27 @@ func packageCommand() *cli.Command {
 				if opt.CPUQuota == 0 {
 					return errors.New("--cpu-quota must be greater than 0")
 				}
+			}
+
+			if opt.WindowsZeroTouch && c.String("type") != "msi" {
+				return errors.New("--zero-touch is only supported for msi packages")
+			}
+			if opt.WindowsZeroTouch && opt.BypassEndUserAuth {
+				return errors.New("--zero-touch and --bypass-end-user-auth may not be provided together")
+			}
+			if opt.WindowsZeroTouch && opt.DisableSetupExperience {
+				return errors.New("--zero-touch and --disable-setup-experience may not be provided together")
+			}
+			// A reset reinstalls the MSI without install-time properties,
+			// so it has to carry its URL and secret.
+			if opt.WindowsZeroTouch && (opt.FleetURL == "" || opt.EnrollSecret == "") {
+				return errors.New("--zero-touch requires --fleet-url and --enroll-secret")
+			}
+			if opt.WindowsZeroTouch && opt.FleetURL == constant.UnusedFlagKeyword {
+				return fmt.Errorf("--zero-touch and --fleet-url=%s may not be provided together", constant.UnusedFlagKeyword)
+			}
+			if opt.WindowsZeroTouch && opt.EnrollSecret == constant.UnusedFlagKeyword {
+				return fmt.Errorf("--zero-touch and --enroll-secret=%s may not be provided together", constant.UnusedFlagKeyword)
 			}
 
 			if runtime.GOOS == "windows" && c.String("type") != "msi" {
@@ -472,6 +500,12 @@ func packageCommand() *cli.Command {
 			}
 
 			fmt.Println("Generating your fleetd agent...")
+			// opt is package-level, so reset what no flag sets.
+			opt.FleetName, opt.FleetID, opt.OtherFleets = "", 0, nil
+			if opt.CustomOutfile == "" {
+				f := fleetForPackage(c.String("config"), opt.FleetURL, opt.EnrollSecret, c.App.ErrWriter)
+				opt.FleetName, opt.FleetID, opt.OtherFleets = f.Name, f.ID, f.Others
+			}
 			path, err := buildFunc(opt)
 			if err != nil {
 				return err

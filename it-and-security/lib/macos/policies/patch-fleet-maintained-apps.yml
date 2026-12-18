@@ -3,13 +3,14 @@
   resolution: "Download the latest version from Self-service or check for updates using Google Chrome's built-in update functionality."
   type: patch
   fleet_maintained_app_slug: google-chrome/darwin
-  install_software: false
-  patch_when_closed: true
+  install_software: true
+  patch_deadline: true
   labels_include_any:
     - Macs with Google Chrome installed
 - name: 1Password up to date (macOS)
   description: This device may have an outdated version of 1Password, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "1Password is managed by IT and should be updated automatically. If you are failing this policy, install the latest version from Self-service. If you are still failing after Refetch completes, drop a note in #help-it."
+  resolution: "No action needed from you. 1Password is managed by IT, and Fleet installs the latest version automatically when this policy fails. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
   type: patch
   fleet_maintained_app_slug: 1password/darwin
   install_software: true
@@ -20,7 +21,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Brave Browser's built-in update functionality. You can also delete Brave Browser if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: brave-browser/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Brave Browser installed
@@ -29,18 +30,17 @@
   resolution: "Download the latest version from Self-service or check for updates using Docker Desktop's built-in update functionality. You can also delete Docker Desktop if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: docker-desktop/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Docker Desktop installed
 - name: Firefox up to date (macOS)
   description: The host may have an outdated version of Firefox, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "Download the latest version from Self-service, otherwise the update will automatically install during an upcoming scheduled maintenance window. Check your calendar for details."
+  resolution: "Download the latest version from Self-service or check for updates using Firefox's built-in update functionality. You can also delete Firefox if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: firefox/darwin
-  install_software: false
-  patch_when_closed: true
-  calendar_events_enabled: true
+  install_software: true
+  patch_deadline: true
   labels_include_any:
     - Macs with Firefox installed
 - name: Visual Studio Code up to date (macOS)
@@ -48,7 +48,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Visual Studio Code's built-in update functionality. You can also delete Visual Studio Code if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: visual-studio-code/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Visual Studio Code installed
@@ -57,22 +57,22 @@
   resolution: "Download the latest version from Self-service or check for updates using Slack's built-in update functionality."
   type: patch
   fleet_maintained_app_slug: slack/darwin
-  install_software: false
-  patch_when_closed: true
+  install_software: true
+  patch_deadline: true
   labels_include_any:
     - Macs with Slack installed
 - name: Zoom up to date (macOS)
   description: The host may have an outdated version of Zoom, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "Download the latest version from Self-service or check for updates using Zoom's built-in update functionality."
+  resolution: "Download the latest version from Self-service, otherwise the update will automatically install during an upcoming scheduled maintenance window. Check your calendar for details."
   type: patch
   fleet_maintained_app_slug: zoom/darwin
-  install_software: false
-  patch_when_closed: true
+  calendar_events_enabled: true
   labels_include_any:
     - Macs with Zoom installed
 - name: Okta Verify up to date (macOS)
   description: The host may have an outdated version of Okta Verify, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "Okta Verify is an app managed by IT and should be kept up to date automatically. If you are failing this policy, install the latest version from Self-service, then click Refetch. If you are still failing after Refetch completes, drop a note in #help-it."
+  resolution: "No action needed from you. Okta Verify is managed by IT, and Fleet installs the latest version automatically when this policy fails. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
   type: patch
   fleet_maintained_app_slug: okta-verify/darwin
   install_software: true
@@ -80,7 +80,8 @@
     - Macs with Okta Verify installed
 - name: Santa up to date
   description: The host may have an outdated version of Santa, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "Santa is an app managed by IT and should be kept up to date automatically. If you are failing this policy, click Refetch. If you are still failing after Refetch completes, drop a note in #help-it."
+  resolution: "No action needed from you. Santa is managed by IT, and Fleet installs the latest version automatically when this policy fails. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
   type: patch
   fleet_maintained_app_slug: santa/darwin
   install_software: true
@@ -88,7 +89,8 @@
     - Macs with Santa installed
 - name: Fleet Desktop up to date
   description: The host may have an outdated version of Fleet Desktop, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "Fleet Desktop is an app managed by IT and should be kept up to date automatically. If you are failing this policy, install the latest version from Self-service, then click Refetch. If you are still failing after Refetch completes, drop a note in #help-it."
+  resolution: "No action needed from you. Fleet Desktop is managed by IT, and Fleet installs the latest version automatically when this policy fails. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
   type: patch
   fleet_maintained_app_slug: fleet-desktop/darwin
   install_software: true
@@ -99,7 +101,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Claude's built-in update functionality. You can also delete Claude if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: claude/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Claude installed
@@ -108,7 +110,7 @@
   resolution: "Download the latest version from Self-service or check for updates using AWS VPN Client's built-in update functionality. You can also delete AWS VPN Client if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: aws-vpn-client/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with AWS VPN Client installed
@@ -117,7 +119,7 @@
   resolution: "Download the latest version from Self-service or check for updates using GitHub Desktop's built-in update functionality. You can also delete GitHub Desktop if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: github/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with GitHub Desktop installed
@@ -126,8 +128,8 @@
   resolution: "Download the latest version from Self-service or check for updates using UTM's built-in update functionality. You can also delete UTM if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: utm/darwin
-  install_software: false
-  patch_when_closed: true
+  install_software: true
+  notify_before_patching: true
   labels_include_any:
     - Macs with UTM installed
 - name: Postman up to date
@@ -135,7 +137,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Postman's built-in update functionality. You can also delete Postman if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: postman/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Postman installed
@@ -144,7 +146,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Grammarly Desktop's built-in update functionality. You can also delete Grammarly Desktop if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: grammarly-desktop/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Grammarly Desktop installed
@@ -153,7 +155,7 @@
   resolution: "Download the latest version from Self-service or check for updates using iTerm2's built-in update functionality. You can also delete iTerm2 if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: iterm2/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with iTerm2 installed
@@ -162,7 +164,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Sublime Text's built-in update functionality. You can also delete Sublime Text if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: sublime-text/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Sublime Text installed
@@ -171,7 +173,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Parallels Desktop's built-in update functionality. You can also delete Parallels Desktop if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: parallels/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Parallels Desktop installed
@@ -180,7 +182,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Loom's built-in update functionality. You can also delete Loom if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: loom/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Loom installed
@@ -189,7 +191,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Spotify's built-in update functionality. You can also delete Spotify if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: spotify/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Spotify installed
@@ -198,7 +200,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Rectangle's built-in update functionality. You can also delete Rectangle if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: rectangle/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Rectangle installed
@@ -207,7 +209,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Logi Options+'s built-in update functionality. You can also delete Logi Options+ if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: logi-options+/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Logi Options+ installed
@@ -216,7 +218,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Figma's built-in update functionality. You can also delete Figma if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: figma/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Figma installed
@@ -225,8 +227,8 @@
   resolution: "Download the latest version from Self-service or check for updates using WhatsApp's built-in update functionality. You can also delete WhatsApp if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: whatsapp/darwin
-  install_software: false
-  patch_when_closed: true
+  install_software: true
+  notify_before_patching: true
   labels_include_any:
     - Macs with WhatsApp installed
 - name: Android Studio up to date
@@ -234,7 +236,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Android Studio's built-in update functionality. You can also delete Android Studio if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: android-studio/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Android Studio installed
@@ -243,7 +245,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Zed's built-in update functionality. You can also delete Zed if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: zed/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Zed installed
@@ -252,7 +254,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Obsidian's built-in update functionality. You can also delete Obsidian if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: obsidian/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Obsidian installed
@@ -261,7 +263,7 @@
   resolution: "Download the latest version from Self-service or check for updates using Google Drive's built-in update functionality. You can also delete Google Drive if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: google-drive/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Google Drive installed
@@ -270,21 +272,14 @@
   resolution: "Download the latest version from Self-service or check for updates using Cursor's built-in update functionality. You can also delete Cursor if you are no longer using it."
   type: patch
   fleet_maintained_app_slug: cursor/darwin
-  install_software: false
+  install_software: true
   patch_when_closed: true
   labels_include_any:
     - Macs with Cursor installed
-- name: Nudge up to date
-  description: The host may have an outdated version of Nudge, potentially risking security vulnerabilities or compatibility issues.
-  resolution: "Nudge is an app managed by IT and should be kept up to date automatically. If you are failing this policy, click Refetch. If you are still failing after Refetch completes, drop a note in #help-it."
-  type: patch
-  fleet_maintained_app_slug: nudge/darwin
-  install_software: true
-  labels_include_any:
-    - Macs with Nudge installed
 - name: Adobe Acrobat Reader up to date (macOS)
   description: This device may have an outdated version of Adobe Acrobat Reader, posing a critical security risk. Adobe Reader is a frequent target for exploits and must be kept up to date at all times.
-  resolution: "Adobe Acrobat Reader is managed by IT and should be updated automatically. If you are failing this policy, install the latest version from Self-service. If you are still failing after Refetch completes, drop a note in #help-it."
+  resolution: "No action needed from you. Adobe Acrobat Reader is managed by IT, and Fleet installs the latest version automatically when this policy fails. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
   critical: true
   type: patch
   fleet_maintained_app_slug: adobe-acrobat-reader/darwin
@@ -293,10 +288,47 @@
     - Macs with Adobe Acrobat Reader installed
 - name: Adobe Acrobat Pro up to date
   description: This device may have an outdated version of Adobe Acrobat Pro, posing a critical security risk. Adobe Acrobat is a frequent target for exploits and must be kept up to date at all times.
-  resolution: "Adobe Acrobat Pro is managed by IT and should be updated automatically. If you are failing this policy, install the latest version from Self-service. If you are still failing after Refetch completes, drop a note in #help-it."
+  resolution: "No action needed from you. Adobe Acrobat Pro is managed by IT, and Fleet installs the latest version automatically when this policy fails. If it keeps failing, IT reviews the install error in the host's activity."
+  hidden: true
   critical: true
   type: patch
   fleet_maintained_app_slug: adobe-acrobat-pro/darwin
   install_software: true
   labels_include_any:
     - Macs with Adobe Acrobat Pro installed
+- name: iMazing up to date
+  description: The host may have an outdated version of iMazing, potentially risking security vulnerabilities or compatibility issues.
+  resolution: "Download the latest version from Self-service or check for updates using iMazing's built-in update functionality. You can also delete iMazing if you are no longer using it."
+  type: patch
+  fleet_maintained_app_slug: imazing/darwin
+  install_software: true
+  patch_when_closed: true
+  labels_include_any:
+    - Macs with iMazing installed
+- name: iMazing Profile Editor up to date
+  description: The host may have an outdated version of iMazing Profile Editor, potentially risking security vulnerabilities or compatibility issues.
+  resolution: "Fleet installs the latest version of iMazing Profile Editor automatically the next time iMazing Profile Editor is closed. To update sooner, use iMazing Profile Editor's built-in update functionality. You can also delete iMazing Profile Editor if you are no longer using it."
+  type: patch
+  fleet_maintained_app_slug: imazing-profile-editor/darwin
+  install_software: true
+  patch_when_closed: true
+  labels_include_any:
+    - Macs with iMazing Profile Editor installed
+- name: Suspicious Package up to date
+  description: The host may have an outdated version of Suspicious Package, potentially risking security vulnerabilities or compatibility issues.
+  resolution: "Fleet installs the latest version of Suspicious Package automatically the next time Suspicious Package is closed. To update sooner, use Suspicious Package's built-in update functionality. You can also delete Suspicious Package if you are no longer using it."
+  type: patch
+  fleet_maintained_app_slug: suspicious-package/darwin
+  install_software: true
+  patch_when_closed: true
+  labels_include_any:
+    - Macs with Suspicious Package installed
+- name: Windows App up to date
+  description: The host may have an outdated version of Windows App, potentially risking security vulnerabilities or compatibility issues.
+  resolution: "Fleet installs the latest version of Windows App automatically the next time Windows App is closed. To update sooner, use Windows App's built-in update functionality. You can also delete Windows App if you are no longer using it."
+  type: patch
+  fleet_maintained_app_slug: windows-app/darwin
+  install_software: true
+  patch_when_closed: true
+  labels_include_any:
+    - Macs with Windows App installed

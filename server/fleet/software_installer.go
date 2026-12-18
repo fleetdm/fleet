@@ -54,8 +54,15 @@ type SoftwareInstallDetails struct {
 	// MaxRetries is the number of additional attempts allowed after the initial attempt (0 = no retries).
 	MaxRetries uint `json:"max_retries,omitempty"`
 
-	AppOpenQuery    string `json:"-" db:"app_open_query"`
-	PatchWhenClosed bool   `json:"-" db:"patch_when_closed"`
+	AppOpenQuery string `json:"-" db:"app_open_query"`
+	// OverridePreInstallQuery means the install needs to use AppOpenQuery as its pre-install condition.
+	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+
+	// VPPAppTeamID is set for a Microsoft Store install, whose scripts need SubstituteStoreVariables with AppStoreID
+	// and PackageFamilyName before delivery.
+	VPPAppTeamID      *uint  `json:"-" db:"vpp_app_team_id"`
+	AppStoreID        string `json:"-" db:"app_store_id"`
+	PackageFamilyName string `json:"-" db:"package_family_name"`
 }
 
 type SoftwareInstallerURL struct {
@@ -68,9 +75,12 @@ type SoftwareInstallerURL struct {
 // SoftwareInstaller represents a software installer package that can be used to install software on
 // hosts in Fleet.
 type SoftwareInstaller struct {
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Datastore methods call HydrateIDAlias after scan.
+	ID uint `json:"id" db:"-"`
 	// TeamID is the ID of the team. A value of nil means it is scoped to hosts that are assigned to
 	// no team.
-	TeamID *uint `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
 	// Name is the name of the software package.
@@ -117,7 +127,9 @@ type SoftwareInstaller struct {
 	// URL is the source URL for this installer (set when uploading via batch/gitops).
 	URL string `json:"url" db:"url"`
 	// FleetMaintainedAppID is the related Fleet-maintained app for this installer (if not nil).
-	FleetMaintainedAppID    *uint                    `json:"fleet_maintained_app_id" db:"fleet_maintained_app_id"`
+	FleetMaintainedAppID *uint `json:"fleet_maintained_app_id" db:"fleet_maintained_app_id"`
+	// FleetMaintainedAppSlug is the slug of the related Fleet-maintained app (if any).
+	FleetMaintainedAppSlug  string                   `json:"fleet_maintained_app_slug,omitempty" db:"fleet_maintained_app_slug"`
 	FleetMaintainedVersions []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
 	PinnedVersion           *string                  `json:"pinned_version,omitempty" db:"-"`
 	// AutomaticInstallPolicies is the list of policies that trigger automatic
@@ -158,13 +170,26 @@ type SoftwareInstaller struct {
 	UninstallScriptEdited bool `json:"-" db:"uninstall_script_edited"`
 }
 
+// HydrateIDAlias mirrors InstallerID into ID so JSON responses carry the new
+// `id` key. Datastore methods call this after scan.
+func (s *SoftwareInstaller) HydrateIDAlias() {
+	if s == nil {
+		return
+	}
+	s.ID = s.InstallerID
+}
+
 // SoftwarePackageResponse is the response type used when applying software by batch.
 type SoftwarePackageResponse struct {
 	// TeamID is the ID of the team.
 	// A value of nil means it is scoped to hosts that are assigned to "No team".
-	TeamID *uint `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
+	// PackageID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Hydrated by HydrateIDAlias; call it after scan or
+	// construction.
+	PackageID uint `json:"package_id" db:"-"`
 	// InstallerID is the row ID of the specific software_installers entry this
 	// response describes. Zero for in-house apps, which come from a different
 	// table. GitOps uses this to pin a policy to the exact package the YAML
@@ -189,6 +214,15 @@ type SoftwarePackageResponse struct {
 	LocalIconHash string `json:"-" db:"-"`
 	// LocalIconPath is the path to the icon specified in YAML
 	LocalIconPath string `json:"-" db:"-"`
+}
+
+// HydrateIDAlias mirrors InstallerID into PackageID so JSON responses carry the
+// new `package_id` key. Callers that build this struct invoke this.
+func (p *SoftwarePackageResponse) HydrateIDAlias() {
+	if p == nil {
+		return
+	}
+	p.PackageID = p.InstallerID
 }
 
 func (p SoftwarePackageResponse) GetTeamID() uint {
@@ -221,7 +255,7 @@ type SoftwareTitleIdentifier struct {
 type DeletedSoftwarePackage struct {
 	// TeamID is the ID of the team. A value of nil means it is scoped to
 	// hosts that are assigned to "No team".
-	TeamID *uint `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID uint `json:"title_id" db:"title_id"`
 	// DisplayName is the team's display-name override for the title when
@@ -265,7 +299,7 @@ type BatchSetSoftwareInstallersResult struct {
 type VPPAppResponse struct {
 	// TeamID is the ID of the team.
 	// A value of nil means it is scoped to hosts that are assigned to "No team".
-	TeamID *uint `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
 	// AppStoreID is the ADAM ID for this app (set when uploading via batch/gitops).
@@ -471,17 +505,39 @@ func (s SoftwareInstallerStatus) IsValid() bool {
 	}
 }
 
+// HostSoftwareTitleKey identifies one software title on one host.
+type HostSoftwareTitleKey struct {
+	HostID          uint
+	SoftwareTitleID uint
+}
+
+// What a host has installed for one software title. A title can have more than one row when several
+// copies are installed.
+type HostSoftwareTitleVersion struct {
+	HostID          uint   `db:"host_id"`
+	SoftwareTitleID uint   `db:"title_id"`
+	Version         string `db:"version"`
+}
+
 // HostLastInstallData contains data for the last installation of a package on a host.
 type HostLastInstallData struct {
 	// ExecutionID is the installation ID of the package on the host.
 	ExecutionID string `db:"execution_id"`
 	// Status is the status of the installation on the host.
 	Status *SoftwareInstallerStatus `db:"status"`
+	// ExecutionStatus is Status without the removed = 1 check, so the install has its result
+	// instead of nil. Software inventory, package replacement and installer deletion set
+	// removed = 1. Not set when listing many hosts at once.
+	ExecutionStatus *SoftwareInstallerStatus `db:"execution_status"`
+	// CreatedAt is when the install request was created. Not set when listing many hosts at once.
+	CreatedAt time.Time `db:"created_at"`
 	// UpdatedAt is when the install record was last updated. For a completed install
 	// this reflects when it reached its terminal status (e.g. installed), which is what
 	// requests the host refetch; it is used to throttle continuous policy automation
 	// re-installs (see continuousAutomationOnCooldown).
 	UpdatedAt time.Time `db:"updated_at"`
+	// OverridePreInstallQuery means the install runs the app open query as its pre-install condition
+	OverridePreInstallQuery bool `db:"override_pre_install_query"`
 }
 
 // HostSoftwareInstaller represents a software installer package that has been installed on a host.
@@ -492,10 +548,16 @@ type HostSoftwareInstallerResult struct {
 	InstallUUID string `json:"install_uuid" db:"execution_id"`
 	// SoftwareTitle is the title of the software.
 	SoftwareTitle string `json:"software_title" db:"software_title"`
+	// SoftwareDisplayName is the fleet-scoped "Software name" override for the title, when set.
+	SoftwareDisplayName *string `json:"software_display_name,omitempty" db:"software_display_name"`
 	// SoftwareTitleID is the unique numerical ID of the software title assigned by the datastore.
 	SoftwareTitleID *uint `json:"software_title_id" db:"software_title_id"`
 	// SoftwareInstallerID is the unique numerical ID of the software installer assigned by the datastore.
 	SoftwareInstallerID *uint `json:"-" db:"software_installer_id"`
+	// InstallerGlobalOrTeamID is the fleet the installer belongs to, 0 for no fleet, or nil if the installer was deleted.
+	InstallerGlobalOrTeamID *uint `json:"-" db:"installer_global_or_team_id"`
+	// HostTeamID is the host's fleet when the result was read, or nil for no fleet or a deleted host.
+	HostTeamID *uint `json:"-" db:"host_team_id"`
 	// SoftwarePackage is the name of the software installer package.
 	SoftwarePackage string `json:"software_package" db:"software_package"`
 	// HashSHA256 is the SHA256 hash of the software installer package. It is
@@ -539,11 +601,26 @@ type HostSoftwareInstallerResult struct {
 	// PatchWhenClosed is set from the triggering policy; it distinguishes an empty pre-install result
 	// caused by the app being open from an ordinary pre-install-query failure.
 	PatchWhenClosed bool `json:"-" db:"patch_when_closed"`
+	// NotifyBeforePatching is set from the triggering policy and, like PatchWhenClosed, marks an
+	// empty pre-install result as the app being open rather than a query failure.
+	NotifyBeforePatching bool `json:"-" db:"notify_before_patching"`
+	// PatchDeadline is read live from the triggering policy. A deadline skip schedules the notification for the next deadline.
+	PatchDeadline bool `json:"-" db:"patch_deadline"`
+	// OverridePreInstallQuery means this install needs to use the app open query as its pre-install condition.
+	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+	// VPPAppTeamID is the Microsoft Store app version (vpp_apps_teams row) for a Microsoft Store install, else nil.
+	VPPAppTeamID *uint `json:"-" db:"vpp_app_team_id"`
+	// AppStoreID is the Microsoft Store ID of a Microsoft Store install, or nil when not one or the version was deleted.
+	AppStoreID *string `json:"-" db:"app_store_id"`
+	// VersionName is the Microsoft Store app version's name, or nil when not one or the version was deleted.
+	VersionName *string `json:"-" db:"version_name"`
 }
 
 const (
 	SoftwareInstallerQueryFailCopy          = "Query didn't return result or failed\nInstall stopped"
 	SoftwareInstallerAppOpenCopy            = "The app was open\nInstall stopped"
+	SoftwareInstallerAppOpenNotifyCopy      = "The app was open\nInstall stopped\nFleet notifies the end user 1 hour before the patch is forced."
+	SoftwareInstallerAppOpenDeadlineCopy    = "The app was open\nInstall stopped\nFleet notifies the end user 1 hour before the patch deadline."
 	SoftwareInstallerQuerySuccessCopy       = "Query returned result\nProceeding to install..."
 	SoftwareInstallerScriptsDisabledCopy    = "Installing software...\nError: Scripts are disabled for this host. To run scripts, deploy the fleetd agent with --enable-scripts."
 	SoftwareInstallerInstallFailCopy        = "Installing software...\nFailed\n%s"
@@ -568,11 +645,16 @@ func (h *HostSoftwareInstallerResult) EnhanceOutputDetails() {
 
 	if h.PreInstallQueryOutput != nil {
 		if *h.PreInstallQueryOutput == "" {
-			// For patch-when-closed, an empty result means the app was open, not a query failure.
-			if h.PatchWhenClosed {
-				*h.PreInstallQueryOutput = SoftwareInstallerAppOpenCopy
-			} else {
+			// An empty result means the app was open only if this attempt ran the app open query.
+			switch {
+			case !h.OverridePreInstallQuery:
 				*h.PreInstallQueryOutput = SoftwareInstallerQueryFailCopy
+			case h.PatchDeadline:
+				*h.PreInstallQueryOutput = SoftwareInstallerAppOpenDeadlineCopy
+			case h.NotifyBeforePatching:
+				*h.PreInstallQueryOutput = SoftwareInstallerAppOpenNotifyCopy
+			default:
+				*h.PreInstallQueryOutput = SoftwareInstallerAppOpenCopy
 			}
 			return
 		}
@@ -620,7 +702,7 @@ func (h *HostSoftwareInstallerResult) EnhanceOutputDetails() {
 }
 
 type HostSoftwareInstallerResultAuthz struct {
-	HostTeamID *uint `json:"host_team_id" renameto:"host_fleet_id"`
+	HostTeamID *uint `json:"host_fleet_id"`
 }
 
 // AuthzType implements authz.AuthzTyper.
@@ -645,6 +727,7 @@ type UploadSoftwareInstallerPayload struct {
 	PreInstallQuery      string
 	PostInstallScript    string
 	InstallerFile        *TempFileReader // TODO: maybe pull this out of the payload and only pass it to methods that need it (e.g., won't be needed when storing metadata in the database)
+	StagedUploadID       string          // when set, InstallerFile is read from this staged upload
 	StorageID            string
 	Filename             string
 	Title                string
@@ -689,11 +772,8 @@ type UploadSoftwareInstallerPayload struct {
 	// automatically created when a software installer is added to Fleet. This field should be set
 	// after software installer creation if AutomaticInstall is true.
 	AddedAutomaticInstallPolicy *Policy
-	// AlwaysDownload disables conditional HTTP downloads using ETag. When false
-	// (the default), the download request includes If-None-Match with the stored ETag.
-	AlwaysDownload bool
 	// HTTPETag stores the ETag from the last download response, used for
-	// conditional GET requests when AlwaysDownload is false.
+	// conditional GET requests when always_download is false.
 	HTTPETag   *string
 	PatchQuery string
 	// Configuration is the in-house app's managed app configuration as raw XML bytes (iOS / iPadOS only).
@@ -710,6 +790,12 @@ func (p *UploadSoftwareInstallerPayload) FMADisplayName() string {
 		return p.FMAName
 	}
 	return p.Title
+}
+
+// FromMaintainedApp reports whether the payload was built from a Fleet-maintained app. An app added with
+// edited scripts has no FleetMaintainedAppID, but keeps its catalog name.
+func (p *UploadSoftwareInstallerPayload) FromMaintainedApp() bool {
+	return p.FleetMaintainedAppID != nil || p.FMAName != ""
 }
 
 // SoftwareInstallerLookupRow projects the columns needed to resolve an
@@ -730,26 +816,6 @@ func (p UploadSoftwareInstallerPayload) UniqueIdentifier() string {
 	return p.Title
 }
 
-// GetBundleIdentifierForDB returns a pointer to the bundle identifier if it's
-// non-empty (after trimming whitespace), or nil otherwise. This is used when
-// inserting into the database where NULL is preferred over empty string.
-func (p UploadSoftwareInstallerPayload) GetBundleIdentifierForDB() *string {
-	if strings.TrimSpace(p.BundleIdentifier) != "" {
-		return &p.BundleIdentifier
-	}
-	return nil
-}
-
-// GetUpgradeCodeForDB returns a pointer to the upgrade code if the source is
-// "programs", or nil otherwise. This is used when inserting into the database
-// where NULL is preferred for non-Windows installers.
-func (p UploadSoftwareInstallerPayload) GetUpgradeCodeForDB() *string {
-	if p.Source != "programs" {
-		return nil
-	}
-	return &p.UpgradeCode
-}
-
 type ExistingSoftwareInstaller struct {
 	InstallerID            uint    `db:"installer_id"`
 	TeamID                 *uint   `db:"team_id"`
@@ -761,6 +827,7 @@ type ExistingSoftwareInstaller struct {
 	BundleIdentifier       *string `db:"bundle_identifier"`
 	Title                  string  `db:"title"`
 	PackageIDList          string  `db:"package_ids"`
+	UpgradeCode            string  `db:"upgrade_code"`
 	PackageIDs             []string
 	StorageID              string  `db:"storage_id"`
 	HTTPETag               *string `db:"http_etag"`
@@ -772,10 +839,14 @@ type UpdateSoftwareInstallerPayload struct {
 	TitleID     uint
 	TeamID      *uint
 	InstallerID uint
+	// InstallerIDInPath marks InstallerID as named by the per-item URL, so 0 is an id rather than "no selection".
+	InstallerIDInPath bool
 	// used for authorization and persisted as author
 	UserID uint
 	// optional; used for pulling metadata + persisting new installer package to file system
 	InstallerFile *TempFileReader
+	// when set, InstallerFile is read from this staged upload
+	StagedUploadID string
 	// update the installer with these fields (*not* PATCH semantics at that point; while the
 	// associated endpoint is a PATCH, the entire row will be updated to these values, including
 	// blanks, so make sure they're set from either user input or the existing installer row
@@ -808,6 +879,12 @@ type UpdateSoftwareInstallerPayload struct {
 	Patch *bool
 	// PatchWhenClosed skips the install while the app is open. FMA-only.
 	PatchWhenClosed *bool
+	// NotifyBeforePatching skips the install while the app is open and notifies the end user an
+	// hour before the patch is forced. FMA-only.
+	NotifyBeforePatching *bool
+	// PatchDeadline skips the install while the app is open and notifies the end user an hour
+	// before the fleet's next patch deadline. FMA-only.
+	PatchDeadline *bool
 	// InstallScriptEdited and UninstallScriptEdited are the values to persist, not a
 	// request of whether to change them.
 	InstallScriptEdited   bool
@@ -819,7 +896,8 @@ func (u *UpdateSoftwareInstallerPayload) IsNoopPayload(existing *SoftwareTitle) 
 		u.InstallScript == nil && u.PostInstallScript == nil && u.UninstallScript == nil &&
 		u.LabelsIncludeAny == nil && u.LabelsExcludeAny == nil && u.LabelsIncludeAll == nil &&
 		u.DisplayName == nil && u.CategoryIDs == nil && u.Configuration == nil &&
-		u.PinnedVersion == nil && u.Patch == nil && u.PatchWhenClosed == nil
+		u.PinnedVersion == nil && u.Patch == nil && u.PatchWhenClosed == nil &&
+		u.NotifyBeforePatching == nil && u.PatchDeadline == nil
 }
 
 // DownloadSoftwareInstallerPayload is the payload for downloading a software installer.
@@ -867,7 +945,7 @@ func SoftwareInstallerPlatformFromExtension(ext string) (string, error) {
 		return "windows", nil
 	case "pkg":
 		return "darwin", nil
-	case "ipa": // TODO(JVE): what about iPads? Can we get the platforms from the Info.plist file?
+	case "ipa": // the default; the archive's Info.plist decides between iOS and tvOS
 		return "ios", nil
 	default:
 		return "", fmt.Errorf("unsupported file type: %s", ext)
@@ -892,17 +970,21 @@ func CanonicalPlatform(p string) string {
 	return p
 }
 
-// AllowedSetupExperiencePlatformsForExtension returns the canonical platform
-// names that may appear in a package's setup_experience_platform field. Both
-// the native platform and any supported non-native targets are allowed —
-// listing the native platform is the declarative equivalent of
-// setup_experience: true.
-func AllowedSetupExperiencePlatformsForExtension(ext string) []string {
+// AllowedSetupExperiencePlatforms returns the canonical platform names that
+// may appear in a package's setup_experience_platform field. Both the native
+// platform and any supported non-native targets are allowed — listing the
+// native platform is the declarative equivalent of setup_experience: true.
+// installerPlatform only matters for an .ipa, which is an iOS and iPadOS app
+// or a tvOS app.
+func AllowedSetupExperiencePlatforms(ext, installerPlatform string) []string {
 	ext = strings.TrimPrefix(strings.ToLower(ext), ".")
 	switch ext {
 	case "sh", "py":
 		return []string{"darwin", "linux"}
 	case "ipa":
+		if installerPlatform == string(TVOSPlatform) {
+			return []string{"tvos"}
+		}
 		return []string{"ios", "ipados"}
 	default:
 		return nil
@@ -928,9 +1010,14 @@ type HostSoftwareWithInstaller struct {
 	DisplayName       string                          `json:"display_name" db:"display_name"`
 	// UpgradeCode is a GUID representing a related set of Windows software products. See https://learn.microsoft.com/en-us/windows/win32/msi/upgradecode
 	UpgradeCode *string `json:"upgrade_code,omitempty" db:"upgrade_code"`
+	// AITool is true when any software row of this title is flagged as an AI tool. It's a Premium
+	// field: the service clears it on Free so it's omitted from responses.
+	AITool *bool `json:"ai_tool,omitempty" db:"-"`
 
-	// SoftwarePackage provides software installer package information, it is
+	// Package provides software installer package information, it is
 	// only present if a software installer is available for the software title.
+	Package *SoftwarePackageOrApp `json:"package"`
+	// SoftwarePackage is kept for backwards compatibility and is set to the same value as Package.
 	SoftwarePackage *SoftwarePackageOrApp `json:"software_package"`
 
 	// AppStoreApp provides VPP app information, it is only present if a VPP app
@@ -938,7 +1025,7 @@ type HostSoftwareWithInstaller struct {
 	AppStoreApp *SoftwarePackageOrApp `json:"app_store_app"`
 
 	// SoftwareAutoUpdateConfig carries VPP auto-update fields (enabled + window).
-	// Populated post-pagination from software_update_schedules keyed on the host's
+	// Populated post-pagination from vpp_apps_teams keyed on the host's
 	// team + title ID. Nil for hosts with no team (matches list-titles semantics).
 	SoftwareAutoUpdateConfig
 }
@@ -973,14 +1060,19 @@ type AutomaticInstallPolicy struct {
 	// InstallerID is nil for VPP-app-backed policies (they carry
 	// vpp_apps_teams_id instead). For custom-package-backed policies it
 	// points at the specific package the policy triggers install on.
-	InstallerID *uint  `json:"-" db:"software_installer_id"`
-	Type        string `json:"type" db:"type"`
+	InstallerID    *uint  `json:"-" db:"software_installer_id"`
+	VPPAppsTeamsID *uint  `json:"-" db:"vpp_apps_teams_id"`
+	Type           string `json:"type" db:"type"`
 }
 
 type PatchPolicyData struct {
 	ID                           uint   `json:"id" db:"id"`
 	Name                         string `json:"name" db:"name"`
+	SoftwareInstallerID          *uint  `json:"-" db:"software_installer_id"`
 	PatchWhenClosed              bool   `json:"patch_when_closed" db:"patch_when_closed"`
+	NotifyBeforePatching         bool   `json:"notify_before_patching" db:"notify_before_patching"`
+	PatchDeadline                bool   `json:"patch_deadline" db:"patch_deadline"`
+	ForcePatch                   bool   `json:"force_patch" db:"-"`
 	ContinuousAutomationsEnabled bool   `json:"continuous_automations_enabled" db:"continuous_automations_enabled"`
 }
 
@@ -989,6 +1081,10 @@ type PatchPolicyData struct {
 type SoftwarePackageOrApp struct {
 	// AppStoreID is only present for VPP apps.
 	AppStoreID string `json:"app_store_id,omitempty"`
+	// VersionID is only present for VPP apps.
+	VersionID uint `json:"version_id,omitempty"`
+	// VersionName is only present for VPP apps with more than one version.
+	VersionName string `json:"version_name,omitempty"`
 	// Name is only present for software installer packages.
 	Name string `json:"name,omitempty"`
 	// AutomaticInstallPolicies is present for Fleet maintained apps and custom packages
@@ -1017,8 +1113,12 @@ type SoftwarePackageOrApp struct {
 // SoftwarePackageListItem is the trimmed list-response package shape; it omits the
 // host-only last_install/last_uninstall fields that SoftwarePackageOrApp carries.
 type SoftwarePackageListItem struct {
-	// InstallerID is the per-package id used to pin a policy to a specific package.
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. No HydrateIDAlias method; callers construct this
+	// struct inline and set ID alongside InstallerID.
+	ID                       uint                     `json:"id"`
 	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
 	Name                     string                   `json:"name"`
 	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
 	Version                  string                   `json:"version"`
@@ -1026,25 +1126,9 @@ type SoftwarePackageListItem struct {
 	SelfService              *bool                    `json:"self_service,omitempty"`
 	PackageURL               *string                  `json:"package_url"`
 	UploadedAt               time.Time                `json:"uploaded_at"`
-}
-
-func (s *SoftwarePackageOrApp) GetPlatform() string {
-	return s.Platform
-}
-
-func (s *SoftwarePackageOrApp) GetAppStoreID() string {
-	return s.AppStoreID
-}
-
-// Returns unique name by Platform + AppStoreID/Name
-func (s *SoftwarePackageOrApp) FullyQualifiedName() string {
-	if s.AppStoreID != "" {
-		return fmt.Sprintf(`%s_%s`, s.AppStoreID, s.Platform)
-	}
-	if s.Name != "" {
-		return fmt.Sprintf(`%s_%s`, s.Name, s.Platform)
-	}
-	return ""
+	FleetMaintainedAppID     *uint                    `json:"fleet_maintained_app_id"`
+	FleetMaintainedVersions  []FleetMaintainedVersion `json:"fleet_maintained_versions,omitempty"`
+	InstallDuringSetup       *bool                    `json:"install_during_setup,omitempty"`
 }
 
 type SoftwarePackageSpec struct {
@@ -1103,12 +1187,6 @@ func (spec SoftwarePackageSpec) ResolveSoftwarePackagePaths(baseDir string) Soft
 	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
 
 	return spec
-}
-
-func (spec SoftwarePackageSpec) IncludesFieldsDisallowedInPackageFile() bool {
-	return len(spec.LabelsExcludeAny) > 0 || len(spec.LabelsIncludeAny) > 0 || len(spec.LabelsIncludeAll) > 0 ||
-		len(spec.Categories.Value) > 0 || spec.SelfService || spec.InstallDuringSetup.Valid ||
-		spec.SetupExperiencePlatform.Set
 }
 
 func resolveApplyRelativePath(baseDir string, path string) string {
@@ -1202,6 +1280,7 @@ type HostSoftwareInstalledVersion struct {
 	SoftwareTitleID  uint       `json:"-" db:"software_title_id"`
 	Source           string     `json:"-" db:"source"`
 	Version          string     `json:"version" db:"version"`
+	Release          string     `json:"release,omitempty" db:"release"`
 	BundleIdentifier string     `json:"bundle_identifier,omitempty" db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
 
@@ -1288,7 +1367,7 @@ func (h *HostSoftwareInstallResultPayload) Status() SoftwareInstallerStatus {
 // SoftwareInstallerTokenMetadata is the metadata stored in Redis for a software installer token.
 type SoftwareInstallerTokenMetadata struct {
 	TitleID uint `json:"title_id"`
-	TeamID  uint `json:"team_id" renameto:"fleet_id"`
+	TeamID  uint `json:"fleet_id"`
 	// InstallerID pins the token to a specific package on a multi-package
 	// title. Zero means "fall back to the first-added package" so single-package
 	// titles and pre-multi-package callers keep working.
@@ -1434,19 +1513,27 @@ type HostSoftwareInstallOptions struct {
 	// MaxSoftwareInstallAttempts total). Set by host details, self-service,
 	// and setup experience install paths.
 	WithRetries bool
+	// OverridePreInstallQuery makes the install use the app open query as its pre-install condition.
+	OverridePreInstallQuery bool
 	// DeferActivation enqueues the upcoming activity without activating it;
 	// the activity stays invisible to the host until the fleet-initiated
 	// release cron activates it within the configured per-minute budget. Set
 	// by policy-automation paths when activity.fleet_initiated_release_per_minute > 0.
 	DeferActivation bool
+	// VPPAppTeamID is the vpp_apps_teams row an App Store app install is for.
+	VPPAppTeamID uint
+	// VPPTokenID is the VPP token an App Store app install uses.
+	VPPTokenID uint
+	// ForConfigurationResend means the install request re-sends an iOS/iPadOS App Store app configuration, which means it was Fleet-initiated.
+	ForConfigurationResend bool
 }
 
 // IsFleetInitiated returns true if the software install is initiated by Fleet.
-// Software installs initiated via a policy, scheduled updates or setup
-// experience are fleet-initiated (and we also make sure SelfService is false,
-// as this case is always user-initiated).
+// Software installs initiated via a policy, scheduled updates, configuration
+// re-sends or setup experience are fleet-initiated (and we also make sure
+// SelfService is false, as this case is always user-initiated).
 func (o HostSoftwareInstallOptions) IsFleetInitiated() bool {
-	return !o.SelfService && (o.PolicyID != nil || o.ForScheduledUpdates || o.ForSetupExperience)
+	return !o.SelfService && (o.PolicyID != nil || o.ForScheduledUpdates || o.ForConfigurationResend || o.ForSetupExperience)
 }
 
 // Priority returns the upcoming activities queue priority to use for this
@@ -1503,10 +1590,9 @@ func BatchSoftwareInstallerRetryInterval() time.Duration {
 	return defaultInterval
 }
 
-// SoftwareInstallAttemptCounter counts failed software install attempts per host and
-// installer.
+// SoftwareInstallAttemptCounter counts software install attempts per host and installer.
 type SoftwareInstallAttemptCounter interface {
-	// RecordAttempt counts one failed attempt and returns the running count. It sets
+	// RecordAttempt counts one attempt and returns the running count. It sets
 	// the key to expire after expireIn, so the count clears when the key expires.
 	RecordAttempt(ctx context.Context, hostID uint, softwareInstallerID uint, expireIn time.Duration) (int, error)
 	// CountAttempts returns the current count without recording anything, and 0 when

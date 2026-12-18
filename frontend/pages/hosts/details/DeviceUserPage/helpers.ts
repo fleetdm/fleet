@@ -1,7 +1,8 @@
 import { AxiosError } from "axios";
 
 import { getErrorReason } from "interfaces/errors";
-import { ISetupStep } from "interfaces/setup";
+import { IHostIssues } from "interfaces/host";
+import { IDeviceSetupStatus, ISetupStep } from "interfaces/setup";
 import { SCRIPT_PACKAGE_SOURCES } from "interfaces/software";
 
 const DEFAULT_ERROR_MESSAGE = "refetch error.";
@@ -21,6 +22,15 @@ export const hasRemainingSetupSteps = (
 
   return statuses.some((s) => ["pending", "running"].includes(s.status));
 };
+
+// On the Windows sign-in screen, keep checking until zero-touch setup ends,
+// since it can fail with no failed step.
+export const shouldPollSetupStatus = (
+  status: IDeviceSetupStatus | undefined,
+  onSignInScreen: boolean
+) =>
+  hasRemainingSetupSteps(status?.steps) ||
+  (onSignInScreen && status?.zeroTouchStatus === "setting_up");
 
 export const getFailedSoftwareInstall = (
   statuses: ISetupStep[] | null | undefined
@@ -139,3 +149,23 @@ export const clearDeviceSSOAttempt = (deviceAuthToken: string): boolean => {
 export const isMismatchedSSOUserError = (error: AxiosError | null): boolean =>
   error?.status === 400 &&
   getErrorReason(error) === "mismatched SSO user for this device";
+
+/** End users never see hidden policies, so their issue counts exclude hidden failures */
+export const toEndUserIssues = (issues: IHostIssues): IHostIssues => {
+  if (issues.failing_unhidden_policies_count === undefined) {
+    return issues;
+  }
+  const hiddenFailing =
+    issues.failing_policies_count - issues.failing_unhidden_policies_count;
+  return {
+    ...issues,
+    failing_policies_count: issues.failing_unhidden_policies_count,
+    total_issues_count: issues.total_issues_count - hiddenFailing,
+  };
+};
+
+/** Replaces the page in history so Back doesn't land on a page that would
+ * leave again. A wrapper because jsdom can't stub `window.location`. */
+export const replaceLocation = (url: string) => {
+  window.location.replace(url);
+};

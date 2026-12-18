@@ -30,10 +30,12 @@ func TestUsers(t *testing.T) {
 		{"Delete", testUsersDelete},
 		{"Save", testUsersSave},
 		{"Has", testUsersHas},
+		{"NewInitialUser", testUsersNewInitialUser},
 		{"List", testUsersList},
 		{"Teams", testUsersTeams},
 		{"CreateWithTeams", testUsersCreateWithTeams},
 		{"SaveMany", testUsersSaveMany},
+		{"SetAdminForcedPasswordReset", testUsersSetAdminForcedPasswordReset},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -264,6 +266,33 @@ func testUserGlobalRole(t *testing.T, ds fleet.Datastore, users []*fleet.User) {
 	assert.Equal(t, "Cannot specify both global and fleet-scoped roles", ferr.Message)
 }
 
+func testUsersNewInitialUser(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	first, err := ds.NewInitialUser(ctx, &fleet.User{
+		Name:       "first",
+		Password:   []byte("p4ssw0rd.123"),
+		Email:      "first@example.com",
+		GlobalRole: new(fleet.RoleAdmin),
+	})
+	require.NoError(t, err)
+	require.NotZero(t, first.ID)
+
+	_, err = ds.NewInitialUser(ctx, &fleet.User{
+		Name:       "second",
+		Password:   []byte("p4ssw0rd.123"),
+		Email:      "second@example.com",
+		GlobalRole: new(fleet.RoleAdmin),
+	})
+	var existsErr *existsError
+	require.ErrorAs(t, err, &existsErr)
+
+	users, err := ds.ListUsers(ctx, fleet.UserListOptions{})
+	require.NoError(t, err)
+	require.Len(t, users, 1)
+	assert.Equal(t, first.ID, users[0].ID)
+}
+
 func testUsersHas(t *testing.T, ds *Datastore) {
 	has, err := ds.HasUsers(context.Background())
 	require.Nil(t, err)
@@ -465,4 +494,30 @@ func testUsersSaveMany(t *testing.T, ds *Datastore) {
 	gotU3, err := ds.UserByID(context.Background(), u3.ID)
 	require.NoError(t, err)
 	assert.True(t, strings.HasSuffix(gotU3.Email, "fleet.com"))
+}
+
+func testUsersSetAdminForcedPasswordReset(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	endpoints := []fleet.APIEndpointRef{{Method: "GET", Path: "/api/v1/fleet/version"}}
+	user, err := ds.NewUser(ctx, &fleet.User{
+		Name:         "api-only",
+		Email:        "api-only@example.com",
+		Password:     []byte("foobar"),
+		GlobalRole:   new(fleet.RoleObserver),
+		APIOnly:      true,
+		APIEndpoints: endpoints,
+	})
+	require.NoError(t, err)
+
+	for _, required := range []bool{true, true, false} {
+		require.NoError(t, ds.SetUserAdminForcedPasswordReset(ctx, user.ID, required))
+		got, err := ds.UserByID(ctx, user.ID)
+		require.NoError(t, err)
+		assert.Equal(t, required, got.AdminForcedPasswordReset)
+		assert.Equal(t, fleet.RoleObserver, *got.GlobalRole)
+		assert.Equal(t, endpoints, got.APIEndpoints)
+	}
+
+	err = ds.SetUserAdminForcedPasswordReset(ctx, user.ID+1000, true)
+	require.True(t, fleet.IsNotFound(err), err)
 }

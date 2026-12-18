@@ -5,7 +5,7 @@ Log destinations can be used in Fleet to log:
 - Fleet [audit logs](https://fleetdm.com/docs/using-fleet/audit-logs)
 - Status logs from [osquery](https://osquery.readthedocs.io/en/stable/deployment/logging/#status-logs)
 
-By default, logs are stored in the local filesystem on each host.
+By default, logs are stored in the local filesystem on the Fleet server.
 
 To configure an external log destination, you must set the correct logging configuration options in Fleet. Currently, only self-hosted users can modify this configuration. If you're a managed-cloud customer, please reach out to Fleet about modifying the configuration.
 
@@ -42,6 +42,8 @@ Logs are sent directly to [Splunk](https://www.splunk.com/) via the [HTTP Event 
 - Flag namespace: [splunk](https://fleetdm.com/docs/deploying/configuration#splunk)
 
 Events are batched up to 1MB before sending. Events over 1MB are dropped, with a notification sent to the Fleet server logs. Fleet retries on transient errors (HTTP 503) with exponential backoff.
+
+Fleet doesn't check the connection to Splunk when it starts. If the HEC URL or token is wrong, Fleet still starts, and the errors appear in the Fleet server logs each time Fleet tries to send logs to Splunk.
 
 To use this destination, enable HEC on your Splunk instance and create an HEC token. Then configure Fleet with the HEC URL and token:
 
@@ -118,9 +120,9 @@ documentation](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limit
 When Fleet encounters logs that are too big for Lambda, notifications will be
 output in the Fleet logs and those logs _will not_ be sent to Lambda.
 
-Lambda is executed once per log line. As a result, queries with `differential` result logging might result in a higher number of Lambda invocations.
+Lambda is executed once per log line. As a result, reports with `differential` result logging might result in a higher number of Lambda invocations.
 
-> Queries are assigned `differential` result logging by default in Fleet. `differential` logs have two format options, single (event) and batched. [Check out the osquery documentation](https://osquery.readthedocs.io/en/stable/deployment/logging/#differential-logs) for more information on `differential` logs.
+> Reports use `snapshot` logging by default. Reports set to `differential` logging have two format options, single (event) and batched. [Check out the osquery documentation](https://osquery.readthedocs.io/en/stable/deployment/logging/#differential-logs) for more information on `differential` logs.
 
 Keep this in mind when using Lambda, as you're charged based on the number of requests for your functions and the duration, the time it takes for your code to execute. 
 

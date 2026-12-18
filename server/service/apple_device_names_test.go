@@ -14,16 +14,16 @@ import (
 func TestResolveHostNameIDPVars(t *testing.T) {
 	ds := new(mock.Store)
 	var scimCalls int
-	ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
 		scimCalls++
-		return &fleet.ScimUser{
+		return &fleet.HostScimUser{
 			ID:         1,
 			UserName:   "jdoe@corp.com",
 			GivenName:  new("Jane"),
 			FamilyName: new("Doe"),
 			Department: new("Eng"),
-			Groups:     []fleet.ScimUserGroup{{DisplayName: "Admins"}, {DisplayName: "Eng"}},
-		}, nil
+			ExternalID: new("ext-1"),
+			Groups:     []fleet.ScimUserGroup{{DisplayName: "Admins"}, {DisplayName: "Eng"}}}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(_ context.Context, _ uint) ([]*fleet.HostDeviceMapping, error) {
 		return nil, nil
@@ -35,11 +35,11 @@ func TestResolveHostNameIDPVars(t *testing.T) {
 		// longer _USERNAME_LOCAL_PART sibling, to exercise the longest-first
 		// substitution order.
 		name, detail, err := resolveHostNameIDPVars(t.Context(), ds,
-			"u=$FLEET_VAR_HOST_END_USER_IDP_USERNAME;lp=${FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART};d=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT;g=$FLEET_VAR_HOST_END_USER_IDP_GROUPS",
+			"u=$FLEET_VAR_HOST_END_USER_IDP_USERNAME;lp=${FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART};d=$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT;g=$FLEET_VAR_HOST_END_USER_IDP_GROUPS;x=$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID",
 			42)
 		require.NoError(t, err)
 		require.Empty(t, detail)
-		require.Equal(t, "u=jdoe@corp.com;lp=jdoe;d=Eng;g=Admins,Eng", name)
+		require.Equal(t, "u=jdoe@corp.com;lp=jdoe;d=Eng;g=Admins,Eng;x=ext-1", name)
 		require.Equal(t, 1, scimCalls, "end users must be fetched once regardless of the number of IdP variables")
 	})
 
@@ -54,18 +54,33 @@ func TestResolveHostNameIDPVars(t *testing.T) {
 	})
 
 	t.Run("missing IdP field fails with the profile-style detail", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
-			return &fleet.ScimUser{ID: 1, UserName: "jdoe@corp.com"}, nil // no department
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
+			// no department and no external id
+			return &fleet.HostScimUser{ID: 1, UserName: "jdoe@corp.com"}, nil
 		}
 		name, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT", 42)
 		require.NoError(t, err)
 		require.Empty(t, name)
 		require.Contains(t, detail, "no IdP department for this host")
+
+		name, detail, err = resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID", 42)
+		require.NoError(t, err)
+		require.Empty(t, name)
+		require.Contains(t, detail, "no IdP external ID for this host")
 	})
 
 	t.Run("no IdP user fails with the username detail", func(t *testing.T) {
-		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.ScimUser, error) {
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
 			return nil, nil // no SCIM user mapped
+		}
+		_, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_USERNAME", 42)
+		require.NoError(t, err)
+		require.Contains(t, detail, "no IdP username for this host")
+	})
+
+	t.Run("device-reported IdP user fails with the username detail", func(t *testing.T) {
+		ds.ScimUserByHostIDFunc = func(_ context.Context, _ uint) (*fleet.HostScimUser, error) {
+			return &fleet.HostScimUser{ID: 1, UserName: "jdoe@corp.com", DeviceReportedHostLink: true}, nil
 		}
 		_, detail, err := resolveHostNameIDPVars(t.Context(), ds, "$FLEET_VAR_HOST_END_USER_IDP_USERNAME", 42)
 		require.NoError(t, err)
@@ -124,7 +139,7 @@ func TestReconcileHostDeviceNamesExpandsCustomHostVitals(t *testing.T) {
 	t.Run("host's value is substituted and a matching name verifies without a command", func(t *testing.T) {
 		ds.ListHostsPendingDeviceNameCommandFunc = func(_ context.Context, _ int) ([]fleet.HostDeviceNamePending, error) {
 			return []fleet.HostDeviceNamePending{
-				{HostID: 2, HostUUID: "host-2", HardwareSerial: "SERIAL2", Platform: "darwin", ComputerName: "WS-engineering"},
+				{HostID: 2, HostUUID: "host-2", HardwareSerial: "SERIAL2", Platform: "darwin", ComputerName: "WS-engineering", NameReportedSinceEnrollment: true},
 			}, nil
 		}
 		ds.ExpandCustomHostVitalsFunc = func(_ context.Context, hostID uint, document string) (string, error) {

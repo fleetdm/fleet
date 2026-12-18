@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,10 +53,10 @@ const (
 	// hosts are queued for a refetch this often (see fleet.RefetchIOSHostInterval).
 	MobileRefetchInterval = time.Hour
 
-	// MobileCronTickPeriod is the apple_mdm_iphone_ipad_refetcher cron tick.
-	// A refetch queued at t may not be dispatched until the next tick, so the
-	// online window must cover a full tick of dispatch latency on top of the
-	// refetch interval.
+	// MobileCronTickPeriod is the dispatch latency budget for the
+	// apple_mdm_iphone_ipad_refetcher cron. The cron ticks every minute but
+	// sends a bounded batch per tick, so a due host may wait several ticks;
+	// the online window must cover that on top of the refetch interval.
 	MobileCronTickPeriod = 10 * time.Minute
 
 	// MobileOnlineWindow bounds the MDM activity signal for mobile hosts to
@@ -134,12 +135,13 @@ func IsPlaceholderHardwareSerial(serial string) bool {
 type MDMEnrollStatus string
 
 const (
-	MDMEnrollStatusManual     = MDMEnrollStatus("manual")
-	MDMEnrollStatusAutomatic  = MDMEnrollStatus("automatic")
-	MDMEnrollStatusPending    = MDMEnrollStatus("pending")
-	MDMEnrollStatusUnenrolled = MDMEnrollStatus("unenrolled")
-	MDMEnrollStatusEnrolled   = MDMEnrollStatus("enrolled") // combination of "manual", "automatic" and "personal"
-	MDMEnrollStatusPersonal   = MDMEnrollStatus("personal")
+	MDMEnrollStatusManual         = MDMEnrollStatus("manual")
+	MDMEnrollStatusAutomatic      = MDMEnrollStatus("automatic")
+	MDMEnrollStatusPending        = MDMEnrollStatus("pending")
+	MDMEnrollStatusUnenrolled     = MDMEnrollStatus("unenrolled")
+	MDMEnrollStatusEnrolled       = MDMEnrollStatus("enrolled") // combination of "manual", "automatic", "personal" and "manual-personal"
+	MDMEnrollStatusPersonal       = MDMEnrollStatus("personal")
+	MDMEnrollStatusManualPersonal = MDMEnrollStatus("manual-personal")
 )
 
 // OSSettingsStatus defines the possible statuses of the host's OS settings, which is derived from the
@@ -218,10 +220,6 @@ type HostListOptions struct {
 	PolicyIDFilter       *uint
 	PolicyResponseFilter *bool
 
-	// Deprecated: SoftwareIDFilter is deprecated as of Fleet 4.42. It is
-	// maintained for backwards compatibility. Use SoftwareVersionIDFilter
-	// instead.
-	SoftwareIDFilter *uint
 	// SoftwareVersionIDFilter filters the hosts by the software version ID that
 	// they use. This identifies a specific version of a "software title".
 	SoftwareVersionIDFilter *uint
@@ -232,6 +230,16 @@ type HostListOptions struct {
 	// SoftwareStatusFilter filters the hosts by the status of the software installer, if any,
 	// managed by Fleet. If specified, the SoftwareTitleIDFilter must also be specified.
 	SoftwareStatusFilter *SoftwareInstallerStatus
+	// SoftwareInstallerIDFilter filters the hosts by the id of a specific
+	// software installer package on a title. Used so per-package status counts
+	// in the Software Library can click through to hosts filtered to that one
+	// installer (vs the whole title via SoftwareTitleIDFilter).
+	SoftwareInstallerIDFilter *uint
+	// AppStoreAppVersionIDFilter filters the hosts by the id of a specific
+	// admin-created App Store app version (`vpp_apps_teams.id`). Used so
+	// per-version status counts can click through to hosts filtered to that
+	// one admin version.
+	AppStoreAppVersionIDFilter *uint
 
 	OSIDFilter        *uint
 	OSNameFilter      *string
@@ -317,6 +325,9 @@ type HostListOptions struct {
 	// DEPAssignProfileResponseFilter filters hosts by their exact DEP profile
 	// assignment response value (SUCCESS, FAILED, THROTTLED, NOT_ACCESSIBLE).
 	DEPAssignProfileResponseFilter *DEPAssignProfileResponseStatus
+
+	// SelectFields, when set, loads only these Host db fields (see HostCSVColumnFields).
+	SelectFields []string
 }
 
 // TODO(Sarah): Are we missing any filters here? Should all MDM filters be included?
@@ -328,10 +339,11 @@ func (h HostListOptions) Empty() bool {
 		h.TeamFilter == nil &&
 		h.PolicyIDFilter == nil &&
 		h.PolicyResponseFilter == nil &&
-		h.SoftwareIDFilter == nil &&
 		h.SoftwareVersionIDFilter == nil &&
 		h.SoftwareTitleIDFilter == nil &&
 		h.SoftwareStatusFilter == nil &&
+		h.SoftwareInstallerIDFilter == nil &&
+		h.AppStoreAppVersionIDFilter == nil &&
 		h.OSIDFilter == nil &&
 		h.OSNameFilter == nil &&
 		h.OSVersionFilter == nil &&
@@ -388,7 +400,9 @@ type Host struct {
 	OrbitVersion   *string       `json:"orbit_version" db:"orbit_version" csv:"orbit_version"`
 	DesktopVersion *string       `json:"fleet_desktop_version" db:"fleet_desktop_version" csv:"fleet_desktop_version"`
 	ScriptsEnabled *bool         `json:"scripts_enabled" db:"scripts_enabled" csv:"scripts_enabled"`
-	OSVersion      string        `json:"os_version" db:"os_version" csv:"os_version"`
+	OSVersion      string        `json:"-" db:"os_version" csv:"-"`                        // display string, e.g. "macOS 15.2"; not in the API
+	OSName         string        `json:"os_name" db:"os_name" csv:"os_name"`               // operating_systems.name, what the os_name filter matches
+	OSVersionOnly  string        `json:"os_version" db:"os_version_only" csv:"os_version"` // operating_systems.version, what os_version matches
 	Build          string        `json:"build" csv:"build"`
 	PlatformLike   string        `json:"platform_like" db:"platform_like" csv:"platform_like"`
 	CodeName       string        `json:"code_name" db:"code_name" csv:"code_name"`
@@ -405,7 +419,8 @@ type Host struct {
 	HardwareVersion  string `json:"hardware_version" db:"hardware_version" csv:"hardware_version"`
 	HardwareSerial   string `json:"hardware_serial" db:"hardware_serial" csv:"hardware_serial"`
 	ComputerName     string `json:"computer_name" db:"computer_name" csv:"computer_name"`
-	// TimeZone is the host's configured timezone. Currently only ingested for iOS/iPadOS hosts via MDM.
+	// TimeZone is the host's IANA timezone. Ingested via MDM on iOS/iPadOS and via detail
+	// queries on macOS, Linux, and Windows. nil or "" means unknown.
 	// CSV not exported to not break automations.
 	TimeZone *string `json:"timezone" db:"timezone" csv:"-"`
 	// PrimaryNetworkInterfaceID if present indicates to primary network for the host, the details of which
@@ -418,12 +433,12 @@ type Host struct {
 	DistributedInterval       uint                `json:"distributed_interval" db:"distributed_interval" csv:"distributed_interval"`
 	ConfigTLSRefresh          uint                `json:"config_tls_refresh" db:"config_tls_refresh" csv:"config_tls_refresh"`
 	LoggerTLSPeriod           uint                `json:"logger_tls_period" db:"logger_tls_period" csv:"logger_tls_period"`
-	TeamID                    *uint               `json:"team_id" renameto:"fleet_id" db:"team_id" csv:"team_id"`
+	TeamID                    *uint               `json:"fleet_id" db:"team_id" csv:"fleet_id"`
 
 	// Loaded via JOIN in DB
 	PackStats []PackStats `json:"pack_stats" csv:"-"`
 	// TeamName is the name of the team, loaded by JOIN to the teams table.
-	TeamName *string `json:"team_name" renameto:"fleet_name" db:"team_name" csv:"team_name"`
+	TeamName *string `json:"fleet_name" db:"team_name" csv:"fleet_name"`
 	// Additional is the additional information from the host
 	// additional_queries. This should be stored in a separate DB table.
 	Additional *json.RawMessage `json:"additional,omitempty" db:"additional" csv:"-"`
@@ -537,6 +552,19 @@ type Host struct {
 	// for every other platform, or when a given field wasn't reported by a
 	// particular status report.
 	HostMDMAndroidDeviceVitals
+
+	// HostAndroidAgentVitals holds the vitals the Fleet Android agent reports
+	// itself, flattened like HostMDMAndroidDeviceVitals and loaded alongside it
+	// by LoadHostMDMAndroidDeviceVitals. db:"-" keeps sqlx from mapping its
+	// db-tagged fields onto host queries.
+	HostAndroidAgentVitals `db:"-"`
+}
+
+func (h *Host) EffectiveTeamID() uint {
+	if h.TeamID == nil {
+		return 0
+	}
+	return *h.TeamID
 }
 
 type HostForeignVitalGroup struct {
@@ -660,14 +688,15 @@ type HostOrbitInfo struct {
 // the same name, see the comments/docs for the Host field above.
 type HostHealth struct {
 	UpdatedAt                    time.Time                      `json:"updated_at,omitempty" db:"updated_at"`
+	OSName                       string                         `json:"os_name,omitempty" db:"os_name"`
 	OsVersion                    string                         `json:"os_version,omitempty" db:"os_version"`
 	DiskEncryptionEnabled        *bool                          `json:"disk_encryption_enabled,omitempty" db:"disk_encryption_enabled"`
 	FailingPoliciesCount         int                            `json:"failing_policies_count"`
 	FailingCriticalPoliciesCount *int                           `json:"failing_critical_policies_count,omitempty"` // Fleet Premium Only
 	VulnerableSoftware           []HostHealthVulnerableSoftware `json:"vulnerable_software,omitempty"`
 	FailingPolicies              []*HostHealthFailingPolicy     `json:"failing_policies,omitempty"`
-	Platform                     string                         `json:"-" db:"platform"`                                    // Needed to fetch failing policies. Not returned in HTTP responses.
-	TeamID                       *uint                          `json:"team_id,omitempty" renameto:"fleet_id" db:"team_id"` // Needed to verify that user can access this host's health data. Not returned in HTTP responses.
+	Platform                     string                         `json:"-" db:"platform"`                 // Needed to fetch failing policies. Not returned in HTTP responses.
+	TeamID                       *uint                          `json:"fleet_id,omitempty" db:"team_id"` // Needed to verify that user can access this host's health data. Not returned in HTTP responses.
 }
 
 type HostHealthVulnerableSoftware struct {
@@ -759,13 +788,16 @@ type MDMHostData struct {
 	// complete the disk encryption process.
 	//
 	// It is not filled in by all host-returning datastore methods.
-	MacOSSettings *MDMHostMacOSSettings `json:"macos_settings,omitempty" renameto:"apple_settings" db:"-" csv:"-"`
+	MacOSSettings *MDMHostMacOSSettings `json:"apple_settings,omitempty" db:"-" csv:"-"`
 
 	// MacOSSetup indicates macOS-specific MDM setup for the host, such
 	// as the status of the bootstrap package.
 	//
 	// It is not filled in by all host-returning datastore methods.
-	MacOSSetup *HostMDMMacOSSetup `json:"macos_setup,omitempty" renameto:"setup_experience" db:"-" csv:"-"`
+	MacOSSetup *HostMDMMacOSSetup `json:"setup_experience,omitempty" db:"-" csv:"-"`
+
+	// ZeroTouchStatus is set for a Windows host set up with zero-touch. It's not filled in by all host-returning datastore methods.
+	ZeroTouchStatus *WindowsZeroTouchStatus `json:"zero_touch_status,omitempty" db:"-" csv:"-"`
 
 	// The DeviceStatus and PendingAction fields are not stored in the database
 	// directly, they are read from the GetHostLockWipeStatus datastore method
@@ -789,6 +821,10 @@ type MDMHostData struct {
 	WipeAllowed          *bool `json:"wipe_allowed,omitempty" db:"-" csv:"-"`
 	LockAllowed          *bool `json:"lock_allowed,omitempty" db:"-" csv:"-"`
 	ClearPasscodeAllowed *bool `json:"clear_passcode_allowed,omitempty" db:"-" csv:"-"`
+
+	// UnlockPINAvailable is set for Android hosts only: true when the current enrollment has an
+	// acknowledged Fleet lock with a stored PIN. Only populated by getHostDetails.
+	UnlockPINAvailable *bool `json:"unlock_pin_available,omitempty" db:"-" csv:"-"`
 }
 
 type HostMDMOSSettings struct {
@@ -818,7 +854,7 @@ type HostMDMDiskEncryption struct {
 	Status *DiskEncryptionStatus `json:"status" db:"-" csv:"-"`
 	Detail string                `json:"detail" db:"-" csv:"-"`
 	// ActionRequired names what the END USER has to do, and is set only when there is something they can actually do.
-	// macos_settings carries the same value for backwards compatibility
+	// apple_settings carries the same value for backwards compatibility
 	ActionRequired *ActionRequiredState `json:"action_required,omitempty" db:"-" csv:"-"`
 	// FleetdCanSetPIN is true when this host's fleetd can apply a BitLocker PIN the end user types, so the page offers
 	// the PIN form rather than the Manage BitLocker instructions.
@@ -900,9 +936,18 @@ type HostDeviceNameEnforcement struct {
 	// until the template is resolved and the command is enqueued.
 	ExpectedDeviceName *string   `db:"expected_device_name"`
 	Detail             string    `db:"detail"`
+	Retries            uint      `db:"retries"`
 	CreatedAt          time.Time `db:"created_at"`
 	UpdatedAt          time.Time `db:"updated_at"`
 }
+
+type DeviceNameRetryOutcome int
+
+const (
+	DeviceNameNotRetried DeviceNameRetryOutcome = iota
+	DeviceNameRetried
+	DeviceNameRetriesExhausted
+)
 
 // HostDeviceNamePending carries the host details the cron needs to resolve the
 // host-name template and enqueue a Settings/DeviceName command for a host whose
@@ -915,7 +960,11 @@ type HostDeviceNamePending struct {
 	// ComputerName is the host's current name in Fleet; the cron uses it to skip
 	// sending a command when the device already matches the resolved name.
 	ComputerName string `db:"computer_name"`
-	TeamID       *uint  `db:"team_id"`
+	// NameReportedSinceEnrollment is false when the host hasn't reported since its
+	// latest MDM enrollment, e.g. a wiped device re-enrolling into an existing host
+	// record, whose ComputerName is then stale and can't be trusted to skip the command.
+	NameReportedSinceEnrollment bool  `db:"name_reported_since_enrollment"`
+	TeamID                      *uint `db:"team_id"`
 }
 
 type DiskEncryptionStatus string
@@ -928,6 +977,10 @@ const (
 	DiskEncryptionFailed              DiskEncryptionStatus = "failed"
 	DiskEncryptionRemovingEnforcement DiskEncryptionStatus = "removing_enforcement"
 )
+
+// BitLockerKeyUndecryptableDetail is the Windows disk encryption detail shown while the host is asked to escrow a new
+// recovery key because Fleet cannot read the stored one.
+const BitLockerKeyUndecryptableDetail = "Fleet can't read this host's stored recovery key. The host will escrow a new one when it comes online."
 
 // BitLocker conversion status values from the Win32_EncryptableVolume WMI class.
 // https://learn.microsoft.com/en-us/windows/win32/secprov/getconversionstatus-win32-encryptablevolume
@@ -1080,6 +1133,11 @@ func (d *MDMHostData) PopulateOSSettingsAndMacOSSettings(profiles []HostMDMApple
 		switch fvprof.OperationType {
 		case MDMOperationTypeInstall:
 			switch {
+			case fvprof.Status != nil && (*fvprof.Status == MDMDeliveryVerifying || *fvprof.Status == MDMDeliveryVerified) && cfg.MacOSFileVaultOff():
+				// The profile cron hasn't queued the removal yet (e.g. right after a
+				// transfer, which already deleted the key), so nothing is left to verify.
+				settings.DiskEncryption = DiskEncryptionRemovingEnforcement.addrOf()
+
 			case fvprof.Status != nil && (*fvprof.Status == MDMDeliveryVerifying || *fvprof.Status == MDMDeliveryVerified):
 				verification := d.keyVerification()
 				// logging out lets the deferred FileVault enablement run; rotating
@@ -1165,6 +1223,16 @@ func (d *MDMHostData) ProfileStatusFromDiskEncryptionState(currStatus *MDMDelive
 	}
 }
 
+// ProfileOperationFromDiskEncryptionState reports a FileVault profile still
+// recorded as installed but awaiting removal as a removal, so its row reads
+// "Removing enforcement" rather than "Enforcing".
+func (d *MDMHostData) ProfileOperationFromDiskEncryptionState(currOp MDMOperationType) MDMOperationType {
+	if d.MacOSSettings != nil && d.MacOSSettings.DiskEncryption != nil && *d.MacOSSettings.DiskEncryption == DiskEncryptionRemovingEnforcement {
+		return MDMOperationTypeRemove
+	}
+	return currOp
+}
+
 // Only exposed for Datastore tests, to be able to assert the rawDecryptable
 // unexported field.
 func (d *MDMHostData) TestGetRawDecryptable() *int {
@@ -1203,13 +1271,20 @@ func (h *Host) IsDEPAssignedToFleet() bool {
 	return h.DEPAssignedToFleet != nil && *h.DEPAssignedToFleet
 }
 
-// IsLUKSSupported returns true if the host's platform is Linux and running
-// one of the supported OS versions.
+// LUKSSupportedPlatforms are the Host.Platform values Fleet escrows LUKS keys for. Fedora isn't
+// listed because it reports its platform as "rhel"; IsLUKSSupported matches it on OS version.
+// The datastore builds its disk encryption SQL filters from this list.
+// IMPORTANT: When updating this, also make sure to update LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS in
+// frontend/interfaces/platform.ts.
+var LUKSSupportedPlatforms = []string{
+	"ubuntu", // also Kubuntu
+	"zorin",
+	"omarchy", // Omarchy 4+; earlier versions report "arch" and aren't supported
+}
+
+// IsLUKSSupported returns true if the host runs a Linux distribution Fleet escrows LUKS keys for.
 func (h *Host) IsLUKSSupported() bool {
-	return h.Platform == "ubuntu" || h.Platform == "zorin" ||
-		strings.Contains(h.OSVersion, "Fedora") || // fedora h.Platform reports as "rhel"
-		h.Platform == "arch" || h.Platform == "archarm" || h.Platform == "manjaro" || h.Platform == "manjaro-arm" ||
-		h.Platform == "cachyos" || h.Platform == "omarchy"
+	return slices.Contains(LUKSSupportedPlatforms, h.Platform) || strings.Contains(h.OSVersion, "Fedora")
 }
 
 // IsAppleSilicon returns true if the host is a macOS device with an ARM CPU (Apple Silicon).
@@ -1265,6 +1340,8 @@ func (h *HostLite) DisplayName() string {
 
 type HostIssues struct {
 	FailingPoliciesCount         uint64  `json:"failing_policies_count" db:"failing_policies_count" csv:"-"`
+	FailingUnhiddenPoliciesCount *uint64 `json:"failing_unhidden_policies_count,omitempty" db:"-" csv:"-"`
+	HiddenPoliciesCount          *uint64 `json:"hidden_policies_count,omitempty" db:"-" csv:"-"`
 	CriticalVulnerabilitiesCount *uint64 `json:"critical_vulnerabilities_count,omitempty" db:"critical_vulnerabilities_count" csv:"-"` // We set it to nil if the license is not premium
 	TotalIssuesCount             uint64  `json:"total_issues_count" db:"total_issues_count" csv:"issues"`                              // when exporting in CSV, we want that value as the "issues" column
 }
@@ -1273,14 +1350,12 @@ func (h Host) AuthzType() string {
 	return "host"
 }
 
-// HostDetail provides the full host metadata along with associated labels and
-// packs. It also includes policies, batteries, maintenance window, and MDM profiles, as applicable.
+// HostDetail provides the full host metadata along with associated labels.
+// It also includes policies, batteries, maintenance window, and MDM profiles, as applicable.
 type HostDetail struct {
 	Host
 	// Labels is the list of labels the host is a member of.
 	Labels []*Label `json:"labels"`
-	// Packs is the list of packs the host is a member of.
-	Packs []*Pack `json:"packs"`
 	// Batteries is the list of batteries for the host. It is a pointer to a
 	// slice so that when set, it gets marhsaled even if the slice is empty,
 	// but when unset, it doesn't get marshaled (e.g. we don't return that
@@ -1297,23 +1372,23 @@ type HostDetail struct {
 	// populate it too. HostDetail's service layer still writes to h.LastMDMCheckedInAt
 	// on the way out.
 	// LastMDMEnrollmentType is the MDM enrollment channel reported by the device,
-	// e.g. "Device" or "User Enrollment (Device)". Manual BYOD and Account-Driven
-	// User Enrollment both report the "On (manual - personal)" status, so this is
-	// what distinguishes them. Nil for hosts with no Apple MDM enrollment.
+	// e.g. "Device" or "User Enrollment (Device)". Nil for hosts with no Apple MDM
+	// enrollment.
 	LastMDMEnrollmentType *string `json:"last_mdm_enrollment_type"`
 
 	MDMEnrollmentHardwareAttested bool `json:"mdm_enrollment_hardware_attested"`
 
 	ConditionalAccessBypassed bool `json:"conditional_access_bypassed"`
 
+	// GoogleDeviceID is set only for iOS, iPadOS and Android hosts, to "" when the host has no device ID
+	// in Google, so other platforms omit the field.
+	GoogleDeviceID *string `json:"google_device_id,omitempty"`
+
 	OSUpdateMinimumVersion *string `json:"os_update_minimum_version"`
 	OSUpdateDeadline       *string `json:"os_update_deadline"`
 
-	// IDOnly marks a result where the caller was allowed to resolve the host but
-	// not to read it, so only ID is populated. Handlers must render it as an
-	// id-only response rather than a full one with everything zeroed out, which
-	// would advertise fields the caller never had access to.
-	IDOnly bool `json:"-"`
+	// PatchDeadlineAt is when Fleet next forces a patch deadline install on this host, or nil.
+	PatchDeadlineAt *time.Time `json:"patch_deadline_at"`
 }
 
 type HostEndUser struct {
@@ -1324,6 +1399,8 @@ type HostEndUser struct {
 	Department       string              `json:"idp_department,omitempty"`
 	IdpInfoUpdatedAt *time.Time          `json:"idp_info_updated_at"`
 	OtherEmails      []HostDeviceMapping `json:"other_emails,omitempty"`
+	// DeviceReported is set when the IdP user comes only from the Entra join user the host reported, which nothing verifies.
+	DeviceReported bool `json:"-"`
 }
 
 type HostMaintenanceWindow struct {
@@ -1342,14 +1419,12 @@ const (
 // set of hosts in the database. This structure is returned by the HostService
 // method GetHostSummary
 type HostSummary struct {
-	TeamID              *uint                  `json:"team_id,omitempty" renameto:"fleet_id" db:"-"`
+	TeamID              *uint                  `json:"fleet_id,omitempty" db:"-"`
 	TotalsHostsCount    uint                   `json:"totals_hosts_count" db:"total"`
 	OnlineCount         uint                   `json:"online_count" db:"online"`
 	OfflineCount        uint                   `json:"offline_count" db:"offline"`
-	MIACount            uint                   `json:"mia_count" db:"mia"`
 	Missing30DaysCount  uint                   `json:"missing_30_days_count" db:"missing_30_days_count"`
 	NewCount            uint                   `json:"new_count" db:"new"`
-	AllLinuxCount       uint                   `json:"all_linux_count" db:"-"`
 	LowDiskSpaceCount   *uint                  `json:"low_disk_space_count,omitempty" db:"low_disk_space"`
 	BuiltinLabels       []*LabelSummary        `json:"builtin_labels" db:"-"`
 	Platforms           []*HostSummaryPlatform `json:"platforms" db:"-"`
@@ -1387,7 +1462,7 @@ func mustParseNeverTimestamp() time.Time {
 //
 // NOTE: As of Fleet 4.15 StatusMIA is deprecated and will be removed in Fleet 5.0
 func (h *Host) Status(now time.Time) HostStatus {
-	if IsMobilePlatform(h.Platform) {
+	if IsMobilePlatform(h.Platform) || IsAppleTVPlatform(h.Platform) {
 		return h.mobileStatus(now)
 	}
 
@@ -1470,7 +1545,7 @@ func (h *Host) SupportsOsquery() bool {
 
 // PlatformSupportsOsquery returns whether osquery is supported on this platform.
 func PlatformSupportsOsquery(platform string) bool {
-	return platform != "ios" && platform != "ipados" && platform != "android"
+	return platform != "ios" && platform != "ipados" && platform != "tvos" && platform != "android"
 }
 
 // HostLinuxOSs are the possible linux values for Host.Platform.
@@ -1480,6 +1555,7 @@ var HostLinuxOSs = []string{
 	"ubuntu",
 	"zorin",
 	"debian",
+	"parrot",
 	"rhel",
 	"centos",
 	"sles",
@@ -1504,6 +1580,7 @@ var HostLinuxOSs = []string{
 	"cachyos",
 	"omarchy",
 	"amd-ryzen-ai-developer-platform",
+	"chainguard",
 }
 
 // HostNeitherDebNorRpmPackageOSs are the list of known Linux platforms that support neither DEB nor RPM packages
@@ -1520,6 +1597,7 @@ var HostNeitherDebNorRpmPackageOSs = map[string]struct{}{
 	"coreos":      {},
 	"cachyos":     {},
 	"omarchy":     {},
+	"chainguard":  {},
 }
 
 // HostDebPackageOSs are the list of known Linux platforms that support DEB packages
@@ -1528,6 +1606,7 @@ var HostDebPackageOSs = map[string]struct{}{
 	"ubuntu":                          {},
 	"zorin":                           {},
 	"debian":                          {},
+	"parrot":                          {},
 	"kali":                            {},
 	"pop":                             {},
 	"linuxmint":                       {},
@@ -1552,7 +1631,7 @@ func IsLinux(hostPlatform string) bool {
 }
 
 func IsApplePlatform(hostPlatform string) bool {
-	return hostPlatform == "darwin" || hostPlatform == "ios" || hostPlatform == "ipados"
+	return hostPlatform == "darwin" || IsAppleMDMOnlyPlatform(hostPlatform)
 }
 
 func IsMacOSPlatform(hostPlatform string) bool {
@@ -1562,6 +1641,16 @@ func IsMacOSPlatform(hostPlatform string) bool {
 // Return true if the platform is either iOS or iPadOS
 func IsAppleMobilePlatform(hostPlatform string) bool {
 	return hostPlatform == "ios" || hostPlatform == "ipados"
+}
+
+func IsAppleTVPlatform(hostPlatform string) bool {
+	return hostPlatform == "tvos"
+}
+
+// IsAppleMDMOnlyPlatform reports whether Fleet manages the platform exclusively over MDM (no osquery/fleetd).
+// IsAppleMobilePlatform stays narrow for what Apple TV lacks: passcodes, lost mode, location and battery.
+func IsAppleMDMOnlyPlatform(hostPlatform string) bool {
+	return IsAppleMobilePlatform(hostPlatform) || IsAppleTVPlatform(hostPlatform)
 }
 
 func IsAndroidPlatform(hostPlatform string) bool {
@@ -1603,6 +1692,7 @@ func PlatformFromHost(hostPlatform string) string {
 		hostPlatform == "chrome",
 		hostPlatform == "ios",
 		hostPlatform == "ipados",
+		hostPlatform == "tvos",
 		hostPlatform == "android":
 		return hostPlatform
 	default:
@@ -1647,6 +1737,8 @@ type HostDeviceMapping struct {
 	HostID uint   `json:"-" db:"host_id"`
 	Email  string `json:"email" db:"email"`
 	Source string `json:"source" db:"source"`
+	// DeviceReported is set by ListHostDeviceMapping for an Entra join row, whose source it reports as mdm_idp_accounts.
+	DeviceReported bool `json:"-" db:"device_reported"`
 }
 
 type HostMunkiInfo struct {
@@ -1657,15 +1749,16 @@ type HostMunkiInfo struct {
 // used by a host. Note that it uses a different JSON representation than its
 // struct - it implements a custom JSON marshaler.
 type HostMDM struct {
-	HostID                 uint    `db:"host_id" json:"-" csv:"-"`
-	Enrolled               bool    `db:"enrolled" json:"-" csv:"-"`
-	ServerURL              string  `db:"server_url" json:"-" csv:"-"`
-	InstalledFromDep       bool    `db:"installed_from_dep" json:"-" csv:"-"`
-	IsServer               bool    `db:"is_server" json:"-" csv:"-"`
-	IsPersonalEnrollment   bool    `db:"is_personal_enrollment" json:"-" csv:"-"`
-	MDMID                  *uint   `db:"mdm_id" json:"-" csv:"-"`
-	Name                   string  `db:"name" json:"-" csv:"-"`
-	DEPProfileAssignStatus *string `db:"dep_profile_assign_status" json:"-" csv:"-"`
+	HostID                 uint                   `db:"host_id" json:"-" csv:"-"`
+	Enrolled               bool                   `db:"enrolled" json:"-" csv:"-"`
+	ServerURL              string                 `db:"server_url" json:"-" csv:"-"`
+	InstalledFromDep       bool                   `db:"installed_from_dep" json:"-" csv:"-"`
+	IsServer               bool                   `db:"is_server" json:"-" csv:"-"`
+	IsPersonalEnrollment   bool                   `db:"is_personal_enrollment" json:"-" csv:"-"`
+	PersonalEnrollmentType PersonalEnrollmentType `db:"personal_enrollment_type" json:"-" csv:"-"`
+	MDMID                  *uint                  `db:"mdm_id" json:"-" csv:"-"`
+	Name                   string                 `db:"name" json:"-" csv:"-"`
+	DEPProfileAssignStatus *string                `db:"dep_profile_assign_status" json:"-" csv:"-"`
 	// ManagedAppleID is set for iOS/iPadOS hosts enrolled via Account-Driven
 	// User Enrollment, sourced from the IdP account email resolved from the
 	// OAuth Bearer token at TokenUpdate time. Apple does not reliably populate
@@ -1746,17 +1839,64 @@ func MDMNameFromServerURL(serverURL string) string {
 	return UnknownMDMName
 }
 
-// MDM enrollment status values returned by HostMDM.EnrollmentStatus and sent back to the UI.
+// PersonalEnrollmentType is how a personal (BYOD) enrollment reached Fleet. The
+// empty value means the enrollment is not personal.
+type PersonalEnrollmentType string
+
 const (
-	MDMEnrollmentStatusPersonal  = "On (manual - personal)"
-	MDMEnrollmentStatusManual    = "On (manual)"
-	MDMEnrollmentStatusAutomatic = "On (automatic)"
-	MDMEnrollmentStatusPending   = "Pending"
-	MDMEnrollmentStatusOff       = "Off"
+	PersonalEnrollmentTypeNone          PersonalEnrollmentType = ""
+	PersonalEnrollmentTypeAccountDriven PersonalEnrollmentType = "account_driven"
+	PersonalEnrollmentTypeWorkProfile   PersonalEnrollmentType = "work_profile"
+	PersonalEnrollmentTypeManualProfile PersonalEnrollmentType = "manual_profile"
 )
 
+func (t PersonalEnrollmentType) IsPersonal() bool { return t != PersonalEnrollmentTypeNone }
+
+// Value stores the empty type as NULL rather than an empty-string enum member.
+func (t PersonalEnrollmentType) Value() (driver.Value, error) {
+	if t == PersonalEnrollmentTypeNone {
+		return nil, nil
+	}
+	return string(t), nil
+}
+
+func (t *PersonalEnrollmentType) Scan(src any) error {
+	switch v := src.(type) {
+	case nil:
+		*t = PersonalEnrollmentTypeNone
+	case []byte:
+		*t = PersonalEnrollmentType(v)
+	case string:
+		*t = PersonalEnrollmentType(v)
+	default:
+		return fmt.Errorf("unsupported type for PersonalEnrollmentType: %T", src)
+	}
+	return nil
+}
+
+// MDM enrollment status values returned by HostMDM.EnrollmentStatus and sent back to the UI.
+const (
+	MDMEnrollmentStatusPersonal       = "On (personal)"
+	MDMEnrollmentStatusManualPersonal = "On (manual - personal)"
+	MDMEnrollmentStatusManual         = "On (manual)"
+	MDMEnrollmentStatusAutomatic      = "On (automatic)"
+	MDMEnrollmentStatusPending        = "Pending"
+	MDMEnrollmentStatusOff            = "Off"
+)
+
+// IsPersonalEnrollmentStatus reports whether status is either personal (BYOD)
+// status. Wipe, lock and vitals guards must use it rather than comparing against
+// one status, or devices enrolled by the other mechanism lose their protection.
+func IsPersonalEnrollmentStatus(status string) bool {
+	return status == MDMEnrollmentStatusPersonal || status == MDMEnrollmentStatusManualPersonal
+}
+
+// EnrollmentStatus mirrors the host_mdm.enrollment_status generated column.
 func (h *HostMDM) EnrollmentStatus() string {
 	switch {
+	case h.Enrolled && !h.InstalledFromDep && h.IsPersonalEnrollment &&
+		h.PersonalEnrollmentType == PersonalEnrollmentTypeManualProfile:
+		return MDMEnrollmentStatusManualPersonal
 	case h.Enrolled && !h.InstalledFromDep && h.IsPersonalEnrollment:
 		return MDMEnrollmentStatusPersonal
 	case h.Enrolled && !h.InstalledFromDep && !h.IsPersonalEnrollment:
@@ -1771,23 +1911,35 @@ func (h *HostMDM) EnrollmentStatus() string {
 }
 
 // ValidateAndroidWipeRequest performs the Android-specific Wipe validations shared by the Fleet Free and Premium WipeHost
-// implementations. Wipe is COBO-only for Android; BYO unenroll already runs an AMAPI WIPE under the hood (see
-// UnenrollAndroidHost) and surfaces as the mdm_unenrolled activity, so routing BYO hosts through the Wipe flow would be redundant
-// and misleading. Validation failures return a typed BadRequestError or InvalidArgumentError; a failure reading the app config
-// returns the underlying datastore error. Callers wrap the result with ctxerr.
+// implementations and the custom command path. Wipe is allowed on both company-owned and personally-owned hosts; on a
+// personally-owned host AMAPI only removes the work profile. Validation failures return a typed InvalidArgumentError; a
+// failure reading the app config returns the underlying datastore error. Callers wrap the result with ctxerr.
 func ValidateAndroidWipeRequest(ctx context.Context, ds Datastore, host *Host) error {
-	if host.MDM.EnrollmentStatus != nil && *host.MDM.EnrollmentStatus == MDMEnrollmentStatusPersonal {
-		return &BadRequestError{
-			Message: "Wipe is not supported for personally-owned Android hosts. Use Unenroll instead.",
-		}
-	}
-
 	appCfg, err := ds.AppConfig(ctx)
 	if err != nil {
 		return err
 	}
 	if !appCfg.MDM.AndroidEnabledAndConfigured {
 		return NewInvalidArgumentError("host_id", AndroidMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest)
+	}
+	return nil
+}
+
+// ValidateWipeRequest returns the error for a wipe request refused because of the host's pending or completed lock,
+// unlock or wipe actions, or nil when the wipe can proceed. It covers the Android wipe paths outside ee; the ee
+// WipeHost uses checkHostCanBeWiped, which adds the Windows Reset cases, so keep the two in step.
+func (s *HostLockWipeStatus) ValidateWipeRequest() error {
+	switch {
+	case s.IsPendingLock():
+		return NewInvalidArgumentError("host_id", "Host has pending lock request. Host cannot be wiped until lock is complete.")
+	case s.IsPendingUnlock():
+		return NewInvalidArgumentError("host_id", "Host has pending unlock request. Host cannot be wiped until unlock is complete.")
+	case s.IsPendingWipe():
+		return NewInvalidArgumentError("host_id", "Host has pending wipe request. The host will be wiped when it comes online.")
+	case s.IsLocked():
+		return NewInvalidArgumentError("host_id", "Host is locked. Host cannot be wiped until it is unlocked.")
+	case s.IsWiped():
+		return NewInvalidArgumentError("host_id", "Host is already wiped.").WithStatus(http.StatusConflict)
 	}
 	return nil
 }
@@ -1872,12 +2024,13 @@ type AggregatedMunkiIssue struct {
 }
 
 type AggregatedMDMStatus struct {
-	EnrolledManualHostsCount    int `json:"enrolled_manual_hosts_count" db:"enrolled_manual_hosts_count"`
-	EnrolledAutomatedHostsCount int `json:"enrolled_automated_hosts_count" db:"enrolled_automated_hosts_count"`
-	EnrolledPersonalHostsCount  int `json:"enrolled_personal_hosts_count" db:"enrolled_personal_hosts_count"`
-	PendingHostsCount           int `json:"pending_hosts_count" db:"pending_hosts_count"`
-	UnenrolledHostsCount        int `json:"unenrolled_hosts_count" db:"unenrolled_hosts_count"`
-	HostsCount                  int `json:"hosts_count" db:"hosts_count"`
+	EnrolledManualHostsCount         int `json:"enrolled_manual_hosts_count" db:"enrolled_manual_hosts_count"`
+	EnrolledAutomatedHostsCount      int `json:"enrolled_automated_hosts_count" db:"enrolled_automated_hosts_count"`
+	EnrolledPersonalHostsCount       int `json:"enrolled_personal_hosts_count" db:"enrolled_personal_hosts_count"`
+	EnrolledManualPersonalHostsCount int `json:"enrolled_manual_personal_hosts_count" db:"enrolled_manual_personal_hosts_count"`
+	PendingHostsCount                int `json:"pending_hosts_count" db:"pending_hosts_count"`
+	UnenrolledHostsCount             int `json:"unenrolled_hosts_count" db:"unenrolled_hosts_count"`
+	HostsCount                       int `json:"hosts_count" db:"hosts_count"`
 }
 
 // AggregatedMDMData contains aggregated data from mdm installations.
@@ -1952,14 +2105,14 @@ type OSVersion struct {
 	OSVersionID uint `json:"os_version_id"`
 	// HostsCount is the number of hosts that have reported the operating system.
 	HostsCount int `json:"hosts_count"`
-	// Name is the name and alphanumeric version of the operating system. e.g., "Microsoft Windows 11 Enterprise",
-	// "Ubuntu", or "macOS". NOTE: In Fleet 5.0, this field will no longer include the alphanumeric version.
-	Name string `json:"name"`
+	// Name is the name and alphanumeric version of the operating system, e.g., "macOS 14.1.2". The API doesn't
+	// return it.
+	Name string `json:"-"`
 	// NameOnly is the name of the operating system, e.g., "Microsoft Windows 11 Enterprise",
-	// "Ubuntu", or "macOS". NOTE: In Fleet 5.0, this field be removed.
-	NameOnly string `json:"name_only"`
+	// "Ubuntu", or "macOS".
+	NameOnly string `json:"os_name"`
 	// Version is the alphanumeric version of the operating system, e.g., "21H2", "20.4.0", or "12.5".
-	Version string `json:"version"`
+	Version string `json:"os_version"`
 	// Platform is the platform of the operating system, e.g., "windows", "ubuntu", or "darwin".
 	Platform string `json:"platform"`
 	// GeneratedCPE is the Common Platform Enumeration (CPE) name for the operating system.
@@ -1981,11 +2134,18 @@ type OSVersion struct {
 	Kernels *[]*Kernel `json:"kernels,omitempty"`
 }
 
+// UseAPINames switches NameOnly to the form API responses show (see APIOSName). Only call it on a value that is about
+// to be written to a response: the stored names are the keys for OS vulnerability lookups.
+func (o *OSVersion) UseAPINames() {
+	o.NameOnly = APIOSName(o.NameOnly)
+}
+
 type HostDetailOptions struct {
 	IncludeCVEScores                    bool
 	IncludeCriticalVulnerabilitiesCount bool
 	IncludePolicies                     bool
 	ExcludeSoftware                     bool
+	ExcludeHiddenPolicies               bool
 }
 
 // EnrollHostLimiter defines the methods to support enforcement of enrolled
@@ -2000,13 +2160,17 @@ type HostMDMCheckinInfo struct {
 	HardwareSerial     string `json:"hardware_serial" db:"hardware_serial"`
 	InstalledFromDEP   bool   `json:"installed_from_dep" db:"installed_from_dep"`
 	DisplayName        string `json:"display_name" db:"display_name"`
-	TeamID             uint   `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID             uint   `json:"fleet_id" db:"team_id"`
 	DEPAssignedToFleet bool   `json:"dep_assigned_to_fleet" db:"dep_assigned_to_fleet"`
 	OsqueryEnrolled    bool   `json:"osquery_enrolled" db:"osquery_enrolled"`
+	// FleetEnrolledCorporate is true while the host is enrolled in Fleet's MDM as a non-personal host.
+	FleetEnrolledCorporate bool `json:"-" db:"fleet_enrolled_corporate"`
 
-	SCEPRenewalInProgress bool   `json:"-" db:"scep_renewal_in_progress"`
-	MigrationInProgress   bool   `json:"-" db:"migration_in_progress"`
-	Platform              string `json:"-" db:"platform"`
+	SCEPRenewalInProgress bool       `json:"-" db:"scep_renewal_in_progress"`
+	MigrationInProgress   bool       `json:"-" db:"migration_in_progress"`
+	MDMMigrationDeadline  *time.Time `json:"-" db:"mdm_migration_deadline"`
+	MDMMigrationCompleted *time.Time `json:"-" db:"mdm_migration_completed"`
+	Platform              string     `json:"-" db:"platform"`
 }
 
 // HostEscrowState is where a Linux host's LUKS escrow request stands.
@@ -2039,14 +2203,27 @@ type HostDiskEncryptionKey struct {
 	UpdatedAt           time.Time `json:"updated_at" db:"updated_at"`
 	DecryptedValue      string    `json:"key" db:"-"`
 	ClientError         string    `json:"-" db:"client_error"`
+	RotationCommandUUID *string   `json:"-" db:"rotation_command_uuid"`
+	RotationPending     bool      `json:"rotation_pending" db:"-"`
+	// WSTEPEncrypted marks a legacy Windows key, encrypted to the WSTEP identity certificate by an older release.
+	// Current rows use the server private key. The hourly job re-encrypts marked rows.
+	WSTEPEncrypted bool `json:"-" db:"wstep_encrypted"`
 }
 
+// DiskEncryptionKeyRotationStaleAfter is how long a pending FileVault key rotation
+// whose command is no longer queued still counts as in progress. A marker is set
+// before its command is enqueued and cleared after its result is handled, so a
+// fresh one can look finished without being so.
+const DiskEncryptionKeyRotationStaleAfter = time.Minute
+
 type HostArchivedDiskEncryptionKey struct {
+	ID                  uint      `json:"-" db:"id"`
 	HostID              uint      `json:"-" db:"host_id"`
 	Base64Encrypted     string    `json:"-" db:"base64_encrypted"`
 	Base64EncryptedSalt string    `json:"-" db:"base64_encrypted_salt"`
 	KeySlot             *uint     `json:"-" db:"key_slot"`
 	CreatedAt           time.Time `json:"created_at" db:"created_at"`
+	WSTEPEncrypted      bool      `json:"-" db:"wstep_encrypted"`
 }
 
 // HostSoftwareInstalledPath represents where in the file system a software on a host was installed
@@ -2068,6 +2245,99 @@ type HostSoftwareInstalledPath struct {
 	ExecutableSHA256 *string `db:"executable_sha256"`
 	// ExecutablePath is the path to the executable of the software bundle
 	ExecutablePath *string `db:"executable_path"`
+	// ExecutableHashes is the set of executables a Homebrew keg installs. NULL for every other
+	// source, which reports at most one executable per path and uses the columns above.
+	ExecutableHashes ExecutableHashes `db:"executable_hashes"`
+}
+
+// ExecutableHashes is the set of Mach-O executables a Homebrew keg installs, mapping a path
+// relative to the row's InstalledPath (the version included, e.g. "2.46.0/bin/git") to the
+// lowercase hex sha256 of that file. An entry with an empty value is a file fleetd has not hashed
+// yet: its per-run byte budget ran out, and a later run fills the value in.
+//
+// The map is the keg's membership, so a key that stops being reported means the file is gone. A
+// nil map means the host said nothing about executables, either because the software is not a keg
+// or because the override query did not run; a non-nil empty map means it ran and the keg installs
+// no Mach-O files.
+type ExecutableHashes map[string]string
+
+// Value stores the membership as a JSON document, writing NULL rather than an empty one.
+func (e ExecutableHashes) Value() (driver.Value, error) {
+	if len(e) == 0 {
+		return nil, nil
+	}
+	// encoding/json sorts map keys, so a keg that has not changed serializes identically every
+	// run and the delta does not rewrite the row for nothing.
+	b, err := json.Marshal(map[string]string(e))
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+func (e *ExecutableHashes) Scan(src any) error {
+	switch v := src.(type) {
+	case nil:
+		*e = nil
+		return nil
+	case []byte:
+		return json.Unmarshal(v, (*map[string]string)(e))
+	case string:
+		return json.Unmarshal([]byte(v), (*map[string]string)(e))
+	default:
+		return fmt.Errorf("unsupported type for ExecutableHashes: %T", src)
+	}
+}
+
+// HostSoftwareInstalledPathKey identifies one host_software_installed_paths row while it travels
+// from ingestion to the datastore as a string: UpdateHostSoftwareInstalledPaths takes the
+// reported set encoded this way and hostSoftwareInstalledPathsDelta decodes it again. One
+// software can have several keys for the same installed path when it installs more than one
+// executable there, as a Homebrew keg does.
+//
+// The encoding joins the fields with SoftwareFieldSeparator, which Software.ToUniqueStr also
+// uses between its own fields, so the unique string must stay last and decoding must split into
+// a fixed number of fields. Use String and ParseHostSoftwareInstalledPathKey rather than
+// building or splitting the string by hand.
+type HostSoftwareInstalledPathKey struct {
+	InstalledPath     string
+	TeamIdentifier    string
+	CDHashSHA256      string
+	ExecutableSHA256  string
+	ExecutablePath    string
+	SoftwareUniqueStr string
+}
+
+// hostSoftwareInstalledPathKeyFields is the number of fields in a HostSoftwareInstalledPathKey.
+const hostSoftwareInstalledPathKeyFields = 6
+
+func (k HostSoftwareInstalledPathKey) String() string {
+	return strings.Join([]string{
+		k.InstalledPath,
+		k.TeamIdentifier,
+		k.CDHashSHA256,
+		k.ExecutableSHA256,
+		k.ExecutablePath,
+		k.SoftwareUniqueStr,
+	}, SoftwareFieldSeparator)
+}
+
+// ParseHostSoftwareInstalledPathKey decodes a key produced by
+// HostSoftwareInstalledPathKey.String, reporting false if the string has fewer fields than the
+// encoding.
+func ParseHostSoftwareInstalledPathKey(key string) (HostSoftwareInstalledPathKey, bool) {
+	parts := strings.SplitN(key, SoftwareFieldSeparator, hostSoftwareInstalledPathKeyFields)
+	if len(parts) < hostSoftwareInstalledPathKeyFields {
+		return HostSoftwareInstalledPathKey{}, false
+	}
+	return HostSoftwareInstalledPathKey{
+		InstalledPath:     parts[0],
+		TeamIdentifier:    parts[1],
+		CDHashSHA256:      parts[2],
+		ExecutableSHA256:  parts[3],
+		ExecutablePath:    parts[4],
+		SoftwareUniqueStr: parts[5],
+	}, true
 }
 
 // HostMacOSProfile represents a macOS profile installed on a host as reported by the macos_profiles
@@ -2079,6 +2349,12 @@ type HostMacOSProfile struct {
 	Identifier string `json:"identifier" db:"identifier"`
 	// InstallDate is the date the profile was installed on the host as reported by the host's clock.
 	InstallDate time.Time `json:"install_date" db:"install_date"`
+}
+
+// HostIDByIdentifierOptions sets which columns Datastore.HostIDByIdentifier matches besides hardware_serial, UUID and hostname.
+type HostIDByIdentifierOptions struct {
+	// MatchID tries a numeric identifier as a host ID first.
+	MatchID bool
 }
 
 // HostLite contains a subset of Host fields.
@@ -2184,8 +2460,9 @@ func (params *AddHostsToTeamParams) WithBatchSize(batchSize uint) *AddHostsToTea
 	return params
 }
 
+// GetEndUserIdpFullName names the host's end user in activities, so only an end user from a trusted source is used.
 func GetEndUserIdpFullName(ctx context.Context, ds Datastore, hostID uint) (string, error) {
-	endUsers, err := GetEndUsers(ctx, ds, hostID)
+	endUsers, _, err := GetEndUsersForIdentity(ctx, ds, hostID)
 	if err != nil {
 		return "", fmt.Errorf("getting host end user idp name: %w", err)
 	}
@@ -2212,6 +2489,7 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 			IdpUserName:      scimUser.UserName,
 			IdpFullName:      scimUser.DisplayName(),
 			IdpInfoUpdatedAt: ptr.Time(scimUser.UpdatedAt),
+			DeviceReported:   scimUser.DeviceReportedHostLink,
 		}
 
 		if scimUser.ExternalID != nil {
@@ -2240,6 +2518,7 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 				// For DeviceMappingIDP source, this is the user-provided IDP username.
 				// Note: Username and email is the same thing here until we split them with https://github.com/fleetdm/fleet/issues/27952
 				endUser.IdpUserName = email.Email
+				endUser.DeviceReported = email.DeviceReported
 			case email.Source != DeviceMappingMDMIdpAccounts && email.Source != DeviceMappingIDP:
 				// Only add to OtherEmails if it's not an IDP source
 				endUser.OtherEmails = append(endUser.OtherEmails, *email)
@@ -2253,6 +2532,27 @@ func GetEndUsers(ctx context.Context, ds Datastore, hostID uint) ([]HostEndUser,
 	}
 
 	return endUsers, nil
+}
+
+// GetEndUsersForIdentity is GetEndUsers for callers that rely on the end user's identity: issuing a certificate for it, or sending its
+// IdP attributes to the device. It returns no end user, and deviceReported true, when that user comes only from the Entra join user
+// the host reported, since a host can report any user.
+func GetEndUsersForIdentity(ctx context.Context, ds Datastore, hostID uint) (endUsers []HostEndUser, deviceReported bool, err error) {
+	endUsers, err = GetEndUsers(ctx, ds, hostID)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(endUsers) > 0 && endUsers[0].DeviceReported {
+		return nil, true, nil
+	}
+	return endUsers, false, nil
+}
+
+// DeviceReportedIdPUserDetail is the failure detail for an IdP variable on a host whose only end user is the Entra join user it
+// reported, which shows on the host but isn't used for IdP variables.
+func DeviceReportedIdPUserDetail(fleetVar string) string {
+	return fmt.Sprintf("The IdP username for this host is the Microsoft Entra join user the host reported, which Fleet doesn't verify. "+
+		"Fleet couldn't populate $FLEET_VAR_%s. Set the IdP username on the host or turn on end user authentication.", fleetVar)
 }
 
 // DeletedHostDetails contains details about a host that has been deleted.

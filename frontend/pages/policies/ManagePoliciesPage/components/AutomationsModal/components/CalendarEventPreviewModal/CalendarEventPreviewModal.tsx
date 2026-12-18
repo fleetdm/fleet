@@ -1,18 +1,18 @@
 import React, { useContext } from "react";
 
 import Button from "components/buttons/Button";
+import Card from "components/Card";
 import Icon from "components/Icon";
 import Modal from "components/Modal";
 import { AppContext } from "context/app";
+import { IPolicy } from "interfaces/policy";
 import { TRANSPARENCY_LINK } from "utilities/constants";
-
-import { IFormPolicy } from "../../../PoliciesPaginatedList/PoliciesPaginatedList";
 
 const baseClass = "calendar-event-preview-modal";
 
 interface ICalendarEventPreviewModalProps {
   onCancel: () => void;
-  policy?: IFormPolicy;
+  policy?: IPolicy;
 }
 
 const CalendarEventPreviewModal = ({
@@ -41,7 +41,7 @@ const CalendarEventPreviewModal = ({
           </>
         )}
       </span>
-      <div className={`${baseClass}__preview`}>
+      <Card paddingSize="xxlarge" className={`${baseClass}__preview`}>
         <div className={`${baseClass}__preview-header`}>
           <div className={`${baseClass}__preview-header__square-wrapper`}>
             <div className={`${baseClass}__preview-header__square`} />
@@ -116,7 +116,7 @@ const CalendarEventPreviewModal = ({
           </div>
           <div className={`${baseClass}__preview-invitee__text`}>Anna Chao</div>
         </div>
-      </div>
+      </Card>
       <div className={`${baseClass}__footer`}>
         {showGenericPreview ? (
           <>

@@ -21,7 +21,9 @@ package sso
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"strings"
 
 	"github.com/crewjam/saml"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -116,7 +118,7 @@ func SAMLProviderFromSessionOrConfiguredMetadata(
 		requestID = session.RequestID
 	}
 
-	return &saml.ServiceProvider{
+	provider := &saml.ServiceProvider{
 		EntityID:           settings.EntityID,
 		AcsURL:             *acsURL,
 		DefaultRedirectURI: redirectURL,
@@ -124,6 +126,18 @@ func SAMLProviderFromSessionOrConfiguredMetadata(
 		ValidateAudienceRestriction: func(assertion *saml.Assertion) error {
 			return validateAudiences(assertion, expectedAudiences)
 		},
-		AllowIDPInitiated: settings.EnableSSOIdPLogin,
-	}, requestID, redirectURL, nil
+		AllowIDPInitiated: settings.EnableSSOIdPLogin && idpInitiated,
+	}
+	if provider.AllowIDPInitiated {
+		// Some IdPs set InResponseTo on IdP-initiated responses. One answering a Fleet
+		// request still needs its session, or a response captured before the user's
+		// browser posts it could log in without them.
+		provider.ValidateRequestID = func(response saml.Response, _ []string) error {
+			if strings.HasPrefix(response.InResponseTo, requestIDPrefix) {
+				return errors.New("response answers a Fleet-initiated SSO request but has no SSO session")
+			}
+			return nil
+		}
+	}
+	return provider, requestID, redirectURL, nil
 }

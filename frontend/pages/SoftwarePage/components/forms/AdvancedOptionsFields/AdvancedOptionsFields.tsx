@@ -24,12 +24,13 @@ interface IAdvancedOptionsFieldsProps {
   className?: string;
   onClickShowSchema: () => void;
   onChangePreInstallQuery: (value?: string) => void;
+  onBlurPreInstallQuery?: () => void;
   onChangeInstallScript: (value: string) => void;
   onChangePostInstallScript: (value?: string) => void;
   onChangeUninstallScript: (value?: string) => void;
   gitopsCompatible?: boolean;
   gitOpsModeEnabled?: boolean;
-  patchWhenClosed?: boolean;
+  preInstallQueryLocked?: boolean;
 }
 
 const AdvancedOptionsFields = ({
@@ -48,12 +49,13 @@ const AdvancedOptionsFields = ({
   className,
   onClickShowSchema,
   onChangePreInstallQuery,
+  onBlurPreInstallQuery,
   onChangeInstallScript,
   onChangePostInstallScript,
   onChangeUninstallScript,
   gitopsCompatible = false,
   gitOpsModeEnabled = false,
-  patchWhenClosed = false,
+  preInstallQueryLocked = false,
 }: IAdvancedOptionsFieldsProps) => {
   const classNames = classnames(baseClass, className);
 
@@ -88,11 +90,12 @@ const AdvancedOptionsFields = ({
         name="preInstallQuery"
         maxLines={10}
         onChange={onChangePreInstallQuery}
+        onBlur={onBlurPreInstallQuery}
         labelActionComponent={renderLabelComponent()}
         helpText={
           <>
             Software will be installed only if the query returns results.
-            {patchWhenClosed && (
+            {preInstallQueryLocked && (
               <>
                 {" "}
                 Pre-install query won&apos;t run when install is triggered via
@@ -102,7 +105,7 @@ const AdvancedOptionsFields = ({
             )}
           </>
         }
-        readOnly={disableFields || patchWhenClosed}
+        readOnly={disableFields || preInstallQueryLocked}
       />
       <Editor
         wrapEnabled

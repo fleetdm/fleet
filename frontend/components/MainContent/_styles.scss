@@ -9,8 +9,24 @@
   // their own horizontal overflow scoped to that content — see #47029.
   min-width: 0;
 
-  > :not(.main-content--animation-disabled) {
-    animation: fade-in 250ms ease-out;
+  // Banners and modals (e.g. opened from a URL param) show right away.
+  $entering: "> :not(.page-loading-spinner):not(.main-content--animation-disabled):not(.modal__background)";
+
+  // Entrance: content waits invisibly for its first data, then fades in.
+  &--holding {
+    #{$entering} {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
+
+  // Pages with a staggered entrance animate their own blocks instead.
+  @media (prefers-reduced-motion: no-preference) {
+    &--enter:not(.main-content--staggered) {
+      #{$entering} {
+        animation: fade-in 300ms ease-out;
+      }
+    }
   }
 
   &__warning-banner {
@@ -19,9 +35,10 @@
     position: sticky; // Needed for settings page scroll
     z-index: 4; // Needed for settings page scroll
 
-    // The AB token invalid banner sits directly above page content that
-    // already provides its own top spacing, so it doesn't need this margin.
-    &:has(.apple-bm-token-invalid-message) {
+    // These banners sit directly above page content that already provides
+    // its own top spacing, so they don't need this margin.
+    &:has(.apple-bm-token-invalid-message),
+    &:has(.license-host-limit-message) {
       margin-bottom: 0;
     }
   }

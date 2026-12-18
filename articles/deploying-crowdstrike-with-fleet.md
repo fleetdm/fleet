@@ -29,7 +29,7 @@ On the CrowdStrike Falcon dashboard, click the hamburger menu in the top-left co
 
 Select the appropriate Falcon Sensor package for your platform and copy the **Customer ID** string found in the **How to install** sidebar on the right side of the page. The **Customer ID** *must be collected* during the CrowdStrike Falcon installation to activate the Falcon application on a host.
 
->For Windows, CrowdStrike offers `.exe` and `.msi` Falcon installers. Selecting the `.msi` package is preferable because it performs a silent, fully-automated installation when using the **Automatic install** option in Fleet.
+>For Windows, CrowdStrike offers `.exe` and `.msi` Falcon installers. Selecting the `.msi` package is preferable because it performs a silent, fully-automated installation when you turn on **Deploy** in Fleet.
 
 ## macOS CrowdStrike Falcon installation
 
@@ -41,15 +41,15 @@ The payloads can be combined and delivered as a single Configuration Profile, or
 
 Below is an explanation of what each of the macOS CrowdStrike Falcon payloads does:
 
-- `crowdstrike-service-management.mobileconfig` - Configure Falcon as a managed login item so its services can't be stopped by end users.
-- `crowdstrike-notification.mobileconfig` - Suppress notifications to reduce end user notification fatigue. (This is a best practice for many fully-managed applications.)
-- `crowdstrike-system-extension` - Install the CrowdStrike Falcon System Extension to allow all necessary application entitlements and access to the macOS kernel.
-- `crowdstrike-web-filter.mobileconfig` - Enable web filtering to monitor network traffic at the socket level.
-- `crowdstrike-full-disk-access.mobileconfig` - Grant full disk access to all CrowdStrike application processes using the CrowdStrike Apple Developer team identifier.
+- [`crowdstrike-service-management.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/crowdstrike-service-management.mobileconfig) - Configure Falcon as a managed login item so its services can't be stopped by end users.
+- [`crowdstrike-notification.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/crowdstrike-notification.mobileconfig) - Suppress notifications to reduce end user notification fatigue. (This is a best practice for many fully managed applications.)
+- [`crowdstrike-system-extension.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/crowdstrike-system-extension.mobileconfig) - Install the CrowdStrike Falcon system extension to allow all necessary application entitlements and access to the macOS kernel.
+- [`crowdstrike-web-filter.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/crowdstrike-web-filter.mobileconfig) - Enable web filtering to monitor network traffic at the socket level.
+- [`crowdstrike-full-disk-access.mobileconfig`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/crowdstrike-full-disk-access.mobileconfig) - Grant full disk access to all CrowdStrike application processes using the CrowdStrike Apple Developer team identifier.
 
-[Download the CrowdStrike Falcon macOS Configuration Profiles](https://github.com/fleetdm/fleet/tree/main/docs/solutions/macos/configuration-profiles)
+Download each profile from the links above.
 
-To upload Configuration Profiles to your Fleet instance: go to **Controls > OS Settings > Configuration profiles** then click **Add Profile**.
+To upload Configuration Profiles to your Fleet instance: go to **Controls > OS settings > Configuration profiles** and click **Add profile** (then **Create manually**, if the AI profile builder opens).
 
 ![Manage configuration profiles](../website/assets/images/articles/fleet-crowdstrike-add-profile-800x450@2x.png)
 
@@ -153,9 +153,8 @@ Exit $installProcess.ExitCode
 To activate a host in the CrowdStrike tenant, a script must be excuted during CrowdStrike Falcon installation to collect the **Customer ID**. Use this script on Windows with the **Customer ID** string copied from your CrowdStrike tenant above:
 
 ```
-$logFile = "${env:TEMP}\fleet-install-software.log"
 try {
-    $installProcess = Start-Process -FilePath "${env:INSTALLER_PATH}" -ArgumentList "/quiet /norestart /install CID=<YOUR-CUSTOMER-ID-HERE>"
+    $installProcess = Start-Process -FilePath "${env:INSTALLER_PATH}" -ArgumentList "/quiet /norestart /log ${env:TEMP}\fleet_falcon_install.log /install CID=<YOUR-CUSTOMER-ID-HERE>"
     Get-Content $logFile -Tail 500
     Exit $installProcess.ExitCode
 } catch {

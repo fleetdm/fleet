@@ -31,11 +31,16 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "mdmAndroidEnabled": false,
   "numHostsFleetMDMEnrolledMacOS": 999,
   "numHostsFleetMDMEnrolledWindows": 999,
+  "numHostsFleetMDMEnrolledIOS": 999,
+  "numHostsFleetMDMEnrolledIpadOS": 999,
   "numHostsABMPending": 999,
   "numMDMAppleProfiles": 999,
   "numMDMWindowsProfiles": 999,
   "numMDMAppleDeclarations": 999,
   "numMDMAndroidProfiles": 999,
+  "numAppleAiGeneratedProfiles": 999,
+  "numWindowsAiGeneratedProfiles": 999,
+  "numAndroidAiGeneratedProfiles": 999,
   "liveQueryDisabled": false,
   "numWeeklyActiveUsers": 999,
   "numWeeklyPolicyViolationDaysActual": 999,
@@ -51,13 +56,27 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "aiFeaturesDisabled": true,
   "maintenanceWindowsEnabled": true,
   "maintenanceWindowsConfigured": true,
+  "resultLogDestination": "firehose",
+  "statusLogDestination": "firehose",
+  "auditLogDestination": "firehose",
+  "anyVulnerabilitiesWebhookEnabled": true, // true if configured for any Fleet
+  "anyFailingPoliciesWebhookEnabled": true, // true if configured for any Fleet
+  "anyHostActivitiesWebhookEnabled": true, // true if configured for any Fleet
+  "ticketDestinationConfigured": true,
+  "ssoConfiguredFleetUsers": true,
+  "ssoConfiguredEndUsers": true,
+  "accountProvisioningConfigured": true,
+  "idpSCIMConfigured": true,
+  "idpGoogleWorkspaceConfigured": false,
+  "certificateAuthorityConfigured": true,
+  "globalActivityWebhookEnabled": true,
   "oktaConditionalAccessConfigured": true,
   "entraConditionalAccessConfigured": true,
+  "googleConditionalAccessConfigured": true,
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
-  "numHostsFleetDesktopEnabled": 999,
-  "numFleetsManagedAdminAccountEnabled": 999,
-  "anyFleetRecoveryLockPasswordEnabled": true,
+  "mdmRecoveryLockPasswordEnabled": true,
+  "fleetDesktopSSOEnabled": false,
   "gitOpsModeEnabled": true,
   "gitOpsModeExceptions": [
     "labels",
@@ -155,14 +174,14 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   },
   "hostsEnrolledByOrbitVersion": [
     {
-      "version": "1.1.0",
+      "orbitVersion": "1.1.0",
       "numHosts": 999
     },
     ...
   ],
   "hostsEnrolledByOsqueryVersion": [
     {
-      "version": "4.9.0",
+      "osqueryVersion": "4.9.0",
       "numHosts": 999
     },
     ...
@@ -184,9 +203,7 @@ Statistics contain no personal information about any particular device or person
 
 For Fleet Free instances, usage statistics are anonymous. The "organization" property is reported as "unknown."
 
-Sending Usage statistics from your Fleet Free instance is optional and can be disabled.
-
-Note: Usage statistics are not optional for Fleet Premium instances.
+Sending Usage statistics from your Fleet Free instance is optional and can be disabled. It cannot be disabled on Premium instances.
 
 ## Why should we enable usage statistics?
 
@@ -197,6 +214,7 @@ Every time we ship a Fleet release without usage statistics, it's like launching
 Insights about Fleet version adoption helps the team be more efficient when planning upgrade guides, release notes, and future security notices for users running vulnerable software versions.
 
 ## Disable usage statistics
+> Note: Usage statistics are not optional for Fleet Premium instances.
 
 Users with the Admin role can disable usage statistics.
 
@@ -204,9 +222,9 @@ To disable usage statistics:
 
 1. In the top navigation, navigate to **Settings > Organization settings**.
 
-2. Scroll to the "Usage statistics" section.
+2. Select **Usage statistics** in the side navigation.
 
-3. Uncheck the "Enable usage statistics" checkbox and then select "Update settings."
+3. Uncheck **Enable usage statistics** and select **Save**.
 
 <meta name="category" value="guides">
 <meta name="authorGitHubUsername" value="noahtalerman">

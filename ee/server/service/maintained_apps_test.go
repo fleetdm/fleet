@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -289,6 +290,41 @@ func TestGetMaintainedAppAuth(t *testing.T) {
 	}
 }
 
+func TestGetFleetMaintainedAppManifestUnreachable(t *testing.T) {
+	ds := new(mock.Store)
+	ds.GetMaintainedAppByIDFunc = func(ctx context.Context, appID uint, teamID *uint) (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{ID: appID, Name: "Rectangle", Slug: "rectangle/darwin"}, nil
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", srv.URL, t)
+	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_FALLBACK_BASE_URL", srv.URL, t)
+
+	authorizer, err := authz.NewAuthorizer()
+	require.NoError(t, err)
+	svc := &Service{authz: authorizer, ds: ds}
+	ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	expectedMessage := "Fleet couldn't fetch the manifest for Rectangle. Please try again."
+
+	// get the app for a fleet while the manifest returns errors, a 502 with the message should be returned
+	_, err = svc.GetFleetMaintainedApp(ctx, 1, new(uint(1)))
+	var gatewayErr *fleet.GatewayError
+	require.ErrorAs(t, err, &gatewayErr)
+	require.Equal(t, http.StatusBadGateway, gatewayErr.StatusCode())
+	require.Equal(t, expectedMessage, gatewayErr.Error())
+
+	// get the app for Unassigned while the manifest returns errors, a 502 with the message should be returned
+	_, err = svc.GetFleetMaintainedApp(ctx, 1, new(uint(0)))
+	gatewayErr = nil
+	require.ErrorAs(t, err, &gatewayErr)
+	require.Equal(t, http.StatusBadGateway, gatewayErr.StatusCode())
+	require.Equal(t, expectedMessage, gatewayErr.Error())
+}
+
 func TestAddFleetMaintainedApp(t *testing.T) {
 	installerBytes := []byte("abc")
 
@@ -365,6 +401,9 @@ func TestAddFleetMaintainedApp(t *testing.T) {
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 
 	svc := newTestService(t, ds)
+	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+		ExistsFunc: func(context.Context, string) (bool, error) { return true, nil },
+	}
 
 	authCtx := authz_ctx.AuthorizationContext{}
 	ctx := authz_ctx.NewContext(context.Background(), &authCtx)
@@ -396,6 +435,9 @@ func TestAddFleetMaintainedAppReconcilesWindowsTitles(t *testing.T) {
 	ds.MatchOrCreateSoftwareInstallerFunc = func(ctx context.Context, payload *fleet.UploadSoftwareInstallerPayload) (uint, uint, error) {
 		return 1, 42, nil
 	}
+	ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) {
+		return nil, nil
+	}
 	ds.ReconcileWindowsMaintainedAppSoftwareTitlesFunc = func(ctx context.Context) error { return nil }
 
 	installerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -420,20 +462,19 @@ func TestAddFleetMaintainedAppReconcilesWindowsTitles(t *testing.T) {
 	t.Cleanup(manifestServer.Close)
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 
-	svc := newTestService(t, ds)
-	// Fail at the storage step, which runs just after the reconcile, so the call returns
-	// before NewActivity needs a fully wired service.
+	svc, baseSvc := newTestServiceWithMock(t, ds)
 	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
 		ExistsFunc: func(context.Context, string) (bool, error) {
-			return false, errors.New("forced error to short-circuit storage and activity creation")
+			return true, nil
 		},
 	}
+	baseSvc.NewActivityFunc = func(context.Context, *fleet.User, fleet.ActivityDetails) error { return nil }
 
 	ctx := authz_ctx.NewContext(context.Background(), &authz_ctx.AuthorizationContext{})
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 	_, err := svc.AddFleetMaintainedApp(ctx, nil, 1, "", "", "", "", false, false, nil, nil, nil)
-	require.ErrorContains(t, err, "forced error to short-circuit storage and activity creation")
+	require.NoError(t, err)
 
 	require.True(t, ds.MatchOrCreateSoftwareInstallerFuncInvoked)
 	require.True(t, ds.ReconcileWindowsMaintainedAppSoftwareTitlesFuncInvoked,
@@ -573,6 +614,9 @@ func TestExtractMaintainedAppVersionWhenLatest(t *testing.T) {
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 
 	svc := newTestService(t, ds)
+	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+		ExistsFunc: func(context.Context, string) (bool, error) { return true, nil },
+	}
 
 	authCtx := authz_ctx.AuthorizationContext{}
 	ctx := authz_ctx.NewContext(context.Background(), &authCtx)
@@ -581,4 +625,65 @@ func TestExtractMaintainedAppVersionWhenLatest(t *testing.T) {
 	require.ErrorContains(t, err, "forced error to short-circuit storage and activity creation")
 
 	require.True(t, ds.MatchOrCreateSoftwareInstallerFuncInvoked)
+}
+
+func TestAddFleetMaintainedAppInstallerUpload(t *testing.T) {
+	ds := new(mock.Store)
+	ds.ValidateEmbeddedSecretsFunc = func(ctx context.Context, documents []string) error { return nil }
+	ds.GetMaintainedAppByIDFunc = func(ctx context.Context, appID uint, teamID *uint) (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{
+			ID: testFMAAppID, Name: "Google Chrome", Slug: testFMASlug,
+			Platform: "darwin", UniqueIdentifier: "com.google.Chrome",
+		}, nil
+	}
+	ds.GetSoftwareCategoryNameToIDMapFunc = func(ctx context.Context, teamID uint, names []string) (map[string]uint, error) {
+		return map[string]uint{}, nil
+	}
+	ds.MatchOrCreateSoftwareInstallerFunc = func(ctx context.Context, payload *fleet.UploadSoftwareInstallerPayload) (uint, uint, error) {
+		return 1, 42, nil
+	}
+	ds.GetSoftwareTitleDisplayNameFunc = func(ctx context.Context, teamID *uint, titleID uint) (*string, error) {
+		return nil, nil
+	}
+
+	newFakeManifestServer(t)
+
+	svc, baseSvc := newTestServiceWithMock(t, ds)
+	baseSvc.NewActivityFunc = func(context.Context, *fleet.User, fleet.ActivityDetails) error { return nil }
+
+	ctx := authz_ctx.NewContext(context.Background(), &authz_ctx.AuthorizationContext{})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	t.Run("installer upload returns an error before the software installer record is created", func(t *testing.T) {
+		ds.MatchOrCreateSoftwareInstallerFuncInvoked = false
+		svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+			ExistsFunc: func(context.Context, string) (bool, error) { return false, nil },
+			PutFunc:    func(context.Context, string, io.ReadSeeker) error { return errors.New("installer upload error") },
+		}
+
+		_, err := svc.AddFleetMaintainedApp(ctx, nil, 1, "", "", "", "", false, false, nil, nil, nil)
+		require.ErrorContains(t, err, "installer upload error")
+		require.False(t, ds.MatchOrCreateSoftwareInstallerFuncInvoked)
+	})
+
+	t.Run("installer upload succeeds before the software installer record is created", func(t *testing.T) {
+		ds.MatchOrCreateSoftwareInstallerFuncInvoked = false
+		installerUploaded := false
+		svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+			ExistsFunc: func(context.Context, string) (bool, error) { return false, nil },
+			PutFunc: func(context.Context, string, io.ReadSeeker) error {
+				installerUploaded = true
+				return nil
+			},
+		}
+		// check that the installer was uploaded when the software installer row is created
+		ds.MatchOrCreateSoftwareInstallerFunc = func(ctx context.Context, payload *fleet.UploadSoftwareInstallerPayload) (uint, uint, error) {
+			require.True(t, installerUploaded, "software installer row created before the installer was uploaded")
+			return 1, 42, nil
+		}
+
+		_, err := svc.AddFleetMaintainedApp(ctx, nil, 1, "", "", "", "", false, false, nil, nil, nil)
+		require.NoError(t, err)
+		require.True(t, ds.MatchOrCreateSoftwareInstallerFuncInvoked)
+	})
 }

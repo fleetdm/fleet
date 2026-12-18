@@ -2,6 +2,7 @@ package spec
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,10 +18,13 @@ import (
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
+	"github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/ghodss/yaml"
 	"github.com/hashicorp/go-multierror"
@@ -33,7 +37,7 @@ const LabelAPIGlobalTeamName = "global"
 type LabelChangesSummary struct {
 	LabelsToUpdate  []string
 	LabelsToAdd     []string
-	LabelsToRemove  []string
+	LabelsToRemove  []LabelChange
 	LabelsMovements []LabelMovement
 }
 
@@ -61,7 +65,7 @@ func NewLabelChangesSummary(changes []LabelChange, moves []LabelMovement) LabelC
 
 			r.LabelsToAdd = append(r.LabelsToAdd, change.Name)
 		case "-":
-			r.LabelsToRemove = append(r.LabelsToRemove, change.Name)
+			r.LabelsToRemove = append(r.LabelsToRemove, change)
 		case "=":
 			r.LabelsToUpdate = append(r.LabelsToUpdate, change.Name)
 		}
@@ -69,16 +73,19 @@ func NewLabelChangesSummary(changes []LabelChange, moves []LabelMovement) LabelC
 	return r
 }
 
-// LabelMovement specifies a label movement, a label is moved if its removed from one team and added to another
+// LabelMovement specifies a label movement, a label is moved if its name is removed from the global level and added
+// to a fleet, or the reverse
 type LabelMovement struct {
 	FromTeamName string // Source team name
+	FromTeamID   *uint  // Source team ID, so the server only sets aside that fleet's label
 	ToTeamName   string // Dest. team name
-	Name         string // The globally unique label name
+	Name         string // The label name
 }
 
 // LabelChange used for keeping track of label operations
 type LabelChange struct {
-	Name     string // The globally unique label name
+	Name     string // The label name, unique among the labels this team can see
+	ID       uint   // The existing label's ID; zero for a label being added
 	Op       string // What operation to perform on the label. +:add, -:remove, =:no-op
 	TeamName string // The team this label belongs to.
 	FileName string // The filename that contains the label change
@@ -122,7 +129,7 @@ func (e *ParseTypeError) Unwrap() error {
 // ParseUnknownKeyError represents an unknown/misspelled key found in a GitOps YAML file.
 type ParseUnknownKeyError struct {
 	Filename   string
-	Path       string // dot-separated path context, e.g. "controls.macos_settings"
+	Path       string // dot-separated path context, e.g. "controls.apple_settings"
 	Field      string // the unknown field name
 	Suggestion string // suggested correct key, if a close match exists
 }
@@ -137,6 +144,27 @@ func (e *ParseUnknownKeyError) Error() string {
 		suffix = fmt.Sprintf("; did you mean %q?", e.Suggestion)
 	}
 	return fmt.Sprintf("unknown key %q in %q%s", key, e.Filename, suffix)
+}
+
+// ParseRemovedKeyError is a key that Fleet no longer accepts in GitOps YAML. Unlike ParseUnknownKeyError, it stays an
+// error when unknown keys are allowed.
+type ParseRemovedKeyError struct {
+	Filename string
+	Path     string // dot-separated path of the object holding the key, e.g. "controls.setup_experience"
+	Field    string
+}
+
+func (e *ParseRemovedKeyError) Error() string {
+	key := e.Field
+	if e.Path != "" {
+		key = e.Path + "." + e.Field
+	}
+	entry, ok := removednames.Find(removednames.KindYAMLKey, key, "")
+	if !ok {
+		// An unregistered key still gets the Fleet 5 wording; TestRemovedKeysRegistered catches the missing entry.
+		entry = removednames.Entry{Kind: removednames.KindYAMLKey, Old: key}
+	}
+	return fmt.Sprintf("in %q: %s", e.Filename, entry.Message())
 }
 
 func MaybeParseTypeError(filename string, keysPath []string, err error) error {
@@ -173,19 +201,20 @@ func YamlUnmarshal(yamlBytes []byte, out any) error {
 // If you add a new key to this struct, ensure the Set() method below also checks for it
 type GitOpsControls struct {
 	fleet.BaseItem
-	MacOSUpdates   any               `json:"macos_updates"`
-	IOSUpdates     any               `json:"ios_updates"`
-	IPadOSUpdates  any               `json:"ipados_updates"`
-	MacOSSettings  any               `json:"macos_settings" renameto:"apple_settings"`
-	MacOSSetup     *fleet.MacOSSetup `json:"macos_setup" renameto:"setup_experience"`
-	MacOSMigration any               `json:"macos_migration"`
+	MacOSUpdates   any                     `json:"macos_updates"`
+	IOSUpdates     any                     `json:"ios_updates"`
+	IPadOSUpdates  any                     `json:"ipados_updates"`
+	TvOSUpdates    any                     `json:"tvos_updates"`
+	MacOSSettings  any                     `json:"apple_settings" removedkey:"macos_settings"`
+	MacOSSetup     *fleet.GitOpsMacOSSetup `json:"setup_experience" removedkey:"macos_setup"`
+	MacOSMigration any                     `json:"macos_migration"`
 
 	AppleAccountProvisioning *fleet.AppleAccountProvisioning `json:"apple_account_provisioning"`
 
 	WindowsUpdates                 any `json:"windows_updates"`
 	WindowsSettings                any `json:"windows_settings"`
-	WindowsEnabledAndConfigured    any `json:"windows_enabled_and_configured"`
-	WindowsMigrationEnabled        any `json:"windows_migration_enabled"`
+	WindowsEnabledAndConfigured    any `json:"windows_mdm_enabled" removedkey:"windows_enabled_and_configured"`
+	WindowsMigrationEnabled        any `json:"windows_mdm_migration_enabled" removedkey:"windows_migration_enabled"`
 	EnableTurnOnWindowsMDMManually any `json:"enable_turn_on_windows_mdm_manually"`
 	WindowsEntraTenantIDs          any `json:"windows_entra_tenant_ids"`
 	WindowsEntraClientIDs          any `json:"windows_entra_client_ids"`
@@ -193,11 +222,13 @@ type GitOpsControls struct {
 	AndroidSettings                any `json:"android_settings"`
 	LinuxSettings                  any `json:"linux_settings"`
 
-	AppleRequireHardwareAttestation  any `json:"apple_require_hardware_attestation"`
-	OnlyAllowAppleBusinessEnrollment any `json:"only_allow_apple_business_enrollment"`
+	AppleRequireHardwareAttestation     any `json:"apple_require_hardware_attestation"`
+	OnlyAllowAppleBusinessEnrollment    any `json:"only_allow_apple_business_enrollment"`
+	OnlyAllowAndroidZeroTouchEnrollment any `json:"only_allow_android_zero_touch_enrollment"`
+	EnableProfileValidation             any `json:"enable_profile_validation"`
 
 	EnableDiskEncryption       any              `json:"enable_disk_encryption"`
-	EnableRecoveryLockPassword any              `json:"enable_recovery_lock_password"`
+	EnableRecoveryLockPassword any              `json:"macos_recovery_lock_password_enabled" removedkey:"enable_recovery_lock_password"`
 	RequireBitLockerPIN        any              `json:"windows_require_bitlocker_pin,omitempty"`
 	NameTemplate               any              `json:"name_template"`
 	Scripts                    []fleet.BaseItem `json:"scripts"`
@@ -207,7 +238,7 @@ type GitOpsControls struct {
 
 func (c GitOpsControls) Set() bool {
 	return c.MacOSUpdates != nil || c.IOSUpdates != nil ||
-		c.IPadOSUpdates != nil || c.MacOSSettings != nil ||
+		c.IPadOSUpdates != nil || c.TvOSUpdates != nil || c.MacOSSettings != nil ||
 		c.MacOSSetup != nil || c.MacOSMigration != nil ||
 		c.WindowsUpdates != nil || c.WindowsSettings != nil || c.WindowsEnabledAndConfigured != nil ||
 		c.WindowsMigrationEnabled != nil || c.EnableDiskEncryption != nil || c.EnableRecoveryLockPassword != nil ||
@@ -215,7 +246,8 @@ func (c GitOpsControls) Set() bool {
 		c.AppleRequireHardwareAttestation != nil || c.EnableTurnOnWindowsMDMManually != nil ||
 		c.WindowsEntraTenantIDs != nil || c.WindowsEntraClientIDs != nil || c.RequireBitLockerPIN != nil ||
 		c.AppleAccountProvisioning != nil ||
-		c.OnlyAllowAppleBusinessEnrollment != nil ||
+		c.OnlyAllowAppleBusinessEnrollment != nil || c.OnlyAllowAndroidZeroTouchEnrollment != nil ||
+		c.EnableProfileValidation != nil ||
 		c.NameTemplate != nil || c.LinuxSettings != nil
 }
 
@@ -227,8 +259,9 @@ type Policy struct {
 type GitOpsPolicySpec struct {
 	fleet.PolicySpec
 	// Shadows PolicySpec.ContinuousAutomationsEnabled to tell whether the key was set
-	// explicitly vs. omitted, which patch_when_closed validation needs.
+	// explicitly vs. omitted, which the patch option validation needs.
 	ContinuousAutomations      optjson.Bool                           `json:"continuous_automations_enabled"`
+	ForcePatchKey              optjson.Bool                           `json:"force_patch"`
 	RunScript                  *PolicyRunScript                       `json:"run_script"`
 	InstallSoftware            optjson.BoolOr[*PolicyInstallSoftware] `json:"install_software"`
 	ResendConfigurationProfile string                                 `json:"resend_configuration_profile"`
@@ -238,10 +271,6 @@ type GitOpsPolicySpec struct {
 	// RunScriptName is populated after confirming the script exists on both the file system
 	// and in the controls scripts list for the same team
 	RunScriptName *string `json:"-"`
-	// WebhooksAndTicketsEnabled indicates whether failing policy webhooks/tickets
-	// should be enabled for this policy. This is a gitops-only convenience that
-	// translates to adding the policy's ID to the failing_policies_webhook.policy_ids list.
-	WebhooksAndTicketsEnabled bool `json:"webhooks_and_tickets_enabled"`
 }
 
 type PolicyRunScript struct {
@@ -305,15 +334,15 @@ func (spec SoftwarePackage) HydrateToPackageLevel(packageLevel fleet.SoftwarePac
 	if spec.InstallScript.Path != "" || spec.URL != "" || spec.SHA256 != "" ||
 		(!isScript && (spec.UninstallScript.Path != "" || spec.PostInstallScript.Path != "" || spec.PreInstallQuery.Path != "")) {
 		if isScript {
-			return packageLevel, fmt.Errorf("the software package defined in %s must not have install_script, URL, or hash specified at the team level", *spec.Path)
+			return packageLevel, fmt.Errorf("the software package defined in %s must not have install_script, URL, or hash specified at the fleet level", *spec.Path)
 		}
-		return packageLevel, fmt.Errorf("the software package defined in %s must not have icons, scripts, queries, URL, or hash specified at the team level", *spec.Path)
+		return packageLevel, fmt.Errorf("the software package defined in %s must not have icons, scripts, queries, URL, or hash specified at the fleet level", *spec.Path)
 	}
 
 	// Icon should be allowed at the team level yaml for script packages which must be specified as a path
 	if spec.Icon.Path != "" {
 		if !fleet.IsScriptPackage(ext) {
-			return packageLevel, fmt.Errorf("the software package defined in %s must not have icons, scripts, queries, URL, or hash specified at the team level", *spec.Path)
+			return packageLevel, fmt.Errorf("the software package defined in %s must not have icons, scripts, queries, URL, or hash specified at the fleet level", *spec.Path)
 		}
 	}
 
@@ -377,15 +406,34 @@ func validatePackageFieldPlacement(teamLevel SoftwarePackage, pkg *fleet.Softwar
 }
 
 type Software struct {
-	Packages            []SoftwarePackage           `json:"packages"`
-	AppStoreApps        []fleet.TeamSpecAppStoreApp `json:"app_store_apps"`
-	FleetMaintainedApps []fleet.MaintainedAppSpec   `json:"fleet_maintained_apps"`
+	Packages            []SoftwarePackage    `json:"packages"`
+	AppStoreApps        []AppStoreApp        `json:"app_store_apps"`
+	FleetMaintainedApps []FleetMaintainedApp `json:"fleet_maintained_apps"`
+	// PatchDeadlineSettings holds the values as YAML gave them, so the validator can tell a number from a string.
+	PatchDeadlineSettings *PatchDeadlineSettingsSpec `json:"patch_deadline_settings"`
+}
+
+type PatchDeadlineSettingsSpec struct {
+	Days any `json:"days"`
+	Time any `json:"time"`
+}
+
+type AppStoreApp struct {
+	fleet.BaseItem
+	fleet.TeamSpecAppStoreApp
+}
+
+type FleetMaintainedApp struct {
+	fleet.BaseItem
+	fleet.MaintainedAppSpec
 }
 
 // GitOpsMDM extends fleet.MDM with gitops-only fields that are not part of the server type.
 type GitOpsMDM struct {
 	fleet.MDM
-	EndUserLicenseAgreement any `json:"end_user_license_agreement,omitempty"`
+	EndUserLicenseAgreement any                                                      `json:"end_user_license_agreement,omitempty"`
+	WindowsEULA             any                                                      `json:"windows_eula,omitempty"`
+	VolumePurchasingProgram optjson.Slice[fleet.MDMAppleVolumePurchasingProgramInfo] `json:"volume_purchasing_program"`
 }
 
 // GitOpsOrgSettings defines the valid keys for the top-level `org_settings:` section.
@@ -400,6 +448,9 @@ type GitOpsOrgSettings struct {
 	// rather than under controls to match every other credential in GitOps: it is applied through its own endpoint,
 	// exactly like certificate_authorities above.
 	MicrosoftGraphCredentials any `json:"microsoft_graph_credentials"`
+	// YaraRules lists each YARA rule file by path. It shadows fleet.AppConfig.YaraRules,
+	// whose name and contents are filled in from that file.
+	YaraRules []fleet.YaraRuleSpec `json:"yara_rules"`
 }
 
 // GitOpsOrgInfo extends fleet.OrgInfo with gitops-only path keys for uploading
@@ -465,6 +516,14 @@ type GitOpsSoftware struct {
 	Packages            []*fleet.SoftwarePackageSpec
 	AppStoreApps        []*fleet.TeamSpecAppStoreApp
 	FleetMaintainedApps []*fleet.MaintainedAppSpec
+	// PatchDeadlineSettings is nil when the file omits the key.
+	PatchDeadlineSettings *GitOpsPatchDeadlineSettings `json:"patch_deadline_settings"`
+}
+
+// GitOpsPatchDeadlineSettings has no fleet ID, since the fleet comes from the file.
+type GitOpsPatchDeadlineSettings struct {
+	Days []string `json:"days"`
+	Time string   `json:"time"`
 }
 
 type Logf func(format string, a ...interface{})
@@ -508,9 +567,12 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 		return nil, fmt.Errorf("failed to unmarshal file %w: \n", err)
 	}
 
-	// Apply deprecated key mappings (e.g., team_settings -> settings, queries -> reports)
+	// Apply deprecated key mappings (e.g., queries -> reports), then reject the keys that Fleet 5 removed
 	if err := ApplyDeprecatedKeyMappings(rawData, logFn); err != nil {
 		return nil, fmt.Errorf("failed to process deprecated keys in file %s: %w", filePath, err)
+	}
+	if err := RejectRemovedKeys(rawData, filePath); err != nil {
+		return nil, err
 	}
 
 	// Re-marshal and unmarshal to map[string]json.RawMessage for existing parsing logic
@@ -539,6 +601,12 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 		}
 	}
 
+	// The removed file name fails whatever the file contains.
+	removedFile := filepath.Base(filePath) == "no-team.yml"
+	if removedFile {
+		multiError = multierror.Append(multiError, removedNameError(removednames.KindFileName, "no-team.yml"))
+	}
+
 	// Figure out if this is an org or fleet settings file
 	teamRaw, teamOk := top["name"]
 	settingsRaw, settingsOk := top["settings"]
@@ -548,29 +616,26 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 		if teamOk || settingsOk {
 			multiError = multierror.Append(multiError, errors.New("'org_settings' cannot be used with 'name', 'settings'"))
 		} else {
-			multiError = parseOrgSettings(orgSettingsRaw, result, baseDir, filePath, multiError)
+			multiError = parseOrgSettings(orgSettingsRaw, result, baseDir, filePath, logFn, multiError)
 		}
 	case teamOk:
 		multiError = parseName(teamRaw, result, filePath, multiError)
-		// If the file is no-team.yml, the name must be "No team".
+		// Report both removed names in one run.
+		removedName := result.TeamName != nil && strings.EqualFold(*result.TeamName, fleet.ReservedNameNoTeam)
+		if removedName {
+			multiError = multierror.Append(multiError, removedNameError(removednames.KindYAMLValue, "name: No team"))
+		}
 		switch {
-		case filepath.Base(filePath) == "no-team.yml" && !result.IsNoTeam():
-			multiError = multierror.Append(multiError, errors.New("`name` must be `No Team` for `no-team.yml`"))
+		case removedFile || removedName:
 			return result, multiError.ErrorOrNil()
 		case filepath.Base(filePath) == "unassigned.yml" && !result.IsUnassignedTeam():
 			multiError = multierror.Append(multiError, errors.New("`name` must be `Unassigned` for `unassigned.yml`"))
 			return result, multiError.ErrorOrNil()
-		case result.IsNoTeam() && filepath.Base(filePath) != "no-team.yml":
-			multiError = multierror.Append(multiError, fmt.Errorf("file `%s` for No Team must be named `no-team.yml`", filePath))
-			multiError = multierror.Append(multiError, errors.New("no-team.yml is deprecated; please ensure the fleet name has been updated to 'Unassigned' and rename the file to 'unassigned.yml'."))
-			return result, multiError.ErrorOrNil()
 		case result.IsUnassignedTeam() && filepath.Base(filePath) != "unassigned.yml":
 			multiError = multierror.Append(multiError, fmt.Errorf("file `%s` for unassigned hosts must be named `unassigned.yml`", filePath))
 			return result, multiError.ErrorOrNil()
-		case result.IsNoTeam() || result.IsUnassignedTeam():
-			// Coerce to "No Team" for easier processing.
-			// TODO - Remove No Team in Fleet 5
-			result.TeamName = ptr.String(noTeam)
+		case result.IsUnassignedTeam():
+			result.TeamName = new(unassignedTeamName)
 			// For No Team, we allow settings but only process webhook_settings from it
 			if settingsOk {
 				multiError = parseNoTeamSettings(settingsRaw, result, filePath, multiError)
@@ -585,7 +650,7 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 	default:
 		switch filepath.Base(filePath) {
 		case "no-team.yml":
-			multiError = multierror.Append(multiError, errors.New("`name` must be `No Team` for `no-team.yml`"))
+			// Reported above.
 		case "unassigned.yml":
 			multiError = multierror.Append(multiError, errors.New("`name` must be `Unassigned` for `unassigned.yml`"))
 		default:
@@ -639,7 +704,7 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 	multiError = parseReports(top, result, baseDir, logFn, filePath, multiError)
 
 	if appConfig != nil && appConfig.License.IsPremium() {
-		multiError = parseSoftware(top, result, baseDir, filePath, options, multiError)
+		multiError = parseSoftware(top, result, baseDir, logFn, filePath, options, multiError)
 	}
 
 	// Policies can reference software installers and scripts, thus we parse them after parseSoftware and parseControls.
@@ -661,7 +726,10 @@ func parseName(raw json.RawMessage, result *GitOps, filePath string, multiError 
 		*result.TeamName = strings.TrimSpace(*result.TeamName)
 	}
 	if result.TeamName == nil || *result.TeamName == "" {
-		return multierror.Append(multiError, errors.New("team 'name' is required"))
+		return multierror.Append(multiError, errors.New("fleet 'name' is required"))
+	}
+	if fleet.TeamNameKey(*result.TeamName) == "" {
+		return multierror.Append(multiError, fmt.Errorf("fleet 'name' %s", fleet.TeamNameNoLetterOrNumberReason))
 	}
 	// Normalize team name for full Unicode support, so that we can assume team names are unique going forward
 	normalized := norm.NFC.String(*result.TeamName)
@@ -678,7 +746,7 @@ func (g *GitOps) IsGlobal() bool {
 }
 
 func (g *GitOps) IsNoTeam() bool {
-	return g.TeamName != nil && strings.EqualFold(*g.TeamName, noTeam)
+	return g.IsUnassignedTeam()
 }
 
 func (g *GitOps) IsUnassignedTeam() bool {
@@ -692,12 +760,9 @@ func (g *GitOps) CoercedTeamName() string {
 	return *g.TeamName
 }
 
-const (
-	noTeam             = "No team"
-	unassignedTeamName = "Unassigned"
-)
+const unassignedTeamName = "Unassigned"
 
-func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, filePath string, multiError *multierror.Error) *multierror.Error {
+func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, filePath string, logFn Logf, multiError *multierror.Error) *multierror.Error {
 	var orgSettingsTop fleet.BaseItem
 	if err := json.Unmarshal(raw, &orgSettingsTop); err != nil {
 		return multierror.Append(multiError, MaybeParseTypeError(filePath, []string{"org_settings"}, err))
@@ -734,6 +799,13 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 						)
 					} else {
 						raw = fileBytes
+						var fileOrgSettings map[string]any
+						if err := YamlUnmarshal(fileBytes, &fileOrgSettings); err == nil {
+							if err := RejectRemovedKeys(map[string]any{"org_settings": fileOrgSettings}, *orgSettingsTop.Path); err != nil {
+								noError = false
+								multiError = multierror.Append(multiError, err)
+							}
+						}
 					}
 				}
 			}
@@ -757,6 +829,27 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 			multiError = validateSSOConfig(result.OrgSettings, multiError)
 			multiError = normalizeMDMSSOConfig(result.OrgSettings, multiError)
 		}
+
+		// Drop the removed scripts_disabled setting before the unknown-key check. Only warn when it's false.
+		serverSettings, _ := result.OrgSettings["server_settings"].(map[string]any)
+		for key, value := range serverSettings {
+			if !strings.EqualFold(key, "scripts_disabled") {
+				continue
+			}
+			removedKeyErr := &ParseRemovedKeyError{Filename: settingsFilePath, Path: "org_settings.server_settings", Field: "scripts_disabled"}
+			if value == false {
+				logFn("[!] %s\n", removedKeyErr.Error())
+			} else {
+				multiError = multierror.Append(multiError, removedKeyErr)
+			}
+			delete(serverSettings, key)
+			var err error
+			raw, err = json.Marshal(result.OrgSettings)
+			if err != nil {
+				multiError = multierror.Append(multiError, fmt.Errorf("failed to marshal org settings from %s: %w", settingsFilePath, err))
+			}
+		}
+
 		// Validate unknown keys in org_settings section.
 		multiError = multierror.Append(multiError, validateYAMLKeys(raw, reflect.TypeFor[GitOpsOrgSettings](), settingsFilePath, []string{"org_settings"})...)
 		// TODO: Validate that integrations.(jira|zendesk)[].api_token is not empty or fleet.MaskedPassword
@@ -780,13 +873,13 @@ func absPathFrom(baseDir, p string) string {
 
 // ResolveFilePathsAbs rewrites the controls' file-path fields that are resolved at
 // APPLY time to absolute paths against baseDir. Used when controls from
-// no-team.yml/unassigned.yml are applied onto the global config, which is applied
+// unassigned.yml is applied onto the global config, which is applied
 // under a different (global) baseDir — making these paths absolute means the
 // apply-side resolveApplyRelativePath becomes a no-op, so paths authored relative to
 // the no-team file (e.g. ../lib/...) keep working.
 //
 // Only fields resolved at apply time are touched. Deliberately excluded:
-//   - controls.scripts and macos_settings/windows_settings profiles are already
+//   - controls.scripts and apple_settings/windows_settings profiles are already
 //     resolved at parse time against the file's own dir (see parseControls), so
 //     re-resolving here would double-anchor them.
 func (c *GitOpsControls) ResolveFilePathsAbs(baseDir string) {
@@ -834,12 +927,14 @@ func reanchorOrgSettingsPaths(orgSettings map[string]any, orgSettingsDir string)
 		if eula, ok := mdm["end_user_license_agreement"].(string); ok && eula != "" {
 			mdm["end_user_license_agreement"] = anchor(eula)
 		}
+		if winEULA, ok := mdm["windows_eula"].(string); ok && winEULA != "" {
+			mdm["windows_eula"] = anchor(winEULA)
+		}
 	}
 }
 
 // validateOrgInfoLogo rejects org_info configurations that specify both a path
-// and a URL for the same mode. Deprecated URL keys are already migrated to the
-// new mode-aware names by ApplyDeprecatedKeyMappings before this runs.
+// and a URL for the same mode.
 func validateOrgInfoLogo(orgSettings map[string]any, multiError *multierror.Error) *multierror.Error {
 	orgInfo, _ := orgSettings["org_info"].(map[string]any)
 	if orgInfo == nil {
@@ -972,7 +1067,7 @@ func parseTeamSettings(raw json.RawMessage, result *GitOps, baseDir string, file
 		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *teamSettingsTop.Path))
 		if err != nil {
 			noError = false
-			multiError = multierror.Append(multiError, fmt.Errorf("failed to read team settings file %s: %v", *teamSettingsTop.Path, err))
+			multiError = multierror.Append(multiError, fmt.Errorf("failed to read fleet settings file %s: %v", *teamSettingsTop.Path, err))
 		} else {
 			// Replace $var and ${var} with env values.
 			fileBytes, err = ExpandEnvBytes(fileBytes)
@@ -997,6 +1092,13 @@ func parseTeamSettings(raw json.RawMessage, result *GitOps, baseDir string, file
 						)
 					} else {
 						raw = fileBytes
+						var fileTeamSettings map[string]any
+						if err := YamlUnmarshal(fileBytes, &fileTeamSettings); err == nil {
+							if err := RejectRemovedKeys(map[string]any{"settings": fileTeamSettings}, *teamSettingsTop.Path); err != nil {
+								noError = false
+								multiError = multierror.Append(multiError, err)
+							}
+						}
 					}
 				}
 			}
@@ -1027,14 +1129,8 @@ func validateTeamWebhookSettings(teamSettings map[string]any, multiError *multie
 
 		// Validate failing_policies_webhook if present
 		if fpw, hasFPW := webhookMap["failing_policies_webhook"]; hasFPW && fpw != nil {
-			fpwMap, ok := fpw.(map[string]any)
-			if !ok {
+			if _, ok := fpw.(map[string]any); !ok {
 				multiError = multierror.Append(multiError, errors.New("'settings.webhook_settings.failing_policies_webhook' must be an object or null"))
-			} else {
-				// Validate failing_policies_webhook structure
-				if err := validateFailingPoliciesWebhook(fpwMap, "settings.webhook_settings.failing_policies_webhook"); err != nil {
-					multiError = multierror.Append(multiError, err)
-				}
 			}
 		}
 
@@ -1052,20 +1148,6 @@ func validateTeamWebhookSettings(teamSettings map[string]any, multiError *multie
 		// e.g., host_status_webhook, vulnerabilities_webhook, etc.
 	}
 	return multiError
-}
-
-// validateFailingPoliciesWebhook validates the failing_policies_webhook configuration.
-// It ensures policy_ids is an array if present.
-func validateFailingPoliciesWebhook(fpwMap map[string]any, keyPath string) error {
-	// Validate policy_ids is an array if present
-	if policyIDs, hasPolicyIDs := fpwMap["policy_ids"]; hasPolicyIDs && policyIDs != nil {
-		// Check if it's an array
-		_, isArray := policyIDs.([]any)
-		if !isArray {
-			return fmt.Errorf("'%s.policy_ids' must be an array, got %T", keyPath, policyIDs)
-		}
-	}
-	return nil
 }
 
 func validateHostActivitiesWebhook(hawMap map[string]any, keyPath string) error {
@@ -1132,14 +1214,8 @@ func parseNoTeamSettings(raw json.RawMessage, result *GitOps, filePath string, m
 			}
 			// If present, ensure failing_policies_webhook is an object or null
 			if fpw, ok := webhookMap["failing_policies_webhook"]; ok && fpw != nil {
-				fpwMap, ok := fpw.(map[string]any)
-				if !ok {
+				if _, ok := fpw.(map[string]any); !ok {
 					multiError = multierror.Append(multiError, errors.New("'settings.webhook_settings.failing_policies_webhook' must be an object or null"))
-				} else {
-					// Validate failing_policies_webhook structure
-					if err := validateFailingPoliciesWebhook(fpwMap, "settings.webhook_settings.failing_policies_webhook"); err != nil {
-						multiError = multierror.Append(multiError, err)
-					}
 				}
 			}
 			if haw, ok := webhookMap["host_activities_webhook"]; ok && haw != nil {
@@ -1218,7 +1294,7 @@ func parseCustomHostVitals(top map[string]json.RawMessage, result *GitOps, fileP
 	raw := top["custom_host_vitals"]
 
 	if !result.global() {
-		return multierror.Append(multiError, errors.New("'custom_host_vitals' cannot be set on a team file"))
+		return multierror.Append(multiError, errors.New("'custom_host_vitals' cannot be set on a fleet file"))
 	}
 
 	result.CustomHostVitals = []fleet.CustomHostVital{}
@@ -1318,16 +1394,31 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	multiError = multierror.Append(multiError, validateRawKeys(controlsRaw, reflect.TypeFor[GitOpsControls](), yamlFilename, []string{"controls"})...)
 	controlsTop.Defined = true
 
-	// apple_account_provisioning is a global-only MDM setting (it maps to global
-	// AppConfig.MDM). Reject it in a specific team's file; it belongs in the
-	// global configuration (or the no-team/unassigned file).
-	if controlsTop.AppleAccountProvisioning != nil && !result.global() && !result.IsNoTeam() && !result.IsUnassignedTeam() {
-		multiError = multierror.Append(multiError, fmt.Errorf(
-			"%s: apple_account_provisioning can only be configured in the global configuration, not for a specific team", yamlFilename,
-		))
-	}
 	controlsFilePath := yamlFilename
 	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, &controlsFilePath)...)
+
+	// apple_account_provisioning, enable_profile_validation and
+	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they
+	// map to global AppConfig.MDM). Reject them in a specific team's file; they
+	// belong in the global configuration (or the no-team/unassigned file).
+	// Checked after path resolution, so a referenced controls file can't bypass it.
+	if !result.global() && !result.IsNoTeam() && !result.IsUnassignedTeam() {
+		if result.Controls.AppleAccountProvisioning != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: apple_account_provisioning can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+		if result.Controls.EnableProfileValidation != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: enable_profile_validation can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+		if result.Controls.OnlyAllowAndroidZeroTouchEnrollment != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf(
+				"%s: only_allow_android_zero_touch_enrollment can only be configured in the global configuration, not for a specific fleet", yamlFilename,
+			))
+		}
+	}
 
 	controlsDir := filepath.Dir(controlsFilePath)
 	var scriptErrs []error
@@ -1351,13 +1442,20 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	// Find the Fleet Secrets in the macos setup script file
 	if result.Controls.MacOSSetup != nil {
 		if result.Controls.MacOSSetup.Software.Set && len(result.Controls.MacOSSetup.Software.Value) > 0 {
-			logFn("[!] 'controls.setup_experience.software / controls.macos_setup.software' is deprecated; set 'setup_experience: true' on individual items under 'software.packages', 'software.app_store_apps', or 'software.fleet_maintained_apps' instead.\n")
+			logFn("[!] 'controls.setup_experience.software' is deprecated; set 'setup_experience: true' on individual items under 'software.packages', 'software.app_store_apps', or 'software.fleet_maintained_apps' instead.\n")
 		}
 		if result.Controls.MacOSSetup.Script.Set {
+			if logging.TopicEnabled(logging.DeprecatedFieldTopic) {
+				teamName := unassignedTeamName
+				if !result.IsGlobal() && !result.IsNoTeam() {
+					teamName = *result.TeamName
+				}
+				logFn("[!] The setup experience script (controls.setup_experience.macos_script) is deprecated for fleet %q. Use a script-only package instead.\n", teamName)
+			}
 			startupScriptPath := resolveApplyRelativePath(controlsDir, result.Controls.MacOSSetup.Script.Value)
 			fileBytes, err := os.ReadFile(startupScriptPath)
 			if err != nil {
-				return multierror.Append(multiError, fmt.Errorf("failed to read macos_setup script file %s: %v", startupScriptPath, err))
+				return multierror.Append(multiError, fmt.Errorf("failed to read setup_experience script file %s: %v", startupScriptPath, err))
 			}
 			err = LookupEnvSecrets(string(fileBytes), result.FleetSecrets)
 			if err != nil {
@@ -1377,9 +1475,22 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		}
 	}
 
+	for _, c := range []struct {
+		key   string
+		value any
+	}{
+		{"enable_disk_encryption", result.Controls.EnableDiskEncryption},
+		{"macos_recovery_lock_password_enabled", result.Controls.EnableRecoveryLockPassword},
+		{"windows_require_bitlocker_pin", result.Controls.RequireBitLockerPIN},
+	} {
+		if _, ok := c.value.(bool); c.value != nil && !ok {
+			multiError = multierror.Append(multiError, fmt.Errorf("'controls.%s' must be a boolean in %s", c.key, controlsFilePath))
+		}
+	}
+
 	// Find Fleet secrets in profiles
 	if result.Controls.MacOSSettings != nil {
-		macOSSettings, err := reparseSettings[fleet.MacOSSettings](result.Controls.MacOSSettings, controlsFilePath, "macos_settings")
+		macOSSettings, err := reparseSettings[fleet.GitOpsMacOSSettings](result.Controls.MacOSSettings, controlsFilePath, "apple_settings")
 		if err != nil {
 			return multierror.Append(multiError, err)
 		}
@@ -1395,10 +1506,12 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 
 		// Expand globs in profile paths.
 		var errs []error
-		macOSSettings.CustomSettings, errs = expandBaseItems(macOSSettings.CustomSettings, controlsDir, "profile", GlobExpandOptions{
+		macGlobOpts := GlobExpandOptions{
 			AllowedExtensions: map[string]bool{".mobileconfig": true, ".json": true},
 			LogFn:             logFn,
-		})
+		}
+		multiError = multierror.Append(multiError, validateProfileSpecNames(macOSSettings.CustomSettings, controlsDir, "apple_settings", macGlobOpts)...)
+		macOSSettings.CustomSettings, errs = expandBaseItems(macOSSettings.CustomSettings, controlsDir, "profile", macGlobOpts)
 		multiError = multierror.Append(multiError, errs...)
 		// Then resolve the paths to absolute and find Fleet secrets in the profile files.
 		for i := range macOSSettings.CustomSettings {
@@ -1432,18 +1545,19 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		result.Controls.MacOSSettings = macOSSettings
 	}
 	if result.Controls.WindowsSettings != nil {
-		windowsSettings, err := reparseSettings[fleet.WindowsSettings](result.Controls.WindowsSettings, controlsFilePath, "windows_settings")
+		windowsSettings, err := reparseSettings[fleet.GitOpsWindowsSettings](result.Controls.WindowsSettings, controlsFilePath, "windows_settings")
 		if err != nil {
 			return multierror.Append(multiError, err)
 		}
 
 		if windowsSettings.CustomSettings.Valid {
 			var errs []error
-			windowsSettings.CustomSettings.Value, errs = expandBaseItems(windowsSettings.CustomSettings.Value, controlsDir, "profile", GlobExpandOptions{
+			winGlobOpts := GlobExpandOptions{
 				AllowedExtensions: map[string]bool{".xml": true},
-
-				LogFn: logFn,
-			})
+				LogFn:             logFn,
+			}
+			multiError = multierror.Append(multiError, validateProfileSpecNames(windowsSettings.CustomSettings.Value, controlsDir, "windows_settings", winGlobOpts)...)
+			windowsSettings.CustomSettings.Value, errs = expandBaseItems(windowsSettings.CustomSettings.Value, controlsDir, "profile", winGlobOpts)
 			multiError = multierror.Append(multiError, errs...)
 
 			for i := range windowsSettings.CustomSettings.Value {
@@ -1466,17 +1580,19 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	}
 
 	if result.Controls.AndroidSettings != nil {
-		androidSettings, err := reparseSettings[fleet.AndroidSettings](result.Controls.AndroidSettings, controlsFilePath, "android_settings")
+		androidSettings, err := reparseSettings[fleet.GitOpsAndroidSettings](result.Controls.AndroidSettings, controlsFilePath, "android_settings")
 		if err != nil {
 			return multierror.Append(multiError, err)
 		}
 
 		if androidSettings.CustomSettings.Valid {
 			var errs []error
-			androidSettings.CustomSettings.Value, errs = expandBaseItems(androidSettings.CustomSettings.Value, controlsDir, "profile", GlobExpandOptions{
+			androidGlobOpts := GlobExpandOptions{
 				AllowedExtensions: map[string]bool{".json": true},
 				LogFn:             logFn,
-			})
+			}
+			multiError = multierror.Append(multiError, validateProfileSpecNames(androidSettings.CustomSettings.Value, controlsDir, "android_settings", androidGlobOpts)...)
+			androidSettings.CustomSettings.Value, errs = expandBaseItems(androidSettings.CustomSettings.Value, controlsDir, "profile", androidGlobOpts)
 			multiError = multierror.Append(multiError, errs...)
 			for i := range androidSettings.CustomSettings.Value {
 				err := resolveAndUpdateProfilePath(&androidSettings.CustomSettings.Value[i], result)
@@ -1534,8 +1650,9 @@ func validateOSUpdatesProfileConflict(controls GitOpsControls) error {
 	macOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.MacOSUpdates)
 	iOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.IOSUpdates)
 	iPadOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.IPadOSUpdates)
-	if macOSConfigured || iOSConfigured || iPadOSConfigured {
-		macOSSettings, _ := controls.MacOSSettings.(fleet.MacOSSettings)
+	tvOSConfigured := osUpdatesConfigured[fleet.AppleOSUpdateSettings](controls.TvOSUpdates)
+	if macOSConfigured || iOSConfigured || iPadOSConfigured || tvOSConfigured {
+		macOSSettings, _ := controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 		for _, profile := range macOSSettings.CustomSettings {
 			contains, err := profileFileContains(profile.Path, apple_mdm.DeclarationTypeSoftwareUpdate)
 			if err != nil {
@@ -1549,7 +1666,7 @@ func validateOSUpdatesProfileConflict(controls GitOpsControls) error {
 
 	windowsConfigured := osUpdatesConfigured[fleet.WindowsUpdates](controls.WindowsUpdates)
 	if windowsConfigured {
-		windowsSettings, _ := controls.WindowsSettings.(fleet.WindowsSettings)
+		windowsSettings, _ := controls.WindowsSettings.(fleet.GitOpsWindowsSettings)
 		for _, profile := range windowsSettings.CustomSettings.Value {
 			contains, err := windowsProfileFileTargetsReservedLocURI(profile.Path, syncml.FleetOSUpdateTargetLocURI)
 			if err != nil {
@@ -1670,6 +1787,31 @@ func resolveAndUpdateActivationPath(profile *fleet.MDMProfileSpec, baseDir strin
 	return LookupEnvSecrets(string(fileBytes), result.FleetSecrets)
 }
 
+// validateProfileSpecNames rejects a "name" on a "paths" glob that matches
+// more than one file: the glob expands to one profile per file and names are
+// unique per fleet, so a single name can't cover them. A description can, like
+// labels. Runs before expansion, which is the last point the pattern is known.
+func validateProfileSpecNames(specs []fleet.MDMProfileSpec, baseDir, settingsKey string, opts GlobExpandOptions) []error {
+	// the expansion that follows logs the same skipped files
+	opts.LogFn = func(string, ...any) {}
+	var errs []error
+	for _, spec := range specs {
+		if strings.TrimSpace(spec.Name) == "" || spec.Paths == "" || !containsGlobMeta(spec.Paths) {
+			continue
+		}
+		matches, err := expandGlobPattern(spec.Paths, baseDir, "profile", opts)
+		if err != nil {
+			// reported again, with context, by the expansion that follows
+			continue
+		}
+		if len(matches) > 1 {
+			errs = append(errs, fmt.Errorf(`controls.%s.configuration_profiles[]: "name" can't be used with a "paths" glob that matches more than one file (%q matched %d); use "path" for a single profile`,
+				settingsKey, spec.Paths, len(matches)))
+		}
+	}
+	return errs
+}
+
 func resolveAndUpdateProfilePath(profile *fleet.MDMProfileSpec, result *GitOps) error {
 	// Path has already been resolved by expandBaseItems; just ensure it's absolute.
 	var err error
@@ -1776,6 +1918,76 @@ func expandGlobPattern(pattern string, baseDir string, entityType string, opts G
 	return result, nil
 }
 
+// checkGlobBaseDir returns an error if the directory part of a glob pattern
+// (which may itself contain glob metacharacters) matches no existing directory.
+func checkGlobBaseDir(pattern string, baseDir string, entityType string) error {
+	// A {a,b} group can span the last separator ("{reports/*.yml,policies/*.yml}"),
+	// so each alternative is split into its own directory pattern.
+	var dirPatterns []string
+	for _, alt := range expandBraceAlternatives(filepath.ToSlash(pattern)) {
+		dirPattern := filepath.Dir(resolveApplyRelativePath(baseDir, alt))
+		matches, err := doublestar.FilepathGlob(dirPattern)
+		if err != nil {
+			return fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
+		}
+		for _, match := range matches {
+			if info, err := os.Stat(match); err == nil && info.IsDir() {
+				return nil
+			}
+		}
+		dirPatterns = append(dirPatterns, fmt.Sprintf("%q", dirPattern))
+	}
+	return fmt.Errorf(`%s "paths" %q matched no files: no directory matches %s`, entityType, pattern, strings.Join(dirPatterns, " or "))
+}
+
+// expandBraceAlternatives returns one pattern per alternative of each {a,b}
+// group in pattern. A pattern without a complete group is returned as is.
+func expandBraceAlternatives(pattern string) []string {
+	depth, start := 0, 0
+	var commas []int
+	for i := 0; i < len(pattern); i++ {
+		switch pattern[i] {
+		case '\\':
+			i++
+		case '[':
+			// Braces and commas inside a character class are literal.
+			for j := i + 1; j < len(pattern); j++ {
+				if pattern[j] == '\\' {
+					j++
+				} else if pattern[j] == ']' {
+					i = j
+					break
+				}
+			}
+		case '{':
+			if depth == 0 {
+				start, commas = i, nil
+			}
+			depth++
+		case ',':
+			if depth == 1 {
+				commas = append(commas, i)
+			}
+		case '}':
+			if depth == 0 {
+				continue
+			}
+			depth--
+			if depth > 0 {
+				continue
+			}
+			bounds := append(append([]int{start}, commas...), i)
+			var out []string
+			for j := 1; j < len(bounds); j++ {
+				alt := pattern[:start] + pattern[bounds[j-1]+1:bounds[j]] + pattern[i+1:]
+				out = append(out, expandBraceAlternatives(alt)...)
+			}
+			return out
+		}
+	}
+	return []string{pattern}
+}
+
 // expandBaseItems validates path/paths fields on each entity (e.g. Label), expands glob
 // patterns in "paths" entries, and returns a flat list where every entity with
 // a file reference has only Path set (resolved to an absolute path). Entities
@@ -1848,6 +2060,14 @@ func expandBaseItems[T any, PT interface {
 				continue
 			}
 			if len(expanded) == 0 {
+				// A missing directory is almost always a typo; treating it as an
+				// empty list would delete every existing entity of this type. An
+				// existing empty directory is a legitimate placeholder (the
+				// `fleetctl new` scaffold globs over .gitkeep-only folders).
+				if err := checkGlobBaseDir(*baseItem.Paths, baseDir, entityType); err != nil {
+					errs = append(errs, err)
+					continue
+				}
 				opts.LogFn("[!] glob pattern %q matched no %s files\n", *baseItem.Paths, entityType)
 				continue
 			}
@@ -1951,6 +2171,11 @@ func parseLabels(top map[string]json.RawMessage, result *GitOps, baseDir string,
 				multiError = multierror.Append(multiError, fmt.Errorf("%s", inv["reason"]))
 			}
 		}
+		if err := fleet.ValidateLabelFieldLengths(l.Name, l.Description); err != nil {
+			for _, inv := range err.Invalid() {
+				multiError = multierror.Append(multiError, fmt.Errorf("%s", inv["reason"]))
+			}
+		}
 
 		// Don't use non-ASCII
 		if !isASCII(l.Name) {
@@ -1972,10 +2197,10 @@ func parseLabels(top map[string]json.RawMessage, result *GitOps, baseDir string,
 			}
 		}
 	}
-	duplicates := getDuplicateNames(
+	duplicates := getDuplicateNamesBy(
 		result.Labels, func(l *fleet.LabelSpec) string {
 			return l.Name
-		},
+		}, nameCollationKey,
 	)
 	if len(duplicates) > 0 {
 		multiError = multierror.Append(multiError, fmt.Errorf("duplicate label names: %v", duplicates))
@@ -1994,6 +2219,15 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		return multierror.Append(multiError, MaybeParseTypeError(filePath, []string{"policies"}, err))
 	}
 
+	for i, policy := range policies {
+		if policy.Path == nil && policy.Paths == nil {
+			continue
+		}
+		if policy.LabelsIncludeAny != nil || policy.LabelsExcludeAny != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("%s: policies[%d]: set labels_include_any and labels_exclude_any in the policy file, not on the file reference", filePath, i))
+		}
+	}
+
 	// make an index of all FMAs by slug
 	fmasBySlug := make(map[string]*fleet.MaintainedAppSpec, len(result.Software.FleetMaintainedApps))
 	for _, s := range result.Software.FleetMaintainedApps {
@@ -2010,12 +2244,12 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	definedProfileNames := make(map[string]struct{})
 
 	// cast already parsed controls to it's type
-	macOSSettings, ok := result.Controls.MacOSSettings.(fleet.MacOSSettings)
+	macOSSettings, ok := result.Controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
 	if ok {
 		for _, item := range macOSSettings.CustomSettings {
 			// each entry has already been expanded so we can expect a single path
 			if item.Path == "" {
-				multiError = multierror.Append(multiError, errors.New("controls.macos_settings.configuration_profiles[]: path is required for each profile"))
+				multiError = multierror.Append(multiError, errors.New("controls.apple_settings.configuration_profiles[]: path is required for each profile"))
 				continue
 			}
 
@@ -2046,6 +2280,13 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				continue
 			}
 
+			// an explicit name replaces the PayloadDisplayName, as on apply,
+			// where it is stored trimmed
+			if n := strings.TrimSpace(item.Name); n != "" {
+				definedProfileNames[n] = struct{}{}
+				continue
+			}
+
 			// parse the file into XML .mobileconfig struct and lookup `PayloadDisplayName`
 			mc := mobileconfig.Mobileconfig(expanded)
 			parsed, err := mc.ParseConfigProfile()
@@ -2060,7 +2301,7 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		}
 	}
 
-	windowsSettings, ok := result.Controls.WindowsSettings.(fleet.WindowsSettings)
+	windowsSettings, ok := result.Controls.WindowsSettings.(fleet.GitOpsWindowsSettings)
 	if ok {
 		for _, item := range windowsSettings.CustomSettings.Value {
 			// each entry has already been expanded so we can expect a single path
@@ -2074,7 +2315,12 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				continue
 			}
 
-			// windows profile names come from the file name without the extension
+			// windows profile names come from the file name without the
+			// extension, unless the YAML names the profile
+			if n := strings.TrimSpace(item.Name); n != "" {
+				definedProfileNames[n] = struct{}{}
+				continue
+			}
 			base := filepath.Base(item.Path)
 			definedProfileNames[strings.TrimSuffix(base, filepath.Ext(base))] = struct{}{}
 		}
@@ -2084,6 +2330,10 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	multiError = multierror.Append(multiError, validateRawKeys(policiesRaw, reflect.TypeFor[[]Policy](), filePath, []string{"policies"})...)
 	for _, item := range policies {
 		if item.Path == nil {
+			if err := checkPolicyAutomationKeys(parentFilePath, result.TeamName, &item.GitOpsPolicySpec); err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
+			}
 			if errs := parsePolicyInstallSoftware(baseDir, result.TeamName, &item, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
 				multiError = multierror.Append(multiError, errs...)
 				continue
@@ -2124,6 +2374,10 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 								multiError, fmt.Errorf("nested paths are not supported: %s in %s", *pp.Path, *item.Path),
 							)
 						} else {
+							if err := checkPolicyAutomationKeys(*item.Path, result.TeamName, &pp.GitOpsPolicySpec); err != nil {
+								multiError = multierror.Append(multiError, err)
+								continue
+							}
 							if errs := parsePolicyInstallSoftware(filepath.Dir(*item.Path), result.TeamName, pp, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
 								multiError = multierror.Append(multiError, errs...)
 								continue
@@ -2146,23 +2400,20 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	// Make sure team name is correct, and do additional validation
 	var patchSlugs []string
 	for _, item := range result.Policies {
-		if item.Name == "" {
-			multiError = multierror.Append(multiError, errors.New("policy name is required for each policy"))
-		} else {
-			item.Name = norm.NFC.String(item.Name)
-		}
+		item.Name = norm.NFC.String(item.Name)
 		// Reconcile the shadow value into the embedded field the apply path reads.
 		if item.ContinuousAutomations.Valid {
 			item.ContinuousAutomationsEnabled = item.ContinuousAutomations.Value
 		}
+		if item.ForcePatchKey.Valid {
+			item.ForcePatch = item.ForcePatchKey.Value
+		}
 		if item.Type == "" {
 			item.Type = fleet.PolicyTypeDynamic
 		}
-		if item.Query == "" && item.Type != fleet.PolicyTypePatch {
-			multiError = multierror.Append(multiError, errors.New("policy query is required for each policy"))
-		}
 		if item.Type == fleet.PolicyTypePatch {
-			if _, ok := fmasBySlug[item.FleetMaintainedAppSlug]; !ok {
+			_, slugIsKnownFMA := fmasBySlug[item.FleetMaintainedAppSlug]
+			if !slugIsKnownFMA {
 				multiError = multierror.Append(
 					multiError,
 					fmt.Errorf(
@@ -2175,12 +2426,73 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			if item.FleetMaintainedAppSlug != "" {
 				patchSlugs = append(patchSlugs, item.FleetMaintainedAppSlug)
 			}
+			var patchOptions []string
+			if item.ForcePatch {
+				patchOptions = append(patchOptions, "force_patch")
+			}
 			if item.PatchWhenClosed {
+				patchOptions = append(patchOptions, "patch_when_closed")
+			}
+			if item.NotifyBeforePatching {
+				patchOptions = append(patchOptions, "notify_before_patching")
+			}
+			if item.PatchDeadline {
+				patchOptions = append(patchOptions, "patch_deadline")
+			}
+			switch {
+			case item.InstallSoftware.Bool || item.InstallSoftware.Other != nil:
+				if item.ForcePatchKey.Valid {
+					multiError = multierror.Append(multiError, fmt.Errorf(
+						`Couldn't apply policy %q: If "force_patch" is set, "install_software" can't be set.`,
+						item.Name,
+					))
+				}
+				// Without another option, install_software true or an object means force_patch.
+				if len(patchOptions) == 0 {
+					item.ForcePatch = true
+					patchOptions = []string{"force_patch"}
+				}
+				if logging.TopicEnabled(logging.DeprecatedFieldTopic) {
+					logFn("[!] The \"policies.install_software\" key is deprecated. Use \"policies.%s\" instead.\n", patchOptions[0])
+				}
+			case item.InstallSoftware.Set && !item.InstallSoftware.IsOther:
+				// Reject install_software false together with an option, since false turns patching off.
+				if len(patchOptions) == 1 {
+					multiError = multierror.Append(multiError, fmt.Errorf(
+						`Couldn't apply policy %q: If %q is true, "install_software" can't be set to false.`,
+						item.Name, patchOptions[0],
+					))
+				}
+				if logging.TopicEnabled(logging.DeprecatedFieldTopic) {
+					logFn("[!] The \"policies.install_software\" key is deprecated.\n")
+				}
+			}
+			if item.PatchWhenClosed || item.NotifyBeforePatching || item.PatchDeadline {
+				// Key off the slug suffix because a patch policy's platform field is ignored, the datastore takes the platform from the installer.
+				if slugIsKnownFMA && !strings.HasSuffix(item.FleetMaintainedAppSlug, "/darwin") {
+					if item.NotifyBeforePatching {
+						multiError = multierror.Append(multiError, fmt.Errorf(
+							"Couldn't apply policy %q: %w", item.Name, fleet.ErrPolicyNotifyBeforePatchingRequiresMacOS,
+						))
+					}
+					if item.PatchDeadline {
+						multiError = multierror.Append(multiError, fmt.Errorf(
+							"Couldn't apply policy %q: %w", item.Name, fleet.ErrPolicyPatchDeadlineRequiresMacOS,
+						))
+					}
+				}
+				patchOption := "patch_when_closed"
+				if item.NotifyBeforePatching {
+					patchOption = "notify_before_patching"
+				}
+				if item.PatchDeadline {
+					patchOption = "patch_deadline"
+				}
 				// Declarative: reject an explicit false instead of letting the datastore silently
 				// force it on; auto-set when omitted.
 				if item.ContinuousAutomations.Valid && !item.ContinuousAutomations.Value {
 					multiError = multierror.Append(multiError, fmt.Errorf(
-						`Couldn't apply policy %q: "continuous_automations_enabled" must be true when "patch_when_closed" is true.`, item.Name,
+						`Couldn't apply policy %q: If %q is true, "continuous_automations_enabled" can't be set to false.`, item.Name, patchOption,
 					))
 				} else {
 					item.ContinuousAutomationsEnabled = true
@@ -2188,13 +2500,11 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				// Fleet manages the app-open query, so a user pre_install_query on the FMA is rejected.
 				if fma, ok := fmasBySlug[item.FleetMaintainedAppSlug]; ok && fma.PreInstallQuery.Path != "" {
 					multiError = multierror.Append(multiError, fmt.Errorf(
-						`Couldn't apply policy %q: "pre_install_query" can't be set on Fleet-maintained app %q when "patch_when_closed" is true; Fleet manages this query.`,
-						item.Name, item.FleetMaintainedAppSlug,
+						`Couldn't apply policy %q: "pre_install_query" can't be set on Fleet-maintained app %q when %q is true; Fleet manages this query.`,
+						item.Name, item.FleetMaintainedAppSlug, patchOption,
 					))
 				}
 			}
-		} else if item.FleetMaintainedAppSlug != "" {
-			multiError = multierror.Append(multiError, errors.New("fleet_maintained_app_slug is only supported for patch policies"))
 		}
 		if result.TeamName != nil {
 			item.Team = *result.TeamName
@@ -2203,6 +2513,9 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		}
 		if item.CalendarEventsEnabled && result.IsNoTeam() {
 			multiError = multierror.Append(multiError, fmt.Errorf("calendar events are not supported on policies included in `%s`: %q", filepath.Base(parentFilePath), item.Name))
+		}
+		if err := item.Verify(); err != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("Couldn't apply policy %q: %w", item.Name, err))
 		}
 	}
 	duplicates := getDuplicateNames(
@@ -2219,13 +2532,45 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	return multiError
 }
 
+// checkPolicyAutomationKeys checks that the policy turns on at most one automation, and that "All fleets" policies only
+// turn on webhooks and tickets. The server checks this too; checking here names the file and fails before anything is
+// applied.
+func checkPolicyAutomationKeys(filePath string, teamName *string, policy *GitOpsPolicySpec) error {
+	var keys []string
+	for _, k := range []struct {
+		on  bool
+		key string
+	}{
+		{policy.InstallSoftware.Bool || (policy.InstallSoftware.IsOther && policy.InstallSoftware.Other != nil), "install_software"},
+		{policy.RunScript != nil, "run_script"},
+		{strings.TrimSpace(policy.ResendConfigurationProfile) != "", "resend_configuration_profile"},
+		{policy.CalendarEventsEnabled, "calendar_events_enabled"},
+		{policy.ConditionalAccessEnabled, "conditional_access_enabled"},
+		{policy.WebhooksAndTicketsEnabled, "webhooks_and_tickets_enabled"},
+	} {
+		if k.on {
+			keys = append(keys, k.key)
+		}
+	}
+	file := filepath.Base(filePath)
+	if len(keys) > 1 {
+		return fmt.Errorf("Couldn't apply policy %q in %s: a policy can only have one automation, but it sets %s.",
+			policy.Name, file, strings.Join(keys, ", "))
+	}
+	if teamName == nil && len(keys) == 1 && (keys[0] == "calendar_events_enabled" || keys[0] == "conditional_access_enabled") {
+		return fmt.Errorf("Couldn't apply policy %q in %s: %q policies can only have webhooks_and_tickets_enabled, not %s.",
+			policy.Name, file, fleet.DisplayNameAllTeams, keys[0])
+	}
+	return nil
+}
+
 func parsePolicyRunScript(baseDir string, parentFilePath string, teamName *string, policy *Policy, scripts []fleet.BaseItem) error {
 	if policy.RunScript == nil {
 		policy.ScriptID = ptr.Uint(0) // unset the script
 		return nil
 	}
 	if policy.RunScript != nil && policy.RunScript.Path != "" && teamName == nil {
-		return errors.New("run_script can only be set on team policies")
+		return errors.New("run_script can only be set on fleet-level policies")
 	}
 
 	if policy.RunScript.Path == "" {
@@ -2246,7 +2591,7 @@ func parsePolicyRunScript(baseDir string, parentFilePath string, teamName *strin
 		}
 	}
 	if !scriptOnTeamFound {
-		if *teamName == noTeam {
+		if *teamName == unassignedTeamName {
 			return fmt.Errorf("policy script %s was not defined in controls in %s", scriptPath, filepath.Base(parentFilePath))
 		}
 		return fmt.Errorf("policy script %s was not defined in controls for %s", scriptPath, *teamName)
@@ -2260,7 +2605,7 @@ func parsePolicyRunScript(baseDir string, parentFilePath string, teamName *strin
 
 func parsePolicyResendConfigurationProfile(parentFilePath string, teamName *string, policy *Policy, definedProfiles map[string]struct{}) error {
 	if teamName == nil && policy.ResendConfigurationProfile != "" {
-		return errors.New("resend_configuration_profile can only be set on team policies")
+		return errors.New("resend_configuration_profile can only be set on fleet-level policies")
 	}
 
 	name := strings.TrimSpace(policy.ResendConfigurationProfile)
@@ -2295,7 +2640,7 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 	hasHash := installSoftwareObj.HashSHA256 != ""
 
 	if (hasPath || hasAppStore || hasHash || hasFMA) && teamName == nil {
-		return wrapErrs(errors.New("install_software can only be set on team policies"))
+		return wrapErrs(errors.New("install_software can only be set on fleet-level policies"))
 	}
 	if !hasPath && !hasAppStore && !hasHash && !hasFMA {
 		return wrapErrs(errors.New("install_software must include either a package_path, an app_store_id, a hash_sha256 or a fleet_maintained_app_slug"))
@@ -2336,21 +2681,25 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 			return wrapErrs(fmt.Errorf("failed to expand environment in file %q: %v", installSoftwareObj.PackagePath, err))
 		}
 		var policyInstallSoftwareSpec fleet.SoftwarePackageSpec
-		if err := YamlUnmarshal(fileBytes, &policyInstallSoftwareSpec); err != nil {
-			// Fall back to array shape: the file may define multiple packages for one title.
-			var multiplePackages []fleet.SoftwarePackageSpec
-			if err := YamlUnmarshal(fileBytes, &multiplePackages); err != nil || len(multiplePackages) == 0 {
-				return wrapErrs(fmt.Errorf("file %q does not contain a valid software package definition", installSoftwareObj.PackagePath))
+		var multiplePackages []fleet.SoftwarePackageSpec
+		var singlePackage map[string]any
+		if err := YamlUnmarshal(fileBytes, &multiplePackages); err != nil {
+			if err := YamlUnmarshal(fileBytes, &singlePackage); err == nil {
+				return []error{fmt.Errorf("install_software.package_path: The single package format in %q is not available anymore. What to use instead: %s", installSoftwareObj.PackagePath, removednames.GuideURL)}
 			}
+			return wrapErrs(fmt.Errorf("file %q does not contain a valid software package definition", installSoftwareObj.PackagePath))
+		}
+		if multiplePackages != nil && len(multiplePackages) == 0 {
+			return wrapErrs(fmt.Errorf("file %q does not contain a valid software package definition", installSoftwareObj.PackagePath))
+		}
 
-			errs = append(errs, validateYAMLKeys(fileBytes, reflect.TypeFor[[]fleet.SoftwarePackageSpec](), installSoftwareObj.PackagePath, []string{"software", "packages"})...)
+		errs = append(errs, validateYAMLKeys(fileBytes, reflect.TypeFor[[]fleet.SoftwarePackageSpec](), installSoftwareObj.PackagePath, []string{"software", "packages"})...)
 
-			if len(multiplePackages) > 1 {
-				return wrapErrs(fmt.Errorf("file %q contains multiple packages; use install_software.hash_sha256 to select one, or split the packages into single-package YAML files", installSoftwareObj.PackagePath))
-			}
+		if len(multiplePackages) > 1 {
+			return wrapErrs(fmt.Errorf("file %q contains multiple packages; use install_software.hash_sha256 to select one, or split the packages into single-package YAML files", installSoftwareObj.PackagePath))
+		}
+		if len(multiplePackages) == 1 {
 			policyInstallSoftwareSpec = multiplePackages[0]
-		} else {
-			errs = append(errs, validateYAMLKeys(fileBytes, reflect.TypeFor[fleet.SoftwarePackageSpec](), installSoftwareObj.PackagePath, []string{"software", "packages"})...)
 		}
 		installerOnTeamFound := false
 		for _, pkg := range packages {
@@ -2361,9 +2710,9 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 		}
 		if !installerOnTeamFound {
 			if policyInstallSoftwareSpec.URL != "" {
-				errs = append(errs, wrapErr(fmt.Errorf("install_software.package_path URL %s not found on team: %s", policyInstallSoftwareSpec.URL, installSoftwareObj.PackagePath)))
+				errs = append(errs, wrapErr(fmt.Errorf("install_software.package_path URL %s not found on fleet: %s", policyInstallSoftwareSpec.URL, installSoftwareObj.PackagePath)))
 			} else {
-				errs = append(errs, wrapErr(fmt.Errorf("install_software.package_path SHA256 %s not found on team: %s", policyInstallSoftwareSpec.SHA256, installSoftwareObj.PackagePath)))
+				errs = append(errs, wrapErr(fmt.Errorf("install_software.package_path SHA256 %s not found on fleet: %s", policyInstallSoftwareSpec.SHA256, installSoftwareObj.PackagePath)))
 			}
 			return errs
 		}
@@ -2385,26 +2734,28 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 			}
 		}
 		if !matched {
-			errs = append(errs, wrapErr(fmt.Errorf("install_software.hash_sha256 %s not found on team", installSoftwareObj.HashSHA256)))
+			errs = append(errs, wrapErr(fmt.Errorf("install_software.hash_sha256 %s not found on fleet", installSoftwareObj.HashSHA256)))
 		}
 	}
 
 	if policy.InstallSoftware.Other.AppStoreID != "" {
 		appOnTeamFound := false
 		for _, app := range appStoreApps {
-			if app.AppStoreID == policy.InstallSoftware.Other.AppStoreID {
+			if app.AppStoreID == policy.InstallSoftware.Other.AppStoreID ||
+				(app.Platform == string(fleet.WindowsPlatform) && strings.EqualFold(app.AppStoreID, policy.InstallSoftware.Other.AppStoreID)) {
+				policy.InstallSoftware.Other.AppStoreID = app.AppStoreID
 				appOnTeamFound = true
 				break
 			}
 		}
 		if !appOnTeamFound {
-			errs = append(errs, wrapErr(fmt.Errorf("install_software.app_store_id %s not found on team %s", policy.InstallSoftware.Other.AppStoreID, *teamName)))
+			errs = append(errs, wrapErr(fmt.Errorf("install_software.app_store_id %s not found on fleet %s", policy.InstallSoftware.Other.AppStoreID, *teamName)))
 		}
 	}
 
 	if installSoftwareObj.FleetMaintainedAppSlug != "" {
 		if _, ok := fmasBySlug[installSoftwareObj.FleetMaintainedAppSlug]; !ok {
-			errs = append(errs, wrapErr(fmt.Errorf("install_software.fleet_maintained_app_slug %q not found in software.fleet_maintained_apps for team %s", installSoftwareObj.FleetMaintainedAppSlug, *teamName)))
+			errs = append(errs, wrapErr(fmt.Errorf("install_software.fleet_maintained_app_slug %q not found in software.fleet_maintained_apps for fleet %s", installSoftwareObj.FleetMaintainedAppSlug, *teamName)))
 		}
 		policy.InstallSoftware.Other.FleetMaintainedAppSlug = installSoftwareObj.FleetMaintainedAppSlug
 	}
@@ -2495,10 +2846,10 @@ func parseReports(top map[string]json.RawMessage, result *GitOps, baseDir string
 			}
 		}
 	}
-	duplicates := getDuplicateNames(
+	duplicates := getDuplicateNamesBy(
 		result.Queries, func(q *fleet.QuerySpec) string {
 			return q.Name
-		},
+		}, nameCollationKey,
 	)
 	if len(duplicates) > 0 {
 		multiError = multierror.Append(multiError, fmt.Errorf("duplicate report names: %v", duplicates))
@@ -2508,7 +2859,204 @@ func parseReports(top map[string]json.RawMessage, result *GitOps, baseDir string
 
 var validSHA256Value = regexp.MustCompile(`\b[a-f0-9]{64}\b`)
 
-func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir string, filePath string, options GitOpsOptions, multiError *multierror.Error) *multierror.Error {
+// validateAppStoreApp validates a single app_store_apps entry and resolves its
+// icon/configuration asset paths relative to resolveDir (the team file's
+// directory for inline entries, or the referenced file's directory when the
+// entry came from a "path"/"paths" reference).
+func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fleet.TeamSpecAppStoreApp, error) {
+	if item.AppStoreID == "" {
+		return item, errors.New("software app store id required")
+	}
+	if item.Platform == "" && msstore.LooksLikeStoreID(item.AppStoreID) {
+		return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "platform is required for Microsoft Store apps."))
+	}
+
+	if len(item.Versions) > 0 {
+		if item.SelfService || len(item.LabelsIncludeAny) > 0 || len(item.LabelsExcludeAny) > 0 || len(item.LabelsIncludeAll) > 0 ||
+			item.Categories != nil || item.Configuration.Path != "" ||
+			item.AutoUpdateEnabled != nil || item.AutoUpdateStartTime != nil || item.AutoUpdateEndTime != nil ||
+			item.InstallScript.Path != "" || item.UninstallScript.Path != "" || item.PreInstallQuery.Path != "" || item.PostInstallScript.Path != "" {
+			return item, fmt.Errorf("Couldn't add software (%q). self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.", item.AppStoreID)
+		}
+		if len(item.Versions) > fleet.MaxAppStoreAppVersions {
+			return item, fmt.Errorf("Couldn't add software (%q). An app can have at most %d versions.", item.AppStoreID, fleet.MaxAppStoreAppVersions)
+		}
+		if item.Platform == string(fleet.MacOSPlatform) && len(item.Versions) > 1 {
+			return item, fmt.Errorf("Couldn't add software (%q). macOS App Store apps can have only one version.", item.AppStoreID)
+		}
+	}
+
+	// Validate the version names of the app
+	var versionNames []string
+	for i, version := range item.Versions {
+		name := strings.TrimSpace(version.Name)
+		if name == "" {
+			return item, fmt.Errorf("Couldn't add software (%q). Version %d is missing a name.", item.AppStoreID, i+1)
+		}
+		if utf8.RuneCountInString(name) > fleet.MaxAppStoreAppVersionNameLength {
+			return item, fmt.Errorf("Couldn't add software (%q). The version name %q can't be longer than %d characters.", item.AppStoreID, name, fleet.MaxAppStoreAppVersionNameLength)
+		}
+		if slices.ContainsFunc(versionNames, func(versionName string) bool {
+			return strings.EqualFold(versionName, name)
+		}) {
+			return item, fmt.Errorf("Couldn't add software (%q). More than one version is named %q.", item.AppStoreID, name)
+		}
+		versionNames = append(versionNames, name)
+	}
+
+	for _, version := range item.ListVersions() {
+		var count int
+		for _, set := range [][]string{version.LabelsExcludeAny, version.LabelsIncludeAny, version.LabelsIncludeAll} {
+			if len(set) > 0 {
+				count++
+			}
+		}
+		if count > 1 {
+			var versionSuffix string
+			if version.Name != "" {
+				versionSuffix = fmt.Sprintf(" version %q", version.Name)
+			}
+			return item, fmt.Errorf(`only one of "labels_include_all", "labels_exclude_any" or "labels_include_any" can be specified for app store app %q%s`, item.AppStoreID, versionSuffix)
+		}
+	}
+
+	if item.Platform == string(fleet.WindowsPlatform) {
+		if item.Location != "" {
+			return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "location isn't supported for Microsoft Store apps."))
+		}
+		for _, version := range item.ListVersions() {
+			if version.Configuration.Path != "" {
+				return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "Microsoft Store apps don't support configurations."))
+			}
+		}
+	}
+
+	// Validate display_name length (matches database VARCHAR(255))
+	if utf8.RuneCountInString(item.DisplayName) > 255 {
+		return item, fmt.Errorf("app_store_id %q display_name is too long (max 255 characters)", item.AppStoreID)
+	}
+
+	return item.ResolvePaths(resolveDir), nil
+}
+
+func validateAppStoreAppScripts(result *GitOps, item fleet.TeamSpecAppStoreApp) []error {
+	platform := fleet.InstallableDevicePlatform(item.Platform)
+	if platform == "" {
+		platform = fleet.MacOSPlatform
+	}
+	var errs []error
+	for _, version := range item.ListVersions() {
+		for _, asset := range []struct {
+			field string
+			path  string
+		}{
+			{"install_script", version.InstallScript.Path},
+			{"uninstall_script", version.UninstallScript.Path},
+			{"pre_install_query", version.PreInstallQuery.Path},
+			{"post_install_script", version.PostInstallScript.Path},
+		} {
+			if asset.path == "" {
+				continue
+			}
+			switch {
+			case platform == fleet.WindowsPlatform:
+			case platform.SupportsAppStoreApps():
+				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
+					fleet.AppStoreAppScriptFieldUnsupportedMessage(asset.field, platform, true))))
+				continue
+			default:
+				// The batch rejects unknown platforms.
+				continue
+			}
+			content, err := os.ReadFile(asset.path)
+			if err != nil {
+				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
+					fmt.Sprintf("Unable to read %s file %s.", asset.field, asset.path))))
+				continue
+			}
+			// Like packages, only scripts are scanned for secrets.
+			if asset.field == "pre_install_query" {
+				continue
+			}
+			if err := LookupEnvSecrets(string(content), result.FleetSecrets); err != nil {
+				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
+					fmt.Sprintf("failed to lookup environment secrets for %s: %v", asset.path, err))))
+			}
+		}
+	}
+	return errs
+}
+
+// validateFleetMaintainedApp validates a single fleet_maintained_apps entry and
+// resolves its icon/script/query asset paths relative to resolveDir (the team
+// file's directory for inline entries, or the referenced file's directory when
+// the entry came from a "path"/"paths" reference).
+func validateFleetMaintainedApp(spec fleet.MaintainedAppSpec, resolveDir string) (fleet.MaintainedAppSpec, error) {
+	if spec.Slug == "" {
+		return spec, errors.New("fleet maintained app slug is required")
+	}
+
+	var count int
+	for _, set := range [][]string{spec.LabelsExcludeAny, spec.LabelsIncludeAny, spec.LabelsIncludeAll} {
+		if len(set) > 0 {
+			count++
+		}
+	}
+	if count > 1 {
+		return spec, fmt.Errorf(`only one of "labels_include_all", "labels_exclude_any" or "labels_include_any" can be specified for fleet maintained app %q`, spec.Slug)
+	}
+
+	// Validate display_name length (matches database VARCHAR(255))
+	if utf8.RuneCountInString(spec.DisplayName) > 255 {
+		return spec, fmt.Errorf("fleet maintained app %q display_name is too long (max 255 characters)", spec.Slug)
+	}
+
+	return spec.ResolveSoftwarePackagePaths(resolveDir), nil
+}
+
+// gatherFleetMaintainedAppSecrets scans a fleet_maintained_apps entry's scripts
+// for $FLEET_SECRET_* references so they can be validated/expanded later.
+func gatherFleetMaintainedAppSecrets(result *GitOps, spec fleet.MaintainedAppSpec) error {
+	for _, scriptPath := range []string{spec.InstallScript.Path, spec.PostInstallScript.Path, spec.UninstallScript.Path} {
+		if scriptPath == "" {
+			continue
+		}
+		if err := gatherFileSecrets(result, scriptPath); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fieldsBesideFileReference reports entries that set "path" or "paths" alongside
+// other keys, which the referenced file would silently override.
+func fieldsBesideFileReference(entries []map[string]json.RawMessage, entityType string) []error {
+	var errs []error
+	for _, entry := range entries {
+		refKey := "path"
+		ref, ok := entry[refKey]
+		if !ok {
+			refKey = "paths"
+			if ref, ok = entry[refKey]; !ok {
+				continue
+			}
+		}
+		extra := make([]string, 0, len(entry))
+		for k := range entry {
+			if k != "path" && k != "paths" {
+				extra = append(extra, k)
+			}
+		}
+		if len(extra) > 0 {
+			slices.Sort(extra)
+			errs = append(errs, fmt.Errorf("%s entry %q %s cannot set other fields: %s",
+				entityType, refKey, ref, strings.Join(extra, ", ")))
+		}
+	}
+	return errs
+}
+
+func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir string, logFn Logf, filePath string, options GitOpsOptions, multiError *multierror.Error) *multierror.Error {
 	softwareRaw, ok := top["software"]
 	if ok {
 		result.SoftwarePresent = true
@@ -2533,87 +3081,153 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		}
 	}
 	var software Software
+	// Raw keys tell an absent field from one set to its zero value; the typed structs can't.
+	var rawSoftware struct {
+		AppStoreApps        []map[string]json.RawMessage `json:"app_store_apps"`
+		FleetMaintainedApps []map[string]json.RawMessage `json:"fleet_maintained_apps"`
+	}
 	if len(softwareRaw) > 0 {
 		if err := json.Unmarshal(softwareRaw, &software); err != nil {
 			return multierror.Append(multiError, MaybeParseTypeError(filePath, []string{"software"}, err))
 		}
+		// Cannot fail: the typed unmarshal above already rejected any shape this would.
+		_ = json.Unmarshal(softwareRaw, &rawSoftware)
 		// Validate unknown keys in software section.
 		multiError = multierror.Append(multiError, validateRawKeys(softwareRaw, reflect.TypeFor[Software](), filePath, []string{"software"})...)
+		multiError = multierror.Append(multiError, fieldsBesideFileReference(rawSoftware.AppStoreApps, "app_store_app")...)
+		multiError = multierror.Append(multiError, fieldsBesideFileReference(rawSoftware.FleetMaintainedApps, "fleet_maintained_app")...)
+	}
+	if raw := software.PatchDeadlineSettings; raw != nil {
+		days, tm, err := fleet.ValidatePatchDeadlineSettings(raw.Days, raw.Time)
+		if err != nil {
+			multiError = multierror.Append(multiError, err)
+		} else {
+			result.Software.PatchDeadlineSettings = &GitOpsPatchDeadlineSettings{Days: days, Time: tm}
+		}
 	}
 
+	var pathErrs []error
+	if software.AppStoreApps, pathErrs = expandBaseItems(software.AppStoreApps, baseDir, "app_store_app", GlobExpandOptions{
+		LogFn: logFn,
+	}); len(pathErrs) > 0 {
+		multiError = multierror.Append(multiError, pathErrs...)
+	}
 	for _, item := range software.AppStoreApps {
-		if item.AppStoreID == "" {
-			multiError = multierror.Append(multiError, errors.New("software app store id required"))
-			continue
-		}
-
-		var count int
-		for _, set := range [][]string{item.LabelsExcludeAny, item.LabelsIncludeAny, item.LabelsIncludeAll} {
-			if len(set) > 0 {
-				count++
+		if item.Path == nil {
+			resolved, err := validateAppStoreApp(item.TeamSpecAppStoreApp, baseDir)
+			if err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
 			}
-		}
-		if count > 1 {
-			multiError = multierror.Append(multiError, fmt.Errorf(`only one of "labels_include_all", "labels_exclude_any" or "labels_include_any" can be specified for app store app %q`, item.AppStoreID))
+			if errs := validateAppStoreAppScripts(result, resolved); len(errs) > 0 {
+				multiError = multierror.Append(multiError, errs...)
+				continue
+			}
+			result.Software.AppStoreApps = append(result.Software.AppStoreApps, &resolved)
 			continue
 		}
 
-		// Validate display_name length (matches database VARCHAR(255))
-		if utf8.RuneCountInString(item.DisplayName) > 255 {
-			multiError = multierror.Append(multiError, fmt.Errorf("app_store_id %q display_name is too long (max 255 characters)", item.AppStoreID))
+		fileBytes, err := os.ReadFile(*item.Path)
+		if err != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("failed to read app_store_apps file %s: %v", *item.Path, err))
 			continue
 		}
-
-		item = item.ResolvePaths(baseDir)
-
-		result.Software.AppStoreApps = append(result.Software.AppStoreApps, &item)
+		// Replace $var and ${var} with env values.
+		if fileBytes, err = ExpandEnvBytes(fileBytes); err != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("failed to expand environment in file %s: %v", *item.Path, err))
+			continue
+		}
+		var pathApps []*AppStoreApp
+		if err := YamlUnmarshal(fileBytes, &pathApps); err != nil {
+			multiError = multierror.Append(multiError, MaybeParseTypeError(*item.Path, []string{"software", "app_store_apps"}, err))
+			continue
+		}
+		// Validate unknown keys in path-referenced app_store_apps file.
+		multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]AppStoreApp](), *item.Path, []string{"software", "app_store_apps"})...)
+		for _, pa := range pathApps {
+			if pa == nil {
+				continue
+			}
+			if nested := cmp.Or(pa.Path, pa.Paths); nested != nil {
+				multiError = multierror.Append(multiError, fmt.Errorf("nested paths are not supported: %s in %s", *nested, *item.Path))
+				continue
+			}
+			resolved, err := validateAppStoreApp(pa.TeamSpecAppStoreApp, filepath.Dir(*item.Path))
+			if err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
+			}
+			if errs := validateAppStoreAppScripts(result, resolved); len(errs) > 0 {
+				multiError = multierror.Append(multiError, errs...)
+				continue
+			}
+			result.Software.AppStoreApps = append(result.Software.AppStoreApps, &resolved)
+		}
 	}
-	for _, maintainedAppSpec := range software.FleetMaintainedApps {
-		if maintainedAppSpec.Slug == "" {
-			multiError = multierror.Append(multiError, errors.New("fleet maintained app slug is required"))
-			continue
-		}
 
-		var count int
-		for _, set := range [][]string{maintainedAppSpec.LabelsExcludeAny, maintainedAppSpec.LabelsIncludeAny, maintainedAppSpec.LabelsIncludeAll} {
-			if len(set) > 0 {
-				count++
-			}
-		}
-		if count > 1 {
-			multiError = multierror.Append(multiError, fmt.Errorf(`only one of "labels_include_all", "labels_exclude_any" or "labels_include_any" can be specified for fleet maintained app %q`, maintainedAppSpec.Slug))
-			continue
-		}
-
-		// Validate display_name length (matches database VARCHAR(255))
-		if utf8.RuneCountInString(maintainedAppSpec.DisplayName) > 255 {
-			multiError = multierror.Append(multiError, fmt.Errorf("fleet maintained app %q display_name is too long (max 255 characters)", maintainedAppSpec.Slug))
-			continue
-		}
-
-		maintainedAppSpec = maintainedAppSpec.ResolveSoftwarePackagePaths(baseDir)
-
-		// handle secrets
-		if maintainedAppSpec.InstallScript.Path != "" {
-			if err := gatherFileSecrets(result, maintainedAppSpec.InstallScript.Path); err != nil {
+	if software.FleetMaintainedApps, pathErrs = expandBaseItems(software.FleetMaintainedApps, baseDir, "fleet_maintained_app", GlobExpandOptions{
+		LogFn: logFn,
+	}); len(pathErrs) > 0 {
+		multiError = multierror.Append(multiError, pathErrs...)
+	}
+	for _, item := range software.FleetMaintainedApps {
+		if item.Path == nil {
+			resolved, err := validateFleetMaintainedApp(item.MaintainedAppSpec, baseDir)
+			if err != nil {
 				multiError = multierror.Append(multiError, err)
 				continue
 			}
-		}
-		if maintainedAppSpec.PostInstallScript.Path != "" {
-			if err := gatherFileSecrets(result, maintainedAppSpec.PostInstallScript.Path); err != nil {
+			if err := gatherFleetMaintainedAppSecrets(result, resolved); err != nil {
 				multiError = multierror.Append(multiError, err)
 				continue
 			}
-		}
-		if maintainedAppSpec.UninstallScript.Path != "" {
-			if err := gatherFileSecrets(result, maintainedAppSpec.UninstallScript.Path); err != nil {
-				multiError = multierror.Append(multiError, err)
-				continue
-			}
+			result.Software.FleetMaintainedApps = append(result.Software.FleetMaintainedApps, &resolved)
+			continue
 		}
 
-		result.Software.FleetMaintainedApps = append(result.Software.FleetMaintainedApps, &maintainedAppSpec)
+		fileBytes, err := os.ReadFile(*item.Path)
+		if err != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("failed to read fleet_maintained_apps file %s: %v", *item.Path, err))
+			continue
+		}
+		// Replace $var and ${var} with env values.
+		if fileBytes, err = ExpandEnvBytes(fileBytes); err != nil {
+			multiError = multierror.Append(multiError, fmt.Errorf("failed to expand environment in file %s: %v", *item.Path, err))
+			continue
+		}
+		var pathFMAs []*FleetMaintainedApp
+		if err := YamlUnmarshal(fileBytes, &pathFMAs); err != nil {
+			multiError = multierror.Append(multiError, MaybeParseTypeError(*item.Path, []string{"software", "fleet_maintained_apps"}, err))
+			continue
+		}
+		// Validate unknown keys in path-referenced fleet_maintained_apps file.
+		multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]FleetMaintainedApp](), *item.Path, []string{"software", "fleet_maintained_apps"})...)
+		for _, pf := range pathFMAs {
+			if pf == nil {
+				continue
+			}
+			if nested := cmp.Or(pf.Path, pf.Paths); nested != nil {
+				multiError = multierror.Append(multiError, fmt.Errorf("nested paths are not supported: %s in %s", *nested, *item.Path))
+				continue
+			}
+			resolved, err := validateFleetMaintainedApp(pf.MaintainedAppSpec, filepath.Dir(*item.Path))
+			if err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
+			}
+			if err := gatherFleetMaintainedAppSecrets(result, resolved); err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
+			}
+			result.Software.FleetMaintainedApps = append(result.Software.FleetMaintainedApps, &resolved)
+		}
+	}
+	if duplicates := getDuplicateNames(
+		result.Software.FleetMaintainedApps, func(a *fleet.MaintainedAppSpec) string {
+			return a.Slug
+		},
+	); len(duplicates) > 0 {
+		multiError = multierror.Append(multiError, fmt.Errorf("duplicate fleet_maintained_apps slugs: %v", duplicates))
 	}
 	for _, teamLevelPackage := range software.Packages {
 		// A single item in Packages can result in multiple SoftwarePackageSpecs being generated
@@ -2664,15 +3278,13 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 					continue
 				}
 
-				// A package YAML file is a list of packages. A file written as a single
-				// object is treated as a one-element list.
-				var singlePackageSpec fleet.SoftwarePackageSpec
+				var singlePackage map[string]any
 				listErr := YamlUnmarshal(fileBytes, &softwarePackageSpecs)
 				if listErr == nil {
 					multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[[]fleet.SoftwarePackageSpec](), *teamLevelPackage.Path, []string{"software", "packages"})...)
-				} else if err := YamlUnmarshal(fileBytes, &singlePackageSpec); err == nil {
-					multiError = multierror.Append(multiError, validateYAMLKeys(fileBytes, reflect.TypeFor[fleet.SoftwarePackageSpec](), *teamLevelPackage.Path, []string{"software", "packages"})...)
-					softwarePackageSpecs = append(softwarePackageSpecs, &singlePackageSpec)
+				} else if err := YamlUnmarshal(fileBytes, &singlePackage); err == nil {
+					multiError = multierror.Append(multiError, fmt.Errorf("The single package format in %q is not available anymore. What to use instead: %s", *teamLevelPackage.Path, removednames.GuideURL))
+					continue
 				} else {
 					// couldn't unmarshal as a list or a single object
 					multiError = multierror.Append(multiError, MaybeParseTypeError(*teamLevelPackage.Path, []string{"software", "packages"}, listErr))
@@ -2813,22 +3425,38 @@ func gatherFileSecrets(result *GitOps, filePath string) error {
 }
 
 func getDuplicateNames[T any](slice []T, getComparableString func(T) string) []string {
-	// We are using the allKeys map as a set here. True means the item is a duplicate.
-	allKeys := make(map[string]bool)
+	return getDuplicateNamesBy(slice, getComparableString, func(name string) string { return name })
+}
+
+// getDuplicateNamesBy groups items by key(getName(item)) and reports the first name as written for each group with duplicates.
+func getDuplicateNamesBy[T any](slice []T, getName func(T) string, key func(string) string) []string {
+	// idx is the position in duplicates, or -1 if the key hasn't been reported yet.
+	type entry struct {
+		name string
+		idx  int
+	}
+	seen := make(map[string]entry)
 	var duplicates []string
 	for _, item := range slice {
-		name := getComparableString(item)
-		if isDuplicate, exists := allKeys[name]; exists {
-			// If this name hasn't already been marked as a duplicate.
-			if !isDuplicate {
-				duplicates = append(duplicates, name)
-			}
-			allKeys[name] = true
-		} else {
-			allKeys[name] = false
+		name := getName(item)
+		k := key(name)
+		e, exists := seen[k]
+		if !exists {
+			seen[k] = entry{name: name, idx: -1}
+			continue
+		}
+		if e.idx == -1 {
+			duplicates = append(duplicates, e.name)
+			seen[k] = entry{name: e.name, idx: len(duplicates) - 1}
 		}
 	}
 	return duplicates
+}
+
+// nameCollationKey matches how MySQL compares label and report names (case-insensitive, trailing spaces ignored), so duplicates fail
+// before anything is applied.
+func nameCollationKey(name string) string {
+	return strings.ToLower(strings.TrimRight(name, " "))
 }
 
 func isASCII(s string) bool {

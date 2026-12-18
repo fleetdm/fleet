@@ -22,11 +22,13 @@ import {
   INumberCellProps,
 } from "interfaces/datatable_config";
 import { IDeviceUser, IHost } from "interfaces/host";
-import { isBYODAccountDrivenUserEnrollment } from "interfaces/mdm";
+import { isPersonalEnrollment } from "interfaces/mdm";
 import {
   isAndroid,
   isAppleDevice,
-  isMobilePlatform,
+  isAppleMdmOnlyPlatform,
+  isAppleTV,
+  isNonQueryablePlatform,
   isWindows,
 } from "interfaces/platform";
 import { ROLLING_ARCH_LINUX_VERSIONS } from "interfaces/software";
@@ -34,6 +36,7 @@ import DiskSpaceIndicator from "pages/hosts/components/DiskSpaceIndicator";
 import PATHS from "router/paths";
 import { DEFAULT_EMPTY_CELL_VALUE } from "utilities/constants";
 import {
+  getHostOSDisplayName,
   humanHostMemory,
   humanHostLastSeen,
   hostTeamName,
@@ -138,7 +141,7 @@ const lastSeenTime = (
   seenTime: string,
   platform?: string
 ): string => {
-  if (platform && isMobilePlatform(platform)) {
+  if (platform && isNonQueryablePlatform(platform)) {
     return "Last seen: Not supported";
   }
   if (status !== "online") {
@@ -160,7 +163,13 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         indeterminate: props.indeterminate,
         onChange: () => cellProps.toggleAllRowsSelected(),
       };
-      return <Checkbox {...checkboxProps} enableEnterToCheck />;
+      return (
+        <Checkbox
+          {...checkboxProps}
+          ariaLabel="Select all hosts on this page"
+          enableEnterToCheck
+        />
+      );
     },
     Cell: (cellProps: ISelectionCellProps) => {
       const props = cellProps.row.getToggleRowSelectedProps();
@@ -168,7 +177,13 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         value: props.checked,
         onChange: () => cellProps.row.toggleRowSelected(),
       };
-      return <Checkbox {...checkboxProps} enableEnterToCheck />;
+      return (
+        <Checkbox
+          {...checkboxProps}
+          ariaLabel={`Select ${cellProps.row.original.display_name}`}
+          enableEnterToCheck
+        />
+      );
     },
     disableHidden: true,
   },
@@ -181,6 +196,8 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     Cell: (cellProps: IHostTableStringCellProps) => {
       return (
         <LinkCell
+          className="w400"
+          tooltipTruncate
           value={cellProps.cell.value}
           path={PATHS.HOST_DETAILS(cellProps.row.original.id, teamId)}
           title={lastSeenTime(
@@ -199,8 +216,8 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     Header: (cellProps: IHostTableHeaderProps) => (
       <HeaderCell value="Fleet" isSortedDesc={cellProps.column.isSortedDesc} />
     ),
-    accessor: "team_name",
-    id: "team_name",
+    accessor: "fleet_name",
+    id: "fleet_name",
     Cell: (cellProps) => (
       <TextCell value={cellProps.cell.value} formatter={hostTeamName} />
     ),
@@ -218,17 +235,18 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     id: "os_version",
     // TODO(android): is Android supported? what about the os versions endpoint and dashboard card?
     Cell: (cellProps: IHostTableStringCellProps) => {
-      const os_version = cellProps.cell.value;
+      const { os_name, os_version } = cellProps.row.original;
+      const osDisplayName = getHostOSDisplayName(os_name, os_version);
       const versionForRender = ROLLING_ARCH_LINUX_VERSIONS.includes(
-        os_version
+        osDisplayName
       ) ? (
         // wrap a tooltip around the "rolling" suffix
         <>
-          {os_version.slice(0, -8)}&nbsp;
+          {osDisplayName.slice(0, -8)}&nbsp;
           <TooltipWrapperArchLinuxRolling />
         </>
       ) : (
-        os_version
+        osDisplayName
       );
       return <TooltipTruncatedTextCell value={versionForRender} />;
     },
@@ -315,7 +333,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
       // "Not supported" for them. All other hosts, including managed Android
       // devices, show the reported serial number.
       if (
-        isBYODAccountDrivenUserEnrollment(
+        isPersonalEnrollment(
           cellProps.row.original.mdm?.enrollment_status ?? null
         )
       ) {
@@ -380,7 +398,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         gigs_total_disk_space,
         gigs_all_disk_space,
       } = cellProps.row.original;
-      if (platform === "chrome") {
+      if (platform === "chrome" || isAppleTV(platform)) {
         return NotSupported;
       }
       return (
@@ -402,10 +420,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "cpu_type",
     id: "cpu_type",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (
-        cellProps.row.original.platform === "ios" ||
-        cellProps.row.original.platform === "ipados"
-      ) {
+      if (isAppleMdmOnlyPlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return <TextCell value={cellProps.cell.value} />;
@@ -420,10 +435,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "memory",
     id: "memory",
     Cell: (cellProps: IHostTableNumberCellProps) => {
-      if (
-        cellProps.row.original.platform === "ios" ||
-        cellProps.row.original.platform === "ipados"
-      ) {
+      if (isAppleMdmOnlyPlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -453,24 +465,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
   // Status
   {
     title: "Status",
-    Header: () => {
-      const titleWithToolTip = (
-        <TooltipWrapper
-          tipContent={
-            <>
-              Only supported on hosts that run Fleet&apos;s agent: macOS,
-              Windows, Linux, and ChromeOS.
-            </>
-          }
-          className="status-header"
-          tooltipClass="host-table-header-tooltip"
-          fixedPositionStrategy
-        >
-          Status
-        </TooltipWrapper>
-      );
-      return <HeaderCell value={titleWithToolTip} disableSortBy />;
-    },
+    Header: () => <HeaderCell value="Status" disableSortBy />,
     disableSortBy: true,
     accessor: "status",
     id: "status",
@@ -508,7 +503,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     id: "issues",
     sortDescFirst: true,
     Cell: (cellProps: IIssuesCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -581,7 +576,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "hostname",
     id: "hostname",
     Cell: (cellProps: IHostTableStringCellProps) => (
-      <TooltipTruncatedTextCell value={cellProps.cell.value} />
+      <TooltipTruncatedTextCell value={cellProps.cell.value} className="w400" />
     ),
   },
   // Computer name
@@ -596,7 +591,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "computer_name",
     id: "computer_name",
     Cell: (cellProps: IHostTableStringCellProps) => (
-      <TextCell value={cellProps.cell.value} />
+      <TooltipTruncatedTextCell value={cellProps.cell.value} className="w400" />
     ),
   },
   // Private IP address
@@ -611,7 +606,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "primary_ip",
     id: "primary_ip",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return <TextCell value={cellProps.cell.value} />;
@@ -633,7 +628,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "public_ip",
     id: "public_ip",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isAndroid(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -671,7 +666,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
         fleet_desktop_version,
       } = cellProps.row.original;
 
-      if (isMobilePlatform(platform)) {
+      if (isNonQueryablePlatform(platform)) {
         return NotSupported;
       }
 
@@ -734,7 +729,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "seen_time",
     id: "seen_time",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isMobilePlatform(cellProps.row.original.platform)) {
+      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (
@@ -751,7 +746,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     Header: (cellProps: IHostTableHeaderProps) => {
       const titleWithToolTip = (
         <TooltipWrapper
-          tipContent="Only supported on macOS, Windows, and Linux, where Fleet's agent can measure system uptime."
+          tipContent="Only supported on macOS, Windows, Linux, and ChromeOS where Fleet's agent can measure system uptime."
           tooltipClass="host-table-header-tooltip"
           fixedPositionStrategy
         >
@@ -770,7 +765,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     Cell: (cellProps: IHostTableStringCellProps) => {
       const { platform, last_restarted_at } = cellProps.row.original;
 
-      if (isMobilePlatform(platform) || platform === "chrome") {
+      if (isNonQueryablePlatform(platform)) {
         return NotSupported;
       }
       return (
@@ -816,6 +811,10 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
   },
 ];
 
+/** The Fleet column used to be `team_name`; maps that id in saved settings and URLs to the current one. */
+const toFleetColumnId = (id: string) =>
+  id === "team_name" ? "fleet_name" : id;
+
 const defaultHiddenColumns = [
   "hostname",
   "computer_name",
@@ -856,13 +855,13 @@ const generateAvailableTableHeaders = ({
       if (isFreeTier) {
         if (
           isOnlyObserver &&
-          ["selection", "team_name"].includes(currentColumn.id || "")
+          ["selection", "fleet_name"].includes(currentColumn.id || "")
         ) {
           return columns;
           // skip over column headers that are not shown in free admin/maintainer
         }
         if (
-          currentColumn.id === "team_name" ||
+          currentColumn.id === "fleet_name" ||
           currentColumn.id === "mdm.server_url" ||
           currentColumn.id === "mdm.enrollment_status"
         ) {
@@ -906,6 +905,7 @@ const generateVisibleTableColumns = ({
 
 export {
   defaultHiddenColumns,
+  toFleetColumnId,
   generateAvailableTableHeaders,
   generateVisibleTableColumns,
   getPrimaryDeviceUser,

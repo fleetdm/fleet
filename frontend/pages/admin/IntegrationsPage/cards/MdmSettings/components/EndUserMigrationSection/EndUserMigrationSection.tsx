@@ -19,7 +19,7 @@ import SettingsSection from "pages/admin/components/SettingsSection";
 import PATHS from "router/paths";
 import configAPI from "services/entities/config";
 
-import MdmMigrationVideo from "../../../../../../../../assets/videos/mdm-migration-video.mp4";
+import MdmMigrationVideo from "../../../../../../../assets/videos/mdm-migration-video.mp4";
 import ExampleWebhookUrlPayloadModal from "../ExampleWebhookUrlPayloadModal/ExampleWebhookUrlPayloadModal";
 
 const baseClass = "end-user-migration-section";
@@ -92,7 +92,7 @@ const EndUserMigrationSection = ({ router }: IEndUserMigrationSectionProps) => {
     setIsValidWebhookUrl(validateWebhookUrl(webhookUrl));
   };
 
-  const onSubmit = async (e: React.FormEvent<SubmitEvent>) => {
+  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (formData.isEnabled && !validateWebhookUrl(formData.webhookUrl)) {
@@ -143,7 +143,7 @@ const EndUserMigrationSection = ({ router }: IEndUserMigrationSectionProps) => {
     );
   }
 
-  if (!config?.mdm.apple_bm_enabled_and_configured) {
+  if (!config?.mdm.apple_business_enabled_and_configured) {
     return (
       <div className={baseClass}>
         <SectionHeader title="End user migration workflow" />
@@ -160,7 +160,7 @@ const EndUserMigrationSection = ({ router }: IEndUserMigrationSectionProps) => {
 
   return (
     <SettingsSection className={baseClass} title="End user migration workflow">
-      <form>
+      <form onSubmit={onSubmit}>
         <p>
           Control the end user migration workflow for macOS hosts.{" "}
           <CustomLink
@@ -225,7 +225,7 @@ const EndUserMigrationSection = ({ router }: IEndUserMigrationSectionProps) => {
             label="Webhook URL"
             value={formData.webhookUrl}
             onChange={onChangeWebhookUrl}
-            error={!isValidWebhookUrl ? "Must be a valid URL." : undefined}
+            error={!isValidWebhookUrl ? "Enter a valid webhook URL" : undefined}
             helpText={
               <>
                 When the end users clicks <b>Start</b>, a JSON payload is sent
@@ -247,7 +247,7 @@ const EndUserMigrationSection = ({ router }: IEndUserMigrationSectionProps) => {
           tipOffset={8}
           renderChildren={(disableChildren) => (
             <Button
-              onClick={onSubmit}
+              type="submit"
               disabled={disableChildren || isUpdating}
               isLoading={isUpdating}
             >

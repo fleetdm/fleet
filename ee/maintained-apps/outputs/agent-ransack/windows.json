@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.3.3562.1",
+      "version": "9.3.3569.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Agent Ransack' AND publisher = 'Mythicsoft Ltd';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Agent Ransack' AND publisher = 'Mythicsoft Ltd' AND version_compare(version, '9.3.3562.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Agent Ransack' AND publisher = 'Mythicsoft Ltd' AND version_compare(version, '9.3.3569.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'agent ransack.exe');"
       },
-      "installer_url": "https://download.mythicsoft.com/flp/3562/X4aef2vyu.bzx/agentransack_x64_msi_3562.zip",
+      "installer_url": "https://download.mythicsoft.com/flp/3569/jbn.rqn2nJ6pyw/agentransack_x64_msi_3569.zip",
       "install_script_ref": "84fc806b",
       "uninstall_script_ref": "c5bcb449",
-      "sha256": "0d79d8509500ee3144a87b374c962506fe3535479e072dde895a038e92bfadf7",
+      "sha256": "4294f1b04e8f424196e93a7b0a7c24a8a6646621272a0b7a4d3d4024b93c061d",
       "default_categories": [
         "Utilities"
       ]

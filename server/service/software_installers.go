@@ -7,11 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strconv"
+	"time"
 
 	authzctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
@@ -20,13 +23,15 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
-	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
+	platform_logging "github.com/fleetdm/fleet/v4/server/platform/logging"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
 type uploadSoftwareInstallerRequest struct {
 	File              *multipart.FileHeader
+	StagedUploadID    string
+	Filename          string
 	TeamID            *uint
 	TitleID           *uint
 	InstallScript     string
@@ -44,9 +49,13 @@ type uploadSoftwareInstallerRequest struct {
 
 type updateSoftwareInstallerRequest struct {
 	TitleID uint `url:"id"`
-	// InstallerID selects which package to edit; required when the title has multiple.
+	// PackageID is the package id from the per-item URL; nil on the deprecated route.
+	PackageID *uint
+	// InstallerID selects which package to edit on the deprecated route; required when the title has multiple.
 	InstallerID       *uint
 	File              *multipart.FileHeader
+	StagedUploadID    string
+	Filename          string
 	TeamID            *uint
 	InstallScript     *string
 	PreInstallQuery   *string
@@ -66,15 +75,23 @@ type updateSoftwareInstallerRequest struct {
 	Patch *bool
 	// PatchWhenClosed skips the install while the app is open. Omitted leaves it unchanged. FMA-only.
 	PatchWhenClosed *bool
+	// NotifyBeforePatching skips the install while the app is open and notifies the end user an hour
+	// before the patch is forced. Omitted leaves it unchanged. FMA-only.
+	NotifyBeforePatching *bool
+	// PatchDeadline skips the install while the app is open and notifies the end user an hour
+	// before the fleet's next patch deadline. Omitted leaves it unchanged. FMA-only.
+	PatchDeadline *bool
 }
 
 type uploadSoftwareInstallerResponse struct {
+	// Package and SoftwarePackage carry the same installer; SoftwarePackage is the
+	// deprecated alias.
+	Package         *fleet.SoftwareInstaller `json:"package,omitempty"`
 	SoftwarePackage *fleet.SoftwareInstaller `json:"software_package,omitempty"`
 	Err             error                    `json:"error,omitempty"`
 }
 
-// TODO: We parse the whole body before running svc.authz.Authorize.
-// An authenticated but unauthorized user could abuse this.
+// TODO: Per-fleet authorization still runs after parsing because fleet_id is in the body.
 func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
 	decoded := updateSoftwareInstallerRequest{}
 
@@ -84,9 +101,14 @@ func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 		return nil, endpointer.BadRequestErr("IntFromRequest", err)
 	}
 	decoded.TitleID = uint(titleID)
+	if packageID, err := uint32FromRequest(r, "package_id"); err == nil {
+		decoded.PackageID = new(uint(packageID))
+	} else if !errors.Is(err, endpointer.ErrBadRoute) {
+		return nil, endpointer.BadRequestErr("IntFromRequest", err)
+	}
 
 	maxInstallerSize := installersize.FromContext(ctx)
-	err = parseMultipartForm(ctx, r, platform_http.MaxMultipartFormSize)
+	err = parseMultipartForm(r)
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
@@ -118,9 +140,12 @@ func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 			}
 		}
 	}
+	if decoded.StagedUploadID, decoded.Filename, err = decodeStagedUploadFields(r.MultipartForm, "software"); err != nil {
+		return nil, err
+	}
 
 	// default is no team
-	val, ok := r.MultipartForm.Value["fleet_id"]
+	val, ok := r.Form["fleet_id"]
 	if ok {
 		fleetID, err := strconv.ParseUint(val[0], 10, 32)
 		if err != nil {
@@ -129,7 +154,8 @@ func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 		decoded.TeamID = ptr.Uint(uint(fleetID))
 	}
 
-	if idVal, ok := r.MultipartForm.Value["installer_id"]; ok && len(idVal) > 0 && idVal[0] != "" {
+	// The per-item URL names the package, so the deprecated installer_id field is ignored there.
+	if idVal, ok := r.MultipartForm.Value["installer_id"]; decoded.PackageID == nil && ok && len(idVal) > 0 && idVal[0] != "" {
 		parsedInstallerID, err := strconv.ParseUint(idVal[0], 10, 32)
 		if err != nil {
 			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("Invalid installer_id: %s", idVal[0])}
@@ -181,6 +207,22 @@ func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("failed to decode patch_when_closed bool in multipart form: %s", err.Error())}
 		}
 		decoded.PatchWhenClosed = &parsed
+	}
+
+	if notifyBeforePatchingVal, ok := r.MultipartForm.Value["notify_before_patching"]; ok && len(notifyBeforePatchingVal) > 0 && notifyBeforePatchingVal[0] != "" {
+		parsed, err := strconv.ParseBool(notifyBeforePatchingVal[0])
+		if err != nil {
+			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("failed to decode notify_before_patching bool in multipart form: %s", err.Error())}
+		}
+		decoded.NotifyBeforePatching = &parsed
+	}
+
+	if patchDeadlineVal, ok := r.MultipartForm.Value["patch_deadline"]; ok && len(patchDeadlineVal) > 0 && patchDeadlineVal[0] != "" {
+		parsed, err := strconv.ParseBool(patchDeadlineVal[0])
+		if err != nil {
+			return nil, &fleet.BadRequestError{Message: fmt.Sprintf("failed to decode patch_deadline bool in multipart form: %s", err.Error())}
+		}
+		decoded.PatchDeadline = &parsed
 	}
 
 	val, ok = r.MultipartForm.Value["self_service"]
@@ -284,24 +326,33 @@ func (updateSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 func updateSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateSoftwareInstallerRequest)
 
+	installerID := req.PackageID
+	if installerID == nil {
+		installerID = req.InstallerID
+		logDeprecatedSoftwarePath(ctx, "PATCH /software/titles/:id/package",
+			"PATCH /software/titles/:software_title_id/packages/:package_id")
+	}
 	payload := &fleet.UpdateSoftwareInstallerPayload{
-		TitleID:           req.TitleID,
-		InstallerID:       ptr.ValOrZero(req.InstallerID),
-		TeamID:            req.TeamID,
-		InstallScript:     req.InstallScript,
-		PreInstallQuery:   req.PreInstallQuery,
-		PostInstallScript: req.PostInstallScript,
-		UninstallScript:   req.UninstallScript,
-		SelfService:       req.SelfService,
-		LabelsIncludeAny:  req.LabelsIncludeAny,
-		LabelsExcludeAny:  req.LabelsExcludeAny,
-		LabelsIncludeAll:  req.LabelsIncludeAll,
-		Categories:        req.Categories,
-		DisplayName:       req.DisplayName,
-		Configuration:     req.Configuration,
-		PinnedVersion:     req.Version,
-		Patch:             req.Patch,
-		PatchWhenClosed:   req.PatchWhenClosed,
+		TitleID:              req.TitleID,
+		InstallerID:          ptr.ValOrZero(installerID),
+		InstallerIDInPath:    req.PackageID != nil,
+		TeamID:               req.TeamID,
+		InstallScript:        req.InstallScript,
+		PreInstallQuery:      req.PreInstallQuery,
+		PostInstallScript:    req.PostInstallScript,
+		UninstallScript:      req.UninstallScript,
+		SelfService:          req.SelfService,
+		LabelsIncludeAny:     req.LabelsIncludeAny,
+		LabelsExcludeAny:     req.LabelsExcludeAny,
+		LabelsIncludeAll:     req.LabelsIncludeAll,
+		Categories:           req.Categories,
+		DisplayName:          req.DisplayName,
+		Configuration:        req.Configuration,
+		PinnedVersion:        req.Version,
+		Patch:                req.Patch,
+		PatchWhenClosed:      req.PatchWhenClosed,
+		NotifyBeforePatching: req.NotifyBeforePatching,
+		PatchDeadline:        req.PatchDeadline,
 	}
 	if req.File != nil {
 		ff, err := req.File.Open()
@@ -319,13 +370,17 @@ func updateSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 		payload.InstallerFile = tfr
 		payload.Filename = req.File.Filename
 	}
+	if req.StagedUploadID != "" {
+		payload.StagedUploadID = req.StagedUploadID
+		payload.Filename = req.Filename
+	}
 
 	installer, err := svc.UpdateSoftwareInstaller(ctx, payload)
 	if err != nil {
 		return uploadSoftwareInstallerResponse{Err: err}, nil
 	}
 
-	return getSoftwareInstallerResponse{SoftwareInstaller: installer}, nil
+	return getSoftwareInstallerResponse{Package: installer, SoftwareInstaller: installer}, nil
 }
 
 func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) (*fleet.SoftwareInstaller, error) {
@@ -336,13 +391,12 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	return nil, fleet.ErrMissingLicense
 }
 
-// TODO: We parse the whole body before running svc.authz.Authorize.
-// An authenticated but unauthorized user could abuse this.
+// TODO: Per-fleet authorization still runs after parsing because fleet_id is in the body.
 func (uploadSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
 	decoded := uploadSoftwareInstallerRequest{}
 
 	maxInstallerSize := installersize.FromContext(ctx)
-	err := parseMultipartForm(ctx, r, platform_http.MaxMultipartFormSize)
+	err := parseMultipartForm(r)
 	if err != nil {
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {
@@ -364,24 +418,29 @@ func (uploadSoftwareInstallerRequest) DecodeRequest(ctx context.Context, r *http
 		}
 	}
 
-	if len(r.MultipartForm.File["software"]) == 0 {
-		return nil, &fleet.BadRequestError{
-			Message:     "software multipart field is required",
-			InternalErr: err,
-		}
+	if decoded.StagedUploadID, decoded.Filename, err = decodeStagedUploadFields(r.MultipartForm, "software"); err != nil {
+		return nil, err
 	}
-
-	decoded.File = r.MultipartForm.File["software"][0]
-	if decoded.File.Size > maxInstallerSize {
-		// Should never happen here since the request's body is limited to the
-		// maximum size.
-		return nil, &fleet.BadRequestError{
-			Message: fmt.Sprintf("The maximum file size is %s.", installersize.Human(maxInstallerSize)),
+	if decoded.StagedUploadID == "" {
+		if len(r.MultipartForm.File["software"]) == 0 {
+			return nil, &fleet.BadRequestError{
+				Message:     "software multipart field is required",
+				InternalErr: err,
+			}
+		}
+		decoded.File = r.MultipartForm.File["software"][0]
+		decoded.Filename = decoded.File.Filename
+		if decoded.File.Size > maxInstallerSize {
+			// Should never happen here since the request's body is limited to the
+			// maximum size.
+			return nil, &fleet.BadRequestError{
+				Message: fmt.Sprintf("The maximum file size is %s.", installersize.Human(maxInstallerSize)),
+			}
 		}
 	}
 
 	// default is no team
-	val, ok := r.MultipartForm.Value["fleet_id"]
+	val, ok := r.Form["fleet_id"]
 	if ok {
 		fleetID, err := strconv.ParseUint(val[0], 10, 32)
 		if err != nil {
@@ -499,17 +558,20 @@ func (r uploadSoftwareInstallerResponse) Error() error { return r.Err }
 
 func uploadSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*uploadSoftwareInstallerRequest)
-	ff, err := req.File.Open()
-	if err != nil {
-		return uploadSoftwareInstallerResponse{Err: err}, nil
-	}
-	defer ff.Close()
+	var tfr *fleet.TempFileReader
+	if req.File != nil {
+		ff, err := req.File.Open()
+		if err != nil {
+			return uploadSoftwareInstallerResponse{Err: err}, nil
+		}
+		defer ff.Close()
 
-	tfr, err := fleet.NewTempFileReader(ff, nil)
-	if err != nil {
-		return uploadSoftwareInstallerResponse{Err: err}, nil
+		tfr, err = fleet.NewTempFileReader(ff, nil)
+		if err != nil {
+			return uploadSoftwareInstallerResponse{Err: err}, nil
+		}
+		defer tfr.Close()
 	}
-	defer tfr.Close()
 
 	payload := &fleet.UploadSoftwareInstallerPayload{
 		TeamID:            req.TeamID,
@@ -518,7 +580,8 @@ func uploadSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 		PreInstallQuery:   req.PreInstallQuery,
 		PostInstallScript: req.PostInstallScript,
 		InstallerFile:     tfr,
-		Filename:          req.File.Filename,
+		StagedUploadID:    req.StagedUploadID,
+		Filename:          req.Filename,
 		SelfService:       req.SelfService,
 		UninstallScript:   req.UninstallScript,
 		LabelsIncludeAny:  req.LabelsIncludeAny,
@@ -533,7 +596,28 @@ func uploadSoftwareInstallerEndpoint(ctx context.Context, request interface{}, s
 		return uploadSoftwareInstallerResponse{Err: err}, nil
 	}
 
-	return &uploadSoftwareInstallerResponse{SoftwarePackage: installer}, nil
+	return &uploadSoftwareInstallerResponse{Package: installer, SoftwarePackage: installer}, nil
+}
+
+// decodeStagedUploadFields reads the upload_id and filename parts that stand in
+// for an uploaded file.
+func decodeStagedUploadFields(form *multipart.Form, fileField string) (uploadID, filename string, err error) {
+	if v := form.Value["upload_id"]; len(v) > 0 {
+		uploadID = v[0]
+	}
+	if uploadID == "" {
+		return "", "", nil
+	}
+	if len(form.File[fileField]) > 0 {
+		return "", "", &fleet.BadRequestError{Message: fmt.Sprintf("only one of %s or upload_id can be provided", fileField)}
+	}
+	if v := form.Value["filename"]; len(v) > 0 && v[0] != "" {
+		filename = filepath.Base(v[0])
+	}
+	if filename == "" {
+		return "", "", &fleet.BadRequestError{Message: "filename multipart field is required with upload_id"}
+	}
+	return uploadID, filename, nil
 }
 
 func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.UploadSoftwareInstallerPayload) (*fleet.SoftwareInstaller, error) {
@@ -545,10 +629,16 @@ func (svc *Service) UploadSoftwareInstaller(ctx context.Context, payload *fleet.
 }
 
 type deleteSoftwareInstallerRequest struct {
-	TeamID *uint `query:"team_id" renameto:"fleet_id"`
+	TeamID *uint `query:"fleet_id"`
 	// InstallerID deletes one package; omitted deletes all of the title's packages.
 	InstallerID *uint `query:"installer_id,optional"`
-	TitleID     uint  `url:"title_id"`
+	// VersionID deletes one App Store app version, omitting it deletes every version of the title.
+	VersionID *uint `query:"version_id,optional"`
+	TitleID   uint  `url:"title_id"`
+	// PackageID and AppStoreAppVersionID come from the per-item URLs and override the query selectors; nil on the
+	// deprecated route.
+	PackageID            *uint `url:"package_id,optional" json:"-"`
+	AppStoreAppVersionID *uint `url:"version_id,optional" json:"-"`
 }
 
 type deleteSoftwareInstallerResponse struct {
@@ -560,14 +650,62 @@ func (r deleteSoftwareInstallerResponse) Status() int  { return http.StatusNoCon
 
 func deleteSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*deleteSoftwareInstallerRequest)
-	err := svc.DeleteSoftwareInstaller(ctx, req.TitleID, req.TeamID, req.InstallerID)
+	installerID, versionID := req.InstallerID, req.VersionID
+	switch {
+	case req.PackageID != nil:
+		installerID, versionID = req.PackageID, nil
+	case req.AppStoreAppVersionID != nil:
+		installerID, versionID = nil, req.AppStoreAppVersionID
+	case versionID != nil:
+		logDeprecatedSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
+	default:
+		logDeprecatedAmbiguousSoftwarePath(ctx, "DELETE /software/titles/:software_title_id/available_for_install",
+			"DELETE /software/titles/:software_title_id/packages/:package_id",
+			"DELETE /software/titles/:software_title_id/app_store_apps/:version_id")
+	}
+	err := svc.DeleteSoftwareInstaller(ctx, req.TitleID, req.TeamID, installerID, versionID)
 	if err != nil {
 		return deleteSoftwareInstallerResponse{Err: err}, nil
 	}
 	return deleteSoftwareInstallerResponse{}, nil
 }
 
-func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, teamID *uint, installerID *uint) error {
+// logDeprecatedSoftwarePath warns that a request used a title-level software URL replaced by a per-item URL.
+func logDeprecatedSoftwarePath(ctx context.Context, deprecatedPath, path string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_path", deprecatedPath,
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q instead.", deprecatedPath, path),
+		)
+	}
+}
+
+func logDeprecatedAmbiguousSoftwarePath(ctx context.Context, deprecatedPath string, packagePath string, appStoreAppPath string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_path", deprecatedPath,
+			"deprecation_warning", fmt.Sprintf("The %q endpoint is deprecated. Use %q for Fleet-maintained apps, custom packages, and in-house apps, or %q for App Store apps.",
+				deprecatedPath, packagePath, appStoreAppPath),
+		)
+	}
+}
+
+// logDeprecatedQueryParam warns that a request used a deprecated query-param name
+// that is kept working as an alias for the new one.
+func logDeprecatedQueryParam(ctx context.Context, deprecated, replacement string) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx,
+			"deprecated_parameter", deprecated,
+			"deprecation_warning", fmt.Sprintf("The %q parameter is deprecated. Use %q instead.", deprecated, replacement),
+		)
+	}
+}
+
+func (svc *Service) DeleteSoftwareInstaller(ctx context.Context, titleID uint, teamID *uint, installerID *uint, appStoreAppVersionID *uint) error {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)
@@ -579,12 +717,32 @@ type getSoftwareInstallerRequest struct {
 	Alt string `query:"alt,optional"`
 	// TeamID is required. Kept as *uint so a missing query parameter returns a
 	// validation error instead of matching team 0.
-	TeamID  *uint `query:"team_id" renameto:"fleet_id"`
+	TeamID  *uint `query:"fleet_id"`
 	TitleID uint  `url:"title_id"`
 	// InstallerID pins the download to a specific package on a multi-package
 	// title. Omit for single-package titles or to fall back to the first-added
 	// package.
 	InstallerID *uint `query:"installer_id,optional"`
+	// PackageID is the new name for InstallerID. One of them (not both) may be set.
+	PackageID *uint `query:"package_id,optional"`
+}
+
+// resolvePackageID picks between the installer_id and package_id aliases. Both
+// set returns 400; the old name alone logs a deprecation warning.
+func (r *getSoftwareInstallerRequest) resolvePackageID(ctx context.Context) (*uint, error) {
+	if r.InstallerID != nil && r.PackageID != nil {
+		return nil, &fleet.BadRequestError{
+			Message: "Conflicting parameters: cannot specify both `installer_id` (deprecated) and `package_id` in the same request",
+		}
+	}
+	if r.PackageID != nil {
+		return r.PackageID, nil
+	}
+	if r.InstallerID != nil {
+		logDeprecatedQueryParam(ctx, "installer_id", "package_id")
+		return r.InstallerID, nil
+	}
+	return nil, nil
 }
 
 type downloadSoftwareInstallerRequest struct {
@@ -595,7 +753,15 @@ type downloadSoftwareInstallerRequest struct {
 func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, req.InstallerID)
+	installerID, err := req.resolvePackageID(ctx)
+	if err != nil {
+		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
+		if az, ok := authzctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
+	}
+	payload, err := svc.DownloadSoftwareInstaller(ctx, false, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {
 		return orbitDownloadSoftwareInstallerResponse{Err: err}, nil
 	}
@@ -606,7 +772,15 @@ func getSoftwareInstallerEndpoint(ctx context.Context, request interface{}, svc 
 func getSoftwareInstallerTokenEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getSoftwareInstallerRequest)
 
-	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, req.InstallerID)
+	installerID, err := req.resolvePackageID(ctx)
+	if err != nil {
+		// skipauth: request-shape conflict is a 400 before an authz check is applicable.
+		if az, ok := authzctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return getSoftwareInstallerTokenResponse{Err: err}, nil
+	}
+	token, err := svc.GenerateSoftwareInstallerToken(ctx, req.Alt, req.TitleID, req.TeamID, installerID)
 	if err != nil {
 		return getSoftwareInstallerTokenResponse{Err: err}, nil
 	}
@@ -662,6 +836,9 @@ func (svc *Service) GetSoftwareInstallerMetadata(ctx context.Context, _ bool, _ 
 }
 
 type getSoftwareInstallerResponse struct {
+	// Package and SoftwareInstaller carry the same installer; SoftwareInstaller is
+	// the deprecated alias.
+	Package           *fleet.SoftwareInstaller `json:"package,omitempty"`
 	SoftwareInstaller *fleet.SoftwareInstaller `json:"software_installer,omitempty"`
 	Err               error                    `json:"error,omitempty"`
 }
@@ -687,6 +864,12 @@ func (r orbitDownloadSoftwareInstallerResponse) HijackRender(ctx context.Context
 	w.Header().Set("Content-Length", strconv.Itoa(int(r.payload.Size)))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment;filename="%s"`, r.payload.Filename))
+
+	// Lifted here, not in the server's timeout middleware, so it only happens once the
+	// request is authorized: error responses are encoded before HijackRender is reached.
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
+		logging.WithExtras(ctx, "write_deadline_err", err)
+	}
 
 	// OK to just log the error here as writing anything on
 	// `http.ResponseWriter` sets the status code to 200 (and it can't be
@@ -745,11 +928,11 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 	return fleet.ErrMissingLicense
 }
 
-func (svc *Service) GetVPPTokenIfCanInstallVPPApps(ctx context.Context, appleDevice bool, host *fleet.Host) (string, error) {
-	return "", fleet.ErrMissingLicense // called downstream of auth checks so doesn't need skipauth
+func (svc *Service) CheckCanInstallVPPApps(ctx context.Context, appleDevice bool, host *fleet.Host) error {
+	return fleet.ErrMissingLicense // called downstream of auth checks so doesn't need skipauth
 }
 
-func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, token string, opts fleet.HostSoftwareInstallOptions) (string, error) {
+func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, opts fleet.HostSoftwareInstallOptions) (string, error) {
 	return "", fleet.ErrMissingLicense // called downstream of auth checks so doesn't need skipauth
 }
 
@@ -884,7 +1067,7 @@ func (svc *Service) GetSelfServiceUninstallScriptResult(ctx context.Context, hos
 ////////////////////////////////////////////////////////////////////////////////
 
 type batchSetSoftwareInstallersRequest struct {
-	TeamName string                            `json:"-" query:"team_name,optional" renameto:"fleet_name"`
+	TeamName string                            `json:"-" query:"fleet_name,optional"`
 	DryRun   bool                              `json:"-" query:"dry_run,optional"` // if true, apply validation but do not save changes
 	Software []*fleet.SoftwareInstallerPayload `json:"software"`
 }
@@ -916,7 +1099,7 @@ func (svc *Service) BatchSetSoftwareInstallers(ctx context.Context, tmName strin
 
 type batchSetSoftwareInstallersResultRequest struct {
 	RequestUUID string `url:"request_uuid"`
-	TeamName    string `query:"team_name,optional" renameto:"fleet_name"`
+	TeamName    string `query:"fleet_name,optional"`
 	DryRun      bool   `query:"dry_run,optional"` // if true, apply validation but do not save changes
 }
 
@@ -1096,7 +1279,7 @@ func (svc *Service) HasSelfServiceSoftwareInstallers(ctx context.Context, host *
 //////////////////////////////////////////////////////////////////////////////
 
 type batchAssociateAppStoreAppsRequest struct {
-	TeamName string                  `json:"-" query:"team_name,optional" renameto:"fleet_name"`
+	TeamName string                  `json:"-" query:"fleet_name,optional"`
 	DryRun   bool                    `json:"-" query:"dry_run,optional"`
 	Apps     []fleet.VPPBatchPayload `json:"app_store_apps"`
 }

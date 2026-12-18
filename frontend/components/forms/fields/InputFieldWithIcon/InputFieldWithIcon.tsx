@@ -2,6 +2,7 @@ import classnames from "classnames";
 import React, { useCallback, useEffect, useRef } from "react";
 
 import Button from "components/buttons/Button";
+import CustomLinkSizeContext from "components/CustomLink/CustomLinkSizeContext";
 import Icon from "components/Icon/Icon";
 import { ICON_MAP } from "components/icons";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -19,6 +20,8 @@ export interface IInputFieldWithIconProps {
   name?: string;
   onChange?: (value: string) => void;
   onClick?: (evt: React.MouseEvent<HTMLInputElement>) => void;
+  onBlur?: (evt: React.FocusEvent<HTMLInputElement>) => void;
+  onFocus?: (evt: React.FocusEvent<HTMLInputElement>) => void;
   clearButton?: boolean;
   placeholder?: string;
   tabIndex?: number;
@@ -44,6 +47,8 @@ const InputFieldWithIcon = ({
   name,
   onChange,
   onClick,
+  onBlur,
+  onFocus,
   clearButton,
   placeholder,
   tabIndex,
@@ -99,7 +104,9 @@ const InputFieldWithIcon = ({
     if (helpText) {
       return (
         <span className={`${baseClass}__help-text form-field__help-text`}>
-          {helpText}
+          <CustomLinkSizeContext.Provider value="small">
+            {helpText}
+          </CustomLinkSizeContext.Provider>
         </span>
       );
     }
@@ -140,6 +147,8 @@ const InputFieldWithIcon = ({
           name={name}
           onChange={onInputChange}
           onClick={onClick}
+          onBlur={onBlur}
+          onFocus={onFocus}
           className={inputClasses}
           placeholder={placeholder}
           ref={inputRef}
@@ -159,9 +168,9 @@ const InputFieldWithIcon = ({
             onClick={() => handleClear()}
             variant="subdued"
             className={`${baseClass}__clear-button`}
-          >
-            <Icon name="close-filled" color="core-fleet-black" />
-          </Button>
+            ariaLabel="Clear"
+            icon="close"
+          />
         )}
       </div>
       {renderHelpText()}

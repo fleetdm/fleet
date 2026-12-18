@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
@@ -27,22 +28,24 @@ var Schema string
 var ErrNoCert = errors.New("no certificate in MDM Request")
 
 type MySQLStorage struct {
-	logger        *slog.Logger
-	db            *sql.DB
-	rm            bool
-	asyncLastSeen *asyncLastSeen
-	reader        func(ctx context.Context) fleet.DBReader
+	logger           *slog.Logger
+	db               *sql.DB
+	rm               bool
+	asyncLastSeen    *asyncLastSeen
+	reader           func(ctx context.Context) fleet.DBReader
+	serverPrivateKey string
 }
 
 type config struct {
-	driver        string
-	dsn           string
-	db            *sql.DB
-	logger        *slog.Logger
-	rm            bool
-	asyncCap      int
-	asyncInterval time.Duration
-	reader        func(ctx context.Context) fleet.DBReader
+	driver           string
+	dsn              string
+	db               *sql.DB
+	logger           *slog.Logger
+	rm               bool
+	asyncCap         int
+	asyncInterval    time.Duration
+	reader           func(ctx context.Context) fleet.DBReader
+	serverPrivateKey string
 }
 
 type Option func(*config)
@@ -90,6 +93,12 @@ func WithAsyncLastSeen(capacity int, interval time.Duration) Option {
 	}
 }
 
+func WithServerPrivateKey(key string) Option {
+	return func(c *config) {
+		c.serverPrivateKey = key
+	}
+}
+
 func New(opts ...Option) (*MySQLStorage, error) {
 	const (
 		asyncLastSeenFlushInterval = 2 * time.Second
@@ -111,7 +120,7 @@ func New(opts ...Option) (*MySQLStorage, error) {
 		return nil, err
 	}
 
-	mysqlStore := &MySQLStorage{db: cfg.db, logger: cfg.logger, rm: cfg.rm}
+	mysqlStore := &MySQLStorage{db: cfg.db, logger: cfg.logger, rm: cfg.rm, serverPrivateKey: cfg.serverPrivateKey}
 	if cfg.reader == nil {
 		mysqlStore.reader = func(ctx context.Context) fleet.DBReader {
 			return sqlx.NewDb(mysqlStore.db, "")
@@ -143,10 +152,10 @@ func (s *MySQLStorage) StoreAuthenticate(r *mdm.Request, msg *mdm.Authenticate) 
 	if r.Certificate != nil {
 		pemCert = cryptoutil.PEMCertificate(r.Certificate.Raw)
 	}
-	// When a device undergoes SCEP certificate renewal, it sends a new
-	// Authenticate message. We must preserve the existing bootstrap token
-	// during renewal; clearing it causes commands that depend on it (e.g.
-	// EraseDevice) to fail. See https://github.com/fleetdm/fleet/issues/41167
+
+	// Further discussion evolved to us always keeping the bootstrap token stored unless overwritten by a new SetBootstrapToken command, renewal or not.
+	// https://github.com/fleetdm/fleet/issues/57441
+	// Old: https://github.com/fleetdm/fleet/issues/41167
 	_, err := s.db.ExecContext(
 		r.Context, `
 INSERT INTO nano_devices
@@ -157,19 +166,9 @@ ON DUPLICATE KEY
 UPDATE
     identity_cert = VALUES(identity_cert),
     serial_number = VALUES(serial_number),
-    bootstrap_token_b64 = IF(
-        EXISTS(SELECT 1 FROM nano_cert_auth_associations nca WHERE nca.id = ? AND nca.renew_command_uuid IS NOT NULL),
-        bootstrap_token_b64,
-        NULL
-    ),
-    bootstrap_token_at = IF(
-        EXISTS(SELECT 1 FROM nano_cert_auth_associations nca WHERE nca.id = ? AND nca.renew_command_uuid IS NOT NULL),
-        bootstrap_token_at,
-        NULL
-    ),
     authenticate = VALUES(authenticate),
     authenticate_at = CURRENT_TIMESTAMP;`,
-		r.ID, pemCert, nullEmptyString(msg.SerialNumber), msg.Raw, r.ID, r.ID,
+		r.ID, pemCert, nullEmptyString(msg.SerialNumber), msg.Raw,
 	)
 
 	return err
@@ -180,8 +179,16 @@ func (s *MySQLStorage) storeDeviceTokenUpdate(r *mdm.Request, msg *mdm.TokenUpda
 	args := []interface{}{msg.Raw}
 	// separately store the Unlock Token per MDM spec
 	if len(msg.UnlockToken) > 0 {
+		tokenData := msg.UnlockToken
+		if s.serverPrivateKey != "" {
+			encrypted, err := encrypt(tokenData, s.serverPrivateKey)
+			if err != nil {
+				return ctxerr.Wrap(r.Context, err, "encrypt unlock token")
+			}
+			tokenData = encrypted
+		}
 		query += `, unlock_token = ?, unlock_token_at = CURRENT_TIMESTAMP`
-		args = append(args, msg.UnlockToken)
+		args = append(args, tokenData)
 	}
 	query += ` WHERE id = ? LIMIT 1;`
 	args = append(args, r.ID)
@@ -428,5 +435,10 @@ func (s *MySQLStorage) ExpandHostSecrets(ctx context.Context, document string, e
 
 func (s *MySQLStorage) SetRecoveryLockFailed(ctx context.Context, hostUUID string, commandUUID string, errorMsg string) error {
 	s.logger.ErrorContext(ctx, "MySQLStorage.SetRecoveryLockFailed not implemented")
+	return nil
+}
+
+func (s *MySQLStorage) SetDiskEncryptionKeyRotationFailed(ctx context.Context, hostUUID string, commandUUID string, errorMsg string) error {
+	s.logger.ErrorContext(ctx, "MySQLStorage.SetDiskEncryptionKeyRotationFailed not implemented")
 	return nil
 }

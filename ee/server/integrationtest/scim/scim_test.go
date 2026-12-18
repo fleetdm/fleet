@@ -33,6 +33,7 @@ func TestSCIM(t *testing.T) {
 		{"HostIdPAssociationAndRename", testHostIdPAssociationAndRename},
 		{"CreateGroup", testCreateGroup},
 		{"UpdateUser", testUpdateUser},
+		{"UserEmptyEmailValue", testUserEmptyEmailValue},
 		{"DeactivationDeprovisionsMutatedUser", testDeactivationDeprovisionsMutatedUser},
 		{"TwoStepDeactivationDeprovisionsFleetUser", testTwoStepDeactivationDeprovisionsFleetUser},
 		{"JITDeactivationDeprovisionsFleetUser", testJITDeactivationDeprovisionsFleetUser},
@@ -43,6 +44,7 @@ func TestSCIM(t *testing.T) {
 		{"PatchGroupAttributes", testPatchGroupAttributes},
 		{"PatchGroupMembers", testPatchGroupMembers},
 		{"NestedGroups", testNestedGroups},
+		{"UnknownGroupMembers", testUnknownGroupMembers},
 		{"UsersPagination", testUsersPagination},
 		{"GroupsPagination", testGroupsPagination},
 		{"UsersAndGroups", testUsersAndGroups},
@@ -106,6 +108,8 @@ func testAuth(t *testing.T, s *Suite) {
 		"userName": "maintainer-attempt@example.com",
 	}, http.StatusForbidden, &resp)
 	assert.Contains(t, resp["detail"], "forbidden")
+	// Maintainer denied on delete user
+	s.Do(t, "DELETE", scimPath("/Users/1"), nil, http.StatusForbidden)
 	// Maintainer denied on details endpoint
 	resp = nil
 	s.DoJSON(t, "GET", scimPath("/details"), nil, http.StatusForbidden, &resp)
@@ -1291,8 +1295,10 @@ func testHostIdPAssociationAndRename(t *testing.T, s *Suite) {
 		Fullname: "SCIM Multi",
 		Email:    userName,
 	}))
-	require.NoError(t, s.DS.AssociateHostMDMIdPAccount(ctx, host1.UUID, idpUUID))
-	require.NoError(t, s.DS.AssociateHostMDMIdPAccount(ctx, host2.UUID, idpUUID))
+	_, err := s.DS.AssociateHostMDMIdPAccount(ctx, host1.UUID, idpUUID)
+	require.NoError(t, err)
+	_, err = s.DS.AssociateHostMDMIdPAccount(ctx, host2.UUID, idpUUID)
+	require.NoError(t, err)
 
 	// Provision the user through the SCIM API, as an IdP would.
 	createPayload := map[string]any{
@@ -1562,6 +1568,83 @@ func testUpdateUser(t *testing.T, s *Suite) {
 	// Delete the users we created.
 	s.Do(t, "DELETE", scimPath("/Users/"+firstUserID), nil, http.StatusNoContent)
 	s.Do(t, "DELETE", scimPath("/Users/"+secondUserID), nil, http.StatusNoContent)
+}
+
+func testUserEmptyEmailValue(t *testing.T, s *Suite) {
+	userPayload := func(emails ...map[string]any) map[string]any {
+		return map[string]any{
+			"schemas":  []string{"urn:ietf:params:scim:schemas:core:2.0:User"},
+			"userName": "empty-email@example.com",
+			"name": map[string]any{
+				"givenName":  "Empty",
+				"familyName": "Email",
+			},
+			"emails": emails,
+			"active": true,
+		}
+	}
+	primaryEmail := map[string]any{"primary": true, "type": "work", "value": "empty-email@example.com"}
+	requireEmails := func(t *testing.T, resp map[string]any, want ...string) {
+		t.Helper()
+		var got []string
+		if emails, ok := resp["emails"].([]any); ok {
+			for _, e := range emails {
+				got = append(got, e.(map[string]any)["value"].(string))
+			}
+		}
+		assert.ElementsMatch(t, want, got)
+	}
+
+	var createResp map[string]any
+	s.DoJSON(t, "POST", scimPath("/Users"), userPayload(
+		primaryEmail,
+		map[string]any{"type": "home", "value": "secondary@example.com"},
+	), http.StatusCreated, &createResp)
+	userID := createResp["id"].(string)
+	requireEmails(t, createResp, "empty-email@example.com", "secondary@example.com")
+
+	t.Run("PUT clears an email sent with an empty value", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Users/"+userID), userPayload(
+			primaryEmail,
+			map[string]any{"type": "home", "value": ""},
+		), http.StatusOK, &resp)
+		requireEmails(t, resp, "empty-email@example.com")
+
+		var getResp map[string]any
+		s.DoJSON(t, "GET", scimPath("/Users/"+userID), nil, http.StatusOK, &getResp)
+		requireEmails(t, getResp, "empty-email@example.com")
+	})
+
+	t.Run("PUT ignores emails without a value", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Users/"+userID), userPayload(
+			primaryEmail,
+			map[string]any{"type": "home", "value": nil},
+			map[string]any{"type": "other", "value": "   "},
+		), http.StatusOK, &resp)
+		requireEmails(t, resp, "empty-email@example.com")
+	})
+
+	t.Run("PUT still rejects a malformed email", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Users/"+userID), userPayload(
+			primaryEmail,
+			map[string]any{"type": "home", "value": "not-an-email"},
+		), http.StatusBadRequest, &resp)
+		assert.Contains(t, resp["detail"], "Invalid parameter provided in request: value")
+	})
+
+	t.Run("POST ignores an email sent with an empty value", func(t *testing.T) {
+		payload := userPayload(
+			map[string]any{"primary": true, "type": "work", "value": "empty-email-create@example.com"},
+			map[string]any{"type": "home", "value": ""},
+		)
+		payload["userName"] = "empty-email-create@example.com"
+		var resp map[string]any
+		s.DoJSON(t, "POST", scimPath("/Users"), payload, http.StatusCreated, &resp)
+		requireEmails(t, resp, "empty-email-create@example.com")
+	})
 }
 
 func testUpdateGroup(t *testing.T, s *Suite) {
@@ -4610,7 +4693,7 @@ func testPatchGroupAttributes(t *testing.T, s *Suite) {
 
 		var errorResp map[string]interface{}
 		s.DoJSON(t, "PATCH", scimPath("/Groups/"+groupID), nonExistentMemberPayload, http.StatusBadRequest, &errorResp)
-		assert.Contains(t, errorResp["detail"], "Bad Request", "Should return error for non-existent member ID")
+		require.Equal(t, "Bad Request. Invalid parameter provided in request: 4294967295.", errorResp["detail"])
 	})
 
 	t.Run("Non-existent member ID in a replace", func(t *testing.T) {
@@ -5038,4 +5121,65 @@ func scimPath(suffix string) string {
 	paths := []string{"/api/v1/fleet/scim", "/api/latest/fleet/scim"}
 	prefix := paths[time.Now().UnixNano()%int64(len(paths))]
 	return prefix + suffix
+}
+
+func testUnknownGroupMembers(t *testing.T, s *Suite) {
+	userID, _ := createTestUser(t, s, "unknown-members-user@example.com")
+	otherUserID, _ := createTestUser(t, s, "unknown-members-other@example.com")
+	const unknownUserID = "4294967295"
+	const unknownGroupID = "group-4294967295"
+
+	memberValues := func(group map[string]any) []string {
+		members, _ := group["members"].([]any)
+		values := make([]string, 0, len(members))
+		for _, m := range members {
+			values = append(values, m.(map[string]any)["value"].(string))
+		}
+		return values
+	}
+	groupPayload := func(displayName string, memberIDs ...string) map[string]any {
+		members := make([]map[string]any, 0, len(memberIDs))
+		for _, id := range memberIDs {
+			members = append(members, map[string]any{"value": id})
+		}
+		return map[string]any{
+			"schemas":     []string{"urn:ietf:params:scim:schemas:core:2.0:Group"},
+			"displayName": displayName,
+			"members":     members,
+		}
+	}
+
+	t.Run("POST skips unknown members and stores the valid ones", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "POST", scimPath("/Groups"), groupPayload("Unknown members POST", userID, unknownUserID, unknownGroupID),
+			http.StatusCreated, &resp)
+		require.Equal(t, []string{userID}, memberValues(resp))
+		require.Equal(t, []string{userID}, memberValues(getGroup(t, s, resp["id"].(string))))
+	})
+
+	groupID, _ := createTestGroup(t, s, "Unknown members PATCH", []string{userID})
+
+	t.Run("PATCH add skips an unknown member and adds the valid one", func(t *testing.T) {
+		resp := patchGroup(t, s, groupID, http.StatusOK, map[string]any{
+			"op":    "add",
+			"path":  "members",
+			"value": []map[string]any{{"value": otherUserID}, {"value": unknownUserID}},
+		})
+		require.ElementsMatch(t, []string{userID, otherUserID}, memberValues(resp))
+		require.ElementsMatch(t, []string{userID, otherUserID}, memberValues(getGroup(t, s, groupID)))
+	})
+
+	t.Run("PUT skips unknown members and stores the valid ones", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Groups/"+groupID), groupPayload("Unknown members PUT", otherUserID, unknownUserID),
+			http.StatusOK, &resp)
+		require.Equal(t, []string{otherUserID}, memberValues(resp))
+		require.Equal(t, []string{otherUserID}, memberValues(getGroup(t, s, groupID)))
+	})
+
+	t.Run("PUT to a missing group with only unknown members is a not found", func(t *testing.T) {
+		var resp map[string]any
+		s.DoJSON(t, "PUT", scimPath("/Groups/group-4294967295"), groupPayload("Missing group", unknownUserID),
+			http.StatusNotFound, &resp)
+	})
 }

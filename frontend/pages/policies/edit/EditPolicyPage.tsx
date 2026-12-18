@@ -4,11 +4,12 @@ import { useQuery, useMutation } from "react-query";
 import { InjectedRouter, Params } from "react-router/lib/Router";
 
 import CustomLink from "components/CustomLink";
+import InfoBanner from "components/InfoBanner/InfoBanner";
 import MainContent from "components/MainContent";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import QuerySidePanel from "components/side_panels/QuerySidePanel";
 import SidePanelContent from "components/SidePanelContent";
 import SidePanelPage from "components/SidePanelPage";
-import Spinner from "components/Spinner/Spinner";
 import { AppContext } from "context/app";
 import { PolicyContext } from "context/policy";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -21,11 +22,10 @@ import { API_ALL_TEAMS_ID, APP_CONTEXT_ALL_TEAMS_ID } from "interfaces/team";
 import { DEFAULT_POLICY } from "pages/policies/constants";
 import QueryEditor from "pages/policies/edit/screens/QueryEditor";
 import PATHS from "router/paths";
-import globalPoliciesAPI from "services/entities/global_policies";
 import policiesAPI from "services/entities/policies";
 import statusAPI from "services/entities/status";
-import teamPoliciesAPI from "services/entities/team_policies";
 import { DOCUMENT_TITLE_SUFFIX } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 import { getPathWithQueryParams } from "utilities/url";
 
 interface IPolicyPageProps {
@@ -57,7 +57,7 @@ const PolicyPage = ({
   const {
     lastEditedQueryBody,
     policyTeamId,
-    selectedOsqueryTable,
+    selectedOsqueryTableName,
     setSelectedOsqueryTable,
     setLastEditedQueryId,
     setLastEditedQueryName,
@@ -65,6 +65,7 @@ const PolicyPage = ({
     setLastEditedQueryBody,
     setLastEditedQueryResolution,
     setLastEditedQueryCritical,
+    setLastEditedQueryHidden,
     setLastEditedQueryPlatform,
     setLastEditedQueryLabelsIncludeAny,
     setLastEditedQueryLabelsIncludeAll,
@@ -131,6 +132,7 @@ const PolicyPage = ({
     // cleanup when component unmounts
     return () => {
       setLastEditedQueryCritical(false);
+      setLastEditedQueryHidden(false);
       setLastEditedQueryPlatform(null);
     };
   }, []);
@@ -154,7 +156,7 @@ const PolicyPage = ({
       retry: false,
       select: (data: IStoredPolicyResponse) => data.policy,
       onSuccess: (returnedQuery) => {
-        const deNulledReturnedQueryTeamId = returnedQuery.team_id ?? undefined;
+        const deNulledReturnedQueryTeamId = returnedQuery.fleet_id ?? undefined;
 
         setLastEditedQueryId(returnedQuery.id);
         setLastEditedQueryName(returnedQuery.name);
@@ -162,6 +164,7 @@ const PolicyPage = ({
         setLastEditedQueryBody(returnedQuery.query);
         setLastEditedQueryResolution(returnedQuery.resolution);
         setLastEditedQueryCritical(returnedQuery.critical);
+        setLastEditedQueryHidden(returnedQuery.hidden ?? false);
         setLastEditedQueryPlatform(returnedQuery.platform);
         setLastEditedQueryLabelsIncludeAny(
           returnedQuery.labels_include_any || []
@@ -197,25 +200,21 @@ const PolicyPage = ({
   if (
     !isOnGlobalTeam &&
     !isStoredPolicyLoading &&
-    storedPolicy?.team_id !== undefined &&
-    storedPolicy?.team_id !== null &&
-    !(storedPolicy?.team_id?.toString() === location.query.fleet_id)
+    storedPolicy?.fleet_id !== undefined &&
+    storedPolicy?.fleet_id !== null &&
+    !(storedPolicy?.fleet_id?.toString() === location.query.fleet_id)
   ) {
     router.push(
       getPathWithQueryParams(location.pathname, {
-        fleet_id: storedPolicy?.team_id?.toString(),
+        fleet_id: storedPolicy?.fleet_id?.toString(),
       })
     );
   }
 
   // this function is passed way down, wrapped and ultimately called by SaveNewPolicyModal
-  const { mutateAsync: createPolicy } = useMutation(
-    (formData: IPolicyFormData) => {
-      return formData.team_id !== undefined
-        ? teamPoliciesAPI.create(formData)
-        : globalPoliciesAPI.create(formData);
-    }
-  );
+  const {
+    mutateAsync: createPolicy,
+  } = useMutation((formData: IPolicyFormData) => policiesAPI.create(formData));
 
   const detectIsFleetQueryRunnable = () => {
     statusAPI.live_query().catch(() => {
@@ -254,24 +253,24 @@ const PolicyPage = ({
   };
 
   const renderLiveQueryWarning = (): JSX.Element | null => {
-    if (isLiveQueryRunnable || config?.server_settings.live_query_disabled) {
+    if (
+      isLiveQueryRunnable ||
+      config?.server_settings.live_reporting_disabled
+    ) {
       return null;
     }
 
     return (
-      <div className={`${baseClass}__warning`}>
-        <div className={`${baseClass}__message`}>
-          <p>
-            Fleet is unable to run a live report. Refresh the page or log in
-            again. If this keeps happening please{" "}
-            <CustomLink
-              url="https://github.com/fleetdm/fleet/issues/new/choose"
-              text="file an issue"
-              newTab
-            />
-          </p>
-        </div>
-      </div>
+      <InfoBanner color="yellow">
+        Fleet is unable to run a live report. Refresh the page or log in again.
+        If this keeps happening please{" "}
+        <CustomLink
+          url="https://github.com/fleetdm/fleet/issues/new/choose"
+          text="file an issue"
+          newTab
+          variant="banner-link"
+        />
+      </InfoBanner>
     );
   };
 
@@ -293,6 +292,7 @@ const PolicyPage = ({
       goToSelectTargets: () =>
         router.push(
           getPathWithQueryParams(PATHS.LIVE_POLICY(policyId), {
+            from: "edit",
             fleet_id: teamIdForApi,
           })
         ),
@@ -309,7 +309,7 @@ const PolicyPage = ({
     (isGlobalAdmin || isGlobalMaintainer || isAnyTeamMaintainerOrTeamAdmin);
 
   if (!isRouteOk) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
 
   return (
@@ -320,7 +320,7 @@ const PolicyPage = ({
           <SidePanelContent>
             <QuerySidePanel
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSchemaSidebar}
             />
           </SidePanelContent>

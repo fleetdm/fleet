@@ -67,7 +67,8 @@ func TestCreateAuthorizationRequest(t *testing.T) {
 	assert.Equal(t, "issuer", authReq.Issuer.Value)
 	assert.Equal(t, "Fleet", authReq.ProviderName)
 	assert.Equal(t, string(saml.EmailAddressNameIDFormat), authReq.NameIDPolicy.Element().Attr[0].Value)
-	assert.True(t, strings.HasPrefix(authReq.ID, "id"), authReq.ID)
+	assert.True(t, strings.HasPrefix(authReq.ID, requestIDPrefix), authReq.ID)
+	assert.Equal(t, authReq.ID, store.session.RequestID)
 
 	ssn := store.session
 	require.NotNil(t, ssn)
@@ -136,6 +137,8 @@ func (s *mockStore) expire(sessionID string) error {
 	s.session = nil
 	return nil
 }
+
+func (s *mockStore) ConsumeAssertion(string, time.Time) error { return nil }
 
 func (s *mockStore) Fullfill(sessionID string) (*Session, error) {
 	return s.session, nil
