@@ -685,10 +685,9 @@ func parseAuthenticodeSignature(output []byte) (authenticodeSignature, error) {
 }
 
 // authenticodeVerdict returns an error when a signature is present but doesn't
-// verify: HashMismatch (tampered), NotTrusted (distrusted), or UnknownError (an
-// untrusted root, or a revoked or expired certificate). An unsigned installer
-// only warns: Windows runs it, and about 1 in 10 of the catalog's exe
-// installers is unsigned.
+// verify: HashMismatch (tampered), NotTrusted (explicitly distrusted), or
+// UnknownError (any other trust failure). An unsigned installer only warns:
+// Windows runs it, and many catalog installers are unsigned.
 func authenticodeVerdict(sig authenticodeSignature) (warn bool, err error) {
 	switch sig.Status {
 	case "Valid":

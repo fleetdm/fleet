@@ -79,28 +79,31 @@ $json = [pscustomobject]@{
 } | ConvertTo-Json -Compress
 [regex]::Replace($json, '[^\x00-\x7f]', { '\u{0:x4}' -f [int][char]$args[0].Value })`
 
+// Hashing a multi-GB installer takes a while on a runner.
+const authenticodeTimeout = 2 * time.Minute
+
 // verifyInstallerSignature checks the downloaded installer's Authenticode
-// signature, the counterpart of assessGatekeeper. It runs on the runner because
-// Windows has Microsoft's code signing roots, such as Azure Trusted Signing's,
-// which the CA bundles osslsigncode uses elsewhere don't. It returns true when
-// the app only gets a warning.
+// signature. It runs on the runner because Windows has Microsoft's code signing
+// roots, such as Azure Trusted Signing's, which the CA bundles osslsigncode uses
+// elsewhere don't. It returns true when the app only gets a warning.
 func verifyInstallerSignature(ctx context.Context, appLogger *slog.Logger, installerPath string) (bool, error) {
 	if strings.EqualFold(filepath.Ext(installerPath), ".zip") {
 		appLogger.InfoContext(ctx, "Skipping the Authenticode check: a zip archive isn't signed, and the install script picks the installer inside it")
 		return false, nil
 	}
 
-	// Hashing a multi-GB installer takes a while on a runner.
-	execTimeout, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	execTimeout, cancel := context.WithTimeout(ctx, authenticodeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(execTimeout, "powershell", "-NoProfile", "-NonInteractive", "-Command", getAuthenticodeSignatureCommand)
 	// Passed in the environment so the path is never parsed as PowerShell.
 	cmd.Env = append(os.Environ(), "FMA_INSTALLER_PATH="+installerPath)
 	output, err := cmd.Output()
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
-	}
 	if err != nil {
+		if ctxErr := execTimeout.Err(); ctxErr != nil {
+			err = fmt.Errorf("no result after %s: %w", authenticodeTimeout, ctxErr)
+		} else if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && len(exitErr.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+		}
 		return false, fmt.Errorf("checking the installer's Authenticode signature: %w", err)
 	}
 
