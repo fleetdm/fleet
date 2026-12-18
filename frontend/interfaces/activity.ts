@@ -255,6 +255,7 @@ export enum ActivityType {
   AddedServiceNowIntegration = "added_servicenow_integration",
   EditedServiceNowIntegration = "edited_servicenow_integration",
   DeletedServiceNowIntegration = "deleted_servicenow_integration",
+  FailedServiceNowSync = "failed_servicenow_sync",
 }
 
 /** Reasons carried by a `host_enrollment_rejected` activity. */
@@ -515,6 +516,7 @@ export interface IActivityDetails {
   certificate_name?: string;
   certificate_template_id?: number;
   detail?: string;
+  error?: string;
   exception?: string;
   label_id?: number;
   label_name?: string;
@@ -829,4 +831,5 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   [ActivityType.AddedServiceNowIntegration]: "Added ServiceNow integration",
   [ActivityType.EditedServiceNowIntegration]: "Edited ServiceNow integration",
   [ActivityType.DeletedServiceNowIntegration]: "Deleted ServiceNow integration",
+  [ActivityType.FailedServiceNowSync]: "Failed ServiceNow sync",
 };
