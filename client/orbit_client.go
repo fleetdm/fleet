@@ -99,6 +99,14 @@ type OrbitClient struct {
 	// openSSOWindow is a function that opens a browser window to the SSO URL.
 	openSSOWindow func() error
 
+	// getEntraIDToken, when set, gets an Entra-signed ID token for the logged-in user, which authenticates the end user at
+	// enrollment without the browser. See SetEntraIDTokenFunc.
+	getEntraIDToken func(fleet.OrbitEntraDeviceTokenRequest) (string, error)
+	// entraIDToken is the token to send with the next enroll request. It's only kept while enrolling.
+	entraIDToken string
+	// entraTokenFailures counts the tokens that couldn't be obtained or that the server rejected while enrolling.
+	entraTokenFailures int
+
 	// refreshEnrollSecret, when set, runs before every enroll attempt. A non-empty result replaces enrollSecret, so a secret
 	// delivered while orbit runs is used without a restart.
 	refreshEnrollSecret func() string
@@ -158,6 +166,65 @@ var unauthenticatedReenrollGracePeriod = 45 * time.Second
 
 func (oc *OrbitClient) SetOpenSSOWindowFunc(f func() error) {
 	oc.openSSOWindow = f
+}
+
+var (
+	// ErrEntraTokenUnavailable is what the function set with SetEntraIDTokenFunc returns when the host can't get Entra
+	// tokens, so the end user signs in with the browser.
+	ErrEntraTokenUnavailable = errors.New("entra ID token unavailable")
+	// ErrEntraTokenNoUser is what the function set with SetEntraIDTokenFunc returns when no user is logged in. There is
+	// nobody to show the browser to either, so the client asks again at the next retry.
+	ErrEntraTokenNoUser = errors.New("no user logged in for entra ID token")
+)
+
+// entraTokenMaxFailures is how many tokens can fail before the end user signs in with the browser. Retries are 20 to 30
+// seconds apart, so a user whose Entra session isn't ready right after login gets another chance without seeing a sign-in page.
+const entraTokenMaxFailures = 3
+
+// Variables so tests don't wait.
+var (
+	entraTokenEnrollDelay = time.Second
+	entraTokenRetryDelay  = 20 * time.Second
+)
+
+// SetEntraIDTokenFunc sets a function that gets an Entra-signed ID token for the request Fleet sends when the end user must
+// authenticate to enroll. The token replaces the browser sign-in.
+func (oc *OrbitClient) SetEntraIDTokenFunc(f func(fleet.OrbitEntraDeviceTokenRequest) (string, error)) {
+	oc.getEntraIDToken = f
+}
+
+// tryEntraIDToken handles an end user authentication required response to an enroll request with an Entra ID token, if Fleet
+// asked for one. It returns false when the end user must sign in with the browser. Callers must hold enrollLock.
+func (oc *OrbitClient) tryEntraIDToken(enrollErr error) bool {
+	if oc.entraIDToken != "" {
+		oc.entraIDToken = ""
+		oc.entraTokenFailures++
+		log.Info().Msg("Fleet did not accept the Entra ID token for end user authentication")
+	}
+	var authErr *EndUserAuthRequiredError
+	if oc.getEntraIDToken == nil || oc.entraTokenFailures >= entraTokenMaxFailures ||
+		!errors.As(enrollErr, &authErr) || authErr.EntraTokenRequest == nil {
+		return false
+	}
+	token, err := oc.getEntraIDToken(*authErr.EntraTokenRequest)
+	switch {
+	case errors.Is(err, ErrEntraTokenNoUser):
+		log.Debug().Msg("no user logged in to authenticate with an Entra ID token")
+		time.Sleep(entraTokenRetryDelay)
+	case errors.Is(err, ErrEntraTokenUnavailable):
+		log.Debug().Msg("host can't get Entra ID tokens, end user authenticates via SSO")
+		oc.entraTokenFailures = entraTokenMaxFailures
+		return false
+	case err != nil || token == "":
+		oc.entraTokenFailures++
+		log.Info().Err(err).Int("failures", oc.entraTokenFailures).Msg("get Entra ID token for end user authentication")
+		time.Sleep(entraTokenRetryDelay)
+	default:
+		log.Info().Msg("authenticating end user with an Entra ID token")
+		oc.entraIDToken = token
+		time.Sleep(entraTokenEnrollDelay)
+	}
+	return true
 }
 
 // openSSOWindowIfDue opens the SSO window unless it was opened less than ssoWindowReopenInterval ago. It returns false if that
@@ -835,6 +902,7 @@ func (oc *OrbitClient) enroll() (string, error) {
 		ComputerName:      oc.hostInfo.ComputerName,
 		HardwareModel:     oc.hostInfo.HardwareModel,
 		EUAToken:          oc.euaToken,
+		EntraIDToken:      oc.entraIDToken,
 		AutopilotDeviceID: oc.hostInfo.AutopilotDeviceID,
 		WindowsZeroTouch:  oc.hostInfo.WindowsZeroTouch,
 	}
@@ -889,6 +957,12 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 		log.Info().Str("server", oc.BaseURL.String()).Msg("orbit node key file not found, enrolling")
 	}
 
+	// The Entra ID token is a credential of the end user, so it isn't kept once enrolling ends, however it ends.
+	defer func() {
+		oc.entraIDToken = ""
+		oc.entraTokenFailures = 0
+	}()
+
 	var orbitNodeKey_ string
 	if err := retry.Do(
 		func() error {
@@ -919,6 +993,9 @@ func (oc *OrbitClient) getNodeKeyOrEnroll() (string, error) {
 				log.Debug().Msg("enroll unauthenticated, waiting for end-user to authenticate via SSO")
 				if oc.onEndUserAuthRequired != nil {
 					oc.onEndUserAuthRequired()
+				}
+				if oc.tryEntraIDToken(err) {
+					return retry.ErrorOutcomeResetAttempts
 				}
 				if !oc.openSSOWindowIfDue() {
 					return retry.ErrorOutcomeNormalRetry

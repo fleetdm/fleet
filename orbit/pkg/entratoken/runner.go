@@ -19,6 +19,9 @@ const (
 // ErrNoUserLoggedIn is returned when no user is logged in to request the token for.
 var ErrNoUserLoggedIn = errors.New("no user logged in")
 
+// ErrNoBroker is returned on Linux when the host has no Himmelblau daemon to ask for the token.
+var ErrNoBroker = errors.New("no Himmelblau broker")
+
 type tokenSender interface {
 	SendEntraDeviceToken(idToken string) error
 }
