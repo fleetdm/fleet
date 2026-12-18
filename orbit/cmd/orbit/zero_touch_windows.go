@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,9 +20,16 @@ const setupCheckRetryInterval = 5 * time.Second
 
 // decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device, waiting until Windows can tell
 // whether its setup is in progress. Other errors are logged: without the decision fleetd behaves as a regular install.
-func decideWindowsZeroTouch(rootDir string, requested bool) bool {
-	active, err := zerotouch.DecideWhenKnown(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir}, setupCheckRetryInterval)
-	if err != nil {
+func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan struct{}) bool {
+	active, err := zerotouch.DecideWhenKnown(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir}, setupCheckRetryInterval,
+		serviceStop)
+	switch {
+	case errors.Is(err, zerotouch.ErrStopped):
+		// Nothing has started yet, and going on would enroll as a regular install. The service handler waits for fleetd's
+		// subsystems, which never ran, so it can't end the process.
+		log.Info().Msg("windows service stopped before windows zero-touch was decided, exiting")
+		os.Exit(0)
+	case err != nil:
 		log.Error().Err(err).Msg("decide windows zero-touch")
 		return false
 	}

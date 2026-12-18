@@ -529,12 +529,54 @@ func TestDecide(t *testing.T) {
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				root := t.TempDir()
-				active, err := DecideWhenKnown(root, c.requested, c.sys, time.Millisecond)
+				active, err := DecideWhenKnown(root, c.requested, c.sys, time.Millisecond, nil)
 				require.NoError(t, err)
 				require.Equal(t, c.wantActive, active)
 				require.Equal(t, c.wantChecks, c.sys.setupChecks)
 				_, known := SetUpWithZeroTouch(root)
 				require.True(t, known, "the decision is saved")
+			})
+		}
+	})
+
+	t.Run("stops waiting when fleetd is told to stop", func(t *testing.T) {
+		root := t.TempDir()
+		stop := make(chan struct{})
+		close(stop)
+		_, err := DecideWhenKnown(root, true, &fakeSystem{inSetup: true, setupUnknownChecks: 1}, time.Hour, stop)
+		require.ErrorIs(t, err, ErrStopped)
+		_, known := SetUpWithZeroTouch(root)
+		require.False(t, known, "nothing is decided, so the next start asks again")
+	})
+
+	t.Run("windows setup signals", func(t *testing.T) {
+		lookupFails := errors.New("NetUserGetInfo defaultuser0: not ready")
+		registryFails := errors.New("open key: access denied")
+		answer := func(value bool, err error) func() (bool, error) {
+			return func() (bool, error) { return value, err }
+		}
+		for _, c := range []struct {
+			name           string
+			imageState     string
+			flagSet        bool
+			flagsErr       error
+			accountEnabled bool
+			accountErr     error
+			want           bool
+			wantErr        error
+		}{
+			{name: "specialize, account lookup fails", flagSet: true, accountErr: lookupFails, want: true},
+			{name: "image state in setup, account lookup fails", imageState: "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE", accountErr: lookupFails, want: true},
+			{name: "oobe, flags clear", imageState: "IMAGE_STATE_COMPLETE", accountEnabled: true, want: true},
+			{name: "flags clear, account lookup fails", imageState: "IMAGE_STATE_COMPLETE", accountErr: lookupFails, wantErr: lookupFails},
+			{name: "setup ended", imageState: "IMAGE_STATE_COMPLETE"},
+			{name: "flags unreadable, oobe account enabled", flagsErr: registryFails, accountEnabled: true, want: true},
+			{name: "flags unreadable, oobe account disabled", flagsErr: registryFails, wantErr: registryFails},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				got, err := setupInProgress(c.imageState, answer(c.flagSet, c.flagsErr), answer(c.accountEnabled, c.accountErr))
+				require.ErrorIs(t, err, c.wantErr)
+				require.Equal(t, c.want, got)
 			})
 		}
 	})

@@ -364,10 +364,14 @@ type Options struct {
 // errSetupUnknown is Decide's error while Windows can't tell whether its setup is in progress.
 var errSetupUnknown = errors.New("windows setup state unknown")
 
+// ErrStopped is DecideWhenKnown's error when fleetd was told to stop while it waited.
+var ErrStopped = errors.New("stopped while waiting for the windows setup state")
+
 // DecideWhenKnown is Decide, retried for as long as Windows can't tell whether its setup is in progress, which happens early
 // in Windows setup. Carrying on without the decision would enroll a zero-touch device as a regular install: Fleet holds a
 // host only when it enrolls, so the device would wait at the sign-in screen for a sign-in page that never comes.
-func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval time.Duration) (bool, error) {
+// It returns ErrStopped once stop is closed.
+func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval time.Duration, stop <-chan struct{}) (bool, error) {
 	for failures := 0; ; failures++ {
 		active, err := Decide(rootDir, requested, sys)
 		if !errors.Is(err, errSetupUnknown) {
@@ -382,7 +386,11 @@ func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval t
 		} else {
 			log.Debug().Err(err).Msg("windows zero-touch: windows setup state still unknown")
 		}
-		time.Sleep(retryInterval)
+		select {
+		case <-stop:
+			return false, ErrStopped
+		case <-time.After(retryInterval):
+		}
 	}
 }
 

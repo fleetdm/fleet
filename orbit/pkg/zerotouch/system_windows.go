@@ -135,26 +135,12 @@ func (s *WindowsSystem) ResetPending() (bool, error) {
 }
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {
-	// No single Windows signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both
-	// setup flags at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0,
-	// which Windows disables when OOBE finishes.
-	// The registry goes first: a yes from it needs no account lookup, and the lookup fails early in specialize.
+	var imageState string
 	if sk, err := registry.OpenKey(registry.LOCAL_MACHINE, imageStateKey, registry.QUERY_VALUE); err == nil {
-		state, _, err := sk.GetStringValue("ImageState")
+		imageState, _, _ = sk.GetStringValue("ImageState")
 		sk.Close()
-		if err == nil && ImageStateInSetup(state) {
-			return true, nil
-		}
 	}
-	flagSet, flagsErr := setupFlagSet()
-	if flagSet {
-		return true, nil
-	}
-	// A failed lookup isn't a no: Decide saves its answer for good, so it waits for one it can trust.
-	if enabled, err := localAccountEnabled(oobeAccountName); err != nil || enabled {
-		return enabled, err
-	}
-	return false, flagsErr
+	return setupInProgress(imageState, setupFlagSet, func() (bool, error) { return localAccountEnabled(oobeAccountName) })
 }
 
 // setupFlagSet reports whether one of the registry's Windows setup flags is set.
