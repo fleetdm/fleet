@@ -2564,20 +2564,27 @@ WHERE
 		}
 	}
 
-	// Mark every row backing an incoming profile as needing reprocessing. We do NOT
-	// touch `detail` here: that column is owned by the reconciler and may carry a
-	// forward-looking message (e.g. "Waiting for certificate ..." on ONC profiles)
+	// Mark the rows of incoming profiles whose content changed as needing
+	// reprocessing; unchanged profiles keep their status (including failed) and
+	// aren't sent again. Withheld profiles keep a zero checksum, so they are still
+	// reset. We do NOT touch `detail` here: that column is owned by
+	// the reconciler and may carry a forward-looking message (e.g. "Waiting for
+	// certificate ..." on ONC profiles)
 	const updateIncludedInPolicyVersionStmt = `
 	UPDATE
-		host_mdm_android_profiles
+		host_mdm_android_profiles hmap
+		JOIN mdm_android_configuration_profiles macp
+			ON macp.profile_uuid = hmap.profile_uuid
 	SET
-		included_in_policy_version = NULL,
-		policy_request_uuid = NULL,
-		device_request_uuid = NULL,
-		status = NULL,
-		request_fail_count = 0
+		hmap.included_in_policy_version = NULL,
+		hmap.policy_request_uuid = NULL,
+		hmap.device_request_uuid = NULL,
+		hmap.status = NULL,
+		hmap.request_fail_count = 0
 	WHERE
-		profile_uuid IN (SELECT profile_uuid FROM mdm_android_configuration_profiles WHERE team_id = ? AND name IN (?))
+		macp.team_id = ? AND
+		macp.name IN (?) AND
+		hmap.checksum != macp.checksum
 	`
 	stmt, args, err = sqlx.In(updateIncludedInPolicyVersionStmt, profileTeamID, incomingNames)
 	if err != nil {
