@@ -839,6 +839,8 @@ func orbitAction(c *cli.Context) error {
 		appDoneCh    chan struct{} // closed when runner run.group.Run() returns
 		// gate holds back host management while Windows zero-touch waits for Fleet to hold the host.
 		gate hostManagementGate
+		// serviceStop is closed when the Windows service is told to stop.
+		serviceStop <-chan struct{}
 	)
 
 	// Setting up the system service management early on the process lifetime
@@ -847,6 +849,7 @@ func orbitAction(c *cli.Context) error {
 	// Initializing windows service runner and system service manager.
 	if runtime.GOOS == "windows" {
 		systemChecker := newSystemChecker()
+		serviceStop = systemChecker.svcInterruptCh
 		addSubsystem(&g, &gate, "system checker", systemChecker, agentSelfManagement)
 		go osservice.SetupServiceManagement(constant.SystemServiceName, systemChecker.svcInterruptCh, appDoneCh)
 	}
@@ -1069,7 +1072,7 @@ func orbitAction(c *cli.Context) error {
 		HardwareModel:  osqueryHostInfo.HardwareModel,
 	}
 	// A zero-touch device asks Fleet to hold it until its end user signs in at the Windows sign-in screen.
-	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"))
+	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"), serviceStop)
 	orbitHostInfo.WindowsZeroTouch = windowsZeroTouch
 	// Lets Fleet match the device to its pending Autopilot host exactly, which the serial cannot do reliably.
 	if autopilotDeviceID, err := autopilot.RegistrationID(); err != nil {
