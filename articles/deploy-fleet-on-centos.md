@@ -111,14 +111,23 @@ sudo service redis start
 
 ## Running the Fleet server
 
-Now that we have installed Fleet, MySQL, and Redis, we are ready to launch Fleet! First, we must "prepare" the database. We do this via `fleet prepare db`:
+Now that we have installed Fleet, MySQL, and Redis, we are ready to launch Fleet!
+
+Fleet requires a server private key, which it uses to encrypt sensitive data in the database. Generate one and keep it somewhere safe. Fleet can't decrypt that data without the same key:
+
+```sh
+openssl rand -base64 32
+```
+
+Next, we must "prepare" the database. We do this via `fleet prepare db`, using the same private key you'll pass to `fleet serve`:
 
 ```sh
 /usr/bin/fleet prepare db \
   --mysql_address=127.0.0.1:3306 \
   --mysql_database=fleet \
   --mysql_username=root \
-  --mysql_password=toor?Fl33t
+  --mysql_password=toor?Fl33t \
+  --server_private_key=<your_private_key>
 ```
 
 The output should look like:
@@ -139,12 +148,6 @@ You should now have two new files in `/tmp`:
 
 - `/tmp/server.cert`
 - `/tmp/server.key`
-
-Fleet also requires a server private key, which it uses to encrypt sensitive data in the database. Generate one and keep it somewhere safe. Fleet can't decrypt that data without the same key:
-
-```sh
-openssl rand -base64 32
-```
 
 Now we are ready to run the server! We do this via `fleet serve`:
 

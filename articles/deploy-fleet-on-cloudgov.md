@@ -10,6 +10,8 @@ values as appropriate.
 
 1. `cp manifest.yml.cloudgov.example manifest.yml`
 
+   Fleet won't start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key). Generate one with `openssl rand -base64 32` and add it to the `env` section of `manifest.yml` as `FLEET_SERVER_PRIVATE_KEY`. Keep the key somewhere safe. Fleet can't decrypt sensitive data in the database without the same key.
+
 2. Setup a cloud.gov account - https://cloud.gov/docs/getting-started/accounts/ 
 
 3. Install the cf-cli - https://cloud.gov/docs/getting-started/setup/

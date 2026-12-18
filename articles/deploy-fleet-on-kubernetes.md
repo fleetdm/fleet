@@ -167,6 +167,28 @@ stringData:
   license-key: <license-key>
 ```
 
+### Server private key
+
+Fleet won't start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key), which it uses to encrypt sensitive data in the database. Generate one and keep it somewhere safe. Fleet can't decrypt that data without the same key:
+
+```sh
+openssl rand -base64 32
+```
+
+- Create and apply a secret for the server private key
+
+```yaml
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: fleet-server-private-key
+  namespace: <namespace>
+type: Opaque
+stringData:
+  FLEET_SERVER_PRIVATE_KEY: <server-private-key>
+```
+
 ## Deployment
 
 While the examples below support ingress settings, they are limited to nginx. If you or your organization would like to use a specific ingress controller, they can be configured to handle and route traffic to the Fleet pods.
@@ -256,6 +278,22 @@ cache:
   usePassword: false
   secretName: redis
   passwordKey: redis-password
+...
+```
+
+- Update `values.yaml` to reference the server private key secret. The chart passes these values to both the Fleet deployment and the migration job, so both use the same key. Leave `environments.FLEET_SERVER_PRIVATE_KEY` empty when you use `envsFrom`.
+
+```yaml
+...
+environments:
+  FLEET_SERVER_PRIVATE_KEY: ""
+
+envsFrom:
+  - name: FLEET_SERVER_PRIVATE_KEY
+    valueFrom:
+      secretKeyRef:
+        name: fleet-server-private-key
+        key: FLEET_SERVER_PRIVATE_KEY
 ...
 ```
 
@@ -356,6 +394,17 @@ database = {
       secret_name = "redis"
       password_key = "password"
   }
+...
+```
+
+- Update `main.tf` to load the server private key secret you created. Each key in the secret becomes an environment variable, which is why the secret's key is named `FLEET_SERVER_PRIVATE_KEY`. Remove the empty `FLEET_SERVER_PRIVATE_KEY` entry from `environment_variables`.
+
+```txt
+...
+  environment_variables = []
+  environment_from_secrets = [
+    { name = "fleet-server-private-key" }
+  ]
 ...
 ```
 
