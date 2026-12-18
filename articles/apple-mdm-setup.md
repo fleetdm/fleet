@@ -323,10 +323,7 @@ For manually enrolled devices, if SCEP certificate renewal fails, MDM will be tu
 
 ### Renew MDM certificates
 
-To renew hosts' certificates before the automatic renewal, for example to move hosts from SCEP to ACME or to use a new Apple MDM feature:
-
-- **One host:** Go to the host's **Host details** page and select **Actions > Renew MDM certificate**.
-- **Many hosts:** Use `fleetctl` or the [Renew hosts' MDM certificates](https://fleetdm.com/docs/api/rest-api#renew-hosts-mdm-certificates) API endpoint.
+To renew hosts' certificates before the automatic renewal, for example to move hosts from SCEP to ACME or to use a new Apple MDM feature, use `fleetctl` or the [Renew hosts' MDM certificates](https://fleetdm.com/docs/api/rest-api#renew-hosts-mdm-certificates) API endpoint.
 
 ```sh
 fleetctl mdm renew-certificate --hosts=C02XL0GSJG5J,C02ZP1ABMD6R
@@ -336,7 +333,7 @@ fleetctl mdm renew-certificate --hosts=C02XL0GSJG5J,C02ZP1ABMD6R
 fleetctl mdm renew-certificate --fleet=2 --label="Engineering Macs"
 ```
 
-To check whether hosts renewed, see each host's `last_mdm_enrolled_at` in the [List hosts](https://fleetdm.com/docs/api/rest-api#list-hosts) API endpoint, or the **Host details** page.
+To check whether hosts renewed, see each host's `last_mdm_enrolled_at` in the [List hosts](https://fleetdm.com/docs/api/rest-api#list-hosts) API endpoint, or **MDM certificate issued** on the **Host details** page.
 
 > - Fleet renews about 100 hosts per hour. For example, 5,000 hosts take a little over 2 days.
 > - Offline hosts renew the next time they come online.
