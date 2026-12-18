@@ -224,6 +224,10 @@ type MDMAppleConfigProfile struct {
 	SelfService bool `db:"self_service" json:"self_service"`
 	// Hidden can be used as an indicator in UI's to hide certain profiles from being displayed.
 	Hidden bool `db:"hidden" json:"hidden"`
+	// HasFileVaultPayload and HasFDERecoveryKeyEscrowPayload are mobileconfig.DiskEncryptionPayloads, stored for the
+	// disk encryption conflict checks.
+	HasFileVaultPayload            bool `db:"has_filevault_payload" json:"-"`
+	HasFDERecoveryKeyEscrowPayload bool `db:"has_fde_recovery_key_escrow_payload" json:"-"`
 }
 
 // MDMProfilesUpdates flags updates that were done during batch processing of profiles.
