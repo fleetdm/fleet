@@ -51,4 +51,4 @@ columns:
 notes: |-
   - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
   - Reads each user's global packages folder (`~/.nuget/packages` on macOS, `%userprofile%\.nuget\packages` on Windows), where NuGet stores packages when a project is restored. Packages a project references but hasn't restored yet aren't listed.
-  - Makes no network calls and doesn't require the `nuget` CLI. Returns no rows for users without a global packages folder.
+  - Returns no rows for users without a global packages folder.

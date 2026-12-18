@@ -247,7 +247,6 @@ Implement versioning in your detection policies and extension names to handle up
 
 Here are some examples of the custom extensions we use at Fleet:
 
-- [macos_compatibility](https://github.com/harrisonravazzolo/macos-compatibility-ext): Get a snapshot of what version of macOS your MacBooks are compatible with.
 - [snap_packages](https://github.com/allenhouchins/fleet-stuff/tree/main/linux-mdm-snap-packages): Collect packages installed by snap in a similar syntax to what you are used to with deb_packages or rpm_packages.
 
 <meta name="articleTitle" value="Deploying custom osquery extensions in Fleet: A step-by-step guide">
