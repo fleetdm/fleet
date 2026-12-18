@@ -1461,7 +1461,7 @@ Can be configured for "All fleets" (`org_settings`). Use API to configure Jira f
 
 - `url` is the URL of your Zendesk (default: `""`)
 - `email` is the email address of your Zendesk account (default: `""`).
-- `api_token` is the Zendesk API token (default: `""`).
+- `api_token` is the Zendesk API token (default: `""`). Zendesk is [removing API tokens](https://support.zendesk.com/hc/en-us/articles/10840968198042-Announcing-the-removal-of-API-tokens-as-an-authentication-method-for-API-requests). Zendesk accounts created on or after July 28, 2026 can't use API tokens, and no Zendesk account can create a new token after October 27, 2026. Fleet only uses the token when it creates a ticket, and Zendesk turns off tokens that aren't used for 30 days. On April 30, 2027, Zendesk turns off all API tokens and Fleet can no longer create Zendesk tickets. Support for Zendesk OAuth clients is [coming soon](https://github.com/fleetdm/fleet/issues/62253).
 - `group_id`is found by selecting **Admin > People > Groups** in Zendesk. Find your group and select it. The group ID will appear in the search field.
 - `enable_failing_policies` creates Zendesk tickets for policies with [`webhooks_and_tickets_enabled`](#webhook-or-ticket) set to `true` (default: `false`).
 
