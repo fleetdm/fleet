@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useMemo, useState } from "react";
+import React, { useContext, useMemo, useState } from "react";
 import { useQuery } from "react-query";
 
 import Button from "components/buttons/Button";
@@ -7,24 +7,22 @@ import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import PageDescription from "components/PageDescription";
 import SectionHeader from "components/SectionHeader";
 import Spinner from "components/Spinner";
-import TableContainer from "components/TableContainer";
-import { ITableQueryData } from "components/TableContainer/TableContainer";
-import TableCount from "components/TableContainer/TableCount";
+import { entityChrome, Table } from "components/Table";
 import { AppContext } from "context/app";
+import useUrlSyncedTableState from "hooks/useUrlSyncedTableState";
 import { ICustomHostVital } from "interfaces/custom_host_vitals";
 import PATHS from "router/paths";
 import customHostVitalsAPI, {
   IListCustomHostVitalsResponse,
 } from "services/entities/custom_host_vitals";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
-import { getNextLocationPath } from "utilities/helpers";
 
 import AddCustomHostVitalModal from "../../components/AddCustomHostVitalModal";
 import DeleteCustomHostVitalModal from "../../components/DeleteCustomHostVitalModal";
 import EditCustomHostVitalModal from "../../components/EditCustomHostVitalModal";
 import { IVariablesCardProps } from "../../VariablesNavItems";
 
-import generateTableHeaders from "./CustomHostVitalsTableConfig";
+import { generateCustomHostVitalsColumns } from "./CustomHostVitalsTableConfig";
 
 const baseClass = "custom-host-vitals-tab";
 
@@ -38,13 +36,14 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
 
   const canEdit = isGlobalAdmin || isGlobalMaintainer;
 
-  const searchQuery = location.query.query ?? "";
-  const parsedPage = parseInt(location.query.page ?? "", 10);
-  const pageNumber =
-    Number.isNaN(parsedPage) || parsedPage < 0 ? 0 : parsedPage;
-  const sortHeader = location.query.order_key || "name";
-  const sortDirection: "asc" | "desc" =
-    location.query.order_direction === "desc" ? "desc" : "asc";
+  // Single hook replaces the former hand-rolled URL parsing + onQueryChange.
+  // Defaults mirror the old behavior: sort by name asc on first load.
+  const [tableState, updateTableState] = useUrlSyncedTableState({
+    router,
+    location,
+    pathPrefix: PATHS.CONTROLS_VARIABLES_CUSTOM_HOST_VITALS,
+    defaults: { sort: { id: "name", desc: false } },
+  });
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [vitalToEdit, setVitalToEdit] = useState<
@@ -55,12 +54,13 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
   >();
 
   const apiParams = {
-    query: searchQuery,
-    page: pageNumber,
+    query: tableState.search,
+    page: tableState.page,
     per_page: CUSTOM_HOST_VITALS_PAGE_SIZE,
-    order_key: sortHeader,
-    order_direction: sortDirection,
-  };
+    order_key: tableState.sort?.id ?? "name",
+    order_direction: tableState.sort?.desc ? "desc" : "asc",
+  } as const;
+
   const { data, isLoading, isFetching, refetch } = useQuery<
     IListCustomHostVitalsResponse,
     Error,
@@ -68,53 +68,11 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
   >(
     ["customHostVitals", apiParams],
     () => customHostVitalsAPI.getCustomHostVitals(apiParams),
-    // keepPreviousData keeps `data` populated across page/search key changes
-    // so TableContainer (and its search box) doesn't unmount/remount empty.
     { ...DEFAULT_USE_QUERY_OPTIONS, keepPreviousData: true }
   );
 
   const vitals = useMemo(() => data?.custom_host_vitals ?? [], [data]);
   const count = data?.count ?? 0;
-
-  const onQueryChange = useCallback(
-    (queryData: ITableQueryData) => {
-      const {
-        searchQuery: nextSearchQuery,
-        pageIndex,
-        sortHeader: nextSortHeader,
-        sortDirection: nextSortDirection,
-      } = queryData;
-
-      const searchChanged = nextSearchQuery !== searchQuery;
-      const nextPage = searchChanged ? 0 : pageIndex;
-      const nextOrderKey = nextSortHeader || "name";
-      const nextOrderDirection = nextSortDirection === "desc" ? "desc" : "asc";
-
-      if (
-        !searchChanged &&
-        nextPage === pageNumber &&
-        nextOrderKey === sortHeader &&
-        nextOrderDirection === sortDirection
-      ) {
-        return;
-      }
-
-      router.replace(
-        getNextLocationPath({
-          pathPrefix: PATHS.CONTROLS_VARIABLES_CUSTOM_HOST_VITALS,
-          queryParams: {
-            ...location.query,
-            query: nextSearchQuery || undefined,
-            page: nextPage || undefined,
-            order_key: nextOrderKey !== "name" ? nextOrderKey : undefined,
-            order_direction:
-              nextOrderDirection !== "asc" ? nextOrderDirection : undefined,
-          },
-        })
-      );
-    },
-    [searchQuery, pageNumber, sortHeader, sortDirection, router, location.query]
-  );
 
   const onClickAdd = () => setShowAddModal(true);
 
@@ -133,22 +91,17 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
     refetch();
   };
 
-  const tableHeaders = useMemo(
+  const columns = useMemo(
     () =>
-      generateTableHeaders({
+      generateCustomHostVitalsColumns({
         canEdit: !!canEdit,
         onEdit: setVitalToEdit,
         onDelete: setVitalToDelete,
       }),
-    [canEdit, setVitalToEdit, setVitalToDelete]
+    [canEdit]
   );
 
-  const renderCount = useCallback(
-    () => <TableCount name="vitals" count={count} />,
-    [count]
-  );
-
-  const isSearching = searchQuery !== "";
+  const isSearching = tableState.search !== "";
   // "No vitals at all" is distinct from "no vitals match the search". The
   // former is only known when the unfiltered list is empty, so treat any active
   // search as the search-empty case.
@@ -195,30 +148,41 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
     }
 
     return (
-      <TableContainer
-        columnConfigs={tableHeaders}
+      <Table<ICustomHostVital>
+        {...entityChrome({
+          singular: "vital",
+          plural: "vitals",
+          count,
+        })}
+        columns={columns}
         data={vitals}
+        getRowId={(v) => String(v.id)}
         isLoading={isFetching}
-        defaultSortHeader="name"
-        defaultSortDirection="asc"
-        defaultSearchQuery={searchQuery}
-        inputPlaceHolder="Search by name"
-        onQueryChange={onQueryChange}
-        emptyComponent={() => (
+        sort={{
+          value: tableState.sort,
+          onChange: (next) => updateTableState({ sort: next }),
+          manual: true,
+        }}
+        pagination={{
+          value: {
+            pageIndex: tableState.page,
+            pageSize: CUSTOM_HOST_VITALS_PAGE_SIZE,
+          },
+          onChange: ({ pageIndex }) => updateTableState({ page: pageIndex }),
+          manual: true,
+          totalCount: count,
+        }}
+        search={{
+          value: tableState.search,
+          onChange: (next) => updateTableState({ search: next }),
+          manual: true,
+          placeholder: "Search by name",
+        }}
+        emptyOnSearchContent={
           <EmptyState
             header="No matching custom host vitals"
             info="No custom host vitals match those filters."
           />
-        )}
-        showMarkAllPages={false}
-        isAllPagesSelected={false}
-        searchable
-        renderCount={renderCount}
-        manualSortBy
-        pageIndex={pageNumber}
-        pageSize={CUSTOM_HOST_VITALS_PAGE_SIZE}
-        disableNextPage={
-          (pageNumber + 1) * CUSTOM_HOST_VITALS_PAGE_SIZE >= count
         }
       />
     );

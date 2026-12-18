@@ -43,17 +43,17 @@
 
 .global-variables,
 .custom-host-vitals-tab {
-  .data-table-block .data-table tbody {
-    // The base rule sizes this column for an actions dropdown (99px), which
-    // leaves dead space left of the narrower icon buttons. Shrink to content.
-    td.actions__cell {
+  .fleet-table tbody {
+    // Shrink the actions column to its icon-button content (the base rule
+    // sizes it for a wider dropdown).
+    .fleet-table__cell--actions {
       width: 1%;
     }
 
     // Keep the timestamp on one line; the columns that truncate give up the
     // width instead.
-    td.created_at__cell,
-    td.updated_at__cell {
+    .fleet-table__cell--created_at,
+    .fleet-table__cell--updated_at {
       white-space: nowrap;
     }
   }
@@ -62,9 +62,9 @@
 // In a flex box the nowrap text holds its column at full text width, up to the
 // w250/w400 cap; a grid track with a 0 minimum lets the column shrink. The host
 // vital token is left out: it is short and ends with the vital's ID.
-.global-variables td.name__cell,
-.global-variables td.id__cell,
-.custom-host-vitals-tab td.name__cell {
+.global-variables .fleet-table__cell--name,
+.global-variables .fleet-table__cell--id,
+.custom-host-vitals-tab .fleet-table__cell--name {
   .tooltip-truncated-cell {
     display: grid;
     grid-template-columns: minmax(0, max-content);
