@@ -3233,7 +3233,7 @@ _Available in Fleet Premium._
 | Name                      | Type    | Description |
 | ------------------------- | ------- | ----------- |
 | enable_ios_ipados         | boolean | Reports iOS and iPadOS hosts that are enrolled to Fleet as compliant. (Default: `false`.) |
-| require_additional_checks | boolean | Also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in `ios_updates` or `ipados_updates`. Only applies when `enable_ios_ipados` is `true`. (Default: `false`.) |
+| require_additional_checks | boolean | Also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in `ios_updates` or `ipados_updates` (if the fleet has no minimum version, this check passes). Only applies when `enable_ios_ipados` is `true`. (Default: `false`.) |
 | enable_android            | boolean | Reports Android hosts that are enrolled to Fleet as compliant. (Default: `false`.) |
 
 If `integrations.entra_conditional_access` is omitted or `null`, the settings don't change.
