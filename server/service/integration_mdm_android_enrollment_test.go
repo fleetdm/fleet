@@ -540,6 +540,61 @@ func (s *integrationMDMTestSuite) TestAndroidLockWipeClearPasscode() {
 		require.Equal(t, issuedBefore, issueCount())
 	})
 
+	t.Run("Clear passcode is refused while a passcode is required", func(t *testing.T) {
+		passcodeFleet, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + " passcode"})
+		require.NoError(t, err)
+		openFleet, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + " open"})
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			require.NoError(t, s.ds.DeleteTeam(ctx, passcodeFleet.ID))
+			require.NoError(t, s.ds.DeleteTeam(ctx, openFleet.ID))
+		})
+		_, err = s.ds.NewMDMAndroidConfigProfile(ctx, fleet.MDMAndroidConfigProfile{
+			Name:    "Passcode",
+			TeamID:  &passcodeFleet.ID,
+			RawJSON: []byte(`{"passwordPolicies": [{"passwordMinimumLength": 6, "passwordQuality": "NUMERIC"}]}`),
+		}, nil)
+		require.NoError(t, err)
+
+		assertClearPasscodeAllowed := func(t *testing.T, hostID uint, want bool) {
+			t.Helper()
+			var resp getHostResponse
+			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &resp)
+			require.NotNil(t, resp.Host.MDM.ClearPasscodeAllowed)
+			require.Equal(t, want, *resp.Host.MDM.ClearPasscodeAllowed)
+		}
+
+		// Fleet's own profile: the label-less passcode profile is in the default policy before any host rows exist.
+		passcodeHostID := createAndroidHostForTest(t, s.ds, &passcodeFleet.ID, false)
+		assertClearPasscodeAllowed(t, passcodeHostID, false)
+		issuedBefore := issueCount()
+		clearedBefore := countHostActivities(t, passcodeHostID, fleet.ActivityTypeClearedPasscode{}.ActivityName())
+		res := s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/clear_passcode", passcodeHostID), nil, http.StatusUnprocessableEntity)
+		require.Contains(t, extractServerErrorText(res.Body), fleet.CantClearPasscodeRequiredByProfileMessage)
+		require.Equal(t, issuedBefore, issueCount())
+		require.Equal(t, clearedBefore, countHostActivities(t, passcodeHostID, fleet.ActivityTypeClearedPasscode{}.ActivityName()))
+
+		// The device's applied policies: Fleet has no passcode profile for the host, but the device enforces one.
+		openHostID := createAndroidHostForTest(t, s.ds, &openFleet.ID, false)
+		assertClearPasscodeAllowed(t, openHostID, true)
+		origDevicesGet := s.androidAPIClient.EnterprisesDevicesGetFunc
+		t.Cleanup(func() { s.androidAPIClient.EnterprisesDevicesGetFunc = origDevicesGet })
+		s.androidAPIClient.EnterprisesDevicesGetFunc = func(_ context.Context, _ string) (*androidmanagement.Device, error) {
+			return &androidmanagement.Device{AppliedPasswordPolicies: []*androidmanagement.PasswordRequirements{
+				{PasswordQuality: "NUMERIC", PasswordMinimumLength: 6, PasswordScope: "SCOPE_PROFILE"},
+			}}, nil
+		}
+		res = s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/clear_passcode", openHostID), nil, http.StatusUnprocessableEntity)
+		require.Contains(t, extractServerErrorText(res.Body), fleet.CantClearPasscodeRequiredByProfileMessage)
+		require.Equal(t, issuedBefore, issueCount())
+
+		s.androidAPIClient.EnterprisesDevicesGetFunc = func(_ context.Context, _ string) (*androidmanagement.Device, error) {
+			return &androidmanagement.Device{}, nil
+		}
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/clear_passcode", openHostID), nil, http.StatusOK)
+		require.Equal(t, issuedBefore+1, issueCount())
+	})
+
 	t.Run("No PIN to show for a never-locked host or a lock from before Fleet 5", func(t *testing.T) {
 		neverLockedID := createAndroidHostForTest(t, s.ds, nil, true)
 		assertUnlockPINAvailable(t, neverLockedID, false)

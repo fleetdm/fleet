@@ -653,9 +653,10 @@ func TestClearPasscodeAndroidLockWipeStatus(t *testing.T) {
 	require.NoError(t, err)
 
 	cases := []struct {
-		name    string
-		status  fleet.HostLockWipeStatus
-		wantErr string
+		name               string
+		status             fleet.HostLockWipeStatus
+		hasPasscodeProfile bool
+		wantErr            string
 	}{
 		{
 			name:    "pending wipe is refused",
@@ -671,6 +672,11 @@ func TestClearPasscodeAndroidLockWipeStatus(t *testing.T) {
 		},
 		{
 			name: "no pending action",
+		},
+		{
+			name:               "passcode profile is refused",
+			hasPasscodeProfile: true,
+			wantErr:            fleet.CantClearPasscodeRequiredByProfileMessage,
 		},
 	}
 
@@ -691,6 +697,10 @@ func TestClearPasscodeAndroidLockWipeStatus(t *testing.T) {
 				status := tc.status
 				status.HostFleetPlatform = "android"
 				return &status, nil
+			}
+			ds.HostHasAndroidPasscodeProfileFunc = func(_ context.Context, hostUUID string) (bool, error) {
+				require.Equal(t, "android-uuid", hostUUID)
+				return tc.hasPasscodeProfile, nil
 			}
 
 			var activities []fleet.ActivityDetails

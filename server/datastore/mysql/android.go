@@ -1929,6 +1929,35 @@ func (ds *Datastore) ListAndroidFleetDefaultPolicyProfiles(ctx context.Context, 
 	return profiles, nil
 }
 
+func (ds *Datastore) HostHasAndroidPasscodeProfile(ctx context.Context, hostUUID string) (bool, error) {
+	// The JSON paths must match fleet.AndroidPasscodeKeys. A failed profile still counts: Android marks a profile
+	// failed when the device is non-compliant with it (e.g. no compliant passcode yet), and it is still enforced.
+	// The fleet's label-less passcode profiles count before the host has rows for them, because they're also in
+	// the fleet's default policy the host enrolled with.
+	const stmt = `
+		SELECT EXISTS (
+			SELECT 1
+			FROM host_mdm_android_profiles hmap
+			JOIN mdm_android_configuration_profiles p ON p.profile_uuid = hmap.profile_uuid
+			WHERE hmap.host_uuid = ?
+				AND hmap.operation_type = ?
+				AND JSON_CONTAINS_PATH(p.raw_json, 'one', '$.passwordPolicies', '$.passwordRequirements')
+		) OR EXISTS (
+			SELECT 1
+			FROM hosts h
+			JOIN mdm_android_configuration_profiles p ON p.team_id = COALESCE(h.team_id, 0)
+			WHERE h.uuid = ?
+				AND JSON_CONTAINS_PATH(p.raw_json, 'one', '$.passwordPolicies', '$.passwordRequirements')
+				AND NOT EXISTS (SELECT 1 FROM mdm_configuration_profile_labels l WHERE l.android_profile_uuid = p.profile_uuid)
+		)`
+	var exists bool
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &exists, stmt,
+		hostUUID, fleet.MDMOperationTypeInstall, hostUUID); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "checking android host passcode profile")
+	}
+	return exists, nil
+}
+
 func (ds *Datastore) GetAndroidFleetDefaultPolicyChecksums(ctx context.Context) (map[uint][]byte, error) {
 	var rows []struct {
 		TeamID   uint   `db:"team_id"`

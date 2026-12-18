@@ -1,0 +1,1 @@
+- Disabled Clear passcode on Android hosts with a configuration profile that requires a passcode, which the device rejects. The API now returns a 422 for these hosts instead of sending a command that fails.
