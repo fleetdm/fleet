@@ -40,8 +40,8 @@
 |--------------------------|-----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `name`                   | string       | **Required.** User-facing name of the application.                                                                                                                                                                                                          |
 | `unique_identifier`      | string       | **Required.** Platform-specific unique identifier (e.g., bundle identifier on macOS).                                                                                                                                                                       |
-| `token`                  | string       | **Required.** Homebrew's unique identifier. It's the `token` field of the Homebrew API response.                                                                                                                                                                   |
-| `installer_format`       | string       | **Required.** File format of the installer (`zip`, `dmg`, `pkg`). Determine via the file extension in the Homebrew API `url` field or by downloading the installer if the extension isn’t present.                                                         |
+| `token`                  | string       | **Required** unless `formula` is set. Homebrew's unique identifier. It's the `token` field of the Homebrew API response.                                                                                                                                                                   |
+| `installer_format`       | string       | **Required** unless `formula` is set. File format of the installer (`zip`, `dmg`, `pkg`), or `binary` when the download is the executable itself. Determine via the file extension in the Homebrew API `url` field or by downloading the installer if the extension isn’t present.                                                         |
 | `slug`                   | string       | **Required.** Identifies the app/platform combination (e.g., `box-drive/darwin`). Used to name manifest files and reference the app in [Fleet's best practice GitOps](https://fleetdm.com/docs/configuration/yaml-files#fleet-maintained-apps). Format: `<app-name>/<platform>`, where app name is filesystem-friendly and platform is `darwin`.             |
 | `default_categories`     | string       | **Required.** Default categories for self-service if none are specified. Valid values: `Browsers`, `Communication`, `Developer Tools`, `Productivity`.                                                                                                      |
 | `pre_uninstall_scripts`  | string        | Command lines run **before** the generated uninstall script (e.g., for [Box](inputs/homebrew/box-drive.json)).                                                                                                                                                                  |
@@ -49,7 +49,30 @@
 | `install_script_path`    | string        | Filepath to a custom install script (`.sh`). Overrides the generated install script. Script must be placed in `inputs/homebrew/scripts/`.                                                                                                      |
 | `uninstall_script_path`  | string        | Filepath to a custom uninstall script (`.sh`). Overrides the generated uninstall script. Cannot be used together with `pre_uninstall_scripts` or `post_uninstall_scripts`. Script must be placed in `inputs/homebrew/scripts/`.                 |
 | `cask_path`              | string        | **Internal use only.** Path (relative to the repo root) to a local file containing the cask JSON in the same schema as `https://formulae.brew.sh/api/cask/<token>.json`. Used by Fleet to commit cask metadata for third-party taps directly into this repo under [`inputs/homebrew/custom-tap/`](inputs/homebrew/custom-tap/). Contributors shouldn't set it. See [Ingesting apps from a custom tap](#ingesting-apps-from-a-custom-tap) below. |
+| `formula`                | string        | A [Homebrew formula](https://formulae.brew.sh/formula/) to use instead of a cask, for a command-line tool that has no cask. Requires `binaries`. See [Command-line tools](#command-line-tools). |
+| `binaries`               | array of strings | The executables to install to `/usr/local/bin`, for a formula or a `binary` download. With this set, `unique_identifier` is the identifier of the package Fleet's install script builds. See [Command-line tools](#command-line-tools). |
+| `receipt_id`             | string        | The package receipt (as listed by `pkgutil --pkgs`) that shows the app is installed, for a `pkg` that installs no `.app` bundle. A `%` makes it a `LIKE` pattern. Requires `open_process_paths`. See [Command-line tools](#command-line-tools). |
+| `side_by_side_versions`  | boolean       | With `receipt_id`, set to `true` when each version installs next to the others with its own receipt (e.g., the .NET SDK). The patch policy then passes once any installed copy is current. |
+| `open_process_paths`     | array of strings | With `receipt_id`, the full paths of the executables the "app is open" query matches (e.g., `["/usr/local/share/dotnet/dotnet"]`). |
 | `parenthesized_build_version` | boolean | Set to `true` when the app's `CFBundleShortVersionString` includes a build number in parentheses (e.g., Adobe DNG Converter's `18.7 (2743)`) and its `CFBundleVersion` doesn't match the cask version. The patch policy then compares only the release before the parentheses. Otherwise, osquery treats outdated versions as up to date. If `CFBundleVersion` matches the cask version (e.g., Zoom's `7.2.5.90525`), compare `bundle_version` in a per-token patched query instead. |
+
+### Command-line tools
+
+Fleet detects a macOS app through osquery's `apps` table, which only lists `.app` bundles. A command-line tool has none, so Fleet detects it by its package receipt (osquery's `package_receipts` table) instead. There are three kinds:
+
+- **A pkg that installs no app** (e.g., [Microsoft .NET SDK](inputs/homebrew/microsoft-dotnet-sdk.json)). Set `installer_format` to `pkg`, `receipt_id` to the receipt the pkg writes, and `open_process_paths`. Read the receipt identifiers and versions from the pkg itself (`pkgutil --expand`, then each `PackageInfo`), not from the cask's `pkgutil` entries. Use a stable string for `unique_identifier`; it doesn't have to be a receipt identifier.
+- **A download that is the executable itself** (e.g., [Claude Code](inputs/homebrew/claude-code.json)). Set `installer_format` to `binary` and `binaries` to the command's name.
+- **A Homebrew formula** (e.g., [GitHub CLI](inputs/homebrew/github-cli.json)). Set `formula` instead of `token`, and `binaries` to the executables to install from the bottle's `bin` folder. The ingester uses the formula's oldest arm64 macOS bottle that is `:any_skip_relocation`, and stops if the formula has `dependencies` or no such bottle: those bottles only run inside Homebrew.
+
+Nothing records a file that's copied into place, so for the last two the generated install script builds a package from the executables (`pkgbuild`), installs it to `/usr/local/bin`, and so leaves a receipt. For these apps, set `unique_identifier` to that package's identifier, `com.fleetdm.cli.<app-name>`. The uninstall script removes the package's files and its receipt.
+
+The generated queries read that receipt:
+
+- `exists`: the receipt is there.
+- `patched`: no matching receipt is older than the app's version.
+- `open`: no process is running from the installed path. A tool that's a script runs as its interpreter, so `open` never matches it.
+
+Fleet's servers download a formula's bottle from Homebrew's registry, which needs a token that only Fleet versions with [this change](https://github.com/fleetdm/fleet/issues/60080) send. Older versions can't add a formula-based app.
 
 ### Ingesting apps from a custom tap
 

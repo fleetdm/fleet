@@ -233,7 +233,10 @@ func run(cfg *Config) error {
 			continue
 		}
 		if len(appPaths) == 0 {
-			warnApp()
+			// An app detected by package receipt puts nothing in the search directory.
+			if receiptsExistsWhereClause(ac.ExistsQuery) == "" {
+				warnApp()
+			}
 		} else {
 			ac.AppPath = appPaths[0]
 		}
@@ -620,6 +623,19 @@ var appsExistsQueryRegex = regexp.MustCompile(`(?is)^\s*SELECT\s+1\s+FROM\s+apps
 // "SELECT 1 FROM apps WHERE ...", or "" for any other shape.
 func appsExistsWhereClause(existsQuery string) string {
 	m := appsExistsQueryRegex.FindStringSubmatch(existsQuery)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+var receiptsExistsQueryRegex = regexp.MustCompile(`(?is)^\s*SELECT\s+1\s+FROM\s+package_receipts\s+WHERE\s+(.+?);?\s*$`)
+
+// receiptsExistsWhereClause returns the WHERE clause of an exists query shaped
+// "SELECT 1 FROM package_receipts WHERE ...", or "" for any other shape. That's
+// how a macOS app with no .app bundle, such as a command-line tool, is detected.
+func receiptsExistsWhereClause(existsQuery string) string {
+	m := receiptsExistsQueryRegex.FindStringSubmatch(existsQuery)
 	if m == nil {
 		return ""
 	}
