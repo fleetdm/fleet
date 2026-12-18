@@ -1,0 +1,5 @@
+* Updated `macadmins/osquery-extension` to `v1.5.6`, which comes with the following changes:
+  * The `crowdstrike_falcon` table on macOS now returns a row with `sensor_loaded` = `false` when the Falcon sensor is not loaded, instead of an error.
+  * The `mdm` table now returns an error if `profiles` fails to start.
+  * Hardened `sofa` fetching and caching.
+  * All tables now recover from panics.
