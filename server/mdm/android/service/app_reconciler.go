@@ -110,11 +110,16 @@ func (r *profileReconciler) prepareHostAppList(
 	}
 	// Add pending and installed setup experience apps as PREINSTALLED, so replacing the list won't stop or
 	// uninstall them. Add them even when labels leave the host out, because setup experience doesn't check labels yet.
+	// A setup experience install without a policy version is for an app skipped at enrollment and not sent yet
+	unsentSetupAppIDs := make(map[string]struct{})
 	for _, setupApp := range setupApps {
 		if _, inList := installTypeByAppID[setupApp.AdamID]; !inList {
 			appsInList = append(appsInList, fleet.VPPAppTeam{AdamID: setupApp.AdamID, AppTeamID: setupApp.VPPAppTeamID})
 		}
 		installTypeByAppID[setupApp.AdamID] = android.AppStatusPreinstalled
+		if setupApp.AssociatedEventID == "" {
+			unsentSetupAppIDs[setupApp.AdamID] = struct{}{}
+		}
 	}
 	// Add the Fleet agent as FORCE_INSTALLED, because every list includes it
 	agentPackage := r.AndroidAgentConfig.Package
@@ -155,6 +160,9 @@ func (r *profileReconciler) prepareHostAppList(
 		switch {
 		case !sent:
 			needsSend = true
+			if _, unsent := unsentSetupAppIDs[app.AdamID]; unsent {
+				configChangedAppIDs = append(configChangedAppIDs, app.AdamID)
+			}
 		case install.NeedsResend, version != nil && version.ConfigurationUpdatedAt != nil && install.PolicyBuiltAt.Before(*version.ConfigurationUpdatedAt):
 			needsSend = true
 			configChangedAppIDs = append(configChangedAppIDs, app.AdamID)
@@ -177,6 +185,9 @@ func (r *profileReconciler) prepareHostAppList(
 			}
 		case install.InstallType != installTypeByAppID[app.AdamID]:
 			needsSend = true
+			if _, unsent := unsentSetupAppIDs[app.AdamID]; unsent {
+				configChangedAppIDs = append(configChangedAppIDs, app.AdamID)
+			}
 		case install.Status == fleet.AndroidSoftwareInstallStatusRequestFailed, install.Status == fleet.AndroidSoftwareInstallStatusFailed:
 			// Add the app with a failed request or a failed install to the changed apps, so it will be set back to pending.
 			// For a setup experience app, also set its setup experience install back to pending in the policy that sends

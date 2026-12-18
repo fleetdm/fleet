@@ -4374,6 +4374,7 @@ func testSkippedAndroidSetupAppWaitsUntilSent(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, setupAppsByHostID[host.Host.ID], 1)
 	require.Equal(t, "com.example.skipped", setupAppsByHostID[host.Host.ID][0].AdamID)
+	require.Empty(t, setupAppsByHostID[host.Host.ID][0].AssociatedEventID)
 
 	// once the reconciler sends it, the next status report for that version should pick it up, and its install should
 	// start then rather than at enrollment, so it isn't failed for taking too long before the device had it
@@ -4392,6 +4393,10 @@ func testSkippedAndroidSetupAppWaitsUntilSent(t *testing.T, ds *Datastore) {
 	require.Equal(t, "7", pending[0].AssociatedEventID)
 	require.NotNil(t, pending[0].CreatedAt)
 	require.WithinDuration(t, time.Now(), *pending[0].CreatedAt, time.Hour)
+	setupAppsByHostID, err = ds.ListHostMDMAndroidVPPAppsFromSetupExperience(ctx, []uint{host.Host.ID})
+	require.NoError(t, err)
+	require.Len(t, setupAppsByHostID[host.Host.ID], 1)
+	require.Equal(t, "7", setupAppsByHostID[host.Host.ID][0].AssociatedEventID)
 
 	// a configuration change sent after that should keep when the install started
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {

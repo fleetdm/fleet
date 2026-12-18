@@ -3158,7 +3158,8 @@ func (ds *Datastore) ListHostMDMAndroidVPPAppsFromSetupExperience(
 		SELECT
 			hvsi.host_id,
 			hvsi.adam_id,
-			hvsi.vpp_app_team_id
+			hvsi.vpp_app_team_id,
+			COALESCE(hvsi.associated_event_id, '') AS associated_event_id
 		FROM
 			host_vpp_software_installs hvsi
 			JOIN hosts h ON h.id = hvsi.host_id

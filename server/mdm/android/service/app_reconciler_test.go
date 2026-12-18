@@ -768,6 +768,39 @@ func TestReconcileAndroidApps(t *testing.T) {
 		require.Equal(t, []string{"com.example.one"}, state.pendingApplyConfigAppIDs)
 	})
 
+	for _, c := range []struct {
+		name        string
+		installType string
+		eventID     string
+		wantPending []string
+	}{
+		{name: "a skipped setup experience app first sent as a new app", eventID: "", wantPending: []string{"com.example.one"}},
+		{name: "a skipped setup experience app first sent with a new install type", installType: android.AppStatusAvailable, eventID: "", wantPending: []string{"com.example.one"}},
+		{name: "a sent setup experience app sent as a new app", eventID: "5"},
+		{name: "a sent setup experience app sent with a new install type", installType: android.AppStatusAvailable, eventID: "5"},
+	} {
+		t.Run(c.name+" sets its setup experience install pending only if it was never sent", func(t *testing.T) {
+			installs := []*fleet.HostAndroidSoftwareInstall{agentInstall(hostA.ID, fleet.AndroidSoftwareInstallStatusVerified, false)}
+			if c.installType != "" {
+				appInstall := appOneInstall(hostA.ID, fleet.AndroidSoftwareInstallStatusVerified, false, time.Time{})
+				appInstall.InstallType = c.installType
+				installs = append(installs, appInstall)
+			}
+			*state = androidAppReconcileState{
+				hosts:     []*fleet.Host{hostA},
+				installs:  installs,
+				setupApps: []*fleet.HostAndroidVPPSoftwareInstall{{HostID: hostA.ID, AdamID: appOne.AdamID, VPPAppTeamID: firstVersionID, AssociatedEventID: c.eventID}},
+			}
+
+			// run the cron, host A should get the app preinstalled
+			err := reconcile(0)
+			require.NoError(t, err)
+			require.Equal(t, []androidAppReconcileSentList{{hostUUID: "host-a", packages: []string{"com.example.one", "com.fleetdm.agent"}}}, state.sent)
+			require.Equal(t, android.AppStatusPreinstalled, state.sentInstallTypesByHostUUID["host-a"]["com.example.one"])
+			require.Equal(t, c.wantPending, state.pendingApplyConfigAppIDs)
+		})
+	}
+
 	t.Run("a host retried twice gets no request until its retry count expires", func(t *testing.T) {
 		*state = androidAppReconcileState{
 			hosts: []*fleet.Host{hostA},
