@@ -344,6 +344,120 @@ func TestGitOpsCannotManageTeamMembers(t *testing.T) {
 	require.NoError(t, err, "team admin should be able to remove team members")
 }
 
+func TestAddTeamUsersRejectsGlobalRoleUsers(t *testing.T) {
+	ds := new(mock.Store)
+	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+	opts := &TestServerOpts{License: license, SkipCreateTestUsers: true}
+	svc, ctx := newTestService(t, ds, nil, nil, opts)
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{ID: 100, GlobalRole: new(fleet.RoleAdmin)}})
+
+	const teamID = uint(1)
+	const (
+		fleetUserID           = uint(1)
+		emptyGlobalRoleUserID = uint(2)
+		globalObserverID      = uint(3)
+	)
+	users := map[uint]fleet.User{
+		fleetUserID:           {ID: fleetUserID, Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}},
+		emptyGlobalRoleUserID: {ID: emptyGlobalRoleUserID, GlobalRole: new(""), Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleObserver}}},
+	}
+	globalRoles := []string{
+		fleet.RoleObserver, fleet.RoleAdmin, fleet.RoleMaintainer, fleet.RoleObserverPlus, fleet.RoleGitOps, fleet.RoleTechnician,
+	}
+	globalUserIDs := make(map[string]uint, len(globalRoles))
+	id := globalObserverID
+	for _, role := range globalRoles {
+		users[id] = fleet.User{ID: id, GlobalRole: new(role)}
+		globalUserIDs[role] = id
+		id++
+	}
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		u, ok := users[id]
+		if !ok {
+			return nil, newNotFoundError()
+		}
+		return &u, nil
+	}
+	ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
+		return &fleet.TeamLite{ID: tid, Name: "fleet1"}, nil
+	}
+	ds.TeamWithExtrasFunc = func(ctx context.Context, tid uint) (*fleet.Team, error) {
+		return &fleet.Team{ID: tid}, nil
+	}
+	var setUsers []fleet.TeamUser
+	ds.UpdateTeamUsersFunc = func(ctx context.Context, tid uint, set []fleet.TeamUser, removeIDs []uint) (map[uint]fleet.User, error) {
+		setUsers = set
+		previous := make(map[uint]fleet.User, len(set))
+		for _, u := range set {
+			previous[u.ID] = users[u.ID]
+		}
+		return previous, nil
+	}
+	var activities []activity_api.ActivityDetails
+	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, activity activity_api.ActivityDetails) error {
+		activities = append(activities, activity)
+		return nil
+	}
+
+	type rejectCase struct {
+		name  string
+		users []fleet.TeamUser
+	}
+	rejectCases := []rejectCase{
+		{"fleet user then global user", []fleet.TeamUser{
+			{ID: fleetUserID, Role: fleet.RoleMaintainer},
+			{ID: globalObserverID, Role: fleet.RoleMaintainer},
+		}},
+		{"global user then fleet user", []fleet.TeamUser{
+			{ID: globalObserverID, Role: fleet.RoleMaintainer},
+			{ID: fleetUserID, Role: fleet.RoleMaintainer},
+		}},
+	}
+	for _, role := range globalRoles {
+		rejectCases = append(rejectCases, rejectCase{"global " + role, []fleet.TeamUser{{ID: globalUserIDs[role], Role: fleet.RoleObserver}}})
+	}
+	for _, tt := range rejectCases {
+		t.Run(tt.name, func(t *testing.T) {
+			ds.UpdateTeamUsersFuncInvoked = false
+			activities = nil
+
+			_, err := svc.AddTeamUsers(ctx, teamID, tt.users)
+			require.ErrorContains(t, err, "Cannot specify both global and fleet-scoped roles")
+			var fleetErr *fleet.Error
+			require.ErrorAs(t, err, &fleetErr)
+			assert.Equal(t, fleet.ErrNoRoleNeeded, fleetErr.Code)
+			assert.False(t, ds.UpdateTeamUsersFuncInvoked, "no user in the payload may be added")
+			assert.Empty(t, activities)
+		})
+	}
+
+	for _, tt := range []struct {
+		name string
+		id   uint
+	}{
+		{"fleet user is added", fleetUserID},
+		{"user with a stored empty global role is added", emptyGlobalRoleUserID},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ds.UpdateTeamUsersFuncInvoked = false
+			activities = nil
+
+			_, err := svc.AddTeamUsers(ctx, teamID, []fleet.TeamUser{{ID: tt.id, Role: fleet.RoleMaintainer}})
+			require.NoError(t, err)
+			require.True(t, ds.UpdateTeamUsersFuncInvoked)
+			require.Len(t, setUsers, 1)
+			assert.Equal(t, tt.id, setUsers[0].ID)
+			assert.Equal(t, fleet.RoleMaintainer, setUsers[0].Role)
+			require.Len(t, activities, 1)
+			act, ok := activities[0].(fleet.ActivityTypeChangedUserTeamRole)
+			require.True(t, ok)
+			assert.Equal(t, tt.id, act.UserID)
+			assert.Equal(t, teamID, act.TeamID)
+			assert.Equal(t, fleet.RoleMaintainer, act.Role)
+		})
+	}
+}
+
 func TestApplyTeamSpecs(t *testing.T) {
 	ds := new(mock.Store)
 	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
