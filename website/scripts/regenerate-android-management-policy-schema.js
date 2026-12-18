@@ -25,7 +25,7 @@ module.exports = {
     let path = require('path');
     let util = require('util');
 
-    let outputPath = path.resolve(sails.config.appPath, 'profile-generator/schema/android-policy-schema.json');
+    let outputPath = path.resolve(sails.config.appPath, '../pkg/profilegenerator/schema/android-policy-schema.json');
 
     let discoveryDocument = await sails.helpers.http.get('https://androidmanagement.googleapis.com/$discovery/rest?version=v1')
     .intercept((err)=>{
