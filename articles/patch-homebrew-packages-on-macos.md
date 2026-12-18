@@ -78,6 +78,15 @@ rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 
 If Homebrew says Xcode is out of date, update Xcode from the App Store.
 
+**The Command Line Tools script times out**
+
+The download is large, so the script can take longer than Fleet's default 5-minute script timeout. To allow more time, set [`script_execution_timeout`](https://fleetdm.com/docs/configuration/agent-configuration#script-execution-timeout) in your fleet's agent options, then run the script again:
+
+```yaml
+agent_options:
+  script_execution_timeout: 1800
+```
+
 ## Further reading
 
 - [`homebrew_outdated` table](https://fleetdm.com/tables/homebrew_outdated)
