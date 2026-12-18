@@ -87,7 +87,7 @@ agent_options:
 
 **`Your Xcode (<version>) at /Applications/Xcode.app is too outdated`**
 
-Xcode is installed but older than your macOS version supports. Homebrew won't install or update packages until Xcode is updated or removed. Then run `patch-homebrew-package.sh` again.
+Homebrew doesn't need Xcode, but if Xcode is installed and out of date, Homebrew won't update packages. Update or remove Xcode, then run `patch-homebrew-package.sh` again.
 
 - If the host needs Xcode, add Xcode as an [App Store app](https://fleetdm.com/guides/install-app-store-apps) in Fleet and install it on the host.
 - If the host doesn't need Xcode, run this script to remove it:
