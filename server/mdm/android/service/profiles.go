@@ -493,6 +493,18 @@ func (r *profileReconciler) sendHostProfiles(
 		}
 	}
 
+	// Profiles saved before upload started rejecting the removed systemUpdate.allowedDaysWithoutUpdate
+	// still carry it, and the policy struct drops it below without an error.
+	if raw, ok := finalJSON["systemUpdate"]; ok {
+		var systemUpdate map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &systemUpdate); err == nil {
+			if _, ok := systemUpdate["allowedDaysWithoutUpdate"]; ok {
+				r.Logger.WarnContext(ctx, "android profile sets systemUpdate.allowedDaysWithoutUpdate, which Google removed; sending the policy without it",
+					"host_uuid", hostUUID, "profile_uuid", settingFromProfile["systemUpdate"])
+			}
+		}
+	}
+
 	// unmarshal the final JSON into the AMAPI policy struct
 	var policy androidmanagement.Policy
 	if finalJSON != nil {
