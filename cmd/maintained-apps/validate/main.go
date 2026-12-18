@@ -664,6 +664,9 @@ type authenticodeSignature struct {
 	StatusMessage string `json:"status_message"`
 	Signer        string `json:"signer"`
 	Issuer        string `json:"issuer"`
+	// ChainStatus is the signer chain's comma-separated X509ChainStatus flags,
+	// set only for UnknownError.
+	ChainStatus string `json:"chain_status"`
 }
 
 func (s authenticodeSignature) String() string {
@@ -685,15 +688,55 @@ func parseAuthenticodeSignature(output []byte) (authenticodeSignature, error) {
 }
 
 // authenticodeVerdict returns an error when a signature is present but doesn't
-// verify: HashMismatch (tampered), NotTrusted (explicitly distrusted), or
-// UnknownError (any other trust failure). An unsigned installer only warns:
-// Windows runs it, and many catalog installers are unsigned.
-func authenticodeVerdict(sig authenticodeSignature) (warn bool, err error) {
+// verify, and a warning for an installer Windows doesn't trust but that shows
+// no sign of tampering. That's an unsigned installer (Windows runs it, and many
+// catalog installers are unsigned), or a signature that fails only because the
+// root is untrusted or the certificate expired with no timestamp: Windows trusts
+// those no more than no signature, and stripping it would only make the
+// installer NotSigned, so failing them adds no tamper protection.
+func authenticodeVerdict(sig authenticodeSignature) (warning string, err error) {
 	switch sig.Status {
 	case "Valid":
-		return false, nil
+		return "", nil
 	case "NotSigned":
-		return true, nil
+		return sig.String(), nil
+	case "UnknownError":
+		if reason := untrustedChainReason(sig); reason != "" {
+			return fmt.Sprintf("%s (%s), signer %q, issuer %q", sig.Status, reason, sig.Signer, sig.Issuer), nil
+		}
 	}
-	return false, fmt.Errorf("installer's Authenticode signature is %s: %s", sig, sig.StatusMessage)
+	err = fmt.Errorf("installer's Authenticode signature is %s: %s", sig, sig.StatusMessage)
+	if sig.ChainStatus != "" {
+		err = fmt.Errorf("%w (certificate chain: %s)", err, sig.ChainStatus)
+	}
+	return "", err
+}
+
+// untrustedChainReason describes a signer chain whose only problems are an
+// untrusted root and an expired certificate, or returns "" for any other chain,
+// including one with no problems.
+func untrustedChainReason(sig authenticodeSignature) string {
+	var untrustedRoot, notTimeValid bool
+	for flag := range strings.SplitSeq(sig.ChainStatus, ",") {
+		switch strings.TrimSpace(flag) {
+		case "UntrustedRoot":
+			untrustedRoot = true
+		case "NotTimeValid":
+			notTimeValid = true
+		default:
+			return ""
+		}
+	}
+	var reasons []string
+	if untrustedRoot {
+		if sig.Signer == sig.Issuer {
+			reasons = append(reasons, "self-signed: untrusted root")
+		} else {
+			reasons = append(reasons, "untrusted root")
+		}
+	}
+	if notTimeValid {
+		reasons = append(reasons, "expired certificate, no timestamp")
+	}
+	return strings.Join(reasons, "; ")
 }

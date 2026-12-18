@@ -306,7 +306,7 @@ func TestFoundVersion(t *testing.T) {
 }
 
 func TestParseAuthenticodeSignature(t *testing.T) {
-	sig, err := parseAuthenticodeSignature([]byte(`{"status":"Valid","status_message":"Signature verified.","signer":"CN=Société Générale, O=Société Générale, C=FR","issuer":"CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US"}` + "\r\n"))
+	sig, err := parseAuthenticodeSignature([]byte(`{"status":"Valid","status_message":"Signature verified.","signer":"CN=Société Générale, O=Société Générale, C=FR","issuer":"CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O=\"DigiCert, Inc.\", C=US","chain_status":""}` + "\r\n"))
 	require.NoError(t, err)
 	require.Equal(t, authenticodeSignature{
 		Status:        "Valid",
@@ -315,9 +315,13 @@ func TestParseAuthenticodeSignature(t *testing.T) {
 		Issuer:        `CN=DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1, O="DigiCert, Inc.", C=US`,
 	}, sig)
 
-	sig, err = parseAuthenticodeSignature([]byte(`{"status":"NotSigned","status_message":"The file is not digitally signed.","signer":null,"issuer":null}`))
+	sig, err = parseAuthenticodeSignature([]byte(`{"status":"NotSigned","status_message":"The file is not digitally signed.","signer":null,"issuer":null,"chain_status":""}`))
 	require.NoError(t, err)
 	require.Equal(t, authenticodeSignature{Status: "NotSigned", StatusMessage: "The file is not digitally signed."}, sig)
+
+	sig, err = parseAuthenticodeSignature([]byte(`{"status":"UnknownError","status_message":"A certificate chain processed, but terminated in a root certificate which is not trusted by the trust provider","signer":"CN=Langflow","issuer":"CN=Langflow","chain_status":"UntrustedRoot"}`))
+	require.NoError(t, err)
+	require.Equal(t, "UntrustedRoot", sig.ChainStatus)
 
 	for _, output := range []string{"", "Get-AuthenticodeSignature : Cannot find path", `{"status":"","signer":null}`, `{"status":null}`} {
 		_, err := parseAuthenticodeSignature([]byte(output))
@@ -326,22 +330,58 @@ func TestParseAuthenticodeSignature(t *testing.T) {
 }
 
 func TestAuthenticodeVerdict(t *testing.T) {
-	signed := func(status string) authenticodeSignature {
-		return authenticodeSignature{Status: status, StatusMessage: "message for " + status, Signer: "CN=Vendor, O=Vendor, C=US", Issuer: "CN=Some CA"}
+	const (
+		signer = "CN=Vendor, O=Vendor, C=US"
+		issuer = "CN=Some CA"
+	)
+	signed := func(status, chainStatus string) authenticodeSignature {
+		return authenticodeSignature{Status: status, StatusMessage: "message for " + status, Signer: signer, Issuer: issuer, ChainStatus: chainStatus}
 	}
 
-	warn, err := authenticodeVerdict(signed("Valid"))
+	warning, err := authenticodeVerdict(signed("Valid", ""))
 	require.NoError(t, err)
-	require.False(t, warn)
+	require.Empty(t, warning)
 
-	warn, err = authenticodeVerdict(authenticodeSignature{Status: "NotSigned"})
+	warning, err = authenticodeVerdict(authenticodeSignature{Status: "NotSigned"})
 	require.NoError(t, err)
-	require.True(t, warn)
+	require.Equal(t, "NotSigned", warning)
 
-	for _, status := range []string{"HashMismatch", "NotTrusted", "UnknownError", "Incompatible", "NotSupportedFileFormat", "SomeFutureStatus"} {
-		warn, err := authenticodeVerdict(signed(status))
-		require.False(t, warn, status)
-		require.EqualError(t, err, fmt.Sprintf(`installer's Authenticode signature is %s, signer "CN=Vendor, O=Vendor, C=US", issuer "CN=Some CA": message for %s`, status, status))
+	// A signature that fails only on an untrusted root or an expired certificate
+	// warns, and says which.
+	selfSigned := authenticodeSignature{Status: "UnknownError", Signer: "CN=Langflow", Issuer: "CN=Langflow", ChainStatus: "UntrustedRoot"}
+	warning, err = authenticodeVerdict(selfSigned)
+	require.NoError(t, err)
+	require.Equal(t, `UnknownError (self-signed: untrusted root), signer "CN=Langflow", issuer "CN=Langflow"`, warning)
+
+	for chainStatus, reason := range map[string]string{
+		"UntrustedRoot":                 "untrusted root",
+		"NotTimeValid":                  "expired certificate, no timestamp",
+		"UntrustedRoot,NotTimeValid":    "untrusted root; expired certificate, no timestamp",
+		"NotTimeValid, UntrustedRoot":   "untrusted root; expired certificate, no timestamp",
+		"NotTimeValid,NotTimeValid":     "expired certificate, no timestamp",
+		" UntrustedRoot , NotTimeValid": "untrusted root; expired certificate, no timestamp",
+	} {
+		warning, err := authenticodeVerdict(signed("UnknownError", chainStatus))
+		require.NoError(t, err, chainStatus)
+		require.Equal(t, fmt.Sprintf("UnknownError (%s), signer %q, issuer %q", reason, signer, issuer), warning, chainStatus)
+	}
+
+	// Any other chain problem fails, and so does an UnknownError whose chain
+	// shows no problem (a revoked certificate, since the chain skips revocation).
+	for _, chainStatus := range []string{"UntrustedRoot,Revoked", "Revoked", "NotSignatureValid", "PartialChain", "NotTimeValid,RevocationStatusUnknown", "UntrustedRoot,"} {
+		warning, err := authenticodeVerdict(signed("UnknownError", chainStatus))
+		require.Empty(t, warning, chainStatus)
+		require.EqualError(t, err, fmt.Sprintf(`installer's Authenticode signature is UnknownError, signer %q, issuer %q: message for UnknownError (certificate chain: %s)`, signer, issuer, chainStatus))
+	}
+	warning, err = authenticodeVerdict(signed("UnknownError", ""))
+	require.Empty(t, warning)
+	require.EqualError(t, err, fmt.Sprintf(`installer's Authenticode signature is UnknownError, signer %q, issuer %q: message for UnknownError`, signer, issuer))
+
+	// The chain is only consulted for UnknownError.
+	for _, status := range []string{"HashMismatch", "NotTrusted", "Incompatible", "NotSupportedFileFormat", "SomeFutureStatus"} {
+		warning, err := authenticodeVerdict(signed(status, "UntrustedRoot"))
+		require.Empty(t, warning, status)
+		require.EqualError(t, err, fmt.Sprintf(`installer's Authenticode signature is %s, signer %q, issuer %q: message for %s (certificate chain: UntrustedRoot)`, status, signer, issuer, status))
 	}
 
 	_, err = authenticodeVerdict(authenticodeSignature{Status: "UnknownError", StatusMessage: "A certificate chain could not be built to a trusted root authority."})

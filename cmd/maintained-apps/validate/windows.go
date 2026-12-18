@@ -67,15 +67,26 @@ func assessGatekeeper(_ context.Context, _ *slog.Logger, _, _ string) error {
 }
 
 // getAuthenticodeSignatureCommand prints the signature of the file at
-// $env:FMA_INSTALLER_PATH as JSON. Non-ASCII is escaped so a signer outside the
-// console's code page isn't mangled.
+// $env:FMA_INSTALLER_PATH as JSON. For UnknownError, it adds the signer chain's
+// status flags to tell an untrusted root or an expired certificate from other
+// failures. The chain skips revocation so a CRL outage can't flip the verdict;
+// a revoked certificate still fails, because its chain then shows no problem.
+// Non-ASCII is escaped so the console's code page doesn't mangle a signer.
 const getAuthenticodeSignatureCommand = `$ErrorActionPreference = 'Stop'
 $s = Get-AuthenticodeSignature -LiteralPath $env:FMA_INSTALLER_PATH
+$chainStatus = ''
+if ($s.Status -eq 'UnknownError' -and $s.SignerCertificate) {
+	$chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+	$chain.ChainPolicy.RevocationMode = 'NoCheck'
+	[void]$chain.Build($s.SignerCertificate)
+	$chainStatus = ($chain.ChainStatus | ForEach-Object { [string]$_.Status }) -join ','
+}
 $json = [pscustomobject]@{
 	status         = [string]$s.Status
 	status_message = $s.StatusMessage
 	signer         = $s.SignerCertificate.Subject
 	issuer         = $s.SignerCertificate.Issuer
+	chain_status   = $chainStatus
 } | ConvertTo-Json -Compress
 [regex]::Replace($json, '[^\x00-\x7f]', { '\u{0:x4}' -f [int][char]$args[0].Value })`
 
@@ -111,16 +122,16 @@ func verifyInstallerSignature(ctx context.Context, appLogger *slog.Logger, insta
 	if err != nil {
 		return false, err
 	}
-	warn, err := authenticodeVerdict(sig)
+	warning, err := authenticodeVerdict(sig)
 	switch {
 	case err != nil:
 		return false, err
-	case warn:
-		appLogger.WarnContext(ctx, "Installer Authenticode signature: "+sig.String())
-	default:
-		appLogger.InfoContext(ctx, "Installer Authenticode signature: "+sig.String())
+	case warning != "":
+		appLogger.WarnContext(ctx, "Installer Authenticode signature: "+warning)
+		return true, nil
 	}
-	return warn, nil
+	appLogger.InfoContext(ctx, "Installer Authenticode signature: "+sig.String())
+	return false, nil
 }
 
 // normalizeVersion normalizes version strings for comparison
