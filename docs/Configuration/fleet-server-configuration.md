@@ -4059,7 +4059,7 @@ See the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custo
 
 ### mdm.allow_all_declarations
 
-> Enable this feature flag to deploy any device-scoped or user-scoped, configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
+> Enable this feature flag to deploy any device-scoped or user-scoped configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
 
 If disabled (default), Fleet blocks these configurations:
 
