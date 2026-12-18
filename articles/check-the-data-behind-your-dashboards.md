@@ -26,7 +26,7 @@ Nick Fohs, senior manager of enterprise security at Reddit, described the founda
 
 **Nick Fohs**
 
-Reddit
+Senior Manager, Enterprise Security, Reddit
 </div>
 
 That's the job here: confirm the telemetry is in place before anyone acts on what it says.
@@ -64,13 +64,15 @@ On our work computers, disk encryption was on for 79 of the 80 that reported it.
 
 The last section compares each computer's Fleet agent to the newest version on the stable channel of Fleet's update server. If the update server can't be reached, it uses the highest version at least two computers run, so a single test build doesn't set the bar. It also flags computers that have gone days without a restart, which usually means updates are waiting.
 
+The dashboard checks the whole fleet each day. When you need to know about one computer now, ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which computers are running an old version of fleetd?", or open the computer in Fleet to see its agent version and last check-in.
+
 ## Trust, then act
 
 Every other dashboard in this series asks you to make a decision. This one tells you whether the data behind that decision is complete. It's the page to open first, and the reason to believe the rest.
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Analytics and the other eight dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up Analytics and the other eight dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Get a demo:** [Talk to us](/contact) about the data Fleet collects across macOS, Windows, and Linux.
 
 *This is day 10 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Next: from a number on a dashboard to a fix in Fleet.*
