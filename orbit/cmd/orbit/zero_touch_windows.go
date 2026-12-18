@@ -25,8 +25,9 @@ func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan s
 		serviceStop)
 	switch {
 	case errors.Is(err, zerotouch.ErrStopped):
-		// Nothing has started yet, and going on would enroll as a regular install. The service handler waits for fleetd's
-		// subsystems, which never ran, so it can't end the process.
+		// Expected only when Windows restarts during its setup while fleetd still waits. The service starts again at the next
+		// boot and decides then. Going on would enroll as a regular install, and the service handler can't end the process:
+		// it waits for fleetd's subsystems, which never ran.
 		log.Info().Msg("windows service stopped before windows zero-touch was decided, exiting")
 		os.Exit(0)
 	case err != nil:
