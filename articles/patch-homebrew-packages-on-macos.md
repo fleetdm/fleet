@@ -76,7 +76,7 @@ fi
 rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 ```
 
-If Homebrew says Xcode is out of date, update Xcode from the App Store.
+If Homebrew says `Your Xcode is too outdated`, update Xcode from the App Store, or delete Xcode if the host doesn't need it.
 
 **The Command Line Tools script times out**
 
