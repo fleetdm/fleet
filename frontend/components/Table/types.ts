@@ -6,16 +6,13 @@ import type { IconNames } from "components/icons";
 
 import type { FleetColumnDef } from "./features";
 
-// ─── Capability-bundle state shapes ────────────────────────────────────────
-// Single-sort shape (Fleet is enableMultiSort=false).
+// Single-sort shape; Fleet has enableMultiSort=false.
 export type SortState = { id: string; desc: boolean };
 export type PageState = { pageIndex: number; pageSize: number };
 export type RowSelectionState = Record<string, true>;
 
-// Capability bundles follow React's controlled/uncontrolled idiom:
-// - Controlled:    pass `value` + `onChange` (Table has no internal state for this capability)
-// - Uncontrolled:  pass `defaultValue` only (Table holds internal state, reads default once on mount)
-// Never both, never neither. Runtime warns in dev if both are set.
+// Each capability bundle below is controlled (`value` + `onChange`) or
+// uncontrolled (`defaultValue` only), never both. Runtime warns in dev.
 
 export interface SortProps {
   defaultValue?: SortState | null;
@@ -63,31 +60,27 @@ export interface SelectionProps<TData> {
 }
 
 export interface TableProps<TData extends RowData> {
-  // Data
-  columns: FleetColumnDef<TData>[]; // checkbox column auto-prepended when selection is set
+  columns: FleetColumnDef<TData>[];
   data: TData[];
   getRowId: (row: TData, index: number) => string;
 
-  // Capabilities (all optional; presence = enabled)
   sort?: SortProps;
   pagination?: PaginationProps;
   search?: SearchProps;
   selection?: SelectionProps<TData>;
-  rowLinkTo?: (row: TData) => string; // primary Fleet pattern
-  onRowClick?: (row: TData) => void; // escape hatch for non-nav row clicks
-  router?: InjectedRouter; // required when rowLinkTo is set; Table calls router.push
+  rowLinkTo?: (row: TData) => string;
+  onRowClick?: (row: TData) => void;
+  router?: InjectedRouter;
 
-  // Chrome (ReactNode slots, not render functions)
   headerControls?: ReactNode;
   stackHeaderControls?: boolean;
-  emptyContent: ReactNode; // required; forces intentional per-page copy
+  emptyContent: ReactNode;
   emptyOnSearchContent?: ReactNode;
   countContent?: ReactNode;
   helpContent?: ReactNode;
 
-  // State
-  isLoading?: boolean; // Table derives spinner-vs-subtle-indicator from this + data.length
+  // Loading with data → subtle refetch indicator; loading with no data → spinner.
+  isLoading?: boolean;
 
-  // A11y
   ariaLabel: string;
 }
