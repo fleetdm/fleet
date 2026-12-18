@@ -50,15 +50,11 @@ Each variable also works in its `${FLEET_VAR_...}` form. For more on built-in va
 
 You can also use custom (`$FLEET_SECRET_*`) variables in a template, for example `$FLEET_SECRET_SITE-$FLEET_VAR_HOST_HARDWARE_SERIAL`. Custom variables are global, so a variable resolves to the same value for every fleet and host. See [Custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles).
 
+You can also use [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`), which resolve to a different value for each host.
+
 The custom variable must already exist when you save the template, or the save fails. A custom variable used in a name template can't be deleted until you remove it from the template.
 
 > **Important:** Unlike in scripts and configuration profiles, a custom variable used in a name template isn't kept hidden. Its value becomes the host's name in Fleet and on the device, so only use custom variables for values that are safe to display (for example, a site or location code), not for secrets.
-
-### Custom host vitals
-
-You can also use [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`) in a template, for example `WS-$FLEET_HOST_VITAL_1`. Each host resolves to its own value. When a host's value changes, Fleet renames the host again.
-
-The custom host vital must already exist when you save the template, or the save fails. A custom host vital used in a name template can't be deleted until you remove it from the template.
 
 ### Variables that aren't supported
 
