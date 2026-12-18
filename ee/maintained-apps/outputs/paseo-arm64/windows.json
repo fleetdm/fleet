@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.21.4",
+      "version": "0.21.5",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Paseo %' AND publisher = 'Mohamed Boudra') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Paseo %' AND publisher = 'Mohamed Boudra' AND version_compare(version, '0.21.4') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Paseo %' AND publisher = 'Mohamed Boudra' AND version_compare(version, '0.21.5') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'paseo.exe');"
       },
-      "installer_url": "https://github.com/getpaseo/paseo/releases/download/v0.21.4/Paseo-Setup-0.21.4-arm64.exe",
+      "installer_url": "https://github.com/getpaseo/paseo/releases/download/v0.21.5/Paseo-Setup-0.21.5-arm64.exe",
       "install_script_ref": "2445b843",
       "uninstall_script_ref": "a97ec38b",
-      "sha256": "9634dd02205f4256a01b62e8ef477d6e9bbee73059678fe9dcf5855da0dd6bda",
+      "sha256": "09cca23e035e3bbf822a6870482d86a1d9916a350802e7deee9c9b2b194d4875",
       "default_categories": [
         "Developer tools"
       ]
