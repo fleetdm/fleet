@@ -221,6 +221,28 @@ func ImageStateInSetup(state string) bool {
 	return state == "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE" || state == "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE"
 }
 
+// setupInProgress reports whether Windows setup is in progress, from its signals: the image state, the registry's setup
+// flags and whether the account OOBE runs as is enabled.
+//
+// No single signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both setup flags
+// at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0, which Windows disables
+// when OOBE finishes.
+// The registry goes first: a yes from it needs no account lookup, and the lookup fails early in specialize. A failed
+// lookup isn't a no: Decide saves its answer for good, so it waits for one it can trust.
+func setupInProgress(imageState string, setupFlagSet, oobeAccountEnabled func() (bool, error)) (bool, error) {
+	if ImageStateInSetup(imageState) {
+		return true, nil
+	}
+	flagSet, flagsErr := setupFlagSet()
+	if flagSet {
+		return true, nil
+	}
+	if enabled, err := oobeAccountEnabled(); err != nil || enabled {
+		return enabled, err
+	}
+	return false, flagsErr
+}
+
 // brokerRuns reports whether fleetd still wants a broker on the sign-in screen: from the moment its gate is up to the
 // password step, until someone presses Ctrl+Shift+X.
 func brokerRuns(dir string) bool {

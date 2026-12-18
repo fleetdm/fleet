@@ -69,14 +69,24 @@ type fakeSystem struct {
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
 
+	// setupUnknownChecks is how many of the first SetupInProgress calls fail, and setupChecks counts the calls.
+	setupUnknownChecks int
+	setupChecks        int
+
 	reloads int
 	// reloadResults are the results of the next sign-in screen checks, in order. Then the sign-in screen is ready.
 	reloadResults []reloadResult
 }
 
-func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
-func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
-func (s *fakeSystem) ResetPending() (bool, error)    { return s.resetPending, s.resetPendingErr }
+func (s *fakeSystem) SetupInProgress() (bool, error) {
+	s.setupChecks++
+	if s.setupChecks <= s.setupUnknownChecks {
+		return false, errors.New("NetUserGetInfo defaultuser0: not ready")
+	}
+	return s.inSetup, s.setupInProgressE
+}
+func (s *fakeSystem) RunsEmulated() (bool, error) { return s.emulated, s.emulatedErr }
+func (s *fakeSystem) ResetPending() (bool, error) { return s.resetPending, s.resetPendingErr }
 func (s *fakeSystem) ResetArmed() (bool, error) {
 	return s.resetArmed || s.resetPending, s.resetArmedErr
 }
@@ -405,6 +415,7 @@ func TestDecide(t *testing.T) {
 
 		_, err = Decide(t.TempDir(), true, &fakeSystem{resetPendingErr: errors.New("access denied")})
 		require.ErrorContains(t, err, "access denied")
+		require.ErrorIs(t, err, errSetupUnknown)
 	})
 
 	t.Run("reset kept the device's accounts", func(t *testing.T) {
@@ -510,7 +521,88 @@ func TestDecide(t *testing.T) {
 
 	t.Run("windows setup check fails", func(t *testing.T) {
 		_, err := Decide(t.TempDir(), true, &fakeSystem{setupInProgressE: errors.New("registry")})
-		require.Error(t, err)
+		require.ErrorIs(t, err, errSetupUnknown)
+	})
+
+	t.Run("waits until windows knows whether its setup is in progress", func(t *testing.T) {
+		for _, c := range []struct {
+			name       string
+			requested  bool
+			wantChecks int
+		}{
+			{name: "zero-touch package", requested: true, wantChecks: 4},
+			{name: "regular package never checks"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				sys := &fakeSystem{inSetup: true, setupUnknownChecks: 3}
+				active, err := DecideWhenKnown(t.TempDir(), c.requested, sys, time.Millisecond, time.Hour, nil)
+				require.NoError(t, err)
+				require.Equal(t, c.requested, active)
+				require.Equal(t, c.wantChecks, sys.setupChecks)
+			})
+		}
+	})
+
+	t.Run("goes on with zero-touch once the wait ends", func(t *testing.T) {
+		const neverAnswers = 1 << 30
+		for name, c := range map[string]struct {
+			sys  *fakeSystem
+			want bool
+		}{
+			"setup check fails":       {sys: &fakeSystem{setupUnknownChecks: neverAnswers}, want: true},
+			"reset check fails":       {sys: &fakeSystem{resetPendingErr: errors.New("access denied")}, want: true},
+			"reset kept the accounts": {sys: &fakeSystem{setupUnknownChecks: neverAnswers, resetArmed: true, keptUser: true}},
+			"x64 package on arm":      {sys: &fakeSystem{setupUnknownChecks: neverAnswers, emulated: true}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				root := t.TempDir()
+				active, err := DecideWhenKnown(root, true, c.sys, time.Hour, time.Millisecond, nil)
+				require.NoError(t, err)
+				require.Equal(t, c.want, active)
+				_, known := SetUpWithZeroTouch(root)
+				require.True(t, known, "the decision is saved, so a later start can't change it after enrolling")
+			})
+		}
+	})
+
+	t.Run("stops waiting when fleetd is told to stop", func(t *testing.T) {
+		root := t.TempDir()
+		stop := make(chan struct{})
+		close(stop)
+		_, err := DecideWhenKnown(root, true, &fakeSystem{inSetup: true, setupUnknownChecks: 1}, time.Hour, time.Hour, stop)
+		require.ErrorIs(t, err, ErrStopped)
+		_, known := SetUpWithZeroTouch(root)
+		require.False(t, known, "nothing is decided, so the next start asks again")
+	})
+
+	t.Run("windows setup signals", func(t *testing.T) {
+		lookupFails := errors.New("NetUserGetInfo defaultuser0: not ready")
+		registryFails := errors.New("open key: access denied")
+		answer := func(value bool, err error) func() (bool, error) {
+			return func() (bool, error) { return value, err }
+		}
+		for _, c := range []struct {
+			name           string
+			imageState     string
+			flagSet        bool
+			flagsErr       error
+			accountEnabled bool
+			accountErr     error
+			want           bool
+			wantErr        error
+		}{
+			{name: "specialize, account lookup fails", flagSet: true, accountErr: lookupFails, want: true},
+			{name: "oobe, flags clear", imageState: "IMAGE_STATE_COMPLETE", accountEnabled: true, want: true},
+			{name: "flags clear, account lookup fails", imageState: "IMAGE_STATE_COMPLETE", accountErr: lookupFails, wantErr: lookupFails},
+			{name: "setup ended", imageState: "IMAGE_STATE_COMPLETE"},
+			{name: "flags unreadable, oobe account disabled", flagsErr: registryFails, wantErr: registryFails},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				got, err := setupInProgress(c.imageState, answer(c.flagSet, c.flagsErr), answer(c.accountEnabled, c.accountErr))
+				require.ErrorIs(t, err, c.wantErr)
+				require.Equal(t, c.want, got)
+			})
+		}
 	})
 
 	t.Run("during windows setup", func(t *testing.T) {

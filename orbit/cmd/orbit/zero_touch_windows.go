@@ -3,22 +3,38 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/rs/zerolog/log"
 )
 
-// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device. Errors are logged: without the
-// decision fleetd behaves as a regular install.
-func decideWindowsZeroTouch(rootDir string, requested bool) bool {
-	active, err := zerotouch.Decide(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir})
-	if err != nil {
+const (
+	setupCheckRetryInterval = 5 * time.Second
+	// Long past the early-boot failures seen in practice, which clear at the reboot that ends the specialize pass.
+	setupCheckMaxWait = 5 * time.Minute
+)
+
+// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device, waiting until Windows can tell
+// whether its setup is in progress. Other errors are logged: without the decision fleetd behaves as a regular install.
+func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan struct{}) bool {
+	active, err := zerotouch.DecideWhenKnown(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir}, setupCheckRetryInterval,
+		setupCheckMaxWait, serviceStop)
+	switch {
+	case errors.Is(err, zerotouch.ErrStopped):
+		// Expected only when Windows restarts during its setup while fleetd still waits. The service starts again at the next
+		// boot and decides then. Going on would enroll as a regular install, and the service handler can't end the process:
+		// it waits for fleetd's subsystems, which never ran.
+		log.Info().Msg("windows service stopped before windows zero-touch was decided, exiting")
+		os.Exit(0)
+	case err != nil:
 		log.Error().Err(err).Msg("decide windows zero-touch")
 		return false
 	}
