@@ -6196,6 +6196,7 @@ func testMDMAppleResetOnReenrollment(t *testing.T, ds *Datastore) {
 		hostB := newHost("results-B", "darwin")
 		seedResults(t, hostA)
 		seedResults(t, hostB)
+		refreshVPPAppInstallStateForTest(t, ds)
 		require.NotNil(t, lastScriptExecution(t, hostA))
 
 		require.NoError(t, ds.MDMAppleResetOnReenrollment(ctx, hostA.UUID, true))
@@ -6204,6 +6205,7 @@ func testMDMAppleResetOnReenrollment(t *testing.T, ds *Datastore) {
 		assert.Nil(t, lastScriptExecution(t, hostA))
 		assert.Equal(t, []bool{false, false, false, false}, removedFlags(t, hostB))
 		assert.NotNil(t, lastScriptExecution(t, hostB))
+		assertVPPAppInstallStateMatchesRequests(t, ds)
 	})
 }
 
