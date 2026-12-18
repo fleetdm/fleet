@@ -4723,6 +4723,10 @@ type Datastore interface {
 	// HasWindowsUpdateConfigProfileConfigured checks if a profile for the team already exists in the update_settings table.
 	HasWindowsUpdateConfigProfileConfigured(ctx context.Context, teamID uint) (bool, error)
 
+	// GetCustomDiskEncryptionProfiles returns the disk encryption flags of the user profiles of a fleet, or Unassigned
+	// (fleetID 0), with the SyncML of its Windows profiles that target the BitLocker CSP.
+	GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*CustomDiskEncryptionProfiles, error)
+
 	///////////////////////////////////////////////////////////////////////////////
 	// TraceSamplerStore
 
