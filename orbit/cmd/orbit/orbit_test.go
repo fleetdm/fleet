@@ -606,6 +606,7 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 			}
 			// A check after the first one runs in the background.
 			require.Eventually(t, func() bool { return checks.Load() == tc.wantChecks }, 5*time.Second, 10*time.Millisecond)
+			assert.Never(t, func() bool { return checks.Load() > tc.wantChecks }, 100*time.Millisecond, 10*time.Millisecond)
 			assert.Equal(t, tc.wantRotations, trw.rotationCount())
 		})
 	}
@@ -630,24 +631,31 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 	t.Run("only the run's first check is waited for", func(t *testing.T) {
 		trw := &fakeDeviceToken{token: "sent", rotateErr: errors.New("registration refused")}
 		var checks, calls atomic.Int32
-		hang := make(chan struct{})
+		first, hang := make(chan struct{}), make(chan struct{})
 		t.Cleanup(func() { close(hang) })
 		check := checkToken(&checks, fleetclient.ErrUnauthenticated)
 		pageURL := zeroTouchSetupPageURL(trw, func(token string) error {
-			if calls.Add(1) > 1 {
+			if calls.Add(1) == 1 {
+				<-first
+			} else {
 				<-hang
 			}
 			return check(token)
 		}, browserURL, 2*time.Second, time.Hour)
-		// The first check fails at once. The next one gets no answer, and the caller doesn't wait for it.
-		for range 3 {
+		// The first check outlasts the wait and then fails. The next one gets no answer, and no call waits for it.
+		got, err := pageURL()
+		require.NoError(t, err)
+		assert.Equal(t, pageURLFor("sent"), got)
+		close(first)
+		deadline := time.Now().Add(5 * time.Second)
+		for calls.Load() < 2 && time.Now().Before(deadline) {
 			start := time.Now()
-			got, err := pageURL()
+			_, err := pageURL()
 			require.NoError(t, err)
-			assert.Equal(t, pageURLFor("sent"), got)
-			assert.Less(t, time.Since(start), time.Second)
+			require.Less(t, time.Since(start), time.Second)
+			time.Sleep(10 * time.Millisecond)
 		}
-		require.Eventually(t, func() bool { return calls.Load() == 2 }, 5*time.Second, 10*time.Millisecond)
+		require.EqualValues(t, 2, calls.Load())
 	})
 
 	t.Run("a check Fleet doesn't answer doesn't hold up the caller", func(t *testing.T) {
