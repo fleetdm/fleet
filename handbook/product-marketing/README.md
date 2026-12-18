@@ -121,6 +121,16 @@ To do this:
 - Keep an eye on open threads until they're resolved, following up as needed.
 
 
+### Keep the Horizons spreadsheet current
+
+The Product Marketing Manager is the DRI for keeping the [Horizons tab](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=2104067010#gid=2104067010) of the OKRs, KPIs, and Horizons spreadsheet (private Google doc) as the single source of truth for Fleet's announcements and press releases. The Product Marketing Manager and the CEO use it to stay in sync, so on any day either of them opens it, it shows the correct, actual plan. Fleet aims to make at least one big announcement every month, because some always fall through, get merged, or get delayed.
+
+To do this:
+- Update the Horizons tab as soon as an announcement or press release is added, moved, merged, or dropped.
+- Keep at least one big announcement planned for every month.
+- Check with the public relations consultant that each announcement is pitch-worthy before Fleet uses it.
+
+
 ### Create UTM link
 
 Use the [Fleet UTM builder](https://docs.google.com/spreadsheets/d/1SO7-WIJSMPjEg89tskBIJmNj59xNySt0D-EjLg61IW8/edit?gid=0#gid=0) to create and record a UTM link needed for marketing campaigns
