@@ -3143,6 +3143,7 @@ _Available in Fleet Premium._
 | google_calendar | array  | See [`integrations.google_calendar`](#integrations-google-calendar). |
 | google_workspace | array | See [`integrations.google_workspace`](#integrations-google-workspace). |
 | google_conditional_access | object | See [`integrations.google_conditional_access`](#integrations-google-conditional-access). |
+| entra_conditional_access | object | See [`integrations.entra_conditional_access`](#integrations-entra-conditional-access). |
 
 <br/>
 
@@ -3223,6 +3224,21 @@ The connection status is in the read-only `google` object in [`conditional_acces
 
 <br/>
 
+##### integrations.entra_conditional_access
+
+_Available in Fleet Premium._
+
+`integrations.entra_conditional_access` is an object with the following structure. It reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts) guide.
+
+| Name                      | Type    | Description |
+| ------------------------- | ------- | ----------- |
+| enable_ios_ipados         | boolean | Reports iOS and iPadOS hosts that are enrolled to Fleet as compliant. (Default: `false`.) |
+| require_additional_checks | boolean | Also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in `ios_updates` or `ipados_updates` (if the fleet has no minimum version, this check passes). Only applies when `enable_ios_ipados` is `true`. (Default: `false`.) |
+
+If `integrations.entra_conditional_access` is omitted or `null`, the settings don't change.
+
+<br/>
+
 ##### Example request body
 
 ```json
@@ -3256,6 +3272,10 @@ The connection status is in the read-only `google` object in [`conditional_acces
       "customer_id": "C01234abc",
       "admin_email": "fleet-admin@example.com",
       "api_key_json": "<API KEY JSON>"
+    },
+    "entra_conditional_access": {
+      "enable_ios_ipados": true,
+      "require_additional_checks": true
     }
   }
 }
