@@ -1,0 +1,1 @@
+- Fixed fleetd not downloading updates after one failed `snapshot.json` download, until the update server published a new `timestamp.json`. Restarting fleetd didn't help. fleetd now downloads the snapshot again at its next update check.

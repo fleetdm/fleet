@@ -5,6 +5,7 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -72,6 +73,7 @@ type Updater struct {
 	targetsMu sync.Mutex
 
 	client *client.Client
+	remote client.RemoteStore
 	// clientMu protects access to client.
 	//
 	// There have been some race conditions when concurrently operating on
@@ -190,6 +192,7 @@ func NewUpdater(opt Options) (*Updater, error) {
 	updater := &Updater{
 		opt:    opt,
 		client: tufClient,
+		remote: remoteStore,
 		// per product spec, retry up to three consecutive times, then
 		// wait 24 hours to try again.
 		retryer: retry.NewLimitedWithCooldown(3, 24*time.Hour),
@@ -219,10 +222,53 @@ func (u *Updater) UpdateMetadata() error {
 	u.clientMu.Lock()
 	defer u.clientMu.Unlock()
 
+	if err := u.restartIncompleteUpdate(); err != nil {
+		return err
+	}
 	if _, err := u.client.Update(); err != nil {
 		return fmt.Errorf("client update: %w", err)
 	}
 	return nil
+}
+
+// go-tuf saves timestamp.json before fetching snapshot.json, then skips that fetch while the remote
+// timestamp version equals the one it saved or holds in memory. A missing or stale targets.json
+// needs no repair: Lookup fetches the one the saved snapshot names.
+func (u *Updater) restartIncompleteUpdate() error {
+	meta, err := u.opt.LocalStore.GetMeta()
+	if err != nil {
+		return fmt.Errorf("read local metadata: %w", err)
+	}
+	if _, ok := meta["timestamp.json"]; !ok {
+		return nil
+	}
+	timestamp, snapshot := versionsOrZero(meta["timestamp.json"]), versionsOrZero(meta["snapshot.json"])
+	if timestamp.Signed.Meta["snapshot.json"].Version == snapshot.Signed.Version {
+		return nil
+	}
+	log.Info().Msg("local TUF snapshot doesn't match the saved timestamp, downloading it again")
+	// Swap first: a delete that fails partway can still drop the timestamp, and the old client
+	// would then keep skipping the snapshot.
+	u.client = client.NewClient(u.opt.LocalStore, u.remote)
+	if err := u.opt.LocalStore.DeleteMeta("timestamp.json"); err != nil {
+		return fmt.Errorf("delete local timestamp.json: %w", err)
+	}
+	return nil
+}
+
+type metadataVersions struct {
+	Signed struct {
+		Version int64 `json:"version"`
+		Meta    map[string]struct {
+			Version int64 `json:"version"`
+		} `json:"meta"`
+	} `json:"signed"`
+}
+
+func versionsOrZero(raw json.RawMessage) metadataVersions {
+	var m metadataVersions
+	_ = json.Unmarshal(raw, &m)
+	return m
 }
 
 func IsExpiredErr(err error) bool {
