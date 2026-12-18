@@ -517,7 +517,11 @@ func (svc *Service) enqueueLockHostRequest(ctx context.Context, host *fleet.Host
 	case "darwin":
 		lockCommandUUID := uuid.NewString()
 		if unlockPIN, err = svc.mdmAppleCommander.DeviceLock(ctx, host, lockCommandUUID); err != nil {
-			return "", ctxerr.Wrap(ctx, err, "enqueuing lock request for macOS")
+			// A push failure leaves the lock enqueued for the next check-in.
+			if _, pushFailed := errors.AsType[*apple_mdm.NotificationFailedError](err); !pushFailed {
+				return "", ctxerr.Wrap(ctx, err, "enqueuing lock request for macOS")
+			}
+			svc.logger.WarnContext(ctx, "sending push notification for DeviceLock", "host_id", host.ID, "err", err)
 		}
 		activity.ViewPIN = viewPIN
 	case "ios", "ipados":
@@ -527,7 +531,10 @@ func (svc *Service) enqueueLockHostRequest(ctx context.Context, host *fleet.Host
 		}
 		lockCommandUUID := uuid.NewString()
 		if err := svc.mdmAppleCommander.EnableLostMode(ctx, host, lockCommandUUID, appCfg.OrgInfo.OrgName); err != nil {
-			return "", ctxerr.Wrap(ctx, err, "enabling lost mode for iOS/iPadOS")
+			if _, pushFailed := errors.AsType[*apple_mdm.NotificationFailedError](err); !pushFailed {
+				return "", ctxerr.Wrap(ctx, err, "enabling lost mode for iOS/iPadOS")
+			}
+			svc.logger.WarnContext(ctx, "sending push notification for EnableLostMode", "host_id", host.ID, "err", err)
 		}
 	case "windows":
 		// TODO(mna): svc.RunHostScript should be refactored so that we can reuse the
@@ -613,7 +620,10 @@ func (svc *Service) enqueueUnlockHostRequest(ctx context.Context, host *fleet.Ho
 	case "ios", "ipados":
 		err := svc.mdmAppleCommander.DisableLostMode(ctx, host, uuid.NewString())
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "disabling lost mode for iOS/iPadOS")
+			if _, pushFailed := errors.AsType[*apple_mdm.NotificationFailedError](err); !pushFailed {
+				return nil, ctxerr.Wrap(ctx, err, "disabling lost mode for iOS/iPadOS")
+			}
+			svc.logger.WarnContext(ctx, "sending push notification for DisableLostMode", "host_id", host.ID, "err", err)
 		}
 	case "windows":
 		// TODO(mna): svc.RunHostScript should be refactored so that we can reuse the
@@ -676,7 +686,10 @@ func (svc *Service) enqueueWipeHostRequest(
 	case "darwin", "ios", "ipados", "tvos":
 		wipeCommandUUID := uuid.NewString()
 		if err := svc.mdmAppleCommander.EraseDevice(ctx, host, wipeCommandUUID); err != nil {
-			return ctxerr.Wrap(ctx, err, "enqueuing wipe request for darwin")
+			if _, pushFailed := errors.AsType[*apple_mdm.NotificationFailedError](err); !pushFailed {
+				return ctxerr.Wrap(ctx, err, "enqueuing wipe request for darwin")
+			}
+			svc.logger.WarnContext(ctx, "sending push notification for EraseDevice", "host_id", host.ID, "err", err)
 		}
 
 	case "windows":

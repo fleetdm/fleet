@@ -7540,6 +7540,18 @@ func testDeleteMDMAppleDeclarationWithPendingInstalls(t *testing.T, ds *Datastor
 	require.Len(t, profs, 0)
 }
 
+// lateResultStore runs afterRetryCountLookup once the retry count of a command result has been read.
+type lateResultStore struct {
+	*Datastore
+	afterRetryCountLookup func()
+}
+
+func (s lateResultStore) GetHostMDMProfileRetryCountByCommandUUID(ctx context.Context, host *fleet.Host, cmdUUID string) (fleet.HostMDMProfileRetryCount, error) {
+	m, err := s.Datastore.GetHostMDMProfileRetryCountByCommandUUID(ctx, host, cmdUUID)
+	s.afterRetryCountLookup()
+	return m, err
+}
+
 func TestMDMAppleProfileVerification(t *testing.T) {
 	ds := CreateMySQLDS(t)
 	ctx := t.Context()
@@ -7680,6 +7692,40 @@ func TestMDMAppleProfileVerification(t *testing.T) {
 				require.NoError(t, checkHostStatus(t, h, tc.expectedStatus, string(fleet.HostMDMProfileDetailFailedWasVerifying)), tc.name) // grace period expired, max retries so check expected status
 			}
 		}
+	})
+
+	t.Run("LateInstallErrorForReplacedCommand", func(t *testing.T) {
+		defer cleanupProfiles(t)
+
+		h := test.NewHost(t, ds, "late-error", "late-error", "late-error", "late-error", twoMinutesAgo)
+		cp := setupTestProfile(t, "late-error")
+		initializeProfile(t, h, cp, fleet.MDMDeliveryPending, 0)
+		ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
+			_, err := tx.ExecContext(ctx, `UPDATE host_mdm_apple_profiles SET command_uuid = 'cmd-1' WHERE host_uuid = ?`, h.UUID)
+			return err
+		})
+
+		// After the error result for cmd-1 finds the row, a reconcile moves the row to cmd-2.
+		store := lateResultStore{Datastore: ds, afterRetryCountLookup: func() {
+			ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
+				_, err := tx.ExecContext(ctx, `UPDATE host_mdm_apple_profiles SET command_uuid = 'cmd-2', status = 'verifying' WHERE host_uuid = ?`, h.UUID)
+				return err
+			})
+		}}
+		require.NoError(t, apple_mdm.HandleHostMDMProfileInstallResult(ctx, store, h.UUID, "cmd-1", &fleet.MDMDeliveryFailed, "boom", nil))
+
+		var row struct {
+			CommandUUID string  `db:"command_uuid"`
+			Status      *string `db:"status"`
+			Retries     uint    `db:"retries"`
+		}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &row, `SELECT command_uuid, status, retries FROM host_mdm_apple_profiles WHERE host_uuid = ?`, h.UUID)
+		})
+		require.Equal(t, "cmd-2", row.CommandUUID)
+		require.NotNil(t, row.Status)
+		require.Equal(t, string(fleet.MDMDeliveryVerifying), *row.Status)
+		require.Zero(t, row.Retries)
 	})
 
 	t.Run("OutdatedProfile", func(t *testing.T) {

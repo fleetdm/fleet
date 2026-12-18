@@ -1687,6 +1687,9 @@ type Datastore interface {
 	// GetHostMDMProfileRetryCountByCommandUUID returns the retry count for the specified
 	// host UUID and command UUID.
 	GetHostMDMProfileRetryCountByCommandUUID(ctx context.Context, host *Host, cmdUUID string) (HostMDMProfileRetryCount, error)
+	// RetryHostMDMAppleProfileByCommandUUID increments the retries count and sets the status to null
+	// for the install profile row of the given host that still tracks the given command UUID.
+	RetryHostMDMAppleProfileByCommandUUID(ctx context.Context, hostUUID, cmdUUID string) error
 
 	// SetOrUpdateHostOrbitInfo inserts of updates the orbit info for a host
 	SetOrUpdateHostOrbitInfo(
@@ -5060,6 +5063,10 @@ type ProfileVerificationStore interface {
 	// the retries count is incremented by 1 and the status is set to null so that an install
 	// profile command is enqueued the next time the profile manager cron runs.
 	UpdateHostMDMProfilesVerification(ctx context.Context, host *Host, toVerify, toFail, toRetry []string) error
+	// RetryHostMDMAppleProfileByCommandUUID increments the retries count and sets the status to null
+	// for the install profile row of the given host that still tracks the given command UUID. It is a
+	// no-op if the row now tracks a different command.
+	RetryHostMDMAppleProfileByCommandUUID(ctx context.Context, hostUUID, cmdUUID string) error
 	// UpdateOrDeleteHostMDMAppleProfile updates information about a single
 	// profile status. It deletes the row if the profile operation is "remove"
 	// and the status is "verifying" (i.e. successfully removed).

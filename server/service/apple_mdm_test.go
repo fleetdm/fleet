@@ -4313,11 +4313,9 @@ func TestMDMCommandAndReportResultsProfileHandling(t *testing.T) {
 				require.Equal(t, commandUUID, cmdUUID)
 				return fleet.HostMDMProfileRetryCount{ProfileIdentifier: profileIdentifier, Retries: c.prevRetries}, nil
 			}
-			ds.UpdateHostMDMProfilesVerificationFunc = func(ctx context.Context, host *fleet.Host, toVerify, toFail, toRetry []string) error {
-				require.Equal(t, hostUUID, host.UUID)
-				require.Nil(t, toVerify)
-				require.Nil(t, toFail)
-				require.ElementsMatch(t, toRetry, []string{profileIdentifier})
+			ds.RetryHostMDMAppleProfileByCommandUUIDFunc = func(ctx context.Context, hUUID, cmdUUID string) error {
+				require.Equal(t, hostUUID, hUUID)
+				require.Equal(t, commandUUID, cmdUUID)
 				return nil
 			}
 			ds.ProfileHasACMEPayloadForCommandFunc = func(ctx context.Context, hUUID, cmdUUID string) (fleet.ProfileACMECommandResult, error) {
@@ -4349,7 +4347,7 @@ func TestMDMCommandAndReportResultsProfileHandling(t *testing.T) {
 				shouldUpdateOrDelete = true
 			}
 			require.Equal(t, shouldCheckCount, ds.GetHostMDMProfileRetryCountByCommandUUIDFuncInvoked)
-			require.Equal(t, shouldRetry, ds.UpdateHostMDMProfilesVerificationFuncInvoked)
+			require.Equal(t, shouldRetry, ds.RetryHostMDMAppleProfileByCommandUUIDFuncInvoked)
 			require.Equal(t, shouldUpdateOrDelete, ds.UpdateOrDeleteHostMDMAppleProfileFuncInvoked)
 		})
 	}

@@ -480,6 +480,45 @@ func TestMDMAppleCommanderDeviceLockPushNotificationFailure(t *testing.T) {
 	require.Equal(t, 3, requestCount, "Should have called GetPendingLockCommand three times")
 }
 
+func TestMDMAppleCommanderLockWipePushFailureAfterEnqueue(t *testing.T) {
+	ctx := context.Background()
+	mdmStorage := &mdmmock.MDMAppleStore{}
+	mdmStorage.GetPendingLockCommandFunc = func(ctx context.Context, hostUUID string) (*mdm.Command, string, error) {
+		return nil, "", nil
+	}
+	var enqueuedPIN string
+	mdmStorage.EnqueueDeviceLockCommandFunc = func(ctx context.Context, gotHost *fleet.Host, cmd *mdm.Command, pin string) error {
+		if cmd.Command.RequestType == "DeviceLock" {
+			enqueuedPIN = pin
+		}
+		return nil
+	}
+	mdmStorage.EnqueueDeviceUnlockCommandFunc = func(ctx context.Context, gotHost *fleet.Host, cmd *mdm.Command) error {
+		return nil
+	}
+	mdmStorage.EnqueueDeviceWipeCommandFunc = func(ctx context.Context, gotHost *fleet.Host, cmd *mdm.Command) error {
+		return nil
+	}
+
+	cmdr := NewMDMAppleCommander(mdmStorage, &fakePusher{err: errors.New("apns down")})
+	host := &fleet.Host{ID: 1, UUID: "A", Platform: "darwin"}
+	var notifErr *NotificationFailedError
+
+	pin, err := cmdr.DeviceLock(ctx, host, uuid.NewString())
+	require.ErrorAs(t, err, &notifErr)
+	require.Len(t, pin, 6)
+	require.Equal(t, enqueuedPIN, pin)
+
+	err = cmdr.EnableLostMode(ctx, host, uuid.NewString(), "org")
+	require.ErrorAs(t, err, &notifErr)
+
+	err = cmdr.DisableLostMode(ctx, host, uuid.NewString())
+	require.ErrorAs(t, err, &notifErr)
+
+	err = cmdr.EraseDevice(ctx, host, uuid.NewString())
+	require.ErrorAs(t, err, &notifErr)
+}
+
 func newMockAPNSPushProviderFactory() (*svcmock.APNSPushProviderFactory, *svcmock.APNSPushProvider) {
 	provider := &svcmock.APNSPushProvider{}
 	provider.PushFunc = mockSuccessfulPush

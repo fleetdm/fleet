@@ -118,7 +118,7 @@ func (svc *MDMAppleCommander) DeviceLock(ctx context.Context, host *fleet.Host, 
 	// If a pending lock command exists, just send a push notification and return the existing PIN
 	if existingCmd != nil {
 		if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-			return "", ctxerr.Wrap(ctx, err, "sending notifications for existing DeviceLock")
+			return existingPIN, ctxerr.Wrap(ctx, &NotificationFailedError{err: err}, "sending notifications for existing DeviceLock")
 		}
 		return existingPIN, nil
 	}
@@ -179,7 +179,8 @@ func (svc *MDMAppleCommander) DeviceLock(ctx context.Context, host *fleet.Host, 
 	}
 
 	if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-		return "", ctxerr.Wrap(ctx, err, "sending notifications for DeviceLock")
+		// The lock is already enqueued, so return its PIN along with the push failure.
+		return unlockPIN, ctxerr.Wrap(ctx, &NotificationFailedError{err: err}, "sending notifications for DeviceLock")
 	}
 
 	return unlockPIN, nil
@@ -210,7 +211,7 @@ func (svc *MDMAppleCommander) EnableLostMode(ctx context.Context, host *fleet.Ho
 	}
 
 	if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-		return ctxerr.Wrap(ctx, err, "sending notifications for EnableLostMode")
+		return ctxerr.Wrap(ctx, &NotificationFailedError{err: err}, "sending notifications for EnableLostMode")
 	}
 
 	return nil
@@ -241,7 +242,7 @@ func (svc *MDMAppleCommander) DisableLostMode(ctx context.Context, host *fleet.H
 	}
 
 	if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-		return ctxerr.Wrap(ctx, err, "sending notifications for DisableLostMode")
+		return ctxerr.Wrap(ctx, &NotificationFailedError{err: err}, "sending notifications for DisableLostMode")
 	}
 
 	return nil
@@ -280,7 +281,7 @@ func (svc *MDMAppleCommander) EraseDevice(ctx context.Context, host *fleet.Host,
 	}
 
 	if err := svc.SendNotifications(ctx, []string{host.UUID}); err != nil {
-		return ctxerr.Wrap(ctx, err, "sending notifications for DeviceWipe")
+		return ctxerr.Wrap(ctx, &NotificationFailedError{err: err}, "sending notifications for DeviceWipe")
 	}
 
 	return nil

@@ -150,6 +150,51 @@ func TestGetAppleProfileReconcileSnapshotPageFullWithDuplicateUUIDs(t *testing.T
 	require.Equal(t, hC.UUID, hosts[0].UUID)
 }
 
+func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedCommand(t *testing.T) {
+	ds := CreateMySQLDS(t)
+	ctx := t.Context()
+
+	h, err := ds.NewHost(ctx, &fleet.Host{
+		OsqueryHostID: new("osquery-orphan"), NodeKey: new("nodekey-orphan"), UUID: "uuid-orphan",
+		Hostname: "hostname-orphan", Platform: "darwin",
+	})
+	require.NoError(t, err)
+	nanoEnroll(t, ds, h, false)
+	require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "https://example.com", true, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
+
+	_, err = ds.writer(ctx).ExecContext(ctx, `INSERT INTO nano_commands (command_uuid, request_type, command) VALUES ('cmd-queued', 'InstallProfile', '<?xml')`)
+	require.NoError(t, err)
+
+	insertRow := func(profUUID, cmdUUID string, age time.Duration) {
+		_, err := ds.writer(ctx).ExecContext(ctx, `
+			INSERT INTO host_mdm_apple_profiles
+				(profile_uuid, profile_identifier, profile_name, host_uuid, status, operation_type, command_uuid, checksum, updated_at)
+			VALUES (?, ?, ?, ?, 'pending', 'install', ?, UNHEX(MD5(?)), NOW(6) - INTERVAL ? SECOND)`,
+			profUUID, "id-"+profUUID, "name-"+profUUID, h.UUID, cmdUUID, profUUID, int(age.Seconds()))
+		require.NoError(t, err)
+	}
+	// The pending row was written but the process died before the command was queued.
+	insertRow("a-orphan", "cmd-never-queued", time.Hour)
+	// The command is queued, so the row is tracking it.
+	insertRow("a-queued", "cmd-queued", time.Hour)
+	// Recently written, the enqueue may still be in flight.
+	insertRow("a-recent", "cmd-in-flight", 0)
+
+	_, _, _, currentByHost, _, _, err := ds.GetAppleProfileReconcileSnapshot(ctx, "", 100)
+	require.NoError(t, err)
+
+	byProfile := make(map[string]*fleet.MDMAppleProfilePayload)
+	for _, p := range currentByHost[h.UUID] {
+		byProfile[p.ProfileUUID] = p
+	}
+	require.Len(t, byProfile, 3)
+	require.Nil(t, byProfile["a-orphan"].Status)
+	require.NotNil(t, byProfile["a-queued"].Status)
+	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-queued"].Status)
+	require.NotNil(t, byProfile["a-recent"].Status)
+	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-recent"].Status)
+}
+
 func TestGetAppleMDMHostForReconcileIgnoresHostMDMStatus(t *testing.T) {
 	ds := CreateMySQLDS(t)
 	ctx := t.Context()
