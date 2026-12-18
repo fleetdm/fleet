@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.2",
+      "version": "6.2.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.macitbetter.betterzip';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.macitbetter.betterzip' AND version_compare(bundle_short_version, '6.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.macitbetter.betterzip' AND version_compare(bundle_short_version, '6.2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.macitbetter.betterzip' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://macitbetter.com/dl/BetterZip-6.2.zip",
+      "installer_url": "https://macitbetter.com/dl/BetterZip-6.2.1.zip",
       "install_script_ref": "05a39673",
       "uninstall_script_ref": "c5f20955",
-      "sha256": "91bbb716426359d2561b87ff9d1606befc52d28f555b4a6464e37da119cd6b8a",
+      "sha256": "aae324b9ea73f77cca714ae1411dde0b54cf5be844161b6f9b1f44b8949c3fad",
       "default_categories": [
         "Productivity"
       ]

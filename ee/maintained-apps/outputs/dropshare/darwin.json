@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.17",
+      "version": "6.18",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.mkswap.Dropshare5';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.mkswap.Dropshare5' AND version_compare(bundle_short_version, '6.17') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.mkswap.Dropshare5' AND version_compare(bundle_short_version, '6.18') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.mkswap.Dropshare5' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://d2wvuuix8c9e48.cloudfront.net/Dropshare6-6293.app.zip",
+      "installer_url": "https://d2wvuuix8c9e48.cloudfront.net/Dropshare6-6335.app.zip",
       "install_script_ref": "0d99982f",
       "uninstall_script_ref": "ac62f3ec",
-      "sha256": "df2f9b45882ab3dfce48410bac1f886622d1ed1a8e0bb96f4645e96f1c33b50d",
+      "sha256": "3394e2760c2a9ee5a7d1435623041915454c74cdf1f6a947c1d3c2156c366d9b",
       "default_categories": [
         "Productivity"
       ]
