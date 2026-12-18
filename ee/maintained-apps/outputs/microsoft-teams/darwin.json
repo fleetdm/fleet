@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26304.1206.5384.1209",
+      "version": "26334.2006.5488.1498",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.teams2';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.teams2' AND version_compare(bundle_short_version, '26304.1206.5384.1209') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.teams2' AND version_compare(bundle_short_version, '26334.2006.5488.1498') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.microsoft.teams2' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://statics.teams.cdn.office.net/production-osx/26304.1206.5384.1209/MicrosoftTeams.pkg",
+      "installer_url": "https://statics.teams.cdn.office.net/production-osx/26334.2006.5488.1498/MicrosoftTeams.pkg",
       "install_script_ref": "c38cbdde",
       "uninstall_script_ref": "0394bb89",
-      "sha256": "523c173942f1375df8c28fe9721711313cb56456257a180253a80bf27748be83",
+      "sha256": "0088ff00180a60ea9d6f55e00eb38031aff0407dd9aaf332b53e31fe1f889328",
       "default_categories": [
         "Communication"
       ]

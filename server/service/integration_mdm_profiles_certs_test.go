@@ -34,6 +34,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	scepserver "github.com/fleetdm/fleet/v4/server/mdm/scep/server"
 	mdmtesting "github.com/fleetdm/fleet/v4/server/mdm/testing_utils"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/integrationtest/scep_server"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -521,9 +522,9 @@ func (s *integrationMDMTestSuite) TestWindowsConditionalAccessRenderedProfiles()
 	require.Equal(t, host.ID, hostID)
 
 	// The enrollment used the host's one-time challenge, so a redelivery, as for renewal, carries a new one.
-	var consumed []string
+	var consumed [][]byte
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		return sqlx.SelectContext(ctx, q, &consumed, `SELECT challenge FROM mdm_apple_scep_challenges
+		return sqlx.SelectContext(ctx, q, &consumed, `SELECT challenge_hash FROM mdm_apple_scep_challenges
 			WHERE host_uuid = ? AND purpose = ? AND consumed_at IS NOT NULL`, host.UUID, fleet.ConditionalAccessSCEPChallengePurpose)
 	})
 	require.Len(t, consumed, 1)
@@ -535,7 +536,7 @@ func (s *integrationMDMTestSuite) TestWindowsConditionalAccessRenderedProfiles()
 	require.Empty(t, incomplete)
 	require.Len(t, sceps, 1)
 	require.Regexp(t, `^[0-9a-f]{64}$`, sceps[0].Challenge)
-	require.NotEqual(t, consumed[0], sceps[0].Challenge)
+	require.NotEqual(t, consumed[0], fleetcrypto.HashToken(sceps[0].Challenge))
 	ackWindowsCmds(t, mdmDevice, cmds)
 }
 

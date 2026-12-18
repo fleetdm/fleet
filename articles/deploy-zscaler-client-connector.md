@@ -89,7 +89,7 @@ The plug-in only signs in apps on its allowlist. In your existing `com.apple.ext
 ### Upload the profiles
 
 1. In Fleet, go to **Controls > OS settings > Configuration profiles** and select your fleet.
-2. Select **Add profile** and upload `zscaler-client-connector-extensions.mobileconfig`.
+2. Select **Add profile** (then **Create manually**, if the AI profile builder opens) and upload `zscaler-client-connector-extensions.mobileconfig`.
 3. Repeat step 2 for `zscaler-client-connector-install-parameters.mobileconfig` and any optional profiles you created.
 
 ## Add the macOS package
@@ -261,7 +261,7 @@ Keep the install policy checking only for the app. If it also checked the tunnel
 
 1. In Fleet, go to **Hosts** and select a host in the fleet.
 2. On the **Software** tab, confirm Zscaler Client Connector is installed.
-3. On macOS hosts, select **OS settings** and confirm both Zscaler profiles show as **Verified**.
+3. On macOS hosts, select the **Controls** tab and confirm both Zscaler profiles show as **Verified**.
 4. On the host, open Zscaler Client Connector. It opens to your identity provider's sign-in page, not the Zscaler enrollment page that asks for a domain.
 5. On macOS, open **System Settings > General > Login Items & Extensions**. Zscaler's extensions are allowed, and the user wasn't asked to approve them.
 6. After Zscaler Client Connector connects, go back to the host in Fleet and select **Refetch**. The host's details update within a few minutes. On macOS hosts, any pending profiles also show as **Verified**.
@@ -273,7 +273,7 @@ Keep the install policy checking only for the app. If it also checked the tunnel
 
 **macOS asks the user to allow a system extension**
 
-The extensions profile didn't reach the host before the install. Check that the profile shows as **Verified** on the host's **OS settings**. The system extension is approved once the profile installs, so you don't need to reinstall the app.
+The extensions profile didn't reach the host before the install. Check that the profile shows as **Verified** on the host's **Controls** tab. The system extension is approved once the profile installs, so you don't need to reinstall the app.
 
 **The app asks the user for a domain or cloud**
 

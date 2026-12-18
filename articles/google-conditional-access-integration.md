@@ -124,7 +124,7 @@ Google only tells Fleet which device an end user is on when Gmail is installed b
 Fleet replaces `$FLEET_VAR_HOST_UUID` with each host's UUID. Leave it as is.
 
 3. Install Gmail through Fleet. The configuration only reaches a device when Fleet installs Gmail on it:
-   - For hosts that enroll later, head to **Controls > Setup experience > 4. Install software** and add Gmail.
+   - For hosts that enroll later, head to **Controls > Setup experience > Install software** and add Gmail.
    - For hosts that are already enrolled, install Gmail from each host's **Host details** page, or with the [install software API](https://fleetdm.com/docs/rest-api/rest-api#install-software).
 4. Make sure the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados) is on your hosts.
 
@@ -143,15 +143,17 @@ If Google doesn't list the device yet, Fleet tries again every 5 minutes for the
 ## Step 7: Turn on blocking
 
 1. In the Google Admin console, head to **Security > Access and data control > Context-Aware Access**. If it's off, select **Turn on**.
-2. Select **Access levels > Create access level**. Name it `Fleet managed device`, choose **Advanced**, and add this condition. Replace both instances of `CUSTOMER_ID` with your customer ID without the leading `C`. For customer ID `C01234abc`, the key is `01234abc-fleet`.
+2. Select **Context conditions**, Google's name for access levels, and create one. Name it `Fleet managed device`, choose **Advanced**, and add this condition:
 
 ```
-"CUSTOMER_ID-fleet" in device.vendors && device.vendors["CUSTOMER_ID-fleet"].is_managed_device == true
+device.vendors.exists(k, device.vendors[k].is_managed_device == true)
 ```
 
-3. Select **Assign access levels**, choose your end users' organizational units and the apps to protect, and assign the level. Select **Block users from accessing Google desktop and mobile apps if access levels aren't met**.
+The level allows a device that any third-party service marks as managed in your Google Workspace. Fleet marks devices under the key `<customer ID>-fleet`, which you can see in [Verify](#verify).
+
+3. Select **Create policy**, choose your end users' organizational units and the apps to protect, and assign the level. In **Policy settings**, select **Apply to Google desktop and mobile apps**.
 4. Choose **Monitor** first.
-5. After your devices show as managed, head to **Reporting > Audit and investigation > Context-Aware Access log events** and check which sign-ins the level would have blocked. Then switch to **Active**.
+5. After your devices show as managed, head to **Security > Investigation tool**, choose the **Context Aware Access log events** data source, and check which sign-ins the level would have blocked. Then switch to **Active**.
 
 > **Warning:** Don't assign the level to the Google Admin console, or to the organizational unit of the user from Step 1. You could lock yourself and Fleet out.
 
@@ -247,7 +249,7 @@ Deleting the integration in Fleet doesn't unmark devices. They stay marked as ma
     -H "Authorization: Bearer <your API token>"
   ```
 - **Android host has no Google device ID**: Check that the host's MDM status is **On (automatic)** and that the end user's Google Workspace account is on the device. Google adds the device the first time that account checks in. Fleet tries again once an hour.
-- **Device blocked although Fleet shows a Google device ID**: The end user is signed in with a second Google Workspace account that Fleet didn't mark, or the access level's key doesn't match your customer ID. Check the device's **Third-party services** panel in the Google Admin console.
+- **Device blocked although Fleet shows a Google device ID**: The end user is signed in with a second Google Workspace account that Fleet didn't mark, or the access level's condition doesn't match the one in [Step 7](#step-7-turn-on-blocking). Check the device's **Third-party services** panel in the Google Admin console.
 - **Device blocked after a wipe**: Google creates a new device after a factory reset or a wipe. Remove the host's Google device ID as described in [Remove a device](#remove-a-device). On an iPhone or iPad, ask the end user to sign in to Gmail and open **Self-service** again.
 
 ## Advanced
@@ -280,7 +282,7 @@ If you deployed the page before Fleet 4.96:
 
 Devices that are already registered stay marked as managed. Within 5 minutes of connecting, Fleet takes over the company-owned hosts whose saved Google device ID matches a device in Google, and their end users don't sign in again.
 
-Your access level keeps working. To only trust Fleet's mark, replace its condition with the one in [Step 7](#step-7-turn-on-blocking).
+Your access level keeps working.
 
 #### Additional prerequisites
 
@@ -656,7 +658,7 @@ Add Google Chrome to each fleet with iPhones, iPads, or Android devices, and con
 ```
 
 3. Install Chrome through Fleet. The configuration only reaches a device when Fleet installs Chrome on it:
-   - For hosts that enroll later, head to **Controls > Setup experience > 4. Install software** and add Chrome.
+   - For hosts that enroll later, head to **Controls > Setup experience > Install software** and add Chrome.
    - For hosts that are already enrolled, install Chrome from each host's **Host details** page, or with the [install software API](https://fleetdm.com/docs/rest-api/rest-api#install-software).
 
 If the end user installed Chrome themselves, installing it through Fleet takes over management. The bookmark shows up after the end user quits and reopens Chrome.
@@ -674,7 +676,7 @@ If the end user installed Chrome themselves, installing it through Fleet takes o
 }
 ```
 
-3. Install Chrome on each host from **Host details**. For hosts that enroll later, add Chrome in **Controls > Setup experience > 4. Install software**.
+3. Install Chrome on each host from **Host details**. For hosts that enroll later, add Chrome in **Controls > Setup experience > Install software**.
 
 Learn more about [managed configuration for App Store and Google Play apps](https://fleetdm.com/guides/install-app-store-apps).
 

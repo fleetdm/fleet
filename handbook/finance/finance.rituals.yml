@@ -13,15 +13,6 @@
   description: "Look for new accounts payable invoices and make sure that Fleet's suppliers are paid."
   moreInfoUrl: "https://fleetdm.com/handbook/finance#process-a-new-vendor-invoice"
   dri: "rfoo2015"
-- task: "Complete Finance KPI inputs"
-  startedOn: "2024-02-16"
-  frequency: "Weekly"
-  description: "Create the weekly team KPI issue, complete the finance update."
-  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-finance-department-kpis"
-  dri: "rfoo2015"
-  autoIssue:
-    labels: [":help-finance"]
-    repo: "confidential"
 - task: "Key review prep"
   startedOn: "2024-02-14"
   frequency: "Triweekly"

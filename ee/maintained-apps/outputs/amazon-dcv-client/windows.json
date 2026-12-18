@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.0.14158.0",
+      "version": "26.0.15730.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Amazon DCV Client' AND publisher = 'NICE Software';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Amazon DCV Client' AND publisher = 'NICE Software' AND version_compare(version, '26.0.14158.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Amazon DCV Client' AND publisher = 'NICE Software' AND version_compare(version, '26.0.15730.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'amazon dcv client.exe');"
       },
-      "installer_url": "https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Clients/nice-dcv-client-Release-2026.0-14158.msi",
+      "installer_url": "https://d1uj6qtbmh3dt5.cloudfront.net/2026.0/Clients/nice-dcv-client-Release-2026.0-15730.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "e1039975",
-      "sha256": "0a21ea5e27102dc646e4c792f56a07bdeee7e10b070ce3f872ab7c724861cdef",
+      "sha256": "ec4db514876e789131eb00357eed8d1f862f45f8b26b6a07e5d3c6d0aa339967",
       "default_categories": [
         "Productivity"
       ],

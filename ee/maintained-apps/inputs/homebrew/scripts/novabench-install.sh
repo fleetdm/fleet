@@ -219,7 +219,7 @@ detach_dmg "$MOUNT_POINT"
 rm -rf "$APPDIR/.Novabench.app.fleet-new" || exit 1
 # The vendor DMG stores the app with owner-only permissions, so make it
 # readable by non-root users after copying it.
-if ! cp -R "$TMPDIR/Novabench.app" "$APPDIR/.Novabench.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Novabench.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Novabench.app.fleet-new" || ! cp -R "$TMPDIR/Novabench.app" "$APPDIR/.Novabench.app.fleet-new/Novabench.app" || ! chmod -R go+rX "$APPDIR/.Novabench.app.fleet-new"; then
 	rm -rf "$APPDIR/.Novabench.app.fleet-new"
 	exit 1
 fi
@@ -228,11 +228,14 @@ if [ -d "$APPDIR/Novabench.app" ] && ! mv "$APPDIR/Novabench.app" "$TMPDIR/Novab
 	rm -rf "$APPDIR/.Novabench.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Novabench.app.fleet-new" "$APPDIR/Novabench.app"; then
+if ! mv "$APPDIR/.Novabench.app.fleet-new/Novabench.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Novabench.app.fleet-new"
-	if [ -d "$TMPDIR/Novabench.app.bkp" ]; then
+	if [ -e "$APPDIR/Novabench.app" ]; then
+		echo "Novabench.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Novabench.app.bkp" ]; then
 		mv "$TMPDIR/Novabench.app.bkp" "$APPDIR/Novabench.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Novabench.app.fleet-new"
 relaunch_application 'com.novabench.client' "$APPDIR/Novabench.app"

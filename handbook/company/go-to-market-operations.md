@@ -113,7 +113,7 @@ Here are some topics for social media posts:
 
 > **Is there a post that you would like to see on the company page?**
 >
-> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Product Marketing team will request permission to use the post in a promoted post.   
+> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-product-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Product Marketing team will request permission to use the post in a promoted post.   
 
 
 ##### Fleet on LinkedIn
@@ -178,7 +178,7 @@ Bulk SWAG (Stuff-We-All-Get) orders of any kind are reviewed and placed by the [
 ##### Request swag
 
 There are many times in which community members, customers, and contributors are in need of some cool Fleet swag. To request swag:
-1. [Create an issue](https://github.com/orgs/fleetdm/projects/65) on the :help-marketing board.
+1. [Create an issue](https://github.com/orgs/fleetdm/projects/65) on the :help-product-marketing board.
 2. Provide order details (e.g. expected shirt size, name, and shipping details).
 3. Decide if you'd like to include a personalized message and attach it to the issue.
 
@@ -441,7 +441,18 @@ Occasionally, prospective customers will ask us to complete a questionnaire. In 
 
 Use the following steps to send Fleet's vendor collateral to a prospect or customer:
 1. Be sure that there's a signed NDA between Fleet and the requesting organization [saved in Google Drive](https://drive.google.com/drive/folders/1ee6E2wwhUL8F5qTRGUleJ9HeWjSRj5xm?usp=drive_link). If not, [send an NDA](https://fleetdm.com/handbook/sales#send-an-nda).
-2. Navigate to the ["🗃️ Vendor collateral" folder (confidential)](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive and to download the necessary documents.
+2. Navigate to the ["🗃️ Vendor collateral" folder (confidential)](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive and download the necessary documents.
+
+The "🗃️ Vendor collateral" folder includes:
+- **Cloud security of Fleet's SaaS offering**: A white paper that covers authentication, network, compute, data, and application security for Fleet's managed cloud.
+- **[Compliance & security policies](https://drive.google.com/drive/folders/1g52zBEDl8q_XZZvnkj0qld8m4oTX7GY0?usp=drive_link)** (confidential): A folder of supporting documents, organized by topic:
+  - **Certifications**: Fleet's SOC 2 Type 2 report and certificates.
+  - **Penetration testing**: Attestation and remediation letters from Fleet's most recent penetration test.
+  - **Architecture & network**: Data flow architecture and network diagrams for Fleet's managed cloud.
+  - **Application security & vulnerability management**: How Fleet finds, triages, and fixes vulnerabilities, and how Fleet tests its code for security issues.
+  - **Security policies & handbook references**: Short documents that point to Fleet's public [security policies](https://fleetdm.com/handbook/it/security#security-policies). Use these when a vendor portal requires a file upload and won't accept a link.
+  - **Privacy & GDPR**: Fleet's GDPR compliance statement, sub-processors, and privacy policy.
+  - **AI**: Fleet's answers to common questions about the use of AI in Fleet.
 
 > 🧑‍🚀 Attention Fleeties:
 >

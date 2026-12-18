@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -33,6 +34,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
@@ -1547,7 +1549,8 @@ SELECT
   'programs' AS source,
   publisher AS vendor,
   install_location AS installed_path,
-  upgrade_code AS upgrade_code
+  upgrade_code AS upgrade_code,
+  package_family_name AS application_id
 FROM programs
 UNION
 SELECT
@@ -1558,7 +1561,8 @@ SELECT
   'ie_extensions' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM ie_extensions
 UNION
 SELECT
@@ -1569,7 +1573,8 @@ SELECT
   'chrome_extensions' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM cached_users CROSS JOIN chrome_extensions USING (uid)
 UNION
 SELECT
@@ -1580,7 +1585,8 @@ SELECT
   'firefox_addons' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM cached_users CROSS JOIN firefox_addons USING (uid)
 UNION
 SELECT
@@ -1591,7 +1597,8 @@ SELECT
   'chocolatey_packages' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM chocolatey_packages
 `),
 	Platforms:        []string{"windows"},
@@ -1981,8 +1988,14 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 	// registry Uninstall entries (invisible to the osquery programs table). Scans at depth 0
 	// (Vendor\app.exe) and depth 1 (Vendor\Subfolder\app.exe), excluding WindowsApps (already
 	// covered by the programs table). Deduplication against programs entries is handled server-side
-	// via SoftwareProcessResults. Also enables detection of Windows Defender (MsMpEng.exe) which
-	// does not create registry entries (#42878).
+	// via SoftwareProcessResults.
+	//
+	// Windows Defender (MsMpEng.exe) has no registry entries either. Its copy in Program Files is the
+	// in-box one, which platform updates don't replace: they install each version under
+	// C:\ProgramData\Microsoft\Windows Defender\Platform\<version> and leave older folders behind
+	// for rollback. So the Windows Defender folder is skipped, and the second SELECT reports the
+	// MsMpEng.exe that the WinDefend service's image path points to. The path is read from the
+	// registry because the services table lists every service to find one.
 	"windows_program_files_scan": {
 		Description: "A software override query[^1] to detect Windows software installed to Program Files without registry entries.",
 		Platforms:   []string{"windows"},
@@ -1997,7 +2010,23 @@ WHERE (
     path LIKE 'C:\Program Files\%\%.exe'
     OR path LIKE 'C:\Program Files\%\%\%.exe'
   )
-  AND path NOT LIKE 'C:\Program Files\WindowsApps\%'`,
+  AND path NOT LIKE 'C:\Program Files\WindowsApps\%'
+  AND path NOT LIKE 'C:\Program Files\Windows Defender\%'
+UNION ALL
+SELECT
+  f.path,
+  f.filename,
+  f.file_version,
+  f.product_version,
+  f.size
+FROM registry r
+CROSS JOIN file f
+WHERE r.key = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\WinDefend'
+  AND r.name = 'ImagePath'
+  AND f.path = CASE
+    WHEN substr(r.data, 1, 1) = '"' THEN substr(r.data, 2, instr(substr(r.data, 2), '"') - 1)
+    ELSE r.data
+  END`,
 		SoftwareProcessResults: processProgramFilesScan,
 	},
 }
@@ -2185,7 +2214,6 @@ func processProgramFilesScan(mainSoftwareResults, fileScanResults []map[string]s
 type programFilesScanExclusion struct {
 	dir        string // folder under Program Files, lowercase
 	filePrefix string // file name prefix, lowercase
-	except     string // file name that is still reported, lowercase
 }
 
 var programFilesScanExclusions = []programFilesScanExclusion{
@@ -2193,8 +2221,6 @@ var programFilesScanExclusions = []programFilesScanExclusion{
 
 	// Folders Windows itself installs under Program Files. Their executables are parts of the OS.
 	{dir: `internet explorer`},
-	// MsMpEng.exe stands for Windows Defender, which has no uninstall entry.
-	{dir: `windows defender`, except: "msmpeng.exe"},
 	{dir: `windows defender advanced threat protection`},
 	{dir: `windows mail`},
 	{dir: `windows media player`},
@@ -2225,9 +2251,6 @@ func skipProgramFilesScanExe(filename string, dirs []string) bool {
 			continue
 		}
 		if !strings.HasPrefix(filename, rule.filePrefix) {
-			continue
-		}
-		if rule.except != "" && filename == rule.except {
 			continue
 		}
 		return true
@@ -2462,12 +2485,39 @@ func parseOSVersion(name string, version string, major string, minor string, pat
 	return osVersion
 }
 
+// Host lists build device_mapping with GROUP_CONCAT, which MySQL truncates at
+// group_concat_max_len (4 MiB) into invalid JSON, so a host must not be able to
+// store an unbounded number of emails.
+const maxChromeProfileEmailsPerHost = 100
+
+// mirrors host_emails.email VARCHAR(255)
+const maxHostEmailLength = 255
+
 func directIngestChromeProfiles(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	mapping := make([]*fleet.HostDeviceMapping, 0, len(rows))
+	mapping := make([]*fleet.HostDeviceMapping, 0, min(len(rows), maxChromeProfileEmailsPerHost))
+	seen := make(map[string]struct{}, cap(mapping))
+	loggedTooLong := false
 	for _, row := range rows {
+		email := row["email"]
+		if n := utf8.RuneCountInString(email); n > maxHostEmailLength {
+			if !loggedTooLong {
+				logger.WarnContext(ctx, "ignoring Chrome profile email over the length limit", "host.id", host.ID, "length", n)
+				loggedTooLong = true
+			}
+			continue
+		}
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		if len(mapping) == maxChromeProfileEmailsPerHost {
+			logger.WarnContext(ctx, "ignoring Chrome profile emails over the per-host limit",
+				"host.id", host.ID, "reported", len(rows), "limit", maxChromeProfileEmailsPerHost)
+			break
+		}
+		seen[email] = struct{}{}
 		mapping = append(mapping, &fleet.HostDeviceMapping{
 			HostID: host.ID,
-			Email:  row["email"],
+			Email:  email,
 			Source: fleet.DeviceMappingGoogleChromeProfiles,
 		})
 	}
@@ -2706,6 +2756,10 @@ func directIngestSoftware(ctx context.Context, logger *slog.Logger, host *fleet.
 
 		if fleet.IsLinux(host.Platform) && (kernelRegex.MatchString(s.Name) || s.Name == rpmKernelName || archKernelRegex.MatchString(s.Name)) {
 			s.IsKernel = true
+		}
+
+		if s.Source == "programs" && msstore.IsPackageFamilyName(row["application_id"]) {
+			s.ApplicationID = new(row["application_id"])
 		}
 
 		MutateSoftwareOnIngestion(ctx, s, logger)
@@ -3070,9 +3124,9 @@ var (
 			},
 		},
 		{
-			// Windows Defender's service executable (MsMpEng.exe) is installed under
-			// C:\Program Files\Windows Defender without registry Uninstall entries.
-			// Map it to a user-friendly name for software inventory. (#42878)
+			// Windows Defender's service executable (MsMpEng.exe), reported by
+			// windows_program_files_scan because Defender has no registry Uninstall entries.
+			// Map it to a user-friendly name for software inventory.
 			matches: func(s *fleet.Software) bool {
 				return s.Source == "programs" &&
 					strings.EqualFold(s.Name, "MsMpEng.exe")
@@ -3505,9 +3559,17 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		automatic = isAutopilot
 	}
 
+	mdmSolutionName := deduceMDMNameWindows(data)
+	if enrolled && !automatic && mdmSolutionName == fleet.WellKnownMDMFleet {
+		isZeroTouch, err := HostSetUpWithWindowsZeroTouch(ctx, ds, host.ID)
+		if err != nil {
+			return err
+		}
+		automatic = isZeroTouch
+	}
+
 	isServer := strings.Contains(strings.ToLower(data["installation_type"]), "server")
 
-	mdmSolutionName := deduceMDMNameWindows(data)
 	if !enrolled && mdmSolutionName != fleet.WellKnownMDMFleet && host.RefetchCriticalQueriesUntil != nil {
 		// the host was unenrolled from a non-Fleet MDM solution, and the refetch
 		// critical queries timestamp was set, so clear it.
@@ -4790,6 +4852,20 @@ func maybeUpdateLastRestartedAt(now time.Time, host *fleet.Host) {
 
 	// Update the last restarted at time.
 	host.LastRestartedAt = newLastRestartedAt
+}
+
+// HostSetUpWithWindowsZeroTouch reports whether Fleet holds, or held, the host for Windows zero-touch setup. Such a host is set up
+// without its end user, like an Autopilot one, so its MDM enrollment is automatic.
+func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
+	_, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
+	switch {
+	case err == nil:
+		return true, nil
+	case fleet.IsNotFound(err):
+		return false, nil
+	default:
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
 }
 
 // hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still

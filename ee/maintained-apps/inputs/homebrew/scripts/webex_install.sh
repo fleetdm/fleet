@@ -234,7 +234,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Webex.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Webex.app" "$APPDIR/.Webex.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Webex.app.fleet-new" || ! cp -R "$TMPDIR/Webex.app" "$APPDIR/.Webex.app.fleet-new/Webex.app"; then
 	rm -rf "$APPDIR/.Webex.app.fleet-new"
 	exit 1
 fi
@@ -243,12 +243,15 @@ if [ -d "$APPDIR/Webex.app" ] && ! mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp
 	rm -rf "$APPDIR/.Webex.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Webex.app.fleet-new" "$APPDIR/Webex.app"; then
+if ! mv "$APPDIR/.Webex.app.fleet-new/Webex.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Webex.app.fleet-new"
-	if [ -d "$TMPDIR/Webex.app.bkp" ]; then
+	if [ -e "$APPDIR/Webex.app" ]; then
+		echo "Webex.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Webex.app.bkp" ]; then
 		mv "$TMPDIR/Webex.app.bkp" "$APPDIR/Webex.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Webex.app.fleet-new"
 remove_stale_upgrade_bundles
 relaunch_application 'Cisco-Systems.Spark' "$APPDIR/Webex.app"

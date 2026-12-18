@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -341,14 +342,23 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			installerType = installerTypeExe
 		}
 
+		nestedType := installer.NestedInstallerType
+		if nestedType == "" {
+			nestedType = m.NestedInstallerType
+		}
+
 		scope := m.Scope
 		if scope == "" {
 			scope = installer.Scope
 			if scope == "" {
-				switch installerType {
-				case installerTypeMSI:
+				switch {
+				case installerType == installerTypeMSI:
 					scope = machineScope
-				case installerTypeMSIX, "zip":
+				case installerType == installerTypeZip && nestedType == installerTypePortable:
+					// No installer picks a scope for a portable zip: the files go wherever
+					// the app's install script puts them.
+					scope = input.InstallerScope
+				case installerType == installerTypeMSIX, installerType == installerTypeZip:
 					// AppX/MSIX packages and zip files containing AppX are typically user-scoped
 					scope = userScope
 				}
@@ -363,11 +373,6 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		if input.InstallerLocale == "" {
 			// We only care about the locale if one is specified
 			installer.InstallerLocale = ""
-		}
-
-		nestedType := installer.NestedInstallerType
-		if nestedType == "" {
-			nestedType = m.NestedInstallerType
 		}
 
 		// Check if this installer matches our criteria
@@ -484,13 +489,11 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// A custom exists query can match any shape of name, so only the generated exact
 	// query vouches for it.
 	out.ExactNameMatch = input.ExistsQuery == "" && !input.FuzzyMatchName.Enabled
-	out.InstallScript = installScript
 	processedUninstallScript, err := preProcessUninstallScript(uninstallScript, productCode)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "pre-processing uninstall script")
 	}
 	out.UninstallScript = processedUninstallScript
-	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
 	out.UninstallScriptRef = maintained_apps.GetScriptRef(out.UninstallScript)
 	out.Frozen = input.Frozen
 
@@ -517,6 +520,14 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		}
 	}
 
+	// A portable app has no installer to register it, so its install script registers
+	// the version itself. It has to be the one the patch policy compares against.
+	out.InstallScript, err = preProcessInstallScript(installScript, patchVersion)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "pre-processing install script")
+	}
+	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
+
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
 		Platform:    "windows",
@@ -534,6 +545,15 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
 			escapeSQLParam(patchVersion))
 	}
+	// New KiCad majors and Scribus releases install next to older copies instead of replacing
+	// them, so a host is patched once any copy is current.
+	switch input.Slug {
+	case "kicad/windows", "scribus/windows":
+		installed := strings.TrimSuffix(strings.TrimSpace(out.Queries.Exists), ";")
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (%s) OR EXISTS (%s AND version_compare(version, '%s') >= 0);",
+			installed, installed, escapeSQLParam(patchVersion))
+	}
 
 	out.Queries.Open, err = windowsOpenQuery(out.Name, input.OpenProcessNames, input.OpenProcessNamePrefix)
 	if err != nil {
@@ -543,6 +563,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	// Adobe Creative Cloud runs its own node.exe, Zoom Workplace runs zoom.exe), so match only
 	// this app's install dir: another copy running shouldn't block its updates.
 	switch input.Slug {
+	// Everything's indexing service runs the same exe with -svc, so it's always running.
+	case "everything/windows":
+		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'everything.exe' AND cmdline NOT LIKE '%-svc%');`
 	// Greenfoot.exe only launches its bundled javaw.exe and exits.
 	case "greenfoot/windows":
 		out.Queries.Open = `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('greenfoot.exe','java.exe','javaw.exe') AND LOWER(path) LIKE '%\greenfoot\%');`
@@ -653,6 +676,25 @@ func preProcessUninstallScript(uninstallScript, productCode string) (string, err
 	return file.PackageIDRegex.ReplaceAllString(uninstallScript, fmt.Sprintf("%s${suffix}", code)), nil
 }
 
+// packageVersionRegex matches the $PACKAGE_VERSION placeholder in a custom install script,
+// along with any quotes around it: the replacement brings its own.
+var packageVersionRegex = regexp.MustCompile(`"\$PACKAGE_VERSION"|"\$\{PACKAGE_VERSION\}"|'\$PACKAGE_VERSION'|'\$\{PACKAGE_VERSION\}'|\$\{PACKAGE_VERSION\}|\$PACKAGE_VERSION\b`)
+
+// embeddableVersionRegex is what a version must look like to be written into a script
+// that runs as SYSTEM: nothing that could close the quoted string it's placed in.
+var embeddableVersionRegex = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
+
+// preProcessInstallScript replaces $PACKAGE_VERSION with the single-quoted version.
+func preProcessInstallScript(installScript, version string) (string, error) {
+	if !packageVersionRegex.MatchString(installScript) {
+		return installScript, nil
+	}
+	if !embeddableVersionRegex.MatchString(version) {
+		return "", fmt.Errorf("version %q can't be embedded in the install script", version)
+	}
+	return packageVersionRegex.ReplaceAllLiteralString(installScript, "'"+version+"'"), nil
+}
+
 // these are installer types that correspond to software vendors, not the actual installer type
 // (like exe or msi).
 var vendorTypes = map[string]struct{}{
@@ -677,7 +719,7 @@ var fileTypes = map[string]struct{}{
 	installerTypeMSI:  {},
 	installerTypeMSIX: {},
 	installerTypeExe:  {},
-	"zip":             {},
+	installerTypeZip:  {},
 }
 
 func isFileType(installerType string) bool {
@@ -885,6 +927,7 @@ const (
 	installerTypeMSI      = "msi"
 	installerTypeMSIX     = "msix"
 	installerTypeExe      = "exe"
+	installerTypeZip      = "zip"
 	installerTypeWix      = "wix"
 	installerTypeNullSoft = "nullsoft"
 	installerTypeInno     = "inno"

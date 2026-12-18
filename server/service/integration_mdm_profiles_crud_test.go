@@ -31,7 +31,6 @@ import (
 	android_service "github.com/fleetdm/fleet/v4/server/mdm/android/service"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -304,10 +303,6 @@ func (s *integrationMDMTestSuite) TestMDMConfigProfileCRUD() {
 	assertAppleProfile("foo.txt", "foo", "foo-ident", 0, nil, http.StatusBadRequest, "Couldn't add profile. The file should be a .mobileconfig, XML, or JSON file.")
 	assertAppleDeclaration("foo.txt", "foo-ident", 0, nil, http.StatusBadRequest, "Couldn't add profile. The file should be a .mobileconfig, XML, or JSON file.")
 	assertAndroidProfile("foo.txt", 0, nil, http.StatusBadRequest, "Couldn't add profile. The file should be a .mobileconfig, XML, or JSON file.")
-
-	// Windows-reserved LocURI
-	assertWindowsProfile("bitlocker.xml", syncml.FleetBitLockerTargetLocURI, 0, nil, http.StatusBadRequest,
-		syncml.DiskEncryptionProfileRestrictionErrMsg)
 
 	// Fleet-reserved profiles
 	for name := range servermdm.FleetReservedProfileNames() {
@@ -1142,8 +1137,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Scope:              string(fleet.PayloadScopeSystem),
 		// labels are ordered by name
 		LabelsExcludeAny: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, listResp.Profiles[0])
 	require.Equal(t, &fleet.MDMConfigProfilePayload{
@@ -1153,8 +1148,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Platform:    "windows",
 		// labels are ordered by name
 		LabelsIncludeAll: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, listResp.Profiles[1])
 	require.Equal(t, &fleet.MDMConfigProfilePayload{
@@ -1207,8 +1202,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Platform:    "windows",
 		// labels are ordered by name
 		LabelsIncludeAll: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, getProfResp.MDMConfigProfilePayload)
 
@@ -1227,8 +1222,8 @@ func (s *integrationMDMTestSuite) TestListMDMConfigProfiles() {
 		Scope:              string(fleet.PayloadScopeSystem),
 		// labels are ordered by name
 		LabelsExcludeAny: []fleet.ConfigurationProfileLabel{
+			{LabelID: 0, Broken: true},
 			{LabelID: lblBar.ID, LabelName: lblBar.Name},
-			{LabelID: 0, LabelName: lblFoo.Name, Broken: true},
 		},
 	}, getProfResp.MDMConfigProfilePayload)
 
@@ -2630,7 +2625,7 @@ func (s *integrationMDMTestSuite) TestConfigProfileSchemaValidation() {
 	const pinLengthLocURI = "./Device/Vendor/MSFT/Policy/Config/DeviceLock/MinDevicePasswordLength"
 	badWin := func() []byte { return mkSyncML(pinLengthLocURI, "six") }
 
-	const hint = " To skip validation, an admin can turn it off in Organization settings > Advanced options."
+	const hint = " To skip validation, an admin can turn it off in Organization settings > Advanced."
 	const appleMsg = `"allowAirDrop" expects a boolean.` + hint
 	const declMsg = `"MinimumLength" expects a number.` + hint
 	const winMsg = `"` + pinLengthLocURI + `" expects a number.` + hint
@@ -2711,11 +2706,11 @@ func (s *integrationMDMTestSuite) TestConfigProfileSchemaValidation() {
 		add("pv-off-decl.json", badDecl("com.example.pv.offdecl"), http.StatusOK)
 		add("pv-off-win.xml", badWin(), http.StatusOK)
 
-		errMsg := add("pv-off-filevault.mobileconfig", mkMobileconfig("pv off filevault", "com.example.pv.filevault",
-			mobileconfig.FleetFileVaultPayloadType, ""), http.StatusBadRequest)
-		require.Contains(t, errMsg, "can't include FileVault settings")
-		errMsg = add("pv-off-bitlocker.xml", syncMLForTest(syncml.FleetBitLockerTargetLocURI), http.StatusBadRequest)
-		require.Contains(t, errMsg, syncml.DiskEncryptionProfileRestrictionErrMsg)
+		errMsg := add("pv-off-redirect.mobileconfig", mkMobileconfig("pv off redirect", "com.example.pv.redirect",
+			"com.apple.security.FDERecoveryRedirect", ""), http.StatusBadRequest)
+		require.Contains(t, errMsg, "unsupported PayloadType(s): com.apple.security.FDERecoveryRedirect")
+		errMsg = add("pv-off-locuri.xml", syncMLForTest("/Foo/Bar"), http.StatusBadRequest)
+		require.Contains(t, errMsg, `<LocURI> can't start with "/"`)
 	})
 
 	batchTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "pv-batch-team"})

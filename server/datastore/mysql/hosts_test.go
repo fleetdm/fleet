@@ -33,6 +33,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -104,6 +105,7 @@ func TestHosts(t *testing.T) {
 		{"AggregatedMDMStatusPersonalByTeamAndPlatform", testAggregatedMDMStatusPersonalByTeamAndPlatform},
 		{"ListMunkiIssueID", testHostsListMunkiIssueID},
 		{"Enroll", testHostsEnroll},
+		{"EnrollOsqueryRequireOrbitEnrolledHost", testHostsEnrollOsqueryRequireOrbitEnrolledHost},
 		{"LoadHostByNodeKey", testHostsLoadHostByNodeKey},
 		{"LoadHostByNodeKeyCaseSensitive", testHostsLoadHostByNodeKeyCaseSensitive},
 		{"Search", testHostsSearch},
@@ -2374,6 +2376,64 @@ func testHostsListMunkiIssueID(t *testing.T, ds *Datastore) {
 	require.Len(t, issues, 2)
 	names = []string{issues[0].Name, issues[1].Name}
 	require.ElementsMatch(t, []string{strings.Repeat("A", maxMunkiIssueNameLen), strings.Repeat("☺", maxMunkiIssueNameLen)}, names)
+}
+
+func testHostsEnrollOsqueryRequireOrbitEnrolledHost(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	enrollOsquery := func(osqueryID, hardwareUUID string, requireOrbit bool) (*fleet.Host, error) {
+		return ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryHostID(osqueryID),
+			fleet.WithEnrollOsqueryHardwareUUID(hardwareUUID),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+			fleet.WithEnrollOsqueryRequireOrbitEnrolledHost(requireOrbit),
+		)
+	}
+	countHosts := func() int {
+		var n int
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, `SELECT COUNT(*) FROM hosts`))
+		return n
+	}
+
+	t.Run("no matching host: refused and no host created", func(t *testing.T) {
+		before := countHosts()
+		hostUUID := uuid.NewString()
+		_, err := enrollOsquery(hostUUID, hostUUID, true)
+		require.ErrorIs(t, err, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost)
+		require.Equal(t, before, countHosts())
+	})
+
+	t.Run("host enrolled by osquery only: refused and node key unchanged", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		h, err := enrollOsquery(hostUUID, hostUUID, false)
+		require.NoError(t, err)
+
+		_, err = enrollOsquery(hostUUID, hostUUID, true)
+		require.ErrorIs(t, err, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost)
+		loaded, err := ds.LoadHostByNodeKey(ctx, *h.NodeKey)
+		require.NoError(t, err)
+		require.Equal(t, h.ID, loaded.ID)
+	})
+
+	t.Run("host enrolled by orbit: allowed on that host", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		orbitHost, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hostUUID, Platform: "ubuntu"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+
+		before := countHosts()
+		h, err := enrollOsquery(hostUUID, hostUUID, true)
+		require.NoError(t, err)
+		require.Equal(t, orbitHost.ID, h.ID)
+		require.Equal(t, before, countHosts())
+
+		// Re-enrolling osquery, for example after losing its node key, lands on the same host.
+		h, err = enrollOsquery(hostUUID, hostUUID, true)
+		require.NoError(t, err)
+		require.Equal(t, orbitHost.ID, h.ID)
+	})
 }
 
 func testHostsEnroll(t *testing.T, ds *Datastore) {
@@ -9864,8 +9924,11 @@ func testHostsLoadHostByDeviceAuthTokenFastFail(t *testing.T, ds *Datastore) {
 	// Re-issue a non-expired token so the next case can target the race
 	// window between the pre-check and the host-details query.
 	const liveToken = "ff-live-token" //nolint:gosec // G101 false positive, test fixture
+	liveTokenEncrypted, err := fleetcrypto.Encrypt([]byte(liveToken), ds.serverPrivateKey)
+	require.NoError(t, err)
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `UPDATE host_device_auth SET token = ?, previous_token = NULL, updated_at = NOW() WHERE host_id = ?`, liveToken, host.ID)
+		_, err := q.ExecContext(ctx, `UPDATE host_device_auth SET token_hash = ?, token_encrypted = ?, previous_token_hash = NULL, updated_at = NOW() WHERE host_id = ?`,
+			fleetcrypto.HashToken(liveToken), liveTokenEncrypted, host.ID)
 		return err
 	})
 
@@ -10004,11 +10067,11 @@ func testHostsSetOrUpdateDeviceAuthToken(t *testing.T, ds *Datastore) {
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 
 	// verify previous_token is NULL in the database
-	var previousToken *string
+	var previousTokenHash []byte
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-		return sqlx.GetContext(t.Context(), q, &previousToken, `SELECT previous_token FROM host_device_auth WHERE host_id = ?`, host.ID)
+		return sqlx.GetContext(t.Context(), q, &previousTokenHash, `SELECT previous_token_hash FROM host_device_auth WHERE host_id = ?`, host.ID)
 	})
-	require.Nil(t, previousToken)
+	require.Nil(t, previousTokenHash)
 }
 
 func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
@@ -10070,6 +10133,18 @@ func testHostsGetDeviceAuthToken(t *testing.T, ds *Datastore) {
 	_, err = ds.GetDeviceAuthToken(context.Background(), 99)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, sql.ErrNoRows)
+
+	// A copy that won't decrypt is an error, not a missing token, so callers don't mint a replacement.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), `UPDATE host_device_auth SET token_encrypted = 'corrupt' WHERE host_id = ?`, host.ID)
+		return err
+	})
+	_, err = ds.GetDeviceAuthToken(t.Context(), host.ID)
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
+	_, err = ds.GetDeviceAuthTokenIfFresh(t.Context(), host.ID, time.Hour)
+	require.Error(t, err)
+	require.False(t, fleet.IsNotFound(err))
 }
 
 func testOSVersions(t *testing.T, ds *Datastore) {
@@ -10278,6 +10353,24 @@ func testOSVersions(t *testing.T, ds *Datastore) {
 	require.Equal(t, &expected[0], osVersion)
 
 	osVersion, _, err = ds.OSVersion(ctx, 3, &fleet.TeamFilter{TeamID: &team2.ID})
+	require.NoError(t, err)
+	require.Equal(t, &expected[1], osVersion)
+
+	// A user on teams 1 and 2 with no global role gets both teams' counts combined.
+	userTeams1And2 := &fleet.User{Teams: []fleet.UserTeam{
+		{Team: *team1, Role: fleet.RoleObserver},
+		{Team: *team2, Role: fleet.RoleAdmin},
+	}}
+	osVersions, err = ds.OSVersions(ctx, &fleet.TeamFilter{User: userTeams1And2, IncludeObserver: true}, nil, nil, nil)
+	require.NoError(t, err)
+	expected = []fleet.OSVersion{
+		{HostsCount: 2, Name: "Ubuntu 20.4.0", NameOnly: "Ubuntu", Version: "20.4.0", Platform: "ubuntu", OSVersionID: 5},
+		{HostsCount: 3, Name: "macOS 12.2.1", NameOnly: "macOS", Version: "12.2.1", Platform: "darwin", OSVersionID: 2},
+		{HostsCount: 3, Name: "macOS 12.3.0", NameOnly: "macOS", Version: "12.3.0", Platform: "darwin", OSVersionID: 3},
+	}
+	require.Equal(t, expected, osVersions.OSVersions)
+
+	osVersion, _, err = ds.OSVersion(ctx, 2, &fleet.TeamFilter{User: userTeams1And2, IncludeObserver: true})
 	require.NoError(t, err)
 	require.Equal(t, &expected[1], osVersion)
 
@@ -10631,8 +10724,8 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	_, err = ds.writer(context.Background()).Exec(`
-		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, fleet_challenge, status, operation_type, name)
-		VALUES (?, 1, 'foo', 'pending', 'install', 'test-cert')
+		INSERT INTO host_certificate_templates (host_uuid, certificate_template_id, status, operation_type, name)
+		VALUES (?, 1, 'pending', 'install', 'test-cert')
 	`, host.UUID)
 	require.NoError(t, err)
 
@@ -10679,6 +10772,12 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	_, err = ds.writer(context.Background()).Exec(`
           INSERT INTO host_mdm_android_device_vitals (host_uuid)
           VALUES (?)
+	`, host.UUID)
+	require.NoError(t, err)
+
+	_, err = ds.writer(t.Context()).Exec(`
+          INSERT INTO host_android_agent_vitals (host_uuid, reported_at)
+          VALUES (?, NOW(6))
 	`, host.UUID)
 	require.NoError(t, err)
 
@@ -10949,6 +11048,10 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 
 	// Insert into host_mdm_uuid_owners table (no host FK, cleaned up via hostRefs).
 	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, windowsMDMOwnerClaimedByLink))
+
+	// Insert into windows_zero_touch_hosts table (no host FK, cleaned up via hostRefs).
+	err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, fleet.WindowsZeroTouchEnrollHoldNew)
+	require.NoError(t, err)
 
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {
