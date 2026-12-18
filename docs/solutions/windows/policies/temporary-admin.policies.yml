@@ -1,0 +1,16 @@
+- name: Windows - Temporary admin removed on time
+  description: |-
+    Fails when a temporary admin grant from the "Temporary admin" self-service script (temp-admin-grant.ps1) has expired but wasn't removed. The automation removes those users from the local Administrators group.
+    The check reads the grant records in HKLM\SOFTWARE\TempAdmin\Grants, not group membership. osquery's user_groups table only covers local accounts, so a membership check would miss Entra ID and Active Directory users. It doesn't find admins who got their rights another way.
+  resolution: |-
+    Your temporary admin rights have ended. If you need them again, open Fleet Desktop, go to Self-service, and select "Temporary admin".
+  query: |-
+    SELECT 1 WHERE NOT EXISTS (
+      SELECT 1 FROM registry
+      WHERE key = 'HKEY_LOCAL_MACHINE\SOFTWARE\TempAdmin\Grants'
+        AND CAST(data AS INTEGER) <= (SELECT unix_time FROM time));
+  platform: windows
+  critical: false
+  continuous_automations_enabled: true
+  run_script:
+    path: ../scripts/temp-admin-demote.ps1
