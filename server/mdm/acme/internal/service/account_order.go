@@ -320,7 +320,10 @@ func (s *Service) ListAccountOrders(ctx context.Context, pathIdentifier string, 
 func (s *Service) GetCertificate(ctx context.Context, accountID, orderID uint) (string, error) {
 	// authorization is checked in the endpoint implementation for JWS-protected endpoints
 
-	order, _, err := s.store.GetOrderByID(ctx, accountID, orderID)
+	// The download follows finalization right away, before a replica may have the order.
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+
+	order, _, err := s.store.GetOrderByID(primaryCtx, accountID, orderID)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "get order from datastore")
 	}
@@ -329,7 +332,7 @@ func (s *Service) GetCertificate(ctx context.Context, accountID, orderID uint) (
 		return "", err
 	}
 
-	certPEM, err := s.store.GetCertificatePEMByOrderID(ctx, accountID, orderID)
+	certPEM, err := s.store.GetCertificatePEMByOrderID(primaryCtx, accountID, orderID)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "get certificate from datastore")
 	}
