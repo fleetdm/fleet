@@ -1,0 +1,1 @@
+- Fixed the hosts endpoints returning 404 ("installerAvailableForInstall was not found in the datastore") instead of an empty result when a `label_id` was combined with a software title/status filter for a title that has no installer in the selected fleet.

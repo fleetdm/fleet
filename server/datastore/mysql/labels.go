@@ -1483,8 +1483,11 @@ func (ds *Datastore) applyHostLabelFilters(ctx context.Context, filter fleet.Tea
 			joinParams = append(joinParams, inHouseParams...)
 
 		default:
-			// no installer found, return as was done before (which was a not-found error, here, unlike in applyHostsFilter)
-			return "", nil, ctxerr.Wrap(ctx, notFound("installerAvailableForInstall"), "get available software installer by team and title id")
+			// no installer found for this title in this fleet, so no host can
+			// match the requested status. Force an empty result like
+			// applyHostFilters does ("FALSE"), instead of the not-found error
+			// this used to return (see #61353).
+			skipSoftwareStatus = true
 		}
 	}
 	if softwareStatusJoin != "" {
