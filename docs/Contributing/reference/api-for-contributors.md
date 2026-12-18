@@ -592,7 +592,7 @@ Replace a fleet's Apple asset declarations with the provided list. `fleetctl git
 | fleet_id   | integer | query | The fleet ID to apply the assets to. Only one of `fleet_id` or `fleet_name` can be included in the request. |
 | fleet_name | string  | query | The name of the fleet to apply the assets to. Only one of `fleet_id` or `fleet_name` can be included in the request. |
 | dry_run    | boolean | query | Validate the provided assets and return any validation errors, but do not apply the changes. Assets that reference a `$FLEET_SECRET_` variable aren't validated. |
-| assets     | array   | body  | An array of objects. Each object has a `name` (the asset's name) and `contents` (the Base64-encoded JSON asset declaration). |
+| assets     | array   | body  | An array of objects. Each object has a `name` (the asset's name), `contents` (the Base64-encoded JSON asset declaration), and optionally `data` (the Base64-encoded JSON data the asset references, required if `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL`). |
 
 If neither `fleet_id` nor `fleet_name` is provided, the assets are applied to "Unassigned" hosts.
 
