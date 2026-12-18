@@ -907,8 +907,8 @@ module.exports.routes = {
     action: 'landing-pages/view-open-by-design',
     locals: {
       hideHeaderLinks: true,
-      pageTitleForMeta: 'Open MDM, patching, and vulnerability management for every OS',
-      pageDescriptionForMeta: 'Manage, update, and secure all your devices like it\'s the 2020s.',
+      pageTitleForMeta: 'Open, AI-native device management for every OS',
+      pageDescriptionForMeta: 'Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.',
     }
   },
 
