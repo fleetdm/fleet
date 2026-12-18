@@ -43,6 +43,8 @@ To test enrollment yourself, scan the QR code below the enrollment link. It open
 
 Company-owned (fully-managed) Android hosts enroll from the setup wizard after a factory reset. That page provides a separate QR code for the wizard to scan.
 
+> If **Allow only Android zero-touch enrollments** is on, Android hosts can't enroll with the enrollment link or QR code. They can only enroll with [Android zero-touch enrollment](https://fleetdm.com/guides/android-zero-touch-enrollment).
+
 ## CLI
 
 > You must have `fleetctl` installed. [Learn how to install `fleetctl`](https://fleetdm.com/guides/fleetctl#installing-fleetctl).
