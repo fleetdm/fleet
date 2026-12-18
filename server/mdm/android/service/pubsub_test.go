@@ -3934,6 +3934,63 @@ func TestPubSubEnrollment_DoesNotPanicWhenHardwareInfoMissing(t *testing.T) {
 	})
 }
 
+// TestPubSubDeletedWithoutSoftwareInfoUnenrolls verifies that a DELETED notice that
+// carries hardwareInfo but no softwareInfo/memoryInfo (as AMAPI sends for a wiped
+// company-owned device) still flips the host to unenrolled instead of failing validation.
+func TestPubSubDeletedWithoutSoftwareInfoUnenrolls(t *testing.T) {
+	const existingHostID uint = 43
+	const enterpriseSpecificID = "ESI-DELETED-NO-SOFTWARE-INFO"
+
+	for _, topic := range []android.NotificationType{android.PubSubStatusReport, android.PubSubEnrollment} {
+		t.Run(string(topic), func(t *testing.T) {
+			svc, mockDS := createAndroidService(t)
+
+			device := androidmanagement.Device{
+				Name:         createAndroidDeviceId("nosoftware"),
+				AppliedState: "DELETED",
+				HardwareInfo: &androidmanagement.HardwareInfo{EnterpriseSpecificId: enterpriseSpecificID},
+			}
+			android_mock.RegisterDevice(device)
+			data, err := json.Marshal(device)
+			require.NoError(t, err)
+
+			mockDS.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{AndroidEnabledAndConfigured: true}}, nil
+			}
+			mockDS.AndroidHostLiteFunc = func(ctx context.Context, esID string) (*fleet.AndroidHost, error) {
+				return &fleet.AndroidHost{
+					Host: &fleet.Host{ID: existingHostID, UUID: enterpriseSpecificID},
+					Device: &android.Device{
+						HostID:               existingHostID,
+						DeviceID:             "nosoftware",
+						EnterpriseSpecificID: new(enterpriseSpecificID),
+					},
+				}, nil
+			}
+			mockDS.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
+				return &fleet.HostMDM{}, nil
+			}
+			var unenrolledHostIDs []uint
+			mockDS.SetAndroidHostUnenrolledFunc = func(ctx context.Context, hostID uint) (bool, error) {
+				unenrolledHostIDs = append(unenrolledHostIDs, hostID)
+				return true, nil
+			}
+			mockDS.MarkAllPendingVPPInstallsAsFailedForAndroidHostFunc = func(ctx context.Context, hostID uint) ([]*fleet.User, []fleet.ActivityDetails, error) {
+				return nil, nil, nil
+			}
+			mockDS.ListHostsLiteByIDsFunc = func(ctx context.Context, ids []uint) ([]*fleet.Host, error) {
+				return []*fleet.Host{{ID: existingHostID, Hostname: "deleted-host"}}, nil
+			}
+
+			require.NoError(t, svc.ProcessPubSubPush(context.Background(), "value", &android.PubSubMessage{
+				Attributes: map[string]string{"notificationType": string(topic)},
+				Data:       base64.StdEncoding.EncodeToString(data),
+			}))
+			require.Equal(t, []uint{existingHostID}, unenrolledHostIDs)
+		})
+	}
+}
+
 // TestPubSubDeletedClearsWipeRefForBYO verifies that when AMAPI delivers a state=DELETED notification (via either STATUS_REPORT
 // or ENROLLMENT pub/sub topic) for a BYO Android host, Fleet clears host_mdm_actions (via ClearHostMDMActions) so
 // HostLockWipeStatus.IsWiped() returns false. COBO must NOT trigger this cleanup: COBO unenroll uses EnterprisesDevicesDelete (no
@@ -3945,8 +4002,6 @@ func TestPubSubDeletedClearsWipeRefForBYO(t *testing.T) {
 
 	buildDELETEDMessage := func(t *testing.T, topic android.NotificationType) *android.PubSubMessage {
 		t.Helper()
-		// validateDevice runs before the DELETED branch, so the payload must include hardwareInfo
-		// + softwareInfo + memoryInfo even though those are unused for the unenroll path.
 		device := androidmanagement.Device{
 			Name:         createAndroidDeviceId("abc123"),
 			AppliedState: "DELETED",
