@@ -111,6 +111,19 @@ jobs:
     # Build the go binary we use to sign APNS certificates in the website/.tools/ folder.
     - run: cd ee/tools/mdm/ && GOOS=linux GOARCH=amd64 go build -o ../../../website/.tools/mdm-gen-cert .
 
+    # Build the profile generator CLI from the Fleet release pinned in website/profile-generator/fleet-release, not
+    # from the commit being deployed, so the generator changes with Fleet releases.  It's built outside the checkout
+    # so nothing but the binary ends up in the Heroku commit.
+    - name: Build the profile generator CLI from the pinned Fleet release
+      env:
+        # The release's go.mod may need a different Go than the one set up above.
+        GOTOOLCHAIN: auto
+      run: |
+        set -euo pipefail
+        tag=$(tr -d '[:space:]' < website/profile-generator/fleet-release)
+        git clone --quiet --depth 1 --branch "$tag" https://github.com/fleetdm/fleet.git "$RUNNER_TEMP/fleet-release"
+        (cd "$RUNNER_TEMP/fleet-release" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$GITHUB_WORKSPACE/website/.tools/profile-generator" ./cmd/profile-generator)
+
     # Reset the Heroku app's git repo to prevent errors when pushing to the repo. (See https://github.com/fleetdm/fleet/issues/14162 for more details)
     - run: heroku repo:reset -a production-fleetdm-website
 
@@ -139,6 +152,11 @@ jobs:
         COMMIT=$(git -c "user.name=Fleetwood" -c "user.email=github@example.com" \
           commit-tree "$TREE" \
           -m 'AUTOMATED COMMIT - Deployed the latest, including generated collateral such as compiled documentation, modified HTML layouts, and a .sailsrc file that references minified client-side code assets.')
+        # Without the CLI, fleetdm.com can't generate profiles for any Fleet server, so don't deploy.
+        if ! git cat-file -e "$COMMIT:website/.tools/profile-generator" 2>/dev/null; then
+          echo 'The profile generator CLI is missing from the commit to deploy.'
+          exit 1
+        fi
         # Push the parentless commit to Heroku
         # Note: The commit pushed to Heroku will not contain the full git history.
         # This lets up deploy the website from the Fleet monorepo while working around Heroku's pack size limits.

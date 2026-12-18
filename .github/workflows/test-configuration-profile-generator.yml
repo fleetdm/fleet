@@ -57,6 +57,7 @@ jobs:
     outputs:
       website: ${{ steps.changes.outputs.website }}
       go: ${{ steps.changes.outputs.go }}
+      pin: ${{ steps.changes.outputs.pin }}
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -79,6 +80,9 @@ jobs:
           fi
           if grep -qE '^(pkg/profilegenerator/|cmd/profile-generator/|\.github/workflows/test-configuration-profile-generator\.yml$)' <<< "$changed"; then
             echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+          if grep -qE '^website/profile-generator/fleet-release$' <<< "$changed"; then
+            echo "pin=true" >> "$GITHUB_OUTPUT"
           fi
 
   # The website's routes, registration, limits, and how it runs the CLI, with the CLI faked or stubbed.  No API key:
@@ -139,6 +143,45 @@ jobs:
           go-version-file: 'go.mod'
 
       - run: go run ./cmd/profile-generator eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
+
+  # fleetdm.com deploys the CLI built from the Fleet release in website/profile-generator/fleet-release, so a new pin
+  # is checked with that release's own eval, not this branch's.
+  pinned-release:
+    needs: changes
+    if: needs.changes.outputs.pin == 'true'
+    permissions:
+      contents: read
+    name: Test the pinned Fleet release's profile generator (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: pin
+        run: echo "tag=$(tr -d '[:space:]' < website/profile-generator/fleet-release)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/tags/${{ steps.pin.outputs.tag }}
+          path: fleet-release
+
+      - name: Install Go
+        uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: 'fleet-release/go.mod'
+
+      - run: cd fleet-release && go run ./cmd/profile-generator eval
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_TOKEN_FOR_PROFILE_GENERATOR_TESTS }}
 
