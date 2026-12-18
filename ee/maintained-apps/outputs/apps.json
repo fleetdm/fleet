@@ -660,6 +660,13 @@
       "description": "Anka is a tool for managing and creating virtual machines."
     },
     {
+      "name": "Anomaly Hex",
+      "slug": "anomaly-hex/darwin",
+      "platform": "darwin",
+      "unique_identifier": "anomaly.hex",
+      "description": "Anomaly Hex is an on-device voice dictation app."
+    },
+    {
       "name": "Another Redis Desktop Manager",
       "slug": "another-redis-desktop-manager/darwin",
       "platform": "darwin",
