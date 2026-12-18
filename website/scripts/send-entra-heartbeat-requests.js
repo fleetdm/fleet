@@ -4,10 +4,16 @@ module.exports = {
   friendlyName: 'Send entra heartbeat requests',
 
 
-  description: 'Sends heartbeat requests to Microsoft compliance tenants to keep the integration active.',
+  description: 'Sends heartbeat requests to Microsoft compliance tenants to keep the integration active, and removes old records that never completed setup.',
 
 
   fn: async function () {
+
+    // Remove records that never completed setup and are older than a week.
+    // Note: The endpoint that creates these records is unauthenticated, so this is what keeps abandoned records from accumulating.
+    let sevenDaysAgoAt = Date.now() - (1000 * 60 * 60 * 24 * 7);
+    let removedIncompleteRecords = await MicrosoftComplianceTenant.destroy({setupCompleted: false, createdAt: {'<': sevenDaysAgoAt}}).fetch();
+    sails.log('Removed '+removedIncompleteRecords.length+' Microsoft compliance tenant record(s) that did not complete setup.');
 
     // Find all MicrosoftComplianceTenant records with setupComplete: true
     let allActiveEntraTenants = await MicrosoftComplianceTenant.find({setupCompleted: true});

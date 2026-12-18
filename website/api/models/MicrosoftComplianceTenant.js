@@ -21,7 +21,7 @@ module.exports = {
     entraTenantId: {
       type: 'string',
       description: 'The Microsoft entra tenant ID for this compliance tenant',
-      unique: true,
+      extendedDescription: 'Not unique: a tenant can have several records that have not completed setup, but at most one with setupCompleted: true.',
       required: true,
     },
 
