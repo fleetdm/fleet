@@ -174,6 +174,7 @@ echo 'FLEET_SERVER_ADDRESS=127.0.0.1:8080' >> /etc/fleet/fleet.env
 echo 'FLEET_MYSQL_ADDRESS=localhost:3306' >> /etc/fleet/fleet.env
 echo 'FLEET_REDIS_ADDRESS=localhost:6379' >> /etc/fleet/fleet.env
 echo 'FLEET_SERVER_TLS=false' >> /etc/fleet/fleet.env
+echo "FLEET_SERVER_PRIVATE_KEY=$(openssl rand -base64 32)" >> /etc/fleet/fleet.env
 
 cat <<EOF > /etc/systemd/system/fleet.service
 [Unit]
@@ -577,6 +578,7 @@ echo 'FLEET_SERVER_ADDRESS=127.0.0.1:8080' >> /etc/fleet/fleet.env
 echo 'FLEET_MYSQL_ADDRESS=localhost:3306' >> /etc/fleet/fleet.env
 echo 'FLEET_REDIS_ADDRESS=localhost:6379' >> /etc/fleet/fleet.env
 echo 'FLEET_SERVER_TLS=false' >> /etc/fleet/fleet.env
+echo "FLEET_SERVER_PRIVATE_KEY=$(openssl rand -base64 32)" >> /etc/fleet/fleet.env
 ```
 
 We can set up Fleet to run like so:

@@ -44,7 +44,7 @@ How to view a report:
 
 2. In the **Reports** table, find the report you'd like to run and select the report's name.
 
-3. If you want to download the report, select **Export results** to save it as a CSV.
+3. If you want to download the report, select **Export results** to save it as a CSV. Fleet adds a `'` before values that start with `=`, `+`, `-`, or `@`, so spreadsheet apps show them as text instead of running them as formulas.
 
 Fleet limits each report to as many results as you have hosts. This means a report that returns one row per host always covers your whole fleet. As long as the report stays within this limit, Fleet updates it each time hosts send new data.
 

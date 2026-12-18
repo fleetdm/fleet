@@ -58,8 +58,6 @@ The MDM endpoints exist to support the related command-line interface sub-comman
 - [Delete VPP token](#delete-vpp-token)
 - [Batch-apply MDM custom settings](#batch-apply-mdm-custom-settings)
 - [Batch-apply Apple asset declarations](#batch-apply-apple-asset-declarations)
-- [Batch-apply packages](#batch-apply-packages)
-- [Batch-apply App Store apps](#batch-apply-app-store-apps)
 - [Get token to download package](#get-token-to-download-package)
 - [Download package using a token](#download-package-using-a-token)
 - [Initiate SSO during DEP enrollment](#initiate-sso-during-dep-enrollment)
@@ -71,7 +69,6 @@ The MDM endpoints exist to support the related command-line interface sub-comman
 - [SCEP proxy](#scep-proxy)
 - [Get Android Enterprise signup URL](#get-android-enterprise-signup-url)
 - [Connect Android Enterprise](#connect-android-enterprise)
-- [Get Android enrollment token](#get-android-enrollment-token)
 - [Create Android enrollment token](#create-android-enrollment-token)
 - [Get Android Enterprise server-sent event](#get-android-enterprise-server-sent-event)
 - [Android Enterprise PubSub push endpoint](#android-enterprise-pubsub-push-endpoint)
@@ -205,6 +202,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
   "ab_token": {
@@ -220,6 +218,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   }
 }
@@ -273,6 +272,7 @@ None.
 | macos_fleet_id | integer | body | macOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | ios_fleet_id | integer | body | iOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | ipados_fleet_id | integer | body | iPadOS hosts are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
+| tvos_fleet_id | integer | body | tvOS hosts (Apple TVs) are automatically added to this fleet when they appear in Apple Business. If not specified, defaults to "Unassigned". |
 | byod_fleet_id | integer | body | iOS/iPadOS BYOD hosts enrolling via Account-driven User Enrollment are automatically added to this fleet. If not specified, defaults to "Unassigned". |
 
 #### Example
@@ -286,6 +286,7 @@ None.
   "macos_fleet_id": 1,
   "ios_fleet_id": 2,
   "ipados_fleet_id": 3,
+  "tvos_fleet_id": 5,
   "byod_fleet_id": 4
 }
 ```
@@ -309,6 +310,7 @@ None.
     "macos_fleet": 1,
     "ios_fleet": 2,
     "ipados_fleet": 3,
+    "tvos_fleet": 5,
     "byod_fleet": 3
   },
   "ab_token": {
@@ -373,6 +375,7 @@ Fleet uses the default AB token to verify Managed Apple Account sign-in on hosts
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
   "ab_token": {
@@ -446,6 +449,7 @@ Content-Type: application/octet-stream
     "macos_fleet": null,
     "ios_fleet": null,
     "ipados_fleet": null,
+    "tvos_fleet": null,
     "byod_fleet": null
   },
   "ab_token": {
@@ -634,6 +638,7 @@ A successful response contains an HTTP cookie `__Host-FLEETSSOSESSIONID` that ne
 | initiator | string | body | Used to differentiate between account driven enrollment and DEP or other flows for SSO callback purposes. The callback will use the Account Driven Enrollment behavior if `account_driven_enroll` is passed as the value of this parameter. Use `setup_experience` to initiate a web-based SSO login outside of the DEP flow. |
 | user_identifier | string | body | Passed by Apple for account-driven enrollment.
 | host_uuid | string | body | The hardware UUID of the device to enroll when using the `setup_experience` value for `initiator`.
+| sign_in_token | string | body | _Available in Fleet Premium._ The sign-in token of a Windows host that Fleet holds for Windows zero-touch setup, with the `setup_experience` value for `initiator`. fleetd gets it in the `sign_in_url` of its [Orbit config](#get-orbit-config) and the sign-in page passes it on. Requires Windows MDM to be turned on. |
 | deviceinfo | string | body | **Required** when `initiator` is `mdm_sso`, which the Fleet UI sends for automatic enrollment (ADE) end user authentication. The base64-encoded `x-apple-aspen-deviceinfo` value that Setup Assistant sent with the enrollment web view request. Fleet verifies Apple's signature on it and binds the enrollment to that device. |
 
 #### Example
@@ -653,7 +658,31 @@ Example response cookie in the HTTP `Set-Cookie` header:
 Set-Cookie: __Host-FLEETSSOSESSIONID=slI727JZ+j0FvyBRLyD/gri1rxtwpaZT; Path=/; Max-Age=900; HttpOnly; Secure; SameSite=None
 ```
 
-`Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes.
+`Max-Age` matches `auth.sso_session_validity_period`, which defaults to 15 minutes. For a Windows zero-touch sign-in, it's at least 60 minutes, because the end user may step away from the new computer before they finish at the IdP.
+
+For a Windows host held for Windows zero-touch setup, only a request with the host's current `sign_in_token` starts the sign-in, and the callback ends the host's hold and records the IdP account as its end user. A request without the token, with a token that was used or replaced, or for another host returns `401`.
+
+##### Error response
+
+If the sign-in can't start because of the IdP, the response includes `sign_in_error`, which the end user authentication page shows its own text for:
+
+- `idp_not_configured`: no IdP is connected for end user authentication. A Windows zero-touch sign-in with the right `sign_in_token` returns `409`. Other sign-ins return `400`.
+- `idp_unavailable`: Fleet can't download or parse the IdP's metadata, or the metadata has no HTTP-Redirect sign-in endpoint with a host. Returns `400`.
+
+`Status: 409`
+
+```json
+{
+  "message": "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again.",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "Your IT team needs to connect an identity provider (IdP) in Fleet before you can sign in. Once they do, select Sign in again."
+    }
+  ],
+  "sign_in_error": "idp_not_configured"
+}
+```
 
 ### Complete SSO during DEP or Account Driven enrollment
 
@@ -883,7 +912,8 @@ Returns the raw data about a DEP device's current state from the [Get Device Det
     "deleted_at": null,
     "ab_token_id": 1,
     "mdm_migration_deadline": "2025-12-05T00:00:00Z",
-    "mdm_migration_completed": "2025-12-05T00:00:00Z"
+    "mdm_migration_completed": "2025-12-05T00:00:00Z",
+    "throttled_retry_after": "2025-12-05T06:00:00Z"
   },
   "dep_device_error": null
 }
@@ -945,36 +975,6 @@ This is callback URL that will be open after user completes Google's signup flow
 
 ```
 <html><!-- self-closing page --></html>
-```
-
-### Get Android enrollment token
-
-> **Experimental feature.** This feature is undergoing rapid improvement, which may result in breaking changes to the API or configuration surface. It is not recommended for use in automated workflows.
-This endpoint is used to retrieve an Android enrollment token and enrollment URL or QR Code contents using a Fleet enroll secret which opens the Android enrollment wizard (settings app) to enroll the Android host. The QR Code contents can only be used to trigger enrollment of an Android host that has been factory reset and is at the initial setup screen, and likewise if fully_managed is true, the host can only be enrolled at this initial setup screen.
-
-`GET /api/v1/fleet/android_enterprise/enrollment_token`
-
-#### Parameters
-
-| Name          | Type   | In    | Description                                         |
-|---------------|--------|-------|-----------------------------------------------------|
-| enroll_secret | string | query | **Required.** The enroll secret of a fleet in Fleet. |
-| fully_managed | bool   | query | **Optional.** If set to true, creates the enrollment token with AllowPersonalUsage set to PERSONAL_USAGE_DISALLOWED |
-
-#### Example
-
-`GET /api/v1/fleet/android/enterprise/enrollment_token?enroll_secret=0Z6IuKpKU4y7xl%2BZcrp2gPcMi1kKNs3p`
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "android_enrollment_token": "OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_url": "https://enterprise.google.com/android/enroll?et=OJDDNCYSEZPAUZZOXHDF",
-  "android_enrollment_qrcode": "{\"android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME\":\"com.google.android.apps.work.clouddpc\/.receivers.CloudDeviceAdminReceiver\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM\":\"I9DvS1O5hXZ46mb01AlRjq4oJJGs2kuZcHvCkACEXlg\",\"android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION\":\"https:\/\/play.google.com\/managed\/downloadManagingApp?identifier=setup\",\"android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE\":{\"com.google.android.apps.work.clouddpc.EXTRA_ENROLLMENT_TOKEN\":\"OJDDNCYSEZPAUZZOXHDF\"}}"
-}
 ```
 
 ### Get Android Enterprise server-sent event
@@ -1817,7 +1817,7 @@ for which the user has an observer role.
 | query             | string  | body | The query used to identify hosts to target. Searchable items include a `display_name`, `hostname`, `hardware_serial`, `uuid` or `primary_ip`. |
 | report_id          | integer | body | The saved query (if any) that will be run. The `observer_can_run` property on the query and the user's roles affect which targets are included. |
 | excluded_host_ids | array   | body | The list of host ids to omit from the search results.                                                                                           |
-| exclude_mobile_hosts | boolean | body | If `true`, iOS, iPadOS, and Android hosts are omitted from the search results. Used when targeting live reports, which mobile hosts can't run. Default is `false`. |
+| exclude_mobile_hosts | boolean | body | If `true`, iOS, iPadOS, tvOS, and Android hosts are omitted from the search results. Used when targeting live reports, which mobile hosts can't run. Default is `false`. |
 
 #### Example
 
@@ -2976,6 +2976,8 @@ _Available in Fleet Premium_
 }
 ```
 
+For a Windows host set up with Windows zero-touch, `setup_experience_results` also includes `zero_touch_status`: `awaiting_sign_in`, `setting_up`, `completed`, or `failed` (see [`mdm.zero_touch_status`](https://fleetdm.com/docs/rest-api/rest-api#get-host)). `failed` can come with no failed step, for example when a device profile was still pending after 3 hours in a fleet that requires every software install to succeed.
+
 ---
 
 ### Report an agent error
@@ -3009,6 +3011,8 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 - [Escrow LUKS data](#escrow-luks-data)
 - [Get the status of a device in the setup experience](#get-the-status-of-a-device-in-the-setup-experience)
+- [Report the account of a Windows MDM enrollment](#report-the-account-of-a-windows-mdm-enrollment)
+- [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)
 - [Set or update device token](#set-or-update-device-token)
 - [Report Entra device token](#report-entra-device-token)
 - [Get orbit script](#get-orbit-script)
@@ -3144,6 +3148,10 @@ Notifies the server about an agent error, resulting in two outcomes:
 }
 ```
 
+On Windows hosts, the response also includes `require_all_software`, which is `true` when the host's fleet requires every software install to succeed.
+
+On a Windows host set up with Windows zero-touch, `configuration_profiles` lists the host's device-scoped Windows profiles for 24 hours after its end user signed in with the IdP, the same window Fleet gives other hosts' setup experience after enrollment. This includes profiles Fleet hasn't queued yet, which this request queues. User-scoped profiles aren't listed, because they're applied after the end user's first sign-in to Windows. No profiles are listed while the host is still held, after its setup ended, or if it isn't enrolled in Windows MDM. Other Windows hosts list no profiles.
+
 ### Start the setup experience
 
 `POST /api/fleet/orbit/setup_experience/init`
@@ -3170,7 +3178,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 `Status: 200`
 
-Returns `enabled` set to `true` if items (e.g. software) for the setup experience were queued for the host.
+Returns `enabled` set to `true` if items (e.g. software) for the setup experience were queued for the host. For a Windows host held for Windows zero-touch setup, nothing is queued and `enabled` is `false` until its end user signs in with the IdP.
 
 On Windows and Linux hosts, if any queued software has associated policies (policies whose **Install software** automation points at it), this endpoint also clears the host's existing results for those policies and requests a host refetch, so the skip-or-install decisions use policy results reported after enrollment.
 
@@ -3181,6 +3189,76 @@ On Windows and Linux hosts, if any queued software has associated policies (poli
   }
 }
 ```
+
+### Report the account of a Windows MDM enrollment
+
+fleetd reports the account that the host's Windows MDM enrollment is tied to, after it moved the enrollment to another account. Fleet holds user-scoped profiles from an enrollment on SYSTEM (`S-1-5-18`), since Windows would apply them to SYSTEM, not to a person.
+
+Only a Windows host that's enrolled in Fleet's Windows MDM, and owns its hardware UUID's enrollment, can report. Only a host set up with Windows zero-touch can report SYSTEM, and the account of a Microsoft Entra ID enrollment can't change. Requires Windows MDM to be turned on.
+
+`POST /api/fleet/orbit/windows_mdm/enrollment_account`
+
+##### Parameters
+
+| Name           | Type   | In   | Description                                                                 |
+| -------------- | ------ | ---- | --------------------------------------------------------------------------- |
+| orbit_node_key | string | body | The Orbit node key for authentication.                                      |
+| account_sid    | string | body | **Required**. The security identifier (SID) of the account the enrollment is tied to now. |
+
+##### Example
+
+`POST /api/fleet/orbit/windows_mdm/enrollment_account`
+
+##### Request body
+
+```json
+{
+  "orbit_node_key": "FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/",
+  "account_sid": "S-1-5-18"
+}
+```
+
+##### Default response
+
+`Status: 204`
+
+A report that breaks any of the rules above returns `400`.
+
+### Report the result of Windows zero-touch setup
+
+_Available in Fleet Premium._
+
+fleetd reports how Windows zero-touch setup ended on the host. Only a host whose end user signed in with the IdP, and whose setup hasn't ended yet, changes. For any other host the request does nothing, so fleetd can send it again.
+
+`failed` cancels the host's setup steps that are still pending and adds a [`canceled_setup_experience`](https://fleetdm.com/docs/api/global-audit-logs#canceled-setup-experience) activity, unless Fleet already added one because a required software install failed.
+
+`POST /api/fleet/orbit/windows_zero_touch/result`
+
+##### Parameters
+
+| Name           | Type   | In   | Description                                                                                                                                         |
+| -------------- | ------ | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| orbit_node_key | string | body | The Orbit node key for authentication.                                                                                                              |
+| status         | string | body | **Required**. `completed` once the end user signed in to Windows, or `failed` when setup couldn't finish: a required software install failed, or setup ran for more than 3 hours while the fleet requires every software install to succeed. |
+
+##### Example
+
+`POST /api/fleet/orbit/windows_zero_touch/result`
+
+##### Request body
+
+```json
+{
+  "orbit_node_key": "FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/",
+  "status": "completed"
+}
+```
+
+##### Default response
+
+`Status: 204`
+
+Any other `status` returns `400`.
 
 ### Set or update device token
 
@@ -3301,9 +3379,25 @@ An Entra device ID can belong to only one host. If another host already has it, 
     "orbit": "stable",
     "osqueryd": "stable",
     "desktop": "stable"
+  },
+  "windows_zero_touch": {
+    "status": "awaiting_sign_in",
+    "sign_in_url": "https://fleet.example.com/mdm/sso?host_uuid=...&initiator=setup_experience&sign_in_token=...",
+    "allowed_origins": [
+      "https://fleet.example.com",
+      "https://example.okta.com"
+    ]
   }
 }
 ```
+
+`windows_zero_touch` is included only for a Windows host set up with Windows zero-touch (_Available in Fleet Premium_). fleetd asks for it when it enrolls, with `windows_zero_touch` set to `true` in its enroll request. Fleet holds a new host until its end user signs in with the IdP: no configuration profiles, scripts, or software are sent to it, except a lock or unlock script.
+
+- `status`: `awaiting_sign_in` while the host is held, `setting_up` once the end user signed in with the IdP and setup runs, or `completed` or `failed` once setup ended (see [Report the result of Windows zero-touch setup](#report-the-result-of-windows-zero-touch-setup)). A held host gets `canceled` instead of `awaiting_sign_in`, with no `sign_in_url`, while Windows MDM is off or the license isn't Premium, because nobody can sign in. Fleet keeps holding the host, and `awaiting_sign_in` comes back with the same `sign_in_url` once both are back.
+- `sign_in_url`: Fleet's sign-in page for this host on Fleet's MDM URL, set while the host is held. It carries the host's sign-in token, so it's a secret.
+- `sign_in_error`: why the end user can't sign in yet, set while the host is held: `idp_not_configured` when no IdP is connected for end user authentication, or `idp_unavailable` when Fleet can't download or parse the IdP's metadata, or the metadata has no HTTP-Redirect sign-in endpoint with a host. Not set when Fleet sees nothing wrong.
+- `allowed_origins`: the only origins the sign-in screen may load: Fleet, Fleet's MDM URL if it differs, and the IdP.
+- `end_user`: set once the end user signed in with the IdP. `idp_username` and `full_name` are the IdP account that signed in, which fleetd creates the local Windows account from.
 
 ### Get script execution result by execution ID
 
@@ -3874,206 +3968,6 @@ to global admins as this changes the software title's name across all fleets.
 ##### Default response
 
 `Status: 205`
-
-### Batch-apply software
-
-_Available in Fleet Premium._
-
-`POST /api/v1/fleet/software/batch`
-
-This endpoint is asynchronous, meaning it will start a background process to download and apply the software and return a `request_uuid` in the JSON response that can be used to query the status of the batch-apply (using the `GET /api/v1/fleet/software/batch/:request_uuid` endpoint defined below).
-
-#### Parameters
-
-| Name                                  | Type     | In    | Description                                                                                                                                                                                                                 |
-|---------------------------------------|----------|-------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| fleet_name                             | string   | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'.                                                                                                         |
-| dry_run                               | bool     | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                                                   |
-| software                              | object   | body  | The fleet's software that will be available for install.                                                                                                                                                                    |
-| software.packages                     | array    | body  | An array of objects with values below.                                                                                                                                                                                      |
-| software.packages.slug                | string   | body  | The slug for a Fleet-maintained app                                                                                                                                                                                         |
-| software.packages.hash_sha256         | string   | body  | SHA256 hash of the package. If provided, must be 64 lower-case hex characters. One or both of sha256 or url must be provided.                                                                                               |
-| software.packages.url                 | string   | body  | URL to the software package (PKG, MSI, EXE or DEB). If sha256 is also provided and the installer isn't already uploaded with the same hash for that URL, call will fail if the downloaded installer doesn't match the hash. |
-| software.packages.categories          | string[] | body  | An array of categories, as they are displayed in the UI, to assign to the package.                                                                                                                                          |
-| software.packages.install_script      | string   | body  | Command that Fleet runs to install software.                                                                                                                                                                                |
-| software.packages.pre_install_query   | string   | body  | Condition query that determines if the install will proceed.                                                                                                                                                                |
-| software.packages.post_install_script | string   | body  | Script that runs after software install.                                                                                                                                                                                    |
-| software.packages.uninstall_script    | string   | body  | Command that Fleet runs to uninstall software.                                                                                                                                                                              |
-| software.packages.self_service        | boolean  | body  | Specifies whether end users can install self-service.                                                                                                                                                                |
-| software.packages.install_during_setup | boolean  | body  | Specifies whether the package is included in Setup experience.                                                                                                                                                                |
-| software.packages.labels_include_any  | array    | body  | Target hosts that have any label in the array. Only one of `labels_include_any` or `labels_exclude_any` can be included. If neither are included, all hosts are targeted.                                                   |
-| software.packages.labels_exclude_any  | array    | body  | Target hosts that don't have any labels in the array. Only one of `labels_include_any` or `labels_exclude_any` can be included. If neither are included, all hosts are targeted.                                            |
-
-`hash_sha256` can be provided alongside or as a replacement for `url`. If provided alongside `url`, adding software only succeeds if the software downloaded matches the specified hash. If provided without a URL, software with that hash must exist (either on that fleet or globally, depending on what level of access the API client is authorized at) prior to the GitOps run, whether from a previous GitOps run or an upload at the [Add package](https://fleetdm.com/docs/rest-api/rest-api#add-package) endpoint, at which point Fleet will ensure the software package exists on the selected fleet with the specified configuration without needing to retrieve it again.
-
-#### Example
-
-`POST /api/v1/fleet/software/batch`
-
-##### Default response
-
-`Status: 202`
-```json
-{
-  "request_uuid": "ec23c7b6-c336-4109-b89d-6afd859659b4",
-}
-```
-
-### Get status of software batch-apply request
-
-_Available in Fleet Premium._
-
-`GET /api/v1/fleet/software/batch/:request_uuid`
-
-This endpoint allows querying the status of a batch-apply software request (`POST /api/v1/fleet/software/batch`).
-Returns `"status"` field that can be one of `"processing"`, `"completed"` or `"failed"`.
-If `"status"` is `"completed"` then the `"packages"` field contains the applied packages.
-If `"status"` is `"processing"` then the operation is ongoing and the request should be retried.
-If `"status"` is `"failed"` then the `"message"` field contains the error message.
-
-#### Parameters
-
-| Name         | Type   | In    | Description                                                                                                                                                           |
-| ------------ | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| request_uuid | string | query | The request_uuid returned by the `POST /api/v1/fleet/software/batch` endpoint. |
-| fleet_name    | string | query | The name of the fleet to add the software package to. Omitting these parameters will add software to 'Unassigned'. |
-| dry_run      | bool   | query | If `true`, will validate the provided software packages and return any validation errors, but will not apply the changes.                                                                         |
-
-##### Default responses
-
-`Status: 200`
-```json
-{
-  "status": "processing",
-  "message": "",
-  "packages": null
-}
-```
-
-`Status: 200`
-```json
-{
-  "status": "completed",
-  "message": "",
-  "packages": [
-    {
-      "fleet_id": 1,
-      "title_id": 2751,
-      "url": "https://ftp.mozilla.org/pub/firefox/releases/129.0.2/win64/en-US/Firefox%20Setup%20129.0.2.msi",
-      "hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "firefox-custom-icon.png"
-    },
-    {
-      "fleet_id": 1,
-      "title_id": 3496,
-      "url": "https://work-desktop-assets.8x8.com/prod-publish/ga/work-arm64-dmg-v8.29.1-3.dmg",
-      "hash_sha256": "c6aa78d0911a0cb504a21bcf8421de703cc7dd07b7388903cf29227ca5955737",
-      "fleet_maintained_app_id": 150,
-      "fleet_maintained_app_slug": "8x8-work/darwin",
-      "icon_hash_sha256": "dad98c7c1b9a5654a45972f2cd7e5c3e536fe5312b0e615291ceb35234eaaa7f",
-      "icon_filename": "custom-icon.png"
-    }
-  ]
-}
-```
-
-`Status: 200`
-```json
-{
-  "status": "failed",
-  "message": "validation failed: software.url Couldn't edit software. URL (\"https://foobar.does.not.exist.com\") returned \"Not Found\". Please make sure that URLs are reachable from your Fleet server.",
-  "packages": null
-}
-```
-
-### Batch-apply App Store apps
-
-_Available in Fleet Premium._
-
-`POST /api/latest/fleet/software/app_store_apps/batch`
-
-#### Parameters
-
-| Name      | Type   | In    | Description                                                                                                                                                           |
-| --------- | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| fleet_name | string | query | The name of the fleet to add the software package to. Omitting this parameter will add software to "Unassigned". |
-| dry_run   | bool   | query | If `true`, will validate the provided VPP apps and return any validation errors, but will not apply the changes.                                                                         |
-| app_store_apps | list   | body  | An array of objects. Each object contains `app_store_id` and `self_service`. |
-| app_store_apps | list   | body  | An array of objects with . Each object contains `app_store_id` and `self_service`. |
-| app_store_apps.categories | string[] | body | An array of categories, as they are displayed in the UI, to assign to the app. |
-| app_store_apps.app_store_id | string   | body  | ID of the App Store app. |
-| app_store_apps.self_service | boolean   | body  | Whether the VPP app is available for install via the My device UI on macOS hosts. |
-| app_store_apps.location | string   | body  | The name of the organization unit in Apple Business for the VPP token that the Apple App Store app is added from. The VPP token must be assigned to the fleet. If not specified, apps that are already added to the fleet keep their current VPP token, and new apps are added from the fleet's first-added VPP token. If specified and different from the current VPP token of an app that's already added, the request fails. |
-| app_store_apps.install_during_setup | boolean  | body  | Specifies whether the VPP app is included in Setup experience.                                                                                                                                                                |
-| app_store_apps.labels_include_any | array   | body  | App will only be available for install on hosts that **have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
-| app_store_apps.labels_exclude_any | array   | body  | App will only be available for install on hosts that **don't have any** of these labels. Only one of either `labels_include_any` or `labels_exclude_any` can be included in the request. |
-| app_store_apps.auto_update_enabled | boolean | body | **Optional**. Whether automatic updates are enabled for this iOS/iPadOS VPP app. |
-| app_store_apps.auto_update_window_start | string | body | **Optional**. The start time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-| app_store_apps.auto_update_window_end | string | body | **Optional**. The end time (in HH:MM format, local time) of the window during which automatic updates can occur. Required if `auto_update_enabled` is `true`. |
-
-#### Example
-
-`POST /api/latest/fleet/software/app_store_apps/batch?fleet_name=Foobar`
-
-```json
-{
-  "app_store_apps": [
-    {
-      "app_store_id": "597799333",
-      "categories": ["Browsers"],
-      "self_service": false,
-      "install_during_setup": false,
-      "labels_include_any": [
-        "Engineering",
-        "Customer Support"
-      ]
-    },
-    {
-      "app_store_id": "497799835",
-      "self_service": true,
-      "auto_update_enabled": true,
-      "auto_update_window_start": "01:00",
-      "auto_update_window_end": "05:00"
-    }
-  ]
-}
-```
-
-##### Default response
-
-`Status: 200`
-
-```json
-{
-  "app_store_apps": [
-    {
-      "fleet_id": 1,
-      "title_id": 123,
-      "app_store_id": "597799333",
-      "platform": "darwin",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    },
-    {
-      "fleet_id": 1,
-      "title_id": 124,
-      "app_store_id": "597799333",
-      "platform": "ios",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    },
-    {
-      "fleet_id": 1,
-      "title_id": 125,
-      "app_store_id": "597799333",
-      "platform": "ipados",
-      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      "icon_filename": "browser-custom-icon.png"
-    }
-  ]
-}
-```
 
 ### Get token to download package
 

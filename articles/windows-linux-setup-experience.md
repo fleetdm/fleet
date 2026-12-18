@@ -84,7 +84,7 @@ To replace the Fleet logo with your organization's logo:
 
 ### Policies are checked before install
 
-On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the software has associated policies and the host passes all of them, Fleet skips the install. If the host fails any of them, Fleet installs the software. Software without associated policies is always installed.
+On Windows and Linux hosts, Fleet checks policies before installing setup experience software. If the software has associated policies and the host passes all of them, Fleet skips the install. If the host fails any of them, Fleet installs the software. Software without associated policies is always installed. Fleet doesn't check policies for Microsoft Store apps yet, so they're always installed ([coming soon](https://github.com/fleetdm/fleet/issues/62022)).
 
 To associate a policy with software, use the policy's **Install software** automation. Learn more in the [automatic software install guide](https://fleetdm.com/guides/automatic-software-install-in-fleet).
 

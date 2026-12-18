@@ -4,7 +4,9 @@
 
 _Available in Fleet Premium_
 
-In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. For macOS, Windows, iOS, and iPadOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
+In Fleet, you can lock and wipe macOS, Windows, Linux, iOS, iPadOS, and Android hosts remotely when a host might have been lost or stolen, or to remotely prepare a device to be re-deployed to another end user. You can also wipe tvOS hosts. For macOS, Windows, iOS, iPadOS, and tvOS, wipe is performed via MDM commands. For Linux, wipe is [script-based](#linux-wipe-behavior). To prepare a Windows host for another end user, you can [reset](#reset-a-host) it.
+
+Apple TVs (tvOS) can be wiped via MDM command. Lock, unlock, and clear passcode aren't available for Apple TVs, because tvOS doesn't support them.
 
 Restricting wipe for iPhones and iPads to only company-owned iPhones and iPads is coming soon.
 
@@ -19,9 +21,7 @@ Lock works differently on each platform:
 
 - **macOS**: If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
 - **iOS and iPadOS**: Only available for company-owned ([supervised](https://support.apple.com/en-gb/guide/deployment/dep1d89f0bff/web)) hosts. Fleet collects the host's location as part of locking it, and doesn't show it as locked until it has the location. If you unlock the host within 1 minute of locking it, it shows **Locked** until its next MDM check-in.
-- **Windows**: Fleet signs out all users, turns off cached logins, and shuts down the host. An updated lock and unlock for Windows is [coming in Fleet 5.1.0](https://github.com/fleetdm/fleet/issues/52076). Until then, the lock has two limits:
-  - It only keeps the end user out if their account is also disabled. For [Microsoft Entra joined](https://learn.microsoft.com/en-us/entra/identity/devices/concept-directory-join) hosts, disable the end user's account in Entra first, then lock the host. All hosts that [automatically enroll](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment) are Entra joined. For hosts that use Active Directory, disable the account there.
-  - If you unlock a host that's off your network and uses an on-premises Active Directory account, the end user might not be able to sign in. Fleet turns cached logins back on, but the end user's credentials are no longer cached, and the host can't reach your domain controller to cache them again. To recover, sign in with a local account, connect to your VPN, and have the end user sign in so their credentials are cached again.
+- **Windows**: Fleet signs out all users, disables local accounts, blocks all sign-ins, and restarts the host. If an Active Directory group policy sets "Deny log on locally" or "Deny log on through Remote Desktop Services", that policy can replace Fleet's sign-in block when Windows next re-applies security policy (when the policy changes, or at least every 16 hours). Domain users can then sign in even though Fleet still shows the host as locked. On these hosts, also disable the end user's account in Active Directory when you lock the host in Fleet.
 - **Linux**: The host may reboot about 10 seconds after it locks.
 - **Android**: Available on company-owned and BYOD hosts. Fleet sets a PIN or password that it generates. On company-owned hosts, the whole device locks. On BYOD hosts, only the work profile locks, and the personal unlock doesn't change. There's no **Locked** badge. To get the PIN, see [Unlock a host](#unlock-a-host).
 
@@ -76,8 +76,8 @@ To take the device out of lost mode remotely, send the [`STOP_LOST_MODE`](https:
 ### Find a lost iOS/iPadOS host
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the locked device. You can search by name, hostname, UUID, serial number, or private IP address in the search box in the upper right corner.
-2. Click the host to open the **Host details** page
-3. Under **Vitals**, click **Show location**, then click **Open in Google Maps**. This will open a new tab with the device's location shown in Google Maps.
+2. Click the host to open the **Host details** page.
+3. Under **Vitals**, click the **Location** link. If you don't see **Location**, click **View all**. Once the host is locked, **Location** shows "Reported by device" and the link opens the device's exact location in Google Maps. Until then, it shows an approximate location based on the host's public IP address.
 4. While the device is locked, you can refetch device location data by clicking **Refetch**.
 
 You can also manually send the [`DeviceLocation`](https://developer.apple.com/documentation/devicemanagement/device-location-command) command using a [custom command](https://fleetdm.com/guides/mdm-commands). This command will only work if the device is locked and in [Lost Mode](https://support.apple.com/en-gb/guide/security/secc46f3562c/web#sec49d5c5c50).
@@ -101,12 +101,12 @@ Example URL:
 2. Click the host to open the **Host details** page.
 3. Click the **Actions** dropdown, then click **Wipe**.
 4. Confirm that you want to wipe the device in the dialog.
-   - **macOS, Windows, iOS, iPadOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
+   - **macOS, Windows, iOS, iPadOS, tvOS**: The host will be marked with a "Wipe pending" badge. Once the wipe command is acknowledged by the host, the badge will update to "Wiped".
    - **Linux**: No "Wipe pending" or "Wiped" badge is shown. See [Linux wipe behavior](#linux-wipe-behavior) below for details.
 
 Wiping a host silently cancels all of its upcoming activities. No canceled activity entries are added to the host's activity history.
 
-When wiping and re-installing the operating system (OS) on a host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key.
+When wiping and re-installing the operating system (OS) on a Windows or Linux host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key. You don't need to delete Apple hosts. Learn more about [re-enrolling wiped Apple hosts](https://fleetdm.com/guides/lock-wipe-hosts#re-enrolling-wiped-apple-hosts).
 
 Wait for the wipe to finish before deleting the host. Deleting a host removes Fleet's record of the commands it has already sent. If you delete while the wipe is still pending, Fleet can't confirm whether it finished. For Windows and Apple hosts, deleting the host before the wipe runs may hide the "Wipe pending" badge, but Fleet still wipes the host when it checks in over MDM.
 
@@ -117,6 +117,24 @@ For Windows hosts, Fleet uses the [doWipeProtected](https://learn.microsoft.com/
 If the wipe command fails (MDM protocol returns 500 in [MDM command results](https://fleetdm.com/docs/rest-api/rest-api#list-mdm-commands)), you can run a [fallback wipe script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/scripts/wipe-windows-device.ps1) via Fleet. This script validates and repairs WinRE (the most common cause of wipe failure), suspends BitLocker, and triggers the wipe locally via the WMI-to-CSP bridge, bypassing the MDM command queue.
 
 For macOS hosts, Fleet uses Erase All Content and Settings (EACS) with the [default fallback behavior documented by Apple](https://developer.apple.com/documentation/devicemanagement/erasedevicecommand/command-data.dictionary#:~:text=devices%20always%20obliterate.-,Default,-%3A%20If%20EACS%20preflight).
+
+### Re-enrolling wiped Apple hosts
+
+When a company-owned Apple host re-enrolls through automatic enrollment (ADE) after a wipe, Fleet resets it so the next end user starts fresh. This happens whether you wiped the host in Fleet or the end user erased it on the device. Fleet automatically:
+  - Cancels upcoming activities, including scripts and software installs queued while the wipe was pending
+  - Clears software install and script statuses, so the host's **Software** tab, the end user's self-service page, and the host's scripts show no previous results
+  - Clears label membership, then adds the host back to its built-in labels
+  - Clears host vitals like disks, battery, operating system, and certificates until the host reports them again
+  - Clears MDM command history
+  - Deletes the escrowed disk encryption key and escrows a new one, if disk encryption is turned on for the host's fleet
+
+Previous software install and script results aren't deleted. You can still open them from the host's past activities, or with the [Get script result](https://fleetdm.com/docs/rest-api/rest-api#get-script-result) and [Get software install result](https://fleetdm.com/docs/rest-api/rest-api#get-software-install-result) API endpoints.
+
+Dynamic labels are re-evaluated when the host reports in. Manual labels aren't restored, so add the host back to them if needed.
+
+Fleet also clears the host's past activities. To keep past activities and MDM command history, turn on **Preserve host activities on re-enrollment** in **Settings > Organization settings > Advanced options**. Fleet still clears the other data above.
+
+Fleet doesn't reset an Apple host that re-enrolls manually, renews its MDM SCEP certificate, or migrates from another MDM solution. To start fresh in those cases, delete the host from Fleet before it re-enrolls.
 
 ### Linux wipe behavior
 
@@ -224,7 +242,7 @@ The following MDM commands can be canceled:
 |---|---|---|---|
 | Lock (macOS) | macOS | `DeviceLock` | **Actions > Lock** |
 | Lock (iOS/iPadOS) | iOS/iPadOS | `EnableLostMode` | **Actions > Lock** |
-| Wipe | macOS, iOS/iPadOS | `EraseDevice` | **Actions > Wipe** |
+| Wipe | macOS, iOS/iPadOS, tvOS | `EraseDevice` | **Actions > Wipe** |
 | Clear passcode | iOS/iPadOS | `ClearPasscode` | **Actions > Clear passcode** |
 
 Configuration profile installations and other MDM command types cannot be canceled.

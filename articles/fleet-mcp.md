@@ -119,7 +119,7 @@ Your AI tool only sees the tools whose endpoints the user is allowed to call. To
 | `prepare_live_query` | Checks targets and gets the schema before a live report | List fleets, List hosts, Get host, List labels, List label's hosts, List software titles, Get software title |
 | `run_live_query` | Runs a live report | List fleets, List hosts, Get host, List labels, List label's hosts, List software titles, Get software title, Run live query on host (ad hoc), Run live report (async) |
 
-Live report results stream over a WebSocket, which isn't subject to endpoint restrictions, so there's nothing else to allow.
+Live report results stream over a WebSocket. Fleet only opens the stream for a user that's allowed **Run live report (async)**, which `run_live_query` already needs, so there's nothing else to allow.
 
 ## Connect your AI tool
 
