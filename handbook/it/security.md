@@ -1942,7 +1942,7 @@ Encryption:
 Network:
 
 - Per-environment VPC with public and private subnet separation across three availability zones and NAT egress for private workloads.
-- VPC flow logs enabled in every environment with 365-day retention.
+- VPC flow logs enabled in every environment with 365-day retention, delivered to a KMS-encrypted S3 bucket in the same region, each environment under its own key prefix or in a bucket of its own where its logs must be held separately.
 - Restrictive default network ACLs in every environment. SSH is limited to named administrator addresses, and IPv6 is explicitly denied.
 - Public TLS termination uses ACM certificates with DNS validation. Internal load balancer to container TLS uses a private CA issuing 90-day ECDSA certificates.
 - Security group ingress is referenced security group to security group rather than open CIDR ranges.
@@ -1962,7 +1962,7 @@ Compute and server operating systems:
 
 Logging and monitoring:
 
-- CloudWatch log retention is 365 days for every log group in the baseline (application, ECS cluster, Container Insights, and VPC flow logs).
+- CloudWatch log retention is 365 days for every log group in the baseline (application, ECS cluster, and Container Insights). VPC flow logs are delivered to S3 rather than CloudWatch, held for the same 365 days, and queried with Athena.
 - Load balancer access logging to a dedicated S3 bucket is enabled in every environment.
 - A monitoring addon provides load balancer 5xx alarms, RDS CPU alarms, and log metric security alarms (invalid enroll secret, enrollment abuse, and request size), routed to shared alerting.
 - Amazon Inspector scans EC2 and ECR in the workload accounts.
