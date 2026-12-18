@@ -1089,11 +1089,10 @@ This activity contains the following fields:
 Generated when a user renews the MDM identity certificate on one or more hosts.
 
 This activity contains the following fields:
-- "host_count": Number of hosts queued for renewal.
-- "host_id": ID of the host, if one host was renewed. `null` if more than one host was renewed.
-- "host_display_name": Display name of the host, if one host was renewed. `null` if more than one host was renewed.
-- "fleet_id": ID of the fleet used to select hosts. `null` if no fleet was used.
-- "fleet_name": Name of the fleet used to select hosts. `null` if no fleet was used.
+- "host_ids": IDs of the hosts queued for renewal.
+- "host_display_names": Display names of the hosts queued for renewal (in the same order as "host_ids").
+- "fleet_id": ID of the fleet used to select hosts. `0` for "Unassigned" hosts. `null` if no fleet was used.
+- "fleet_name": Name of the fleet used to select hosts. `null` if no fleet was used or "Unassigned" was used.
 - "label_id": ID of the label used to select hosts. `null` if no label was used.
 - "label_name": Name of the label used to select hosts. `null` if no label was used.
 
@@ -1101,13 +1100,25 @@ This activity contains the following fields:
 
 ```json
 {
-  "host_count": 120,
-  "host_id": null,
-  "host_display_name": null,
+  "host_ids": [1, 2, 3],
+  "host_display_names": ["Anna's MacBook Pro", "Ben's MacBook Air", "Cara's iPad"],
   "fleet_id": 2,
   "fleet_name": "Workstations",
   "label_id": 14,
   "label_name": "Engineering Macs"
+}
+```
+
+Single host example:
+
+```json
+{
+  "host_ids": [1],
+  "host_display_names": ["Anna's MacBook Pro"],
+  "fleet_id": null,
+  "fleet_name": null,
+  "label_id": null,
+  "label_name": null
 }
 ```
 
