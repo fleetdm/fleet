@@ -1,7 +1,12 @@
-import { render as defaultRender, screen } from "@testing-library/react";
+import {
+  render as defaultRender,
+  screen,
+  within,
+} from "@testing-library/react";
 import { UserEvent } from "@testing-library/user-event";
 import React from "react";
 
+import createMockConfig from "__mocks__/configMock";
 import {
   createMockSoftwareTitle,
   createMockSoftwareTitleDetails,
@@ -11,6 +16,8 @@ import {
   createMockAppStoreAppVersionAndroid,
   createMockAppStoreAppVersionIos,
 } from "__mocks__/softwareMock";
+import { emptySelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
+import mockServer from "test/mock-server";
 import { createCustomRenderer, createMockRouter } from "test/test-utils";
 
 import SoftwareSummaryCard from "./SoftwareSummaryCard";
@@ -1221,6 +1228,97 @@ describe("Software Summary Card", () => {
       expect(
         container.querySelector(".software-details-summary__header-pills")
       ).toBeNull();
+    });
+  });
+
+  describe("Publisher", () => {
+    const LONG_PUBLISHER = "P".repeat(114);
+
+    const getSummaryLabels = (container: HTMLElement) =>
+      Array.from(
+        container.querySelectorAll(
+          ".software-details-summary__description-list dt"
+        )
+      ).map((dt) => dt.textContent);
+
+    const renderCard = (vendor: string, isPremiumTier = false) =>
+      createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPremiumTier,
+            isGlobalAdmin: true,
+            config: createMockConfig(),
+          },
+        },
+      })(
+        <SoftwareSummaryCard
+          softwareTitle={createMockSoftwareTitle({
+            vendor,
+            packages: [createMockSoftwarePackage()],
+          })}
+          softwareId={1}
+          teamId={1}
+          router={router}
+          refetchSoftwareTitle={jest.fn()}
+          onClickVersions={jest.fn()}
+          iconUploadedAt=""
+          setIconUploadedAt={jest.fn()}
+          canActivateMultiplePackages
+        />
+      );
+
+    it("shows the publisher between Type and Versions on Fleet Free", () => {
+      const { container } = renderCard("Mozilla Corporation");
+
+      expect(screen.getByText("Mozilla Corporation")).toBeInTheDocument();
+      expect(getSummaryLabels(container)).toEqual([
+        "Type",
+        "Publisher",
+        "Versions",
+        "Hosts",
+      ]);
+    });
+
+    it("hides the publisher when the vendor is empty", () => {
+      const { container } = renderCard("");
+
+      expect(screen.queryByText("Publisher")).not.toBeInTheDocument();
+      expect(getSummaryLabels(container)).toEqual([
+        "Type",
+        "Versions",
+        "Hosts",
+      ]);
+    });
+
+    it("shows a 114-character publisher in full", () => {
+      renderCard(LONG_PUBLISHER);
+
+      expect(screen.getByText(LONG_PUBLISHER)).toBeInTheDocument();
+    });
+
+    it("shows the publisher in the Edit appearance preview", async () => {
+      mockServer.use(emptySelfServiceCategoriesHandler);
+      const { user } = renderCard("Mozilla Corporation", true);
+
+      await user.click(screen.getByRole("button", { name: "Edit appearance" }));
+
+      const preview = await screen.findByRole("dialog");
+      expect(within(preview).getByText("Publisher")).toBeInTheDocument();
+      expect(
+        within(preview).getByText("Mozilla Corporation")
+      ).toBeInTheDocument();
+    });
+
+    it("hides the publisher in the Edit appearance preview when the vendor is empty", async () => {
+      mockServer.use(emptySelfServiceCategoriesHandler);
+      const { user } = renderCard("", true);
+
+      await user.click(screen.getByRole("button", { name: "Edit appearance" }));
+
+      const preview = await screen.findByRole("dialog");
+      expect(within(preview).getByText("Preview")).toBeInTheDocument();
+      expect(within(preview).queryByText("Publisher")).not.toBeInTheDocument();
     });
   });
 });

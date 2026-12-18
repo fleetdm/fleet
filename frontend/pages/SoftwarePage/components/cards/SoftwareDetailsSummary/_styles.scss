@@ -79,4 +79,11 @@
     gap: $pad-medium $pad-xxlarge;
     margin: 0;
   }
+
+  // A publisher can be 114 characters, wider than the card on narrow screens;
+  // without this the flex item keeps its full text width and overflows.
+  &__publisher {
+    min-width: 0;
+    max-width: 100%;
+  }
 }
