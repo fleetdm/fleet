@@ -47,6 +47,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	fleetplist "github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/micromdm/plist"
 	"github.com/rs/zerolog"
 )
@@ -69,6 +70,7 @@ type Flattener struct {
 	includeNils       bool
 	logger            zerolog.Logger
 	nestedPlists      int
+	nestedBudget      fleetplist.Budget // shared by every nested plist decode
 	query             []string
 	queryKeyDenoter   string
 	queryWildcard     string
@@ -126,6 +128,7 @@ func WithQuery(q []string) FlattenOpts {
 func Flatten(data interface{}, opts ...FlattenOpts) ([]Row, error) {
 	fl := &Flattener{
 		rows:            []Row{},
+		nestedBudget:    fleetplist.Budget{Limits: fleetplist.DefaultLimits},
 		logger:          zerolog.Nop(),
 		queryWildcard:   `*`,
 		queryKeyDenoter: `#`,
@@ -330,7 +333,12 @@ func (fl *Flattener) descendMaybePlist(path []string, data []byte, depth, level 
 
 	var innerData interface{}
 
-	if err := plist.Unmarshal(data, &innerData); err != nil {
+	if err := fl.nestedBudget.Unmarshal(data, &innerData); err != nil {
+		// Falling back to a string once the budget is spent would let the next
+		// copy of the same plist be checked again.
+		if fl.nestedBudget.Spent() {
+			return fmt.Errorf("nested plists exceed shared limits: %w: %w", ErrLimit, err)
+		}
 		logger.Info().Err(err).Str("path", strings.Join(path, "/")).Msg("plist parsing failed")
 		return fl.handleStringLike(logger, path, data, depth)
 	}

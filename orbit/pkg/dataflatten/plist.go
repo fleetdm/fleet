@@ -4,7 +4,7 @@ package dataflatten
 import (
 	"fmt"
 
-	"github.com/micromdm/plist"
+	"github.com/fleetdm/fleet/v4/pkg/plist"
 )
 
 func PlistFile(file string, opts ...FlattenOpts) ([]Row, error) {
@@ -18,7 +18,7 @@ func PlistFile(file string, opts ...FlattenOpts) ([]Row, error) {
 func Plist(rawdata []byte, opts ...FlattenOpts) ([]Row, error) {
 	var data interface{}
 
-	if err := plist.Unmarshal(rawdata, &data); err != nil {
+	if err := plist.Unmarshal(rawdata, &data, plist.DefaultLimits); err != nil {
 		return nil, fmt.Errorf("unmarshalling plist: %w", err)
 	}
 

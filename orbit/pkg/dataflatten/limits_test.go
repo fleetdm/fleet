@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/docker/go-units"
+	"github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/stretchr/testify/require"
 )
 
@@ -187,16 +189,41 @@ func sharedArrayPlist(object []byte, n int) []byte {
 
 func TestFlattenRowLimit(t *testing.T) {
 	t.Parallel()
-	inner := sharedArrayPlist([]byte{0x09}, 1024)
-	data := append([]byte{0x4f, 0x11, byte(len(inner) >> 8), byte(len(inner))}, inner...) //nolint:gosec // test sizes are small
-	outer := sharedArrayPlist(data, 1024)
-
-	_, err := Plist(outer, WithNestedPlist())
+	// Callers such as ioreg flatten decoded data directly.
+	values := make([]any, MaxFlattenRows+1)
+	for i := range values {
+		values[i] = true
+	}
+	_, err := Flatten(values)
 	require.ErrorContains(t, err, "exceeds maximum of 1000000 rows")
 
-	rows, err := Plist(sharedArrayPlist(data, 8), WithNestedPlist())
+	rows, err := Flatten(values[:MaxFlattenRows])
 	require.NoError(t, err)
-	require.Len(t, rows, 8*1024)
+	require.Len(t, rows, MaxFlattenRows)
+}
+
+func dataObject(b []byte) []byte {
+	n := len(b)
+	return append([]byte{0x4f, 0x12, byte(n >> 24), byte(n >> 16), byte(n >> 8), byte(n)}, b...) //nolint:gosec // test sizes are small
+}
+
+// Nested plists share one budget, however many times a plist is referenced.
+func TestNestedPlistSharedBudget(t *testing.T) { //nolint:paralleltest // measures process-wide allocations
+	big := sharedArrayPlist(dataObject(bytes.Repeat([]byte("A"), 32*1024)), 1024) // 32 MiB of values
+	wide := sharedArrayPlist([]byte{0xa0}, 60_000)                                // 60k nodes, no rows
+
+	for name, inner := range map[string][]byte{"bytes": big, "nodes": wide} {
+		_, err := Plist(sharedArrayPlist(dataObject(inner), 1), WithNestedPlist())
+		require.NoError(t, err, name)
+
+		var m0, m1 runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m0)
+		_, err = Plist(sharedArrayPlist(dataObject(inner), 64), WithNestedPlist())
+		runtime.ReadMemStats(&m1)
+		require.ErrorContains(t, err, "nested plists exceed shared limits", name)
+		require.Less(t, m1.TotalAlloc-m0.TotalAlloc, uint64(128*units.MiB), name)
+	}
 }
 
 func TestLimitErrorsWrapErrLimit(t *testing.T) {
@@ -230,7 +257,39 @@ func TestLimitErrorsWrapErrLimit(t *testing.T) {
 			return err
 		},
 		"flatten rows": func() error { _, err := Flatten(rows); return err },
+		"plist decode": func() error {
+			_, err := Plist([]byte(`<plist version="1.0"><array>` + strings.Repeat("<true/>", plist.DefaultLimits.MaxNodes) + `</array></plist>`))
+			return err
+		},
+		"nested plist budget": func() error {
+			inner := sharedArrayPlist([]byte{0xa0}, 60_000)
+			_, err := Plist(sharedArrayPlist(dataObject(inner), 64), WithNestedPlist())
+			return err
+		},
 	} {
 		require.ErrorIs(t, fn(), ErrLimit, name)
 	}
+}
+
+func TestPlistDecodeLimits(t *testing.T) {
+	t.Parallel()
+	wide := `<plist version="1.0"><array>` + strings.Repeat("<true/>", plist.DefaultLimits.MaxNodes) + `</array></plist>`
+	_, err := Plist([]byte(wide))
+	require.ErrorContains(t, err, "more than 262144 nodes")
+
+	// A nested plist over the limits stays a string.
+	deep := func(n int) string {
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">` + strings.Repeat("<array>", n) + "<string>x</string>" + strings.Repeat("</array>", n) + `</plist>`
+	}
+	rows, err := Flatten(map[string]any{"a": deep(plist.DefaultLimits.MaxDepth)}, WithNestedPlist())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, "x", rows[0].Value)
+
+	rows, err = Flatten(map[string]any{"a": deep(plist.DefaultLimits.MaxDepth + 1)}, WithNestedPlist())
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.Equal(t, deep(plist.DefaultLimits.MaxDepth+1), rows[0].Value)
 }
