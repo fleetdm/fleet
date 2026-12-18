@@ -660,7 +660,7 @@ data class GetCertificateTemplateResponse(
     val fleetChallenge: String? = null,
 
     @Transient
-    val keyLength: Int = 2048,
+    val keyLength: Int = 4096,
 
     @Transient
     val signatureAlgorithm: String = "SHA256withRSA",
