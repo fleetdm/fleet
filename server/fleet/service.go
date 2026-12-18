@@ -173,6 +173,10 @@ type Service interface {
 	//	- If an entry for the host exists (osquery enrolled first) then it will update the host's orbit node key and team.
 	//	- If an entry for the host doesn't exist (osquery enrolls later) then it will create a new entry in the hosts table.
 	EnrollOrbit(ctx context.Context, hostInfo OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
+	// PreAuthOrbitEnroll verifies an orbit enroll secret before the rest of the
+	// enroll request body is decoded. It returns ctx carrying the result, which
+	// EnrollOrbit reuses for the same secret.
+	PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// GetOrbitConfig returns team specific flags and extensions in agent options
 	// if the team id is not nil for host, otherwise it returns flags from global
 	// agent options. It also returns any notifications that fleet wants to surface

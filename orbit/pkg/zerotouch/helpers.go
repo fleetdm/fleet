@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -100,6 +101,49 @@ func truncate(s string, n int) string {
 // can sign in with.
 func setupOrFleetAccount(signedIn string) bool {
 	return sameAccount(signedIn, "defaultuser0") || sameAccount(signedIn, SetupAccountName) || sameAccount(signedIn, ViewAccountName)
+}
+
+// keptProfile reports whether a user profile's SID belongs to an account someone can sign in with, other than Windows' own and
+// zero-touch's. machineSID is the device's own SID; localAccount returns a local account's name ("" if it's gone) and whether
+// it's enabled.
+func keptProfile(sid, machineSID string, localAccount func(sid string) (name string, enabled bool, err error)) (bool, error) {
+	// Windows sets a profile it can't load aside as .bak; the account's own key is there too.
+	if strings.HasSuffix(strings.ToLower(sid), ".bak") {
+		return false, nil
+	}
+	switch {
+	case strings.HasPrefix(sid, "S-1-12-1-"):
+		// An Entra ID account.
+		return true, nil
+	case !strings.HasPrefix(sid, "S-1-5-21-"):
+		// Windows' service profiles.
+		return false, nil
+	case !strings.HasPrefix(sid, machineSID+"-"):
+		// A domain account, which can sign in with cached credentials.
+		return true, nil
+	}
+	// The built-in accounts' relative IDs are below 1000.
+	rid, err := strconv.ParseUint(strings.TrimPrefix(sid, machineSID+"-"), 10, 32)
+	if err != nil || rid < 1000 {
+		return false, nil //nolint:nilerr // not a profile someone signs in with
+	}
+	name, enabled, err := localAccount(sid)
+	if err != nil || name == "" || !enabled {
+		return false, err
+	}
+	// _fleetadmin counts: IT can sign in with it.
+	return !oobeAccount(name) && !sameAccount(name, SetupAccountName) &&
+		!sameAccount(name, ViewAccountName), nil
+}
+
+// oobeAccount reports whether name is one of the accounts Windows setup runs as: defaultuser0, or defaultuser100000 and up.
+func oobeAccount(name string) bool {
+	digits, ok := strings.CutPrefix(strings.ToLower(name), "defaultuser")
+	if !ok || digits == "0" {
+		return ok
+	}
+	n, err := strconv.ParseUint(digits, 10, 64)
+	return err == nil && digits[0] != '0' && n >= 100000
 }
 
 // sameAccount compares a signed-in user name, which may be DOMAIN\name, with a local account name.
@@ -212,4 +256,29 @@ func readSignInPhase(dir string) Phase {
 		_ = json.Unmarshal(b, &st)
 	}
 	return st.Phase
+}
+
+// dialogWindowClass is the window class of Windows' dialog boxes: file, print and color dialogs, message boxes. The view
+// never needs one, and a file dialog is a file browser on the sign-in desktop.
+const dialogWindowClass = "#32770"
+
+// forbiddenViewWindow reports whether a window of the view account may not stay on the sign-in desktop: a dialog, or any
+// window of a program outside the view's job (an app started through the shell rather than by the view).
+func forbiddenViewWindow(class string, inViewJob bool) bool {
+	return !inViewJob || class == dialogWindowClass
+}
+
+// allowedViewProcess reports whether a process that joined the view's job is WebView2's: msedgewebview2.exe from the
+// per-machine runtime under one of webViewRoots. image is the process's full path; an unknown path is not allowed.
+func allowedViewProcess(image string, webViewRoots []string) bool {
+	lower := strings.ToLower(image)
+	if !strings.HasSuffix(lower, `\msedgewebview2.exe`) || strings.Contains(lower, `\..\`) {
+		return false
+	}
+	for _, root := range webViewRoots {
+		if root != "" && strings.HasPrefix(lower, strings.ToLower(strings.TrimRight(root, `\`))+`\`) {
+			return true
+		}
+	}
+	return false
 }

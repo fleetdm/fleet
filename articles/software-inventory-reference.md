@@ -190,7 +190,7 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 
 ## AI tools
 
-Fleet Premium marks AI tools in software inventory. To see only AI tools, go to **Software**, select **Filters**, and turn on **AI tools**. In the API, use the `ai_tool` filter on [List software](https://fleetdm.com/docs/rest-api/rest-api#list-software). Fleet finds AI tools with the [ai_tools](https://github.com/fleetdm/fleet/blob/main/orbit/pkg/table/ai_tools/README.md) table in Fleet's agent.
+Fleet Premium marks AI tools in software inventory. To see only AI tools, go to **Software**, select **Add filters**, and turn on **AI tools**. In the API, use the `ai_tool` filter on [List software](https://fleetdm.com/docs/rest-api/rest-api#list-software). Fleet finds AI tools with the [ai_tools](https://github.com/fleetdm/fleet/blob/main/orbit/pkg/table/ai_tools/README.md) table in Fleet's agent.
 
 If Fleet already collects an AI tool as another type, such as a macOS app or an npm package, it keeps that type. Fleet adds three types for AI tools it doesn't collect any other way: **MCP server**, **AI skill**, and **AI CLI tool**.
 

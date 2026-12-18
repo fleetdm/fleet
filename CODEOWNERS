@@ -61,6 +61,8 @@ go.mod @fleetdm/go
 /orbit/pkg/managedaccount/     @sharon-fdm @lucasmrod @getvictor
 /orbit/pkg/keystore/           @sharon-fdm @lucasmrod @getvictor
 /orbit/pkg/windows/            @sharon-fdm @lucasmrod @getvictor
+/orbit/pkg/zerotouch/          @sharon-fdm @jbelbo @getvictor
+/orbit/windows-sign-in/        @sharon-fdm @jbelbo @getvictor
 
 # Orbit paths that are low risk (tables, UI dialogs, build tools)
 /orbit/changes/                @fleetdm/go
