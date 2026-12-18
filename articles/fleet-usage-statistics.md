@@ -74,7 +74,6 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "entraConditionalAccessConfigured": true,
   "entraConditionalAccessIOSIPadOSEnabled": true,
   "entraConditionalAccessAdditionalChecksRequired": true,
-  "entraConditionalAccessAndroidEnabled": true,
   "googleConditionalAccessConfigured": true,
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
