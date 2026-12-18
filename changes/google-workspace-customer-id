@@ -1,0 +1,1 @@
+- Added an optional `customer_id` setting to the Google Workspace integration. When set, Fleet syncs users and groups in every domain of the Workspace, not just the primary domain, and `domain` becomes optional.
