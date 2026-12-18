@@ -41,7 +41,6 @@ func TestUserAuth(t *testing.T) {
 	ds.InviteByTokenFunc = func(ctx context.Context, token string) (*fleet.Invite, error) {
 		return &fleet.Invite{
 			Email: "some@email.com",
-			Token: "ABCD",
 			UpdateCreateTimestamps: fleet.UpdateCreateTimestamps{
 				CreateTimestamp: fleet.CreateTimestamp{CreatedAt: time.Now()},
 				UpdateTimestamp: fleet.UpdateTimestamp{UpdatedAt: time.Now()},
