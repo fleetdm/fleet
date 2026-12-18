@@ -39,6 +39,7 @@ Use these variables in a template to give each host a unique name:
 | `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT` | The end user's IdP department. |
 | `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID` | The end user's immutable IdP user ID (SCIM `externalId`). |
 | `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME` | The end user's IdP full name. |
+| `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_<NAME>` | A [custom attribute](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts#custom-attributes) from the end user's IdP, like cost center. `<NAME>` is the attribute's name in uppercase (for example, `$FLEET_VAR_HOST_END_USER_IDP_CUSTOM_COSTCENTER`). |
 
 Each variable also works in its `${FLEET_VAR_...}` form. For more on built-in variables, see [Built-in variables](https://fleetdm.com/guides/fleet-variables).
 

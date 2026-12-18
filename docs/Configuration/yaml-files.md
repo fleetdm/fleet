@@ -42,7 +42,7 @@ Labels support `path:` (single file) and `paths:` (glob pattern) references. See
 - `label_membership_type` specifies label type which determines how hosts are added to the label. Choices for type are `dynamic` , `manual`, and `host_vitals` (default: `dynamic`).
 - `query` is the query in SQL syntax used to filter the hosts. Only supported if `label_membership_type` is `dynamic`.
 - `hosts` is a list of host identifiers (`id`, `hardware_serial`, or `uuid`). The label will apply to any host with a matching identifier. Only supported if `label_membership_type` is `manual`. If omitted, existing host membership is preserved (no changes). If provided but empty, all hosts are removed from the label.
-- `criteria` is the criteria for adding hosts to a host vitals label. Hosts with `vital` data matching the specified `value` will be added to the label. To match on a [custom host vital](https://fleetdm.com/guides/custom-host-vitals), set `vital` to `custom_host_vital` and also specify `custom_host_vital_id`. See [criteria](https://fleetdm.com/docs/rest-api/rest-api#criteria) documentation for details.
+- `criteria` is the criteria for adding hosts to a host vitals label. Hosts with `vital` data matching the specified `value` will be added to the label. To match on a [custom host vital](https://fleetdm.com/guides/custom-host-vitals), set `vital` to `custom_host_vital` and also specify `custom_host_vital_id`. To match on a custom attribute from your identity provider (IdP), set `vital` to `end_user_idp_custom_attribute` and also specify `idp_custom_attribute` (the attribute's name as your IdP sends it, for example `costCenter`). See [criteria](https://fleetdm.com/docs/rest-api/rest-api#criteria) documentation for details.
 
 Only one of `query`, `hosts`, or `criteria` can be specified. If none are specified, a manual label with no hosts will be created.
 
@@ -86,6 +86,13 @@ labels:
       vital: custom_host_vital
       custom_host_vital_id: 2
       value: Point of sale
+  - name: Cost center 4410
+    description: Hosts whose end user's "costCenter" IdP attribute is set to "4410"
+    label_membership_type: host_vitals
+    criteria:
+      vital: end_user_idp_custom_attribute
+      idp_custom_attribute: costCenter
+      value: "4410"
 ```
 
 #### Separate file
@@ -441,7 +448,7 @@ The `controls` section allows you to configure scripts and device management (MD
 - `only_allow_apple_business_enrollment` specifies whether or not to allow only Apple hosts that are assigned to Fleet in Apple Business (AB) to turn on MDM, through Automated Device Enrollment (ADE) (default: `false`). When `true`, manual enrollment, over-the-air (OTA) enrollment, and account-driven user enrollment (BYOD) are blocked. Fleet also stops renewing MDM certificates for enrolled hosts that aren't in AB, so those hosts lose MDM when their certificate expires. If `apple_require_hardware_attestation` is also `true`, new enrollment is ACME-only: hosts without supported hardware can't enroll (SCEP isn't used as a fallback), and enrolled hosts without supported hardware also stop renewing. Can only be configured for "All fleets" (`default.yml`). _Available in Fleet Premium._
 - `macos_recovery_lock_password_enabled` specifies whether or not to enforce Recovery Lock password on eligible macOS hosts (default: `false`). _Available in Fleet Premium._
 - `enable_profile_validation` specifies whether or not to check that recognized settings in Apple and Windows configuration profiles have values of the expected type when profiles are added or edited (default: `true`). Settings and payload types Fleet doesn't recognize are always allowed. Set to `false` to skip this check. Can only be configured for "All fleets" (`default.yml`).
-- `name_template` sets a naming convention for macOS, iOS, and iPadOS hosts. Fleet resolves the template per host, renames the host on the device via an MDM command, and updates the host's name in Fleet. Supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `_USERNAME_LOCAL_PART`, `_GROUPS`, `_DEPARTMENT`, `_FULL_NAME`), custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); certificate authority variables aren't supported. A referenced custom variable or custom host vital must already exist. Supported for fleets and for hosts that aren't in a fleet ("Unassigned"): set it in a fleet's YAML, or in `fleets/unassigned.yml`/`default.yml` controls to apply it to "Unassigned" hosts. Removing the key clears the template but doesn't rename any host. If a host is renamed on the device, or the device rejects the rename, Fleet tries again automatically, up to 3 times, before marking the host as failed. Fleet detects a rename the next time the host reports its name (about every hour). On macOS, this requires fleetd to be installed and running. _Available in Fleet Premium._
+- `name_template` sets a naming convention for macOS, iOS, and iPadOS hosts. Fleet resolves the template per host, renames the host on the device via an MDM command, and updates the host's name in Fleet. Supports the built-in host identity variables (`$FLEET_VAR_HOST_HARDWARE_SERIAL`, `$FLEET_VAR_HOST_UUID`, `$FLEET_VAR_HOST_PLATFORM`), the IdP end-user variables (`$FLEET_VAR_HOST_END_USER_IDP_USERNAME`, `_USERNAME_LOCAL_PART`, `_GROUPS`, `_DEPARTMENT`, `_FULL_NAME`, and `_CUSTOM_<NAME>` for [custom attributes](https://fleetdm.com/guides/foreign-vitals-map-idp-users-to-hosts#custom-attributes)), custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); certificate authority variables aren't supported. A referenced custom variable or custom host vital must already exist. Supported for fleets and for hosts that aren't in a fleet ("Unassigned"): set it in a fleet's YAML, or in `fleets/unassigned.yml`/`default.yml` controls to apply it to "Unassigned" hosts. Removing the key clears the template but doesn't rename any host. If a host is renamed on the device, or the device rejects the rename, Fleet tries again automatically, up to 3 times, before marking the host as failed. Fleet detects a rename the next time the host reports its name (about every hour). On macOS, this requires fleetd to be installed and running. _Available in Fleet Premium._
 
 
 > `enable_disk_encryption` at this level is deprecated. Please use per-platform (`apple_settings`, `windows_settings`, `linux_settings`) instead.
@@ -597,6 +604,8 @@ _Available in Fleet Premium._
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on macOS hosts (default: `false`). _Available in Fleet Premium._
 - `enable_escrow_disk_encryption_key` specifies whether Fleet escrows the Filevault recovery key for macOS hosts (default: `false`). When set to `true`, for keys to be escrowed, `enable_disk_encryption` must be set to `true` or Filevault must be enabled by another means(such as a custom Filevault profile, or manually by users). _Available in Fleet Premium._
 
+> A fleet can't have `enable_disk_encryption` set to `true` and a configuration profile with FileVault payloads. A `com.apple.MCX` payload only counts if it sets `DestroyFVKeyOnStandby` or `dontAllowFDEEnable`. If only `enable_escrow_disk_encryption_key` is `true`, only profiles with an `FDERecoveryKeyEscrow` payload conflict. The deprecated `controls.enable_disk_encryption` counts as both. `fleetctl gitops` returns an error when a fleet has both. To switch between a custom FileVault profile and Fleet's disk encryption, make the change in two steps: remove one and run `fleetctl gitops`, then add the other and run it again.
+
 ### windows_settings
 
 - `configuration_profiles` is a list of Windows configuration profiles (.xml). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
@@ -604,6 +613,8 @@ _Available in Fleet Premium._
   - `description` specifies an optional description for the profile.
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on Windows hosts (default: `false`). _Available in Fleet Premium._
 - `require_bitlocker_pin` specifies whether or not to require end users on Windows hosts to set a BitLocker PIN. When set, this PIN is required to unlock Windows hosts during startup. `windows_settings.enable_disk_encryption` must be set to `true`. (default: `false`). _Available in Fleet Premium._
+
+> A fleet can't have `enable_disk_encryption` set to `true` and a configuration profile with BitLocker settings, unless the profile only includes these [BitLocker CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/bitlocker-csp) settings for removable drives and fixed data drives: `RemovableDrivesRequireEncryption`, `RemovableDrivesConfigureBDE`, `RemovableDrivesEncryptionType`, `RemovableDrivesExcludedFromEncryption`, `FixedDrivesRequireEncryption`, `FixedDrivesRecoveryOptions`, and `FixedDrivesEncryptionType`. The deprecated `controls.enable_disk_encryption` counts as `enable_disk_encryption`. `fleetctl gitops` returns an error when a fleet has both. To switch between a custom BitLocker profile and Fleet's disk encryption, make the change in two steps: remove one and run `fleetctl gitops`, then add the other and run it again.
 
 ### linux_settings
 
@@ -1122,6 +1133,32 @@ A `path:`/`paths:` file can define more than one app, so related apps can be gro
 
 Currently, managing users is only supported using Fleet's UI or [API](https://fleetdm.com/docs/rest-api/rest-api). Ticket destinations (Jira and Zendesk) for "All fleets" are managed in [`integrations`](#integrations). For specific fleets or "Unassigned" hosts, use the API.
 
+### ai_provider
+
+The `ai_provider` section lets you [use your own AI provider](https://fleetdm.com/guides/byo-ai) for Fleet's generative AI features: the AI profile builder and policy autofill. When no provider is configured, Fleet uses its [built-in AI](https://fleetdm.com/guides/ai-in-fleet). When a provider is configured, Fleet only uses that provider.
+
+- `provider` is the AI provider. Valid values: `anthropic` and `openai` (default: `""`).
+- `api_key` is the provider's API key. Required for `anthropic` and `openai`.
+- `low_model` is the model ID used for configuration profile names and descriptions, lookups during configuration profile generation, and policy autofill. Required for `anthropic` and `openai` (default: `""`).
+- `high_model` is the model ID used for configuration profile generation. Required for `anthropic` and `openai` (default: `""`).
+
+Fleet sends `low` effort with both models. Models that don't support effort are used without it.
+
+Can only be configured for "All fleets" (`org_settings`).
+
+When `provider`, `api_key`, or a model changes, `fleetctl gitops` checks the settings with the provider, including with `--dry-run`. Unchanged settings aren't checked. Omitting `ai_provider` from your YAML clears it, so Fleet uses its built-in AI.
+
+#### Example
+
+```yaml
+org_settings:
+  ai_provider:
+    provider: anthropic
+    api_key: $AI_PROVIDER_API_KEY
+    low_model: claude-haiku-5-5
+    high_model: claude-sonnet-5-5
+```
+
 ### features
 
 The `features` section of the configuration YAML lets you turn on/off Fleet features.
@@ -1439,11 +1476,17 @@ Turning on Google conditional access marks company-owned iOS, iPadOS, and Androi
 
 - `customer_id` is your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings** (default: `""`).
 - `admin_email` is the email of the Google Workspace admin Fleet uses to mark hosts as managed (default: `""`).
-- `api_key_json` is the contents of the JSON file downloaded when you create your service account key. The service account must have domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` scope. If you leave it out, Fleet keeps the key that's already uploaded (default: `""`).
+- `api_key_json` is the contents of the JSON file downloaded when you create your service account key. The service account must have domain-wide delegation for the `https://www.googleapis.com/auth/cloud-identity.devices` and `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scopes. If you leave it out, Fleet keeps the key that's already uploaded (default: `""`).
 
 Fleet checks the key with Google when it changes, including in a dry run (`fleetctl gitops --dry-run`).
 
-To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
+If the connection fails, the run fails with the reason. What later runs with the same settings do depends on the cause:
+
+- **Google refused the key, admin email, or delegation:** Each run fails until you fix it.
+- **fleetdm.com or Google couldn't be reached, or fleetdm.com refused your Fleet server URL:** Each run tries again and passes. Check the **Google** card in Fleet. Failing the run instead is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+- **fleetdm.com refused the connection for another reason:** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+
+To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
 
 Can be configured for "All fleets" (`org_settings`).
 
