@@ -27,7 +27,7 @@ New apps enter the catalog the same way. A Fleet team member or community contri
 
 Before any change merges, automated tests download each changed app and put it through the full lifecycle on real hardware: install it, confirm the app actually exists on the host afterward, then uninstall it and confirm it's gone. macOS apps validate on macOS hosts, and Windows apps validate on x64 or Arm hardware to match the installer's architecture.
 
-On macOS, validation also asks Gatekeeper, the macOS check that decides whether an app is allowed to launch, to assess the installed app. An app that's unsigned, isn't notarized by Apple, or has a broken code signature fails validation, the same as an app that doesn't install.
+On macOS, validation also asks Gatekeeper, the macOS check that decides whether an app is allowed to launch, to assess the installed app. An app that's unsigned, isn't notarized by Apple, or has a broken code signature fails validation, the same as an app that doesn't install. The pull requests that [added the Gatekeeper check](https://github.com/fleetdm/fleet/pull/57185) and [refined which app bundles it checks](https://github.com/fleetdm/fleet/pull/57223) are public, like the rest of the pipeline.
 
 A change that passes still doesn't merge on its own. A Fleet team member reviews every pull request before it's published. A change that fails doesn't ship at all: Fleet freezes the app at the last version that installed successfully and files a bug. Freezing has one honest trade-off. If the vendor removes the download link for the older version while the app is frozen, installs of that app fail until Fleet publishes a fixed version. We think that beats the alternative of silently shipping an update we couldn't verify.
 
