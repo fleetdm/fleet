@@ -87,6 +87,8 @@ type catalogBlocklistRule struct {
 //     code change that loosens that check would expose this).
 //   - Invite creation/modification — same as user creation, mints a new
 //     account with a chosen role.
+//   - External identity bindings — binding an identity the holder controls
+//     to an unrestricted api_only user grants that user's access.
 //   - Endpoints that return a credential for routes the allowlist doesn't
 //     cover, such as a host's device token for the /device/:token routes.
 //
@@ -97,6 +99,7 @@ var catalogBlocklistRules = []catalogBlocklistRule{
 	{"PATCH", regexp.MustCompile(`^/api/v1/fleet/users(?:/.*)?$`), "user modification can change the api_endpoints allowlist"},
 	{"POST", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite creation = mint user with chosen role"},
 	{"PATCH", regexp.MustCompile(`^/api/v1/fleet/invites(?:/.*)?$`), "invite modification = change role on a pending user"},
+	{"PUT", regexp.MustCompile(`^/api/v1/fleet/users/api_only/[^/]+/external_identities$`), "binding an external identity = sign in as another api_only user"},
 	{"GET", regexp.MustCompile(`^/api/v1/fleet/hosts/[^/]+/device_url$`), "returns the host's device token, which authenticates /device/:token routes outside the allowlist"},
 }
 
@@ -148,6 +151,7 @@ func TestCatalogBlocklist(t *testing.T) {
 			{Method: "PATCH", Path: "/api/v1/fleet/users/api_only/:id"},
 			{Method: "POST", Path: "/api/v1/fleet/invites"},
 			{Method: "PATCH", Path: "/api/v1/fleet/invites/:id"},
+			{Method: "PUT", Path: "/api/v1/fleet/users/api_only/:id/external_identities"},
 			{Method: "GET", Path: "/api/v1/fleet/hosts/:id/device_url"},
 		}
 		for _, ex := range examples {
@@ -163,6 +167,7 @@ func TestCatalogBlocklist(t *testing.T) {
 		ok := []fleet.APIEndpoint{
 			{Method: "GET", Path: "/api/v1/fleet/users"},
 			{Method: "GET", Path: "/api/v1/fleet/users/:id"},
+			{Method: "GET", Path: "/api/v1/fleet/users/api_only/:id/external_identities"},
 			{Method: "GET", Path: "/api/v1/fleet/sessions/:id"},
 			{Method: "DELETE", Path: "/api/v1/fleet/sessions/:id"},
 			{Method: "POST", Path: "/api/v1/fleet/users/:id/require_password_reset"},

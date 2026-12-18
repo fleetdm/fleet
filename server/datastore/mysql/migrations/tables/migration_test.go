@@ -185,6 +185,8 @@ WHERE
 		{"utf8mb4_bin", "password_reset_requests", "token", "utf8mb4"},
 		{"utf8mb4_bin", "sessions", "key", "utf8mb4"},
 		{"utf8mb4_bin", "teams", "name_bin", "utf8mb4"},
+		{"utf8mb4_bin", "user_external_identities", "issuer", "utf8mb4"},
+		{"utf8mb4_bin", "user_external_identities", "subject", "utf8mb4"},
 		{"utf8mb4_bin", "google_conditional_access_device_users", "device_user_name", "utf8mb4"},
 		// Session IDs come from the host and compare exactly, trailing spaces included (NO PAD).
 		{"utf8mb4_0900_bin", "host_ai_sessions", "agent", "utf8mb4"},
