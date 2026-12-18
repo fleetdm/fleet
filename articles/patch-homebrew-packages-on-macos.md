@@ -100,7 +100,10 @@ rm -rf /Applications/Xcode.app
 
 **`Warning: You are using macOS on Intel x86_64`** on an Apple silicon Mac
 
-Homebrew is installed in `/usr/local` and runs under Rosetta, which Homebrew doesn't support. Packages build from source instead of downloading, and builds can fail. Install Homebrew in `/opt/homebrew`, reinstall the packages the end user needs, then run `patch-homebrew-package.sh` again.
+Homebrew is installed in `/usr/local` and runs under Rosetta, which Homebrew doesn't support. Packages build from source instead of downloading, and builds can fail.
+
+1. Download `Homebrew.pkg` from [Homebrew's latest release](https://github.com/Homebrew/brew/releases/latest), [add it as a custom package](https://fleetdm.com/guides/deploy-software-packages) in Fleet, and install it on the host. It installs Homebrew in `/opt/homebrew` for the logged-in user.
+2. Ask the end user to reinstall the packages they need with `/opt/homebrew/bin/brew install`, then run `patch-homebrew-package.sh` again.
 
 ## Further reading
 
