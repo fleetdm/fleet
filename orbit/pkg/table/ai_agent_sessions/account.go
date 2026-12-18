@@ -129,11 +129,13 @@ func copilotAccount(sc *scope) account {
 		LoggedInUsers    []githubUser `json:"loggedInUsers"`
 	}
 	readJSON(sc, filepath.Join(sc.home.Dir, ".copilot", "config.json"), &cfg)
-	switch {
-	case cfg.LastLoggedInUser != nil:
+	if cfg.LastLoggedInUser != nil && cfg.LastLoggedInUser.Login != "" {
 		return account{Identifier: cfg.LastLoggedInUser.Login}
-	case len(cfg.LoggedInUsers) > 0:
-		return account{Identifier: cfg.LoggedInUsers[0].Login}
+	}
+	for _, u := range cfg.LoggedInUsers {
+		if u.Login != "" {
+			return account{Identifier: u.Login}
+		}
 	}
 	return account{}
 }
