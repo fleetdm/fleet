@@ -1,0 +1,182 @@
+name: secureboot_cert_update
+description: |-
+  The host's progress through Microsoft's [Secure Boot 2023 certificate rollout](https://techcommunity.microsoft.com/blog/windows-itpro-blog/secure-boot-playbook-for-certificates-expiring-in-2026/4469235). The 2011 Secure Boot certificates on most Windows PCs expire starting June 2026. Returns one row.
+platforms:
+  - windows
+evented: false
+examples: |-
+  Count hosts by rollout state:
+
+  ```
+  SELECT state, COUNT(*) AS hosts FROM secureboot_cert_update GROUP BY state;
+  ```
+
+  List hosts that need attention and the recommended next step:
+
+  ```
+  SELECT state, state_reason, action FROM secureboot_cert_update WHERE needs_action = 1;
+  ```
+columns:
+  - name: state
+    type: text
+    required: false
+    description: |-
+      Where the host is in the rollout. The first match wins, in this order: `SecureBootDisabled`, `Updated`, `BlockedOEMMissingKEK` (firmware has no KEK update slot; an OEM firmware update is required), `BlockedKnownIssue` (Microsoft identified a known issue blocking this host), `BlockedFirmwareError`, `RebootPending`, `InProgress`, `ServicingBroken` (the update task is disabled or the servicing key isn't applied), `OptedOut`, `WaitingOnRollout` (waiting for Microsoft's phased rollout to reach this host's firmware), or `Unknown`.
+  - name: state_reason
+    type: text
+    required: false
+    description: |-
+      Short explanation of `state`.
+  - name: needs_action
+    type: integer
+    required: false
+    description: |-
+      `1` if an admin should look at the host: `state` is `SecureBootDisabled`, `BlockedOEMMissingKEK`, `BlockedKnownIssue`, `BlockedFirmwareError`, or `ServicingBroken`. Otherwise `0`.
+  - name: action
+    type: text
+    required: false
+    description: |-
+      Recommended next step. One of `none`, `wait`, `reboot`, `enable_secure_boot`, `apply_manual_override`, `oem_firmware_required`, or `investigate`.
+  - name: days_until_cert_expiry
+    type: integer
+    required: false
+    description: |-
+      Days until the first 2011 certificate (Microsoft Corporation KEK CA 2011) expires on June 24, 2026. Negative after that date.
+  - name: secureboot_enabled
+    type: integer
+    required: false
+    description: |-
+      `1` if Secure Boot is on. From `UEFISecureBootEnabled` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\State`.
+  - name: uefica2023_status
+    type: text
+    required: false
+    description: |-
+      Status of the 2023 certificate update (for example, `NotStarted` or `Updated`). From `UEFICA2023Status` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: uefica2023_error
+    type: text
+    required: false
+    description: |-
+      Error reported by the 2023 certificate update, if any. From `UEFICA2023Error` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: available_updates
+    type: text
+    required: false
+    description: |-
+      Pending Secure Boot updates, as a hex bitmask. From `AvailableUpdates` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot`.
+  - name: available_updates_policy
+    type: text
+    required: false
+    description: |-
+      Secure Boot updates set by policy, as a hex bitmask. From `AvailableUpdatesPolicy` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot`.
+  - name: high_confidence_optout
+    type: integer
+    required: false
+    description: |-
+      `1` if the host is opted out of Microsoft's automatic rollout. From `HighConfidenceOptOut` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot`.
+  - name: microsoft_update_managed_optin
+    type: integer
+    required: false
+    description: |-
+      `1` if the host is opted in to Microsoft-managed updates. From `MicrosoftUpdateManagedOptIn` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot`.
+  - name: bucket_hash
+    type: text
+    required: false
+    description: |-
+      Firmware bucket Microsoft uses to phase the rollout. From `BucketHash` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: confidence_level
+    type: text
+    required: false
+    description: |-
+      Microsoft's confidence that the update is safe for this host's firmware bucket. From `ConfidenceLevel` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: windows_uefica2023_capable
+    type: integer
+    required: false
+    description: |-
+      `1` if Windows reports the host can take the 2023 certificates. From `WindowsUEFICA2023Capable` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`. Empty if not set.
+  - name: skip_reason_known_issue
+    type: text
+    required: false
+    description: |-
+      Known issue that caused the update to be skipped, if any. From `SkipReasonKnownIssue` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: can_attempt_update_after
+    type: text
+    required: false
+    description: |-
+      Earliest time the update can be retried. From `CanAttemptUpdateAfter` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: secureboot_task_status
+    type: text
+    required: false
+    description: |-
+      Status of the `\Microsoft\Windows\PI\Secure-Boot-Update` scheduled task.
+  - name: secureboot_task_enabled
+    type: integer
+    required: false
+    description: |-
+      `1` if the `\Microsoft\Windows\PI\Secure-Boot-Update` scheduled task is enabled.
+  - name: wincs_key_status
+    type: text
+    required: false
+    description: |-
+      Servicing key status. From `WinCSKeyStatus` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: wincs_key_applied
+    type: integer
+    required: false
+    description: |-
+      `1` if the servicing key is applied. From `WinCSKeyApplied` under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing`.
+  - name: reboot_pending
+    type: integer
+    required: false
+    description: |-
+      `1` if a reboot is needed to finish the update (event ID 1800 or 1801).
+  - name: missing_kek
+    type: integer
+    required: false
+    description: |-
+      `1` if the firmware has no KEK update slot (event ID 1803).
+  - name: known_issue_id
+    type: text
+    required: false
+    description: |-
+      Known issue ID (for example, `KI_123`) from event ID 1802, if any.
+  - name: latest_event_id
+    type: integer
+    required: false
+    description: |-
+      Most recent `Microsoft-Windows-Kernel-Boot` event ID between 1795 and 1808.
+  - name: latest_event_time
+    type: text
+    required: false
+    description: |-
+      Time of `latest_event_id`.
+  - name: last_boot_time
+    type: text
+    required: false
+    description: |-
+      Time the host last booted.
+  - name: collection_time
+    type: text
+    required: false
+    description: |-
+      Time this row was generated.
+  - name: cert_kek_2011_expires_at
+    type: text
+    required: false
+    description: |-
+      Expiration of the Microsoft Corporation KEK CA 2011 certificate (`2026-06-24T00:00:00Z`).
+  - name: cert_uefi_ca_2011_expires_at
+    type: text
+    required: false
+    description: |-
+      Expiration of the Microsoft UEFI CA 2011 certificate (`2026-06-27T00:00:00Z`).
+  - name: cert_windows_pca_2011_expires_at
+    type: text
+    required: false
+    description: |-
+      Expiration of the Microsoft Windows Production PCA 2011 certificate (`2026-10-19T00:00:00Z`).
+  - name: extension_schema_version
+    type: text
+    required: false
+    description: |-
+      Version of this table's schema.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - The raw columns mirror what Microsoft's [Detect-SecureBootCertUpdateStatus.ps1](https://support.microsoft.com/en-us/topic/registry-key-updates-for-secure-boot-windows-devices-with-it-managed-updates-fdc97f0d-eb30-432a-8c43-be8de2a93d6c) reads from the registry, the `Microsoft-Windows-Kernel-Boot` event log, and the Secure Boot update scheduled task. Use them when `state` isn't enough to explain a host.

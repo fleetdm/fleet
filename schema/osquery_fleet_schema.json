@@ -2560,6 +2560,158 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/apple_hardware_info.yml"
   },
   {
+    "name": "apple_network_quality",
+    "description": "Network throughput, latency, and responsiveness measured by the macOS `networkQuality` command against Apple's CDN. Returns one row per query.",
+    "platforms": [
+      "darwin"
+    ],
+    "evented": false,
+    "examples": "Check download speed, upload speed, and responsiveness:\n\n```\nSELECT dl_throughput_mbps, ul_throughput_mbps, responsiveness, interface_type, protocol FROM apple_network_quality;\n```\n\nCheck latency under load. If `avg_self_h2_latency_ms` is much higher than `avg_h2_latency_ms`, the network has bufferbloat:\n\n```\nSELECT avg_tcp_handshake_ms, avg_tls_handshake_ms, avg_h2_latency_ms, avg_self_h2_latency_ms, test_endpoint FROM apple_network_quality;\n```",
+    "columns": [
+      {
+        "name": "dl_throughput_bps",
+        "type": "bigint",
+        "required": false,
+        "description": "Download throughput in bits per second."
+      },
+      {
+        "name": "ul_throughput_bps",
+        "type": "bigint",
+        "required": false,
+        "description": "Upload throughput in bits per second."
+      },
+      {
+        "name": "dl_throughput_mbps",
+        "type": "double",
+        "required": false,
+        "description": "Download throughput in megabits per second."
+      },
+      {
+        "name": "ul_throughput_mbps",
+        "type": "double",
+        "required": false,
+        "description": "Upload throughput in megabits per second."
+      },
+      {
+        "name": "responsiveness",
+        "type": "double",
+        "required": false,
+        "description": "Responsiveness in round trips per minute (RPM). Higher is better. Below 50 is poor, 50-200 is moderate, and above 200 is good."
+      },
+      {
+        "name": "dl_flows",
+        "type": "integer",
+        "required": false,
+        "description": "Number of parallel download flows used in the test."
+      },
+      {
+        "name": "ul_flows",
+        "type": "integer",
+        "required": false,
+        "description": "Number of parallel upload flows used in the test."
+      },
+      {
+        "name": "dl_bytes",
+        "type": "bigint",
+        "required": false,
+        "description": "Total bytes downloaded during the test."
+      },
+      {
+        "name": "ul_bytes",
+        "type": "bigint",
+        "required": false,
+        "description": "Total bytes uploaded during the test."
+      },
+      {
+        "name": "avg_tcp_handshake_ms",
+        "type": "double",
+        "required": false,
+        "description": "Average TCP handshake latency under load, in milliseconds."
+      },
+      {
+        "name": "avg_tls_handshake_ms",
+        "type": "double",
+        "required": false,
+        "description": "Average TLS handshake latency under load, in milliseconds."
+      },
+      {
+        "name": "avg_h2_latency_ms",
+        "type": "double",
+        "required": false,
+        "description": "Average HTTP/2 request/response latency to Apple's CDN under load, in milliseconds."
+      },
+      {
+        "name": "avg_self_h2_latency_ms",
+        "type": "double",
+        "required": false,
+        "description": "Average latency caused by the test's own traffic, in milliseconds. A high value relative to `avg_h2_latency_ms` indicates bufferbloat."
+      },
+      {
+        "name": "interface_name",
+        "type": "text",
+        "required": false,
+        "description": "Network interface used for the test (for example, `en0`)."
+      },
+      {
+        "name": "interface_type",
+        "type": "text",
+        "required": false,
+        "description": "Connection type. One of `wifi`, `wiredEthernet`, or `cellular`."
+      },
+      {
+        "name": "protocol",
+        "type": "text",
+        "required": false,
+        "description": "Protocol used for the test. `h2` (HTTP/2) or `h3` (HTTP/3)."
+      },
+      {
+        "name": "proxy_state",
+        "type": "text",
+        "required": false,
+        "description": "`proxied` if traffic went through a proxy, otherwise `not_proxied`."
+      },
+      {
+        "name": "ecn",
+        "type": "text",
+        "required": false,
+        "description": "Explicit Congestion Notification (ECN) status. `ecn_enabled` or `ecn_disabled`."
+      },
+      {
+        "name": "l4s",
+        "type": "text",
+        "required": false,
+        "description": "Low Latency, Low Loss, Scalable throughput (L4S) status. `enabled` or `disabled`."
+      },
+      {
+        "name": "test_endpoint",
+        "type": "text",
+        "required": false,
+        "description": "Apple CDN server used for the test."
+      },
+      {
+        "name": "start_date",
+        "type": "text",
+        "required": false,
+        "description": "Time the test started."
+      },
+      {
+        "name": "end_date",
+        "type": "text",
+        "required": false,
+        "description": "Time the test ended."
+      },
+      {
+        "name": "os_version",
+        "type": "text",
+        "required": false,
+        "description": "macOS version reported by `networkQuality`."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Every query runs an active network test against Apple's CDN (`mensura.cdn-apple.com`) that takes about 3-5 seconds and uses bandwidth. Don't schedule this table at a high frequency or in reports that run on all hosts. Run it as a live report on the hosts you're troubleshooting.\n- Requires macOS 12 or later. Returns no rows if `/usr/bin/networkQuality` isn't available.",
+    "url": "https://fleetdm.com/tables/apple_network_quality",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/apple_network_quality.yml"
+  },
+  {
     "name": "apps",
     "description": "macOS applications installed in known search paths (e.g., /Applications).",
     "url": "https://fleetdm.com/tables/apps",
@@ -18954,6 +19106,62 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/macadmins_wifi_network.yml"
   },
   {
+    "name": "macos_compatibility",
+    "description": "Whether the Mac's hardware can run the latest version of macOS, based on the [SOFA](https://sofa.macadmins.io) feed. Returns one row.",
+    "platforms": [
+      "darwin"
+    ],
+    "evented": false,
+    "examples": "Find Macs that can't run the latest macOS:\n\n```\nSELECT model_identifier, system_version, latest_macos, latest_compatible_macos FROM macos_compatibility WHERE is_compatible = 0;\n```",
+    "columns": [
+      {
+        "name": "system_version",
+        "type": "text",
+        "required": false,
+        "description": "Current macOS version (for example, `26.1`)."
+      },
+      {
+        "name": "system_os_major",
+        "type": "text",
+        "required": false,
+        "description": "Major version of the current macOS (for example, `26`)."
+      },
+      {
+        "name": "model_identifier",
+        "type": "text",
+        "required": false,
+        "description": "Mac model identifier (for example, `MacBookPro18,3`). Virtual Macs are reported as `Macmini9,1`."
+      },
+      {
+        "name": "latest_macos",
+        "type": "text",
+        "required": false,
+        "description": "Latest macOS version available from Apple. `Unknown` if the feed couldn't be downloaded."
+      },
+      {
+        "name": "latest_compatible_macos",
+        "type": "text",
+        "required": false,
+        "description": "Latest macOS version this model supports. `Unsupported` if the model isn't in the feed."
+      },
+      {
+        "name": "is_compatible",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the model supports the latest macOS, `0` if it doesn't, and `-1` if the feed couldn't be downloaded or read."
+      },
+      {
+        "name": "status",
+        "type": "text",
+        "required": false,
+        "description": "`Pass` if the model supports the latest macOS, `Fail` if it doesn't, `Unsupported Hardware` if the model isn't in the feed, or an error message if the feed couldn't be downloaded or read."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Each query downloads the SOFA macOS data feed from `sofafeed.macadmins.io`. If the host can't reach it, `is_compatible` is `-1`.",
+    "url": "https://fleetdm.com/tables/macos_compatibility",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/macos_compatibility.yml"
+  },
+  {
     "name": "macos_profiles",
     "notes": "This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).",
     "description": "High level information on installed profiles enrollment.",
@@ -20035,6 +20243,266 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/new/main/schema?filename=tables%2Fmd_personalities.yml&value=name%3A%20md_personalities%0Adescription%3A%20%7C-%20%23%20(required)%20string%20-%20The%20description%20for%20this%20table.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%23%20Add%20description%20here%0Aexamples%3A%20%7C-%20%23%20(optional)%20string%20-%20An%20example%20query%20for%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown%0A%09%23%20Add%20examples%20here%0Anotes%3A%20%7C-%20%23%20(optional)%20string%20-%20Notes%20about%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown.%0A%09%23%20Add%20notes%20here%0Acolumns%3A%20%23%20(required)%0A%09-%20name%3A%20%23%20(required)%20string%20-%20The%20name%20of%20the%20column%0A%09%20%20description%3A%20%23%20(required)%20string%20-%20The%20column's%20description.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%20%20type%3A%20%23%20(required)%20string%20-%20the%20column's%20data%20type%0A%09%20%20required%3A%20%23%20(required)%20boolean%20-%20whether%20or%20not%20this%20column%20is%20required%20to%20query%20this%20table."
   },
   {
+    "name": "mdatp_status",
+    "description": "Health, configuration, and protection status of Microsoft Defender for Endpoint, from `mdatp health`. Returns one row. Values are reported as text, exactly as `mdatp health` reports them.",
+    "platforms": [
+      "darwin"
+    ],
+    "evented": false,
+    "examples": "Find Macs where Defender is unhealthy or real-time protection is off:\n\n```\nSELECT healthy, health_issues, real_time_protection_enabled, definitions_status FROM mdatp_status WHERE healthy != 'true' OR real_time_protection_enabled != 'true';\n```\n\nCheck definitions version and how long ago they were updated:\n\n```\nSELECT definitions_version, definitions_updated, definitions_updated_minutes_ago FROM mdatp_status;\n```",
+    "columns": [
+      {
+        "name": "healthy",
+        "type": "text",
+        "required": false,
+        "description": "Whether Defender reports itself as healthy."
+      },
+      {
+        "name": "health_issues",
+        "type": "text",
+        "required": false,
+        "description": "Health issues Defender detected, if any."
+      },
+      {
+        "name": "licensed",
+        "type": "text",
+        "required": false,
+        "description": "Whether Defender is licensed."
+      },
+      {
+        "name": "engine_version",
+        "type": "text",
+        "required": false,
+        "description": "Antivirus engine version."
+      },
+      {
+        "name": "engine_load_status",
+        "type": "text",
+        "required": false,
+        "description": "Antivirus engine load status."
+      },
+      {
+        "name": "app_version",
+        "type": "text",
+        "required": false,
+        "description": "Defender app version."
+      },
+      {
+        "name": "org_id",
+        "type": "text",
+        "required": false,
+        "description": "Microsoft Defender organization ID the device is onboarded to."
+      },
+      {
+        "name": "log_level",
+        "type": "text",
+        "required": false,
+        "description": "Current log level."
+      },
+      {
+        "name": "machine_guid",
+        "type": "text",
+        "required": false,
+        "description": "Machine GUID."
+      },
+      {
+        "name": "release_ring",
+        "type": "text",
+        "required": false,
+        "description": "Release ring (for example, `Production` or `InsiderFast`)."
+      },
+      {
+        "name": "product_expiration",
+        "type": "text",
+        "required": false,
+        "description": "Product expiration date."
+      },
+      {
+        "name": "cloud_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether cloud-delivered protection is on."
+      },
+      {
+        "name": "cloud_automatic_sample_submission_consent",
+        "type": "text",
+        "required": false,
+        "description": "Automatic sample submission consent level."
+      },
+      {
+        "name": "cloud_diagnostic_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether diagnostic data is sent to Microsoft."
+      },
+      {
+        "name": "cloud_pin_certificate_thumbs",
+        "type": "text",
+        "required": false,
+        "description": "Whether cloud certificate pinning is on."
+      },
+      {
+        "name": "passive_mode_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether Defender is in passive mode."
+      },
+      {
+        "name": "behavior_monitoring",
+        "type": "text",
+        "required": false,
+        "description": "Behavior monitoring status."
+      },
+      {
+        "name": "real_time_protection_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether real-time protection is on."
+      },
+      {
+        "name": "real_time_protection_available",
+        "type": "text",
+        "required": false,
+        "description": "Whether real-time protection is available."
+      },
+      {
+        "name": "real_time_protection_subsystem",
+        "type": "text",
+        "required": false,
+        "description": "Subsystem used for real-time protection."
+      },
+      {
+        "name": "network_events_subsystem",
+        "type": "text",
+        "required": false,
+        "description": "Subsystem used for network events."
+      },
+      {
+        "name": "device_control_enforcement_level",
+        "type": "text",
+        "required": false,
+        "description": "Device control enforcement level."
+      },
+      {
+        "name": "tamper_protection",
+        "type": "text",
+        "required": false,
+        "description": "Tamper protection level."
+      },
+      {
+        "name": "automatic_definition_update_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether definitions update automatically."
+      },
+      {
+        "name": "definitions_updated",
+        "type": "text",
+        "required": false,
+        "description": "Time definitions were last updated."
+      },
+      {
+        "name": "definitions_updated_minutes_ago",
+        "type": "text",
+        "required": false,
+        "description": "Minutes since definitions were last updated."
+      },
+      {
+        "name": "definitions_version",
+        "type": "text",
+        "required": false,
+        "description": "Current definitions version."
+      },
+      {
+        "name": "definitions_status",
+        "type": "text",
+        "required": false,
+        "description": "Definitions status (for example, `up_to_date`)."
+      },
+      {
+        "name": "edr_early_preview_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether EDR early preview is on."
+      },
+      {
+        "name": "edr_device_tags",
+        "type": "text",
+        "required": false,
+        "description": "EDR device tags."
+      },
+      {
+        "name": "edr_group_ids",
+        "type": "text",
+        "required": false,
+        "description": "EDR group IDs."
+      },
+      {
+        "name": "edr_configuration_version",
+        "type": "text",
+        "required": false,
+        "description": "EDR configuration version."
+      },
+      {
+        "name": "edr_machine_id",
+        "type": "text",
+        "required": false,
+        "description": "EDR machine ID."
+      },
+      {
+        "name": "conflicting_applications",
+        "type": "text",
+        "required": false,
+        "description": "Other security apps that conflict with Defender, if any."
+      },
+      {
+        "name": "network_protection_status",
+        "type": "text",
+        "required": false,
+        "description": "Network protection status."
+      },
+      {
+        "name": "network_protection_enforcement_level",
+        "type": "text",
+        "required": false,
+        "description": "Network protection enforcement level."
+      },
+      {
+        "name": "data_loss_prevention_status",
+        "type": "text",
+        "required": false,
+        "description": "Data loss prevention status."
+      },
+      {
+        "name": "full_disk_access_enabled",
+        "type": "text",
+        "required": false,
+        "description": "Whether Defender has Full Disk Access."
+      },
+      {
+        "name": "troubleshooting_mode",
+        "type": "text",
+        "required": false,
+        "description": "Whether troubleshooting mode is on."
+      },
+      {
+        "name": "ecs_configuration_ids",
+        "type": "text",
+        "required": false,
+        "description": "ECS configuration IDs."
+      },
+      {
+        "name": "error",
+        "type": "text",
+        "required": false,
+        "description": "Error message if `mdatp health` couldn't be read."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Requires Microsoft Defender for Endpoint. The table runs `mdatp health` from `/usr/local/bin/mdatp` or `/opt/microsoft/mdatp/bin/mdatp`.",
+    "url": "https://fleetdm.com/tables/mdatp_status",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/mdatp_status.yml"
+  },
+  {
     "name": "mdfind",
     "description": "Run searches against the spotlight database.",
     "url": "https://fleetdm.com/tables/mdfind",
@@ -20914,6 +21382,45 @@
     ],
     "osqueryRepoUrl": "https://github.com/osquery/osquery/blob/5.24.1/specs/linux/memory_map.table",
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/new/main/schema?filename=tables%2Fmemory_map.yml&value=name%3A%20memory_map%0Adescription%3A%20%7C-%20%23%20(required)%20string%20-%20The%20description%20for%20this%20table.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%23%20Add%20description%20here%0Aexamples%3A%20%7C-%20%23%20(optional)%20string%20-%20An%20example%20query%20for%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown%0A%09%23%20Add%20examples%20here%0Anotes%3A%20%7C-%20%23%20(optional)%20string%20-%20Notes%20about%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown.%0A%09%23%20Add%20notes%20here%0Acolumns%3A%20%23%20(required)%0A%09-%20name%3A%20%23%20(required)%20string%20-%20The%20name%20of%20the%20column%0A%09%20%20description%3A%20%23%20(required)%20string%20-%20The%20column's%20description.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%20%20type%3A%20%23%20(required)%20string%20-%20the%20column's%20data%20type%0A%09%20%20required%3A%20%23%20(required)%20boolean%20-%20whether%20or%20not%20this%20column%20is%20required%20to%20query%20this%20table."
+  },
+  {
+    "name": "mise_installs",
+    "description": "Tools and versions installed by the [mise](https://mise.jdx.dev) version manager. Returns one row per installed tool version.",
+    "platforms": [
+      "darwin",
+      "linux"
+    ],
+    "evented": false,
+    "examples": "List every installed version of Node.js:\n\n```\nSELECT version, install_path, datetime(installed_at, 'unixepoch') AS installed FROM mise_installs WHERE tool = 'node';\n```",
+    "columns": [
+      {
+        "name": "tool",
+        "type": "text",
+        "required": false,
+        "description": "Name of the tool (for example, `go` or `node`)."
+      },
+      {
+        "name": "version",
+        "type": "text",
+        "required": false,
+        "description": "Installed version of the tool."
+      },
+      {
+        "name": "install_path",
+        "type": "text",
+        "required": false,
+        "description": "Full path to the installed version."
+      },
+      {
+        "name": "installed_at",
+        "type": "bigint",
+        "required": false,
+        "description": "Install time as a Unix timestamp, from the modification time of the version's directory."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Reads the installs directory from `$MISE_DATA_DIR/installs`, then `$XDG_DATA_HOME/mise/installs`, then `~/.local/share/mise/installs`. Returns no rows if mise isn't installed.",
+    "url": "https://fleetdm.com/tables/mise_installs",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/mise_installs.yml"
   },
   {
     "name": "mounts",
@@ -28890,6 +29397,212 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/secureboot.yml"
   },
   {
+    "name": "secureboot_cert_update",
+    "description": "The host's progress through Microsoft's [Secure Boot 2023 certificate rollout](https://techcommunity.microsoft.com/blog/windows-itpro-blog/secure-boot-playbook-for-certificates-expiring-in-2026/4469235). The 2011 Secure Boot certificates on most Windows PCs expire starting June 2026. Returns one row.",
+    "platforms": [
+      "windows"
+    ],
+    "evented": false,
+    "examples": "Count hosts by rollout state:\n\n```\nSELECT state, COUNT(*) AS hosts FROM secureboot_cert_update GROUP BY state;\n```\n\nList hosts that need attention and the recommended next step:\n\n```\nSELECT state, state_reason, action FROM secureboot_cert_update WHERE needs_action = 1;\n```",
+    "columns": [
+      {
+        "name": "state",
+        "type": "text",
+        "required": false,
+        "description": "Where the host is in the rollout. The first match wins, in this order: `SecureBootDisabled`, `Updated`, `BlockedOEMMissingKEK` (firmware has no KEK update slot; an OEM firmware update is required), `BlockedKnownIssue` (Microsoft identified a known issue blocking this host), `BlockedFirmwareError`, `RebootPending`, `InProgress`, `ServicingBroken` (the update task is disabled or the servicing key isn't applied), `OptedOut`, `WaitingOnRollout` (waiting for Microsoft's phased rollout to reach this host's firmware), or `Unknown`."
+      },
+      {
+        "name": "state_reason",
+        "type": "text",
+        "required": false,
+        "description": "Short explanation of `state`."
+      },
+      {
+        "name": "needs_action",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if an admin should look at the host: `state` is `SecureBootDisabled`, `BlockedOEMMissingKEK`, `BlockedKnownIssue`, `BlockedFirmwareError`, or `ServicingBroken`. Otherwise `0`."
+      },
+      {
+        "name": "action",
+        "type": "text",
+        "required": false,
+        "description": "Recommended next step. One of `none`, `wait`, `reboot`, `enable_secure_boot`, `apply_manual_override`, `oem_firmware_required`, or `investigate`."
+      },
+      {
+        "name": "days_until_cert_expiry",
+        "type": "integer",
+        "required": false,
+        "description": "Days until the first 2011 certificate (Microsoft Corporation KEK CA 2011) expires on June 24, 2026. Negative after that date."
+      },
+      {
+        "name": "secureboot_enabled",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if Secure Boot is on. From `UEFISecureBootEnabled` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\State`."
+      },
+      {
+        "name": "uefica2023_status",
+        "type": "text",
+        "required": false,
+        "description": "Status of the 2023 certificate update (for example, `NotStarted` or `Updated`). From `UEFICA2023Status` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "uefica2023_error",
+        "type": "text",
+        "required": false,
+        "description": "Error reported by the 2023 certificate update, if any. From `UEFICA2023Error` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "available_updates",
+        "type": "text",
+        "required": false,
+        "description": "Pending Secure Boot updates, as a hex bitmask. From `AvailableUpdates` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot`."
+      },
+      {
+        "name": "available_updates_policy",
+        "type": "text",
+        "required": false,
+        "description": "Secure Boot updates set by policy, as a hex bitmask. From `AvailableUpdatesPolicy` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot`."
+      },
+      {
+        "name": "high_confidence_optout",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the host is opted out of Microsoft's automatic rollout. From `HighConfidenceOptOut` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot`."
+      },
+      {
+        "name": "microsoft_update_managed_optin",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the host is opted in to Microsoft-managed updates. From `MicrosoftUpdateManagedOptIn` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot`."
+      },
+      {
+        "name": "bucket_hash",
+        "type": "text",
+        "required": false,
+        "description": "Firmware bucket Microsoft uses to phase the rollout. From `BucketHash` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "confidence_level",
+        "type": "text",
+        "required": false,
+        "description": "Microsoft's confidence that the update is safe for this host's firmware bucket. From `ConfidenceLevel` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "windows_uefica2023_capable",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if Windows reports the host can take the 2023 certificates. From `WindowsUEFICA2023Capable` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`. Empty if not set."
+      },
+      {
+        "name": "skip_reason_known_issue",
+        "type": "text",
+        "required": false,
+        "description": "Known issue that caused the update to be skipped, if any. From `SkipReasonKnownIssue` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "can_attempt_update_after",
+        "type": "text",
+        "required": false,
+        "description": "Earliest time the update can be retried. From `CanAttemptUpdateAfter` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "secureboot_task_status",
+        "type": "text",
+        "required": false,
+        "description": "Status of the `\\Microsoft\\Windows\\PI\\Secure-Boot-Update` scheduled task."
+      },
+      {
+        "name": "secureboot_task_enabled",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the `\\Microsoft\\Windows\\PI\\Secure-Boot-Update` scheduled task is enabled."
+      },
+      {
+        "name": "wincs_key_status",
+        "type": "text",
+        "required": false,
+        "description": "Servicing key status. From `WinCSKeyStatus` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "wincs_key_applied",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the servicing key is applied. From `WinCSKeyApplied` under `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing`."
+      },
+      {
+        "name": "reboot_pending",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if a reboot is needed to finish the update (event ID 1800 or 1801)."
+      },
+      {
+        "name": "missing_kek",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the firmware has no KEK update slot (event ID 1803)."
+      },
+      {
+        "name": "known_issue_id",
+        "type": "text",
+        "required": false,
+        "description": "Known issue ID (for example, `KI_123`) from event ID 1802, if any."
+      },
+      {
+        "name": "latest_event_id",
+        "type": "integer",
+        "required": false,
+        "description": "Most recent `Microsoft-Windows-Kernel-Boot` event ID between 1795 and 1808."
+      },
+      {
+        "name": "latest_event_time",
+        "type": "text",
+        "required": false,
+        "description": "Time of `latest_event_id`."
+      },
+      {
+        "name": "last_boot_time",
+        "type": "text",
+        "required": false,
+        "description": "Time the host last booted."
+      },
+      {
+        "name": "collection_time",
+        "type": "text",
+        "required": false,
+        "description": "Time this row was generated."
+      },
+      {
+        "name": "cert_kek_2011_expires_at",
+        "type": "text",
+        "required": false,
+        "description": "Expiration of the Microsoft Corporation KEK CA 2011 certificate (`2026-06-24T00:00:00Z`)."
+      },
+      {
+        "name": "cert_uefi_ca_2011_expires_at",
+        "type": "text",
+        "required": false,
+        "description": "Expiration of the Microsoft UEFI CA 2011 certificate (`2026-06-27T00:00:00Z`)."
+      },
+      {
+        "name": "cert_windows_pca_2011_expires_at",
+        "type": "text",
+        "required": false,
+        "description": "Expiration of the Microsoft Windows Production PCA 2011 certificate (`2026-10-19T00:00:00Z`)."
+      },
+      {
+        "name": "extension_schema_version",
+        "type": "text",
+        "required": false,
+        "description": "Version of this table's schema."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- The raw columns mirror what Microsoft's [Detect-SecureBootCertUpdateStatus.ps1](https://support.microsoft.com/en-us/topic/registry-key-updates-for-secure-boot-windows-devices-with-it-managed-updates-fdc97f0d-eb30-432a-8c43-be8de2a93d6c) reads from the registry, the `Microsoft-Windows-Kernel-Boot` event log, and the Secure Boot update scheduled task. Use them when `state` isn't enough to explain a host.",
+    "url": "https://fleetdm.com/tables/secureboot_cert_update",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/secureboot_cert_update.yml"
+  },
+  {
     "name": "secureboot_certificates",
     "description": "X.509 certificates from UEFI Secure Boot signature databases (db and dbx EFI variables). Useful for monitoring CA expiry and adoption of updated certificates (e.g. Microsoft UEFI CA 2023).",
     "url": "https://fleetdm.com/tables/secureboot_certificates",
@@ -33058,6 +33771,140 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/new/main/schema?filename=tables%2Ftpm_info.yml&value=name%3A%20tpm_info%0Adescription%3A%20%7C-%20%23%20(required)%20string%20-%20The%20description%20for%20this%20table.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%23%20Add%20description%20here%0Aexamples%3A%20%7C-%20%23%20(optional)%20string%20-%20An%20example%20query%20for%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown%0A%09%23%20Add%20examples%20here%0Anotes%3A%20%7C-%20%23%20(optional)%20string%20-%20Notes%20about%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown.%0A%09%23%20Add%20notes%20here%0Acolumns%3A%20%23%20(required)%0A%09-%20name%3A%20%23%20(required)%20string%20-%20The%20name%20of%20the%20column%0A%09%20%20description%3A%20%23%20(required)%20string%20-%20The%20column's%20description.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%20%20type%3A%20%23%20(required)%20string%20-%20the%20column's%20data%20type%0A%09%20%20required%3A%20%23%20(required)%20boolean%20-%20whether%20or%20not%20this%20column%20is%20required%20to%20query%20this%20table."
   },
   {
+    "name": "ubuntu_pro_status",
+    "description": "Ubuntu Pro subscription, contract, and service status from the Ubuntu Pro client (`pro status`). Returns one row.",
+    "platforms": [
+      "linux"
+    ],
+    "evented": false,
+    "examples": "Find hosts whose Ubuntu Pro contract expires in the next 30 days:\n\n```\nSELECT contract_name, contract_expires, days_until_expiration FROM ubuntu_pro_status WHERE attached = 1 AND days_until_expiration BETWEEN 0 AND 30;\n```\n\nCheck whether ESM and Livepatch are on:\n\n```\nSELECT attached, esm_infra_status, esm_apps_status, livepatch_status FROM ubuntu_pro_status;\n```",
+    "columns": [
+      {
+        "name": "attached",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the host is attached to an Ubuntu Pro subscription, otherwise `0`."
+      },
+      {
+        "name": "account_name",
+        "type": "text",
+        "required": false,
+        "description": "Ubuntu Pro account name."
+      },
+      {
+        "name": "account_id",
+        "type": "text",
+        "required": false,
+        "description": "Ubuntu Pro account ID."
+      },
+      {
+        "name": "contract_id",
+        "type": "text",
+        "required": false,
+        "description": "Contract ID."
+      },
+      {
+        "name": "contract_name",
+        "type": "text",
+        "required": false,
+        "description": "Contract name (for example, `Ubuntu Pro`)."
+      },
+      {
+        "name": "contract_created_at",
+        "type": "text",
+        "required": false,
+        "description": "Time the contract was created (RFC 3339)."
+      },
+      {
+        "name": "contract_expires",
+        "type": "text",
+        "required": false,
+        "description": "Time the contract expires (RFC 3339)."
+      },
+      {
+        "name": "days_until_expiration",
+        "type": "integer",
+        "required": false,
+        "description": "Days until the contract expires. `-1` if the host isn't attached."
+      },
+      {
+        "name": "version",
+        "type": "text",
+        "required": false,
+        "description": "Ubuntu Pro client version."
+      },
+      {
+        "name": "esm_infra_status",
+        "type": "text",
+        "required": false,
+        "description": "Expanded Security Maintenance (ESM) for infrastructure service status. `enabled`, `disabled`, or `n/a`."
+      },
+      {
+        "name": "esm_infra_entitled",
+        "type": "text",
+        "required": false,
+        "description": "Whether the subscription includes Expanded Security Maintenance (ESM) for infrastructure. `yes` or `no`."
+      },
+      {
+        "name": "esm_apps_status",
+        "type": "text",
+        "required": false,
+        "description": "ESM for applications service status. `enabled`, `disabled`, or `n/a`."
+      },
+      {
+        "name": "esm_apps_entitled",
+        "type": "text",
+        "required": false,
+        "description": "Whether the subscription includes ESM for applications. `yes` or `no`."
+      },
+      {
+        "name": "livepatch_status",
+        "type": "text",
+        "required": false,
+        "description": "Livepatch service status. `enabled`, `disabled`, or `n/a`."
+      },
+      {
+        "name": "livepatch_entitled",
+        "type": "text",
+        "required": false,
+        "description": "Whether the subscription includes Livepatch. `yes` or `no`."
+      },
+      {
+        "name": "fips_status",
+        "type": "text",
+        "required": false,
+        "description": "FIPS service status. `enabled`, `disabled`, or `n/a`."
+      },
+      {
+        "name": "fips_entitled",
+        "type": "text",
+        "required": false,
+        "description": "Whether the subscription includes FIPS. `yes` or `no`."
+      },
+      {
+        "name": "cis_status",
+        "type": "text",
+        "required": false,
+        "description": "CIS hardening (Ubuntu Security Guide) service status. `enabled`, `disabled`, or `n/a`."
+      },
+      {
+        "name": "cis_entitled",
+        "type": "text",
+        "required": false,
+        "description": "Whether the subscription includes CIS hardening (Ubuntu Security Guide). `yes` or `no`."
+      },
+      {
+        "name": "error",
+        "type": "text",
+        "required": false,
+        "description": "Error message if the Ubuntu Pro client couldn't be read."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Requires the Ubuntu Pro client (`ubuntu-advantage-tools`). Returns no rows on hosts without it.",
+    "url": "https://fleetdm.com/tables/ubuntu_pro_status",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/ubuntu_pro_status.yml"
+  },
+  {
     "name": "ulimit_info",
     "description": "System resource usage limits.",
     "url": "https://fleetdm.com/tables/ulimit_info",
@@ -35973,6 +36820,56 @@
     ],
     "url": "https://fleetdm.com/tables/windows_updates",
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/windows_updates.yml"
+  },
+  {
+    "name": "windows_yellowkey",
+    "description": "Whether the host is exposed to YellowKey ([CVE-2026-45585](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-45585)), a BitLocker bypass that uses the Windows Recovery Environment (WinRE) to open a command prompt with the BitLocker volume unlocked. Returns one row.",
+    "platforms": [
+      "windows"
+    ],
+    "evented": false,
+    "examples": "Find exposed hosts, starting with the ones that use TPM-only BitLocker:\n\n```\nSELECT state, state_reason, tpm_only FROM windows_yellowkey WHERE needs_action = 1 ORDER BY tpm_only DESC;\n```\n\nCount hosts by state:\n\n```\nSELECT state, COUNT(*) AS hosts FROM windows_yellowkey GROUP BY state;\n```",
+    "columns": [
+      {
+        "name": "state",
+        "type": "text",
+        "required": false,
+        "description": "Verdict. The first match wins, in this order: `not_affected` (Windows 10 or an unrecognized edition), `mitigated` (the mitigation marker is set), `mitigated_winre_off` (WinRE is disabled), `bitlocker_off` (no BitLocker-protected volume), or `exposed` (affected Windows version, BitLocker on, no mitigation)."
+      },
+      {
+        "name": "state_reason",
+        "type": "text",
+        "required": false,
+        "description": "Short explanation of `state`."
+      },
+      {
+        "name": "needs_action",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if `state` is `exposed`, otherwise `0`."
+      },
+      {
+        "name": "winre_enabled",
+        "type": "text",
+        "required": false,
+        "description": "WinRE status from `reagentc /info`. `Enabled`, `Disabled`, or `unknown`."
+      },
+      {
+        "name": "tpm_only",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if a BitLocker volume is protected by the TPM without a PIN, which is what the public proof of concept targets."
+      },
+      {
+        "name": "mitigated",
+        "type": "integer",
+        "required": false,
+        "description": "`1` if the `HKLM\\SOFTWARE\\Fleet\\YellowKey\\BootExecMitigated` marker is set."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Affects Windows 11, Windows Server 2022, and Windows Server 2025.\n- `mitigated` reflects the `BootExecMitigated` registry marker, not a live check of the WinRE image. The marker isn't cleared automatically. When Microsoft ships a patch, clear the marker.\n- `reagentc /info` output is parsed in English only. On non-English Windows, `winre_enabled` is `unknown` and `state` falls back to `exposed`, the safer verdict.",
+    "url": "https://fleetdm.com/tables/windows_yellowkey",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/windows_yellowkey.yml"
   },
   {
     "name": "wmi_bios_info",

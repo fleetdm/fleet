@@ -1,0 +1,227 @@
+name: mdatp_status
+description: |-
+  Health, configuration, and protection status of Microsoft Defender for Endpoint, from `mdatp health`. Returns one row. Values are reported as text, exactly as `mdatp health` reports them.
+platforms:
+  - darwin
+evented: false
+examples: |-
+  Find Macs where Defender is unhealthy or real-time protection is off:
+
+  ```
+  SELECT healthy, health_issues, real_time_protection_enabled, definitions_status FROM mdatp_status WHERE healthy != 'true' OR real_time_protection_enabled != 'true';
+  ```
+
+  Check definitions version and how long ago they were updated:
+
+  ```
+  SELECT definitions_version, definitions_updated, definitions_updated_minutes_ago FROM mdatp_status;
+  ```
+columns:
+  - name: healthy
+    type: text
+    required: false
+    description: |-
+      Whether Defender reports itself as healthy.
+  - name: health_issues
+    type: text
+    required: false
+    description: |-
+      Health issues Defender detected, if any.
+  - name: licensed
+    type: text
+    required: false
+    description: |-
+      Whether Defender is licensed.
+  - name: engine_version
+    type: text
+    required: false
+    description: |-
+      Antivirus engine version.
+  - name: engine_load_status
+    type: text
+    required: false
+    description: |-
+      Antivirus engine load status.
+  - name: app_version
+    type: text
+    required: false
+    description: |-
+      Defender app version.
+  - name: org_id
+    type: text
+    required: false
+    description: |-
+      Microsoft Defender organization ID the device is onboarded to.
+  - name: log_level
+    type: text
+    required: false
+    description: |-
+      Current log level.
+  - name: machine_guid
+    type: text
+    required: false
+    description: |-
+      Machine GUID.
+  - name: release_ring
+    type: text
+    required: false
+    description: |-
+      Release ring (for example, `Production` or `InsiderFast`).
+  - name: product_expiration
+    type: text
+    required: false
+    description: |-
+      Product expiration date.
+  - name: cloud_enabled
+    type: text
+    required: false
+    description: |-
+      Whether cloud-delivered protection is on.
+  - name: cloud_automatic_sample_submission_consent
+    type: text
+    required: false
+    description: |-
+      Automatic sample submission consent level.
+  - name: cloud_diagnostic_enabled
+    type: text
+    required: false
+    description: |-
+      Whether diagnostic data is sent to Microsoft.
+  - name: cloud_pin_certificate_thumbs
+    type: text
+    required: false
+    description: |-
+      Whether cloud certificate pinning is on.
+  - name: passive_mode_enabled
+    type: text
+    required: false
+    description: |-
+      Whether Defender is in passive mode.
+  - name: behavior_monitoring
+    type: text
+    required: false
+    description: |-
+      Behavior monitoring status.
+  - name: real_time_protection_enabled
+    type: text
+    required: false
+    description: |-
+      Whether real-time protection is on.
+  - name: real_time_protection_available
+    type: text
+    required: false
+    description: |-
+      Whether real-time protection is available.
+  - name: real_time_protection_subsystem
+    type: text
+    required: false
+    description: |-
+      Subsystem used for real-time protection.
+  - name: network_events_subsystem
+    type: text
+    required: false
+    description: |-
+      Subsystem used for network events.
+  - name: device_control_enforcement_level
+    type: text
+    required: false
+    description: |-
+      Device control enforcement level.
+  - name: tamper_protection
+    type: text
+    required: false
+    description: |-
+      Tamper protection level.
+  - name: automatic_definition_update_enabled
+    type: text
+    required: false
+    description: |-
+      Whether definitions update automatically.
+  - name: definitions_updated
+    type: text
+    required: false
+    description: |-
+      Time definitions were last updated.
+  - name: definitions_updated_minutes_ago
+    type: text
+    required: false
+    description: |-
+      Minutes since definitions were last updated.
+  - name: definitions_version
+    type: text
+    required: false
+    description: |-
+      Current definitions version.
+  - name: definitions_status
+    type: text
+    required: false
+    description: |-
+      Definitions status (for example, `up_to_date`).
+  - name: edr_early_preview_enabled
+    type: text
+    required: false
+    description: |-
+      Whether EDR early preview is on.
+  - name: edr_device_tags
+    type: text
+    required: false
+    description: |-
+      EDR device tags.
+  - name: edr_group_ids
+    type: text
+    required: false
+    description: |-
+      EDR group IDs.
+  - name: edr_configuration_version
+    type: text
+    required: false
+    description: |-
+      EDR configuration version.
+  - name: edr_machine_id
+    type: text
+    required: false
+    description: |-
+      EDR machine ID.
+  - name: conflicting_applications
+    type: text
+    required: false
+    description: |-
+      Other security apps that conflict with Defender, if any.
+  - name: network_protection_status
+    type: text
+    required: false
+    description: |-
+      Network protection status.
+  - name: network_protection_enforcement_level
+    type: text
+    required: false
+    description: |-
+      Network protection enforcement level.
+  - name: data_loss_prevention_status
+    type: text
+    required: false
+    description: |-
+      Data loss prevention status.
+  - name: full_disk_access_enabled
+    type: text
+    required: false
+    description: |-
+      Whether Defender has Full Disk Access.
+  - name: troubleshooting_mode
+    type: text
+    required: false
+    description: |-
+      Whether troubleshooting mode is on.
+  - name: ecs_configuration_ids
+    type: text
+    required: false
+    description: |-
+      ECS configuration IDs.
+  - name: error
+    type: text
+    required: false
+    description: |-
+      Error message if `mdatp health` couldn't be read.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Requires Microsoft Defender for Endpoint. The table runs `mdatp health` from `/usr/local/bin/mdatp` or `/opt/microsoft/mdatp/bin/mdatp`.
