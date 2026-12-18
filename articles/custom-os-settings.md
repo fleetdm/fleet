@@ -419,6 +419,22 @@ Android then asks the end user to set a work profile lock. Until they set it, An
 
 `unifiedLockSettings` requires Android 9 or later, and Android rejects the policy unless `passwordScope` is `SCOPE_PROFILE`.
 
+#### Profiles that reference an app
+
+Google rejects `defaultApplicationSettings` with `SCOPE_WORK_PROFILE` or `SCOPE_FULLY_MANAGED` unless Fleet has added each app it names to the host's policy. Fleet adds an app to a host's policy when the app is installed during the host's setup experience, or when it's available in self-service for that host. For example, a profile that sets Chrome as the default browser needs Google Chrome added in Fleet. Chrome coming with the host as a system app isn't enough.
+
+Fleet combines all of a host's Android profiles into one policy, so Google rejects all of them, not only the profile that references the app. After 3 rejected attempts, Fleet marks the profiles "Failed" on **Host > OS settings**, and the error includes:
+
+```text
+defaultApplicationSettings[0].defaultApplications[0] with package name com.android.chrome does not have a corresponding application policy.
+```
+
+Setup experience apps are only added to hosts that enroll after the app is added to setup experience. For hosts that are already enrolled, make the app available in self-service.
+
+On a newly enrolled host, Fleet can send profiles before it adds setup experience apps to the host's policy, so the profiles can fail right after enrollment.
+
+Google also rejects removing the app from the host's policy while a profile references it. Before you remove the app from self-service, remove the setting that references it from the profile, or delete the profile.
+
 ## Broken profiles
 
 If one or more labels included in the profile's scope are deleted, the profile will not apply to new hosts that enroll.
