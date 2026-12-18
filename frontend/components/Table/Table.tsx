@@ -43,10 +43,11 @@ const warnDev = (cond: boolean, msg: string): void => {
 };
 
 // In-row links, buttons, labels, inputs, and [role="button"] win over row-wide
-// navigation. [role="link"] is deliberately excluded — the row itself has that
-// role, so closest() would match the <tr> for every click.
+// navigation. Check Element, not HTMLElement: an SVG child of an icon button
+// is an Element but not an HTMLElement, so the check has to walk up from it.
+// [role="link"] is excluded; the row itself has that role.
 const isInteractiveTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof Element)) return false;
   return !!target.closest('a, button, input, label, [role="button"]');
 };
 
@@ -129,10 +130,13 @@ export const Table = <TData extends RowData>(
   const [internalSort, setInternalSort] = useState<SortState | null>(
     sort?.defaultValue ?? null
   );
+  // Without a `pagination` prop the pager is hidden; the registered paginated
+  // row model would still slice to pageSize 20 and silently drop rows past
+  // the first page. A sentinel-large pageSize keeps all rows visible.
   const [internalPage, setInternalPage] = useState<PageState>(
     pagination?.defaultValue ?? {
       pageIndex: 0,
-      pageSize: DEFAULT_PAGE_SIZE,
+      pageSize: pagination ? DEFAULT_PAGE_SIZE : Number.MAX_SAFE_INTEGER,
     }
   );
   const [internalSearch, setInternalSearch] = useState<string>(
@@ -181,9 +185,24 @@ export const Table = <TData extends RowData>(
     handleSearchChange,
     SEARCH_DEBOUNCE_MS
   );
+  // autoResetPageIndex is off (intentional for refetches staying on page N);
+  // a search change still needs to jump back to page 0 so results are visible.
+  const pageOnSearchChangeRef = useRef(effectiveSearch);
   useEffect(() => {
     if (effectiveSearch !== searchInput) {
+      // External update supersedes any in-flight keystroke; cancel the pending
+      // debounce so it can't fire after and overwrite the restored value.
+      debouncedUpstream.cancel();
       setSearchInput(effectiveSearch);
+    }
+    if (effectiveSearch !== pageOnSearchChangeRef.current) {
+      pageOnSearchChangeRef.current = effectiveSearch;
+      const current = pagination?.value ?? internalPage;
+      if (current.pageIndex !== 0) {
+        if (pagination?.onChange)
+          pagination.onChange({ ...current, pageIndex: 0 });
+        else setInternalPage({ ...current, pageIndex: 0 });
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSearch]);
@@ -299,10 +318,20 @@ export const Table = <TData extends RowData>(
     enableRowSelection: selection?.canSelectRow
       ? (row) => selection.canSelectRow!(row.original)
       : !!selection,
+    enableMultiRowSelection: selection?.mode !== "single",
+    globalFilterFn: "includesString",
+    // Allowlist search to specific columns when searchableColumnIds is set.
+    // v9 calls this per column; returning true keeps the column eligible.
+    getColumnCanGlobalFilter: search?.searchableColumnIds
+      ? (column) => search.searchableColumnIds!.includes(column.id)
+      : undefined,
     defaultColumn: {
       sortFn: "textCaseSensitive" as const,
-      // Match v7 behavior: undefined/empty sorts first under ascending.
-      sortUndefined: "first",
+      // `-1` honors the direction flip (undefined before defined under ASC,
+      // after defined under DESC). The string `"first"` short-circuits in
+      // v9's createSortedRowModel and would keep undefined on top even when
+      // descending, which does not match the "treat undefined as empty" shape.
+      sortUndefined: -1,
     },
   });
 
@@ -349,7 +378,10 @@ export const Table = <TData extends RowData>(
         className={classnames({ [`${baseClass}__row--link`]: isLinkRow })}
       >
         {row.getAllCells().map((cell) => (
-          <td key={cell.id}>
+          <td
+            key={cell.id}
+            className={`${baseClass}__cell ${baseClass}__cell--${cell.column.id}`}
+          >
             {flexRender(cell.column.columnDef.cell, cell.getContext())}
           </td>
         ))}
@@ -366,26 +398,47 @@ export const Table = <TData extends RowData>(
       <thead>
         {table.getHeaderGroups().map((headerGroup) => (
           <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => (
-              <th
-                key={header.id}
-                onClick={
-                  header.column.getCanSort()
-                    ? header.column.getToggleSortingHandler()
-                    : undefined
-                }
-                className={classnames({
-                  [`${baseClass}__th--sortable`]: header.column.getCanSort(),
-                })}
-              >
-                {header.isPlaceholder
-                  ? null
-                  : flexRender(
-                      header.column.columnDef.header,
-                      header.getContext()
-                    )}
-              </th>
-            ))}
+            {headerGroup.headers.map((header) => {
+              const canSort = header.column.getCanSort();
+              const sortDir = header.column.getIsSorted();
+              const getAriaSort = ():
+                | "ascending"
+                | "descending"
+                | "none"
+                | undefined => {
+                if (sortDir === "desc") return "descending";
+                if (sortDir === "asc") return "ascending";
+                if (canSort) return "none";
+                return undefined;
+              };
+              const content = header.isPlaceholder
+                ? null
+                : flexRender(
+                    header.column.columnDef.header,
+                    header.getContext()
+                  );
+              return (
+                <th
+                  key={header.id}
+                  aria-sort={getAriaSort()}
+                  className={classnames({
+                    [`${baseClass}__th--sortable`]: canSort,
+                  })}
+                >
+                  {canSort ? (
+                    <button
+                      type="button"
+                      className={`${baseClass}__sort-button`}
+                      onClick={header.column.getToggleSortingHandler()}
+                    >
+                      {content}
+                    </button>
+                  ) : (
+                    content
+                  )}
+                </th>
+              );
+            })}
           </tr>
         ))}
       </thead>
@@ -405,7 +458,13 @@ export const Table = <TData extends RowData>(
         </div>
       );
     }
-    if (data.length === 0) {
+    // Client-side filtering drops rows in the model, not from `data`; check the
+    // post-filter row count so a search that matches nothing shows the search
+    // empty state in client mode as well as manual mode.
+    const visibleRowCount = search?.manual
+      ? data.length
+      : table.getRowModel().rows.length;
+    if (visibleRowCount === 0) {
       return (
         <div className={`${baseClass}__empty`}>
           {isSearching && emptyOnSearchContent
@@ -523,7 +582,12 @@ export const Table = <TData extends RowData>(
   };
 
   const renderHeaderRow = (): JSX.Element => {
-    const showBulk = hasSelection || allPagesSelected;
+    // Don't replace the search/header controls with an empty bulk bar: without
+    // any bulk action configured, renderBulkActionBar returns null and the user
+    // would lose their filters the moment they clicked a row.
+    const hasBulkBar =
+      !!selection?.primaryAction || !!selection?.secondaryActions?.length;
+    const showBulk = (hasSelection || allPagesSelected) && hasBulkBar;
     return (
       <div
         className={classnames(`${baseClass}__header-row`, {

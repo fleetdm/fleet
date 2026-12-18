@@ -31,13 +31,22 @@ const parsePage = (raw: unknown): number => {
   return Number.isNaN(n) || n < 0 ? 0 : n;
 };
 
+// Resolve key and direction independently so a URL with only one of them still
+// round-trips. The write side omits either value when it matches the default,
+// so selecting the default key in the non-default direction (or vice versa)
+// leaves the other half unset and must inherit from the default.
 const parseSort = (
   key: unknown,
   dir: unknown,
   fallback: SortState | null
 ): SortState | null => {
-  if (typeof key !== "string" || !key) return fallback;
-  return { id: key, desc: dir === "desc" };
+  const hasKey = typeof key === "string" && !!key;
+  const hasDir = dir === "asc" || dir === "desc";
+  if (!hasKey && !hasDir) return fallback;
+  const id = hasKey ? (key as string) : fallback?.id;
+  if (!id) return fallback;
+  const desc = hasDir ? dir === "desc" : fallback?.desc ?? false;
+  return { id, desc };
 };
 
 const EMPTY_EXTRA_KEYS: readonly string[] = [];
