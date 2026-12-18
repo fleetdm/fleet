@@ -319,7 +319,16 @@ export const Table = <TData extends RowData>(
       ? (row) => selection.canSelectRow!(row.original)
       : !!selection,
     enableMultiRowSelection: selection?.mode !== "single",
-    globalFilterFn: "includesString",
+    // Case-insensitive substring match. v9 doesn't ship a default global
+    // filter fn, and string keys require registering in features.filterFns;
+    // an inline fn keeps the filter local to Table.
+    globalFilterFn: (row, columnId, filterValue: unknown) => {
+      if (typeof filterValue !== "string" || !filterValue) return true;
+      const cell = row.getValue(columnId);
+      return String(cell ?? "")
+        .toLowerCase()
+        .includes(filterValue.toLowerCase());
+    },
     // Allowlist search to specific columns when searchableColumnIds is set.
     // v9 calls this per column; returning true keeps the column eligible.
     getColumnCanGlobalFilter: search?.searchableColumnIds
