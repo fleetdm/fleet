@@ -504,6 +504,27 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				return false
 			},
 		},
+		// The following CVEs use a calendar date (e.g. "2022-02-25") as their NVD
+		// version bound (versionEndExcluding) instead of a product version. Fleet
+		// compares that bound against the installed product version, and a date can't be
+		// meaningfully compared with a version like "5.08.04.85", so every installed
+		// version ends up matching — flagging even the latest/patched build as
+		// vulnerable. Since the date tells us nothing about which versions are actually
+		// affected, we ignore these entirely. Each CVE has a single affected product in
+		// NVD (listed below), so IgnoreAll only drops the bad match. See #60724.
+		//   CVE-2022-0354  — lenovo:system_update       (versionEndExcluding 2022-02-25)
+		//   CVE-2023-4039  — gnu:gcc (target_hw arm64)  (versionEndExcluding 2023-09-12)
+		//   CVE-2025-25468 — ffmpeg:ffmpeg              (versionEndExcluding 2025-01-13)
+		//   CVE-2025-25469 — ffmpeg:ffmpeg              (versionEndExcluding 2025-01-13)
+		CPEMatchingRule{
+			IgnoreAll: true,
+			CVEs: map[string]struct{}{
+				"CVE-2022-0354":  {},
+				"CVE-2023-4039":  {},
+				"CVE-2025-25468": {},
+				"CVE-2025-25469": {},
+			},
+		},
 	}
 
 	for i, rule := range rules {
