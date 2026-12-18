@@ -25,7 +25,8 @@ var (
 
 // Decrypt decrypts the pkiEnvelope of msg with key, like msg.DecryptPKIEnvelope, except that when key can't unwrap the
 // envelope's content key, the content is decrypted with a stand-in key of the length its cipher needs. It returns an
-// error unless the envelope holds a certificate request.
+// error unless the envelope holds a certificate request, or if that request has an RSA key larger than
+// cryptoutil.MaxRSAKeyBits.
 func Decrypt(msg *scep.PKIMessage, cert *x509.Certificate, key *rsa.PrivateKey) (err error) {
 	defer func() {
 		if recover() != nil {
@@ -51,11 +52,39 @@ func Decrypt(msg *scep.PKIMessage, cert *x509.Certificate, key *rsa.PrivateKey) 
 	if err != nil {
 		return err
 	}
-	if err := msg.DecryptPKIEnvelope(cert, contentKeyDecrypter{key: key, keyLen: keyLen}); err != nil {
+	decrypter := contentKeyDecrypter{key: key, keyLen: keyLen}
+	// msg.DecryptPKIEnvelope verifies the CSR's signature, so its key size is checked first.
+	if err := checkCSRKeySize(signed.Content, cert, decrypter); err != nil {
+		return err
+	}
+	if err := msg.DecryptPKIEnvelope(cert, decrypter); err != nil {
+		if envelopeErr, ok := errors.AsType[*scep.PKIEnvelopeError](err); ok {
+			// Its text is the same for every cause.
+			return fmt.Errorf("%w: %w", err, envelopeErr.Unwrap())
+		}
 		return err
 	}
 	if msg.CSRReqMessage == nil {
 		return errors.New("PKI envelope holds no certificate request")
+	}
+	return nil
+}
+
+func checkCSRKeySize(envelope []byte, cert *x509.Certificate, decrypter crypto.Decrypter) error {
+	p7, err := pkcs7.Parse(envelope)
+	if err != nil {
+		return err
+	}
+	der, err := p7.Decrypt(cert, decrypter)
+	if err != nil {
+		return err
+	}
+	csr, err := x509.ParseCertificateRequest(der)
+	if err != nil {
+		return err
+	}
+	if k, ok := csr.PublicKey.(*rsa.PublicKey); ok && k.N.BitLen() > cryptoutil.MaxRSAKeyBits {
+		return fmt.Errorf("CSR RSA public key size is larger than supported: %d", k.N.BitLen())
 	}
 	return nil
 }
