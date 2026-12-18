@@ -5,8 +5,8 @@
 # scripts/build-static-content.js validates this file and builds it into sails.config.builtStaticContent.hardware.
 #
 # hardware:  form_factor_classes, form_factors, and manufacturers.<maker-id>.series.<series-id> (the product lines)
-#            "drawing" is the filename of an image in website/assets/images/. A series uses its form factor's
-#            drawing unless it has its own.
+#            "drawing" is the filename of an image in website/assets/images/hardware/drawings/. A series uses
+#            its form factor's drawing unless it has its own.
 #            "maker_locked" says why only the maker can manage a series. Its page shows this and doesn't offer Fleet.
 # segments:  <segment-id>.sub_segments.<sub-segment-id>: name, plain, situation, and hardware_units_millions
 #            (millions of devices in use, keyed by "<maker-id>/<series-id>"). A segment without sub-segments
@@ -14,7 +14,7 @@
 # vendors:   <company-id>: name and short_name, for the makers and for the ids in managed_with.mdm, and a
 #            description for makers that have a page. "mdm_product_name" is the name of the company's management
 #            tool, for companies that sell more than one thing. "logo" is the filename of an image in
-#            website/assets/images/, shown on the maker's page.
+#            website/assets/images/hardware/logos/, shown on the maker's page.
 hardware:
   form_factor_classes:
     personal-computers:
@@ -14199,6 +14199,7 @@ vendors:
     name: 42Gears
   acer:
     name: Acer
+    logo: logo-hardware-acer-200x51@2x.png
     description: Acer makes laptops, Chromebooks, and small desktops for schools,
       offices, and government agencies. Schools hand out its Chromebooks to
       students, and companies buy TravelMate laptops as everyday work machines.
@@ -14208,7 +14209,7 @@ vendors:
     name: AgiBot
   apple:
     name: Apple
-    logo: logo-apple-36x36@2x.png
+    logo: logo-hardware-apple-108x120@2x.png
     description: Apple makes the iPhone, iPad, and Mac computers that many companies
       and schools hand to their people. Office staff work on MacBooks,
       developers and video teams use high-end Macs, and stores, restaurants, and
@@ -14219,6 +14220,7 @@ vendors:
     name: Ascom
   asus:
     name: ASUS
+    logo: logo-hardware-asus-208x43@2x.png
     description: ASUS makes business laptops, school Chromebooks, mini PCs, and
       phones, plus rugged edge computers through AAEON. Offices, schools,
       stores, and factories use them at desks, in classrooms, and behind
@@ -14235,6 +14237,7 @@ vendors:
     name: BOXX Technologies
   brady:
     name: Brady
+    logo: logo-hardware-brady-240x47@2x.png
     description: Brady now makes the rugged handhelds and tablets that shipped for
       years under the Honeywell name, like the CT40, CT60, and CK65. Warehouse
       workers, store associates, nurses, and delivery drivers carry them to scan
@@ -14258,6 +14261,7 @@ vendors:
     name: ConnectWise
   ctl:
     name: CTL
+    logo: logo-hardware-ctl-151x70@2x.png
     description: CTL is a family-owned computer maker in Beaverton, Oregon. It sells
       rugged Chromebooks and Chromeboxes, mostly to US K-12 schools for
       one-per-student programs, classroom carts, and computer labs. Businesses
@@ -14266,13 +14270,14 @@ vendors:
     name: CVTE
   datalogic:
     name: Datalogic
+    logo: logo-hardware-datalogic-240x29@2x.png
     description: Datalogic makes barcode scanners and handheld mobile computers for
       stores, warehouses, factories, and shipping teams. Workers use them to
       pick orders, check prices, and count inventory. The company is based in
       Bologna, Italy.
   dell:
     name: Dell
-    logo: logo-dell-60x20.svg
+    logo: logo-hardware-dell-164x56@2x.png
     description: Dell makes business laptops, desktops, workstations, rugged laptops
       and tablets, and PowerEdge servers. Offices, schools, hospitals, and data
       centers buy them in bulk, and police, utility, and military crews use its
@@ -14281,6 +14286,7 @@ vendors:
     name: Denso
   diebold-nixdorf:
     name: Diebold Nixdorf
+    logo: logo-hardware-diebold-nixdorf-136x102@2x.png
     description: Diebold Nixdorf makes bank ATMs, checkout terminals, and
       self-checkout machines. Banks and credit unions run its ATMs in branches
       and drive-up lanes, and grocery and convenience stores use its checkouts
@@ -14288,6 +14294,7 @@ vendors:
       Wincor Nixdorf.
   elo:
     name: Elo
+    logo: logo-hardware-elo-129x102@2x.png
     description: Elo makes touchscreen computers, POS terminals, and handhelds for
       stores, restaurants, and hotels. Businesses use them as checkout counters,
       self-order kiosks, kitchen displays, and signs. Elo started as Elographics
@@ -14302,6 +14309,7 @@ vendors:
     name: Foxconn
   framework:
     name: Framework
+    logo: logo-hardware-framework-240x31@2x.png
     description: Framework makes laptops and desktops that owners can open, repair,
       and upgrade, with parts that have repair guides. Developers, engineers,
       schools, and repair-minded companies use them as daily work machines they
@@ -14310,6 +14318,7 @@ vendors:
     name: Fujitsu
   getac:
     name: Getac
+    logo: logo-hardware-getac-200x59@2x.png
     description: Getac makes rugged laptops and tablets for vehicles, job sites, and
       the field. Police officers, paramedics, soldiers, utility crews, and
       mechanics use them where a normal computer would break. Getac began as a
@@ -14318,6 +14327,7 @@ vendors:
     name: Gigabyte
   gmktec:
     name: GMKtec
+    logo: logo-hardware-gmktec-240x46@2x.png
     description: GMKtec makes small, low-cost mini PCs, from budget desk boxes to
       machines that run large AI models locally. Small offices, home lab
       builders, and developers use them. GMKtec is based in Shenzhen, China.
@@ -14326,12 +14336,14 @@ vendors:
   google:
     name: Google
     mdm_product_name: Google endpoint management
+    logo: logo-hardware-google-230x74@2x.png
     description: Google makes Pixel phones and the Pixel Tablet, its own Android
       devices. Companies hand out Pixels as work phones in retail, healthcare,
       finance, and government, and use the tablet at front desks and in meeting
       rooms.
   great-wall:
     name: China Great Wall
+    logo: logo-hardware-great-wall-240x37@2x.png
     description: China Great Wall (Greatwall, 长城) makes office desktops and laptops
       built on Chinese chips and operating systems. Government offices and
       state-owned companies in China buy them under xinchuang, the country’s
@@ -14350,13 +14362,14 @@ vendors:
     name: HMD Global
   hp:
     name: HP
-    logo: logo-hp-20x20.svg
+    logo: logo-hardware-hp-128x128@2x.png
     description: HP makes business laptops and desktops, workstations, Chromebooks
       for schools, POS terminals, and Poly desk phones and video bars. They’re
       used in offices, schools, hospitals, stores, and engineering firms. HP
       bought Poly, formerly Polycom, in 2022.
   hpe:
     name: HPE
+    logo: logo-hardware-hpe-240x100@2x.png
     description: HPE makes ProLiant servers, Edgeline edge systems, and Cray
       supercomputers. Companies run their apps, databases, and AI models on them
       in data centers, server rooms, factories, and telecom sites. ProLiant
@@ -14370,6 +14383,7 @@ vendors:
     name: Inventec
   isoftstone:
     name: iSoftStone
+    logo: logo-hardware-isoftstone-240x73@2x.png
     description: iSoftStone is a Chinese IT services company that makes Tongfang and
       Huafang business laptops and desktops. Government offices, banks, schools,
       and state-owned companies in China buy them, often under xinchuang, the
@@ -14389,7 +14403,7 @@ vendors:
     name: Keyence
   lenovo:
     name: Lenovo
-    logo: logo-lenovo-60x20.svg
+    logo: logo-hardware-lenovo-200x65@2x.png
     description: Lenovo makes ThinkPad and ThinkCentre business computers,
       ThinkSystem servers, Lenovo Tab tablets, and Motorola phones. It bought
       IBM's PC business, including ThinkPad, in 2005, and Motorola Mobility from
@@ -14401,7 +14415,7 @@ vendors:
   microsoft:
     name: Microsoft
     mdm_product_name: Microsoft Intune
-    logo: logo-microsoft-16x16.svg
+    logo: logo-hardware-microsoft-240x51@2x.png
     description: Microsoft makes Surface laptops and tablets and runs Windows
       desktops from servers and its cloud. Office workers, executives, schools,
       clinics, and field staff use Surface devices, often at companies that run
@@ -14416,6 +14430,7 @@ vendors:
     name: NCR Atleos
   ncr-voyix:
     name: NCR Voyix
+    logo: logo-hardware-ncr-voyix-239x34@2x.png
     description: NCR Voyix makes POS terminals and self-checkout machines for
       grocery stores, retailers, and restaurants. NCR began in 1884 as the
       National Cash Register Company. In 2023 it split in two, and NCR Voyix
@@ -14432,6 +14447,7 @@ vendors:
     name: Nothing
   nvidia:
     name: NVIDIA
+    logo: logo-hardware-nvidia-238x44@2x.png
     description: NVIDIA designs the GPUs and chips inside many AI computers, and it
       sells its own AI computers too. DGX servers train large AI models in data
       centers, DGX Spark and DGX Station sit on or beside a developer’s desk,
@@ -14443,6 +14459,7 @@ vendors:
     name: osquery
   panasonic:
     name: Panasonic
+    logo: logo-hardware-panasonic-239x37@2x.png
     description: Panasonic makes Toughbook rugged laptops, tablets, and handhelds
       for police officers, paramedics, soldiers, field crews, and warehouse
       workers. It launched the Toughbook brand in 1996. Its rugged tablets were
@@ -14463,6 +14480,7 @@ vendors:
     name: Puget Systems
   raspberry-pi:
     name: Raspberry Pi
+    logo: logo-hardware-raspberry-pi-240x51@2x.png
     description: Raspberry Pi makes low-cost computers about the size of a credit
       card, plus Compute Module boards that go inside other products. The first
       Raspberry Pi came out in 2012 to help kids learn programming. Today most
@@ -14471,6 +14489,7 @@ vendors:
   samsung:
     name: Samsung
     mdm_product_name: Samsung Knox
+    logo: logo-hardware-samsung-236x36@2x.png
     description: Samsung makes Galaxy phones and tablets, from budget and rugged
       models to folding phones, plus touchscreen kiosks. Companies, schools, and
       stores hand Galaxy devices to executives, sales teams, delivery drivers,
@@ -14490,6 +14509,7 @@ vendors:
     name: Spectralink
   supermicro:
     name: Supermicro
+    logo: logo-hardware-supermicro-208x105@2x.png
     description: Supermicro makes rack servers, multi-node servers, and GPU servers
       for AI. Cloud providers, AI labs, telecom companies, and research centers
       run them in data centers. Founded in 1993 in San Jose, California, it
@@ -14497,6 +14517,7 @@ vendors:
       models.
   system76:
     name: System76
+    logo: logo-hardware-system76-238x64@2x.png
     description: System76 makes Linux laptops, desktops, and mini PCs, and ships
       them with Pop!_OS, its own Linux, or Ubuntu. Developers, researchers, and
       Linux-first companies use them for everyday work, data science, 3D, and
@@ -14508,6 +14529,7 @@ vendors:
   toshiba:
     name: Toshiba Tec
     short_name: Toshiba
+    logo: logo-hardware-toshiba-238x36@2x.png
     description: Toshiba’s retail business makes POS systems and self-checkout
       machines for grocery stores, pharmacies, department stores, and other
       large retail chains. It started at IBM. Toshiba bought IBM’s retail store
@@ -14533,7 +14555,7 @@ vendors:
   zebra:
     name: Zebra Technologies
     short_name: Zebra
-    logo: logo-zebra-240x80@2x.png
+    logo: logo-hardware-zebra-240x79@2x.png
     description: Zebra Technologies makes the rugged handhelds, tablets, wearables,
       and label printers used in warehouses, stores, hospitals, and delivery
       vans. Most of its handheld computers trace back to Motorola Solutions'

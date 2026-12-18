@@ -1803,12 +1803,23 @@ module.exports = {
         let VALID_SERIES_STATUSES = ['current', 'legacy'];
         // Lines get a page when they list Fleet or run one of these. Embedded Linux, AOSP Android (no Google services), firmware and RTOS appliances don't count.
         let OPERATING_SYSTEMS_FLEET_MANAGES = ['macOS', 'iOS', 'iPadOS', 'Windows', 'Windows Server', 'Windows IoT Enterprise', 'Android', 'ChromeOS', 'Linux', 'Ubuntu', 'Pop!_OS', 'SUSE Linux Enterprise', 'Raspberry Pi OS', 'DGX OS'];
-        let filenamesInImagesFolder = await sails.helpers.fs.ls.with({
-          dir: path.join(topLvlRepoPath, 'website/assets/images'),
+        // Logos and drawings are named in the YAML by filename only. They live in these two folders.
+        let HARDWARE_LOGOS_FOLDER = 'hardware/logos';
+        let HARDWARE_DRAWINGS_FOLDER = 'hardware/drawings';
+        let filenamesInLogosFolder = await sails.helpers.fs.ls.with({
+          dir: path.join(topLvlRepoPath, 'website/assets/images', HARDWARE_LOGOS_FOLDER),
           depth: 1,
           includeDirs: false,
         });
-        filenamesInImagesFolder = filenamesInImagesFolder.map((imagePath)=>{
+        filenamesInLogosFolder = filenamesInLogosFolder.map((imagePath)=>{
+          return path.basename(imagePath);
+        });
+        let filenamesInDrawingsFolder = await sails.helpers.fs.ls.with({
+          dir: path.join(topLvlRepoPath, 'website/assets/images', HARDWARE_DRAWINGS_FOLDER),
+          depth: 1,
+          includeDirs: false,
+        });
+        filenamesInDrawingsFolder = filenamesInDrawingsFolder.map((imagePath)=>{
           return path.basename(imagePath);
         });
 
@@ -1819,8 +1830,8 @@ module.exports = {
               throw new Error(`Could not build hardware configuration from YAML. A vendor (${vendorId}) has an invalid "${expectedStringAttribute}" value. To resolve, change the ${expectedStringAttribute} to be a string or remove it, and try running this script again.`);
             }
           }
-          if(vendors[vendorId].logo && !filenamesInImagesFolder.includes(vendors[vendorId].logo)) {
-            throw new Error(`Could not build hardware configuration from YAML. A vendor (${vendorId}) has a logo (${vendors[vendorId].logo}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the logo value.`);
+          if(vendors[vendorId].logo && !filenamesInLogosFolder.includes(vendors[vendorId].logo)) {
+            throw new Error(`Could not build hardware configuration from YAML. A vendor (${vendorId}) has a logo (${vendors[vendorId].logo}) that doesn't exist in the website/assets/images/${HARDWARE_LOGOS_FOLDER}/ folder. To resolve, add the image or change the logo value.`);
           }
         }
 
@@ -1862,10 +1873,10 @@ module.exports = {
           // Note: A form factor without a drawing is shown without one.
           if(formFactor.drawing !== undefined) {
             if(!_.isString(formFactor.drawing)) {
-              throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has an invalid "drawing" value (expected a string, but got: ${typeof formFactor.drawing}). To resolve, change the drawing to be the filename of an image in the website/assets/images/ folder and try running this script again.`);
+              throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has an invalid "drawing" value (expected a string, but got: ${typeof formFactor.drawing}). To resolve, change the drawing to be the filename of an image in the website/assets/images/${HARDWARE_DRAWINGS_FOLDER}/ folder and try running this script again.`);
             }
-            if(!filenamesInImagesFolder.includes(formFactor.drawing)) {
-              throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has a drawing (${formFactor.drawing}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the drawing value.`);
+            if(!filenamesInDrawingsFolder.includes(formFactor.drawing)) {
+              throw new Error(`Could not build hardware configuration from YAML. A form factor (${formFactorId}) has a drawing (${formFactor.drawing}) that doesn't exist in the website/assets/images/${HARDWARE_DRAWINGS_FOLDER}/ folder. To resolve, add the image or change the drawing value.`);
             }
           }
           formFactors[formFactorId] = {
@@ -1877,7 +1888,7 @@ module.exports = {
               return firstWord.toLowerCase();
             }),
             description: formFactor.description || '',
-            drawingUrl: formFactor.drawing ? '/images/'+formFactor.drawing : '',
+            drawingUrl: formFactor.drawing ? '/images/'+HARDWARE_DRAWINGS_FOLDER+'/'+formFactor.drawing : '',
             productLineKeysWithPages: [],
           };
         }
@@ -1942,10 +1953,10 @@ module.exports = {
             }
             if(series.drawing !== undefined) {
               if(!_.isString(series.drawing)) {
-                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "drawing" value (expected a string, but got: ${typeof series.drawing}). To resolve, change the drawing to be the filename of an image in the website/assets/images/ folder, or remove it to use the form factor's drawing, and try running this script again.`);
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has an invalid "drawing" value (expected a string, but got: ${typeof series.drawing}). To resolve, change the drawing to be the filename of an image in the website/assets/images/${HARDWARE_DRAWINGS_FOLDER}/ folder, or remove it to use the form factor's drawing, and try running this script again.`);
               }
-              if(!filenamesInImagesFolder.includes(series.drawing)) {
-                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has a drawing (${series.drawing}) that doesn't exist in the website/assets/images/ folder. To resolve, add the image or change the drawing value.`);
+              if(!filenamesInDrawingsFolder.includes(series.drawing)) {
+                throw new Error(`Could not build hardware configuration from YAML. A series (${productLineKey}) has a drawing (${series.drawing}) that doesn't exist in the website/assets/images/${HARDWARE_DRAWINGS_FOLDER}/ folder. To resolve, add the image or change the drawing value.`);
               }
             }
             if(series.maker_locked !== undefined && (!series.maker_locked || !_.isString(series.maker_locked))) {
@@ -2141,7 +2152,7 @@ module.exports = {
               howToTell: series.how_to_tell || '',
               faq: series.faq || [],
               // A line uses its form factor's drawing unless it has its own.
-              drawingUrl: series.drawing ? '/images/'+series.drawing : formFactors[series.form_factor].drawingUrl,
+              drawingUrl: series.drawing ? '/images/'+HARDWARE_DRAWINGS_FOLDER+'/'+series.drawing : formFactors[series.form_factor].drawingUrl,
               subSegments,
               unitsMillions: _.sum(subSegments, (subSegment)=>{
                 return subSegment.unitsMillions;
@@ -2175,7 +2186,7 @@ module.exports = {
             hasPage: makerHasPage,
             redirectTo,
             url: makerHasPage ? '/hardware/'+makerId : redirectTo,
-            logoUrl: vendors[makerId].logo ? '/images/'+vendors[makerId].logo : '',
+            logoUrl: vendors[makerId].logo ? '/images/'+HARDWARE_LOGOS_FOLDER+'/'+vendors[makerId].logo : '',
           };
         }//∞
 

@@ -9,7 +9,7 @@
           <% if (maker.description) { %><p purpose="hero-intro"><%= maker.description %></p><% } %>
         </div>
         <div purpose="logo-card">
-          <% if (logoUrl) { %><img src="<%= logoUrl %>" alt="<%= maker.name %>"><% } %>
+          <% if (logoUrl) { %><img src="<%= logoUrl %>" srcset="<%= logoUrl %> 2x" alt="<%= maker.name %>"><% } %>
         </div>
       </div>
     </div>
