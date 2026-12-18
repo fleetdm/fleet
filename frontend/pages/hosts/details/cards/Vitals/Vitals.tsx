@@ -402,6 +402,19 @@ export const buildHostVitals = ({
         />
       ),
     });
+
+    if (!isAndroidHost && !isChromeHost) {
+      vitals.push({
+        sortKey: "UUID",
+        element: (
+          <DataSet
+            key="uuid"
+            title="UUID"
+            value={<TooltipTruncatedText value={vitalsData.uuid} />}
+          />
+        ),
+      });
+    }
   }
 
   if (
