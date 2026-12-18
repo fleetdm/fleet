@@ -54,6 +54,12 @@ The custom variable must already exist when you save the template, or the save f
 
 > **Important:** Unlike in scripts and configuration profiles, a custom variable used in a name template isn't kept hidden. Its value becomes the host's name in Fleet and on the device, so only use custom variables for values that are safe to display (for example, a site or location code), not for secrets.
 
+### Custom host vitals
+
+You can also use [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`) in a template, for example `WS-$FLEET_HOST_VITAL_1`. Each host resolves to its own value. When a host's value changes, Fleet renames the host again.
+
+The custom host vital must already exist when you save the template, or the save fails. A custom host vital used in a name template can't be deleted until you remove it from the template.
+
 ### Variables that aren't supported
 
 Certificate authority variables — for example `$FLEET_VAR_NDES_SCEP_CHALLENGE`, `$FLEET_VAR_DIGICERT_DATA_<CA>`, `$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_<CA>`, `$FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID`, and `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` — and the Platform SSO device registration token can't be used in a name template. They resolve to one-time challenges, proxy URLs, or certificate data: values that are meaningless as a device name and would expose secrets in a name that's visible on the device, in reports, and in the Fleet UI. Fleet rejects a template that references them.
