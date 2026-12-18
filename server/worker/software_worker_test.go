@@ -496,7 +496,7 @@ func TestRunAndroidSetupExperienceSkipsUnresolvableAppConfig(t *testing.T) {
 				return []uint{1}, nil
 			}
 			// No IdP user is associated with the host yet
-			ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+			ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 				return nil, c.idpErr
 			}
 			ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
