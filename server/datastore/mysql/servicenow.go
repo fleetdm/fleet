@@ -46,10 +46,17 @@ func (ds *Datastore) DeleteServiceNowIntegration(ctx context.Context) error {
 }
 
 func (ds *Datastore) SaveServiceNowHost(ctx context.Context, hostID uint, externalID string, checksum []byte, syncedAt time.Time) error {
+	// A different external_id means ServiceNow gave the host a new computer
+	// record (its old one was deleted), which has none of the host's software.
+	// Clearing the software sync time makes the next run send all of it.
+	// Otherwise the host waits until its software changes. That line comes
+	// before external_id is assigned because MySQL assigns in order, and the
+	// comparison needs the old value.
 	_, err := ds.writer(ctx).ExecContext(ctx, `
 		INSERT INTO servicenow_hosts (host_id, external_id, host_data_checksum, host_data_synced_at)
 		VALUES (?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
+			host_software_synced_at = IF(external_id = VALUES(external_id), host_software_synced_at, NULL),
 			external_id = VALUES(external_id),
 			host_data_checksum = VALUES(host_data_checksum),
 			host_data_synced_at = VALUES(host_data_synced_at)`,

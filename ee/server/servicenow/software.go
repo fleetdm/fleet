@@ -258,7 +258,9 @@ func (r *run) writeSoftwareInstallsGroup(ctx context.Context, linked []*computer
 				return err
 			}
 		}
-		if err := r.ds.SaveServiceNowHostSoftware(ctx, hs.host.ID, hs.checksum, r.clock.Now()); err != nil {
+		// The time of the inventory that was read, not now: one stored during
+		// these writes is newer and has to stay due.
+		if err := r.ds.SaveServiceNowHostSoftware(ctx, hs.host.ID, hs.checksum, ptr.ValOrZero(hs.host.SoftwareUpdatedAt)); err != nil {
 			return ctxerr.Wrap(ctx, err, "save servicenow host software")
 		}
 	}

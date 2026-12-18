@@ -20,9 +20,12 @@ func testSoftwareInstalls(t *testing.T, ds *mysql.Datastore) {
 	runCase(t, ds, "EmptyInventoryDeletesNothing", testSoftwareInstallsEmptyInventory)
 	runCase(t, ds, "InvisibleNamesUseBundleID", testSoftwareInstallsInvisibleNames)
 	runCase(t, ds, "LastUsedSentWithoutReadingServiceNow", testSoftwareInstallsLastUsed)
+	runCase(t, ds, "LastUsedReportedLateStillSent", testSoftwareInstallsLateLastUsed)
+	runCase(t, ds, "InventoryDuringSyncSentNextRun", testSoftwareInstallsInventoryDuringSync)
 	runCase(t, ds, "OtherSourceTakenOverNeverDeleted", testSoftwareInstallsOtherSource)
 	runCase(t, ds, "SkippedWithoutSoftwareTable", testSoftwareInstallsWithoutTable)
 	runCase(t, ds, "WaitsForDeletedComputerThenSendsAll", testSoftwareInstallsDeletedComputer)
+	runCase(t, ds, "RecreatedComputerGetsSoftwareAgain", testSoftwareInstallsRecreatedComputer)
 	runCase(t, ds, "SameNameHostsInSeparateRequests", testSoftwareInstallsSameNameHosts)
 	runCase(t, ds, "LargeHostSplitAcrossRequests", testSoftwareInstallsSplit)
 	runCase(t, ds, "HostsReadInGroups", testSoftwareInstallsHostGroups)
@@ -198,6 +201,48 @@ func testSoftwareInstallsLastUsed(t *testing.T, e *env) {
 	assert.Empty(t, e.sn.sentSoftwareInstalls())
 }
 
+func testSoftwareInstallsLateLastUsed(t *testing.T, e *env) {
+	h := e.host("host-a", "SERIAL-A", "uuid-a", "darwin")
+	opened := e.clock.Now().Add(-72 * time.Hour)
+	zoom := fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps", LastOpenedAt: &opened}
+	e.software(h, zoom)
+
+	// The host is offline for two days. Its last inventory is synced on the
+	// second day, after the app was opened again on the first.
+	e.clock.AddTime(24 * time.Hour)
+	reopened := e.clock.Now()
+	e.clock.AddTime(24 * time.Hour)
+	e.sync()
+
+	zoom.LastOpenedAt = &reopened
+	e.software(h, zoom)
+	e.sync()
+	assert.Equal(t, reopened.Format(syncDateFormat), e.sn.softwareInstalls(e.linked()[h.ID])["zoom.us 6.2.0"]["last_used"])
+}
+
+func testSoftwareInstallsInventoryDuringSync(t *testing.T, e *env) {
+	h := e.host("host-a", "SERIAL-A", "uuid-a", "darwin")
+	zoom := fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps"}
+	jq := fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"}
+	e.software(h, zoom)
+	e.sync()
+
+	// The host sends another inventory while the one before it is being written.
+	e.software(h, zoom, jq)
+	e.sn.set(func() {
+		e.sn.onWrite = func() {
+			e.sn.onWrite = nil
+			e.software(h, zoom, jq, fleet.Software{Name: "Google Chrome", Version: "131.0", Source: "apps"})
+		}
+	})
+	e.sync()
+	ci := e.linked()[h.ID]
+	require.Len(t, e.sn.softwareInstalls(ci), 2)
+
+	e.sync()
+	assert.Len(t, e.sn.softwareInstalls(ci), 3)
+}
+
 func testSoftwareInstallsOtherSource(t *testing.T, e *env) {
 	var ci string
 	e.sn.set(func() {
@@ -310,17 +355,42 @@ func testSoftwareInstallsDeletedComputer(t *testing.T, e *env) {
 	assert.Empty(t, e.sn.cis())
 	assert.Empty(t, e.activities)
 
-	// That write creates a new record. The host's software didn't change, but none of it is on the new record.
-	e.software(h, zoom)
+	// That write creates a new record, and the software that waited is sent to it in the same run.
 	e.sql(`UPDATE hosts SET os_version = 'macOS 15.2' WHERE id = ?`, h.ID)
 	e.sync()
 	second := e.linked()[h.ID]
 	require.NotEqual(t, first, second)
-	assert.Len(t, e.sn.softwareInstalls(second), 1, "the new computer gets the host's software, in the same run")
+	assert.Len(t, e.sn.softwareInstalls(second), 2)
 
 	e.sn.resetLog()
 	e.sync()
 	assert.Empty(t, e.sn.sentSoftwareInstalls())
+}
+
+func testSoftwareInstallsRecreatedComputer(t *testing.T, e *env) {
+	h := e.host("host-a", "SERIAL-A", "uuid-a", "darwin")
+	e.software(h, fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps"})
+	e.sync()
+	first := e.linked()[h.ID]
+	require.Len(t, e.sn.softwareInstalls(first), 1)
+
+	// The host's software doesn't change, so its inventory never makes it due:
+	// only its link to a new record does, from the run after the computer
+	// write. That run's attempt is refused.
+	e.sn.set(func() {
+		e.sn.delete(first)
+		e.sn.rejectSoftwareInstall = "zoom.us"
+	})
+	e.sql(`UPDATE hosts SET os_version = 'macOS 15.2' WHERE id = ?`, h.ID)
+	e.sync()
+	second := e.linked()[h.ID]
+	require.NotEqual(t, first, second)
+	e.sync()
+	assert.Empty(t, e.sn.softwareInstalls(second))
+
+	e.sn.set(func() { e.sn.rejectSoftwareInstall = "" })
+	e.sync()
+	assert.Len(t, e.sn.softwareInstalls(second), 1, "retried until the new computer has the host's software")
 }
 
 func testSoftwareInstallsSameNameHosts(t *testing.T, e *env) {

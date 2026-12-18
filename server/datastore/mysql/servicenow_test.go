@@ -110,13 +110,20 @@ func testServiceNowSaveHost(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.SaveServiceNowHostSoftware(ctx, host.ID, softwareChecksum, now))
 
 	later := now.Add(time.Hour)
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, ci, newChecksum, later))
+	require.Equal(t, []fleet.ServiceNowHost{
+		{
+			HostID: host.ID, ExternalID: ci, DataChecksum: newChecksum, DataSyncedAt: &later,
+			SoftwareChecksum: softwareChecksum, SoftwareSyncedAt: &now,
+		},
+		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
+	}, stored())
+
+	// Linked to another computer, the host's software has to be sent again.
 	movedCI := strings.Repeat("c", 32)
 	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, movedCI, newChecksum, later))
 	require.Equal(t, []fleet.ServiceNowHost{
-		{
-			HostID: host.ID, ExternalID: movedCI, DataChecksum: newChecksum, DataSyncedAt: &later,
-			SoftwareChecksum: softwareChecksum, SoftwareSyncedAt: &now,
-		},
+		{HostID: host.ID, ExternalID: movedCI, DataChecksum: newChecksum, DataSyncedAt: &later, SoftwareChecksum: softwareChecksum},
 		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
 

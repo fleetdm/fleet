@@ -44,8 +44,8 @@ type ServiceNowHostVitals struct {
 	SeenTime           time.Time `db:"seen_time"`
 	IdPUsername        *string   `db:"idp_username"`
 	DetailUpdatedAt    time.Time `db:"detail_updated_at"`
-	// SoftwareUpdatedAt moves each time the host sends its software inventory
-	// (hourly by default), changed or not.
+	// SoftwareUpdatedAt only moves when the host's software inventory changes
+	// (its software, or a last opened time), not on every report.
 	SoftwareUpdatedAt *time.Time `db:"software_updated_at"`
 
 	ExternalID       *string    `db:"external_id"`
