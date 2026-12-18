@@ -63,7 +63,6 @@ The `homebrew_outdated` table caches its results for up to 5 minutes. The query 
 
 When a host fails the policy, Fleet runs the script. Repeat these steps for each package you want to patch.
 
-
 ## Troubleshoot
 
 **The script fails**
