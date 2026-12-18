@@ -28,6 +28,7 @@ import queryAPI from "services/entities/queries";
 import statusAPI from "services/entities/status";
 import {
   DEFAULT_QUERY,
+  DEFAULT_USE_QUERY_OPTIONS,
   DOCUMENT_TITLE_SUFFIX,
   INVALID_PLATFORMS_FLASH_MESSAGE,
   INVALID_PLATFORMS_REASON,
@@ -139,6 +140,8 @@ const EditQueryPage = ({
   >(["query", queryId], () => queryAPI.load(queryId as number), {
     enabled: !!queryId && !editingExistingQuery,
     refetchOnWindowFocus: false,
+    // No retries on 4xx, so a missing report shows the 404 page right away.
+    retry: DEFAULT_USE_QUERY_OPTIONS.retry,
     select: (data) => data.report,
     onSuccess: (returnedQuery) => {
       setLastEditedQueryId(returnedQuery.id);
