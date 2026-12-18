@@ -86,7 +86,7 @@ func (ds *Datastore) UpdateChallenge(ctx context.Context, challenge *types.Chall
 			WHEN ? = 'invalid' THEN 'invalid'
 			ELSE o.status
 		END
-		WHERE a.id = ? AND o.status != 'invalid'`
+		WHERE a.id = ? AND o.status != 'invalid' AND o.finalized = 0`
 		_, err = tx.ExecContext(ctx, updateOrderStatusStmt, challenge.Status, challenge.Status, challenge.ACMEAuthorizationID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "updating order status based on challenge status")
