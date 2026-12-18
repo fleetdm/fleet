@@ -66,6 +66,60 @@ func assessGatekeeper(_ context.Context, _ *slog.Logger, _, _ string) error {
 	return nil
 }
 
+// getAuthenticodeSignatureCommand prints the signature of the file at
+// $env:FMA_INSTALLER_PATH as JSON. Non-ASCII is escaped so a signer outside the
+// console's code page isn't mangled.
+const getAuthenticodeSignatureCommand = `$ErrorActionPreference = 'Stop'
+$s = Get-AuthenticodeSignature -LiteralPath $env:FMA_INSTALLER_PATH
+$json = [pscustomobject]@{
+	status         = [string]$s.Status
+	status_message = $s.StatusMessage
+	signer         = $s.SignerCertificate.Subject
+	issuer         = $s.SignerCertificate.Issuer
+} | ConvertTo-Json -Compress
+[regex]::Replace($json, '[^\x00-\x7f]', { '\u{0:x4}' -f [int][char]$args[0].Value })`
+
+// verifyInstallerSignature checks the downloaded installer's Authenticode
+// signature, the counterpart of assessGatekeeper. It runs on the runner because
+// Windows has Microsoft's code signing roots, such as Azure Trusted Signing's,
+// which the CA bundles osslsigncode uses elsewhere don't. It returns true when
+// the app only gets a warning.
+func verifyInstallerSignature(ctx context.Context, appLogger *slog.Logger, installerPath string) (bool, error) {
+	if strings.EqualFold(filepath.Ext(installerPath), ".zip") {
+		appLogger.InfoContext(ctx, "Skipping the Authenticode check: a zip archive isn't signed, and the install script picks the installer inside it")
+		return false, nil
+	}
+
+	// Hashing a multi-GB installer takes a while on a runner.
+	execTimeout, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(execTimeout, "powershell", "-NoProfile", "-NonInteractive", "-Command", getAuthenticodeSignatureCommand)
+	// Passed in the environment so the path is never parsed as PowerShell.
+	cmd.Env = append(os.Environ(), "FMA_INSTALLER_PATH="+installerPath)
+	output, err := cmd.Output()
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exitErr.Stderr)))
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking the installer's Authenticode signature: %w", err)
+	}
+
+	sig, err := parseAuthenticodeSignature(output)
+	if err != nil {
+		return false, err
+	}
+	warn, err := authenticodeVerdict(sig)
+	switch {
+	case err != nil:
+		return false, err
+	case warn:
+		appLogger.WarnContext(ctx, "Installer Authenticode signature: "+sig.String())
+	default:
+		appLogger.InfoContext(ctx, "Installer Authenticode signature: "+sig.String())
+	}
+	return warn, nil
+}
+
 // normalizeVersion normalizes version strings for comparison
 // Handles cases like "11.2.1495.0" vs "11.2.1495" by padding with zeros
 func normalizeVersion(version string) string {

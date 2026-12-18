@@ -169,7 +169,7 @@ func run(cfg *Config) error {
 			continue
 		}
 
-		installerTFR, _, err := DownloadMaintainedApp(cfg, maintainedApp)
+		installerTFR, installerPath, err := DownloadMaintainedApp(cfg, maintainedApp)
 		if err != nil {
 			appLogger.ErrorContext(ctx, fmt.Sprintf("Error downloading maintained app: %v", err))
 			appWithError = append(appWithError, ac.Name)
@@ -204,6 +204,16 @@ func run(cfg *Config) error {
 			appWithError = append(appWithError, ac.Name)
 			cleanupTmpDir()
 			continue
+		}
+
+		// Like a Gatekeeper rejection, a bad signature fails the app, but the
+		// remaining checks and the uninstall still run.
+		signatureWarn, signatureErr := verifyInstallerSignature(ctx, appLogger, installerPath)
+		if signatureErr != nil {
+			appLogger.ErrorContext(ctx, signatureErr.Error())
+		}
+		if signatureWarn {
+			warnApp()
 		}
 
 		// If application is already installed, attempt to uninstall it
@@ -292,7 +302,7 @@ func run(cfg *Config) error {
 
 		// Uninstall
 		uninstalled := ac.uninstallApp(ctx)
-		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil {
+		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil || signatureErr != nil {
 			appWithError = append(appWithError, ac.Name)
 			cleanupTmpDir()
 			continue
@@ -645,4 +655,46 @@ func patchedQueryVersion(patchedQuery string) string {
 		return ""
 	}
 	return m[1]
+}
+
+// authenticodeSignature is the part of Get-AuthenticodeSignature's result that
+// verifyInstallerSignature reads on Windows.
+type authenticodeSignature struct {
+	Status        string `json:"status"`
+	StatusMessage string `json:"status_message"`
+	Signer        string `json:"signer"`
+	Issuer        string `json:"issuer"`
+}
+
+func (s authenticodeSignature) String() string {
+	if s.Signer == "" {
+		return s.Status
+	}
+	return fmt.Sprintf("%s, signer %q, issuer %q", s.Status, s.Signer, s.Issuer)
+}
+
+func parseAuthenticodeSignature(output []byte) (authenticodeSignature, error) {
+	var sig authenticodeSignature
+	if err := json.Unmarshal(output, &sig); err != nil {
+		return sig, fmt.Errorf("parsing Get-AuthenticodeSignature output %q: %w", output, err)
+	}
+	if sig.Status == "" {
+		return sig, fmt.Errorf("Get-AuthenticodeSignature output has no status: %q", output)
+	}
+	return sig, nil
+}
+
+// authenticodeVerdict returns an error when a signature is present but doesn't
+// verify: HashMismatch (tampered), NotTrusted (distrusted), or UnknownError (an
+// untrusted root, or a revoked or expired certificate). An unsigned installer
+// only warns: Windows runs it, and about 1 in 10 of the catalog's exe
+// installers is unsigned.
+func authenticodeVerdict(sig authenticodeSignature) (warn bool, err error) {
+	switch sig.Status {
+	case "Valid":
+		return false, nil
+	case "NotSigned":
+		return true, nil
+	}
+	return false, fmt.Errorf("installer's Authenticode signature is %s: %s", sig, sig.StatusMessage)
 }
