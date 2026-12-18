@@ -63,6 +63,7 @@ export interface IPackageFormData {
   labelTargets: Record<string, boolean>;
   automaticInstall: boolean; // Used on add but not edit
   categories: string[];
+  isFleetMaintainedApp?: boolean;
 }
 
 export interface IPackageFormValidation {
@@ -235,6 +236,7 @@ const PackageForm = ({
     labelTargets: generateSelectedLabels(defaultSoftware),
     automaticInstall: false,
     categories: defaultCategories || [],
+    isFleetMaintainedApp,
   };
 
   const [formData, setFormData] = useState<IPackageFormData>(initialFormData);
@@ -689,6 +691,7 @@ const PackageForm = ({
             gitopsCompatible={gitopsCompatible}
             gitOpsModeEnabled={gitOpsModeEnabled}
             preInstallQueryLocked={preInstallQueryLocked}
+            isFleetMaintainedApp={isFleetMaintainedApp}
           />
         )}
         <div className={`${baseClass}__action-buttons`}>

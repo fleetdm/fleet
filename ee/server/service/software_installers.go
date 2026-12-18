@@ -554,6 +554,11 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	if releaseInstallScriptToFleet || releaseUninstallScriptToFleet {
+		if payload.PinnedVersion != nil {
+			return nil, &fleet.BadRequestError{
+				Message: `Couldn't update. "version" can't be changed at the same time as other fields.`,
+			}
+		}
 		fmaUpdateCandidate := fleet.FMAAutoUpdateCandidate{
 			TeamID:               existingInstaller.TeamID,
 			TitleID:              payload.TitleID,

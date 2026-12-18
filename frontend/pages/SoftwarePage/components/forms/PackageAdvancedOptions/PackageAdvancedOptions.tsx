@@ -51,7 +51,13 @@ const getInstallScriptTooltip = (pkgType: PackageType) => {
   return undefined;
 };
 
-const getInstallHelpText = (pkgType: PackageType) => {
+const getInstallHelpText = (
+  pkgType: PackageType,
+  isFleetMaintainedApp: boolean
+) => {
+  const resetText = isFleetMaintainedApp
+    ? ". Delete the contents to reset to Fleet's default install script."
+    : "";
   if (isScriptOnlyPackageType(pkgType)) {
     return "The uploaded script's contents are used as the install script. To change it, upload a new file.";
   }
@@ -67,6 +73,7 @@ const getInstallHelpText = (pkgType: PackageType) => {
           text="Learn more"
           newTab
         />
+        {resetText}
       </>
     );
   }
@@ -82,6 +89,7 @@ const getInstallHelpText = (pkgType: PackageType) => {
           text="Learn more"
           newTab
         />
+        {resetText}
       </>
     );
   }
@@ -95,6 +103,7 @@ const getInstallHelpText = (pkgType: PackageType) => {
         text="Learn more about install scripts"
         newTab
       />
+      {resetText}
     </>
   );
 };
@@ -116,7 +125,13 @@ const getUninstallScriptTooltip = (pkgType: PackageType) => {
   return undefined;
 };
 
-const getUninstallHelpText = (pkgType: PackageType) => {
+const getUninstallHelpText = (
+  pkgType: PackageType,
+  isFleetMaintainedApp: boolean
+) => {
+  const resetText = isFleetMaintainedApp
+    ? ". Delete the contents to reset to Fleet's default uninstall script."
+    : "";
   // Script-only packages have no installer metadata, so there's no $PACKAGE_ID
   // to populate; the uninstall script runs as-is.
   if (isScriptOnlyPackageType(pkgType)) {
@@ -135,11 +150,15 @@ const getUninstallHelpText = (pkgType: PackageType) => {
           text="Learn more"
           newTab
         />
+        {resetText}
       </>
     );
   }
 
   if (isFleetMaintainedPackageType(pkgType)) {
+    if (isFleetMaintainedApp) {
+      return "Currently, only shell scripts are supported. Delete the contents to reset to Fleet's default uninstall script.";
+    }
     return "Currently, only shell scripts are supported.";
   }
 
@@ -154,6 +173,7 @@ const getUninstallHelpText = (pkgType: PackageType) => {
           text="Learn more"
           newTab
         />
+        {resetText}
       </>
     );
   }
@@ -167,6 +187,7 @@ const getUninstallHelpText = (pkgType: PackageType) => {
           text="Learn more about uninstall scripts"
           newTab
         />
+        {resetText}
       </>
     );
   }
@@ -182,6 +203,7 @@ const getUninstallHelpText = (pkgType: PackageType) => {
           text="Learn more about uninstall scripts"
           newTab
         />
+        {resetText}
       </>
     );
   }
@@ -196,6 +218,7 @@ const getUninstallHelpText = (pkgType: PackageType) => {
         text="Learn more about uninstall scripts"
         newTab
       />
+      {resetText}
     </>
   );
 };
@@ -220,6 +243,7 @@ interface IPackageAdvancedOptionsProps {
   gitopsCompatible?: boolean;
   gitOpsModeEnabled?: boolean;
   preInstallQueryLocked?: boolean;
+  isFleetMaintainedApp?: boolean;
 }
 
 const PackageAdvancedOptions = ({
@@ -239,6 +263,7 @@ const PackageAdvancedOptions = ({
   gitopsCompatible = false,
   gitOpsModeEnabled = false,
   preInstallQueryLocked = false,
+  isFleetMaintainedApp = false,
 }: IPackageAdvancedOptionsProps) => {
   const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
   const name = selectedPackage?.name || "";
@@ -255,11 +280,14 @@ const PackageAdvancedOptions = ({
         className={`${baseClass}__input-fields`}
         showSchemaButton={showSchemaButton}
         installScriptTooltip={getInstallScriptTooltip(ext)}
-        installScriptHelpText={getInstallHelpText(ext)}
+        installScriptHelpText={getInstallHelpText(ext, isFleetMaintainedApp)}
         installScriptReadOnly={isScriptOnlyPackageType(ext)}
         postInstallScriptHelpText={getPostInstallHelpText(ext)}
         uninstallScriptTooltip={getUninstallScriptTooltip(ext)}
-        uninstallScriptHelpText={getUninstallHelpText(ext)}
+        uninstallScriptHelpText={getUninstallHelpText(
+          ext,
+          isFleetMaintainedApp
+        )}
         errors={errors}
         preInstallQuery={preInstallQuery}
         installScript={installScript}

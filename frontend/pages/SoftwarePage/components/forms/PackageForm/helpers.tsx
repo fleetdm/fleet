@@ -58,6 +58,10 @@ const FORM_VALIDATION_CONFIG: Record<
       {
         name: "requiredForExe",
         isValid: (formData) => {
+          // Fleet fills in a cleared script for Fleet-maintained apps
+          if (formData.isFleetMaintainedApp) {
+            return true;
+          }
           if (
             formData.software?.type === "exe" ||
             getExtensionFromFileName(formData.software?.name || "") === "exe"
@@ -72,6 +76,9 @@ const FORM_VALIDATION_CONFIG: Record<
       {
         name: "requiredForZip",
         isValid: (formData) => {
+          if (formData.isFleetMaintainedApp) {
+            return true;
+          }
           if (
             formData.software?.type === "zip" ||
             getExtensionFromFileName(formData.software?.name || "") === "zip"
@@ -86,6 +93,9 @@ const FORM_VALIDATION_CONFIG: Record<
       {
         name: "requiredForTgz",
         isValid: (formData) => {
+          if (formData.isFleetMaintainedApp) {
+            return true;
+          }
           if (
             formData.software?.name &&
             getExtensionFromFileName(formData.software.name) === "tar.gz"
@@ -104,6 +114,9 @@ const FORM_VALIDATION_CONFIG: Record<
       {
         name: "requiredForExe",
         isValid: (formData) => {
+          if (formData.isFleetMaintainedApp) {
+            return true;
+          }
           if (
             formData.software?.type === "exe" ||
             getExtensionFromFileName(formData.software?.name || "") === "exe"
@@ -118,6 +131,9 @@ const FORM_VALIDATION_CONFIG: Record<
       {
         name: "requiredForZip",
         isValid: (formData) => {
+          if (formData.isFleetMaintainedApp) {
+            return true;
+          }
           if (
             formData.software?.type === "zip" ||
             getExtensionFromFileName(formData.software?.name || "") === "zip"
@@ -132,6 +148,9 @@ const FORM_VALIDATION_CONFIG: Record<
       {
         name: "requiredForTgz",
         isValid: (formData) => {
+          if (formData.isFleetMaintainedApp) {
+            return true;
+          }
           if (
             formData.software?.name &&
             getExtensionFromFileName(formData.software.name) === "tar.gz"

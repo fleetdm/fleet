@@ -271,6 +271,7 @@ const EditSoftwareModal = ({
       labelTargets: generateSelectedLabels(softwarePackage),
       automaticInstall: false,
       categories: softwarePackage.categories || [],
+      isFleetMaintainedApp,
     };
 
     setPendingPackageUpdates(formData);

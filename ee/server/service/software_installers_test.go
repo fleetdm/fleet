@@ -4244,9 +4244,12 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 		}
 		baseSvc.NewActivityFunc = func(context.Context, *fleet.User, fleet.ActivityDetails) error { return nil }
 
+		// copy the payload, the service changes the installer ID on it after the save when it
+		// updates the installer to the manifest version
 		var saved *fleet.UpdateSoftwareInstallerPayload
 		ds.SaveInstallerUpdatesFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
-			saved = payload
+			savedPayload := *payload
+			saved = &savedPayload
 			return nil
 		}
 
@@ -4409,21 +4412,78 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 
 	t.Run("clearing both edited scripts on an installer older than the manifest version", func(t *testing.T) {
 		svc, ctx, saved := setup(t, true, true, "2.0", "")
+		teamID := uint(0)
 
-		// send both scripts empty, the installer should move to the manifest version and get the
-		// manifest scripts with the flags cleared
-		update(t, svc, ctx, &fleet.UpdateSoftwareInstallerPayload{
+		// send both scripts empty, the installer on the manifest version should be saved with the
+		// manifest scripts and returned, and the old installer should not be saved
+		got, err := svc.UpdateSoftwareInstaller(ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TitleID:         titleID,
+			TeamID:          &teamID,
 			InstallScript:   new(""),
 			UninstallScript: new(""),
 		})
+		require.NoError(t, err)
 
 		require.NotNil(t, saved())
 		require.Equal(t, installerID+1, saved().InstallerID)
-		require.Equal(t, "2.0", saved().Version)
 		require.Equal(t, manifestInstall, *saved().InstallScript)
 		require.Equal(t, manifestUninstall, *saved().UninstallScript)
 		require.False(t, saved().InstallScriptEdited)
 		require.False(t, saved().UninstallScriptEdited)
+		require.Equal(t, installerID+1, got.InstallerID)
+		require.Equal(t, "2.0", got.Version)
+	})
+
+	t.Run("clearing an edited install script on an installer older than a manifest version that isn't downloaded", func(t *testing.T) {
+		svc, ctx, saved := setup(t, true, false, "2.0", "")
+		teamID := uint(0)
+		svc.ds.(*mock.Store).GetFleetMaintainedVersionsByTitleIDFunc = func(context.Context, *uint, uint) ([]fleet.FleetMaintainedVersion, error) {
+			return []fleet.FleetMaintainedVersion{{ID: installerID, Version: "1.0"}}, nil
+		}
+
+		// send an empty install script with only the old version cached, the update should fail
+		// without saving
+		_, err := svc.UpdateSoftwareInstaller(ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TitleID:       titleID,
+			TeamID:        &teamID,
+			InstallScript: new(""),
+		})
+
+		require.ErrorContains(t, err, "Default scripts are only available for version 2.0, and this software is on version 1.0")
+		require.Nil(t, saved())
+	})
+
+	t.Run("clearing an edited install script while changing the pinned version", func(t *testing.T) {
+		svc, ctx, saved := setup(t, true, false, "2.0", "1.0")
+		teamID := uint(0)
+
+		// send an empty install script and Latest as the version, the update should be rejected
+		// for changing the version with other fields
+		_, err := svc.UpdateSoftwareInstaller(ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TitleID:       titleID,
+			TeamID:        &teamID,
+			InstallScript: new(""),
+			PinnedVersion: new(""),
+		})
+
+		require.ErrorContains(t, err, `"version" can't be changed at the same time as other fields`)
+		require.Nil(t, saved())
+	})
+
+	t.Run("clearing an edited install script on an installer pinned to an older major version", func(t *testing.T) {
+		svc, ctx, saved := setup(t, true, false, "2.0", "^1")
+		teamID := uint(0)
+
+		// send an empty install script, the caret pin should keep the installer on its major version
+		// and the update should be rejected without saving
+		_, err := svc.UpdateSoftwareInstaller(ctx, &fleet.UpdateSoftwareInstallerPayload{
+			TitleID:       titleID,
+			TeamID:        &teamID,
+			InstallScript: new(""),
+		})
+
+		require.ErrorContains(t, err, "Default scripts are only available for version 2.0, and this software is on version 1.0")
+		require.Nil(t, saved())
 	})
 
 	t.Run("clearing an edited install script on an installer pinned to an older version", func(t *testing.T) {

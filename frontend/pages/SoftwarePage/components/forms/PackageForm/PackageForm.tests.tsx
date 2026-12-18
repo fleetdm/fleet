@@ -163,6 +163,50 @@ describe("PackageForm", () => {
       expect(screen.getByText("Install script")).toBeInTheDocument();
       expect(screen.getByText("Uninstall script")).toBeInTheDocument();
     });
+
+    it("shows the reset script help text for a Fleet-maintained app", async () => {
+      renderForm({
+        isEditingSoftware: true,
+        isFleetMaintainedApp: true,
+        defaultSoftware: createMockSoftwarePackage({ name: "Maccy.zip" }),
+        defaultInstallScript: "unzip $INSTALLER_PATH",
+        defaultUninstallScript: "rm -rf /Applications/Maccy.app",
+      });
+
+      // Open advanced options, the reset text should show for both scripts.
+      await userEvent.click(
+        screen.getByRole("button", { name: /Advanced options/i })
+      );
+
+      expect(
+        screen.getByText(
+          /Delete the contents to reset to Fleet's default install script/
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /Delete the contents to reset to Fleet's default uninstall script/
+        )
+      ).toBeInTheDocument();
+    });
+
+    it("hides the reset script help text for a custom package", async () => {
+      renderForm({
+        isEditingSoftware: true,
+        defaultSoftware: createMockSoftwarePackage({ name: "Maccy.zip" }),
+        defaultInstallScript: "unzip $INSTALLER_PATH",
+        defaultUninstallScript: "rm -rf /Applications/Maccy.app",
+      });
+
+      // Open advanced options, the reset text should not show.
+      await userEvent.click(
+        screen.getByRole("button", { name: /Advanced options/i })
+      );
+
+      expect(
+        screen.queryByText(/Delete the contents to reset/)
+      ).not.toBeInTheDocument();
+    });
   });
 
   describe("Maximum package size", () => {
