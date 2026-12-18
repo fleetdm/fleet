@@ -3037,6 +3037,11 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return err
 			}
 		}
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone || enrolledHostInfo != nil {
+			if err := saveWindowsZeroTouchEnrollKeyDB(ctx, tx, host.ID, windowsZeroTouchEnrollKeyOf(hostInfo)); err != nil {
+				return err
+			}
+		}
 
 		// Update the host id for the identity certificate
 		if enrollConfig.IdentityCert != nil {

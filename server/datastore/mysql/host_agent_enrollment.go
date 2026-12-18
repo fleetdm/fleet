@@ -23,6 +23,8 @@ type agentEnrollment struct {
 	AndroidSecret bool
 	// IdentityCert is the host identity certificate that signed the enrollment request, if one did.
 	IdentityCert *types.HostIdentityCertificate
+	// WindowsZeroTouchEnrollKey is the key a zero-touch install sent, if any.
+	WindowsZeroTouchEnrollKey string
 
 	RejectSharedSecretForAppleMDMHosts   bool
 	RejectSharedSecretForWindowsMDMHosts bool
@@ -57,6 +59,7 @@ func orbitAgentEnrollment(enrollConfig *fleet.DatastoreEnrollOrbitConfig, androi
 		OneTimeEnrollSecretID:                enrollConfig.OneTimeEnrollSecretID,
 		AndroidSecret:                        androidSecret,
 		IdentityCert:                         enrollConfig.IdentityCert,
+		WindowsZeroTouchEnrollKey:            windowsZeroTouchEnrollKeyOf(enrollConfig.HostInfo),
 		RejectSharedSecretForAppleMDMHosts:   enrollConfig.RejectSharedSecretForAppleMDMHosts,
 		RejectSharedSecretForWindowsMDMHosts: enrollConfig.RejectSharedSecretForWindowsMDMHosts,
 		RejectSharedSecretForAndroidMDMHosts: enrollConfig.RejectSharedSecretForAndroidMDMHosts,
@@ -86,7 +89,7 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 	}
 	// Only orbit's config carries a held host's zero-touch sign-in token.
 	if e.Plane == fleet.EnrollmentPlaneOrbit && e.sharedSecret() && matched.OrbitEnrolled {
-		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID); err != nil {
+		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID, e.WindowsZeroTouchEnrollKey); err != nil {
 			return err
 		}
 	}

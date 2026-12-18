@@ -62,16 +62,17 @@ func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
 	}
 	nodeKey, err := svc.EnrollOrbit(ctx, fleet.OrbitHostInfo{
-		HardwareUUID:      req.HardwareUUID,
-		HardwareSerial:    req.HardwareSerial,
-		Hostname:          req.Hostname,
-		Platform:          req.Platform,
-		PlatformLike:      req.PlatformLike,
-		OsqueryIdentifier: req.OsqueryIdentifier,
-		ComputerName:      req.ComputerName,
-		HardwareModel:     req.HardwareModel,
-		AutopilotDeviceID: req.AutopilotDeviceID,
-		WindowsZeroTouch:  req.WindowsZeroTouch,
+		HardwareUUID:              req.HardwareUUID,
+		HardwareSerial:            req.HardwareSerial,
+		Hostname:                  req.Hostname,
+		Platform:                  req.Platform,
+		PlatformLike:              req.PlatformLike,
+		OsqueryIdentifier:         req.OsqueryIdentifier,
+		ComputerName:              req.ComputerName,
+		HardwareModel:             req.HardwareModel,
+		AutopilotDeviceID:         req.AutopilotDeviceID,
+		WindowsZeroTouch:          req.WindowsZeroTouch,
+		WindowsZeroTouchEnrollKey: req.WindowsZeroTouchEnrollKey,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil

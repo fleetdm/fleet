@@ -2,6 +2,8 @@ package mysql
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"errors"
 
@@ -21,17 +23,50 @@ func windowsZeroTouchNotHeld(hostIDColumn string) string {
 
 const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_at, created_at, updated_at`
 
+// windowsZeroTouchEnrollKeyOf is the enroll key an orbit enrollment proves itself with. Only a Windows enrollment can use the key.
+func windowsZeroTouchEnrollKeyOf(hostInfo fleet.OrbitHostInfo) string {
+	if hostInfo.Platform != "windows" {
+		return ""
+	}
+	return hostInfo.WindowsZeroTouchEnrollKey
+}
+
+// windowsZeroTouchEnrollKeyHash is the SHA-256 of a zero-touch fleetd install's enroll key, or nil without one.
+func windowsZeroTouchEnrollKeyHash(enrollKey string) []byte {
+	if enrollKey == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(enrollKey))
+	return sum[:]
+}
+
+// saveWindowsZeroTouchEnrollKeyDB keeps the key hash of the install whose enrollment was just accepted, or clears it when that install
+// sent none, so only that install can enroll again while the host is held.
+func saveWindowsZeroTouchEnrollKeyDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, enrollKey string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET enroll_key_hash = ? WHERE host_id = ?`,
+		windowsZeroTouchEnrollKeyHash(enrollKey), hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "save windows zero-touch enroll key")
+	}
+	return nil
+}
+
 // rejectSharedSecretOverWindowsZeroTouchHoldDB refuses a shared enroll secret for a host that's waiting for its end user's IdP sign-in
 // once its fleetd has enrolled. The host's orbit config carries its sign-in token, so anyone else with the shared secret and the host's
-// UUID could otherwise enroll as the host and sign in first. A device back from an acknowledged wipe or reset lost its fleetd, so it's
-// let in.
-func rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
-	var held bool
-	if err := sqlx.GetContext(ctx, tx, &held, `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?)`,
-		hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
+// UUID could otherwise enroll as the host and sign in first. The fleetd install that enrolled last proves itself with its enroll key, so
+// it can enroll again when it never got Fleet's response. A device back from an acknowledged wipe or reset lost its fleetd, so it's let
+// in.
+func rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, enrollKey string) error {
+	var keyHash []byte
+	err := sqlx.GetContext(ctx, tx, &keyHash, `SELECT enroll_key_hash FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?`,
+		hostID, fleet.WindowsZeroTouchAwaitingSignIn)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
 		return ctxerr.Wrap(ctx, err, "check windows zero-touch hold for enrollment")
 	}
-	if !held {
+	if presented := windowsZeroTouchEnrollKeyHash(enrollKey); presented != nil && len(keyHash) == sha256.Size &&
+		subtle.ConstantTimeCompare(presented, keyHash) == 1 {
 		return nil
 	}
 	if _, reset, err := windowsResetAckDB(ctx, tx, hostID); err != nil || reset {
