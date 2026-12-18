@@ -56,12 +56,6 @@ After a device is factory reset or unboxed and connected to a network: The devic
 
 > Zero-touch enrollment doesn't support [end-user authentication (EUA)](https://fleetdm.com/guides/setup-experience#end-user-authentication). There's no browser-based identity provider (IdP) sign-in during zero-touch provisioning, so IdP variables in certificates won't work on these hosts.
 
-## Allow only zero-touch enrollments
-
-To block all other Android enrollment methods, go to **Settings > Organization settings > Advanced options** and turn on **Allow only Android zero-touch enrollments**. If you use GitOps, set `only_allow_android_zero_touch_enrollment: true` under [`controls`](https://fleetdm.com/docs/configuration/yaml-files#controls) in `default.yml`.
-
-With this setting on, the fully-managed QR code and personal (BYOD) work profile enrollment are blocked. The Android tab in **Hosts > Add hosts** no longer shows an enrollment link. The setting is available once Android MDM is turned on.
-
 ## Troubleshoot
 
 **Device does not enter zero-touch setup**
