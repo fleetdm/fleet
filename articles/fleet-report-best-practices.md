@@ -11,9 +11,9 @@ graph TD;
     q3 -- Yes --> live["Run a live report (interval: 0)"];
     q3 -- No --> schedule["Schedule a report (see below):<br>test live, set platform and labels,<br>and start with a 6-hour interval"];
     schedule --> q4{"Who needs the results?"};
-    q4 -- "People in Fleet" --> fleet["Cache results,<br>automations off"];
+    q4 -- "People in Fleet" --> fleet["Snapshot, cache results,<br>automations off"];
     q4 -- "A SIEM or data lake" --> siem["Automations on, differential,<br>caching off"];
-    q4 -- "Both" --> both["Automations on,<br>caching on"];
+    q4 -- "Both" --> both["Snapshot, automations on,<br>caching on"];
 ```
 
 A policy, an existing report, or a live report answers most questions. Schedule a new report when you need data over time.
@@ -45,9 +45,8 @@ A clear name and description help the next person understand a report and decide
 Run every new report [live on a few hosts](https://fleetdm.com/guides/get-current-telemetry-from-your-devices-with-live-queries) first. It takes a minute and catches most problems before they reach every host.
 
 - Check the row count. If a host returns more rows than you expected, find out why before you schedule it.
-- Include a column that tells rows apart, like `username` or `path`. Joins on `users` or `logged_in_users` return one row per user, and without an identifier those rows look like duplicates.
+- Include a column that tells rows apart, like `username` or `path`. Joins on `users` return one row per user, and joins on `logged_in_users` return one row per session (its user column is `user`). Without an identifier, those rows look like duplicates.
 - Select only the columns you need. Skip `SELECT *`.
-- Give expressions a simple alias (`AS display_name`). Result column names with a dot in them can render incorrectly in the Fleet UI. Table prefixes like `u.username` are fine.
 - If a scheduled report suddenly goes quiet, run it live again. New osquery versions sometimes remove or rename tables. A live run shows a “no such table” error right away.
 
 ## Keep live reports for quick questions
@@ -60,13 +59,13 @@ Run every new report [live on a few hosts](https://fleetdm.com/guides/get-curren
 
 ## Keep hosts running smoothly
 
-A scheduled report runs on every targeted host, over and over. If it uses too much CPU or memory, [the osquery watchdog stops it](https://fleetdm.com/guides/osquery-watchdog) and disables it on that host for a while.
+A scheduled report runs on every targeted host, over and over. If osquery uses too much CPU or memory while a report runs, [the osquery watchdog restarts osquery](https://fleetdm.com/guides/osquery-watchdog) and disables that report on that host for a day.
 
 - Don’t scan large directories. A [recursive wildcard](https://osquery.readthedocs.io/en/stable/deployment/file-integrity-monitoring/) like `/Users/%%` in the `file` or `hash` tables can walk millions of files. Point at the exact folder instead, like `/Users/%/Library/LaunchAgents/%.plist`.
 - Hash as few files as possible. Filter the `file` table first, then hash what’s left.
 - Check the performance impact in the Fleet UI after a report has run for a while. If it says “considerable” or “excessive”, narrow the query or the targeting.
-- If a report keeps getting disabled, look for a pattern across hosts. The watchdog disables every report that was running when it stepped in. One hit doesn’t always mean that report is the culprit.
-- Add new reports a few at a time. If CPU, memory, or database load goes up, you’ll know which report caused it. Adding many at once makes that hard to untangle, especially since the watchdog disables everything that was running.
+- If a report keeps getting disabled, look for a pattern across hosts. The watchdog measures all of osquery, not one report, and disables whichever report was running when it stepped in. One hit doesn’t always mean that report is the culprit.
+- Add new reports a few at a time. If CPU, memory, or database load goes up, you’ll know which report caused it. Adding many at once makes that hard to untangle, especially since the watchdog can blame a report that didn't cause the load.
 - For a closer look before rollout, try osquery’s [performance profiling tools](https://osquery.readthedocs.io/en/stable/deployment/performance-safety/). The `profile.py` script in the osquery repo estimates a report’s CPU and memory use. After rollout, run `SELECT * FROM osquery_schedule` on a host to see per-report stats like `wall_time_ms`, `user_time`, and `average_memory`.
 
 ## Target only the hosts that need it
@@ -86,8 +85,8 @@ Match the interval to how often the data changes and how quickly someone needs t
 
 - Data that changes fast and that someone acts on quickly, like a security signal: 5 to 60 minutes.
 - Data that changes now and then, like installed software or local admins: 6 to 12 hours. A 24-hour interval can take 3 to 5 days to report on hosts that aren’t always on.
-- Data that rarely changes: still 6 to 12 hours, cached in Fleet, rather than a schedule weeks apart. Restarts and updates to osquery reset the clock, so long schedules may never run.
-- Reports can’t run at a set time of day. To see when a host will run one next, run `SELECT * FROM osquery_schedule` as a live report.
+- Data that rarely changes: still 6 to 12 hours, cached in Fleet, rather than a schedule weeks apart. Hosts that sleep or restart often may rarely reach a long interval.
+- Reports can’t run at a set time of day. To see when a host last ran one, run `SELECT name, interval, last_executed FROM osquery_schedule` as a live report.
 
 ## Decide who needs the results
 
@@ -95,12 +94,14 @@ Think about who uses the results and how long they need them. That sets `discard
 
 | If people need… | Do this |
 | --- | --- |
-| The current state, in the Fleet UI or API | Cache in Fleet (`discard_data: false`), automations off |
+| The current state, in the Fleet UI or API | Cache in Fleet (`discard_data: false`, `logging: snapshot`), automations off |
 | History, alerts, or analysis in a SIEM or data lake | Automations on, `discard_data: true` |
-| Both | Automations on, `discard_data: false` |
+| Both | Automations on, `discard_data: false`, `logging: snapshot` |
+
+> **Note:** Fleet caches results only for `snapshot` reports. With `differential` logging, Fleet ignores **Store data**, and a differential report with automations off doesn’t run at all.
 
 - Set up [a log destination](https://fleetdm.com/guides/log-destinations) before you turn on automations. Otherwise, the Fleet server writes results to a local file (`/tmp/osquery_result` by default). That file isn’t rotated unless you turn on `filesystem_enable_log_rotation`.
-- Do several reports join the same table for an identifier, like serial number? Consider adding it as [a decorator](https://fleetdm.com/docs/configuration/agent-configuration#decorators) in `agent_options` instead. Decorators add columns to every scheduled report’s log output, so each report stays focused on its own question. Keep the list short, since every decoration adds to every log line.
+- Do several reports join the same table for an identifier, like serial number? Consider adding it as [a decorator](https://fleetdm.com/docs/configuration/agent-configuration#decorators) in `agent_options` instead. Decorators add their values to every scheduled report’s log output, so each report stays focused on its own question. Keep the list short, since every decoration adds to every log line.
 - Turn off caching when no one browses the results in Fleet. It saves database load.
 
 > **Warning:** Hosts keep a local copy of every scheduled report’s results, even when automations are off. Set [`logger_rotate`](https://osquery.readthedocs.io/en/stable/installation/cli-flags/) in your agent options so those files don’t fill up local disks.
@@ -146,14 +147,24 @@ If you manage Fleet with GitOps, reports live in the [`reports` section](https:/
 Once you have more than a handful of reports, move them out of `default.yml` into files in `lib/`. Smaller files are easier to review and faster to apply.
 
 - Group reports by topic or audience, like `lib/macos-security.reports.yml`.
-- Use `paths` [with a glob](https://fleetdm.com/docs/configuration/yaml-files#path-vs-paths-glob-patterns) to pick up a whole folder, and set labels on the entry to target every report in it at once.
+- Use `paths` [with a glob](https://fleetdm.com/docs/configuration/yaml-files#tips) to pick up a whole folder. Paths are relative to the file you’re editing, so use `./lib/` from `default.yml` and `../lib/` from a file in `fleets/`.
+- Set labels on each report inside the file. Fleet ignores labels set on a `path` or `paths` entry.
+- Don’t let a glob match a file you also list with `path`. Fleet reads that file twice and fails with a `duplicate report names` error.
 
 ```yaml
+# default.yml
 reports:
-  - path: ../lib/macos-security.reports.yml
-    labels_include_any:
-      - Workstations
-  - paths: ../lib/*.reports.yml
+  - paths: ./lib/*.reports.yml
+```
+
+```yaml
+# lib/macos-security.reports.yml
+- name: Local administrators (macOS)
+  query: SELECT u.username FROM users u JOIN user_groups ug USING (uid) WHERE ug.gid = 80;
+  platform: darwin
+  interval: 21600
+  labels_include_any:
+    - Workstations
 ```
 
 ### Review reports in pull requests
@@ -186,7 +197,7 @@ The report has a 24-hour interval, and hosts that aren’t always on fall behind
 
 **A report never seems to run**
 
-The interval is a month or longer, and osquery restarts and updates keep resetting the clock. Cache results on a short interval and pull them when you need them.
+The interval is a month or longer. Intervals count osquery uptime, so hosts that sleep or restart often may rarely reach it. Cache results on a short interval and pull them when you need them.
 
 ### Missing or unexpected data
 
@@ -194,17 +205,13 @@ The interval is a month or longer, and osquery restarts and updates keep resetti
 
 A new osquery version removed or renamed a table the report uses. Run it as a live report to see the error, then update the query or set `min_osquery_version`.
 
-**A host is missing from a cached report**
+**A host is missing from a cached report, or shows no data**
 
 The host returned more than 1,000 rows or 512 KB, or the report hit its row limit. Return fewer rows per host, or send the data to your log destination instead.
 
 **Rows look like duplicates in your logs**
 
 The report joins `users` without a column that tells rows apart. Add `username` or `path` to the results.
-
-**Columns look wrong in the Fleet UI**
-
-A result column name has a dot in it, usually from an expression without an alias. Give expressions a simple alias.
 
 **Searches or alerts in your log destination stop matching**
 
