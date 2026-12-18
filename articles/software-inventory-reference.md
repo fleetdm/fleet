@@ -149,7 +149,7 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 
 | Type | Collected on | Name | Version | Vendor | Install path | Last opened | Vulnerabilities | Caveats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Homebrew package (`source`: `homebrew_packages`) | macOS | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | Formulae, plus casks that don't install a `.app` bundle. Those appear under Apps. Homebrew on Linux isn't collected. |
+| Homebrew package (`source`: `homebrew_packages`) | macOS | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | Formulae, plus casks that don't install a `.app` bundle. Those appear under Apps. Collecting Homebrew packages on Linux is [coming soon](https://github.com/fleetdm/fleet/issues/61812). |
 | Chocolatey package (`source`: `chocolatey_packages`) | Windows | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | — |
 | deb package (`source`: `deb_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ Ubuntu. Debian covers the kernel only. | — |
 | RPM package (`source`: `rpm_packages`) | Linux | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ RHEL, CentOS, Fedora, and Amazon Linux. | Also reports architecture and release. |
@@ -190,7 +190,7 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 
 ## AI tools
 
-Fleet Premium marks AI tools in software inventory. To see only AI tools, go to **Software**, select **Filters**, and turn on **AI tools**. In the API, use the `ai_tool` filter on [List software](https://fleetdm.com/docs/rest-api/rest-api#list-software). Fleet finds AI tools with the [ai_tools](https://github.com/fleetdm/fleet/blob/main/orbit/pkg/table/ai_tools/README.md) table in Fleet's agent.
+Fleet Premium marks AI tools in software inventory. To see only AI tools, go to **Software**, select **Add filters**, and turn on **AI tools**. In the API, use the `ai_tool` filter on [List software](https://fleetdm.com/docs/rest-api/rest-api#list-software). Fleet finds AI tools with the [ai_tools](https://github.com/fleetdm/fleet/blob/main/orbit/pkg/table/ai_tools/README.md) table in Fleet's agent.
 
 If Fleet already collects an AI tool as another type, such as a macOS app or an npm package, it keeps that type. Fleet adds three types for AI tools it doesn't collect any other way: **MCP server**, **AI skill**, and **AI CLI tool**.
 

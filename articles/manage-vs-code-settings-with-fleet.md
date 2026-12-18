@@ -187,7 +187,7 @@ Each policy below passes when the host has your settings. A host that fails gets
          path: ../lib/vscode/vscode-settings.sh
    ```
 
-To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then select **Manage automations > Run script**, check each policy, and pick its script.
+To do the same in the Fleet UI, go to **Policies**, select your fleet, and select **Add policy** for each query. Then, for each policy, select the pencil icon in its **Automation** column, choose **Run script** from the **Automation** dropdown, select its script, and select **Save**.
 
 > **Note:** The Windows policy checks that each value exists, not what it holds. When you change a value in `vscode-settings.ps1`, run the script on your Windows hosts with batch execution. On Linux, update `<sha256>` at the same time as the script, and hosts pick up the new file on their own. Fleet runs the script when a policy newly fails, and makes up to three attempts in total if the script fails. See [Automatically run scripts](https://fleetdm.com/guides/policy-automation-run-script).
 

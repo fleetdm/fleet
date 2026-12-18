@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add expires at to email changes", Up_20261202175624, Down_20261202175624)
+	MigrationClient.AddMigration("Add expires at to email changes", Up_20261202175624)
 }
 
 func Up_20261202175624(tx *sql.Tx) error {
@@ -24,9 +24,5 @@ func Up_20261202175624(tx *sql.Tx) error {
 		return fmt.Errorf("adding expires_at to email_changes: %w", err)
 	}
 
-	return nil
-}
-
-func Down_20261202175624(_ *sql.Tx) error {
 	return nil
 }

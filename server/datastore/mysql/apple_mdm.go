@@ -29,11 +29,11 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	nanomdm_mysql "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/storage/mysql"
 	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
@@ -6580,18 +6580,17 @@ func batchSetDeclarationLabelAssociationsDB(ctx context.Context, tx sqlx.ExtCont
 
 	upsertStmt := `
 	  INSERT INTO mdm_declaration_labels
-              (apple_declaration_uuid, label_id, label_name, exclude, require_all)
+              (apple_declaration_uuid, label_id, exclude, require_all)
           VALUES
               %s
           ON DUPLICATE KEY UPDATE
-              label_id = VALUES(label_id),
               exclude = VALUES(exclude),
 			  require_all = VALUES(require_all)
 	`
 
 	selectStmt := `
-		SELECT apple_declaration_uuid as profile_uuid, label_name, COALESCE(label_id, 0) as label_id, exclude, require_all FROM mdm_declaration_labels
-		WHERE (apple_declaration_uuid, label_name) IN (%s)
+		SELECT apple_declaration_uuid as profile_uuid, label_id, exclude, require_all FROM mdm_declaration_labels
+		WHERE (apple_declaration_uuid, label_id) IN (%s)
 	`
 
 	if len(declarationLabels) == 0 {
@@ -6622,15 +6621,15 @@ func batchSetDeclarationLabelAssociationsDB(ctx context.Context, tx sqlx.ExtCont
 		labelsToInsert  = make(map[string]*fleet.ConfigurationProfileLabel, len(declarationLabels))
 	)
 	for i, pl := range declarationLabels {
-		labelsToInsert[fmt.Sprintf("%s\n%s", pl.ProfileUUID, pl.LabelName)] = &declarationLabels[i]
+		labelsToInsert[fmt.Sprintf("%s\n%d", pl.ProfileUUID, pl.LabelID)] = &declarationLabels[i]
 		if i > 0 {
 			insertBuilder.WriteString(",")
 			selectOrDeleteBuilder.WriteString(",")
 		}
-		insertBuilder.WriteString("(?, ?, ?, ?, ?)")
+		insertBuilder.WriteString("(?, ?, ?, ?)")
 		selectOrDeleteBuilder.WriteString("(?, ?)")
-		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelName)
-		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.LabelName, pl.Exclude, pl.RequireAll)
+		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelID)
+		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.Exclude, pl.RequireAll)
 		deleteParams = append(deleteParams, pl.ProfileUUID, pl.LabelID)
 
 		setProfileUUIDs[pl.ProfileUUID] = struct{}{}
@@ -6647,9 +6646,8 @@ func batchSetDeclarationLabelAssociationsDB(ctx context.Context, tx sqlx.ExtCont
 	updateNeeded := false
 	if len(existingProfileLabels) == len(labelsToInsert) {
 		for _, existing := range existingProfileLabels {
-			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%s", existing.ProfileUUID, existing.LabelName)]
-			// The fleet.ConfigurationProfileLabel struct has no pointers, so we can use standard cmp.Equal
-			if !ok || !cmp.Equal(existing, *toInsert) {
+			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%d", existing.ProfileUUID, existing.LabelID)]
+			if !ok || existing.Exclude != toInsert.Exclude || existing.RequireAll != toInsert.RequireAll {
 				updateNeeded = true
 				break
 			}
@@ -7233,7 +7231,7 @@ WHERE
 	for _, asset := range res {
 		decryptedVal, err := decrypt(asset.Value, ds.serverPrivateKey)
 		if err != nil {
-			return nil, ctxerr.Wrapf(ctx, err, "decrypting mdm config asset %s", asset.Name)
+			return nil, ctxerr.Wrapf(ctx, fmt.Errorf("%w: %w", fleet.ErrMDMConfigAssetUndecryptable, err), "decrypting mdm config asset %s", asset.Name)
 		}
 
 		assetMap[asset.Name] = fleet.MDMConfigAsset{Name: asset.Name, Value: decryptedVal, MD5Checksum: asset.MD5Checksum}
@@ -8601,15 +8599,36 @@ func (ds *Datastore) GetNanoMDMEnrollmentDetails(ctx context.Context, hostUUID s
 	  INNER JOIN nano_enrollments ne ON ne.id = nd.id
 	  LEFT JOIN nano_seen_times nst ON nst.id = ne.id
 	WHERE ne.type IN ('Device', 'User Enrollment (Device)') AND nd.id = ?`
-	var res fleet.NanoMDMEnrollmentDetails
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &res, query, hostUUID)
+	var row struct {
+		AuthenticateAt         *time.Time `db:"authenticate_at"`
+		LastSeenAt             *time.Time `db:"last_seen_at"`
+		HardwareAttested       bool       `db:"hardware_attested"`
+		UnlockToken            []byte     `db:"unlock_token"`
+		BootstrapTokenEscrowed bool       `db:"bootstrap_token_escrowed"`
+		EnrollmentType         string     `db:"enrollment_type"`
+		Enabled                bool       `db:"enabled"`
+	}
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &row, query, hostUUID)
 	if err == sql.ErrNoRows {
 		return &fleet.NanoMDMEnrollmentDetails{}, nil
 	}
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get mdm enrollment times")
 	}
-	return &res, nil
+	res := &fleet.NanoMDMEnrollmentDetails{
+		LastMDMEnrollmentTime:  row.AuthenticateAt,
+		LastMDMSeenTime:        row.LastSeenAt,
+		HardwareAttested:       row.HardwareAttested,
+		BootstrapTokenEscrowed: row.BootstrapTokenEscrowed,
+		EnrollmentType:         row.EnrollmentType,
+		Enabled:                row.Enabled,
+	}
+	if len(row.UnlockToken) > 0 {
+		decrypted := nanomdm_mysql.DecryptOrPassthrough(row.UnlockToken, ds.serverPrivateKey)
+		s := string(decrypted)
+		res.UnlockToken = &s
+	}
+	return res, nil
 }
 
 func (ds *Datastore) AssociateHostMDMIdPAccount(ctx context.Context, hostUUID, idpAcctUUID string) (string, error) {

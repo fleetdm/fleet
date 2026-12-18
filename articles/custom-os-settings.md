@@ -29,7 +29,7 @@ The following configurations are not supported:
 - com.apple.configuration.watch.enrollment
 - com.apple.configuration.package
 
-> `com.apple.configuration.app.managed` is supported, but the referenced app must already be installed and managed via Fleet's VPP functionality for the configuration to apply on-device.
+> `com.apple.configuration.app.managed` is supported. For App Store apps, install the app with Fleet first so the host has a license. For in-house apps (.ipa), host the app and its manifest yourself and set `ManifestURL` in the declaration.
 
 #### Activations (`com.apple.activation.simple`)
 
@@ -169,7 +169,7 @@ Fleet API: pass the same fields to the [Create configuration profile endpoint](h
 
 ### Removal behavior
 
-When a configuration profile is removed from Fleet or a host changes teams, Fleet reverses the settings that were applied by the profile:
+When a configuration profile is removed from Fleet or a host changes fleets, Fleet reverses the settings that were applied by the profile:
 
 - **macOS, iOS, iPadOS, and Android:** Removing a configuration profile removes enforcement of the OS setting on the host.
 
@@ -379,7 +379,7 @@ To avoid unexpected results, make sure each setting is in only one profile that 
 ### Special Android behavior
 
 On Android, if some settings from the profile fail (e.g. incompatible device), other settings from the profile will still be applied. Failed settings will be surfaced on **Host > OS settings**.
-Also, some settings from the profile might be overridden by another configuration profile, which means if multiple profiles include the same setting, the profile that is delivered most recently will be applied.
+If multiple profiles include the same setting, Fleet applies them in alphabetical order by name, so the profile whose name sorts last wins. The other profiles show as "Failed", with an error that names the overridden setting. To avoid conflicts, put each setting in only one profile per host. Use [labels](#target-hosts-with-labels) to target different hosts.
 
 The error message will provide the reason from the Android Management API (AMAPI) for why certain settings are not applied. Possible reasons are listed in the [AMAPI docs](https://developers.google.com/android/management/reference/rest/v1/NonComplianceReason).
 

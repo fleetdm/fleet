@@ -1357,8 +1357,6 @@ The maximum number of osquery log requests, across all Fleet servers, that write
 
 Maximum HTTP request body size accepted by `/api/osquery/log`. Increase this if osquery agents are submitting log batches that exceed the default limit. Accepts a byte size with a unit suffix (e.g. `10MiB`, `500KiB`). A value of `0` uses the built-in default (10MiB).
 
-This setting only applies in legacy body-auth mode (`osquery_allow_body_auth_fallback: true`). In header-auth mode (`false`) the route is not subject to any body size limit and this value is ignored.
-
 - Default value: `0` (use built-in default of 10MiB)
 - Environment variable: `FLEET_OSQUERY_MAX_LOG_WRITE_BODY_SIZE`
 - Config file format:
@@ -1370,8 +1368,6 @@ This setting only applies in legacy body-auth mode (`osquery_allow_body_auth_fal
 ### osquery_max_distributed_write_body_size
 
 Maximum HTTP request body size accepted by `/api/osquery/distributed/write`. Increase this if osquery agents are submitting distributed query results that exceed the default limit. Accepts a byte size with a unit suffix (e.g. `10MiB`, `500KiB`). A value of `0` uses the built-in default (5MiB).
-
-This setting only applies in legacy body-auth mode (`osquery_allow_body_auth_fallback: true`). In header-auth mode (`false`) the route is not subject to any body size limit and this value is ignored.
 
 - Default value: `0` (use built-in default of 5MiB)
 - Environment variable: `FLEET_OSQUERY_MAX_DISTRIBUTED_WRITE_BODY_SIZE`
@@ -1404,6 +1400,8 @@ Selects how osquery requests are authenticated.
 When `true` (default), the `Authorization: NodeKey` header is ignored entirely and only body-based `node_key` auth is used.
 
 When `false`, the `Authorization: NodeKey` header is required and the body's `node_key` field is not consulted. The HTTP-level pre-auth middleware rejects requests with absent or invalid headers BEFORE the request body is read. On `/api/osquery/carve/block` the same pre-auth additionally enforces that the carve's `host_id` matches the authenticated host.
+
+> If you have Chromebooks, keep this set to `true` until they're all on a fleetd-chrome version newer than v1.3.7. fleetd-chrome v1.3.7 and earlier only send `node_key` in the body, so with `false` Chromebooks enroll but never report host details, policies, or report results.
 
 - Default value: `true`
 - Environment variable: `FLEET_OSQUERY_ALLOW_BODY_AUTH_FALLBACK`
@@ -4102,6 +4100,8 @@ Controls whether fleetd can enroll a host into a fleet that requires [end user a
 When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt for it: fleetd older than 1.50.0, installers built with `fleetctl package --bypass-end-user-auth`, and macOS hosts. Anyone with the fleet's enroll secret can use this to skip sign-in.
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
+
+When `false`, osquery can also only enroll into a host that fleetd already enrolled, so hosts that run osquery without fleetd, including ChromeOS hosts, can't enroll into a fleet that requires end user authentication.
 
 Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again.
 

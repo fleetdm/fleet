@@ -16,6 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log"
 	"maps"
@@ -77,10 +78,13 @@ var (
 	windowsSoftwareFS embed.FS
 	//go:embed macos_26x-software.json.bz2
 	macOSSoftwareFS embed.FS
+	//go:embed windows_msix-software.json
+	windowsMSIXSoftwareFS embed.FS
 
 	macosVulnerableSoftware            []fleet.Software
 	vsCodeExtensionsVulnerableSoftware []fleet.Software
 	windowsSoftware                    []map[string]string
+	windowsMSIXSoftware                []windowsMSIXApp
 	ubuntuSoftware                     []map[string]string
 	macOSSoftware                      []map[string]string
 	ubuntuKernels                      []map[string]string
@@ -309,8 +313,60 @@ func loadRPMKernelList(fs embed.FS, path string) []map[string]string {
 	return kernels
 }
 
+// reportWindowsPackageFamilyNames is set from -windows_package_family_names.
+var reportWindowsPackageFamilyNames = true
+
+type windowsMSIXApp struct {
+	Name              string `json:"name"`
+	Version           string `json:"version"`
+	PackageFamilyName string `json:"package_family_name"`
+	// Core apps are reported by every host.
+	Core bool `json:"core"`
+}
+
+func loadWindowsMSIXSoftware() []windowsMSIXApp {
+	b, err := windowsMSIXSoftwareFS.ReadFile("windows_msix-software.json")
+	if err != nil {
+		panic(err)
+	}
+	var apps []windowsMSIXApp
+	if err := json.Unmarshal(b, &apps); err != nil {
+		panic(err)
+	}
+	return apps
+}
+
+// windowsMSIXRows returns the MSIX rows for one host: all core apps plus a
+// stable ~95% subset of the rest, keyed on the node key so hosts differ a little.
+// The node key survives restarts with -node_key_file; the host UUID doesn't.
+func windowsMSIXRows(nodeKey string, withPackageFamilyName bool) []map[string]string {
+	rows := make([]map[string]string, 0, len(windowsMSIXSoftware))
+	for _, app := range windowsMSIXSoftware {
+		if !app.Core {
+			h := fnv.New32a()
+			_, _ = h.Write([]byte(nodeKey + "|" + app.PackageFamilyName))
+			if h.Sum32()%100 < 5 {
+				continue
+			}
+		}
+		applicationID := ""
+		if withPackageFamilyName {
+			applicationID = app.PackageFamilyName
+		}
+		rows = append(rows, map[string]string{
+			"name":           app.Name,
+			"source":         "programs",
+			"version":        app.Version,
+			"upgrade_code":   "",
+			"application_id": applicationID,
+		})
+	}
+	return rows
+}
+
 func init() {
 	loadMacOSVulnerableSoftware()
+	windowsMSIXSoftware = loadWindowsMSIXSoftware()
 	loadExtraVulnerableSoftware()
 	windowsSoftware = loadSoftwareItems(windowsSoftwareFS, "windows_11-software.json.bz2", "programs")
 	ubuntuSoftware = loadSoftwareItems(ubuntuSoftwareFS, "ubuntu_2204-software.json.bz2", "deb_packages")
@@ -4229,6 +4285,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
+			results = append(results, windowsMSIXRows(a.nodeKey, reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true
@@ -4838,6 +4895,7 @@ func main() {
 		commonSoftwareUninstallProb                  = flag.Float64("common_software_uninstall_prob", 0.1, "Probability of uninstalling common_software_uninstall_count unique software/s")
 		commonVSCodeExtensionsSoftwareUninstallProb  = flag.Float64("common_vscode_extensions_software_uninstall_prob", 0.1, "Probability of uninstalling vscode_extensions common_software_uninstall_count unique software/s")
 
+		windowsPackageFamilyNames                    = flag.Bool("windows_package_family_names", true, "Report the package family name (application_id) for Windows MSIX rows. Set to false to send it empty, as Fleet stored these rows before it read the column")
 		uniqueSoftwareCount                          = flag.Int("unique_software_count", 1, "Number of unique software installed on each host")
 		uniqueVSCodeExtensionsSoftwareCount          = flag.Int("unique_vscode_extensions_software_count", 1, "Number of unique vscode_extensions software installed on each host")
 		uniqueAdobePluginsSoftwareCount              = flag.Int("unique_adobe_plugins_software_count", 1, "Number of unique adobe_plugins plugins installed on each host")
@@ -4934,16 +4992,19 @@ func main() {
 			"Enable native osquery conditional config requests (sends an \"etag\" field in the request body, treats the {\"etag\":\"ok\"} response as unchanged). Default false — opt in to measure bandwidth savings.")
 
 		// Android load testing flags
-		androidPubSubToken       = flag.String("android_pubsub_token", "", "PubSub token for authenticating fake Android device messages to Fleet")
-		androidProxyAddress      = flag.String("android_proxy_address", "", "Address of the mock AMAPI proxy (e.g., http://localhost:9999)")
-		androidEnterpriseID      = flag.String("android_enterprise_id", "", "Android enterprise ID (e.g., LC03k6enk8)")
-		androidStatusInterval    = flag.Duration("android_status_interval", 5*time.Minute, "Interval between Android STATUS_REPORT messages (real devices report ~every 24h; lower values stress test Fleet harder)")
-		androidAppCount          = flag.Int("android_app_count", 50, "Number of installed apps each Android device reports")
-		androidNonComplianceProb = flag.Float64("android_non_compliance_prob", 0.05, "Probability of an Android STATUS_REPORT including non-compliance details [0, 1]")
-		androidVitalsChurnProb   = flag.Float64("android_vitals_churn_prob", defaultVitalsChurnProb, "Probability of an Android STATUS_REPORT reporting changed host vitals; 0 reports identical vitals forever, which MySQL stores without writing a row [0, 1]")
+		androidPubSubToken         = flag.String("android_pubsub_token", "", "PubSub token for authenticating fake Android device messages to Fleet")
+		androidProxyAddress        = flag.String("android_proxy_address", "", "Address of the mock AMAPI proxy (e.g., http://localhost:9999)")
+		androidEnterpriseID        = flag.String("android_enterprise_id", "", "Android enterprise ID (e.g., LC03k6enk8)")
+		androidStatusInterval      = flag.Duration("android_status_interval", 5*time.Minute, "Interval between Android STATUS_REPORT messages (real devices report ~every 24h; lower values stress test Fleet harder)")
+		androidAppCount            = flag.Int("android_app_count", 50, "Number of installed apps each Android device reports")
+		androidNonComplianceProb   = flag.Float64("android_non_compliance_prob", 0.05, "Probability of an Android STATUS_REPORT including non-compliance details [0, 1]")
+		androidVitalsChurnProb     = flag.Float64("android_vitals_churn_prob", defaultVitalsChurnProb, "Probability of an Android STATUS_REPORT reporting changed host vitals; 0 reports identical vitals forever, which MySQL stores without writing a row [0, 1]")
+		androidAgentVitalsInterval = flag.Duration("android_agent_vitals_interval", 15*time.Minute, "Interval between the Fleet Android agent's vitals reports to PUT /api/fleetd/vitals (the real agent reports every 15m); 0 turns them off")
+		androidRoamingChangeProb   = flag.Float64("android_roaming_change_prob", defaultRoamingChangeProb, "Probability per agent vitals interval of an Android device starting or stopping roaming, which sends an extra vitals report right away like the real agent [0, 1]")
 	)
 
 	flag.Parse()
+	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
 	rand.Seed(*randSeed)
 
 	// Load software from database if path provided. macOS / Windows / Ubuntu
@@ -5025,6 +5086,12 @@ func main() {
 	}
 	if *androidVitalsChurnProb < 0 || *androidVitalsChurnProb > 1 {
 		log.Fatalf("Argument android_vitals_churn_prob must be between 0 and 1, got %f", *androidVitalsChurnProb)
+	}
+	if *androidAgentVitalsInterval < 0 {
+		log.Fatalf("Argument android_agent_vitals_interval must not be negative, got %s", *androidAgentVitalsInterval)
+	}
+	if *androidRoamingChangeProb < 0 || *androidRoamingChangeProb > 1 {
+		log.Fatalf("Argument android_roaming_change_prob must be between 0 and 1, got %f", *androidRoamingChangeProb)
 	}
 
 	if *mdmProbMacOS < 0 {
@@ -5175,6 +5242,8 @@ func main() {
 				*androidAppCount,
 				*androidNonComplianceProb,
 				*androidVitalsChurnProb,
+				*androidAgentVitalsInterval,
+				*androidRoamingChangeProb,
 				stats,
 			)
 			go androidDevice.runLoop()

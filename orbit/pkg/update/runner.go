@@ -85,6 +85,11 @@ func (r *Runner) RemoveRunnerOptTarget(target string) {
 	r.opt.Targets = targets
 }
 
+// SetTargetInfo sets how the updater downloads and checks a target added with AddRunnerOptTarget.
+func (r *Runner) SetTargetInfo(target string, info TargetInfo) {
+	r.updater.SetTargetInfo(target, info)
+}
+
 func (r *Runner) HasRunnerOptTarget(target string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

@@ -148,6 +148,19 @@ describe("getErrorMessage", () => {
     expect(container).not.toHaveTextContent("endpoint");
   });
 
+  it("bolds the settings page in a profile validation error", () => {
+    // The server's profile validation hint (profileValidationUIHint) names this page.
+    const reason =
+      'Couldn\'t add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.';
+    const { container } = render(
+      <div>{getErrorMessage(createErrResponse(reason))}</div>
+    );
+    expect(container).toHaveTextContent(reason);
+    expect(screen.getByText("Organization settings > Advanced").tagName).toBe(
+      "STRONG"
+    );
+  });
+
   it("returns the api reason verbatim when it isn't specially handled", () => {
     const reason =
       "profiles managed by Fleet can't be edited using this endpoint.";

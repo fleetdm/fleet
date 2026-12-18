@@ -334,10 +334,7 @@ type OsqueryConfig struct {
 
 	// MaxLogWriteBodySize overrides the default request body size limit
 	// for the /api/osquery/log endpoint. A value of 0 means use the
-	// built-in default (DefaultMaxOsqueryLogWriteSize). This setting
-	// only takes effect when allow_body_auth_fallback is true (legacy
-	// body-auth mode). When allow_body_auth_fallback is false (header-
-	// auth mode) the route is not subject to any body size limit.
+	// built-in default (DefaultMaxOsqueryLogWriteSize).
 	MaxLogWriteBodySize int64 `yaml:"max_log_write_body_size"`
 	// MaxDistributedWriteBodySize is the equivalent of MaxLogWriteBodySize
 	// for /api/osquery/distributed/write.
@@ -1318,10 +1315,12 @@ type MDMConfig struct {
 
 	SSORateLimitPerMinute    int `yaml:"sso_rate_limit_per_minute"`
 	CertificateProfilesLimit int `yaml:"certificate_profiles_limit"`
-	// Deprecated: Use EnableCustomFileVault instead, as Custom OS updates is now allowed by default, and has no effect.
+	// Deprecated: has no effect. Custom OS updates and disk encryption profiles are always allowed on Fleet Premium.
+	// Still accepted so configs that set it keep starting.
 	EnableCustomOSUpdatesAndFileVault bool `yaml:"enable_custom_os_updates_and_filevault"`
-	EnableCustomFileVault             bool `yaml:"enable_custom_filevault"`
-	// EnableCustomDiskEncryption is a cross-platform alias for EnableCustomFileVault.
+	// Deprecated: has no effect, see EnableCustomOSUpdatesAndFileVault.
+	EnableCustomFileVault bool `yaml:"enable_custom_filevault"`
+	// Deprecated: has no effect, see EnableCustomOSUpdatesAndFileVault.
 	EnableCustomDiskEncryption bool `yaml:"enable_custom_disk_encryption"`
 	AllowAllDeclarations       bool `yaml:"allow_all_declarations"`
 	// AllowCustomActivations opts in to custom DDM activations. Off by default
@@ -1360,8 +1359,6 @@ type MDMConfig struct {
 	AppleSCEPStaticChallengeEnabled bool `yaml:"apple_scep_static_challenge_enabled"`
 }
 
-// IsCustomDiskEncryptionEnabled reports whether custom disk encryption configuration profiles are allowed. Any of the equivalent
-// (and deprecated) options enables the behavior.
 // OneTimeEnrollSecretsEnabled reports whether any platform mints one-time enroll secrets. An enrolling agent presents a
 // secret without saying which platform minted it, so the lookup has to run whenever any switch is on.
 func (m MDMConfig) OneTimeEnrollSecretsEnabled() bool {
@@ -1377,10 +1374,6 @@ func (m MDMConfig) OneTimeEnrollSecretsEnabledForPlatform(platform string) bool 
 		return m.AndroidOneTimeEnrollSecrets
 	}
 	return m.AppleOneTimeEnrollSecrets
-}
-
-func (m MDMConfig) IsCustomDiskEncryptionEnabled() bool {
-	return m.EnableCustomOSUpdatesAndFileVault || m.EnableCustomFileVault || m.EnableCustomDiskEncryption
 }
 
 // ValidateAndroidBatchSize checks that the configured batch size is non-negative.
@@ -2001,9 +1994,9 @@ func (man Manager) addConfigs() {
 	man.addConfigInt("osquery.ai_session_max_tool_calls_per_refresh", 0,
 		"Maximum number of new tool calls requested per host AI agent session at each detail refresh (0 for no limit)")
 	man.addConfigByteSize("osquery.max_log_write_body_size", "0",
-		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB).")
 	man.addConfigByteSize("osquery.max_distributed_write_body_size", "0",
-		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB).")
 	man.addConfigBool("osquery.config_etags", false,
 		"Enable conditional osquery config requests: agents that send an etag receive the minimal 'unchanged' body when their config is current. Off by default; while off, every response is the full config with no etag, identical to the behavior before this feature existed.")
 	man.addConfigBool("osquery.redis_config_etags", false,
@@ -2337,9 +2330,9 @@ func (man Manager) addConfigs() {
 	man.addConfigDuration("mdm.windows_command_retention", 30*24*time.Hour, "Minimum time since Windows MDM command history (responses, results, commands) was recorded or last updated before the hourly cleanup deletes it (0 disables the cleanup)")
 	man.addConfigInt("mdm.sso_rate_limit_per_minute", 0, "Number of allowed requests per minute to MDM SSO endpoints (default is sharing login rate limit bucket)")
 	man.addConfigInt("mdm.certificate_profiles_limit", 100, "Maximum number of CA certificate profile installations per batch (0 = unlimited)")
-	man.addConfigBool("mdm.enable_custom_os_updates_and_filevault", false, "Allows usage of custom Apple MDM profiles for FileVault (Fleet Premium required)")
-	man.addConfigBool("mdm.enable_custom_filevault", false, "Allows usage of custom Apple MDM profiles for FileVault (Fleet Premium required)")
-	man.addConfigBool("mdm.enable_custom_disk_encryption", false, "Allows usage of custom Apple MDM profiles for FileVault and custom Windows profiles for BitLocker (Fleet Premium required)")
+	man.addConfigBool("mdm.enable_custom_os_updates_and_filevault", false, "Deprecated: has no effect")
+	man.addConfigBool("mdm.enable_custom_filevault", false, "Deprecated: has no effect")
+	man.addConfigBool("mdm.enable_custom_disk_encryption", false, "Deprecated: has no effect")
 	man.addConfigBool("mdm.allow_all_declarations", false, "Allows all MDM declaration types to be sent, bypassing safety checks")
 	man.addConfigBool("mdm.allow_custom_activations", false, "Allows custom activations to be uploaded for Apple declaration (DDM) profiles")
 	man.addConfigBool("mdm.apple_one_time_enroll_secrets", false,
