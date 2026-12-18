@@ -3967,7 +3967,7 @@ This activity contains the following fields:
 - "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store, Google Play, or Microsoft Store.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, `tvos`, or `windows`).
-- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
+- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play and Microsoft Store apps.
   - "id": ID of the VPP token.
   - "location": Name of the organization unit in Apple Business for the VPP token.
   - "country_code": Country code of the VPP token (e.g. `us`).
@@ -4067,7 +4067,7 @@ This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store, Google Play, or Microsoft Store.
-- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps, or if the VPP token was deleted before the install finished.
+- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play and Microsoft Store apps, or if the VPP token was deleted before the install finished.
   - "id": ID of the VPP token.
   - "location": Name of the organization unit in Apple Business for the VPP token.
   - "country_code": Country code of the VPP token (e.g. `us`).
@@ -4181,7 +4181,7 @@ This activity contains the following fields:
 - "software_title_id": ID of the updated app's software title.
 - "app_store_id": ID of the app on the Apple App Store, Google Play, or Microsoft Store.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, `ipados`, `tvos`, or `windows`).
-- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
+- "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play and Microsoft Store apps.
   - "id": ID of the VPP token.
   - "location": Name of the organization unit in Apple Business for the VPP token.
   - "country_code": Country code of the VPP token (e.g. `us`).
