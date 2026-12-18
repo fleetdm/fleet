@@ -2608,9 +2608,9 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 			require.Zero(t, h.restartsAfterHold, "a periodic check mustn't exit fleetd before the phase is saved")
 			require.Equal(t, 1, updateCheck.count())
 			require.False(t, h.runner.HoldsUpdates())
-			require.Equal(t, PhasePreparing, h.phase(), "the next run registers the updated credential provider")
 
-			// The updated fleetd prepares again, finds nothing newer, and shows the sign-in page.
+			// The updated fleetd prepares again, whichever update check restarted it: it registers the updated credential
+			// provider. Then it finds nothing newer, and shows the sign-in page.
 			updateCheck.answer(false, nil)
 			installs := h.sys.installs
 			h.runner = h.mustNewRunner()
@@ -2670,6 +2670,7 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		require.Equal(t, signInURL, h.viewConfig().URL)
 
 		h.checkForUpdates = updateCheck.check
+		installs := h.sys.installs
 		// Twice while Fleet can't be reached: the view's config loses the URL, and the view keeps its page.
 		for range 2 {
 			h.runner = h.mustNewRunner()
@@ -2681,6 +2682,7 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		h.step()
 		requireSignInPage(t, h)
 		require.Zero(t, updateCheck.count())
+		require.Equal(t, installs, h.sys.installs, "the sign-in screen isn't prepared again under the end user")
 	})
 
 	t.Run("a host Fleet doesn't hold keeps taking updates", func(t *testing.T) {

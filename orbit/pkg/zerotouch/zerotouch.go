@@ -514,9 +514,14 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		return nil, nil
 	}
 	r.state = st
-	// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
-	if st.Phase == PhaseSignIn && st.SignInPageShown {
+	switch {
+	case st.Phase == PhaseSignIn && st.SignInPageShown:
+		// A fleetd that restarted while the end user had the sign-in page doesn't take the page away to check for updates.
 		r.update, r.signInPageShown = updateSettled, true
+	case st.Phase == PhaseSignIn:
+		// Before the sign-in page, a restart may follow an update of the credential provider, whichever update check restarted
+		// fleetd for it. Preparing again registers it and restarts a sign-in screen that has the earlier one loaded.
+		r.state.Phase = PhasePreparing
 	}
 	r.held.Store(st.FleetHeld)
 	r.released.Store(st.Phase == PhaseDone || st.Phase == PhaseInactive)
@@ -861,13 +866,6 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 			case res.updated:
 				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
 				r.update = updateRestarting
-				// The next run prepares again: it registers the updated credential provider and restarts a sign-in screen
-				// that has the earlier one loaded.
-				if r.state.Phase == PhaseSignIn {
-					if err := r.setPhase(PhasePreparing); err != nil {
-						log.Error().Err(err).Msg("windows zero-touch: prepare again after the update")
-					}
-				}
 				r.restart("windows zero-touch: updated before the sign-in page")
 			case res.err != nil:
 				log.Debug().Err(res.err).Msg("windows zero-touch: update check before the sign-in page")
