@@ -60,12 +60,12 @@ On Windows hosts joined to Microsoft Entra ID and not enrolled in Fleet MDM, Fle
 
 ### Linux hosts joined to Entra with Himmelblau
 
-If your Linux hosts sign in with Microsoft Entra ID through [Himmelblau](https://github.com/himmelblau-idm/himmelblau), end users don't have to sign in again when fleetd is installed. Fleet's agent gets a token signed by Entra for the end user logged in at the desktop. Fleet verifies the token, maps the host to that Entra user, and skips the authentication window.
+If your Linux hosts sign in with Microsoft Entra ID through [Himmelblau](https://github.com/himmelblau-idm/himmelblau), end users don't have to sign in again when Fleet's agent (fleetd) is installed. fleetd gets a token signed by Entra for the end user logged in at the desktop. Fleet verifies the token, maps the host to that Entra user, and skips the authentication window.
 
 Requirements:
 
 - Fleet is connected to Entra. Follow steps 1 to 3 of the [Entra conditional access guide](https://fleetdm.com/guides/entra-conditional-access-integration). You don't have to turn on conditional access.
-- End user authentication is [turned on](https://fleetdm.com/guides/setup-experience#require-idp-authentication) for the fleet.
+- End user authentication is [turned on](https://fleetdm.com/guides/setup-experience#end-user-authentication) for the fleet.
 - The host runs fleetd 1.67.0 or higher. <!-- TODO: confirm the fleetd version with the release DRI before merging. -->
 - The end user is signed in to Entra at the host's desktop. Hosts without a desktop session, like servers you only reach over SSH, aren't supported.
 
