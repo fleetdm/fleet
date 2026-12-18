@@ -17,6 +17,8 @@ module.exports.routes = {
     action: 'view-homepage-or-redirect',
     locals: {
       isHomepage: true,
+      pageTitleForMeta: 'AI-native device management for every OS',
+      pageDescriptionForMeta: 'Deliver entire IT projects in minutes, not weeks. Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.',
     }
   },
 
