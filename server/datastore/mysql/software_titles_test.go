@@ -60,6 +60,7 @@ func TestSoftwareTitles(t *testing.T) {
 		{"SoftwareTitleByIDNoFleetScopedToVisibleFleets", testSoftwareTitleByIDNoFleetScopedToVisibleFleets},
 		{"GetFleetMaintainedVersionsOrder", testGetFleetMaintainedVersionsOrder},
 		{"MarkFleetMaintainedAppVersionCurrent", testMarkFleetMaintainedAppVersionCurrent},
+		{"SoftwareTitleVendor", testSoftwareTitleVendor},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -4010,4 +4011,93 @@ func testListSoftwareTitlesAIToolFilter(t *testing.T, ds *Datastore) {
 			require.Equal(t, *listed.AITool, *title.AITool, listed.Name)
 		}
 	})
+}
+
+func testSoftwareTitleVendor(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team1, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	team2, err := ds.NewTeam(ctx, &fleet.Team{Name: "team2"})
+	require.NoError(t, err)
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	globalFilter := fleet.TeamFilter{User: test.UserAdmin, IncludeObserver: true}
+
+	oldVersion := fleet.Software{Name: "Acme App", Version: "1.0", Source: "programs", Vendor: "Acme Old"}
+	newVersion := fleet.Software{Name: "Acme App", Version: "2.0", Source: "programs", Vendor: "Acme New"}
+	noVendor := fleet.Software{Name: "No Vendor", Version: "1.0", Source: "programs"}
+
+	newHost := func(name string, teamID uint, sw ...fleet.Software) *fleet.Host {
+		h := test.NewHost(t, ds, name, "", name+"key", name+"uuid", time.Now(), test.WithPlatform("windows"))
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamID, []uint{h.ID})))
+		_, err := ds.UpdateHostSoftware(ctx, h.ID, sw)
+		require.NoError(t, err)
+		return h
+	}
+	// team1: two hosts on 1.0. team2: three hosts on 2.0. Globally 2.0 has the most hosts.
+	h1 := newHost("h1", team1.ID, oldVersion, noVendor)
+	newHost("h2", team1.ID, oldVersion)
+	h3 := newHost("h3", team2.ID, newVersion)
+	newHost("h4", team2.ID, newVersion)
+	newHost("h5", team2.ID, newVersion)
+
+	// A title that's only available to install has no installed version, so no vendor.
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		Title:           "Installer Only",
+		Source:          "programs",
+		InstallScript:   "echo",
+		Filename:        "installer.msi",
+		Platform:        "windows",
+		TeamID:          &team1.ID,
+		UserID:          user.ID,
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+	vendorsByTitle := func(teamID *uint, opts fleet.SoftwareTitleListOptions) map[string]string {
+		opts.TeamID = teamID
+		titles, _, _, err := ds.ListSoftwareTitles(ctx, opts, globalFilter)
+		require.NoError(t, err)
+		got := make(map[string]string, len(titles))
+		for _, title := range titles {
+			got[title.Name] = title.Vendor
+			for _, v := range title.Versions {
+				byID, err := ds.SoftwareTitleByID(ctx, title.ID, teamID, globalFilter)
+				require.NoError(t, err)
+				require.Equal(t, title.Vendor, byID.Vendor, "title %s, version %s", title.Name, v.Version)
+			}
+		}
+		return got
+	}
+
+	// Both the optimized (hosts_count order) and the regular (name order) list queries.
+	for _, opts := range []fleet.SoftwareTitleListOptions{
+		{},
+		{ListOptions: fleet.ListOptions{OrderKey: "name"}},
+	} {
+		require.Equal(t, map[string]string{"Acme App": "Acme New", "No Vendor": ""}, vendorsByTitle(nil, opts))
+		require.Equal(t, map[string]string{"Acme App": "Acme Old", "No Vendor": "", "Installer Only": ""}, vendorsByTitle(&team1.ID, opts))
+		require.Equal(t, map[string]string{"Acme App": "Acme New"}, vendorsByTitle(&team2.ID, opts))
+	}
+
+	// A host's software title gets the vendor of the version installed on that host.
+	hostVendors := func(h *fleet.Host) map[string]string {
+		h, err := ds.Host(ctx, h.ID)
+		require.NoError(t, err)
+		sw, _, err := ds.ListHostSoftware(ctx, h, fleet.HostSoftwareTitleListOptions{
+			ListOptions:                fleet.ListOptions{PerPage: 20},
+			IncludeAvailableForInstall: true,
+		})
+		require.NoError(t, err)
+		got := make(map[string]string, len(sw))
+		for _, s := range sw {
+			got[s.Name] = s.Vendor
+		}
+		return got
+	}
+	require.Equal(t, map[string]string{"Acme App": "Acme Old", "No Vendor": "", "Installer Only": ""}, hostVendors(h1))
+	require.Equal(t, map[string]string{"Acme App": "Acme New"}, hostVendors(h3))
 }
