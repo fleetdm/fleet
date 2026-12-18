@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.15.0",
+      "version": "1.15.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'studio.techflow.badgeify';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'studio.techflow.badgeify' AND version_compare(bundle_short_version, '1.15.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'studio.techflow.badgeify' AND version_compare(bundle_short_version, '1.15.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'studio.techflow.badgeify' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://api.badgeify.app/release/download/darwin/universal/1.15.0",
+      "installer_url": "https://api.badgeify.app/release/download/darwin/universal/1.15.1",
       "install_script_ref": "a139f795",
       "uninstall_script_ref": "c9a3cba5",
-      "sha256": "06ddd3b03a31cad33a0f11fcea3aec9dd3c0c8abce51d64fa67ae6069edf99ad",
+      "sha256": "f79750921488ba09ab689670c1730f8ef757ebe6f3ad60fe50e581698f1b470f",
       "default_categories": [
         "Utilities"
       ]
