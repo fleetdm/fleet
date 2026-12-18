@@ -55,15 +55,9 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 		PrewarmURL: fleetURL + "/login",
 	}
 	var checkForUpdates func() (bool, error)
+	var restartAfterHold func()
 	if updateRunner != nil {
-		checkForUpdates = func() (bool, error) {
-			updated, err := updateRunner.UpdateAction()
-			if updated {
-				// For an update that lands once setup holds updates: zero-touch doesn't restart fleetd for it then.
-				updateRunner.RestartAfterHold()
-			}
-			return updated, err
-		}
+		checkForUpdates, restartAfterHold = updateRunner.UpdateAction, updateRunner.RestartAfterHold
 	}
 	r, err := zerotouch.NewRunner(zerotouch.Options{
 		RootDir:       rootDir,
@@ -74,6 +68,7 @@ func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zero
 
 		DisableSetupExperience: disableSetupExperience,
 		CheckForUpdates:        checkForUpdates,
+		RestartAfterHold:       restartAfterHold,
 		RemoveDownloadedComponents: func() error {
 			if updateRunner != nil {
 				updateRunner.RemoveRunnerOptTarget(update.WindowsSignInTargetName)

@@ -292,6 +292,7 @@ type Runner struct {
 	disableSetupExperience     bool
 	removeDownloadedComponents func() error
 	checkForUpdates            func() (bool, error)
+	restartAfterHold           func()
 
 	mu     sync.Mutex
 	config *fleet.OrbitWindowsZeroTouch
@@ -410,6 +411,9 @@ type Options struct {
 	// doesn't update itself. The check at fleetd's start doesn't count: it runs before the sign-in screen components are
 	// registered for updates.
 	CheckForUpdates func() (bool, error)
+	// RestartAfterHold has fleetd restart once updates are no longer held, for an update CheckForUpdates installed that
+	// zero-touch didn't restart for.
+	RestartAfterHold func()
 }
 
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
@@ -497,6 +501,7 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		disableSetupExperience:     opts.DisableSetupExperience,
 		removeDownloadedComponents: opts.RemoveDownloadedComponents,
 		checkForUpdates:            opts.CheckForUpdates,
+		restartAfterHold:           opts.RestartAfterHold,
 	}
 	if opts.CheckForUpdates == nil {
 		r.update = updateSettled
@@ -850,6 +855,9 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 				// The sign-in page stopped waiting. The new version starts with fleetd's next start.
 				log.Info().Msg("windows zero-touch: fleetd updated after the sign-in page showed, not restarting during setup")
 				r.update = updateSettled
+				if r.restartAfterHold != nil {
+					r.restartAfterHold()
+				}
 			case res.updated:
 				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
 				r.update = updateRestarting
@@ -955,6 +963,8 @@ func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 		if view.URL != "" {
 			r.signInPageShown = true
 			r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+			// Saved first too: a fleetd that stops right after the view has the page must still hold updates at its next start.
+			r.saveSignInPageShown()
 		}
 		if err := r.writeViewConfig(view); err != nil {
 			r.signInPageShown = pageShown

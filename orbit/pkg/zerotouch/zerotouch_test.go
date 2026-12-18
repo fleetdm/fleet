@@ -232,6 +232,8 @@ type harness struct {
 	runner     *Runner
 	now        time.Time
 	restarts   int
+	// restartsAfterHold counts zero-touch asking for fleetd's restart once updates are no longer held.
+	restartsAfterHold int
 	// componentsRemoved counts the removals of the downloaded sign-in screen components, which fail with componentsRemoveErr.
 	componentsRemoved   int
 	componentsRemoveErr error
@@ -281,8 +283,9 @@ func (h *harness) newRunner() *Runner {
 			}
 			return "https://fleet.example.com/device/token?setup_only=1", nil
 		},
-		Restart:         func(string) { h.restarts++ },
-		CheckForUpdates: h.checkForUpdates,
+		Restart:          func(string) { h.restarts++ },
+		CheckForUpdates:  h.checkForUpdates,
+		RestartAfterHold: func() { h.restartsAfterHold++ },
 		RemoveDownloadedComponents: func() error {
 			if h.componentsRemoveErr != nil {
 				return h.componentsRemoveErr
@@ -2602,6 +2605,7 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 			close(updateCheck.block)
 			h.stepAfterUpdateCheck()
 			require.Equal(t, 1, h.restarts)
+			require.Zero(t, h.restartsAfterHold, "a periodic check mustn't exit fleetd before the phase is saved")
 			require.Equal(t, 1, updateCheck.count())
 			require.False(t, h.runner.HoldsUpdates())
 			require.Equal(t, PhasePreparing, h.phase(), "the next run registers the updated credential provider")
@@ -2634,6 +2638,7 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		close(updateCheck.block)
 		h.stepAfterUpdateCheck()
 		require.Zero(t, h.restarts, "an update that lands during the sign-in doesn't restart fleetd")
+		require.Equal(t, 1, h.restartsAfterHold, "fleetd restarts for it once setup is done")
 		requireSignInPage(t, h)
 		h.now = h.now.Add(time.Minute)
 		h.step()
