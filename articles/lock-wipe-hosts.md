@@ -132,7 +132,7 @@ Previous software install and script results aren't deleted. You can still open 
 
 Dynamic labels are re-evaluated when the host reports in. Manual labels aren't restored, so add the host back to them if needed.
 
-Fleet also clears the host's past activities. To keep them, turn on **Preserve host activities on re-enrollment** in **Settings > Organization settings > Advanced options**. This setting only keeps past activities. Fleet still clears the other data above.
+Fleet also clears the host's past activities. To keep past activities and MDM command history, turn on **Preserve host activities on re-enrollment** in **Settings > Organization settings > Advanced options**. Fleet still clears the other data above.
 
 Fleet doesn't reset an Apple host that re-enrolls manually, renews its MDM SCEP certificate, or migrates from another MDM solution. To start fresh in those cases, delete the host from Fleet before it re-enrolls.
 
