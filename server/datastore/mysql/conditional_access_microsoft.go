@@ -251,6 +251,52 @@ func (ds *Datastore) CreateHostConditionalAccessStatus(ctx context.Context, host
 	return true, nil
 }
 
+// Keep the registration and enrollment checks identical on transfers and uploads.
+// An acknowledged erase can leave the enrollment enabled without a checkout.
+const (
+	appleMobileRegistration = `s.verified = 1 AND h.platform IN ('ios', 'ipados')
+		AND s.device_id <> '' AND s.user_principal_name <> ''`
+	appleMobileEnrollmentJoins = hostMDMEnrollmentJoin + `
+		LEFT JOIN host_mdm hm ON hm.host_id = h.id AND hm.enrolled = 1
+		LEFT JOIN host_mdm_actions actions ON actions.host_id = h.id
+		LEFT JOIN nano_command_results wipe ON wipe.id = nes.id AND wipe.command_uuid = actions.wipe_ref AND wipe.status = ?`
+	appleMobileEnrolled = `hm.host_id IS NOT NULL AND COALESCE(nes.enabled, 0) = 1 AND wipe.id IS NULL`
+)
+
+func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+	var hosts []fleet.AppleMobileConditionalAccessHost
+	err := sqlx.SelectContext(ctx, ds.reader(ctx), &hosts, `
+		SELECT s.host_id, s.device_id, s.user_principal_name, s.managed, s.compliant, s.updated_at,
+			h.team_id, h.platform, h.os_version, hdn.display_name,
+			COALESCE(nst.seen_time, nes.created_at, h.created_at) AS last_check_in_time,
+			nst.seen_time AS last_mdm_check_in, v.is_mdm_lost_mode_enabled,
+			COALESCE(u.target_os_version, '') AS target_os_version,
+			(`+appleMobileEnrolled+`) AS connected_to_fleet
+		FROM microsoft_compliance_partner_host_statuses s
+		JOIN hosts h ON h.id = s.host_id
+		JOIN host_display_names hdn ON hdn.host_id = h.id
+		`+appleMobileEnrollmentJoins+`
+		LEFT JOIN nano_seen_times nst ON nst.id = nes.id
+		LEFT JOIN host_mdm_apple_device_vitals v ON v.host_uuid = h.uuid
+		LEFT JOIN host_mdm_apple_os_updates u ON u.host_uuid = h.uuid
+		WHERE s.host_id > ? AND `+appleMobileRegistration+`
+		ORDER BY s.host_id LIMIT ?`, fleet.MDMAppleStatusAcknowledged, afterHostID, limit)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list Apple mobile conditional access hosts")
+	}
+	return hosts, nil
+}
+
+func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {
+	// Registration can change while Microsoft processes the upload. Leave a
+	// replacement row pending rather than acknowledging it with the old result.
+	_, err := ds.writer(ctx).ExecContext(ctx, `
+		UPDATE microsoft_compliance_partner_host_statuses SET managed = ?, compliant = ?
+		WHERE host_id = ? AND device_id = ? AND user_principal_name = ? AND verified = 1 AND updated_at = ?`,
+		managed, compliant, status.HostID, status.DeviceID, status.UserPrincipalName, status.UpdatedAt)
+	return ctxerr.Wrap(ctx, err, "confirm Apple mobile conditional access")
+}
+
 func (ds *Datastore) SetHostConditionalAccessStatus(ctx context.Context, hostID uint, managed, compliant bool) error {
 	if _, err := ds.writer(ctx).ExecContext(ctx,
 		`UPDATE microsoft_compliance_partner_host_statuses SET managed = ?, compliant = ? WHERE host_id = ?;`,

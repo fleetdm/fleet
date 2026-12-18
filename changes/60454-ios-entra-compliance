@@ -1,0 +1,1 @@
+- Added global Microsoft Entra conditional access settings for iOS and iPadOS. Fleet can report enrolled devices as compliant and optionally require a recent MDM check-in, Lost Mode off, and the fleet's minimum OS version.

@@ -2508,6 +2508,10 @@ type ListGoogleConditionalAccessUnresolvedAndroidHostsFunc func(ctx context.Cont
 
 type CountGoogleConditionalAccessResolutionAttemptFunc func(ctx context.Context, hostUUID string, customerID string) error
 
+type ListAppleMobileConditionalAccessHostsFunc func(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error)
+
+type ConfirmAppleMobileConditionalAccessFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error
+
 type LoadHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error)
 
 type CreateHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
@@ -6444,6 +6448,12 @@ type DataStore struct {
 
 	CountGoogleConditionalAccessResolutionAttemptFunc        CountGoogleConditionalAccessResolutionAttemptFunc
 	CountGoogleConditionalAccessResolutionAttemptFuncInvoked bool
+
+	ListAppleMobileConditionalAccessHostsFunc        ListAppleMobileConditionalAccessHostsFunc
+	ListAppleMobileConditionalAccessHostsFuncInvoked bool
+
+	ConfirmAppleMobileConditionalAccessFunc        ConfirmAppleMobileConditionalAccessFunc
+	ConfirmAppleMobileConditionalAccessFuncInvoked bool
 
 	LoadHostConditionalAccessStatusFunc        LoadHostConditionalAccessStatusFunc
 	LoadHostConditionalAccessStatusFuncInvoked bool
@@ -15455,6 +15465,20 @@ func (s *DataStore) CountGoogleConditionalAccessResolutionAttempt(ctx context.Co
 	s.CountGoogleConditionalAccessResolutionAttemptFuncInvoked = true
 	s.mu.Unlock()
 	return s.CountGoogleConditionalAccessResolutionAttemptFunc(ctx, hostUUID, customerID)
+}
+
+func (s *DataStore) ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error) {
+	s.mu.Lock()
+	s.ListAppleMobileConditionalAccessHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListAppleMobileConditionalAccessHostsFunc(ctx, afterHostID, limit)
+}
+
+func (s *DataStore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error {
+	s.mu.Lock()
+	s.ConfirmAppleMobileConditionalAccessFuncInvoked = true
+	s.mu.Unlock()
+	return s.ConfirmAppleMobileConditionalAccessFunc(ctx, status, managed, compliant)
 }
 
 func (s *DataStore) LoadHostConditionalAccessStatus(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error) {

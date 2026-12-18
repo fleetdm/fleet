@@ -76,7 +76,9 @@ type StatisticsPayload struct {
 	// ConditionalAccessBypassDisabled indicates if bypass is disabled for Okta.
 	ConditionalAccessBypassDisabled bool `json:"conditionalAccessBypassDisabled"`
 	// EntraConditionalAccessConfigured indicates if the Entra conditional access integration is configured.
-	EntraConditionalAccessConfigured bool `json:"entraConditionalAccessConfigured"`
+	EntraConditionalAccessConfigured               bool `json:"entraConditionalAccessConfigured"`
+	EntraConditionalAccessIOSIPadOSEnabled         bool `json:"entraConditionalAccessIOSIPadOSEnabled"`
+	EntraConditionalAccessAdditionalChecksRequired bool `json:"entraConditionalAccessAdditionalChecksRequired"`
 	// GoogleConditionalAccessConfigured indicates if the Google conditional access integration is configured.
 	GoogleConditionalAccessConfigured bool `json:"googleConditionalAccessConfigured"`
 

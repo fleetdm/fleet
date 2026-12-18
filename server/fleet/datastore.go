@@ -4497,6 +4497,11 @@ type Datastore interface {
 	// that found no DeviceUser. Recording a registration resets the count.
 	CountGoogleConditionalAccessResolutionAttempt(ctx context.Context, hostUUID, customerID string) error
 
+	// ListAppleMobileConditionalAccessHosts returns verified iPhones and iPads
+	// with MDM evidence and the last confirmed report, ordered by host ID.
+	ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]AppleMobileConditionalAccessHost, error)
+	// ConfirmAppleMobileConditionalAccess records a completed upload only for the registration that was sent.
+	ConfirmAppleMobileConditionalAccess(ctx context.Context, status *HostConditionalAccessStatus, managed, compliant bool) error
 	// LoadHostConditionalAccessStatus will load the current "Conditional Access" status of a host.
 	// The status holds Entra's "Device ID", "User Principal Name", and last reported "managed" and "compliant" status.
 	// Returns a NotFoundError error if there's no entry for the host, or its device ID isn't verified.

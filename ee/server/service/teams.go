@@ -643,6 +643,9 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 	if err != nil {
 		return nil, err
 	}
+	if entra := appCfg.Integrations.EntraConditionalAccess; entra.EnableIOSIPadOS && entra.RequireAdditionalChecks && (iOSMinVersionUpdated || iPadOSMinVersionUpdated) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
+	}
 
 	// oldName is only set when the payload carried a name.
 	if oldName != "" {
@@ -2526,6 +2529,9 @@ func (svc *Service) editTeamFromSpec(
 
 	if _, err := svc.ds.SaveTeam(ctx, team); err != nil {
 		return err
+	}
+	if entra := appCfg.Integrations.EntraConditionalAccess; entra.EnableIOSIPadOS && entra.RequireAdditionalChecks && (mdmIOSUpdatesEdited || mdmIPadOSUpdatesEdited) {
+		svc.TriggerAppleMobileConditionalAccess(ctx)
 	}
 
 	if !opts.DryRun {
