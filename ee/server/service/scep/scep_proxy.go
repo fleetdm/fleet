@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -389,8 +390,8 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 
 	parsedIDs, err := scepserver.SplitIdentifier(identifier)
 	if err != nil {
-		// Should never happen since the identifier comes in as a path variable
-		return "", ctxerr.Wrap(ctx, err, "unescaping identifier in URL path")
+		// Malformed URL encoding in the identifier path variable
+		return "", &scepserver.BadRequestError{Message: "unknown identifier in URL path"}
 	}
 	if len(parsedIDs) < 2 || parsedIDs[0] == "" || parsedIDs[1] == "" {
 		// Return error that implements kithttp.StatusCoder interface
@@ -451,14 +452,21 @@ func (svc *scepProxyService) validateIdentifier(ctx context.Context, identifier 
 
 		template, err := svc.ds.GetCertificateTemplateForHost(ctx, hostUUID, uint(certTemplateID))
 		if err != nil {
-			return "", ctxerr.Wrap(ctx, err, "getting Android certificate template")
+			// Not found (unknown host or template) should be a 400, not a 500.
+			// The NotFoundError returned by the datastore implements Is(sql.ErrNoRows).
+			if errors.Is(err, sql.ErrNoRows) {
+				certReq = nil
+			} else {
+				return "", ctxerr.Wrap(ctx, err, "getting Android certificate template")
+			}
+		} else {
+			certReq = &certificateTemplateForHostAdapter{
+				template:    template,
+				profileUUID: profileUUID,
+			}
+			// The third field of an Android identifier is the CA type, and the template already determines the CA.
+			challengeScope.CAName = ""
 		}
-		certReq = &certificateTemplateForHostAdapter{
-			template:    template,
-			profileUUID: profileUUID,
-		}
-		// The third field of an Android identifier is the CA type, and the template already determines the CA.
-		challengeScope.CAName = ""
 	}
 
 	if certReq == nil {
