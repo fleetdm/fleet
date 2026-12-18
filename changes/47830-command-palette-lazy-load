@@ -1,0 +1,1 @@
+- Reduced the JavaScript every Fleet UI page downloads on first load by loading the command palette, software icons, and the Fleet Desktop notification page on demand.
