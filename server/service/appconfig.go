@@ -2921,7 +2921,8 @@ func (svc *Service) validateMDM(
 		invalid.Append("mdm.only_allow_apple_business_enrollment", ErrMissingLicense.Error())
 	}
 
-	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
+	// Gated on newly enabling so a server downgraded to Free with it still on can save unrelated changes.
+	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !oldMdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
 		invalid.Append("mdm.only_allow_android_zero_touch_enrollment", ErrMissingLicense.Error())
 	}
 

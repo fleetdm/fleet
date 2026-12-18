@@ -90,7 +90,7 @@ import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
 import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
-import Anki from "./png/Anki.png";
+import AnomalyHex from "./png/AnomalyHex.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
 import AntigravityIde from "./png/AntigravityIde.png";
@@ -1400,7 +1400,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   androidPlayStore: AndroidPlayStore,
   "angry ip scanner": AngryIpScanner,
   anka: Anka,
-  anki: Anki,
+  "anomaly hex": AnomalyHex,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
   "antigravity ide": AntigravityIde,
@@ -1858,6 +1858,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
+  hex: AnomalyHex,
   "hex fiend": HexFiend,
   hey: HeyDesktop,
   "hidden bar": Hiddenbar,

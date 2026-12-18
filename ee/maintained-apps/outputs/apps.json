@@ -660,11 +660,11 @@
       "description": "Anka is a tool for managing and creating virtual machines."
     },
     {
-      "name": "Anki",
-      "slug": "anki/darwin",
+      "name": "Anomaly Hex",
+      "slug": "anomaly-hex/darwin",
       "platform": "darwin",
-      "unique_identifier": "net.ankiweb.anki",
-      "description": "Anki is a flashcard app that uses spaced repetition to help you remember information."
+      "unique_identifier": "anomaly.hex",
+      "description": "Anomaly Hex is an on-device voice dictation app."
     },
     {
       "name": "Another Redis Desktop Manager",
@@ -11634,13 +11634,6 @@
       "platform": "windows",
       "unique_identifier": "YubiKey Manager CLI",
       "description": "YubiKey Manager CLI is a command-line tool for configuring YubiKey security keys."
-    },
-    {
-      "name": "Zappy",
-      "slug": "zappy/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.blackbeltlabs.Zappy",
-      "description": "Zappy is a screen capture tool for remote teams."
     },
     {
       "name": "Zeal",

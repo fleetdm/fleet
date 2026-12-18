@@ -168,6 +168,8 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		if err != nil {
 			return nil, nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("profile", err.Error()))
 		}
+		// ValidateUserProvided classified the stored form; a secret can supply the BitLocker target.
+		cp.TargetsBitLockerCSP = fleet.SyncMLTargetsBitLockerCSP([]byte(expanded))
 	}
 
 	foundVars, err := validateWindowsProfileFleetVariables(expanded, lic, groupedCAs)

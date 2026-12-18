@@ -278,4 +278,29 @@ func TestWindowsInstallerUtilsUninstallUnregistersSignInComponents(t *testing.T)
 		assert.Contains(t, branch, removal)
 		assert.Equal(t, 1, strings.Count(fn, removal), removal)
 	}
+
+	// The reset files: the answer file only if it's fleetd's, and it goes before the MSI it installs.
+	assert.NotContains(t, constant.WindowsZeroTouchResetMarker, "'", "single-quoted in the script")
+	// As exact as fleetd's own check, case-sensitive: an answer file of IT's may mention the phrase.
+	answer := strings.Index(fn, `.Contains('<!-- `+constant.WindowsZeroTouchResetMarker+` -->')`)
+	msi := strings.Index(fn, `"zt-fleetd.msi"`)
+	require.NotEqual(t, -1, answer)
+	require.NotEqual(t, -1, msi)
+	assert.Less(t, answer, msi)
+	assert.Less(t, msi, removeFiles)
+	assert.Contains(t, fn, `$removeResetFiles = -not (Test-Path -LiteralPath $resetAnswer)`,
+		"the MSI stays while fleetd's answer file is there")
+	catch := strings.Index(fn[answer:], "} catch {")
+	require.NotEqual(t, -1, catch)
+	catchBody, _, found := strings.Cut(fn[answer+catch:], "\n      }")
+	require.True(t, found)
+	assert.NotContains(t, catchBody, "$removeResetFiles", "an answer file that can't be read keeps the MSI")
+	_, afterElse, found := strings.Cut(fn[msi:], "} else {")
+	require.True(t, found, "keeping the files is logged")
+	kept, _, found := strings.Cut(afterElse, "\n    }")
+	require.True(t, found)
+	assert.Contains(t, kept, `Write-Host "Kept fleetd's reset files`)
+	service := strings.Index(fn, "sc.exe delete "+constant.WindowsZeroTouchResetService)
+	require.NotEqual(t, -1, service, "the service would install fleetd again at the next boot")
+	assert.Less(t, service, answer, "whatever happens to the answer file")
 }
