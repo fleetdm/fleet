@@ -1,8 +1,8 @@
 # Conditional access: Entra
 
-With Fleet, you can integrate with Microsoft Entra to enforce conditional access on macOS, Windows, iOS, iPadOS, and Android hosts.
+With Fleet, you can integrate with Microsoft Entra to enforce conditional access on macOS, Windows, iOS, and iPadOS hosts.
 
-When a macOS or Windows host fails a policy in Fleet, Fleet can mark it as non-compliant in Entra. iOS, iPadOS, and Android hosts don't have policies, so Fleet marks them compliant if they're enrolled to Fleet. iOS and iPadOS hosts can also be required to pass a few [built-in checks](https://fleetdm.com/guides/entra-conditional-access-integration#what-fleet-checks-on-ios-and-ipados). This allows IT and Security teams to block access to third-party apps until the issue is resolved.
+When a macOS or Windows host fails a policy in Fleet, Fleet can mark it as non-compliant in Entra. iOS and iPadOS hosts don't have policies, so Fleet marks them compliant if they're enrolled to Fleet, and optionally if they pass a few [built-in checks](https://fleetdm.com/guides/entra-conditional-access-integration#what-fleet-checks-on-ios-and-ipados). This allows IT and Security teams to block access to third-party apps until the issue is resolved.
 
 Entra conditional access is supported even if you're not using MDM features in Fleet.
 
@@ -28,7 +28,7 @@ For **Platform**, select **macOS**.
 
 For **Assignments** add the "Fleet conditional access" group you created to **Included groups**. Don't select **Add all users** or pick a different group. Fleet requires the "Fleet conditional access" group.
 
-To also enforce conditional access on mobile hosts, add Fleet as a compliance partner again for each platform: once with **Platform** set to **iOS/iPadOS** and once with **Android**. Use the same group in **Included groups**. Microsoft allows one compliance partner per platform, so remove your old MDM solution's partner for that platform first.
+To also enforce conditional access on iPhones and iPads, add Fleet as a compliance partner a second time, with **Platform** set to **iOS/iPadOS** and the same group in **Included groups**. Microsoft allows one compliance partner per platform, so remove your old MDM solution's iOS/iPadOS partner first.
 
 After this is done, the "Fleet partner" will be shown with a "Pending activation" status.
 
@@ -181,7 +181,7 @@ The `AppAllowList` entry lets fleetd ask Entra for a token that proves the host'
 
 ## Step 5: Add Fleet policies
 
-> For iOS, iPadOS, and Android, you can skip this step. Fleet uses built-in checks instead ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-ipados-and-android-hosts)).
+> For iOS and iPadOS, you can skip this step. Fleet uses built-in checks instead ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
 
 Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
 
@@ -192,11 +192,9 @@ Head to **Policies** and select the fleet that you want to enable conditional ac
 
 To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
-## Step 6: Set up iOS, iPadOS, and Android hosts
+## Step 6: Set up iOS and iPadOS hosts
 
 > For macOS and Windows, you can skip this step.
-
-### iOS and iPadOS hosts
 
 iPhones and iPads register with Entra through Microsoft Authenticator. The end user then signs in to Microsoft once from Fleet's **Self-service** web clip, which tells Fleet the device's Entra device ID.
 
@@ -205,14 +203,6 @@ iPhones and iPads register with Entra through Microsoft Authenticator. The end u
 3. Make sure the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados) is on your hosts.
 4. Head to **Settings > Integrations > Conditional access**. On the Microsoft Entra card, select **Settings**.
 5. Check **Enable for iOS/iPadOS**. To also require the built-in checks below, check **Require additional checks**. Select **Save**.
-
-### Android hosts
-
-1. Add **Microsoft Authenticator** as an Android app and install it on your Android hosts. Learn how to [install Android apps](https://fleetdm.com/guides/install-app-store-apps).
-2. Head to **Settings > Integrations > Conditional access**. On the Microsoft Entra card, select **Settings**.
-3. Check **Enable for Android** and select **Save**.
-
-Fleet reports an Android host as compliant if it's enrolled to Fleet. **Require additional checks** doesn't apply to Android hosts.
 
 These settings apply to all fleets.
 
@@ -270,7 +260,7 @@ Fleet reports an iPhone or iPad's compliance only after the end user signs in to
 
 - **Enable for iOS/iPadOS** is checked in **Settings > Integrations > Conditional access > Microsoft Entra > Settings**.
 - Fleet is a compliance partner for **iOS/iPadOS** in Intune ([step 2](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune)).
-- Microsoft Authenticator is installed and the Enterprise SSO plug-in profile is on the host ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-ipados-and-android-hosts)).
+- Microsoft Authenticator is installed and the Enterprise SSO plug-in profile is on the host ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
 
 ## Disable
 
