@@ -218,4 +218,4 @@
   dri: "eashaw"
   autoIssue:
     labels: [ "#g-first-impressions" ]
-    repo: "confidential"
+    repo: "fleet"
