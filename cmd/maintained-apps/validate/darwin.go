@@ -106,6 +106,12 @@ func assessGatekeeper(ctx context.Context, appLogger *slog.Logger, bundleIdentif
 	}
 }
 
+// verifyInstallerSignature is a no-op on macOS, where assessGatekeeper checks
+// the installed app's signature.
+func verifyInstallerSignature(_ context.Context, _ *slog.Logger, _ string) (bool, error) {
+	return false, nil
+}
+
 var (
 	gatekeeperAttempts   = 6
 	gatekeeperRetryDelay = 15 * time.Second
