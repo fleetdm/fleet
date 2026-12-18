@@ -385,7 +385,7 @@ The error message will provide the reason from the Android Management API (AMAPI
 
 Note that the "Resend" button is only available for certificates. Fleet pushes certificates via Fleet's Android app. Other configuration profiles don't have the "Resend" button because they are sent via a different mechanism: the host checks in for these profiles periodically similarly to Apple declaration (DDM) profiles, rather than Fleet pushing them. 
 
-To retry a "Failed" profile, delete it and add it again. Fleet sends it to all hosts it's scoped to. In GitOps, remove the profile and run GitOps, then add it back and run GitOps again.
+To retry a "Failed" profile, delete it and add it again. Fleet sends it to all hosts it's scoped to. In GitOps, remove the profile and run GitOps, then add it back and run GitOps again. Resending Android configuration profiles is [coming soon](https://github.com/fleetdm/fleet/issues/62366).
 
 #### Biometric unlock on personally-owned (BYOD) hosts
 
