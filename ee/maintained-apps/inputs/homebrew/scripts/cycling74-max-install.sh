@@ -218,7 +218,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Max.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Max.app" "$APPDIR/.Max.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Max.app.fleet-new" || ! cp -R "$TMPDIR/Max.app" "$APPDIR/.Max.app.fleet-new/Max.app"; then
 	rm -rf "$APPDIR/.Max.app.fleet-new"
 	exit 1
 fi
@@ -227,11 +227,14 @@ if [ -d "$APPDIR/Max.app" ] && ! mv "$APPDIR/Max.app" "$TMPDIR/Max.app.bkp"; the
 	rm -rf "$APPDIR/.Max.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Max.app.fleet-new" "$APPDIR/Max.app"; then
+if ! mv "$APPDIR/.Max.app.fleet-new/Max.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Max.app.fleet-new"
-	if [ -d "$TMPDIR/Max.app.bkp" ]; then
+	if [ -e "$APPDIR/Max.app" ]; then
+		echo "Max.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Max.app.bkp" ]; then
 		mv "$TMPDIR/Max.app.bkp" "$APPDIR/Max.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Max.app.fleet-new"
 relaunch_application 'com.cycling74.Max' "$APPDIR/Max.app"
