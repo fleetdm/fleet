@@ -12,16 +12,8 @@ interface IEntityChromeArgs {
   count: number;
 }
 
-// Returns the default chrome prop bundle for a Table that displays a named
-// entity. Pages spread it and override any slot that needs non-standard copy.
-//
-//   <Table
-//     {...entityChrome({ singular: "policy", plural: "policies", count })}
-//     columns={cols}
-//     data={rows}
-//     // override just the ones that need custom copy:
-//     emptyContent={<EmptyState header="No policies yet" primaryButton={<AddButton />} />}
-//   />
+// Default chrome prop bundle for a Table displaying a named entity.
+// Spread it and override any slot that needs non-standard copy.
 export const entityChrome = ({
   singular,
   plural,

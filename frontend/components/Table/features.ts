@@ -28,15 +28,14 @@ import withTieBreaker from "./sortingFns";
 export const fleetTableFeatures = tableFeatures({
   rowSortingFeature,
   sortedRowModel: createSortedRowModel(),
+  // Every registered sort fn is wrapped with a rowId tie-breaker so ties
+  // resolve the same way across refetches. `textCaseSensitive` matches today's
+  // Fleet sort behavior (uppercase first) and is the defaultColumn fallback.
   sortFns: {
-    // Fleet's historical behavior: case-sensitive text sort (uppercase first).
-    // Wrapped with tie-breaker so tied values resolve deterministically.
     textCaseSensitive: withTieBreaker(
       sortFn_textCaseSensitive,
       (row) => row.id
     ),
-    // Built-ins pages can opt into by name on a column's `sortFn`. All wrapped
-    // for deterministic tie-breaking so row order is reproducible under ties.
     basic: withTieBreaker(sortFn_basic, (row) => row.id),
     alphanumeric: withTieBreaker(sortFn_alphanumeric, (row) => row.id),
     text: withTieBreaker(sortFn_text, (row) => row.id),

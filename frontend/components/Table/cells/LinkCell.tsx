@@ -1,11 +1,9 @@
 import classnames from "classnames";
 import React, { ReactNode } from "react";
 
-// Styling-only link cell. Does NOT render an <a>. Use inside a <Table> whose
-// row is a nav target via rowLinkTo; the row itself handles navigation and
-// keyboard focus. This cell just applies Fleet's link color + hover underline
-// via CSS scoped to `.fleet-table tr[role="link"]:hover .fleet-table__link-cell`.
-// Never set `rowLinkTo` AND wrap a real <a> in the primary column; see dev warning.
+// Styling-only link cell: renders a <span>, NOT an <a>. The enclosing Table
+// row is the nav target (via `rowLinkTo`); a dev warning fires if a real <a>
+// lives inside a row that also has `rowLinkTo`.
 
 interface ILinkCellProps {
   value: ReactNode;

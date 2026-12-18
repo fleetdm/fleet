@@ -34,7 +34,7 @@ const baseClass = "fleet-table";
 const DEFAULT_PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 200;
 
-// Dev-mode runtime warnings (stripped in production). See design doc §8.
+// Dev-mode runtime warnings; stripped in production.
 const warnDev = (cond: boolean, msg: string): void => {
   if (!cond) return;
   if (process.env.NODE_ENV === "production") return;
@@ -42,23 +42,17 @@ const warnDev = (cond: boolean, msg: string): void => {
   console.warn(`[Table] ${msg}`);
 };
 
-// Noah #24766: row-click bails on in-row interactive elements so that in-row
-// links ("View all hosts"), checkboxes, buttons, labels and role=button all
-// take precedence over row navigation.
-// Walks up from the click target looking for an interactive element that
-// should "win" over the row's own click. Do NOT list [role="link"] here —
-// the row itself has that role, and closest() would match the <tr> for
-// every click.
+// In-row links, buttons, labels, inputs, and [role="button"] win over row-wide
+// navigation. [role="link"] is deliberately excluded — the row itself has that
+// role, so closest() would match the <tr> for every click.
 const isInteractiveTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof HTMLElement)) return false;
   return !!target.closest('a, button, input, label, [role="button"]');
 };
 
-// Checkbox column is built ONCE (stable column def) and reads the latest
-// selection via a ref thunk inside the header/cell callbacks. Without this,
-// the memo would invalidate on every page render (pages typically create a
-// fresh `selection` object each render), forcing v9 to redo column + row
-// model setup each render — bad with many rows.
+// Reads selection via a thunk so the column def stays stable across renders.
+// Without the thunk, pages that create a fresh `selection` object each render
+// would invalidate the column memo and force v9 to redo row-model work.
 const buildCheckboxColumn = <TData extends RowData>(
   getSelection: () => SelectionProps<TData>
 ): FleetColumnDef<TData> => ({
@@ -132,7 +126,6 @@ export const Table = <TData extends RowData>(
     ariaLabel,
   } = props;
 
-  // ─── Uncontrolled fallback state (for pages that pass only defaultValue) ──
   const [internalSort, setInternalSort] = useState<SortState | null>(
     sort?.defaultValue ?? null
   );
@@ -149,7 +142,6 @@ export const Table = <TData extends RowData>(
     {}
   );
 
-  // ─── Effective (merged) values flowing to v9 ─
   const effectiveSort = sort?.value !== undefined ? sort.value : internalSort;
   const effectivePage = pagination?.value ?? internalPage;
   const effectiveSearch = search?.value ?? internalSearch;
@@ -184,7 +176,6 @@ export const Table = <TData extends RowData>(
     [selection]
   );
 
-  // ─── Search debounce ─
   const [searchInput, setSearchInput] = useState(effectiveSearch);
   const debouncedUpstream = useDebouncedCallback(
     handleSearchChange,
@@ -197,7 +188,6 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSearch]);
 
-  // ─── Dev warnings ─
   useEffect(() => {
     warnDev(
       sort?.value !== undefined && sort?.defaultValue !== undefined,
@@ -234,9 +224,6 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ─── Columns (auto-prepend checkbox when selection is set) ─
-  // Keep a live ref to selection so the checkbox column's header/cell
-  // callbacks see current props without the memo invalidating every render.
   const selectionRef = useRef<SelectionProps<TData> | undefined>(selection);
   selectionRef.current = selection;
 
@@ -246,12 +233,11 @@ export const Table = <TData extends RowData>(
       buildCheckboxColumn<TData>(() => selectionRef.current!),
       ...pageColumns,
     ];
-    // Only structural changes to selection invalidate columns. Value/onChange
-    // churn is absorbed by the ref thunk.
+    // Only structural selection changes invalidate columns; value/onChange churn
+    // is absorbed by the ref thunk in buildCheckboxColumn.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageColumns, !!selection, selection?.mode, selection?.canSelectRow]);
 
-  // ─── v9 state shapes ─
   const v9Sorting = useMemo<SortingState>(
     () => (effectiveSort ? [effectiveSort] : []),
     [effectiveSort]
@@ -275,10 +261,11 @@ export const Table = <TData extends RowData>(
       globalFilter: effectiveSearch,
     },
     getRowId,
-    // 6 sort defaults — restore today's Fleet behavior.
     enableMultiSort: false,
+    // Third click cycles back to ascending instead of clearing the sort.
     enableSortingRemoval: false,
     sortDescFirst: false,
+    // A refetch on page N stays on page N (don't snap back to page 0).
     autoResetPageIndex: false,
     manualSorting: !!sort?.manual,
     manualPagination: !!pagination?.manual,
@@ -313,8 +300,6 @@ export const Table = <TData extends RowData>(
       ? (row) => selection.canSelectRow!(row.original)
       : !!selection,
     defaultColumn: {
-      // Fleet default: case-sensitive text sort with deterministic tie-break.
-      // Registered in features.ts as "textCaseSensitive".
       sortFn: "textCaseSensitive" as const,
       // Match v7 behavior: undefined/empty sorts first under ascending.
       sortUndefined: "first",
@@ -325,8 +310,6 @@ export const Table = <TData extends RowData>(
   const hasSelection = selectedCount > 0;
   const allPagesSelected = !!selection?.allPages?.isSelected;
   const isSearching = (effectiveSearch ?? "").length > 0;
-
-  // ─── Render helpers ─
 
   const navigateRow = useCallback(
     (row: TData): void => {
@@ -576,8 +559,8 @@ export const Table = <TData extends RowData>(
     );
   };
 
-  // Subtle refetch indicator: show when loading AND data is present. The
-  // spinner path handles the empty-data case (first load).
+  // Spinner path handles empty+loading (first load); this is the mid-refetch
+  // affordance when data is already on screen.
   const showFetchingIndicator = !!isLoading && data.length > 0;
 
   return (
