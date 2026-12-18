@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.7.43",
+      "version": "1.7.54",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'dev.kiro.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.kiro.desktop' AND version_compare(bundle_short_version, '1.7.43') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.kiro.desktop' AND version_compare(bundle_short_version, '1.7.54') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dev.kiro.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://prod.download.desktop.kiro.dev/releases/stable/darwin-arm64/signed/1.7.43/kiro-ide-1.7.43-stable-darwin-arm64.dmg",
+      "installer_url": "https://prod.download.desktop.kiro.dev/releases/stable/darwin-arm64/signed/1.7.54/kiro-ide-1.7.54-stable-darwin-arm64.dmg",
       "install_script_ref": "aea0f1f4",
       "uninstall_script_ref": "520853dc",
-      "sha256": "91d6e1507d5c1197e87dc4f88e8ee1fe771541cf73122a9cc08b317db74a4ffe",
+      "sha256": "f39197ee7ec2958466d7f223db390f57477e081f40493d3be6b0b91c34c0869e",
       "default_categories": [
         "Developer tools"
       ]
