@@ -2277,6 +2277,8 @@ func TestHostDetailQueriesTeamBitLockerPIN(t *testing.T) {
 		Hostname:         "test_hostname",
 		UUID:             "test_uuid",
 		RefetchRequested: true,
+		// Reported protectors without a PIN, so the PIN queries are worth sending.
+		BitLockerBootProtectorSet: new(true),
 	}
 	svc := &Service{
 		clock:    clock.NewMockClock(),

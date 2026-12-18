@@ -15743,11 +15743,33 @@ func testGetMatchingHostSerialsMarkedDeleted(t *testing.T, ds *Datastore) {
 func testSetOrUpdateHostDiskBitLockerProtectors(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host := test.NewHost(t, ds, "foo.local", "192.168.1.1", "1", "1", time.Now())
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = 'orbit1' WHERE id = ?`, host.ID)
+		return err
+	})
+
+	// Detail queries are scheduled from the host loaded at authentication, by either node key, so both must carry the
+	// protectors, and an unreported boot protector must stay nil.
+	loaded := func() []*fleet.Host {
+		byNodeKey, err := ds.LoadHostByNodeKey(ctx, "1")
+		require.NoError(t, err)
+		byOrbitNodeKey, err := ds.LoadHostByOrbitNodeKey(ctx, "orbit1")
+		require.NoError(t, err)
+		return []*fleet.Host{byNodeKey, byOrbitNodeKey}
+	}
+	for _, h := range loaded() {
+		require.Nil(t, h.BitLockerBootProtectorSet)
+		require.False(t, h.TPMPINSet)
+	}
 
 	// The first write inserts the host_disks row and the second updates it. The columns always differ and both flip, so a
-	// write that swaps or drops either one fails.
+	// write or load that swaps or drops either one fails.
 	for _, want := range []struct{ bootProtectorSet, tpmPINSet bool }{{true, false}, {false, true}} {
 		require.NoError(t, ds.SetOrUpdateHostDiskBitLockerProtectors(ctx, host.ID, want.bootProtectorSet, want.tpmPINSet))
+		for _, h := range loaded() {
+			require.Equal(t, &want.bootProtectorSet, h.BitLockerBootProtectorSet)
+			require.Equal(t, want.tpmPINSet, h.TPMPINSet)
+		}
 		var got struct {
 			BootProtectorSet bool `db:"bitlocker_boot_protector_set"`
 			TPMPINSet        bool `db:"tpm_pin_set"`

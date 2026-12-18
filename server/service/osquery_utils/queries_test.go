@@ -870,6 +870,53 @@ func TestGetDetailQueries(t *testing.T) {
 	}
 }
 
+// A failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not use tables backed by
+// external commands, which fail for reasons the host controls (e.g. PowerShell Constrained Language Mode).
+func TestDiscoveryAvoidsCommandBackedTables(t *testing.T) {
+	ac := fleet.AppConfig{MDM: fleet.MDM{
+		EnabledAndConfigured:        true,
+		WindowsEnabledAndConfigured: true,
+		WindowsSettings:             fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)},
+		RequireBitLockerPIN:         optjson.SetBool(true),
+	}}
+	queries := GetDetailQueries(t.Context(), config.FleetConfig{}, &ac, nil, nil)
+	require.Contains(t, queries, "tpm_pin_config_verify")
+	for name, q := range queries {
+		assert.NotContains(t, q.Discovery, "bitlocker_key_protectors", name)
+	}
+}
+
+// TestBitLockerProtectorGatedQueryFuncs covers which hosts are sent the queries that act on missing protectors, decided from
+// what bitlocker_key_protectors_verify last stored.
+func TestBitLockerProtectorGatedQueryFuncs(t *testing.T) {
+	relax := bitlockerPolicyQueries["bitlocker_startup_policy_relax"].QueryFunc
+	tpmPIN := tpmPINQueries["tpm_pin_config_verify"].QueryFunc
+
+	tests := []struct {
+		name             string
+		bootProtectorSet *bool
+		tpmPINSet        bool
+		wantRelax        bool
+		wantTPMPIN       bool
+	}{
+		{name: "protectors not reported yet"},
+		{name: "no boot protector", bootProtectorSet: new(false), wantRelax: true, wantTPMPIN: true},
+		{name: "boot protector without a PIN", bootProtectorSet: new(true), wantTPMPIN: true},
+		{name: "boot protector with a PIN", bootProtectorSet: new(true), tpmPINSet: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			host := &fleet.Host{ID: 1, BitLockerBootProtectorSet: tt.bootProtectorSet, TPMPINSet: tt.tpmPINSet}
+			query, ok := relax(t.Context(), slog.New(slog.DiscardHandler), host, nil)
+			require.Equal(t, tt.wantRelax, ok)
+			require.Equal(t, tt.wantRelax, query != "")
+			query, ok = tpmPIN(t.Context(), slog.New(slog.DiscardHandler), host, nil)
+			require.Equal(t, tt.wantTPMPIN, ok)
+			require.Equal(t, tt.wantTPMPIN, query != "")
+		})
+	}
+}
+
 func TestLUKSVerifyQueryFollowsEffectiveLinuxEscrowSetting(t *testing.T) {
 	globalOn := &fleet.AppConfig{MDM: fleet.MDM{
 		LinuxSettings: fleet.LinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},

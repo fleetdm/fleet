@@ -1,0 +1,1 @@
+- Fixed Windows hosts with BitLocker disk encryption enforced that stopped reporting host vitals, policies, and report results when the `bitlocker_key_protectors` table failed.
