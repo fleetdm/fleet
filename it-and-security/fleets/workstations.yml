@@ -185,6 +185,7 @@ controls:
     - path: ../lib/linux/scripts/disable-tailscale-ssh-forwarding-linux.sh
     - path: ../lib/all/scripts/install-inter-font.sh
     - path: ../lib/all/scripts/install-inter-font.ps1
+    - path: ../lib/macos/scripts/remove-stale-zoom-homebrew-cask.sh
 policies:
   # macOS policies
   - path: ../lib/macos/policies/1password-emergency-kit-check.yml
@@ -210,6 +211,7 @@ policies:
   - path: ../lib/macos/policies/cli-trust-store-excludes-emudhra-roots.yml
   - path: ../lib/macos/policies/icloud-managed-apple-account.yml
   - path: ../lib/macos/policies/no-duplicate-app-copies.yml
+  - path: ../lib/macos/policies/zoom-homebrew-cask-not-vulnerable.yml
   # Windows policies
   - path: ../lib/windows/policies/antivirus-signatures-up-to-date.yml
   - path: ../lib/windows/policies/all-windows-updates-installed.yml
