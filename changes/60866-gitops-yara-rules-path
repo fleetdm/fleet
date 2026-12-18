@@ -1,1 +1,0 @@
-- Fixed `fleetctl gitops` rejecting `org_settings.yara_rules[].path` as an unknown key.

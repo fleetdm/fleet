@@ -1,1 +1,0 @@
-- Fixed fleet spec batches so that a spec is applied only if the user can edit the fleet it resolves to when it is applied.
