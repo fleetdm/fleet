@@ -187,13 +187,13 @@
         </div>
         <div purpose="workshop-filters">
           <div purpose="track-filters">
-            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'all' }" @click="clickSelectTrack('all')">All tracks</button>
-            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'apple' }" @click="clickSelectTrack('apple')">Apple</button>
-            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'windows' }" @click="clickSelectTrack('windows')">Windows</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'all' }" :aria-pressed="selectedTrack === 'all'" @click="clickSelectTrack('all')">All tracks</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'apple' }" :aria-pressed="selectedTrack === 'apple'" @click="clickSelectTrack('apple')">Apple</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'windows' }" :aria-pressed="selectedTrack === 'windows'" @click="clickSelectTrack('windows')">Windows</button>
             <% if(futureWorkshops.some((workshop)=>{ return workshop.track === 'linux'; })) { %>
-            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'linux' }" @click="clickSelectTrack('linux')">Linux</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'linux' }" :aria-pressed="selectedTrack === 'linux'" @click="clickSelectTrack('linux')">Linux</button>
             <% } %>
-            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'gitops' }" @click="clickSelectTrack('gitops')">GitOps</button>
+            <button type="button" purpose="track-filter" :class="{ selected: selectedTrack === 'gitops' }" :aria-pressed="selectedTrack === 'gitops'" @click="clickSelectTrack('gitops')">GitOps</button>
           </div>
           <div purpose="region-dropdown" class="dropdown" v-if="regionOptions.length > 0">
             <button type="button" purpose="region-dropdown-toggle" id="region-dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
