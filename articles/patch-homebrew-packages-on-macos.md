@@ -56,6 +56,8 @@ SELECT 1 WHERE NOT EXISTS (
 
 When a host fails the policy, Fleet runs the script. Repeat these steps for each package you want to patch.
 
+> **Note:** To test the policy, wait 5 minutes after you install, update, or remove a package. The `homebrew_outdated` table caches its results for up to 5 minutes, so it can show a package's old state until then.
+
 ## Troubleshoot
 
 **The script fails**
