@@ -79,7 +79,12 @@ curl -X POST "https://fleet.example.com/api/v1/fleet/users/api_only" \
 
 > **Note:** Send either `global_role` or `fleets`, not both.
 
-To give the user an email address you can search for later, add `email`. It must not already be in use by another user. If you leave it out, Fleet generates one based on your email.
+Each Fleet user needs a unique email address, including API-only users. An API-only user can't sign in to the Fleet UI, and its email address is only used to identify it. For example, you can search for it in **Settings > Users** or with the `query` parameter in [List users](https://fleetdm.com/docs/rest-api/rest-api#list-users).
+
+- **To choose the email address**, add `email` to the request body, for example `"email": "inventory-export@example.com"`. Use a valid address that no other user has. If another user already has it, Fleet returns a `409 Conflict` error. If the address isn't valid, Fleet returns a `422` error.
+- **If you leave out `email`**, Fleet generates a unique address from your own email address (the user whose token sends the request). It adds a plus sign and 10 random characters before the `@`. For example, if your email address is `admin@example.com`, the new user gets something like `admin+Xk3fQ9zLm2@example.com`.
+
+Choose an address that describes what the user is for, like `ci-gitops@example.com`. It's hard to change later: [Update API-only user](https://fleetdm.com/docs/rest-api/rest-api#update-api-only-user) can't change it. [Update user](https://fleetdm.com/docs/rest-api/rest-api#update-user) can, but the new address only takes effect after someone opens the confirmation link Fleet emails to it.
 
 The response includes the new user's details and its `token`. Copy the token and store it in your secrets manager. Fleet doesn't return it again.
 

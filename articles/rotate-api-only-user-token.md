@@ -10,7 +10,7 @@ The new user needs the same access as the old one, so record it first.
 2. Find the old API-only user. API-only users show **API** next to their name.
 3. Note its role and, with Fleet Premium, its fleets and API endpoint restrictions.
 
-To get the same details from the REST API, find the user with [List all users](https://fleetdm.com/docs/rest-api/rest-api#list-all-users):
+To get the same details from the REST API, find the user with [List users](https://fleetdm.com/docs/rest-api/rest-api#list-users):
 
 ```sh
 curl "https://fleet.example.com/api/v1/fleet/users?query=test-api-user" \
@@ -72,7 +72,7 @@ That integration was still using the old token. Update it with the new token. Th
 
 **You can't find the old user by email**
 
-API-only users created without an email (`--email` in fleetctl or `email` in the REST API) have a generated email address. So do API-only users created with fleetctl before Fleet 5.1, which ignored `--email`. Search for the user by name in **Settings > Users** or with the `query` parameter in [List all users](https://fleetdm.com/docs/rest-api/rest-api#list-all-users).
+API-only users created without an email (`--email` in fleetctl or `email` in the REST API) have a generated email address. So do API-only users created with fleetctl before Fleet 5.1, which ignored `--email`. Search for the user by name in **Settings > Users** or with the `query` parameter in [List users](https://fleetdm.com/docs/rest-api/rest-api#list-users).
 
 ## Further reading
 
