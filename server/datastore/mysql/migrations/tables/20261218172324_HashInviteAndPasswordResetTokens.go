@@ -63,13 +63,9 @@ func hashTokenColumn20261218172324(tx *sql.Tx, t hashedTokenTable20261218172324)
 	for _, col := range t.preserve {
 		fmt.Fprintf(&keep, ", %[1]s = %[1]s", col)
 	}
-	backfill := fmt.Sprintf("UPDATE `%s` SET token_hash = UNHEX(SHA2(token, 256))%s WHERE token_hash IS NULL",
-		t.table, keep.String())
-	// The second pass picks up rows an older server inserted during the first one.
-	for range 2 {
-		if _, err := tx.Exec(backfill); err != nil {
-			return fmt.Errorf("hashing %s.token: %w", t.table, err)
-		}
+	if _, err := tx.Exec(fmt.Sprintf("UPDATE `%s` SET token_hash = UNHEX(SHA2(token, 256))%s WHERE token_hash IS NULL",
+		t.table, keep.String())); err != nil {
+		return fmt.Errorf("hashing %s.token: %w", t.table, err)
 	}
 
 	// Without strict sql_mode, MODIFY ... NOT NULL would turn a NULL hash into zero bytes instead of
