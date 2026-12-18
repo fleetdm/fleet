@@ -442,8 +442,8 @@
   jamfProHasFeature: yes
   jamfProtectHasFeature: yes
 #
-# AI tools
-- industryName: AI tools
+# AI governance
+- industryName: AI governance
   description: See the AI tools installed on each host, such as AI apps, CLI tools, browser and IDE extensions, MCP servers, and skills, and filter software inventory to only AI tools.
   documentationUrl: https://fleetdm.com/guides/software-inventory-reference#ai-tools
   productCategories: [Endpoint operations]
