@@ -572,6 +572,60 @@ describe("AIProfileGenerator", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "Your AI provider's API key isn't valid.",
+      "Couldn't generate profile. Your AI provider's API key isn't valid. Check your AI provider settings in Organization settings > AI and MCP.",
+    ],
+    [
+      "Your AI provider account has no available credits.",
+      "Couldn't generate profile. Your AI provider account has no available credits. Add credits in your provider's console.",
+    ],
+    [
+      "Couldn't connect to your AI provider.",
+      "Couldn't generate profile. Couldn't connect to your AI provider. Please try again later.",
+    ],
+    [
+      "Your AI provider is rate limiting requests.",
+      "Couldn't generate profile. Your AI provider is rate limiting requests. Please try again later.",
+    ],
+    [
+      "The model wasn't found.",
+      "Couldn't generate profile. The model wasn't found. Check your AI provider settings in Organization settings > AI and MCP.",
+    ],
+  ])("shows the provider banner for %p", async (reason, want) => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => content.reject(apiError("ai_provider", reason)));
+    expect(screen.getByRole("alert")).toHaveTextContent(want);
+  });
+
+  it("shows the provider banner when only the name request fails at the provider, and clears the name", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () =>
+      nameDescription.reject(apiError("ai_provider", "The model wasn't found."))
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't generate profile. The model wasn't found."
+    );
+  });
+
+  it("shows an unknown provider reason as the server sent it", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () =>
+      content.reject(apiError("ai_provider", "Something new happened."))
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't generate profile. Something new happened."
+    );
+  });
+
   it("shows the limit banner with the days until it resets and disables Generate", async () => {
     const { user } = renderGenerator({ isPremiumTier: false });
     typeInstructions("Turn off AirDrop");

@@ -1961,14 +1961,18 @@ func orbitAction(c *cli.Context) error {
 	addSubsystem(&g, &gate, "osqueryd extension runner", table.NewRunner(r.ExtensionSocketPath(), extensionOpts...), hostManagement)
 
 	if c.Bool("fleet-desktop") {
+		var desktopClientCertPath, desktopClientKeyPath string
+		if fleetClientCrt != nil {
+			desktopClientCertPath, desktopClientKeyPath = fleetClientCertPath, fleetClientKeyPath
+		}
 		desktopRunner := newDesktopRunner(
 			desktopPath,
 			fleetURL,
 			c.String("fleet-certificate"),
 			c.Bool("insecure"),
 			trw,
-			fleetClientCertPath,
-			fleetClientKeyPath,
+			desktopClientCertPath,
+			desktopClientKeyPath,
 			c.String("fleet-desktop-alternative-browser-host"),
 			opt.RootDirectory,
 			c.String("root-dir"),
@@ -2125,7 +2129,7 @@ func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.Or
 		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
 		return deviceClient.BrowserDeviceURL(token) + "?setup_only=1&sign_in_screen=1", nil
 	}
-	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, orbitClient, updateRunner,
+	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, c.Bool("windows-zero-touch"), orbitClient, updateRunner,
 		func(r *zerotouch.Runner) {
 			runner.Store(r)
 			registerConfigReceiver(orbitClient, gate, "windows zero-touch runner", r, agentSelfManagement)
