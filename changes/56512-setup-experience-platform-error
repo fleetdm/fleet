@@ -1,0 +1,1 @@
+- Improved the error when `setup_experience_platform` is set on a package type that doesn't support it (for example, `.zip`, `.pkg`, `.dmg`, or `.msi`). The error now lists the supported package types: `.sh`, `.py`, and `.ipa`.
