@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
+import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { IScript } from "interfaces/script";
 import scriptAPI from "services/entities/scripts";
 import { createCustomRenderer, renderWithSetup } from "test/test-utils";
@@ -11,6 +12,12 @@ jest.mock("services/entities/scripts", () => ({
   __esModule: true,
   default: { downloadScript: jest.fn() },
 }));
+
+// jsdom has no layout, so control whether the name renders truncated.
+jest.mock("hooks/useCheckTruncatedElement", () => ({
+  useCheckTruncatedElement: jest.fn(),
+}));
+const mockedUseCheckTruncatedElement = jest.mocked(useCheckTruncatedElement);
 
 const MAC_SCRIPT: IScript = {
   id: 1,
@@ -37,6 +44,25 @@ describe("ScriptListItem", () => {
     jest.clearAllMocks();
   });
 
+  it("shows the full name on hover when the name is truncated", async () => {
+    mockedUseCheckTruncatedElement.mockReturnValue(true);
+    const { user } = renderWithSetup(
+      <ScriptListItem
+        script={MAC_SCRIPT}
+        onDelete={onDelete}
+        onEdit={onEdit}
+        onClickScript={onClickScript}
+      />
+    );
+
+    await user.hover(screen.getByText(MAC_SCRIPT.name));
+
+    await waitFor(() => {
+      expect(screen.getByText(/^Name:/)).toBeInTheDocument();
+    });
+    expect(screen.getAllByText(MAC_SCRIPT.name)).toHaveLength(2);
+  });
+
   it("Renders a Script list item with correct platform for macOS", () => {
     render(
       <ScriptListItem
@@ -54,6 +80,19 @@ describe("ScriptListItem", () => {
     render(
       <ScriptListItem
         script={WINDOWS_SCRIPT}
+        onDelete={onDelete}
+        onEdit={onEdit}
+        onClickScript={onClickScript}
+      />
+    );
+
+    expect(screen.getByText(/Windows/)).toBeInTheDocument();
+  });
+
+  it("Renders the correct platform when the script extension is upper-case", () => {
+    render(
+      <ScriptListItem
+        script={{ ...WINDOWS_SCRIPT, name: "TEST_WIN_SCRIPT.PS1" }}
         onDelete={onDelete}
         onEdit={onEdit}
         onClickScript={onClickScript}

@@ -32,6 +32,11 @@ export interface IGetProfilesApiParams {
   page?: number;
   per_page?: number;
   fleet_id?: number;
+  query?: string;
+  /** Comma-separated label IDs */
+  label_ids?: string;
+  /** Comma-separated label IDs */
+  exclude_label_ids?: string;
 }
 
 export interface IMdmProfilesResponse {
@@ -101,8 +106,9 @@ interface IUpdateSetupExperienceFormData {
   macos_enable_bootstrap_package_during_manual_enrollment?: boolean;
   macos_enable_bootstrap_package_during_migration?: boolean;
   macos_manual_agent_install?: boolean;
-  enable_managed_local_account?: boolean;
-  end_user_local_account_type?: EndUserLocalAccountType;
+  macos_managed_local_account_enabled?: boolean;
+  macos_end_user_local_account_type?: EndUserLocalAccountType;
+  windows_managed_local_account_enabled?: boolean;
 }
 
 export interface IAppleSetupEnrollmentProfileResponse {
@@ -125,6 +131,8 @@ export interface IMDMSSOParams {
   // optional host_uuid to link SSO to a specific host; used in Orbit-initiated
   // enrollments with end-user authentication.
   host_uuid?: string;
+  // set only by the Windows sign-in screen during zero-touch setup
+  sign_in_token?: string;
 }
 
 export interface IMDMAppleEnrollmentProfileParams {

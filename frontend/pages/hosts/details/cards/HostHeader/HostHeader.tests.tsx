@@ -102,7 +102,9 @@ describe("HostHeader", () => {
         hostMdmEnrollmentStatus={null}
       />
     );
-    expect(screen.getByText(/Fetching fresh vitals/i)).toBeInTheDocument();
+    expect(
+      screen.getByText("Refetching... This can take up to 1 minute.")
+    ).toBeInTheDocument();
   });
 
   it("calls onRefetchHost when refetch button is clicked", () => {
@@ -197,6 +199,27 @@ describe("HostHeader", () => {
     );
     expect(screen.getByText("Wiped")).toBeInTheDocument();
   });
+
+  it.each([
+    { status: "resetting", badge: "Reset pending" },
+    { status: "reset", badge: "Reset" },
+    { status: "reset_wipe_pending", badge: "Reset" },
+  ] as const)(
+    "renders the '$badge' badge for a Windows host",
+    ({ status, badge }) => {
+      render(
+        <HostHeader
+          summaryData={{ ...defaultSummaryData, platform: "windows" }}
+          showRefetchSpinner={false}
+          onRefetchHost={jest.fn()}
+          renderActionsDropdown={renderActionDropdown}
+          hostMdmDeviceStatus={status}
+          hostMdmEnrollmentStatus="On (manual)"
+        />
+      );
+      expect(screen.getByText(badge)).toBeInTheDocument();
+    }
+  );
 
   it("renders 'Lock pending' and 'Wiped' badges for Android hosts", () => {
     const { rerender } = renderWithSetup(

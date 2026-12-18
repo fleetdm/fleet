@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.6.1.17",
+      "version": "8.7.0.16",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name LIKE 'RealVNC Viewer %' OR name LIKE 'RealVNC Connect Viewer %') AND publisher = 'RealVNC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name LIKE 'RealVNC Viewer %' OR name LIKE 'RealVNC Connect Viewer %') AND publisher = 'RealVNC') AND version_compare(version, '8.6.1.17') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name LIKE 'RealVNC Viewer %' OR name LIKE 'RealVNC Connect Viewer %') AND publisher = 'RealVNC') AND version_compare(version, '8.7.0.16') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('rvncconnect.exe','vncviewer.exe'));"
       },
-      "installer_url": "https://downloads.realvnc.com/download/file/realvnc-connect-viewer/RealVNC-Connect-Viewer-8.6.1-Windows.msi.zip",
+      "installer_url": "https://downloads.realvnc.com/download/file/realvnc-connect-viewer/RealVNC-Connect-Viewer-8.7.0-Windows.msi.zip",
       "install_script_ref": "74f06b30",
       "uninstall_script_ref": "2bdfe962",
-      "sha256": "1340493e4bc58c78a7d132516cbb2b08fcf56d4f06347b2230fc7963975376ac",
+      "sha256": "bea3d9924b5726ad59ba30921cf9e4308f2066ea3f7d8f63bd4284b14bd98136",
       "default_categories": [
         "Productivity"
       ]

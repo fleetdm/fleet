@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql/migrations/tables"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,12 +32,11 @@ func captureStdout(t *testing.T, fn func()) string {
 
 func TestEvalMigrationStatus(t *testing.T) {
 	for _, tc := range []struct {
-		name         string
-		status       *fleet.MigrationStatus
-		devMode      bool
-		allowMissing bool
-		wantExit     bool
-		wantOut      string // substring expected on stdout; empty means no output
+		name     string
+		status   *fleet.MigrationStatus
+		devMode  bool
+		wantExit bool
+		wantOut  string // substring expected on stdout; empty means no output
 	}{
 		{
 			name:     "all completed never exits",
@@ -45,7 +45,7 @@ func TestEvalMigrationStatus(t *testing.T) {
 			wantOut:  "",
 		},
 		{
-			name:     "all completed ignores dev and allow-missing",
+			name:     "all completed ignores dev",
 			status:   &fleet.MigrationStatus{StatusCode: fleet.AllMigrationsCompleted},
 			devMode:  true,
 			wantExit: false,
@@ -66,31 +66,35 @@ func TestEvalMigrationStatus(t *testing.T) {
 			wantOut:  "unrecognized migrations",
 		},
 		{
-			name:     "some migrations completed exits unless allowed",
+			name:     "unknown migrations newer than the fleet 5 baseline",
+			status:   &fleet.MigrationStatus{StatusCode: fleet.UnknownMigrations, UnknownTable: []int64{tables.Fleet5BaselineVersion + 1}},
+			wantExit: false,
+			wantOut:  "migrations from a newer Fleet release",
+		},
+		{
+			name:     "unknown migrations older than the fleet 5 baseline",
+			status:   &fleet.MigrationStatus{StatusCode: fleet.UnknownMigrations, UnknownTable: []int64{tables.Fleet5BaselineVersion - 1, tables.Fleet5BaselineVersion + 1}},
+			wantExit: false,
+			wantOut:  "unrecognized migrations",
+		},
+		{
+			name:     "some migrations completed always exits",
 			status:   &fleet.MigrationStatus{StatusCode: fleet.SomeMigrationsCompleted, MissingTable: []int64{7}},
 			wantExit: true,
 			wantOut:  "tables=[7]",
 		},
 		{
-			name:         "some migrations completed tolerated when missing allowed still warns",
-			status:       &fleet.MigrationStatus{StatusCode: fleet.SomeMigrationsCompleted, MissingTable: []int64{7}},
-			allowMissing: true,
-			wantExit:     false,
-			wantOut:      "tables=[7]",
-		},
-		{
-			name:         "no migrations always exits",
-			status:       &fleet.MigrationStatus{StatusCode: fleet.NoMigrationsCompleted},
-			allowMissing: true,
-			devMode:      true,
-			wantExit:     true,
-			wantOut:      "not initialized",
+			name:     "no migrations always exits",
+			status:   &fleet.MigrationStatus{StatusCode: fleet.NoMigrationsCompleted},
+			devMode:  true,
+			wantExit: true,
+			wantOut:  "not initialized",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got bool
 			out := captureStdout(t, func() {
-				got = evalMigrationStatus(tc.status, tc.devMode, tc.allowMissing)
+				got = evalMigrationStatus(tc.status, tc.devMode)
 			})
 			assert.Equal(t, tc.wantExit, got)
 			if tc.wantOut == "" {

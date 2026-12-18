@@ -2,7 +2,7 @@ import { IHostCertificate } from "interfaces/certificates";
 import { ICommandResult } from "interfaces/command";
 import { IDUPDetails } from "interfaces/host";
 import { IListOptions } from "interfaces/list_options";
-import { ISetupStep } from "interfaces/setup";
+import { ISetupStep, WindowsZeroTouchStatus } from "interfaces/setup";
 import { IDeviceSoftware } from "interfaces/software";
 import sendRequest from "services";
 import endpoints from "utilities/endpoints";
@@ -56,6 +56,7 @@ export interface IGetSetupExperienceStatusesResponse {
   setup_experience_results: {
     software: ISetupStep[];
     scripts: ISetupStep[];
+    zero_touch_status?: WindowsZeroTouchStatus;
   };
 }
 
@@ -66,6 +67,11 @@ export interface IGetSetupExperienceStatusesParams {
 export interface IInitiateDeviceSSOResponse {
   /** The IdP URL the browser must navigate to in order to sign in. */
   url: string;
+}
+
+export interface IGetDeviceGoogleConditionalAccessResponse {
+  /** fleetdm.com's sign-in page, present only when the host should sign in. */
+  sign_in_url?: string;
 }
 
 export default {
@@ -116,6 +122,16 @@ export default {
     const path = `${DEVICE_USER_DETAILS}/${deviceAuthToken}/sso`;
 
     return sendRequest("POST", path);
+  },
+
+  getGoogleConditionalAccessStatus: (
+    deviceAuthToken: string
+  ): Promise<IGetDeviceGoogleConditionalAccessResponse> => {
+    const { DEVICE_GOOGLE_CONDITIONAL_ACCESS } = endpoints;
+    return sendRequest(
+      "POST",
+      DEVICE_GOOGLE_CONDITIONAL_ACCESS(deviceAuthToken)
+    );
   },
 
   getDeviceSoftware: (

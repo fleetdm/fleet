@@ -1,4 +1,6 @@
+import { render, screen } from "@testing-library/react";
 import { AxiosResponse } from "axios";
+import React from "react";
 
 import { IApiError } from "interfaces/errors";
 import { IMdmProfile } from "interfaces/mdm";
@@ -9,6 +11,7 @@ import {
   DEFAULT_ERROR_MESSAGE,
   generateCustomTargetLabelKey,
   getAcceptedExtensions,
+  getDiskEncryptionSettingsMessage,
   getErrorMessage,
   detectProfileContentType,
   parseFile,
@@ -100,6 +103,61 @@ describe("getErrorMessage", () => {
   it("returns the edit default message when there is no api reason and action is edit", () => {
     expect(getErrorMessage(createErrResponse(""), "edit")).toEqual(
       DEFAULT_EDIT_ERROR_MESSAGE
+    );
+  });
+
+  it("links the guide in a Fleet 5 removed variable error", () => {
+    render(
+      <div>
+        {getErrorMessage(
+          createErrResponse(
+            'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade'
+          ),
+          "edit"
+        )}
+      </div>
+    );
+
+    expect(
+      screen.getByText(
+        /Couldn't edit\. The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore/
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Learn more" })
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "BitLocker",
+      "Couldn't add. The configuration profile can't include BitLocker settings. To control these settings use disk encryption endpoint.",
+    ],
+    [
+      "FileVault",
+      "Couldn't add. The configuration profile can't include FileVault settings. To control these settings use disk encryption endpoint.",
+    ],
+  ])("points %s settings to Disk encryption", (setting, reason) => {
+    const { container } = render(
+      <div>{getErrorMessage(createErrResponse(reason))}</div>
+    );
+    expect(container).toHaveTextContent(
+      `Couldn't add. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption.`
+    );
+    expect(screen.getByText("Disk encryption").tagName).toBe("B");
+    expect(container).not.toHaveTextContent("endpoint");
+  });
+
+  it("bolds the settings page in a profile validation error", () => {
+    // The server's profile validation hint (profileValidationUIHint) names this page.
+    const reason =
+      'Couldn\'t add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.';
+    const { container } = render(
+      <div>{getErrorMessage(createErrResponse(reason))}</div>
+    );
+    expect(container).toHaveTextContent(reason);
+    expect(screen.getByText("Organization settings > Advanced").tagName).toBe(
+      "STRONG"
     );
   });
 
@@ -396,5 +454,28 @@ describe("getAcceptedExtensions", () => {
     ["an Android profile", profile("g-1", "android"), [".json"]],
   ])("accepts the right files for %s", (_, p, expected) => {
     expect(getAcceptedExtensions(p)).toEqual(expected);
+  });
+});
+
+describe("getDiskEncryptionSettingsMessage", () => {
+  it("matches with or without the upload's opening", () => {
+    [
+      "The configuration profile can't include BitLocker settings. To control these settings use disk encryption endpoint.",
+      "Couldn't add. The configuration profile can't include BitLocker settings.",
+    ].forEach((reason) => {
+      const { container, unmount } = render(
+        <div>{getDiskEncryptionSettingsMessage(reason)}</div>
+      );
+      expect(container).toHaveTextContent(
+        "The configuration profile can't include BitLocker settings. To control these settings, go to Disk encryption."
+      );
+      unmount();
+    });
+  });
+
+  it("returns null for other reasons", () => {
+    expect(
+      getDiskEncryptionSettingsMessage("AirDrop is a macOS feature.")
+    ).toBeNull();
   });
 });

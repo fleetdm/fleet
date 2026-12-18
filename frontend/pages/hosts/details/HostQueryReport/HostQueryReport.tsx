@@ -6,7 +6,7 @@ import { Params } from "react-router/lib/Router";
 import Button from "components/buttons/Button";
 import MainContent from "components/MainContent";
 import ShowQueryModal from "components/modals/ShowQueryModal";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { AppContext } from "context/app";
 import {
   IGetQueryResponse,
@@ -32,7 +32,7 @@ const HostQueryReport = ({
   params: { host_id, query_id },
 }: IHostQueryReportProps) => {
   const { config, currentTeam } = useContext(AppContext);
-  const globalReportsDisabled = config?.server_settings.query_reports_disabled;
+  const globalReportsDisabled = config?.server_settings.discard_reports_data;
   const hostId = Number(host_id);
   const queryId = Number(query_id);
 
@@ -65,7 +65,7 @@ const HostQueryReport = ({
     () => queryAPI.load(queryId),
 
     {
-      select: (data) => data.query,
+      select: (data) => data.report,
       enabled: !!queryId,
       refetchOnMount: false,
       refetchOnReconnect: false,
@@ -130,7 +130,7 @@ const HostQueryReport = ({
   return (
     <MainContent className={baseClass}>
       {isLoading ? (
-        <Spinner />
+        <PageLoadingSpinner />
       ) : (
         <>
           <HQRHeader />

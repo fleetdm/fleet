@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -55,9 +56,9 @@ var AndroidForbiddenJSONKeys = map[string]string{
 	"uninstallAppsDisabled":         androidSoftwareKeyErrPremium("uninstallAppsDisabled"),
 	"blockApplicationsEnabled":      androidSoftwareKeyErrPremium("blockApplicationsEnabled"),
 	"appAutoUpdatePolicy":           androidSoftwareKeyErrPremium("appAutoUpdatePolicy"),
-	"kioskCustomLauncherEnabled":    `Android configuration profile can't include "kioskCustomLauncherEnabled" setting. Currently, only personal hosts are supported.`,
-	"kioskCustomization":            `Android configuration profile can't include "kioskCustomization" setting. Currently, only personal hosts are supported.`,
-	"persistentPreferredActivities": `Android configuration profile can't include "persistentPreferredActivities" setting. Currently, only personal hosts are supported.`,
+	"kioskCustomLauncherEnabled":    `Android configuration profile can't include "kioskCustomLauncherEnabled" setting. Currently, kiosk mode isn't supported.`,
+	"kioskCustomization":            `Android configuration profile can't include "kioskCustomization" setting. Currently, kiosk mode isn't supported.`,
+	"persistentPreferredActivities": `Android configuration profile can't include "persistentPreferredActivities" setting. To set default apps, use "defaultApplicationSettings" instead.`,
 	"setupActions":                  `Android configuration profile can't include "setupActions" setting. Currently, setup experience customization isn't supported.`,
 	"encryptionPolicy":              `Android configuration profile can't include "encryptionPolicy" setting. Currently, disk encryption isn't supported.`,
 }
@@ -140,6 +141,69 @@ func (m *MDMAndroidConfigProfile) ValidateUserProvided(isPremium bool) error {
 		return err
 	}
 
+	if err := ValidateAndroidPasscodeProfileVariables(m.RawJSON); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// AndroidPasscodeKeys are the policy keys that make an Android profile a passcode profile. A label-less
+// passcode profile is copied into its fleet's default policy, which every host of the fleet enrolls with.
+var AndroidPasscodeKeys = []string{"passwordPolicies", "passwordRequirements"}
+
+// IsAndroidPasscodeProfile reports whether the profile JSON sets any of AndroidPasscodeKeys at its top
+// level. Invalid JSON isn't a passcode profile; ValidateUserProvided rejects it on its own.
+func IsAndroidPasscodeProfile(rawJSON []byte) bool {
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(rawJSON, &keys); err != nil {
+		return false
+	}
+	for _, k := range AndroidPasscodeKeys {
+		if _, ok := keys[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateAndroidPasscodeProfileVariables rejects passcode profiles that use Fleet variables, secrets, or
+// custom host vitals. Their settings go into the fleet's default policy, which is shared by every host
+// and applies during setup, before Fleet knows the host. Callers that expand secrets before validating
+// must pass the content as the user provided it.
+func ValidateAndroidPasscodeProfileVariables(rawJSON []byte) error {
+	prefixes := []string{ServerVarPrefix, ServerSecretPrefix, CustomHostVitalPrefix}
+	// An unquoted variable (e.g. a number from a secret) makes the raw JSON invalid, so the passcode keys are
+	// also looked for with every variable replaced by a value. os.Expand can swallow JSON (an unclosed "${"
+	// consumes the rest), so the raw JSON is checked too.
+	withValues := os.Expand(string(rawJSON), func(name string) string {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(name, prefix) {
+				return "0"
+			}
+		}
+		return "$" + name
+	})
+	if !IsAndroidPasscodeProfile(rawJSON) && !IsAndroidPasscodeProfile([]byte(withValues)) {
+		return nil
+	}
+
+	// JSON escapes (\u0024) would hide a variable from a scan of the raw text; re-encoding decodes them.
+	texts := []string{string(rawJSON)}
+	var decoded any
+	if err := json.Unmarshal(rawJSON, &decoded); err == nil {
+		if b, err := json.Marshal(decoded); err == nil {
+			texts = append(texts, string(b))
+		}
+	}
+	for _, text := range texts {
+		for _, prefix := range prefixes {
+			if names := ContainsPrefixVars(text, prefix); len(names) > 0 {
+				return fmt.Errorf(`Profiles with "passwordPolicies" or "passwordRequirements" can't include variables ($%s%s). `+
+					"Passcode settings are enforced during setup, before Fleet knows which host it is.", prefix, names[0])
+			}
+		}
+	}
 	return nil
 }
 
@@ -183,6 +247,9 @@ func validateAndroidProfileFleetVariables(rawJSON []byte, decoded map[string]any
 	}
 
 	if len(varNames) > 0 {
+		if err := FindRemovedFleetVariable(varNames...); err != nil {
+			return err
+		}
 		if name := FindUnsupportedAndroidFleetVar(contents); name != "" {
 			return fmt.Errorf("Unsupported Fleet variable $FLEET_VAR_%s.", name)
 		}
@@ -357,7 +424,6 @@ var FleetVarsSupportedInAndroidAppConfig = []FleetVarName{
 	FleetVarHostUUID,
 	FleetVarHostHardwareSerial,
 	FleetVarHostPlatform,
-	FleetVarHostEndUserEmailIDP,
 	FleetVarHostEndUserIDPUsername,
 	FleetVarHostEndUserIDPUsernameLocalPart,
 	FleetVarHostEndUserIDPGroups,
@@ -375,7 +441,9 @@ var androidAppPolicyEnums = map[string][]string{
 	"alwaysOnVpnLockdownExemption": {"ALWAYS_ON_VPN_LOCKDOWN_EXEMPTION_UNSPECIFIED", "VPN_LOCKDOWN_ENFORCED", "VPN_LOCKDOWN_EXEMPTION"},
 	"autoUpdateMode":               {"AUTO_UPDATE_MODE_UNSPECIFIED", "AUTO_UPDATE_DEFAULT", "AUTO_UPDATE_POSTPONED", "AUTO_UPDATE_HIGH_PRIORITY"},
 	"connectedWorkAndPersonalApp":  {"CONNECTED_WORK_AND_PERSONAL_APP_UNSPECIFIED", "CONNECTED_WORK_AND_PERSONAL_APP_DISALLOWED", "CONNECTED_WORK_AND_PERSONAL_APP_ALLOWED"},
-	"credentialProviderPolicy":     {"CREDENTIAL_PROVIDER_POLICY_UNSPECIFIED", "CREDENTIAL_PROVIDER_ALLOWED"},
+	"credentialProviderPolicy": {
+		"CREDENTIAL_PROVIDER_POLICY_UNSPECIFIED", "CREDENTIAL_PROVIDER_ALLOWED", "CREDENTIAL_PROVIDER_DISALLOWED",
+	},
 	"customAppConfig.userUninstallSettings": {
 		"USER_UNINSTALL_SETTINGS_UNSPECIFIED", "DISALLOW_UNINSTALL_BY_USER", "ALLOW_UNINSTALL_BY_USER",
 	},
@@ -398,6 +466,9 @@ var androidAppPolicyEnums = map[string][]string{
 		"PREFERENTIAL_NETWORK_ID_UNSPECIFIED", "NO_PREFERENTIAL_NETWORK", "PREFERENTIAL_NETWORK_ID_ONE",
 		"PREFERENTIAL_NETWORK_ID_TWO", "PREFERENTIAL_NETWORK_ID_THREE", "PREFERENTIAL_NETWORK_ID_FOUR",
 		"PREFERENTIAL_NETWORK_ID_FIVE",
+	},
+	"roles.extraCapabilities.localDeviceWipeCommand": {
+		"LOCAL_DEVICE_WIPE_COMMAND_UNSPECIFIED", "LOCAL_DEVICE_WIPE_COMMAND_DISALLOWED", "LOCAL_DEVICE_WIPE_COMMAND_ALLOWED",
 	},
 	"roles.roleType": {
 		"ROLE_TYPE_UNSPECIFIED", "COMPANION_APP", "KIOSK", "MOBILE_THREAT_DEFENSE_ENDPOINT_DETECTION_RESPONSE",
@@ -501,6 +572,11 @@ func validateAndroidAppPolicyValues(cfg *androidmanagement.ApplicationPolicy) er
 		fieldPath := fmt.Sprintf("roles.%d.roleType", i)
 		if err := checkEnum("roles.roleType", fieldPath, role.RoleType); err != nil {
 			return err
+		}
+		if role.ExtraCapabilities != nil {
+			if err := checkEnum("roles.extraCapabilities.localDeviceWipeCommand", fmt.Sprintf("roles.%d.extraCapabilities.localDeviceWipeCommand", i), role.ExtraCapabilities.LocalDeviceWipeCommand); err != nil {
+				return err
+			}
 		}
 		// Google rejects a role without a type, which an omitted roleType also is.
 		if role.RoleType == "" || role.RoleType == "ROLE_TYPE_UNSPECIFIED" {
@@ -629,6 +705,9 @@ func ValidateAndroidAppConfiguration(config json.RawMessage) error {
 		return err
 	}
 
+	if err := FindRemovedFleetVariable(variables.Find(string(config))...); err != nil {
+		return err
+	}
 	if name := FindUnsupportedAndroidFleetVar(string(config)); name != "" {
 		return &BadRequestError{
 			Message: fmt.Sprintf("Couldn't update configuration. Unsupported variable $FLEET_VAR_%s.", name),

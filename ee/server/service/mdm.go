@@ -270,6 +270,13 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 		}
 	}
 
+	var didUpdateWindowsManagedLocalAccount bool
+	if payload.EnableManagedLocalAccountWindows != nil && ac.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value != *payload.EnableManagedLocalAccountWindows {
+		ac.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(*payload.EnableManagedLocalAccountWindows)
+		didUpdateWindowsManagedLocalAccount = true
+		didUpdate = true
+	}
+
 	if didUpdateFromValidation, err := payload.Validate(&ac.MDM.MacOSSetup); err != nil {
 		return err
 	} else if didUpdateFromValidation {
@@ -287,6 +294,11 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 		}
 		if didUpdateMacOSManagedLocalAccount {
 			if err := svc.logEnableManagedLocalAccountActivity(ctx, ac.MDM.MacOSSetup.EnableManagedLocalAccount.Value, "darwin", nil, nil); err != nil {
+				return err
+			}
+		}
+		if didUpdateWindowsManagedLocalAccount {
+			if err := svc.logEnableManagedLocalAccountActivity(ctx, ac.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, "windows", nil, nil); err != nil {
 				return err
 			}
 		}
@@ -362,7 +374,8 @@ func (svc *Service) validateMDMAppleSetupPayload(ctx context.Context, payload fl
 		return fleet.ErrMDMNotConfigured
 	}
 
-	if payload.RequireAllSoftwareWindows != nil && *payload.RequireAllSoftwareWindows && !ac.MDM.WindowsEnabledAndConfigured {
+	if ((payload.RequireAllSoftwareWindows != nil && *payload.RequireAllSoftwareWindows) ||
+		(payload.EnableManagedLocalAccountWindows != nil && *payload.EnableManagedLocalAccountWindows)) && !ac.MDM.WindowsEnabledAndConfigured {
 		return fleet.ErrWindowsMDMNotConfigured
 	}
 
@@ -1032,7 +1045,7 @@ func (svc *Service) DeleteMDMAppleSetupAssistant(ctx context.Context, teamID *ui
 	return nil
 }
 
-func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	// skipauth: User context does not yet exist. Unauthenticated users may
 	// initiate MDM SSO.
 	svc.authz.SkipAuthorization(ctx)
@@ -1047,8 +1060,10 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
+	var windowsZeroTouch bool
 	if initiator == fleet.SSOInitiatorOrbitSetupExperience {
-		if err := svc.checkOrbitSetupExperienceSSO(ctx, hostUUID); err != nil {
+		windowsZeroTouch, err = svc.checkOrbitSetupExperienceSSO(ctx, hostUUID, signInToken)
+		if err != nil {
 			return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 		}
 	}
@@ -1056,6 +1071,9 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	requestData := sso.SSORequestData{
 		HostUUID:  hostUUID,
 		Initiator: initiator,
+	}
+	if windowsZeroTouch {
+		requestData.WindowsZeroTouchSignInToken = signInToken
 	}
 	if initiator == fleet.SSOInitiatorAppleMDMSSO {
 		// The callback binds the one-time enrollment token to this device.
@@ -1079,7 +1097,13 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	// Note: enable_end_user_authentication is a team-specific setting,
 	// this means some teams may not use SSO even if it is configured.
 	if mdmSSOSettings.IsEmpty() {
-		err := &fleet.BadRequestError{Message: "organization not configured to use sso"}
+		if windowsZeroTouch {
+			err := &fleet.SSOSignInStartError{
+				Reason: fleet.WindowsZeroTouchIdPNotConfigured, Message: fleet.WindowsZeroTouchNoIdPMessage, Status: http.StatusConflict,
+			}
+			return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
+		}
+		err := &fleet.SSOSignInStartError{Reason: fleet.WindowsZeroTouchIdPNotConfigured, Message: "organization not configured to use sso"}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
@@ -1100,7 +1124,20 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		&mdmSSOSettings,
 	)
 	if err != nil {
+		// A BadRequestError is the metadata failing to download or parse; anything else is the ACS URL, which is Fleet's.
+		if _, ok := errors.AsType[*fleet.BadRequestError](err); ok {
+			err = &fleet.SSOSignInStartError{
+				Reason: fleet.WindowsZeroTouchIdPUnavailable, Message: "failed to get and parse IdP metadata", InternalErr: err,
+			}
+		}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "failed to create provider from metadata")
+	}
+	// Checked like the sign-in screen's config, so the two agree on whether the IdP can be used.
+	if _, err := sso.SignInDestinationURL(samlProvider.IDPMetadata); err != nil {
+		err = &fleet.SSOSignInStartError{
+			Reason: fleet.WindowsZeroTouchIdPUnavailable, Message: "IdP metadata has no usable sign-in endpoint", InternalErr: err,
+		}
+		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
 	originalURL := "/"
@@ -1128,7 +1165,11 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		originalURL = customOriginalURL
 	}
 
-	sessionDurationSeconds = int(svc.config.Auth.SsoSessionValidityPeriod.Seconds())
+	sessionDuration := svc.config.Auth.SsoSessionValidityPeriod
+	if windowsZeroTouch && sessionDuration < windowsZeroTouchSSOSessionValidity {
+		sessionDuration = windowsZeroTouchSSOSessionValidity
+	}
+	sessionDurationSeconds = int(sessionDuration.Seconds())
 	sessionID, idpURL, err = sso.CreateAuthorizationRequest(
 		ctx,
 		samlProvider, svc.ssoSessionStore, originalURL,
@@ -1143,21 +1184,57 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	return sessionID, sessionDurationSeconds, idpURL, nil
 }
 
+// windowsZeroTouchSSOSessionValidity is the least time an end user gets between
+// clicking Sign in on a new computer's sign-in screen and finishing at the IdP,
+// since they may step away from the computer in between.
+const windowsZeroTouchSSOSessionValidity = 60 * time.Minute
+
 // checkOrbitSetupExperienceSSO refuses a setup_experience SSO request that does
 // not name a device Fleet just answered with END_USER_AUTH_REQUIRED.
-func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID string) error {
+func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, signInToken string) (windowsZeroTouch bool, err error) {
+	// A sign-in token comes only from the sign-in screen of a host held for Windows zero-touch setup, and only that host's
+	// current token starts its sign-in.
+	if signInToken != "" {
+		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if !zt.SignInTokenMatches(signInToken) {
+			svc.logger.WarnContext(ctx, "refusing setup experience mdm sso request: no held windows zero-touch host with this sign-in token",
+				"host_uuid", hostUUID)
+			return false, fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		}
+		return true, nil
+	}
+
 	pending, err := shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+		return false, ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+	}
+	if pending {
+		// A prompt from an earlier enrollment can outlive the hold that replaced it, and only the token signs in a held host.
+		if pending, err = svc.notHeldForWindowsZeroTouch(ctx, hostUUID); err != nil {
+			return false, err
+		}
 	}
 	if !pending {
 		// This endpoint is unauthenticated, so the response must not reveal
 		// whether a given host UUID is waiting to enroll.
 		svc.logger.WarnContext(ctx, "refusing setup experience mdm sso request: no pending end user auth prompt",
 			"host_uuid", hostUUID)
-		return fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		return false, fleet.NewAuthFailedError("end user authentication was not requested for this device")
 	}
-	return nil
+	return false, nil
+}
+
+// notHeldForWindowsZeroTouch reports whether no host with hostUUID is held for Windows zero-touch setup.
+func (svc *Service) notHeldForWindowsZeroTouch(ctx context.Context, hostUUID string) (bool, error) {
+	// A hold that just started may not be on a replica yet.
+	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	return !zt.Held(), nil
 }
 
 // bindHostToIdPAccountFromSSO records the host <-> IdP account link the setup
@@ -1166,15 +1243,46 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID s
 // started earlier may fill in a missing link but must not take one over. A
 // legitimate flow never needs to overwrite, because the prompt only fires when
 // the host has no link.
-func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID string, acct *fleet.MDMIdPAccount) error {
-	replaceExisting, err := shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
-	}
+//
+// For a host held for Windows zero-touch setup, the sign-in decides who the
+// device belongs to, so it replaces any link and ends the host's hold.
+func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, windowsZeroTouchSignInToken string,
+	acct *fleet.MDMIdPAccount,
+) error {
+	var replaceExisting bool
+	var previousAcctUUID string
+	if windowsZeroTouchSignInToken != "" {
+		var err error
+		previousAcctUUID, err = svc.signInWindowsZeroTouchHost(ctx, hostUUID, windowsZeroTouchSignInToken, acct)
+		if err != nil {
+			return err
+		}
+		replaceExisting = true
+	} else {
+		var err error
+		replaceExisting, err = shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+		}
+		// A sign-in that started before the host was held must not record its end user. The primary has a hold that just started.
+		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt.Held() {
+			svc.logger.WarnContext(ctx, "refusing setup experience sso callback without a sign-in token for a held windows zero-touch host",
+				"host_uuid", hostUUID)
+			return fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		}
+		// Only the sign-in token decides who a zero-touch host belongs to.
+		if zt != nil {
+			replaceExisting = false
+		}
 
-	previousAcctUUID, err := svc.ds.AssociateHostMDMIdPAccountFromSSO(ctx, hostUUID, acct.UUID, replaceExisting)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "saving host-account link from IdP")
+		previousAcctUUID, err = svc.ds.AssociateHostMDMIdPAccountFromSSO(ctx, hostUUID, acct.UUID, replaceExisting)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "saving host-account link from IdP")
+		}
 	}
 	if previousAcctUUID == acct.UUID {
 		// Nothing changed; the end user signed in as the account already linked.
@@ -1205,6 +1313,34 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID st
 			"err", err, "host_uuid", hostUUID, "activity", act.ActivityName())
 	}
 	return nil
+}
+
+// signInWindowsZeroTouchHost records the IdP account as the end user of the host held for Windows zero-touch setup and
+// ends its hold, if the sign-in token is still the host's. It returns the account the host was linked to before.
+func (svc *Service) signInWindowsZeroTouchHost(ctx context.Context, hostUUID, signInToken string, acct *fleet.MDMIdPAccount) (string, error) {
+	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return "", ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	if zt == nil {
+		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("no windows zero-touch host awaits this sign-in"))
+	}
+	signedIn, previousAcctUUID, err := svc.ds.SignInWindowsZeroTouchHost(ctx, zt.HostID, signInToken, acct.UUID)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "sign in windows zero-touch host")
+	}
+	if !signedIn {
+		// The token was used or replaced since the sign-in started.
+		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("the windows zero-touch sign-in token is no longer valid"))
+	}
+	svc.logger.InfoContext(ctx, "ended windows zero-touch hold after the end user's sign-in", "host_id", zt.HostID)
+	if err := shared_mdm.ClearEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID); err != nil {
+		svc.logger.ErrorContext(ctx, "clear end user auth prompt after windows zero-touch sign-in", "err", err, "host_id", zt.HostID)
+	}
+	if err := svc.ds.MaybeAssociateHostWithScimUser(ctx, zt.HostID); err != nil {
+		svc.logger.ErrorContext(ctx, "associate windows zero-touch host with scim user", "err", err, "host_id", zt.HostID)
+	}
+	return previousAcctUUID, nil
 }
 
 // deviceSSOErrorURL sends the end user back to the device page they came from,
@@ -1483,14 +1619,7 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "retrieving new account data from IdP")
 	}
 
-	// If the initiator is setup_experience, we can insert the host idp account record
-	// right away, as the host uuid is provided in the SSO request data.
-	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
-		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, idpAcc); err != nil {
-			return "", "", "", "", sso.SSORequestData{}, err
-		}
-	}
-
+	// Look up the EULA first: binding a Windows zero-touch host uses up its sign-in token, so nothing after it should fail.
 	eula, err := svc.ds.MDMGetEULAMetadata(ctx, fleet.MDMEULAPlatformDarwin)
 	if err != nil && !fleet.IsNotFound(err) {
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "getting EULA metadata")
@@ -1498,6 +1627,14 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 
 	if eula != nil {
 		eulaToken = eula.Token
+	}
+
+	// If the initiator is setup_experience, we can insert the host idp account record
+	// right away, as the host uuid is provided in the SSO request data.
+	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
+		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, ssoRequestData.WindowsZeroTouchSignInToken, idpAcc); err != nil {
+			return "", "", "", "", sso.SSORequestData{}, err
+		}
 	}
 
 	// For automatic enrollments, hand out a one-time token that only the device
@@ -1587,9 +1724,6 @@ func (svc *Service) GetMDMDiskEncryptionSummary(ctx context.Context, teamID *uin
 }
 
 func (svc *Service) mdmAppleEditedAppleOSUpdates(ctx context.Context, teamID *uint, appleDevice fleet.AppleDevice, updates fleet.AppleOSUpdateSettings) error {
-	const (
-		softwareUpdateIdentSuffix = `-software-update-94f4bbdf-f439-4fb1-8d27-ae1bb793e105`
-	)
 	var (
 		softwareUpdateIdentifier string
 		osUpdatesProfileName     string
@@ -1597,17 +1731,21 @@ func (svc *Service) mdmAppleEditedAppleOSUpdates(ctx context.Context, teamID *ui
 	)
 	switch appleDevice {
 	case fleet.MacOS:
-		softwareUpdateIdentifier = "macos" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.MacOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetMacOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelMacOS14Plus // OS update DDMs are supported on macOS 14+ devices.
 	case fleet.IOS:
-		softwareUpdateIdentifier = "ios" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.IOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetIOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelIOS
 	case fleet.IPadOS:
-		softwareUpdateIdentifier = "ipados" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.IpadOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetIPadOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelIPadOS
+	case fleet.TvOS:
+		softwareUpdateIdentifier = apple_mdm.TvOSDDMSoftwareUpdateIdentifier
+		osUpdatesProfileName = mdm.FleetTvOSUpdatesProfileName
+		labelName = fleet.BuiltinLabelTvOS
 	default:
 		panic(fmt.Sprintf("invalid AppleDevice: %d", appleDevice))
 	}
@@ -1767,21 +1905,23 @@ func syncABMTokensToAppConfig(appCfg *fleet.AppConfig, tokens []*fleet.ABMToken)
 		idxByOrg[entry.OrganizationName] = i
 	}
 
-	abmTeamName := func(name string) string {
-		if name == fleet.TeamNameNoTeam {
+	// Unassigned is ID 0. Going by ID keeps a fleet created as "Unassigned" before that name was reserved.
+	abmTeamName := func(tm fleet.ABMTokenTeam) string {
+		if tm.ID == 0 {
 			return ""
 		}
-		return name
+		return tm.Name
 	}
 
 	for _, tok := range tokens {
 		entry := fleet.MDMAppleABMAssignmentInfo{
 			OrganizationName: tok.OrganizationName,
 			Default:          tok.IsDefault,
-			MacOSTeam:        abmTeamName(tok.MacOSTeam.Name),
-			IOSTeam:          abmTeamName(tok.IOSTeam.Name),
-			IpadOSTeam:       abmTeamName(tok.IPadOSTeam.Name),
-			BYODTeam:         abmTeamName(tok.BYODTeam.Name),
+			MacOSTeam:        abmTeamName(tok.MacOSTeam),
+			IOSTeam:          abmTeamName(tok.IOSTeam),
+			IpadOSTeam:       abmTeamName(tok.IPadOSTeam),
+			TvOSTeam:         abmTeamName(tok.TvOSTeam),
+			BYODTeam:         abmTeamName(tok.BYODTeam),
 		}
 
 		if i, ok := idxByOrg[tok.OrganizationName]; ok {
@@ -1915,7 +2055,7 @@ func (svc *Service) CountABMTokens(ctx context.Context) (int, error) {
 	return tokens, nil
 }
 
-func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOSTeamID, iOSTeamID, iPadOSTeamID, byodTeamID *uint) (*fleet.ABMToken, error) {
+func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
@@ -1925,67 +2065,45 @@ func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOS
 		return nil, ctxerr.Wrap(ctx, err, "get ABM token to update teams")
 	}
 
-	// validate the team IDs
-	token.MacOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.MacOSDefaultTeamID = nil
-	token.IOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.IOSDefaultTeamID = nil
-	token.IPadOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.IPadOSDefaultTeamID = nil
-	token.BYODTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.BYODDefaultTeamID = nil
+	// A nil or zero id clears the assignment back to "Unassigned", so every platform
+	// starts cleared and is only set if a valid team id was submitted.
+	assign := func(label string, teamID *uint, team *fleet.ABMTokenTeam, defaultTeamID **uint) error {
+		*team = fleet.ABMTokenTeam{Name: fleet.DisplayNameNoTeam}
+		*defaultTeamID = nil
 
-	if macOSTeamID != nil && *macOSTeamID != 0 {
-		macOSTeam, err := svc.ds.TeamLite(ctx, *macOSTeamID)
+		if teamID == nil || *teamID == 0 {
+			return nil
+		}
+
+		tm, err := svc.ds.TeamLite(ctx, *teamID)
 		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *macOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of macOS team"),
+			return &fleet.BadRequestError{
+				Message:     fmt.Sprintf("fleet with ID %d not found", *teamID),
+				InternalErr: ctxerr.Wrapf(ctx, err, "checking existence of %s team", label),
 			}
 		}
 
-		token.MacOSTeam.Name = macOSTeam.Name
-		token.MacOSTeam.ID = *macOSTeamID
-		token.MacOSDefaultTeamID = macOSTeamID
+		team.Name = tm.Name
+		team.ID = *teamID
+		*defaultTeamID = teamID
+		return nil
 	}
 
-	if iOSTeamID != nil && *iOSTeamID != 0 {
-		iOSTeam, err := svc.ds.TeamLite(ctx, *iOSTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *iOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of iOS team"),
-			}
+	for _, platform := range []struct {
+		label         string
+		teamID        *uint
+		team          *fleet.ABMTokenTeam
+		defaultTeamID **uint
+	}{
+		{"macOS", teamIDs.MacOS, &token.MacOSTeam, &token.MacOSDefaultTeamID},
+		{"iOS", teamIDs.IOS, &token.IOSTeam, &token.IOSDefaultTeamID},
+		{"iPadOS", teamIDs.IPadOS, &token.IPadOSTeam, &token.IPadOSDefaultTeamID},
+		{"tvOS", teamIDs.TvOS, &token.TvOSTeam, &token.TvOSDefaultTeamID},
+		{"BYOD", teamIDs.BYOD, &token.BYODTeam, &token.BYODDefaultTeamID},
+	} {
+		if err := assign(platform.label, platform.teamID, platform.team, platform.defaultTeamID); err != nil {
+			return nil, err
 		}
-		token.IOSTeam.Name = iOSTeam.Name
-		token.IOSTeam.ID = *iOSTeamID
-		token.IOSDefaultTeamID = iOSTeamID
-	}
-
-	if iPadOSTeamID != nil && *iPadOSTeamID != 0 {
-		iPadOSTeam, err := svc.ds.TeamLite(ctx, *iPadOSTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *iPadOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of iPadOS team"),
-			}
-		}
-		token.IPadOSTeam.Name = iPadOSTeam.Name
-		token.IPadOSTeam.ID = *iPadOSTeamID
-		token.IPadOSDefaultTeamID = iPadOSTeamID
-	}
-
-	if byodTeamID != nil && *byodTeamID != 0 {
-		byodTeam, err := svc.ds.TeamLite(ctx, *byodTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *byodTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of BYOD team"),
-			}
-		}
-		token.BYODTeam.Name = byodTeam.Name
-		token.BYODTeam.ID = *byodTeamID
-		token.BYODDefaultTeamID = byodTeamID
 	}
 
 	if err := svc.ds.SaveABMToken(ctx, token); err != nil {
@@ -2239,6 +2357,23 @@ func (svc *Service) clearPasscodeAndroid(ctx context.Context, host *fleet.Host, 
 		return nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{
 			Message: "Can't clear passcode for the host because it doesn't have MDM turned on.",
 		})
+	}
+
+	// Lock is also RESET_PASSWORD on Android, so a clear landing after a pending lock would leave a stale PIN marked available.
+	// Read from the primary so a lock or wipe committed by an earlier request isn't missed.
+	lockWipe, err := svc.ds.GetHostLockWipeStatus(ctxdb.RequirePrimary(ctx, true), host)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+	}
+	switch {
+	case lockWipe.IsPendingWipe():
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(
+			"host_id", "Host has pending wipe request. Cannot process clear passcode requests once host is wiped.",
+		))
+	case lockWipe.IsPendingLock():
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(
+			"host_id", "Host has pending lock request. Passcode cannot be cleared until lock is complete.",
+		))
 	}
 
 	commandUUID, err := svc.androidModule.ClearAndroidPasscode(ctx, host.ID)

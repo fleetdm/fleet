@@ -1,5 +1,7 @@
-import React from "react";
+import React, { useState } from "react";
+import { useDebouncedCallback } from "use-debounce";
 
+import RevealButton from "components/buttons/RevealButton";
 import CustomLink from "components/CustomLink";
 import Editor from "components/Editor";
 import Checkbox from "components/forms/fields/Checkbox";
@@ -10,15 +12,33 @@ import InfoBanner from "components/InfoBanner";
 import { DropdownTargetLabelSelector } from "components/TargetLabelSelector";
 import { ITextFieldProps, TextFieldName } from "hooks/useFormValidation";
 import { ILabelSummary } from "interfaces/label";
-import { IAppStoreAppVersion, SoftwareCategory } from "interfaces/software";
+import { isAppleTV, isIPadOrIPhone } from "interfaces/platform";
+import {
+  IAppStoreAppVersion,
+  isAppleMdmOnlySoftware,
+  isMsStoreApp,
+  SoftwareCategory,
+} from "interfaces/software";
+import AdvancedOptionsFields from "pages/SoftwarePage/components/forms/AdvancedOptionsFields";
 import { CategoriesSelector } from "pages/SoftwarePage/components/forms/SoftwareOptionsSelector/SoftwareOptionsSelector";
 import {
   CUSTOM_TARGET_OPTIONS,
   generateHelpText,
   getAutoUpdateWindowDurationMinutes,
   HHMM_RE,
+  IOS_CONFIG_LEARN_MORE_URL,
+  IOS_CONFIG_SCAFFOLD,
+  placeCursorInIosConfigScaffold,
+  validateXml,
 } from "pages/SoftwarePage/helpers";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import {
+  getMsStoreDefaultInstallScript,
+  getMsStoreDefaultUninstallScript,
+  MS_STORE_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT,
+  MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT,
+} from "utilities/software_ms_store_scripts";
 
 const baseClass = "version-form-fields";
 
@@ -39,17 +59,25 @@ export interface IVersionFormData {
   autoUpdateEnabled: boolean;
   autoUpdateWindowStart: string;
   autoUpdateWindowEnd: string;
+  /** Microsoft Store versions only. Unused for other platforms. */
+  preInstallQuery: string;
+  installScript: string;
+  postInstallScript: string;
+  uninstallScript: string;
 }
 
 // Scaffolds pre-filled into the configuration Editor on a fresh form. The
 // Add/Edit modals treat an unmodified scaffold as "no configuration" so the
-// row isn't force-saved with an empty value.
+// row isn't force-saved with an empty value. Windows store apps have no
+// managed configuration, so the scaffold is empty and the Editor is hidden.
 export const EMPTY_XML_SCAFFOLD = "<dict>\n  \n</dict>";
 export const EMPTY_JSON_SCAFFOLD = "{}";
-export const getEmptyConfigScaffold = (platform: string): string =>
-  platform === "ios" || platform === "ipados"
-    ? EMPTY_XML_SCAFFOLD
-    : EMPTY_JSON_SCAFFOLD;
+export const getEmptyConfigScaffold = (platform: string): string => {
+  if (isIPadOrIPhone(platform)) return IOS_CONFIG_SCAFFOLD;
+  if (isAppleTV(platform)) return EMPTY_XML_SCAFFOLD;
+  if (platform === "windows") return "";
+  return EMPTY_JSON_SCAFFOLD;
+};
 
 export const DEFAULT_VERSION_FORM_DATA: IVersionFormData = {
   name: "",
@@ -62,7 +90,44 @@ export const DEFAULT_VERSION_FORM_DATA: IVersionFormData = {
   autoUpdateEnabled: false,
   autoUpdateWindowStart: "",
   autoUpdateWindowEnd: "",
+  preInstallQuery: "",
+  installScript: "",
+  postInstallScript: "",
+  uninstallScript: "",
 };
+
+/** Fleet's PowerShell defaults for new Microsoft Store versions. Call this
+ * when building the Add Version modal's initial state for a Windows title so
+ * the script Editor fields pre-fill the same template the Add Software page
+ * shows. The BE substitutes the defaults anyway if the fields are empty, but
+ * admins need to see the template to edit it. */
+export const getMsStoreVersionDefaults = (): Pick<
+  IVersionFormData,
+  "installScript" | "uninstallScript"
+> => ({
+  installScript: getMsStoreDefaultInstallScript(),
+  uninstallScript: getMsStoreDefaultUninstallScript(),
+});
+
+/** Shared Microsoft Store POST/PATCH payload shape. PATCH rejects empty
+ * install/uninstall scripts, so a cleared editor falls back to Fleet's shared
+ * default template. Pre-install query and post-install script send the
+ * admin's value as an empty string when cleared, so PATCH actually clears
+ * the stored value instead of preserving it under its "omitted means keep"
+ * rule. The Add modal mirrors this shape so Add and Edit stay in lockstep. */
+export const buildMsStoreVersionPayload = (
+  data: IVersionFormData
+): {
+  install_script: string;
+  uninstall_script: string;
+  pre_install_query: string;
+  post_install_script: string;
+} => ({
+  install_script: data.installScript || getMsStoreDefaultInstallScript(),
+  uninstall_script: data.uninstallScript || getMsStoreDefaultUninstallScript(),
+  pre_install_query: data.preInstallQuery.trim(),
+  post_install_script: data.postInstallScript.trim(),
+});
 
 /** Shared validator for Add and Edit version modals. Mirrors the shape used
  * by `EditAutoUpdateConfigModal/helpers.tsx`: at least one label when Target
@@ -83,13 +148,19 @@ export const validateVersionForm = (
   }
 
   // Android configuration must be a valid JSON object (the API strict-decodes
-  // it). iOS/iPadOS XML validity isn't checked client-side; the backend
-  // rejects malformed plists with a readable error.
+  // it). The backend checks the iOS/iPadOS rules past well-formed XML.
+  // Windows store versions carry no managed configuration, only scripts
+  // and the pre-install query, which the backend validates.
   if (platform === "android" && data.configuration) {
     try {
       JSON.parse(data.configuration);
     } catch {
       errors.configuration = "Enter valid JSON";
+    }
+  } else if (isIPadOrIPhone(platform)) {
+    const xmlError = validateXml(data.configuration);
+    if (xmlError) {
+      errors.configuration = xmlError;
     }
   }
 
@@ -189,6 +260,11 @@ export const versionToFormData = (
   const { customTarget, targetType, labelTargets } = resolveTargetFromVersion(
     version
   );
+  // Microsoft Store versions pre-fill install/uninstall with Fleet's default
+  // templates when the BE stored an empty value — otherwise an admin editing
+  // an existing version would see blank editors that the BE then silently
+  // substitutes defaults for at install time. Matches the Add flow.
+  const useMsStoreDefaults = isMsStoreApp(version);
   return {
     name: version.name,
     configuration: configurationToEditorString(version.configuration),
@@ -200,6 +276,14 @@ export const versionToFormData = (
     autoUpdateEnabled: !!version.auto_update_enabled,
     autoUpdateWindowStart: version.auto_update_window_start ?? "",
     autoUpdateWindowEnd: version.auto_update_window_end ?? "",
+    preInstallQuery: version.pre_install_query ?? "",
+    installScript:
+      version.install_script ||
+      (useMsStoreDefaults ? getMsStoreDefaultInstallScript() : ""),
+    postInstallScript: version.post_install_script ?? "",
+    uninstallScript:
+      version.uninstall_script ||
+      (useMsStoreDefaults ? getMsStoreDefaultUninstallScript() : ""),
   };
 };
 
@@ -213,9 +297,10 @@ interface IVersionFormFieldsProps {
   commitFields: (changes: Partial<IVersionFormData>) => void;
   getError: (name: string) => string | undefined;
   /** Platform of the title's App Store app. Drives configuration mode
-   * (XML for iOS/iPadOS, JSON for Android) and gates the auto-update
-   * and self-service sections (iOS/iPadOS only). */
-  platform: "ios" | "ipados" | "android" | string;
+   * (XML for iOS/iPadOS/tvOS, JSON for Android) and gates the auto-update
+   * section (iOS/iPadOS/tvOS) and the self-service section (iOS/iPadOS only:
+   * an Apple TV has no end user surface to install from). */
+  platform: "ios" | "ipados" | "tvos" | "android" | string;
   /** Display name of the app, used in the auto-update help text. */
   appDisplayName: string;
   labels: ILabelSummary[];
@@ -227,6 +312,9 @@ interface IVersionFormFieldsProps {
    * button (iOS/iPadOS when self-service is on). Opens the title-level
    * self-service preview modal. */
   onClickPreviewEndUserExperience: () => void;
+  /** Android web apps hold a single version: hide Name, Configuration, and
+   * the multiple-versions targeting banner. */
+  isWebApp?: boolean;
   /** When true, every control is disabled and removed from the tab order
    * (text inputs, Editor via `readOnly`, Slider, Checkbox, radios, label
    * dropdown, category checkboxes). */
@@ -243,10 +331,44 @@ const VersionFormFields = ({
   labels,
   teamId,
   onClickPreviewEndUserExperience,
+  isWebApp = false,
   disabled = false,
 }: IVersionFormFieldsProps) => {
-  const isIosOrIpados = platform === "ios" || platform === "ipados";
-  const editorMode = isIosOrIpados ? "xml" : "json";
+  const isAppleApp = isAppleMdmOnlySoftware(platform);
+  const isWindowsStore = platform === "windows";
+  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  // Windows store apps don't carry a managed configuration or auto-update
+  // window; the Self-service + Categories controls still apply.
+  const supportsSelfService = isIPadOrIPhone(platform) || isWindowsStore;
+  // tvOS has no self-service toggle, so its categories are always editable.
+  const showCategories =
+    isAppleTV(platform) || (supportsSelfService && formData.selfService);
+  const editorMode = isAppleApp ? "xml" : "json";
+  const showConfigurationEditor = !isWebApp && !isWindowsStore;
+
+  const configFieldProps = getTextFieldProps("configuration");
+
+  // 3s pause after the last keystroke surfaces the configuration error
+  // without flashing mid-edit, matching the SQL editor's behavior. Blur and
+  // submit still validate immediately via useFormValidation.
+  const debounceValidateConfig = useDebouncedCallback(() => {
+    configFieldProps.onBlur();
+  }, 3000);
+
+  const onChangeConfiguration = (value: string) => {
+    configFieldProps.onChange(value);
+    // Clear any existing error immediately; the 3s debounce re-adds it if
+    // the content is still invalid once the user stops typing.
+    configFieldProps.onFocus();
+    debounceValidateConfig();
+  };
+
+  const onBlurConfiguration = () => {
+    // Blur-time validation runs now; drop the pending debounced copy so it
+    // can't fire after the user refocuses and clears the error.
+    debounceValidateConfig.cancel();
+    configFieldProps.onBlur();
+  };
 
   const onSelectCategory = ({
     name,
@@ -274,41 +396,60 @@ const VersionFormFields = ({
     });
   };
 
+  const getConfigHelp = (): [string, string] => {
+    if (isIPadOrIPhone(platform)) {
+      return [
+        "Customize end user experience, enable VPN, or keep the app after unenrollment. Changes update the app on all hosts in scope.",
+        IOS_CONFIG_LEARN_MORE_URL,
+      ];
+    }
+    if (isAppleApp) {
+      return [
+        "Updating the configuration will update the app on all hosts in scope.",
+        `${LEARN_MORE_ABOUT_BASE_LINK}/app-managed-configuration`,
+      ];
+    }
+    return [
+      "Customize end user experience, grant permissions, or enable auto updates. Changes update the app on all hosts in scope.",
+      `${LEARN_MORE_ABOUT_BASE_LINK}/android-software-managed-configuration`,
+    ];
+  };
+  const [configHelpSentence, configHelpUrl] = getConfigHelp();
+
   const configHelpText = (
     <>
-      Updating the configuration will update the app on all hosts in scope.{" "}
-      <CustomLink
-        newTab
-        text="Learn more"
-        url={`${LEARN_MORE_ABOUT_BASE_LINK}/${
-          isIosOrIpados
-            ? "ios-software-managed-configuration"
-            : "android-software-managed-configuration"
-        }`}
-      />
+      {configHelpSentence}{" "}
+      <CustomLink newTab text="Learn more" url={configHelpUrl} />
     </>
   );
 
   return (
     <div className={baseClass}>
-      <InputField
-        {...getTextFieldProps("name")}
-        label="Name"
-        placeholder="e.g. Production"
-        autofocus
-        inputOptions={{ maxLength: 255 }}
-        disabled={disabled}
-      />
+      {!isWebApp && (
+        <InputField
+          {...getTextFieldProps("name")}
+          label="Name"
+          placeholder="e.g. Production"
+          autofocus
+          inputOptions={{ maxLength: 255 }}
+          disabled={disabled}
+        />
+      )}
 
-      <Editor
-        {...getTextFieldProps("configuration")}
-        label="Configuration"
-        mode={editorMode}
-        helpText={configHelpText}
-        readOnly={disabled}
-      />
+      {showConfigurationEditor && (
+        <Editor
+          {...configFieldProps}
+          onChange={onChangeConfiguration}
+          onBlur={onBlurConfiguration}
+          label="Configuration"
+          mode={editorMode}
+          helpText={configHelpText}
+          onLoad={placeCursorInIosConfigScaffold}
+          readOnly={disabled}
+        />
+      )}
 
-      {isIosOrIpados && (
+      {supportsSelfService && (
         <Slider
           value={formData.selfService}
           onChange={() => commitFields({ selfService: !formData.selfService })}
@@ -318,11 +459,14 @@ const VersionFormFields = ({
         />
       )}
 
-      {isIosOrIpados && formData.selfService && (
+      {showCategories && (
         <CategoriesSelector
           onSelectCategory={onSelectCategory}
           selectedCategories={formData.categories}
-          onClickPreviewEndUserExperience={onClickPreviewEndUserExperience}
+          // The preview shows self-service, which tvOS doesn't have.
+          onClickPreviewEndUserExperience={
+            isAppleTV(platform) ? undefined : onClickPreviewEndUserExperience
+          }
           teamId={teamId}
           label="Category"
           previewButtonLabel="View end user experience"
@@ -330,7 +474,7 @@ const VersionFormFields = ({
         />
       )}
 
-      {isIosOrIpados && (
+      {isAppleApp && (
         <FormField name="auto-updates" label="Auto updates">
           <div className={`${baseClass}__auto-updates`}>
             <p className={`${baseClass}__auto-updates-help`}>
@@ -382,12 +526,67 @@ const VersionFormFields = ({
         error={getError("labelTargets")}
         disableOptions={disabled}
         labelInfoBanner={
-          <InfoBanner icon="info">
-            If multiple versions target the same host, Fleet will deploy the one
-            that was added first.
-          </InfoBanner>
+          isWebApp ? undefined : (
+            <InfoBanner icon="info">
+              If multiple versions target the same host, Fleet will deploy the
+              one that was added first.
+              <br />
+              Want to roll out a new version to multiple hosts?{" "}
+              <CustomLink
+                url={`${LEARN_MORE_ABOUT_BASE_LINK}/roll-out-new-package-version`}
+                text="Learn how"
+                newTab
+              />
+            </InfoBanner>
+          )
         }
       />
+
+      {isWindowsStore && (
+        <div className={`${baseClass}__advanced-options`}>
+          <RevealButton
+            isShowing={showAdvancedOptions}
+            showText="Advanced options"
+            hideText="Advanced options"
+            caretPosition="after"
+            onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
+          />
+          {showAdvancedOptions && (
+            <AdvancedOptionsFields
+              className={`${baseClass}__advanced-options-fields`}
+              showSchemaButton={false}
+              installScriptHelpText={MS_STORE_INSTALL_SCRIPT_HELP_TEXT}
+              postInstallScriptHelpText={MS_STORE_POST_INSTALL_SCRIPT_HELP_TEXT}
+              uninstallScriptHelpText={MS_STORE_UNINSTALL_SCRIPT_HELP_TEXT}
+              errors={{
+                preInstallQuery: getError("preInstallQuery"),
+                postInstallScript: getError("postInstallScript"),
+              }}
+              preInstallQuery={formData.preInstallQuery}
+              installScript={formData.installScript}
+              postInstallScript={formData.postInstallScript}
+              uninstallScript={formData.uninstallScript}
+              onClickShowSchema={() => undefined}
+              onChangePreInstallQuery={(value) =>
+                commitFields({ preInstallQuery: value || "" })
+              }
+              onChangeInstallScript={(value) =>
+                commitFields({ installScript: value })
+              }
+              onChangePostInstallScript={(value) =>
+                commitFields({ postInstallScript: value || "" })
+              }
+              onChangeUninstallScript={(value) =>
+                commitFields({ uninstallScript: value || "" })
+              }
+              // See SoftwareMsStoreForm — both flags together make the
+              // editors read-only.
+              gitopsCompatible
+              gitOpsModeEnabled={disabled}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 };

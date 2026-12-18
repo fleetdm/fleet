@@ -45,13 +45,6 @@ export default {
 
   // Dashboard pages
   DASHBOARD: `${URL_PREFIX}/dashboard`,
-  DASHBOARD_LINUX: `${URL_PREFIX}/dashboard/linux`,
-  DASHBOARD_MAC: `${URL_PREFIX}/dashboard/mac`,
-  DASHBOARD_WINDOWS: `${URL_PREFIX}/dashboard/windows`,
-  DASHBOARD_CHROME: `${URL_PREFIX}/dashboard/chrome`,
-  DASHBOARD_IOS: `${URL_PREFIX}/dashboard/ios`,
-  DASHBOARD_IPADOS: `${URL_PREFIX}/dashboard/ipados`,
-  DASHBOARD_ANDROID: `${URL_PREFIX}/dashboard/android`,
 
   /**
    * Admin pages
@@ -99,6 +92,7 @@ export default {
   ADMIN_ORGANIZATION_STATISTICS: `${URL_PREFIX}/settings/organization/statistics`,
   ADMIN_ORGANIZATION_ADVANCED: `${URL_PREFIX}/settings/organization/advanced`,
   ADMIN_ORGANIZATION_FLEET_DESKTOP: `${URL_PREFIX}/settings/organization/fleet-desktop`,
+  ADMIN_ORGANIZATION_AI_AND_MCP: `${URL_PREFIX}/settings/organization/ai-and-mcp`,
 
   // Software pages
   SOFTWARE: `${URL_PREFIX}/software`,
@@ -138,10 +132,6 @@ export default {
 
   LABEL_EDIT: (labelId: number) => `${URL_PREFIX}/labels/${labelId}`,
 
-  EDIT_PACK: (packId: number): string => {
-    return `${URL_PREFIX}/packs/${packId}/edit`;
-  },
-  PACK: (packId: number): string => `${URL_PREFIX}/packs/${packId}`,
   EDIT_LABEL: (labelId: number): string => `${URL_PREFIX}/labels/${labelId}`,
   EDIT_REPORT: (queryId: number): string =>
     `${URL_PREFIX}/reports/${queryId}/edit`,
@@ -243,8 +233,6 @@ export default {
     }
     return `${URL_PREFIX}/settings/fleets`;
   },
-  MANAGE_PACKS: `${URL_PREFIX}/packs/manage`,
-  NEW_PACK: `${URL_PREFIX}/packs/new`,
   MANAGE_REPORTS: `${URL_PREFIX}/reports/manage`,
   MANAGE_SCHEDULE: `${URL_PREFIX}/schedule/manage`,
   MANAGE_POLICIES: `${URL_PREFIX}/policies/manage`,

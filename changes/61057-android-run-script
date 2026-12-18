@@ -1,0 +1,1 @@
+- Fixed running a script on an Android host through the API, which was accepted and stayed queued forever. It now returns a 422 error, as it does for iOS and iPadOS hosts.

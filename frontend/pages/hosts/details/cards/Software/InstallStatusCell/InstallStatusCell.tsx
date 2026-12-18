@@ -17,6 +17,7 @@ import {
   SoftwareUninstallStatus,
   IAppLastInstall,
   SCRIPT_PACKAGE_SOURCES,
+  isAppleMdmOnlySoftwareSource,
 } from "interfaces/software";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import { Colors } from "styles/var/colors";
@@ -355,8 +356,7 @@ const getEmptyCellTooltip = (
     return (
       <>
         {softwareName ? <b>{softwareName}</b> : "App Store app"} can be
-        installed on the host. <br />
-        Select <b>Actions &gt; Install</b> to install.
+        installed on the host.
       </>
     );
   }
@@ -374,9 +374,6 @@ const getEmptyCellTooltip = (
     <>
       {softwareName ? <b>{softwareName}</b> : "Software"} can be{" "}
       {isScriptPackage ? "run" : "installed"} on the host.
-      <br /> Select <b>
-        Actions &gt; {isScriptPackage ? "Run" : "Install"}
-      </b> to {isScriptPackage ? "run" : "install"}.
     </>
   );
 };
@@ -452,7 +449,7 @@ const InstallStatusCell = ({
       return;
     }
     // TODO: Is this the best way to check for IPA installer?
-    if (software.source === "ios_apps" || software.source === "ipados_apps") {
+    if (isAppleMdmOnlySoftwareSource(software.source)) {
       onShowIpaInstallDetails(software);
     } else {
       // Default also includes Android Play Store installs (isAndroidAppStoreApp)

@@ -10,10 +10,10 @@ import (
 )
 
 // entraDeviceTokenCommand is run by orbit as the logged-in user (see entratoken.Runner),
-// because the SSO extension only serves that user's session.
+// because Entra only gives that user's session its SSO credentials.
 var entraDeviceTokenCommand = &cli.Command{
 	Name:   "entra-device-token",
-	Usage:  "Print an Entra ID token with the device ID claim (macOS, must run as the user logged in to Entra)",
+	Usage:  "Print an Entra ID token with the device ID claim (macOS and Windows, must run as the user logged in to Entra)",
 	Hidden: true,
 	Flags: []cli.Flag{
 		&cli.StringFlag{Name: "tenant-id", Required: true},

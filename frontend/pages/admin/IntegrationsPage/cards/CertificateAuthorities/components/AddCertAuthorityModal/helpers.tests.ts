@@ -45,6 +45,27 @@ describe("AddCertAuthorityModal helpers", () => {
   });
 
   describe("getDisplayErrMessage", () => {
+    it("links the guide in a Fleet 5 removed variable error instead of the generic error", () => {
+      render(
+        React.createElement(
+          "div",
+          null,
+          getDisplayErrMessage(
+            apiError(
+              'Couldn\'t add certificate authority. The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade'
+            )
+          )
+        )
+      );
+
+      expect(
+        screen.getByText(/variable is not available anymore/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Learn more" })
+      ).toBeInTheDocument();
+    });
+
     // The server names the CA type in the message ("Invalid NDES SCEP admin URL or
     // credentials"), so the match can't assume the reason starts with "invalid admin URL".
     it.each([
@@ -249,7 +270,7 @@ describe("EJBCA server errors", () => {
     );
   });
 
-  it("shows the errors of the fields without the prefix, and the rest in a toast with the link to configure the private key", () => {
+  it("shows the errors of the fields without the prefix, and the rest in a toast", () => {
     const prefix = "Couldn't add certificate authority. ";
     const setFieldErrors = jest.fn();
     const notifyError = jest.spyOn(notify, "error").mockImplementation();
@@ -262,7 +283,7 @@ describe("EJBCA server errors", () => {
           },
           {
             name: "base",
-            reason: `${prefix}Private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key`,
+            reason: `${prefix}Couldn't connect to EJBCA.`,
           },
         ],
       },
@@ -277,9 +298,31 @@ describe("EJBCA server errors", () => {
     const { container } = render(
       React.createElement("div", null, notifyError.mock.calls[0][0])
     );
-    expect(container).toHaveTextContent(
-      `${prefix}Private key must be configured. Learn more`
+    expect(container).toHaveTextContent(`${prefix}Couldn't connect to EJBCA.`);
+  });
+
+  it("shows a Fleet 5 removed variable error next to the field that uses it", () => {
+    const setFieldErrors = jest.fn();
+    const notifyError = jest.spyOn(notify, "error").mockImplementation();
+    const removed =
+      'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade';
+
+    handleEJBCAServerError(
+      {
+        errors: [
+          {
+            name: "certificate_common_name",
+            reason: `Couldn't edit certificate authority. ${removed}`,
+          },
+        ],
+      },
+      "edit",
+      setFieldErrors
     );
-    expect(screen.getByRole("link", { name: /Learn more/ })).toBeVisible();
+
+    expect(setFieldErrors).toHaveBeenCalledTimes(1);
+    expect(setFieldErrors).toHaveBeenCalledWith({ commonName: removed });
+    expect(notifyError).not.toHaveBeenCalled();
+    notifyError.mockRestore();
   });
 });

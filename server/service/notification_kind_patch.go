@@ -192,6 +192,17 @@ func (svc *Service) createPatchNotificationForEndUser(ctx context.Context, host 
 		return nil
 	}
 
+	// Orbit authenticates the host from a replica or the host cache, either of which can still show the fleet
+	// it just left, so use the fleet read with the result.
+	hostTeamID := ptr.ValOrZero(install.HostTeamID)
+
+	// an install queued before a transfer can still skip after it
+	if install.InstallerGlobalOrTeamID != nil && *install.InstallerGlobalOrTeamID != hostTeamID {
+		svc.logger.InfoContext(ctx, "not notifying about a skipped patch whose installer is outside the host's fleet",
+			"host_id", host.ID, "install_uuid", install.InstallUUID, "software_installer_id", ptr.ValOrZero(install.SoftwareInstallerID))
+		return nil
+	}
+
 	kind := fleet.PatchNotificationKind
 	var nextAttemptAt *time.Time
 	if install.PatchDeadline {
@@ -205,7 +216,7 @@ func (svc *Service) createPatchNotificationForEndUser(ctx context.Context, host 
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "load host timezone")
 		}
-		settings, err := svc.ds.GetPatchDeadlineSettings(ctx, ptr.ValOrZero(host.TeamID))
+		settings, err := svc.ds.GetPatchDeadlineSettings(ctx, hostTeamID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "get patch deadline settings")
 		}
@@ -825,6 +836,21 @@ func (k *patchNotificationKind) queuePatchNotificationInstalls(
 }
 
 func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *notifications_api.EndUserNotification, outcome notifications_api.NotificationOutcome) error {
+	reminder, err := patchNotificationIsReminder(notification.Payload)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "read patch notification payload")
+	}
+
+	// bump the deadline by 5 minutes if another notification is already displayed so
+	// the next attempt won't think it's past the deadline and show a 1 hour reminder
+	if reminder && outcome.ExitCode == fleet.FleetDesktopExitCodeAnotherToastDisplayed &&
+		notification.Status == notifications_api.EndUserNotificationDispatched {
+		_, err = k.ds.SetPatchNotificationInstallAt(ctx, notification.UUID, time.Now().UTC().Add(patchNotificationReminderBefore))
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "move patch notification install at after another toast was displayed")
+		}
+	}
+
 	// A failing notification is retried every minute until it expires. Only the
 	// first of a run of identical failures gets an activity, so a host with Fleet
 	// Desktop closed does not fill the feed with the same failure.
@@ -867,10 +893,6 @@ func (k *patchNotificationKind) OnOutcome(ctx context.Context, notification *not
 		}
 	}
 
-	reminder, err := patchNotificationIsReminder(notification.Payload)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "read patch notification payload")
-	}
 	timeBefore := patchNotificationFirstNoticeBefore
 	if reminder {
 		timeBefore = patchNotificationReminderBefore

@@ -45,6 +45,9 @@ linters:
           msg: "Don't use the default logger. Use a specific *slog.Logger instance."
         - pattern: "slog\\.Logger\\.(Debug|Info|Warn|Error)$"
           msg: "use DebugContext/InfoContext/WarnContext/ErrorContext instead"
+        # orbit/cmd/orbit only, see the exclusion below.
+        - pattern: "RegisterConfigReceiver$"
+          msg: "use registerConfigReceiver, which makes each receiver choose its workScope"
       analyze-types: true
 
     depguard:
@@ -281,6 +284,11 @@ linters:
       - path: cmd/fleetctl/fleetctl/preview.go
         linters:
           - gosec
+      # Only orbit's main package must give each config receiver a workScope.
+      - path-except: ^orbit/cmd/orbit/
+        linters:
+          - forbidigo
+        text: workScope
       # Orbit gosec exclusions https://github.com/fleetdm/fleet/issues/4452
       - path: orbit/pkg/update/update.go
         linters:

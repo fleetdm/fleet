@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -22,14 +23,23 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 	}
 
 	if fleet.IsLinux(host.Platform) || host.Platform == "windows" {
-		// Windows and Linux setup experience only have software.
 		status, err := svc.getHostSetupExperienceStatus(ctx, host)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "get host setup experience status")
 		}
-		return &fleet.SetupExperienceStatusPayload{
+		payload := &fleet.SetupExperienceStatusPayload{
 			Software: status.Software,
-		}, nil
+		}
+		// fleetd keeps the Windows zero-touch sign-in screen locked until setup finished, and while a required install failed.
+		if host.Platform == "windows" {
+			if payload.RequireAllSoftware, err = svc.IsAllSetupExperienceSoftwareRequired(ctx, host); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "check whether all setup experience software is required")
+			}
+			if payload.ConfigurationProfiles, err = svc.Service.WindowsZeroTouchSetupProfiles(ctx, host); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch setup profiles")
+			}
+		}
+		return payload, nil
 	}
 
 	appCfg, err := svc.ds.AppConfig(ctx)
@@ -169,7 +179,7 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 		}
 	}
 
-	if err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, host.ID, host.UUID, host.DisplayName(), host.TeamID, res); err != nil {
+	if err = svc.recordCanceledSetupExperienceSoftwareActivities(ctx, host.ID, host.UUID, host.DisplayName(), host.Platform, host.TeamID, res); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "recording cancelled setup experience installs")
 	}
 
@@ -178,7 +188,7 @@ func (svc *Service) GetOrbitSetupExperienceStatus(ctx context.Context, orbitNode
 		ConfigurationProfiles: cfgProfResults,
 		AccountConfiguration:  acctCfgResult,
 		Software:              make([]*fleet.SetupExperienceStatusResult, 0),
-		OrgLogoURL:            fleet.AbsolutizeLogoURL(appCfg.OrgInfo.OrgLogoURLLightBackground, appCfg.ServerSettings.ServerURL),
+		OrgLogoURL:            fleet.AbsolutizeLogoURL(appCfg.OrgInfo.OrgLogoURLLightMode, appCfg.ServerSettings.ServerURL),
 		RequireAllSoftware:    requireAllSoftware,
 	}
 	for _, r := range res {
@@ -232,6 +242,7 @@ func (svc *Service) recordCanceledSetupExperienceSoftwareActivities(
 	hostID uint,
 	hostUUID string,
 	hostDisplayName string,
+	hostPlatform string,
 	teamID *uint,
 	results []*fleet.SetupExperienceStatusResult,
 ) error {
@@ -272,6 +283,8 @@ func (svc *Service) recordCanceledSetupExperienceSoftwareActivities(
 				SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
 				SoftwareTitleID:     ptr.ValOrZero(r.SoftwareTitleID),
 				FromSetupExperience: true,
+				VersionName:         ptr.ValOrZero(r.VPPAppVersionName),
+				HostPlatform:        hostPlatform,
 			}); err != nil {
 				return ctxerr.Wrap(ctx, err, "creating activity for canceled setup experience VPP app install")
 			}
@@ -372,6 +385,19 @@ func (svc *Service) SetupExperienceInit(ctx context.Context) (*fleet.SetupExperi
 	hostUUID, err := fleet.HostUUIDForSetupExperience(host)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to get host's UUID for the setup experience")
+	}
+
+	// A host held for Windows zero-touch setup starts its setup experience when its end user signs in with the IdP. fleetd asks right
+	// after its config shows the sign-in, which a replica may not have yet, and the setup experience's age guard reads it too.
+	if host.Platform == "windows" {
+		ctx = ctxdb.RequirePrimary(ctx, true)
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt.Held() {
+			return &fleet.SetupExperienceInitResult{Enabled: false}, nil
+		}
 	}
 
 	enabled, err := svc.ds.EnqueueSetupExperienceItems(ctx, host.Platform, host.PlatformLike, hostUUID, teamID)

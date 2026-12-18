@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "12.6.0",
+      "version": "12.8.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'GitKraken' AND publisher = 'GitKraken';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'GitKraken' AND publisher = 'GitKraken' AND version_compare(version, '12.6.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'GitKraken' AND publisher = 'GitKraken' AND version_compare(version, '12.8.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'gitkraken.exe');"
       },
-      "installer_url": "https://api.gitkraken.dev/releases/production/windows/x64/12.6.0/GitKrakenSetup.exe",
+      "installer_url": "https://api.gitkraken.dev/releases/production/windows/x64/12.8.0/GitKrakenSetup.exe",
       "install_script_ref": "e105057a",
       "uninstall_script_ref": "08ba9950",
-      "sha256": "3cb766c687a1970791688c1afa72eb84686d5dd62aeaa5a3e5b8b4823e867e73",
+      "sha256": "d48f5d744b6745aa4b8107e24e10dd274a79855552bb5e7318493c375d72844b",
       "default_categories": [
         "Developer tools"
       ]

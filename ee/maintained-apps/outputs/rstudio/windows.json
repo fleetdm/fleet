@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.10.1+239",
+      "version": "2026.12.0+298",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software' AND version_compare(version, '2026.10.1+239') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software' AND version_compare(REPLACE(version, '+', '.'), '2026.12.0.298') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('rgui.exe','rsession.exe','rstudio.exe'));"
       },
-      "installer_url": "https://download1.rstudio.org/electron/windows/RStudio-2026.10.1-239.exe",
+      "installer_url": "https://download1.rstudio.org/electron/windows/RStudio-2026.12.0-298.exe",
       "install_script_ref": "38f8e7fd",
       "uninstall_script_ref": "0425d6d6",
-      "sha256": "215bc4bb4d0c2d4bb343141b0b6f220c39ded9ec281f4bd0bd9951325de68222",
+      "sha256": "b1be88ace6da502461cbd7db1c5ffb948ac43ea86d94c8455e48dbe038669581",
       "default_categories": [
         "Developer tools"
       ]

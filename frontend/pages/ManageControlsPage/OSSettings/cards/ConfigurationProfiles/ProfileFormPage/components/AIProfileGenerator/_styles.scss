@@ -130,16 +130,11 @@
     background-color: $ui-off-white;
   }
 
-  &__error {
-    display: flex;
-    align-items: flex-start;
-    gap: $pad-small;
-    padding: $pad-medium;
-    font-size: $x-small;
-    color: $core-fleet-black;
-    background-color: $ui-error-flash-bg;
-    border: 1px solid $ui-error;
-    border-radius: $border-radius;
+  // The AI writes the notes: keep its line breaks, and break the long paths
+  // and placeholders it quotes, which have no spaces.
+  &__delivery-notes {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
 
   &__create-manually {

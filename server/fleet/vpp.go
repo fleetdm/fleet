@@ -1,14 +1,16 @@
 package fleet
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/variables"
-	"howett.net/plist"
+	"github.com/micromdm/plist"
 )
 
 type VPPAppID struct {
@@ -71,6 +73,12 @@ type VPPAppTeam struct {
 	AutoUpdateEnabled   *bool   `db:"auto_update_enabled" json:"-"`
 	AutoUpdateStartTime *string `db:"auto_update_window_start" json:"-"`
 	AutoUpdateEndTime   *string `db:"auto_update_window_end" json:"-"`
+
+	// Microsoft Store apps only. Nil install and uninstall scripts on add mean the defaults.
+	InstallScript     *string `db:"install_script" json:"-"`
+	UninstallScript   *string `db:"uninstall_script" json:"-"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"-"`
+	PostInstallScript *string `db:"post_install_script" json:"-"`
 }
 
 // VPPApp represents a VPP (Volume Purchase Program) application,
@@ -96,7 +104,7 @@ type VPPApp struct {
 	// TeamID is used for authorization, it must be json serialized to be available
 	// to the rego script. We don't set it outside authorization anyway, so it
 	// won't render otherwise.
-	TeamID  *uint `db:"-" json:"team_id,omitempty" renameto:"fleet_id"`
+	TeamID  *uint `db:"-" json:"fleet_id,omitempty"`
 	TitleID uint  `db:"title_id" json:"-"`
 
 	CreatedAt time.Time `db:"created_at" json:"-"`
@@ -112,18 +120,18 @@ func (v *VPPApp) AuthzType() string {
 // endpoint to represent an App Store app (VPP app).
 type VPPAppStoreApp struct {
 	VPPAppID
-	Name          string               `db:"name" json:"name"`
-	LatestVersion string               `db:"latest_version" json:"latest_version"`
+	Name          string               `db:"name" json:"-"`
+	LatestVersion string               `db:"latest_version" json:"version"`
 	IconURL       *string              `db:"icon_url" json:"-"`
 	Status        *VPPAppStatusSummary `db:"-" json:"status"`
 	SelfService   bool                 `db:"self_service" json:"self_service"`
-	// only filled by GetVPPAppMetadataByTeamAndTitleID
+	// VPPAppsTeamsID is the id of this App Store app version on the fleet.
 	VPPAppsTeamsID uint `db:"vpp_apps_teams_id" json:"id"`
 	// VPPTokenID is the token the app was added from on this fleet. Nil for Google Play apps.
 	VPPTokenID *uint            `db:"vpp_token_id" json:"-"`
 	VPPToken   *VPPTokenSummary `db:"-" json:"vpp_token"`
 
-	VersionName         string  `db:"version_name" json:"-"`
+	VersionName         string  `db:"version_name" json:"name"`
 	AutoUpdateEnabled   *bool   `db:"auto_update_enabled" json:"auto_update_enabled"`
 	AutoUpdateStartTime *string `db:"auto_update_window_start" json:"auto_update_window_start"`
 	AutoUpdateEndTime   *string `db:"auto_update_window_end" json:"auto_update_window_end"`
@@ -153,6 +161,12 @@ type VPPAppStoreApp struct {
 	Configuration json.RawMessage `json:"configuration,omitempty"`
 	// ConfigurationUpdatedAt is when the configuration last changed.
 	ConfigurationUpdatedAt *time.Time `db:"configuration_updated_at" json:"-"`
+
+	// Microsoft Store apps only; nil on other platforms.
+	InstallScript     *string `db:"install_script" json:"install_script,omitempty"`
+	UninstallScript   *string `db:"uninstall_script" json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `db:"pre_install_query" json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `db:"post_install_script" json:"post_install_script,omitempty"`
 }
 
 const (
@@ -164,30 +178,6 @@ const (
 	MaxAppStoreAppVersionNameLength = 255
 )
 
-// TODO: replace with VPPAppStoreApp once app_store_app is removed from software title responses.
-// AppStoreAppVersion is one version of an App Store app on a fleet, as returned in the app_store_apps list of a software title.
-type AppStoreAppVersion struct {
-	ID                       uint                      `json:"id"`
-	Name                     string                    `json:"name"`
-	AppStoreID               string                    `json:"app_store_id"`
-	Platform                 InstallableDevicePlatform `json:"platform"`
-	Version                  string                    `json:"version"`
-	Status                   *VPPAppStatusSummary      `json:"status"`
-	SelfService              bool                      `json:"self_service"`
-	AutomaticInstallPolicies []AutomaticInstallPolicy  `json:"automatic_install_policies"`
-	LabelsIncludeAny         []SoftwareScopeLabel      `json:"labels_include_any"`
-	LabelsExcludeAny         []SoftwareScopeLabel      `json:"labels_exclude_any"`
-	LabelsIncludeAll         []SoftwareScopeLabel      `json:"labels_include_all"`
-	AutoUpdateEnabled        *bool                     `json:"auto_update_enabled"`
-	AutoUpdateStartTime      *string                   `json:"auto_update_window_start"`
-	AutoUpdateEndTime        *string                   `json:"auto_update_window_end"`
-	AddedAt                  time.Time                 `json:"created_at"`
-	Categories               []string                  `json:"categories"`
-	DisplayName              string                    `json:"display_name"`
-	Configuration            json.RawMessage           `json:"configuration,omitempty"`
-	VPPToken                 *VPPTokenSummary          `json:"vpp_token"`
-}
-
 type AppStoreAppListItem struct {
 	ID                       uint                      `json:"id"`
 	Name                     string                    `json:"name"`
@@ -197,30 +187,6 @@ type AppStoreAppListItem struct {
 	SelfService              bool                      `json:"self_service"`
 	AutomaticInstallPolicies []AutomaticInstallPolicy  `json:"automatic_install_policies"`
 	InstallDuringSetup       *bool                     `json:"install_during_setup,omitempty"`
-}
-
-func (v *VPPAppStoreApp) AppStoreAppVersion() AppStoreAppVersion {
-	return AppStoreAppVersion{
-		ID:                       v.VPPAppsTeamsID,
-		Name:                     v.VersionName,
-		AppStoreID:               v.AdamID,
-		Platform:                 v.Platform,
-		Version:                  v.LatestVersion,
-		Status:                   v.Status,
-		SelfService:              v.SelfService,
-		AutomaticInstallPolicies: v.AutomaticInstallPolicies,
-		LabelsIncludeAny:         v.LabelsIncludeAny,
-		LabelsExcludeAny:         v.LabelsExcludeAny,
-		LabelsIncludeAll:         v.LabelsIncludeAll,
-		AutoUpdateEnabled:        v.AutoUpdateEnabled,
-		AutoUpdateStartTime:      v.AutoUpdateStartTime,
-		AutoUpdateEndTime:        v.AutoUpdateEndTime,
-		AddedAt:                  v.AddedAt,
-		Categories:               v.Categories,
-		DisplayName:              v.DisplayName,
-		Configuration:            v.Configuration,
-		VPPToken:                 v.VPPToken,
-	}
 }
 
 // VPPAppStatusSummary represents aggregated status metrics for a VPP app.
@@ -323,6 +289,11 @@ type AppStoreAppUpdatePayload struct {
 	DisplayName      *string
 	Configuration    []byte
 	SoftwareAutoUpdateConfig
+	// Microsoft Store apps only. Nil means unchanged.
+	InstallScript     *string
+	UninstallScript   *string
+	PreInstallQuery   *string
+	PostInstallScript *string
 }
 
 // VPPClientUserStatus is the lifecycle state of a row in vpp_client_users.
@@ -362,7 +333,6 @@ var FleetVarsSupportedInAppleAppConfig = []FleetVarName{
 	FleetVarHostUUID,
 	FleetVarHostHardwareSerial,
 	FleetVarHostPlatform,
-	FleetVarHostEndUserEmailIDP,
 	FleetVarHostEndUserIDPUsername,
 	FleetVarHostEndUserIDPUsernameLocalPart,
 	FleetVarHostEndUserIDPGroups,
@@ -381,30 +351,121 @@ func ValidateAppleAppConfiguration(config []byte) error {
 		return nil
 	}
 
-	var root map[string]any
-	format, err := plist.Unmarshal(config, &root)
-	if err != nil {
-		return NewInvalidArgumentError("configuration", fmt.Sprintf("invalid plist: %s", err))
-	}
 	// Apple's MDM InstallApplication only accepts XML plist for the
 	// Configuration dict; reject binary, OpenStep and GNUStep formats up front
 	// so admins don't get surprised when devices reject the install.
-	if format != plist.XMLFormat {
-		return NewInvalidArgumentError("configuration", "configuration must be an XML plist")
+	var root map[string]any
+	err := plist.NewXMLDecoder(bytes.NewReader(config)).Decode(&root)
+	if err != nil {
+		return NewInvalidArgumentError("configuration", "The configuration isn't valid XML.")
+	}
+
+	// A root dict whose only key is Command needs to set keys in the InstallApplication command.
+	commandValue, hasCommandKey := root["Command"]
+	if hasCommandKey {
+		if len(root) != 1 {
+			return NewInvalidArgumentError("configuration", `"Command" must be the only key in the root <dict>`)
+		}
+		err = validateAppleAppConfigurationCommand(commandValue)
+		if err != nil {
+			return err
+		}
 	}
 
 	// Raw-bytes scan catches structural bypasses (duplicate keys, trailing
 	// siblings) invisible to the decoded tree. The decoded-tree walk below
 	// catches XML-entity-encoded tokens the regex won't match.
-	for _, name := range variables.Find(string(config)) {
+	rawVars := variables.Find(string(config))
+	if err := FindRemovedFleetVariable(rawVars...); err != nil {
+		return err
+	}
+	for _, name := range rawVars {
 		if !slices.Contains(FleetVarsSupportedInAppleAppConfig, FleetVarName(name)) {
-			return NewInvalidArgumentError("configuration", fmt.Sprintf("unsupported variable $FLEET_VAR_%s", name))
+			return unsupportedAppleAppConfigVarError(name)
 		}
 	}
 	if name, ok := findUnsupportedFleetVar(root); ok {
-		return NewInvalidArgumentError("configuration", fmt.Sprintf("unsupported variable $FLEET_VAR_%s", name))
+		return unsupportedAppleAppConfigVarError(name)
+	}
+	// Also checked here, not only by ds.ValidateReferencedCustomHostVitals,
+	// because fleetctl runs this validator where there's no database.
+	if malformed := ContainsMalformedCustomHostVitalRefs(string(config)); len(malformed) > 0 {
+		return NewInvalidArgumentError("configuration", (&InvalidCustomHostVitalRefError{Refs: malformed}).Error())
 	}
 	return nil
+}
+
+func validateAppleAppConfigurationCommand(commandValue any) error {
+	command, ok := commandValue.(map[string]any)
+	if !ok {
+		return NewInvalidArgumentError("configuration", `"Command" must be a <dict>`)
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(command)) {
+		value := command[key]
+
+		switch key {
+		case "ManagementFlags":
+			managementFlags, ok := value.(uint64)
+			if !ok || (managementFlags != 0 && managementFlags != 1 && managementFlags != 4 && managementFlags != 5) {
+				return NewInvalidArgumentError("configuration", `"ManagementFlags" must be 0, 1, 4, or 5`)
+			}
+		case "Configuration":
+			_, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Configuration" must be a <dict>`)
+			}
+		case "Attributes":
+			attributes, ok := value.(map[string]any)
+			if !ok {
+				return NewInvalidArgumentError("configuration", `"Attributes" must be a <dict>`)
+			}
+
+			// Attributes keys and types of Apple's InstallApplication command.
+			// https://github.com/apple/device-management/blob/release/mdm/commands/application.install.yaml
+			for _, attributeKey := range slices.Sorted(maps.Keys(attributes)) {
+				attributeValue := attributes[attributeKey]
+
+				switch attributeKey {
+				case "VPNUUID", "DNSProxyUUID", "ContentFilterUUID", "RelayUUID", "CellularSliceUUID":
+					_, ok := attributeValue.(string)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be a <string>`, attributeKey))
+					}
+				case "Removable", "Hideable", "Lockable", "TapToPayScreenLock", "AssociatedDomainsEnableDirectDownloads":
+					_, ok := attributeValue.(bool)
+					if !ok {
+						return NewInvalidArgumentError("configuration", fmt.Sprintf(`"%s" must be <true/> or <false/>`, attributeKey))
+					}
+				case "AssociatedDomains":
+					domains, ok := attributeValue.([]any)
+					if !ok {
+						return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+					}
+
+					for _, domain := range domains {
+						_, ok := domain.(string)
+						if !ok {
+							return NewInvalidArgumentError("configuration", `"AssociatedDomains" must be an <array> of <string>`)
+						}
+					}
+				default:
+					return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Attributes" doesn't support "%s"`, attributeKey))
+				}
+			}
+		default:
+			return NewInvalidArgumentError("configuration", fmt.Sprintf(`"Command" doesn't support "%s"`, key))
+		}
+	}
+
+	return nil
+}
+
+func unsupportedAppleAppConfigVarError(name string) error {
+	if err := FindRemovedFleetVariable(name); err != nil {
+		return err
+	}
+	return NewInvalidArgumentError("configuration", fmt.Sprintf("unsupported variable $FLEET_VAR_%s", name))
 }
 
 // findUnsupportedFleetVar walks v's keys and string values and returns the

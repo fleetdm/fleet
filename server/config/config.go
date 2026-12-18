@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +22,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 
 	"github.com/docker/go-units"
+	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/contexts/installersize"
 	nanodep_client "github.com/fleetdm/fleet/v4/server/mdm/nanodep/client"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
@@ -193,13 +193,18 @@ func (s *ServerConfig) DefaultHTTPServer(ctx context.Context, handler http.Handl
 // `/segment[/segment...]` where each segment is one or more URL-safe characters.
 var allowedURLPrefixRegexp = regexp.MustCompile("^(?:/[a-zA-Z0-9_.~-]+)+$")
 
-// Validate checks server-side private key configuration: private_key and
-// private_key_arn cannot both be set. Called early so a misconfigured server
+// Validate checks server configuration: Called early so a misconfigured server
 // fails before paying for an external Secrets Manager lookup.
 func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
+	// both can't be set
 	if s.PrivateKey != "" && s.PrivateKeySecretArn != "" {
 		initFatal(errors.New("cannot specify both private_key and private_key_arn"),
 			"validate private key configuration")
+	}
+
+	// required to configure at least one of the options
+	if s.PrivateKey == "" && s.PrivateKeySecretArn == "" {
+		initFatal(errors.New("one of private_key or private_key_arn is required"), "missing required private key configuration")
 	}
 }
 
@@ -207,9 +212,38 @@ func (s ServerConfig) Validate(initFatal func(err error, msg string)) {
 // Secrets-Manager-resolved) private key. Called after Secrets Manager
 // retrieval so an SM-provided short key is also caught.
 func (s ServerConfig) ValidatePrivateKeyLength(initFatal func(err error, msg string)) {
-	if len(s.PrivateKey) > 0 && len(s.PrivateKey) < 32 {
+	if len(s.PrivateKey) < 32 {
 		initFatal(errors.New("private key must be at least 32 bytes long"),
 			"validate private key")
+	}
+}
+
+// ResolvePrivateKey validates the private key configuration, reads the key
+// from Secrets Manager when private_key_arn is set, and truncates it to the
+// 32 bytes AES-256 uses. fleet serve and fleet prepare db both call it, so
+// migrations encrypt with the same key the server decrypts with.
+func (s *ServerConfig) ResolvePrivateKey(ctx context.Context, initFatal func(err error, msg string)) {
+	s.Validate(initFatal)
+
+	if s.PrivateKeySecretArn != "" {
+		privateKey, err := RetrieveSecretsManagerSecret(
+			ctx,
+			s.PrivateKeySecretArn,
+			s.PrivateKeySecretRegion,
+			s.PrivateKeySecretSTSAssumeRoleArn,
+			s.PrivateKeySecretSTSExternalID,
+		)
+		if err != nil {
+			initFatal(err, "retrieve private key from secrets manager")
+		}
+		s.PrivateKey = privateKey
+	}
+
+	s.ValidatePrivateKeyLength(initFatal)
+
+	// Some infra setups generate keys longer than 32 bytes.
+	if len(s.PrivateKey) > 32 {
+		s.PrivateKey = s.PrivateKey[:32]
 	}
 }
 
@@ -248,11 +282,12 @@ func (s ServerConfig) ValidateURLPrefix(initFatal func(err error, msg string)) {
 
 // AuthConfig defines configs related to user or host authorization
 type AuthConfig struct {
-	BcryptCost                  int           `yaml:"bcrypt_cost"`
-	SaltKeySize                 int           `yaml:"salt_key_size"`
-	SsoSessionValidityPeriod    time.Duration `yaml:"sso_session_validity_period"`
-	RequireHTTPMessageSignature bool          `yaml:"require_http_message_signature"`
-	SSORateLimitPerMinute       int           `yaml:"sso_rate_limit_per_minute"`
+	BcryptCost                           int           `yaml:"bcrypt_cost"`
+	SaltKeySize                          int           `yaml:"salt_key_size"`
+	SsoSessionValidityPeriod             time.Duration `yaml:"sso_session_validity_period"`
+	RequireHTTPMessageSignature          bool          `yaml:"require_http_message_signature"`
+	SSORateLimitPerMinute                int           `yaml:"sso_rate_limit_per_minute"`
+	RequireHostIdentityRenewalKeyBinding bool          `yaml:"require_host_identity_renewal_key_binding"`
 }
 
 // AppConfig defines configs related to HTTP
@@ -288,26 +323,18 @@ type OsqueryConfig struct {
 	// TODO(lucas): We should at least add a warning if this field is populated.
 	ResultLogFile string `yaml:"result_log_file"`
 
-	EnableLogRotation                bool          `yaml:"enable_log_rotation"`
-	MaxJitterPercent                 int           `yaml:"max_jitter_percent"`
-	EnableAsyncHostProcessing        string        `yaml:"enable_async_host_processing"` // true/false or per-task
-	AsyncHostCollectInterval         string        `yaml:"async_host_collect_interval"`  // duration or per-task
-	AsyncHostCollectMaxJitterPercent int           `yaml:"async_host_collect_max_jitter_percent"`
-	AsyncHostCollectLockTimeout      string        `yaml:"async_host_collect_lock_timeout"` // duration or per-task
-	AsyncHostCollectLogStatsInterval time.Duration `yaml:"async_host_collect_log_stats_interval"`
-	AsyncHostInsertBatch             int           `yaml:"async_host_insert_batch"`
-	AsyncHostDeleteBatch             int           `yaml:"async_host_delete_batch"`
-	AsyncHostUpdateBatch             int           `yaml:"async_host_update_batch"`
-	AsyncHostRedisPopCount           int           `yaml:"async_host_redis_pop_count"`
-	AsyncHostRedisScanKeysCount      int           `yaml:"async_host_redis_scan_keys_count"`
-	MinSoftwareLastOpenedAtDiff      time.Duration `yaml:"min_software_last_opened_at_diff"`
+	EnableLogRotation bool `yaml:"enable_log_rotation"`
+	MaxJitterPercent  int  `yaml:"max_jitter_percent"`
+	// AISessionMaxToolCalls is how many of an AI agent session's tool calls Fleet stores, its first ones. 0 stores the
+	// sessions without their tool calls.
+	AISessionMaxToolCalls int `yaml:"ai_session_max_tool_calls"`
+	// AISessionMaxToolCallsPerRefresh is how many new tool calls Fleet asks a host for per AI agent session at each
+	// refresh; 0 leaves it to what fits in the host's result.
+	AISessionMaxToolCallsPerRefresh int `yaml:"ai_session_max_tool_calls_per_refresh"`
 
 	// MaxLogWriteBodySize overrides the default request body size limit
 	// for the /api/osquery/log endpoint. A value of 0 means use the
-	// built-in default (DefaultMaxOsqueryLogWriteSize). This setting
-	// only takes effect when allow_body_auth_fallback is true (legacy
-	// body-auth mode). When allow_body_auth_fallback is false (header-
-	// auth mode) the route is not subject to any body size limit.
+	// built-in default (DefaultMaxOsqueryLogWriteSize).
 	MaxLogWriteBodySize int64 `yaml:"max_log_write_body_size"`
 	// MaxDistributedWriteBodySize is the equivalent of MaxLogWriteBodySize
 	// for /api/osquery/distributed/write.
@@ -359,7 +386,7 @@ type OsqueryConfig struct {
 	// ConfigInMemoryCache enables the in-memory cache that serves the
 	// scheduled-report section of the osquery config — the response's
 	// "packs" key — for PackConfigCacheTTL, keyed by (team,
-	// query_reports_disabled), instead of rebuilding it from the database on
+	// discard_reports_data), instead of rebuilding it from the database on
 	// every check-in. It never covers the rest of the response: "options"
 	// and "decorators" are rebuilt from agent options every time.
 	//
@@ -380,8 +407,9 @@ type OsqueryConfig struct {
 	MaxConcurrentQueryReportWrites int `yaml:"max_concurrent_query_report_writes"`
 }
 
-// Validate checks that osquery_host_identifier is one of the supported values.
-// The osquery agent uses this to determine which identifier is reported as the host UUID.
+// Validate checks that osquery_host_identifier is one of the supported values, and that
+// osquery_ai_session_max_tool_calls isn't negative.
+// The osquery agent uses the host identifier to determine which identifier is reported as the host UUID.
 func (o OsqueryConfig) Validate(initFatal func(err error, msg string)) {
 	allowed := map[string]struct{}{
 		"provided": {},
@@ -393,57 +421,10 @@ func (o OsqueryConfig) Validate(initFatal func(err error, msg string)) {
 		initFatal(fmt.Errorf("%s is not a valid value for osquery_host_identifier", o.HostIdentifier),
 			"set host identifier")
 	}
-}
-
-// AsyncTaskName is the type of names that identify tasks supporting
-// asynchronous execution.
-type AsyncTaskName string
-
-// List of names for supported async tasks.
-const (
-	AsyncTaskLabelMembership     AsyncTaskName = "label_membership"
-	AsyncTaskPolicyMembership    AsyncTaskName = "policy_membership"
-	AsyncTaskHostLastSeen        AsyncTaskName = "host_last_seen"
-	AsyncTaskScheduledQueryStats AsyncTaskName = "scheduled_query_stats"
-)
-
-var knownAsyncTasks = map[AsyncTaskName]struct{}{
-	AsyncTaskLabelMembership:     {},
-	AsyncTaskPolicyMembership:    {},
-	AsyncTaskHostLastSeen:        {},
-	AsyncTaskScheduledQueryStats: {},
-}
-
-// AsyncConfigForTask returns the applicable configuration for the specified
-// async task.
-func (o OsqueryConfig) AsyncConfigForTask(name AsyncTaskName) AsyncProcessingConfig {
-	strName := string(name)
-	return AsyncProcessingConfig{
-		Enabled:                 configForKeyOrBool("osquery.enable_async_host_processing", strName, o.EnableAsyncHostProcessing, false),
-		CollectInterval:         configForKeyOrDuration("osquery.async_host_collect_interval", strName, o.AsyncHostCollectInterval, 30*time.Second),
-		CollectMaxJitterPercent: o.AsyncHostCollectMaxJitterPercent,
-		CollectLockTimeout:      configForKeyOrDuration("osquery.async_host_collect_lock_timeout", strName, o.AsyncHostCollectLockTimeout, 1*time.Minute),
-		CollectLogStatsInterval: o.AsyncHostCollectLogStatsInterval,
-		InsertBatch:             o.AsyncHostInsertBatch,
-		DeleteBatch:             o.AsyncHostDeleteBatch,
-		UpdateBatch:             o.AsyncHostUpdateBatch,
-		RedisPopCount:           o.AsyncHostRedisPopCount,
-		RedisScanKeysCount:      o.AsyncHostRedisScanKeysCount,
+	if o.AISessionMaxToolCalls < 0 {
+		initFatal(fmt.Errorf("%d is not a valid value for osquery_ai_session_max_tool_calls: it can't be negative", o.AISessionMaxToolCalls),
+			"set AI session max tool calls")
 	}
-}
-
-// AsyncProcessingConfig is the configuration for a specific async task.
-type AsyncProcessingConfig struct {
-	Enabled                 bool
-	CollectInterval         time.Duration
-	CollectMaxJitterPercent int
-	CollectLockTimeout      time.Duration
-	CollectLogStatsInterval time.Duration
-	InsertBatch             int
-	DeleteBatch             int
-	UpdateBatch             int
-	RedisPopCount           int
-	RedisScanKeysCount      int
 }
 
 // LoggingConfig defines configs related to logging
@@ -453,8 +434,8 @@ type LoggingConfig struct {
 	DisableBanner        bool          `yaml:"disable_banner"`
 	ErrorRetentionPeriod time.Duration `yaml:"error_retention_period"`
 	TracingEnabled       bool          `yaml:"tracing_enabled"`
-	// TracingType can be set to TracingTypeElasticAPM to send traces to Elastic APM.
-	// By default (empty or any other value), traces are sent to OpenTelemetry (OTEL).
+	// TracingType selects the tracing backend. OpenTelemetry (OTEL) is the only one supported. The removed "elasticapm" value
+	// disables tracing at startup.
 	TracingType string `yaml:"tracing_type"`
 	// OtelLogsEnabled enables exporting logs to an OpenTelemetry collector.
 	// When enabled, logs are sent to both stderr and the OTLP endpoint.
@@ -995,11 +976,6 @@ func (v VulnerabilitiesConfig) IsDisabledByInstanceCheck() bool {
 	return v.CurrentInstanceChecks == "no" || v.CurrentInstanceChecks == "0"
 }
 
-// UpgradesConfig defines configs related to fleet server upgrades.
-type UpgradesConfig struct {
-	AllowMissingMigrations bool `json:"allow_missing_migrations" yaml:"allow_missing_migrations"`
-}
-
 type SentryConfig struct {
 	Dsn string `json:"dsn"`
 }
@@ -1065,7 +1041,6 @@ type FleetConfig struct {
 	Splunk                     SplunkConfig
 	License                    LicenseConfig
 	Vulnerabilities            VulnerabilitiesConfig
-	Upgrades                   UpgradesConfig
 	Sentry                     SentryConfig
 	GeoIP                      GeoIPConfig
 	Prometheus                 PrometheusConfig
@@ -1074,6 +1049,7 @@ type FleetConfig struct {
 	GoogleWorkspace            GoogleWorkspaceConfig `yaml:"google_workspace"`
 	Partnerships               PartnershipsConfig
 	MicrosoftCompliancePartner MicrosoftCompliancePartnerConfig `yaml:"microsoft_compliance_partner"`
+	GoogleConditionalAccess    GoogleConditionalAccessConfig    `yaml:"google_conditional_access"`
 	ConditionalAccess          ConditionalAccessConfig          `yaml:"conditional_access"`
 	WebSocket                  WebSocketConfig                  `yaml:"websocket"`
 
@@ -1082,7 +1058,7 @@ type FleetConfig struct {
 }
 
 func (f FleetConfig) OTELEnabled() bool {
-	return f.Logging.TracingEnabled && f.Logging.TracingType != "elasticapm"
+	return f.Logging.TracingEnabled
 }
 
 type PartnershipsConfig struct {
@@ -1139,6 +1115,12 @@ type WebSocketConfig struct {
 	// notified of a change and every OsqueryConfigPollInterval as a fallback.
 	OsqueryConfigEnabled      bool          `yaml:"osquery_config_enabled"`
 	OsqueryConfigPollInterval time.Duration `yaml:"osquery_config_poll_interval"`
+	// DesktopEnabled turns on desktop nudges: while connected, orbit tells
+	// Fleet Desktop to fetch its summary when notified of a change, and every
+	// DesktopPollInterval as a fallback, and Fleet Desktop stops pinging the
+	// server.
+	DesktopEnabled      bool          `yaml:"desktop_enabled"`
+	DesktopPollInterval time.Duration `yaml:"desktop_poll_interval"`
 }
 
 // ScopedNotificationsEnabled reports whether any nudge type targeting a whole
@@ -1154,6 +1136,10 @@ const minOrbitConfigPollInterval = 30 * time.Second
 // minOsqueryConfigPollInterval is osquery's default config refresh with fleetd.
 const minOsqueryConfigPollInterval = time.Minute
 
+// minDesktopPollInterval is Fleet Desktop's summary interval when it doesn't
+// rely on orbit: connecting must never add load.
+const minDesktopPollInterval = 5 * time.Minute
+
 // Validate checks that the WebSocketConfig has valid values. The values feed
 // tickers and batch loops, so zero or negative values would panic or spin.
 func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
@@ -1163,6 +1149,9 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 		}
 		if w.OsqueryConfigEnabled {
 			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.osquery_config_enabled")
+		}
+		if w.DesktopEnabled {
+			initFatal(errors.New("requires websocket.transport_enabled"), "websocket.desktop_enabled")
 		}
 		return
 	}
@@ -1174,6 +1163,11 @@ func (w WebSocketConfig) Validate(initFatal func(err error, msg string)) {
 	if w.OsqueryConfigEnabled {
 		if w.OsqueryConfigPollInterval < minOsqueryConfigPollInterval {
 			initFatal(fmt.Errorf("must be at least %s", minOsqueryConfigPollInterval), "websocket.osquery_config_poll_interval")
+		}
+	}
+	if w.DesktopEnabled {
+		if w.DesktopPollInterval < minDesktopPollInterval {
+			initFatal(fmt.Errorf("must be at least %s", minDesktopPollInterval), "websocket.desktop_poll_interval")
 		}
 	}
 	if w.ScopedNotificationsEnabled() && w.OrbitConfigSpread < 0 {
@@ -1200,8 +1194,14 @@ type MicrosoftCompliancePartnerConfig struct {
 	// ProxyURI is the URI of the Microsoft Compliance Partner proxy (for development/testing).
 	ProxyURI string `yaml:"proxy_uri"`
 	// ClientID is the client ID of Fleet's multi-tenant Entra app, the audience of the
-	// device ID tokens reported by macOS hosts.
+	// device ID tokens reported by macOS and Windows hosts.
 	ClientID string `yaml:"client_id"`
+}
+
+// GoogleConditionalAccessConfig holds the server configuration for Google conditional access.
+type GoogleConditionalAccessConfig struct {
+	// ProxyURI is the URI of the fleetdm.com relay (for development/testing).
+	ProxyURI string `yaml:"proxy_uri"`
 }
 
 type MDMConfig struct {
@@ -1224,12 +1224,12 @@ type MDMConfig struct {
 	appleSCEPPEMCert []byte
 	appleSCEPPEMKey  []byte
 
-	AppleBMServerToken      string `yaml:"apple_bm_server_token"`
-	AppleBMServerTokenBytes string `yaml:"apple_bm_server_token_bytes"`
-	AppleBMCert             string `yaml:"apple_bm_cert"`
-	AppleBMCertBytes        string `yaml:"apple_bm_cert_bytes"`
-	AppleBMKey              string `yaml:"apple_bm_key"`
-	AppleBMKeyBytes         string `yaml:"apple_bm_key_bytes"`
+	AppleBMServerToken      string `yaml:"apple_business_server_token"`
+	AppleBMServerTokenBytes string `yaml:"apple_business_server_token_bytes"`
+	AppleBMCert             string `yaml:"apple_business_cert"`
+	AppleBMCertBytes        string `yaml:"apple_business_cert_bytes"`
+	AppleBMKey              string `yaml:"apple_business_key"`
+	AppleBMKeyBytes         string `yaml:"apple_business_key_bytes"`
 
 	// the following fields hold the PEM-encoded bytes for the certificate
 	// and private key set the first time AppleBM is called
@@ -1315,10 +1315,12 @@ type MDMConfig struct {
 
 	SSORateLimitPerMinute    int `yaml:"sso_rate_limit_per_minute"`
 	CertificateProfilesLimit int `yaml:"certificate_profiles_limit"`
-	// Deprecated: Use EnableCustomFileVault instead, as Custom OS updates is now allowed by default, and has no effect.
+	// Deprecated: has no effect. Custom OS updates and disk encryption profiles are always allowed on Fleet Premium.
+	// Still accepted so configs that set it keep starting.
 	EnableCustomOSUpdatesAndFileVault bool `yaml:"enable_custom_os_updates_and_filevault"`
-	EnableCustomFileVault             bool `yaml:"enable_custom_filevault"`
-	// EnableCustomDiskEncryption is a cross-platform alias for EnableCustomFileVault.
+	// Deprecated: has no effect, see EnableCustomOSUpdatesAndFileVault.
+	EnableCustomFileVault bool `yaml:"enable_custom_filevault"`
+	// Deprecated: has no effect, see EnableCustomOSUpdatesAndFileVault.
 	EnableCustomDiskEncryption bool `yaml:"enable_custom_disk_encryption"`
 	AllowAllDeclarations       bool `yaml:"allow_all_declarations"`
 	// AllowCustomActivations opts in to custom DDM activations. Off by default
@@ -1342,6 +1344,9 @@ type MDMConfig struct {
 	// WindowsOneTimeEnrollSecrets is the Windows counterpart of AppleOneTimeEnrollSecrets. The two are separate switches
 	// because the platforms deliver the secret by different mechanisms and can be rolled out independently.
 	WindowsOneTimeEnrollSecrets bool `yaml:"windows_one_time_enroll_secrets"`
+	// AndroidOneTimeEnrollSecrets is the Android counterpart: the Fleet Android agent gets its secret through the AMAPI managed
+	// configuration, and shared enroll secrets are rejected for Android hosts enrolled in Fleet MDM.
+	AndroidOneTimeEnrollSecrets bool `yaml:"android_one_time_enroll_secrets"`
 
 	AndroidAgent     AndroidAgentConfig `yaml:"android_agent"`
 	AndroidBatchSize int                `yaml:"android_batch_size"`
@@ -1354,24 +1359,21 @@ type MDMConfig struct {
 	AppleSCEPStaticChallengeEnabled bool `yaml:"apple_scep_static_challenge_enabled"`
 }
 
-// IsCustomDiskEncryptionEnabled reports whether custom disk encryption configuration profiles are allowed. Any of the equivalent
-// (and deprecated) options enables the behavior.
-// OneTimeEnrollSecretsEnabled reports whether either platform mints one-time enroll secrets. An enrolling agent presents a
-// secret without saying which platform minted it, so the lookup has to run whenever either switch is on.
+// OneTimeEnrollSecretsEnabled reports whether any platform mints one-time enroll secrets. An enrolling agent presents a
+// secret without saying which platform minted it, so the lookup has to run whenever any switch is on.
 func (m MDMConfig) OneTimeEnrollSecretsEnabled() bool {
-	return m.AppleOneTimeEnrollSecrets || m.WindowsOneTimeEnrollSecrets
+	return m.AppleOneTimeEnrollSecrets || m.WindowsOneTimeEnrollSecrets || m.AndroidOneTimeEnrollSecrets
 }
 
 // OneTimeEnrollSecretsEnabledForPlatform reports whether one-time enroll secrets minted for the given platform are honored.
 func (m MDMConfig) OneTimeEnrollSecretsEnabledForPlatform(platform string) bool {
-	if platform == "windows" {
+	switch platform {
+	case "windows":
 		return m.WindowsOneTimeEnrollSecrets
+	case "android":
+		return m.AndroidOneTimeEnrollSecrets
 	}
 	return m.AppleOneTimeEnrollSecrets
-}
-
-func (m MDMConfig) IsCustomDiskEncryptionEnabled() bool {
-	return m.EnableCustomOSUpdatesAndFileVault || m.EnableCustomFileVault || m.EnableCustomDiskEncryption
 }
 
 // ValidateAndroidBatchSize checks that the configured batch size is non-negative.
@@ -1941,6 +1943,8 @@ func (man Manager) addConfigs() {
 		"Timeout from SSO start to SSO callback")
 	man.addConfigBool("auth.require_http_message_signature", false,
 		"Require HTTP message signatures for fleetd requests (Premium feature)")
+	man.addConfigBool("auth.require_host_identity_renewal_key_binding", false,
+		"Reject host identity certificate renewals from fleetd that doesn't sign over the new key (Premium feature)")
 	man.addConfigInt("auth.sso_rate_limit_per_minute", 0,
 		"Number of allowed requests per minute to the SSO callback and Fleet Desktop device SSO endpoints (each in its own bucket; defaults to the login rate limit value)")
 
@@ -1985,38 +1989,20 @@ func (man Manager) addConfigs() {
 		"(DEPRECATED: Use filesystem.enable_log_rotation) Enable automatic rotation for osquery log files")
 	man.addConfigInt("osquery.max_jitter_percent", 10,
 		"Maximum percentage of the interval to add as jitter")
-	man.addConfigString("osquery.enable_async_host_processing", "false",
-		"Enable asynchronous processing of host-reported query results (either 'true'/'false' or set per task, e.g., 'label_membership=true&policy_membership=true')")
-	man.addConfigString("osquery.async_host_collect_interval", (30 * time.Second).String(),
-		"Interval to collect asynchronous host-reported query results (e.g. '30s' or set per task 'label_membership=10s&policy_membership=1m')")
-	man.addConfigInt("osquery.async_host_collect_max_jitter_percent", 10,
-		"Maximum percentage of the interval to collect asynchronous host results")
-	man.addConfigString("osquery.async_host_collect_lock_timeout", (1 * time.Minute).String(),
-		"Timeout of the exclusive lock held during async host collection (e.g., '30s' or set per task 'label_membership=10s&policy_membership=1m'")
-	man.addConfigDuration("osquery.async_host_collect_log_stats_interval", 1*time.Minute,
-		"Interval at which async host collection statistics are logged (0 disables logging of stats)")
-	man.addConfigInt("osquery.async_host_insert_batch", 2000,
-		"Batch size for async collection inserts in mysql")
-	man.addConfigInt("osquery.async_host_delete_batch", 2000,
-		"Batch size for async collection deletes in mysql")
-	man.addConfigInt("osquery.async_host_update_batch", 1000,
-		"Batch size for async collection updates in mysql")
-	man.addConfigInt("osquery.async_host_redis_pop_count", 1000,
-		"Batch size to pop items from redis in async collection")
-	man.addConfigInt("osquery.async_host_redis_scan_keys_count", 1000,
-		"Batch size to scan redis keys in async collection")
-	man.addConfigDuration("osquery.min_software_last_opened_at_diff", 2*time.Minute,
-		"Minimum time difference of the software's last opened timestamp (compared to the last one saved) to trigger an update to the database")
+	man.addConfigInt("osquery.ai_session_max_tool_calls", 10000,
+		"Maximum number of tool calls stored per host AI agent session (the first ones are kept)")
+	man.addConfigInt("osquery.ai_session_max_tool_calls_per_refresh", 0,
+		"Maximum number of new tool calls requested per host AI agent session at each detail refresh (0 for no limit)")
 	man.addConfigByteSize("osquery.max_log_write_body_size", "0",
-		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/log endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (10MiB).")
 	man.addConfigByteSize("osquery.max_distributed_write_body_size", "0",
-		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB). Only applied when osquery.allow_body_auth_fallback is true. In header-auth mode (false) the route is not subject to any body size limit; this value is ignored.")
+		"Maximum body size for the osquery/distributed/write endpoint (e.g. 10MiB, 500KB). 0 means use the built-in default (5MiB).")
 	man.addConfigBool("osquery.config_etags", false,
 		"Enable conditional osquery config requests: agents that send an etag receive the minimal 'unchanged' body when their config is current. Off by default; while off, every response is the full config with no etag, identical to the behavior before this feature existed.")
 	man.addConfigBool("osquery.redis_config_etags", false,
 		"Answer osquery config requests whose etag matches with the minimal 'unchanged' body straight from a Redis-backed ETag store, skipping the config build (and its database reads) entirely. Off by default; requires Redis (no effect without it) and requires osquery.config_etags to be enabled as well. While off, every config request takes the always-full-build path.")
 	man.addConfigBool("osquery.config_in_memory_cache", false,
-		"Cache the scheduled-report section of the osquery config (the response's 'packs' key) in memory, keyed by fleet (team) and the query_reports_disabled setting, instead of rebuilding it from the database on every config check-in. Off by default; while off, every check-in builds from the database. The rest of the response is never cached, and the cache is bypassed entirely for hosts with 2017 packs and for fleets with label-scoped reports, whose config differs per host.")
+		"Cache the scheduled-report section of the osquery config (the response's 'packs' key) in memory, keyed by fleet and the discard_reports_data setting, instead of rebuilding it from the database on every config check-in. Off by default; while off, every check-in builds from the database. The rest of the response is never cached, and the cache is bypassed entirely for fleets with label-scoped reports, whose config differs per host.")
 	man.addConfigInt("osquery.max_concurrent_query_report_reads", 40,
 		"Maximum number of osquery log requests per Fleet server that read a host's stored report results from the database at once, to skip writing results that haven't changed. Requests over the limit skip storing report results (log destinations are unaffected). 0 disables the limit.")
 	man.addConfigInt("osquery.max_concurrent_query_report_writes", 20,
@@ -2044,7 +2030,7 @@ func (man Manager) addConfigs() {
 	man.addConfigBool("logging.tracing_enabled", false,
 		"Enable Tracing, further configured via standard env variables")
 	man.addConfigString("logging.tracing_type", "",
-		"Select the kind of tracing, defaults to OpenTelemetry, can also be elasticapm")
+		"Select the kind of tracing, only OpenTelemetry is supported")
 	man.addConfigBool("logging.otel_logs_enabled", false,
 		"Enable exporting logs to an OpenTelemetry collector (requires tracing_enabled)")
 	man.addConfigString("logging.enable_topics", "",
@@ -2281,10 +2267,6 @@ func (man Manager) addConfigs() {
 		"Maximum number of concurrent database queries to use for processing vulnerabilities.",
 	)
 
-	// Upgrades
-	man.addConfigBool("upgrades.allow_missing_migrations", false,
-		"Allow serve to run even if migrations are missing.")
-
 	// Sentry
 	man.addConfigString("sentry.dsn", "", "DSN for Sentry")
 
@@ -2320,12 +2302,12 @@ func (man Manager) addConfigs() {
 	man.addConfigString("mdm.apple_scep_cert_bytes", "", "Apple SCEP PEM-encoded certificate bytes")
 	man.addConfigString("mdm.apple_scep_key", "", "Apple SCEP PEM-encoded private key path")
 	man.addConfigString("mdm.apple_scep_key_bytes", "", "Apple SCEP PEM-encoded private key bytes")
-	man.addConfigString("mdm.apple_bm_server_token", "", "Apple Business encrypted server token path (.p7m file)")
-	man.addConfigString("mdm.apple_bm_server_token_bytes", "", "Apple Business encrypted server token bytes")
-	man.addConfigString("mdm.apple_bm_cert", "", "Apple Business PEM-encoded certificate path")
-	man.addConfigString("mdm.apple_bm_cert_bytes", "", "Apple Business PEM-encoded certificate bytes")
-	man.addConfigString("mdm.apple_bm_key", "", "Apple Business PEM-encoded private key path")
-	man.addConfigString("mdm.apple_bm_key_bytes", "", "Apple Business PEM-encoded private key bytes")
+	man.addConfigString("mdm.apple_business_server_token", "", "Apple Business encrypted server token path (.p7m file)")
+	man.addConfigString("mdm.apple_business_server_token_bytes", "", "Apple Business encrypted server token bytes")
+	man.addConfigString("mdm.apple_business_cert", "", "Apple Business PEM-encoded certificate path")
+	man.addConfigString("mdm.apple_business_cert_bytes", "", "Apple Business PEM-encoded certificate bytes")
+	man.addConfigString("mdm.apple_business_key", "", "Apple Business PEM-encoded private key path")
+	man.addConfigString("mdm.apple_business_key_bytes", "", "Apple Business PEM-encoded private key bytes")
 	man.addConfigBool("mdm.apple_enable", false, "Enable MDM Apple functionality")
 	man.addConfigBool("mdm.apple_machineinfo_verify", true, "Verify the signature on Apple's x-apple-aspen-deviceinfo (MachineInfo) blob during enrollment")
 	man.addConfigInt("mdm.apple_scep_signer_validity_days", 365, "Days signed client certificates will be valid")
@@ -2348,23 +2330,25 @@ func (man Manager) addConfigs() {
 	man.addConfigDuration("mdm.windows_command_retention", 30*24*time.Hour, "Minimum time since Windows MDM command history (responses, results, commands) was recorded or last updated before the hourly cleanup deletes it (0 disables the cleanup)")
 	man.addConfigInt("mdm.sso_rate_limit_per_minute", 0, "Number of allowed requests per minute to MDM SSO endpoints (default is sharing login rate limit bucket)")
 	man.addConfigInt("mdm.certificate_profiles_limit", 100, "Maximum number of CA certificate profile installations per batch (0 = unlimited)")
-	man.addConfigBool("mdm.enable_custom_os_updates_and_filevault", false, "Allows usage of custom Apple MDM profiles for FileVault (Fleet Premium required)")
-	man.addConfigBool("mdm.enable_custom_filevault", false, "Allows usage of custom Apple MDM profiles for FileVault (Fleet Premium required)")
-	man.addConfigBool("mdm.enable_custom_disk_encryption", false, "Allows usage of custom Apple MDM profiles for FileVault and custom Windows profiles for BitLocker (Fleet Premium required)")
+	man.addConfigBool("mdm.enable_custom_os_updates_and_filevault", false, "Deprecated: has no effect")
+	man.addConfigBool("mdm.enable_custom_filevault", false, "Deprecated: has no effect")
+	man.addConfigBool("mdm.enable_custom_disk_encryption", false, "Deprecated: has no effect")
 	man.addConfigBool("mdm.allow_all_declarations", false, "Allows all MDM declaration types to be sent, bypassing safety checks")
 	man.addConfigBool("mdm.allow_custom_activations", false, "Allows custom activations to be uploaded for Apple declaration (DDM) profiles")
 	man.addConfigBool("mdm.apple_one_time_enroll_secrets", false,
 		"Deliver one-time, device-scoped enroll secrets to macOS MDM hosts instead of shared enroll secrets")
 	man.addConfigBool("mdm.windows_one_time_enroll_secrets", false,
 		"Deliver one-time, device-scoped enroll secrets to Windows MDM hosts instead of shared enroll secrets")
-	man.addConfigBool("mdm.allow_orbit_end_user_auth_bypass", true, "Allow Orbit hosts that do not complete end user authentication to enroll into teams that require it; set to false to strictly enforce end user authentication for Orbit enrollments")
+	man.addConfigBool("mdm.android_one_time_enroll_secrets", false,
+		"Deliver one-time, device-scoped enroll secrets to the Fleet Android agent instead of shared enroll secrets")
+	man.addConfigBool("mdm.allow_orbit_end_user_auth_bypass", true, "Allow Orbit hosts that do not complete end user authentication to enroll into fleets that require it; set to false to strictly enforce end user authentication for Orbit enrollments")
 	man.addConfigString("mdm.android_agent.package", "com.fleetdm.agent", "Package name for the Fleet Android agent")
 	man.addConfigString("mdm.android_agent.signing_sha256", "x+IyvrwVbQEBYV/ojWmLavJE0VIZE1RAT2JmxeI5sFw=", "Signing certificate SHA256 fingerprint for the Fleet Android agent")
 	man.hideConfig("mdm.android_agent.package")
 	man.hideConfig("mdm.android_agent.signing_sha256")
 	man.addConfigInt("mdm.android_batch_size", 100, "Maximum number of hosts per batch for Android MDM API operations (100 default; 0 = no limit)")
 	man.hideConfig("mdm.android_batch_size")
-	man.addConfigInt("mdm.ios_ipados_refetch_batch_size", 1000, "Maximum number of iOS/iPadOS hosts sent refetch commands per refetch cron tick (runs every minute)")
+	man.addConfigInt("mdm.ios_ipados_refetch_batch_size", 1000, "Maximum number of iOS/iPadOS/tvOS hosts sent refetch commands per refetch cron tick (runs every minute)")
 	man.hideConfig("mdm.ios_ipados_refetch_batch_size")
 	man.addConfigBool("mdm.apple_scep_static_challenge_enabled", false, "Allows static SCEP challenges to be used alongside dynamic challenges for Apple MDM SCEP")
 
@@ -2394,6 +2378,7 @@ func (man Manager) addConfigs() {
 	// Microsoft Compliance Partner
 	man.addConfigString("microsoft_compliance_partner.proxy_uri", "https://fleetdm.com", "URI of the Microsoft Compliance Partner proxy (for development/testing)")
 	man.addConfigString("microsoft_compliance_partner.client_id", DefaultMicrosoftCompliancePartnerClientID, "Client ID of Fleet's Microsoft Compliance Partner Entra app (for development/testing)")
+	man.addConfigString("google_conditional_access.proxy_uri", "https://fleetdm.com", "URI of the Google conditional access relay (for development/testing)")
 
 	man.addConfigBool("partnerships.enable_primo", false, "Disables the ability to manage multiple fleets in an instance, even in premium tier")
 
@@ -2422,6 +2407,19 @@ func (man Manager) addConfigs() {
 		"Notify connected agents of osquery config changes so they can poll it less often (requires websocket.transport_enabled)")
 	man.addConfigDuration("websocket.osquery_config_poll_interval", 10*time.Minute,
 		"Fallback osquery config poll interval of connected agents, when websocket.osquery_config_enabled is set")
+	man.addConfigBool("websocket.desktop_enabled", false,
+		"Notify connected agents of Fleet Desktop changes so Fleet Desktop stops polling the server (requires websocket.transport_enabled)")
+	man.addConfigDuration("websocket.desktop_poll_interval", 10*time.Minute,
+		"Fallback Fleet Desktop summary poll interval of connected agents, when websocket.desktop_enabled is set")
+
+	for _, e := range removednames.Filter(removednames.KindConfigKey, 0) {
+		man.addConfigString(e.Old, "", "Removed in Fleet 5") // need to register it to see the --flag format come through and show the Fleet 5 message.
+		man.hideConfig(e.Old)
+		if e.Bool {
+			// Without a default, a bare --flag fails to parse before LoadConfig can show the Fleet 5 message.
+			man.command.PersistentFlags().Lookup(flagNameFromConfigKey(e.Old)).NoOptDefVal = "true"
+		}
+	}
 }
 
 func (man Manager) hideConfig(name string) {
@@ -2431,10 +2429,32 @@ func (man Manager) hideConfig(name string) {
 	}
 }
 
+// removedConfigMessage names the removed key the way it was set: as a flag, an environment variable, or a config file key. Viper
+// doesn't say which source set a key, so this checks them in viper's precedence order.
+func (man Manager) removedConfigMessage(e removednames.Entry) string {
+	kind, convert := removednames.KindYAMLKey, func(s string) string { return s }
+	if f := man.command.PersistentFlags().Lookup(flagNameFromConfigKey(e.Old)); f != nil && f.Changed {
+		kind, convert = removednames.KindFlag, flagNameFromConfigKey
+	} else if _, ok := os.LookupEnv(envNameFromConfigKey(e.Old)); ok {
+		kind, convert = removednames.KindEnvVar, envNameFromConfigKey
+	}
+	newName := e.New
+	if newName != "" {
+		newName = convert(newName)
+	}
+	return removednames.Entry{Kind: kind, Old: convert(e.Old), New: newName, Format: removednames.ReplacedFormat{}}.Message()
+}
+
 // LoadConfig will load the config variables into a fully initialized
 // FleetConfig struct
-func (man Manager) LoadConfig() FleetConfig {
+func (man Manager) LoadConfig() (FleetConfig, error) {
 	man.loadConfigFile()
+
+	for _, removedKey := range removednames.Filter(removednames.KindConfigKey, 0) {
+		if man.IsSet(removedKey.Old) {
+			return FleetConfig{}, errors.New(man.removedConfigMessage(removedKey))
+		}
+	}
 
 	loadMysqlConfig := func(prefix string) MysqlConfig {
 		return MysqlConfig{
@@ -2528,11 +2548,12 @@ func (man Manager) LoadConfig() FleetConfig {
 			EndpointRequestSizeOverrides:     man.getConfigEndpointRequestSizeOverrides(),
 		},
 		Auth: AuthConfig{
-			BcryptCost:                  man.getConfigInt("auth.bcrypt_cost"),
-			SaltKeySize:                 man.getConfigInt("auth.salt_key_size"),
-			SsoSessionValidityPeriod:    man.getConfigDuration("auth.sso_session_validity_period"),
-			RequireHTTPMessageSignature: man.getConfigBool("auth.require_http_message_signature"),
-			SSORateLimitPerMinute:       man.getConfigInt("auth.sso_rate_limit_per_minute"),
+			BcryptCost:                           man.getConfigInt("auth.bcrypt_cost"),
+			SaltKeySize:                          man.getConfigInt("auth.salt_key_size"),
+			SsoSessionValidityPeriod:             man.getConfigDuration("auth.sso_session_validity_period"),
+			RequireHTTPMessageSignature:          man.getConfigBool("auth.require_http_message_signature"),
+			SSORateLimitPerMinute:                man.getConfigInt("auth.sso_rate_limit_per_minute"),
+			RequireHostIdentityRenewalKeyBinding: man.getConfigBool("auth.require_host_identity_renewal_key_binding"),
 		},
 		App: AppConfig{
 			TokenKeySize:              man.getConfigInt("app.token_key_size"),
@@ -2552,31 +2573,22 @@ func (man Manager) LoadConfig() FleetConfig {
 			// StatusLogFile is deprecated. FilesystemConfig.StatusLogFile is used instead.
 			StatusLogFile: man.getConfigString("osquery.status_log_file"),
 			// ResultLogFile is deprecated. FilesystemConfig.ResultLogFile is used instead.
-			ResultLogFile:                    man.getConfigString("osquery.result_log_file"),
-			LabelUpdateInterval:              man.getConfigDuration("osquery.label_update_interval"),
-			PolicyUpdateInterval:             man.getConfigDuration("osquery.policy_update_interval"),
-			DetailUpdateInterval:             man.getConfigDuration("osquery.detail_update_interval"),
-			EnableLogRotation:                man.getConfigBool("osquery.enable_log_rotation"),
-			MaxJitterPercent:                 man.getConfigInt("osquery.max_jitter_percent"),
-			EnableAsyncHostProcessing:        man.getConfigString("osquery.enable_async_host_processing"),
-			AsyncHostCollectInterval:         man.getConfigString("osquery.async_host_collect_interval"),
-			AsyncHostCollectMaxJitterPercent: man.getConfigInt("osquery.async_host_collect_max_jitter_percent"),
-			AsyncHostCollectLockTimeout:      man.getConfigString("osquery.async_host_collect_lock_timeout"),
-			AsyncHostCollectLogStatsInterval: man.getConfigDuration("osquery.async_host_collect_log_stats_interval"),
-			AsyncHostInsertBatch:             man.getConfigInt("osquery.async_host_insert_batch"),
-			AsyncHostDeleteBatch:             man.getConfigInt("osquery.async_host_delete_batch"),
-			AsyncHostUpdateBatch:             man.getConfigInt("osquery.async_host_update_batch"),
-			AsyncHostRedisPopCount:           man.getConfigInt("osquery.async_host_redis_pop_count"),
-			AsyncHostRedisScanKeysCount:      man.getConfigInt("osquery.async_host_redis_scan_keys_count"),
-			MinSoftwareLastOpenedAtDiff:      man.getConfigDuration("osquery.min_software_last_opened_at_diff"),
-			MaxLogWriteBodySize:              man.getConfigByteSize("osquery.max_log_write_body_size"),
-			MaxDistributedWriteBodySize:      man.getConfigByteSize("osquery.max_distributed_write_body_size"),
-			AllowBodyAuthFallback:            man.getConfigBool("osquery.allow_body_auth_fallback"),
-			ConfigETags:                      man.getConfigBool("osquery.config_etags"),
-			RedisConfigETags:                 man.getConfigBool("osquery.redis_config_etags"),
-			ConfigInMemoryCache:              man.getConfigBool("osquery.config_in_memory_cache"),
-			MaxConcurrentQueryReportReads:    man.getConfigInt("osquery.max_concurrent_query_report_reads"),
-			MaxConcurrentQueryReportWrites:   man.getConfigInt("osquery.max_concurrent_query_report_writes"),
+			ResultLogFile:                   man.getConfigString("osquery.result_log_file"),
+			LabelUpdateInterval:             man.getConfigDuration("osquery.label_update_interval"),
+			PolicyUpdateInterval:            man.getConfigDuration("osquery.policy_update_interval"),
+			DetailUpdateInterval:            man.getConfigDuration("osquery.detail_update_interval"),
+			EnableLogRotation:               man.getConfigBool("osquery.enable_log_rotation"),
+			MaxJitterPercent:                man.getConfigInt("osquery.max_jitter_percent"),
+			AISessionMaxToolCalls:           man.getConfigInt("osquery.ai_session_max_tool_calls"),
+			AISessionMaxToolCallsPerRefresh: man.getConfigInt("osquery.ai_session_max_tool_calls_per_refresh"),
+			MaxLogWriteBodySize:             man.getConfigByteSize("osquery.max_log_write_body_size"),
+			MaxDistributedWriteBodySize:     man.getConfigByteSize("osquery.max_distributed_write_body_size"),
+			AllowBodyAuthFallback:           man.getConfigBool("osquery.allow_body_auth_fallback"),
+			ConfigETags:                     man.getConfigBool("osquery.config_etags"),
+			RedisConfigETags:                man.getConfigBool("osquery.redis_config_etags"),
+			ConfigInMemoryCache:             man.getConfigBool("osquery.config_in_memory_cache"),
+			MaxConcurrentQueryReportReads:   man.getConfigInt("osquery.max_concurrent_query_report_reads"),
+			MaxConcurrentQueryReportWrites:  man.getConfigInt("osquery.max_concurrent_query_report_writes"),
 		},
 		Activity: ActivityConfig{
 			EnableAuditLog:                 man.getConfigBool("activity.enable_audit_log"),
@@ -2717,9 +2729,6 @@ func (man Manager) LoadConfig() FleetConfig {
 			OSVForVulnerabilities:       man.getConfigBool("vulnerabilities.osv_for_vulnerabilities"),
 			MaxConcurrency:              man.getConfigInt("vulnerabilities.max_concurrency"),
 		},
-		Upgrades: UpgradesConfig{
-			AllowMissingMigrations: man.getConfigBool("upgrades.allow_missing_migrations"),
-		},
 		Sentry: SentryConfig{
 			Dsn: man.getConfigString("sentry.dsn"),
 		},
@@ -2742,12 +2751,12 @@ func (man Manager) LoadConfig() FleetConfig {
 			AppleSCEPCertBytes:                man.getConfigString("mdm.apple_scep_cert_bytes"),
 			AppleSCEPKey:                      man.getConfigString("mdm.apple_scep_key"),
 			AppleSCEPKeyBytes:                 man.getConfigString("mdm.apple_scep_key_bytes"),
-			AppleBMServerToken:                man.getConfigString("mdm.apple_bm_server_token"),
-			AppleBMServerTokenBytes:           man.getConfigString("mdm.apple_bm_server_token_bytes"),
-			AppleBMCert:                       man.getConfigString("mdm.apple_bm_cert"),
-			AppleBMCertBytes:                  man.getConfigString("mdm.apple_bm_cert_bytes"),
-			AppleBMKey:                        man.getConfigString("mdm.apple_bm_key"),
-			AppleBMKeyBytes:                   man.getConfigString("mdm.apple_bm_key_bytes"),
+			AppleBMServerToken:                man.getConfigString("mdm.apple_business_server_token"),
+			AppleBMServerTokenBytes:           man.getConfigString("mdm.apple_business_server_token_bytes"),
+			AppleBMCert:                       man.getConfigString("mdm.apple_business_cert"),
+			AppleBMCertBytes:                  man.getConfigString("mdm.apple_business_cert_bytes"),
+			AppleBMKey:                        man.getConfigString("mdm.apple_business_key"),
+			AppleBMKeyBytes:                   man.getConfigString("mdm.apple_business_key_bytes"),
 			AppleEnable:                       man.getConfigBool("mdm.apple_enable"),
 			AppleMachineInfoVerify:            man.getConfigBool("mdm.apple_machineinfo_verify"),
 			AppleSCEPSignerValidityDays:       man.getConfigInt("mdm.apple_scep_signer_validity_days"),
@@ -2772,6 +2781,7 @@ func (man Manager) LoadConfig() FleetConfig {
 			AllowOrbitEndUserAuthBypass:       man.getConfigBool("mdm.allow_orbit_end_user_auth_bypass"),
 			AppleOneTimeEnrollSecrets:         man.getConfigBool("mdm.apple_one_time_enroll_secrets"),
 			WindowsOneTimeEnrollSecrets:       man.getConfigBool("mdm.windows_one_time_enroll_secrets"),
+			AndroidOneTimeEnrollSecrets:       man.getConfigBool("mdm.android_one_time_enroll_secrets"),
 			AndroidAgent: AndroidAgentConfig{
 				Package:       man.getConfigString("mdm.android_agent.package"),
 				SigningSHA256: man.getConfigString("mdm.android_agent.signing_sha256"),
@@ -2801,6 +2811,9 @@ func (man Manager) LoadConfig() FleetConfig {
 			ProxyURI: man.getConfigString("microsoft_compliance_partner.proxy_uri"),
 			ClientID: man.getConfigString("microsoft_compliance_partner.client_id"),
 		},
+		GoogleConditionalAccess: GoogleConditionalAccessConfig{
+			ProxyURI: man.getConfigString("google_conditional_access.proxy_uri"),
+		},
 		ConditionalAccess: ConditionalAccessConfig{
 			CertSerialFormat: man.getConfigString("conditional_access.cert_serial_format"),
 		},
@@ -2817,15 +2830,13 @@ func (man Manager) LoadConfig() FleetConfig {
 
 			OsqueryConfigEnabled:      man.getConfigBool("websocket.osquery_config_enabled"),
 			OsqueryConfigPollInterval: man.getConfigDuration("websocket.osquery_config_poll_interval"),
+
+			DesktopEnabled:      man.getConfigBool("websocket.desktop_enabled"),
+			DesktopPollInterval: man.getConfigDuration("websocket.desktop_poll_interval"),
 		},
 	}
 
-	// ensure immediately that the async config is valid for all known tasks
-	for task := range knownAsyncTasks {
-		cfg.Osquery.AsyncConfigForTask(task)
-	}
-
-	return cfg
+	return cfg, nil
 }
 
 func (man Manager) loadS3Config() S3Config {
@@ -3139,74 +3150,6 @@ func (man Manager) getConfigEndpointRequestSizeOverrides() EndpointRequestSizeOv
 	return cfgOverrides
 }
 
-// panics if the config is invalid, this is handled by Viper (this is how all
-// getConfigT helpers indicate errors). The default value is only applied if
-// there is no task-specific config (i.e., no "task=true" config format for that
-// task). If the configuration key was not set at all, it automatically
-// inherited the general default configured for that key (via
-// man.addConfigBool).
-func configForKeyOrBool(key, task, val string, def bool) bool {
-	parseVal := func(v string) bool {
-		if v == "" {
-			return false
-		}
-
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			panic("Unable to cast to bool for key " + key + ": " + err.Error())
-		}
-		return b
-	}
-
-	if !strings.Contains(val, "=") {
-		// simple case, val is a bool
-		return parseVal(val)
-	}
-
-	q, err := url.ParseQuery(val)
-	if err != nil {
-		panic("Invalid query format for key " + key + ": " + err.Error())
-	}
-	if v := q.Get(task); v != "" {
-		return parseVal(v)
-	}
-	return def
-}
-
-// panics if the config is invalid, this is handled by Viper (this is how all
-// getConfigT helpers indicate errors). The default value is only applied if
-// there is no task-specific config (i.e. no "task=10s" config format for that
-// task). If the configuration key was not set at all, it automatically
-// inherited the general default configured for that key (via
-// man.addConfigDuration).
-func configForKeyOrDuration(key, task, val string, def time.Duration) time.Duration {
-	parseVal := func(v string) time.Duration {
-		if v == "" {
-			return 0
-		}
-
-		d, err := time.ParseDuration(v)
-		if err != nil {
-			panic("Unable to cast to time.Duration for key " + key + ": " + err.Error())
-		}
-		return d
-	}
-
-	if !strings.Contains(val, "=") {
-		// simple case, val is a duration
-		return parseVal(val)
-	}
-
-	q, err := url.ParseQuery(val)
-	if err != nil {
-		panic("Invalid query format for key " + key + ": " + err.Error())
-	}
-	if v := q.Get(task); v != "" {
-		return parseVal(v)
-	}
-	return def
-}
-
 // loadConfigFile handles the loading of the config file.
 func (man Manager) loadConfigFile() {
 	man.viper.SetConfigType("yaml")
@@ -3264,6 +3207,7 @@ func TestConfig() FleetConfig {
 			AllowBodyAuthFallback: true,
 			ConfigETags:           true,
 			ConfigInMemoryCache:   true, // off in production; on here to cover the cache paths
+			AISessionMaxToolCalls: 10000,
 		},
 		Activity: ActivityConfig{
 			EnableAuditLog: true,
@@ -3301,6 +3245,8 @@ func TestConfig() FleetConfig {
 			OrbitConfigSpread:       30 * time.Second,
 
 			OsqueryConfigPollInterval: 10 * time.Minute,
+
+			DesktopPollInterval: 10 * time.Minute,
 		},
 	}
 }
