@@ -43,6 +43,12 @@ const (
 	AppleMDMCommandTypeClearPasscode = "ClearPasscode"
 
 	OSUpdatesAlreadyConfiguredErrorMessage                       = "Couldn't add profile. OS updates are already configured. Remove the OS updates settings first."
+	DiskEncryptionAlreadyEnforcedReason                          = "Disk encryption is already enforced. Turn off disk encryption enforcement first."
+	DiskEncryptionAlreadyEnforcedErrorMessage                    = "Couldn't add profile. " + DiskEncryptionAlreadyEnforcedReason
+	DiskEncryptionAlreadyEnforcedEditErrorMessage                = "Couldn't edit profile. " + DiskEncryptionAlreadyEnforcedReason
+	DiskEncryptionEscrowAlreadyOnReason                          = "Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first."
+	DiskEncryptionEscrowAlreadyOnErrorMessage                    = "Couldn't add profile. " + DiskEncryptionEscrowAlreadyOnReason
+	DiskEncryptionEscrowAlreadyOnEditErrorMessage                = "Couldn't edit profile. " + DiskEncryptionEscrowAlreadyOnReason
 	CouldNotUpdateAppleOSSettingsWithCustomProfileErrorMessage   = "Couldn't update OS updates settings. A custom OS updates declaration profile already exists. Remove the custom profile first."
 	CouldNotUpdateWindowsOSSettingsWithCustomProfileErrorMessage = "Couldn't update OS updates settings. A custom OS updates profile already exists. Remove the custom profile first."
 	WindowsMDMNotTurnedOnMessage                                 = `Windows MDM isn’t turned on. This can be enabled by setting "controls.windows_mdm_enabled: true" in the default configuration. Visit https://fleetdm.com/guides/windows-mdm-setup and https://fleetdm.com/docs/configuration/yaml-files#controls to learn more about enabling MDM.`
