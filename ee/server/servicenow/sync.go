@@ -199,6 +199,8 @@ func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore boo
 		r.failure = fmt.Errorf("couldn't read the software installation table (%s). The integration user needs the sam_developer role: %w", softwareInstallsTable, err)
 	case err != nil:
 		return err
+	case !r.softwareInstalls:
+		s.logger.InfoContext(ctx, "servicenow sync skips software installs: the instance has no software installation table", "table", softwareInstallsTable)
 	}
 
 	err = r.eachBatch(ctx)
