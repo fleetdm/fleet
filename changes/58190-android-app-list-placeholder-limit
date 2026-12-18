@@ -1,0 +1,1 @@
+- Fixed Android profiles and apps not being delivered to any host once 65,536 or more Android hosts were enrolled (MySQL Error 1390).
