@@ -469,7 +469,7 @@ If the app is open during a reinstall, the Microsoft Store closes it to install 
 
 Only free apps are supported. Paid apps fail to install with a licensing error.
 
-Fleet uses the Microsoft Store app on the host to install apps, so keep it installed. If it's removed (for example, by a script that removes built-in Windows apps), installs fail with error `0x803FB01A`. To stop end users from using the Microsoft Store, [block it with a configuration profile](#let-end-users-install-only-the-apps-you-allow) instead.
+Fleet uses the **Microsoft Store** app on the host to install apps, so keep it installed. If it's removed (for example, by a script that removes built-in Windows apps), installs fail with error `0x803FB01A`. To stop end users from using the Microsoft Store, [block it with a configuration profile](#let-end-users-install-only-the-apps-you-allow) instead.
 
 #### Let end users install only the apps you allow
 
