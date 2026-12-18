@@ -10,7 +10,7 @@
       "installer_url": "https://www.foobar2000.org/files/foobar2000-x64_v2.26.4.exe",
       "install_script_ref": "a73384b2",
       "uninstall_script_ref": "ad64ac57",
-      "sha256": "e6f18b9e6545c9737f1437856d2d5cd9d5dad09ab00eb281ff519ead83b83aa6",
+      "sha256": "457347f6124a759208e3a24425351c864072be8394b0c8ea55b1efa7b8730d12",
       "default_categories": [
         "Productivity"
       ]

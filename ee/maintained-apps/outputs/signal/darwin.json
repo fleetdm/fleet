@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.39.1",
+      "version": "8.39.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.whispersystems.signal-desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.whispersystems.signal-desktop' AND version_compare(bundle_short_version, '8.39.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.whispersystems.signal-desktop' AND version_compare(bundle_short_version, '8.39.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.whispersystems.signal-desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://updates.signal.org/desktop/signal-desktop-mac-arm64-8.39.1.zip",
+      "installer_url": "https://updates.signal.org/desktop/signal-desktop-mac-arm64-8.39.2.zip",
       "install_script_ref": "740302c1",
       "uninstall_script_ref": "ed93d940",
-      "sha256": "bcefa27501e285ed3c0a177889ad6c65b31f7bf38dc1bebeae96b6611b9625ca",
+      "sha256": "3f439df10982b3f584f6c5c9e2633f29614847994fd5b8dff8a213ca70699e54",
       "default_categories": [
         "Communication"
       ]
