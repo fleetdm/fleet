@@ -16,13 +16,17 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-const setupCheckRetryInterval = 5 * time.Second
+const (
+	setupCheckRetryInterval = 5 * time.Second
+	// Long past the early-boot failures seen in practice, which clear at the reboot that ends the specialize pass.
+	setupCheckMaxWait = 5 * time.Minute
+)
 
 // decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device, waiting until Windows can tell
 // whether its setup is in progress. Other errors are logged: without the decision fleetd behaves as a regular install.
 func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan struct{}) bool {
 	active, err := zerotouch.DecideWhenKnown(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir}, setupCheckRetryInterval,
-		serviceStop)
+		setupCheckMaxWait, serviceStop)
 	switch {
 	case errors.Is(err, zerotouch.ErrStopped):
 		// Expected only when Windows restarts during its setup while fleetd still waits. The service starts again at the next

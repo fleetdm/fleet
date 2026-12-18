@@ -527,10 +527,32 @@ func TestDecide(t *testing.T) {
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				sys := &fakeSystem{inSetup: true, setupUnknownChecks: 3}
-				active, err := DecideWhenKnown(t.TempDir(), c.requested, sys, time.Millisecond, nil)
+				active, err := DecideWhenKnown(t.TempDir(), c.requested, sys, time.Millisecond, time.Hour, nil)
 				require.NoError(t, err)
 				require.Equal(t, c.requested, active)
 				require.Equal(t, c.wantChecks, sys.setupChecks)
+			})
+		}
+	})
+
+	t.Run("goes on with zero-touch once the wait ends", func(t *testing.T) {
+		const neverAnswers = 1 << 30
+		for name, c := range map[string]struct {
+			sys  *fakeSystem
+			want bool
+		}{
+			"setup check fails":       {sys: &fakeSystem{setupUnknownChecks: neverAnswers}, want: true},
+			"reset check fails":       {sys: &fakeSystem{resetPendingErr: errors.New("access denied")}, want: true},
+			"reset kept the accounts": {sys: &fakeSystem{setupUnknownChecks: neverAnswers, resetArmed: true, keptUser: true}},
+			"x64 package on arm":      {sys: &fakeSystem{setupUnknownChecks: neverAnswers, emulated: true}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				root := t.TempDir()
+				active, err := DecideWhenKnown(root, true, c.sys, time.Hour, time.Millisecond, nil)
+				require.NoError(t, err)
+				require.Equal(t, c.want, active)
+				_, known := SetUpWithZeroTouch(root)
+				require.True(t, known, "the decision is saved, so a later start can't change it after enrolling")
 			})
 		}
 	})
@@ -539,7 +561,7 @@ func TestDecide(t *testing.T) {
 		root := t.TempDir()
 		stop := make(chan struct{})
 		close(stop)
-		_, err := DecideWhenKnown(root, true, &fakeSystem{inSetup: true, setupUnknownChecks: 1}, time.Hour, stop)
+		_, err := DecideWhenKnown(root, true, &fakeSystem{inSetup: true, setupUnknownChecks: 1}, time.Hour, time.Hour, stop)
 		require.ErrorIs(t, err, ErrStopped)
 		_, known := SetUpWithZeroTouch(root)
 		require.False(t, known, "nothing is decided, so the next start asks again")
