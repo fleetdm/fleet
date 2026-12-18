@@ -224,7 +224,7 @@ With **Require additional checks**, the host must also:
 
 - Have checked in with Fleet (MDM) in the last 24 hours.
 - Have Lost Mode turned off.
-- Run at least its fleet's minimum iOS or iPadOS version in **Controls > OS updates**. If the fleet requires the latest version, Fleet uses the latest version that device's hardware supports. If the fleet has no minimum version set, or the host hasn't reported its version yet, the host fails this check.
+- Run at least its fleet's minimum iOS or iPadOS version in **Controls > OS updates**. If the fleet requires the latest version, Fleet uses the latest version that device's hardware supports. If the fleet has no minimum version set, the host passes this check. If the host hasn't reported its version yet, it fails.
 
 These checks aren't configurable.
 
