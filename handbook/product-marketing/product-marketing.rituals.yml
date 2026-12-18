@@ -209,3 +209,13 @@
   autoIssue:
     labels: [ ":help-product-marketing",":mktg-ritual" ]
     repo: "confidential"
+-
+  task: "Translate top-performing Spotlight and text ads to French"
+  startedOn: "2027-01-04"
+  frequency: "Quarterly"
+  description: "In LinkedIn Campaign Manager, find the top-performing Spotlight ad and the top-performing text ad. Translate each one to French and add it to the correct French campaign. Then turn off the lowest-performing Spotlight and text ads."
+  moreInfoUrl: ""
+  dri: "eashaw"
+  autoIssue:
+    labels: [ ":help-product-marketing",":mktg-ritual" ]
+    repo: "confidential"
