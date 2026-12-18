@@ -2758,7 +2758,7 @@ func (ds *Datastore) InsertAndroidSetupExperienceSoftwareInstall(ctx context.Con
 				vpp_app_team_id
 			)
 		VALUES
-			(?, ?, ?, ?, ?, ?, ?)`
+			(?, ?, ?, ?, NULLIF(?, ''), ?, ?)`
 
 	_, err := ds.writer(ctx).ExecContext(
 		ctx, stmt,
@@ -2818,7 +2818,7 @@ FROM (
 		hvsi.host_id,
 		hvsi.adam_id,
 		hvsi.command_uuid,
-		hvsi.associated_event_id,
+		COALESCE(hvsi.associated_event_id, '') AS associated_event_id,
 		hvsi.created_at,
 		hvsi.verification_failed_at,
 		ROW_NUMBER() OVER (
@@ -2972,17 +2972,18 @@ func (ds *Datastore) BulkGetAndroidAppConfigurations(ctx context.Context, vppApp
 }
 
 func (ds *Datastore) SetAndroidAppInstallPendingApplyConfig(ctx context.Context, hostUUID, applicationID string, policyVersion int64) error {
+	// A single-table update, so the assignments are applied in order and created_at is set from the old associated_event_id
 	const stmt = `
 UPDATE
 	host_vpp_software_installs
-	JOIN hosts h ON
-		h.id = host_vpp_software_installs.host_id
 SET
 	verification_at = NULL,
 	verification_command_uuid = NULL,
+	-- a setup experience app skipped at enrollment is first sent now, so its install starts now, not at enrollment
+	created_at = IF(associated_event_id IS NULL, CURRENT_TIMESTAMP(6), created_at),
 	associated_event_id = ?
 WHERE
-	h.uuid = ? AND
+	host_id IN (SELECT id FROM hosts WHERE uuid = ?) AND
 	host_vpp_software_installs.adam_id = ? AND
 	host_vpp_software_installs.platform = ? AND
 	-- not removed or canceled
@@ -3157,7 +3158,8 @@ func (ds *Datastore) ListHostMDMAndroidVPPAppsFromSetupExperience(
 		SELECT
 			hvsi.host_id,
 			hvsi.adam_id,
-			hvsi.vpp_app_team_id
+			hvsi.vpp_app_team_id,
+			COALESCE(hvsi.associated_event_id, '') AS associated_event_id
 		FROM
 			host_vpp_software_installs hvsi
 			JOIN hosts h ON h.id = hvsi.host_id

@@ -188,38 +188,6 @@ func BuildApplicationPoliciesWithConfig(ctx context.Context, appIDs []string,
 	return appPolicies, nil
 }
 
-func SubstituteFleetVarsInAndroidAppConfigs(
-	ctx context.Context,
-	ds fleet.Datastore,
-	configsByAppID map[string][]byte,
-	host AndroidAppConfigSubstitutionHost,
-) (map[string][]byte, error) {
-	if len(configsByAppID) == 0 {
-		return configsByAppID, nil
-	}
-
-	hasVars := false
-	for _, cfg := range configsByAppID {
-		if ContainsFleetVarOrCustomHostVital(cfg) {
-			hasVars = true
-			break
-		}
-	}
-	if !hasVars {
-		return configsByAppID, nil
-	}
-
-	result := make(map[string][]byte, len(configsByAppID))
-	for appID, cfg := range configsByAppID {
-		substituted, err := SubstituteFleetVarsAndVitalsInAndroidAppConfig(ctx, ds, cfg, host)
-		if err != nil {
-			return nil, ctxerr.Wrapf(ctx, err, "substitute fleet vars in android app config for app %s", appID)
-		}
-		result[appID] = substituted
-	}
-	return result, nil
-}
-
 // IsUnresolvableAndroidAppConfigForHost separates "this host can't supply a
 // referenced value" — a custom host vital with no value set for this host, or
 // an unresolvable $FLEET_VAR_* — from a real failure. The former is host state

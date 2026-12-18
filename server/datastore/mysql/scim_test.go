@@ -62,6 +62,7 @@ func TestScim(t *testing.T) {
 		{"SetIDPHostDeviceMappingResendsIdPUsernameProfiles", testSetIDPHostDeviceMappingResendsIdPUsernameProfiles},
 		{"TriggerResendDigiCertProfiles", testTriggerResendDigiCertProfiles},
 		{"TriggerResendCertTemplatesAndAppConfigs", testTriggerResendCertTemplatesAndAppConfigs},
+		{"IdPUserAddedFlagsSkippedAndroidSetupApp", testIdPUserAddedFlagsSkippedAndroidSetupApp},
 		{"SetOrUpdateHostSCIMUserMapping", testSetOrUpdateHostSCIMUserMapping},
 	}
 	for _, c := range cases {
@@ -3603,6 +3604,60 @@ func testTriggerResendCertTemplatesAndAppConfigs(t *testing.T, ds *Datastore) {
 	require.Len(t, installsByHostID[host.ID], 1)
 	require.NotNil(t, installsByHostID[host.ID][appID])
 	assert.True(t, installsByHostID[host.ID][appID].NeedsResend, "android app install should be flagged for resend")
+}
+
+// A setup experience app skipped because the host had no IdP user yet must be flagged for the
+// Android app reconciler once an IdP user is linked to the host, so it gets installed.
+func testIdPUserAddedFlagsSkippedAndroidSetupApp(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	host := test.NewHost(t, ds, "android-setup-host", "11", "setupkey", "androidsetupuuid", time.Now(), test.WithPlatform("android"))
+
+	appID := "com.example.idpsetupapp"
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO vpp_apps (adam_id, platform) VALUES (?, 'android')`, appID)
+		return err
+	})
+	var appTeamID int64
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx, `INSERT INTO vpp_apps_teams (adam_id, platform, global_or_team_id, name) VALUES (?, 'android', 0, 'Default version')`, appID)
+		if err != nil {
+			return err
+		}
+		appTeamID, err = res.LastInsertId()
+		return err
+	})
+	config := []byte(`{"managedConfiguration":{"username":"$FLEET_VAR_HOST_END_USER_IDP_USERNAME"}}`)
+	err := ds.updateAndroidAppConfigurationTx(ctx, ds.writer(ctx), uint(appTeamID), config) //nolint:gosec // dismiss G115
+	require.NoError(t, err)
+
+	// The setup experience saved the app as a failed PREINSTALLED install, never sent to the host
+	err = ds.BulkUpsertHostAndroidSoftwareInstalls(ctx, []fleet.HostAndroidSoftwareInstall{{
+		HostID:        host.ID,
+		AdamID:        appID,
+		VPPAppTeamID:  new(uint(appTeamID)), //nolint:gosec // dismiss G115
+		InstallType:   android.AppStatusPreinstalled,
+		Status:        fleet.AndroidSoftwareInstallStatusFailed,
+		PolicyBuiltAt: time.Now(),
+	}}, nil)
+	require.NoError(t, err)
+
+	installsByHostID, err := ds.ListHostAndroidSoftwareInstalls(ctx, []uint{host.ID})
+	require.NoError(t, err)
+	require.NotNil(t, installsByHostID[host.ID][appID])
+	require.False(t, installsByHostID[host.ID][appID].NeedsResend)
+
+	scimUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "setup-user@example.com"})
+	require.NoError(t, err)
+	_, err = ds.SetOrUpdateHostSCIMUserMapping(ctx, host.ID, scimUserID)
+	require.NoError(t, err)
+
+	installsByHostID, err = ds.ListHostAndroidSoftwareInstalls(ctx, []uint{host.ID})
+	require.NoError(t, err)
+	install := installsByHostID[host.ID][appID]
+	require.NotNil(t, install)
+	assert.True(t, install.NeedsResend, "skipped setup experience app should be flagged for resend")
+	assert.Equal(t, android.AppStatusPreinstalled, install.InstallType)
 }
 
 // scimIdPMappingHost is a host after an IdP-authenticated MDM enrollment and SCIM
