@@ -516,6 +516,8 @@
   pricingTableCategories: [Device management]
   waysToUse:
     - description: Enforce OS updates on macOS, iOS/iPadOS, Windows, and Android (coming soon).
+    - description: Remind end users to update macOS with Nudge.
+      moreInfoUrl: https://fleetdm.com/guides/enforce-os-updates-on-macos-with-nudge
     - description: Automatically update Windows after the end user reaches a deadline.
 #  
 #  ╔═╗╔╗╔╔═╗╔═╗╦═╗╔═╗╔═╗  ╔═╗╔═╗  ╔═╗╔═╗╔╦╗╔╦╗╦╔╗╔╔═╗╔═╗
