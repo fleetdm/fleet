@@ -37,6 +37,9 @@ const (
 	// timeout. It starts at the first day read: the time resolving the filters
 	// took says nothing about what a day costs.
 	chartDailyPointsBudget = 10 * time.Second
+
+	// chartMaxDays is the longest range a chart request can ask for.
+	chartMaxDays = 31
 )
 
 // Service is the chart bounded context service implementation.
@@ -91,6 +94,14 @@ func (s *Service) CollectDatasets(ctx context.Context, now time.Time, scope api.
 			if s.logger != nil {
 				s.logger.ErrorContext(ctx, "collect chart dataset", "dataset", name, "err", ctxerr.Wrap(ctx, err, "collect chart dataset"))
 			}
+			continue
+		}
+		// Run here, under the collection's lock, so it never runs beside a
+		// collection. It converts only the days a chart can still show.
+		if dataset.SampleStrategy() == api.SampleStrategySnapshot {
+			if err := s.store.ConvertOldSCDRows(ctx, name, now.AddDate(0, 0, -chartMaxDays)); err != nil && s.logger != nil {
+				s.logger.ErrorContext(ctx, "convert chart rows written before stored sets", "dataset", name, "err", ctxerr.Wrap(ctx, err, "convert old chart rows"))
+			}
 		}
 	}
 	return nil
@@ -137,8 +148,8 @@ func (s *Service) GetChartData(ctx context.Context, metric string, opts api.Requ
 
 	// Don't allow requesting more days than the charts are designed to handle.
 	// This mostly prevents expensive queries for large day ranges.
-	if opts.Days < 1 || opts.Days > 31 {
-		return nil, &platform_http.BadRequestError{Message: fmt.Sprintf("invalid days value: %d (must be between 1 and 31)", opts.Days)}
+	if opts.Days < 1 || opts.Days > chartMaxDays {
+		return nil, &platform_http.BadRequestError{Message: fmt.Sprintf("invalid days value: %d (must be between 1 and %d)", opts.Days, chartMaxDays)}
 	}
 
 	// Resolution must be 0 or a positive divisor of 24.
