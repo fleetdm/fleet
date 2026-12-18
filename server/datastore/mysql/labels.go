@@ -788,6 +788,20 @@ func (ds *Datastore) DeleteLabel(ctx context.Context, labelID uint) error {
 		if usedByProfile {
 			return ctxerr.Wrap(ctx, foreignKey("configuration profile labels", name), "delete label")
 		}
+		var usedBySoftware bool
+		if err := sqlx.GetContext(ctx, tx, &usedBySoftware, `
+			SELECT EXISTS(
+				SELECT 1 FROM software_installer_labels WHERE label_id = ?
+				UNION ALL
+				SELECT 1 FROM vpp_app_team_labels WHERE label_id = ?
+				UNION ALL
+				SELECT 1 FROM in_house_app_labels WHERE label_id = ?
+			)`, labelID, labelID, labelID); err != nil {
+			return ctxerr.Wrap(ctx, err, "checking if label is used by software")
+		}
+		if usedBySoftware {
+			return ctxerr.Wrap(ctx, foreignKey("software labels", name), "delete label")
+		}
 
 		if err := deleteLabelsInTx(ctx, tx, []uint{labelID}); err != nil {
 			if isMySQLForeignKey(err) {
