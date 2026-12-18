@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/evidence"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/paths"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
@@ -230,16 +231,30 @@ func TestToolHomeEvidenceAlwaysMergesIntoCatalogRow(t *testing.T) {
 	}
 }
 
+func TestGooseConfigPath(t *testing.T) {
+	roots := paths.Roots{XDGConfig: filepath.Join("home", ".config")}
+	require.Equal(t, filepath.Join("home", ".config", "goose", "config.yaml"), gooseConfigPath(roots))
+
+	roots.AppData = filepath.Join("home", "AppData", "Roaming")
+	require.Equal(t, filepath.Join("home", "AppData", "Roaming", "Block", "goose", "config", "config.yaml"), gooseConfigPath(roots))
+}
+
 func TestGooseNeedsMoreThanABinaryName(t *testing.T) {
 	home := t.TempDir()
 	h := homes.Home{Dir: home, Username: "tester"}
-	writeExec(t, filepath.Join(home, "go", "bin", "goose"))
+	binary := "goose"
+	config := filepath.Join(home, ".config", "goose", "config.yaml")
+	if runtime.GOOS == "windows" {
+		binary = "goose.exe"
+		config = filepath.Join(home, "AppData", "Roaming", "Block", "goose", "config", "config.yaml")
+	}
+	writeExec(t, filepath.Join(home, "go", "bin", binary))
 	scan := func() []Agent {
 		return byName(Scan(h, &proc.Snapshot{Procs: map[int]proc.Process{}}, nil), "goose")
 	}
 	require.Empty(t, scan())
 
-	write(t, filepath.Join(home, ".config", "goose", "config.yaml"), "GOOSE_PROVIDER: test")
+	write(t, config, "GOOSE_PROVIDER: test")
 	got := scan()
 	require.Len(t, got, 1)
 	require.Equal(t, evidence.WeightBinary+evidence.WeightToolHome, got[0].Confidence)

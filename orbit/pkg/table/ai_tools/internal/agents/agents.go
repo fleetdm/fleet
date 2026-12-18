@@ -116,7 +116,7 @@ func Scan(h homes.Home, snap *proc.Snapshot, b *evidence.Bundle) []Agent {
 		// The pressly migration CLI is also named goose. A process with
 		// that name is no more conclusive than the executable itself.
 		if k.name == "goose" {
-			if !fsutil.Exists(filepath.Join(r.XDGConfig, "goose", "config.yaml")) {
+			if !fsutil.Exists(gooseConfigPath(r)) {
 				continue
 			}
 			signals := evidence.Signals{"binary": {}, "tool_home": {}}
@@ -277,6 +277,14 @@ func detect(k known, home string, binDirs, nmDirs []string) (Agent, bool) {
 		a.Binary = k.binaries[0]
 	}
 	return a, true
+}
+
+func gooseConfigPath(r paths.Roots) string {
+	// AppData is populated only for Windows homes by paths.For.
+	if r.AppData != "" {
+		return filepath.Join(r.AppData, "Block", "goose", "config", "config.yaml")
+	}
+	return filepath.Join(r.XDGConfig, "goose", "config.yaml")
 }
 
 // systemBinPrefixes are trusted system / package-manager directories where
