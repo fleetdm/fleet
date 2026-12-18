@@ -229,3 +229,19 @@ func TestToolHomeEvidenceAlwaysMergesIntoCatalogRow(t *testing.T) {
 		require.NotContains(t, project.Evidence, "tool_home")
 	}
 }
+
+func TestGooseNeedsMoreThanABinaryName(t *testing.T) {
+	home := t.TempDir()
+	h := homes.Home{Dir: home, Username: "tester"}
+	writeExec(t, filepath.Join(home, "go", "bin", "goose"))
+	scan := func() []Agent {
+		return byName(Scan(h, &proc.Snapshot{Procs: map[int]proc.Process{}}, nil), "goose")
+	}
+	require.Empty(t, scan())
+
+	write(t, filepath.Join(home, ".config", "goose", "config.yaml"), "GOOSE_PROVIDER: test")
+	got := scan()
+	require.Len(t, got, 1)
+	require.Equal(t, evidence.WeightBinary+evidence.WeightToolHome, got[0].Confidence)
+	require.Equal(t, "binary,tool_home", got[0].Evidence)
+}
