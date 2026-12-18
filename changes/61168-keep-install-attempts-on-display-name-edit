@@ -1,0 +1,1 @@
+- Fixed editing only the display name or categories of a software installer resetting the policy automation install attempt counts.
