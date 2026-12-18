@@ -41,13 +41,27 @@ try {
     Exit $process.ExitCode
   }
 
-  $provisioned = Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $packageName }
+  $provisioned = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $packageName })
   if (-not $provisioned) {
     Write-Host "Error: $packageName isn't provisioned after the install."
     Exit 1
   }
-  $provisionedVersion = @($provisioned | ForEach-Object { [version]$_.Version } | Sort-Object -Descending)[0]
-  Write-Host "Provisioned $packageName $provisionedVersion."
+  # A provisioned bundle's version can differ from the app package's version, which is
+  # what Get-AppxPackage reports, so read the app version from the bundle manifest.
+  $appVersions = foreach ($p in $provisioned) {
+    $manifestPath = [Environment]::ExpandEnvironmentVariables("$($p.InstallLocation)")
+    $manifest = $null
+    try { [xml]$manifest = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop } catch { }
+    $versions = @()
+    if ($manifest -and $manifest.Bundle) {
+      $versions = @($manifest.Bundle.Packages.Package | Where-Object { $_.Type -eq 'application' } | ForEach-Object { [version]$_.Version })
+    } elseif ($manifest -and $manifest.Package) {
+      $versions = @([version]$manifest.Package.Identity.Version)
+    }
+    Write-Host "Provisioned $($p.PackageName) (app version $(if ($versions) { $versions -join ', ' } else { 'unknown' }))."
+    if ($versions) { ($versions | Sort-Object)[0] } else { [version]$p.Version }
+  }
+  $provisionedVersion = @($appVersions | Sort-Object -Descending)[0]
 
   $userName = (Get-CimInstance Win32_ComputerSystem).UserName
   if (-not $userName -or $userName -notlike "*\*") {
@@ -82,6 +96,11 @@ try {
     if ((New-TimeSpan -Start $startDate).TotalSeconds -gt 90) {
       Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
       Write-Host "Error: Microsoft 365 Copilot $provisionedVersion wasn't registered for '$userName' within 90s."
+      $userVersions = @(Get-AppxPackage -User $userName -Name $packageName | ForEach-Object { $_.Version })
+      Write-Host "Registered for '$userName': $(if ($userVersions) { $userVersions -join ', ' } else { 'none' })."
+      Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-AppXDeploymentServer/Operational'; Level = 2; StartTime = $installStart } -ErrorAction SilentlyContinue |
+        Where-Object { $_.Message -like "*$packageName*" } | Select-Object -First 5 |
+        ForEach-Object { Write-Host "AppX error $($_.Id): $($_.Message)" }
       Exit 1
     }
     Start-Sleep -Seconds 2
