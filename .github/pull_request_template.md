@@ -62,7 +62,7 @@ For unreleased bug fixes in a release candidate, one of:
 
 If you didn't check the box above, follow this checklist for GitOps-enabled settings:
 
-- [ ] Verified that the setting is exported via `fleetctl generate-gitops`
+- [ ] Verified that the setting is exported when you [export Fleet to GitOps with the AI skill](https://fleetdm.com/guides/export-fleet-to-gitops-with-an-ai-agent)
 - [ ] Verified the setting is documented in a separate PR to [the GitOps documentation](https://github.com/fleetdm/fleet/blob/main/docs/Configuration/yaml-files.md#L485)
 - [ ] Verified that the setting is cleared on the server if it is not supplied in a YAML file (or that it is documented as being optional)
 - [ ] Verified that any relevant UI is disabled when GitOps mode is enabled
