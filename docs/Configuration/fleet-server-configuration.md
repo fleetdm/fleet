@@ -348,6 +348,24 @@ Cache name to use for IAM authentication of an Elasticache connection. This flag
     cache_name: my-elasticache-instance
   ```
 
+### redis_serverless
+
+Whether the cache in `redis_cache_name` is an ElastiCache Serverless cache. AWS requires IAM authentication tokens for serverless caches to include `ResourceType=ServerlessCache`, which Fleet adds when this is set. This flag only has effect if all of the following are true:
+
+- `redis_password` is not set
+- `redis_region` is set
+- `redis_cache_name` is set
+
+Fleet also treats the cache as serverless when `redis_address` is an ElastiCache Serverless endpoint (a hostname such as `my-cache-abc123.serverless.use1.cache.amazonaws.com`), so this is only needed when connecting through another hostname.
+
+- Default value: `false`
+- Environment variable: `FLEET_REDIS_SERVERLESS`
+- Config file format:
+  ```yaml
+  redis:
+    serverless: true
+  ```
+
 ### redis_sts_assume_role_arn
 
 Optionally, when using Identity and Access Management (IAM) authentication, this is the Amazon Resource Name (ARN) of the AWS Security Token Service (STS) role to assume.

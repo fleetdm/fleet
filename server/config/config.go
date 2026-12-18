@@ -67,6 +67,7 @@ type RedisConfig struct {
 	Database                  int
 	Region                    string        `yaml:"region"`
 	CacheName                 string        `yaml:"cache_name"`
+	Serverless                bool          `yaml:"serverless"`
 	UseTLS                    bool          `yaml:"use_tls"`
 	StsAssumeRoleArn          string        `yaml:"sts_assume_role_arn"`
 	StsExternalID             string        `yaml:"sts_external_id"`
@@ -1851,6 +1852,8 @@ func (man Manager) addConfigs() {
 		"Redis server Elasticache cache name")
 	man.addConfigString("redis.region", "",
 		"Redis server Elasticache region")
+	man.addConfigBool("redis.serverless", false,
+		"Redis server is an Elasticache Serverless cache (for IAM authentication)")
 	man.addConfigInt("redis.database", 0,
 		"Redis server database number")
 	man.addConfigBool("redis.use_tls", false, "Redis server enable TLS")
@@ -2489,6 +2492,7 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			Database:                      man.getConfigInt("redis.database"),
 			Region:                        man.getConfigString("redis.region"),
 			CacheName:                     man.getConfigString("redis.cache_name"),
+			Serverless:                    man.getConfigBool("redis.serverless"),
 			UseTLS:                        man.getConfigBool("redis.use_tls"),
 			DuplicateResults:              man.getConfigBool("redis.duplicate_results"),
 			ConnectTimeout:                man.getConfigDuration("redis.connect_timeout"),
