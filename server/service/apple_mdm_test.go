@@ -843,7 +843,9 @@ func TestNewMDMAppleConfigProfileDiskEncryptionLicense(t *testing.T) {
 				cfg.MDM.EnableCustomDiskEncryption = c.legacySetting //nolint:staticcheck // proves the deprecated setting has no effect
 			})
 			ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+			var stored fleet.MDMAppleConfigProfile
 			ds.NewMDMAppleConfigProfileFunc = func(ctx context.Context, cp fleet.MDMAppleConfigProfile, usesVars []fleet.FleetVarName) (*fleet.MDMAppleConfigProfile, error) {
+				stored = cp
 				return &cp, nil
 			}
 			ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hids, tids []uint, puuids, uuids []string) (fleet.MDMProfilesUpdates, error) {
@@ -861,6 +863,8 @@ func TestNewMDMAppleConfigProfileDiskEncryptionLicense(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 				require.True(t, ds.NewMDMAppleConfigProfileFuncInvoked)
+				require.True(t, stored.HasFileVaultPayload)
+				require.Equal(t, c.payloadType == mobileconfig.FleetRecoveryKeyEscrowPayloadType, stored.HasFDERecoveryKeyEscrowPayload)
 			}
 		})
 	}

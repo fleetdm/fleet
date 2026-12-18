@@ -380,18 +380,23 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		// "the request changes it" is measured against that
 		legacyDiskEncryptionChanged := legacyDiskEncryption.Valid &&
 			legacyDiskEncryption.Value != oldDiskEncryption.AllEnabled()
-		var diskEncryptionUpdated bool
+		// mdmDiskEncryptionUpdated only counts the settings that MDM applies;
+		// Linux key escrow goes through fleetd, so it doesn't need MDM unless
+		// the deprecated flat toggle changed it (that toggle requires MDM)
+		var mdmDiskEncryptionUpdated bool
 		for _, f := range []struct {
 			incoming optjson.Bool
 			target   *optjson.Bool
 			old      bool
+			viaMDM   bool
 		}{
-			{incomingMacOSEnable, &team.Config.MDM.MacOSSettings.EnableDiskEncryption, oldDiskEncryption.MacOSEnabled},
-			{incomingMacOSEscrow, &team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.MacOSEscrowEnabled},
-			{incomingWindowsEnable, &team.Config.MDM.WindowsSettings.EnableDiskEncryption, oldDiskEncryption.WindowsEnabled},
-			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled},
+			{incomingMacOSEnable, &team.Config.MDM.MacOSSettings.EnableDiskEncryption, oldDiskEncryption.MacOSEnabled, true},
+			{incomingMacOSEscrow, &team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.MacOSEscrowEnabled, true},
+			{incomingWindowsEnable, &team.Config.MDM.WindowsSettings.EnableDiskEncryption, oldDiskEncryption.WindowsEnabled, true},
+			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled, false},
 		} {
 			incomingChanged := f.incoming.Valid && f.incoming.Value != f.old
+			needsMDM := f.viaMDM
 			switch {
 			case incomingChanged && legacyDiskEncryptionChanged && f.incoming.Value != legacyDiskEncryption.Value:
 				// both the deprecated toggle and this per-platform setting are
@@ -405,13 +410,14 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 				// the request carries but does not change (the common
 				// GET-modify-PATCH round-trip) and fills in absent ones
 				*f.target = optjson.SetBool(legacyDiskEncryption.Value)
+				needsMDM = true
 			case f.incoming.Valid:
 				*f.target = f.incoming
 			}
-			diskEncryptionUpdated = diskEncryptionUpdated || f.target.Value != f.old
+			mdmDiskEncryptionUpdated = mdmDiskEncryptionUpdated || (needsMDM && f.target.Value != f.old)
 		}
 
-		if diskEncryptionUpdated && !appCfg.MDM.EnabledAndConfigured && !appCfg.MDM.WindowsEnabledAndConfigured {
+		if mdmDiskEncryptionUpdated && !appCfg.MDM.EnabledAndConfigured && !appCfg.MDM.WindowsEnabledAndConfigured {
 			return nil, fleet.NewInvalidArgumentError("mdm.enable_disk_encryption",
 				"Couldn't update mdm.enable_disk_encryption because neither Apple MDM nor Windows MDM is turned on in Fleet.")
 		}
