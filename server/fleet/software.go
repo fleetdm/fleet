@@ -233,6 +233,8 @@ func (s *Software) UnmarshalJSON(b []byte) error {
 // the same software share its row. For every other source, the vendor stays part of the identity
 // so existing rows keep their checksums.
 var softwareSourcesWithDisplayOnlyVendor = map[string]struct{}{
+	"apps":                {},
+	"safari_extensions":   {},
 	"npm_packages":        {},
 	"python_packages":     {},
 	"chocolatey_packages": {},

@@ -1754,54 +1754,28 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 			return row["bundle_identifier"] == "org.mozilla.firefox"
 		},
 	},
-	// macos_codesign collects code signature information of apps on a separate query for two reasons:
+	// macos_codesign collects code signature information of apps and Safari extensions on a separate
+	// query for two reasons:
 	//   - codesign is a fleetd table (not part of osquery core).
 	//   - Avoid growing the main `software_macos` query
 	//     (having big queries can cause performance issues or be denylisted).
+	//
+	// It selects c.* because fleetd older than 1.66.0 has no authority column, and naming a missing
+	// column fails the whole query.
 	"macos_codesign": {
-		Query: `
-		SELECT c.*
-		FROM apps a
-		JOIN codesign c ON a.path = c.path
-	`,
-		Description: "A software override query[^1] to append codesign information to macOS software entries. Requires `fleetd`",
-		Platforms:   []string{"darwin"},
-		Discovery:   discoveryTable("codesign"),
-		SoftwareProcessResults: func(mainSoftwareResults, codesignResults []map[string]string) []map[string]string {
-			if len(codesignResults) == 0 {
-				return mainSoftwareResults
-			}
-
-			type codesignResultRow struct {
-				teamIdentifier string
-				cdhashSHA256   string
-			}
-
-			codesignInfoByPath := make(map[string]codesignResultRow)
-			for _, codesignResult := range codesignResults {
-				var cdhashSha256 string
-				if hash, ok := codesignResult["cdhash_sha256"]; ok {
-					cdhashSha256 = hash
-				}
-
-				codesignInfoByPath[codesignResult["path"]] = codesignResultRow{
-					teamIdentifier: codesignResult["team_identifier"],
-					cdhashSHA256:   cdhashSha256,
-				}
-			}
-
-			for _, result := range mainSoftwareResults {
-				codesignInfo, ok := codesignInfoByPath[result["installed_path"]]
-				if !ok {
-					// No codesign information for this application.
-					continue
-				}
-				result["team_identifier"] = codesignInfo.teamIdentifier
-				result["cdhash_sha256"] = codesignInfo.cdhashSHA256
-			}
-
-			return mainSoftwareResults
-		},
+		Query: withCachedUsers(`WITH cached_users AS (%s)
+SELECT c.*
+FROM apps a
+JOIN codesign c ON a.path = c.path
+UNION
+SELECT c.*
+FROM cached_users CROSS JOIN safari_extensions s USING (uid)
+JOIN codesign c ON s.path = c.path
+WHERE s.path != ''`),
+		Description:            "A software override query[^1] to append codesign information to macOS software entries. Requires `fleetd`",
+		Platforms:              []string{"darwin"},
+		Discovery:              discoveryTable("codesign"),
+		SoftwareProcessResults: mergeCodesignResults,
 	},
 	// macos_executable_sha256 collects an executable's sha256 hash via the fleetd `executable_hashes` table.
 	"macos_executable_sha256": {

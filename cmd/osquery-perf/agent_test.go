@@ -444,6 +444,7 @@ func TestWithAuthorVendors(t *testing.T) {
 			{"name": "Google Chrome", "source": "programs", "vendor": "Google LLC"},
 			{"name": "Safari", "source": "apps"},
 			{"name": "git", "source": "chocolatey_packages", "vendor": "Reported"},
+			{"name": "Bitwarden", "source": "safari_extensions"},
 		}
 	}
 
@@ -455,9 +456,32 @@ func TestWithAuthorVendors(t *testing.T) {
 	require.Equal(t, "Google LLC", got[2]["vendor"])
 	require.NotContains(t, got[3], "vendor")
 	require.Equal(t, "Reported", got[4]["vendor"])
+	require.NotContains(t, got[5], "vendor")
 
 	reportSoftwareAuthorVendors = false
 	for _, r := range withAuthorVendors(rows())[:2] {
 		require.NotContains(t, r, "vendor")
 	}
+}
+
+func TestCodesignAuthority(t *testing.T) {
+	seen := map[string]bool{}
+	for i := range 200 {
+		name := fmt.Sprintf("App %d", i)
+		authority := codesignAuthority(name, "TEAM")
+		require.Equal(t, authority, codesignAuthority(name, "TEAM"), "every agent reports the same authority")
+		switch {
+		case strings.HasPrefix(authority, "Developer ID Application: "):
+			require.Equal(t, fmt.Sprintf("Developer ID Application: %s Developer (TEAM)", name), authority)
+			seen["developer_id"] = true
+		default:
+			seen[authority] = true
+		}
+	}
+	require.Equal(t, map[string]bool{
+		"developer_id":                     true,
+		"Apple Mac OS Application Signing": true,
+		"macOS Software Signing":           true,
+		"":                                 true,
+	}, seen)
 }

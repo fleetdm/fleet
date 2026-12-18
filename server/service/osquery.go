@@ -2492,8 +2492,8 @@ func preProcessSoftwareResults(
 	merge("software_adobe_plugins", osquery_utils.DetailQuery{})
 	merge("software_go_binaries", osquery_utils.DetailQuery{})
 
-	for name, query := range overrides {
-		merge("software_"+name, query)
+	for _, name := range overrideMergeOrder(overrides) {
+		merge("software_"+name, overrides[name])
 	}
 
 	// The flag lands on the software row shared by every host, so a host must not be able to set
@@ -2521,6 +2521,24 @@ func preProcessSoftwareResults(
 
 	updateFleetdVersion(host.Platform, results)
 	return skipped
+}
+
+// overrideMergeOrder returns the names of overrides with the ones that replace rows first. Those
+// replace a row with their own, so the overrides that add data to existing rows, like the code
+// signature, must run after them or the data is lost.
+func overrideMergeOrder(overrides map[string]osquery_utils.DetailQuery) []string {
+	names := make([]string, 0, len(overrides))
+	for name := range overrides {
+		names = append(names, name)
+	}
+	replacesRows := func(name string) bool { return overrides[name].SoftwareProcessResults == nil }
+	sort.Slice(names, func(i, j int) bool {
+		if ri, rj := replacesRows(names[i]), replacesRows(names[j]); ri != rj {
+			return ri
+		}
+		return names[i] < names[j]
+	})
+	return names
 }
 
 // updateFleetdVersion updates the version of the fleetd package using the orbit version from the orbit_info table for Linux hosts.
