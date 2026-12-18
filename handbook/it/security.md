@@ -416,7 +416,7 @@ These controls are enforced on every company-owned device:
 
 Windows also includes attack surface reduction rules and controlled folder access (ransomware protection).
 
-In addition, we require MFA to access sensitive data, and conditional access policies block access from any device that falls out of compliance. Every code change goes through automated secure code review, and our source code is public, so anyone can review it.
+In addition, we require MFA to access sensitive data, and conditional access policies block access from any device that falls out of compliance.
 
 **Detection**
 
@@ -434,6 +434,16 @@ In addition, we require MFA to access sensitive data, and conditional access pol
 - **MDM commands:** remotely lock or wipe a device, or send any other MDM command.
 - **Conditional access:** block a non-compliant device from signing in to company apps until it's fixed.
 - **Scripts:** run any script on one device or many, on demand.
+
+**Why our security doesn't depend on any one device**
+
+Fleet is open source, and hundreds of people outside the company have contributed to it. We don't manage their devices, so the security of the code we ship can't depend on how any one laptop is configured, including ours. It depends on the controls every change has to pass, no matter who wrote it:
+
+- Every change to a protected branch needs an approving review and passes [automated security scanning](https://fleetdm.com/handbook/it/security#scanning-tools) before it merges. See [branch protection](https://fleetdm.com/handbook/it/security#branch-protection).
+- Access to Fleet's hosted environment follows least privilege, requires MFA, and is blocked by conditional access from any device that falls out of compliance.
+- Our source code is public, so customers and anyone else can review it.
+
+An EDR on our team's laptops wouldn't change any of these controls, and that's where the risk to customers lives.
 
 We use these capabilities as needed and can turn on more of them if our risk changes. Together with the prevention controls above, they cover the risks an EDR is meant to reduce. Adding an EDR on top wouldn't measurably improve the security of anything that affects our customers.
 
