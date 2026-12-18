@@ -1480,14 +1480,14 @@ func TestOutputScriptsWorkForOtherVersions(t *testing.T) {
 		require.NoError(t, json.Unmarshal(b, &manifest), path)
 		for _, v := range manifest.Versions {
 			versionPattern := regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(v.Version) + `($|[^0-9])`)
-			for _, line := range strings.Split(manifest.Refs[v.InstallScriptRef], "\n") {
+			for line := range strings.SplitSeq(manifest.Refs[v.InstallScriptRef], "\n") {
 				trimmed := strings.TrimSpace(line)
 				if strings.HasPrefix(trimmed, "#") {
 					continue
 				}
 				require.False(t, versionPattern.MatchString(trimmed), "%s install script names version %s: %s", path, v.Version, trimmed)
 			}
-			for _, line := range strings.Split(manifest.Refs[v.UninstallScriptRef], "\n") {
+			for line := range strings.SplitSeq(manifest.Refs[v.UninstallScriptRef], "\n") {
 				trimmed := strings.TrimSpace(line)
 				if strings.HasPrefix(trimmed, "#") {
 					continue
