@@ -58,8 +58,7 @@ func Decrypt(msg *scep.PKIMessage, cert *x509.Certificate, key *rsa.PrivateKey) 
 		return err
 	}
 	if err := msg.DecryptPKIEnvelope(cert, decrypter); err != nil {
-		var envelopeErr *scep.PKIEnvelopeError
-		if errors.As(err, &envelopeErr) {
+		if envelopeErr, ok := errors.AsType[*scep.PKIEnvelopeError](err); ok {
 			// Its text is the same for every cause.
 			return fmt.Errorf("%w: %w", err, envelopeErr.Unwrap())
 		}

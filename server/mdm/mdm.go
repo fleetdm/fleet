@@ -188,7 +188,7 @@ type contentKeyDecrypter struct {
 }
 
 func (d *contentKeyDecrypter) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
-	v15, ok := opts.(*rsa.PKCS1v15DecryptOptions)
+	v15, ok := opts.(*rsa.PKCS1v15DecryptOptions) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
 	if !ok || v15.SessionKeyLen == 0 {
 		return d.Decrypter.Decrypt(rand, ciphertext, opts)
 	}
@@ -196,7 +196,7 @@ func (d *contentKeyDecrypter) Decrypt(rand io.Reader, ciphertext []byte, opts cr
 	if _, err := io.ReadFull(rand, contentKey); err != nil {
 		return nil, err
 	}
-	unwrapped, err := d.Decrypter.Decrypt(rand, ciphertext, &rsa.PKCS1v15DecryptOptions{})
+	unwrapped, err := d.Decrypter.Decrypt(rand, ciphertext, &rsa.PKCS1v15DecryptOptions{}) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
 	d.failed = err != nil || len(unwrapped) != len(contentKey)
 	if !d.failed {
 		copy(contentKey, unwrapped)

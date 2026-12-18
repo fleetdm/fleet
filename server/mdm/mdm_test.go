@@ -552,7 +552,7 @@ func TestContentKeyDecrypter(t *testing.T) {
 	contentKey := []byte("01234567")
 	wrapped, err := rsa.EncryptPKCS1v15(rand.Reader, &key.PublicKey, contentKey) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
 	require.NoError(t, err)
-	opts := &rsa.PKCS1v15DecryptOptions{SessionKeyLen: len(contentKey)}
+	opts := &rsa.PKCS1v15DecryptOptions{SessionKeyLen: len(contentKey)} //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
 
 	d := &contentKeyDecrypter{Decrypter: key}
 	unwrapped, err := d.Decrypt(rand.Reader, wrapped, opts)
@@ -561,7 +561,7 @@ func TestContentKeyDecrypter(t *testing.T) {
 	require.False(t, d.failed)
 
 	d = &contentKeyDecrypter{Decrypter: key}
-	unwrapped, err = d.Decrypt(rand.Reader, wrapped, &rsa.PKCS1v15DecryptOptions{SessionKeyLen: 16})
+	unwrapped, err = d.Decrypt(rand.Reader, wrapped, &rsa.PKCS1v15DecryptOptions{SessionKeyLen: 16}) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
 	require.NoError(t, err)
 	require.Len(t, unwrapped, 16)
 	require.True(t, d.failed)
