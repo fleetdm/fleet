@@ -22460,6 +22460,57 @@
     "fleetRepoUrl": "https://github.com/fleetdm/fleet/new/main/schema?filename=tables%2Fntfs_journal_events.yml&value=name%3A%20ntfs_journal_events%0Adescription%3A%20%7C-%20%23%20(required)%20string%20-%20The%20description%20for%20this%20table.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%23%20Add%20description%20here%0Aexamples%3A%20%7C-%20%23%20(optional)%20string%20-%20An%20example%20query%20for%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown%0A%09%23%20Add%20examples%20here%0Anotes%3A%20%7C-%20%23%20(optional)%20string%20-%20Notes%20about%20this%20table.%20Note%3A%20This%20field%20supports%20Markdown.%0A%09%23%20Add%20notes%20here%0Acolumns%3A%20%23%20(required)%0A%09-%20name%3A%20%23%20(required)%20string%20-%20The%20name%20of%20the%20column%0A%09%20%20description%3A%20%23%20(required)%20string%20-%20The%20column's%20description.%20Note%3A%20this%20field%20supports%20Markdown%0A%09%20%20type%3A%20%23%20(required)%20string%20-%20the%20column's%20data%20type%0A%09%20%20required%3A%20%23%20(required)%20boolean%20-%20whether%20or%20not%20this%20column%20is%20required%20to%20query%20this%20table."
   },
   {
+    "name": "nuget_packages",
+    "description": "NuGet packages installed on the host, from each user's global packages folder. Returns one row per installed package version.",
+    "platforms": [
+      "darwin",
+      "windows"
+    ],
+    "evented": false,
+    "examples": "List every installed version of a package:\n\n```\nSELECT name, version, path FROM nuget_packages WHERE name = 'Newtonsoft.Json';\n```\n\nFind hosts with a vulnerable version of a package, along with the user who installed it:\n\n```\nSELECT u.username, n.name, n.version FROM nuget_packages n JOIN users u USING (uid) WHERE n.name = 'System.Text.Json' AND n.version < '8.0.4';\n```",
+    "columns": [
+      {
+        "name": "name",
+        "type": "text",
+        "required": false,
+        "description": "Package ID (for example, `Newtonsoft.Json`), from the package's `.nuspec` file."
+      },
+      {
+        "name": "version",
+        "type": "text",
+        "required": false,
+        "description": "Installed version of the package."
+      },
+      {
+        "name": "description",
+        "type": "text",
+        "required": false,
+        "description": "Package description, from the package's `.nuspec` file."
+      },
+      {
+        "name": "authors",
+        "type": "text",
+        "required": false,
+        "description": "Package authors, from the package's `.nuspec` file."
+      },
+      {
+        "name": "path",
+        "type": "text",
+        "required": false,
+        "description": "Full path to the installed package version."
+      },
+      {
+        "name": "uid",
+        "type": "bigint",
+        "required": false,
+        "description": "ID of the user whose global packages folder contains the package. Join with the `users` table to get the username."
+      }
+    ],
+    "notes": "- This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).\n- Reads each user's global packages folder (`~/.nuget/packages` on macOS, `%userprofile%\\.nuget\\packages` on Windows), where NuGet stores packages when a project is restored. Packages a project references but hasn't restored yet aren't listed.\n- Makes no network calls and doesn't require the `nuget` CLI. Returns no rows for users without a global packages folder.",
+    "url": "https://fleetdm.com/tables/nuget_packages",
+    "fleetRepoUrl": "https://github.com/fleetdm/fleet/blob/main/schema/tables/nuget_packages.yml"
+  },
+  {
     "name": "nvram",
     "description": "Apple NVRAM variable listing.",
     "url": "https://fleetdm.com/tables/nvram",
