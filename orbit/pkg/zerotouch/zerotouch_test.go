@@ -67,14 +67,24 @@ type fakeSystem struct {
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
 
+	// setupUnknownChecks is how many of the first SetupInProgress calls fail, and setupChecks counts the calls.
+	setupUnknownChecks int
+	setupChecks        int
+
 	reloads int
 	// reloadResults are the results of the next sign-in screen checks, in order. Then the sign-in screen is ready.
 	reloadResults []reloadResult
 }
 
-func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
-func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
-func (s *fakeSystem) ResetPending() (bool, error)    { return s.resetPending, s.resetPendingErr }
+func (s *fakeSystem) SetupInProgress() (bool, error) {
+	s.setupChecks++
+	if s.setupChecks <= s.setupUnknownChecks {
+		return false, errors.New("NetUserGetInfo defaultuser0: not ready")
+	}
+	return s.inSetup, s.setupInProgressE
+}
+func (s *fakeSystem) RunsEmulated() (bool, error) { return s.emulated, s.emulatedErr }
+func (s *fakeSystem) ResetPending() (bool, error) { return s.resetPending, s.resetPendingErr }
 func (s *fakeSystem) ResetArmed() (bool, error) {
 	return s.resetArmed || s.resetPending, s.resetArmedErr
 }
@@ -502,7 +512,31 @@ func TestDecide(t *testing.T) {
 
 	t.Run("windows setup check fails", func(t *testing.T) {
 		_, err := Decide(t.TempDir(), true, &fakeSystem{setupInProgressE: errors.New("registry")})
-		require.Error(t, err)
+		require.ErrorIs(t, err, errSetupUnknown)
+	})
+
+	t.Run("waits until windows knows whether its setup is in progress", func(t *testing.T) {
+		for _, c := range []struct {
+			name       string
+			sys        *fakeSystem
+			requested  bool
+			wantActive bool
+			wantChecks int
+		}{
+			{name: "in setup", sys: &fakeSystem{inSetup: true, setupUnknownChecks: 3}, requested: true, wantActive: true, wantChecks: 4},
+			{name: "not in setup", sys: &fakeSystem{setupUnknownChecks: 2}, requested: true, wantChecks: 3},
+			{name: "regular package never checks", sys: &fakeSystem{setupUnknownChecks: 2}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				root := t.TempDir()
+				active, err := DecideWhenKnown(root, c.requested, c.sys, time.Millisecond)
+				require.NoError(t, err)
+				require.Equal(t, c.wantActive, active)
+				require.Equal(t, c.wantChecks, c.sys.setupChecks)
+				_, known := SetUpWithZeroTouch(root)
+				require.True(t, known, "the decision is saved")
+			})
+		}
 	})
 
 	t.Run("during windows setup", func(t *testing.T) {

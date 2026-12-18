@@ -8,16 +8,19 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/rs/zerolog/log"
 )
 
-// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device. Errors are logged: without the
-// decision fleetd behaves as a regular install.
+const setupCheckRetryInterval = 5 * time.Second
+
+// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device, waiting until Windows can tell
+// whether its setup is in progress. Other errors are logged: without the decision fleetd behaves as a regular install.
 func decideWindowsZeroTouch(rootDir string, requested bool) bool {
-	active, err := zerotouch.Decide(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir})
+	active, err := zerotouch.DecideWhenKnown(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir}, setupCheckRetryInterval)
 	if err != nil {
 		log.Error().Err(err).Msg("decide windows zero-touch")
 		return false

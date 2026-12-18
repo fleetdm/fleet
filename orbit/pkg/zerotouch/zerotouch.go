@@ -361,6 +361,31 @@ type Options struct {
 	RemoveDownloadedComponents func() error
 }
 
+// errSetupUnknown is Decide's error while Windows can't tell whether its setup is in progress.
+var errSetupUnknown = errors.New("windows setup state unknown")
+
+// DecideWhenKnown is Decide, retried for as long as Windows can't tell whether its setup is in progress, which happens early
+// in Windows setup. Carrying on without the decision would enroll a zero-touch device as a regular install: Fleet holds a
+// host only when it enrolls, so the device would wait at the sign-in screen for a sign-in page that never comes.
+func DecideWhenKnown(rootDir string, requested bool, sys System, retryInterval time.Duration) (bool, error) {
+	for failures := 0; ; failures++ {
+		active, err := Decide(rootDir, requested, sys)
+		if !errors.Is(err, errSetupUnknown) {
+			if failures > 0 {
+				log.Info().Int("failed_checks", failures).Msg("windows zero-touch: windows setup state is known now")
+			}
+			return active, err
+		}
+		if failures == 0 {
+			log.Error().Err(err).Dur("retry_interval", retryInterval).Msg("windows zero-touch: waiting to enroll until windows " +
+				"can tell whether its setup is in progress")
+		} else {
+			log.Debug().Err(err).Msg("windows zero-touch: windows setup state still unknown")
+		}
+		time.Sleep(retryInterval)
+	}
+}
+
 // Decide reports whether zero-touch setup runs on this device: fleetd was built for it (requested) and Windows setup
 // was in progress at fleetd's first start. The decision is made once and persisted. While it's true, fleetd asks Fleet to
 // hold the host when it enrolls, and doesn't start its regular setup experience.
@@ -374,12 +399,12 @@ func Decide(rootDir string, requested bool, sys System) (bool, error) {
 		inSetup := false
 		if requested {
 			if inSetup, err = sys.SetupInProgress(); err != nil {
-				return false, fmt.Errorf("check windows setup: %w", err)
+				return false, fmt.Errorf("%w: check windows setup: %w", errSetupUnknown, err)
 			}
 			// After a reset fleetd installs at the first boot, so Windows setup may have ended before it starts.
 			if !inSetup {
 				if inSetup, err = sys.ResetPending(); err != nil {
-					return false, fmt.Errorf("check for a reset: %w", err)
+					return false, fmt.Errorf("%w: check for a reset: %w", errSetupUnknown, err)
 				}
 			}
 			if inSetup {
