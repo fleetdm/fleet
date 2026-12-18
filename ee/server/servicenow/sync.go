@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -20,26 +21,45 @@ import (
 )
 
 const (
-	hostPageSize = 100
-	// batchSize is how many computers go in a write. Its result is up to 1 KB
-	// per record, well under the client's response limit.
-	batchSize = 100
+	// The sync itself.
+
 	// ServiceNow's pool for API requests is small (typically four at once per
 	// node, then a queue of 50, then 429s) and shared with the customer's other
 	// integrations.
 	// https://www.servicenow.com/docs/r/impact/io-semaphores-performance-metrics.html
-	parallelRequests = 2
-	// maxFailedBatches failed requests in a row means ServiceNow is down,
+	syncParallelRequests = 2
+	// syncMaxFailedBatches failed requests in a row means ServiceNow is down,
 	// limiting Fleet or refusing its key, so the run stops instead of failing
 	// for every host.
-	maxFailedBatches = 3
-	maxErrorBytes    = 4096
-	// refreshAfter is the longest a host that keeps checking in goes without
-	// a write. ServiceNow only moves a CI's "Most recent discovery" on a write.
-	refreshAfter = 25 * time.Hour
+	syncMaxFailedBatches = 3
+	syncMaxErrorBytes    = 4096
+	syncTimeFormat       = "2006-01-02 15:04:05"
+	syncDateFormat       = "2006-01-02"
 
-	classComputer = "cmdb_ci_computer"
-	timeFormat    = "2006-01-02 15:04:05"
+	// Hosts, written as computers.
+
+	hostsPerRead = 100
+	// hostsPerBatch is how many computers go in a write. Its result is up to
+	// 1 KB per record, well under the client's response limit.
+	hostsPerBatch = 100
+	// hostRefreshAfter is the longest a host that keeps checking in goes without
+	// a write. ServiceNow only moves a CI's "Most recent discovery" on a write.
+	hostRefreshAfter  = 25 * time.Hour
+	hostComputerClass = "cmdb_ci_computer"
+	hostUserTable     = "sys_user"
+
+	// Software installs.
+
+	softwareInstallsTable = "cmdb_sam_sw_install"
+	// A write's result is up to 1 KB per installation, against the client's
+	// response limit, and new ones are written at 50 a second or more, against
+	// ServiceNow's 60 second limit for a request.
+	softwareInstallsPerRequest = 500
+	// Hosts whose software is read from Fleet at a time. It bounds memory: a
+	// host can have thousands of entries.
+	softwareInstallsHostsPerRead = 20
+	// softwareInstallsLastUsedMargin covers a device clock that's behind the server's.
+	softwareInstallsLastUsedMargin = time.Hour
 )
 
 var errConnectionChanged = errors.New("servicenow connection changed during the sync")
@@ -124,7 +144,7 @@ func (s *Syncer) Sync(ctx context.Context) error {
 		s.logger.WarnContext(ctx, "servicenow sync failed", "err", syncErr)
 		// ServiceNow's error has no size limit, and one too long to store would
 		// keep the failure from being recorded.
-		state, message = fleet.ServiceNowStateFailing, str.TruncateBytes(syncErr.Error(), maxErrorBytes, " [truncated]")
+		state, message = fleet.ServiceNowStateFailing, str.TruncateBytes(syncErr.Error(), syncMaxErrorBytes, " [truncated]")
 		if status.State != fleet.ServiceNowStateFailing {
 			// Before the state is saved: if this fails, the next run still sees the start of a streak.
 			if err := s.newActivity(ctx, nil, fleet.ActivityTypeFailedServiceNowSync{Error: message}); err != nil {
@@ -143,6 +163,8 @@ type run struct {
 	// start is fixed for the run: a long run judges every host's daily refresh against the same moment.
 	start time.Time
 	url   string
+	// softwareInstalls is false on an instance without Software Asset Management, which has no software installation table.
+	softwareInstalls bool
 
 	mu sync.Mutex
 	// names holds the host with no serial number that sent each name in this
@@ -170,6 +192,14 @@ func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore boo
 		ds: s.ds, client: client, logger: s.logger, clock: s.clock, start: s.clock.Now(), url: url,
 		names: map[string]uint{}, acceptedBefore: acceptedBefore,
 	}
+	r.softwareInstalls, err = client.TableExists(ctx, softwareInstallsTable)
+	switch {
+	case serviceNowStatus(err) == http.StatusForbidden:
+		// Computers don't need the table, so they're still written, and the run counts as failed.
+		r.failure = fmt.Errorf("couldn't read the software installation table (%s). The integration user needs the sam_developer role: %w", softwareInstallsTable, err)
+	case err != nil:
+		return err
+	}
 
 	err = r.eachBatch(ctx)
 	s.logger.InfoContext(ctx, "servicenow sync finished",
@@ -188,29 +218,31 @@ func (s *Syncer) run(ctx context.Context, url, apiKey string, acceptedBefore boo
 	return nil
 }
 
-// eachBatch writes the hosts that need an update, batchSize at a time. Batches
-// hold only those hosts so an hourly run with few changes makes few requests.
+// eachBatch writes the hosts whose computer or software needs an update,
+// hostsPerBatch at a time. Batches hold only those hosts so an hourly run with few
+// changes makes few requests.
 func (r *run) eachBatch(ctx context.Context) error {
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(parallelRequests)
+	g.SetLimit(syncParallelRequests)
 	var (
 		afterID   uint
 		computers []*computer
 		listErr   error
 	)
 	for gctx.Err() == nil {
-		hosts, err := r.ds.ListServiceNowHostVitals(gctx, afterID, hostPageSize)
+		hosts, err := r.ds.ListServiceNowHostVitals(gctx, afterID, hostsPerRead)
 		if err != nil {
 			listErr = ctxerr.Wrap(ctx, err, "list host vitals for servicenow")
 			break
 		}
 		for _, h := range hosts {
-			if c := newComputer(h); r.needsUpdate(c) {
+			c := newComputer(h)
+			if c.due = r.needsUpdate(c); c.due || r.softwareInstallsDue(h) {
 				computers = append(computers, c)
 			}
 		}
-		for len(computers) >= batchSize || (len(hosts) == 0 && len(computers) > 0) {
-			n := min(len(computers), batchSize)
+		for len(computers) >= hostsPerBatch || (len(hosts) == 0 && len(computers) > 0) {
+			n := min(len(computers), hostsPerBatch)
 			batch := computers[:n:n]
 			computers = computers[n:]
 			g.Go(func() error { return r.batch(gctx, batch) })
@@ -259,7 +291,16 @@ func (r *run) batch(ctx context.Context, computers []*computer) error {
 	if err := connectionChanged(ctx, r.ds, r.url); err != nil {
 		return err
 	}
-	err := r.write(ctx, computers)
+	var due []*computer
+	for _, c := range computers {
+		if c.due {
+			due = append(due, c)
+		}
+	}
+	err := r.write(ctx, due)
+	if err == nil {
+		err = r.writeSoftwareInstalls(ctx, computers)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -277,7 +318,7 @@ func (r *run) batch(ctx context.Context, computers []*computer) error {
 	if r.failure == nil {
 		r.failure = err
 	}
-	if r.failedInARow++; r.failedInARow >= maxFailedBatches {
+	if r.failedInARow++; r.failedInARow >= syncMaxFailedBatches {
 		return err
 	}
 	return nil
@@ -304,4 +345,11 @@ func (r *run) accept() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.sent++
+}
+
+func serviceNowStatus(err error) int {
+	if snErr, ok := errors.AsType[*externalsvc.ServiceNowError](err); ok {
+		return snErr.StatusCode
+	}
+	return 0
 }

@@ -122,14 +122,18 @@ func (ds *Datastore) ListServiceNowHostVitals(ctx context.Context, afterID uint,
 			h.platform, h.os_version, h.primary_ip, h.primary_mac, h.cpu_brand, h.memory,
 			COALESCE(hd.gigs_total_disk_space, 0) AS gigs_total_disk_space,
 			COALESCE(hst.seen_time, h.created_at) AS seen_time,
+			COALESCE(h.detail_updated_at, h.created_at) AS detail_updated_at,
+			hu.software_updated_at,
 			COALESCE(su.user_name, (
 				SELECT MAX(he.email) FROM host_emails he
 				WHERE he.host_id = h.id AND he.source IN (?)
 			)) AS idp_username,
-			sh.external_id, sh.host_data_checksum, sh.host_data_synced_at
+			sh.external_id, sh.host_data_checksum, sh.host_data_synced_at,
+			sh.host_software_checksum, sh.host_software_synced_at
 		FROM hosts h
 		LEFT JOIN host_disks hd ON hd.host_id = h.id
 		LEFT JOIN host_seen_times hst ON hst.host_id = h.id
+		LEFT JOIN host_updates hu ON hu.host_id = h.id
 		LEFT JOIN host_scim_user hsu ON hsu.host_id = h.id
 		LEFT JOIN scim_users su ON su.id = hsu.scim_user_id
 		LEFT JOIN servicenow_hosts sh ON sh.host_id = h.id
@@ -168,4 +172,35 @@ func (ds *Datastore) ListServiceNowLinkedHosts(ctx context.Context, externalIDs 
 		return nil, ctxerr.Wrap(ctx, err, "list servicenow linked hosts")
 	}
 	return linked, nil
+}
+
+func (ds *Datastore) ListServiceNowHostSoftware(ctx context.Context, hostIDs []uint) ([]*fleet.ServiceNowHostSoftware, error) {
+	if len(hostIDs) == 0 {
+		return nil, nil
+	}
+	stmt, args, err := sqlx.In(`
+		SELECT
+			hs.host_id, s.name, s.version, s.vendor,
+			COALESCE(s.bundle_identifier, '') AS bundle_identifier,
+			hs.last_opened_at, hsip.installed_path, hsip.team_identifier
+		FROM host_software hs
+		JOIN software s ON s.id = hs.software_id
+		LEFT JOIN host_software_installed_paths hsip
+			ON hsip.host_id = hs.host_id AND hsip.software_id = hs.software_id
+		WHERE hs.host_id IN (?)`, hostIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "build list servicenow host software")
+	}
+	var software []*fleet.ServiceNowHostSoftware
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &software, stmt, args...); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list servicenow host software")
+	}
+	return software, nil
+}
+
+func (ds *Datastore) SaveServiceNowHostSoftware(ctx context.Context, hostID uint, checksum []byte, syncedAt time.Time) error {
+	_, err := ds.writer(ctx).ExecContext(ctx, `
+		UPDATE servicenow_hosts SET host_software_checksum = ?, host_software_synced_at = ? WHERE host_id = ?`,
+		checksum, syncedAt, hostID)
+	return ctxerr.Wrap(ctx, err, "save servicenow host software")
 }
