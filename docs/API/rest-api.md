@@ -5980,7 +5980,7 @@ If a host is registered with [Google conditional access](https://fleetdm.com/gui
 
 Renews the MDM identity certificate on the selected macOS, iOS, and iPadOS hosts, before Fleet's automatic renewal (every 180 days).
 
-Fleet only renews hosts it renews automatically: Apple hosts with MDM turned on in Fleet. If `only_allow_apple_business_enrollment` is enabled, hosts that aren't in Apple Business (AB) are skipped. Other hosts are skipped.
+Fleet only renews hosts it renews automatically: Apple hosts with MDM turned on in Fleet. Other hosts are skipped. If `only_allow_apple_business_enrollment` is enabled, hosts that aren't in Apple Business (AB) are also skipped.
 
 Fleet renews about 100 hosts per hour, so renewing many hosts takes time. Offline hosts renew the next time they come online. Hosts that are already waiting to renew aren't added again.
 
@@ -5988,19 +5988,21 @@ Fleet renews about 100 hosts per hour, so renewing many hosts takes time. Offlin
 
 #### Parameters
 
-| Name    | Type   | In   | Description |
-| ------- | ------ | ---- | ----------- |
-| ids     | array  | body | A list of the host IDs you'd like to renew. Required if `filters` not specified. Only one of `ids` or `filters` may be included in the request. |
-| filters | object | body | See [filters](#filters-renew-mdm-certificates). Required if `ids` not specified. Only one of `ids` or `filters` may be included in the request. |
+| Name     | Type   | In   | Description |
+| -------- | ------ | ---- | ----------- |
+| host_ids | array  | body | List of host IDs. Required if `filters` not specified. Only one of `host_ids` or `filters` may be included in the request. |
+| filters  | object | body | See [filters](#filters-renew-mdm-certificates). Required if `host_ids` not specified. Only one of `host_ids` or `filters` may be included in the request. |
 
 ##### Filters {#filters-renew-mdm-certificates}
 
 | Name     | Type   | Description |
 | -------- | ------ | ----------- |
+| query    | string | Search query keywords. Searchable fields include `hostname`, `hardware_serial`, `uuid`, and `ipv4`. |
+| status   | string | Host status. Can either be `new`, `online`, `offline`, `mia` or `missing`. |
 | label_id | number | ID of a label to filter by. |
 | fleet_id | number | _Available in Fleet Premium_. ID of the fleet to filter by. Use `0` to filter by "Unassigned" hosts. |
 
-If both `label_id` and `fleet_id` are specified, only hosts that match both are renewed.
+If more than one filter is specified, only hosts that match all of them are renewed.
 
 #### Example
 
@@ -6023,12 +6025,31 @@ If both `label_id` and `fleet_id` are specified, only hosts that match both are 
 
 ```json
 {
-  "queued_count": 120,
-  "skipped_count": 8
+  "results": [
+    {
+      "host_id": 1,
+      "status": "queued"
+    },
+    {
+      "host_id": 42,
+      "status": "queued"
+    },
+    {
+      "host_id": 57,
+      "status": "skipped",
+      "error": "Host doesn't have MDM turned on."
+    }
+  ]
 }
 ```
 
+Possible `error` values for skipped hosts:
+- "Host isn't a macOS, iOS, or iPadOS host."
+- "Host doesn't have MDM turned on."
+- "Host isn't in Apple Business." Only when `only_allow_apple_business_enrollment` is enabled.
+
 > To check whether hosts renewed, use the [List hosts](#list-hosts) endpoint and check each host's `last_mdm_enrolled_at` timestamp.
+
 
 ### Update human-device mapping
 
