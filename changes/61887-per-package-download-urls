@@ -1,0 +1,2 @@
+- Added `GET /software/titles/:software_title_id/packages/:package_id` and `POST /software/titles/:software_title_id/packages/:package_id/token` endpoints to download specific packages. `GET /software/titles/:software_title_id/package` and `POST /software/titles/:software_title_id/package/token` are now deprecated.
+- Fixed a bug where downloading an in-house app package didn't work.
