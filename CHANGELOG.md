@@ -1,3 +1,15 @@
+## Fleet 4.96.1 (Dec 16, 2026)
+
+### Bug fixes
+
+- Hardened Microsoft Entra conditional access for macOS hosts. The Platform SSO profile must now allow `com.fleetdm.orbit` in `ExtensionData` > `AppAllowList`; until it does, Fleet doesn't report the host's compliance to Intune. After upgrading, macOS hosts, and hosts that shared an Entra device ID with another host, report their Entra device ID again on their next check-in.
+- For Microsoft Entra conditional access, an Entra device ID can now belong to only one host. To move it to another host (for example, after re-enrolling a device as a new host), delete the old host in Fleet.
+- Made macOS recovery lock password viewable when the current password is known and confirmed on the device.
+- Improved ACME endpoints handling
+- Updated Google conditional access so a Fleet server connects once Google confirms that the Workspace's super admin delegated the server's service account, without Fleet approving the server first. Connecting now also needs the `https://www.googleapis.com/auth/cloud-identity.devices.readonly` scope in the service account's domain-wide delegation. Integrations that are already connected don't need the new scope until they connect again.
+- Fleet now logs an activity when it sets a new Recovery Lock password after a Mac re-enrolls in MDM.
+- Improved logging of malformed/invalid SCEP requests
+
 ## Fleet 4.96.0 (Nov 23, 2026)
 
 ### Bug fixes
