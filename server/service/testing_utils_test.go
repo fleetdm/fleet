@@ -722,7 +722,6 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 					ds:     ds,
 					logger: logger,
 				},
-				"https://test-url.com",
 				cfg,
 				svc,
 				ds,

@@ -1,0 +1,1 @@
+- Fixed account-driven User Enrollment on deployments with a separate Apple MDM server URL: the BaseURL in the service discovery response is now built from `apple_server_url` (when set), like every other URL devices use to enroll, instead of `server_url`.

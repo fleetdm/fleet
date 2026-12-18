@@ -1049,7 +1049,6 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		ddmService,
 		commander,
 		getTokenService,
-		appCfg.ServerSettings.ServerURL,
 		config,
 		svc,
 		ds,

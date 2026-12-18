@@ -1897,6 +1897,30 @@ func (s *integrationMDMTestSuite) TestServiceDiscovery() {
 	s.DoJSON("GET", "/mdm/apple/service_discovery/fake-token", nil, http.StatusOK, &res)
 	require.Contains(t, res.Servers[0].BaseURL, strings.Replace(apple_mdm.AccountDrivenEnrollTokenPath, "{token}", "fake-token", 1))
 	require.Equal(t, "mdm-byod", res.Servers[0].Version)
+
+	// With an Apple MDM server URL set, the BaseURL devices enroll at is on it, like the rest of enrollment.
+	ctx := t.Context()
+	cfg, err := s.ds.AppConfig(ctx)
+	require.NoError(t, err)
+	origAppleServerURL := cfg.MDM.AppleServerURL
+	cfg.MDM.AppleServerURL = "https://mdm.example.com"
+	require.NoError(t, s.ds.SaveAppConfig(ctx, cfg))
+	t.Cleanup(func() {
+		cfg.MDM.AppleServerURL = origAppleServerURL
+		require.NoError(t, s.ds.SaveAppConfig(context.Background(), cfg))
+	})
+
+	s.DoJSON("GET", "/mdm/apple/service_discovery/fake-token", nil, http.StatusOK, &res)
+	require.Equal(t, "https://mdm.example.com"+strings.Replace(apple_mdm.AccountDrivenEnrollTokenPath, "{token}", "fake-token", 1), res.Servers[0].BaseURL)
+
+	s.DoJSON("GET", "/mdm/apple/service_discovery", nil, http.StatusOK, &res)
+	require.Equal(t, "https://mdm.example.com"+apple_mdm.AccountDrivenEnrollPath, res.Servers[0].BaseURL) // nolint:staticcheck // kept for backwards compatible testing
+
+	// The response is encoded as JSON, so characters JSON escapes in the URL still give a valid response.
+	cfg.MDM.AppleServerURL = `https://mdm.example.com/a"b\c&d`
+	require.NoError(t, s.ds.SaveAppConfig(ctx, cfg))
+	s.DoJSON("GET", "/mdm/apple/service_discovery/fake-token", nil, http.StatusOK, &res)
+	require.Equal(t, cfg.MDM.AppleServerURL+strings.Replace(apple_mdm.AccountDrivenEnrollTokenPath, "{token}", "fake-token", 1), res.Servers[0].BaseURL)
 }
 
 func (s *integrationMDMTestSuite) TestErrorOnEnrollmentInstallProfileProducesActivity() {
