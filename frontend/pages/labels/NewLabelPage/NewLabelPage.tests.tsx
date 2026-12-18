@@ -4,6 +4,7 @@ import React from "react";
 
 import createMockHost from "__mocks__/hostMock";
 import { validateQuery } from "components/forms/validators/validate_query";
+import { ICustomHostVital } from "interfaces/custom_host_vitals";
 import mockServer from "test/mock-server";
 import { baseUrl, createCustomRenderer } from "test/test-utils";
 
@@ -51,10 +52,16 @@ const routerProps = {
 
 const syntaxErrorFor = (sql: string) => validateQuery(sql).error as string;
 
-const renderPage = (pathname = "/labels/new/dynamic") => {
+const renderPage = (
+  pathname = "/labels/new/dynamic",
+  customHostVitals: ICustomHostVital[] = []
+) => {
   mockServer.use(
     http.get(baseUrl("/custom_host_vitals"), () =>
-      HttpResponse.json({ custom_host_vitals: [], count: 0 })
+      HttpResponse.json({
+        custom_host_vitals: customHostVitals,
+        count: customHostVitals.length,
+      })
     ),
     http.get(baseUrl("/scim/details"), () =>
       HttpResponse.json({ last_request: null })
@@ -187,5 +194,30 @@ describe("NewLabelPage manual label hosts", () => {
     expect(searchBodies).toContainEqual(
       expect.objectContaining({ query: "hostA", excluded_host_ids: [] })
     );
+  });
+});
+
+describe("NewLabelPage host vitals criteria", () => {
+  it("shows the criteria error in place of the criteria label when the value is empty", async () => {
+    const { user } = renderPage("/labels/new/dynamic", [
+      {
+        id: 1,
+        name: "Department",
+        created_at: "2026-11-20T00:00:00Z",
+        updated_at: "2026-11-20T00:00:00Z",
+      },
+    ]);
+
+    const hostVitals = await screen.findByRole("radio", {
+      name: "Host vitals",
+    });
+    await waitFor(() => expect(hostVitals).toBeEnabled());
+    await user.click(hostVitals);
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "Finance");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const label = await screen.findByText("Select a criterion");
+    expect(label).toHaveClass("form-field__label--error");
+    expect(screen.queryByText("Label criteria")).not.toBeInTheDocument();
   });
 });
