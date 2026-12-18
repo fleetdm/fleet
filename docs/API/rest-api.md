@@ -14996,7 +14996,7 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Uninstall software](#uninstall-software)
 - [Install self-service software by Fleet Desktop token](#install-self-service-software-by-fleet-desktop-token)
 - [Get software install result](#get-software-install-result)
-- [Download software](#download-package)
+- [Download software](#download-software)
 - [Delete package](#delete-package)
 - [Delete app store app](#delete-app-store-app)
 - [Get patch deadline settings](#get-patch-deadline-settings)

@@ -17,5 +17,5 @@ Learn more in the guide to [lock and wipe hosts](https://fleetdm.com/guides/lock
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="authorGitHubUsername" value="noahtalerman">
 <meta name="category" value="articles">
-<meta name="publishedOn" value="2026-12-28">
+<meta name="publishedOn" value="2026-12-18">
 <meta name="description" value="Fleet’s old Windows lock could keep remote end users out after an unlock. Here’s how Fleet 5.1.0 fixes it.">
