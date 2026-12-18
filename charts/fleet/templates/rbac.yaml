@@ -14,7 +14,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
 rules:
 - apiGroups:
-  - core
+  - ""
   resources:
   - secrets
   resourceNames:

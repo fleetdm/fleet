@@ -221,7 +221,7 @@ trash() {
 remove_launchctl_service '2BUA8C4S2C.com.1password.browser-helper'
 remove_launchctl_service 'com.1password.1password-launcher'
 quit_1password || exit 1
-rm -rf "$APPDIR/1Password.app"
+rm -rf "$APPDIR/1Password.app" || exit 1
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/2BUA8C4S2C.com.1password*'
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/2BUA8C4S2C.com.agilebits'
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/com.1password.1password-launcher'

@@ -5,16 +5,15 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/mdm"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/stretchr/testify/require"
 )
 
 func TestValidateUserProvided(t *testing.T) {
 	tests := []struct {
-		name                      string
-		profile                   MDMWindowsConfigProfile
-		allowCustomDiskEncryption bool
-		wantErr                   string
+		name      string
+		profile   MDMWindowsConfigProfile
+		isPremium bool
+		wantErr   string
 	}{
 		{
 			name: "Valid XML with Replace",
@@ -68,7 +67,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "Reserved LocURI with implicit ./Device prefix",
@@ -81,7 +80,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "Reserved LocURI with scope-less prefix",
@@ -94,7 +93,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "XML with Multiple Replace Elements",
@@ -137,7 +136,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "XML with Mixed Replace and Add",
@@ -952,7 +951,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "BitLocker LocURI split across XML comment boundary is rejected",
@@ -965,10 +964,10 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
-			name: "BitLocker LocURI allowed when custom disk encryption is enabled",
+			name: "BitLocker LocURI allowed on Fleet Premium",
 			profile: MDMWindowsConfigProfile{
 				SyncML: []byte(`
 <Replace>
@@ -978,8 +977,8 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			allowCustomDiskEncryption: true,
-			wantErr:                   "",
+			isPremium: true,
+			wantErr:   "",
 		},
 	}
 
@@ -989,7 +988,7 @@ func TestValidateUserProvided(t *testing.T) {
 			// These cases exercise SyncML validation, so any non-empty name will do.
 			// Naming rules are covered by TestValidateUserProvidedProfileName.
 			prof.Name = "Test profile"
-			err := prof.ValidateUserProvided(tt.allowCustomDiskEncryption)
+			err := prof.ValidateUserProvided(tt.isPremium)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 			} else {

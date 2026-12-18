@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/str"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -33,6 +34,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/assets"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
@@ -1547,7 +1549,8 @@ SELECT
   'programs' AS source,
   publisher AS vendor,
   install_location AS installed_path,
-  upgrade_code AS upgrade_code
+  upgrade_code AS upgrade_code,
+  package_family_name AS application_id
 FROM programs
 UNION
 SELECT
@@ -1558,7 +1561,8 @@ SELECT
   'ie_extensions' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM ie_extensions
 UNION
 SELECT
@@ -1569,7 +1573,8 @@ SELECT
   'chrome_extensions' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM cached_users CROSS JOIN chrome_extensions USING (uid)
 UNION
 SELECT
@@ -1580,7 +1585,8 @@ SELECT
   'firefox_addons' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM cached_users CROSS JOIN firefox_addons USING (uid)
 UNION
 SELECT
@@ -1591,7 +1597,8 @@ SELECT
   'chocolatey_packages' AS source,
   '' AS vendor,
   path AS installed_path,
-  '' as upgrade_code
+  '' as upgrade_code,
+  '' AS application_id
 FROM chocolatey_packages
 `),
 	Platforms:        []string{"windows"},
@@ -2478,12 +2485,39 @@ func parseOSVersion(name string, version string, major string, minor string, pat
 	return osVersion
 }
 
+// Host lists build device_mapping with GROUP_CONCAT, which MySQL truncates at
+// group_concat_max_len (4 MiB) into invalid JSON, so a host must not be able to
+// store an unbounded number of emails.
+const maxChromeProfileEmailsPerHost = 100
+
+// mirrors host_emails.email VARCHAR(255)
+const maxHostEmailLength = 255
+
 func directIngestChromeProfiles(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
-	mapping := make([]*fleet.HostDeviceMapping, 0, len(rows))
+	mapping := make([]*fleet.HostDeviceMapping, 0, min(len(rows), maxChromeProfileEmailsPerHost))
+	seen := make(map[string]struct{}, cap(mapping))
+	loggedTooLong := false
 	for _, row := range rows {
+		email := row["email"]
+		if n := utf8.RuneCountInString(email); n > maxHostEmailLength {
+			if !loggedTooLong {
+				logger.WarnContext(ctx, "ignoring Chrome profile email over the length limit", "host.id", host.ID, "length", n)
+				loggedTooLong = true
+			}
+			continue
+		}
+		if _, ok := seen[email]; ok {
+			continue
+		}
+		if len(mapping) == maxChromeProfileEmailsPerHost {
+			logger.WarnContext(ctx, "ignoring Chrome profile emails over the per-host limit",
+				"host.id", host.ID, "reported", len(rows), "limit", maxChromeProfileEmailsPerHost)
+			break
+		}
+		seen[email] = struct{}{}
 		mapping = append(mapping, &fleet.HostDeviceMapping{
 			HostID: host.ID,
-			Email:  row["email"],
+			Email:  email,
 			Source: fleet.DeviceMappingGoogleChromeProfiles,
 		})
 	}
@@ -2722,6 +2756,10 @@ func directIngestSoftware(ctx context.Context, logger *slog.Logger, host *fleet.
 
 		if fleet.IsLinux(host.Platform) && (kernelRegex.MatchString(s.Name) || s.Name == rpmKernelName || archKernelRegex.MatchString(s.Name)) {
 			s.IsKernel = true
+		}
+
+		if s.Source == "programs" && msstore.IsPackageFamilyName(row["application_id"]) {
+			s.ApplicationID = new(row["application_id"])
 		}
 
 		MutateSoftwareOnIngestion(ctx, s, logger)
@@ -3521,9 +3559,17 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		automatic = isAutopilot
 	}
 
+	mdmSolutionName := deduceMDMNameWindows(data)
+	if enrolled && !automatic && mdmSolutionName == fleet.WellKnownMDMFleet {
+		isZeroTouch, err := HostSetUpWithWindowsZeroTouch(ctx, ds, host.ID)
+		if err != nil {
+			return err
+		}
+		automatic = isZeroTouch
+	}
+
 	isServer := strings.Contains(strings.ToLower(data["installation_type"]), "server")
 
-	mdmSolutionName := deduceMDMNameWindows(data)
 	if !enrolled && mdmSolutionName != fleet.WellKnownMDMFleet && host.RefetchCriticalQueriesUntil != nil {
 		// the host was unenrolled from a non-Fleet MDM solution, and the refetch
 		// critical queries timestamp was set, so clear it.
@@ -4806,6 +4852,20 @@ func maybeUpdateLastRestartedAt(now time.Time, host *fleet.Host) {
 
 	// Update the last restarted at time.
 	host.LastRestartedAt = newLastRestartedAt
+}
+
+// HostSetUpWithWindowsZeroTouch reports whether Fleet holds, or held, the host for Windows zero-touch setup. Such a host is set up
+// without its end user, like an Autopilot one, so its MDM enrollment is automatic.
+func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
+	_, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
+	switch {
+	case err == nil:
+		return true, nil
+	case fleet.IsNotFound(err):
+		return false, nil
+	default:
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
 }
 
 // hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still

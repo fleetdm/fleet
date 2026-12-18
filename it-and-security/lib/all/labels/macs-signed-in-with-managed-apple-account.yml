@@ -1,0 +1,5 @@
+- name: Macs signed in to iCloud with a Managed Apple Account
+  description: "macOS hosts where every user's primary iCloud account is an @fleetdm.com Managed Apple Account. Excluded from disable-icloud-desktop-and-documents.mobileconfig."
+  query: SELECT 1 FROM (SELECT COUNT(CASE WHEN is_primary = 1 THEN 1 END) AS primaries, COUNT(CASE WHEN is_primary IS NULL OR (is_primary = 1 AND NOT (COALESCE(is_managed, 0) = 1 AND apple_account LIKE '%@fleetdm.com')) THEN 1 END) AS noncompliant FROM apple_accounts) WHERE primaries > 0 AND noncompliant = 0;
+  label_membership_type: dynamic
+  platform: darwin

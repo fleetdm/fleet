@@ -866,7 +866,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	// otherwise, load all command results for the command UUID without any host filtering
-	results, err := svc.getMDMCommandResults(ctx, commandUUID, "")
+	results, platform, err := svc.getMDMCommandResults(ctx, commandUUID, "")
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get mdm command results with authz")
 	}
@@ -915,6 +915,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	var commandAuthz fleet.MDMCommandAuthz
+	canRunCommandsByTeam := make(map[uint]bool, len(teamIDs))
 	for tmID := range teamIDs {
 		commandAuthz.TeamID = &tmID
 		if tmID == 0 {
@@ -924,6 +925,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 		if err := svc.authz.Authorize(ctx, commandAuthz, fleet.ActionRead); err != nil {
 			return nil, ctxerr.Wrap(ctx, err)
 		}
+		canRunCommandsByTeam[tmID] = svc.canRunMDMCommands(ctx, commandAuthz.TeamID)
 	}
 
 	// A command UUID can target hosts across multiple teams. ListHostsLiteByUUIDs
@@ -938,6 +940,9 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 			continue
 		}
 		res.Hostname = h.Hostname
+		if !canRunCommandsByTeam[ptr.ValOrZero(h.TeamID)] {
+			hideMDMCommandRequest(res, platform)
+		}
 
 		if res.RequestType == "InstallApplication" {
 			hasInstallApp = true
@@ -967,12 +972,13 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	return results, nil
 }
 
-func (svc *Service) getMDMCommandResults(ctx context.Context, commandUUID string, hostUUID string) ([]*fleet.MDMCommandResult, error) {
+// getMDMCommandResults returns the command's results and its platform.
+func (svc *Service) getMDMCommandResults(ctx context.Context, commandUUID string, hostUUID string) ([]*fleet.MDMCommandResult, string, error) {
 	// check that command exists first, to return 404 on invalid commands
 	// (the command may exist but have no results yet).
 	p, err := svc.ds.GetMDMCommandPlatform(ctx, commandUUID)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err)
+		return nil, "", ctxerr.Wrap(ctx, err)
 	}
 
 	var results []*fleet.MDMCommandResult
@@ -989,10 +995,10 @@ func (svc *Service) getMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	return results, nil
+	return results, p, nil
 }
 
 func (svc *Service) getDeviceSoftwareMDMCommandResults(ctx context.Context, commandUUID string) ([]*fleet.MDMCommandResult, error) {
@@ -1071,20 +1077,38 @@ func (svc *Service) getHostIdentifierMDMCommandResults(ctx context.Context, comm
 		return nil, ctxerr.Wrap(ctx, err)
 	}
 
-	results, err := svc.getMDMCommandResults(ctx, commandUUID, hi[0].UUID)
+	results, platform, err := svc.getMDMCommandResults(ctx, commandUUID, hi[0].UUID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get mdm command results by platform")
 	}
 
+	canRunCommands := svc.canRunMDMCommands(ctx, hi[0].TeamID)
 	// FIXME: we could potentially pass the hostname to the datastore method and plug it into the
 	// SELECT to avoid this loop, but for now we're following the same pattern as in
 	// GetMDMCommandResults and we're only expecting a single result here, so not a
 	// big deal.
 	for _, res := range results {
 		res.Hostname = hi[0].Hostname
+		if !canRunCommands {
+			hideMDMCommandRequest(res, platform)
+		}
 	}
 
 	return results, nil
+}
+
+// hideMDMCommandRequest removes what was sent with the command from its result, keeping the outcome.
+func hideMDMCommandRequest(res *fleet.MDMCommandResult, platform string) {
+	res.Payload = nil
+	if platform == "android" {
+		res.Result = android.OperationWithoutCommandInputs(res.Result)
+	}
+}
+
+// canRunMDMCommands reports whether the user can run MDM commands on hosts in the team. Call it only after the
+// request's own Authorize call: it marks the authorization context as checked too.
+func (svc *Service) canRunMDMCommands(ctx context.Context, teamID *uint) bool {
+	return svc.authz.Authorize(ctx, fleet.MDMCommandAuthz{TeamID: teamID}, fleet.ActionWrite) == nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -3027,7 +3051,7 @@ func (svc *Service) BatchSetMDMProfiles(
 		decl.Activation = act
 	}
 
-	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap, svc.config.MDM)
+	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "validating Windows profiles")
 	}
@@ -3519,15 +3543,11 @@ func getAppleProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			var iae *fleet.InvalidArgumentError
-			if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-				iae = fleet.NewInvalidArgumentError(prof.Name,
-					mobileconfig.DiskEncryptionProfileRestrictionErrMsg+` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`)
-			} else {
-				iae = fleet.NewInvalidArgumentError(prof.Name, err.Error())
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", prof.Name)))
 			}
-			return nil, nil, ctxerr.Wrap(ctx, iae)
+			return nil, nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(prof.Name, err.Error()))
 		}
 
 		// An explicit name replaces the PayloadDisplayName. fleetctl sends the
@@ -3582,7 +3602,6 @@ func getWindowsProfiles(
 	appCfg *fleet.AppConfig,
 	profiles map[int]fleet.MDMProfileBatchPayload,
 	labelMap map[string]fleet.ConfigurationProfileLabel,
-	mdmConfig config.MDMConfig,
 ) (map[int]*fleet.MDMWindowsConfigProfile, error) {
 	profs := make(map[int]*fleet.MDMWindowsConfigProfile, len(profiles))
 
@@ -3628,13 +3647,12 @@ func getWindowsProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			msg := err.Error()
-			if strings.Contains(msg, syncml.DiskEncryptionProfileRestrictionErrMsg) {
-				msg += ` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", profile.Name)))
 			}
 			return nil, ctxerr.Wrap(ctx,
-				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), msg))
+				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), err.Error()))
 		}
 
 		profs[i] = mdmProf
@@ -4284,9 +4302,6 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 // GET /mdm/apple/request_csr
 ////////////////////////////////////////////////////////////////////////////////
 
-// Used for overriding the env var value in testing
-var testSetEmptyPrivateKey bool
-
 type getMDMAppleCSRRequest struct{}
 
 type getMDMAppleCSRResponse struct {
@@ -4308,15 +4323,6 @@ func getMDMAppleCSREndpoint(ctx context.Context, request interface{}, svc fleet.
 func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return nil, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't download signed CSR. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	vc, ok := viewer.FromContext(ctx)
@@ -4479,15 +4485,6 @@ func uploadMDMAppleAPNSCertEndpoint(ctx context.Context, request interface{}, sv
 func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeeker) error {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return ctxerr.New(ctx, "Couldn't add APNs certificate. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	if cert == nil {

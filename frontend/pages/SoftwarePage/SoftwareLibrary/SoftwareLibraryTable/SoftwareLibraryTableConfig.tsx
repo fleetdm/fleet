@@ -2,6 +2,7 @@ import React from "react";
 import { InjectedRouter } from "react-router";
 import { CellProps, Column } from "react-table";
 
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import TextCell from "components/TableContainer/DataTable/TextCell";
@@ -13,6 +14,7 @@ import {
   NO_VERSION_OR_HOST_DATA_SOURCES,
   formatSoftwareType,
   isAppleMdmOnlySoftwareSource,
+  isMsStoreApp,
 } from "interfaces/software";
 import { getAutomaticInstallPoliciesCount } from "pages/SoftwarePage/helpers";
 import PATHS from "router/paths";
@@ -90,14 +92,20 @@ const getSoftwareNameCellData = (
 
 /**
  * Gets the library version — the version of the installer package or app store app.
+ * Microsoft Store titles show "Latest" rather than the raw store version because
+ * Fleet always installs whatever's current in the Store at install time.
  */
 const getLibraryVersion = (softwareTitle: ISoftwareTitle): string | null => {
   const pkg = softwareTitle.packages?.[0];
   if (pkg) {
     return pkg.version || null;
   }
-  if (softwareTitle.app_store_apps?.length) {
-    return softwareTitle.app_store_apps[0].version || null;
+  const appStoreApp = softwareTitle.app_store_apps?.[0];
+  if (appStoreApp) {
+    if (isMsStoreApp(appStoreApp)) {
+      return "Latest";
+    }
+    return appStoreApp.version || null;
   }
   return null;
 };
@@ -160,7 +168,13 @@ const generateTableHeaders = (
       // Use a unique id since we can't use the same accessor twice
       id: "library_version",
       Cell: (cellProps: CellProps<ISoftwareTitle>) => {
-        const version = getLibraryVersion(cellProps.row.original);
+        const softwareTitle = cellProps.row.original;
+        if (isMsStoreApp(softwareTitle.app_store_apps?.[0])) {
+          // Render directly (no TextCell wrap) so the TooltipWrapper's 1px
+          // border-bottom underline isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
+        }
+        const version = getLibraryVersion(softwareTitle);
         return <TextCell value={version || "---"} grey={!version} />;
       },
     },
