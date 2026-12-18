@@ -23,6 +23,7 @@ func TestServiceNow(t *testing.T) {
 		{"SyncStatus", testServiceNowSyncStatus},
 		{"ListHostVitals", testServiceNowListHostVitals},
 		{"ListLinkedHosts", testServiceNowListLinkedHosts},
+		{"ListHostSoftware", testServiceNowListHostSoftware},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -105,11 +106,24 @@ func testServiceNowSaveHost(t *testing.T, ds *Datastore) {
 		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
 
+	softwareChecksum := []byte(strings.Repeat("3", 32))
+	require.NoError(t, ds.SaveServiceNowHostSoftware(ctx, host.ID, softwareChecksum, now))
+
 	later := now.Add(time.Hour)
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, ci, newChecksum, later))
+	require.Equal(t, []fleet.ServiceNowHost{
+		{
+			HostID: host.ID, ExternalID: ci, DataChecksum: newChecksum, DataSyncedAt: &later,
+			SoftwareChecksum: softwareChecksum, SoftwareSyncedAt: &now,
+		},
+		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
+	}, stored())
+
+	// Linked to another computer, the host's software has to be sent again.
 	movedCI := strings.Repeat("c", 32)
 	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, movedCI, newChecksum, later))
 	require.Equal(t, []fleet.ServiceNowHost{
-		{HostID: host.ID, ExternalID: movedCI, DataChecksum: newChecksum, DataSyncedAt: &later},
+		{HostID: host.ID, ExternalID: movedCI, DataChecksum: newChecksum, DataSyncedAt: &later, SoftwareChecksum: softwareChecksum},
 		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
 
@@ -217,6 +231,9 @@ func testServiceNowListHostVitals(t *testing.T, ds *Datastore) {
 
 	ci, checksum := strings.Repeat("a", 32), []byte(strings.Repeat("1", 32))
 	require.NoError(t, ds.SaveServiceNowHost(ctx, mac.ID, ci, checksum, now))
+	softwareChecksum, reported := []byte(strings.Repeat("2", 32)), now.Add(-time.Hour)
+	require.NoError(t, ds.SaveServiceNowHostSoftware(ctx, mac.ID, softwareChecksum, now))
+	exec(`INSERT INTO host_updates (host_id, software_updated_at) VALUES (?, ?)`, mac.ID, reported)
 
 	hosts, err := ds.ListServiceNowHostVitals(ctx, 0, 2)
 	require.NoError(t, err)
@@ -225,11 +242,13 @@ func testServiceNowListHostVitals(t *testing.T, ds *Datastore) {
 		ID: mac.ID, UUID: "mac-uuid", Hostname: "mac.example.com", ComputerName: "mac", HardwareSerial: "mac-serial",
 		HardwareModel: "MacBookPro18,1", Platform: "darwin", OSVersion: "macOS 15.1", PrimaryIP: "10.0.0.5",
 		PrimaryMac: "aa:bb:cc:dd:ee:ff", CPUBrand: "Apple M1 Pro", Memory: 17179869184, GigsTotalDiskSpace: 494.38,
-		SeenTime: now, IdPUsername: new("ana@example.com"), ExternalID: &ci, Checksum: checksum, SyncedAt: &now,
+		SeenTime: now, IdPUsername: new("ana@example.com"), DetailUpdatedAt: now, SoftwareUpdatedAt: &reported,
+		ExternalID: &ci, Checksum: checksum, SyncedAt: &now, SoftwareChecksum: softwareChecksum, SoftwareSyncedAt: &now,
 	}, hosts[0])
 	require.Equal(t, windows.ID, hosts[1].ID)
 	require.Equal(t, new("bo@example.com"), hosts[1].IdPUsername)
 	require.Nil(t, hosts[1].ExternalID)
+	require.Nil(t, hosts[1].SoftwareUpdatedAt)
 
 	hosts, err = ds.ListServiceNowHostVitals(ctx, windows.ID, 2)
 	require.NoError(t, err)
@@ -261,4 +280,55 @@ func testServiceNowListLinkedHosts(t *testing.T, ds *Datastore) {
 	linked, err = ds.ListServiceNowLinkedHosts(ctx, []string{ci})
 	require.NoError(t, err)
 	require.Empty(t, linked)
+}
+
+func testServiceNowListHostSoftware(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	host := test.NewHost(t, ds, "host1", "10.0.0.1", "key1", "uuid1", now)
+	other := test.NewHost(t, ds, "host2", "10.0.0.2", "key2", "uuid2", now)
+	empty := test.NewHost(t, ds, "host3", "10.0.0.3", "key3", "uuid3", now)
+
+	opened := now.Add(-time.Hour)
+	zoom := fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened}
+	jq := fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"}
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{zoom, jq})
+	require.NoError(t, err)
+	_, err = ds.UpdateHostSoftware(ctx, other.ID, []fleet.Software{jq})
+	require.NoError(t, err)
+
+	// One software entry can be installed in two places, which is two rows.
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `
+			INSERT INTO host_software_installed_paths (host_id, software_id, installed_path)
+			SELECT hs.host_id, hs.software_id, p.path
+			FROM host_software hs
+			JOIN software s ON s.id = hs.software_id
+			JOIN (SELECT '/Applications/zoom.us.app' AS path UNION ALL SELECT '/Users/ana/Applications/zoom.us.app') p
+			WHERE hs.host_id = ? AND s.name = 'zoom.us'`, host.ID)
+		return err
+	})
+
+	type row = fleet.ServiceNowHostSoftware
+	list := func(hostIDs ...uint) []row {
+		software, err := ds.ListServiceNowHostSoftware(ctx, hostIDs)
+		require.NoError(t, err)
+		rows := make([]row, len(software))
+		for i, sw := range software {
+			rows[i] = *sw
+		}
+		return rows
+	}
+
+	zoomRow := row{HostID: host.ID, Name: "zoom.us", Version: "6.2.0", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened}
+	inApplications, inHome := zoomRow, zoomRow
+	inApplications.InstalledPath, inHome.InstalledPath = new("/Applications/zoom.us.app"), new("/Users/ana/Applications/zoom.us.app")
+	require.ElementsMatch(t, []row{
+		inApplications, inHome,
+		{HostID: host.ID, Name: "jq", Version: "1.7"},
+		{HostID: other.ID, Name: "jq", Version: "1.7"},
+	}, list(host.ID, other.ID, empty.ID))
+	require.ElementsMatch(t, []row{{HostID: other.ID, Name: "jq", Version: "1.7"}}, list(other.ID))
+	require.Empty(t, list(empty.ID))
+	require.Empty(t, list())
 }

@@ -35,6 +35,11 @@ type computer struct {
 	checksum []byte
 	sysID    string
 	class    string
+	// due means the computer record needs a write. A host can also be in a
+	// batch only for its software.
+	due bool
+	// linked means sysID and class are the host's computer in ServiceNow, as of this run.
+	linked bool
 }
 
 func newComputer(h *fleet.ServiceNowHostVitals) *computer {
@@ -73,8 +78,8 @@ func newComputer(h *fleet.ServiceNowHostVitals) *computer {
 	}
 	sum.Write([]byte(ptr.ValOrZero(h.IdPUsername)))
 
-	values["last_discovered"] = h.SeenTime.UTC().Format(timeFormat)
-	return &computer{host: h, values: values, checksum: sum.Sum(nil), class: classComputer}
+	values["last_discovered"] = h.SeenTime.UTC().Format(syncTimeFormat)
+	return &computer{host: h, values: values, checksum: sum.Sum(nil), class: hostComputerClass}
 }
 
 func (c *computer) serial() string {
@@ -110,7 +115,7 @@ func (r *run) needsUpdate(c *computer) bool {
 	// Each host refreshes in its own hour of the day, so the hosts written by
 	// one large first sync aren't all refreshed together a day later.
 	age := r.start.Sub(*h.SyncedAt)
-	return age >= refreshAfter || (age >= time.Hour && int(h.ID%24) == r.start.UTC().Hour())
+	return age >= hostRefreshAfter || (age >= time.Hour && int(h.ID%24) == r.start.UTC().Hour())
 }
 
 func (r *run) write(ctx context.Context, computers []*computer) error {
@@ -144,6 +149,7 @@ func (r *run) write(ctx context.Context, computers []*computer) error {
 		if err := r.ds.SaveServiceNowHost(ctx, c.host.ID, result.SysID, c.checksum, now); err != nil {
 			return ctxerr.Wrap(ctx, err, "save servicenow host")
 		}
+		c.sysID, c.linked = result.SysID, true
 	}
 	return nil
 }
@@ -155,6 +161,15 @@ func (r *run) write(ctx context.Context, computers []*computer) error {
 //   - ServiceNow rejects a record. It then abandons the others in the request
 //     without looking at them, so they're sent again without it.
 func (r *run) reconcile(ctx context.Context, computers []*computer, dryRun bool) ([]externalsvc.ServiceNowIREResultItem, error) {
+	items := make([]externalsvc.ServiceNowIREItem, len(computers))
+	for i, c := range computers {
+		items[i] = c.item()
+	}
+	return r.reconcileItems(ctx, computers, items, dryRun)
+}
+
+// reconcileItems sends items[i] as the record of computers[i].
+func (r *run) reconcileItems(ctx context.Context, computers []*computer, items []externalsvc.ServiceNowIREItem, dryRun bool) ([]externalsvc.ServiceNowIREResultItem, error) {
 	results := make([]externalsvc.ServiceNowIREResultItem, len(computers))
 	pending := make([]int, len(computers))
 	for i := range pending {
@@ -175,11 +190,11 @@ func (r *run) reconcile(ctx context.Context, computers []*computer, dryRun bool)
 			send = append(send, i)
 		}
 
-		items := make([]externalsvc.ServiceNowIREItem, len(send))
+		request := make([]externalsvc.ServiceNowIREItem, len(send))
 		for j, i := range send {
-			items[j] = computers[i].item()
+			request[j] = items[i]
 		}
-		out, err := r.client.IdentifyReconcile(ctx, items, dryRun)
+		out, err := r.client.IdentifyReconcile(ctx, request, dryRun)
 		if err != nil {
 			return nil, err
 		}
@@ -364,8 +379,6 @@ func (r *run) claimName(c *computer) (uint, bool) {
 	return 0, false
 }
 
-const tableUser = "sys_user"
-
 // Without a matching user the field is left out, which leaves Assigned to in
 // ServiceNow as it is.
 func (r *run) assign(ctx context.Context, computers []*computer) error {
@@ -383,7 +396,7 @@ func (r *run) assign(ctx context.Context, computers []*computer) error {
 	users := map[string]string{}
 	unfiltered := false
 	query := "emailIN" + strings.Join(slices.Sorted(maps.Keys(wanted)), ",")
-	err := r.client.QueryPages(ctx, tableUser, query, []string{"sys_id", "email"}, func(page []map[string]string) bool {
+	err := r.client.QueryPages(ctx, hostUserTable, query, []string{"sys_id", "email"}, func(page []map[string]string) bool {
 		for _, row := range page {
 			email := strings.ToLower(row["email"])
 			if _, ok := wanted[email]; !ok {
