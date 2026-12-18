@@ -85,7 +85,7 @@ For each AI tool from Step 1:
 Apply your IdP's conditional access policy to each AI tool's app:
 
 - Okta: go to **Applications**, select the app, and on the **Sign On** tab, set **Authentication policy** to the policy that requires Fleet. See [Step 6 of the Okta guide](https://fleetdm.com/guides/okta-conditional-access-integration#step-6-add-fleet-to-an-authentication-policy).
-- Entra: add each app to the target resources of the Conditional Access policy that blocks hosts Fleet reports as non-compliant. See [Step 6 of the Entra guide](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-add-entra-policies).
+- Entra: add each app to the target resources of the Conditional Access policy that blocks hosts Fleet reports as non-compliant. See [Step 6 of the Entra guide](https://fleetdm.com/guides/entra-conditional-access-integration#step-7-add-entra-policies).
 - PingFederate: use the authentication policy from the [PingFederate guide](https://fleetdm.com/guides/pingfederate-conditional-access-integration) for each app's connection.
 - Duo: protect each app with a Duo policy that requires trusted endpoints. See the [Duo guide](https://fleetdm.com/guides/duo-conditional-access-integration).
 - Cloudflare: add the Fleet posture check to the Access policy for each app, under **Require** > **Device posture**. See [Step 5 of the Cloudflare guide](https://fleetdm.com/guides/cloudflare-conditional-access-integration#step-5-require-the-posture-check).
