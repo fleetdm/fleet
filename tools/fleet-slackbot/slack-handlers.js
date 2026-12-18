@@ -141,6 +141,19 @@ async function describeRequester({
   return formatRequesterLine({ name, url, dm });
 }
 
+// Slack reads a bare < as the start of a link or mention, so a title like
+// "(<20% free)" breaks the <url|title> link unless these are escaped.
+function escapeMrkdwn(text) {
+  return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function formatPrCreatedText(prUrl, result) {
+  const fileList = result.changes
+    .map((c) => `• \`${escapeMrkdwn(c.filePath)}\` — ${escapeMrkdwn(c.changeDescription)}`)
+    .join("\n");
+  return `:white_check_mark: *<${prUrl}|${escapeMrkdwn(result.prTitle)}>*\n\n${escapeMrkdwn(result.summary)}\n\n*Files changed:*\n${fileList}`;
+}
+
 /**
  * Core request handler shared by all entry points.
  *
@@ -288,10 +301,6 @@ async function handleRequest({ userText, userId, channelId, threadTs, messageTs,
       const pr = await github.createPullRequest(branchName, result.prTitle, prBody, { draft: true });
       console.log(`${logPrefix} Draft PR created: ${pr.url}`);
 
-      const fileList = result.changes
-        .map((c) => `• \`${c.filePath}\` — ${c.changeDescription}`)
-        .join("\n");
-
       // Post PR result as a new reply (triggers notification)
       await client.chat.postMessage({
         channel: channelId,
@@ -305,7 +314,7 @@ async function handleRequest({ userText, userId, channelId, threadTs, messageTs,
             type: "section",
             text: {
               type: "mrkdwn",
-              text: `:white_check_mark: *<${pr.url}|${result.prTitle}>*\n\n${result.summary}\n\n*Files changed:*\n${fileList}`,
+              text: formatPrCreatedText(pr.url, result),
             },
           },
         ],
@@ -499,4 +508,4 @@ function registerHandlers(app, config, github, claude) {
   });
 }
 
-module.exports = { registerHandlers, ActivityLog, cleanName, formatRequesterLine, describeRequester };
+module.exports = { registerHandlers, ActivityLog, cleanName, formatRequesterLine, describeRequester, formatPrCreatedText };
