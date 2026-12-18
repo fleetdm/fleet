@@ -106,7 +106,7 @@ Example URL:
 
 Wiping a host silently cancels all of its upcoming activities. No canceled activity entries are added to the host's activity history.
 
-When wiping and re-installing the operating system (OS) on a host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key.
+When wiping and re-installing the operating system (OS) on a Windows or Linux host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key. You don't need to delete Apple hosts. Learn more about [re-enrolling wiped Apple hosts](#re-enrolling-wiped-apple-hosts).
 
 Wait for the wipe to finish before deleting the host. Deleting a host removes Fleet's record of the commands it has already sent. If you delete while the wipe is still pending, Fleet can't confirm whether it finished. For Windows and Apple hosts, deleting the host before the wipe runs may hide the "Wipe pending" badge, but Fleet still wipes the host when it checks in over MDM.
 
@@ -117,6 +117,24 @@ For Windows hosts, Fleet uses the [doWipeProtected](https://learn.microsoft.com/
 If the wipe command fails (MDM protocol returns 500 in [MDM command results](https://fleetdm.com/docs/rest-api/rest-api#list-mdm-commands)), you can run a [fallback wipe script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/scripts/wipe-windows-device.ps1) via Fleet. This script validates and repairs WinRE (the most common cause of wipe failure), suspends BitLocker, and triggers the wipe locally via the WMI-to-CSP bridge, bypassing the MDM command queue.
 
 For macOS hosts, Fleet uses Erase All Content and Settings (EACS) with the [default fallback behavior documented by Apple](https://developer.apple.com/documentation/devicemanagement/erasedevicecommand/command-data.dictionary#:~:text=devices%20always%20obliterate.-,Default,-%3A%20If%20EACS%20preflight).
+
+### Re-enrolling wiped Apple hosts
+
+When a company-owned Apple host re-enrolls through automatic enrollment (ADE) after a wipe, Fleet resets it so the next end user starts fresh. This happens whether you wiped the host in Fleet or the end user erased it on the device. Fleet automatically:
+  - Cancels upcoming activities, including scripts and software installs queued while the wipe was pending
+  - Clears software install and script statuses, so the host's **Software** tab, the end user's self-service page, and the host's scripts show no previous results
+  - Clears label membership, then adds the host back to its built-in labels
+  - Clears host vitals like disks, battery, operating system, and certificates until the host reports them again
+  - Clears MDM command history
+  - Deletes the escrowed disk encryption key and escrows a new one, if disk encryption is turned on for the host's fleet
+
+Previous software install and script results aren't deleted. You can still open them from the host's past activities, or with the [Get script result](https://fleetdm.com/docs/rest-api/rest-api#get-script-result) and [Get software install result](https://fleetdm.com/docs/rest-api/rest-api#get-software-install-result) API endpoints.
+
+Dynamic labels are re-evaluated when the host reports in. Manual labels aren't restored, so add the host back to them if needed.
+
+Fleet also clears the host's past activities. To keep them, turn on **Preserve host activities on re-enrollment** in **Settings > Organization settings > Advanced options**. This setting only keeps past activities. Fleet still clears the other data above.
+
+Fleet doesn't reset an Apple host that re-enrolls manually, renews its MDM SCEP certificate, or migrates from another MDM solution. To start fresh in those cases, delete the host from Fleet before it re-enrolls.
 
 ### Linux wipe behavior
 
