@@ -6,7 +6,6 @@
 
 - **Every number has a source you can check.** The Analytics dashboard lists each data source behind the DEX dashboards and how fresh it is.
 - **Fresh or stale, computer by computer.** You can see exactly which computers haven't reported a source recently, instead of trusting an average.
-- **Know when a report hit its limit.** Reports clipped at Fleet's 1,000-row limit are flagged, so a big fleet never looks smaller than it is.
 - **Security posture across all three platforms.** Disk encryption and each platform's core protections sit side by side for macOS, Windows, and Linux.
 - **Spot outdated agents and overdue restarts.** Computers running an old Fleet agent, or up for days without a restart, are easy to find.
 
