@@ -30,7 +30,7 @@ func TestCreateEnrollmentTokenUniformInvalidSecretError(t *testing.T) {
 	fleetDS.Store.VerifyEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.EnrollSecret, error) {
 		return nil, &notFoundError{}
 	}
-	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 
 	badSecretErr := func(configured bool, idpSessionID string) error {
@@ -153,7 +153,7 @@ func TestCreateEnrollmentTokenUsesFleetDefaultPolicy(t *testing.T) {
 				savedTeamIDs = append(savedTeamIDs, gotTeamID)
 				return nil
 			}
-			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &androidAPIClient, &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 			require.NoError(t, err)
 
 			_, err = svc.CreateEnrollmentToken(t.Context(), "secret", "", true)
@@ -221,7 +221,7 @@ func TestCreateEnrollmentTokenZeroTouchOnly(t *testing.T) {
 			fleetDS.Store.GetAndroidFleetDefaultPolicyChecksumsFunc = func(_ context.Context) (map[uint][]byte, error) {
 				return map[uint][]byte{0: []byte("checksum")}, nil
 			}
-			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+			svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &androidAPIClient, &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 			require.NoError(t, err)
 
 			token, err := svc.CreateEnrollmentToken(t.Context(), "secret", "", c.fullyManaged)

@@ -78,8 +78,10 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				// ownership and umask instead of whatever the extraction left.
 				// A leftover staging dir that can't be removed would make cp -R
 				// nest the new bundle inside it, so stop there.
+				// It's staged under its final name inside a folder, so the swap can
+				// rename it into $APPDIR instead of onto the app's path.
 				sb.Writef(`rm -rf "$APPDIR/.%[2]s.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new"; then
+if ! mkdir "$APPDIR/.%[2]s.fleet-new" || ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new/%[2]s"; then
 	rm -rf "$APPDIR/.%[2]s.fleet-new"
 	exit 1
 fi`, appPath, appBase)
@@ -98,18 +100,25 @@ fi`, appPath, appBase)
 			} else {
 				sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
 			}
+			// An updater that runs when the app quits (ShipIt, Sparkle) can put the
+			// app back before the swap. mv onto an existing bundle nests the copy
+			// inside it and exits 0; renaming into $APPDIR fails instead, and the
+			// app that's there is left in place.
 			for _, appBase := range appBases {
 				sb.Writef(`if [ -d "$APPDIR/%[1]s" ] && ! mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp"; then
 	%[2]s
 	exit 1
 fi
-if ! mv "$APPDIR/.%[1]s.fleet-new" "$APPDIR/%[1]s"; then
+if ! mv "$APPDIR/.%[1]s.fleet-new/%[1]s" "$APPDIR"; then
 	%[2]s
-	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
+	if [ -e "$APPDIR/%[1]s" ]; then
+		echo "%[1]s was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/%[1]s.bkp" ]; then
 		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
 	fi
 	exit 1
-fi`, appBase, removeStaged)
+fi
+rmdir "$APPDIR/.%[1]s.fleet-new"`, appBase, removeStaged)
 			}
 			// Relaunch the app if it was running before installation. Open it by
 			// path when the cask installs a single app; with several, which one has

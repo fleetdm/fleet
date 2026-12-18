@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.44.1",
+      "version": "2.44.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'AWS Command Line Interface v2' AND publisher = 'Amazon Web Services';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'AWS Command Line Interface v2' AND publisher = 'Amazon Web Services' AND version_compare(version, '2.44.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'AWS Command Line Interface v2' AND publisher = 'Amazon Web Services' AND version_compare(version, '2.44.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'aws command line interface v2.exe');"
       },
-      "installer_url": "https://awscli.amazonaws.com/AWSCLIV2-2.44.1.msi",
+      "installer_url": "https://awscli.amazonaws.com/AWSCLIV2-2.44.2.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "155c21cd",
-      "sha256": "3bd5676cb9c506c895c8b6f64de3d29dae792af17927aff0bedfb2cdc9cf5875",
+      "sha256": "98c93c85da0252f8253556d780cc110759022b7caeff1f1883a2e9323e1aeb0c",
       "default_categories": [
         "Developer tools"
       ],

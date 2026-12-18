@@ -211,7 +211,7 @@ func run(cfg *Config) error {
 			ac.uninstallPreInstalled(ctx)
 		}
 
-		appPath, changerError, listError := ac.expectToChangeFileSystem(ctx,
+		appPaths, changerError, listError := ac.expectToChangeFileSystem(ctx,
 			func() error {
 				appLogger.InfoContext(ctx, "Executing install script...")
 				output, err := executeScript(cfg, ac.InstallScript)
@@ -232,13 +232,16 @@ func run(cfg *Config) error {
 			cleanupTmpDir()
 			continue
 		}
-		ac.AppPath = appPath
-		// An app detected by package receipt puts nothing in the search directory.
-		if ac.AppPath == "" && receiptsExistsWhereClause(ac.ExistsQuery) == "" {
-			warnApp()
+		if len(appPaths) == 0 {
+			// An app detected by package receipt puts nothing in the search directory.
+			if receiptsExistsWhereClause(ac.ExistsQuery) == "" {
+				warnApp()
+			}
+		} else {
+			ac.AppPath = appPaths[0]
 		}
 
-		err = postApplicationInstall(ctx, appLogger, ac.AppPath)
+		err = postApplicationInstall(ctx, appLogger, appPaths)
 		if err != nil {
 			appLogger.WarnContext(ctx, fmt.Sprintf("Error detected in post-installation steps: %v", err))
 			warnApp()
@@ -506,22 +509,24 @@ func filepathJoin(parts ...string) string {
 	return pathJoin(parts...)
 }
 
-func detectApplicationChange(installationSearchDirectory string, appListPre, appListPost map[string]struct{}) (string, bool) {
-	// Check for added applications
-	for app := range appListPost {
-		if _, exists := appListPre[app]; !exists {
-			return filepathJoin(installationSearchDirectory, app), true // true = added
+// detectApplicationChange returns the added entries, or if none were added, the
+// removed ones, sorted by name. The bool is true for added entries.
+func detectApplicationChange(installationSearchDirectory string, appListPre, appListPost map[string]struct{}) ([]string, bool) {
+	changedEntries := func(from, to map[string]struct{}) []string {
+		var paths []string
+		for app := range from {
+			if _, exists := to[app]; !exists {
+				paths = append(paths, filepathJoin(installationSearchDirectory, app))
+			}
 		}
+		slices.Sort(paths)
+		return paths
 	}
 
-	// Check for removed applications
-	for app := range appListPre {
-		if _, exists := appListPost[app]; !exists {
-			return filepathJoin(installationSearchDirectory, app), false // false = removed
-		}
+	if added := changedEntries(appListPost, appListPre); len(added) > 0 {
+		return added, true
 	}
-
-	return "", false // no change detected
+	return changedEntries(appListPre, appListPost), false
 }
 
 func validateSqlInput(input string) error {
