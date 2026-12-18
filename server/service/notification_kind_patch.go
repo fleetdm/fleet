@@ -27,6 +27,8 @@ const (
 const (
 	patchNotificationFirstNoticeBefore = time.Hour
 	patchNotificationReminderBefore    = 5 * time.Minute
+	// how long after install_at a host can still show a reminder Fleet sent before install_at
+	patchNotificationLateReminderGrace = 5 * time.Minute
 
 	// how many due patch notifications one cron pass reads
 	duePatchNotificationBatchSize = 500
@@ -38,20 +40,25 @@ var (
 	patchNotificationReminderPayload    = json.RawMessage(`{"reminder":true}`)
 )
 
-func shouldNotificationBeReminder(patchNotification *fleet.PatchNotification, now time.Time) bool {
+// scheduledAt is when Fleet scheduled the send of the notice the host is about to show.
+func shouldNotificationBeReminder(patchNotification *fleet.PatchNotification, scheduledAt, now time.Time) bool {
 	if patchNotification == nil || patchNotification.InstallAt == nil {
 		return false
 	}
+	installAt := *patchNotification.InstallAt
 	// If the deadline is more than 5 minutes away, the notification should be the 1 hour notice.
-	if patchNotification.InstallAt.Sub(now) > patchNotificationReminderBefore {
+	if installAt.Sub(now) > patchNotificationReminderBefore {
 		return false
 	}
 	// If the deadline has not passed and is within 5 minutes, the notification should be the 5 minute reminder.
-	if now.Before(*patchNotification.InstallAt) {
+	if now.Before(installAt) {
 		return true
 	}
-	// If the deadline has passed, the host ran the script late, so the notification should be the 1 hour notice.
-	return false
+	// The cron schedules the reminder up to 5 minutes before the deadline and an online host can take
+	// longer than that to run it, so a reminder scheduled before the deadline is still the reminder shortly
+	// after it. A notice scheduled after the deadline, or one run much later, gets the 1 hour notice, as for
+	// a host that was offline at the deadline.
+	return scheduledAt.Before(installAt) && now.Sub(installAt) <= patchNotificationLateReminderGrace
 }
 
 func (svc *Service) setPatchNotificationPayloadForDisplay(ctx context.Context, hostID uint, notificationUUID string) (failureMessage string) {
@@ -64,8 +71,14 @@ func (svc *Service) setPatchNotificationPayloadForDisplay(ctx context.Context, h
 		return ""
 	}
 
+	// Dispatch keeps next_attempt_at, so it is when Fleet scheduled the notice this script shows.
+	now := time.Now().UTC()
+	scheduledAt := now
+	if patchNotification.NextAttemptAt != nil {
+		scheduledAt = *patchNotification.NextAttemptAt
+	}
 	payload := patchNotificationFirstNoticePayload
-	if shouldNotificationBeReminder(patchNotification, time.Now().UTC()) {
+	if shouldNotificationBeReminder(patchNotification, scheduledAt, now) {
 		payload = patchNotificationReminderPayload
 	} else if err := svc.prunePatchNotificationApps(ctx, hostID, notificationUUID); err != nil {
 		svc.logger.ErrorContext(ctx, "failed to prune the apps a patch notification no longer needs to update", "notification_uuid", notificationUUID, "err", err)
@@ -279,7 +292,14 @@ func (svc *Service) createPatchNotificationForEndUser(ctx context.Context, host 
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "get patch notification")
 		}
-		if shouldNotificationBeReminder(patchNotification, time.Now().UTC()) {
+		// Decide as the display will: dispatch keeps next_attempt_at, so a pending reminder held behind
+		// another notification still shows as the reminder.
+		now := time.Now().UTC()
+		scheduledAt := now
+		if awaiting.NextAttemptAt != nil {
+			scheduledAt = *awaiting.NextAttemptAt
+		}
+		if shouldNotificationBeReminder(patchNotification, scheduledAt, now) {
 			awaiting = nil
 		}
 	}
