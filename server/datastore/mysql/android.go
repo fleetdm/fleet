@@ -2566,7 +2566,8 @@ WHERE
 
 	// Mark the rows of incoming profiles whose content changed as needing
 	// reprocessing; unchanged profiles keep their status (including failed) and
-	// aren't sent again. We do NOT touch `detail` here: that column is owned by
+	// aren't sent again. Withheld profiles keep a zero checksum, so they are still
+	// reset. We do NOT touch `detail` here: that column is owned by
 	// the reconciler and may carry a forward-looking message (e.g. "Waiting for
 	// certificate ..." on ONC profiles)
 	const updateIncludedInPolicyVersionStmt = `

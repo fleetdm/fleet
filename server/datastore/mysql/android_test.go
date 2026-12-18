@@ -824,10 +824,9 @@ func testBatchSetMDMAndroidProfilesKeepsUnchangedHostRows(t *testing.T, ds *Data
 	noTeamProfiles := []*fleet.MDMAndroidConfigProfile{
 		{Name: "unassigned", RawJSON: json.RawMessage(`{"cameraDisabled": true}`)},
 	}
-	var noTeamID uint
 	_, err = ds.BatchSetMDMProfiles(ctx, &tm.ID, nil, nil, nil, teamProfiles(`{"maximumTimeToLock": "1"}`), nil)
 	require.NoError(t, err)
-	_, err = ds.BatchSetMDMProfiles(ctx, &noTeamID, nil, nil, nil, noTeamProfiles, nil)
+	_, err = ds.BatchSetMDMProfiles(ctx, nil, nil, nil, nil, noTeamProfiles, nil)
 	require.NoError(t, err)
 
 	type profileRow struct {
@@ -866,9 +865,8 @@ func testBatchSetMDMAndroidProfilesKeepsUnchangedHostRows(t *testing.T, ds *Data
 			return err
 		})
 	}
-	for _, h := range teamHostUUIDs {
-		seed(h, "first", &fleet.MDMDeliveryVerified, 0)
-	}
+	seed(teamHostUUIDs[0], "first", &fleet.MDMDeliveryVerified, 0)
+	seed(teamHostUUIDs[1], "first", &fleet.MDMDeliveryFailed, 3)
 	seed(teamHostUUIDs[0], "second", &fleet.MDMDeliveryVerified, 0)
 	seed(teamHostUUIDs[1], "second", &fleet.MDMDeliveryFailed, 3)
 	for _, h := range noTeamHostUUIDs {
@@ -904,9 +902,14 @@ func testBatchSetMDMAndroidProfilesKeepsUnchangedHostRows(t *testing.T, ds *Data
 	t.Run("unchanged re-apply keeps every host row", func(t *testing.T) {
 		_, err := ds.BatchSetMDMProfiles(ctx, &tm.ID, nil, nil, nil, teamProfiles(`{"maximumTimeToLock": "1"}`), nil)
 		require.NoError(t, err)
-		_, err = ds.BatchSetMDMProfiles(ctx, &noTeamID, nil, nil, nil, noTeamProfiles, nil)
+		_, err = ds.BatchSetMDMProfiles(ctx, nil, nil, nil, nil, noTeamProfiles, nil)
 		require.NoError(t, err)
 		require.Equal(t, seeded, loadHostRows())
+
+		toInstall, toRemove, err := ds.ListMDMAndroidProfilesToSend(ctx, "", 0)
+		require.NoError(t, err)
+		require.Empty(t, toInstall)
+		require.Empty(t, toRemove)
 	})
 
 	t.Run("edited profile resets only its own rows", func(t *testing.T) {
