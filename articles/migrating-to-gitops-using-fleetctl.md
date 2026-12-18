@@ -24,6 +24,8 @@ If the specified folder already exists, it must be empty, or else the command wi
 
 The `--force` option may come in handy if you've already initialized a Git repo in the chosen folder.
 
+If a script or Apple declaration (DDM) asset name contains `/` or `\`, `generate-gitops` replaces those characters with `-` in the exported file name instead of creating nested folders. New scripts and assets can't have these characters in their names.
+
 ## Handling sensitive information
 
 It is generally not recommended to store sensitive information such as Fleet enrollment secrets directly in a version control framework like Git, even when using a private repository on a provider like GitLab or GitHub. By default, the `generate-gitops` command will leave comments in place of sensitive items, and display a list of filenames and keys that will need to be updated manually before the files are ready to be used with GitOps. A typical strategy for dealing with these items is to store their contents in environment variables or "secrets" on a version control provider, and then refer to the variable within your GitOps file. For example:

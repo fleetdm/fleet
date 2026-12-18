@@ -169,12 +169,14 @@ Update `dry-run-only` along with the trigger. Without that change, a merge queue
 
 ## Give automation least privilege
 
-The token your pipeline uses can change every device in its scope, so treat it accordingly. Fleet has a dedicated `gitops` role for this. A user with the `gitops` role must be API-only, so it can apply configuration but can't sign in to the Fleet UI. `fleetctl new` prints the command to create one when it finishes:
+The token your pipeline uses can change every device in its scope, so treat it accordingly. Fleet has a dedicated `gitops` role for this. A user with the `gitops` role must be API-only, so it can apply configuration but can't sign in to the Fleet UI. Create one with `fleetctl`:
 
 ```sh
 fleetctl user create --name GitOps --email gitops@example.com \
-  --password <password> --global-role gitops --api-only
+  --global-role gitops --api-only
 ```
+
+API-only users authenticate with their API token only, so don't pass `--password`. `fleetctl` returns an error if you do.
 
 On any Fleet tier, the `gitops` role can be granted globally. On Fleet Premium, it can also be scoped to a single fleet, so a pipeline that only manages `fleets/servers.yml` can't reconfigure workstations even if its workflow is misconfigured or its token leaks. Give each pipeline its own token rather than sharing one global token across every team.
 

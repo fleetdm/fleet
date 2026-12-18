@@ -79,6 +79,8 @@ curl -X POST "https://fleet.example.com/api/v1/fleet/users/api_only" \
 
 > **Note:** Send either `global_role` or `fleets`, not both.
 
+To give the user an email address you can search for later, add `email`. It must not already be in use by another user. If you leave it out, Fleet generates one based on your email.
+
 The response includes the new user's details and its `token`. Copy the token and store it in your secrets manager. Fleet doesn't return it again.
 
 ## Verify
