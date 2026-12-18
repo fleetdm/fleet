@@ -60,9 +60,11 @@ When a host fails the policy, Fleet runs the script. Repeat these steps for each
 
 **The script fails**
 
-Open the script run in the host's activity feed to see Homebrew's error. A common cause is an out-of-date Command Line Tools, often right after a macOS upgrade: `Your Command Line Tools (CLT) does not support macOS`.
+Open the script run in the host's **Activity** to see Homebrew's error, then find the error below.
 
-To fix it, run this script on the host. It installs the latest Command Line Tools from Software Update. Then run `patch-homebrew-package.sh` again.
+**`Your Command Line Tools (CLT) does not support macOS`**
+
+The host's Command Line Tools are out of date. This is common right after a macOS upgrade. Run this script on the host to install the latest version from Software Update, then run `patch-homebrew-package.sh` again.
 
 ```bash
 #!/bin/bash
@@ -76,16 +78,16 @@ fi
 rm -f /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress
 ```
 
-If Homebrew says `Your Xcode is too outdated`, update Xcode from the App Store, or delete Xcode if the host doesn't need it.
-
-**The Command Line Tools script times out**
-
-The download is large, so the script can take longer than Fleet's default 5-minute script timeout. To allow more time, set [`script_execution_timeout`](https://fleetdm.com/docs/configuration/agent-configuration#script-execution-timeout) in your fleet's agent options, then run the script again:
+If the script times out, the download took longer than Fleet's default 5-minute script timeout. Set [`script_execution_timeout`](https://fleetdm.com/docs/configuration/agent-configuration#script-execution-timeout) in your fleet's agent options and run it again:
 
 ```yaml
 agent_options:
   script_execution_timeout: 1800
 ```
+
+**`Your Xcode is too outdated`**
+
+Xcode is installed but older than your macOS version supports. Homebrew won't install or update packages until you update Xcode, for example from the App Store, or delete it if the host doesn't need it. Then run `patch-homebrew-package.sh` again.
 
 ## Further reading
 
