@@ -31,7 +31,7 @@ Scripts use a variable's current value each time they run. When a value changes,
 | `$FLEET_VAR_HOST_PLATFORM` | macOS, Windows, Linux | macOS, iOS, iPadOS, Windows, Android | iOS, iPadOS, and Android | Host's platform. Values are `"macos"`, `"ios"`, `"ipados"`, and `"windows"`, and `"android"`. |
 | `$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_<CA_NAME>` | None | macOS, iOS, iPadOS, Windows | None | Fleet-managed one-time challenge password used during SCEP certificate configuration profile deployment. `<CA_NAME>` should be replaced with name of the custom SCEP certificate authority configured in **Settings > Integrations > Certificate authorities**. |
 | `$FLEET_VAR_CUSTOM_SCEP_PROXY_URL_<CA_NAME>` | None | macOS, iOS, iPadOS, Windows | None | Fleet-managed SCEP proxy endpoint URL used during SCEP certificate configuration profile deployment. |
-| `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`          | None | None | macOS, iOS, iPadOS, Windows | Fleet-managed ID that's required to automatically renew certificates. The ID must be specified in the Organizational Unit (OU) field in the configuration profile. In some use cases, like Okta, which drops the OU, it can go in the Common Name (CN) instead. |
+| `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`          | None | None | macOS, iOS, iPadOS, Windows | Fleet-managed ID that's required to automatically renew certificates. The ID must be specified in the Organizational Unit (OU) field in the configuration profile, or in the `Subject` of SCEP or ACME credential asset data hosted by Fleet. In some use cases, like Okta, which drops the OU, it can go in the Common Name (CN) instead. |
 | `$FLEET_VAR_DIGICERT_PASSWORD_<CA_NAME>` | None | macOS, iOS, iPadOS | None | Fleet-managed password required to decode the base64-encoded certificate data issued by a specified DigiCert certificate authority during PKCS12 profile deployment. `<CA_NAME>` should be replaced with name of the DigiCert certificate authority configured in **Settings > Integrations > Certificate authorities**. |
 | `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>` | None | macOS, iOS, iPadOS | None | Fleet-managed base64-encoded certificate data issued by a specified DigiCert certificate authority during PKCS12 profile deployment. `<CA_NAME>` should be replaced with name of the DigiCert certificate authority configured in **Settings > Integrations > Certificate authorities**. |
 | `$FLEET_VAR_EJBCA_PASSWORD_<CA_NAME>` | None | macOS, iOS, iPadOS | None | Fleet-managed password required to decode the base64-encoded certificate data issued by a specified EJBCA certificate authority during PKCS12 profile deployment. `<CA_NAME>` should be replaced with name of the EJBCA certificate authority configured in **Settings > Integrations > Certificate authorities**. |
@@ -55,12 +55,15 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 
 > If Fleet can't fill in a variable in an app's managed configuration, Fleet doesn't send the app or its configuration to that host. Learn more in the [App Store apps guide](https://fleetdm.com/guides/install-app-store-apps#variables).
 
+> The NDES, custom SCEP, and Smallstep variables above also work in the data of a SCEP credential asset (`com.apple.asset.credential.scep`) hosted by Fleet. Learn more in the [certificates guide](https://fleetdm.com/guides/connect-end-user-to-wifi-with-certificate#deliver-certificates-with-declarations-ddm).
+
 ## Where variables work
 
 | Where | Built-in variables (`$FLEET_VAR_`) | Custom variables (`$FLEET_SECRET_`) | Custom host vitals (`$FLEET_HOST_VITAL_`) |
 |---|---|---|---|
 | [Scripts](https://fleetdm.com/guides/scripts) (macOS, Windows, and Linux), including software install, post-install, and uninstall scripts, and setup experience scripts | ✅ (only `$FLEET_VAR_HOST_*` and `$FLEET_VAR_NDES_SCEP_CHALLENGE`) | ✅ | ✅ |
 | Apple (macOS, iOS, and iPadOS) configuration profiles | ✅ (only `$FLEET_VAR_HOST_*` in declarations (`.json`)) | ✅ (not in `PayloadDisplayName`) | ✅ (not in certificate authority payloads) |
+| Apple [asset data hosted by Fleet](https://fleetdm.com/guides/custom-os-settings#assets-code-com-apple-asset-code) (`.json`) | ✅ (only `$FLEET_VAR_HOST_*` and `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`. Certificate authority variables only in `com.apple.asset.credential.scep` data) | ✅ | ❌ |
 | Windows configuration profiles (`.xml`) | ✅ | ✅ | ✅ |
 | Android configuration profiles (`.json`) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
 | iOS and iPadOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ❌ ([coming soon](https://github.com/fleetdm/fleet/issues/59460)) |
