@@ -1134,6 +1134,17 @@ ON DUPLICATE KEY UPDATE
 		endTime = ptr.ValOrZero(appID.AutoUpdateEndTime)
 	}
 
+	if existingVPPAppTeamID != nil {
+		// A delete can commit after the caller read this version; lock the row and fail if it's gone, so the upsert can't insert it again
+		var exists int
+		if err := sqlx.GetContext(ctx, tx, &exists, `SELECT 1 FROM vpp_apps_teams WHERE id = ? FOR UPDATE`, *existingVPPAppTeamID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, ctxerr.Wrap(ctx, notFound("VPPApp").WithID(*existingVPPAppTeamID), "editing deleted app store app version")
+			}
+			return 0, ctxerr.Wrap(ctx, err, "locking app store app version")
+		}
+	}
+
 	res, err := tx.ExecContext(ctx, stmt,
 		existingVPPAppTeamID, appID.AdamID, globalOrTmID, teamID, appID.Platform, appID.SelfService, vppTokenID, appID.InstallDuringSetup, versionName,
 		appID.AutoUpdateEnabled, startTime, endTime,
