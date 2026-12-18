@@ -113,7 +113,7 @@ func Scan(h homes.Home, snap *proc.Snapshot, b *evidence.Bundle) []Agent {
 		if a.BinaryPath != "" {
 			a.Evidence += ",binary"
 		}
-		a.SHA256 = fsutil.SHA256(resolveSystemBinary(a.BinaryPath))
+		a.SHA256 = hashBinary(a.BinaryPath)
 		enrichPosture(&a, k, h, cmdline)
 		seen[a.Name] = len(out)
 		out = append(out, a)
@@ -130,7 +130,7 @@ func Scan(h homes.Home, snap *proc.Snapshot, b *evidence.Bundle) []Agent {
 				}
 				if out[idx].BinaryPath == "" && c.BinaryPath != "" {
 					out[idx].BinaryPath = c.BinaryPath
-					out[idx].SHA256 = fsutil.SHA256(resolveSystemBinary(c.BinaryPath))
+					out[idx].SHA256 = hashBinary(c.BinaryPath)
 				}
 				// A tool home's own shape (Claude Code's ~/.claude/skills) labels
 				// a tool known only by its home, not a catalog runtime.
@@ -162,7 +162,7 @@ func Scan(h homes.Home, snap *proc.Snapshot, b *evidence.Bundle) []Agent {
 				a.Category = "agent-runtime"
 			}
 			if a.BinaryPath != "" {
-				a.SHA256 = fsutil.SHA256(resolveSystemBinary(a.BinaryPath))
+				a.SHA256 = hashBinary(a.BinaryPath)
 			}
 			// The first row with a name keeps it: a candidate that didn't merge into a
 			// catalog row (a project folder called "codex") must not take the name
@@ -271,12 +271,42 @@ func detect(k known, home string, binDirs, nmDirs []string) (Agent, bool) {
 // into its Cellar, for example).
 var systemBinPrefixes = []string{"/opt/homebrew/", "/usr/local/", "/usr/bin/", "/home/linuxbrew/"}
 
-// resolveSystemBinary resolves a symlink to its target only when the link lives
-// under a trusted system bin directory, so package-manager-symlinked agent
-// binaries are still hashed by the (symlink-refusing) fsutil.SHA256. Paths under
-// user homes are returned unchanged and never symlink-resolved, so a low-priv
-// user cannot use a home-dir symlink to steer the root scanner at a file it
-// should not read.
+// hashBinary hashes an agent binary, following a package manager's link under
+// a system prefix. A prefix is not proof of who controls the link: Homebrew
+// gives its tree to the user who installed it. So a link that root alone
+// controls is followed anywhere, and any other link is followed only to a
+// file inside the same prefix that the link's owner also owns, opened so that
+// no link on the way leads out of the prefix.
+func hashBinary(p string) string {
+	prefix := ""
+	for _, pre := range systemBinPrefixes {
+		if strings.HasPrefix(p, pre) {
+			prefix = pre
+			break
+		}
+	}
+	if prefix == "" {
+		return fsutil.SHA256(p)
+	}
+	target, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return ""
+	}
+	if fsutil.RootControlled(p) {
+		return fsutil.SHA256(target)
+	}
+	// The prefix is resolved as well, so both paths are compared in the same
+	// form. Its parent (/opt, /usr, /home) is root's, so the prefix itself is
+	// not the user's to replace.
+	if prefix, err = filepath.EvalSymlinks(prefix); err != nil {
+		return ""
+	}
+	return fsutil.SHA256Within(prefix, target, func(fi os.FileInfo) bool { return fsutil.SameOwner(p, fi) })
+}
+
+// resolveSystemBinary returns the path a link under a system bin directory
+// points at, for reporting where a package manager installed the agent. It
+// reads no file content. Paths under user homes are returned unchanged.
 func resolveSystemBinary(p string) string {
 	if p == "" {
 		return p

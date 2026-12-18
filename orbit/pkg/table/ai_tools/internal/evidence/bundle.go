@@ -229,6 +229,12 @@ func AgentCandidates(h homes.Home, snap *proc.Snapshot, b *Bundle) []AgentCandid
 						continue
 					}
 				}
+				// Another account's process is not this home's agent. The owner
+				// is read last: it costs a syscall per process. An owner that
+				// can't be resolved is not held against the candidate.
+				if uid := accountID(p.User()); uid != "" && h.UID != "" && uid != h.UID {
+					continue
+				}
 				a.c.Signals.Add("running")
 				a.c.Running = 1
 				a.c.PID = pid
