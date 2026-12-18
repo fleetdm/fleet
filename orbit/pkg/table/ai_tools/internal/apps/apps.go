@@ -63,7 +63,7 @@ func knownApps() []knownApp {
 
 // Scan returns all detected AI apps with running state filled in.
 func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
-	out := scanApps(homesList) // platform-specific (build-tagged)
+	out := capVendorApps(scanApps(homesList)) // platform-specific (build-tagged)
 	for i := range out {
 		// Some discoveries carry no display name (e.g. a bare service binary);
 		// fall back to the known-app key rather than reporting a nameless row.
@@ -72,7 +72,12 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		}
 		k, ok := knownByName(out[i].Name)
 		if !ok {
-			continue
+			// An app matched by vendor has no catalog entry; its process is
+			// named after the app itself. The display name is included because
+			// the row name comes from the bundle id when the vendor is only there.
+			k = knownApp{name: out[i].Name, processNames: []string{
+				out[i].Name, strings.ReplaceAll(out[i].Name, "-", " "), strings.ToLower(out[i].DisplayName),
+			}}
 		}
 		if k.apiPort > 0 {
 			out[i].ServesLocalAPI = 1
@@ -86,6 +91,25 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		} else {
 			out[i].SHA256 = fsutil.SHA256(out[i].Path)
 		}
+	}
+	return out
+}
+
+// maxVendorApps bounds the apps reported by vendor name alone. The catalog is a
+// fixed list, but a vendor match is one row, and one hash of up to
+// fsutil's size limit, per app name, and a user can create any number of
+// app bundles, .desktop files or uninstall keys named after a vendor.
+const maxVendorApps = 16
+
+func capVendorApps(apps []App) []App {
+	out, vendor := apps[:0], 0
+	for _, a := range apps {
+		if _, known := knownByName(a.Name); !known {
+			if vendor++; vendor > maxVendorApps {
+				continue
+			}
+		}
+		out = append(out, a)
 	}
 	return out
 }
@@ -134,7 +158,80 @@ func matchKnown(tokens ...string) (knownApp, bool) {
 			}
 		}
 	}
+	return matchVendor(tokens)
+}
+
+// aiVendorTokens name AI vendors and model families rather than products, so
+// an app the catalog doesn't list ("DeepSeek Harness", "Qwen Studio") is still
+// reported. Each must be unambiguous as a whole word: "gemini", "gpt",
+// "copilot", "harness" and "agent" also name unrelated software.
+var aiVendorTokens = []string{
+	"deepseek", "openai", "anthropic", "qwen", "doubao",
+	"mistralai", "mistral ai", "huggingface", "hugging face", "openrouter",
+	"llama", "llm",
+	"microsoft copilot", "microsoft.copilot", "github copilot",
+}
+
+// matchVendor reports an app whose identifying strings carry an AI vendor
+// token. It is named after the first such string, because the catalog has no
+// name for it.
+func matchVendor(tokens []string) (knownApp, bool) {
+	for _, tok := range tokens {
+		// A path or command line (a .desktop Exec= value) names directories,
+		// not the app: "/home/u/llm-tools/bin/foo" is not an AI app.
+		if strings.ContainsAny(tok, `/\`) {
+			continue
+		}
+		low := strings.ToLower(tok)
+		for _, v := range aiVendorTokens {
+			if !containsWordBoundary(low, v) {
+				continue
+			}
+			if name := appSlug(low); name != "" {
+				return knownApp{name: name}, true
+			}
+		}
+	}
 	return knownApp{}, false
+}
+
+// appSlug turns an app's display or file name into a stable identifier:
+// "DeepSeek Harness 1.4.2 (x64)" and "DeepSeek Harness.app" both give
+// "deepseek-harness", so an upgrade doesn't change the row's identifier.
+func appSlug(low string) string {
+	for _, ext := range []string{".app", ".desktop", ".exe"} {
+		low = strings.TrimSuffix(low, ext)
+	}
+	var b strings.Builder
+	for word := range strings.FieldsSeq(low) {
+		if isVersionWord(word) {
+			break // version and everything after it
+		}
+		for i := 0; i < len(word); i++ {
+			c := word[i]
+			if !isAlnum(c) {
+				c = '-'
+			}
+			if c == '-' && (b.Len() == 0 || strings.HasSuffix(b.String(), "-")) {
+				continue
+			}
+			b.WriteByte(c)
+		}
+		b.WriteByte('-')
+	}
+	slug := strings.ReplaceAll(b.String(), "--", "-")
+	// The name comes from a file the user controls; keep the identifier short.
+	if len(slug) > 64 {
+		slug = slug[:64]
+	}
+	return strings.Trim(slug, "-")
+}
+
+// isVersionWord reports whether a word of an app name is a version ("1.4.2",
+// "v2", "(1.4.2)") and not part of the product name ("3d").
+func isVersionWord(w string) bool {
+	w = strings.TrimPrefix(strings.Trim(w, "()"), "v")
+	return w != "" && strings.Trim(w, "0123456789.") == "" && w[0] != '.'
 }
 
 func knownByName(name string) (knownApp, bool) {
