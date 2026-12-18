@@ -1268,6 +1268,187 @@ func (s *integrationEnterpriseTestSuite) TestFMAAutoUpdateCron() {
 	require.Equal(t, warp.patchQuery, patchPolicyQuery())
 }
 
+func (s *integrationEnterpriseTestSuite) TestFMAResetClearedScripts() {
+	t := s.T()
+	ctx := t.Context()
+
+	const slug = "cloudflare-warp/windows"
+	const customInstall = "echo custom-install"
+	const customUninstall = "echo custom-uninstall"
+
+	// The manifest uses one script for both install and uninstall, with the version in it.
+	warp := &fmaTestState{installerPath: "/cloudflare-warp.msi"}
+	startFMAServers(t, s.ds, map[string]*fmaTestState{"/" + slug + ".json": warp})
+	appID := getFleetMaintainedAppID(t, s.ds, slug)
+
+	publishVersion := func(version string) {
+		warp.version = version
+		warp.installerBytes = []byte("installer " + version)
+		warp.installScript = "echo manifest " + version
+		warp.ComputeSHA(warp.installerBytes)
+	}
+
+	type installerRow struct {
+		ID              uint   `db:"id"`
+		Version         string `db:"version"`
+		IsActive        bool   `db:"is_active"`
+		SelfService     bool   `db:"self_service"`
+		InstallScript   string `db:"install_script"`
+		UninstallScript string `db:"uninstall_script"`
+		InstallEdited   bool   `db:"install_script_edited"`
+		UninstallEdited bool   `db:"uninstall_script_edited"`
+	}
+	// Installers of the fleet, oldest first.
+	listInstallers := func(teamID uint) []installerRow {
+		var rows []installerRow
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &rows, `
+				SELECT si.id, si.version, si.is_active, si.self_service, inst.contents AS install_script,
+					uninst.contents AS uninstall_script, si.install_script_edited, si.uninstall_script_edited
+				FROM software_installers si
+				JOIN script_contents inst ON inst.id = si.install_script_content_id
+				JOIN script_contents uninst ON uninst.id = si.uninstall_script_content_id
+				WHERE si.global_or_team_id = ? ORDER BY si.id`, teamID)
+		})
+		return rows
+	}
+
+	// Add the app on version 1.0 to a new fleet, edit both scripts when asked, and pin it.
+	addApp := func(t *testing.T, editScripts bool, pin string) (teamID uint, titleID uint) {
+		publishVersion("1.0")
+		var teamResp teamResponse
+		s.DoJSON("POST", "/api/latest/fleet/fleets", &createTeamRequest{Name: new(t.Name())}, http.StatusOK, &teamResp)
+		teamID = teamResp.Team.ID
+
+		var addResp addFleetMaintainedAppResponse
+		s.DoJSON("POST", "/api/latest/fleet/software/fleet_maintained_apps",
+			&addFleetMaintainedAppRequest{AppID: appID, TeamID: &teamID}, http.StatusOK, &addResp)
+		titleID = addResp.SoftwareTitleID
+
+		if editScripts {
+			s.updateSoftwareInstaller(t, &fleet.UpdateSoftwareInstallerPayload{
+				TitleID:         titleID,
+				TeamID:          &teamID,
+				InstallScript:   new(customInstall),
+				UninstallScript: new(customUninstall),
+			}, http.StatusOK, "")
+		}
+		if pin != "" {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx,
+					`INSERT INTO software_title_team_pins (team_id, title_id, pinned_version) VALUES (?, ?, ?)`, teamID, titleID, pin)
+				return err
+			})
+		}
+		return teamID, titleID
+	}
+
+	t.Run("pinned version and upstream version", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			pin         string
+			upstream    string
+			wantStatus  int
+			wantVersion string
+		}{
+			{name: "an unpinned installer on the upstream version", pin: "", upstream: "1.0", wantStatus: http.StatusOK, wantVersion: "1.0"},
+			{name: "an unpinned installer older than the upstream version", pin: "", upstream: "1.1", wantStatus: http.StatusOK, wantVersion: "1.1"},
+			{name: "an unpinned installer a major version older than upstream", pin: "", upstream: "2.0", wantStatus: http.StatusOK, wantVersion: "2.0"},
+			{name: "an installer pinned to its major version and older than upstream", pin: "^1", upstream: "1.1", wantStatus: http.StatusOK, wantVersion: "1.1"},
+			{name: "an installer pinned to its major version and a major version older than upstream", pin: "^1", upstream: "2.0", wantStatus: http.StatusBadRequest, wantVersion: "1.0"},
+			{name: "an installer pinned to its version on the upstream version", pin: "1.0", upstream: "1.0", wantStatus: http.StatusOK, wantVersion: "1.0"},
+			{name: "an installer pinned to its version and older than upstream", pin: "1.0", upstream: "1.1", wantStatus: http.StatusBadRequest, wantVersion: "1.0"},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				teamID, titleID := addApp(t, true, c.pin)
+				publishVersion(c.upstream)
+
+				// Send an empty install script, a rejected update should leave the edited installer as it was.
+				wantError := ""
+				if c.wantStatus == http.StatusBadRequest {
+					wantError = "Default scripts are only available for version " + c.upstream + ", and this software is on version 1.0"
+				}
+				s.updateSoftwareInstaller(t, &fleet.UpdateSoftwareInstallerPayload{
+					TitleID:       titleID,
+					TeamID:        &teamID,
+					InstallScript: new(""),
+				}, c.wantStatus, wantError)
+
+				rows := listInstallers(teamID)
+				active := rows[len(rows)-1]
+				require.True(t, active.IsActive)
+				require.Equal(t, c.wantVersion, active.Version)
+				require.Equal(t, customUninstall, active.UninstallScript)
+				require.True(t, active.UninstallEdited)
+				if c.wantStatus == http.StatusOK {
+					require.Equal(t, "echo manifest "+c.wantVersion, active.InstallScript)
+					require.False(t, active.InstallEdited)
+				} else {
+					require.Equal(t, customInstall, active.InstallScript)
+					require.True(t, active.InstallEdited)
+				}
+			})
+		}
+	})
+
+	t.Run("edited and cleared scripts on an installer older than upstream", func(t *testing.T) {
+		cases := []struct {
+			name                string
+			editScripts         bool
+			clearInstall        bool
+			clearUninstall      bool
+			wantInstall         string
+			wantUninstall       string
+			wantInstallEdited   bool
+			wantUninstallEdited bool
+		}{
+			{name: "the edited install script cleared", editScripts: true, clearInstall: true, wantInstall: "echo manifest 1.1", wantUninstall: customUninstall, wantUninstallEdited: true},
+			{name: "the edited uninstall script cleared", editScripts: true, clearUninstall: true, wantInstall: customInstall, wantUninstall: "echo manifest 1.1", wantInstallEdited: true},
+			{name: "both edited scripts cleared", editScripts: true, clearInstall: true, clearUninstall: true, wantInstall: "echo manifest 1.1", wantUninstall: "echo manifest 1.1"},
+			{name: "the unedited install script cleared", clearInstall: true, wantInstall: "echo manifest 1.1", wantUninstall: "echo manifest 1.1"},
+			{name: "both unedited scripts cleared", clearInstall: true, clearUninstall: true, wantInstall: "echo manifest 1.1", wantUninstall: "echo manifest 1.1"},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				teamID, titleID := addApp(t, c.editScripts, "")
+				before := listInstallers(teamID)
+				publishVersion("1.1")
+
+				// Send the cleared scripts with self-service on, the installer should move to 1.1 with self-service on.
+				payload := &fleet.UpdateSoftwareInstallerPayload{
+					TitleID:     titleID,
+					TeamID:      &teamID,
+					SelfService: new(true),
+				}
+				if c.clearInstall {
+					payload.InstallScript = new("")
+				}
+				if c.clearUninstall {
+					payload.UninstallScript = new("")
+				}
+				s.updateSoftwareInstaller(t, payload, http.StatusOK, "")
+
+				rows := listInstallers(teamID)
+				require.Len(t, rows, 2)
+				active := rows[1]
+				require.True(t, active.IsActive)
+				require.Equal(t, "1.1", active.Version)
+				require.True(t, active.SelfService)
+				require.Equal(t, c.wantInstall, active.InstallScript)
+				require.Equal(t, c.wantUninstall, active.UninstallScript)
+				require.Equal(t, c.wantInstallEdited, active.InstallEdited)
+				require.Equal(t, c.wantUninstallEdited, active.UninstallEdited)
+
+				// Read the 1.0 installer, it should only be deactivated so pinning back to 1.0 restores it.
+				wantOld := before[0]
+				wantOld.IsActive = false
+				require.Equal(t, wantOld, rows[0])
+			})
+		}
+	})
+}
+
 func (s *integrationEnterpriseTestSuite) TestFMAAutoUpdateCronTimeBudget() {
 	t := s.T()
 	ctx := context.Background()

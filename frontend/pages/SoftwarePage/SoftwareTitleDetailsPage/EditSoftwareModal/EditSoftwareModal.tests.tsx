@@ -184,6 +184,27 @@ describe("EditSoftwareModal — multi-package title", () => {
     });
   });
 
+  it("saves a Fleet-maintained app self-service-only edit without the cancel-installs confirm modal", async () => {
+    const { user } = renderModal({
+      isFleetMaintainedApp: true,
+      softwareInstaller: createMockSoftwarePackage({
+        id: 13,
+        self_service: false,
+      }),
+    });
+
+    // Turn on self-service and save, the form's Fleet-maintained app flag should not count as a change.
+    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.queryByText("Save changes?")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(softwareAPI.editSoftwarePackage).toHaveBeenCalledWith(
+        expect.objectContaining({ softwareId: 1, packageId: 13, teamId: 1 })
+      );
+    });
+  });
+
   it("saves a VPP self-service-only edit without the cancel-installs confirm modal", async () => {
     const { user } = renderModal({
       installerType: "app-store",
