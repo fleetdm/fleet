@@ -20,7 +20,7 @@ import (
 
 var softwareInstallFields = []string{
 	"sys_id", "installed_on", "display_name", "version", "discovery_source", "active",
-	"publisher", "last_used", "install_location", "u_bundle_identifier", "u_apple_team_id",
+	"publisher", "last_used", "install_location",
 }
 
 // softwareInstall is one software version on a host. ServiceNow keeps one record per
@@ -30,8 +30,6 @@ type softwareInstall struct {
 	name       string
 	version    string
 	publisher  string
-	bundleID   string
-	teamID     string
 	location   string
 	lastOpened *time.Time
 }
@@ -60,8 +58,6 @@ func mergeSoftwareInstalls(rows []*fleet.ServiceNowHostSoftware) map[uint]map[st
 			installs[key] = i
 		}
 		i.publisher = lesser(i.publisher, row.Vendor)
-		i.bundleID = lesser(i.bundleID, row.BundleIdentifier)
-		i.teamID = lesser(i.teamID, ptr.ValOrZero(row.TeamIdentifier))
 		i.location = lesser(i.location, ptr.ValOrZero(row.InstalledPath))
 		if opened := row.LastOpenedAt; opened != nil && (i.lastOpened == nil || opened.After(*i.lastOpened)) {
 			i.lastOpened = opened
@@ -101,11 +97,9 @@ func (i *softwareInstall) values(scanned time.Time) map[string]string {
 		"last_scanned": scanned.UTC().Format(syncDateFormat),
 	}
 	for field, value := range map[string]string{
-		"version":             i.version,
-		"publisher":           i.publisher,
-		"install_location":    i.location,
-		"u_bundle_identifier": i.bundleID,
-		"u_apple_team_id":     i.teamID,
+		"version":          i.version,
+		"publisher":        i.publisher,
+		"install_location": i.location,
 	} {
 		if value != "" {
 			values[field] = value
@@ -130,9 +124,7 @@ func (i *softwareInstall) differs(record map[string]string, scanned time.Time) b
 		case "display_name", "version", "active", "last_scanned":
 			continue
 		}
-		// A field the instance doesn't have (a custom field the admin hasn't
-		// created) isn't in the record and can't differ.
-		if got, ok := record[field]; ok && got != value && !truncated(got, value) {
+		if got := record[field]; got != value && !truncated(got, value) {
 			return true
 		}
 	}
@@ -157,7 +149,7 @@ func softwareInstallsChecksum(sysID string, installs map[string]*softwareInstall
 	sum.Write([]byte(sysID + "\x00"))
 	for _, key := range slices.Sorted(maps.Keys(installs)) {
 		if i := installs[key]; i != nil {
-			for _, value := range []string{key, i.publisher, i.bundleID, i.teamID, i.location} {
+			for _, value := range []string{key, i.publisher, i.location} {
 				sum.Write([]byte(value + "\x00"))
 			}
 		}

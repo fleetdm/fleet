@@ -63,7 +63,6 @@ type ServiceNowHostSoftware struct {
 	BundleIdentifier string     `db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `db:"last_opened_at"`
 	InstalledPath    *string    `db:"installed_path"`
-	TeamIdentifier   *string    `db:"team_identifier"`
 }
 
 type ServiceNowLinkedHost struct {

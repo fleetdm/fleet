@@ -45,12 +45,12 @@ func (e *env) software(h *fleet.Host, software ...fleet.Software) {
 		ON DUPLICATE KEY UPDATE software_updated_at = VALUES(software_updated_at)`, h.ID, e.clock.Now())
 }
 
-func (e *env) installedPath(h *fleet.Host, name, path, teamID string) {
-	e.sql(`INSERT INTO host_software_installed_paths (host_id, software_id, installed_path, team_identifier)
-		SELECT hs.host_id, hs.software_id, ?, ?
+func (e *env) installedPath(h *fleet.Host, name, path string) {
+	e.sql(`INSERT INTO host_software_installed_paths (host_id, software_id, installed_path)
+		SELECT hs.host_id, hs.software_id, ?
 		FROM host_software hs
 		JOIN software s ON s.id = hs.software_id
-		WHERE hs.host_id = ? AND s.name = ?`, path, teamID, h.ID, name)
+		WHERE hs.host_id = ? AND s.name = ?`, path, h.ID, name)
 }
 
 func testSoftwareInstallsFieldMapping(t *testing.T, e *env) {
@@ -62,8 +62,8 @@ func testSoftwareInstallsFieldMapping(t *testing.T, e *env) {
 		// The same name and version from another source is the same installation to ServiceNow.
 		fleet.Software{Name: "Google Chrome", Version: "131.0", Source: "programs"},
 		fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"})
-	e.installedPath(h, "zoom.us", "/Users/ana/Applications/zoom.us.app", "BJ4HAAB9B3")
-	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app", "BJ4HAAB9B3")
+	e.installedPath(h, "zoom.us", "/Users/ana/Applications/zoom.us.app")
+	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app")
 
 	e.sync()
 
@@ -72,17 +72,15 @@ func testSoftwareInstallsFieldMapping(t *testing.T, e *env) {
 	installs := e.sn.softwareInstalls(ci)
 	require.Len(t, installs, 3, "one record per name and version")
 	assert.Equal(t, map[string]string{
-		"sys_id":              installs["zoom.us 6.2.0"]["sys_id"],
-		"installed_on":        ci,
-		"display_name":        "zoom.us",
-		"version":             "6.2.0",
-		"active":              "true",
-		"discovery_source":    externalsvc.ServiceNowDiscoverySource,
-		"last_used":           opened.Format(syncDateFormat),
-		"last_scanned":        e.clock.Now().Add(-2 * time.Minute).Format(syncDateFormat),
-		"install_location":    "/Applications/zoom.us.app",
-		"u_bundle_identifier": "us.zoom.xos",
-		"u_apple_team_id":     "BJ4HAAB9B3",
+		"sys_id":           installs["zoom.us 6.2.0"]["sys_id"],
+		"installed_on":     ci,
+		"display_name":     "zoom.us",
+		"version":          "6.2.0",
+		"active":           "true",
+		"discovery_source": externalsvc.ServiceNowDiscoverySource,
+		"last_used":        opened.Format(syncDateFormat),
+		"last_scanned":     e.clock.Now().Add(-2 * time.Minute).Format(syncDateFormat),
+		"install_location": "/Applications/zoom.us.app",
 	}, installs["zoom.us 6.2.0"], "the guide's field mapping, and nothing else")
 	assert.Equal(t, "Google LLC", installs["Google Chrome 131.0"]["publisher"])
 	// A field Fleet has no value for is left out.
@@ -99,7 +97,7 @@ func testSoftwareInstallsUnchanged(t *testing.T, e *env) {
 	zoom := fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps"}
 	jq := fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"}
 	e.software(h, zoom, jq)
-	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app", "BJ4HAAB9B3")
+	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app")
 	e.sync()
 
 	e.sn.resetLog()
@@ -110,7 +108,7 @@ func testSoftwareInstallsUnchanged(t *testing.T, e *env) {
 	// The host sends the same software inventory again. It's compared in Fleet, without reading ServiceNow.
 	e.sn.resetLog()
 	e.software(h, zoom, jq)
-	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app", "BJ4HAAB9B3")
+	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app")
 	e.sync()
 	assert.Empty(t, e.sn.sentSoftwareInstalls())
 	assert.Equal(t, 1, e.sn.readCount(softwareInstallsTable), "only the check that the table exists")
@@ -431,7 +429,7 @@ func TestMergeSoftwareInstalls(t *testing.T) {
 	opened, reopened := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC), time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
 	rows := []*fleet.ServiceNowHostSoftware{
 		{HostID: 1, Name: "Tool", Version: "1.0", Vendor: "Tool Inc", InstalledPath: new("/opt/tool"), LastOpenedAt: &opened},
-		{HostID: 1, Name: "tool", Version: "1.0", Vendor: "Acme", BundleIdentifier: "com.acme.tool", InstalledPath: new("/Applications/Tool.app"), TeamIdentifier: new("ABCDE12345"), LastOpenedAt: &reopened},
+		{HostID: 1, Name: "tool", Version: "1.0", Vendor: "Acme", InstalledPath: new("/Applications/Tool.app"), LastOpenedAt: &reopened},
 		{HostID: 1, Name: "tool", Version: "2.0"},
 		{HostID: 2, Name: "tool", Version: "1.0"},
 	}
@@ -440,8 +438,7 @@ func TestMergeSoftwareInstalls(t *testing.T) {
 	require.Len(t, merged[2], 1)
 	got := merged[1][softwareInstallKey("tool", "1.0")]
 	assert.Equal(t, softwareInstall{
-		name: "Tool", version: "1.0", publisher: "Acme", bundleID: "com.acme.tool", teamID: "ABCDE12345",
-		location: "/Applications/Tool.app", lastOpened: &reopened,
+		name: "Tool", version: "1.0", publisher: "Acme", location: "/Applications/Tool.app", lastOpened: &reopened,
 	}, *got)
 
 	// Fleet's rows come in no set order, and the fingerprint can't depend on it.
@@ -454,7 +451,7 @@ func TestMergeSoftwareInstalls(t *testing.T) {
 func TestSoftwareInstallDiffers(t *testing.T) {
 	long := "/System/Library/PrivateFrameworks/UniversalAccess.framework/Versions/A/Resources/AXVisualSupportAgent.app"
 	opened := time.Date(2026, 12, 9, 23, 30, 0, 0, time.UTC)
-	i := &softwareInstall{name: "AXVisualSupportAgent", version: "1.0", publisher: "Apple", location: long, bundleID: "com.apple.AXVisualSupportAgent", lastOpened: &opened}
+	i := &softwareInstall{name: "AXVisualSupportAgent", version: "1.0", publisher: "Apple", location: long, lastOpened: &opened}
 	stored := func(change func(map[string]string)) map[string]string {
 		record := map[string]string{
 			"active": "true", "discovery_source": externalsvc.ServiceNowDiscoverySource,
@@ -465,12 +462,11 @@ func TestSoftwareInstallDiffers(t *testing.T) {
 	}
 	differs := func(change func(map[string]string)) bool { return i.differs(stored(change), time.Now()) }
 
-	assert.False(t, differs(func(map[string]string) {}), "the instance has no bundle identifier field, so it can't differ")
+	assert.False(t, differs(func(map[string]string) {}))
 	assert.False(t, differs(func(r map[string]string) { r["install_location"] = long[:100] }), "ServiceNow cut the location to the field's length")
 	assert.True(t, differs(func(r map[string]string) { r["install_location"] = "/Applications/AXVisualSupportAgent.app" }))
 	assert.True(t, differs(func(r map[string]string) { r["publisher"] = "App" }), "too short to be a cut value")
 	assert.True(t, differs(func(r map[string]string) { r["active"] = "false" }))
 	assert.True(t, differs(func(r map[string]string) { r["discovery_source"] = "SCCM" }))
-	assert.True(t, differs(func(r map[string]string) { r["u_bundle_identifier"] = "" }))
 	assert.True(t, differs(func(r map[string]string) { r["last_used"] = "2026-12-08" }), "last used is compared by day")
 }

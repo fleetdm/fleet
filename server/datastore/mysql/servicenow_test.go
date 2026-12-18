@@ -293,8 +293,8 @@ func testServiceNowListHostSoftware(t *testing.T, ds *Datastore) {
 	// One software entry can be installed in two places, which is two rows.
 	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx, `
-			INSERT INTO host_software_installed_paths (host_id, software_id, installed_path, team_identifier)
-			SELECT hs.host_id, hs.software_id, p.path, 'BJ4HAAB9B3'
+			INSERT INTO host_software_installed_paths (host_id, software_id, installed_path)
+			SELECT hs.host_id, hs.software_id, p.path
 			FROM host_software hs
 			JOIN software s ON s.id = hs.software_id
 			JOIN (SELECT '/Applications/zoom.us.app' AS path UNION ALL SELECT '/Users/ana/Applications/zoom.us.app') p
@@ -313,7 +313,7 @@ func testServiceNowListHostSoftware(t *testing.T, ds *Datastore) {
 		return rows
 	}
 
-	zoomRow := row{HostID: host.ID, Name: "zoom.us", Version: "6.2.0", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened, TeamIdentifier: new("BJ4HAAB9B3")}
+	zoomRow := row{HostID: host.ID, Name: "zoom.us", Version: "6.2.0", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened}
 	inApplications, inHome := zoomRow, zoomRow
 	inApplications.InstalledPath, inHome.InstalledPath = new("/Applications/zoom.us.app"), new("/Users/ana/Applications/zoom.us.app")
 	require.ElementsMatch(t, []row{
