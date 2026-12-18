@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.13.4",
+      "version": "1.14.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.dwarvesv.minimalbar';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.dwarvesv.minimalbar' AND version_compare(bundle_short_version, '1.13.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.dwarvesv.minimalbar' AND version_compare(bundle_short_version, '1.14.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.dwarvesv.minimalbar' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/consolelabs/hidden/releases/download/v1.13.4/Hidden-Bar-v1.13.4-macos.zip",
+      "installer_url": "https://github.com/consolelabs/hidden/releases/download/v1.14.0/Hidden-Bar-v1.14.0-macos.zip",
       "install_script_ref": "355ea7fe",
       "uninstall_script_ref": "c7f76ccf",
-      "sha256": "3aeacbeacdcc52b6095da6084d1c7f7c4df2e0c6d09421ff3ebbc0b4717c7d09",
+      "sha256": "aeb760554d3aa85b119b9df36924dc910fa1b8498e34a97bd69a7d20cae31572",
       "default_categories": [
         "Developer tools"
       ]

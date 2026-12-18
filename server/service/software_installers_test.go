@@ -30,6 +30,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
+	"github.com/klauspost/compress/gzhttp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1111,4 +1113,66 @@ func TestGetSoftwareInstallerRequestResolvePackageID(t *testing.T) {
 			}
 		})
 	}
+}
+
+type slowInstaller struct {
+	chunks int
+	delay  time.Duration
+}
+
+func (s *slowInstaller) Read(p []byte) (int, error) {
+	if s.chunks == 0 {
+		return 0, io.EOF
+	}
+	s.chunks--
+	time.Sleep(s.delay)
+	p[0] = 'x'
+	return 1, nil
+}
+
+func (s *slowInstaller) Close() error { return nil }
+
+type writeDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	writeDeadlineSet bool
+}
+
+func (w *writeDeadlineRecorder) SetWriteDeadline(time.Time) error {
+	w.writeDeadlineSet = true
+	return nil
+}
+
+func TestSoftwareInstallerDownloadWriteDeadline(t *testing.T) {
+	t.Run("download outlives the server write timeout", func(t *testing.T) {
+		const chunks = 5
+		// Wrapped like a production route, so the response writer must unwrap to the connection.
+		handler := gzhttp.GzipHandler(PrometheusMetricsHandler("test_installer_download", http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				payload := &fleet.DownloadSoftwareInstallerPayload{
+					Filename:  "installer.pkg",
+					Installer: &slowInstaller{chunks: chunks, delay: 100 * time.Millisecond},
+					Size:      chunks,
+				}
+				assert.NoError(t, encodeResponse(r.Context(), w, orbitDownloadSoftwareInstallerResponse{payload: payload}))
+			})))
+		srv := httptest.NewUnstartedServer(handler)
+		srv.Config.WriteTimeout = 200 * time.Millisecond
+		srv.Start()
+		t.Cleanup(srv.Close)
+
+		resp, err := srv.Client().Get(srv.URL)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, strings.Repeat("x", chunks), string(body))
+	})
+
+	t.Run("error response keeps the server write timeout", func(t *testing.T) {
+		rec := &writeDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		resp := orbitDownloadSoftwareInstallerResponse{Err: fleet.NewPermissionError("invalid token")}
+		require.NoError(t, encodeResponse(t.Context(), rec, resp))
+		require.Equal(t, http.StatusForbidden, rec.Code)
+		require.False(t, rec.writeDeadlineSet)
+	})
 }
