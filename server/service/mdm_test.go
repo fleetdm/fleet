@@ -4567,8 +4567,9 @@ func TestUploadMDMAppleAPNSCertTopicCheck(t *testing.T) {
 }
 
 func TestNewMDMProfilePremiumOnlyAndroid(t *testing.T) {
-	require.Len(t, fleet.AndroidPremiumOnlyJSONKeys, 1, "update this test with any new premium-only key for android profiles")
+	require.Len(t, fleet.AndroidPremiumOnlyJSONKeys, 2, "update this test with any new premium-only key for android profiles")
 	require.Contains(t, fleet.AndroidPremiumOnlyJSONKeys, "systemUpdate", "update this test with any new premium-only key for android profiles")
+	require.Contains(t, fleet.AndroidPremiumOnlyJSONKeys, "unifiedUpdatePolicy", "update this test with any new premium-only key for android profiles")
 
 	ds := new(mock.Store)
 	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
@@ -4633,6 +4634,22 @@ func TestNewMDMProfilePremiumOnlyAndroid(t *testing.T) {
 			true,
 			0,
 			`{"systemUpdate": {"type": "AUTOMATIC"}}`,
+			"",
+		},
+		{
+			"unifiedUpdatePolicy without premium license",
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
+			false,
+			0,
+			`{"unifiedUpdatePolicy": {}}`,
+			`Couldn't add. Android updates ("unifiedUpdatePolicy") is Fleet Premium only.`,
+		},
+		{
+			"unifiedUpdatePolicy with premium license",
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
+			true,
+			0,
+			`{"unifiedUpdatePolicy": {}}`,
 			"",
 		},
 		{
