@@ -1,0 +1,1 @@
+- Fixed a bug where a custom variable could be deleted while a setup experience script still referenced it. Deleting the variable now fails with an in-use error, the same as for scripts, configuration profiles and software.

@@ -3,6 +3,8 @@ package fleet
 import (
 	"fmt"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateSecretVariableName(t *testing.T) {
@@ -65,4 +67,14 @@ func TestValidateSecretVariableName(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSecretUsedErrorSetupExperienceScript(t *testing.T) {
+	err := &SecretUsedError{
+		SecretName: "FOO",
+		Entity:     EntityUsingSecret{Type: "setup_experience_script", Name: "setup.sh", TeamName: "Workstations"},
+	}
+	require.Equal(t,
+		`FOO is used by the "setup.sh" setup experience script in the "Workstations" fleet. Please edit or delete the setup experience script and try again.`,
+		err.Error())
 }
