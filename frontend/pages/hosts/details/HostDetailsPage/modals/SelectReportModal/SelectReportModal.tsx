@@ -96,13 +96,23 @@ const SelectReportModal = ({
     ? permissions.isObserverPlus(currentUser, hostTeamId)
     : false;
 
+  // isOnlyObserver is true for fleet technicians, but they can run any report on their fleet.
+  const isHostsTeamTechnician = currentUser
+    ? permissions.isTeamTechnician(currentUser, hostTeamId)
+    : false;
+
   const canCreateReport =
     !permissions.isGlobalTechnician(currentUser) &&
     (!isOnlyObserver || isObserverPlus || isHostsTeamObserverPlus);
 
   const [reportsFilter, setReportsFilter] = useState("");
 
-  if (isOnlyObserver && !isObserverPlus && !isHostsTeamObserverPlus) {
+  if (
+    isOnlyObserver &&
+    !isObserverPlus &&
+    !isHostsTeamObserverPlus &&
+    !isHostsTeamTechnician
+  ) {
     reportsAvailableToRun =
       reports?.filter((report) => report.observer_can_run === true) || [];
   }
