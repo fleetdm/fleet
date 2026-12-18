@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "159.3.54.2",
+      "version": "159.3.55.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.bookry.wavebox';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bookry.wavebox' AND version_compare(bundle_short_version, '159.3.54.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bookry.wavebox' AND version_compare(bundle_short_version, '159.3.55.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.bookry.wavebox' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.wavebox.app/stable/macarm64/Wavebox_159.3.54.2.zip",
+      "installer_url": "https://download.wavebox.app/stable/macarm64/Wavebox_159.3.55.2.zip",
       "install_script_ref": "7e67c4ac",
       "uninstall_script_ref": "e0cf5a7e",
-      "sha256": "f56a5a3e9efa35bade8fe64a5ba7daa69740b4de4d53ff22909b6cc4d54c2668",
+      "sha256": "218d9436d2cff7077186015f76d83f0e87449a58f125b1de6eac906d308e2367",
       "default_categories": [
         "Browsers"
       ]
