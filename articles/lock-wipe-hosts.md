@@ -106,7 +106,7 @@ Example URL:
 
 Wiping a host silently cancels all of its upcoming activities. No canceled activity entries are added to the host's activity history.
 
-When wiping and re-installing the operating system (OS) on a Windows or Linux host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key. You don't need to delete Apple hosts. Learn more about [re-enrolling wiped Apple hosts](#re-enrolling-wiped-apple-hosts).
+When wiping and re-installing the operating system (OS) on a Windows or Linux host, delete the host from Fleet before you re-enroll it. If you re-enroll without deleting, Fleet won't escrow a new disk encryption key. You don't need to delete Apple hosts. Learn more about [re-enrolling wiped Apple hosts](https://fleetdm.com/guides/lock-wipe-hosts#re-enrolling-wiped-apple-hosts).
 
 Wait for the wipe to finish before deleting the host. Deleting a host removes Fleet's record of the commands it has already sent. If you delete while the wipe is still pending, Fleet can't confirm whether it finished. For Windows and Apple hosts, deleting the host before the wipe runs may hide the "Wipe pending" badge, but Fleet still wipes the host when it checks in over MDM.
 
