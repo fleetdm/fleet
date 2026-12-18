@@ -244,7 +244,7 @@ const Smtp = ({
               <>
                 To disable this setting, STARTTLS must first be disabled in{" "}
                 <strong>Organization settings</strong> &gt;{" "}
-                <strong>Advanced options</strong>.
+                <strong>Advanced</strong>.
               </>
             }
             disabled={isSubmitting}
@@ -303,7 +303,7 @@ const Smtp = ({
     );
   };
   return (
-    <SettingsSection title="SMTP options">
+    <SettingsSection title="Mail (SMTP)">
       {sesConfigured ? renderSesEnabled() : renderSmtpForm()}
     </SettingsSection>
   );

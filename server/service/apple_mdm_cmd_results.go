@@ -38,16 +38,7 @@ func (i *installedApplicationListResult) AvailableApps() []fleet.Software { retu
 func (i *installedApplicationListResult) HostPlatform() string            { return i.hostPlatform }
 
 func NewInstalledApplicationListResult(ctx context.Context, rawResult []byte, uuid, hostUUID, hostPlatform string) (InstalledApplicationListResult, error) {
-	var source string
-	switch hostPlatform {
-	case "ios":
-		source = "ios_apps"
-	case "ipados":
-		source = "ipados_apps"
-	default:
-		source = "apps"
-	}
-	list, err := unmarshalAppList(ctx, rawResult, source)
+	list, err := unmarshalAppList(ctx, rawResult, fleet.AppleSoftwareSourceForPlatform(hostPlatform))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "unmarshal app list for new installed application list result")
 	}
@@ -696,9 +687,9 @@ func NewVerifyRecoveryLockResultsHandler(
 			return nil
 		}
 
-		// Log a set activity if this was an install operation and the host did not have a current password therefore it wasn't rotated
-		// rotation activity logs happen at rotation enqueuement
-		if !pending.HasCurrentPassword && pending.OperationType == fleet.MDMOperationTypeInstall {
+		// Rotations aren't new passwords here: they log their activity when they're enqueued.
+		if rlResult.CmdStatus() == fleet.MDMAppleStatusAcknowledged && pending.SetsNewPassword &&
+			pending.OperationType == fleet.MDMOperationTypeInstall {
 
 			host, err := ds.HostLiteByIdentifier(ctx, results.HostUUID())
 			if err != nil || host == nil {

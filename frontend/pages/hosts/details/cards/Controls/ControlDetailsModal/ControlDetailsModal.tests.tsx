@@ -221,7 +221,7 @@ describe("ControlDetailsModal", () => {
       });
 
       expect(
-        screen.getByRole("link", { name: /fleet-5-upgrade/ })
+        screen.getByRole("link", { name: "Learn more" })
       ).toBeInTheDocument();
       expect(screen.queryByText("Details:")).not.toBeInTheDocument();
     });

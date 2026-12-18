@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.22.2",
+      "version": "3.22.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'ocenaudio' AND publisher = 'Ocenaudio Team';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ocenaudio' AND publisher = 'Ocenaudio Team' AND version_compare(version, '3.22.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ocenaudio' AND publisher = 'Ocenaudio Team' AND version_compare(version, '3.22.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ocenaudio.exe');"
       },
       "installer_url": "https://www.ocenaudio.com/downloads/index.php/ocenaudio_windows64.exe",
       "install_script_ref": "e7b998d5",
       "uninstall_script_ref": "3d2665aa",
-      "sha256": "83e7c30bb82ba5cc3a41a4c330a90b8d4bf15692442413fd1c79e8ad9a9ee432",
+      "sha256": "dfcd0d4638ef179b925901d65b72a566c33599f41011517a5079cbffc2990958",
       "default_categories": [
         "Productivity"
       ]

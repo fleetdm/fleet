@@ -628,6 +628,7 @@ var softwareTypeFilterSources = map[string][]string{
 	"safari_extensions":   nil,
 	"sh_packages":         nil,
 	"tgz_packages":        nil,
+	"tvos_apps":           nil,
 	"chrome_extensions":   {"chrome", "chromium", "brave", "edge", "edge_beta", "opera", "yandex"},
 	"firefox_addons":      {"firefox"},
 	"vscode_extensions":   {"vscode", "vscode_insiders", "vscodium", "vscodium_insiders", "cursor", "windsurf", "trae"},
@@ -747,8 +748,9 @@ type HostSoftwareTitleListOptions struct {
 	MinimumCVSS    float64 `query:"min_cvss_score,optional"`
 	MaximumCVSS    float64 `query:"max_cvss_score,optional"`
 
-	// MacOSApplicationsOnly limits the returned software to apps installed at the
-	// top level of the macOS /Applications folder. Ignored for non-macOS hosts.
+	// MacOSApplicationsOnly limits the returned software to apps installed under
+	// the macOS /Applications folder, excluding apps nested in another app bundle
+	// and apps under /Applications/Utilities. Ignored for non-macOS hosts.
 	MacOSApplicationsOnly bool `query:"macos_applications,optional"`
 
 	Source       string `query:"source,optional"`
@@ -1075,6 +1077,11 @@ type VPPBatchPayload struct {
 	AutoUpdateEnabled   *bool                     `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string                   `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                   `json:"auto_update_window_end,omitempty"`
+	// Microsoft Store apps only. Nil or empty install and uninstall scripts use the defaults.
+	InstallScript     *string `json:"install_script,omitempty"`
+	UninstallScript   *string `json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script,omitempty"`
 }
 
 type VPPBatchPayloadWithPlatform struct {
@@ -1094,6 +1101,10 @@ type VPPBatchPayloadWithPlatform struct {
 	AutoUpdateEnabled   *bool           `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string         `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string         `json:"auto_update_window_end,omitempty"`
+	InstallScript       *string         `json:"install_script,omitempty"`
+	UninstallScript     *string         `json:"uninstall_script,omitempty"`
+	PreInstallQuery     *string         `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string         `json:"post_install_script,omitempty"`
 }
 
 type SoftwareCategory struct {

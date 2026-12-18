@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261110135538, Down_20261110135538)
+	MigrationClient.AddMigration("Convert legacy macOS disk encryption activities to edited disk encryption settings", Up_20261110135538)
 }
 
 // Up_20261110135538 rewrites the enabled_macos_disk_encryption and disabled_macos_disk_encryption activities as
@@ -28,9 +28,5 @@ func Up_20261110135538(tx *sql.Tx) error {
 	); err != nil {
 		return fmt.Errorf("migrating legacy disk encryption activities: %w", err)
 	}
-	return nil
-}
-
-func Down_20261110135538(tx *sql.Tx) error {
 	return nil
 }

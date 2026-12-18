@@ -10,11 +10,98 @@
   },
   {
     "software": {
+      "name": ["/^Linear \\d+(\\.\\d+)*$/"],
+      "source": ["programs"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["codex"],
       "source": ["homebrew_packages"]
     },
     "filter": {
       "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["ninja"],
+      "source": ["homebrew_packages", "python_packages", "pacman_packages", "chocolatey_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["orc"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["orc"],
+      "vendor": ["gstreamer"]
+    }
+  },
+  {
+    "software": {
+      "name": ["libnotify"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["snappy"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["snappy"],
+      "vendor": ["google"]
+    }
+  },
+  {
+    "software": {
+      "name": ["unicorn"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["unicorn_engine"],
+      "vendor": ["unicorn-engine"]
+    }
+  },
+  {
+    "software": {
+      "name": ["wrangler"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["wrangler"],
+      "vendor": ["cloudflare"]
+    }
+  },
+  {
+    "software": {
+      "name": ["vim"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["vim"],
+      "vendor": ["vim"]
+    }
+  },
+  {
+    "software": {
+      "name": ["Microsoft Teams.app", "Microsoft Teams classic.app"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "product": ["teams"],
+      "vendor": ["microsoft"]
     }
   },
   {
@@ -36,6 +123,16 @@
     "filter": {
       "product": ["vault"],
       "vendor": ["hashicorp"]
+    }
+  },
+  {
+    "software": {
+      "name": ["openvpn"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["openvpn"],
+      "vendor": ["openvpn"]
     }
   },
   {
@@ -386,6 +483,24 @@
   },
   {
     "software": {
+      "name": ["mako"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["omni"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["ms-python.python"],
       "source": ["vscode_extensions"]
     },
@@ -402,6 +517,16 @@
     "filter": {
       "product": ["visual_studio_live_share"],
       "vendor": ["microsoft"]
+    }
+  },
+  {
+    "software": {
+      "name": ["ritwickdey.liveserver"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "product": ["live_server"],
+      "vendor": ["ritwickdey"]
     }
   },
   {
@@ -566,6 +691,15 @@
   {
     "software": {
       "name": ["docker.docker"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["tryghost.ghost"],
       "source": ["vscode_extensions"]
     },
     "filter": {
@@ -747,6 +881,27 @@
   },
   {
     "software": {
+      "name": ["@anthropic-ai/claude-code"],
+      "source": ["npm_packages"]
+    },
+    "filter": {
+      "product": ["claude_code"],
+      "vendor": ["anthropic"],
+      "target_sw": ["node.js"]
+    }
+  },
+  {
+    "software": {
+      "name": ["cline"],
+      "source": ["npm_packages"]
+    },
+    "filter": {
+      "product": ["cline"],
+      "vendor": ["cline"]
+    }
+  },
+  {
+    "software": {
       "source": ["npm_packages"]
     },
     "filter": {
@@ -755,7 +910,7 @@
   },
   {
     "software": {
-      "name": ["Firefox ESR.app"],
+      "name": ["Firefox ESR", "Firefox ESR.app"],
       "source": ["apps"]
     },
     "filter": {

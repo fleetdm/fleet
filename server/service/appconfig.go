@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
 	"github.com/fleetdm/fleet/v4/pkg/rawjson"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
@@ -261,6 +262,7 @@ func getAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet.Se
 			MDM:               appConfig.MDM,
 			GitOpsConfig:      appConfig.GitOpsConfig,
 			ConditionalAccess: appConfig.ConditionalAccess,
+			AIProvider:        appConfig.AIProvider,
 		},
 		appConfigResponseFields: appConfigResponseFields{
 			UpdateInterval:         updateIntervalConfig,
@@ -601,6 +603,115 @@ func (svc *Service) verifyChangedAppleAccountProvisioning(ctx context.Context, o
 	return nil
 }
 
+// validateAIProvider validates ai_provider when it's in the request and configured. It returns the API key to use,
+// the new one or the stored one, and whether the key changed.
+func (svc *Service) validateAIProvider(ctx context.Context, invalid *fleet.InvalidArgumentError, payload []byte, old, merged fleet.AIProviderSettings, newKey string, overwrite bool) (key string, keyChanged bool, err error) {
+	newKeyProvided := newKey != "" && newKey != fleet.MaskedPassword
+	// A change counts as being in the request too: with ai_provider twice, the decode merges the first while the
+	// payload check sees only the last, which can be null.
+	inRequest := overwrite || aiProviderInPayload(payload) || newKey != "" || merged != old
+	var storedKey string
+	if inRequest && merged.Configured() {
+		switch merged.Provider {
+		case fleet.AIProviderAnthropic, fleet.AIProviderOpenAI:
+			if merged.LowModel == "" {
+				invalid.Append("ai_provider.low_model", aiProviderReasonModelRequired)
+			}
+			if merged.HighModel == "" {
+				invalid.Append("ai_provider.high_model", aiProviderReasonModelRequired)
+			}
+			// The stored key is only kept when the provider stays the same: a key for one provider is useless for the
+			// other.
+			if merged.Provider == old.Provider {
+				storedKey, err = svc.aiProviderAPIKey(ctx)
+				if err != nil {
+					return "", false, err
+				}
+			}
+			// GitOps sends the key on every run, so a GitOps run never keeps the stored one.
+			if !newKeyProvided && (overwrite || storedKey == "") {
+				invalid.Append("ai_provider.api_key", aiProviderReasonKeyRequired)
+			}
+		default:
+			invalid.Append("ai_provider.provider", aiProviderReasonInvalidName)
+		}
+	}
+	if !newKeyProvided {
+		return storedKey, false, nil
+	}
+	// Resending the stored key, as GitOps does on every run, is no change.
+	return newKey, newKey != storedKey, nil
+}
+
+// verifyChangedAIProvider checks changed AI provider settings with the provider, which doesn't spend tokens.  It runs
+// on dry runs too, so a bad key fails in CI before it's applied.
+func (svc *Service) verifyChangedAIProvider(ctx context.Context, settings fleet.AIProviderSettings, changed bool, apiKey string) error {
+	if !changed || !settings.Configured() {
+		return nil
+	}
+	client, err := svc.aiProviderClient(llm.Provider(settings.Provider), apiKey)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "create AI provider client")
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, aiProviderCheckTimeout)
+	defer cancel()
+	problems, err := client.CheckSettings(checkCtx, settings.LowModel, settings.HighModel)
+	invalid := &fleet.InvalidArgumentError{}
+	if err != nil {
+		llmErr, ok := errors.AsType[*llm.Error](err)
+		if !ok {
+			return ctxerr.Wrap(ctx, err, "check AI provider settings")
+		}
+		switch llmErr.Category {
+		case llm.CategoryNoCredits:
+			// The check can't see everything that fails a generation, so credits surface there too.
+			return nil
+		case llm.CategoryInvalidKey:
+			invalid.Append("ai_provider.api_key", aiProviderReasonInvalidKey)
+		case llm.CategoryNoAccess:
+			invalid.Append("ai_provider.api_key", aiProviderReasonNoAccess)
+		case llm.CategoryRateLimited:
+			invalid.Append("ai_provider", aiProviderReasonRateLimited)
+		case llm.CategoryUnreachable:
+			invalid.Append("ai_provider", aiProviderReasonUnreachable)
+		default:
+			invalid.Append("ai_provider", aiProviderReasonUnreadable)
+		}
+		return ctxerr.Wrap(ctx, invalid)
+	}
+	for field, model := range map[string]string{"ai_provider.low_model": settings.LowModel, "ai_provider.high_model": settings.HighModel} {
+		switch problems[model] {
+		case llm.CategoryModelNotFound:
+			invalid.Append(field, aiProviderReasonModelNotFound)
+		case llm.CategoryNotTextModel:
+			invalid.Append(field, aiProviderReasonNotTextModel)
+		}
+	}
+	if invalid.HasErrors() {
+		return ctxerr.Wrap(ctx, invalid)
+	}
+	return nil
+}
+
+// persistAIProviderAPIKey stores a changed AI provider API key, or soft-deletes it when the provider is cleared.  It
+// replaces the key without reading the old one, which can't be decrypted after a private key change.
+func (svc *Service) persistAIProviderAPIKey(ctx context.Context, configured, wasConfigured, keyChanged bool, key string) error {
+	switch {
+	case configured && keyChanged:
+		if err := svc.ds.ReplaceMDMConfigAssets(ctx, []fleet.MDMConfigAsset{{
+			Name:  fleet.MDMAssetAIProviderAPIKey,
+			Value: []byte(key),
+		}}, nil); err != nil {
+			return ctxerr.Wrap(ctx, err, "store AI provider API key")
+		}
+	case !configured && wasConfigured:
+		if err := svc.ds.DeleteMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAIProviderAPIKey}); err != nil {
+			return ctxerr.Wrap(ctx, err, "delete AI provider API key")
+		}
+	}
+	return nil
+}
+
 // appConfigFields has the fields of fleet.AppConfig without its UnmarshalJSON, so the removed-names scan looks inside it.
 type appConfigFields fleet.AppConfig
 
@@ -776,13 +887,15 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	gcaRequested := mergeGoogleConditionalAccessSettings(appConfig, oldGoogleConditionalAccess,
 		newAppConfig.Integrations.GoogleConditionalAccess, applyOpts.Overwrite, p)
 
-	// AppleOSUpdateSettings.UpdateNewHosts only applies to macOS ... so just ignore w/e posted for iOS/iPadOS
+	// AppleOSUpdateSettings.UpdateNewHosts only applies to macOS ... so just ignore w/e posted for iOS/iPadOS/tvOS
 	appConfig.MDM.IOSUpdates.UpdateNewHosts = optjson.Bool{}
 	appConfig.MDM.IPadOSUpdates.UpdateNewHosts = optjson.Bool{}
+	appConfig.MDM.TvOSUpdates.UpdateNewHosts = optjson.Bool{}
 
 	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.MacOSUpdates, newAppConfig.MDM.MacOSUpdates)
 	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.IOSUpdates, newAppConfig.MDM.IOSUpdates)
 	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.IPadOSUpdates, newAppConfig.MDM.IPadOSUpdates)
+	clearStaleAppleOSUpdateDeadline(&appConfig.MDM.TvOSUpdates, newAppConfig.MDM.TvOSUpdates)
 
 	// Handle Google Calendar API key preservation/replacement.
 	// The custom GoogleCalendarApiKey type handles unmarshaling "********" as masked.
@@ -890,7 +1003,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	// "the request changes it" is measured against that
 	legacyDiskEncryptionChanged := legacyDiskEncryption.Valid && legacyDiskEncryption.Value != oldAppConfig.MDM.DiskEncryptionSettingsAllEnabled()
 	anyDiskEncryptionSet := legacyDiskEncryption.Valid
-	enablingDiskEncryption := false
 	for _, f := range []struct {
 		incoming optjson.Bool
 		merged   *optjson.Bool
@@ -922,11 +1034,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 			*f.merged = f.old
 		}
 		anyDiskEncryptionSet = anyDiskEncryptionSet || f.merged.Set
-		enablingDiskEncryption = enablingDiskEncryption || (f.merged.Valid && f.merged.Value && !f.old.Value)
-	}
-	if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-		return nil, ctxerr.New(ctx,
-			"Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 	// the flat toggle is virtual (the AND of the four); recompute it so
 	// validation, activities, and the saved JSON see the effective value.
@@ -983,10 +1090,6 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		if aapProvided && !lic.IsPremium() {
 			invalid.Append("mdm.apple_account_provisioning", ErrMissingLicense.Error())
 		}
-		if newAAPSecretProvided && svc.config.Server.PrivateKey == "" {
-			invalid.Append("mdm.apple_account_provisioning",
-				"Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-		}
 		if u, err := url.Parse(mergedAAP.OAuthIdPTokenURL.Value); err != nil || u.Host == "" || u.Scheme != "https" {
 			invalid.Append("mdm.apple_account_provisioning.oauth_idp_token_url", "must be a valid https URL")
 		}
@@ -1007,6 +1110,25 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		invalid.Append("mdm.apple_account_provisioning",
 			"oauth_idp_token_url, oauth_idp_client_id, and oauth_idp_client_secret must all be set together, or all be empty")
 	}
+
+	// The AI provider's API key is stored encrypted in mdm_config_assets, never in the AppConfig JSON.  Capture the
+	// key the caller sent, then strip it from the config that gets saved.  Omitting ai_provider in GitOps clears it.
+	oldAIProvider := oldAppConfig.AIProvider
+	if applyOpts.Overwrite {
+		appConfig.AIProvider = newAppConfig.AIProvider
+	}
+	newAIProviderKey := appConfig.AIProvider.APIKey
+	appConfig.AIProvider.APIKey = ""
+	if !appConfig.AIProvider.Configured() {
+		appConfig.AIProvider.LowModel, appConfig.AIProvider.HighModel = "", ""
+	}
+	mergedAIProvider := appConfig.AIProvider
+
+	aiProviderKey, aiProviderKeyChanged, err := svc.validateAIProvider(ctx, invalid, p, oldAIProvider, mergedAIProvider, newAIProviderKey, applyOpts.Overwrite)
+	if err != nil {
+		return nil, err
+	}
+	aiProviderChanged := aiProviderKeyChanged || mergedAIProvider != oldAIProvider
 
 	// this is to handle the case where `apple_enable_release_device_manually: null` is
 	// passed in the request payload, which should be treated as "not present/not
@@ -1076,7 +1198,8 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		}
 	}
 
-	if appConfig.MDM.MacOSUpdates.Configured() || appConfig.MDM.IOSUpdates.Configured() || appConfig.MDM.IPadOSUpdates.Configured() {
+	if appConfig.MDM.MacOSUpdates.Configured() || appConfig.MDM.IOSUpdates.Configured() ||
+		appConfig.MDM.IPadOSUpdates.Configured() || appConfig.MDM.TvOSUpdates.Configured() {
 		// Verify that we don't have a custom OS updates declaration
 		hasProfile, err := svc.ds.HasAppleUpdateConfigProfileConfigured(ctx, 0)
 		if err != nil {
@@ -1224,6 +1347,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 
 	if err := svc.verifyChangedAppleAccountProvisioning(ctx, oldAAP, mergedAAP, newAAPSecretProvided, newAAPSecret); err != nil {
+		return nil, err
+	}
+
+	if err := svc.verifyChangedAIProvider(ctx, mergedAIProvider, aiProviderChanged, aiProviderKey); err != nil {
 		return nil, err
 	}
 
@@ -1421,6 +1548,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 	}
 	dropGoogleConditionalAccessStatus(appConfig)
 
+	// Written last before the save, so no other failure can leave the key and the saved settings mismatched.
+	if err := svc.persistAIProviderAPIKey(ctx, mergedAIProvider.Configured(), oldAIProvider.Configured(), aiProviderKeyChanged, aiProviderKey); err != nil {
+		return nil, err
+	}
 	if err := svc.ds.SaveAppConfig(ctx, appConfig); err != nil {
 		return nil, err
 	}
@@ -1436,6 +1567,19 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 
 	if err := svc.newFleetDesktopSSOActivity(ctx, oldAppConfig.FleetDesktop, appConfig.FleetDesktop); err != nil {
 		return nil, err
+	}
+
+	var aiProviderActivity fleet.ActivityDetails
+	switch {
+	case mergedAIProvider.Provider != oldAIProvider.Provider:
+		aiProviderActivity = fleet.ActivityTypeChangedAIProvider{Provider: mergedAIProvider.Name()}
+	case aiProviderChanged:
+		aiProviderActivity = fleet.ActivityTypeEditedCustomAIProvider{Provider: mergedAIProvider.Provider}
+	}
+	if aiProviderActivity != nil {
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), aiProviderActivity); err != nil {
+			return nil, ctxerr.Wrapf(ctx, err, "create activity %s", aiProviderActivity.ActivityName())
+		}
 	}
 
 	// Best-effort: drop orphan blobs whose URL was just replaced with an
@@ -1652,6 +1796,7 @@ func (svc *Service) applyABMTokenAssignments(
 				tok.MacOSDefaultTeamID = nil
 				tok.IOSDefaultTeamID = nil
 				tok.IPadOSDefaultTeamID = nil
+				tok.TvOSDefaultTeamID = nil
 				tok.BYODDefaultTeamID = nil
 				if err := svc.ds.SaveABMToken(ctx, tok); err != nil {
 					return ctxerr.Wrap(ctx, err, "saving ABM token assignments")
@@ -1807,6 +1952,12 @@ func (svc *Service) processSavedAppConfigChanges(
 		appConfig.MDM.IPadOSUpdates,
 	); err != nil {
 		return ctxerr.Wrap(ctx, err, "process iPadOS OS updates config change")
+	}
+	if err := svc.processAppleOSUpdateSettings(ctx, lic, fleet.TvOS,
+		oldAppConfig.MDM.TvOSUpdates,
+		appConfig.MDM.TvOSUpdates,
+	); err != nil {
+		return ctxerr.Wrap(ctx, err, "process tvOS OS updates config change")
 	}
 
 	if appConfig.YaraRules != nil {
@@ -2095,6 +2246,18 @@ func (svc *Service) processSavedAppConfigChanges(
 		}
 	}
 
+	if oldAppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment != appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+		var act fleet.ActivityDetails
+		if appConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+			act = fleet.ActivityTypeEnabledAndroidZeroTouchOnlyEnrollment{}
+		} else {
+			act = fleet.ActivityTypeDisabledAndroidZeroTouchOnlyEnrollment{}
+		}
+		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), act); err != nil {
+			return ctxerr.Wrap(ctx, err, fmt.Sprintf("create activity %s", act.ActivityName()))
+		}
+	}
+
 	return nil
 }
 
@@ -2149,7 +2312,7 @@ func validateSMTPPasswordForNewDestination(incoming *fleet.SMTPSettings, old fle
 	}
 	if merged.SMTPServer != old.SMTPServer || merged.SMTPPort != old.SMTPPort ||
 		merged.SMTPUserName != old.SMTPUserName || merged.SMTPAuthenticationType != old.SMTPAuthenticationType {
-		invalid.Append("smtp_settings.password", "must be provided when changing server, port, user_name, or authentication_type")
+		invalid.Append("smtp_settings.password", "smtp_settings.password must be provided when changing server, port, user_name, or authentication_type")
 	}
 }
 
@@ -2235,6 +2398,11 @@ func (svc *Service) processAppleOSUpdateSettings(
 			}
 		case fleet.IPadOS:
 			activity = fleet.ActivityTypeEditedIPadOSMinVersion{
+				MinimumVersion: newOSUpdateSettings.MinimumVersion.Value,
+				Deadline:       newOSUpdateSettings.Deadline.Value,
+			}
+		case fleet.TvOS:
+			activity = fleet.ActivityTypeEditedTvOSMinVersion{
 				MinimumVersion: newOSUpdateSettings.MinimumVersion.Value,
 				Deadline:       newOSUpdateSettings.Deadline.Value,
 			}
@@ -2503,24 +2671,35 @@ func (svc *Service) validateMDM(
 		mdm.IPadOSUpdates.Deadline != oldMdm.IPadOSUpdates.Deadline
 	updatingIPadOSDeadlineDays := mdm.IPadOSUpdates.DeadlineDays.Valid &&
 		mdm.IPadOSUpdates.DeadlineDays != oldMdm.IPadOSUpdates.DeadlineDays
+	// TvOSUpdates
+	updatingTvOSVersion := mdm.TvOSUpdates.MinimumVersion.Value != "" &&
+		mdm.TvOSUpdates.MinimumVersion != oldMdm.TvOSUpdates.MinimumVersion
+	updatingTvOSDeadline := mdm.TvOSUpdates.Deadline.Value != "" &&
+		mdm.TvOSUpdates.Deadline != oldMdm.TvOSUpdates.Deadline
+	updatingTvOSDeadlineDays := mdm.TvOSUpdates.DeadlineDays.Valid &&
+		mdm.TvOSUpdates.DeadlineDays != oldMdm.TvOSUpdates.DeadlineDays
 
 	updatingMacOS := updatingMacOSVersion || updatingMacOSDeadline || updatingMacOSDeadlineDays
 	updatingIOS := updatingIOSVersion || updatingIOSDeadline || updatingIOSDeadlineDays
 	updatingIPadOS := updatingIPadOSVersion || updatingIPadOSDeadline || updatingIPadOSDeadlineDays
+	updatingTvOS := updatingTvOSVersion || updatingTvOSDeadline || updatingTvOSDeadlineDays
 
-	if updatingMacOS || updatingIOS || updatingIPadOS {
+	if updatingMacOS || updatingIOS || updatingIPadOS || updatingTvOS {
 		// TODO: Should we validate MDM configured on here too?
 
 		if !lic.IsPremium() {
-			// The gate is shared by all three platforms, so a fixed field name
+			// The gate is shared by all the platforms, so a fixed field name
 			// would report macOS for an iOS-only edit.
-			field := "macos_updates.minimum_version"
+			var field string
 			switch {
 			case updatingMacOS:
+				field = "macos_updates.minimum_version"
 			case updatingIOS:
 				field = "ios_updates.minimum_version"
-			default:
+			case updatingIPadOS:
 				field = "ipados_updates.minimum_version"
+			default:
+				field = "tvos_updates.minimum_version"
 			}
 			invalid.Append(field, ErrMissingLicense.Error())
 			return nil
@@ -2534,6 +2713,9 @@ func (svc *Service) validateMDM(
 	}
 	if err := mdm.IPadOSUpdates.Validate(); err != nil {
 		invalid.Append("ipados_updates", err.Error())
+	}
+	if err := mdm.TvOSUpdates.Validate(); err != nil {
+		invalid.Append("tvos_updates", err.Error())
 	}
 
 	// Only check whether specified versions are supported by Apple if they were updated in this request.
@@ -2554,6 +2736,9 @@ func (svc *Service) validateMDM(
 	}
 	if v, ok := m["ipados"]; ok && updatingIPadOSVersion {
 		invalid.Append("ipados_updates.minimum_version", v)
+	}
+	if v, ok := m["tvos"]; ok && updatingTvOSVersion {
+		invalid.Append("tvos_updates.minimum_version", v)
 	}
 
 	// A request that has the URL is checked against it: GitOps sends the URL before it uploads the
@@ -2736,6 +2921,10 @@ func (svc *Service) validateMDM(
 		invalid.Append("mdm.only_allow_apple_business_enrollment", ErrMissingLicense.Error())
 	}
 
+	if mdm.OnlyAllowAndroidZeroTouchEnrollment && !lic.IsPremium() {
+		invalid.Append("mdm.only_allow_android_zero_touch_enrollment", ErrMissingLicense.Error())
+	}
+
 	return nil
 }
 
@@ -2831,8 +3020,9 @@ func (svc *Service) validateABMAssignments(
 			token.MacOSDefaultTeamID = nil
 			token.IOSDefaultTeamID = nil
 			token.IPadOSDefaultTeamID = nil
+			token.TvOSDefaultTeamID = nil
 			token.BYODDefaultTeamID = nil
-			tokensByName[token.OrganizationName] = token
+			tokensByName[norm.NFC.String(token.OrganizationName)] = token
 		}
 
 		for _, bm := range mdm.AppleBusinessManager.Value {
@@ -2851,7 +3041,7 @@ func (svc *Service) validateABMAssignments(
 				}
 			}
 
-			for _, tmName := range []string{bm.MacOSTeam, bm.IOSTeam, bm.IpadOSTeam, bm.BYODTeam} {
+			for _, tmName := range []string{bm.MacOSTeam, bm.IOSTeam, bm.IpadOSTeam, bm.TvOSTeam, bm.BYODTeam} {
 				if reason, removed := removedFleetName(tmName, false); removed {
 					invalid.Append("mdm.apple_business", reason)
 					return nil, nil, nil
@@ -2878,6 +3068,7 @@ func (svc *Service) validateABMAssignments(
 			tok.MacOSDefaultTeamID = fleetID(bm.MacOSTeam)
 			tok.IOSDefaultTeamID = fleetID(bm.IOSTeam)
 			tok.IPadOSDefaultTeamID = fleetID(bm.IpadOSTeam)
+			tok.TvOSDefaultTeamID = fleetID(bm.TvOSTeam)
 			tok.BYODDefaultTeamID = fleetID(bm.BYODTeam)
 		}
 

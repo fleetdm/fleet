@@ -21,7 +21,6 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"slack/darwin":                      {SlackPKGInstaller},
 	"omnissa-horizon-client/darwin":     {OmnissaHorizonVersionShortener},
 	"8x8-work/darwin":                   {EightXEightWorkVersionShortener},
-	"cisco-jabber/darwin":               {CiscoJabberVersionTransformer},
 	"parallels/darwin":                  {ParallelsVersionShortener},
 	"github/darwin":                     {GitHubDesktopVersionShortener},
 	"camtasia/darwin":                   {CamtasiaVersionTransformer},
@@ -92,6 +91,8 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"sigmaos/darwin":                    {SigmaOSVersionShortener},
 	"redcine-x-pro/darwin":              {REDCINEXProVersionShortener},
 	"postgres-app/darwin":               {PostgresAppBundleIDs},
+	"hoppscotch/darwin":                 {HoppscotchVersionTransformer},
+	"adobe-acrobat-reader/darwin":       {AdobeAcrobatReaderManifestVersion},
 }
 
 func ChromePKGInstaller(app *maintained_apps.FMAManifestApp) (*maintained_apps.FMAManifestApp, error) {

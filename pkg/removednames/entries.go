@@ -20,3 +20,7 @@ func yamlEntry(oldPath, newPath string) Entry {
 func serverConfigEntry(oldKey, newKey string) Entry {
 	return Entry{Kind: KindConfigKey, Scope: ScopeRequest, Old: oldKey, New: newKey}
 }
+
+func serverConfigBoolEntry(oldKey string) Entry {
+	return Entry{Kind: KindConfigKey, Scope: ScopeRequest, Old: oldKey, Bool: true}
+}

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "134.0.1.0",
+      "version": "135.0.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Google Drive' AND publisher = 'Google LLC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Google Drive' AND publisher = 'Google LLC' AND version_compare(version, '134.0.1.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Google Drive' AND publisher = 'Google LLC' AND version_compare(version, '135.0.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'google drive.exe');"
       },
-      "installer_url": "https://dl.google.com/release2/drive-file-stream/acntgjfhxz7igs6ef3bcjc565iua_134.0.1.0/setup.exe",
+      "installer_url": "https://dl.google.com/release2/drive-file-stream/bux2j6g5tb7fdgx6itffyjpjey_135.0.1.0/setup.exe",
       "install_script_ref": "1b8fdde1",
       "uninstall_script_ref": "20eb6b08",
-      "sha256": "2e723b70b0f6693fb4c9b5e63dc1f484e4874f5a8cbdd2c28c5c392517f95f8e",
+      "sha256": "4484fa4b9276ce9181783aa8c74ec26bcf80dfc9477aa29f60000b7a86cbc23a",
       "default_categories": [
         "Productivity"
       ]

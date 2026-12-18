@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.11.1",
+      "version": "2026.12.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Positron' AND publisher = 'Posit Software, PBC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Positron' AND publisher = 'Posit Software, PBC' AND version_compare(version, '2026.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Positron' AND publisher = 'Posit Software, PBC' AND version_compare(version, '2026.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'positron.exe');"
       },
-      "installer_url": "https://cdn.posit.co/positron/releases/win/x86_64/Positron-2026.11.1-4-Setup-x64.exe",
+      "installer_url": "https://cdn.posit.co/positron/releases/win/x86_64/Positron-2026.12.0-353-Setup-x64.exe",
       "install_script_ref": "23936111",
       "uninstall_script_ref": "1eafeffc",
-      "sha256": "48d51103efd22163593dac62b495372dbfc487c5611e6e7382b8b1948c01421f",
+      "sha256": "88677686f184218493011ff5c81fd7f748a3bab2cdbaf94a3d881c05d39989ea",
       "default_categories": [
         "Developer tools"
       ]

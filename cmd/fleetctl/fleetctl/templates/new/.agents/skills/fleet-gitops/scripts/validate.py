@@ -67,6 +67,7 @@ LABEL_RULES = {
 # A policy can turn on one of these. Keep in sync with checkPolicyAutomationKeys in pkg/spec.
 AUTOMATION_KEYS = ("install_software", "run_script", "resend_configuration_profile", "calendar_events_enabled",
                    "conditional_access_enabled", "webhooks_and_tickets_enabled")
+PATCH_OPTIONS = ("force_patch", "patch_when_closed", "notify_before_patching", "patch_deadline")
 PATH_KEYS = {"path", "package_path", "apple_setup_assistant", "end_user_license_agreement", "activation"}
 GLOB_CHARS = set("*?[{")
 SCRIPT_EXTS = {".sh", ".ps1", ".py"}
@@ -81,7 +82,7 @@ RESERVED_PAYLOAD_TYPES = {"com.apple.MCX.FileVault2": "disk encryption is manage
 FORBIDDEN_DECL_TYPES = {"com.apple.configuration.watch.enrollment", "com.apple.configuration.account.google",
                         "com.apple.management.server-capabilities",
                         "com.apple.configuration.management.status-subscriptions", "com.apple.configuration.package"}
-FLEET_MANAGED_DECL_TYPES = {"com.apple.configuration.softwareupdate.enforcement.specific": "controls.macos_updates / ios_updates / ipados_updates"}
+FLEET_MANAGED_DECL_TYPES = {"com.apple.configuration.softwareupdate.enforcement.specific": "controls.macos_updates / ios_updates / ipados_updates / tvos_updates"}
 WINDOWS_TOP_LEVEL = {"Replace", "Add", "Exec", "Atomic"}
 WINDOWS_RESERVED_LOCURI = {"/Vendor/MSFT/BitLocker": "controls.enable_disk_encryption",
                            "/Vendor/MSFT/Policy/Config/Update": "controls.windows_updates",
@@ -847,8 +848,8 @@ def check_software(ctx, fs, software):
         if not isinstance(aid, str) or not aid:
             ctx.fail(isrc, f"{what}: app_store_id must be a quoted string (for example \"361285480\" or \"com.android.chrome\")")
         plat = merged.get("platform")
-        if plat is not None and plat not in {"darwin", "ios", "ipados", "android"}:
-            ctx.fail(isrc, f"{what}: platform must be darwin, ios, ipados, or android")
+        if plat is not None and plat not in {"darwin", "ios", "ipados", "tvos", "android"}:
+            ctx.fail(isrc, f"{what}: platform must be darwin, ios, ipados, tvos, or android")
         key = (str(aid), plat)
         if key in fs.app_store_ids:
             ctx.fail(isrc, f"{what}: listed twice for platform {plat or 'all'}")
@@ -858,8 +859,8 @@ def check_software(ctx, fs, software):
         check_bool(ctx, isrc, merged, "setup_experience", what)
         check_categories(ctx, isrc, merged, what)
         if merged.get("auto_update_enabled"):
-            if plat not in (None, "ios", "ipados"):
-                ctx.fail(isrc, f"{what}: auto_update_enabled is only supported for ios and ipados apps")
+            if plat not in (None, "ios", "ipados", "tvos"):
+                ctx.fail(isrc, f"{what}: auto_update_enabled is only supported for ios, ipados, and tvos apps")
             for k in ("auto_update_window_start", "auto_update_window_end"):
                 v = merged.get(k)
                 if not isinstance(v, str) or not re.fullmatch(r"\d{2}:\d{2}", v):
@@ -924,6 +925,19 @@ def check_package(ctx, f, pkg, fs):
 def check_bool(ctx, src, item, key, what):
     if key in item and not isinstance(item[key], bool):
         ctx.fail(src, f"{what}: '{key}' must be true or false")
+
+
+# fleetctl gitops replaces $VAR and ${VAR} in YAML values before parsing.
+def is_env_var_placeholder(value):
+    return isinstance(value, str) and re.fullmatch(r"\$\{?[A-Z][A-Z0-9_]*\}?", value) is not None
+
+
+def check_bool_null_or_placeholder(ctx, src, item, key, what):
+    value = item.get(key)
+    # fleetctl gitops reads null as unset.
+    if value is None or isinstance(value, bool) or is_env_var_placeholder(value):
+        return
+    ctx.fail(src, f"{what}: '{key}' must be true or false")
 
 
 def check_categories(ctx, src, item, what):
@@ -1003,8 +1017,11 @@ def check_policies(ctx, fs, policies):
         check_bool(ctx, isrc, item, "critical", what)
         check_label_keys(ctx, isrc, item, what, fs.name, "policy")
         is_patch = item.get("type") == "patch"
-        if "type" in item and not is_patch:
-            ctx.fail(isrc, f"{what}: 'type' must be 'patch' or omitted")
+        if "type" in item and item.get("type") not in ("patch", "dynamic"):
+            ctx.fail(isrc, f"{what}: 'type' must be 'patch', 'dynamic', or omitted")
+        for k in PATCH_OPTIONS:
+            check_bool_null_or_placeholder(ctx, isrc, item, k, what)
+        options = [k for k in PATCH_OPTIONS if item.get(k) is True]
         if is_patch:
             slug = item.get("fleet_maintained_app_slug")
             if not isinstance(slug, str):
@@ -1013,11 +1030,24 @@ def check_policies(ctx, fs, policies):
                 ctx.fail(isrc, f"{what}: {slug} isn't in this fleet's software.fleet_maintained_apps")
             if item.get("query"):
                 ctx.warn(isrc, f"{what}: patch policies generate their own query; 'query' is ignored")
-            if (item.get("patch_when_closed") or item.get("notify_before_patching")) and item.get("install_software") is not True:
-                ctx.fail(isrc, f"{what}: patch_when_closed / notify_before_patching need 'install_software: true', otherwise nothing is ever installed")
-            if item.get("notify_before_patching") and slug and not str(slug).endswith("/darwin"):
+            if len(options) > 1:
+                ctx.fail(isrc, f"{what}: only one of force_patch, patch_when_closed, notify_before_patching, or patch_deadline can be set to true")
+            inst = item.get("install_software")
+            if inst is False:
+                if len(options) == 1:
+                    ctx.fail(isrc, f"{what}: if {options[0]} is true, install_software can't be set to false")
+                ctx.warn(isrc, f"{what}: 'install_software' is deprecated on patch policies")
+            elif inst is not None:
+                if "force_patch" in options:
+                    ctx.fail(isrc, f"{what}: if force_patch is true, install_software can't be set")
+                ctx.warn(isrc, f"{what}: 'install_software' is deprecated on patch policies; use '{options[0] if options else 'force_patch'}' instead")
+            if item.get("notify_before_patching") is True and slug and not str(slug).endswith("/darwin"):
                 ctx.fail(isrc, f"{what}: notify_before_patching is macOS-only")
+            if item.get("patch_deadline") is True and slug and not str(slug).endswith("/darwin"):
+                ctx.fail(isrc, f"{what}: patch_deadline is macOS-only")
         else:
+            if options:
+                ctx.fail(isrc, f"{what}: {options[0]} is only supported for patch policies ('type: patch')")
             platforms = check_platform(ctx, isrc, item, what, POLICY_PLATFORMS, required=True)
             if "query" not in item:
                 ctx.fail(isrc, f"{what}: needs a 'query'")

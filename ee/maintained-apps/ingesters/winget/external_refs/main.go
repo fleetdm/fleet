@@ -14,6 +14,7 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"aomei-backupper-standard/windows": {AOMEIBackupperVersionShortener},
 	"bandicam/windows":                 {BandicamVersionedURL},
 	"datadog-agent/windows":            {DatadogAgentVersionNormalizer},
+	"devolutions-workspace/windows":    {ZeroRevisionVersionShortener},
 	"eclipse-temurin-jdk-11/windows":   {TemurinMSIVersion},
 	"eclipse-temurin-jdk-17/windows":   {TemurinMSIVersion},
 	"eclipse-temurin-jdk-21/windows":   {TemurinMSIVersion},
@@ -22,9 +23,14 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"eclipse-temurin-jre-21/windows":   {TemurinMSIVersion},
 	"firefox@esr/windows":              {FirefoxESRVersionShortener},
 	"geany/windows":                    {GeanyVersionShortener},
+	"hoppscotch/windows":               {HoppscotchVersionShortener},
+	"isobuster/windows":                {ZeroRevisionVersionShortener},
+	"keepass/windows":                  {KeePassVersionShortener},
 	"megasync/windows":                 {MEGAsyncVersionShortener},
+	"networkmanager/windows":           {NETworkManagerVersionShortener},
 	"sublime-text/windows":             {SublimeTextFileVersion},
 	"telegram/windows":                 {TelegramVersionShortener},
+	"treesize-free/windows":            {TreeSizeVersionShortener},
 }
 
 // EnrichManifest applies all registered enrichment functions for the given app.

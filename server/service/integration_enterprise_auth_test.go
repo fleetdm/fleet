@@ -1101,6 +1101,56 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserEndpointMiddleware() {
 	})
 }
 
+func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserRequirePasswordReset() {
+	t := s.T()
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	grant := []map[string]any{
+		{"method": "POST", "path": "/api/v1/fleet/users/:id/require_password_reset"},
+		{"method": "GET", "path": "/api/v1/fleet/version"},
+	}
+	createAPIOnlyUser := func(name string) (uint, string) {
+		s.token = s.getTestAdminToken()
+		var resp struct {
+			User  fleet.User `json:"user"`
+			Token string     `json:"token"`
+		}
+		s.DoJSON("POST", "/api/latest/fleet/users/api_only",
+			map[string]any{"name": name, "global_role": "admin", "api_endpoints": grant}, http.StatusOK, &resp)
+		require.NotEmpty(t, resp.Token)
+		return resp.User.ID, resp.Token
+	}
+
+	passwordUser, err := s.ds.NewUser(t.Context(), &fleet.User{
+		Name:       "require-reset-target",
+		Email:      "require-reset-target@example.com",
+		Password:   []byte(test.GoodPassword),
+		GlobalRole: new(fleet.RoleObserver),
+	})
+	require.NoError(t, err)
+	callerID, callerToken := createAPIOnlyUser("api-only-require-reset-caller")
+	peerID, _ := createAPIOnlyUser("api-only-require-reset-peer")
+
+	s.token = callerToken
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", passwordUser.ID), map[string]any{"require": true}, http.StatusOK)
+	for _, apiOnlyID := range []uint{peerID, callerID} {
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", apiOnlyID), map[string]any{"require": true},
+			http.StatusUnprocessableEntity)
+	}
+
+	// POST /users/admin creates API-only users with the flag set by default; clearing it must keep working.
+	require.NoError(t, s.ds.SetUserAdminForcedPasswordReset(t.Context(), peerID, true))
+	s.Do("POST", fmt.Sprintf("/api/latest/fleet/users/%d/require_password_reset", peerID), map[string]any{"require": false}, http.StatusOK)
+	peer, err := s.ds.UserByID(t.Context(), peerID)
+	require.NoError(t, err)
+	require.False(t, peer.AdminForcedPasswordReset)
+
+	res := s.Do("GET", "/api/latest/fleet/config", nil, http.StatusForbidden)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), auth.EndpointRestrictionDeniedMessage)
+}
+
 func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserDeleteReportGrants() {
 	t := s.T()
 	defer func() { s.token = s.getTestAdminToken() }()
@@ -1142,6 +1192,60 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserDeleteReportGrants() {
 	// The removed path answers 410 before the grant is checked.
 	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/reports/id/%d", r.ID), nil, http.StatusGone)
 	s.Do("DELETE", byIDURL(r), nil, http.StatusOK)
+}
+
+func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserPerItemSoftwareURLs() {
+	t := s.T()
+	defer func() { s.token = s.getTestAdminToken() }()
+
+	createAPIOnlyMaintainer := func(name string, eps ...map[string]any) string {
+		s.token = s.getTestAdminToken()
+		var resp struct {
+			Token string `json:"token"`
+		}
+		s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{
+			"name":          name,
+			"global_role":   fleet.RoleMaintainer,
+			"api_endpoints": eps,
+		}, http.StatusOK, &resp)
+		require.NotEmpty(t, resp.Token)
+		return resp.Token
+	}
+	patchPackage := func(path string, status int) *http.Response {
+		body, headers := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{"fleet_id": {"0"}})
+		return s.DoRawWithHeaders("PATCH", path, body.Bytes(), status, headers)
+	}
+	requireRestrictionDenied := func(res *http.Response) {
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Contains(t, string(body), auth.EndpointRestrictionDeniedMessage)
+	}
+
+	// The title doesn't exist, so a request that passes the restriction gets 404 from the service.
+	const (
+		oldPackage  = "/api/latest/fleet/software/titles/999999/package"
+		newPackage  = "/api/latest/fleet/software/titles/999999/packages/1"
+		newAppStore = "/api/latest/fleet/software/titles/999999/app_store_apps/1"
+	)
+
+	// A grant on the old entry keeps the old URL and doesn't cover the new one.
+	s.token = createAPIOnlyMaintainer("api-only-old-update-package",
+		map[string]any{"method": "PATCH", "path": "/api/v1/fleet/software/titles/:id/package"})
+	patchPackage(oldPackage, http.StatusNotFound)
+	requireRestrictionDenied(patchPackage(newPackage, http.StatusForbidden))
+
+	// Grants on the new entries cover all four new URLs.
+	s.token = createAPIOnlyMaintainer("api-only-per-item-software",
+		map[string]any{"method": "PATCH", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"},
+		map[string]any{"method": "DELETE", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"},
+		map[string]any{"method": "PATCH", "path": "/api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id"},
+		map[string]any{"method": "DELETE", "path": "/api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id"},
+	)
+	patchPackage(newPackage, http.StatusNotFound)
+	s.Do("DELETE", newPackage, nil, http.StatusNotFound, "fleet_id", "0")
+	s.Do("PATCH", newAppStore, map[string]any{"fleet_id": 0, "self_service": true}, http.StatusNotFound)
+	s.Do("DELETE", newAppStore, nil, http.StatusNotFound, "fleet_id", "0")
+	requireRestrictionDenied(patchPackage(oldPackage, http.StatusForbidden))
 }
 
 // TestAPIOnlyUserCanReachGitOpsEndpoints verifies that the API endpoint

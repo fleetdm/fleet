@@ -10,7 +10,7 @@ on:
       - "**.tf"
   workflow_dispatch:
   schedule:
-    - cron: "0 4 * * *" # Nightly 4AM UTC
+    - cron: "0 4 * * 1-5" # Weekdays 4AM UTC
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
@@ -26,11 +26,12 @@ env:
   AWS_REGION: us-east-2
   AWS_IAM_ROLE: arn:aws:iam::160035666661:role/github-actions-role
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   discover:
+    permissions:
+      contents: read
     # Only the nightly/manual runs scan extra branches; push/PR keep their
     # single-ref behavior and skip this job.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -43,11 +44,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Resolve the most recent published (non-draft, non-prerelease) Fleet
-          # release tag, e.g. "fleet-v4.84.0", and strip the prefix so we end
-          # up with a bare semver like "4.84.0" for comparison.
-          latest=$(gh release view --repo "${{ github.repository }}" --json tagName -q .tagName)
-          latest_ver=${latest#fleet-v}
+          # Every published (non-draft, non-prerelease) Fleet release as a bare
+          # semver, e.g. "fleet-v4.84.0" -> "4.84.0".
+          released=$(gh api "repos/${{ github.repository }}/releases?per_page=100" --paginate \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+            | sed -n -E 's/^fleet-v([0-9]+\.[0-9]+\.[0-9]+)$/\1/p')
 
           # List every branch on the repo and keep only those that strictly
           # match the canonical RC naming pattern. The anchors filter out
@@ -58,12 +59,15 @@ jobs:
             | grep -E '^rc-(major|minor|patch)-fleet-v[0-9]+\.[0-9]+\.[0-9]+$' || true)
 
           # Keep only the RC branches whose version is strictly greater than
-          # the latest released version (i.e. an in-flight release). `sort -V`
-          # gives semver-aware ordering; if the branch's version sorts last
-          # and isn't equal to the released version, it's still active.
+          # the latest release of the same major version (i.e. an in-flight
+          # release). Comparing against the overall latest release would drop
+          # patch RCs for an older major, e.g. 4.96.1 once 5.0.0 is out.
+          # `sort -V` gives semver-aware ordering; if the branch's version
+          # sorts last and isn't equal to the released version, it's active.
           active=()
           for b in $candidates; do
             v=$(echo "$b" | sed -E 's/^rc-(major|minor|patch)-fleet-v//')
+            latest_ver=$(awk -F. -v m="${v%%.*}" '$1 == m' <<<"$released" | sort -V | tail -n1)
             top=$(printf '%s\n%s\n' "$v" "$latest_ver" | sort -V | tail -n1)
             if [ "$top" = "$v" ] && [ "$v" != "$latest_ver" ]; then
               active+=("$b")

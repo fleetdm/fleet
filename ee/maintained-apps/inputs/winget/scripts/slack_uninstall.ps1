@@ -1,9 +1,9 @@
 $timeoutSeconds = 300  # 5 minute timeout
 
 # Match only Slack (published by Slack Technologies). We deliberately do NOT rely
-# on $PACKAGE_ID or on a PackageFamilyName property: Get-AppxProvisionedPackage
-# objects don't expose PackageFamilyName, so an "-eq" match against it is $null on
-# every package and would select unrelated packages (e.g. DesktopAppInstaller).
+# on a PackageFamilyName property: Get-AppxProvisionedPackage objects don't expose
+# PackageFamilyName, so an "-eq" match against it is $null on every package and
+# would select unrelated packages (e.g. DesktopAppInstaller).
 function ShouldRemoveSlackPackage {
   param([Parameter(Mandatory=$true)]$pkg)
   try {

@@ -1,0 +1,2 @@
+* Fixed the `changed_user_fleet_role` activity logged when creating a user with fleet roles so it includes the fleet name.
+* The `POST /api/v1/fleet/users/admin` response now includes the names of the user's fleets.

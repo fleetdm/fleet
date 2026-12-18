@@ -427,6 +427,14 @@ module.exports.routes = {
     }
   },
 
+  'GET /admin/profile-generator-usage': {
+    action: 'admin/view-profile-generator-usage',
+    locals: {
+      hideFooterLinks: true,
+      showAdminLinks: true,
+    }
+  },
+
 
   'GET /connect-vanta': {
     action: 'view-connect-vanta',
@@ -501,6 +509,18 @@ module.exports.routes = {
     }
   },
 
+  // Hardware pages. Order matters: fixed paths before :manufacturer.
+  'GET /hardware': {
+    action: 'hardware/view-hardware-index',
+    locals: {
+      pageTitleForMeta: 'Hardware',
+      pageDescriptionForMeta: 'The devices companies use, what they run, and how they\'re managed.',
+    }
+  },
+  'GET /hardware/type/:formFactorId': { action: 'hardware/view-hardware-form-factor' },
+  'GET /hardware/:manufacturer': { action: 'hardware/view-hardware-maker' },
+  'GET /hardware/:manufacturer/:deviceName': { action: 'hardware/view-hardware-device' },
+
   'GET /customers': {
     action: 'view-customers',
     locals: {
@@ -515,16 +535,6 @@ module.exports.routes = {
     locals: {
       pageTitleForMeta: 'Apps',
       pageDescriptionForMeta: 'Install Fleet-maintained apps on your hosts without the need for additional configuration. Activate self-service for your end users.',
-    }
-  },
-
-  'GET /software-inventory': {
-    skipAssets: false,
-    action: 'articles/view-basic-article',// Meta title and description set in view action
-    locals: {
-      currentSection: 'more',
-      markdownPageUrl: '/guides/software-inventory-reference',
-      docsNavSection: 'software-inventory',
     }
   },
 
@@ -636,6 +646,14 @@ module.exports.routes = {
     locals: {
       pageTitleForMeta: 'Workshops',
       pageDescriptionForMeta: 'Join Fleet’s GitOps workshop to learn configuration-as-code for managing devices at scale. See every change, undo any error, and repeat every success.',
+    }
+  },
+
+  'GET /compare': {
+    action: 'view-compare',
+    locals: {
+      pageTitleForMeta: 'Compare Fleet',
+      pageDescriptionForMeta: 'Side-by-side comparisons of Fleet and the device management tools IT teams run today.',
     }
   },
 
@@ -775,8 +793,8 @@ module.exports.routes = {
   'GET /cybersecurity': {
     action: 'view-cybersecurity',
     locals: {
-      pageTitleForMeta: 'Device management for cybersecurity',
-      pageDescriptionForMeta: 'See which AI agents and apps are running on every Mac, PC, and Linux machine, and check that your security controls are working. Device management built for security teams.',
+      pageTitleForMeta: 'Device management for cybersecurity companies',
+      pageDescriptionForMeta: 'AI-native device management for cybersecurity companies. See which AI agents and apps are running on every Mac, PC, and Linux machine, and check that your security controls are working.',
     }
   },
 
@@ -930,8 +948,9 @@ module.exports.routes = {
   'GET /use-cases/import-and-export-queries-and-packs-in-fleet': '/guides/import-and-export-queries-and-packs-in-fleet',
   'GET /guides/import-and-export-queries-and-packs-in-fleet': '/guides/import-and-export-queries-in-fleet',
   'GET /guides/deploy-security-agents': '/guides/deploy-software-packages',
-  'GET /guides/software-inventory-reference': '/software-inventory',
+  'GET /software-inventory': '/guides/software-inventory-reference',
   'GET /guides/manage-boostrap-package-with-gitops': '/guides/manage-bootstrap-package-with-gitops',
+  'GET /guides/configuring-default-teams-for-devices-in-fleet': '/guides/configuring-default-fleets-for-devices-in-fleet',
   'GET /use-cases/locate-assets-with-osquery': '/guides/locate-assets-with-osquery',
   'GET /use-cases/osquery-a-tool-to-easily-ask-questions-about-operating-systems': '/guides/osquery-a-tool-to-easily-ask-questions-about-operating-systems',
   'GET /use-cases/osquery-consider-joining-against-the-users-table': '/guides/osquery-consider-joining-against-the-users-table',
@@ -942,6 +961,7 @@ module.exports.routes = {
   'GET /handbook/company/ceo-handbook': '/handbook/ceo',
   'GET /handbook/growth': '/handbook/marketing',
   'GET /handbook/community': '/handbook/marketing',
+  'GET /handbook/marketing': '/handbook/product-marketing',
   'GET /handbook/marketing/markdown-guide': '/handbook/company/writing',
   'GET /handbook/marketing/commonly-used-terms': '/handbook/company/communications#commonly-used-terms',
   'GET /handbook/marketing/content-style-guide': '/handbook/company/communications#writing',
@@ -1340,6 +1360,7 @@ module.exports.routes = {
   'GET /guides/seamless-mdm-migration': '/support',
   'GET /visibility-and-reporting': '/endpoint-governance',
   'GET /guides/software-inventory': '/guides/software-inventory-reference',
+  'GET /guides/sysadmin-diaries-restoring-fleetd': '/guides/reinstall-fleetd-on-hosts-that-stop-reporting',
   //  ╔╦╗╦╔═╗╔═╗  ╦═╗╔═╗╔╦╗╦╦═╗╔═╗╔═╗╔╦╗╔═╗   ┬   ╔╦╗╔═╗╦ ╦╔╗╔╦  ╔═╗╔═╗╔╦╗╔═╗
   //  ║║║║╚═╗║    ╠╦╝║╣  ║║║╠╦╝║╣ ║   ║ ╚═╗  ┌┼─   ║║║ ║║║║║║║║  ║ ║╠═╣ ║║╚═╗
   //  ╩ ╩╩╚═╝╚═╝  ╩╚═╚═╝═╩╝╩╩╚═╚═╝╚═╝ ╩ ╚═╝  └┘   ═╩╝╚═╝╚╩╝╝╚╝╩═╝╚═╝╩ ╩═╩╝╚═╝
@@ -1425,12 +1446,11 @@ module.exports.routes = {
   'GET /ai-governance': '/endpoint-governance',
   'GET /byod': '/articles/build-byod-security-program',
   'GET /lp/on-premises': (req, res) => { return res.redirect(301, '/lp/on-premise' + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '')); },
+  'GET /vs': '/compare',
   'GET /vs/microsoft-intune': '/compare/jamf-vs-intune-vs-fleet',
   'GET /vs/jamf': '/compare/jamf-vs-fleet',
   'GET /vs/workspace-one': '/compare/workspace-one-vs-fleet',
   'GET /vs/microsoft-e3-e5-e7': '/articles/intune-isnt-free-what-the-microsoft-365-bundle-really-costs',
-  'GET /hardware/nvidia': '/guides/manage-dgx-spark-with-fleet',
-  'GET /hardware/apple/macbook-neo': '/articles/enroll-macbook-neo-at-scale-with-fleet-zero-touch',
 
   // Shortlinks for texting friends, radio ads, etc
   'GET /mdm': '/device-management?utm_content=mdm',// « alias for radio ad
@@ -1521,7 +1541,7 @@ module.exports.routes = {
   'GET /learn-more-about/encrypt-linux-device': '/guides/linux-disk-encryption-end-user',
   'GET /contribute-to/policies': 'https://github.com/fleetdm/fleet/edit/main/docs/01-Using-Fleet/standard-query-library/standard-query-library.yml',
   'GET /learn-more-about/end-user-license-agreement': '/guides/setup-experience#end-user-license-agreement-eula',
-  'GET /learn-more-about/end-user-authentication': '/guides/setup-experience#require-idp-authentication',
+  'GET /learn-more-about/end-user-authentication': '/guides/setup-experience#end-user-authentication',
   'GET /learn-more-about/yaml-setup-experience-software': '/docs/configuration/yaml-files#software',
   'GET /learn-more-about/policy-templates': '/policies',
   'GET /learn-more-about/windows-mdm': '/guides/windows-mdm-setup',
@@ -1546,6 +1566,7 @@ module.exports.routes = {
   'GET /learn-more-about/conditional-access': '/guides/conditional-access',
   'GET /learn-more-about/entra-conditional-access': '/guides/entra-conditional-access-integration',
   'GET /learn-more-about/okta-conditional-access': '/guides/okta-conditional-access-integration',
+  'GET /learn-more-about/google-conditional-access': '/guides/google-conditional-access-integration',
   'GET /learn-more-about/organization-logo-size': '/docs/configuration/yaml-files#org-info',
   'GET /learn-more-about/byod-hosts-vpp-install': 'https://github.com/fleetdm/fleet/issues/31138',
   'GET /learn-more-about/byod-transparency': '/better',
@@ -1576,6 +1597,7 @@ module.exports.routes = {
   'GET /learn-more-about/macos-configuration-profiles-same-scope': '/guides/custom-os-settings#upgrading-to-4-71-0',
   'GET /learn-more-about/configuration-profiles-user-channel': '/guides/custom-os-settings#upgrading-to-4-71-0',
   'GET /learn-more-about/disable-okta-conditional-access': '/guides/okta-conditional-access-integration#disabling-okta-conditional-access',
+  'GET /learn-more-about/disable-google-conditional-access': '/guides/google-conditional-access-integration#disable',
   'GET /learn-more-about/supported-fleet-maintained-app-slugs': 'https://github.com/fleetdm/fleet/blob/main/ee/maintained-apps/outputs/apps.json',
   'GET /learn-more-about/alternative-browser-host': '/guides/enroll-hosts#alternative-browser-host',
   'GET /learn-more-about/deploy-self-service-to-ios': '/guides/software-self-service#deploy-self-service-on-ios-and-ipados',
@@ -1626,7 +1648,12 @@ module.exports.routes = {
   'GET /learn-more-about/android-zero-touch': '/guides/android-zero-touch-enrollment',
   'GET /learn-more-about/fleet-5-upgrade': '/guides/upgrade-to-fleet-5',
   'GET /learn-more-about/fleet-5-migration': '/guides/upgrade-to-fleet-5',
+  'GET /learn-more-about/ai-provider-api-key': '/guides/byo-ai#get-an-api-key',
+  'GET /learn-more-about/ai-provider-models': '/guides/byo-ai#models',
+  'GET /learn-more-about/build-configuration-profiles-with-ai': '/guides/build-configuration-profiles-with-ai',
+  'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
+  'GET /learn-more-about/os-settings': '/os-settings',
 
 
   // Sitemap
@@ -1751,6 +1778,9 @@ module.exports.routes = {
   //  ║ ╦║ ║║ ║║ ╦║  ║╣   ╠═╝╠╦╝║ ║╔╩╦╝╚╦╝  ║╣ ║║║ ║║╠═╝║ ║║║║║ ║ ╚═╗
   //  ╚═╝╚═╝╚═╝╚═╝╩═╝╚═╝  ╩  ╩╚═╚═╝╩ ╚═ ╩   ╚═╝╝╚╝═╩╝╩  ╚═╝╩╝╚╝ ╩ ╚═╝
   'POST /api/v1/google-conditional-access': { action: 'google-proxy/create-google-conditional-access-customer', csrf: false },
+  'POST /api/v1/google-conditional-access/connect': { action: 'google-proxy/start-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/finish': { action: 'google-proxy/finish-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/status': { action: 'google-proxy/check-google-conditional-access-connection-status', csrf: false },
   'DELETE /api/v1/google-conditional-access': { action: 'google-proxy/remove-one-google-conditional-access-customer', csrf: false },
   'GET /api/v1/google-conditional-access/sign-in': { action: 'google-proxy/redirect-to-google-sign-in' },
   'GET /api/v1/google-conditional-access/callback': { action: 'google-proxy/receive-redirect-from-google' },
