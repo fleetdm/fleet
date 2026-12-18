@@ -64,7 +64,7 @@ If your Linux hosts sign in with Microsoft Entra ID through [Himmelblau](https:/
 
 Requirements:
 
-- Fleet is connected to Entra. Follow steps 1 to 3 of the [Entra conditional access guide](https://fleetdm.com/guides/entra-conditional-access-integration). You don't have to turn on conditional access.
+- Fleet is connected to Entra. Connecting is how an Entra admin consents to Fleet using Microsoft's APIs for your tenant, which Entra requires before it issues the end user's token to Fleet. Follow steps 1 to 3 of the [Entra conditional access guide](https://fleetdm.com/guides/entra-conditional-access-integration). You don't have to turn on conditional access.
 - End user authentication is [turned on](https://fleetdm.com/guides/setup-experience#end-user-authentication) for the fleet.
 - The host runs fleetd 1.67.0 or higher. <!-- TODO: confirm the fleetd version with the release DRI before merging. -->
 - The end user is signed in to Entra at the host's desktop. Hosts without a desktop session, like servers you only reach over SSH, aren't supported.
