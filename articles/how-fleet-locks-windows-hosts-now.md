@@ -1,4 +1,4 @@
-# How Fleet locks Windows hosts now, and why we changed it
+# Why we’re changing how Fleet locks Windows hosts
 
 *Fleet's old Windows lock could keep remote end users out after you unlocked their host. Here's what went wrong, what's changing in Fleet 5.1.0, and what the new lock still can't do.*
 
@@ -23,7 +23,7 @@ That's fine for a host in the office. But a remote end user with an Active Direc
 
 Starting in Fleet 5.1.0, Fleet will lock a Windows host by blocking all sign-ins with the "Deny log on locally" and "Deny log on through Remote Desktop Services" policies. It will also disable local accounts and restart the host. It will leave cached logins alone.
 
-When you unlock the host, Fleet will restore both policies to the values they had before the lock and re-enable the accounts it disabled. Remote end users sign in with their cached credentials, with no VPN or help desk call.
+When you unlock the host, Fleet will restore both policies to the values they had before the lock and re-enable the accounts it disabled. Remote end users can then sign in with their cached credentials, with no VPN or help desk call.
 
 Hosts locked with the old lock can be unlocked after you upgrade to Fleet 5.1.0.
 
@@ -37,7 +37,7 @@ Start with the guide to [lock and wipe hosts](https://fleetdm.com/guides/lock-wi
 
 - **Get a demo** of Fleet: [fleetdm.com/contact](https://fleetdm.com/contact)
 
-<meta name="articleTitle" value="How Fleet locks Windows hosts now, and why we changed it">
+<meta name="articleTitle" value="Why we’re changing how Fleet locks Windows hosts">
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="authorGitHubUsername" value="noahtalerman">
 <meta name="category" value="articles">
