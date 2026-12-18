@@ -19,6 +19,8 @@ Fleet only collects software inventory for apps installed through Fleet. Built-i
 
 > When end users install the profile, iOS and iPadOS show an **Unverified Profile** warning that the profile's authenticity can't be verified. This is expected. Fleet signs the profile with your Fleet instance's own certificate, which personal devices don't trust. End users tap **Install** again to continue.
 
+> Company-owned hosts can't enroll as personal. If a host is assigned to Fleet in Apple Business, or is already enrolled in Fleet as company-owned, Fleet refuses the personal enrollment. If the host should be personal, first release it from Apple Business or delete it from Fleet.
+
 > To enroll company-owned iPhones and iPads that aren't in Apple Business, select **Company-owned (fully-managed)** instead. These hosts show as **On (manual)**, and IT can wipe them and enforce all MDM restrictions.
 
 > Each fleet's link includes the fleet's enroll secret, which assigns hosts to the right fleet. If the enroll secret is wrong, end users can still download the profile, but enrollment fails with a 403 error.

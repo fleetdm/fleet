@@ -46,6 +46,8 @@ How to connect Fleet to APNs:
 
 7. Upload the APNs certificate (.pem file) in Fleet.
 
+> Fleet rejects a certificate whose CN doesn't match the current one. This usually means the certificate was made with **Create a Certificate** instead of **Renew**. Go back to Apple Push Certificates Portal and select **Renew** on the certificate with the matching CN. To switch to a new certificate, turn off Apple MDM first, then download a new CSR and use it to create the certificate.
+
 ## Apple Business (AB)
 
 > Available in Fleet Premium

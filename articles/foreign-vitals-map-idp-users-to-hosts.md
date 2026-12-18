@@ -136,6 +136,7 @@ Keep in mind:
 - An IdP username set manually on the Host details page takes precedence. Clearing it brings the join user back on the next detail refresh.
 - Hosts enrolled in Fleet MDM don't get vitals from the join user. Their user comes from the MDM enrollment or end user authentication. A join user recorded before the host enrolled is removed on the next detail refresh.
 - The join user comes from the device and isn't verified against Entra ID. This is the same level of trust as the Google Chrome profiles that Fleet collects. Use these vitals for labels, not as proof of identity.
+- Fleet only uses the join user for IdP host vitals and labels. It doesn't use it to fill in [IdP variables](https://fleetdm.com/guides/fleet-variables) in configuration profiles, scripts, and certificate templates, or as the host's end user identity when the host requests a certificate. To use IdP variables on these hosts, set the host's IdP username on the **Host details** page or turn on [end user authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication).
 
 ## Google Workspace
 
