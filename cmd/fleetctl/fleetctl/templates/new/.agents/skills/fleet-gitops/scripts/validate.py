@@ -3,7 +3,7 @@
 
 Usage:
   validate.py [ROOT] [--offline] [--ddf-dir DIR]
-  validate.py --table NAME
+  validate.py --table NAME [--offline]
 
 ROOT is the directory containing default.yml (default: found from the current
 directory). Exit status is 1 when anything FAILs.
@@ -108,6 +108,7 @@ class Ctx:
         self.yaml_cache = {}
         self.yaml_backend = detect_yaml_backend()
         self._schema = None
+        self.schema_data = None
         self._catalog = None
         self._android = None
         self._ddf_text = None
@@ -140,6 +141,7 @@ class Ctx:
     def schema(self):
         if self._schema is None:
             data = load_reference(self, "osquery_fleet_schema.json", ["schema/osquery_fleet_schema.json"], OSQUERY_SCHEMA_URL)
+            self.schema_data = data
             self._schema = {}
             for t in data or []:
                 self._schema[t["name"]] = {
@@ -207,12 +209,17 @@ def load_reference(ctx, cache_name, local_candidates, url):
         cache.write_bytes(body)
         return data
     except Exception as e:  # noqa: BLE001 - any network or parse failure just disables the check
-        ctx.info("", f"couldn't download {url}: {e}")
         if cache.is_file():
             try:
-                return json.loads(cache.read_text())
+                data = json.loads(cache.read_text())
+                mtime = cache.stat().st_mtime
+                date = time.strftime("%Y-%m-%d", time.localtime(mtime))
+                days = int((time.time() - mtime) // 86400)
+                ctx.warn("", f"using cached {cache_name} from {date} ({days} days old); download failed: {e}")
+                return data
             except ValueError as e2:
                 ctx.info("", f"stale cache file {cache} is unreadable too ({e2})")
+        ctx.info("", f"couldn't download {url}: {e}")
         return None
 
 
@@ -1329,17 +1336,18 @@ def regex_only_checks(ctx, src):
         ctx.fail(src, f"'{m.group(1)}: {m.group(2)}' must be quoted so YAML keeps it a string")
 
 
-def print_table(name):
-    ctx = Ctx(Path.cwd())
+def print_table(name, offline=False):
+    ctx = Ctx(Path.cwd(), offline=offline)
     schema = ctx.schema()
+    for level, _, msg in ctx.findings:
+        print(f"{level:4} {msg}", file=sys.stderr)
     if not schema:
         sys.exit("osquery schema unavailable")
     t = schema.get(name)
     if not t:
         hint = difflib.get_close_matches(name, schema.keys(), n=5)
         sys.exit(f"no table named {name!r}" + (f"; close matches: {', '.join(hint)}" if hint else ""))
-    data = load_reference(ctx, "osquery_fleet_schema.json", ["schema/osquery_fleet_schema.json"], OSQUERY_SCHEMA_URL)
-    entry = next(x for x in data if x["name"] == name)
+    entry = next(x for x in ctx.schema_data if x["name"] == name)
     print(f"{name}  platforms: {', '.join(sorted(t['platforms']))}  evented: {t['evented']}")
     print(f"  {entry.get('description', '').strip()}")
     print(f"  https://fleetdm.com/tables/{name}")
@@ -1360,7 +1368,7 @@ def main():
     ap.add_argument("--table", help="print an osquery table's platforms and columns, then exit")
     args = ap.parse_args()
     if args.table:
-        print_table(args.table)
+        print_table(args.table, offline=args.offline)
         return 0
     root = find_root(args.root)
     ctx = Ctx(root, offline=args.offline, ddf_dir=args.ddf_dir)
