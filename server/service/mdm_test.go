@@ -1920,6 +1920,7 @@ func TestUpdateMDMConfigProfileDecodeRequest(t *testing.T) {
 // (mdm.enable_custom_disk_encryption or its alias mdm.enable_custom_filevault).
 func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 	bitLockerProfile := []byte(`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/AllowStandardUserEncryption</LocURI></Target></Item></Replace>`)
+	var storedTargetsBitLocker bool
 
 	newDS := func() *mock.Store {
 		ds := new(mock.Store)
@@ -1930,6 +1931,7 @@ func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 		}
 		ds.NewMDMWindowsConfigProfileFunc = func(ctx context.Context, cp fleet.MDMWindowsConfigProfile, usesFleetVars []fleet.FleetVarName) (*fleet.MDMWindowsConfigProfile, error) {
 			cp.ProfileUUID = uuid.New().String()
+			storedTargetsBitLocker = cp.TargetsBitLockerCSP
 			return &cp, nil
 		}
 		ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string) (fleet.MDMProfilesUpdates, error) {
@@ -1969,9 +1971,26 @@ func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 				require.True(t, ds.NewMDMWindowsConfigProfileFuncInvoked)
+				require.True(t, storedTargetsBitLocker)
 			}
 		})
 	}
+
+	t.Run("BitLocker target from a secret is flagged on Premium", func(t *testing.T) {
+		ds := newDS()
+		ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
+			return strings.ReplaceAll(document, "$FLEET_SECRET_BL_NODE", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), nil
+		}
+		opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true}
+		svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, opts)
+		ctx = test.UserContext(ctx, test.UserAdmin)
+
+		storedTargetsBitLocker = false
+		_, err := svc.NewMDMWindowsConfigProfile(ctx, 0, "secret", []byte(`<Replace><Item><Target><LocURI>$FLEET_SECRET_BL_NODE</LocURI></Target></Item></Replace>`),
+			nil, fleet.LabelsIncludeAll, nil, "", false, false)
+		require.NoError(t, err)
+		require.True(t, storedTargetsBitLocker)
+	})
 }
 
 func TestUpdateMDMConfigProfileDecodeActivationFile(t *testing.T) {
@@ -2910,6 +2929,57 @@ func TestMDMBatchSetProfilesDiskEncryptionFree(t *testing.T) {
 			require.ErrorContains(t, err, fmt.Sprintf("Profile %q requires Fleet Premium license", c.profile.Name))
 		})
 	}
+}
+
+func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}, nil
+	}
+	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
+		return document, nil, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+	ds.VerifyAppleConfigProfileScopesDoNotConflictFunc = func(ctx context.Context, cps []*fleet.MDMAppleConfigProfile) error {
+		return nil
+	}
+	ds.GetDuplicateStringGroupsUnderCollationFunc = func(ctx context.Context, values []string) ([]fleet.DuplicateStringGroup, error) {
+		return nil, nil
+	}
+	stored := map[string]bool{}
+	ds.BatchSetMDMProfilesFunc = func(ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile,
+		winProfiles []*fleet.MDMWindowsConfigProfile, macDecls []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, profVars []fleet.MDMProfileIdentifierFleetVariables,
+	) (fleet.MDMProfilesUpdates, error) {
+		for _, p := range macProfiles {
+			stored[p.Name] = p.HasFileVaultPayload
+			stored[p.Name+" escrow"] = p.HasFDERecoveryKeyEscrowPayload
+		}
+		for _, p := range winProfiles {
+			stored[p.Name] = p.TargetsBitLockerCSP
+		}
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string) (fleet.MDMProfilesUpdates, error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+
+	profiles := []fleet.MDMProfileBatchPayload{
+		{Name: "N1", Contents: mobileconfigForTest("N1", "I1")},
+		{Name: "Disk A", Contents: mobileconfigForTestWithContent("Disk A", "I2", "II2", mobileconfig.FleetRecoveryKeyEscrowPayloadType, "")},
+		{Name: "Disk W", Contents: syncMLForTest("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")},
+		{Name: "Other W", Contents: syncMLForTest("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera")},
+	}
+	require.NoError(t, svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false))
+	require.Equal(t, map[string]bool{
+		"N1": false, "N1 escrow": false,
+		"Disk A": true, "Disk A escrow": true,
+		"Disk W": true, "Other W": false,
+	}, stored)
 }
 
 // TestMDMBatchSetProfilesWindowsAssumeEnabled is a regression test ensuring the assume_enabled flag is only honored on dry runs

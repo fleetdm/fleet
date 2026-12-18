@@ -1048,3 +1048,56 @@ func TestValidateUserProvidedProfileName(t *testing.T) {
 		})
 	}
 }
+
+func TestSyncMLTargetsBitLockerCSP(t *testing.T) {
+	item := func(locURI string) string {
+		return `<Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item>`
+	}
+	const camera = "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera"
+	const bitLocker = "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"
+	cases := []struct {
+		name   string
+		syncML string
+		want   bool
+	}{
+		{"single item", `<Replace>` + item(bitLocker) + `</Replace>`, true},
+		{"scope-less form", `<Replace>` + item("./Vendor/MSFT/BitLocker/RequireDeviceEncryption") + `</Replace>`, true},
+		{"allowlisted setting still targets the CSP", `<Add>` + item("./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption") + `</Add>`, true},
+		{"second item of a command", `<Replace>` + item(camera) + item(bitLocker) + `</Replace>`, true},
+		{"second item inside Atomic", `<Atomic><Replace>` + item(camera) + item(bitLocker) + `</Replace></Atomic>`, true},
+		{"second command", `<Replace>` + item(camera) + `</Replace><Add>` + item(bitLocker) + `</Add>`, true},
+		{"split with CDATA", `<Replace>` + item("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption") + `</Replace>`, true},
+		{"split with a comment", `<Replace>` + item("./Device/Vendor/MSFT/Bit<!-- x -->Locker/RequireDeviceEncryption") + `</Replace>`, true},
+		{"Exec", `<Exec>` + item(bitLocker) + `</Exec>`, true},
+		{"unrelated", `<Replace>` + item(camera) + `</Replace>`, false},
+		{"lookalike node", `<Replace>` + item("./Device/Vendor/MSFT/BitLockerFoo/Bar") + `</Replace>`, false},
+		{"BitLocker LocURI in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Data></Item></Replace>`, false},
+		{"BitLocker Target nested in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data><Target><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Target></Data></Item></Replace>`, false},
+		{"BitLocker LocURI in Source", `<Replace><Item><Source><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Source><Target><LocURI>` + camera + `</LocURI></Target></Item></Replace>`, false},
+		{"BitLocker only in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data>./Device/Vendor/MSFT/BitLocker/X</Data></Item></Replace>`, false},
+		{"malformed after the target", `<Replace>` + item(bitLocker) + `</Replace><Replace>`, true},
+		{"empty", ``, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, SyncMLTargetsBitLockerCSP([]byte(c.syncML)))
+		})
+	}
+}
+
+func TestMDMWindowsConfigProfileValidateUserProvidedSetsBitLockerFlag(t *testing.T) {
+	for locURI, want := range map[string]bool{
+		"./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption":      true,
+		"./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption": true, // allowlisted settings still target the CSP
+		"./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera":       false,
+	} {
+		t.Run(locURI, func(t *testing.T) {
+			cp := MDMWindowsConfigProfile{
+				Name:   "P",
+				SyncML: []byte(`<Replace><Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item></Replace>`),
+			}
+			require.NoError(t, cp.ValidateUserProvided(true))
+			require.Equal(t, want, cp.TargetsBitLockerCSP)
+		})
+	}
+}
