@@ -3,6 +3,7 @@ import { useQuery } from "react-query";
 import { RouteComponentProps } from "react-router";
 
 import BackButton from "components/BackButton";
+import Button from "components/buttons/Button";
 import DataError from "components/DataError";
 import InfoBanner from "components/InfoBanner";
 import MainContent from "components/MainContent";
@@ -76,12 +77,11 @@ const ProfileFormPage = ({
   // returns.
   const isManualPath =
     location.pathname === PATHS.CONTROLS_CUSTOM_SETTINGS_NEW_MANUAL;
-  const showAIView =
-    !profileUUID &&
-    !isManualPath &&
+  const isAIAvailable =
     !gitOpsModeEnabled &&
     !config?.server_settings.ai_features_disabled &&
     getAIPlatformOptions(config?.mdm).length > 0;
+  const showAIView = !profileUUID && !isManualPath && isAIAvailable;
   const aiTimedOut =
     isManualPath &&
     !!(location.state as { aiTimedOut?: boolean } | undefined)?.aiTimedOut;
@@ -217,6 +217,32 @@ const ProfileFormPage = ({
         gitOpsModeEnabled={gitOpsModeEnabled}
         listPath={listPath}
         editing={profile ? { profile, contents: contents ?? "" } : undefined}
+        renderBelowEditor={
+          !profileUUID && isAIAvailable
+            ? ({ isSubmitting }) => (
+                <Button
+                  variant="subdued"
+                  icon="arrow"
+                  iconPosition="right"
+                  className={`${baseClass}__generate-with-ai`}
+                  // a save in flight would redirect away from the AI view
+                  disabled={isSubmitting}
+                  onClick={() =>
+                    router.push(
+                      getPathWithQueryParams(
+                        PATHS.CONTROLS_CUSTOM_SETTINGS_NEW,
+                        {
+                          fleet_id: isPremiumTier ? teamId : undefined,
+                        }
+                      )
+                    )
+                  }
+                >
+                  Generate with AI
+                </Button>
+              )
+            : undefined
+        }
       />
     );
   };
