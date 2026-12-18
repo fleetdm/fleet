@@ -3173,7 +3173,7 @@ _Available in Fleet Premium._
 | enable_failing_policies           | boolean | Whether or not Zendesk integration is enabled for failing policies. Only one failing policy automation can be enabled at a given time (enable_failing_policies_webhook and enable_failing_policies). |
 | url                               | string  | The URL of the Zendesk server to integrate with. |
 | email                             | string  | The Zendesk user email to use for this Zendesk integration. |
-| api_token                         | string  | The Zendesk API token to use for this Zendesk integration. |
+| api_token                         | string  | The Zendesk API token to use for this Zendesk integration. Zendesk is [removing API tokens](https://support.zendesk.com/hc/en-us/articles/10840968198042-Announcing-the-removal-of-API-tokens-as-an-authentication-method-for-API-requests). Zendesk accounts created on or after July 28, 2026 can't use API tokens, and no Zendesk account can create a new token after October 27, 2026. Fleet only uses the token when it creates a ticket, and Zendesk turns off tokens that aren't used for 30 days. On April 30, 2027, Zendesk turns off all API tokens and Fleet can no longer create Zendesk tickets. |
 | group_id                          | integer | The Zendesk group id to use for this integration. Zendesk tickets will be created in this group. |
 
 <br/>
