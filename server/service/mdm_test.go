@@ -1647,7 +1647,7 @@ func TestUploadWindowsMDMConfigProfileValidations(t *testing.T) {
 		{
 			"BitLocker profile", 0,
 			`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/AllowStandardUserEncryption</LocURI></Target></Item></Replace>`, true,
-			syncml.DiskEncryptionProfileRestrictionErrMsg,
+			"",
 		},
 		{"unsupported Fleet variable", 0, `<Replace>$FLEET_VAR_BOZO</Replace>`, true, "Fleet variable"},
 
@@ -1662,7 +1662,7 @@ func TestUploadWindowsMDMConfigProfileValidations(t *testing.T) {
 		{
 			"team BitLocker profile", 1,
 			`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/AllowStandardUserEncryption</LocURI></Target></Item></Replace>`, true,
-			syncml.DiskEncryptionProfileRestrictionErrMsg,
+			"",
 		},
 		{"invalid team", 2, `<Replace></Replace>`, true, "not found"},
 	}
@@ -1918,7 +1918,7 @@ func TestUpdateMDMConfigProfileDecodeRequest(t *testing.T) {
 // TestUploadWindowsMDMConfigProfileAllowsBitLockerWhenEnabled verifies that a custom BitLocker profile is rejected by
 // default but accepted when custom disk encryption is enabled via server configuration
 // (mdm.enable_custom_disk_encryption or its alias mdm.enable_custom_filevault).
-func TestUploadWindowsMDMConfigProfileAllowsBitLockerWhenEnabled(t *testing.T) {
+func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 	bitLockerProfile := []byte(`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/AllowStandardUserEncryption</LocURI></Target></Item></Replace>`)
 
 	newDS := func() *mock.Store {
@@ -1943,29 +1943,28 @@ func TestUploadWindowsMDMConfigProfileAllowsBitLockerWhenEnabled(t *testing.T) {
 	}
 
 	cases := []struct {
-		name                       string
-		enableCustomDiskEncryption bool
-		enableCustomFileVault      bool
-		wantErr                    string // empty means the BitLocker profile is expected to be accepted
+		name          string
+		tier          string
+		legacySetting bool // the server setting has no effect either way
+		wantLicense   bool
 	}{
-		{name: "rejected when neither setting is set", wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg},
-		{name: "allowed when enable_custom_disk_encryption is set", enableCustomDiskEncryption: true},
-		{name: "allowed when enable_custom_filevault is set", enableCustomFileVault: true},
+		{name: "allowed on Premium", tier: fleet.TierPremium},
+		{name: "license error on Free", tier: fleet.TierFree, wantLicense: true},
+		{name: "license error on Free with the legacy setting on", tier: fleet.TierFree, legacySetting: true, wantLicense: true},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := newDS()
 			cfg := config.TestConfig()
-			cfg.MDM.EnableCustomDiskEncryption = c.enableCustomDiskEncryption
-			cfg.MDM.EnableCustomFileVault = c.enableCustomFileVault
-			opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true}
+			cfg.MDM.EnableCustomDiskEncryption = c.legacySetting //nolint:staticcheck // proves the deprecated setting has no effect
+			opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: c.tier}, SkipCreateTestUsers: true}
 			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, opts)
 			ctx = test.UserContext(ctx, test.UserAdmin)
 
 			_, err := svc.NewMDMWindowsConfigProfile(ctx, 0, "foo", bitLockerProfile, nil, fleet.LabelsIncludeAll, nil, "", false, false)
-			if c.wantErr != "" {
-				require.ErrorContains(t, err, c.wantErr)
+			if c.wantLicense {
+				require.ErrorIs(t, err, fleet.ErrMissingLicense)
 				require.False(t, ds.NewMDMWindowsConfigProfileFuncInvoked)
 			} else {
 				require.NoError(t, err)
@@ -2483,7 +2482,7 @@ func TestMDMBatchSetProfiles(t *testing.T) {
 			nil,
 		},
 		{
-			"unsupported payload type",
+			"FileVault payload requires Premium",
 			&fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)},
 			false,
 			nil,
@@ -2525,7 +2524,54 @@ func TestMDMBatchSetProfiles(t *testing.T) {
 			</plist>`, mobileconfig.FleetFileVaultPayloadType)),
 				},
 			},
-			mobileconfig.DiskEncryptionProfileRestrictionErrMsg,
+			`Profile "foo" requires Fleet Premium license`,
+			false,
+			nil,
+		},
+		{
+			"FileVault payload allowed on Premium",
+			&fleet.User{GlobalRole: new(fleet.RoleAdmin)},
+			true,
+			nil,
+			nil,
+			[]fleet.MDMProfileBatchPayload{
+				{
+					Name: "foo", Contents: []byte(fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+			<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+			<plist version="1.0">
+			<dict>
+				<key>PayloadContent</key>
+				<array>
+					<dict>
+						<key>Enable</key>
+						<string>On</string>
+						<key>PayloadDisplayName</key>
+						<string>FileVault 2</string>
+						<key>PayloadIdentifier</key>
+						<string>com.apple.MCX.FileVault2.A5874654-D6BA-4649-84B5-43847953B369</string>
+						<key>PayloadType</key>
+						<string>%s</string>
+						<key>PayloadUUID</key>
+						<string>A5874654-D6BA-4649-84B5-43847953B369</string>
+						<key>PayloadVersion</key>
+						<integer>1</integer>
+					</dict>
+				</array>
+				<key>PayloadDisplayName</key>
+				<string>Config Profile Name</string>
+				<key>PayloadIdentifier</key>
+				<string>com.example.config.FE42D0A2-DBA9-4B72-BC67-9288665B8D59</string>
+				<key>PayloadType</key>
+				<string>Configuration</string>
+				<key>PayloadUUID</key>
+				<string>FE42D0A2-DBA9-4B72-BC67-9288665B8D59</string>
+				<key>PayloadVersion</key>
+				<integer>1</integer>
+			</dict>
+			</plist>`, mobileconfig.FleetFileVaultPayloadType)),
+				},
+			},
+			"",
 			false,
 			nil,
 		},
@@ -2833,6 +2879,37 @@ func TestMDMBatchSetProfilesAppleConfigProfileScopeValidation(t *testing.T) {
 	err = svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false)
 	require.Error(t, err)
 	require.ErrorContains(t, err, "conflicting scopes")
+}
+
+func TestMDMBatchSetProfilesDiskEncryptionFree(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierFree}, SkipCreateTestUsers: true})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}, nil
+	}
+	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
+		return document, nil, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+
+	for _, c := range []struct {
+		name    string
+		profile fleet.MDMProfileBatchPayload
+	}{
+		{"FileVault", fleet.MDMProfileBatchPayload{Name: "Disk A", Contents: mobileconfigForTestWithContent("Disk A", "I2", "II2", mobileconfig.FleetFileVaultPayloadType, "")}},
+		{"BitLocker", fleet.MDMProfileBatchPayload{Name: "Disk W", Contents: syncMLForTest("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			profiles := []fleet.MDMProfileBatchPayload{{Name: "N1", Contents: mobileconfigForTest("N1", "I1")}, c.profile}
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false)
+			require.ErrorIs(t, err, fleet.ErrMissingLicense)
+			require.ErrorContains(t, err, fmt.Sprintf("Profile %q requires Fleet Premium license", c.profile.Name))
+		})
+	}
 }
 
 // TestMDMBatchSetProfilesWindowsAssumeEnabled is a regression test ensuring the assume_enabled flag is only honored on dry runs
@@ -5558,6 +5635,9 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			assert.Equal(t, testHardwareID, mdmHardwareID)
 			return true, nil
 		}
+		ds.GetWindowsZeroTouchHostFunc = func(_ context.Context, _ uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		return svcImpl, ds, opts, ctx
 	}
 
@@ -6642,6 +6722,9 @@ func TestWindowsMDMDeferredEnrolledActivity(t *testing.T) {
 		ds.MDMWindowsClaimEnrolledActivityFunc = func(_ context.Context, mdmHardwareID string, _ time.Time) (bool, error) {
 			assert.Equal(t, testHardwareID, mdmHardwareID)
 			return true, nil
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(_ context.Context, _ uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
 		}
 		return e
 	}

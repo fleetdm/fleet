@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.21",
+      "version": "1.22",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'GLPI Agent %' AND publisher = 'Teclib''';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'GLPI Agent %' AND publisher = 'Teclib''' AND version_compare(version, '1.21') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'GLPI Agent %' AND publisher = 'Teclib''' AND version_compare(version, '1.22') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'glpi agent.exe');"
       },
-      "installer_url": "https://github.com/glpi-project/glpi-agent/releases/download/1.21/GLPI-Agent-1.21-x64.msi",
+      "installer_url": "https://github.com/glpi-project/glpi-agent/releases/download/1.22/GLPI-Agent-1.22-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "3c51682e",
-      "sha256": "152bd777abc5a6d0e8a1f163af25c6b8c166f47895d115076b480863a5f0de6c",
+      "sha256": "d8c6dfdd2a6a7a59df0b84ae848300e7602c4bdf8c6cdc30edceefbc6844ba85",
       "default_categories": [
         "Utilities"
       ],

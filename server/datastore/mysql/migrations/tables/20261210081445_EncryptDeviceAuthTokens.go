@@ -10,7 +10,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Store device auth tokens as a SHA-256 hash and an encrypted copy", Up_20261210081445, Down_20261210081445)
+	MigrationClient.AddMigration("Store device auth tokens as a SHA-256 hash and an encrypted copy", Up_20261210081445)
 }
 
 const deviceAuthBackfillBatchSize20261210081445 = 1000
@@ -104,8 +104,4 @@ func backfillDeviceAuth20261210081445(tx *sql.Tx, key string, increment incremen
 			increment()
 		}
 	}
-}
-
-func Down_20261210081445(tx *sql.Tx) error {
-	return nil
 }

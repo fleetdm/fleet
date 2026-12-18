@@ -1401,6 +1401,8 @@ When `true` (default), the `Authorization: NodeKey` header is ignored entirely a
 
 When `false`, the `Authorization: NodeKey` header is required and the body's `node_key` field is not consulted. The HTTP-level pre-auth middleware rejects requests with absent or invalid headers BEFORE the request body is read. On `/api/osquery/carve/block` the same pre-auth additionally enforces that the carve's `host_id` matches the authenticated host.
 
+> If you have Chromebooks, keep this set to `true` until they're all on a fleetd-chrome version newer than v1.3.7. fleetd-chrome v1.3.7 and earlier only send `node_key` in the body, so with `false` Chromebooks enroll but never report host details, policies, or report results.
+
 - Default value: `true`
 - Environment variable: `FLEET_OSQUERY_ALLOW_BODY_AUTH_FALLBACK`
 - Config file format:
@@ -4098,6 +4100,8 @@ Controls whether fleetd can enroll a host into a fleet that requires [end user a
 When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt for it: fleetd older than 1.50.0, installers built with `fleetctl package --bypass-end-user-auth`, and macOS hosts. Anyone with the fleet's enroll secret can use this to skip sign-in.
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
+
+When `false`, osquery can also only enroll into a host that fleetd already enrolled, so hosts that run osquery without fleetd, including ChromeOS hosts, can't enroll into a fleet that requires end user authentication.
 
 Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again.
 

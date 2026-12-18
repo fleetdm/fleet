@@ -57,6 +57,12 @@ type SoftwareInstallDetails struct {
 	AppOpenQuery string `json:"-" db:"app_open_query"`
 	// OverridePreInstallQuery means the install needs to use AppOpenQuery as its pre-install condition.
 	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+
+	// VPPAppTeamID is set for a Microsoft Store install, whose scripts need SubstituteStoreVariables with AppStoreID
+	// and PackageFamilyName before delivery.
+	VPPAppTeamID      *uint  `json:"-" db:"vpp_app_team_id"`
+	AppStoreID        string `json:"-" db:"app_store_id"`
+	PackageFamilyName string `json:"-" db:"package_family_name"`
 }
 
 type SoftwareInstallerURL struct {
@@ -602,6 +608,12 @@ type HostSoftwareInstallerResult struct {
 	PatchDeadline bool `json:"-" db:"patch_deadline"`
 	// OverridePreInstallQuery means this install needs to use the app open query as its pre-install condition.
 	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+	// VPPAppTeamID is the Microsoft Store app version (vpp_apps_teams row) for a Microsoft Store install, else nil.
+	VPPAppTeamID *uint `json:"-" db:"vpp_app_team_id"`
+	// AppStoreID is the Microsoft Store ID of a Microsoft Store install, or nil when not one or the version was deleted.
+	AppStoreID *string `json:"-" db:"app_store_id"`
+	// VersionName is the Microsoft Store app version's name, or nil when not one or the version was deleted.
+	VersionName *string `json:"-" db:"version_name"`
 }
 
 const (
@@ -1056,9 +1068,11 @@ type AutomaticInstallPolicy struct {
 type PatchPolicyData struct {
 	ID                           uint   `json:"id" db:"id"`
 	Name                         string `json:"name" db:"name"`
+	SoftwareInstallerID          *uint  `json:"-" db:"software_installer_id"`
 	PatchWhenClosed              bool   `json:"patch_when_closed" db:"patch_when_closed"`
 	NotifyBeforePatching         bool   `json:"notify_before_patching" db:"notify_before_patching"`
 	PatchDeadline                bool   `json:"patch_deadline" db:"patch_deadline"`
+	ForcePatch                   bool   `json:"force_patch" db:"-"`
 	ContinuousAutomationsEnabled bool   `json:"continuous_automations_enabled" db:"continuous_automations_enabled"`
 }
 
