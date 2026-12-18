@@ -1344,6 +1344,21 @@ var hostsInLabelAllowedOrderKeys = common_mysql.OrderKeyAllowlist{
 	// Note: 'h.node_key', 'h.orbit_node_key' intentionally EXCLUDED
 }
 
+// hostsInLabelDeviceMappingJoin is the join that exposes each host's device
+// mapping under the `dm` alias. Both ListHostsInLabel (when device mapping is
+// requested) and CountHostsInLabel (when ordering by device_mapping) need it so
+// the shared `ORDER BY COALESCE(dm.device_mapping, 'null')` resolves.
+func hostsInLabelDeviceMappingJoin() string {
+	return fmt.Sprintf(`LEFT JOIN (
+	SELECT
+		host_id,
+		CONCAT('[', GROUP_CONCAT(JSON_OBJECT('email', email, 'source', %s)), ']') AS device_mapping
+	FROM
+		host_emails
+	GROUP BY
+		host_id) dm ON dm.host_id = h.id`, deviceMappingTranslateSourceColumn(""))
+}
+
 // ListHostsInLabel returns a list of fleet.Host that are associated
 // with fleet.Label referenced by Label ID
 func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilter, lid uint, opt fleet.HostListOptions) ([]*fleet.Host, error) {
@@ -1377,14 +1392,7 @@ func (ds *Datastore) ListHostsInLabel(ctx context.Context, filter fleet.TeamFilt
 		failingIssuesJoin = ""
 	}
 
-	deviceMappingJoin := fmt.Sprintf(`LEFT JOIN (
-	SELECT
-		host_id,
-		CONCAT('[', GROUP_CONCAT(JSON_OBJECT('email', email, 'source', %s)), ']') AS device_mapping
-	FROM
-		host_emails
-	GROUP BY
-		host_id) dm ON dm.host_id = h.id`, deviceMappingTranslateSourceColumn(""))
+	deviceMappingJoin := hostsInLabelDeviceMappingJoin()
 	if !opt.DeviceMapping {
 		deviceMappingJoin = ""
 	}
@@ -1582,6 +1590,8 @@ func (ds *Datastore) CountHostsInLabel(ctx context.Context, filter fleet.TeamFil
 		query += ` LEFT JOIN host_issues ON h.id = host_issues.host_id `
 	case strings.Contains(sortColumn, "hu."):
 		query += ` LEFT JOIN host_updates hu ON (h.id = hu.host_id) `
+	case strings.Contains(sortColumn, "dm."):
+		query += " " + hostsInLabelDeviceMappingJoin() + " "
 	}
 
 	query, params, err := ds.applyHostLabelFilters(ctx, filter, lid, query, opt)
