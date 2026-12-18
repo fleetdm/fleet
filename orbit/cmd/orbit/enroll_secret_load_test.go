@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/profiles"
 	"github.com/stretchr/testify/require"
 )
@@ -192,25 +194,35 @@ func TestLoadDeliveredEnrollSecret(t *testing.T) {
 		})
 	}
 
-	t.Run("without a keystore the enroll secret file becomes the store, created if missing", func(t *testing.T) {
-		secretPath := filepath.Join(t.TempDir(), "secret.txt")
-		cleared := false
-		var set string
+	t.Run("without a keystore the enroll secret file becomes the store, created or replaced", func(t *testing.T) {
+		for _, existing := range []string{"", "an older, longer secret"} {
+			secretPath := filepath.Join(t.TempDir(), "secret.txt")
+			if existing != "" {
+				require.NoError(t, os.WriteFile(secretPath, []byte(existing), 0o644))
+			}
+			cleared := false
+			var set string
 
-		loaded, err := loadDeliveredEnrollSecret(
-			func() (string, error) { return "delivered", nil },
-			func() error { cleared = true; return nil },
-			secretPath, &fakeKeystore{supported: true}, true,
-			func(secret string) error { set = secret; return nil },
-		)
-		require.NoError(t, err)
-		require.True(t, loaded)
-		require.Equal(t, "delivered", set)
-		// Left in the registry, the delivered copy would win every start and enroll attempt, even once spent.
-		require.True(t, cleared)
-		got, err := os.ReadFile(secretPath)
-		require.NoError(t, err)
-		require.Equal(t, "delivered", string(got), "the next start must read it from the file")
+			loaded, err := loadDeliveredEnrollSecret(
+				func() (string, error) { return "delivered", nil },
+				func() error { cleared = true; return nil },
+				secretPath, &fakeKeystore{supported: true}, true,
+				func(secret string) error { set = secret; return nil },
+			)
+			require.NoError(t, err)
+			require.True(t, loaded)
+			require.Equal(t, "delivered", set)
+			// Left in the registry, the delivered copy would win every start and enroll attempt, even once spent.
+			require.True(t, cleared)
+			got, err := os.ReadFile(secretPath)
+			require.NoError(t, err)
+			require.Equal(t, "delivered", string(got), "the next start must read it from the file")
+			if runtime.GOOS != "windows" {
+				info, err := os.Stat(secretPath)
+				require.NoError(t, err)
+				require.Equal(t, os.FileMode(constant.DefaultFileMode), info.Mode().Perm())
+			}
+		}
 	})
 
 	t.Run("without a keystore or an enroll secret path the delivered copy stays the store", func(t *testing.T) {

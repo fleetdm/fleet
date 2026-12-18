@@ -226,6 +226,17 @@ describe("PolicyForm - component", () => {
       expect(hiddenCheckbox).not.toBeChecked();
     });
 
+    it("shows the Critical tooltip as plain text so it matches other tooltips", async () => {
+      const { user } = renderEditForm(createMockPolicy({ fleet_id: 2 }), false);
+
+      await user.hover(await screen.findByText("Critical"));
+
+      const tooltip = await screen.findByRole("tooltip");
+      expect(tooltip).toHaveTextContent(/bypass critical policies/i);
+      // A <p> picks up the global 14px paragraph size instead of the 12px tooltip size.
+      expect(tooltip.querySelector("p")).toBeNull();
+    });
+
     it("sends the conditional access disable together with hidden in the core update", async () => {
       // The core PATCH runs before the automations PATCH; without carrying the
       // disable along, the backend rejects hidden against the stored value.
@@ -642,6 +653,70 @@ describe("PolicyForm - component", () => {
       expect(screen.getByRole("checkbox", { name: /^Windows/ })).toBeChecked();
       expect(screen.getByRole("checkbox", { name: /^Linux/ })).toBeChecked();
       expect(screen.getByRole("checkbox", { name: /^ChromeOS/ })).toBeChecked();
+    });
+
+    it("reseeds new-policy save modal platforms after Cancel instead of keeping the previous selection", async () => {
+      const setLastEditedQueryPlatform = jest.fn();
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          policy: {
+            policyTeamId: undefined,
+            lastEditedQueryId: undefined,
+            lastEditedQueryName: "",
+            lastEditedQueryDescription: "",
+            lastEditedQueryBody: "SELECT 1 FROM plist;",
+            lastEditedQueryResolution: "",
+            lastEditedQueryCritical: false,
+            lastEditedQueryPlatform: null,
+            lastEditedQueryLabelsIncludeAny: [],
+            lastEditedQueryLabelsIncludeAll: [],
+            lastEditedQueryLabelsExcludeAny: [],
+            defaultPolicy: false,
+            setLastEditedQueryName: jest.fn(),
+            setLastEditedQueryDescription: jest.fn(),
+            setLastEditedQueryBody: jest.fn(),
+            setLastEditedQueryResolution: jest.fn(),
+            setLastEditedQueryCritical: jest.fn(),
+            setLastEditedQueryPlatform,
+          },
+          app: {
+            currentUser: createMockUser(),
+            isGlobalObserver: false,
+            isGlobalAdmin: true,
+            isGlobalMaintainer: false,
+            isOnGlobalTeam: true,
+            isPremiumTier: true,
+            isSandboxMode: false,
+            config: createMockConfig(),
+          },
+        },
+      });
+
+      const { user } = render(
+        <PolicyForm
+          {...defaultProps}
+          policyIdForEdit={null}
+          storedPolicy={undefined}
+        />
+      );
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      await user.click(
+        await screen.findByRole("checkbox", { name: /^Windows/ })
+      );
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      // A changed platformContext makes usePlatformSelector overwrite the
+      // modal's seed, so it must carry the seed, not the stale selection.
+      expect(setLastEditedQueryPlatform).toHaveBeenLastCalledWith("darwin");
+      expect(
+        await screen.findByRole("checkbox", { name: /^macOS/ })
+      ).toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: /^Windows/ })
+      ).not.toBeChecked();
     });
 
     it("disables run button with tooltip when live queries are globally disabled", async () => {

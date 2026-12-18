@@ -4,6 +4,28 @@
   min-height: 500px;
   gap: $pad-medium;
 
+  .activity-feed-card & {
+    flex: 1;
+    min-height: 0;
+  }
+
+  &__items {
+    margin-top: $pad-medium;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+
+    // 24px between activities, counting each item's 8px hover padding, so a
+    // full page fits the card's grid height instead of clipping the last one.
+    .feed-list-item__details-wrapper {
+      margin-bottom: $pad-small;
+    }
+  }
+
+  .pagination {
+    margin-top: auto;
+  }
+
   &__header-wrap {
     .form-field {
       margin-bottom: 0;

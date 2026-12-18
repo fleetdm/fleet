@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.0.80.0",
+      "version": "5.1.15.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'dnGrep %' AND publisher = 'dnGrep Community Contributors';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'dnGrep %' AND publisher = 'dnGrep Community Contributors' AND version_compare(version, '5.0.80.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'dnGrep %' AND publisher = 'dnGrep Community Contributors' AND version_compare(version, '5.1.15.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'dngrep.exe');"
       },
-      "installer_url": "https://github.com/dnGrep/dnGrep/releases/download/v5.0.80.0/dnGREP.5.0.80.x64.msi",
+      "installer_url": "https://github.com/dnGrep/dnGrep/releases/download/v5.1.15.0/dnGREP.5.1.15.x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "a9bb6cf6",
-      "sha256": "4e4010229a21538d816c36b1a67c5e04071ee872d7ba4e3312a283b16bab286f",
+      "sha256": "980b17d5bcea2dfb045325116daac7df832d23187c4b9b24073b4742a5c132f6",
       "default_categories": [
         "Utilities"
       ],

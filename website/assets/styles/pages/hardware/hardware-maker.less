@@ -1,0 +1,431 @@
+#hardware-maker {
+
+  h1, h2, h3 {
+    text-wrap: balance;
+    color: @core-fleet-black;
+    font-weight: 800;
+    margin: 0;
+  }
+  h1 {
+    font-size: 48px;
+    line-height: 120%;
+  }
+  h2 {
+    font-size: 32px;
+    line-height: 120%;
+  }
+  h3 {
+    font-size: 24px;
+    line-height: 120%;
+  }
+  p {
+    text-wrap: pretty;
+    margin: 0;
+  }
+  a:not(.btn) {
+    color: inherit;
+  }
+
+  // Placeholders: dashed boxes so gaps are easy to spot while clicking around.
+  [purpose='missing-asset'] {
+    cursor: help;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    flex-shrink: 0;
+    border: 2px dashed @core-vibrant-red;
+    border-radius: 8px;
+    color: @core-vibrant-red;
+    font-size: 11px;
+    font-weight: @bold;
+    line-height: 1.2;
+    padding: 4px;
+    &.card-size {
+      width: 80px;
+      height: 52px;
+    }
+    &.logo-size {
+      width: 48px;
+      height: 32px;
+      font-size: 9px;
+      padding: 2px;
+    }
+    &.logo-card-size {
+      width: 240px;
+      height: 80px;
+    }
+  }
+  [purpose='missing-copy'] {
+    max-width: 800px;
+    border: 2px dashed @core-vibrant-red;
+    border-radius: 8px;
+    color: @core-vibrant-red;
+    font-size: 14px;
+    line-height: 20px;
+    padding: 12px 16px;
+    code {
+      color: @core-vibrant-red;
+    }
+  }
+  [purpose='prototype-flag'] {
+    cursor: help;
+    display: inline-block;
+    font-size: 10px;
+    font-weight: @bold;
+    line-height: 14px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: @core-vibrant-red;
+    border: 1px solid @core-vibrant-red;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+
+  // Hero: full-width tinted band.
+  [purpose='hero'] {
+    background: linear-gradient(180deg, #FFF 0%, #EBF0F3 100%);
+    padding: @section-64 @page-padding @section-120;
+  }
+  [purpose='hero-content'] {
+    .page-content();
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  [purpose='breadcrumbs'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-50;
+    a:hover {
+      text-decoration: underline;
+    }
+  }
+  [purpose='hero-row'] {
+    display: flex;
+    align-items: center;
+    gap: 64px;
+  }
+  [purpose='hero-text'] {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  [purpose='hero-intro'] {
+    max-width: 800px;
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+  }
+  [purpose='logo-card'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 400px;
+    height: 320px;
+    padding: 32px;
+    background-color: @ui-off-white;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 16px;
+    img {
+      max-width: 240px;
+      max-height: 80px;
+    }
+  }
+
+  // Content
+  [purpose='page-container'] {
+    padding: @section-120 @page-padding;
+  }
+  [purpose='page-content'] {
+    max-width: @content-max-width;
+    margin-left: auto;
+    margin-right: auto;
+    display: flex;
+    flex-direction: column;
+    gap: @section-120;
+  }
+  [purpose='section-heading'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    p {
+      max-width: 800px;
+      font-size: 16px;
+      line-height: 24px;
+      color: @core-fleet-black-75;
+    }
+  }
+
+  // Devices by type
+  [purpose='product-lines'] {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+  }
+  [purpose='group'] {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    h3 a {
+      text-decoration: none;
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+  }
+  // Each form factor reads as its own block: the 48px list gap plus 64px between types, and 48px from the intro to the cards.
+  [purpose='group'] + [purpose='group'] {
+    margin-top: @section-64;
+    @media (max-width: 1199px) {
+      margin-top: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      margin-top: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      margin-top: @section-64-sm;
+    }
+  }
+  [purpose='group'] [purpose='cards'] {
+    margin-top: @section-gap-sm;
+  }
+  [purpose='group-intro'] {
+    max-width: 800px;
+    font-size: 16px;
+    line-height: 24px;
+    color: @core-fleet-black-75;
+  }
+  [purpose='cards'] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+  [purpose='card'] {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px;
+    background-color: #FFF;
+    border: 1px solid @core-fleet-black-10;
+    border-radius: 8px;
+    text-decoration: none;
+    // Same hover as the customer story cards on /customers.
+    &:hover {
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0px 4px 16px rgba(0, 0, 0, 0.1);
+    }
+  }
+  [purpose='card-frame'] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 96px;
+    background-color: @ui-off-white;
+    border-radius: 8px;
+  }
+  [purpose='card-drawing'] {
+    width: 80px;
+    height: 52px;
+  }
+  [purpose='card-text'] {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    overflow-wrap: break-word;
+  }
+  [purpose='card-name'] {
+    font-size: 14px;
+    font-weight: @bold;
+    line-height: 21px;
+    color: @core-fleet-black;
+  }
+  [purpose='card-meta'] {
+    font-size: 12px;
+    line-height: 18px;
+    color: @core-fleet-black-50;
+  }
+
+  // How devices are managed
+  [purpose='management'] {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+  }
+  [purpose='tiles-group'] {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  [purpose='tools-list'] + [purpose='small-note'] {
+    margin-top: 16px;
+  }
+
+  [purpose='small-note'] {
+    font-size: 14px;
+    line-height: 20px;
+    color: @core-fleet-black-75;
+  }
+
+  // Other makers
+  [purpose='related-makers'] {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+  }
+  [purpose='link-row'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 32px;
+    font-size: 16px;
+    line-height: 24px;
+    a {
+      color: @core-fleet-black-75;
+      &:hover {
+        color: @core-fleet-black;
+      }
+    }
+  }
+
+  // Bottom CTA
+  [purpose='bottom-cta'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 48px;
+    text-align: center;
+    // Extra space on top of the section gap, so the closing CTA stands apart.
+    margin-top: @section-64;
+    @media (max-width: 1199px) {
+      margin-top: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      margin-top: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      margin-top: @section-64-sm;
+    }
+    [purpose='section-heading'] {
+      align-items: center;
+      p {
+        max-width: 560px;
+        text-wrap: balance;
+      }
+    }
+  }
+
+  @media (max-width: 1199px) {
+    [purpose='hero'] {
+      padding-top: @section-64-lg;
+      padding-bottom: @section-120-lg;
+    }
+    [purpose='page-container'] {
+      padding-top: @section-120-lg;
+      padding-bottom: @section-120-lg;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-lg;
+    }
+    [purpose='logo-card'] {
+      width: 320px;
+      height: 256px;
+    }
+  }
+  @media (max-width: 991px) {
+    [purpose='hero'] {
+      padding: @section-64-md @page-padding-tablet @section-120-md;
+    }
+    [purpose='page-container'] {
+      padding: @section-120-md @page-padding-tablet;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-md;
+    }
+    [purpose='hero-row'] {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 40px;
+    }
+    [purpose='logo-card'] {
+      width: 100%;
+      height: 240px;
+    }
+  }
+  @media (max-width: 767px) {
+    h1 {
+      font-size: 36px;
+    }
+    h2 {
+      font-size: 28px;
+    }
+    h3 {
+      font-size: 20px;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-sm;
+    }
+    [purpose='product-lines'], [purpose='management'], [purpose='related-makers'], [purpose='bottom-cta'] {
+      gap: 32px;
+    }
+    [purpose='cards'] {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    [purpose='logo-card'] {
+      height: 200px;
+    }
+  }
+  @media (max-width: 575px) {
+    [purpose='hero'] {
+      padding: @section-64-xs 24px @section-120-xs;
+    }
+    [purpose='page-container'] {
+      padding: @section-120-xs 24px;
+    }
+    [purpose='page-content'] {
+      gap: @section-120-xs;
+    }
+    [purpose='cards'] {
+      grid-template-columns: 1fr;
+    }
+    [purpose='logo-card'] {
+      height: 160px;
+      img {
+        max-width: 180px;
+        max-height: 60px;
+      }
+    }
+  }
+
+  // Wide layout: 4 columns at full width, 3 once the content column narrows (smaller sizes are set above).
+  @media (min-width: 768px) and (max-width: 1199px) {
+    [purpose='cards'] {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  // Match the site's landing pages: 64px from the last content to the cloud city footer.
+  [purpose='page-container'] {
+    padding-bottom: @section-64;
+    @media (max-width: 1199px) {
+      padding-bottom: @section-64-lg;
+    }
+    @media (max-width: 991px) {
+      padding-bottom: @section-64-md;
+    }
+    @media (max-width: 767px) {
+      padding-bottom: @section-64-sm;
+    }
+    @media (max-width: 575px) {
+      padding-bottom: @section-64-xs;
+    }
+  }
+}

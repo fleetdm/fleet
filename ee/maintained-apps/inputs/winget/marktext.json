@@ -1,0 +1,12 @@
+{
+  "name": "MarkText",
+  "slug": "marktext/windows",
+  "package_identifier": "MarkText.MarkText",
+  "unique_identifier": "MarkText",
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/marktext_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/marktext_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

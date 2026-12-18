@@ -18,7 +18,6 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
-	"github.com/google/go-cmp/cmp"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -245,7 +244,7 @@ WHERE ` + whereTeam
 		for _, h := range dest {
 			if !fleet.ClassicMDMSupported(h.Platform) && !fleet.IsAndroidPlatform(h.Platform) || h.Platform == "windows" {
 				return nil, nil, nil, &fleet.BadRequestError{
-					Message: `Currently, "command_status" filter is only available for macOS, iOS, iPadOS, and Android hosts.`,
+					Message: `Currently, "command_status" filter is only available for macOS, iOS, iPadOS, tvOS, and Android hosts.`,
 				}
 			}
 		}
@@ -273,7 +272,10 @@ WHERE ` + whereTeam
 		case fleet.ClassicMDMPlatform(h.Platform) == "darwin":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case fleet.ClassicMDMPlatform(h.Platform) == "windows":
-			winUUIDs = append(winUUIDs, h.UUID)
+			// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches.
+			if !isBlankHostUUID(h.UUID) {
+				winUUIDs = append(winUUIDs, h.UUID)
+			}
 		case fleet.IsAndroidPlatform(h.Platform):
 			androidUUIDs = append(androidUUIDs, h.UUID)
 		}
@@ -445,7 +447,11 @@ WHERE c.host_uuid IN (?)`
 		params = append(params, androidParams...)
 	}
 	if len(branches) == 0 {
-		return []*fleet.MDMCommand{}, nil, nil, nil
+		var metaData *fleet.PaginationMetadata
+		if listOpts.IncludeMetadata {
+			metaData = &fleet.PaginationMetadata{HasPreviousResults: listOpts.Page > 0}
+		}
+		return []*fleet.MDMCommand{}, nil, metaData, nil
 	}
 
 	unionAll := strings.Join(branches, " UNION ALL ")
@@ -698,7 +704,7 @@ func batchTrackUpdateConfigProfilesDB(ctx context.Context, tx sqlx.ExtContext, t
 	return nil
 }
 
-func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+func (ds *Datastore) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	// this lists custom profiles, it explicitly filters out the fleet-reserved
 	// ones (reserved identifiers for Apple profiles, reserved names for Windows).
 
@@ -816,7 +822,32 @@ FROM (
 	}
 
 	args := []any{globalOrTeamID, fleetIdentifiers, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames, globalOrTeamID, fleetNames}
-	stmt, args, err := appendListOptionsWithCursorToSQLSecure(selectStmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
+	stmt := selectStmt + " WHERE TRUE"
+	stmt, args = searchLike(stmt, args, opt.MatchQuery, "name")
+	// Profile UUIDs are unique across platforms, so matching profile_uuid
+	// covers every profile table.
+	const labelTargetFilter = `
+	AND (
+		profile_uuid IN (
+			SELECT COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid)
+			FROM mdm_configuration_profile_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+		OR profile_uuid IN (
+			SELECT apple_declaration_uuid
+			FROM mdm_declaration_labels
+			WHERE label_id IN (?) AND exclude = ?
+		)
+	)`
+	if len(labelFilter.LabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.LabelIDs, false, labelFilter.LabelIDs, false)
+	}
+	if len(labelFilter.ExcludeLabelIDs) > 0 {
+		stmt += labelTargetFilter
+		args = append(args, labelFilter.ExcludeLabelIDs, true, labelFilter.ExcludeLabelIDs, true)
+	}
+	stmt, args, err := appendListOptionsWithCursorToSQLSecure(stmt, args, &opt, mdmConfigProfilesAllowedOrderKeys)
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "list MDM config profiles")
 	}
@@ -960,28 +991,30 @@ func (ds *Datastore) listProfileLabelsForProfiles(ctx context.Context, winProfUU
 	// load the labels associated with those profiles
 	const labelsStmt = `
 SELECT
-	COALESCE(apple_profile_uuid, windows_profile_uuid, android_profile_uuid) as profile_uuid,
-	label_name,
-	COALESCE(label_id, 0) as label_id,
-	IF(label_id IS NULL, 1, 0) as broken,
-	exclude,
-	require_all
+	COALESCE(mcpl.apple_profile_uuid, mcpl.windows_profile_uuid, mcpl.android_profile_uuid) as profile_uuid,
+	COALESCE(l.name, '') as label_name,
+	COALESCE(mcpl.label_id, 0) as label_id,
+	IF(mcpl.label_id IS NULL, 1, 0) as broken,
+	mcpl.exclude,
+	mcpl.require_all
 FROM
 	mdm_configuration_profile_labels mcpl
+	LEFT JOIN labels l ON l.id = mcpl.label_id
 WHERE
 	mcpl.apple_profile_uuid IN (?) OR
 	mcpl.windows_profile_uuid IN (?) OR
 	mcpl.android_profile_uuid IN (?)
 UNION ALL
 SELECT
-	apple_declaration_uuid as profile_uuid,
-	label_name,
-	COALESCE(label_id, 0) as label_id,
-	IF(label_id IS NULL, 1, 0) as broken,
-	exclude,
-	require_all
+	mdl.apple_declaration_uuid as profile_uuid,
+	COALESCE(l.name, '') as label_name,
+	COALESCE(mdl.label_id, 0) as label_id,
+	IF(mdl.label_id IS NULL, 1, 0) as broken,
+	mdl.exclude,
+	mdl.require_all
 FROM
 	mdm_declaration_labels mdl
+	LEFT JOIN labels l ON l.id = mdl.label_id
 WHERE
 	mdl.apple_declaration_uuid IN (?)
 ORDER BY
@@ -1018,16 +1051,16 @@ ORDER BY
 // (including verified/failed, not just pending) and, for Apple, soft-disables nano_enrollments so the Apple profile
 // reconciler does not recreate pending rows after MDM is re-enabled. Called when MDM is toggled off globally.
 //
-// The platform argument is a platform family. Passing any of "darwin", "ios", or "ipados" cleans up all three Apple
-// platforms, because Apple MDM is controlled by a single AppConfig.MDM.EnabledAndConfigured flag.
+// The platform argument is a platform family. Passing any of "darwin", "ios", "ipados" or "tvos" cleans up all the
+// Apple platforms, because Apple MDM is controlled by a single AppConfig.MDM.EnabledAndConfigured flag.
 //
 // host_mdm.server_url and host_mdm.mdm_id are intentionally preserved. The Apple host_mdm upsert path
 // (upsertMDMAppleHostMDMInfoDB) only updates enrolled on duplicate-key, so clearing those columns here would leave them
-// blank for iOS/iPadOS hosts (which have no osquery to repopulate them) after a re-enable cycle.
+// blank for iOS/iPadOS/tvOS hosts (which have no osquery to repopulate them) after a re-enable cycle.
 func (ds *Datastore) CleanupAllHostMDMProfilesForPlatform(ctx context.Context, platform string) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		switch platform {
-		case "darwin", "ios", "ipados":
+		case "darwin", "ios", "ipados", "tvos":
 			// The Apple reconciler filters on nano_enrollments.enabled = 1, so this prevents pending rows from being recreated when
 			// Apple MDM is re-enabled with a new APNS cert.
 			if _, err := tx.ExecContext(ctx,
@@ -1304,7 +1337,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1344,7 +1377,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1397,7 +1430,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_apple_profiles", "profile_identifier")
 	case "windows":
 		stmt = fmt.Sprintf(baseStmt, "host_mdm_windows_profiles", "profile_name")
@@ -1434,7 +1467,7 @@ func (ds *Datastore) GetHostMDMProfilesExpectedForVerification(ctx context.Conte
 	}
 
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		return ds.getHostMDMAppleProfilesExpectedForVerification(ctx, teamID, host)
 	default:
 		return nil, fmt.Errorf("unsupported platform: %s", host.Platform)
@@ -1797,7 +1830,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = darwinStmt
 	case "windows":
 		stmt = windowsStmt
@@ -1834,7 +1867,7 @@ WHERE
 
 	var stmt string
 	switch host.Platform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		stmt = darwinStmt
 	case "windows":
 		stmt = windowsStmt
@@ -2032,18 +2065,17 @@ func batchSetProfileLabelAssociationsDB(
 
 	upsertStmt := `
 	  INSERT INTO mdm_configuration_profile_labels
-              (%s_profile_uuid, label_id, label_name, exclude, require_all)
+              (%s_profile_uuid, label_id, exclude, require_all)
           VALUES
               %s
           ON DUPLICATE KEY UPDATE
-              label_id = VALUES(label_id),
               exclude = VALUES(exclude),
 			  require_all = VALUES(require_all)
 	`
 
 	selectStmt := `
-		SELECT %s_profile_uuid as profile_uuid, COALESCE(label_id, 0) as label_id, label_name, exclude, require_all FROM mdm_configuration_profile_labels
-		WHERE (%s_profile_uuid, label_name) IN (%s)
+		SELECT %s_profile_uuid as profile_uuid, label_id, exclude, require_all FROM mdm_configuration_profile_labels
+		WHERE (%s_profile_uuid, label_id) IN (%s)
 	`
 
 	if len(profileLabels) == 0 {
@@ -2076,15 +2108,15 @@ func batchSetProfileLabelAssociationsDB(
 
 	labelsToInsert := make(map[string]*fleet.ConfigurationProfileLabel, len(profileLabels))
 	for i, pl := range profileLabels {
-		labelsToInsert[fmt.Sprintf("%s\n%s", pl.ProfileUUID, pl.LabelName)] = &profileLabels[i]
+		labelsToInsert[fmt.Sprintf("%s\n%d", pl.ProfileUUID, pl.LabelID)] = &profileLabels[i]
 		if i > 0 {
 			insertBuilder.WriteString(",")
 			selectOrDeleteBuilder.WriteString(",")
 		}
-		insertBuilder.WriteString("(?, ?, ?, ?, ?)")
+		insertBuilder.WriteString("(?, ?, ?, ?)")
 		selectOrDeleteBuilder.WriteString("(?, ?)")
-		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelName)
-		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.LabelName, pl.Exclude, pl.RequireAll)
+		selectParams = append(selectParams, pl.ProfileUUID, pl.LabelID)
+		insertParams = append(insertParams, pl.ProfileUUID, pl.LabelID, pl.Exclude, pl.RequireAll)
 		deleteParams = append(deleteParams, pl.ProfileUUID, pl.LabelID)
 
 		setProfileUUIDs[pl.ProfileUUID] = struct{}{}
@@ -2101,9 +2133,8 @@ func batchSetProfileLabelAssociationsDB(
 	updateNeeded := false
 	if len(existingProfileLabels) == len(labelsToInsert) {
 		for _, existing := range existingProfileLabels {
-			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%s", existing.ProfileUUID, existing.LabelName)]
-			// The fleet.ConfigurationProfileLabel struct has no pointers, so we can use standard cmp.Equal
-			if !ok || !cmp.Equal(existing, *toInsert) {
+			toInsert, ok := labelsToInsert[fmt.Sprintf("%s\n%d", existing.ProfileUUID, existing.LabelID)]
+			if !ok || existing.Exclude != toInsert.Exclude || existing.RequireAll != toInsert.RequireAll {
 				updateNeeded = true
 				break
 			}
@@ -2312,7 +2343,7 @@ FROM
 WHERE
 	h.uuid IN(?)
 	AND hda.deleted_at IS NULL
-	AND os.name IN ('macOS', 'iOS', 'iPadOS')`
+	AND os.name IN ('macOS', 'iOS', 'iPadOS', 'tvOS')`
 
 	stmt, args, err := sqlx.In(stmt, hostUUIDs)
 	if err != nil {
@@ -2484,7 +2515,7 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	res := make(map[string]bool, len(hosts))
 	for _, h := range hosts {
 		switch h.Platform {
-		case "darwin", "ipados", "ios":
+		case "darwin", "ipados", "ios", "tvos":
 			appleUUIDs = append(appleUUIDs, h.UUID)
 		case "windows":
 			winUUIDs = append(winUUIDs, h.UUID)
@@ -2543,8 +2574,10 @@ func (ds *Datastore) AreHostsConnectedToFleetMDM(ctx context.Context, hosts []*f
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE mwe.host_uuid IN (?)
+	    AND mwe.host_uuid != ''
 	    AND mwe.device_state = '` + microsoft_mdm.MDMDeviceStateEnrolled + `'
 	    AND hm.enrolled = 1
+	    AND ` + hostIsWindowsMDMOwner + `
 	`
 	if err := setConnectedUUIDs(winStmt, winUUIDs, res); err != nil {
 		return nil, err
@@ -2568,7 +2601,7 @@ func (ds *Datastore) IsHostConnectedToFleetMDM(ctx context.Context, host *fleet.
 	switch host.Platform {
 	case "windows":
 		return isWindowsHostConnectedToFleetMDM(ctx, ds.reader(ctx), host)
-	case "darwin", "ipados", "ios":
+	case "darwin", "ipados", "ios", "tvos":
 		return isAppleHostConnectedToFleetMDM(ctx, ds.reader(ctx), host)
 	case "android":
 		// Android hosts can only enroll via MDM
@@ -2889,7 +2922,7 @@ WHERE
 	mwe.device_state = :device_state_enrolled AND
 	h.platform = 'windows' AND
 	hmdm.is_server = 0 AND
-	hmdm.enrolled = 1 AND
+	hmdm.enrolled = 1 AND ` + hostIsWindowsMDMOwner + ` AND
 	hmwp.profile_uuid = :profile_uuid
 GROUP BY
 	final_status`
@@ -2955,7 +2988,7 @@ FROM
 	hosts h
 	JOIN host_mdm_apple_profiles hmap ON h.uuid = hmap.host_uuid
 WHERE
-	platform IN ('darwin', 'ios', 'ipados') AND
+	platform IN ('darwin', 'ios', 'ipados', 'tvos') AND
 	hmap.profile_uuid = :profile_uuid AND
 	( hmap.status NOT IN (:status_verified, :status_verifying) OR hmap.operation_type = :operation_install )
 GROUP BY
@@ -3030,7 +3063,7 @@ FROM
 	hosts h
 	JOIN host_mdm_apple_declarations hmad ON h.uuid = hmad.host_uuid
 WHERE
-	h.platform IN ('darwin', 'ios', 'ipados') AND
+	h.platform IN ('darwin', 'ios', 'ipados', 'tvos') AND
 	( hmad.status NOT IN (:status_verified, :status_verifying) OR hmad.operation_type = :operation_install ) AND
 	hmad.declaration_uuid = :declaration_uuid
 GROUP BY
@@ -3346,6 +3379,18 @@ func reconcileHostEmailsFromMdmIdpAccountsDB(ctx context.Context, tx sqlx.ExtCon
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "delete host_emails")
 		}
+	}
+	// The rows above come from this transaction's snapshot. A device report committed since then left an Entra join row
+	// they don't include, so delete by source too, a current read, or that row and its link would survive next to the
+	// authenticated mapping, which stops the Entra ingest from ever cleaning them up.
+	entraDelRes, err := tx.ExecContext(ctx, `DELETE FROM host_emails WHERE host_id = ? AND source = ?`, hostID, fleet.DeviceMappingEntraJoin)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails")
+	}
+	if n, err := entraDelRes.RowsAffected(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "delete entra join host_emails rows affected")
+	} else if n > 0 {
+		removingEntraJoin = true
 	}
 	if removingEntraJoin {
 		// Drop the SCIM link that came with the device-reported mapping so the
