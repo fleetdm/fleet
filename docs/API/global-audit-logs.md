@@ -668,18 +668,20 @@ This activity does not contain any detail fields.
 
 ### edited_conditional_access_integration_microsoft
 
-Generated when a user changes the iOS and iPadOS settings for Microsoft Entra conditional access.
+Generated when a user changes the iOS, iPadOS, or Android settings for Microsoft Entra conditional access.
 
 This activity contains the following fields:
 - "enable_ios_ipados": Whether Fleet reports iOS and iPadOS hosts to Microsoft Entra.
 - "require_additional_checks": Whether iOS and iPadOS hosts must also pass the additional checks.
+- "enable_android": Whether Fleet reports Android hosts to Microsoft Entra.
 
 #### Example
 
 ```json
 {
   "enable_ios_ipados": true,
-  "require_additional_checks": true
+  "require_additional_checks": true,
+  "enable_android": true
 }
 ```
 

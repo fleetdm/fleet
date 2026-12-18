@@ -3228,12 +3228,13 @@ The connection status is in the read-only `google` object in [`conditional_acces
 
 _Available in Fleet Premium._
 
-`integrations.entra_conditional_access` is an object with the following structure. It reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts) guide.
+`integrations.entra_conditional_access` is an object with the following structure. It reports iOS, iPadOS, and Android hosts' compliance to Microsoft Entra. Microsoft Entra must be connected. Only global admins and GitOps users can set it. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-ipados-and-android-hosts) guide.
 
 | Name                      | Type    | Description |
 | ------------------------- | ------- | ----------- |
 | enable_ios_ipados         | boolean | Reports iOS and iPadOS hosts that are enrolled to Fleet as compliant. (Default: `false`.) |
 | require_additional_checks | boolean | Also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in `ios_updates` or `ipados_updates`. Only applies when `enable_ios_ipados` is `true`. (Default: `false`.) |
+| enable_android            | boolean | Reports Android hosts that are enrolled to Fleet as compliant. (Default: `false`.) |
 
 If `integrations.entra_conditional_access` is omitted or `null`, the settings don't change.
 
@@ -3275,7 +3276,8 @@ If `integrations.entra_conditional_access` is omitted or `null`, the settings do
     },
     "entra_conditional_access": {
       "enable_ios_ipados": true,
-      "require_additional_checks": true
+      "require_additional_checks": true,
+      "enable_android": true
     }
   }
 }
