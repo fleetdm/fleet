@@ -352,6 +352,14 @@ func TestAuthenticodeVerdict(t *testing.T) {
 	warning, err = authenticodeVerdict(selfSigned)
 	require.NoError(t, err)
 	require.Equal(t, `UnknownError (self-signed: untrusted root), signer "CN=Langflow", issuer "CN=Langflow"`, warning)
+	selfSigned.ChainStatus = "UntrustedRoot,NotTimeValid"
+	warning, err = authenticodeVerdict(selfSigned)
+	require.NoError(t, err)
+	require.Equal(t, `UnknownError (self-signed: untrusted root; expired certificate, no timestamp), signer "CN=Langflow", issuer "CN=Langflow"`, warning)
+	selfSigned.ChainStatus = "NotTimeValid"
+	warning, err = authenticodeVerdict(selfSigned)
+	require.NoError(t, err)
+	require.Equal(t, `UnknownError (expired certificate, no timestamp), signer "CN=Langflow", issuer "CN=Langflow"`, warning)
 
 	for chainStatus, reason := range map[string]string{
 		"UntrustedRoot":                 "untrusted root",
@@ -367,8 +375,9 @@ func TestAuthenticodeVerdict(t *testing.T) {
 	}
 
 	// Any other chain problem fails, and so does an UnknownError whose chain
-	// shows no problem (a revoked certificate, since the chain skips revocation).
-	for _, chainStatus := range []string{"UntrustedRoot,Revoked", "Revoked", "NotSignatureValid", "PartialChain", "NotTimeValid,RevocationStatusUnknown", "UntrustedRoot,"} {
+	// shows no problem, such as a revoked certificate with an otherwise valid
+	// chain (the chain skips revocation).
+	for _, chainStatus := range []string{"UntrustedRoot,Revoked", "Revoked", "NotSignatureValid", "PartialChain", "NotTimeValid,RevocationStatusUnknown", "UntrustedRoot,", "UntrustedRoot,,NotTimeValid", "NoError", "untrustedroot"} {
 		warning, err := authenticodeVerdict(signed("UnknownError", chainStatus))
 		require.Empty(t, warning, chainStatus)
 		require.EqualError(t, err, fmt.Sprintf(`installer's Authenticode signature is UnknownError, signer %q, issuer %q: message for UnknownError (certificate chain: %s)`, signer, issuer, chainStatus))

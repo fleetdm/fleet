@@ -70,7 +70,8 @@ func assessGatekeeper(_ context.Context, _ *slog.Logger, _, _ string) error {
 // $env:FMA_INSTALLER_PATH as JSON. For UnknownError, it adds the signer chain's
 // status flags to tell an untrusted root or an expired certificate from other
 // failures. The chain skips revocation so a CRL outage can't flip the verdict;
-// a revoked certificate still fails, because its chain then shows no problem.
+// a revoked certificate whose chain is otherwise valid still fails, because its
+// chain status is then empty.
 // Non-ASCII is escaped so the console's code page doesn't mangle a signer.
 const getAuthenticodeSignatureCommand = `$ErrorActionPreference = 'Stop'
 $s = Get-AuthenticodeSignature -LiteralPath $env:FMA_INSTALLER_PATH

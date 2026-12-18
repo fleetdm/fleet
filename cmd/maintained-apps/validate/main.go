@@ -688,12 +688,9 @@ func parseAuthenticodeSignature(output []byte) (authenticodeSignature, error) {
 }
 
 // authenticodeVerdict returns an error when a signature is present but doesn't
-// verify, and a warning for an installer Windows doesn't trust but that shows
-// no sign of tampering. That's an unsigned installer (Windows runs it, and many
-// catalog installers are unsigned), or a signature that fails only because the
-// root is untrusted or the certificate expired with no timestamp: Windows trusts
-// those no more than no signature, and stripping it would only make the
-// installer NotSigned, so failing them adds no tamper protection.
+// verify. It only warns for an unsigned installer, or one whose signature fails
+// only on an untrusted root or an expired certificate with no timestamp: those
+// show no sign of tampering and are trusted no more than an unsigned one.
 func authenticodeVerdict(sig authenticodeSignature) (warning string, err error) {
 	switch sig.Status {
 	case "Valid":
