@@ -64,6 +64,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.NotifiedEndUserBeforePatching,
   ActivityType.HostEnrollmentRejected,
   ActivityType.FailedToRotateDiskEncryptionKey,
+  ActivityType.FailedServiceNowSync,
 ]);
 
 const getProfilesPlatformDisplayName = (
@@ -2814,17 +2815,17 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
-  addedServiceNowIntegration: (activity: IActivity) => {
-    const url = activity.details?.url;
-    return <> added the ServiceNow integration{url ? ` (${url})` : ""}.</>;
+  serviceNowIntegration: (verb: string, activity: IActivity) => {
+    const url = activity.details?.url?.replace(/^https:\/\//, "");
+    return (
+      <>
+        {" "}
+        {verb} the ServiceNow integration{url ? ` (${url})` : ""}.
+      </>
+    );
   },
-  editedServiceNowIntegration: (activity: IActivity) => {
-    const url = activity.details?.url;
-    return <> edited the ServiceNow integration{url ? ` (${url})` : ""}.</>;
-  },
-  deletedServiceNowIntegration: (activity: IActivity) => {
-    const url = activity.details?.url;
-    return <> deleted the ServiceNow integration{url ? ` (${url})` : ""}.</>;
+  failedServiceNowSync: () => {
+    return <>failed to sync hosts to ServiceNow.</>;
   },
 };
 
@@ -3456,13 +3457,16 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
       return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
     }
     case ActivityType.AddedServiceNowIntegration: {
-      return TAGGED_TEMPLATES.addedServiceNowIntegration(activity);
+      return TAGGED_TEMPLATES.serviceNowIntegration("added", activity);
     }
     case ActivityType.EditedServiceNowIntegration: {
-      return TAGGED_TEMPLATES.editedServiceNowIntegration(activity);
+      return TAGGED_TEMPLATES.serviceNowIntegration("edited", activity);
     }
     case ActivityType.DeletedServiceNowIntegration: {
-      return TAGGED_TEMPLATES.deletedServiceNowIntegration(activity);
+      return TAGGED_TEMPLATES.serviceNowIntegration("deleted", activity);
+    }
+    case ActivityType.FailedServiceNowSync: {
+      return TAGGED_TEMPLATES.failedServiceNowSync();
     }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);
