@@ -25,6 +25,7 @@ import (
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
 )
@@ -309,6 +310,8 @@ type Runner struct {
 	inReady atomic.Bool
 	// holdsUpdates is set while fleetd's updates wait for setup, see HoldsUpdates.
 	holdsUpdates atomic.Bool
+	// updateHoldDeadline is updateHoldUntil in Unix nanoseconds, for HoldsUpdates.
+	updateHoldDeadline atomic.Int64
 
 	// Only used by the loop goroutine.
 	state           State
@@ -565,7 +568,8 @@ func (r *Runner) AsksForHold() bool {
 // HoldsUpdates reports whether fleetd's periodic updates wait: an update restarts fleetd, and the end user is at the sign-in
 // page, in the setup experience or at the password step. Not on a device that's waiting for Fleet or whose setup failed.
 func (r *Runner) HoldsUpdates() bool {
-	return r.holdsUpdates.Load()
+	// The limit is checked here too: a step loop that's stuck mustn't keep an update from fixing it.
+	return r.holdsUpdates.Load() && time.Now().UnixNano() < r.updateHoldDeadline.Load()
 }
 
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
@@ -867,6 +871,11 @@ func (r *Runner) updateBeforeSignIn(now time.Time) {
 				log.Info().Msg("windows zero-touch: fleetd updated before the sign-in page, restarting")
 				r.update = updateRestarting
 				r.restart("windows zero-touch: updated before the sign-in page")
+			case errors.As(res.err, new(*retry.ExcessRetriesError)):
+				// fleetd skips a target for a day after its download failed three times, so no retry can get it in time.
+				log.Warn().Err(res.err).Msg("windows zero-touch: fleetd's update can't be downloaded for now, setting up with " +
+					"this version")
+				r.update = updateSettled
 			case res.err != nil:
 				log.Debug().Err(res.err).Msg("windows zero-touch: update check before the sign-in page")
 				r.updateCheckNext = now.Add(updateCheckInterval)
@@ -929,6 +938,7 @@ func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 	}
 	if r.updateHoldUntil.IsZero() {
 		r.updateHoldUntil = now.Add(updateHoldLimit)
+		r.updateHoldDeadline.Store(r.updateHoldUntil.UnixNano())
 	}
 	return now.Before(r.updateHoldUntil)
 }

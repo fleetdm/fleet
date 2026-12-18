@@ -343,13 +343,14 @@ func (r *Runner) UpdateAction() (bool, error) {
 		r.mu.Unlock()
 		localBinaryOutdated := !bytes.Equal(localHash, metaHash)
 
+		// A target whose local hash was refreshed after its install (swiftDialog, extensions) needs no restart.
 		r.mu.Lock()
-		installed := symlinkStatus == orbitSymlinkOK && bytes.Equal(r.installedHashes[target], metaHash)
+		installed := localBinaryOutdated && symlinkStatus == orbitSymlinkOK && bytes.Equal(r.installedHashes[target], metaHash)
 		r.mu.Unlock()
 		switch {
 		case installed:
-			// An earlier check of this process installed it, and fleetd hasn't restarted yet: local hashes are only read at
-			// fleetd's start. Installing again would move orbit's link aside a second time.
+			// An earlier check of this process installed it, and fleetd hasn't restarted yet: most local hashes are only read
+			// at fleetd's start. Installing again would move orbit's link aside a second time.
 			log.Debug().Str("target", target).Msg("update already installed, waiting for fleetd's restart")
 			didUpdate = true
 		case targetNeedsUpdate(localBinaryOutdated, symlinkStatus, runtime.GOOS):

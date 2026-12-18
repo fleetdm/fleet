@@ -13,6 +13,7 @@ import (
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2623,6 +2624,17 @@ func TestRunnerUpdateBeforeSignIn(t *testing.T) {
 		})
 	}
 
+	t.Run("a download fleetd gave up on ends the wait", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: fmt.Errorf("update orbit: skipped getting target: %w", &retry.ExcessRetriesError{})}
+		h := start(t, updateCheck)
+		h.held()
+		h.stepAfterUpdateCheck()
+		h.step()
+		requireSignInPage(t, h)
+		require.Equal(t, 1, updateCheck.count(), "no retry for a target fleetd skips for a day")
+		require.Zero(t, h.restarts)
+	})
+
 	t.Run("the time limit", func(t *testing.T) {
 		// The update is still downloading when the limit passes.
 		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
@@ -2720,6 +2732,8 @@ func TestRunnerHoldsUpdates(t *testing.T) {
 	h.runner = h.mustNewRunner()
 	h.held()
 	require.True(t, h.runner.HoldsUpdates(), "each run of fleetd holds them again")
+	h.runner.updateHoldDeadline.Store(time.Now().UnixNano())
+	require.False(t, h.runner.HoldsUpdates(), "the limit ends the hold even if the steps stopped running")
 	for phase, held := range map[Phase]bool{
 		PhasePreparing: false, PhaseSetup: true, PhaseSetupFailed: false, PhaseReady: true, PhaseDone: false,
 	} {

@@ -59,6 +59,12 @@ func TestNewRunner(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, didUpdate)
 
+	// A target whose local hash is stored again after its install, as swiftDialog and extensions do, needs no restart.
+	require.NoError(t, r.StoreLocalHash(constant.OsqueryTUFTargetName))
+	didUpdate, err = r.UpdateAction()
+	require.NoError(t, err)
+	require.False(t, didUpdate)
+
 	// ExecutableLocalPath should now succeed.
 	execPath, err = u.ExecutableLocalPath(constant.OsqueryTUFTargetName)
 	require.NoError(t, err)
@@ -308,6 +314,39 @@ func TestTargetNeedsUpdate(t *testing.T) {
 				assert.Equal(t, tc.expected, targetNeedsUpdate(tc.localBinaryOutdated, tc.symlinkStatus, goos))
 			})
 		}
+	}
+}
+
+func TestExecuteUpdateDuringHold(t *testing.T) {
+	nettest.Run(t)
+
+	updateOpts := DefaultOptions
+	updateOpts.RootDirectory = t.TempDir()
+	u, err := NewUpdater(updateOpts)
+	require.NoError(t, err)
+	require.NoError(t, u.UpdateMetadata())
+	r, err := NewRunner(u, RunnerOptions{CheckInterval: 10 * time.Millisecond, Targets: []string{constant.OsqueryTUFTargetName}})
+	require.NoError(t, err)
+
+	// The hold starts while the first check downloads osqueryd.
+	var holdChecks atomic.Int32
+	var released atomic.Bool
+	r.SetHold(func() bool { return holdChecks.Add(1) > 1 && !released.Load() })
+	done := make(chan error, 1)
+	go func() { done <- r.Execute() }()
+	require.Eventually(t, r.restartIsPending, 5*time.Minute, 10*time.Millisecond)
+	select {
+	case <-done:
+		require.Fail(t, "exited for an update while updates are held")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	released.Store(true)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "didn't exit for the installed update after the hold")
 	}
 }
 
