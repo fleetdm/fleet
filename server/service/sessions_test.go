@@ -1003,3 +1003,20 @@ func TestLoginDatastoreErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestEmailRateLimitKey(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{"jose@example.com", "josé@example.com", true},
+		{"strasse@example.com", "straße@example.com", true},
+		{"User@Example.com", " user@example.com ", true},
+		{"ｕser@example.com", "user@example.com", true},
+		{"user.a@example.com", "usera@example.com", false},
+		{"alice@example.com", "bob@example.com", false},
+	} {
+		assert.Equal(t, tc.same, emailRateLimitKey(tc.a) == emailRateLimitKey(tc.b), "%q vs %q", tc.a, tc.b)
+	}
+	assert.Empty(t, emailRateLimitKey("  "))
+}

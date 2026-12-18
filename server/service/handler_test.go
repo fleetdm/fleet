@@ -11,9 +11,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
+	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -22,6 +24,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/require"
+	"github.com/throttled/throttled/v2"
 	"github.com/throttled/throttled/v2/store/memstore"
 )
 
@@ -405,4 +408,74 @@ func TestFleetctl4VersionCheck(t *testing.T) {
 			require.Equal(t, map[string]any{"message": fleetctl4NotSupportedMessage}, body)
 		})
 	}
+}
+
+func TestLoginRateLimitPerClient(t *testing.T) {
+	ds := new(mock.Store)
+	opts := &TestServerOpts{}
+	svc, _ := newTestService(t, ds, nil, nil, opts)
+	ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+		return nil, newNotFoundError()
+	}
+	opts.ActivityMock.NewActivityFunc = func(context.Context, *activity_api.User, activity_api.ActivityDetails) error {
+		return nil
+	}
+
+	newLogin := func(trustedProxies string) func(remoteIP, forwardedIP, email string) int {
+		cfg := config.TestConfig()
+		cfg.Server.TrustedProxies = trustedProxies
+		limitStore, err := memstore.New(0)
+		require.NoError(t, err)
+		h, err := MakeHandler(svc, cfg, slog.New(slog.DiscardHandler), limitStore, nil, nil, nil, WithLoginRateLimit(throttled.PerHour(1)))
+		require.NoError(t, err)
+		return func(remoteIP, forwardedIP, email string) int {
+			body := fmt.Sprintf(`{"email": %q, "password": "wrong"}`, email)
+			req := httptest.NewRequest(http.MethodPost, "/api/latest/fleet/login", strings.NewReader(body))
+			req.RemoteAddr = remoteIP + ":1234"
+			if forwardedIP != "" {
+				req.Header.Set("X-Forwarded-For", forwardedIP)
+			}
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, req)
+			return rr.Code
+		}
+	}
+
+	// The burst of 9 lets 10 requests through; failed logins take ~1s each, so send them concurrently.
+	burst := func(login func(i int) int) {
+		var wg sync.WaitGroup
+		codes := make([]int, 10)
+		for i := range codes {
+			wg.Go(func() { codes[i] = login(i) })
+		}
+		wg.Wait()
+		for _, code := range codes {
+			require.Equal(t, http.StatusUnauthorized, code)
+		}
+	}
+
+	t.Run("per client IP and account", func(t *testing.T) {
+		login := newLogin("none")
+		burst(func(i int) int { return login("10.0.0.1", "", fmt.Sprintf("user%d@example.com", i)) })
+		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.1", "", "other@example.com"))
+		require.Equal(t, http.StatusUnauthorized, login("10.0.0.2", "", "other@example.com"), "another client can still log in")
+
+		burst(func(i int) int { return login(fmt.Sprintf("10.1.0.%d", i), "", "target@example.com") })
+		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.3", "", " Tárget@example.com"),
+			"attempts against one account are capped across IPs and spellings the database treats as equal")
+	})
+
+	t.Run("forwarded IPs ignored without trusted proxies", func(t *testing.T) {
+		login := newLogin("")
+		burst(func(i int) int { return login("10.0.0.1", fmt.Sprintf("192.0.2.%d", i), fmt.Sprintf("user%d@example.com", i)) })
+		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.1", "192.0.2.100", "other@example.com"))
+		require.Equal(t, http.StatusUnauthorized, login("10.0.0.2", "", "other@example.com"), "another client can still log in")
+	})
+
+	t.Run("forwarded IPs used from trusted proxies", func(t *testing.T) {
+		login := newLogin("10.0.0.0/8")
+		burst(func(i int) int { return login("10.0.0.1", "192.0.2.1", fmt.Sprintf("user%d@example.com", i)) })
+		require.Equal(t, http.StatusTooManyRequests, login("10.0.0.1", "192.0.2.1", "other@example.com"))
+		require.Equal(t, http.StatusUnauthorized, login("10.0.0.1", "192.0.2.2", "other@example.com"), "another client behind the proxy can still log in")
+	})
 }
