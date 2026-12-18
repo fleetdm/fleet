@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"embed"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -20,11 +21,14 @@ import (
 	"io"
 	"log"
 	"maps"
+	"math"
 	"math/rand"
+	randv2 "math/rand/v2"
 	"net/http"
 	_ "net/http/pprof"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,7 +106,7 @@ var (
 
 	installerMetadataCache installer_cache.Metadata
 
-	linuxRandomBuildNumber = randomString(8)
+	linuxRandomBuildNumber string
 )
 
 func loadMacOSVulnerableSoftware() {
@@ -337,14 +341,13 @@ func loadWindowsMSIXSoftware() []windowsMSIXApp {
 }
 
 // windowsMSIXRows returns the MSIX rows for one host: all core apps plus a
-// stable ~95% subset of the rest, keyed on the node key so hosts differ a little.
-// The node key survives restarts with -node_key_file; the host UUID doesn't.
-func windowsMSIXRows(nodeKey string, withPackageFamilyName bool) []map[string]string {
+// stable ~95% subset of the rest, keyed on hostKey so hosts differ a little.
+func windowsMSIXRows(hostKey string, withPackageFamilyName bool) []map[string]string {
 	rows := make([]map[string]string, 0, len(windowsMSIXSoftware))
 	for _, app := range windowsMSIXSoftware {
 		if !app.Core {
 			h := fnv.New32a()
-			_, _ = h.Write([]byte(nodeKey + "|" + app.PackageFamilyName))
+			_, _ = h.Write([]byte(hostKey + "|" + app.PackageFamilyName))
 			if h.Sum32()%100 < 5 {
 				continue
 			}
@@ -447,6 +450,7 @@ type mdmAgent struct {
 	isPersonalEnrollment       bool
 	apnsPushURL                string
 	apnsTopic                  string
+	id                         hostSeed
 }
 
 // defaultMDMAPNSTopic is what simulated Apple devices send as their APNs topic when
@@ -478,7 +482,7 @@ func (a *mdmAgent) CachedString(key string) string {
 	if val, ok := a.strings[key]; ok {
 		return val
 	}
-	val := randomString(12)
+	val := a.id.str("cached:"+key, stringVals, 12)
 	a.strings[key] = val
 	return val
 }
@@ -493,15 +497,7 @@ func (a *mdmAgent) selectSoftwareVersion(softwareName, baseVersion, alternateVer
 	firstChar := rune(softwareName[0])
 	versionOption, exists := a.softwareVersionMap[firstChar]
 	if !exists {
-		r := rand.Float64()
-		switch {
-		case r < 0.99:
-			versionOption = 0
-		case r < 0.999:
-			versionOption = 1
-		default:
-			versionOption = 2 + rand.Intn(30)
-		}
+		versionOption = softwareVersionOption(a.id, firstChar)
 		a.softwareVersionMap[firstChar] = versionOption
 	}
 
@@ -556,6 +552,22 @@ type agent struct {
 	softwareAIToolsCount          softwareAIToolsCount
 	userCount                     entityCount
 	policyPassProb                float64
+	stickyPolicies                bool
+	policyFlipPerDay              float64
+	labelMatchProb                float64
+	stale                         bool
+	onlineFraction                float64
+	onlineOffset                  int64
+	scriptExecFailProb            float64
+	softwareChurnPerDay           float64
+	largeInventory                bool
+	hostCertCount                 int
+	releaseDays                   float64
+	rolloutDays                   float64
+	releaseLagKey                 uint64
+	certChurnPerDay               float64
+	installPermafail              bool
+	id                            hostSeed
 	munkiIssueProb                float64
 	munkiIssueCount               int
 	liveQueryFailProb             float64
@@ -587,6 +599,9 @@ type agent struct {
 	// WindowsMDMSyncRequest notification), mirroring real fleetd waking the device. Buffered with capacity 1, sent
 	// non-blocking, so coalesced wakes never block the orbit config loop. Non-nil only for Windows MDM agents.
 	winMDMWake chan struct{}
+	// The Windows MDM client is created after orbit enrollment, so its stable IDs wait here.
+	winMDMDeviceID   string
+	winMDMHardwareID string
 
 	// ws simulates orbit's WebSocket notification transport; non-nil only
 	// while the server's orbit-config directive has it enabled (see
@@ -596,6 +611,10 @@ type agent struct {
 	wsMu        sync.Mutex
 	ws          *wsTransport
 	wsSupported bool
+
+	// nodeKeyMu guards nodeKey, which reenrollOnNodeInvalid replaces while the osquery threads run.
+	nodeKeyMu  sync.RWMutex
+	reenrollMu sync.Mutex
 	// Like orbit, each WebSocket event has its own channel (size 1, merging
 	// events arriving before it is served), so a pending connect can't
 	// swallow a nudge. orbitConfigNudge carries when the first pending
@@ -641,6 +660,11 @@ type agent struct {
 	// pssoTokenCaptured short-circuits token extraction once it has succeeded.
 	// Only the (single) MDM loop goroutine touches it.
 	pssoTokenCaptured atomic.Bool
+
+	// fileVaultKey is the base64 CMS-encrypted recovery key the Mac escrowed after
+	// installing Fleet's FileVault profile; nil until then. Set by the MDM loop, read by
+	// the osquery loop.
+	fileVaultKey atomic.Pointer[string]
 
 	// Note that the following ddm variables do not need a mutex because they are only
 	// accessed in the MDM goroutine (and then only in the DDM handling function), and never
@@ -706,9 +730,12 @@ type agent struct {
 	// Cached last_opened_at timestamps per software (keyed by software name).
 	// Note that this requires a mutex because both the runLoop and the live
 	// query goroutines may call DistributedWrite (which calls processQuery
-	// which calls genLastOpenedAt).
+	// which calls lastOpenedAt).
 	cachedLastOpenedAtMutex sync.RWMutex
 	cachedLastOpenedAt      map[string]*time.Time
+
+	// clock is the time software reports are taken at: time.Now unless a test pins it.
+	clock func() time.Time
 
 	// Host identity client for HTTP message signatures
 	hostIdentityClient *hostidentity.Client
@@ -823,7 +850,146 @@ type softwareInstaller struct {
 	preInstallFailureProb  float64
 	installFailureProb     float64
 	postInstallFailureProb float64
-	mu                     *sync.Mutex
+	// permafailProb is the share of hosts whose installs always fail. The per-attempt
+	// probabilities above let a retry eventually succeed, so they can't produce an
+	// endless retry loop like fleetdm/fleet#51086.
+	permafailProb float64
+	mu            *sync.Mutex
+}
+
+// stableFraction maps a host and a key to a value in [0, 1) that doesn't change between
+// calls or runs, so a host can decide something once (fail this policy, always fail
+// installs) instead of re-rolling it on every report.
+func stableFraction(hostUUID, key string) float64 {
+	sum := sha256.Sum256([]byte(hostUUID + "\x00" + key))
+	return float64(binary.BigEndian.Uint64(sum[:8])>>11) / (1 << 53)
+}
+
+func inInstallPermafailCohort(hostUUID string, prob float64) bool {
+	return prob > 0 && stableFraction(hostUUID, "install-permafail") < prob
+}
+
+// hostSeed derives a host's identity (UUID, serial, hostname, MDM device IDs) and its
+// once-per-host choices from the container's --seed and the host's index, so a container
+// restarted with the same seed comes back as the same hosts instead of enrolling new ones.
+// Each value has its own stream, so changing one flag between runs doesn't reshuffle the rest.
+type hostSeed struct {
+	seed  int64
+	index int
+}
+
+// source keys a generator with the whole hash: math/rand's sources keep only 31 bits of a
+// seed, so the hosts of a large fleet would share streams, and with them UUIDs.
+func (h hostSeed) source(purpose string) *randv2.ChaCha8 {
+	return randv2.NewChaCha8(sha256.Sum256(fmt.Appendf(nil, "%d/%d/%s", h.seed, h.index, purpose)))
+}
+
+func (h hostSeed) rng(purpose string) *randv2.Rand {
+	return randv2.New(h.source(purpose)) //nolint:gosec // G404: load testing, not for crypto
+}
+
+func (h hostSeed) fraction(purpose string) float64 {
+	return h.rng(purpose).Float64()
+}
+
+func (h hostSeed) uuid(purpose string) string {
+	return uuid.Must(uuid.NewRandomFromReader(h.source(purpose))).String()
+}
+
+func (h hostSeed) str(purpose, charset string, n int) string {
+	r := h.rng(purpose)
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = charset[r.IntN(len(charset))]
+	}
+	return string(b)
+}
+
+// Same alphabet as mdmtest's random serials.
+const serialCharset = "0123456789ABCDEFGHJKMNPQRSTUVWXYZ"
+
+// softwareVersionOption picks which version a host reports for software whose name starts
+// with firstChar: 99% base (0), 0.9% alternate (1), 0.1% a patch version (2-31 => patch
+// 0-29). Seed-derived, so a restarted host doesn't report new versions.
+func softwareVersionOption(id hostSeed, firstChar rune) int {
+	r := id.rng("software-version:" + string(firstChar))
+	switch f := r.Float64(); {
+	case f < 0.99:
+		return 0
+	case f < 0.999:
+		return 1
+	default:
+		return 2 + r.IntN(30)
+	}
+}
+
+func splitmix64(x uint64) uint64 {
+	x += 0x9e3779b97f4a7c15
+	x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9
+	x = (x ^ (x >> 27)) * 0x94d049bb133111eb
+	return x ^ (x >> 31)
+}
+
+// inventoryShape is how many software items hosts of a platform report: a log-normal draw with
+// the given mean and spread, capped at max.
+type inventoryShape struct {
+	mean  float64
+	sigma float64
+	max   float64
+	// npmShare is the part of a Mac's inventory that is npm packages.
+	npmShare float64
+}
+
+// largeInventory is --software_inventory=large: the average, 90th percentile (which sets sigma)
+// and largest host of a large production fleet, each +30%.
+var largeInventory = map[string]inventoryShape{
+	"darwin":  {mean: 685, sigma: 0.547, max: 4230, npmShare: 0.146},
+	"windows": {mean: 398, sigma: 0.509, max: 1808},
+	"ubuntu":  {mean: 2913, sigma: 0.0615, max: 5962},
+}
+
+// inventorySize is how many software items the host reports, drawn once from its seed.
+func (h hostSeed) inventorySize(s inventoryShape) int {
+	z := math.Sqrt2 * math.Erfinv(2*h.fraction("software-count")-1)
+	mu := math.Log(s.mean) - s.sigma*s.sigma/2
+	return int(min(math.Exp(mu+s.sigma*z), s.max))
+}
+
+// stableSoftwareIndices returns a host's software inventory as up to count distinct indices
+// into a pool of poolSize items. Each slot keeps its item for 1/churnPerDay days and is then
+// replaced, at its own seed-derived phase, so churnPerDay of the inventory changes a day. The
+// result depends only on the seed and the clock, so a restarted host reports what it did before.
+func stableSoftwareIndices(id hostSeed, key string, count, poolSize int, churnPerDay float64, now time.Time) []uint32 {
+	count = min(count, poolSize)
+	if count <= 0 {
+		return nil
+	}
+	var period float64 // seconds a slot keeps its item
+	if churnPerDay > 0 {
+		period = 24 * time.Hour.Seconds() / churnPerDay
+	}
+	base := id.rng(key).Uint64()
+	pool := uint64(poolSize) //nolint:gosec // G115: poolSize > 0
+	taken := make(map[uint64]struct{}, count)
+	indices := make([]uint32, 0, count)
+	for slot := range uint64(count) { //nolint:gosec // G115: count > 0
+		h := splitmix64(base + slot)
+		var generation uint64
+		if period > 0 {
+			phase := float64(h>>11) / (1 << 53) * period
+			generation = uint64((float64(now.Unix()) + phase) / period)
+		}
+		idx := splitmix64(h^generation) % pool
+		for {
+			if _, ok := taken[idx]; !ok {
+				break
+			}
+			idx = (idx + 1) % pool
+		}
+		taken[idx] = struct{}{}
+		indices = append(indices, uint32(idx)) //nolint:gosec // G115: idx < poolSize
+	}
+	return indices
 }
 
 // pssoParams configures the Apple Platform SSO (PSSO) simulation for macOS MDM
@@ -896,16 +1062,29 @@ func newAgent(
 	psso pssoParams,
 	mdmAPNSPushURL string,
 	websocketProb float64,
+	stickyPolicies bool,
+	policyFlipPerDay float64,
+	labelMatchProb float64,
+	staleProb float64,
+	onlineFraction float64,
+	scriptExecFailProb float64,
+	softwareChurnPerDay float64,
+	largeInventory bool,
+	hostCertCount int,
+	certChurnPerDay float64,
+	releaseDays float64,
+	rolloutDays float64,
+	id hostSeed,
 ) *agent {
 	var deviceAuthToken *string
-	if rand.Float64() <= orbitProb {
-		deviceAuthToken = ptr.String(uuid.NewString())
+	if id.fraction("orbit") <= orbitProb {
+		deviceAuthToken = new(uuid.NewString())
 	}
-	serialNumber := mdmtest.RandSerialNumber()
-	if rand.Float64() <= emptySerialProb {
+	serialNumber := id.str("serial", serialCharset, 12)
+	if id.fraction("empty-serial") <= emptySerialProb {
 		serialNumber = ""
 	}
-	hostUUID := strings.ToUpper(uuid.New().String())
+	hostUUID := strings.ToUpper(id.uuid("host-uuid"))
 
 	// determine the simulated host's OS based on the template name (see
 	// validTemplateNames below for the list of possible names, the OS is always
@@ -920,17 +1099,18 @@ func newAgent(
 		macMDMClient *mdmtest.TestAppleMDMClient
 		winMDMClient *mdmtest.TestWindowsMDMClient
 	)
-	mdmRoll := rand.Float64() // nolint:gosec // ignore weak randomizer
+	mdmRoll := id.fraction("mdm")
 	switch {
 	case agentOS == "macos" && mdmRoll < mdmProbMacOS:
+		// An MDM-enrolled Mac always has a serial number.
+		if serialNumber == "" {
+			serialNumber = id.str("mdm-serial", serialCharset, 12)
+		}
 		macMDMClient = mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
 			SCEPChallenge: mdmSCEPChallenge,
 			SCEPURL:       serverAddress + apple_mdm.SCEPPath,
 			MDMURL:        serverAddress + apple_mdm.MDMPath,
-		}, "MacBookPro16,1", mdmtest.WithPushTopic(mdmAPNSTopic))
-		// Have the osquery agent match the MDM device serial number and UUID.
-		serialNumber = macMDMClient.SerialNumber
-		hostUUID = macMDMClient.UUID
+		}, "MacBookPro16,1", mdmtest.WithPushTopic(mdmAPNSTopic), mdmtest.WithDeviceIdentity(hostUUID, serialNumber))
 
 	case agentOS == "windows" && mdmRoll < mdmProbWindows:
 		// windows MDM enrollment requires orbit enrollment
@@ -946,7 +1126,7 @@ func newAgent(
 	}
 
 	// Determine if this agent should use HTTP message signatures
-	useHTTPSig := rand.Float64() < httpMessageSignatureProb // nolint:gosec // ignore weak randomizer
+	useHTTPSig := id.fraction("http-signature") < httpMessageSignatureProb
 
 	agent := &agent{
 		agentIndex:                    agentIndex,
@@ -962,6 +1142,22 @@ func newAgent(
 		userCount:                     userCount,
 		strings:                       make(map[string]string),
 		policyPassProb:                policyPassProb,
+		stickyPolicies:                stickyPolicies || policyFlipPerDay > 0,
+		policyFlipPerDay:              policyFlipPerDay,
+		labelMatchProb:                labelMatchProb,
+		stale:                         id.stale(staleProb),
+		onlineFraction:                onlineFraction,
+		onlineOffset:                  id.onlineOffset(),
+		scriptExecFailProb:            scriptExecFailProb,
+		softwareChurnPerDay:           softwareChurnPerDay,
+		largeInventory:                largeInventory,
+		hostCertCount:                 hostCertCount,
+		certChurnPerDay:               certChurnPerDay,
+		releaseDays:                   releaseDays,
+		rolloutDays:                   rolloutDays,
+		releaseLagKey:                 id.rng("release-lag").Uint64(),
+		installPermafail:              inInstallPermafailCohort(hostUUID, softwareInstaller.permafailProb),
+		id:                            id,
 		munkiIssueProb:                munkiIssueProb,
 		munkiIssueCount:               munkiIssueCount,
 		liveQueryFailProb:             liveQueryFailProb,
@@ -977,7 +1173,7 @@ func newAgent(
 		UUID:                          hostUUID,
 		SerialNumber:                  serialNumber,
 		defaultSerialProb:             defaultSerialProb,
-		OSPatchLevel:                  rand.Intn(25), // Random patch level 0-24
+		OSPatchLevel:                  id.rng("os-patch-level").IntN(25),
 
 		softwareQueryFailureProb:         softwareQueryFailureProb,
 		softwareVSCodeExtensionsFailProb: softwareVSCodeExtensionsQueryFailureProb,
@@ -992,7 +1188,7 @@ func newAgent(
 		macMDMClient:   macMDMClient,
 		winMDMClient:   winMDMClient,
 		mdmUserProb:    mdmUserProb,
-		wsSupported:    rand.Float64() < websocketProb, // nolint:gosec // ignore weak randomizer
+		wsSupported:    id.fraction("websocket") < websocketProb,
 		mdmAPNSPushURL: mdmAPNSPushURL,
 		ddmDeclTokens:  make(map[string]string),
 
@@ -1015,26 +1211,28 @@ func newAgent(
 		// Every 20th host (5%) withholds its issued SCEP certs to exercise the server's verification backstop (test-only failure).
 		withholdSCEPCert: agentIndex%20 == 0,
 
-		entraIDDeviceID:          uuid.NewString(),
-		entraIDUserPrincipalName: fmt.Sprintf("fake-%s@example.com", randomString(5)),
+		entraIDDeviceID:          id.uuid("entra-device-id"),
+		entraIDUserPrincipalName: fmt.Sprintf("fake-%s@example.com", id.str("entra-upn", stringVals, 5)),
 		configTLSETag:            configTLSETag,
 	}
 
 	// AI agent sessions come from fleetd tables, so only fleetd hosts report them.
-	if deviceAuthToken != nil && rand.Float64() < aiSessions.prob { //nolint:gosec // ignore weak randomizer
-		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, rand.Int63(), time.Now()) //nolint:gosec // ignore weak randomizer
+	if deviceAuthToken != nil && id.fraction("ai-sessions") < aiSessions.prob {
+		agent.aiSessions = newAISessionsSim(aiSessions, agentOS, id.rng("ai-sessions").Int64(), time.Now())
 	}
 
 	// Windows MDM agents can be woken on demand by the server, so give them a wake channel for the MDM loop.
 	if winMDMClient != nil {
 		agent.winMDMWake = make(chan struct{}, 1)
+		agent.winMDMDeviceID = id.uuid("windows-mdm-device-id")
+		agent.winMDMHardwareID = id.uuid("windows-mdm-hardware-id")
 	}
 
 	// A subset of macOS MDM agents also simulate Platform SSO. The PSSO device
 	// rides on the MDM client (it reuses its UUID and reads the registration
 	// token out of an MDM-delivered profile), so it only makes sense when the
 	// agent is an enrolled Mac.
-	if macMDMClient != nil && psso.clientID != "" && rand.Float64() < psso.prob {
+	if macMDMClient != nil && psso.clientID != "" && id.fraction("psso") < psso.prob {
 		pssoDevice, err := mdmtest.NewApplePSSODevice(macMDMClient, serverAddress, psso.clientID)
 		if err != nil {
 			log.Printf("agent %d: creating PSSO device: %s", agentIndex, err)
@@ -1054,17 +1252,18 @@ func newAgent(
 	}, useHTTPSig, httpMessageSignatureP384Prob)
 
 	// Pre-select kernels for Linux agents to ensure consistency across queries
+	kernelRNG := id.rng("kernels")
 	switch agentOS {
 	case "ubuntu":
-		agent.linuxKernels = selectKernels(ubuntuKernels)
+		agent.linuxKernels = selectKernels(kernelRNG, ubuntuKernels)
 	case "rhel":
 		switch osVariant {
 		case "8":
-			agent.linuxKernels = selectKernels(rhel8Kernels)
+			agent.linuxKernels = selectKernels(kernelRNG, rhel8Kernels)
 		case "9":
-			agent.linuxKernels = selectKernels(rhel9Kernels)
+			agent.linuxKernels = selectKernels(kernelRNG, rhel9Kernels)
 		case "10":
-			agent.linuxKernels = selectKernels(rhel10Kernels)
+			agent.linuxKernels = selectKernels(kernelRNG, rhel10Kernels)
 		}
 	}
 
@@ -1114,7 +1313,8 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 			return
 		}
 		if a.winMDMClient != nil {
-			a.winMDMClient = mdmtest.NewTestMDMClientWindowsProgramatic(a.serverAddress, *a.orbitNodeKey)
+			a.winMDMClient = mdmtest.NewTestMDMClientWindowsProgramatic(a.serverAddress, *a.orbitNodeKey,
+				mdmtest.TestWindowsMDMClientWithDeviceIDs(a.winMDMDeviceID, a.winMDMHardwareID))
 		}
 	}
 
@@ -1145,7 +1345,7 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 		a.seedEnrollmentProfile()
 		a.stats.IncrementMDMEnrollments()
 
-		if rand.Float64() < a.mdmUserProb {
+		if a.id.fraction("mdm-user") < a.mdmUserProb {
 			a.macMDMClient.GenerateUserIdentity()
 			mdmEnrollWithRetry("macOS user channel", a.stats.IncrementMDMUserErrors, a.macMDMClient.UserTokenUpdate)
 			a.setMDMUserEnrolled()
@@ -1172,6 +1372,9 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 		defer liveQueryTicker.Stop()
 
 		for range liveQueryTicker.C {
+			if !a.online(time.Now()) {
+				continue
+			}
 			// With the WebSocket transport running, the tick belongs to it
 			// (see wsPollTick).
 			if a.wsPollTick() {
@@ -1225,6 +1428,9 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 				}
 			case <-a.osqueryConfigNudge:
 			}
+			if !a.online(time.Now()) {
+				continue
+			}
 			lastFailed = a.fetchConfig(fallback) != nil
 			lastAttempt = time.Now()
 			jitter = rand.Float64() //nolint:gosec // jitter does not need cryptographic randomness
@@ -1235,6 +1441,9 @@ func (a *agent) runLoop(i int, onlyAlreadyEnrolled bool) {
 	logTicker := time.NewTicker(a.LogInterval)
 	defer logTicker.Stop()
 	for range logTicker.C {
+		if !a.online(time.Now()) {
+			continue
+		}
 		// check if we have any scheduled queries that should be returning results
 		var results []resultLog
 		now := time.Now().Unix()
@@ -1350,6 +1559,28 @@ func (a *agent) removeBuffered(batchSize int) {
 	}
 }
 
+const (
+	// deviceTokenTTL is how long the server accepts a device token; orbit rotates it at this age.
+	deviceTokenTTL = time.Hour
+	// deviceTokenLocalCheckInterval is how often orbit checks the token's age.
+	deviceTokenLocalCheckInterval = 30 * time.Second
+)
+
+// nextTokenCheck mirrors orbit's local token check (orbit/pkg/token/readwriter.go): rotate once the token is
+// within a second of the TTL, and when it would expire before the next check, check again when it expires.
+// A plain 30-second check would rotate up to 30 seconds after the server stops accepting the token.
+func nextTokenCheck(age time.Duration) (rotate bool, next time.Duration) {
+	remain := deviceTokenTTL - age
+	switch {
+	case remain <= time.Second:
+		return true, deviceTokenLocalCheckInterval
+	case remain < deviceTokenLocalCheckInterval:
+		return false, remain
+	default:
+		return false, deviceTokenLocalCheckInterval
+	}
+}
+
 func (a *agent) runOrbitLoop() {
 	// Create signerWrapper if HTTP signatures are enabled
 	var signerWrapper func(*http.Client) *http.Client
@@ -1405,23 +1636,10 @@ func (a *agent) runOrbitLoop() {
 		a.syncWSTransport(cfg.WebSocketTransport)
 	}
 
-	tokenRotationEnabled := false
+	// A failed registration leaves tokenSetAt zero, so the local check below retries it.
+	var tokenSetAt time.Time
 	if !a.disableFleetDesktop {
-		tokenRotationEnabled = orbitClient.GetServerCapabilities().Has(fleet.CapabilityOrbitEndpoints) &&
-			orbitClient.GetServerCapabilities().Has(fleet.CapabilityTokenRotation)
-
-		// it also writes and checks the device token
-		if tokenRotationEnabled {
-			if err := orbitClient.SetOrUpdateDeviceToken(*a.deviceAuthToken); err != nil {
-				a.stats.IncrementOrbitErrors()
-				log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
-			}
-
-			if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
-				a.stats.IncrementOrbitErrors()
-				log.Println("deviceClient.CheckToken: ", err)
-			}
-		}
+		tokenSetAt = a.registerDeviceToken(orbitClient, deviceClient)
 	}
 
 	// checkToken is used to simulate Fleet Desktop polling until a token is
@@ -1452,6 +1670,19 @@ func (a *agent) runOrbitLoop() {
 		checkToken()
 	}
 
+	rotateToken := func() {
+		newToken := new(uuid.NewString())
+		if err := orbitClient.SetOrUpdateDeviceToken(*newToken); err != nil {
+			a.stats.IncrementOrbitErrors()
+			log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
+			return
+		}
+		a.deviceAuthToken = newToken
+		tokenSetAt = time.Now()
+		// fleet desktop performs a burst of check token requests after a token is rotated
+		checkToken()
+	}
+
 	// orbit makes a call to check the config and update the CLI flags every 30
 	// seconds, or at the server's slower fallback interval while it is
 	// nudged on changes over the WebSocket (see nextOrbitConfigInterval)
@@ -1460,10 +1691,12 @@ func (a *agent) runOrbitLoop() {
 	defer orbitConfigTimer.Stop()
 	var lastOrbitConfigFetch time.Time
 	// orbit makes a call every 5 minutes to check the validity of the device
-	// token on the server
+	// token on the server, and rotates it if the server rejects it
 	orbitTokenRemoteCheckTicker := time.Tick(5 * time.Minute)
-	// orbit pings the server every 1 hour to rotate the device token
-	orbitTokenRotationTicker := time.Tick(1 * time.Hour)
+	// orbit checks the token's age every 30 seconds and rotates it at the
+	// server's 1-hour TTL, so a host back from offline doesn't keep an expired token
+	orbitTokenLocalCheck := time.NewTimer(deviceTokenLocalCheckInterval)
+	defer orbitTokenLocalCheck.Stop()
 	// orbit polls the /orbit/ping endpoint every 5 minutes to check if the
 	// server capabilities have changed
 	capabilitiesCheckerTicker := time.Tick(5 * time.Minute)
@@ -1508,14 +1741,24 @@ func (a *agent) runOrbitLoop() {
 		case <-a.orbitConfigConnected:
 			// Like orbit, a connect fetches only when the server nudges, at most
 			// once per default interval.
+			if !a.online(time.Now()) {
+				continue
+			}
 			if orbitConfigInterval <= orbitConfigDefaultInterval ||
 				time.Since(lastOrbitConfigFetch) < orbitConfigDefaultInterval {
 				continue
 			}
 			fetchOrbitConfig("connect", time.Time{})
 		case at := <-a.orbitConfigNudge:
+			if !a.online(time.Now()) {
+				continue
+			}
 			fetchOrbitConfig("nudge", at)
 		case <-orbitConfigTimer.C:
+			if !a.online(time.Now()) {
+				orbitConfigTimer.Reset(orbitConfigInterval)
+				continue
+			}
 			cfg, err := orbitClient.GetConfig()
 			lastOrbitConfigFetch = time.Now()
 			if orbitConfigInterval > orbitConfigDefaultInterval {
@@ -1533,36 +1776,62 @@ func (a *agent) runOrbitLoop() {
 			orbitConfigTimer.Reset(orbitConfigInterval)
 			a.handleOrbitConfig(cfg, orbitClient, &lastEnrollAttempt)
 		case <-orbitTokenRemoteCheckTicker:
-			if !a.disableFleetDesktop && tokenRotationEnabled {
+			if !a.online(time.Now()) {
+				continue
+			}
+			if !a.disableFleetDesktop {
 				if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
 					a.stats.IncrementOrbitErrors()
 					log.Println("deviceClient.CheckToken: ", err)
-					continue
+					rotateToken()
 				}
 			}
-		case <-orbitTokenRotationTicker:
-			if !a.disableFleetDesktop && tokenRotationEnabled {
-				newToken := ptr.String(uuid.NewString())
-				if err := orbitClient.SetOrUpdateDeviceToken(*newToken); err != nil {
-					a.stats.IncrementOrbitErrors()
-					log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
-					continue
+		case <-orbitTokenLocalCheck.C:
+			next := deviceTokenLocalCheckInterval
+			if a.online(time.Now()) && !a.disableFleetDesktop {
+				var rotate bool
+				rotate, next = nextTokenCheck(time.Since(tokenSetAt))
+				if rotate {
+					rotateToken()
 				}
-				a.deviceAuthToken = newToken
-				// fleet desktop performs a burst of check token requests after a token is rotated
-				checkToken()
 			}
+			orbitTokenLocalCheck.Reset(next)
 		case <-capabilitiesCheckerTicker:
+			if !a.online(time.Now()) {
+				continue
+			}
 			if err := orbitClient.Ping(); err != nil {
 				a.stats.IncrementOrbitErrors()
 				continue
 			}
 		case <-fleetDesktopTicker:
+			if !a.online(time.Now()) {
+				continue
+			}
 			if !a.disableFleetDesktop {
 				a.desktopTick(&desktop, deviceClient)
 			}
 		}
 	}
+}
+
+// registerDeviceToken writes the device token to the server and checks it, returning when it was written (zero on
+// failure). Like orbit, it doesn't check the server's capabilities first: a failed startup config request leaves none
+// recorded.
+func (a *agent) registerDeviceToken(orbitClient *fleetclient.OrbitClient, deviceClient *fleetclient.DeviceClient) time.Time {
+	var setAt time.Time
+	if err := orbitClient.SetOrUpdateDeviceToken(*a.deviceAuthToken); err != nil {
+		a.stats.IncrementOrbitErrors()
+		log.Println("orbitClient.SetOrUpdateDeviceToken: ", err)
+	} else {
+		setAt = time.Now()
+	}
+
+	if err := deviceClient.CheckToken(*a.deviceAuthToken); err != nil {
+		a.stats.IncrementOrbitErrors()
+		log.Println("deviceClient.CheckToken: ", err)
+	}
+	return setAt
 }
 
 // handleOrbitConfig acts on a fetched orbit config, like fleetd's config
@@ -1758,6 +2027,29 @@ func (a *agent) profileNotNowRequested(cmd *mdm.Command, channel string) bool {
 	return true
 }
 
+// awaitMDMPush blocks until the device should check in: a push arrives while the host is
+// online, or the host comes back online after missing one, as a real Mac does when it
+// reconnects to APNs. It returns false when the push channel closes. The caller clears
+// missedPush once a check-in succeeds, so a failed one is retried on the next tick.
+func (a *agent) awaitMDMPush(pings <-chan apnsmock.Ping, tick <-chan time.Time, missedPush *bool) bool {
+	for {
+		select {
+		case _, ok := <-pings:
+			if !ok {
+				return false
+			}
+			if a.online(time.Now()) {
+				return true
+			}
+			*missedPush = true
+		case <-tick:
+			if *missedPush && a.online(time.Now()) {
+				return true
+			}
+		}
+	}
+}
+
 func (a *agent) runMacosMDMLoop() {
 	// The user channel needs its own goroutine: the device loop below blocks on
 	// its APNS subscription forever, so anything sequenced after it never runs.
@@ -1769,13 +2061,21 @@ func (a *agent) runMacosMDMLoop() {
 	deviceAPNSClient := apnsmock.NewClient(a.mdmAPNSPushURL, hexToken, apnsmock.WithInitialJitter(time.Minute), apnsmock.WithLogf(log.Printf))
 	deviceAPNSClient.Start(context.Background())
 
-	for range deviceAPNSClient.Pings() {
+	pings := deviceAPNSClient.Pings()
+	offlineCheck := time.NewTicker(time.Minute)
+	defer offlineCheck.Stop()
+	missedPush := false
+	for {
+		if !a.awaitMDMPush(pings, offlineCheck.C, &missedPush) {
+			return
+		}
 		mdmCommandPayload, err := a.macMDMClient.Idle()
 		if err != nil {
 			log.Printf("MDM Idle request failed: %s", err)
 			a.stats.IncrementMDMErrors()
 			continue
 		}
+		missedPush = false
 		a.stats.IncrementMDMSessions()
 
 	INNER_FOR_LOOP:
@@ -1829,6 +2129,7 @@ func (a *agent) runMacosMDMLoop() {
 					}
 
 					a.recordInstalledProfile("device", mdmCommandPayload)
+					a.escrowFileVaultKey(mdmCommandPayload)
 
 					mdmCommandPayload, err = a.macMDMClient.Acknowledge(mdmCommandPayload.CommandUUID)
 					if err != nil {
@@ -1993,13 +2294,21 @@ func (a *agent) runMacosMDMUserLoop() {
 	userAPNSClient := apnsmock.NewClient(a.mdmAPNSPushURL, hexToken, apnsmock.WithInitialJitter(time.Minute), apnsmock.WithLogf(log.Printf))
 	userAPNSClient.Start(context.Background())
 
-	for range userAPNSClient.Pings() {
+	pings := userAPNSClient.Pings()
+	offlineCheck := time.NewTicker(time.Minute)
+	defer offlineCheck.Stop()
+	missedPush := false
+	for {
+		if !a.awaitMDMPush(pings, offlineCheck.C, &missedPush) {
+			return
+		}
 		mdmCommandPayload, err := a.macMDMClient.UserIdle()
 		if err != nil {
 			log.Printf("MDM Idle request failed: %s", err)
 			a.stats.IncrementMDMUserErrors()
 			continue
 		}
+		missedPush = false
 		a.stats.IncrementMDMUserSessions()
 
 	INNER_FOR_LOOP_USER:
@@ -2137,6 +2446,10 @@ func (a *agent) runMacosPSSOLoop() {
 		return
 	}
 	for {
+		if !a.online(time.Now()) {
+			time.Sleep(time.Minute)
+			continue
+		}
 		a.runMacosPSSOInterval()
 	}
 }
@@ -2166,7 +2479,9 @@ func (a *agent) runMacosPSSOInterval() {
 		if d := s.at - time.Since(start); d > 0 {
 			time.Sleep(d)
 		}
-		s.fn()
+		if a.online(time.Now()) {
+			s.fn()
+		}
 	}
 	if d := a.pssoParams.interval - time.Since(start); d > 0 {
 		time.Sleep(d)
@@ -2240,6 +2555,9 @@ func (a *agent) runWindowsMDMLoop() {
 			}
 		}
 
+		if !a.online(time.Now()) {
+			continue
+		}
 		// If the server relaxed (or restored) our DMClient poll schedule via a Replace on the poll node, match it so our
 		// scheduled polling slows down. Steady-state command delivery is then driven by the on-demand wake rather than
 		// frequent polling, which is the behavior this load test exercises.
@@ -2387,7 +2705,7 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 		outputLen := rand.Intn(11000) // base64 encoding will make the actual output a bit bigger
 		buf := make([]byte, outputLen)
 		n, _ := io.ReadFull(cryptorand.Reader, buf)
-		exitCode := rand.Intn(2)
+		exitCode := a.scriptExitCode()
 		runtime := rand.Intn(5)
 		time.Sleep(time.Duration(runtime) * time.Second)
 
@@ -2404,6 +2722,13 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 		}
 		log.Printf("did exec and save host script result: id=%s, output size=%d, runtime=%d, exit code=%d", execID, base64.StdEncoding.EncodedLen(n), runtime, exitCode)
 	}
+}
+
+func (a *agent) scriptExitCode() int {
+	if rand.Float64() < a.scriptExecFailProb { //nolint:gosec // ignore weak randomizer
+		return 1
+	}
+	return 0
 }
 
 func (a *agent) installSoftware(installerIDs []string, orbitClient *fleetclient.OrbitClient) {
@@ -2472,6 +2797,10 @@ func (a *agent) installSoftwareItem(installerID string, orbitClient *fleetclient
 		} else if installer.InstallScript == "exit 1" {
 			payload.InstallScriptExitCode = ptr.Int(1)
 			payload.InstallScriptOutput = ptr.String("Installed on osquery-perf (always fail)")
+			failed = true
+		} else if a.installPermafail {
+			payload.InstallScriptExitCode = new(1)
+			payload.InstallScriptOutput = new("Installed on osquery-perf (this host always fails)")
 			failed = true
 		} else if a.softwareInstaller.installFailureProb > 0.0 && rand.Float64() <= a.softwareInstaller.installFailureProb {
 			payload.InstallScriptExitCode = ptr.Int(1)
@@ -2634,8 +2963,8 @@ func (a *agent) orbitEnroll() error {
 
 // This is an osquery enroll as opposed to an orbit enroll
 func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
-	a.nodeKey = a.nodeKeyManager.Get(i)
-	if a.nodeKey != "" {
+	if key := a.nodeKeyManager.Get(i); key != "" {
+		a.setNodeKey(key)
 		a.stats.IncrementEnrollments()
 		return nil
 	}
@@ -2644,6 +2973,60 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 		return errors.New("not enrolled")
 	}
 
+	key, err := a.requestNodeKey()
+	if err != nil {
+		return err
+	}
+	a.setNodeKey(key)
+	a.stats.IncrementEnrollments()
+
+	a.nodeKeyManager.Add(key)
+
+	return nil
+}
+
+func (a *agent) osqueryNodeKey() string {
+	a.nodeKeyMu.RLock()
+	defer a.nodeKeyMu.RUnlock()
+	return a.nodeKey
+}
+
+func (a *agent) setNodeKey(key string) {
+	a.nodeKeyMu.Lock()
+	defer a.nodeKeyMu.Unlock()
+	a.nodeKey = key
+}
+
+// reenrollOnNodeInvalid re-enrolls osquery when the server rejected sentKey with node_invalid, as osquery does: it
+// drops its node key and enrolls again before its next request. Threads rejected with the same key share one
+// re-enroll, and a rejected orbit key (sent on osquery's behalf with the WebSocket transport) is ignored. The new key
+// isn't written to --node_key_file; a restart with the old one re-enrolls the same way.
+func (a *agent) reenrollOnNodeInvalid(response *http.Response, sentKey string) {
+	if response.StatusCode != http.StatusUnauthorized {
+		return
+	}
+	var body struct {
+		NodeInvalid bool `json:"node_invalid"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&body); err != nil || !body.NodeInvalid {
+		return
+	}
+
+	a.reenrollMu.Lock()
+	defer a.reenrollMu.Unlock()
+	if sentKey == "" || sentKey != a.osqueryNodeKey() {
+		return
+	}
+	key, err := a.requestNodeKey()
+	if err != nil {
+		return
+	}
+	a.setNodeKey(key)
+	a.stats.IncrementOsqueryReenrollments()
+}
+
+// requestNodeKey enrolls osquery with the server, retrying until the server accepts.
+func (a *agent) requestNodeKey() (string, error) {
 	response := a.waitingDo(func() *http.Request {
 		var body bytes.Buffer
 		if err := a.templates.ExecuteTemplate(&body, "enroll", a); err != nil {
@@ -2660,21 +3043,18 @@ func (a *agent) enroll(i int, onlyAlreadyEnrolled bool) error {
 
 	if response.StatusCode != http.StatusOK {
 		log.Println("enroll status:", response.StatusCode)
-		return fmt.Errorf("status code: %d", response.StatusCode)
+		return "", fmt.Errorf("status code: %d", response.StatusCode)
 	}
 
 	var parsedResp enrollResponse
 	if err := json.NewDecoder(response.Body).Decode(&parsedResp); err != nil {
 		log.Println("json parse:", err)
-		return err
+		return "", err
 	}
-
-	a.nodeKey = parsedResp.NodeKey
-	a.stats.IncrementEnrollments()
-
-	a.nodeKeyManager.Add(a.nodeKey)
-
-	return nil
+	if parsedResp.NodeKey == "" {
+		return "", errors.New("enroll response has no node key")
+	}
+	return parsedResp.NodeKey, nil
 }
 
 func (a *agent) config() error {
@@ -2693,7 +3073,7 @@ func (a *agent) fetchConfig(fallback bool) error {
 	viaOrbit := a.osqueryConfigViaOrbit()
 	conditional := a.configTLSETag || viaOrbit
 	sentConditional := conditional && a.configETag != ""
-	nodeKey := a.nodeKey
+	nodeKey := a.osqueryNodeKey()
 	if viaOrbit {
 		nodeKey = *a.orbitNodeKey
 	}
@@ -2727,6 +3107,7 @@ func (a *agent) fetchConfig(fallback bool) error {
 
 	if response.StatusCode != http.StatusOK {
 		a.stats.IncrementConfigErrors()
+		a.reenrollOnNodeInvalid(response, nodeKey)
 		return fmt.Errorf("config request failed: %d", response.StatusCode)
 	}
 
@@ -2903,17 +3284,7 @@ func (a *agent) selectSoftwareVersion(softwareName, baseVersion, alternateVersio
 	// Check if we've already assigned a version option for this character
 	versionOption, exists := a.softwareVersionMap[firstChar]
 	if !exists {
-		// Randomly assign option with distribution matching original randomizeVersion:
-		// 99% base (0), 0.9% alternate (1), 0.1% patch versions (2-31)
-		r := rand.Float64()
-		switch {
-		case r < 0.99:
-			versionOption = 0 // base version
-		case r < 0.999:
-			versionOption = 1 // alternate version
-		default:
-			versionOption = 2 + rand.Intn(30) // patch version: 2-31 maps to patch 0-29
-		}
+		versionOption = softwareVersionOption(a.id, firstChar)
 		a.softwareVersionMap[firstChar] = versionOption
 	}
 
@@ -2933,7 +3304,9 @@ func (a *agent) CachedString(key string) string {
 	if val, ok := a.strings[key]; ok {
 		return val
 	}
-	val := randomString(12)
+	// Seed-derived: unique software names are built from the hostname, so a restarted host
+	// must report the same one or it adds new software titles.
+	val := a.id.str("cached:"+key, stringVals, 12)
 	a.strings[key] = val
 	return val
 }
@@ -2967,6 +3340,194 @@ func (a *agent) hostUsers() []map[string]string {
 		users[i], users[j] = users[j], users[i]
 	})
 	return users
+}
+
+// msixKey picks which MSIX apps the host reports. A restarted host keeps its node key with
+// --node_key_file, and its UUID with the same --seed.
+func (a *agent) msixKey() string {
+	if a.nodeKeyManager != nil && a.nodeKeyManager.filepath != "" {
+		return a.osqueryNodeKey()
+	}
+	return a.UUID
+}
+
+func (a *agent) now() time.Time {
+	if a.clock != nil {
+		return a.clock()
+	}
+	return time.Now()
+}
+
+// stableSoftware reports whether the host keeps a stable software inventory that changes only
+// by softwareChurnPerDay, instead of the legacy one redrawn in part on every report.
+func (a *agent) stableSoftware() bool {
+	return a.softwareChurnPerDay >= 0
+}
+
+// useSoftwareDB decides whether the host reports software from the software DB (80%) or from
+// the embedded fixtures. A stable inventory decides once per host instead of on every report.
+func (a *agent) useSoftwareDB() bool {
+	if a.largeInventory {
+		return true
+	}
+	if a.stableSoftware() {
+		return a.id.fraction("software-db") < 0.8
+	}
+	return rand.Float64() < 0.8 //nolint:gosec // G404: load testing, not security-sensitive
+}
+
+// releaseEpoch is when the release clock starts. It is fixed so every osquery-perf process agrees
+// on it, and recent so the software DB's own versions (which vulnerability matching knows) stay
+// in place until each item's first release.
+var releaseEpoch = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+
+// withReleases rewrites the versions of software DB rows to the release each one is on for this
+// host now (--software_release_days): release N of an item reports its version with ".N"
+// appended. Releases follow one clock for the whole fleet, keyed by the item, and each host
+// installs each one at its own delay within rolloutDays.
+func (a *agent) withReleases(rows []map[string]string, now time.Time) []map[string]string {
+	if a.releaseDays <= 0 {
+		return rows
+	}
+	period := a.releaseDays * 24 * time.Hour.Seconds()
+	rollout := a.rolloutDays * 24 * time.Hour.Seconds()
+	for _, r := range rows {
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(r["source"] + "\x00" + r["name"] + "\x00" + r["version"]))
+		key := h.Sum64()
+		phase := float64(splitmix64(key)>>11) / (1 << 53) * period
+		lag := float64(splitmix64(key^a.releaseLagKey)>>11) / (1 << 53) * rollout
+		if release := int64((now.Sub(releaseEpoch).Seconds() + phase - lag) / period); release > 0 {
+			r["version"] += "." + strconv.FormatInt(release, 10)
+		}
+	}
+	return rows
+}
+
+// hostBehaviorPresets are the --host_behavior presets: flag values that make simulated hosts
+// behave like a real fleet, worse than typical but each still seen in real fleets.
+var hostBehaviorPresets = map[string][][2]string{
+	"realistic": {
+		{"orbit_prob", "1.0"},
+		{"policy_pass_prob", "0.9"},
+		{"policy_flip_per_day", "0.04"},
+		{"label_match_prob", "0.1"},
+		{"common_user_count", "4"},
+		{"unique_user_count", "4"},
+		{"software_churn_per_day", "0.05"},
+		{"software_inventory", "large"},
+		{"software_release_days", "90"},
+		{"software_query_fail_prob", "0.05"},
+		{"last_opened_change_prob", "0.025"},
+		{"host_cert_count", "50"},
+		{"cert_churn_per_day", "0.02"},
+		{"software_installer_permafail_prob", "0.10"},
+	},
+}
+
+// applyHostBehavior sets the preset's flags on fs as if they were passed where --host_behavior
+// is in args: flags after it win, and flags before it, like the defaults the load-test
+// Terraform modules pass ahead of extra_flags, are overridden.
+func applyHostBehavior(fs *flag.FlagSet, preset string, args []string) error {
+	if preset == "" {
+		return nil
+	}
+	values, ok := hostBehaviorPresets[preset]
+	if !ok {
+		return fmt.Errorf("unknown --host_behavior %q", preset)
+	}
+	after := flagsAfter(fs, args, "host_behavior")
+	for _, v := range values {
+		if _, ok := after[v[0]]; ok {
+			continue
+		}
+		if err := fs.Set(v[0], v[1]); err != nil {
+			return fmt.Errorf("--host_behavior %s: setting --%s: %w", preset, v[0], err)
+		}
+	}
+	return nil
+}
+
+// flagsAfter returns the names of the flags in args after the last --name. It walks args the way
+// fs.Parse does, so a flag's separate value, even "--" or "-1", isn't read as a flag or the end
+// of the flags.
+func flagsAfter(fs *flag.FlagSet, args []string, name string) map[string]struct{} {
+	after := map[string]struct{}{}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if len(arg) < 2 || arg[0] != '-' || arg == "--" {
+			break
+		}
+		n, _, hasValue := strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
+		if f := fs.Lookup(n); f != nil && !hasValue && !isBoolFlag(f) {
+			i++
+		}
+		if n == name {
+			clear(after)
+			continue
+		}
+		after[n] = struct{}{}
+	}
+	return after
+}
+
+func isBoolFlag(f *flag.Flag) bool {
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return ok && b.IsBoolFlag()
+}
+
+// windowsDirName strips the characters a Windows directory name can't hold.
+var windowsDirName = strings.NewReplacer(`\`, "", "/", "", ":", "", "*", "", "?", "", `"`, "", "<", "", ">", "", "|", "")
+
+// windowsProgramDir is a program's synthetic install directory. A name that loses characters gets
+// a suffix from the full name, so programs like "A / B" and "A | B" don't share a directory.
+func windowsProgramDir(name string) string {
+	dir := windowsDirName.Replace(name)
+	if dir != name {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(name))
+		dir = fmt.Sprintf("%s %08x", dir, h.Sum32())
+	}
+	return dir
+}
+
+// npmCount is how many npm packages a Mac reports with --software_inventory=large.
+func (a *agent) npmCount() int {
+	return int(math.Round(float64(a.id.inventorySize(largeInventory["darwin"])) * largeInventory["darwin"].npmShare))
+}
+
+// dbSoftwareIndices returns the host's software as indices into a software DB pool of
+// poolSize items, for the platform's range of inventory sizes.
+func (a *agent) dbSoftwareIndices(platform string, poolSize int) []uint32 {
+	if a.stableSoftware() {
+		var count int
+		if a.largeInventory {
+			count = a.id.inventorySize(largeInventory[platform])
+			switch platform {
+			case "darwin":
+				// A Mac also reports the template, common, unique and npm software.
+				count -= len(macOSSoftware) + a.softwareCount.common + a.softwareCount.unique + a.npmCount()
+			case "windows":
+				// A Windows host also reports its Microsoft Store (MSIX) apps.
+				count -= len(windowsMSIXRows(a.msixKey(), false))
+			}
+		} else {
+			lo, hi := softwaredb.CountRange(platform)
+			count = lo + a.id.rng("software-count").IntN(hi-lo+1)
+		}
+		return stableSoftwareIndices(a.id, "software-slots", count, poolSize, a.softwareChurnPerDay, a.now())
+	}
+	if a.cachedSoftwareIndices == nil {
+		count := min(softwaredb.RandomSoftwareCount(platform), poolSize)
+		perm := rand.Perm(poolSize) //nolint:gosec // ignore weak randomizer
+		a.cachedSoftwareIndices = make([]uint32, count)
+		for i := range count {
+			a.cachedSoftwareIndices[i] = uint32(perm[i]) //nolint:gosec // perm[i] is bounded by poolSize
+		}
+	} else {
+		a.cachedSoftwareIndices = softwaredb.MaybeMutateSoftware(a.cachedSoftwareIndices, poolSize)
+	}
+	return a.cachedSoftwareIndices
 }
 
 func (a *agent) softwareMacOS() []map[string]string {
@@ -3007,17 +3568,13 @@ func (a *agent) softwareMacOS() []map[string]string {
 	// Mac fleet does. Unlike the "common" pool, it is never sliced per-host.
 	templateSoftware := make([]map[string]string, 0, len(macOSSoftware))
 	for _, s := range macOSSoftware {
-		var lastOpenedAt string
-		if l := a.genLastOpenedAt(s["name"]); l != nil {
-			lastOpenedAt = l.Format(time.UnixDate)
-		}
 		baseVersion := s["version"]
 		templateSoftware = append(templateSoftware, map[string]string{
 			"name":              s["name"],
 			"version":           a.selectSoftwareVersion(s["name"], baseVersion, baseVersion+".1"),
 			"bundle_identifier": s["bundle_identifier"],
 			"source":            s["source"],
-			"last_opened_at":    lastOpenedAt,
+			"last_opened_at":    "",
 			"installed_path":    s["installed_path"],
 		})
 	}
@@ -3029,16 +3586,12 @@ func (a *agent) softwareMacOS() []map[string]string {
 	for i := startIdx; i < endIdx; i++ {
 		if i < totalCommon {
 			name := fmt.Sprintf("Common_%d%s", i, a.commonSoftwareNameSuffix)
-			var lastOpenedAt string
-			if l := a.genLastOpenedAt(name); l != nil {
-				lastOpenedAt = fmt.Sprint(l.Unix())
-			}
 			commonSoftware = append(commonSoftware, map[string]string{
 				"name":              name,
 				"version":           a.selectSoftwareVersion(name, "0.0.1", "0.0.2"),
 				"bundle_identifier": fmt.Sprintf("com.fleetdm.osquery-perf.common_%d", i),
 				"source":            "apps",
-				"last_opened_at":    lastOpenedAt,
+				"last_opened_at":    "",
 				"installed_path":    fmt.Sprintf("/some/path/Common_%d.app", i),
 			})
 		} else {
@@ -3075,16 +3628,12 @@ func (a *agent) softwareMacOS() []map[string]string {
 	uniqueSoftware := make([]map[string]string, a.softwareCount.unique)
 	for i := 0; i < len(uniqueSoftware); i++ {
 		name := fmt.Sprintf("Unique_%s_%d", a.CachedString("hostname"), i)
-		var lastOpenedAt string
-		if l := a.genLastOpenedAt(name); l != nil {
-			lastOpenedAt = l.Format(time.UnixDate)
-		}
 		uniqueSoftware[i] = map[string]string{
 			"name":              name,
 			"version":           a.selectSoftwareVersion(name, "1.1.1", "1.1.2"),
 			"bundle_identifier": fmt.Sprintf("com.fleetdm.osquery-perf.unique_%s_%d", a.CachedString("hostname"), i),
 			"source":            "apps",
-			"last_opened_at":    lastOpenedAt,
+			"last_opened_at":    "",
 			"installed_path":    fmt.Sprintf("/some/path/Unique_%s_%d.app", a.CachedString("hostname"), i),
 		}
 	}
@@ -3097,21 +3646,18 @@ func (a *agent) softwareMacOS() []map[string]string {
 
 	// Use database software 80% of the time if available; otherwise use legacy vulnerable software.
 	var realSoftware []map[string]string
-	if softwareDB != nil && len(softwareDB.Darwin) > 0 && rand.Float64() < 0.8 { //nolint:gosec // G404: load testing, not security-sensitive
-		// Initialize cached indices on first call, then mutate on subsequent calls
-		if a.cachedSoftwareIndices == nil {
-			// Select a random count between min-max, then pick that many random indices
-			count := softwaredb.RandomSoftwareCount("darwin")
-			perm := rand.Perm(len(softwareDB.Darwin))
-			a.cachedSoftwareIndices = make([]uint32, count)
-			for i := 0; i < count; i++ {
-				a.cachedSoftwareIndices[i] = uint32(perm[i])
-			}
-		} else {
-			a.cachedSoftwareIndices = softwaredb.MaybeMutateSoftware(a.cachedSoftwareIndices, len(softwareDB.Darwin))
+	if softwareDB != nil && len(softwareDB.Darwin) > 0 && a.useSoftwareDB() {
+		realSoftware = softwareDB.DarwinToMaps(a.dbSoftwareIndices("darwin", len(softwareDB.Darwin)))
+		if a.largeInventory {
+			realSoftware = append(realSoftware, softwareDB.DarwinNPMToMaps(stableSoftwareIndices(
+				a.id, "npm-slots", a.npmCount(), len(softwareDB.DarwinNPM), a.softwareChurnPerDay, a.now()))...)
 		}
-		realSoftware = softwareDB.DarwinToMaps(a.cachedSoftwareIndices)
-	} else {
+		realSoftware = a.withReleases(realSoftware, a.now())
+	}
+	// With --software_inventory=large every Mac reports software DB items; the hosts that
+	// otherwise wouldn't still report the known-vulnerable fixtures.
+	vulnerableStart := len(realSoftware)
+	if realSoftware == nil || (a.largeInventory && a.id.fraction("software-db") >= 0.8) {
 		// Vulnerable Software
 		var vCount int
 		if a.softwareCount.vulnerable < 0 {
@@ -3120,8 +3666,12 @@ func (a *agent) softwareMacOS() []map[string]string {
 			vCount = a.softwareCount.vulnerable
 		}
 
-		realSoftware = make([]map[string]string, 0, vCount)
-		randomIndices := rand.Perm(len(macosVulnerableSoftware)) // Randomize software selection
+		realSoftware = slices.Grow(realSoftware, vCount)
+		perm := rand.Perm
+		if a.stableSoftware() {
+			perm = a.id.rng("vulnerable-software").Perm
+		}
+		randomIndices := perm(len(macosVulnerableSoftware)) // Randomize software selection
 		var softwareLimit int
 
 		switch {
@@ -3142,21 +3692,18 @@ func (a *agent) softwareMacOS() []map[string]string {
 				sw = macosVulnerableSoftware[randomIndices[i]]
 			}
 
-			var lastOpenedAt string
-			if l := a.genLastOpenedAt(sw.Name); l != nil {
-				lastOpenedAt = l.Format(time.UnixDate)
-			}
-
 			realSoftware = append(realSoftware, map[string]string{
 				"name":              sw.Name,
 				"version":           sw.Version,
 				"bundle_identifier": sw.BundleIdentifier,
 				"source":            sw.Source,
-				"last_opened_at":    lastOpenedAt,
+				"last_opened_at":    "",
 				"installed_path":    fmt.Sprintf("/some/path/%s", sw.Name),
 			})
 		}
 	}
+
+	a.setLastOpenedAt(slices.Concat(templateSoftware, commonSoftware, uniqueSoftware, realSoftware[vulnerableStart:]))
 
 	// Combine all software
 	software := templateSoftware
@@ -3546,9 +4093,9 @@ func (a *agent) softwareAITools() []map[string]string {
 	return rows
 }
 
-func selectKernels(kernelList []map[string]string) []map[string]string {
+func selectKernels(rng *randv2.Rand, kernelList []map[string]string) []map[string]string {
 	// Determine number of kernels based on probability distribution
-	r := rand.Float64()
+	r := rng.Float64()
 	var numKernels int
 	switch {
 	case r < 0.05:
@@ -3572,7 +4119,7 @@ func selectKernels(kernelList []map[string]string) []map[string]string {
 	}
 
 	// Randomly select unique kernels
-	indices := rand.Perm(len(kernelList))
+	indices := rng.Perm(len(kernelList))
 	kernels := make([]map[string]string, 0, numKernels)
 
 	for i := 0; i < numKernels && i < len(indices); i++ {
@@ -3587,7 +4134,8 @@ func selectKernels(kernelList []map[string]string) []map[string]string {
 }
 
 func (a *agent) DistributedRead() (*distributedReadResponse, error) {
-	request, err := http.NewRequest("POST", a.serverAddress+a.distributedAPIPrefix()+"/distributed/read", bytes.NewReader([]byte(`{"node_key": "`+a.distributedNodeKey()+`"}`)))
+	nodeKey := a.distributedNodeKey()
+	request, err := http.NewRequest("POST", a.serverAddress+a.distributedAPIPrefix()+"/distributed/read", bytes.NewReader([]byte(`{"node_key": "`+nodeKey+`"}`)))
 	if err != nil {
 		return nil, err
 	}
@@ -3604,6 +4152,7 @@ func (a *agent) DistributedRead() (*distributedReadResponse, error) {
 	statusCode := response.StatusCode
 	if statusCode != http.StatusOK {
 		a.stats.IncrementDistributedReadErrors()
+		a.reenrollOnNodeInvalid(response, nodeKey)
 		return nil, fmt.Errorf("distributed/read request failed: %d", statusCode)
 	}
 
@@ -3621,53 +4170,60 @@ var defaultQueryResult = []map[string]string{
 	{"foo": "bar"},
 }
 
-// genLastOpenedAt returns a cached last_opened_at timestamp for the given software.
-// On first call for a piece of software, it decides whether to assign a timestamp
-// (up to withLastOpened items total). On subsequent calls, it returns the cached
-// value, occasionally updating it based on lastOpenedProb to simulate the app
-// being reopened.
-func (a *agent) genLastOpenedAt(softwareName string) *time.Time {
+// lastOpenedAt returns the last_opened_at timestamps, by name, of a software report's rows that
+// can have one. Up to withLastOpened of them get one, and each report reopens a share of those.
+// Software gone from the report gives up its timestamp, so software that replaced it can get one.
+func (a *agent) lastOpenedAt(rows []map[string]string) map[string]*time.Time {
 	a.cachedLastOpenedAtMutex.Lock()
 	defer a.cachedLastOpenedAtMutex.Unlock()
 
-	// Check if we already have a cached value for this software
-	if cached, exists := a.cachedLastOpenedAt[softwareName]; exists {
-		if cached == nil {
-			// This software was decided to not have last_opened_at
-			return nil
-		}
-		// Maybe update the timestamp (simulating the app being reopened)
-		if rand.Float64() <= a.softwareCount.lastOpenedProb {
-			now := time.Now()
-			a.cachedLastOpenedAt[softwareName] = &now
-			return &now
-		}
-		// Return the existing cached timestamp
-		return cached
+	opened := make(map[string]*time.Time, len(rows))
+	if len(rows) == 0 {
+		// The software query failed: keep the timestamps for the next report.
+		return opened
 	}
-
-	// First time seeing this software - decide if it should have a last_opened_at
-	// Count how many software items already have a timestamp
-	countWithTimestamp := 0
-	for _, v := range a.cachedLastOpenedAt {
-		if v != nil {
-			countWithTimestamp++
+	listed := make(map[string]struct{}, len(rows))
+	for _, r := range rows {
+		listed[r["name"]] = struct{}{}
+	}
+	for name := range a.cachedLastOpenedAt {
+		if _, ok := listed[name]; !ok {
+			delete(a.cachedLastOpenedAt, name)
 		}
 	}
-
-	if countWithTimestamp >= a.softwareCount.withLastOpened {
-		// We've reached the limit, this software won't have last_opened_at
-		a.cachedLastOpenedAt[softwareName] = nil
-		return nil
+	now := a.now()
+	for _, r := range rows {
+		name := r["name"]
+		if _, ok := opened[name]; ok {
+			continue
+		}
+		at, ok := a.cachedLastOpenedAt[name]
+		switch {
+		case ok && rand.Float64() < a.softwareCount.lastOpenedProb: //nolint:gosec // ignore weak randomizer
+			// Reopened since the last report.
+			at = &now
+		case !ok && len(a.cachedLastOpenedAt) < a.softwareCount.withLastOpened:
+			at = &now
+		}
+		if at != nil {
+			a.cachedLastOpenedAt[name] = at
+		}
+		opened[name] = at
 	}
-
-	// Assign a timestamp to this software
-	now := time.Now()
-	a.cachedLastOpenedAt[softwareName] = &now
-	return &now
+	return opened
 }
 
-func (a *agent) runPolicy(query string) []map[string]string {
+// setLastOpenedAt fills in last_opened_at on a software report's rows that can have one.
+func (a *agent) setLastOpenedAt(rows []map[string]string) {
+	opened := a.lastOpenedAt(rows)
+	for _, r := range rows {
+		if at := opened[r["name"]]; at != nil {
+			r["last_opened_at"] = fmt.Sprint(at.Unix())
+		}
+	}
+}
+
+func (a *agent) runPolicy(name, query string) []map[string]string {
 	// Used to control the pass or fail of a policy
 	// in the UI by setting the query to "select 1"(pass)
 	// or "select 0"(fail)
@@ -3683,12 +4239,59 @@ func (a *agent) runPolicy(query string) []map[string]string {
 		return []map[string]string{}
 	}
 
-	if rand.Float64() <= a.policyPassProb {
+	roll := rand.Float64() //nolint:gosec // ignore weak randomizer
+	if a.stickyPolicies {
+		roll = a.stickyPolicyRoll(name, time.Now())
+	}
+	if roll < a.policyPassProb {
 		return []map[string]string{
 			{"1": "1"},
 		}
 	}
 	return []map[string]string{}
+}
+
+// stale reports whether the host goes quiet after enrolling, decided from the seed.
+func (h hostSeed) stale(prob float64) bool {
+	return prob > 0 && h.fraction("stale") < prob
+}
+
+// onlineOffset is when, in seconds into the UTC day, the host's daily online window starts.
+func (h hostSeed) onlineOffset() int64 {
+	return int64(h.fraction("online-offset") * 86400)
+}
+
+// online reports whether the host is checking in at now. Stale hosts went quiet after
+// enrolling. The others are online for onlineFraction of each day, in one window that
+// starts at a seed-derived time, so the fleet's load stays even across the day.
+func (a *agent) online(now time.Time) bool {
+	if a.stale {
+		return false
+	}
+	if a.onlineFraction >= 1 {
+		return true
+	}
+	pos := ((now.Unix()-a.onlineOffset)%86400 + 86400) % 86400
+	return float64(pos) < a.onlineFraction*86400
+}
+
+// stickyPolicyRoll is the host's roll for a policy, compared against policyPassProb. Sticky
+// results key on the policy (its query name carries the ID), not the SQL, so editing a
+// policy's query doesn't re-roll every host. With policyFlipPerDay, each result is redrawn
+// on its own schedule: a redraw changes the result with probability 2p(1-p), so redrawing
+// every 2p(1-p)/policyFlipPerDay days changes policyFlipPerDay of the results a day while
+// the pass rate stays p. It depends only on the host, the policy and the clock, so a
+// restarted host reports what it would have anyway.
+func (a *agent) stickyPolicyRoll(name string, now time.Time) float64 {
+	p := a.policyPassProb
+	change := 2 * p * (1 - p)
+	if a.policyFlipPerDay <= 0 || change <= 0 {
+		return stableFraction(a.UUID, name)
+	}
+	period := 24 * time.Hour.Seconds() * change / a.policyFlipPerDay
+	phase := stableFraction(a.UUID, name+"\x00flip-phase") * period
+	generation := int64((float64(now.Unix()) + phase) / period)
+	return stableFraction(a.UUID, fmt.Sprintf("%s\x00%d", name, generation))
 }
 
 func (a *agent) randomQueryStats() []map[string]string {
@@ -3905,8 +4508,9 @@ func (a *agent) diskSpace() []map[string]string {
 }
 
 func (a *agent) diskEncryption() []map[string]string {
-	// 50% of results have encryption enabled
-	a.DiskEncryptionEnabled = rand.Intn(2) == 1
+	// A Mac that escrowed a FileVault key is encrypted; otherwise 50% of results have
+	// encryption enabled.
+	a.DiskEncryptionEnabled = a.fileVaultKey.Load() != nil || rand.Intn(2) == 1 //nolint:gosec // ignore weak randomizer
 	if a.DiskEncryptionEnabled {
 		return []map[string]string{{"1": "1"}}
 	}
@@ -4011,7 +4615,7 @@ func (a *agent) runLiveYaraQuery(query string) (results []map[string]string, sta
 	}
 
 	// Make the request.
-	body := []byte(`{"node_key": "` + a.nodeKey + `"}`)
+	body := []byte(`{"node_key": "` + a.osqueryNodeKey() + `"}`)
 	request, err := http.NewRequest("POST", url, bytes.NewReader(body))
 	if err != nil {
 		ss := fleet.OsqueryStatus(1)
@@ -4099,13 +4703,20 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		results, status, message, stats = a.runLiveQuery(query)
 		return true, results, status, message, stats
 	case strings.HasPrefix(name, hostPolicyQueryPrefix):
-		return true, a.runPolicy(query), &statusOK, nil, nil
+		return true, a.runPolicy(name, query), &statusOK, nil, nil
 	case strings.HasPrefix(name, hostLabelQueryPrefix) &&
 		strings.ToLower(strings.TrimRight(strings.TrimSpace(query), ";")) == "select 1":
 		// "select 1;" is the "All hosts" builtin label query. Its label ID varies
 		// across deployments, so the per-ID template lookup below can't be relied
 		// on to match it; always report membership.
 		return true, []map[string]string{{"1": "1"}}, &statusOK, nil, nil
+	case strings.HasPrefix(name, hostLabelQueryPrefix) && a.labelMatchProb < 1 &&
+		(a.templates == nil || a.templates.Lookup(name) == nil):
+		// Any other result counts as membership, so without this every host joins every custom label.
+		if stableFraction(a.UUID, name) < a.labelMatchProb {
+			return true, []map[string]string{{"1": "1"}}, &statusOK, nil, nil
+		}
+		return true, []map[string]string{}, &statusOK, nil, nil
 	case name == hostDetailQueryPrefix+"scheduled_query_stats":
 		return true, a.randomQueryStats(), &statusOK, nil, nil
 	case name == hostDetailQueryPrefix+"mdm":
@@ -4116,6 +4727,24 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			ss = statusNotOK
 		}
 		return true, results, &ss, nil, nil
+	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_darwin":
+		if !a.isOrbit() {
+			// Plain osquery has no filevault_prk table, so the query's discovery fails.
+			return true, nil, nil, nil, nil
+		}
+		// Same encryption state as disk_encryption_darwin: an encrypted Mac that hasn't escrowed a
+		// key reports encrypted=1 with no key, as a real one does.
+		if key := a.fileVaultKey.Load(); key != nil {
+			return true, []map[string]string{{"encrypted": "1", "filevault_key": *key}}, &statusOK, nil, nil
+		}
+		if a.DiskEncryptionEnabled {
+			return true, []map[string]string{{"encrypted": "1", "filevault_key": ""}}, &statusOK, nil, nil
+		}
+		return true, []map[string]string{{"encrypted": "0", "filevault_key": ""}}, &statusOK, nil, nil
+	case name == hostDetailQueryPrefix+"mdm_disk_encryption_key_file_lines_darwin":
+		// Its discovery needs file_lines and no filevault_prk. Simulated fleetd has both tables and
+		// plain osquery has neither, so it fails either way: no results and no status, as in osquery.
+		return true, nil, nil, nil, nil
 	case name == hostDetailQueryPrefix+"mdm_config_profiles_darwin":
 		// Simulated fleetd has the macos_user_profiles table, so this legacy
 		// query's discovery fails (it requires the table to NOT exist) and
@@ -4256,20 +4885,8 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 		}
 		if ss == fleet.StatusOK {
 			// Use database software 80% of the time if available, otherwise use embedded data
-			if softwareDB != nil && len(softwareDB.Windows) > 0 && rand.Float64() < 0.8 { //nolint:gosec // G404: load testing, not security-sensitive
-				// Initialize cached indices on first call, then mutate on subsequent calls
-				if a.cachedSoftwareIndices == nil {
-					// Select a random count between min-max, then pick that many random indices
-					count := softwaredb.RandomSoftwareCount("windows")
-					perm := rand.Perm(len(softwareDB.Windows))
-					a.cachedSoftwareIndices = make([]uint32, count)
-					for i := 0; i < count; i++ {
-						a.cachedSoftwareIndices[i] = uint32(perm[i])
-					}
-				} else {
-					a.cachedSoftwareIndices = softwaredb.MaybeMutateSoftware(a.cachedSoftwareIndices, len(softwareDB.Windows))
-				}
-				results = softwareDB.WindowsToMaps(a.cachedSoftwareIndices)
+			if softwareDB != nil && len(softwareDB.Windows) > 0 && a.useSoftwareDB() {
+				results = a.withReleases(softwareDB.WindowsToMaps(a.dbSoftwareIndices("windows", len(softwareDB.Windows))), a.now())
 			} else {
 				results = make([]map[string]string, 0, len(windowsSoftware))
 				for _, s := range windowsSoftware {
@@ -4285,12 +4902,42 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					results = append(results, m)
 				}
 			}
-			results = append(results, windowsMSIXRows(a.nodeKey, reportWindowsPackageFamilyNames)...)
+			if a.stableSoftware() {
+				// Fleet matches app launches (software_windows_last_opened_at) to programs by install path.
+				for _, r := range results {
+					if r["source"] == "programs" && r["installed_path"] == "" {
+						r["installed_path"] = `C:\Program Files\` + windowsProgramDir(r["name"]) + `\`
+					}
+				}
+			}
+			results = append(results, windowsMSIXRows(a.msixKey(), reportWindowsPackageFamilyNames)...)
 			a.installedSoftware.Range(func(key, value interface{}) bool {
 				results = append(results, value.(map[string]string))
 				return true
 			})
 			cachedResults.software = results
+		}
+		return true, results, &ss, nil, nil
+	case name == hostDetailQueryPrefix+"software_windows_last_opened_at":
+		// Prefetch rows for the programs software_windows just reported: queries run in
+		// lexicographic order, so cachedResults.software holds them.
+		ss := fleet.StatusOK
+		var programs []map[string]string
+		for _, r := range cachedResults.software {
+			if _, _, ok := strings.Cut(r["installed_path"], ":"); ok && r["source"] == "programs" {
+				programs = append(programs, r)
+			}
+		}
+		opened := a.lastOpenedAt(programs)
+		results = []map[string]string{}
+		for _, r := range programs {
+			if at := opened[r["name"]]; at != nil {
+				_, dir, _ := strings.Cut(r["installed_path"], ":")
+				results = append(results, map[string]string{
+					"executable_path": dir + windowsDirName.Replace(r["name"]) + ".exe",
+					"last_opened_at":  fmt.Sprint(at.Unix()),
+				})
+			}
 		}
 		return true, results, &ss, nil, nil
 	case name == hostDetailQueryPrefix+"software_windows_program_files_scan":
@@ -4362,20 +5009,8 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			switch a.os {
 			case "ubuntu":
 				// Use database software 80% of the time if available, otherwise use embedded data
-				if softwareDB != nil && len(softwareDB.Ubuntu) > 0 && rand.Float64() < 0.8 { //nolint:gosec // G404: load testing, not security-sensitive
-					// Initialize cached indices on first call, then mutate on subsequent calls
-					if a.cachedSoftwareIndices == nil {
-						// Select a random count between min-max, then pick that many random indices
-						count := softwaredb.RandomSoftwareCount("ubuntu")
-						perm := rand.Perm(len(softwareDB.Ubuntu))
-						a.cachedSoftwareIndices = make([]uint32, count)
-						for i := 0; i < count; i++ {
-							a.cachedSoftwareIndices[i] = uint32(perm[i])
-						}
-					} else {
-						a.cachedSoftwareIndices = softwaredb.MaybeMutateSoftware(a.cachedSoftwareIndices, len(softwareDB.Ubuntu))
-					}
-					results = softwareDB.UbuntuToMaps(a.cachedSoftwareIndices)
+				if softwareDB != nil && len(softwareDB.Ubuntu) > 0 && a.useSoftwareDB() {
+					results = a.withReleases(softwareDB.UbuntuToMaps(a.dbSoftwareIndices("ubuntu", len(softwareDB.Ubuntu))), a.now())
 				} else {
 					results = make([]map[string]string, 0, len(ubuntuSoftware))
 					for _, s := range ubuntuSoftware {
@@ -4416,17 +5051,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 				// sufficient for kernel-CVE load testing.
 				rpmPool := loadSoftwareDBRPM()
 				if len(rpmPool) > 0 {
-					if a.cachedSoftwareIndices == nil {
-						count := min(softwaredb.RandomSoftwareCount("ubuntu"), len(rpmPool))
-						perm := rand.Perm(len(rpmPool))
-						a.cachedSoftwareIndices = make([]uint32, count)
-						for i := range count {
-							a.cachedSoftwareIndices[i] = uint32(perm[i]) //nolint:gosec // perm[i] is bounded by len(rpmPool)
-						}
-					} else {
-						a.cachedSoftwareIndices = softwaredb.MaybeMutateSoftware(a.cachedSoftwareIndices, len(rpmPool))
-					}
-					results = rpmSliceToMaps(rpmPool, a.cachedSoftwareIndices, a.softwareCount.rpmEpochPercent)
+					results = a.withReleases(rpmSliceToMaps(rpmPool, a.dbSoftwareIndices("ubuntu", len(rpmPool)), a.softwareCount.rpmEpochPercent), a.now())
 				}
 
 				// Add pre-selected kernels for this agent
@@ -4628,6 +5253,7 @@ func (a *agent) DistributedWrite(queries map[string]string) error {
 	statusCode := response.StatusCode
 	if statusCode != http.StatusOK {
 		a.stats.IncrementDistributedWriteErrors()
+		a.reenrollOnNodeInvalid(response, r.NodeKey)
 		return fmt.Errorf("distributed/write request failed: %d", statusCode)
 	}
 
@@ -4663,7 +5289,8 @@ func (a *agent) submitLogs(results []resultLog) error {
 		resultLogs = append(resultLogs, result.emit()...)
 	}
 
-	body := []byte(`{"node_key": "` + a.nodeKey + `", "log_type": "result", "data": [` + string(resultLogs) + `]}`)
+	nodeKey := a.osqueryNodeKey()
+	body := []byte(`{"node_key": "` + nodeKey + `", "log_type": "result", "data": [` + string(resultLogs) + `]}`)
 	request, err := http.NewRequest("POST", a.serverAddress+"/api/osquery/log", bytes.NewReader(body))
 	if err != nil {
 		return err
@@ -4681,6 +5308,7 @@ func (a *agent) submitLogs(results []resultLog) error {
 	statusCode := response.StatusCode
 	if statusCode != http.StatusOK {
 		a.stats.IncrementResultLogErrors()
+		a.reenrollOnNodeInvalid(response, nodeKey)
 		return fmt.Errorf("log request failed: %d", statusCode)
 	}
 
@@ -4688,15 +5316,15 @@ func (a *agent) submitLogs(results []resultLog) error {
 }
 
 func (a *mdmAgent) runAppleIDeviceMDMLoop(mdmSCEPChallenge string) {
-	udid := mdmtest.RandUDID()
+	// Same shape as mdmtest.RandUDID, but stable for a given seed and index.
+	udid := a.id.str("udid", serialCharset, 24)
+	udid = udid[:8] + "-" + udid[8:]
 
 	mdmClient := mdmtest.NewTestMDMClientAppleDirect(mdmtest.AppleEnrollInfo{
 		SCEPChallenge: mdmSCEPChallenge,
 		SCEPURL:       a.serverAddress + apple_mdm.SCEPPath,
 		MDMURL:        a.serverAddress + apple_mdm.MDMPath,
-	}, a.model, mdmtest.WithPushTopic(a.apnsTopic))
-	mdmClient.UUID = udid
-	mdmClient.SerialNumber = mdmtest.RandSerialNumber()
+	}, a.model, mdmtest.WithPushTopic(a.apnsTopic), mdmtest.WithDeviceIdentity(udid, a.id.str("serial", serialCharset, 12)))
 	deviceName := fmt.Sprintf("%s-%d", a.model, a.agentIndex)
 	productName := a.model
 	softwareSource := "ios_apps"
@@ -4881,6 +5509,8 @@ func main() {
 			"Probability of the install script failing")
 		softwareInstallerPostInstallFailureProb = flag.Float64("software_installer_post_install_fail_prob", 0.05,
 			"Probability of the post-install script failing")
+		softwareInstallerPermafailProb = flag.Float64("software_installer_permafail_prob", 0.0,
+			"Share of hosts whose installs always fail, decided once per host from its UUID [0, 1]; an \"exit 0\" install script still passes")
 
 		commonSoftwareCount                          = flag.Int("common_software_count", 10, "Number of common installed applications reported to fleet")
 		commonVSCodeExtensionsSoftwareCount          = flag.Int("common_vscode_extensions_software_count", 5, "Number of common vscode_extensions installed applications reported to fleet")
@@ -4941,10 +5571,15 @@ func main() {
 		// list of vulnerable software.  Use -1 to load all vulnerable software.
 		vulnerableSoftwareCount     = flag.Int("vulnerable_software_count", 10, "Number of vulnerable installed applications reported to fleet.  Use -1 to load all vulnerable software.")
 		withLastOpenedSoftwareCount = flag.Int("with_last_opened_software_count", 50, "Number of applications that may report a last opened timestamp to fleet")
-		lastOpenedChangeProb        = flag.Float64("last_opened_change_prob", 0.5, "Probability of last opened timestamp to be reported as changed [0, 1]")
+		lastOpenedChangeProb        = flag.Float64("last_opened_change_prob", 0.025, "Probability of last opened timestamp to be reported as changed [0, 1]")
 		commonUserCount             = flag.Int("common_user_count", 10, "Number of common host users reported to fleet")
 		uniqueUserCount             = flag.Int("unique_user_count", 10, "Number of unique host users reported to fleet")
 		policyPassProb              = flag.Float64("policy_pass_prob", 1.0, "Probability of policies to pass [0, 1]")
+		policySticky                = flag.Bool("policy_sticky", false, "Decide each policy's result once per host (from the host UUID and the policy) instead of re-rolling policy_pass_prob on every report")
+		staleProb                   = flag.Float64("stale_prob", 0, "Share of hosts that enroll, report once and then never check in again, like the machines a real fleet stops hearing from [0, 1]")
+		onlineFraction              = flag.Float64("online_fraction", 1, "Share of each day a host is online and checking in, in one window that starts at a different time for each host so the load stays even across the day [0, 1]")
+		labelMatchProb              = flag.Float64("label_match_prob", 1, "Probability that a host belongs to a label whose query osquery-perf doesn't recognize (custom labels), decided once per host and label. At 1, every host belongs to every custom label [0, 1]")
+		policyFlipPerDay            = flag.Float64("policy_flip_per_day", 0, "Share of each host's policy results that change per day, like a real fleet's results do (implies --policy_sticky). The pass rate stays at policy_pass_prob [0, 1]")
 		orbitProb                   = flag.Float64("orbit_prob", 0.5, "Probability of a host being identified as orbit install [0, 1]")
 		munkiIssueProb              = flag.Float64("munki_issue_prob", 0.5, "Probability of a host having munki issues (note that ~50% of hosts have munki installed) [0, 1]")
 		munkiIssueCount             = flag.Int("munki_issue_count", 10, "Number of munki issues reported by hosts identified to have munki issues")
@@ -4977,7 +5612,23 @@ func main() {
 		liveQueryFailProb      = flag.Float64("live_query_fail_prob", 0.0, "Probability of a live query failing execution in the host")
 		liveQueryNoResultsProb = flag.Float64("live_query_no_results_prob", 0.2, "Probability of a live query returning no results")
 
-		disableScriptExec = flag.Bool("disable_script_exec", false, "Disable script execution support")
+		disableScriptExec  = flag.Bool("disable_script_exec", false, "Disable script execution support")
+		scriptExecFailProb = flag.Float64("script_exec_fail_prob", 0.5, "Probability of a script execution exiting with code 1 [0, 1]")
+
+		hostBehavior = flag.String("host_behavior", "",
+			"Preset of host behavior flags: \"realistic\" sets the suggested values from the load-test docs (policy flips, label membership, software churn, inventory sizes, releases, certificates and more). It applies where it appears: flags after it win, flags before it are overridden. Host counts, OS templates, MDM and offline hosts stay separate")
+		softwareInventory = flag.String("software_inventory", "",
+			"Software inventory sizes: empty keeps each platform's fixed range; \"large\" gives every host software DB items in a long-tailed spread (macOS ~685 on average including ~100 npm packages, Windows ~400, Ubuntu ~2,900). \"large\" needs --software_churn_per_day")
+		hostCertCount = flag.Int("host_cert_count", -1,
+			"Average number of certificates unique to each host, on top of the ones every host shares. Any value from 0 also keeps them stable across restarts with the same --seed. Negative keeps the legacy 0-10, redrawn on restart and rotated at random")
+		certChurnPerDay = flag.Float64("cert_churn_per_day", 0,
+			"Share of each host's own certificates replaced by new ones per day, with --host_cert_count [0, 1]")
+		softwareReleaseDays = flag.Float64("software_release_days", 0,
+			"Average days between new versions of each software DB item; 0 turns releases off. A release comes out at the same time for every host, keyed by the item, so all osquery-perf processes agree")
+		softwareRolloutDays = flag.Float64("software_rollout_days", 7,
+			"Days over which hosts install a new release, with --software_release_days")
+		softwareChurnPerDay = flag.Float64("software_churn_per_day", -1,
+			"Share of each host's software inventory replaced per day, as updates, installs and uninstalls would [0, 1]. Any value from 0 also keeps the inventory stable between reports and across restarts with the same --seed. Negative keeps the legacy inventory, part of which is redrawn on every report")
 
 		disableFleetDesktop = flag.Bool("disable_fleet_desktop", false, "Disable Fleet Desktop")
 		desktopPingInterval = flag.Duration("desktop_ping_interval", time.Minute, "Fleet Desktop ping interval while it doesn't rely on orbit's WebSocket (10s simulates older fleetd)")
@@ -5004,8 +5655,57 @@ func main() {
 	)
 
 	flag.Parse()
+	if err := applyHostBehavior(flag.CommandLine, *hostBehavior, os.Args[1:]); err != nil {
+		log.Fatal(err)
+	}
 	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
 	rand.Seed(*randSeed)
+	// Drawn from the seed so restarted Linux hosts keep their unique software titles and versions.
+	linuxRandomBuildNumber = hostSeed{seed: *randSeed}.str("linux-build-number", stringVals, 8)
+
+	seedSet := false
+	flag.Visit(func(f *flag.Flag) { seedSet = seedSet || f.Name == "seed" })
+	if seedSet && *httpMessageSignatureProb > 0 {
+		// The host identity key lives only in memory, and Fleet won't issue a second
+		// certificate for the same host, so these hosts can't come back after a restart.
+		log.Printf("WARNING: with a fixed --seed, hosts using HTTP message signatures (--http_message_signature_prob %v) can't re-enroll after a restart; set it to 0 for restartable hosts", *httpMessageSignatureProb)
+	}
+
+	switch *softwareInventory {
+	case "":
+	case "large":
+		if *softwareChurnPerDay < 0 {
+			log.Fatal("--software_inventory=large needs --software_churn_per_day")
+		}
+	default:
+		log.Fatalf("unknown --software_inventory %q", *softwareInventory)
+	}
+
+	if *softwareChurnPerDay >= 0 {
+		// The uninstall probabilities hide software for a single report, redrawing the inventory
+		// on every report; a stable inventory changes only by --software_churn_per_day.
+		uninstallProbs := []*float64{
+			commonSoftwareUninstallProb, uniqueSoftwareUninstallProb,
+			commonVSCodeExtensionsSoftwareUninstallProb, uniqueVSCodeExtensionsSoftwareUninstallProb,
+			commonAdobePluginsSoftwareUninstallProb, uniqueAdobePluginsSoftwareUninstallProb,
+		}
+		var conflicting []string
+		flag.Visit(func(f *flag.Flag) {
+			if !strings.HasSuffix(f.Name, "_uninstall_prob") {
+				return
+			}
+			if p, _ := f.Value.(flag.Getter).Get().(float64); p != 0 {
+				conflicting = append(conflicting, "--"+f.Name)
+			}
+		})
+		if len(conflicting) > 0 {
+			log.Fatalf("%s can't be used with --software_churn_per_day, which --host_behavior realistic sets: churn already removes software over time, so drop it",
+				strings.Join(conflicting, ", "))
+		}
+		for _, p := range uninstallProbs {
+			*p = 0
+		}
+	}
 
 	// Load software from database if path provided. macOS / Windows / Ubuntu
 	// have embedded fallback fixtures, and RHEL kernels are embedded too — the
@@ -5013,7 +5713,7 @@ func main() {
 	// rather than fatal so running from the repo root (where the default
 	// relative path doesn't resolve) still works.
 	if *softwareDatabasePath != "" {
-		db, err := softwaredb.LoadFromDatabase(*softwareDatabasePath)
+		db, err := softwaredb.LoadFromDatabase(*softwareDatabasePath, *randSeed)
 		if err != nil {
 			log.Printf("WARNING: failed to load software database (%v); falling back to embedded software data", err)
 		} else {
@@ -5111,8 +5811,12 @@ func main() {
 		log.Fatalf("Argument mdm_apns_url must be specified when mdm_prob or mdm_prob_macos is greater than 0 for macOS hosts")
 	}
 
-	tmplsm := make(map[*template.Template]int)
+	type requestedTemplate struct {
+		tmpl  *template.Template
+		hosts int
+	}
 	requestedTemplates := strings.Split(*osTemplates, ",")
+	tmpls := make([]requestedTemplate, 0, len(requestedTemplates))
 	tmplsTotalHostCount := 0
 	for _, nm := range requestedTemplates {
 		numberOfHosts := 0
@@ -5136,7 +5840,7 @@ func main() {
 		if err != nil {
 			log.Fatal("parse templates: ", err)
 		}
-		tmplsm[tmpl] = numberOfHosts
+		tmpls = append(tmpls, requestedTemplate{tmpl: tmpl, hosts: numberOfHosts})
 		tmplsTotalHostCount += numberOfHosts
 	}
 	if tmplsTotalHostCount != 0 && tmplsTotalHostCount != *hostCount {
@@ -5158,27 +5862,27 @@ func main() {
 		nodeKeyManager.LoadKeys()
 	}
 
-	var tmplss []*template.Template
-	for tmpl := range tmplsm {
-		tmplss = append(tmplss, tmpl)
+	// Each host's OS comes from the seed, so a container restarted with the same seed gives
+	// every host the same OS as before. With counts, the OSes are shuffled together so hosts
+	// of each OS spread across the start period.
+	hostTemplates := make([]*template.Template, 0, *hostCount)
+	if tmplsTotalHostCount > 0 {
+		for _, t := range tmpls {
+			for range t.hosts {
+				hostTemplates = append(hostTemplates, t.tmpl)
+			}
+		}
+		hostSeed{seed: *randSeed}.rng("templates").Shuffle(len(hostTemplates), func(i, j int) {
+			hostTemplates[i], hostTemplates[j] = hostTemplates[j], hostTemplates[i]
+		})
+	} else {
+		for i := range *hostCount {
+			hostTemplates = append(hostTemplates, tmpls[i%len(tmpls)].tmpl)
+		}
 	}
 
 	for i := 0; i < *hostCount; i++ {
-		var tmpl *template.Template
-		if tmplsTotalHostCount > 0 {
-			for tmpl_, hostCount := range tmplsm {
-				if hostCount > 0 {
-					tmpl = tmpl_
-					tmplsm[tmpl_]--
-					break
-				}
-			}
-			if tmpl == nil {
-				log.Fatalf("Failed to determine template for host: %d", i)
-			}
-		} else {
-			tmpl = tmplss[i%len(tmplss)]
-		}
+		tmpl := hostTemplates[i]
 
 		if tmpl.Name() == "iphone_14.6.tmpl" || tmpl.Name() == "ipad_13.18.tmpl" || tmpl.Name() == "iphone_17.tmpl" {
 			if *mdmAPNSURL == "" {
@@ -5202,7 +5906,8 @@ func main() {
 				serverAddress:              *serverURL,
 				osVersion:                  osVersion,
 				supplementalOSVersionExtra: supplementalOSVersionExtra,
-				isPersonalEnrollment:       rand.Float64() < *mdmIOSBYODProb, //nolint:gosec // G404: load testing, not security-sensitive
+				isPersonalEnrollment:       hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1}.fraction("ios-byod") < *mdmIOSBYODProb,
+				id:                         hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1},
 				softwareCount: softwareEntityCount{
 					entityCount: entityCount{
 						common: *commonSoftwareCount,
@@ -5271,6 +5976,7 @@ func main() {
 				preInstallFailureProb:  *softwareInstallerPreInstallFailureProb,
 				installFailureProb:     *softwareInstallerInstallFailureProb,
 				postInstallFailureProb: *softwareInstallerPostInstallFailureProb,
+				permafailProb:          *softwareInstallerPermafailProb,
 				mu:                     new(sync.Mutex),
 			},
 			softwareEntityCount{
@@ -5362,6 +6068,20 @@ func main() {
 			},
 			*mdmAPNSURL,
 			*websocketProb,
+			*policySticky,
+			*policyFlipPerDay,
+			*labelMatchProb,
+			*staleProb,
+			*onlineFraction,
+			*scriptExecFailProb,
+			*softwareChurnPerDay,
+			*softwareInventory == "large",
+			*hostCertCount,
+			*certChurnPerDay,
+			*softwareReleaseDays,
+			*softwareRolloutDays,
+			// The offset keeps containers that share a --seed from simulating the same hosts.
+			hostSeed{seed: *randSeed, index: *hostIndexOffset + i + 1},
 		)
 		a.stats = stats
 		a.nodeKeyManager = nodeKeyManager
