@@ -433,3 +433,31 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 	require.Equal(t, firstOmitted, omitted(restarted))
 	require.NotEqual(t, firstOmitted, omitted(other))
 }
+
+func TestWithAuthorVendors(t *testing.T) {
+	t.Cleanup(func() { reportSoftwareAuthorVendors = true })
+	kernel := map[string]string{"name": "linux-image-6.8.0-51-generic", "source": "deb_packages"}
+	rows := func() []map[string]string {
+		return []map[string]string{
+			kernel,
+			{"name": "express", "source": "npm_packages"},
+			{"name": "Google Chrome", "source": "programs", "vendor": "Google LLC"},
+			{"name": "Safari", "source": "apps"},
+			{"name": "git", "source": "chocolatey_packages", "vendor": "Reported"},
+		}
+	}
+
+	got := withAuthorVendors(rows())
+	require.Equal(t, "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>", got[0]["vendor"])
+	require.NotContains(t, kernel, "vendor", "shared rows are copied, not changed")
+	require.Equal(t, got[1]["vendor"], withAuthorVendors(rows())[1]["vendor"], "every agent reports the same vendor")
+	require.Contains(t, authorVendors, got[1]["vendor"])
+	require.Equal(t, "Google LLC", got[2]["vendor"])
+	require.NotContains(t, got[3], "vendor")
+	require.Equal(t, "Reported", got[4]["vendor"])
+
+	reportSoftwareAuthorVendors = false
+	for _, r := range withAuthorVendors(rows())[:2] {
+		require.NotContains(t, r, "vendor")
+	}
+}

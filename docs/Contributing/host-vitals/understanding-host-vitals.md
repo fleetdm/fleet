@@ -887,7 +887,7 @@ SELECT
   '' AS extension_for,
   'deb_packages' AS source,
   '' AS release,
-  '' AS vendor,
+  maintainer AS vendor,
   '' AS arch,
   '' AS epoch,
   '' AS installed_path
@@ -927,7 +927,7 @@ SELECT
   '' AS extension_for,
   'npm_packages' AS source,
   '' AS release,
-  '' AS vendor,
+  author AS vendor,
   '' AS arch,
   '' AS epoch,
   path AS installed_path
@@ -940,7 +940,7 @@ SELECT
   browser_type AS extension_for,
   'chrome_extensions' AS source,
   '' AS release,
-  '' AS vendor,
+  author AS vendor,
   '' AS arch,
   '' AS epoch,
   path AS installed_path
@@ -953,7 +953,7 @@ SELECT
   'firefox' AS extension_for,
   'firefox_addons' AS source,
   '' AS release,
-  '' AS vendor,
+  creator AS vendor,
   '' AS arch,
   '' AS epoch,
   path AS installed_path
@@ -999,6 +999,7 @@ WITH packages AS (
   SELECT
     name,
     arch,
+    packager,
     CASE WHEN instr(version, ':') > 0 THEN substr(version, instr(version, ':') + 1) ELSE version END AS version_release
   FROM fleetd_pacman_packages
 )
@@ -1009,7 +1010,7 @@ SELECT
   '' AS extension_for,
   'pacman_packages' AS source,
   CASE WHEN instr(version_release, '-') > 0 THEN substr(version_release, instr(version_release, '-') + 1) ELSE '' END AS release,
-  '' AS vendor,
+  packager AS vendor,
   arch AS arch,
   '' AS installed_path
 FROM packages
@@ -1047,7 +1048,7 @@ SELECT
   identifier AS extension_id,
   browser_type AS extension_for,
   'chrome_extensions' AS source,
-  '' AS vendor,
+  author AS vendor,
   0 AS last_opened_at,
   path AS installed_path
 FROM cached_users CROSS JOIN chrome_extensions USING (uid)
@@ -1059,7 +1060,7 @@ SELECT
   identifier AS extension_id,
   'firefox' AS extension_for,
   'firefox_addons' AS source,
-  '' AS vendor,
+  creator AS vendor,
   0 AS last_opened_at,
   path AS installed_path
 FROM cached_users CROSS JOIN firefox_addons USING (uid)
@@ -1096,7 +1097,7 @@ SELECT
   '' AS extension_id,
   '' AS extension_for,
   'npm_packages' AS source,
-  '' AS vendor,
+  author AS vendor,
   0 AS last_opened_at,
   path AS installed_path
 FROM npm_packages
@@ -1251,7 +1252,7 @@ SELECT
 		  '' AS extension_id,
 		  '' AS extension_for,
 		  'python_packages' AS source,
-		  '' AS vendor,
+		  author AS vendor,
 		  path AS installed_path
 		FROM python_packages
 ```
@@ -1283,7 +1284,7 @@ WITH cached_users AS (WITH cached_groups AS (select * from groups)
 		  '' AS extension_id,
 		  '' AS extension_for,
 		  'python_packages' AS source,
-		  '' AS vendor,
+		  author AS vendor,
 		  path AS installed_path
 		FROM cached_users CROSS JOIN python_packages USING (uid)
 ```
@@ -1376,7 +1377,7 @@ SELECT
   identifier AS extension_id,
   browser_type AS extension_for,
   'chrome_extensions' AS source,
-  '' AS vendor,
+  author AS vendor,
   path AS installed_path,
   '' as upgrade_code,
   '' AS application_id
@@ -1388,7 +1389,7 @@ SELECT
   identifier AS extension_id,
   'firefox' AS extension_for,
   'firefox_addons' AS source,
-  '' AS vendor,
+  creator AS vendor,
   path AS installed_path,
   '' as upgrade_code,
   '' AS application_id
@@ -1400,7 +1401,7 @@ SELECT
   '' AS extension_id,
   '' AS extension_for,
   'chocolatey_packages' AS source,
-  '' AS vendor,
+  author AS vendor,
   path AS installed_path,
   '' as upgrade_code,
   '' AS application_id
