@@ -6,6 +6,7 @@ software/os/:id > Top section
 
 import classnames from "classnames";
 import React from "react";
+import { Link } from "react-router";
 
 import ActionsDropdown from "components/ActionsDropdown";
 import Button from "components/buttons/Button";
@@ -117,6 +118,10 @@ const baseClass = "software-details-summary";
 interface ISoftwareDetailsSummaryProps {
   /** Name displayed in UI */
   displayName: string;
+  /** Optional route path that turns displayName into a link (e.g. software title page) */
+  titlePath?: string;
+  /** Optional plain-text suffix rendered after displayName (e.g. ", 117.0") */
+  titleSuffix?: string;
   /** Name is keyed for fallback icon  */
   name?: string;
   type?: string;
@@ -169,6 +174,8 @@ interface ISoftwareDetailsSummaryProps {
 
 const SoftwareDetailsSummary = ({
   displayName,
+  titlePath,
+  titleSuffix,
   type,
   hostCount,
   countsUpdatedAt,
@@ -197,7 +204,8 @@ const SoftwareDetailsSummary = ({
 }: ISoftwareDetailsSummaryProps) => {
   const hostCountPath = getPathWithQueryParams(paths.MANAGE_HOSTS, queryParams);
 
-  const isRollingArch = ROLLING_ARCH_LINUX_VERSIONS.includes(displayName);
+  const isRollingArch =
+    !!isOperatingSystem && ROLLING_ARCH_LINUX_VERSIONS.includes(displayName);
 
   const onSelectSoftwareAction = (value: string) => {
     switch (value) {
@@ -283,6 +291,37 @@ const SoftwareDetailsSummary = ({
     canConfigureAutoUpdate: !!onClickEditAutoUpdateConfig,
   });
 
+  const renderTitle = () => {
+    if (isRollingArch) {
+      // wrap a tooltip around the "rolling" suffix
+      return (
+        <>
+          {displayName.slice(0, -8)}&nbsp;
+          <TooltipWrapperArchLinuxRolling />
+        </>
+      );
+    }
+    if (titlePath) {
+      return (
+        <span className={`${baseClass}__title-with-link`}>
+          <Link to={titlePath} className={`${baseClass}__title-link`}>
+            <TooltipTruncatedText value={displayName} />
+          </Link>
+          {titleSuffix && (
+            <span className={`${baseClass}__title-suffix`}>
+              <TooltipTruncatedText value={titleSuffix} />
+            </span>
+          )}
+        </span>
+      );
+    }
+    return (
+      <TooltipTruncatedText
+        value={titleSuffix ? `${displayName}${titleSuffix}` : displayName}
+      />
+    );
+  };
+
   return (
     <>
       <div
@@ -298,17 +337,7 @@ const SoftwareDetailsSummary = ({
           )}
         </div>
         <div className={`${baseClass}__info`}>
-          <h1 className={`${baseClass}__title`}>
-            {isRollingArch ? (
-              // wrap a tooltip around the "rolling" suffix
-              <>
-                {displayName.slice(0, -8)}&nbsp;
-                <TooltipWrapperArchLinuxRolling />
-              </>
-            ) : (
-              <TooltipTruncatedText value={displayName} />
-            )}
-          </h1>
+          <h1 className={`${baseClass}__title`}>{renderTitle()}</h1>
           {canManageSoftware && (
             <div className={`${baseClass}__actions-wrapper`}>
               {useSingleEditAppearanceButton ? (
