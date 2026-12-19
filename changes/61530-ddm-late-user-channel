@@ -1,0 +1,1 @@
+- Fixed user-scoped declaration (DDM) profiles staying "Failed" when the user logged in to their Mac more than 2 hours after it enrolled. Fleet now delivers them once the user channel exists.

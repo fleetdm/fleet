@@ -618,6 +618,53 @@ func TestComputeDeclarationDeltas(t *testing.T) {
 		require.Len(t, rows, 1)
 		require.Equal(t, fleet.MDMOperationTypeRemove, rows[0].OperationType)
 	})
+
+	t.Run("failed user-scoped declaration is retried only when it lacked a user channel that now exists", func(t *testing.T) {
+		dUser := *dGlobal
+		dUser.Scope = fleet.PayloadScopeUser
+		byTeam := map[uint][]*fleet.AppleDeclarationForReconcile{0: {&dUser}}
+
+		for _, tc := range []struct {
+			name           string
+			hasUserChannel bool
+			detail         string
+			wantRetry      bool
+		}{
+			{"no user channel yet", false, UserChannelMissingDetail, false},
+			{"user channel now exists", true, UserChannelMissingDetail, true},
+			{"rejected by the device", true, "Error.ConfigurationCannotBeApplied: Configuration cannot be applied", false},
+			{"failed without a detail", true, "", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				host := *hostA
+				host.HasUserChannel = tc.hasUserChannel
+				current := map[string][]*fleet.MDMAppleHostDeclaration{
+					"uuid-A": {{
+						HostUUID:        "uuid-A",
+						DeclarationUUID: "aDeclGlobal",
+						Token:           "tok1",
+						OperationType:   fleet.MDMOperationTypeInstall,
+						Status:          new(fleet.MDMDeliveryFailed),
+						Detail:          tc.detail,
+						Scope:           fleet.PayloadScopeUser,
+					}},
+				}
+				changedDevice, changedUser, rows := ComputeDeclarationDeltas(
+					[]*fleet.AppleHostReconcileInfo{&host}, nil, current, byTeam, declsWithBrokenLabel,
+				)
+				require.Empty(t, changedDevice)
+				if !tc.wantRetry {
+					require.Empty(t, changedUser)
+					require.Empty(t, rows)
+					return
+				}
+				require.Equal(t, []string{"uuid-A"}, changedUser)
+				require.Len(t, rows, 1)
+				require.Equal(t, fleet.MDMDeliveryPending, *rows[0].Status)
+				require.Empty(t, rows[0].Detail)
+			})
+		}
+	})
 }
 
 func TestComputeDeclarationDeltasScope(t *testing.T) {

@@ -42,7 +42,11 @@ func (ds *Datastore) listAppleMDMHostsForReconcileBatchTransaction(
 			h.team_id         AS team_id,
 			h.platform        AS platform,
 			h.label_updated_at AS label_updated_at,
-			nd.authenticate_at AS device_enrolled_at
+			nd.authenticate_at AS device_enrolled_at,
+			EXISTS (
+				SELECT 1 FROM nano_enrollments une
+				WHERE une.device_id = h.uuid AND une.type = 'User' AND une.enabled = 1
+			) AS has_user_channel
 		FROM hosts h
 		JOIN nano_enrollments ne
 			ON ne.device_id = h.uuid
@@ -111,7 +115,11 @@ func (ds *Datastore) GetAppleMDMHostForReconcile(
 			h.team_id         AS team_id,
 			h.platform        AS platform,
 			h.label_updated_at AS label_updated_at,
-			nd.authenticate_at AS device_enrolled_at
+			nd.authenticate_at AS device_enrolled_at,
+			EXISTS (
+				SELECT 1 FROM nano_enrollments une
+				WHERE une.device_id = h.uuid AND une.type = 'User' AND une.enabled = 1
+			) AS has_user_channel
 		FROM hosts h
 		JOIN nano_enrollments ne
 			ON ne.device_id = h.uuid
@@ -1028,8 +1036,8 @@ func (ds *Datastore) SetMDMAppleDeclarationReconcileCursor(_ context.Context, _ 
 }
 
 // BulkUpsertMDMAppleHostDeclarations writes the given host declaration
-// rows, setting status / operation_type / token / secrets_updated_at.
-// The Status, OperationType and Token fields on each row are used
+// rows, setting status / detail / operation_type / token / secrets_updated_at.
+// The Status, Detail, OperationType and Token fields on each row are used
 // directly (per-row), unlike the legacy
 // mdmAppleBatchSetPendingHostDeclarationsDB which forces a single
 // status across all rows. Used by the batched DDM reconciler.
@@ -1045,7 +1053,7 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		INSERT INTO host_mdm_apple_declarations
 		  (host_uuid, declaration_uuid, declaration_identifier, declaration_name,
 		   status, operation_type, token, secrets_updated_at, variables_updated_at, assets_updated_at,
-		   activation_updated_at, scope)
+		   activation_updated_at, scope, detail)
 		VALUES %s
 		ON DUPLICATE KEY UPDATE
 		  status = VALUES(status),
@@ -1057,7 +1065,8 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		  variables_updated_at = VALUES(variables_updated_at),
 		  assets_updated_at = VALUES(assets_updated_at),
 		  activation_updated_at = VALUES(activation_updated_at),
-		  scope = VALUES(scope)
+		  scope = VALUES(scope),
+		  detail = VALUES(detail)
 	`
 
 	const batchSize = 1000
@@ -1068,7 +1077,7 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		valueParts := make([]string, 0, len(batch))
 		// Keep the per-row placeholder count under 60: MySQL caps a prepared
 		// statement at 65535 placeholders, and each batch binds batchSize rows.
-		args := make([]any, 0, len(batch)*12)
+		args := make([]any, 0, len(batch)*13)
 		batchByKey := make(map[string]*fleet.MDMAppleHostDeclaration, len(batch))
 		hostUUIDs := make([]string, 0, len(batch))
 		for _, r := range batch {
@@ -1078,12 +1087,12 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 			if scope == "" {
 				scope = fleet.PayloadScopeSystem
 			}
-			valueParts = append(valueParts, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+			valueParts = append(valueParts, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(
 				args,
 				r.HostUUID, r.DeclarationUUID, r.Identifier, r.Name,
 				r.Status, r.OperationType, r.Token, r.SecretsUpdatedAt, r.VariablesUpdatedAt, r.AssetsUpdatedAt,
-				r.ActivationUpdatedAt, scope,
+				r.ActivationUpdatedAt, scope, r.Detail,
 			)
 			batchByKey[fmt.Sprintf("%s\n%s", r.HostUUID, r.DeclarationUUID)] = r
 		}

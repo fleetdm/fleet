@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"testing"
@@ -29,6 +30,7 @@ func TestMDMDDMApple(t *testing.T) {
 		{"BatchSetAppleDDMAssets", testBatchSetAppleDDMAssets},
 		{"StoreDDMStatusReportSkipsRemoveRows", testStoreDDMStatusReportSkipsRemoveRows},
 		{"CleanUpDuplicateRemoveInstallAcrossBatches", testCleanUpDuplicateRemoveInstallAcrossBatches},
+		{"BulkUpsertHostDeclarationsDetail", testBulkUpsertHostDeclarationsDetail},
 		{"ChannelScopeIsolation", testDDMChannelScopeIsolation},
 		{"GetAppleDDMAssetForDelivery", testGetAppleDDMAssetForDelivery},
 		{"GetAppleDDMAssetsReferencedByDeclarations", testGetAppleDDMAssetsReferencedByDeclarations},
@@ -419,6 +421,52 @@ func testCleanUpDuplicateRemoveInstallAcrossBatches(t *testing.T, ds *Datastore)
 			assert.True(t, d2Row.Resync, "host %s: D2 should have resync=1", h.UUID)
 		}
 	}
+}
+
+func testBulkUpsertHostDeclarationsDetail(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	const hostUUID = "detail-host"
+	token := string(bytes.Repeat([]byte{1}, 16))
+	row := func(declUUID string, op fleet.MDMOperationType, status fleet.MDMDeliveryStatus, detail string) *fleet.MDMAppleHostDeclaration {
+		return &fleet.MDMAppleHostDeclaration{
+			HostUUID: hostUUID, DeclarationUUID: declUUID, Name: declUUID, Identifier: "com.example.detail",
+			Status: &status, OperationType: op, Detail: detail, Token: token, Scope: fleet.PayloadScopeUser,
+		}
+	}
+	type storedRow struct {
+		DeclarationUUID string `db:"declaration_uuid"`
+		Status          string `db:"status"`
+		Detail          string `db:"detail"`
+	}
+	stored := func() []storedRow {
+		var rows []storedRow
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &rows, `
+				SELECT declaration_uuid, status, detail FROM host_mdm_apple_declarations
+				WHERE host_uuid = ? ORDER BY declaration_uuid`, hostUUID)
+		})
+		return rows
+	}
+
+	// A removal with the same token is still pending when the install fails. Nothing was delivered, so the install
+	// stays failed and keeps its detail.
+	require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
+		row("decl-old", fleet.MDMOperationTypeRemove, fleet.MDMDeliveryPending, ""),
+	}))
+	require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
+		row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryFailed, "no user channel"),
+	}))
+	require.Equal(t, []storedRow{
+		{"decl-new", "failed", "no user channel"},
+		{"decl-old", "pending", ""},
+	}, stored())
+
+	// Retrying the install clears the old detail.
+	require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
+		row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryPending, ""),
+	}))
+	require.Equal(t, []storedRow{{"decl-new", "verified", ""}}, stored())
 }
 
 func testListAppleDDMAssets(t *testing.T, ds *Datastore) {

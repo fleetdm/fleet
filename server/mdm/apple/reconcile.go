@@ -24,6 +24,11 @@ import (
 // constant the legacy service-package reconciler uses.
 const HoursToWaitForUserEnrollmentAfterDeviceEnrollment = 2
 
+// UserChannelMissingDetail is the detail stored on a user-scoped install that
+// failed because the host has no user channel. ComputeDeclarationDeltas matches
+// the stored text, so rewording it stops already failed rows from being retried.
+const UserChannelMissingDetail = "This setting couldn't be enforced because the user channel doesn't exist for this host. Currently, Fleet creates the user channel for hosts that automatically enroll."
+
 // EntityAppliesToHost is the SHARED top-level dispatcher for Apple MDM
 // label-gated entities (profiles and declarations). It applies the Apple
 // platform gate, then delegates the team + include/exclude label gates to
@@ -496,6 +501,10 @@ func ComputeDeclarationDeltas(
 				needsInstall = true
 			case c.OperationType == fleet.MDMOperationTypeInstall && c.Status == nil:
 				needsInstall = true
+			case host.HasUserChannel && c.Status != nil && *c.Status == fleet.MDMDeliveryFailed && c.Detail == UserChannelMissingDetail:
+				// The user channel enrolled after the declaration failed for lack
+				// of one. Any other failure stays failed.
+				needsInstall = true
 			}
 			if !needsInstall {
 				continue
@@ -764,7 +773,7 @@ func ExecuteReconcileBatch(
 				if fleet.IsAppleMDMOnlyPlatform(p.HostPlatform) {
 					errorDetail = "This setting couldn't be enforced because the user channel isn't available on iOS, iPadOS, and tvOS hosts."
 				} else {
-					errorDetail = "This setting couldn't be enforced because the user channel doesn't exist for this host. Currently, Fleet creates the user channel for hosts that automatically enroll."
+					errorDetail = UserChannelMissingDetail
 					logger.WarnContext(ctx, "host does not have a user enrollment, failing profile installation",
 						"host_uuid", p.HostUUID, "profile_uuid", p.ProfileUUID, "profile_identifier", p.ProfileIdentifier)
 				}

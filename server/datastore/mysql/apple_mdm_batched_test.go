@@ -196,3 +196,42 @@ func TestGetAppleMDMHostForReconcileIgnoresHostMDMStatus(t *testing.T) {
 	require.NotNil(t, info)
 	require.Equal(t, notEnrolledHost.UUID, info.UUID)
 }
+
+func TestAppleHostReconcileInfoHasUserChannel(t *testing.T) {
+	ds := CreateMySQLDS(t)
+	ctx := t.Context()
+
+	newHost := func(uuid string, withUser bool) {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+			OsqueryHostID:   new("osquery-" + uuid),
+			NodeKey:         new("nodekey-" + uuid),
+			UUID:            uuid,
+			Hostname:        "hostname-" + uuid,
+			HardwareSerial:  "serial-" + uuid,
+			Platform:        "darwin",
+		})
+		require.NoError(t, err)
+		nanoEnrollAndSetHostMDMData(t, ds, h, withUser)
+	}
+	newHost("uuid-device-only", false)
+	newHost("uuid-disabled-user", true)
+	_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = 'uuid-disabled-user' AND type = 'User'`)
+	require.NoError(t, err)
+	newHost("uuid-with-user", true)
+
+	hosts, _, _, _, _, err := ds.GetAppleDeclarationReconcileSnapshot(ctx, "", 10)
+	require.NoError(t, err)
+	got := make(map[string]bool, len(hosts))
+	for _, h := range hosts {
+		got[h.UUID] = h.HasUserChannel
+
+		single, err := ds.GetAppleMDMHostForReconcile(ctx, h.UUID)
+		require.NoError(t, err)
+		require.Equal(t, h.HasUserChannel, single.HasUserChannel)
+	}
+	require.Equal(t, map[string]bool{"uuid-device-only": false, "uuid-disabled-user": false, "uuid-with-user": true}, got)
+}
