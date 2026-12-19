@@ -138,6 +138,12 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 			DeadlineDays:   optjson.Int{Set: true},
 			UpdateNewHosts: optjson.Bool{Set: true},
 		},
+		TvOSUpdates: fleet.AppleOSUpdateSettings{
+			MinimumVersion: optjson.String{Set: true},
+			Deadline:       optjson.String{Set: true},
+			DeadlineDays:   optjson.Int{Set: true},
+			UpdateNewHosts: optjson.Bool{Set: true},
+		},
 		WindowsUpdates: fleet.WindowsUpdates{
 			DeadlineDays:    optjson.Int{Set: true},
 			GracePeriodDays: optjson.Int{Set: true},
@@ -272,6 +278,12 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 			DeadlineDays:   optjson.Int{Set: true},
 			UpdateNewHosts: optjson.Bool{Set: true},
 		},
+		TvOSUpdates: fleet.AppleOSUpdateSettings{
+			MinimumVersion: optjson.String{Set: true},
+			Deadline:       optjson.String{Set: true},
+			DeadlineDays:   optjson.Int{Set: true},
+			UpdateNewHosts: optjson.Bool{Set: true},
+		},
 		WindowsUpdates: fleet.WindowsUpdates{
 			DeadlineDays:    optjson.SetInt(1),
 			GracePeriodDays: optjson.SetInt(1),
@@ -310,6 +322,12 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 		IPadOSUpdates: fleet.AppleOSUpdateSettings{
 			MinimumVersion: optjson.SetString("17.6.1"),
 			Deadline:       optjson.SetString("2024-08-24"),
+			DeadlineDays:   optjson.Int{Set: true},
+			UpdateNewHosts: optjson.Bool{Set: true},
+		},
+		TvOSUpdates: fleet.AppleOSUpdateSettings{
+			MinimumVersion: optjson.String{Set: true},
+			Deadline:       optjson.String{Set: true},
 			DeadlineDays:   optjson.Int{Set: true},
 			UpdateNewHosts: optjson.Bool{Set: true},
 		},
@@ -353,6 +371,12 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecs() {
 		IPadOSUpdates: fleet.AppleOSUpdateSettings{
 			MinimumVersion: optjson.SetString("17.6.1"),
 			Deadline:       optjson.SetString("2024-08-24"),
+			DeadlineDays:   optjson.Int{Set: true},
+			UpdateNewHosts: optjson.Bool{Set: true},
+		},
+		TvOSUpdates: fleet.AppleOSUpdateSettings{
+			MinimumVersion: optjson.String{Set: true},
+			Deadline:       optjson.String{Set: true},
 			DeadlineDays:   optjson.Int{Set: true},
 			UpdateNewHosts: optjson.Bool{Set: true},
 		},
@@ -801,6 +825,82 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecsPermissions() {
 	s.Do("POST", "/api/latest/fleet/spec/fleets", editTeam2Spec, http.StatusForbidden)
 }
 
+func (s *integrationEnterpriseTestSuite) TestTeamSpecsPermissionsFilenameMovedInBatch() {
+	t := s.T()
+	ctx := t.Context()
+
+	for _, role := range []string{fleet.RoleAdmin, fleet.RoleGitOps} {
+		s.Run(role, func() {
+			t := s.T()
+			ownTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "own-" + role})
+			require.NoError(t, err)
+			otherTeam, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "other-" + role})
+			require.NoError(t, err)
+			otherSecret := "other-secret-" + role
+			require.NoError(t, s.ds.ApplyEnrollSecrets(ctx, &otherTeam.ID, []*fleet.EnrollSecret{{Secret: otherSecret}}))
+
+			email := "team-" + role + "-filename-batch@example.com"
+			u := &fleet.User{
+				Name:  "team " + role,
+				Email: email,
+				Teams: []fleet.UserTeam{{Team: *ownTeam, Role: role}},
+			}
+			require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
+			_, err = s.ds.NewUser(ctx, u)
+			require.NoError(t, err)
+			s.setTokenForTest(t, email, test.GoodPassword)
+			t.Cleanup(func() { s.token = s.getTestAdminToken() })
+
+			oldFilename := "old-" + role + ".yml"
+			newFilename := "new-" + role + ".yml"
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{map[string]any{"name": ownTeam.Name, "gitops_filename": oldFilename}},
+			}, http.StatusOK)
+
+			// Before anything is applied, oldFilename belongs to ownTeam, so both
+			// specs pass the up-front check as edits to ownTeam. Applying the
+			// first spec moves ownTeam to newFilename, so the second spec's
+			// lookup finds no fleet with oldFilename and falls back to otherTeam
+			// by name.
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{
+					map[string]any{"name": ownTeam.Name, "gitops_filename": newFilename},
+					map[string]any{
+						"name":            otherTeam.Name,
+						"gitops_filename": oldFilename,
+						"secrets":         []any{map[string]any{"secret": "replaced-secret-" + role}},
+						"agent_options":   json.RawMessage(`{"command_line_flags": {"tls_hostname": "example.invalid"}}`),
+					},
+				},
+			}, http.StatusForbidden)
+
+			// No modifications to otherTeam.
+			otherTeamAfter, err := s.ds.TeamWithExtras(ctx, otherTeam.ID)
+			require.NoError(t, err)
+			assert.Nil(t, otherTeamAfter.Filename)
+			assert.Nil(t, otherTeamAfter.Config.AgentOptions)
+			secrets, err := s.ds.GetEnrollSecrets(ctx, &otherTeam.ID)
+			require.NoError(t, err)
+			require.Len(t, secrets, 1)
+			assert.Equal(t, otherSecret, secrets[0].Secret)
+
+			// Same move, but the second spec names a fleet that doesn't exist.
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{map[string]any{"name": ownTeam.Name, "gitops_filename": oldFilename}},
+			}, http.StatusOK)
+			newTeamName := "created-" + role
+			s.Do("POST", "/api/latest/fleet/spec/fleets", map[string]any{
+				"specs": []any{
+					map[string]any{"name": ownTeam.Name, "gitops_filename": newFilename},
+					map[string]any{"name": newTeamName, "gitops_filename": oldFilename},
+				},
+			}, http.StatusForbidden)
+			_, err = s.ds.TeamByName(ctx, newTeamName)
+			require.True(t, fleet.IsNotFound(err), err)
+		})
+	}
+}
+
 func (s *integrationEnterpriseTestSuite) TestModifyTeamEnrollSecrets() {
 	t := s.T()
 
@@ -1156,6 +1256,12 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	r = s.Do("POST", "/api/latest/fleet/fleets", teamReserved, http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(r.Body), `is a reserved fleet name`)
 
+	for name, reserved := range map[string]string{"Un-assigned": "Unassigned", "All_fleets": "All fleets", "No-team": "No team", "all-teams": "All teams"} {
+		teamReserved.Name = name
+		r = s.Do("POST", "/api/latest/fleet/fleets", teamReserved, http.StatusUnprocessableEntity)
+		require.Contains(t, extractServerErrorText(r.Body), fmt.Sprintf(`%q is too similar to the reserved name %q`, name, reserved))
+	}
+
 	// create a team with a whitespace-only name
 	teamWhitespace := &fleet.Team{
 		Name:        "     ",
@@ -1266,6 +1372,39 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	errMsg := extractServerErrorText(res.Body)
 	assert.Contains(t, errMsg, `Couldn't update mdm.enable_disk_encryption because neither Apple MDM nor Windows MDM is turned on in Fleet.`)
 
+	// the per-platform macOS setting also needs MDM
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{
+			MacOSSettings: &fleet.TeamPayloadMacOSSettings{EnableDiskEncryption: optjson.SetBool(true)},
+		},
+	}, http.StatusUnprocessableEntity)
+	errMsg = extractServerErrorText(res.Body)
+	assert.Contains(t, errMsg, `neither Apple MDM nor Windows MDM is turned on in Fleet`)
+
+	// Linux key escrow goes through fleetd, so it doesn't need MDM (#61722)
+	tmResp.Team = nil
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{
+			LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
+		},
+	}, http.StatusOK, &tmResp)
+	require.NotNil(t, tmResp.Team)
+	assert.True(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
+	// the deprecated flat toggle still needs MDM, even when only Linux would change
+	res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{EnableDiskEncryption: optjson.SetBool(false)},
+	}, http.StatusUnprocessableEntity)
+	errMsg = extractServerErrorText(res.Body)
+	assert.Contains(t, errMsg, `neither Apple MDM nor Windows MDM is turned on in Fleet`)
+	tmResp.Team = nil
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{
+		MDM: &fleet.TeamPayloadMDM{
+			LinuxSettings: &fleet.TeamPayloadLinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(false)},
+		},
+	}, http.StatusOK, &tmResp)
+	require.NotNil(t, tmResp.Team)
+	assert.False(t, tmResp.Team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey.Value)
+
 	// modify a team with a NULL config
 	defaultFeatures := fleet.Features{}
 	defaultFeatures.ApplyDefaultsForNewInstalls()
@@ -1318,6 +1457,9 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 
 	r = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{Name: new("ALL teAMs")}, http.StatusUnprocessableEntity)
 	require.Contains(t, extractServerErrorText(r.Body), `is a reserved fleet name`)
+
+	r = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{Name: new("Un-assigned")}, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(r.Body), `"Un-assigned" is too similar to the reserved name "Unassigned"`)
 
 	// try to rename to a whitespace-only name
 	r = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", tm1ID), fleet.TeamPayload{Name: new("     ")}, http.StatusUnprocessableEntity)
@@ -1414,6 +1556,25 @@ func (s *integrationEnterpriseTestSuite) TestTeamEndpoints() {
 	// delete team user - unknown team
 	tmResp.Team = nil
 	s.DoJSON("DELETE", fmt.Sprintf("/api/latest/fleet/fleets/%d/users", tm1ID+1), modifyTeamUsersRequest{Users: []fleet.TeamUser{{ID: user.ID}}}, http.StatusNotFound, &tmResp)
+
+	// creating a user with a fleet role logs the role with the fleet's name
+	tm1, err := s.ds.TeamLite(t.Context(), tm1ID)
+	require.NoError(t, err)
+	var createResp createUserResponse
+	s.DoJSON("POST", "/api/latest/fleet/users/admin", fleet.UserPayload{
+		Name:     new("Created Fleet User"),
+		Email:    new("created-fleet-user@example.com"),
+		Password: new(test.GoodPassword),
+		Teams:    &[]fleet.UserTeam{{ID: tm1ID, Role: fleet.RoleObserver}},
+	}, http.StatusOK, &createResp)
+	createdUser := createResp.User
+	require.NotNil(t, createdUser)
+	require.Len(t, createdUser.Teams, 1)
+	require.Equal(t, tm1.Name, createdUser.Teams[0].Name)
+	s.lastActivityMatches(fleet.ActivityTypeChangedUserTeamRole{}.ActivityName(),
+		fmt.Sprintf(`{"user_id": %d, "user_name": %q, "user_email": %q, "role": %q, "fleet_id": %d, "fleet_name": %q}`,
+			createdUser.ID, createdUser.Name, createdUser.Email, fleet.RoleObserver, tm1ID, tm1.Name), 0)
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/users/%d", createdUser.ID), nil, http.StatusOK)
 
 	// modify team agent options with invalid options
 	tmResp.Team = nil
@@ -1562,11 +1723,8 @@ func (s *integrationEnterpriseTestSuite) TestFleetNameRules() {
 		require.Equal(t, []string{wantName}, names, msgAndArgs...)
 		require.Equal(t, []string{wantReason}, reasons, msgAndArgs...)
 	}
-	conflictReason := func(existing string) string {
-		return fmt.Sprintf("A fleet named %q already exists. Choose a fleet name distinct from other fleets.", existing)
-	}
-	specConflictReason := func(name, existing string) string {
-		return fmt.Sprintf("fleet name %q conflicts with existing fleet %q. Choose a fleet name distinct from other fleets.", name, existing)
+	conflictReason := func(name, existing string) string {
+		return fmt.Sprintf("%q is too similar to the fleet name %q. Please try another name.", name, existing)
 	}
 
 	workstations := createFleet("Workstations")
@@ -1617,9 +1775,9 @@ func (s *integrationEnterpriseTestSuite) TestFleetNameRules() {
 		before := fleetNames()
 		for _, name := range c.names {
 			res := s.Do("POST", "/api/latest/fleet/fleets", fleet.TeamPayload{Name: &name}, http.StatusConflict)
-			requireError(res, "base", conflictReason(c.existing), name)
+			requireError(res, "base", conflictReason(name, c.existing), name)
 			res = s.Do("PATCH", fmt.Sprintf("/api/latest/fleet/fleets/%d", other), fleet.TeamPayload{Name: &name}, http.StatusConflict)
-			requireError(res, "base", conflictReason(c.existing), name)
+			requireError(res, "base", conflictReason(name, c.existing), name)
 
 			// A new GitOps file with a name that matches under the collation adopts the existing fleet, as before.
 			// A name that only matches by name key doesn't, and must not create a second fleet.
@@ -1630,9 +1788,9 @@ func (s *integrationEnterpriseTestSuite) TestFleetNameRules() {
 			if byCollation == nil {
 				for _, dryRun := range []bool{true, false} {
 					res = applySpecs(http.StatusConflict, dryRun, map[string]any{"name": name, "gitops_filename": "new.yml"})
-					requireError(res, "base", specConflictReason(name, c.existing), name)
+					requireError(res, "base", conflictReason(name, c.existing), name)
 					res = applySpecs(http.StatusConflict, dryRun, map[string]any{"name": name})
-					requireError(res, "base", specConflictReason(name, c.existing), name)
+					requireError(res, "base", conflictReason(name, c.existing), name)
 				}
 			} else {
 				require.Equal(t, id, byCollation.ID, name)
@@ -1664,12 +1822,12 @@ func (s *integrationEnterpriseTestSuite) TestFleetNameRules() {
 	// Two specs in one request.
 	res := applySpecs(http.StatusConflict, false, map[string]any{"name": "Work Stations"}, map[string]any{"name": "work-stations"})
 	requireError(res, "base", `duplicate fleet names in request: "Work Stations" (filename "") and "work-stations" (filename ""). `+
-		"Choose a fleet name distinct from other fleets.")
+		"Please try another name.")
 	res = applySpecs(http.StatusConflict, true,
 		map[string]any{"name": "Kiosks", "gitops_filename": "kiosks.yml"},
 		map[string]any{"name": "kiosks!", "gitops_filename": "kiosks2.yml"})
 	requireError(res, "base", `duplicate fleet names in request: "Kiosks" (filename "kiosks.yml") and "kiosks!" (filename "kiosks2.yml"). `+
-		"Choose a fleet name distinct from other fleets.")
+		"Please try another name.")
 
 	// A fleet matched by its GitOps filename.
 	var applyResp applyTeamSpecsResponse
@@ -1681,7 +1839,7 @@ func (s *integrationEnterpriseTestSuite) TestFleetNameRules() {
 	before = fleetNames()
 	for _, dryRun := range []bool{true, false} {
 		res = applySpecs(http.StatusConflict, dryRun, map[string]any{"name": "work stations", "gitops_filename": "kiosks.yml"})
-		requireError(res, "base", specConflictReason("work stations", "Workstations"))
+		requireError(res, "base", conflictReason("work stations", "Workstations"))
 	}
 	require.Equal(t, before, fleetNames())
 	applySpecs(http.StatusOK, false, map[string]any{"name": "KIOSKS!", "gitops_filename": "kiosks.yml"})
@@ -2652,7 +2810,7 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 		Team *fleet.DefaultTeam `json:"fleet"`
 	}
 
-	// policy_ids only keeps "No Team" policies, so create real ones to list.
+	// The webhook automation is set on each "No Team" policy, so create real ones to turn it on.
 	pols := make([]uint, 0, 5)
 	for i := range 5 {
 		p, err := s.ds.NewTeamPolicy(t.Context(), 0, nil, fleet.PolicyPayload{Name: fmt.Sprintf("no team webhook config %d", i), Query: "SELECT 1"})
@@ -2663,6 +2821,29 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 		_, err := s.ds.DeleteTeamPolicies(context.Background(), 0, pols)
 		require.NoError(t, err)
 	})
+	setWebhookAutomation := func(ids []uint, on bool) {
+		automation := optjson.Any[fleet.PolicyAutomation]{Set: true}
+		if on {
+			automation = optjson.Any[fleet.PolicyAutomation]{Set: true, Valid: true, Value: fleet.PolicyAutomationWebhookOrTicket}
+		}
+		for _, id := range ids {
+			s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", id), fleet.ModifyPolicyRequest{
+				AutomationType: automation,
+			}, http.StatusOK, &fleet.ModifyPolicyResponse{})
+		}
+	}
+	webhookPolicyIDs := func() []uint {
+		var listResp fleet.ListPoliciesResponse
+		s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &listResp,
+			"fleet_id", "0", "automation_type", string(fleet.PolicyAutomationWebhookOrTicket))
+		ids := make([]uint, 0, len(listResp.Policies))
+		for _, p := range listResp.Policies {
+			require.NotNil(t, p.AutomationType)
+			require.Equal(t, fleet.PolicyAutomationWebhookOrTicket, *p.AutomationType)
+			ids = append(ids, p.ID)
+		}
+		return ids
+	}
 
 	// First clear any existing webhook configuration for "No Team"
 	s.DoJSON("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
@@ -2682,15 +2863,15 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 		FailingPoliciesWebhook: &fleet.FailingPoliciesWebhookSettings{
 			Enable:         true,
 			DestinationURL: "https://example.com/no-team-webhook",
-			PolicyIDs:      pols[:3],
 			HostBatchSize:  100,
 		},
 	}}, http.StatusOK, &defaultTeamResp)
+	setWebhookAutomation(pols[:3], true)
 	require.Equal(t, uint(0), defaultTeamResp.Team.ID)
 	require.Equal(t, fleet.DisplayNameNoTeam, defaultTeamResp.Team.Name)
 	require.True(t, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.Enable)
 	require.Equal(t, "https://example.com/no-team-webhook", defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
-	require.Equal(t, pols[:3], defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
+	require.ElementsMatch(t, pols[:3], webhookPolicyIDs())
 	require.Equal(t, 100, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.HostBatchSize)
 
 	// Get the config again to verify it persisted
@@ -2702,7 +2883,6 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 	require.Equal(t, fleet.DisplayNameNoTeam, defaultTeamResp.Team.Name)
 	require.True(t, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.Enable)
 	require.Equal(t, "https://example.com/no-team-webhook", defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
-	require.Equal(t, pols[:3], defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
 	require.Equal(t, 100, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.HostBatchSize)
 
 	// Update the webhook settings
@@ -2710,33 +2890,21 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 		FailingPoliciesWebhook: &fleet.FailingPoliciesWebhookSettings{
 			Enable:         false,
 			DestinationURL: "https://example.com/updated",
-			PolicyIDs:      pols[3:],
 			HostBatchSize:  200,
 		},
 	}}, http.StatusOK, &defaultTeamResp)
+	setWebhookAutomation(pols[:3], false)
+	setWebhookAutomation(pols[3:], true)
 	require.False(t, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.Enable)
 	require.Equal(t, "https://example.com/updated", defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.DestinationURL)
-	require.Equal(t, pols[3:], defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
+	require.ElementsMatch(t, pols[3:], webhookPolicyIDs())
 	require.Equal(t, 200, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.HostBatchSize)
 
-	// IDs that aren't "No Team" policies are dropped, and the change is what a later read returns.
-	globalPol, err := s.ds.NewGlobalPolicy(t.Context(), nil, fleet.PolicyPayload{Name: "no team webhook config global", Query: "SELECT 1"})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := s.ds.DeleteGlobalPolicies(context.Background(), []uint{globalPol.ID})
-		require.NoError(t, err)
-	})
-	s.DoJSON("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
-		FailingPoliciesWebhook: &fleet.FailingPoliciesWebhookSettings{
-			PolicyIDs: []uint{pols[0], globalPol.ID, 999999},
-		},
-	}}, http.StatusOK, &defaultTeamResp)
-	require.Equal(t, []uint{pols[0]}, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
-	s.DoJSON("GET", "/api/latest/fleet/fleets/0", nil, http.StatusOK, &defaultTeamResp)
-	require.Equal(t, []uint{pols[0]}, defaultTeamResp.Team.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
-	gp, err := s.ds.Policy(t.Context(), globalPol.ID)
-	require.NoError(t, err)
-	require.False(t, gp.WebhooksAndTicketsEnabled)
+	// policy_ids no longer sets the automation of the listed policies.
+	res := s.DoRaw("PATCH", "/api/latest/fleet/fleets/0", []byte(fmt.Sprintf(
+		`{"webhook_settings": {"failing_policies_webhook": {"policy_ids": [%d]}}}`, pols[0])), http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `The "policy_ids" parameter is not available anymore`)
+	require.ElementsMatch(t, pols[3:], webhookPolicyIDs())
 
 	// Clear the webhook settings
 	s.DoJSON("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
@@ -2776,7 +2944,7 @@ func (s *integrationEnterpriseTestSuite) TestNoTeamWebhookConfig() {
 	require.True(t, defaultTeamResp.Team.WebhookSettings.HostActivitiesWebhook.Enable)
 
 	// Enabling with an invalid destination URL fails validation
-	res := s.Do("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
+	res = s.Do("PATCH", "/api/latest/fleet/fleets/0", fleet.TeamPayload{WebhookSettings: &fleet.TeamSpecWebhookSettings{
 		HostActivitiesWebhook: &fleet.HostActivitiesWebhookSettings{
 			Enable: true,
 		},
@@ -3015,7 +3183,6 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecCreateFailingPoliciesWebhoo
 						"enable_failing_policies_webhook": true,
 						"destination_url":                 "https://example.com/failing",
 						"host_batch_size":                 10,
-						"policy_ids":                      []uint{1},
 					},
 				},
 			},
@@ -3032,8 +3199,26 @@ func (s *integrationEnterpriseTestSuite) TestTeamSpecCreateFailingPoliciesWebhoo
 	require.Equal(t, "https://example.com/failing", webhook.DestinationURL)
 	require.Equal(t, 10, webhook.HostBatchSize)
 	// The new fleet has no policies, so no policy gets the automation.
-	require.Empty(t, webhook.PolicyIDs)
-	policyIDs, err := s.ds.WebhooksAndTicketsPolicyIDs(t.Context(), &team.ID)
-	require.NoError(t, err)
-	require.Empty(t, policyIDs)
+	var listResp fleet.ListPoliciesResponse
+	s.DoJSON("GET", "/api/latest/fleet/policies", nil, http.StatusOK, &listResp,
+		"fleet_id", fmt.Sprint(team.ID), "automation_type", string(fleet.PolicyAutomationWebhookOrTicket))
+	require.Empty(t, listResp.Policies)
+
+	// policy_ids is rejected in specs too.
+	teamSpecs = map[string]any{
+		"specs": []any{
+			map[string]any{
+				"name": teamName,
+				"webhook_settings": map[string]any{
+					"failing_policies_webhook": map[string]any{
+						"enable_failing_policies_webhook": true,
+						"destination_url":                 "https://example.com/failing",
+						"policy_ids":                      []uint{1},
+					},
+				},
+			},
+		},
+	}
+	res := s.Do("POST", "/api/latest/fleet/spec/fleets", teamSpecs, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `The "policy_ids" parameter is not available anymore`)
 }

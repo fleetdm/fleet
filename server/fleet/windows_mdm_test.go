@@ -5,16 +5,15 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/mdm"
-	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 	"github.com/stretchr/testify/require"
 )
 
 func TestValidateUserProvided(t *testing.T) {
 	tests := []struct {
-		name                      string
-		profile                   MDMWindowsConfigProfile
-		allowCustomDiskEncryption bool
-		wantErr                   string
+		name      string
+		profile   MDMWindowsConfigProfile
+		isPremium bool
+		wantErr   string
 	}{
 		{
 			name: "Valid XML with Replace",
@@ -68,7 +67,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "Reserved LocURI with implicit ./Device prefix",
@@ -81,7 +80,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "Reserved LocURI with scope-less prefix",
@@ -94,7 +93,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "XML with Multiple Replace Elements",
@@ -137,7 +136,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "XML with Mixed Replace and Add",
@@ -952,7 +951,7 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
 			name: "BitLocker LocURI split across XML comment boundary is rejected",
@@ -965,10 +964,10 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			wantErr: syncml.DiskEncryptionProfileRestrictionErrMsg,
+			wantErr: ErrMissingLicense.Error(),
 		},
 		{
-			name: "BitLocker LocURI allowed when custom disk encryption is enabled",
+			name: "BitLocker LocURI allowed on Fleet Premium",
 			profile: MDMWindowsConfigProfile{
 				SyncML: []byte(`
 <Replace>
@@ -978,8 +977,8 @@ func TestValidateUserProvided(t *testing.T) {
 </Replace>
 `),
 			},
-			allowCustomDiskEncryption: true,
-			wantErr:                   "",
+			isPremium: true,
+			wantErr:   "",
 		},
 	}
 
@@ -989,7 +988,7 @@ func TestValidateUserProvided(t *testing.T) {
 			// These cases exercise SyncML validation, so any non-empty name will do.
 			// Naming rules are covered by TestValidateUserProvidedProfileName.
 			prof.Name = "Test profile"
-			err := prof.ValidateUserProvided(tt.allowCustomDiskEncryption)
+			err := prof.ValidateUserProvided(tt.isPremium)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 			} else {
@@ -1046,6 +1045,59 @@ func TestValidateUserProvidedProfileName(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestSyncMLTargetsBitLockerCSP(t *testing.T) {
+	item := func(locURI string) string {
+		return `<Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item>`
+	}
+	const camera = "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera"
+	const bitLocker = "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"
+	cases := []struct {
+		name   string
+		syncML string
+		want   bool
+	}{
+		{"single item", `<Replace>` + item(bitLocker) + `</Replace>`, true},
+		{"scope-less form", `<Replace>` + item("./Vendor/MSFT/BitLocker/RequireDeviceEncryption") + `</Replace>`, true},
+		{"allowlisted setting still targets the CSP", `<Add>` + item("./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption") + `</Add>`, true},
+		{"second item of a command", `<Replace>` + item(camera) + item(bitLocker) + `</Replace>`, true},
+		{"second item inside Atomic", `<Atomic><Replace>` + item(camera) + item(bitLocker) + `</Replace></Atomic>`, true},
+		{"second command", `<Replace>` + item(camera) + `</Replace><Add>` + item(bitLocker) + `</Add>`, true},
+		{"split with CDATA", `<Replace>` + item("./Device/Vendor/MSFT/Bit<![CDATA[Locker]]>/RequireDeviceEncryption") + `</Replace>`, true},
+		{"split with a comment", `<Replace>` + item("./Device/Vendor/MSFT/Bit<!-- x -->Locker/RequireDeviceEncryption") + `</Replace>`, true},
+		{"Exec", `<Exec>` + item(bitLocker) + `</Exec>`, true},
+		{"unrelated", `<Replace>` + item(camera) + `</Replace>`, false},
+		{"lookalike node", `<Replace>` + item("./Device/Vendor/MSFT/BitLockerFoo/Bar") + `</Replace>`, false},
+		{"BitLocker LocURI in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Data></Item></Replace>`, false},
+		{"BitLocker Target nested in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data><Target><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Target></Data></Item></Replace>`, false},
+		{"BitLocker LocURI in Source", `<Replace><Item><Source><LocURI>./Device/Vendor/MSFT/BitLocker/X</LocURI></Source><Target><LocURI>` + camera + `</LocURI></Target></Item></Replace>`, false},
+		{"BitLocker only in Data", `<Replace><Item><Target><LocURI>` + camera + `</LocURI></Target><Data>./Device/Vendor/MSFT/BitLocker/X</Data></Item></Replace>`, false},
+		{"malformed after the target", `<Replace>` + item(bitLocker) + `</Replace><Replace>`, true},
+		{"empty", ``, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Equal(t, c.want, SyncMLTargetsBitLockerCSP([]byte(c.syncML)))
+		})
+	}
+}
+
+func TestMDMWindowsConfigProfileValidateUserProvidedSetsBitLockerFlag(t *testing.T) {
+	for locURI, want := range map[string]bool{
+		"./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption":      true,
+		"./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption": true, // allowlisted settings still target the CSP
+		"./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera":       false,
+	} {
+		t.Run(locURI, func(t *testing.T) {
+			cp := MDMWindowsConfigProfile{
+				Name:   "P",
+				SyncML: []byte(`<Replace><Item><Target><LocURI>` + locURI + `</LocURI></Target><Data>1</Data></Item></Replace>`),
+			}
+			require.NoError(t, cp.ValidateUserProvided(true))
+			require.Equal(t, want, cp.TargetsBitLockerCSP)
 		})
 	}
 }

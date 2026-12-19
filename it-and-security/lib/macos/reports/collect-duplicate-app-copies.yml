@@ -1,0 +1,22 @@
+- name: Collect duplicate app copies (macOS)
+  automations_enabled: false
+  description: |-
+    Lists apps with more than one copy on a Mac, grouped by bundle identifier, with each copy's path and version. Use it to find the stale copy when an app's patch policy keeps failing after Fleet installs the update. Patch policies check every copy, so one old copy anywhere fails the policy. Includes copies that other apps or updaters keep in Library folders and /opt, because an old copy is still vulnerable wherever it is. Skips copies under /System, which macOS manages, and apps whose copies are all inside other app bundles, since those update with the app that contains them.
+  discard_data: false
+  interval: 86400
+  logging: snapshot
+  observer_can_run: true
+  platform: darwin
+  query: |-
+    SELECT
+      COALESCE(NULLIF(MAX(bundle_name), ''), MIN(name)) AS name,
+      bundle_identifier,
+      COUNT(*) AS copies,
+      GROUP_CONCAT(path || ' (' || COALESCE(NULLIF(bundle_short_version, ''), NULLIF(bundle_version, ''), 'unknown version') || ')', '; ') AS paths
+    FROM apps
+    WHERE bundle_identifier != ''
+      AND path NOT LIKE '/System/%'
+    GROUP BY bundle_identifier
+    HAVING COUNT(*) > 1
+      AND SUM(path NOT LIKE '%/Contents/%') > 0
+    ORDER BY bundle_identifier;

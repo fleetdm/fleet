@@ -561,7 +561,9 @@ func (ds *Datastore) BatchApplyCertificateAuthorities(ctx context.Context, ops f
 	upserts = append(upserts, ops.Update...)
 
 	var templateFleetIDs []uint
+	var rollupHostUUIDs []string
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		rollupHostUUIDs = nil
 		resendCANames := make(map[fleet.CAType][]string, len(profileCATypes))
 		for _, t := range profileCATypes {
 			var updates []*fleet.CertificateAuthority
@@ -609,9 +611,11 @@ func (ds *Datastore) BatchApplyCertificateAuthorities(ctx context.Context, ops f
 		}
 		for _, t := range profileCATypes {
 			if names := resendCANames[t.caType]; len(names) > 0 {
-				if err := resendCAProfilesDB(ctx, tx, t.dataVar, names, nil); err != nil {
+				hostUUIDs, err := resendCAProfilesDB(ctx, tx, t.dataVar, names, nil)
+				if err != nil {
 					return err
 				}
+				rollupHostUUIDs = append(rollupHostUUIDs, hostUUIDs...)
 			}
 		}
 		return nil
@@ -619,6 +623,7 @@ func (ds *Datastore) BatchApplyCertificateAuthorities(ctx context.Context, ops f
 	if err != nil {
 		return nil, err
 	}
+	ds.dispatchAppleStatusRollupRefresh(ctx, appleProfilesStatusRollup, rollupHostUUIDs)
 	return templateFleetIDs, nil
 }
 
@@ -748,7 +753,9 @@ func (ds *Datastore) UpdateCertificateAuthorityByID(ctx context.Context, certifi
 	WHERE id = ?
 	`, setStmt)
 
-	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+	var rollupHostUUIDs []string
+	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		rollupHostUUIDs = nil
 		var resendCAName *string
 		dataVar, resends := dataVarForCAType(fleet.CAType(ca.Type))
 		if resends {
@@ -778,8 +785,15 @@ func (ds *Datastore) UpdateCertificateAuthorityByID(ctx context.Context, certifi
 		if resendCAName == nil {
 			return nil
 		}
-		return resendCAProfilesDB(ctx, tx, dataVar, []string{*resendCAName}, nil)
+		hostUUIDs, err := resendCAProfilesDB(ctx, tx, dataVar, []string{*resendCAName}, nil)
+		rollupHostUUIDs = hostUUIDs
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	ds.dispatchAppleStatusRollupRefresh(ctx, appleProfilesStatusRollup, rollupHostUUIDs)
+	return nil
 }
 
 // dataVarForCAType returns the prefix of the profile variable that gets a host its certificate from a CA of the type, if it has one.

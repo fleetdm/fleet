@@ -1,6 +1,6 @@
 #!/bin/bash
 
-set -x
+set -ex
 
 source ./tools/tuf/test/load_orbit_version_vars.sh
 

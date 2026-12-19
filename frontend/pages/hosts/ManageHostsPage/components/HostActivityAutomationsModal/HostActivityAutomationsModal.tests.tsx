@@ -162,12 +162,12 @@ describe("HostActivityAutomationsModal", () => {
     // Surface the validation error, then disable the webhook.
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
-      screen.getByText("not-a-url is not a valid destination URL")
+      screen.getByText("Enter a valid destination URL")
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("switch"));
     expect(
-      screen.queryByText("not-a-url is not a valid destination URL")
+      screen.queryByText("Enter a valid destination URL")
     ).not.toBeInTheDocument();
 
     // Re-enabling starts clean: the invalid URL was dropped.

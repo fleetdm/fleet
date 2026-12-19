@@ -67,8 +67,18 @@ func (s *integrationTestSuite) TestAppConfigDetailQueryOverridesRemoved() {
 
 	res := s.Do("PATCH", "/api/latest/fleet/config", map[string]any{
 		"features": map[string]any{"detail_query_overrides": map[string]any{"users": nil}},
-	}, http.StatusBadRequest)
-	require.Contains(t, extractServerErrorText(res.Body), `unsupported key provided: "detail_query_overrides"`)
+	}, http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body),
+		`The "detail_query_overrides" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`)
+
+	res = s.DoRaw("PATCH", "/api/latest/fleet/config",
+		[]byte(`{"host_settings": {"detail_query_overrides": {"users": null}}}`), http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `The "detail_query_overrides" parameter is not available anymore.`)
+
+	// Additional query names are user-defined. If someone happens to use
+	// the removed setting's name there, it stays valid.
+	s.DoRaw("PATCH", "/api/latest/fleet/config?dry_run=true",
+		[]byte(`{"features": {"additional_queries": {"detail_query_overrides": "SELECT 1"}}}`), http.StatusOK)
 
 	s.applyConfig([]byte(`
   features:
@@ -1810,6 +1820,19 @@ func (s *integrationTestSuite) TestAppConfig() {
 
 	var verResp versionResponse
 	s.DoJSON("GET", "/api/latest/fleet/version", nil, http.StatusOK, &verResp)
+	assert.NotEmpty(t, verResp.Branch)
+
+	// fleetctl 4's version check gets 426 even with a valid token, and fleetctl 5's still gets the version.
+	versionHeaders := func(userAgent string) map[string]string {
+		return map[string]string{
+			"Authorization": "Bearer " + s.token, "User-Agent": userAgent, "Content-Type": "application/json", "Accept": "application/json",
+		}
+	}
+	s.DoRawWithHeaders("GET", "/api/latest/fleet/version", nil, http.StatusUpgradeRequired, versionHeaders("Go-http-client/1.1")).Body.Close()
+	verRes := s.DoRawWithHeaders("GET", "/api/latest/fleet/version", nil, http.StatusOK, versionHeaders("fleetctl/unknown"))
+	verResp = versionResponse{}
+	require.NoError(t, json.NewDecoder(verRes.Body).Decode(&verResp))
+	verRes.Body.Close()
 	assert.NotEmpty(t, verResp.Branch)
 
 	// get enroll secrets, none yet

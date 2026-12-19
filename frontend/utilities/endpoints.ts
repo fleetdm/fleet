@@ -34,7 +34,7 @@ export default {
   },
   FORGOT_PASSWORD: `/${API_VERSION}/fleet/forgot_password`,
   GLOBAL_ENROLL_SECRETS: `/${API_VERSION}/fleet/spec/enroll_secret`,
-  GLOBAL_POLICIES: `/${API_VERSION}/fleet/policies`,
+  POLICIES: `/${API_VERSION}/fleet/policies`,
   POLICY_AUTOMATION_ACTIVITIES: (id: number) =>
     `/${API_VERSION}/fleet/policies/${id}/automation_activities`,
   POLICY_RESET: (id: number) => `/${API_VERSION}/fleet/policies/${id}/reset`,
@@ -118,6 +118,7 @@ export default {
   HOST_LOCK: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/lock`,
   HOST_UNLOCK: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/unlock`,
   HOST_WIPE: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/wipe`,
+  HOST_RESET: (id: number) => `/${API_VERSION}/fleet/hosts/${id}/reset`,
   HOST_CLEAR_PASSCODE: (id: number) =>
     `/${API_VERSION}/fleet/hosts/${id}/clear_passcode`,
   HOST_RESEND_PROFILE: (hostId: number, profileUUID: string) =>
@@ -283,11 +284,13 @@ export default {
   // Software endpoints
   SOFTWARE_TITLES: `/${API_VERSION}/fleet/software/titles`, // Powers software/inventory and software/library pages
   SOFTWARE_TITLE: (id: number) => `/${API_VERSION}/fleet/software/titles/${id}`,
-  EDIT_SOFTWARE_PACKAGE: (id: number) =>
-    `/${API_VERSION}/fleet/software/titles/${id}/package`,
+  // PATCH (edit) and DELETE share this URL
+  SOFTWARE_TITLE_PACKAGE: (titleId: number, packageId: number) =>
+    `/${API_VERSION}/fleet/software/titles/${titleId}/packages/${packageId}`,
   SOFTWARE_APP_STORE_APPS: `/${API_VERSION}/fleet/software/app_store_apps`, // VPP apps and Google Play apps
-  EDIT_SOFTWARE_APP_STORE_APP: (id: number) =>
-    `/${API_VERSION}/fleet/software/titles/${id}/app_store_app`, // VPP apps and Google Play apps
+  // PATCH (edit) and DELETE share this URL. VPP apps and Google Play apps
+  SOFTWARE_TITLE_APP_STORE_APP: (titleId: number, versionId: number) =>
+    `/${API_VERSION}/fleet/software/titles/${titleId}/app_store_apps/${versionId}`,
   SOFTWARE_ICON: (id: number) =>
     `/${API_VERSION}/fleet/software/titles/${id}/icon`,
   SOFTWARE_VERSIONS: `/${API_VERSION}/fleet/software/versions`,
@@ -301,8 +304,6 @@ export default {
     `/${API_VERSION}/fleet/software/install/${uuid}/results`,
   SOFTWARE_PACKAGE_INSTALL: (id: number) =>
     `/${API_VERSION}/fleet/software/packages/${id}`,
-  SOFTWARE_AVAILABLE_FOR_INSTALL: (id: number) =>
-    `/${API_VERSION}/fleet/software/titles/${id}/available_for_install`,
   SOFTWARE_FLEET_MAINTAINED_APPS: `/${API_VERSION}/fleet/software/fleet_maintained_apps`,
   SOFTWARE_FLEET_MAINTAINED_APP: (id: number) =>
     `/${API_VERSION}/fleet/software/fleet_maintained_apps/${id}`,

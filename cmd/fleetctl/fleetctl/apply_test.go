@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/cmd/fleetctl/fleetctl/testing_utils"
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -2763,6 +2764,30 @@ spec:
 		}
 	})
 
+	t.Run("bootstrap package at a link-local address", func(t *testing.T) {
+		const linkLocalURL = "http://169.254.169.254/bootstrap.pkg"
+		redirectSrv := httptest.NewServer(http.RedirectHandler(linkLocalURL, http.StatusFound))
+		t.Cleanup(redirectSrv.Close)
+
+		cases := []struct {
+			name   string
+			pkgURL string
+		}{
+			{"direct", linkLocalURL},
+			{"redirect", redirectSrv.URL},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				ds := setupServer(t, true)
+				tmpFilename := writeTmpYml(t, fmt.Sprintf(appConfigSpec, c.pkgURL, ""))
+
+				runAppCheckErr(t, []string{"apply", "-f", tmpFilename}, fleethttp.ErrPrivateNetworkBlocked.Error())
+				assert.False(t, ds.InsertMDMAppleBootstrapPackageFuncInvoked)
+				assert.False(t, ds.SaveAppConfigFuncInvoked)
+			})
+		}
+	})
+
 	t.Run("bootstrap package with manual agent install", func(t *testing.T) {
 		pkgName := "signed.pkg"
 		srv, pkgLen := testing_utils.ServeMDMBootstrapPackage(t, filepath.Join("../../../server/service/testdata/bootstrap-packages", pkgName),
@@ -3761,8 +3786,6 @@ spec:
     failing_policies_webhook:
       enable_failing_policies_webhook: true
       destination_url: ""
-      policy_ids:
-        - 1
       host_batch_size: 1000
     interval: 1h
 `,
@@ -4013,6 +4036,39 @@ spec:
 `,
 			flags: []string{"--force"},
 			wantErr: `The "require_all_software_windows" parameter is not available anymore. ` +
+				`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+		},
+		{
+			desc: "app config with failing policies webhook policy_ids",
+			spec: `
+apiVersion: v1
+kind: config
+spec:
+  webhook_settings:
+    failing_policies_webhook:
+      enable_failing_policies_webhook: true
+      destination_url: https://example.com/webhook
+      policy_ids: [1]
+`,
+			wantErr: `The "policy_ids" parameter is not available anymore. ` +
+				`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+		},
+		{
+			desc: "fleet with failing policies webhook policy_ids cannot be forced",
+			spec: `
+apiVersion: v1
+kind: fleet
+spec:
+  fleet:
+    name: team1
+    webhook_settings:
+      failing_policies_webhook:
+        enable_failing_policies_webhook: true
+        destination_url: https://example.com/webhook
+        policy_ids: [1]
+`,
+			flags: []string{"--force"},
+			wantErr: `The "policy_ids" parameter is not available anymore. ` +
 				`What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
 		},
 		{

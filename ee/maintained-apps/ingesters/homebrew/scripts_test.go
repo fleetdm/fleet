@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestInstallScriptDmgExtractUsesYesPipe(t *testing.T) {
+func TestInstallScriptDmgExtract(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{
@@ -33,16 +33,178 @@ func TestInstallScriptDmgExtractUsesYesPipe(t *testing.T) {
 		InstallerFormat:  "dmg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, "yes | hdiutil attach -plist -nobrowse -readonly -mountpoint")
-	require.Contains(t, script, `|| exit 1`)
-	detach := `hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true`
-	// A busy volume is retried and then forced on both the failure and success paths.
-	require.Equal(t, 2, strings.Count(script, detach))
+	require.Contains(t, script, "\n"+attachDmgFunc+"\n")
+	require.Contains(t, script, "\n"+detachDmgFunc+"\n")
 	// A failed staging copy detaches and exits before the existing app is backed up;
 	// a successful one falls through to the same detach.
-	staging := "if ! sudo cp -R \"$MOUNT_POINT\"/* \"$TMPDIR\"; then\n\t" + detach + "\n\texit 1\nfi\n"
-	require.Contains(t, script, staging+detach+"\n")
+	staging := `attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
+	exit 1
+fi
+detach_dmg "$MOUNT_POINT"
+`
+	require.Contains(t, script, staging)
 	require.Less(t, strings.Index(script, staging), strings.Index(script, "quit_and_track_application '"))
+}
+
+// TestDmgHelpersPickToolByMacOSVersion runs attach_dmg and detach_dmg with the
+// disk tools stubbed. hdiutil attach and detach are deprecated from macOS 14.
+func TestDmgHelpersPickToolByMacOSVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	run := func(t *testing.T, version, stubs string) string {
+		t.Helper()
+		script := "sw_vers() { echo '" + version + `'; }
+yes() { echo y; }
+sleep() { :; }
+diskutil() { echo "diskutil $*"; }
+hdiutil() { echo "hdiutil $*"; }
+plutil() { cat >/dev/null; echo disk4; }
+` + stubs + attachDmgFunc + "\n" + detachDmgFunc + `
+attach_dmg "/tmp/a b.dmg" /tmp/mp || exit 9
+detach_dmg /tmp/mp || exit 8
+`
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return string(out)
+	}
+
+	for _, version := range []string{"27.2", "27.2.1", "27.3", "28", "28.0.1"} {
+		out := run(t, version, "")
+		require.Equal(t, "diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg\ndiskutil eject /tmp/mp\n", out, version)
+	}
+	// Before 27.2, diskutil image blocks on a GUI prompt for a license agreement.
+	for _, version := range []string{"27", "27.1", "27.1.9", "27.0", "26.5.1", "15.7.2", "14.0", "13.7.8", "10.15.7", ""} {
+		out := run(t, version, "")
+		require.Equal(t, "hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg\nhdiutil detach /tmp/mp\n", out, version)
+	}
+
+	// A failed attach is reported to the caller.
+	for _, version := range []string{"27.2.1", "13.7.8"} {
+		script := "sw_vers() { echo '" + version + "'; }\ndiskutil() { return 1; }\nhdiutil() { return 1; }\n" + attachDmgFunc + "\nattach_dmg /tmp/a.dmg /tmp/mp\n"
+		require.Error(t, exec.Command(bash, "-c", script).Run(), version)
+	}
+
+	// A busy volume is retried, then force-unmounted and its image's disk ejected.
+	busy := `diskutil() {
+  echo "diskutil $*"
+  [[ "$1 $2" != "eject /tmp/mp" ]]
+}
+`
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+diskutil unmount force /tmp/mp
+diskutil eject disk4
+`, run(t, "27.2.1", busy))
+	// Nothing outside the image is ejected when its disk can't be read.
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+`, run(t, "27.2.1", busy+"plutil() { cat >/dev/null; echo '/'; }\n"))
+	// A detach that fails every way doesn't fail the install.
+	require.Equal(t, `diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint /tmp/mp /tmp/a b.dmg
+diskutil eject /tmp/mp
+diskutil eject /tmp/mp
+diskutil unmount force /tmp/mp
+`, run(t, "27.2.1", "diskutil() {\n  echo \"diskutil $*\"\n  [[ \"$1\" == image ]]\n}\n"))
+	require.Equal(t, `hdiutil attach -plist -nobrowse -readonly -mountpoint /tmp/mp /tmp/a b.dmg
+hdiutil detach /tmp/mp
+hdiutil detach /tmp/mp
+hdiutil detach -force /tmp/mp
+`, run(t, "13.7.8", "hdiutil() {\n  echo \"hdiutil $*\"\n  [[ \"$1\" == attach ]]\n}\n"))
+
+	// Under set -euo pipefail, the real yes dies of SIGPIPE after a good attach,
+	// and a failed disk lookup must still reach the eject.
+	for _, version := range []string{"27.2.1", "13.7.8"} {
+		script := "set -euo pipefail\nsw_vers() { echo '" + version + `'; }
+diskutil() { [[ "$1" != info ]] || return 1; echo "diskutil $*"; }
+hdiutil() { echo "hdiutil $*"; }
+plutil() { cat >/dev/null; return 1; }
+` + attachDmgFunc + "\n" + detachDmgFunc + `
+attach_dmg /tmp/a.dmg /tmp/mp
+detach_dmg /tmp/mp
+echo done
+`
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.Regexp(t, `(diskutil eject|hdiutil detach) /tmp/mp\ndone\n$`, string(out), version)
+	}
+}
+
+// dmgToolCall matches a disk image command outside the dmg helpers.
+var dmgToolCall = regexp.MustCompile(`\b(hdiutil|diskutil)\b`)
+
+// checkDmgHelpers fails when a script that mounts a dmg doesn't carry the current
+// attach_dmg and detach_dmg, or calls hdiutil or diskutil outside them.
+func checkDmgHelpers(t *testing.T, name, script string) bool {
+	t.Helper()
+	if !strings.Contains(script, "attach_dmg") && !dmgToolCall.MatchString(script) {
+		return false
+	}
+	require.Contains(t, script, "\n"+attachDmgFunc+"\n", "%s has a missing or stale copy of attach_dmg", name)
+	require.Contains(t, script, "\n"+detachDmgFunc+"\n", "%s has a missing or stale copy of detach_dmg", name)
+	for _, fn := range []string{"attach_dmg", "detach_dmg"} {
+		require.Len(t, regexp.MustCompile(`(?m)^\s*`+fn+`\(\)`).FindAllString(script, -1), 1, "%s redefines %s", name, fn)
+	}
+	rest := strings.ReplaceAll(strings.ReplaceAll(script, attachDmgFunc, ""), detachDmgFunc, "")
+	require.Empty(t, dmgToolCall.FindAllString(rest, -1), "%s calls hdiutil or diskutil outside attach_dmg and detach_dmg", name)
+	return true
+}
+
+func TestCustomInstallScriptsUseCurrentDmgHelpers(t *testing.T) {
+	paths, err := filepath.Glob("../../inputs/homebrew/scripts/*.sh")
+	require.NoError(t, err)
+	require.NotEmpty(t, paths)
+	var mounting int
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		if checkDmgHelpers(t, filepath.Base(path), string(b)) {
+			mounting++
+		}
+	}
+	require.NotZero(t, mounting)
+}
+
+// TestFrozenOutputsUseCurrentDmgHelpers covers frozen manifests, which the
+// ingester doesn't rewrite.
+func TestFrozenOutputsUseCurrentDmgHelpers(t *testing.T) {
+	inputs, err := filepath.Glob("../../inputs/homebrew/*.json")
+	require.NoError(t, err)
+	require.NotEmpty(t, inputs)
+	var mounting int
+	for _, input := range inputs {
+		b, err := os.ReadFile(input)
+		require.NoError(t, err)
+		var app inputApp
+		require.NoError(t, json.Unmarshal(b, &app), input)
+		if !app.Frozen {
+			continue
+		}
+		path := filepath.Join("../../outputs", strings.Split(app.Slug, "/")[0], "darwin.json")
+		b, err = os.ReadFile(path)
+		require.NoError(t, err)
+		var manifest struct {
+			Versions []struct {
+				InstallScriptRef string `json:"install_script_ref"`
+			} `json:"versions"`
+			Refs map[string]string `json:"refs"`
+		}
+		require.NoError(t, json.Unmarshal(b, &manifest), path)
+		for _, v := range manifest.Versions {
+			if checkDmgHelpers(t, path, manifest.Refs[v.InstallScriptRef]) {
+				mounting++
+			}
+		}
+	}
+	require.NotZero(t, mounting)
 }
 
 // TestInstallScriptPkgPropagatesInstallerExitCode guards against a regression
@@ -62,7 +224,7 @@ func TestInstallScriptPkgPropagatesInstallerExitCode(t *testing.T) {
 		InstallerFormat:  "pkg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, `sudo installer -pkg "$TMPDIR/Foo-1.0.pkg" -target / || exit $?`)
+	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo-1.0.pkg" -target / || exit $?`)
 	// relaunch still runs, but only after the install command's exit code is checked.
 	require.Contains(t, script, "relaunch_application 'com.example.Foo'")
 }
@@ -87,39 +249,202 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, script, `-applyChoiceChangesXML "$CHOICE_XML" || exit $?`)
 	// The pkg filename must stay inside the quotes so filenames with spaces don't word-split.
-	require.Contains(t, script, `sudo installer -pkg "$TMPDIR/Foo-1.0.pkg" -target /`)
+	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo-1.0.pkg" -target /`)
 }
 
-// TestInstallScriptAppCopyPropagatesAndRestores is the cp -R equivalent: a
-// failing copy must exit non-zero and restore the app it moved aside, so a
-// failed install neither reports success nor leaves the host without a working
-// app.
-func TestInstallScriptAppCopyPropagatesAndRestores(t *testing.T) {
-	cask := &brewCask{
-		Artifacts: []*brewArtifact{
-			{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
-		},
+// TestInstallScriptAppSwapKeepsAppInPlace runs the generated app swap against
+// a temporary applications folder. The installed app must stay at its path
+// until the new copy is complete, the app must only be quit once the copy is
+// done so it can't be reopened during it, and every failure must exit
+// non-zero, leave the previous version in place, and remove the staged copy,
+// so a failed install neither reports success nor leaves the host without a
+// working app. An app that's back at its path when the new copy is moved in
+// (its own updater installed a pending update when it quit) must be left as it
+// is, with nothing nested inside it, and fail the install.
+func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
 	}
 
 	script, err := installScriptForApp(inputApp{
 		Token:            "foo",
 		UniqueIdentifier: "com.example.Foo",
 		InstallerFormat:  "dmg",
-	}, cask)
+	}, &brewCask{Artifacts: []*brewArtifact{{App: []optjson.StringOr[*brewAppTarget]{{String: "Suite/Foo Bar.app"}}}}})
 	require.NoError(t, err)
-	// A failed move-aside must not fall through to a copy that merges stale files into the old app.
-	require.Contains(t, script, `sudo mv "$APPDIR/Foo.app" "$TMPDIR/Foo.app.bkp" || exit $?`)
-	// On copy failure the partial copy is removed (even on a fresh install with
-	// no backup), the previous version is restored, and the script exits non-zero.
-	require.Contains(t, script, `if ! sudo cp -R "$TMPDIR/Foo.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Foo.app"
-	if [ -d "$TMPDIR/Foo.app.bkp" ]; then
-		sudo mv "$TMPDIR/Foo.app.bkp" "$APPDIR/Foo.app"
-	fi
-	exit 1
-fi`)
+	i := strings.Index(script, "# copy to the applications folder")
+	require.Positive(t, i)
+	block := script[i:]
+	// The copy must finish before the app is quit and moved aside.
+	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, "quit_and_track_application '"))
+	require.Less(t, strings.Index(block, "quit_and_track_application '"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
+
+	// fail names the command (rm, mkdir, cp, quit, aside or swap) that fails. cp
+	// records whether the installed app was still in place when the copy ran, a
+	// failing cp leaves a partial copy behind, as an interrupted copy would, and
+	// a failing rm leaves the staged copy it couldn't remove. quit records
+	// whether the copy was already staged. "reappears" puts an app back at the
+	// path just before the staged copy is moved in.
+	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
+		dir := t.TempDir()
+		appDir = filepath.Join(dir, "Applications")
+		tmpDir = filepath.Join(dir, "installer")
+		require.NoError(t, os.MkdirAll(appDir, 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(tmpDir, "Suite", "Foo Bar.app"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "Suite", "Foo Bar.app", "version"), []byte("new"), 0o644))
+		if installed {
+			require.NoError(t, os.MkdirAll(filepath.Join(appDir, "Foo Bar.app"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(appDir, "Foo Bar.app", "version"), []byte("old"), 0o644))
+		}
+		if leftover {
+			require.NoError(t, os.MkdirAll(filepath.Join(appDir, ".Foo Bar.app.fleet-new", "stale"), 0o755))
+		}
+		stubs := `quit_and_track_application() {
+  [[ -d "$APPDIR/.Foo Bar.app.fleet-new" ]] && echo "quit after staging"
+  [[ "$FAIL" != quit ]]
+}
+relaunch_application() { echo "relaunched $2"; }
+cp() {
+  [[ -d "$APPDIR/Foo Bar.app" ]] && echo "copied while installed"
+  if [[ "$FAIL" == cp ]]; then
+    mkdir -p "${@: -1}" && touch "${@: -1}/partial"
+    return 1
+  fi
+  command cp "$@"
+}
+rm() {
+  if [[ "$FAIL" == rm && "${@: -1}" == *.fleet-new ]]; then
+    echo "rm: ${@: -1}: Operation not permitted" >&2
+    return 1
+  fi
+  command rm "$@"
+}
+mkdir() {
+  if [[ "$FAIL" == mkdir && "$1" == *.fleet-new ]]; then
+    echo "mkdir: $1: Operation not permitted" >&2
+    return 1
+  fi
+  command mkdir "$@"
+}
+mv() {
+  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new/* ]]; then
+    echo "mv: rename $1 to $2: Operation not permitted" >&2
+    return 1
+  fi
+  if [[ "$FAIL" == reappears && "$1" == *.fleet-new/* ]]; then
+    command mkdir "$APPDIR/Foo Bar.app" && echo -n updater > "$APPDIR/Foo Bar.app/version"
+  fi
+  command mv "$@"
+}
+`
+		cmd := exec.Command(bash, "-c", stubs+block)
+		cmd.Env = append(os.Environ(), "APPDIR="+appDir+"/", "TMPDIR="+tmpDir, "FAIL="+fail)
+		b, err := cmd.CombinedOutput()
+		return appDir, tmpDir, string(b), err
+	}
+	version := func(t *testing.T, appDir string) string {
+		b, err := os.ReadFile(filepath.Join(appDir, "Foo Bar.app", "version"))
+		if os.IsNotExist(err) {
+			return ""
+		}
+		require.NoError(t, err)
+		return string(b)
+	}
+	entries := func(t *testing.T, appDir string) []string {
+		des, err := os.ReadDir(appDir)
+		require.NoError(t, err)
+		var names []string
+		for _, de := range des {
+			names = append(names, de.Name())
+		}
+		return names
+	}
+
+	for _, installed := range []bool{true, false} {
+		t.Run("installed="+strconv.FormatBool(installed), func(t *testing.T) {
+			appDir, tmpDir, out, err := run(t, installed, true, "")
+			require.NoError(t, err, out)
+			require.Equal(t, "new", version(t, appDir))
+			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir), "the staged copy, stale leftovers included, is gone")
+			require.Contains(t, out, "relaunched "+appDir+"//Foo Bar.app")
+			require.Contains(t, out, "quit after staging")
+			if installed {
+				require.Contains(t, out, "copied while installed")
+				b, err := os.ReadFile(filepath.Join(tmpDir, "Foo Bar.app.bkp", "version"))
+				require.NoError(t, err)
+				require.Equal(t, "old", string(b))
+			}
+
+			for _, fail := range []string{"mkdir", "cp", "quit", "aside", "swap"} {
+				if fail == "aside" && !installed {
+					continue
+				}
+				appDir, _, out, err := run(t, installed, false, fail)
+				var exitErr *exec.ExitError
+				require.ErrorAs(t, err, &exitErr, fail+": "+out)
+				require.Equal(t, 1, exitErr.ExitCode(), fail+": "+out)
+				require.NotContains(t, out, "relaunched", fail)
+				if installed {
+					require.Equal(t, "old", version(t, appDir), fail)
+					require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir), fail)
+				} else {
+					require.Empty(t, entries(t, appDir), fail)
+				}
+			}
+
+			appDir, tmpDir, out, err = run(t, installed, false, "reappears")
+			var reappearedErr *exec.ExitError
+			require.ErrorAs(t, err, &reappearedErr, out)
+			require.Equal(t, 1, reappearedErr.ExitCode(), out)
+			require.Contains(t, out, "Foo Bar.app was put back while it was being replaced")
+			require.NotContains(t, out, "relaunched")
+			require.Equal(t, "updater", version(t, appDir))
+			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir))
+			require.Equal(t, []string{"version"}, entries(t, filepath.Join(appDir, "Foo Bar.app")), "nothing is nested in the app")
+			if installed {
+				require.DirExists(t, filepath.Join(tmpDir, "Foo Bar.app.bkp"), "the previous version isn't moved into the app either")
+			}
+
+			// A leftover that can't be removed must stop the install before the
+			// copy, or cp -R would nest the new bundle inside it.
+			appDir, _, out, err = run(t, installed, true, "rm")
+			var exitErr *exec.ExitError
+			require.ErrorAs(t, err, &exitErr, out)
+			require.Equal(t, 1, exitErr.ExitCode(), out)
+			require.NotContains(t, out, "copied while installed")
+			require.NotContains(t, out, "relaunched")
+			if installed {
+				require.Equal(t, "old", version(t, appDir))
+				require.Equal(t, []string{".Foo Bar.app.fleet-new", "Foo Bar.app"}, entries(t, appDir))
+			} else {
+				require.Equal(t, []string{".Foo Bar.app.fleet-new"}, entries(t, appDir))
+			}
+		})
+	}
+}
+
+// TestInstallScriptAppSwapStagesEveryAppBeforeQuit covers a cask that installs
+// several apps from one artifact: all of them are staged before the single
+// quit, and a failure after that removes every staged copy.
+func TestInstallScriptAppSwapStagesEveryAppBeforeQuit(t *testing.T) {
+	script, err := installScriptForApp(inputApp{
+		Token:            "foo",
+		UniqueIdentifier: "com.example.Foo",
+		InstallerFormat:  "dmg",
+	}, &brewCask{Artifacts: []*brewArtifact{{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}, {String: "Foo Helper.app"}}}}})
+	require.NoError(t, err)
+	quit := "quit_and_track_application 'com.example.Foo'"
+	require.Equal(t, 1, strings.Count(script, quit))
+	require.Less(t, strings.LastIndex(script, "cp -R"), strings.Index(script, quit))
+	require.Less(t, strings.Index(script, quit), strings.Index(script, `mv "$APPDIR/Foo.app"`))
+	removeStaged := `rm -rf "$APPDIR/.Foo.app.fleet-new" "$APPDIR/.Foo Helper.app.fleet-new"`
+	require.Contains(t, script, quit+" || { "+removeStaged+"; exit 1; }")
+	// Each app's move aside and swap.
+	require.Equal(t, 4, strings.Count(script, "\n\t"+removeStaged+"\n"))
 }
 
 // TestInstallScriptZipExtractStopsOnFailure runs a generated zip install script
@@ -146,6 +471,8 @@ realpath() { echo /tmp/fleet-test/installer; }
 ditto() { echo "ditto: Couldn't read pkzip signature." >&2; return 1; }
 sleep() { :; }
 sudo() { echo "sudo $*"; }
+cp() { echo "cp $*"; }
+mv() { echo "mv $*"; }
 open() { :; }
 ps() { :; }
 defaults() { :; }
@@ -156,8 +483,8 @@ osascript() { echo true; }
 	require.ErrorAs(t, err, &exitErr, string(out))
 	require.Equal(t, 1, exitErr.ExitCode(), string(out))
 	require.NotContains(t, string(out), "Quitting application")
-	require.NotContains(t, string(out), "sudo mv")
-	require.NotContains(t, string(out), "sudo cp")
+	require.NotContains(t, string(out), "mv ")
+	require.NotContains(t, string(out), "cp -R")
 }
 
 // uncheckedExtractions returns archive extraction lines in install scripts
@@ -233,8 +560,9 @@ func TestInstallScriptStopsWhenAppWontQuit(t *testing.T) {
 		artifact *brewArtifact
 		replace  string
 	}{
-		"app": {"zip", &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}, `sudo cp -R`},
-		"pkg": {"pkg", &brewArtifact{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}, `sudo installer -pkg`},
+		// The app is staged before the quit, so it's replaced once the staged copy is moved into place.
+		"app": {"zip", &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}, `mv /Applications//.Foo.app.fleet-new`},
+		"pkg": {"pkg", &brewArtifact{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}, `installer -pkg`},
 	}
 
 	// mode is how the app responds: "not-running", "quits", "ignores" (accepts
@@ -255,7 +583,7 @@ realpath() { echo /tmp/fleet-test/installer; }
 ditto() { :; }
 sleep() { SECONDS=$((SECONDS + $1)); }
 sudo() { echo "sudo $*"; }
-open() { :; }
+` + rootCommandStubs + `open() { :; }
 ps() {
   local quits=0
   [[ -e "$quit_file" ]] && quits=$(grep -c . "$quit_file")
@@ -325,6 +653,10 @@ osascript() {
 				require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
 				require.NotContains(t, out, installer.replace)
 				require.NotContains(t, out, "Relaunching application")
+				if name == "app" {
+					// Once before the copy, once after the failed quit.
+					require.Equal(t, 2, strings.Count(out, "rm -rf /Applications//.Foo.app.fleet-new"), out)
+				}
 			}
 		})
 	}
@@ -456,8 +788,9 @@ func TestCustomInstallScriptsStopWhenAppWontQuit(t *testing.T) {
 		"qgis-ltr-install.sh":       "quit_app_at_path force-kills the app if it won't close",
 	}
 	quitCall := regexp.MustCompile(`^\s*quit_\w+(\s|$)`)
-	// kicad-install.sh's abort_install relaunches the apps and exits 1.
-	stopsOnFailure := regexp.MustCompile(`\|\|\s*(exit(\s+[1-9][0-9]*)?|abort_install)\s*$`)
+	// kicad-install.sh's abort_install relaunches the apps and exits 1. The
+	// braced form removes the staged copy first.
+	stopsOnFailure := regexp.MustCompile(`\|\|\s*(\{.*;\s*)?(exit(\s+[1-9][0-9]*)?|abort_install)(;\s*\})?\s*$`)
 
 	paths, err := filepath.Glob("../../inputs/homebrew/scripts/*.sh")
 	require.NoError(t, err)
@@ -1118,7 +1451,11 @@ func TestWezTermScriptsQuitWithSIGTERM(t *testing.T) {
 		require.True(t, strings.HasSuffix(script, tail))
 		return script[:i+len(quitCall)] + marker + tail
 	}
-	install = cut(install, "\nquit_and_track_wezterm || exit 1\n", "echo 'Installing WezTerm.'\n", "\nrelaunch_application 'com.github.wez.wezterm'\n")
+	// The staged copy is made before the quit, so it's cut too.
+	staging := regexp.MustCompile(`(?s)\nrm -rf "\$APPDIR/\.WezTerm\.app\.fleet-new" \|\| exit 1\n.*?\nfi\n`)
+	require.Len(t, staging.FindAllString(install, -1), 1)
+	install = staging.ReplaceAllLiteralString(install, "\n")
+	install = cut(install, "\nquit_and_track_wezterm || { rm -rf \"$APPDIR/.WezTerm.app.fleet-new\"; exit 1; }\n", "echo 'Installing WezTerm.'\n", "\nrelaunch_application 'com.github.wez.wezterm' \"$APPDIR/WezTerm.app\"\n")
 	uninstall = cut(uninstall, "\nquit_wezterm || exit 1\n", "echo 'Removing WezTerm.'\n", "")
 
 	type result struct {
@@ -1216,7 +1553,7 @@ kill() {
 		require.Equal(t, "-TERM 101\n-TERM 102\n", r.signals)
 		require.Contains(t, r.out, "Application 'com.github.wez.wezterm' quit successfully.")
 		require.Contains(t, r.out, "Installing WezTerm.")
-		require.Equal(t, "-b com.github.wez.wezterm\n", r.opened)
+		require.Equal(t, "/Applications//WezTerm.app\n", r.opened)
 	})
 
 	t.Run("install stops when it won't quit", func(t *testing.T) {
@@ -1265,12 +1602,11 @@ kill() {
 	})
 }
 
-// TestInstallScriptsRelaunchByPath runs the Affinity and Rider install scripts
-// with osascript and open stubbed out. Opening these apps by bundle ID right
-// after they're replaced fails, so the scripts open the new copy by path, retry
-// every 10 seconds for up to 2 minutes, and log open's error. A relaunch that
-// keeps failing doesn't fail the install.
-func TestInstallScriptsRelaunchByPath(t *testing.T) {
+// TestRelaunchStopsAfterALateWakeUp runs relaunch_application with a sleep that
+// returns later than it was asked to, as it would if the Mac suspended partway
+// through. The loop picks the next attempt from SECONDS + delay before
+// sleeping, so it has to re-check afterwards instead of trusting that estimate.
+func TestRelaunchStopsAfterALateWakeUp(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
 	}
@@ -1282,16 +1618,88 @@ func TestInstallScriptsRelaunchByPath(t *testing.T) {
 		t.Skip("bash not found")
 	}
 
-	for _, tc := range []struct{ script, bundleID, appPath string }{
-		{"affinity-install.sh", "com.canva.affinity", "/Applications/Affinity.app"},
-		{"rider-install.sh", "com.jetbrains.rider", "/Applications/Rider.app"},
+	for name, tc := range map[string]struct {
+		sleepMultiplier int
+		wantAttempts    int
+	}{
+		// 0, 2, 6, 14, 24; a sixth would start at 34.
+		"sleep is punctual": {1, 5},
+		// The first sleep of 2s returns after 30s. That is the deadline exactly,
+		// which still gets an attempt, and the next would start at 34.
+		"wakes exactly on the deadline": {15, 2},
+		// The first sleep of 2s returns after 100s, well past the budget.
+		"wakes long after the deadline": {50, 1},
 	} {
-		t.Run(tc.script, func(t *testing.T) {
-			b, err := os.ReadFile("../../inputs/homebrew/scripts/" + tc.script)
+		t.Run(name, func(t *testing.T) {
+			script := `opened=` + shellSingleQuote(filepath.Join(t.TempDir(), "opened")) + `
+stat() { echo alice; }
+id() { echo 501; }
+sleep() { SECONDS=$((SECONDS + $1 * ` + strconv.Itoa(tc.sleepMultiplier) + `)); }
+open() { echo open >> "$opened"; echo "LSOpenURLsWithRole() failed with error -10810." >&2; return 1; }
+export APP_WAS_RUNNING_com_example_Foo=1
+` + relaunchApplicationFunc + `
+relaunch_application 'com.example.Foo'
+`
+			out, err := exec.Command(bash, "-c", script).CombinedOutput()
+			require.NoError(t, err, string(out))
+			got := strings.Count(string(out), "to relaunch application 'com.example.Foo' failed")
+			require.Equal(t, tc.wantAttempts, got, string(out))
+			require.Contains(t, string(out), "Failed to relaunch application 'com.example.Foo'.")
+		})
+	}
+}
+
+// TestInstallScriptRelaunchRetriesAndLogs runs generated install scripts with
+// osascript and open stubbed out. An app installed from a single .app is
+// relaunched by path, otherwise by bundle ID; a failed open is retried with a
+// backoff for up to 30 seconds with its error logged, and a relaunch that keeps
+// failing doesn't fail the install.
+func TestInstallScriptRelaunchRetriesAndLogs(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("as root the relaunch goes through /bin/launchctl asuser, which can't be stubbed")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	app := func(names ...string) *brewArtifact {
+		a := &brewArtifact{}
+		for _, n := range names {
+			a.App = append(a.App, optjson.StringOr[*brewAppTarget]{String: n})
+		}
+		return a
+	}
+	for name, tc := range map[string]struct {
+		format    string
+		artifacts []*brewArtifact
+		openArgs  []string
+	}{
+		"single app":   {"zip", []*brewArtifact{app("Foo.app")}, []string{"/Applications//Foo.app"}},
+		"app with $":   {"zip", []*brewArtifact{app("Foo $HOME.app")}, []string{"/Applications//Foo", "$HOME.app"}},
+		"several apps": {"zip", []*brewArtifact{app("Foo.app", "Foo Helper.app")}, []string{"-b", "com.example.Foo"}},
+		// Two artifacts each installing one app: the cask still has no single
+		// bundle to open, so it must fall back to the bundle ID rather than
+		// opening whichever app the last artifact copied.
+		"apps in two artifacts": {"zip", []*brewArtifact{app("Foo.app"), app("Foo Helper.app")}, []string{"-b", "com.example.Foo"}},
+		// A nested artifact path installs under the bundle's basename.
+		"nested app path": {"zip", []*brewArtifact{app("Suite/Foo.app")}, []string{"/Applications//Foo.app"}},
+		"pkg":             {"pkg", []*brewArtifact{{Pkg: []optjson.StringOr[*brewPkgChoices]{{String: "Foo-1.0.pkg"}}}}, []string{"-b", "com.example.Foo"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			script, err := installScriptForApp(inputApp{
+				Token:            "foo",
+				UniqueIdentifier: "com.example.Foo",
+				InstallerFormat:  tc.format,
+			}, &brewCask{Artifacts: tc.artifacts})
 			require.NoError(t, err)
 
-			// open fails its first openFailures calls. running is whether the app
-			// is open before the install; it quits on the first quit event.
+			// open fails its first openFailures calls, and records each call's
+			// arguments on one line. running is whether the app is open before
+			// the install; it quits on the first quit event.
 			run := func(t *testing.T, running bool, openFailures int) (string, []string) {
 				dir := t.TempDir()
 				openFile := filepath.Join(dir, "opened")
@@ -1302,11 +1710,9 @@ quits=` + shellSingleQuote(filepath.Join(dir, "quits")) + `
 stat() { echo alice; }
 realpath() { echo /tmp/fleet-test/installer; }
 ditto() { :; }
-mktemp() { echo /tmp/fleet-test/mount; }
-hdiutil() { :; }
 sleep() { SECONDS=$((SECONDS + $1)); }
 sudo() { echo "sudo $*"; }
-ps() { :; }
+` + rootCommandStubs + `ps() { :; }
 open() {
   echo "$*" >> "$opened"
   if (( $(grep -c . "$opened") <= open_failures )); then
@@ -1321,45 +1727,53 @@ osascript() {
   esac
 }
 `
-				out, err := exec.Command(bash, "-c", stubs+string(b)).CombinedOutput()
+				out, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
 				require.NoError(t, err, string(out))
 				opened, err := os.ReadFile(openFile)
 				if !os.IsNotExist(err) {
 					require.NoError(t, err)
 				}
-				return string(out), strings.Fields(string(opened))
+				var lines []string
+				for l := range strings.SplitSeq(strings.TrimSpace(string(opened)), "\n") {
+					if l != "" {
+						lines = append(lines, l)
+					}
+				}
+				return string(out), lines
 			}
-			success := "Application '" + tc.bundleID + "' relaunched successfully."
-			failure := "Failed to relaunch application '" + tc.bundleID + "'."
+			want := strings.Join(tc.openArgs, " ")
+			const (
+				success = "Application 'com.example.Foo' relaunched successfully."
+				failure = "Failed to relaunch application 'com.example.Foo'."
+			)
 			attempt := func(n int) string {
-				return "Attempt " + strconv.Itoa(n) + " to relaunch application '" + tc.bundleID + "' failed"
+				return "Attempt " + strconv.Itoa(n) + " to relaunch application 'com.example.Foo' failed"
 			}
 
 			out, opened := run(t, false, 0)
-			require.Contains(t, out, "sudo cp -R")
 			require.NotContains(t, out, "Relaunching application")
 			require.Empty(t, opened)
 
 			out, opened = run(t, true, 0)
-			require.Contains(t, out, "Application '"+tc.bundleID+"' quit successfully.")
-			require.Less(t, strings.Index(out, "sudo cp -R /tmp/fleet-test/"), strings.Index(out, success))
-			require.Equal(t, []string{tc.appPath}, opened)
+			require.Contains(t, out, success)
+			require.Equal(t, []string{want}, opened)
 
 			out, opened = run(t, true, 2)
 			require.Contains(t, out, attempt(1)+" (exit 1): LSOpenURLsWithRole() failed with error -10810.")
 			require.Contains(t, out, attempt(2))
 			require.Contains(t, out, success)
 			require.NotContains(t, out, failure)
-			require.Equal(t, []string{tc.appPath, tc.appPath, tc.appPath}, opened)
+			require.Equal(t, []string{want, want, want}, opened)
 
-			// sleep advances SECONDS, so the last attempt starts at the 120-second
-			// deadline: 13 attempts in all.
+			// sleep advances SECONDS, so attempts land at 0, 2, 6, 14 and 24
+			// seconds; a sixth would run past the 30-second budget, so the loop
+			// stops at 5 without overshooting.
 			out, opened = run(t, true, 100)
-			require.Contains(t, out, attempt(13))
-			require.NotContains(t, out, attempt(14))
+			require.Contains(t, out, attempt(5))
+			require.NotContains(t, out, attempt(6))
 			require.Contains(t, out, failure)
 			require.NotContains(t, out, success)
-			require.Len(t, opened, 13)
+			require.Len(t, opened, 5)
 		})
 	}
 }
@@ -1426,24 +1840,42 @@ func TestHeredocInert(t *testing.T) {
 // double-quoted mv/cp/rm sinks must appear as literal text, not command
 // substitution.
 func TestInstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
-	cask := &brewCask{
-		Artifacts: []*brewArtifact{
-			{App: []optjson.StringOr[*brewAppTarget]{{String: `Foo$(touch /tmp/pwned).app`}}},
-		},
-	}
+	// The second payload has no slash, so it reaches the "$APPDIR" side whole
+	// rather than as the basename of a nested path.
+	for _, payload := range []string{`Foo$(touch /tmp/pwned).app`, `Foo$(id).app`} {
+		script, err := installScriptForApp(inputApp{
+			Token:            "foo",
+			UniqueIdentifier: "com.example.Foo",
+			InstallerFormat:  "dmg",
+		}, &brewCask{Artifacts: []*brewArtifact{{App: []optjson.StringOr[*brewAppTarget]{{String: payload}}}}})
+		require.NoError(t, err)
+		i := strings.Index(script, "# copy to the applications folder")
+		require.Positive(t, i)
+		block := script[i:]
+		// The payload survives verbatim but backslash-escaped, so the shell treats
+		// it as a filename rather than running it.
+		escaped := strings.ReplaceAll(payload, "$", `\$`)
+		require.Contains(t, block, `cp -R "$TMPDIR/`+escaped+`"`)
+		require.Contains(t, block, `"$APPDIR/.`+escaped[strings.LastIndex(escaped, "/")+1:]+`.fleet-new"`)
+		// The unescaped (executable) form must not appear anywhere.
+		require.Equal(t, strings.Count(block, "$("), strings.Count(block, `\$(`), block)
 
-	script, err := installScriptForApp(inputApp{
-		Token:            "foo",
-		UniqueIdentifier: "com.example.Foo",
-		InstallerFormat:  "dmg",
-	}, cask)
-	require.NoError(t, err)
-	// The payload survives verbatim but backslash-escaped, so the shell treats it
-	// as a filename rather than running `touch`.
-	require.Contains(t, script, `sudo mv "$APPDIR/Foo\$(touch /tmp/pwned).app" "$TMPDIR/Foo\$(touch /tmp/pwned).app.bkp" || exit $?`)
-	require.Contains(t, script, `sudo rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
-	// The unescaped (executable) form must not appear anywhere.
-	require.NotContains(t, script, `"$APPDIR/Foo$(touch /tmp/pwned).app"`)
+		if runtime.GOOS == "windows" {
+			continue
+		}
+		bash, err := exec.LookPath("bash")
+		if err != nil {
+			continue
+		}
+		stubs := `quit_and_track_application() { :; }
+relaunch_application() { :; }
+touch() { echo "ran touch"; }
+id() { echo "ran id"; }
+` + rootCommandStubs
+		out, err := exec.Command(bash, "-c", stubs+block).CombinedOutput()
+		require.NoError(t, err, string(out))
+		require.NotContains(t, string(out), "ran ")
+	}
 }
 
 // TestInstallScriptNeutralizesCommandSubstitutionInPkg is the pkg-filename
@@ -1461,7 +1893,7 @@ func TestInstallScriptNeutralizesCommandSubstitutionInPkg(t *testing.T) {
 		InstallerFormat:  "pkg",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, `sudo installer -pkg "$TMPDIR/Foo\$(id).pkg" -target / || exit $?`)
+	require.Contains(t, script, `installer -pkg "$TMPDIR/Foo\$(id).pkg" -target / || exit $?`)
 	require.NotContains(t, script, `"$TMPDIR/Foo$(id).pkg"`)
 }
 
@@ -1554,12 +1986,11 @@ func TestInstallScriptNeutralizesCommandSubstitutionInBinaryTarget(t *testing.T)
 	require.NotContains(t, script, `"/usr/local/bin/foo$(id)"`)
 }
 
-// TestInstallScriptBinaryArtifactByteIdenticalForRealCasks pins the exact
-// historical output for the shapes every current binary-artifact cask uses
-// (zed/cursor-style bare target, surge-style $APPDIR target): any byte change
-// here reads as an admin customization to the auto-update job, which then pins
-// the stored script with its stale installer filename.
-func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
+// TestInstallScriptBinaryArtifactRealCaskShapes covers the shapes current
+// binary-artifact casks use. A bare target (zed/cursor-style) is a
+// $HOMEBREW_PREFIX/bin link to brew, so it's skipped instead of linked into
+// fleetd's working directory; a $APPDIR target (surge-style) is linked.
+func TestInstallScriptBinaryArtifactRealCaskShapes(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{Binary: []optjson.StringOr[*brewBinaryTarget]{
@@ -1579,21 +2010,114 @@ func TestInstallScriptBinaryArtifactByteIdenticalForRealCasks(t *testing.T) {
 		InstallerFormat:  "zip",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, "\nmkdir -p .\n")
-	require.Contains(t, script, "\n"+`/bin/ln -h -f -s -- "$APPDIR/Zed.app/Contents/MacOS/cli" "zed"`+"\n")
+	require.NotContains(t, script, "mkdir -p .")
+	require.NotContains(t, script, "Zed.app")
 	require.Contains(t, script, "\nmkdir -p $APPDIR\n")
 	require.Contains(t, script, `/bin/ln -h -f -s -- "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app" "$APPDIR/Surge Dashboard.app"`)
 }
 
-// TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target whose parent
-// directory starts with a dash must be treated as a pathname, not an option, so
-// the hardened branch adds `--`.
+func TestUninstallScriptBinaryArtifactAppDirTargetExpands(t *testing.T) {
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Zed.app/Contents/MacOS/cli"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "zed"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Surge.app/Contents/Applications/Surge Dashboard.app"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Surge Dashboard.app"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Foo.app/Contents/MacOS/foo"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Foo$(id).app"}},
+			}},
+		},
+	}
+
+	script := uninstallScriptForApp(inputApp{Token: "foo", UniqueIdentifier: "com.example.Foo"}, cask)
+	require.NotContains(t, script, "zed")
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Surge Dashboard.app"`+"\n")
+	require.NotContains(t, script, `'$APPDIR/Surge Dashboard.app'`)
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo\$(id).app"`+"\n")
+}
+
+func TestUninstallScriptFailsWhenAppBundleRemains(t *testing.T) {
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "$APPDIR/Foo.app/Contents/Applications/Foo Helper.app"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/Foo Helper.app"}},
+			}},
+			{Uninstall: []*brewUninstall{{Delete: optjson.StringOr[[]string]{String: "/Library/Foo"}}}},
+		},
+	}
+	script := uninstallScriptForApp(inputApp{}, cask)
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo.app" || exit 1`+"\n")
+	// Binary links and uninstall deletes stay best-effort.
+	require.Contains(t, script, "\n"+`rm -rf "$APPDIR/Foo Helper.app"`+"\n")
+	require.Contains(t, script, "\nrm -rf '/Library/Foo'\n")
+
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can remove entries of a read-only directory")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	dir := t.TempDir()
+	script = strings.Replace(script, `APPDIR="/Applications/"`, "APPDIR="+shellSingleQuote(dir+"/"), 1)
+	script = strings.ReplaceAll(script, "'/Library/Foo'", shellSingleQuote(filepath.Join(dir, "Foo")))
+	run := func() (int, string) {
+		out, err := exec.Command(bash, "-c", script).CombinedOutput()
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return exitErr.ExitCode(), string(out)
+		}
+		require.NoError(t, err, string(out))
+		return 0, string(out)
+	}
+
+	// Not installed: rm -rf of a missing path succeeds.
+	code, out := run()
+	require.Zero(t, code, out)
+
+	// The bundle can't be removed: the script stops before the remaining steps.
+	contents := filepath.Join(dir, "Foo.app", "Contents")
+	require.NoError(t, os.MkdirAll(contents, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(contents, "Info.plist"), nil, 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "Foo"), 0o755))
+	require.NoError(t, os.Chmod(contents, 0o555))       //nolint:gosec // read-only so rm fails
+	t.Cleanup(func() { _ = os.Chmod(contents, 0o755) }) //nolint:gosec // let TempDir clean up
+	code, out = run()
+	require.Equal(t, 1, code, out)
+	require.DirExists(t, contents)
+	require.DirExists(t, filepath.Join(dir, "Foo"))
+
+	// Once the bundle can be removed, the script succeeds and carries on.
+	require.NoError(t, os.Chmod(contents, 0o755)) //nolint:gosec // writable again
+	code, out = run()
+	require.Zero(t, code, out)
+	require.NoDirExists(t, filepath.Join(dir, "Foo.app"))
+	require.NoDirExists(t, filepath.Join(dir, "Foo"))
+}
+
+// TestInstallScriptMkdirNotFooledByLeadingDash: a hostile target with a
+// dash-led component must be treated as a pathname, not an option. A relative
+// one is skipped outright; under $APPDIR the hardened branch adds `--`.
 func TestInstallScriptMkdirNotFooledByLeadingDash(t *testing.T) {
 	cask := &brewCask{
 		Artifacts: []*brewArtifact{
 			{Binary: []optjson.StringOr[*brewBinaryTarget]{
 				{String: "bin/foo"},
 				{IsOther: true, Other: &brewBinaryTarget{Target: "-v/foo"}},
+			}},
+			{Binary: []optjson.StringOr[*brewBinaryTarget]{
+				{String: "bin/bar"},
+				{IsOther: true, Other: &brewBinaryTarget{Target: "$APPDIR/-v/bar"}},
 			}},
 		},
 	}
@@ -1604,12 +2128,51 @@ func TestInstallScriptMkdirNotFooledByLeadingDash(t *testing.T) {
 		InstallerFormat:  "zip",
 	}, cask)
 	require.NoError(t, err)
-	require.Contains(t, script, `mkdir -p -- "-v"`)
-	require.Contains(t, script, `/bin/ln -h -f -s -- "bin/foo" "-v/foo"`)
+	require.NotContains(t, script, `"-v/foo"`)
+	require.Contains(t, script, `mkdir -p -- "$APPDIR/-v"`)
+	require.Contains(t, script, `/bin/ln -h -f -s -- "bin/bar" "$APPDIR/-v/bar"`)
+}
+
+// TestBinaryArtifactBareTargetSkipped: brew links a bare binary target into
+// $HOMEBREW_PREFIX/bin. Written as-is, install linked it into fleetd's working
+// directory (`mkdir -p .`) and uninstall removed that name from it.
+func TestBinaryArtifactBareTargetSkipped(t *testing.T) {
+	binary := func(source, target string) *brewArtifact {
+		return &brewArtifact{Binary: []optjson.StringOr[*brewBinaryTarget]{
+			{String: source},
+			{IsOther: true, Other: &brewBinaryTarget{Target: target}},
+		}}
+	}
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			{App: []optjson.StringOr[*brewAppTarget]{{String: "MacVim.app"}}},
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "vim"),
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "gvim"),
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "$HOMEBREW_PREFIX/bin/mvim"),
+			binary("$APPDIR/MacVim.app/Contents/bin/mvim", "/usr/local/bin/mvimdiff"),
+		},
+	}
+	app := inputApp{Token: "foo", UniqueIdentifier: "org.vim.MacVim", InstallerFormat: "zip"}
+
+	install, err := installScriptForApp(app, cask)
+	require.NoError(t, err)
+	require.NotContains(t, install, "mkdir -p .")
+	require.NotContains(t, install, `"vim"`)
+	require.NotContains(t, install, `"gvim"`)
+	require.NotContains(t, install, "HOMEBREW_PREFIX")
+	require.Equal(t, 1, strings.Count(install, "/bin/ln "), install)
+	require.Contains(t, install, "\nmkdir -p /usr/local/bin\n")
+	require.Contains(t, install, "\n"+`/bin/ln -h -f -s -- "$APPDIR/MacVim.app/Contents/bin/mvim" "/usr/local/bin/mvimdiff"`+"\n")
+
+	uninstall := uninstallScriptForApp(app, cask)
+	require.NotContains(t, uninstall, "'vim'")
+	require.NotContains(t, uninstall, "'gvim'")
+	require.NotContains(t, uninstall, "HOMEBREW_PREFIX")
+	require.Contains(t, uninstall, "\nrm -rf '/usr/local/bin/mvimdiff'\n")
 }
 
 // TestUninstallScriptNeutralizesCommandSubstitutionInAppPath is the uninstall
-// counterpart: the cask-controlled app path reaches a double-quoted `sudo rm
+// counterpart: the cask-controlled app path reaches a double-quoted `rm
 // -rf`.
 func TestUninstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
 	cask := &brewCask{
@@ -1619,7 +2182,7 @@ func TestUninstallScriptNeutralizesCommandSubstitutionInAppPath(t *testing.T) {
 	}
 
 	script := uninstallScriptForApp(inputApp{}, cask)
-	require.Contains(t, script, `sudo rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
+	require.Contains(t, script, `rm -rf "$APPDIR/Foo\$(touch /tmp/pwned).app"`)
 	require.NotContains(t, script, `"$APPDIR/Foo$(touch /tmp/pwned).app"`)
 }
 
@@ -1659,7 +2222,7 @@ func TestUninstallScriptPrePostScriptsWithoutUninstallStanza(t *testing.T) {
 
 	script := uninstallScriptForApp(app, cask)
 	pre := strings.Index(script, "\necho pre\n")
-	removeApp := strings.Index(script, `sudo rm -rf "$APPDIR/Example.app"`)
+	removeApp := strings.Index(script, `rm -rf "$APPDIR/Example.app"`)
 	trash := strings.Index(script, `trash "$LOGGED_IN_USER" '~/Library/Caches/com.example.app'`)
 	post := strings.Index(script, "\necho post\n")
 	require.True(t, pre >= 0 && removeApp >= 0 && trash >= 0 && post >= 0, script)
@@ -1673,6 +2236,37 @@ func TestUninstallScriptPrePostScriptsWithoutUninstallStanza(t *testing.T) {
 	script = uninstallScriptForApp(app, cask)
 	require.Equal(t, 1, strings.Count(script, "\necho pre\n"), script)
 	require.Equal(t, 1, strings.Count(script, "\necho post\n"), script)
+}
+
+func TestUninstallScriptPrePostScriptsWrapMultipleUninstallStanzas(t *testing.T) {
+	early := func(path string) *brewArtifact {
+		return &brewArtifact{Uninstall: []*brewUninstall{{EarlyScript: optjson.StringOr[map[string]any]{
+			IsOther: true, Other: map[string]any{"executable": "/usr/bin/chflags", "args": []any{"noschg", path}, "must_succeed": false},
+		}}}}
+	}
+	cask := &brewCask{
+		Artifacts: []*brewArtifact{
+			early("/Applications/Example.app"),
+			early("/Library/PrivilegedHelperTools/com.example.helper"),
+			{Uninstall: []*brewUninstall{{LaunchCtl: optjson.StringOr[[]string]{String: "com.example.daemon"}}}},
+			{Zap: []*brewUninstall{{Trash: optjson.StringOr[[]string]{String: "~/Library/Caches/com.example.app"}}}},
+		},
+		PreUninstallScripts:  []string{"echo pre"},
+		PostUninstallScripts: []string{"echo post"},
+	}
+
+	script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.app"}, cask)
+	require.Equal(t, 1, strings.Count(script, "\necho pre\n"), script)
+	require.Equal(t, 1, strings.Count(script, "\necho post\n"), script)
+	pre := strings.Index(script, "\necho pre\n")
+	firstEarly := strings.Index(script, "'/Applications/Example.app'")
+	launchctl := strings.Index(script, "remove_launchctl_service 'com.example.daemon'")
+	post := strings.Index(script, "\necho post\n")
+	trash := strings.Index(script, `trash "$LOGGED_IN_USER" '~/Library/Caches/com.example.app'`)
+	require.True(t, pre >= 0 && firstEarly >= 0 && launchctl >= 0 && post >= 0 && trash >= 0, script)
+	require.Less(t, pre, firstEarly, script)
+	require.Less(t, launchctl, post, script)
+	require.Less(t, post, trash, script)
 }
 
 func TestShellSingleQuote(t *testing.T) {
@@ -1996,14 +2590,15 @@ launchctl() {
 	t.Run("root", func(t *testing.T) {
 		out := run(t, true, "com.example.Foo.agent", "com.example.Foo.daemon")
 		require.Contains(t, out, "launchctl bootout gui/501/com.example.Foo.agent\n")
-		require.Contains(t, out, "sudo launchctl remove com.example.Foo.daemon\n")
+		require.Contains(t, out, "launchctl remove com.example.Foo.daemon\n")
 		require.NotContains(t, out, "bootout gui/501/com.example.Foo.daemon")
-		require.NotContains(t, out, "\nlaunchctl remove")
+		// Only the system pass removes; the user pass boots out of the GUI domain.
+		require.Equal(t, 1, strings.Count(out, "launchctl remove "), out)
 	})
 
 	t.Run("root wildcard", func(t *testing.T) {
 		out := run(t, true, "com.example.Foo*")
-		require.Contains(t, out, "sudo launchctl remove com.example.Foo.daemon\n")
+		require.Contains(t, out, "launchctl remove com.example.Foo.daemon\n")
 		require.Contains(t, out, "launchctl bootout gui/501/com.example.Foo.agent\n")
 		require.Contains(t, out, "launchctl bootout gui/501/com.example.Foo.helper\n")
 		require.NotContains(t, out, "com.other.agent")
@@ -2015,7 +2610,7 @@ launchctl() {
 			t.Skip("running as root")
 		}
 		out := run(t, false, "com.example.Foo.daemon")
-		require.Contains(t, out, "sudo launchctl remove com.example.Foo.daemon\nlaunchctl remove com.example.Foo.daemon\n")
+		require.Contains(t, out, "launchctl remove com.example.Foo.daemon\nlaunchctl remove com.example.Foo.daemon\n")
 		require.NotContains(t, out, "bootout")
 	})
 }
@@ -2269,6 +2864,17 @@ func TestQuitHelpersPassBundleIDAsData(t *testing.T) {
 	}
 }
 
+// rootCommandStubs echo the commands generated scripts run as root to change
+// the system, so a test that runs a whole script leaves this machine alone.
+const rootCommandStubs = `cp() { echo "cp $*"; }
+mv() { echo "mv $*"; }
+rm() { echo "rm $*"; }
+mkdir() { echo "mkdir $*"; }
+rmdir() { echo "rmdir $*"; }
+installer() { echo "installer $*"; }
+pkgutil() { :; }
+`
+
 // runStubbedUninstallScript runs a generated uninstall script in bash with
 // osascript and friends stubbed out. running lists the running apps; stuck ones
 // accept the quit event but keep running, and canceled ones fail it, as when
@@ -2293,7 +2899,7 @@ quit_file=` + shellSingleQuote(filepath.Join(t.TempDir(), "quit")) + `
 stat() { echo alice; }
 sleep() { SECONDS=$((SECONDS + $1)); }
 sudo() { echo "sudo $*"; }
-ps() { :; }
+` + rootCommandStubs + `ps() { :; }
 osascript() {
   if [[ -e "$quit_file" ]]; then
     local q
@@ -2332,7 +2938,7 @@ func TestUninstallScriptStopsWhenAppWontQuit(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root the wildcard helper lists apps through /bin/launchctl asuser, which can't be stubbed")
 	}
-	const remove = "sudo rm -rf /Applications//Foo.app"
+	const remove = "rm -rf /Applications//Foo.app"
 
 	run := func(t *testing.T, quitIDs []string, running, stuck, canceled string) (string, int) {
 		cask := &brewCask{Artifacts: []*brewArtifact{
@@ -2390,7 +2996,7 @@ func TestUninstallScriptCountsNoProcessAsQuit(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("as root the wildcard helper lists apps through /bin/launchctl asuser, which can't be stubbed")
 	}
-	const remove = "sudo rm -rf /Applications//Foo.app"
+	const remove = "rm -rf /Applications//Foo.app"
 	gone := `eval "orig_$(declare -f osascript)"
 osascript() {
   if [[ "$4" == *" to quit" && "$8" == com.example.Foo ]]; then
@@ -2449,21 +3055,21 @@ func TestUninstallScriptQuitsAppCaskDoesNotName(t *testing.T) {
 			out, code := runStubbedUninstallScript(t, script, all, "", "")
 			require.Zero(t, code, out)
 			require.Contains(t, out, "Application 'com.example.Foo' quit successfully.")
-			require.Contains(t, out, "sudo rm -rf /Applications//Foo.app")
+			require.Contains(t, out, "rm -rf /Applications//Foo.app")
 
 			out, code = runStubbedUninstallScript(t, script, all, "com.example.Foo", "")
 			require.Equal(t, 1, code, out)
 			require.Contains(t, out, "Application 'com.example.Foo' did not quit.")
-			require.NotContains(t, out, "sudo rm -rf")
+			require.NotContains(t, out, "rm -rf")
 
 			out, code = runStubbedUninstallScript(t, script, all, "", "com.example.Foo")
 			require.Equal(t, 1, code, out)
-			require.NotContains(t, out, "sudo rm -rf")
+			require.NotContains(t, out, "rm -rf")
 
 			out, code = runStubbedUninstallScript(t, script, "", "", "")
 			require.Zero(t, code, out)
 			require.NotContains(t, out, "Quitting application")
-			require.Contains(t, out, "sudo rm -rf /Applications//Foo.app")
+			require.Contains(t, out, "rm -rf /Applications//Foo.app")
 		})
 	}
 
@@ -2476,7 +3082,7 @@ func TestUninstallScriptQuitsAppCaskDoesNotName(t *testing.T) {
 	require.Zero(t, code, out)
 	require.Contains(t, out, "Application 'com.example.Updater' did not quit.")
 	require.Contains(t, out, "Application 'com.example.Foo' quit successfully.")
-	require.Contains(t, out, "sudo rm -rf /Applications//Foo.app")
+	require.Contains(t, out, "rm -rf /Applications//Foo.app")
 }
 
 // TestUninstallScriptChecksAppAfterSignal covers casks that signal the app,
@@ -2495,18 +3101,18 @@ id() { echo 501; }
 }
 kill() { [[ -n "$ignored" ]] || running=${running/ com.example.Foo / }; }
 `
-	const remove = "sudo rm -rf /Applications//Foo.app"
+	const remove = "rm -rf /Applications//Foo.app"
 
 	for name, uninstall := range map[string]*brewUninstall{
-		"quit and signal": {Quit: strs("com.example.Foo"), Signal: strs("KILL", "com.example.Foo")},
-		"signal only":     {Signal: strs("TERM", "com.example.Foo")},
+		"quit and signal": {Quit: strs("com.example.Foo"), Signal: brewSignals{{"KILL", "com.example.Foo"}}},
+		"signal only":     {Signal: brewSignals{{"TERM", "com.example.Foo"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.Foo"}, &brewCask{Artifacts: []*brewArtifact{
 				{Uninstall: []*brewUninstall{uninstall}},
 				{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
 			}})
-			signaled := "Successfully signaled PID 123 with signal " + uninstall.Signal.Other[0] + "."
+			signaled := "Successfully signaled PID 123 with signal " + uninstall.Signal[0][0] + "."
 
 			out, code := runStubbedUninstallScript(t, stubs+script, "com.example.Foo", "com.example.Foo", "")
 			require.Zero(t, code, out)
@@ -2541,7 +3147,7 @@ kill() { [[ -n "$ignored" ]] || running=${running/ com.example.Foo / }; }
 		require.NoError(t, os.WriteFile(pkill, []byte("#!/bin/bash\necho \"pkill $*\"\ntouch "+shellSingleQuote(stopped)+"\n"), 0o755)) //nolint:gosec // G306: the test executes it
 		script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.Foo"}, &brewCask{Artifacts: []*brewArtifact{
 			{Uninstall: []*brewUninstall{{
-				Signal: strs("TERM", "com.example.Foo"),
+				Signal: brewSignals{{"TERM", "com.example.Foo"}},
 				Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
 					"executable": pkill, "args": []any{"-TERM", "Foo"}, "must_succeed": false,
 				}},
@@ -2568,7 +3174,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 	app := inputApp{UniqueIdentifier: "com.example.Foo"}
 	appArtifact := &brewArtifact{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}}
 	const quit = "quit_application 'com.example.Foo' || exit 1"
-	const removeApp = `sudo rm -rf "$APPDIR/Foo.app"`
+	const removeApp = `rm -rf "$APPDIR/Foo.app"`
 	strs := func(s ...string) optjson.StringOr[[]string] {
 		return optjson.StringOr[[]string]{IsOther: true, Other: s}
 	}
@@ -2638,7 +3244,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 			{Uninstall: []*brewUninstall{{EarlyScript: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
 				"executable": "/usr/bin/chflags", "args": []any{"-RL", "noschg", "/Applications/Foo.app"},
 			}}}}},
-			{Uninstall: []*brewUninstall{{Signal: strs("TERM", "com.example.Foo")}}},
+			{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Foo"}}}}},
 			appArtifact,
 		}})
 		require.Len(t, stoppingQuit.FindAllString(script, -1), 1, script)
@@ -2657,7 +3263,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 	t.Run("cask signals the app and runs a script", func(t *testing.T) {
 		script := uninstallScriptForApp(app, &brewCask{Artifacts: []*brewArtifact{
 			{Uninstall: []*brewUninstall{{
-				Signal: strs("TERM", "com.example.Foo"),
+				Signal: brewSignals{{"TERM", "com.example.Foo"}},
 				Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
 					"executable": "/usr/bin/pkill", "args": []any{"-TERM", "Foo"}, "must_succeed": false,
 				}},
@@ -2667,7 +3273,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 		}})
 		require.Len(t, stoppingQuit.FindAllString(script, -1), 1, script)
 		var prev string
-		for _, s := range []string{"send_signal 'TERM'", "'/usr/bin/pkill' '-TERM' 'Foo'", quit, "sudo rm -rf '/usr/local/bin/foo'", removeApp} {
+		for _, s := range []string{"send_signal 'TERM'", "'/usr/bin/pkill' '-TERM' 'Foo'", quit, "rm -rf '/usr/local/bin/foo'", removeApp} {
 			require.Contains(t, script, s)
 			if prev != "" {
 				require.Less(t, strings.Index(script, prev), strings.Index(script, s), "%q before %q", prev, s)
@@ -2679,7 +3285,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 	// Like busycontacts: the signal is the fallback for a quit that fails.
 	t.Run("cask quits and signals the app", func(t *testing.T) {
 		script := uninstallScriptForApp(app, &brewCask{Artifacts: []*brewArtifact{
-			{Uninstall: []*brewUninstall{{Quit: strs("com.example.Foo"), Signal: strs("KILL", "com.example.Foo")}}},
+			{Uninstall: []*brewUninstall{{Quit: strs("com.example.Foo"), Signal: brewSignals{{"KILL", "com.example.Foo"}}}}},
 			appArtifact,
 		}})
 		require.Len(t, stoppingQuit.FindAllString(script, -1), 1, script)
@@ -2695,7 +3301,7 @@ func TestUninstallScriptQuitsAppOnce(t *testing.T) {
 
 	t.Run("cask signals something else", func(t *testing.T) {
 		script := uninstallScriptForApp(app, &brewCask{Artifacts: []*brewArtifact{
-			{Uninstall: []*brewUninstall{{Signal: strs("TERM", "com.example.Updater")}}},
+			{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Updater"}}}}},
 			appArtifact,
 		}})
 		require.Contains(t, script, quit)
@@ -2803,6 +3409,48 @@ func TestUninstallScriptEarlyScriptHonorsSudo(t *testing.T) {
 	script := uninstallScriptForApp(inputApp{}, cask)
 	require.Contains(t, script, `(cd "/Users/$LOGGED_IN_USER" 2>/dev/null || cd /; sudo '/Applications/Foo.app/Contents/MacOS/Foo' '--unload-system-extension')`)
 	require.NotContains(t, script, "|| true")
+}
+
+// TestUninstallScriptScriptDirectiveAppDirExpands: single quotes kept $APPDIR
+// in a script/early_script executable from expanding, so the vendor uninstaller
+// failed with "No such file or directory".
+func TestUninstallScriptScriptDirectiveAppDirExpands(t *testing.T) {
+	directive := func(executable string, args ...any) optjson.StringOr[map[string]any] {
+		return optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{"executable": executable, "args": args}}
+	}
+	cask := &brewCask{Artifacts: []*brewArtifact{{Uninstall: []*brewUninstall{
+		{EarlyScript: directive("$APPDIR/Foo.app/Contents/MacOS/bin/fooctl", "_internal", "brew-uninstall")},
+		{Script: directive("$APPDIR/Foo$(id).app/uninstall", "$APPDIR/Foo.app")},
+	}}}}
+
+	script := uninstallScriptForApp(inputApp{}, cask)
+	require.Contains(t, script, "\n"+`APPDIR="/Applications/"`+"\n")
+	require.Contains(t, script, ` -H "$APPDIR/Foo.app/Contents/MacOS/bin/fooctl" '_internal' 'brew-uninstall')`)
+	require.Contains(t, script, ` -H "$APPDIR/Foo\$(id).app/uninstall" "$APPDIR/Foo.app")`)
+	require.NotContains(t, script, `-H '$APPDIR`)
+
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	dir := t.TempDir()
+	tool := filepath.Join(dir, "Foo.app", "Contents", "MacOS", "bin", "fooctl")
+	require.NoError(t, os.MkdirAll(filepath.Dir(tool), 0o755))
+	require.NoError(t, os.WriteFile(tool, []byte("#!/bin/bash\necho \"ran fooctl $*\"\n"), 0o755)) //nolint:gosec // G306: the test executes it
+
+	cask.Artifacts[0].Uninstall = cask.Artifacts[0].Uninstall[:1]
+	script = uninstallScriptForApp(inputApp{}, cask)
+	script = strings.Replace(script, `APPDIR="/Applications/"`, "APPDIR="+shellSingleQuote(dir+"/"), 1)
+	// The tool runs as the console user, so stub one and a sudo that just runs it.
+	stubs := `scutil() { echo "  Name : alice"; }
+sudo() { [[ "$1" != -u ]] || shift 3; "$@"; }
+`
+	out, err := exec.Command(bash, "-c", stubs+script).CombinedOutput()
+	require.NoError(t, err, string(out))
+	require.Contains(t, string(out), "ran fooctl _internal brew-uninstall")
 }
 
 // TestUninstallScriptScriptDirectiveWithoutGUIUser runs generated script
@@ -2914,6 +3562,73 @@ sudo() {
 	})
 }
 
+// TestUninstallScriptAppBundleScript covers script directives whose executable
+// is the app's own tool ("$APPDIR/Foo.app/..."): $APPDIR has to expand, and
+// without sudo the tool runs as the console user with their HOME, like
+// Homebrew, so it reaches that user's state (Paseo's daemon).
+func TestUninstallScriptAppBundleScript(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	directive := func(sudo, mustSucceed bool) *brewUninstall {
+		return &brewUninstall{Script: optjson.StringOr[map[string]any]{IsOther: true, Other: map[string]any{
+			"executable":   "$APPDIR/Foo Bar.app/Contents/Resources/bin/foo",
+			"args":         []any{"daemon", "stop"},
+			"sudo":         sudo,
+			"must_succeed": mustSucceed,
+		}}}
+	}
+	run := func(t *testing.T, consoleUser string, toolExit int, u *brewUninstall) (string, string, int) {
+		script := uninstallScriptForApp(inputApp{}, &brewCask{Artifacts: []*brewArtifact{{Uninstall: []*brewUninstall{u}}}})
+		stubs := `scutil() { [[ -z ` + shellSingleQuote(consoleUser) + ` ]] || echo "  Name : "` + shellSingleQuote(consoleUser) + `; }
+cd() { :; }
+sudo() { echo "sudo $*"; return "${TOOL_EXIT:-0}"; }
+`
+		cmd := exec.Command(bash, "-c", stubs+script)
+		cmd.Env = append(os.Environ(), "TOOL_EXIT="+strconv.Itoa(toolExit))
+		out, err := cmd.CombinedOutput()
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+			return script, string(out), exitErr.ExitCode()
+		}
+		require.NoError(t, err, string(out))
+		return script, string(out), 0
+	}
+	const tool = "/Applications//Foo Bar.app/Contents/Resources/bin/foo daemon stop"
+
+	t.Run("runs as the console user", func(t *testing.T) {
+		script, out, code := run(t, "alice", 0, directive(false, false))
+		require.Zero(t, code, out)
+		require.Contains(t, script, `APPDIR="/Applications/"`)
+		require.NotContains(t, script, `-H '$APPDIR`)
+		require.Contains(t, out, "sudo -u alice -H "+tool+"\n")
+	})
+
+	t.Run("skipped without a GUI user", func(t *testing.T) {
+		for _, user := range []string{"", "root", "loginwindow"} {
+			_, out, code := run(t, user, 0, directive(false, false))
+			require.Zero(t, code, out)
+			require.NotContains(t, out, "sudo")
+			require.Contains(t, out, "Not logged into a non-root GUI; skipping $APPDIR/Foo Bar.app/Contents/Resources/bin/foo.\n")
+		}
+	})
+
+	t.Run("sudo runs as root", func(t *testing.T) {
+		_, out, code := run(t, "loginwindow", 0, directive(true, false))
+		require.Zero(t, code, out)
+		require.Contains(t, out, "sudo "+tool+"\n")
+		require.NotContains(t, out, "-u ")
+	})
+
+	t.Run("must_succeed", func(t *testing.T) {
+		_, out, code := run(t, "alice", 3, directive(false, true))
+		require.Equal(t, 3, code, out)
+		_, out, code = run(t, "alice", 3, directive(false, false))
+		require.Zero(t, code, out)
+	})
+}
+
 // TestUninstallScriptSkipsHomebrewPrefixScript drops script directives pointing
 // into the Caskroom: that path only exists where Homebrew installed the app, so
 // the command can't do anything on a Fleet-managed host.
@@ -2963,7 +3678,7 @@ func TestUninstallScriptRmdirResolvesHome(t *testing.T) {
 	require.Contains(t, script, `LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { print $3 }')`)
 	require.Contains(t, script, `remove_empty_dir "$LOGGED_IN_USER" '~/Library/Application Support/Cycling '\''74'`)
 	require.Contains(t, script, `remove_empty_dir "$LOGGED_IN_USER" '/Library/Google'`)
-	require.NotContains(t, script, "sudo rmdir '")
+	require.NotContains(t, script, "rmdir '")
 
 	// Casks trash a vendor folder's contents and rmdir the folder itself, often
 	// from another entry or stanza, so every trash has to run first.
@@ -3018,7 +3733,7 @@ remove_empty_dir "$LOGGED_IN_USER" '/Library/Vendor'
 
 	t.Run("expands tilde to the console user's home", func(t *testing.T) {
 		stubs := `scutil() { echo "  Name : alice"; }
-sudo() { echo "$*"; }
+rmdir() { echo "rmdir $*"; }
 `
 		out := run(t, stubs, "~/Zotero", "~/Library/Caches/Foo Bar", "~", "/Library/Google", "/tmp/~/x")
 		require.Equal(t, "rmdir /Users/alice/Library/Caches/Foo Bar\nrmdir /tmp/~/x\nrmdir /Library/Google\nrmdir /Users/alice/Zotero\nrmdir /Users/alice\n", out)
@@ -3026,13 +3741,13 @@ sudo() { echo "$*"; }
 
 	t.Run("skips home paths without a console user", func(t *testing.T) {
 		stubs := `scutil() { :; }
-sudo() { echo "$*"; }
+rmdir() { echo "rmdir $*"; }
 `
 		out := run(t, stubs, "~/Zotero", "/Library/Google")
 		require.Equal(t, "rmdir /Library/Google\n", out)
 
 		stubs = `scutil() { echo "  Name : loginwindow"; }
-sudo() { echo "$*"; }
+rmdir() { echo "rmdir $*"; }
 `
 		out = run(t, stubs, "~/Zotero", "/Library/Google")
 		require.Equal(t, "rmdir /Library/Google\n", out)
@@ -3049,7 +3764,6 @@ sudo() { echo "$*"; }
 		require.NoError(t, os.MkdirAll(filepath.Join(nested, "a", "b"), 0o755))
 
 		stubs := `scutil() { echo "  Name : alice"; }
-sudo() { "$@"; }
 `
 		out := run(t, stubs, nested, filepath.Join(nested, "a"), filepath.Join(nested, "a", "b"), empty, full, filepath.Join(tmp, "missing"))
 		require.Empty(t, out)
@@ -3082,8 +3796,8 @@ func TestUninstallScriptDeleteResolvesHome(t *testing.T) {
 	require.Contains(t, script, `LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { print $3 }')`)
 	require.Contains(t, script, `delete_user_path "$LOGGED_IN_USER" '~/Library/LaunchAgents/com.example.Foo.plist'`)
 	require.Contains(t, script, `delete_user_path "$LOGGED_IN_USER" '~/Library/Application Support/Cycling '\''74/Foo'`)
-	require.Contains(t, script, `sudo rm -rf '/Library/LaunchDaemons/com.example.Foo.plist'`)
-	require.NotContains(t, script, "sudo rm -rf '~")
+	require.Contains(t, script, `rm -rf '/Library/LaunchDaemons/com.example.Foo.plist'`)
+	require.NotContains(t, script, "rm -rf '~")
 
 	// The home folder itself and paths that could leave it are never deleted.
 	script = uninstallScriptForApp(inputApp{}, newCask("~", "~/", "~//", "~/../Shared", "~/Library/./..", "~other/Library/Foo"))
@@ -3107,6 +3821,7 @@ func TestUninstallScriptDeleteResolvesHome(t *testing.T) {
 	t.Run("deletes home paths as the console user", func(t *testing.T) {
 		stubs := `scutil() { echo "  Name : alice"; }
 sudo() { echo "$*"; }
+rm() { echo "rm $*"; }
 `
 		out := run(t, stubs, "~/Library/LaunchAgents/com.example.Foo.plist", "~/Library/Application Support/Foo Bar", "/Library/Foo")
 		require.Equal(t, "-u alice rm -rf /Users/alice/Library/LaunchAgents/com.example.Foo.plist\n-u alice rm -rf /Users/alice/Library/Application Support/Foo Bar\nrm -rf /Library/Foo\n", out)
@@ -3123,6 +3838,7 @@ sudo() { echo "$*"; [[ "$1" != "-u" ]]; }
 	t.Run("skips home paths without a GUI user", func(t *testing.T) {
 		for _, scutil := range []string{`:`, `echo "  Name : root"`, `echo "  Name : loginwindow"`} {
 			stubs := "scutil() { " + scutil + "; }\n" + `sudo() { echo "$*"; }
+rm() { echo "rm $*"; }
 `
 			out := run(t, stubs, "~/Library/LaunchAgents/com.example.Foo.plist", "/Library/Foo")
 			require.Equal(t, "rm -rf /Library/Foo\n", out, scutil)
@@ -3226,4 +3942,205 @@ func TestCustomInstallScriptsDoNotUseOldVarNameDerivation(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, string(b), `tr '.-' '__'`, "%s derives APP_WAS_RUNNING_ the old way", filepath.Base(path))
 	}
+}
+
+func TestChatGPTInstallOwnership(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires bash")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+	b, err := os.ReadFile("../../inputs/homebrew/scripts/chatgpt-install.sh")
+	require.NoError(t, err)
+	i := strings.Index(string(b), "is_app_owner() {")
+	require.Positive(t, i)
+	script := string(b)[i:]
+
+	for _, tt := range []struct {
+		name, owner, console, last, want string
+		copyFails, chownFails            bool
+	}{
+		{name: "preserve existing owner", owner: "alice", console: "bob", want: "alice"},
+		{name: "root owned install", owner: "root", console: "alice", want: "alice"},
+		{name: "fresh install", console: "alice", want: "alice"},
+		{name: "logged out", owner: "root", console: "root", last: "alice", want: "alice"},
+		{name: "invalid owner", owner: "deleted", console: "bob", want: "bob"},
+		{name: "setup assistant", console: "_mbsetupuser", last: "alice", want: "alice"},
+		{name: "no user", console: "loginwindow"},
+		{name: "invalid last user", console: "root", last: "deleted"},
+		{name: "chown failure", console: "alice", want: "alice", chownFails: true},
+		{name: "copy failure", owner: "alice", console: "alice", copyFails: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			appDir := filepath.Join(dir, "Applications")
+			sourceDir := filepath.Join(dir, "installer")
+			require.NoError(t, os.MkdirAll(appDir, 0o755))
+			require.NoError(t, os.MkdirAll(filepath.Join(sourceDir, "ChatGPT.app"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(sourceDir, "ChatGPT.app", "version"), []byte("new"), 0o644))
+			if tt.owner != "" {
+				require.NoError(t, os.MkdirAll(filepath.Join(appDir, "ChatGPT.app"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(appDir, "ChatGPT.app", "version"), []byte("old"), 0o644))
+			}
+			stubs := `
+ditto() { :; }
+stat() { if [[ "$3" == /dev/console ]]; then echo "$CONSOLE"; else echo "$OWNER"; fi; }
+defaults() { [[ "$3" == lastUserName ]] && echo "$LAST"; }
+id() { [[ "$2" == alice || "$2" == bob ]]; }
+quit_and_track_application() { :; }
+relaunch_application() { echo relaunched; }
+sudo() { echo "sudo $*"; }
+chown() { printf 'ownership chown %s\n' "$*"; [[ "$CHOWN_FAILS" != true ]]; }
+cp() {
+  if [[ "$COPY_FAILS" == true ]]; then
+    mkdir -p "${3%/}/ChatGPT.app" && printf new > "${3%/}/ChatGPT.app/version"
+    return 1
+  fi
+  command cp "$@"
+}
+`
+			cmd := exec.Command(bash, "-c", stubs+script)
+			cmd.Env = append(os.Environ(), "APPDIR="+appDir+"/", "TMPDIR="+sourceDir,
+				"OWNER="+tt.owner, "CONSOLE="+tt.console, "LAST="+tt.last,
+				"COPY_FAILS="+strconv.FormatBool(tt.copyFails), "CHOWN_FAILS="+strconv.FormatBool(tt.chownFails))
+			out, err := cmd.CombinedOutput()
+			if tt.copyFails {
+				require.Error(t, err, string(out))
+				require.NotContains(t, string(out), "ownership ")
+				require.NotContains(t, string(out), "relaunched")
+			} else {
+				require.NoError(t, err, string(out))
+				require.Contains(t, string(out), "relaunched")
+			}
+			if tt.want != "" {
+				require.Contains(t, string(out), "ownership chown -R "+tt.want+":staff "+appDir+"//ChatGPT.app")
+			} else {
+				require.NotContains(t, string(out), "ownership ")
+			}
+			if tt.chownFails {
+				require.Contains(t, string(out), "Failed to assign ownership")
+			} else if tt.want == "" && !tt.copyFails {
+				require.Contains(t, string(out), "stays owned by root")
+			}
+			version, err := os.ReadFile(filepath.Join(appDir, "ChatGPT.app", "version"))
+			require.NoError(t, err)
+			if tt.copyFails {
+				require.Equal(t, "old", string(version))
+			} else {
+				require.Equal(t, "new", string(version))
+			}
+		})
+	}
+}
+
+// TestOfficeUninstallScriptsKeepSharedLicensingHelper checks that uninstalling
+// one Office app leaves the licensing helper that the other Office apps share,
+// and that uninstalling the last one removes it, binary included.
+func TestOfficeUninstallScriptsKeepSharedLicensingHelper(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not found")
+	}
+	apps := map[string]string{
+		"microsoft-excel-uninstall.sh":      "Microsoft Excel",
+		"microsoft-outlook-uninstall.sh":    "Microsoft Outlook",
+		"microsoft-powerpoint-uninstall.sh": "Microsoft PowerPoint",
+		"microsoft_word_uninstall.sh":       "Microsoft Word",
+	}
+	fn := regexp.MustCompile(`(?s)\nremove_office_licensing_helper\(\) \{\n.*?\n\}\n`)
+	licensing := regexp.MustCompile(`licensingV[23]\.helper|com\.microsoft\.pkg\.licensing`)
+	var helper string
+	for name, app := range apps {
+		b, err := os.ReadFile(filepath.Join("../../inputs/homebrew/scripts", name))
+		require.NoError(t, err)
+		script := string(b)
+		f := fn.FindString(script)
+		require.NotEmpty(t, f, name)
+		if helper == "" {
+			helper = f
+		}
+		require.Equal(t, helper, f, "%s has a different copy of remove_office_licensing_helper", name)
+		rest := strings.Replace(script, f, "", 1)
+		require.NotRegexp(t, licensing, rest, "%s removes the licensing helper outside remove_office_licensing_helper", name)
+		appRemoved := strings.Index(rest, "\nforget_pkg 'com.microsoft.package."+strings.ReplaceAll(app, " ", "_")+".app'\n")
+		require.Positive(t, appRemoved, name)
+		require.Greater(t, strings.Index(rest, "\nremove_office_licensing_helper\n"), appRemoved, "%s checks for other Office apps before removing its own", name)
+	}
+
+	const v3 = "com.microsoft.office.licensingV3.helper"
+	run := func(t *testing.T, installed ...string) (out string, helperLeft bool) {
+		root, err := filepath.EvalSymlinks(t.TempDir())
+		require.NoError(t, err)
+		for _, app := range installed {
+			require.NoError(t, os.MkdirAll(filepath.Join(root, "Applications", app+".app"), 0o755))
+		}
+		helperPath := filepath.Join(root, "Library/PrivilegedHelperTools", v3)
+		require.NoError(t, os.MkdirAll(filepath.Dir(helperPath), 0o755))
+		require.NoError(t, os.WriteFile(helperPath, nil, 0o600))
+
+		body := strings.ReplaceAll(helper, `"/Applications/`, `"`+root+`/Applications/`)
+		body = strings.ReplaceAll(body, `"/Library/PrivilegedHelperTools/`, `"`+root+`/Library/PrivilegedHelperTools/`)
+		script := `remove_launchctl_service() { echo "remove_launchctl_service $1"; }
+remove_pkg_files() { echo "remove_pkg_files $1"; }
+forget_pkg() { echo "forget_pkg $1"; }
+` + removeSystemPathFunc + "\n" + body + "remove_office_licensing_helper\n"
+		b, err := exec.Command("bash", "-c", script).CombinedOutput()
+		require.NoError(t, err, string(b))
+		_, err = os.Stat(helperPath)
+		return string(b), err == nil
+	}
+
+	t.Run("another Office app installed", func(t *testing.T) {
+		out, left := run(t, "Microsoft Word")
+		require.True(t, left)
+		require.Contains(t, out, "Microsoft Word is still installed")
+		require.NotContains(t, out, "remove_launchctl_service")
+		require.NotContains(t, out, "forget_pkg")
+	})
+	t.Run("OneNote installed", func(t *testing.T) {
+		_, left := run(t, "Microsoft OneNote")
+		require.True(t, left)
+	})
+	t.Run("last Office app", func(t *testing.T) {
+		out, left := run(t)
+		require.False(t, left)
+		for _, want := range []string{
+			"remove_launchctl_service com.microsoft.office.licensingV2.helper",
+			"remove_launchctl_service " + v3,
+			"forget_pkg com.microsoft.pkg.licensing\n",
+			"forget_pkg com.microsoft.pkg.licensing.v3\n",
+		} {
+			require.Contains(t, out, want)
+		}
+	})
+}
+
+func TestBrewSignalsUnmarshal(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   string
+		want brewSignals
+	}{
+		"single pair": {`{"signal": ["TERM", "com.example.Foo"]}`, brewSignals{{"TERM", "com.example.Foo"}}},
+		"array of pairs": {
+			`{"signal": [["TERM", "com.example.Foo"], ["KILL", "com.example.Bar"]]}`,
+			brewSignals{{"TERM", "com.example.Foo"}, {"KILL", "com.example.Bar"}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var u brewUninstall
+			require.NoError(t, json.Unmarshal([]byte(tc.in), &u))
+			require.Equal(t, tc.want, u.Signal)
+		})
+	}
+
+	script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.Foo"}, &brewCask{Artifacts: []*brewArtifact{
+		{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Helper"}, {"KILL", "com.example.Foo"}}}}},
+		{App: []optjson.StringOr[*brewAppTarget]{{String: "Foo.app"}}},
+	}})
+	require.Contains(t, script, `send_signal 'TERM' 'com.example.Helper' "$LOGGED_IN_USER"`)
+	require.Contains(t, script, `send_signal 'KILL' 'com.example.Foo' "$LOGGED_IN_USER"`)
+	require.True(t, uninstallSignalsApp(&brewCask{Artifacts: []*brewArtifact{
+		{Uninstall: []*brewUninstall{{Signal: brewSignals{{"TERM", "com.example.Helper"}, {"KILL", "com.example.Foo"}}}}},
+	}}, "com.example.Foo"))
 }

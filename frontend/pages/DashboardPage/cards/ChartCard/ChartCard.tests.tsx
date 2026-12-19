@@ -4,6 +4,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
+import createMockHost from "__mocks__/hostMock";
 import mockServer from "test/mock-server";
 import { createCustomRenderer, baseUrl } from "test/test-utils";
 
@@ -226,6 +227,106 @@ describe("ChartCard", () => {
     expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
   });
 
+  describe("vulnerability exposure daily points", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const EVERY_DAY = Array.from({ length: 30 }, (_, i) => i);
+    // Daily points `daysBack` days before Mar 10 out of a 30-day range, 24
+    // hours apart as the server returns them.
+    const dailyResponse = (daysBack: number[]) => ({
+      metric: "cve",
+      visualization: "line",
+      total_hosts: 100,
+      resolution: "daily",
+      days: 30,
+      filters: {},
+      data: [...daysBack]
+        .sort((a, b) => b - a)
+        .map((back) => ({
+          timestamp: new Date(
+            new Date(2026, 2, 10).getTime() - back * DAY_MS
+          ).toISOString(),
+          value: 40 - back,
+        })),
+    });
+
+    const useChartHandler = (cveDaysBack: number[]) => {
+      const captured: Record<string, URLSearchParams> = {};
+      mockServer.use(
+        http.get(baseUrl("/charts/:metric"), ({ params, request }) => {
+          const metric = params.metric as string;
+          captured[metric] = new URL(request.url).searchParams;
+          return HttpResponse.json(
+            metric === "cve"
+              ? dailyResponse(cveDaysBack)
+              : generateMockChartResponse(metric, 30)
+          );
+        })
+      );
+      return captured;
+    };
+
+    const renderCard = (metric: "cve" | "uptime") =>
+      createCustomRenderer({
+        withBackendMock: true,
+        context: { app: { isPremiumTier: true } },
+      })(<ChartCard metric={metric} />);
+
+    it("requests one point per day for the last 30 days", async () => {
+      const captured = useChartHandler(EVERY_DAY);
+      renderCard("cve");
+
+      await waitFor(() => expect(captured.cve).toBeDefined());
+      expect(captured.cve.get("resolution")).toBe("24");
+      expect(captured.cve.get("days")).toBe("30");
+    });
+
+    it("leaves the hosts online request at the server's resolution", async () => {
+      const captured = useChartHandler(EVERY_DAY);
+      renderCard("uptime");
+
+      await waitFor(() => expect(captured.uptime).toBeDefined());
+      expect(captured.uptime.get("resolution")).toBeNull();
+      expect(captured.uptime.get("days")).toBe("31");
+    });
+
+    // jsdom has no text layout, so recharts wraps each word of a tick label
+    // onto its own line.
+    const axisLabels = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll("text"), (label) =>
+        Array.from(
+          label.querySelectorAll("tspan"),
+          (line) => line.textContent
+        ).join(" ")
+      ).filter(Boolean);
+
+    // Ticks of the 30 days ending Mar 10, whatever number of them has a point.
+    const RANGE_LABELS = ["Feb 9", "Feb 15", "Feb 21", "Feb 27", "Mar 5"];
+
+    it("draws a plain line when the server returned every day", async () => {
+      useChartHandler(EVERY_DAY);
+      const { container } = renderCard("cve");
+
+      await waitFor(() => expect(axisLabels(container)).toEqual(RANGE_LABELS));
+      expect(container.querySelectorAll("circle")).toHaveLength(0);
+    });
+
+    it("keeps the whole range and marks the days the server had time for", async () => {
+      useChartHandler([29, 14, 0]);
+      const { container } = renderCard("cve");
+
+      await waitFor(() => expect(axisLabels(container)).toEqual(RANGE_LABELS));
+      expect(container.querySelectorAll("circle")).toHaveLength(3);
+    });
+
+    it("marks today when it is the only day the server returned", async () => {
+      useChartHandler([0]);
+      const { container } = renderCard("cve");
+
+      await waitFor(() => expect(axisLabels(container)).toEqual(RANGE_LABELS));
+      expect(container.querySelectorAll("circle")).toHaveLength(1);
+    });
+  });
+
   describe("vulnerability exposure severity filter", () => {
     // Captures the query params of the last /charts/cve request.
     const useCveHandler = () => {
@@ -365,6 +466,89 @@ describe("ChartCard", () => {
         expect(screen.getByText("Filtered")).toBeInTheDocument();
       });
     });
+
+    // The modal can hand back the baseline's filters spelled differently: a
+    // host mode with no hosts, a severity name for the same bounds, the same
+    // categories in another order. None of that changes the data.
+    const recheckOSCategory = async (
+      user: ReturnType<typeof renderPremium>["user"]
+    ) => {
+      await user.click(screen.getByRole("tab", { name: /Software/i }));
+      await user.click(screen.getByRole("checkbox", { name: "category-os" }));
+      await user.click(screen.getByRole("checkbox", { name: "category-os" }));
+    };
+
+    const applyUnchangedCases: {
+      label: string;
+      filterDefaults?: React.ComponentProps<typeof ChartCard>["filterDefaults"];
+      edit?: (user: ReturnType<typeof renderPremium>["user"]) => Promise<void>;
+    }[] = [
+      { label: "with no change" },
+      {
+        label: "after opening Specific hosts without picking one",
+        edit: (user) =>
+          user.click(screen.getByRole("tab", { name: /Specific hosts/i })),
+      },
+      {
+        label: "after selecting a host and removing it",
+        edit: async (user) => {
+          await user.click(
+            await screen.findByRole("checkbox", { name: /web-01/ })
+          );
+          await user.click(screen.getByRole("checkbox", { name: /web-01/ }));
+        },
+      },
+      {
+        label: "after unchecking and rechecking a category",
+        edit: recheckOSCategory,
+      },
+      {
+        // Rechecking OS puts it after Browsers in the selection.
+        label: "after rechecking a category of a narrowed default",
+        filterDefaults: { software_filters: ["os", "browsers"] },
+        edit: recheckOSCategory,
+      },
+      {
+        // Seeded as Custom 9–10, which the modal reads back as Critical.
+        label: "with a lone cvss_min default that matches a preset",
+        filterDefaults: { cvss_min: 9 },
+      },
+      {
+        // Seeded as Custom 0–10, which the modal reads back as Any.
+        label: "with a lone cvss_max default and another default active",
+        filterDefaults: { cvss_max: 10, has_known_exploit: true },
+      },
+    ];
+
+    it.each(applyUnchangedCases)(
+      "keeps the Filtered pill off when Apply is clicked $label",
+      async ({ filterDefaults, edit }) => {
+        useCveHandler();
+        mockServer.use(
+          http.get(baseUrl("/hosts"), () =>
+            HttpResponse.json({
+              hosts: [createMockHost({ id: 7, display_name: "web-01" })],
+              software: null,
+            })
+          )
+        );
+        const { user } = renderPremium({ filterDefaults });
+
+        await selectDataset(user, "Vulnerability exposure");
+        expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
+
+        await user.click(
+          screen.getByRole("button", { name: /Configure chart filters/i })
+        );
+        await edit?.(user);
+        await user.click(screen.getByRole("button", { name: /^Apply$/i }));
+
+        await waitFor(() => {
+          expect(screen.queryByText("Settings")).not.toBeInTheDocument();
+        });
+        expect(screen.queryByText("Filtered")).not.toBeInTheDocument();
+      }
+    );
 
     it("opens the Advanced section when the modal is reached from the pill", async () => {
       useCveHandler();

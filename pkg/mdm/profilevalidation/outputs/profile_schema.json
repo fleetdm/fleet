@@ -11,10 +11,10 @@
       "sha256": "bf667d895af4a8c8ab5a31065ce0e28ea2f8b649c4dc416f452f62fd1c42ff14"
     },
     "windows_templates": {
-      "sha256": "c834b85a777dcbbcf66943daa97012c0d6da9780fd8f71176c81071e711f5559",
-      "generated_at": "2026-10-07T14:08:30.957Z"
+      "sha256": "12753078f7354de6b9873fe728f6d74290c87861ca90e8dcc85976a537b4de83",
+      "generated_at": "2026-12-04T21:21:29.013Z"
     },
-    "generated_at": "2026-10-27T06:32:54Z"
+    "generated_at": "2026-12-04T21:42:26Z"
   },
   "apple_envelope": {
     "TopLevel": {
@@ -51509,16 +51509,6 @@
       "scope": "device",
       "source": "admx_template"
     },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillAddressEnabled": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillCreditCardEnabled": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillSettings": {
       "format": "chr",
       "scope": "device",
@@ -51530,11 +51520,6 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutoplayAllowlist": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/BackForwardCacheForWebSocketsAllowed": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -52229,11 +52214,6 @@
       "scope": "device",
       "source": "admx_template"
     },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/ReduceAcceptLanguageEnabled": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/RemoteDebuggingAllowed": {
       "format": "chr",
       "scope": "device",
@@ -52584,16 +52564,6 @@
       "scope": "device",
       "source": "admx_template"
     },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/AutofillAddressEnabled_recommended": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/AutofillCreditCardEnabled_recommended": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/BackgroundModeEnabled_recommended": {
       "format": "chr",
       "scope": "device",
@@ -52790,6 +52760,18 @@
       "deprecated": {},
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutofillAddressEnabled_recommended": {
+      "format": "chr",
+      "scope": "device",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutofillCreditCardEnabled_recommended": {
+      "format": "chr",
+      "scope": "device",
+      "deprecated": {},
+      "source": "admx_template"
+    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/SafeBrowsingEnabled_recommended": {
       "format": "chr",
       "scope": "device",
@@ -52857,6 +52839,11 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~Startup_recommended/HomepageLocation_recommended": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~Startup_recommended/LaunchOnStartupEnabled_recommended": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -53447,6 +53434,30 @@
       "deprecated": {},
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillAddressEnabled": {
+      "format": "chr",
+      "scope": "device",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillCreditCardEnabled": {
+      "format": "chr",
+      "scope": "device",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillPredictionSettings": {
+      "format": "chr",
+      "scope": "device",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/BackForwardCacheForWebSocketsAllowed": {
+      "format": "chr",
+      "scope": "device",
+      "deprecated": {},
+      "source": "admx_template"
+    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/DefaultMediaStreamSetting": {
       "format": "chr",
       "scope": "device",
@@ -53671,6 +53682,11 @@
       "scope": "device",
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionForceInstallWithSearchOrNewTabOverridesEnabled": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionInstallAllowlist": {
       "format": "chr",
       "scope": "device",
@@ -53716,7 +53732,7 @@
       "scope": "device",
       "source": "admx_template"
     },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~GenerativeAI/AutofillPredictionSettings": {
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~GenerativeAI/AutofillGenAiSettings": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -53837,6 +53853,11 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~HTTPAuthentication/AllHttpAuthSchemesAllowedForOrigins": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~HTTPAuthentication/AllHttpAuthSchemesAllowedForProxies": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -54221,11 +54242,6 @@
       "scope": "device",
       "source": "admx_template"
     },
-    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~SafeBrowsing/SafeBrowsingExtendedReportingEnabled": {
-      "format": "chr",
-      "scope": "device",
-      "source": "admx_template"
-    },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~SafeBrowsing/SafeBrowsingProtectionLevel": {
       "format": "chr",
       "scope": "device",
@@ -54282,6 +54298,11 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/HomepageLocation": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/LaunchOnStartupEnabled": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -60171,6 +60192,11 @@
       "scope": "device",
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis/ContentAnalysis_MaxConnectionsCount": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
     "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis/ContentAnalysis_PipePathName": {
       "format": "chr",
       "scope": "device",
@@ -60207,6 +60233,16 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_Clipboard/ContentAnalysis_InterceptionPoints_Clipboard_PlainTextOnly": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy/ContentAnalysis_InterceptionPoints_ClipboardCopy": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy/ContentAnalysis_InterceptionPoints_ClipboardCopy_PlainTextOnly": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -60496,6 +60532,11 @@
       "scope": "device",
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_OnlineEnabled": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
     "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_SponsoredSuggestions": {
       "format": "chr",
       "scope": "device",
@@ -60542,6 +60583,11 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~GenerativeAI/GenerativeAI_Locked": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~GenerativeAI/GenerativeAI_SmartWindow": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -61076,6 +61122,21 @@
       "scope": "device",
       "source": "admx_template"
     },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_NotificationPeriodHours": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_RestartTimeOfDay_Hour": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_RestartTimeOfDay_Minute": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
     "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~SanitizeOnShutdown/A_SanitizeOnShutdown_Cache": {
       "format": "chr",
       "scope": "device",
@@ -61152,6 +61213,11 @@
       "source": "admx_template"
     },
     "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Search/SearchEngines_Default": {
+      "format": "chr",
+      "scope": "device",
+      "source": "admx_template"
+    },
+    "./Device/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Search/SearchEngines_DefaultPrivate": {
       "format": "chr",
       "scope": "device",
       "source": "admx_template"
@@ -86741,16 +86807,6 @@
       "scope": "user",
       "source": "admx_template"
     },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillAddressEnabled": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillCreditCardEnabled": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutofillSettings": {
       "format": "chr",
       "scope": "user",
@@ -86762,11 +86818,6 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/AutoplayAllowlist": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/BackForwardCacheForWebSocketsAllowed": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -87461,11 +87512,6 @@
       "scope": "user",
       "source": "admx_template"
     },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/ReduceAcceptLanguageEnabled": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome/RemoteDebuggingAllowed": {
       "format": "chr",
       "scope": "user",
@@ -87816,16 +87862,6 @@
       "scope": "user",
       "source": "admx_template"
     },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/AutofillAddressEnabled_recommended": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/AutofillCreditCardEnabled_recommended": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended/BackgroundModeEnabled_recommended": {
       "format": "chr",
       "scope": "user",
@@ -88022,6 +88058,18 @@
       "deprecated": {},
       "source": "admx_template"
     },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutofillAddressEnabled_recommended": {
+      "format": "chr",
+      "scope": "user",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/AutofillCreditCardEnabled_recommended": {
+      "format": "chr",
+      "scope": "user",
+      "deprecated": {},
+      "source": "admx_template"
+    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~DeprecatedPolicies_recommended/SafeBrowsingEnabled_recommended": {
       "format": "chr",
       "scope": "user",
@@ -88089,6 +88137,11 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~Startup_recommended/HomepageLocation_recommended": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome_recommended~Startup_recommended/LaunchOnStartupEnabled_recommended": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -88679,6 +88732,30 @@
       "deprecated": {},
       "source": "admx_template"
     },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillAddressEnabled": {
+      "format": "chr",
+      "scope": "user",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillCreditCardEnabled": {
+      "format": "chr",
+      "scope": "user",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/AutofillPredictionSettings": {
+      "format": "chr",
+      "scope": "user",
+      "deprecated": {},
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/BackForwardCacheForWebSocketsAllowed": {
+      "format": "chr",
+      "scope": "user",
+      "deprecated": {},
+      "source": "admx_template"
+    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~DeprecatedPolicies/DefaultMediaStreamSetting": {
       "format": "chr",
       "scope": "user",
@@ -88903,6 +88980,11 @@
       "scope": "user",
       "source": "admx_template"
     },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionForceInstallWithSearchOrNewTabOverridesEnabled": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Extensions/ExtensionInstallAllowlist": {
       "format": "chr",
       "scope": "user",
@@ -88948,7 +89030,7 @@
       "scope": "user",
       "source": "admx_template"
     },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~GenerativeAI/AutofillPredictionSettings": {
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~GenerativeAI/AutofillGenAiSettings": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -89069,6 +89151,11 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~HTTPAuthentication/AllHttpAuthSchemesAllowedForOrigins": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~HTTPAuthentication/AllHttpAuthSchemesAllowedForProxies": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -89453,11 +89540,6 @@
       "scope": "user",
       "source": "admx_template"
     },
-    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~SafeBrowsing/SafeBrowsingExtendedReportingEnabled": {
-      "format": "chr",
-      "scope": "user",
-      "source": "admx_template"
-    },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~SafeBrowsing/SafeBrowsingProtectionLevel": {
       "format": "chr",
       "scope": "user",
@@ -89514,6 +89596,11 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/HomepageLocation": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/GoogleChrome~Policy~googlechrome~Startup/LaunchOnStartupEnabled": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -93064,6 +93151,11 @@
       "scope": "user",
       "source": "admx_template"
     },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis/ContentAnalysis_MaxConnectionsCount": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
     "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis/ContentAnalysis_PipePathName": {
       "format": "chr",
       "scope": "user",
@@ -93100,6 +93192,16 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_Clipboard/ContentAnalysis_InterceptionPoints_Clipboard_PlainTextOnly": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy/ContentAnalysis_InterceptionPoints_ClipboardCopy": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~ContentAnalysis~InterceptionPoints~InterceptionPoints_ClipboardCopy/ContentAnalysis_InterceptionPoints_ClipboardCopy_PlainTextOnly": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -93389,6 +93491,11 @@
       "scope": "user",
       "source": "admx_template"
     },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_OnlineEnabled": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
     "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~FirefoxSuggest/FirefoxSuggest_SponsoredSuggestions": {
       "format": "chr",
       "scope": "user",
@@ -93435,6 +93542,11 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~GenerativeAI/GenerativeAI_Locked": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~GenerativeAI/GenerativeAI_SmartWindow": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"
@@ -93969,6 +94081,21 @@
       "scope": "user",
       "source": "admx_template"
     },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_NotificationPeriodHours": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_RestartTimeOfDay_Hour": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~RelaunchRequired/RelaunchRequired_RestartTimeOfDay_Minute": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
     "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~SanitizeOnShutdown/A_SanitizeOnShutdown_Cache": {
       "format": "chr",
       "scope": "user",
@@ -94045,6 +94172,11 @@
       "source": "admx_template"
     },
     "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Search/SearchEngines_Default": {
+      "format": "chr",
+      "scope": "user",
+      "source": "admx_template"
+    },
+    "./User/Vendor/MSFT/Policy/Config/MozillaFirefox~Policy~firefox~Search/SearchEngines_DefaultPrivate": {
       "format": "chr",
       "scope": "user",
       "source": "admx_template"

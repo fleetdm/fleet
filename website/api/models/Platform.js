@@ -28,7 +28,14 @@ module.exports = {
           eventTime: 'Jul 13 from 1pm to 5pm PDT',
           eventbriteLink: 'https://www.eventbrite.com/e/gitops-workshop-example-00000000000',
           startsAt: 1783972800000,
-          type: 'string',
+          type: 'GitOps level 1',
+          topic: 'GitOps',
+          level: 1,
+          track: 'gitops',
+          month: 'Jul',
+          day: '13',
+          timeRange: '1pm – 5pm PDT',
+          region: 'US West',
           workshopAddress: 'string',
           workshopCity: 'string',
         }
@@ -40,6 +47,19 @@ module.exports = {
       type: 'number',
       required: true,
       description: 'A JS timestamp representing when the event details were last updated.',
+    },
+
+    numAiGeneratedProfilesAllTime: {
+      type: 'number',
+      required: true,
+      description: 'The total number of configuration profiles generated with AI, summed from the latest usage statistics report of each Fleet deployment that reported in the past week.',
+      extendedDescription: 'Calculated by the send-aggregated-metrics-to-datadog script, since adding up the usage statistics takes too long to do when the profile generator usage page loads.',
+    },
+
+    aiGeneratedProfileStatsLastUpdatedAt: {
+      type: 'number',
+      required: true,
+      description: 'A JS timestamp representing when numAiGeneratedProfilesAllTime was last calculated, or 0 if it has never been calculated.',
     },
 
     //  ╔═╗╔╦╗╔╗ ╔═╗╔╦╗╔═╗

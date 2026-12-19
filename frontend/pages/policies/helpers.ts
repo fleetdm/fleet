@@ -1,5 +1,3 @@
-import { QueryClient } from "react-query";
-
 import { IConfig } from "interfaces/config";
 import { Platform, PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
 import { TicketOrWebhookState } from "interfaces/policy";
@@ -7,20 +5,12 @@ import {
   INSTALLABLE_SOURCE_PLATFORM_CONVERSION,
   ISoftwarePackage,
   ISoftwareTitle,
+  isMsStoreApp,
 } from "interfaces/software";
 import { ITeamConfig } from "interfaces/team";
 import { addedFromNow } from "utilities/date_format";
 import { getExtensionFromFileName } from "utilities/file/fileUtils";
 import { pluralize } from "utilities/strings/stringUtils";
-
-/** Settings responses list the webhook or ticket policies (`policy_ids`) and
- *  the settings modal sends that list back, so refetch them after a policy's
- *  automation changes or a stale list undoes the change.
- *  TODO(#58577): remove with `policy_ids`. */
-export const invalidateWebhookPolicySettings = (queryClient: QueryClient) => {
-  queryClient.invalidateQueries(["config"]);
-  queryClient.invalidateQueries(["teams"]);
-};
 
 /** "webhook" or "ticket" when a failing policies webhook or ticket destination
  *  is turned on in the config; "disabled" otherwise. */
@@ -68,6 +58,10 @@ export const generateSoftwareOptionHelpText = (
     return `macOS (App Store)${version}`;
   }
 
+  if (isMsStoreApp(firstAppStoreApp)) {
+    return "Windows (Microsoft Store)";
+  }
+
   const platform: Platform | null =
     INSTALLABLE_SOURCE_PLATFORM_CONVERSION[title.source] || null;
   const extension = getExtensionFromFileName(title.packages?.[0]?.name ?? "");
@@ -104,7 +98,7 @@ export const generateSoftwarePackageOptionHelpText = (
 };
 
 /** Returns the "first-added" package on a multi-package title, defined as the
- * smallest `installer_id`. The API returns `packages[]` in that order today,
+ * smallest `id`. The API returns `packages[]` in that order today,
  * but we `Math.min` defensively so the auto-select doesn't drift if the
  * response order ever changes. Returns `null` for titles with no packages
  * (e.g. VPP / App Store titles). */
@@ -112,7 +106,5 @@ export const findFirstAddedPackage = (
   packages: ISoftwarePackage[] | null | undefined
 ): ISoftwarePackage | null => {
   if (!packages || packages.length === 0) return null;
-  return packages.reduce((first, pkg) =>
-    pkg.installer_id < first.installer_id ? pkg : first
-  );
+  return packages.reduce((first, pkg) => (pkg.id < first.id ? pkg : first));
 };

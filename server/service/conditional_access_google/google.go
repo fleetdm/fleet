@@ -69,11 +69,15 @@ func newCloudIdentity(ctx context.Context, creds Credentials, logger *slog.Logge
 	}
 
 	endpoint := dev_mode.Env(EndpointOverrideEnv)
+	scope := cloudidentity.CloudIdentityDevicesScope
+	if creds.ReadOnly {
+		scope = DevicesReadOnlyScope
+	}
 	conf := &jwt.Config{
 		Email:        key.ClientEmail,
 		PrivateKey:   []byte(key.PrivateKey),
 		PrivateKeyID: key.PrivateKeyID,
-		Scopes:       []string{cloudidentity.CloudIdentityDevicesScope},
+		Scopes:       []string{scope},
 		TokenURL:     tokenURL(endpoint),
 		Subject:      creds.AdminEmail,
 	}
@@ -235,8 +239,20 @@ func (c *cloudIdentityClient) DeviceExists(ctx context.Context, deviceID string)
 
 // validDeviceID accepts only a single path segment that names one device: "-" stands for
 // every device, and a dot segment or anything that needs escaping would change the path.
+// Google's IDs end in a literal "%3D", so "%" is accepted when what it encodes would be
+// accepted too, in case Google decodes the path once more.
 func validDeviceID(id string) bool {
-	return id != "" && id != "-" && id != "." && id != ".." && url.PathEscape(id) == id
+	decoded, err := url.PathUnescape(id)
+	if err != nil {
+		return false
+	}
+	for _, s := range []string{id, decoded} {
+		if s == "" || s == "-" || s == "." || s == ".." || strings.ContainsAny(s, `/\?#`) {
+			return false
+		}
+	}
+	withoutPercent := strings.ReplaceAll(id, "%", "")
+	return url.PathEscape(withoutPercent) == withoutPercent
 }
 
 // invalidDeviceIDError reads like Google's 404 for a device, without the call.
@@ -271,6 +287,8 @@ type serviceAccountKey struct {
 	ClientEmail  string `json:"client_email"`
 	PrivateKeyID string `json:"private_key_id"`
 	PrivateKey   string `json:"private_key"`
+
+	rsaKey *rsa.PrivateKey
 }
 
 func parseServiceAccountKey(b []byte) (*serviceAccountKey, error) {
@@ -284,9 +302,11 @@ func parseServiceAccountKey(b []byte) (*serviceAccountKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the service account key: %w", err)
 	}
-	if _, ok := privateKey.(*rsa.PrivateKey); !ok {
+	rsaKey, ok := privateKey.(*rsa.PrivateKey)
+	if !ok {
 		return nil, errors.New("read the service account key: private_key is not an RSA key")
 	}
+	key.rsaKey = rsaKey
 	return &key, nil
 }
 

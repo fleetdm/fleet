@@ -19,6 +19,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +31,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/fleetdm/fleet/v4/server/variables"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -1077,6 +1081,14 @@ func (s *integrationEnterpriseTestSuite) TestSavedScripts() {
 	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusUnprocessableEntity, headers)
 	errMsg = extractServerErrorText(res.Body)
 	require.Contains(t, errMsg, "$FLEET_SECRET_INVALID")
+
+	// a bare $FLEET_SECRET_ in a comment names no secret
+	body, headers = generateNewScriptMultipartRequest(t,
+		"bare-prefix.sh", []byte("# Set $FLEET_SECRET_ in CI.\necho \"hello\""), s.token, nil)
+	res = s.DoRawWithHeaders("POST", "/api/latest/fleet/scripts", body.Bytes(), http.StatusOK, headers)
+	var barePrefixResp fleet.CreateScriptResponse
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&barePrefixResp))
+	s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/scripts/%d", barePrefixResp.ScriptID), nil, http.StatusNoContent)
 
 	// file name is not a supported script type
 	body, headers = generateNewScriptMultipartRequest(t,
@@ -2305,5 +2317,105 @@ func (s *integrationEnterpriseTestSuite) TestScriptFleetVariablesExecution() {
 		require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *syncResp.ExitCode)
 		require.Equal(t, fleet.RunScriptFleetVarsFailedErrMsg, syncResp.Message)
 		require.Contains(t, syncResp.Output, "There is no IdP username for this host.")
+	})
+}
+
+func (s *integrationEnterpriseTestSuite) TestScriptCustomHostVitalsExecution() {
+	t := s.T()
+	ctx := t.Context()
+
+	host := createOrbitEnrolledHost(t, "ubuntu", "vitals-exec-1", s.ds)
+	require.NoError(t, s.ds.MarkHostsSeen(ctx, []uint{host.ID}, time.Now()))
+
+	createVital := func(name, value string) uint {
+		var resp fleet.CreateCustomHostVitalResponse
+		s.DoJSON("POST", "/api/latest/fleet/custom_host_vitals", fleet.CreateCustomHostVitalRequest{Name: name}, http.StatusOK, &resp)
+		id := resp.CustomHostVital.ID
+		t.Cleanup(func() {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
+				_, err := db.ExecContext(context.Background(), `DELETE FROM custom_host_vitals WHERE id = ?`, id)
+				return err
+			})
+		})
+		if value != "" {
+			s.Do("PUT", fmt.Sprintf("/api/latest/fleet/hosts/%d/custom_host_vitals/%d", host.ID, id),
+				fleet.SetHostCustomHostVitalValueRequest{Value: value}, http.StatusOK)
+		}
+		return id
+	}
+	quotes := createVital("Desk", `Desk "A" 12`)
+	dollar := createVital("Cost", "Cost $100")
+	backtick := createVital("Owner", "Brayan`s Mac")
+	unset := createVital("Serial tag", "")
+
+	orbitFetchScript := func(execID string) fleet.OrbitGetScriptResponse {
+		var resp fleet.OrbitGetScriptResponse
+		s.DoJSON("POST", "/api/fleet/orbit/scripts/request",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q}`, *host.OrbitNodeKey, execID)),
+			http.StatusOK, &resp)
+		return resp
+	}
+	postResult := func(execID string) {
+		var resp fleet.OrbitPostScriptResultResponse
+		s.DoJSON("POST", "/api/fleet/orbit/scripts/result",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q, "exit_code": 0, "output": "ok"}`, *host.OrbitNodeKey, execID)),
+			http.StatusOK, &resp)
+	}
+	pendingScripts := func() []string {
+		var resp fleet.OrbitGetConfigResponse
+		s.DoJSON("POST", "/api/fleet/orbit/config",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *host.OrbitNodeKey)), http.StatusOK, &resp)
+		return resp.Notifications.PendingScriptExecutionIDs
+	}
+
+	t.Run("the script receives each value exactly as set", func(t *testing.T) {
+		contents := fmt.Sprintf("echo \"[$FLEET_HOST_VITAL_%d]\"\necho \"[${FLEET_HOST_VITAL_%d}]\"\necho \"[$FLEET_HOST_VITAL_%d]\"\n",
+			quotes, dollar, backtick)
+		var runResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: contents}, http.StatusAccepted, &runResp)
+
+		fetched := orbitFetchScript(runResp.ExecutionID)
+		require.Nil(t, fetched.ExitCode)
+		require.Equal(t, variables.Preamble(map[string]string{
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", quotes):   `Desk "A" 12`,
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", dollar):   "Cost $100",
+			fmt.Sprintf("FLEET_HOST_VITAL_%d", backtick): "Brayan`s Mac",
+		}, variables.DialectPOSIX)+contents, fetched.ScriptContents)
+
+		path := filepath.Join(t.TempDir(), "script.sh")
+		require.NoError(t, os.WriteFile(path, []byte(fetched.ScriptContents), 0o600))
+		out, err := exec.Command("/bin/sh", path).CombinedOutput() //nolint:gosec // runs a script this test built
+		require.NoError(t, err, string(out))
+		require.Equal(t, "[Desk \"A\" 12]\n[Cost $100]\n[Brayan`s Mac]\n", string(out))
+
+		postResult(runResp.ExecutionID)
+	})
+
+	t.Run("a vital without a value fails the execution without wedging the queue", func(t *testing.T) {
+		var failResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{
+			HostID: host.ID, ScriptContents: fmt.Sprintf("echo \"[$FLEET_HOST_VITAL_%d]\"", unset),
+		}, http.StatusAccepted, &failResp)
+		var okResp fleet.RunScriptResponse
+		s.DoJSON("POST", "/api/latest/fleet/scripts/run", fleet.HostScriptRequestPayload{HostID: host.ID, ScriptContents: "echo queued-behind"}, http.StatusAccepted, &okResp)
+		require.Equal(t, []string{failResp.ExecutionID}, pendingScripts())
+
+		fetched := orbitFetchScript(failResp.ExecutionID)
+		require.NotNil(t, fetched.ExitCode)
+		require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *fetched.ExitCode)
+
+		var scriptResultResp fleet.GetScriptResultResponse
+		s.DoJSON("GET", "/api/latest/fleet/scripts/results/"+failResp.ExecutionID, nil, http.StatusOK, &scriptResultResp)
+		require.Equal(t, fleet.RunScriptFleetVarsFailedErrMsg, scriptResultResp.Message)
+		require.Equal(t,
+			fmt.Sprintf("Couldn't populate the custom host vital Serial tag ($FLEET_HOST_VITAL_%d) because there's no value set for this host.", unset),
+			scriptResultResp.Output)
+
+		// the failed execution left the queue, so fleetd is told about the next one
+		require.Equal(t, []string{okResp.ExecutionID}, pendingScripts())
+		fetched = orbitFetchScript(okResp.ExecutionID)
+		require.Nil(t, fetched.ExitCode)
+		require.Equal(t, "echo queued-behind", fetched.ScriptContents)
+		postResult(okResp.ExecutionID)
 	})
 }

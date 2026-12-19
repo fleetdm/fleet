@@ -3,6 +3,12 @@ html {
   height: 100%;
   // Because iOS hates us we must fight to the death!
   -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+  // Stop mobile browsers from auto-boosting font-size on isolated text
+  // blocks when the logical viewport (768px) is wider than the physical
+  // screen, which makes a handful of paragraphs and headings render much
+  // larger than the surrounding UI.
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   // End Apple War
   color-scheme: light;
 }
@@ -181,7 +187,7 @@ form,
     }
 
     &--error {
-      color: $core-vibrant-red;
+      color: $ui-error;
     }
 
     .custom-link {

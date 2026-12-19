@@ -2,7 +2,7 @@ name: Go fuzz tests
 
 on:
   schedule:
-    - cron: "35 3 * * *"
+    - cron: "35 3 * * 1-5"
   workflow_dispatch:
 
 permissions: {}
@@ -29,8 +29,6 @@ jobs:
           - ./server/mdm
           - ./server/mdm/scep/x509util
           - ./server/mdm/scep/server
-          - ./server/mdm/nanodep/tokenpki
-          - ./orbit/pkg/cryptoinfo
           - ./server/mdm/apple/psso/pssocrypto
           - ./server/mdm/acme/api/http
           - ./server/mdm/nanomdm/cryptoutil

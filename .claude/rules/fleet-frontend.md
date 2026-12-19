@@ -137,6 +137,10 @@ Cap free-text inputs' `maxLength` to the backend column length (check `server/da
 - Field-specific server errors: render inline AND fire a toast (long forms may scroll the field off-screen).
 - Copy: verb + object + constraint. `Enter your email`, not `Email is required`. No terminal periods on field errors (toasts for system/transport errors are the carve-out).
 
+## GitOps mode gating
+
+Gating components disable their editors when BOTH `gitopsCompatible` AND `gitOpsModeEnabled` are `true`. Defaults vary per component (some default `gitopsCompatible` to `true`, others to `false`), check the signature, don't assume. Some components read `gitOpsModeEnabled` internally via `useGitOpsMode(...)` and don't accept it as a prop; passing it is a TS error. When wiring a GitOps-backed form, set `gitopsCompatible` explicitly and only pass `gitOpsModeEnabled` if the component's prop type takes it.
+
 ## Lists & rows
 User-typed free-text fields (`name`, `title`, `label`, `description`) inside an `UploadList` `ListItemComponent`, a `__row` flex container with sibling actions/badges, or a `TableContainer` open-text cell — wrap the value in `<TooltipTruncatedText value={...} />` and give the immediate parent `flex: 1; min-width: 0`.
 
@@ -147,6 +151,9 @@ Anti-pattern:
 
 ## Tooltips
 Arrowless `TooltipWrapper` is `bottom-start` with left-aligned bubble text. Only override `position` or `text-align` when the anchor uses `showArrow` (pointed callout).
+
+## UI copy punctuation
+Full sentences end in a period, in any surface. Exception: external-link ending (icon acts as the period). Fragments: period them on descriptive surfaces (tooltips, helpText, toast body), not on terse labels (buttons, column headers, placeholders, modal titles). Field errors: see Validation.
 
 ## Interfaces & Types
 - Interface files live in `frontend/interfaces/` with `I` prefix: `IHost`, `IUser`, `ILabel`
@@ -168,6 +175,9 @@ Editing inside already-gated code (adding a field to a premium-only form, fixing
 ## Terminology
 - "Teams" are now called "fleets" in the product. Code still uses `team_id`, `useTeamIdParam`, `permissions.isTeamAdmin`, etc. — don't rename existing APIs, but use "fleet" in new user-facing strings and comments.
 - "Queries" are now called "reports." The word "query" now refers solely to a SQL query. Code still uses `useQuery`, `queryKey`, etc. for React Query — that's unrelated to the product terminology change.
+- "Self-service" (adjective, modifies a noun) takes a hyphen; "self service" (noun) doesn't. Product-wide decision.
+  - Adjective: "self-service categories", "self-service software", "Self-service tab"
+  - Noun: "install from self service", "Fleet Desktop > Self service", "(self service)", standalone labels like Chip/Tab/Toggle text
 
 ## Command palette
 If you edit `frontend/router/paths.ts` or `frontend/router/index.tsx`, add a new MDM connector / singleton config, add a new global create / automation / settings action, or add a new picker action, load the `command-palette` skill before finishing — these changes almost always need a matching entry under `frontend/components/CommandPalette/groups/`. The palette is for navigation and global actions — not per-entity (row-level) operations, bulk-select actions, or per-view UI toggles.

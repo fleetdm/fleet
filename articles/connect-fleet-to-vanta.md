@@ -21,8 +21,9 @@ The integration sends:
 
 - Fleet Premium.
 - A Vanta account with permission to add integrations.
-- Fewer than 1,000 hosts. Vanta's connector API doesn't support more.
+- Fewer than 1,000 hosts. Fleet's Vanta integration doesn't support more.
 - A browser that accepts cookies from fleetdm.com. The authorization flow uses signed cookies to verify your return from Vanta.
+- A Fleet server that fleetdm.com can reach. If your Fleet API isn't open to the public internet, see [which API endpoints to expose](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#vanta).
 
 > **Note:** The integration syncs macOS and Windows hosts only. Screen lock status is not available, so every host shows screen lock as false in Vanta. Use the [macOS](https://fleetdm.com/queries/screen-lock-enabled-mac-os) and [Windows](https://fleetdm.com/queries/screen-lock-enabled-windows) screen lock queries to see the real status.
 

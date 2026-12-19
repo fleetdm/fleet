@@ -115,12 +115,11 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		Name:   profileName,
 		SyncML: data,
 	}
-	if err := cp.ValidateUserProvided(svc.config.MDM.IsCustomDiskEncryptionEnabled()); err != nil {
-		msg := err.Error()
-		if strings.Contains(msg, syncml.DiskEncryptionProfileRestrictionErrMsg) {
-			return nil, nil, "", ctxerr.Wrap(ctx,
-				&fleet.BadRequestError{Message: msg + " To control these settings use disk encryption endpoint."})
+	if err := cp.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+		if errors.Is(err, fleet.ErrMissingLicense) {
+			return nil, nil, "", ctxerr.Wrap(ctx, err)
 		}
+		msg := err.Error()
 
 		// this is not great, but since the validations are shared between the CLI
 		// and the API, we must make some changes to error message here.
@@ -169,6 +168,8 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		if err != nil {
 			return nil, nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("profile", err.Error()))
 		}
+		// ValidateUserProvided classified the stored form; a secret can supply the BitLocker target.
+		cp.TargetsBitLockerCSP = fleet.SyncMLTargetsBitLockerCSP([]byte(expanded))
 	}
 
 	foundVars, err := validateWindowsProfileFleetVariables(expanded, lic, groupedCAs)
