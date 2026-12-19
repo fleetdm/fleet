@@ -886,7 +886,7 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 				return err
 			}
 
-			if err = checkForDeletedInstalledSoftware(ctx, tx, deleted, r.Inserted, hostID); err != nil {
+			if err = checkForDeletedInstalledSoftware(ctx, tx, deleted, r.Inserted, hostID, opts.ReportedAt); err != nil {
 				return err
 			}
 
@@ -914,7 +914,7 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 }
 
 func checkForDeletedInstalledSoftware(ctx context.Context, tx sqlx.ExtContext, deleted []fleet.Software, inserted []fleet.Software,
-	hostID uint,
+	hostID uint, reportedAt time.Time,
 ) error {
 	// Between deleted and inserted software, check which software titles were deleted.
 	// If software titles were deleted, get the software titles of the installed software.
@@ -973,7 +973,7 @@ func checkForDeletedInstalledSoftware(ctx context.Context, tx sqlx.ExtContext, d
 			}
 		}
 		if len(inHouseTitleIDs) > 0 {
-			if err = markHostInHouseSoftwareInstallsRemoved(ctx, tx, hostID, inHouseTitleIDs); err != nil {
+			if err = markHostInHouseSoftwareInstallsRemoved(ctx, tx, hostID, inHouseTitleIDs, reportedAt); err != nil {
 				return err
 			}
 		}
@@ -8411,18 +8411,25 @@ WHERE hvsi.host_id = ? AND st.id IN (?)
 }
 
 // markHostInHouseSoftwareInstallsRemoved skips pending installs: nothing sets removed back to 0, so a reinstall still
-// in progress when the old copy leaves the inventory would never count as installed after it succeeds.
-func markHostInHouseSoftwareInstallsRemoved(ctx context.Context, ex sqlx.ExtContext, hostID uint, titleIDs []uint) error {
+// in progress when the old copy leaves the inventory would never count as installed after it succeeds. For the same
+// reason it skips installs that finished after reportedAt, if set: a device that reconnects while Fleet still processes
+// its software list can finish a reinstall that the list doesn't have.
+func markHostInHouseSoftwareInstallsRemoved(ctx context.Context, ex sqlx.ExtContext, hostID uint, titleIDs []uint, reportedAt time.Time) error {
+	var finishedByReport string
+	if !reportedAt.IsZero() {
+		finishedByReport = "AND COALESCE(hihsi.verification_at, hihsi.verification_failed_at, hihsi.created_at) <= :reported_at"
+	}
 	stmt := fmt.Sprintf(`
 UPDATE host_in_house_software_installs hihsi
 INNER JOIN in_house_apps iha ON hihsi.in_house_app_id = iha.id
 LEFT JOIN nano_command_results ncr ON ncr.command_uuid = hihsi.command_uuid
 SET hihsi.removed = 1
-WHERE hihsi.host_id = :host_id AND iha.title_id IN (:title_ids) AND (%s) != :software_status_pending
-`, inHouseAppHostStatusNamedQuery("hihsi", "ncr", ""))
+WHERE hihsi.host_id = :host_id AND iha.title_id IN (:title_ids) AND (%s) != :software_status_pending %s
+`, inHouseAppHostStatusNamedQuery("hihsi", "ncr", ""), finishedByReport)
 	stmtNamed, args, err := sqlx.Named(stmt, map[string]any{
 		"host_id":                   hostID,
 		"title_ids":                 titleIDs,
+		"reported_at":               reportedAt.UTC(),
 		"software_status_installed": fleet.SoftwareInstalled,
 		"software_status_failed":    fleet.SoftwareInstallFailed,
 		"software_status_pending":   fleet.SoftwareInstallPending,

@@ -12213,7 +12213,9 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 
 	ds := new(mock.Store)
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+	var firstDatastoreCall time.Time
 	ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+		firstDatastoreCall = time.Now()
 		return true, nil
 	}
 
@@ -12225,8 +12227,12 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 		return nil
 	}
 	var gotSoftware []fleet.Software
+	var gotOptions fleet.UpdateHostSoftwareOptions
 	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, opts ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 		gotSoftware = software
+		for _, opt := range opts {
+			opt(&gotOptions)
+		}
 		return nil, nil
 	}
 
@@ -12267,6 +12273,9 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 	require.Equal(t, "tvos_apps", gotSoftware[0].Source)
 	require.Equal(t, "Netflix", gotSoftware[0].Name)
 	require.Equal(t, "com.netflix.Netflix", gotSoftware[0].BundleIdentifier)
+	// An install can finish while any of the datastore calls is slow.
+	require.NotZero(t, gotOptions.ReportedAt)
+	require.False(t, gotOptions.ReportedAt.After(firstDatastoreCall))
 }
 
 func TestIsACMESupportedAppleTV(t *testing.T) {

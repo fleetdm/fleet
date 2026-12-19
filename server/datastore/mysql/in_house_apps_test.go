@@ -583,7 +583,9 @@ func testInHouseAppsDeletedFromHost(t *testing.T, ds *Datastore) {
 	inHouseOnDevice := fleet.Software{Name: "inhouse", Version: "1.0", Source: "ios_apps", BundleIdentifier: bundleID}
 	otherOnDevice := fleet.Software{Name: "other", Version: "1.0", Source: "ios_apps", BundleIdentifier: "com.example.other"}
 	refetch := func(host *fleet.Host, software ...fleet.Software) {
-		_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+		var reportedAt time.Time
+		require.NoError(t, ds.writer(ctx).GetContext(ctx, &reportedAt, `SELECT NOW(6)`))
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, software, fleet.SoftwareReportedAt(reportedAt))
 		require.NoError(t, err)
 	}
 
@@ -698,6 +700,33 @@ func testInHouseAppsDeletedFromHost(t *testing.T, ds *Datastore) {
 
 			refetch(host)
 			requireStatus(t, host, titleID, noStatus)
+		})
+	}
+
+	for _, want := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstalled, fleet.SoftwareInstallFailed} {
+		t.Run(fmt.Sprintf("reinstall that finished after the app list came in keeps its status, %s", want), func(t *testing.T) {
+			host := newHost(t, "ios")
+			installAndVerify(host, appID, titleID)
+			refetch(host, inHouseOnDevice)
+			commandUUID := install(host, appID, titleID)
+			answerInstall(host, commandUUID, fleet.MDMAppleStatusAcknowledged)
+
+			var reportedAt time.Time
+			require.NoError(t, ds.writer(ctx).GetContext(ctx, &reportedAt, `SELECT NOW(6)`))
+			if want == fleet.SoftwareInstalled {
+				require.NoError(t, ds.SetInHouseAppInstallAsVerified(ctx, host.ID, commandUUID, uuid.NewString()))
+			} else {
+				require.NoError(t, ds.SetInHouseAppInstallAsFailed(ctx, host.ID, commandUUID, uuid.NewString()))
+			}
+			_, err := ds.UpdateHostSoftware(ctx, host.ID, nil, fleet.SoftwareReportedAt(reportedAt))
+			require.NoError(t, err)
+			requireStatus(t, host, titleID, want)
+
+			if want == fleet.SoftwareInstalled {
+				refetch(host, inHouseOnDevice)
+				requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+				requireCounts(t, appID, fleet.VPPAppStatusSummary{Installed: 1})
+			}
 		})
 	}
 

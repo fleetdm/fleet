@@ -4906,6 +4906,8 @@ func (svc *MDMAppleCheckinAndCommandService) runCommandHandlers(ctx context.Cont
 //
 // [1]: https://developer.apple.com/documentation/devicemanagement/commands_and_queries
 func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Request, cmdResult *mdm.CommandResults) (*mdm.Command, error) {
+	receivedAt := time.Now()
+
 	if cmdResult.Status == "Idle" {
 		// NOTE: iPhone/iPod/iPad/Apple TV devices that are still enroled in Fleet's MDM but
 		// have been deleted from Fleet (no host entry) will still send checkin
@@ -4982,7 +4984,7 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 	// Check if this is a result of a "refetch" command sent to iPhones/iPads
 	// to fetch their device information periodically.
 	if strings.HasPrefix(cmdResult.CommandUUID, fleet.RefetchBaseCommandUUIDPrefix) && !strings.HasPrefix(cmdResult.CommandUUID, fleet.VerifySoftwareInstallVPPPrefix) {
-		return svc.handleRefetch(r, cmdResult)
+		return svc.handleRefetch(r, cmdResult, receivedAt)
 	}
 
 	// Results of the Settings/DeviceName command that enforces a team's host
@@ -5549,7 +5551,7 @@ func (svc *MDMAppleCheckinAndCommandService) maybeRefetchForManagedLocalAccountU
 	}
 }
 
-func (svc *MDMAppleCheckinAndCommandService) handleRefetch(r *mdm.Request, cmdResult *mdm.CommandResults) (*mdm.Command, error) {
+func (svc *MDMAppleCheckinAndCommandService) handleRefetch(r *mdm.Request, cmdResult *mdm.CommandResults, receivedAt time.Time) (*mdm.Command, error) {
 	ctx := r.Context
 	host, err := svc.ds.HostByUUID(ctx, cmdResult.Identifier())
 	if err != nil {
@@ -5558,7 +5560,7 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetch(r *mdm.Request, cmdRe
 
 	switch {
 	case strings.HasPrefix(cmdResult.CommandUUID, fleet.RefetchAppsCommandUUIDPrefix):
-		return svc.handleRefetchAppsResults(ctx, host, cmdResult)
+		return svc.handleRefetchAppsResults(ctx, host, cmdResult, receivedAt)
 
 	case strings.HasPrefix(cmdResult.CommandUUID, fleet.RefetchCertsCommandUUIDPrefix):
 		return svc.handleRefetchCertsResults(ctx, host, r.EnrollID, cmdResult)
@@ -5616,7 +5618,7 @@ func (svc *MDMAppleCheckinAndCommandService) maybeUpdateIDeviceEnrollRef(ctx con
 	return didUpdate, nil
 }
 
-func (svc *MDMAppleCheckinAndCommandService) handleRefetchAppsResults(ctx context.Context, host *fleet.Host, cmdResult *mdm.CommandResults) (*mdm.Command, error) {
+func (svc *MDMAppleCheckinAndCommandService) handleRefetchAppsResults(ctx context.Context, host *fleet.Host, cmdResult *mdm.CommandResults, receivedAt time.Time) (*mdm.Command, error) {
 	if !strings.HasPrefix(cmdResult.CommandUUID, fleet.RefetchAppsCommandUUIDPrefix) {
 		// Caller should have checked this, but just in case we'll return an error.
 		return nil, ctxerr.New(ctx, fmt.Sprintf("expected REFETCH-APPS- prefix but got %s", cmdResult.CommandUUID))
@@ -5643,7 +5645,7 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetchAppsResults(ctx contex
 		return nil, ctxerr.Wrap(ctx, err, "unmarshal app list")
 	}
 
-	if _, err := svc.ds.UpdateHostSoftware(ctx, host.ID, software); err != nil {
+	if _, err := svc.ds.UpdateHostSoftware(ctx, host.ID, software, fleet.SoftwareReportedAt(receivedAt)); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "update host software")
 	}
 
