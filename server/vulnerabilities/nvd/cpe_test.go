@@ -1064,6 +1064,13 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				BundleIdentifier: "",
 			}, cpe: "cpe:2.3:a:duckduckgo:duckduckgo:1.1:*:*:*:*:firefox:*:*",
 		},
+		{ // skipped because the extension is named after the browser, as AdGuard Mini's popup extension is
+			software: fleet.Software{
+				Name:    "Safari",
+				Source:  "safari_extensions",
+				Version: "3.0.1",
+			}, cpe: "",
+		},
 		{
 			software: fleet.Software{
 				Name:             "node",
