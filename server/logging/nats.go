@@ -233,8 +233,8 @@ func natsLogExcerpt(s string) string {
 }
 
 // Write publishes the logs to the NATS server. A log that can never be
-// delivered is dropped, because failing the batch would make osquery resend it
-// forever and hold back the host's other logs.
+// delivered is dropped, because failing the batch would make the caller resend it
+// forever and hold back the logs behind it.
 func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error {
 	var pub natsPublisher
 	var err error
@@ -304,11 +304,11 @@ func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error
 		return err
 	}
 
-	// Report drops only now: if the batch had failed, the host would still have
+	// Report drops only now: if the batch had failed, the caller would still have
 	// these logs and send them again.
 	for _, d := range dropped {
 		w.logger.ErrorContext(ctx, "dropping log that can't be published to NATS",
-			"err", d.err,
+			"err", natsLogExcerpt(d.err.Error()),
 			"subject", natsLogExcerpt(d.subject),
 			"size", len(d.log),
 			"log", natsLogExcerpt(string(d.log)),
