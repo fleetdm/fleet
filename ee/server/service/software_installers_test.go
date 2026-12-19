@@ -32,6 +32,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
+	"github.com/fleetdm/fleet/v4/server/datastore/filesystem"
 	"github.com/fleetdm/fleet/v4/server/datastore/s3"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -4882,6 +4883,117 @@ func TestSoftwareBatchUploadRecoversPanic(t *testing.T) {
 	require.NotContains(t, status, "goroutine")
 	require.Contains(t, logs, "panic processing software package")
 	require.Contains(t, logs, "stack=")
+}
+
+func TestSoftwareBatchUploadStoreFailure(t *testing.T) {
+	dev_mode.SetOverride("FLEET_DEV_BATCH_RETRY_INTERVAL", "1ms", t)
+
+	const first, second = "#!/bin/sh\necho first\n", "#!/bin/sh\necho second\n"
+	storageID := func(script string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(script))) }
+
+	// run stores both packages. The first `failures` writes of the failing one stop partway.
+	run := func(t *testing.T, failing string, failures int) (status string, ds *mock.Store, store fleet.SoftwareInstallerStore) {
+		ds = new(mock.Store)
+		ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) { return &fleet.TeamLite{ID: id}, nil }
+		ds.GetTeamsWithInstallerByHashFunc = func(context.Context, string, string) (map[uint][]*fleet.ExistingSoftwareInstaller, error) {
+			return nil, nil
+		}
+		ds.GetSoftwareInstallersPendingDeletionFunc = func(context.Context, *uint, []fleet.SoftwareTitleIdentifier) ([]fleet.DeletedSoftwarePackage, error) {
+			return nil, nil
+		}
+		ds.BatchSetSoftwareInstallersFunc = func(context.Context, *uint, []*fleet.UploadSoftwareInstallerPayload) ([]uint, error) {
+			return nil, nil
+		}
+		ds.BatchSetInHouseAppsInstallersFunc = func(context.Context, *uint, []*fleet.UploadSoftwareInstallerPayload) error { return nil }
+
+		store, err := filesystem.NewSoftwareInstallerStore(t.TempDir())
+		require.NoError(t, err)
+		svc := newTestService(t, ds)
+		svc.keyValueStore, _ = inMemoryKeyValueStore()
+		svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+			ExistsFunc: store.Exists,
+			PutFunc: func(ctx context.Context, id string, content io.ReadSeeker) error {
+				if id == storageID(failing) && failures > 0 {
+					failures--
+					_, err := io.CopyN(io.Discard, content, 5)
+					require.NoError(t, err)
+					return errors.New("no space left on device")
+				}
+				return store.Put(ctx, id, content)
+			},
+		}
+
+		svc.softwareBatchUpload("req-uuid", new(uint(1)), 1, []*fleet.SoftwareInstallerPayload{
+			{URL: "script://first.sh", InstallScript: first},
+			{URL: "script://second.sh", InstallScript: second},
+		}, false)
+		got, err := svc.keyValueStore.Get(t.Context(), batchSoftwarePrefix+"req-uuid")
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		return *got, ds, store
+	}
+
+	t.Run("a package that can't be stored fails the batch", func(t *testing.T) {
+		for filename, script := range map[string]string{"first.sh": first, "second.sh": second} {
+			status, ds, _ := run(t, script, fleet.BatchUploadMaxRetries)
+			assert.Equal(t, fmt.Sprintf("%sstoring software installer %q: storing installer: no space left on device", batchSetFailedPrefix, filename), status)
+			assert.False(t, ds.BatchSetSoftwareInstallersFuncInvoked, "%s failed, but software was saved", filename)
+			assert.False(t, ds.BatchSetInHouseAppsInstallersFuncInvoked, "%s failed, but in-house apps were saved", filename)
+		}
+	})
+
+	t.Run("a retry stores the whole file", func(t *testing.T) {
+		status, ds, store := run(t, first, 1)
+		require.Equal(t, batchSetCompleted, status)
+		require.True(t, ds.BatchSetSoftwareInstallersFuncInvoked)
+		for _, script := range []string{first, second} {
+			r, _, err := store.Get(t.Context(), storageID(script))
+			require.NoError(t, err)
+			defer r.Close()
+			stored, err := io.ReadAll(r)
+			require.NoError(t, err)
+			require.Equal(t, script, string(stored))
+		}
+	})
+}
+
+func TestSoftwareBatchUploadInstallerRemovedDuringBatch(t *testing.T) {
+	dev_mode.SetOverride("FLEET_DEV_BATCH_RETRY_INTERVAL", "1ms", t)
+
+	ds := new(mock.Store)
+	ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) { return &fleet.TeamLite{ID: id}, nil }
+	ds.GetTeamsWithInstallerByHashFunc = func(context.Context, string, string) (map[uint][]*fleet.ExistingSoftwareInstaller, error) {
+		return map[uint][]*fleet.ExistingSoftwareInstaller{1: {{
+			Title: "App", Extension: "pkg", Filename: "app.pkg", Platform: "darwin", Source: "apps",
+			BundleIdentifier: new("com.example.app"), PackageIDs: []string{"com.example.app"},
+		}}}, nil
+	}
+	ds.GetSoftwareInstallersPendingDeletionFunc = func(context.Context, *uint, []fleet.SoftwareTitleIdentifier) ([]fleet.DeletedSoftwarePackage, error) {
+		return nil, nil
+	}
+
+	svc := newTestService(t, ds)
+	svc.keyValueStore, _ = inMemoryKeyValueStore()
+	// The file is there when the batch decides not to download it, and gone when the batch stores its packages.
+	var checked bool
+	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+		ExistsFunc: func(context.Context, string) (bool, error) {
+			exists := !checked
+			checked = true
+			return exists, nil
+		},
+		PutFunc: func(_ context.Context, _ string, content io.ReadSeeker) error {
+			_, err := io.Copy(io.Discard, content)
+			return err
+		},
+	}
+
+	svc.softwareBatchUpload("req-uuid", new(uint(1)), 1, []*fleet.SoftwareInstallerPayload{{SHA256: strings.Repeat("a", 64)}}, false)
+	status, err := svc.keyValueStore.Get(t.Context(), batchSoftwarePrefix+"req-uuid")
+	require.NoError(t, err)
+	require.NotNil(t, status)
+	require.Contains(t, *status, batchSetFailedPrefix+`storing software installer "app.pkg"`)
+	require.False(t, ds.BatchSetSoftwareInstallersFuncInvoked)
 }
 
 func TestUploadSoftwareInstallerScriptsRequiredByContent(t *testing.T) {
