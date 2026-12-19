@@ -1,1 +1,2 @@
 - Fixed an in-house (`.ipa`) app still showing as installed on an iOS, iPadOS or tvOS host after it was deleted from the device. The app now becomes available to install again the next time Fleet refetches the host's software, as App Store apps do.
+- Fixed an iOS, iPadOS or tvOS host losing its software list, and the installed status of its App Store apps, when the device answered a software refetch with an error or `NotNow`.

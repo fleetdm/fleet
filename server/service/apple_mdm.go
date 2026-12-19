@@ -5634,6 +5634,11 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetchAppsResults(ctx contex
 		return nil, ctxerr.Wrap(ctx, err, "remove refetch apps command")
 	}
 
+	// Only an acknowledged answer has an app list. Any other would look like a device without apps.
+	if cmdResult.Status != fleet.MDMAppleStatusAcknowledged {
+		return nil, nil
+	}
+
 	if !fleet.IsAppleMDMOnlyPlatform(host.Platform) {
 		return nil, ctxerr.Errorf(ctx, "refetch apps command sent to host on unsupported platform %q", host.Platform)
 	}
