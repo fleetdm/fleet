@@ -18883,7 +18883,7 @@ Creates a user account after an invited user provides registration information a
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token SjdReDNuZW5jd3dCbTJtQTQ5WjJTc2txWWlEcGpiM3c= was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }
@@ -19428,7 +19428,7 @@ Verify the specified invite.
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token <token> was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }
