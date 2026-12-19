@@ -48,6 +48,36 @@
     grid-area: title;
   }
 
+  &__title-with-link {
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
+  }
+
+  &__title-link {
+    @include link;
+
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    text-decoration: none;
+    min-width: 0;
+    overflow: hidden;
+
+    &:hover,
+    &:hover .tooltip-truncated-text__text-value {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  &__title-suffix {
+    flex-shrink: 2;
+    min-width: 0;
+    overflow: hidden;
+  }
+
   &__actions-wrapper {
     grid-area: actions;
     justify-self: end;

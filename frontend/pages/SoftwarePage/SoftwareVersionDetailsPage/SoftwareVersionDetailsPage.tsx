@@ -20,6 +20,7 @@ import {
   formatSoftwareVersion,
   isAndroidSoftwareSource,
 } from "interfaces/software";
+import PATHS from "router/paths";
 import hostsCountAPI, {
   IHostsCountQueryKey,
   IHostsCountResponse,
@@ -29,6 +30,7 @@ import softwareAPI, {
   IGetSoftwareVersionQueryKey,
 } from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
+import { getPathWithQueryParams } from "utilities/url";
 
 import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import SoftwareDetailsSummary from "../components/cards/SoftwareDetailsSummary";
@@ -180,11 +182,22 @@ const SoftwareVersionDetailsPage = ({
           <>
             <Card className={`${baseClass}__summary-section`}>
               <SoftwareDetailsSummary
-                displayName={`${getDisplayedSoftwareName(
+                displayName={getDisplayedSoftwareName(
                   softwareVersion.name,
                   softwareVersion.display_name,
                   softwareVersion.bundle_identifier
-                )}, ${formatSoftwareVersion(softwareVersion)}`}
+                )}
+                titlePath={
+                  softwareVersion.software_title_id
+                    ? getPathWithQueryParams(
+                        PATHS.SOFTWARE_TITLE_DETAILS(
+                          softwareVersion.software_title_id.toString()
+                        ),
+                        { fleet_id: teamIdForApi }
+                      )
+                    : undefined
+                }
+                titleSuffix={`, ${formatSoftwareVersion(softwareVersion)}`}
                 type={formatSoftwareType(softwareVersion)}
                 hostCount={hostsCount}
                 queryParams={{

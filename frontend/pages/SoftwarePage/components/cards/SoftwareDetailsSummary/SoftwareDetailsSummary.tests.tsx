@@ -13,6 +13,23 @@ import SoftwareDetailsSummary, {
   ACTION_EDIT_AUTO_UPDATE_CONFIGURATION,
 } from "./SoftwareDetailsSummary";
 
+jest.mock("react-router", () => ({
+  ...jest.requireActual("react-router"),
+  Link: ({
+    to,
+    className,
+    children,
+  }: {
+    to: string;
+    className?: string;
+    children: React.ReactNode;
+  }) => (
+    <a href={to} className={className}>
+      {children}
+    </a>
+  ),
+}));
+
 // SoftwareIcon calls an API via useQuery; stub it out for these unit tests.
 jest.mock("../../icons/SoftwareIcon", () => ({
   __esModule: true,
@@ -346,5 +363,49 @@ describe("SoftwareDetailsSummary title", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       /^Arch Linux rolling$/
     );
+  });
+
+  it("links only displayName when titlePath and titleSuffix are provided", () => {
+    const { container } = render(
+      <SoftwareDetailsSummary
+        displayName="Firefox"
+        titlePath="/software/titles/42?fleet_id=1"
+        titleSuffix=", 117.0"
+      />
+    );
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Firefox, 117.0");
+    const link = container.querySelector("h1 a");
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveTextContent("Firefox");
+    expect(link).toHaveAttribute("href", "/software/titles/42?fleet_id=1");
+  });
+
+  it("renders titleSuffix as plain text when titlePath is omitted", () => {
+    const { container } = render(
+      <SoftwareDetailsSummary displayName="Firefox" titleSuffix=", 117.0" />
+    );
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Firefox, 117.0"
+    );
+    expect(container.querySelector("h1 a")).not.toBeInTheDocument();
+  });
+
+  it("keeps title link and suffix when non-OS software is named like a rolling Arch Linux release", () => {
+    const { container } = render(
+      <SoftwareDetailsSummary
+        displayName="Arch Linux rolling"
+        titlePath="/software/titles/42"
+        titleSuffix=", 1.0.0"
+      />
+    );
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Arch Linux rolling, 1.0.0");
+    const link = container.querySelector("h1 a");
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", "/software/titles/42");
   });
 });

@@ -51,6 +51,7 @@ export type IVulnerabilitySoftware = Omit<
   ISoftware,
   "vulnerabilities" | "icon_url"
 > & {
+  software_title_id?: number;
   resolved_in_version: string;
 };
 
@@ -333,6 +334,7 @@ export interface ISoftwareVulnerability {
 
 export interface ISoftwareVersion {
   id: number;
+  software_title_id?: number;
   /** All software names displayed by UI is ran through getDisplayedSoftwareName */
   name: string; // e.g., "Figma.app"
   /** Custom name set per team by admin */

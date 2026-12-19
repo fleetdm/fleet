@@ -1,0 +1,2 @@
+- Added links from vulnerable software rows on the vulnerability details page and from the software version details page heading to the associated software title page.
+- Added `software_title_id` to the `GET /api/v1/fleet/software/versions/:id` and `GET /api/v1/fleet/vulnerabilities/:cve` API responses.
