@@ -2,6 +2,30 @@ apiVersion: v1
 entries:
   fleet:
   - apiVersion: v2
+    appVersion: v5.0.1
+    created: "2026-12-19T04:50:17.894283925Z"
+    dependencies:
+    - condition: mysql.enabled
+      name: mysql
+      repository: file://charts/mysql
+      version: 1.0.0
+    - condition: redis.enabled
+      name: valkey
+      repository: https://valkey.io/valkey-helm/
+      version: 0.9.3
+    description: A Helm chart for Fleet
+    digest: 958b642259f3d8e60b26f92e3d26e4d888bc4dbf9ca98ff1474f089fd224b280
+    home: https://github.com/fleetdm/fleet
+    keywords:
+    - fleet
+    - osquery
+    name: fleet
+    sources:
+    - https://github.com/fleetdm/fleet.git
+    urls:
+    - https://fleetdm.github.io/fleet/charts/fleet-v7.0.37.tgz
+    version: v7.0.37
+  - apiVersion: v2
     appVersion: v4.96.1
     created: "2026-12-19T04:46:07.257146874Z"
     dependencies:
@@ -3664,9 +3688,9 @@ entries:
   tuf:
   - apiVersion: v2
     appVersion: 1.16.0
-    created: "2026-12-19T04:46:07.257486407Z"
+    created: "2026-12-19T04:50:17.894489793Z"
     description: A Helm chart for Kubernetes
-    digest: e1765fe6982adc938bae3377b16065acf8bbd068f0b1c67149693de581790b5c
+    digest: e94a572f5ea087ba212867d94397d2d18bb60c0e4e16696625d6161fa8d2888b
     name: tuf
     type: application
     urls:
@@ -3682,4 +3706,4 @@ entries:
     urls:
     - https://fleetdm.github.io/fleet/charts/tuf-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-19T04:46:07.254698134Z"
+generated: "2026-12-19T04:50:17.892562787Z"
