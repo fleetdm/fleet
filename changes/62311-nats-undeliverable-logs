@@ -1,0 +1,1 @@
+- Fixed an issue where one osquery log that the NATS log destination could never deliver, such as one whose subject template produced a subject with a space, stopped all of that host's logs from reaching NATS. Fleet now skips that log, logs an error on the server, and delivers the rest.

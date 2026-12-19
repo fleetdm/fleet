@@ -46,6 +46,8 @@ type natsLogWriter struct {
 	// Whether to use JetStream.
 	jetstream bool
 
+	logger *slog.Logger
+
 	// The subject router.
 	router natsRouter
 
@@ -165,6 +167,7 @@ func NewNatsLogWriter(ctx context.Context, server, subject, credFile, nkeyFile, 
 		client:      client,
 		compression: compression,
 		jetstream:   jetstream,
+		logger:      logger,
 		router:      router,
 		timeout:     timeout,
 	}, nil
@@ -213,7 +216,25 @@ func (w *natsLogWriter) compress(data []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// Write publishes the logs to the NATS server.
+// natsDroppedLog is a log that no retry can deliver.
+type natsDroppedLog struct {
+	log     json.RawMessage
+	subject string
+	err     error
+}
+
+// natsLogExcerpt shortens host data for Fleet's own log.
+func natsLogExcerpt(s string) string {
+	const maxLen = 100
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
+}
+
+// Write publishes the logs to the NATS server. A log that can never be
+// delivered is dropped, because failing the batch would make osquery resend it
+// forever and hold back the host's other logs.
 func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error {
 	var pub natsPublisher
 	var err error
@@ -234,20 +255,25 @@ func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error
 
 	defer cancel()
 
+	var dropped []natsDroppedLog
+
 	// Process each log, routing it to the appropriate subject.
 	for _, log := range logs {
 		sub, err := w.router.Route(log)
 		if err != nil {
-			return fmt.Errorf("failed to route log: %w", err)
+			dropped = append(dropped, natsDroppedLog{log: log, err: err})
+			continue
 		}
 
 		// Create the message header.
 		header := make(nats.Header)
 		header.Set("Content-Type", "application/json")
 
+		data := []byte(log)
+
 		// If compression is enabled, compress the log and update the header.
 		if w.compression != "" {
-			log, err = w.compress(log)
+			data, err = w.compress(data)
 			if err != nil {
 				return fmt.Errorf("failed to compress log: %w", err)
 			}
@@ -258,19 +284,38 @@ func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error
 
 		// Create the message.
 		msg := &nats.Msg{
-			Data:    log,
+			Data:    data,
 			Header:  header,
 			Subject: sub,
 		}
 
 		// Publish the message.
 		if err := pub.Publish(ctx, msg); err != nil {
+			if errors.Is(err, nats.ErrBadSubject) || errors.Is(err, nats.ErrMaxPayload) {
+				dropped = append(dropped, natsDroppedLog{log: log, subject: sub, err: err})
+				continue
+			}
 			return fmt.Errorf("failed to publish log: %w", err)
 		}
 	}
 
 	// Wait for all logs in this batch to be acknowledged.
-	return pub.Flush(ctx)
+	if err := pub.Flush(ctx); err != nil {
+		return err
+	}
+
+	// Report drops only now: if the batch had failed, the host would still have
+	// these logs and send them again.
+	for _, d := range dropped {
+		w.logger.ErrorContext(ctx, "dropping log that can't be published to NATS",
+			"err", d.err,
+			"subject", natsLogExcerpt(d.subject),
+			"size", len(d.log),
+			"log", natsLogExcerpt(string(d.log)),
+		)
+	}
+
+	return nil
 }
 
 // natsClientPublisher represents a core NATS publisher.
@@ -509,7 +554,7 @@ func (r *natsTemplateRouter) Route(log json.RawMessage) (string, error) {
 		// Ensure the result is a string.
 		s, ok := val.(string)
 		if !ok {
-			return "", fmt.Errorf("expected string, got %T: %v", val, val)
+			return "", fmt.Errorf("expected string, got %T", val)
 		}
 
 		// Replace the tag in the template.
