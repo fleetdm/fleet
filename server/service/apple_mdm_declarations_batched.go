@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -278,22 +279,28 @@ func ReconcileAppleDeclarationsBatched(
 
 	// TODO: Consider a similar approach to profiles where if failed to send the command for the host, reset the status so we resend it again.
 	// now it will just end up in a state where it never retries to send the DeclarativeManagement command.
+	//
+	// Until then, an error on the device channel, which one rejected push is enough to cause, must not stop the user channel's
+	// command: its rows already say pending, so no later run would send it.
+	var sendErrs []error
 	if len(deviceSend) > 0 {
 		if err := commander.DeclarativeManagement(ctx, deviceSend, uuid.NewString()); err != nil {
-			return ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (device channel)")
+			sendErrs = append(sendErrs, ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (device channel)"))
+		} else {
+			logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
+				"channel", "device", "host_count", len(deviceSend))
 		}
-		logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
-			"channel", "device", "host_count", len(deviceSend))
 	}
 	if len(userSend) > 0 {
 		if err := commander.DeclarativeManagement(ctx, userSend, uuid.NewString()); err != nil {
-			return ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (user channel)")
+			sendErrs = append(sendErrs, ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (user channel)"))
+		} else {
+			logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
+				"channel", "user", "enrollment_count", len(userSend))
 		}
-		logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
-			"channel", "user", "enrollment_count", len(userSend))
 	}
 
-	return nil
+	return errors.Join(sendErrs...)
 }
 
 // declarationHostsWithWork returns the host UUIDs that have at least one device- or user-channel declaration change in this

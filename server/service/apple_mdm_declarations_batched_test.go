@@ -2,14 +2,18 @@ package service
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	mdmmock "github.com/fleetdm/fleet/v4/server/mock/mdm"
 	"github.com/stretchr/testify/require"
 )
 
@@ -178,4 +182,80 @@ func TestReconcileAppleDeclarationsBatchedDrainLoop(t *testing.T) {
 	// The claim is fleet-wide and destructive: called per window, the first would clear the flags for the whole fleet and
 	// every later window would re-query for nothing.
 	require.Equal(t, 1, resyncCalls, "resync flags must be claimed exactly once per tick, outside the drain loop")
+}
+
+func TestReconcileAppleDeclarationsBatchedSendErrors(t *testing.T) {
+	const deviceErr, userErr = "(device channel)", "(user channel)"
+	cases := []struct {
+		name         string
+		rejectedPush map[string]bool
+		notStored    string
+		wantSent     []string
+		wantErrs     []string
+	}{
+		{
+			name:         "push to another host rejected",
+			rejectedPush: map[string]bool{"h2": true},
+			wantSent:     []string{"h1", "h2", "h1:user"},
+			wantErrs:     []string{deviceErr},
+		},
+		{
+			name:      "device channel command not stored",
+			notStored: "h1",
+			wantSent:  []string{"h1:user"},
+			wantErrs:  []string{deviceErr},
+		},
+		{
+			name:         "pushes rejected on both channels",
+			rejectedPush: map[string]bool{"h2": true, "h1:user": true},
+			wantSent:     []string{"h1", "h2", "h1:user"},
+			wantErrs:     []string{deviceErr, userErr},
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			hosts := appleHostsNamed("h1", "h2")
+			hosts[0].HasUserChannel = true
+			hosts[1].DeviceEnrolledAt = new(time.Now())
+			decls := []*fleet.AppleDeclarationForReconcile{
+				{DeclarationUUID: "d1", Token: []byte("t1"), Scope: fleet.PayloadScopeSystem, IncludeMode: fleet.AppleProfileIncludeNone},
+				{DeclarationUUID: "d2", Token: []byte("t2"), Scope: fleet.PayloadScopeUser, IncludeMode: fleet.AppleProfileIncludeNone},
+			}
+
+			ds := new(mock.Store)
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+			}
+			ds.GetMDMAppleDeclarationReconcileCursorFunc = func(ctx context.Context) (string, error) { return "", nil }
+			ds.GetAppleDeclarationReconcileSnapshotFunc = func(ctx context.Context, afterHostUUID string, batchSize int) ([]*fleet.AppleHostReconcileInfo, []*fleet.AppleDeclarationForReconcile, map[uint]map[uint]struct{}, map[string][]*fleet.MDMAppleHostDeclaration, bool, error) {
+				return hosts, decls, nil, nil, false, nil
+			}
+			ds.GetNanoMDMUserEnrollmentFunc = func(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {
+				if id == "h1" {
+					return &fleet.NanoEnrollment{ID: "h1:user"}, nil
+				}
+				return nil, nil
+			}
+			ds.BulkUpsertMDMAppleHostDeclarationsFunc = func(ctx context.Context, payload []*fleet.MDMAppleHostDeclaration) error { return nil }
+			ds.BulkDeleteMDMAppleHostDeclarationsFunc = func(ctx context.Context, payload []*fleet.MDMAppleHostDeclaration) error { return nil }
+			ds.MDMAppleHostDeclarationsGetAndClearResyncFunc = func(ctx context.Context) ([]string, []string, error) { return nil, nil, nil }
+
+			var sent []string
+			storage := &mdmmock.MDMAppleStore{}
+			storage.EnqueueCommandFunc = func(ctx context.Context, ids []string, cmd *mdm.CommandWithSubtype) (map[string]error, error) {
+				if slices.Contains(ids, tt.notStored) {
+					return nil, errors.New("not stored")
+				}
+				sent = append(sent, ids...)
+				return nil, nil
+			}
+			commander := apple_mdm.NewMDMAppleCommander(storage, &mockAPNSPusher{failUUIDs: tt.rejectedPush})
+
+			err := ReconcileAppleDeclarationsBatched(t.Context(), ds, commander, slog.New(slog.DiscardHandler))
+			require.ElementsMatch(t, tt.wantSent, sent)
+			for _, want := range tt.wantErrs {
+				require.ErrorContains(t, err, want)
+			}
+		})
+	}
 }
