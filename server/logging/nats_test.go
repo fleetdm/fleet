@@ -3,10 +3,12 @@ package logging
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -255,10 +257,8 @@ func TestNatsLogWriter(t *testing.T) {
 			json.RawMessage(`{"incomplete": `),
 		}
 
-		// Writing invalid JSON should result in an error.
-		err = writer.Write(t.Context(), invalidLogs)
-
-		require.Error(t, err)
+		// Invalid JSON can never be routed, so it must not fail the batch.
+		require.NoError(t, writer.Write(t.Context(), invalidLogs))
 
 		// Ensure no messages were received.
 		lock.Lock()
@@ -364,10 +364,8 @@ func TestNatsLogWriter(t *testing.T) {
 			json.RawMessage(`{"incomplete": `),
 		}
 
-		// Writing invalid JSON should result in an error.
-		err = writer.Write(ctx, invalidLogs)
-
-		require.Error(t, err)
+		// Invalid JSON can never be routed, so it must not fail the batch.
+		require.NoError(t, writer.Write(ctx, invalidLogs))
 
 		// Verify that the stream has no messages.
 		info, err := st.Info(ctx)
@@ -791,5 +789,206 @@ func TestNatsLogWriter(t *testing.T) {
 		// Ensure an error is returned.
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "unsupported compression algorithm")
+	})
+}
+
+func TestNatsLogWriterUndeliverable(t *testing.T) {
+	ns := makeNatsServer(t)
+	defer ns.Shutdown()
+
+	nc := makeNatsClient(t, ns.ClientURL())
+	defer nc.Close()
+
+	js, err := jetstream.New(nc)
+	require.NoError(t, err)
+
+	newWriter := func(t *testing.T, url, subject, compression string, useJetStream bool, timeout time.Duration) (*natsLogWriter, *bytes.Buffer) {
+		var logged bytes.Buffer
+
+		writer, err := NewNatsLogWriter(
+			t.Context(),
+			url,
+			subject,
+			"",
+			"",
+			"",
+			"",
+			"",
+			compression,
+			useJetStream,
+			timeout,
+			slog.New(slog.NewJSONHandler(&logged, nil)),
+		)
+		require.NoError(t, err)
+		t.Cleanup(writer.client.Close)
+
+		return writer, &logged
+	}
+
+	type droppedLine struct {
+		Level   string `json:"level"`
+		Err     string `json:"err"`
+		Subject string `json:"subject"`
+		Size    int    `json:"size"`
+		Log     string `json:"log"`
+	}
+
+	parseDropped := func(t *testing.T, logged *bytes.Buffer) []droppedLine {
+		var lines []droppedLine
+		for dec := json.NewDecoder(logged); dec.More(); {
+			var line droppedLine
+			require.NoError(t, dec.Decode(&line))
+			lines = append(lines, line)
+		}
+		return lines
+	}
+
+	// Random enough that compression can't bring it under the server's payload limit.
+	incompressible := make([]byte, 2*int(nc.MaxPayload()))
+	_, _ = rand.Read(incompressible)
+
+	oversized := fmt.Sprintf(`{"name":"ok","data":"%x"}`, incompressible)
+	longName := strings.Repeat("long name ", 100)
+
+	// Fleet's own log only gets the start of long host data.
+	excerpt := func(s string) string {
+		if len(s) > 100 {
+			return s[:100] + "..."
+		}
+		return s
+	}
+
+	cases := []struct {
+		name        string
+		compression string
+		log         string
+		err         string
+		subject     string
+	}{
+		{"SpaceInSubject", "", `{"name":"Uptime check"}`, nats.ErrBadSubject.Error(), "Uptime check"},
+		{"LongSubject", "", `{"name":"` + longName + `"}`, nats.ErrBadSubject.Error(), longName},
+		{"Oversized", "", oversized, nats.ErrMaxPayload.Error(), "ok"},
+		{"OversizedCompressed", "gzip", oversized, nats.ErrMaxPayload.Error(), "ok"},
+		{"NotAnObject", "", `["status"]`, "failed to parse log: json: cannot unmarshal array into Go value of type map[string]interface {}", ""},
+		{"ObjectInSubject", "", `{"name":{"user":"secret"}}`, "expected string, got map[string]interface {}", ""},
+	}
+
+	for _, useJetStream := range []bool{false, true} {
+		for _, c := range cases {
+			name := "Direct" + c.name
+			if useJetStream {
+				name = "Stream" + c.name
+			}
+
+			t.Run(name, func(t *testing.T) {
+				if useJetStream {
+					_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
+						Name:     name,
+						Storage:  jetstream.MemoryStorage,
+						Subjects: []string{name + ".>"},
+					})
+					require.NoError(t, err)
+				}
+
+				sub, err := nc.SubscribeSync(name + ".>")
+				require.NoError(t, err)
+				require.NoError(t, nc.Flush())
+
+				writer, logged := newWriter(t, ns.ClientURL(), name+".{log.name}", c.compression, useJetStream, natsTestTimeout)
+
+				require.NoError(t, writer.Write(t.Context(), []json.RawMessage{
+					json.RawMessage(`{"name":"before"}`),
+					json.RawMessage(c.log),
+					json.RawMessage(`{"name":"after"}`),
+				}))
+
+				// Both logs around the undeliverable one arrive, once each.
+				for _, subject := range []string{name + ".before", name + ".after"} {
+					msg, err := sub.NextMsg(natsTestTimeout)
+					require.NoError(t, err)
+					require.Equal(t, subject, msg.Subject)
+				}
+				require.NoError(t, nc.Flush())
+				pending, _, err := sub.Pending()
+				require.NoError(t, err)
+				require.Zero(t, pending)
+
+				expectedSubject := c.subject
+				if expectedSubject != "" {
+					expectedSubject = excerpt(name + "." + c.subject)
+				}
+				require.Equal(t, []droppedLine{{
+					Level:   "ERROR",
+					Err:     c.err,
+					Subject: expectedSubject,
+					Size:    len(c.log),
+					Log:     excerpt(c.log),
+				}}, parseDropped(t, logged))
+			})
+		}
+
+		t.Run(fmt.Sprintf("ConnectionClosed/jetstream=%t", useJetStream), func(t *testing.T) {
+			writer, logged := newWriter(t, ns.ClientURL(), "closed.{log.name}", "", useJetStream, natsTestTimeout)
+			writer.client.Close()
+
+			// The host resends the whole batch, so nothing was dropped yet.
+			require.Error(t, writer.Write(t.Context(), []json.RawMessage{
+				json.RawMessage(`{"name":"Uptime check"}`),
+				json.RawMessage(`{"name":"ok"}`),
+			}))
+			require.Empty(t, parseDropped(t, logged))
+		})
+
+		// While the client reconnects, it buffers what it publishes, so only the flush fails.
+		t.Run(fmt.Sprintf("ServerDown/jetstream=%t", useJetStream), func(t *testing.T) {
+			ns := makeNatsServer(t)
+			defer ns.Shutdown()
+
+			writer, logged := newWriter(t, ns.ClientURL(), "down.{log.name}", "", useJetStream, 200*time.Millisecond)
+			ns.Shutdown()
+			require.Eventually(t, writer.client.IsReconnecting, natsTestTimeout, time.Millisecond)
+
+			require.Error(t, writer.Write(t.Context(), []json.RawMessage{
+				json.RawMessage(`{"name":"Uptime check"}`),
+				json.RawMessage(`{"name":"ok"}`),
+			}))
+			require.Empty(t, parseDropped(t, logged))
+		})
+	}
+
+	t.Run("SameSubjectTwice", func(t *testing.T) {
+		writer, logged := newWriter(t, ns.ClientURL(), "twice.{log.name}", "", false, natsTestTimeout)
+
+		require.NoError(t, writer.Write(t.Context(), []json.RawMessage{
+			json.RawMessage(`{"name":"Uptime check","unixTime":1}`),
+			json.RawMessage(`{"name":"Uptime check","unixTime":2}`),
+		}))
+		require.Len(t, parseDropped(t, logged), 2)
+	})
+
+	t.Run("LongErrorIsShortened", func(t *testing.T) {
+		writer, logged := newWriter(t, ns.ClientURL(), "long.{string(int(log.name))}", "", false, natsTestTimeout)
+
+		require.NoError(t, writer.Write(t.Context(), []json.RawMessage{
+			json.RawMessage(`{"name":"` + longName + `"}`),
+		}))
+		lines := parseDropped(t, logged)
+		require.Len(t, lines, 1)
+		require.Equal(t, excerpt("invalid operation: int("+longName), lines[0].Err)
+	})
+
+	t.Run("CompressedUnderTheLimit", func(t *testing.T) {
+		sub, err := nc.SubscribeSync("compressed.ok")
+		require.NoError(t, err)
+		require.NoError(t, nc.Flush())
+
+		writer, logged := newWriter(t, ns.ClientURL(), "compressed.{log.name}", "gzip", false, natsTestTimeout)
+
+		require.NoError(t, writer.Write(t.Context(), []json.RawMessage{
+			json.RawMessage(`{"name":"ok","data":"` + strings.Repeat("a", 2*int(nc.MaxPayload())) + `"}`),
+		}))
+		_, err = sub.NextMsg(natsTestTimeout)
+		require.NoError(t, err)
+		require.Empty(t, parseDropped(t, logged))
 	})
 }
