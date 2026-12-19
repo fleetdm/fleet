@@ -64,7 +64,7 @@ If you use GitOps, set `only_allow_android_zero_touch_enrollment: true` under [`
 
 When it's on:
 
-- Only devices provisioned with your zero-touch configuration can enroll. The configuration uses the DPC extras from [Step 1](#step-1-copy-the-name-and-dpc-extras), so keep them private.
+- Only devices provisioned with your zero-touch configuration can enroll. The configuration uses the DPC extras from [Step 1](#step-1-copy-the-name-and-dpc-extras). Anyone with them can enroll a device to Fleet, so keep them private.
 - Hosts that are already enrolled stay enrolled.
 - The enrollment page doesn't show a QR code for company-owned devices or a link to add a work profile on personal devices.
 
