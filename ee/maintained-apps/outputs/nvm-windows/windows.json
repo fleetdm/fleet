@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.1",
+      "version": "2.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'NVM for Windows' AND publisher = 'Author Software Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'NVM for Windows' AND publisher = 'Author Software Inc.' AND version_compare(version, '2.0.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'NVM for Windows' AND publisher = 'Author Software Inc.' AND version_compare(version, '2.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'nvm for windows.exe');"
       },
-      "installer_url": "https://github.com/nvm-windows/nvm/releases/download/v2.0.1/nvm-2.0.1-x64-setup.exe",
+      "installer_url": "https://github.com/nvm-windows/nvm/releases/download/v2.1.0/nvm-2.1.0-x64-setup.exe",
       "install_script_ref": "8fb8dba3",
       "uninstall_script_ref": "8b9c718e",
-      "sha256": "2ba6ab6290fdc7d1e608e76c97577ca6e1df772b2d59ab8ebc01e10788de8e57",
+      "sha256": "0c6a7508260606efe70cd4ab67bac75982f77bc520562728731f88a4be7cc473",
       "default_categories": [
         "Developer tools"
       ]

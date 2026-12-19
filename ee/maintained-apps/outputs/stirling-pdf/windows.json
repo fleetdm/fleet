@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.6.1",
+      "version": "3.6.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher IN ('Stirling PDF Inc.', 'Stirling PDF Inc', 'Stirling-Software');",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher IN ('Stirling PDF Inc.', 'Stirling PDF Inc', 'Stirling-Software') AND version_compare(version, '3.6.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Stirling PDF' AND publisher IN ('Stirling PDF Inc.', 'Stirling PDF Inc', 'Stirling-Software') AND version_compare(version, '3.6.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'stirling-pdf.exe');"
       },
-      "installer_url": "https://github.com/Stirling-Tools/Stirling-PDF/releases/download/v3.6.1/Stirling-PDF-windows-x86_64.msi",
+      "installer_url": "https://github.com/Stirling-Tools/Stirling-PDF/releases/download/v3.6.2/Stirling-PDF-windows-x86_64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "ae02795c",
-      "sha256": "3ca37ee5fcb5d5de17ee31de1d91eac3913837298303801109d5041c0e752d52",
+      "sha256": "592fec47e753e60c72260e40cf8dc41339649461b4548fb0c10fb1a9f6068419",
       "default_categories": [
         "Productivity"
       ],
