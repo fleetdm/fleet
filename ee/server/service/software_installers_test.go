@@ -4891,8 +4891,8 @@ func TestSoftwareBatchUploadStoreFailure(t *testing.T) {
 	const first, second = "#!/bin/sh\necho first\n", "#!/bin/sh\necho second\n"
 	storageID := func(script string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(script))) }
 
-	// The first failures writes of the first package stop partway.
-	run := func(t *testing.T, failures int) (status string, ds *mock.Store, store fleet.SoftwareInstallerStore) {
+	// run stores both packages. The first `failures` writes of the failing one stop partway.
+	run := func(t *testing.T, failing string, failures int) (status string, ds *mock.Store, store fleet.SoftwareInstallerStore) {
 		ds = new(mock.Store)
 		ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) { return &fleet.TeamLite{ID: id}, nil }
 		ds.GetTeamsWithInstallerByHashFunc = func(context.Context, string, string) (map[uint][]*fleet.ExistingSoftwareInstaller, error) {
@@ -4913,7 +4913,7 @@ func TestSoftwareBatchUploadStoreFailure(t *testing.T) {
 		svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
 			ExistsFunc: store.Exists,
 			PutFunc: func(ctx context.Context, id string, content io.ReadSeeker) error {
-				if id == storageID(first) && failures > 0 {
+				if id == storageID(failing) && failures > 0 {
 					failures--
 					_, err := io.CopyN(io.Discard, content, 5)
 					require.NoError(t, err)
@@ -4934,14 +4934,16 @@ func TestSoftwareBatchUploadStoreFailure(t *testing.T) {
 	}
 
 	t.Run("a package that can't be stored fails the batch", func(t *testing.T) {
-		status, ds, _ := run(t, fleet.BatchUploadMaxRetries)
-		require.Equal(t, batchSetFailedPrefix+`storing software installer "first.sh": storing installer: no space left on device`, status)
-		require.False(t, ds.BatchSetSoftwareInstallersFuncInvoked)
-		require.False(t, ds.BatchSetInHouseAppsInstallersFuncInvoked)
+		for filename, script := range map[string]string{"first.sh": first, "second.sh": second} {
+			status, ds, _ := run(t, script, fleet.BatchUploadMaxRetries)
+			assert.Equal(t, fmt.Sprintf("%sstoring software installer %q: storing installer: no space left on device", batchSetFailedPrefix, filename), status)
+			assert.False(t, ds.BatchSetSoftwareInstallersFuncInvoked, "%s failed, but software was saved", filename)
+			assert.False(t, ds.BatchSetInHouseAppsInstallersFuncInvoked, "%s failed, but in-house apps were saved", filename)
+		}
 	})
 
 	t.Run("a retry stores the whole file", func(t *testing.T) {
-		status, ds, store := run(t, 1)
+		status, ds, store := run(t, first, 1)
 		require.Equal(t, batchSetCompleted, status)
 		require.True(t, ds.BatchSetSoftwareInstallersFuncInvoked)
 		for _, script := range []string{first, second} {
@@ -4962,7 +4964,8 @@ func TestSoftwareBatchUploadInstallerRemovedDuringBatch(t *testing.T) {
 	ds.TeamLiteFunc = func(ctx context.Context, id uint) (*fleet.TeamLite, error) { return &fleet.TeamLite{ID: id}, nil }
 	ds.GetTeamsWithInstallerByHashFunc = func(context.Context, string, string) (map[uint][]*fleet.ExistingSoftwareInstaller, error) {
 		return map[uint][]*fleet.ExistingSoftwareInstaller{1: {{
-			Title: "App", Extension: "pkg", Filename: "app.pkg", Platform: "darwin", Source: "apps", PackageIDs: []string{"com.example.app"},
+			Title: "App", Extension: "pkg", Filename: "app.pkg", Platform: "darwin", Source: "apps",
+			BundleIdentifier: new("com.example.app"), PackageIDs: []string{"com.example.app"},
 		}}}, nil
 	}
 	ds.GetSoftwareInstallersPendingDeletionFunc = func(context.Context, *uint, []fleet.SoftwareTitleIdentifier) ([]fleet.DeletedSoftwarePackage, error) {
@@ -4985,7 +4988,7 @@ func TestSoftwareBatchUploadInstallerRemovedDuringBatch(t *testing.T) {
 		},
 	}
 
-	svc.softwareBatchUpload("req-uuid", new(uint(1)), 1, []*fleet.SoftwareInstallerPayload{{SHA256: "hash"}}, false)
+	svc.softwareBatchUpload("req-uuid", new(uint(1)), 1, []*fleet.SoftwareInstallerPayload{{SHA256: strings.Repeat("a", 64)}}, false)
 	status, err := svc.keyValueStore.Get(t.Context(), batchSoftwarePrefix+"req-uuid")
 	require.NoError(t, err)
 	require.NotNil(t, status)
