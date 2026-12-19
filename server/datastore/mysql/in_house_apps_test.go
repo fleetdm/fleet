@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -49,6 +50,7 @@ func TestInHouseApps(t *testing.T) {
 		{"RemovePendingInstallsSkipsInstallWithDeletedUpcomingActivity", testRemovePendingInHouseAppInstallsSkipsInstallWithDeletedUpcomingActivity},
 		{"InstallCommandUsesUserConfiguration", testInHouseAppInstallCommandUsesUserConfiguration},
 		{"RemovePendingInstallsRemovesQueuedInstalls", testRemovePendingInHouseAppInstallsRemovesQueuedInstalls},
+		{"DeletedFromHost", testInHouseAppsDeletedFromHost},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -504,6 +506,214 @@ func testInHouseAppsCategories(t *testing.T, ds *Datastore) {
 	err = sqlx.GetContext(ctx, ds.reader(ctx), &count, `SELECT COUNT(id) FROM in_house_app_software_categories WHERE in_house_app_id = ?`, secondInstallerID)
 	require.NoError(t, err)
 	require.Equal(t, 2, count)
+}
+
+func testInHouseAppsDeletedFromHost(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "in-house fleet"})
+	require.NoError(t, err)
+	vppTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "app store fleet"})
+	require.NoError(t, err)
+
+	const bundleID = "com.example.inhouse"
+	addInHouseApp := func(name, bundleID string) (appID, titleID uint) {
+		appID, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			TeamID:           &team.ID,
+			UserID:           user.ID,
+			Title:            name,
+			Source:           "ios_apps",
+			Filename:         name + ".ipa",
+			Extension:        "ipa",
+			Platform:         "ios",
+			Version:          "1.0",
+			BundleIdentifier: bundleID,
+			StorageID:        name + "-storage",
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+		return appID, titleID
+	}
+	appID, titleID := addInHouseApp("inhouse", bundleID)
+	otherAppID, otherTitleID := addInHouseApp("other", "com.example.other")
+
+	test.CreateInsertGlobalVPPToken(t, ds)
+	vppApp, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		AdamID:           "60805",
+		Platform:         fleet.IOSPlatform,
+		Name:             "inhouse",
+		BundleIdentifier: bundleID,
+		LatestVersion:    "1.0",
+	}, &vppTeam.ID, nil)
+	require.NoError(t, err)
+	require.Equal(t, titleID, vppApp.TitleID)
+
+	moveHostToTeam := func(host *fleet.Host, teamID uint) {
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&teamID, []uint{host.ID})))
+		host.TeamID = &teamID
+	}
+	var hostCount int
+	newHost := func(t *testing.T, platform string) *fleet.Host {
+		hostCount++
+		name := fmt.Sprintf("in-house-host%d", hostCount)
+		host := test.NewHost(t, ds, name, "", name+"key", name+"uuid", time.Now(), test.WithPlatform(platform))
+		nanoEnroll(t, ds, host, false)
+		moveHostToTeam(host, team.ID)
+		t.Cleanup(func() { moveHostToTeam(host, vppTeam.ID) }) // so the next subtest's counts start at 0
+		return host
+	}
+
+	answerInstall := func(host *fleet.Host, commandUUID, status string) {
+		nanoDB, err := nanomdm_mysql.New(nanomdm_mysql.WithDB(ds.primary.DB))
+		require.NoError(t, err)
+		err = nanoDB.StoreCommandReport(
+			&mdm.Request{EnrollID: &mdm.EnrollID{ID: host.UUID}, Context: ctx},
+			&mdm.CommandResults{CommandUUID: commandUUID, Status: status, Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>`)},
+		)
+		require.NoError(t, err)
+	}
+	install := func(host *fleet.Host, appID, titleID uint) (commandUUID string) {
+		return createInHouseAppInstallRequest(t, ds, host.ID, appID, titleID, user)
+	}
+	installAndVerify := func(host *fleet.Host, appID, titleID uint) {
+		commandUUID := install(host, appID, titleID)
+		answerInstall(host, commandUUID, fleet.MDMAppleStatusAcknowledged)
+		require.NoError(t, ds.SetInHouseAppInstallAsVerified(ctx, host.ID, commandUUID, uuid.NewString()))
+	}
+	inHouseOnDevice := fleet.Software{Name: "inhouse", Version: "1.0", Source: "ios_apps", BundleIdentifier: bundleID}
+	otherOnDevice := fleet.Software{Name: "other", Version: "1.0", Source: "ios_apps", BundleIdentifier: "com.example.other"}
+	refetch := func(host *fleet.Host, software ...fleet.Software) {
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+		require.NoError(t, err)
+	}
+
+	const noStatus fleet.SoftwareInstallerStatus = ""
+	requireStatus := func(t *testing.T, host *fleet.Host, titleID uint, want fleet.SoftwareInstallerStatus) {
+		t.Helper()
+		software, _, err := ds.ListHostSoftware(ctx, host, fleet.HostSoftwareTitleListOptions{
+			ListOptions:             fleet.ListOptions{PerPage: 10, IncludeMetadata: true, OrderKey: "name", TestSecondaryOrderKey: "source"},
+			OnlyAvailableForInstall: true,
+			IsMDMEnrolled:           true,
+		})
+		require.NoError(t, err)
+		index := slices.IndexFunc(software, func(s *fleet.HostSoftwareWithInstaller) bool { return s.ID == titleID })
+		require.NotEqual(t, -1, index, "title must stay available for install")
+		require.Equal(t, want, ptr.ValOrZero(software[index].Status))
+		if want == noStatus && software[index].SoftwarePackage != nil {
+			require.Nil(t, software[index].SoftwarePackage.LastInstall)
+		}
+	}
+	requireCounts := func(t *testing.T, appID uint, want fleet.VPPAppStatusSummary) {
+		t.Helper()
+		counts, err := ds.GetSummaryHostInHouseAppInstalls(ctx, &team.ID, appID)
+		require.NoError(t, err)
+		require.Equal(t, want, *counts)
+	}
+
+	t.Run("deleted app is no longer installed", func(t *testing.T) {
+		host, otherHost := newHost(t, "ios"), newHost(t, "ios")
+		for _, h := range []*fleet.Host{host, otherHost} {
+			installAndVerify(h, appID, titleID)
+			installAndVerify(h, otherAppID, otherTitleID)
+			refetch(h, inHouseOnDevice, otherOnDevice)
+		}
+		requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+		requireCounts(t, appID, fleet.VPPAppStatusSummary{Installed: 2})
+
+		refetch(host, otherOnDevice)
+
+		requireStatus(t, host, titleID, noStatus)
+		requireStatus(t, host, otherTitleID, fleet.SoftwareInstalled)
+		requireStatus(t, otherHost, titleID, fleet.SoftwareInstalled)
+		requireCounts(t, appID, fleet.VPPAppStatusSummary{Installed: 1})
+		requireCounts(t, otherAppID, fleet.VPPAppStatusSummary{Installed: 2})
+	})
+
+	t.Run("updated app stays installed", func(t *testing.T) {
+		host := newHost(t, "ios")
+		installAndVerify(host, appID, titleID)
+		refetch(host, inHouseOnDevice)
+		updated := inHouseOnDevice
+		updated.Version = "2.0"
+		refetch(host, updated)
+		requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+		requireCounts(t, appID, fleet.VPPAppStatusSummary{Installed: 1})
+	})
+
+	t.Run("deleted from an iPad", func(t *testing.T) {
+		var iPadApp struct {
+			ID      uint `db:"id"`
+			TitleID uint `db:"title_id"`
+		}
+		require.NoError(t, ds.writer(ctx).GetContext(ctx, &iPadApp,
+			`SELECT id, title_id FROM in_house_apps WHERE bundle_identifier = ? AND platform = 'ipados'`, bundleID))
+		host := newHost(t, "ipados")
+		installAndVerify(host, iPadApp.ID, iPadApp.TitleID)
+		onDevice := inHouseOnDevice
+		onDevice.Source = "ipados_apps"
+		refetch(host, onDevice)
+		requireStatus(t, host, iPadApp.TitleID, fleet.SoftwareInstalled)
+
+		refetch(host)
+		requireStatus(t, host, iPadApp.TitleID, noStatus)
+		requireCounts(t, iPadApp.ID, fleet.VPPAppStatusSummary{})
+	})
+
+	t.Run("failed attempts before the install don't come back", func(t *testing.T) {
+		host := newHost(t, "ios")
+		commandUUID := install(host, appID, titleID)
+		answerInstall(host, commandUUID, fleet.MDMAppleStatusError)
+		require.NoError(t, ds.SetInHouseAppInstallAsFailed(ctx, host.ID, commandUUID, ""))
+		// Fleet used to leave verification_failed_at NULL when the device answered with an error.
+		createInHouseAppInstallResult(t, ds, host, install(host, appID, titleID), fleet.MDMAppleStatusError)
+		requireStatus(t, host, titleID, fleet.SoftwareInstallFailed)
+		installAndVerify(host, appID, titleID)
+		refetch(host, inHouseOnDevice)
+		requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+
+		refetch(host)
+		requireStatus(t, host, titleID, noStatus)
+	})
+
+	for _, acknowledged := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reinstall in progress keeps its status, acknowledged=%t", acknowledged), func(t *testing.T) {
+			host := newHost(t, "ios")
+			installAndVerify(host, appID, titleID)
+			refetch(host, inHouseOnDevice)
+			commandUUID := install(host, appID, titleID)
+			if acknowledged {
+				answerInstall(host, commandUUID, fleet.MDMAppleStatusAcknowledged)
+			}
+
+			refetch(host)
+			requireStatus(t, host, titleID, fleet.SoftwareInstallPending)
+
+			if !acknowledged {
+				answerInstall(host, commandUUID, fleet.MDMAppleStatusAcknowledged)
+			}
+			require.NoError(t, ds.SetInHouseAppInstallAsVerified(ctx, host.ID, commandUUID, uuid.NewString()))
+			requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+			refetch(host, inHouseOnDevice)
+			requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+
+			refetch(host)
+			requireStatus(t, host, titleID, noStatus)
+		})
+	}
+
+	t.Run("app installed from the App Store and in-house", func(t *testing.T) {
+		host := newHost(t, "ios")
+		installAndVerify(host, appID, titleID)
+		moveHostToTeam(host, vppTeam.ID)
+		insertVPPAppInstallWithResult(t, ds, host, vppApp, "verified")
+		refetch(host, inHouseOnDevice)
+		requireStatus(t, host, titleID, fleet.SoftwareInstalled)
+
+		refetch(host)
+		requireStatus(t, host, titleID, noStatus)
+		moveHostToTeam(host, team.ID)
+		requireStatus(t, host, titleID, noStatus)
+	})
 }
 
 func createInHouseAppInstallRequest(t *testing.T, ds *Datastore, hostID uint, appID uint, titleID uint, user *fleet.User) string {
