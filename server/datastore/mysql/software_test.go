@@ -11921,6 +11921,74 @@ func testCheckForDeletedInstalledSoftware(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		require.Equal(t, numHosts+1, int(counts.Installed)) // include first host's install
 	})
+
+	t.Run("app installed from a package and from the App Store", func(t *testing.T) {
+		vppTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "app store fleet"})
+		require.NoError(t, err)
+		const name, bundleID = "GoLand", "com.jetbrains.goland"
+		installerID, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			InstallScript:    "install",
+			UninstallScript:  "uninstall",
+			StorageID:        "goland-storage",
+			Filename:         "goland.pkg",
+			Extension:        "pkg",
+			Title:            name,
+			Version:          "1.0",
+			Source:           "apps",
+			UserID:           user.ID,
+			TeamID:           &team1.ID,
+			BundleIdentifier: bundleID,
+			Platform:         "darwin",
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+		test.CreateInsertGlobalVPPToken(t, ds)
+		vppApp, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+			AdamID:           "60805",
+			Platform:         fleet.MacOSPlatform,
+			Name:             name,
+			BundleIdentifier: bundleID,
+			LatestVersion:    "1.0",
+		}, &vppTeam.ID, nil)
+		require.NoError(t, err)
+		require.Equal(t, titleID, vppApp.TitleID)
+
+		host := test.NewHost(t, ds, "mac", "", "mackey", "macuuid", time.Now())
+		nanoEnroll(t, ds, host, false)
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team1.ID, []uint{host.ID})))
+		installUUID, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installerID, fleet.HostSoftwareInstallOptions{})
+		require.NoError(t, err)
+		_, err = ds.SetHostSoftwareInstallResult(ctx, &fleet.HostSoftwareInstallResultPayload{
+			HostID:                host.ID,
+			InstallUUID:           installUUID,
+			InstallScriptExitCode: new(0),
+		}, nil)
+		require.NoError(t, err)
+		_, err = ds.activateNextUpcomingActivity(ctx, ds.writer(ctx), host.ID, installUUID)
+		require.NoError(t, err)
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&vppTeam.ID, []uint{host.ID})))
+		insertVPPAppInstallWithResult(t, ds, host, vppApp, "verified")
+
+		// A title's counts include only the hosts of its fleet.
+		requireInstalled := func(want uint) {
+			t.Helper()
+			require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team1.ID, []uint{host.ID})))
+			packageCounts, err := ds.GetSummaryHostSoftwareInstalls(ctx, installerID)
+			require.NoError(t, err)
+			require.Equal(t, want, packageCounts.Installed)
+			require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&vppTeam.ID, []uint{host.ID})))
+			appStoreCounts, err := ds.GetSummaryHostVPPAppInstalls(ctx, []*fleet.VPPAppStoreApp{{VPPAppsTeamsID: vppApp.AppTeamID}})
+			require.NoError(t, err)
+			require.Equal(t, want, appStoreCounts[vppApp.AppTeamID].Installed)
+		}
+		_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{{Name: name, Version: "1.0", Source: "apps", BundleIdentifier: bundleID}})
+		require.NoError(t, err)
+		requireInstalled(1)
+
+		_, err = ds.UpdateHostSoftware(ctx, host.ID, nil)
+		require.NoError(t, err)
+		requireInstalled(0)
+	})
 }
 
 func testPreInsertSoftwareInventory(t *testing.T, ds *Datastore) {
