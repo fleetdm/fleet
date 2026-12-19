@@ -48,10 +48,9 @@ func TestResolveUserChannelDeliveries(t *testing.T) {
 		rows := newRows("h1")
 		resolver := func(hostUUID string) (string, error) { return "h1:user", nil }
 
-		send, failed, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h1"}, toSlice(rows), resolver)
+		send, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h1"}, toSlice(rows), resolver)
 		require.NoError(t, err)
 		require.Equal(t, []string{"h1:user"}, send)
-		require.Empty(t, failed)
 		require.Empty(t, toDelete)
 		require.NotNil(t, rows["h1"].Status)
 		require.Equal(t, fleet.MDMDeliveryPending, *rows["h1"].Status)
@@ -62,10 +61,9 @@ func TestResolveUserChannelDeliveries(t *testing.T) {
 		rows := newRows("h2")
 		resolver := func(hostUUID string) (string, error) { return "", nil }
 
-		send, failed, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h2"}, toSlice(rows), resolver)
+		send, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h2"}, toSlice(rows), resolver)
 		require.NoError(t, err)
 		require.Empty(t, send)
-		require.Empty(t, failed)
 		require.Empty(t, toDelete)
 		require.Nil(t, rows["h2"].Status, "held row should have a nil status so the next tick retries")
 	})
@@ -75,12 +73,11 @@ func TestResolveUserChannelDeliveries(t *testing.T) {
 		rows := newRows("h3")
 		resolver := func(hostUUID string) (string, error) { return "", nil }
 
-		send, failed, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h3"}, toSlice(rows), resolver)
+		send, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h3"}, toSlice(rows), resolver)
 		require.NoError(t, err)
 		require.Empty(t, send)
 		require.Empty(t, toDelete)
-		require.Len(t, failed, 1)
-		require.Contains(t, failed[0].detail, "user channel doesn't exist")
+		require.Equal(t, apple_mdm.UserChannelMissingDetail, rows["h3"].Detail)
 		require.NotNil(t, rows["h3"].Status)
 		require.Equal(t, fleet.MDMDeliveryFailed, *rows["h3"].Status)
 	})
@@ -91,12 +88,11 @@ func TestResolveUserChannelDeliveries(t *testing.T) {
 			rows := newRows("h4")
 			resolver := func(hostUUID string) (string, error) { return "", nil }
 
-			send, failed, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h4"}, toSlice(rows), resolver)
+			send, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h4"}, toSlice(rows), resolver)
 			require.NoError(t, err)
 			require.Empty(t, send)
 			require.Empty(t, toDelete)
-			require.Len(t, failed, 1)
-			require.Contains(t, failed[0].detail, "isn't available on iOS, iPadOS, and tvOS")
+			require.Contains(t, rows["h4"].Detail, "isn't available on iOS, iPadOS, and tvOS")
 			require.Equal(t, fleet.MDMDeliveryFailed, *rows["h4"].Status)
 		}
 	})
@@ -112,11 +108,10 @@ func TestResolveUserChannelDeliveries(t *testing.T) {
 		}
 		resolver := func(hostUUID string) (string, error) { return "", nil }
 
-		send, failed, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h5"},
+		send, toDelete, err := resolveUserChannelDeliveries(ctx, logger, []*fleet.AppleHostReconcileInfo{host}, []string{"h5"},
 			[]*fleet.MDMAppleHostDeclaration{removeRow}, resolver)
 		require.NoError(t, err)
 		require.Empty(t, send)
-		require.Empty(t, failed)
 		require.Equal(t, []*fleet.MDMAppleHostDeclaration{removeRow}, toDelete)
 	})
 }

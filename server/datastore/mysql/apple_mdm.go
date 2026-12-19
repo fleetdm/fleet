@@ -6937,7 +6937,9 @@ func cleanUpDuplicateRemoveInstall(ctx context.Context, tx sqlx.ExtContext, prof
 	var findRemoveProfilesArgs []any
 	var foundInstall bool
 	for _, p := range profilesToInsert {
-		if p.OperationType == fleet.MDMOperationTypeInstall {
+		// An install written as failed isn't delivered, so a matching remove must not mark it as verified.
+		failed := p.Status != nil && *p.Status == fleet.MDMDeliveryFailed
+		if p.OperationType == fleet.MDMOperationTypeInstall && !failed {
 			findRemoveProfilesArgs = append(findRemoveProfilesArgs, p.HostUUID, p.Token)
 			foundInstall = true
 		}

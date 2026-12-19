@@ -2201,6 +2201,112 @@ WHERE name = ?`
 	assert.Equal(t, *preVarsUpdatedSerialHost3, *varsUpdatedSerialAfterRemovalHost3, "VarSerial variables_updated_at should be unchanged on host3")
 }
 
+// A user-scoped declaration that failed only because the Mac had no user channel is delivered once the user
+// channel enrolls. A declaration the Mac itself rejected stays failed.
+func (s *integrationMDMTestSuite) TestAppleUserScopedDDMLateUserChannel() {
+	t := s.T()
+	ctx := t.Context()
+
+	reconcile := func() {
+		t.Helper()
+		require.NoError(t, ReconcileAppleDeclarationsBatched(ctx, s.ds, s.mdmCommander, s.logger))
+	}
+	assertDeclaration := func(host *fleet.Host, wantStatus fleet.MDMDeliveryStatus, wantDetail string) {
+		t.Helper()
+		var resp getHostResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID), nil, http.StatusOK, &resp)
+		require.NotNil(t, resp.Host.MDM.Profiles)
+		require.Len(t, *resp.Host.MDM.Profiles, 1)
+		got := (*resp.Host.MDM.Profiles)[0]
+		require.NotNil(t, got.Status)
+		require.Equal(t, string(wantStatus), *got.Status)
+		require.Equal(t, wantDetail, got.Detail)
+	}
+	// syncUserChannel answers the pending DeclarativeManagement command on the user channel and reports the
+	// declaration back with the given validity.
+	syncUserChannel := func(device *mdmtest.TestAppleMDMClient, valid fleet.MDMAppleDeclarationValidity, reasons ...fleet.MDMAppleDDMStatusErrorReason) {
+		t.Helper()
+		cmd, err := device.UserIdle()
+		require.NoError(t, err)
+		require.NotNil(t, cmd, "expected a command on the user channel")
+		require.Equal(t, "DeclarativeManagement", cmd.Command.RequestType)
+		r, err := device.UserDeclarativeManagement("declaration-items")
+		require.NoError(t, err)
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		var items fleet.MDMAppleDDMDeclarationItemsResponse
+		require.NoError(t, json.Unmarshal(body, &items))
+		require.Len(t, items.Declarations.Configurations, 1)
+		_, err = device.UserAcknowledge(cmd.CommandUUID)
+		require.NoError(t, err)
+
+		var report fleet.MDMAppleDDMStatusReport
+		report.StatusItems.Management.Declarations.Configurations = []fleet.MDMAppleDDMStatusDeclaration{{
+			Active:      valid == fleet.MDMAppleDeclarationValid,
+			Valid:       valid,
+			Identifier:  items.Declarations.Configurations[0].Identifier,
+			ServerToken: items.Declarations.Configurations[0].ServerToken,
+			Reasons:     reasons,
+		}}
+		_, err = device.UserDeclarativeManagement("status", report)
+		require.NoError(t, err)
+	}
+	assertNoUserCommand := func(device *mdmtest.TestAppleMDMClient) {
+		t.Helper()
+		cmd, err := device.UserIdle()
+		require.NoError(t, err)
+		require.Nil(t, cmd)
+	}
+
+	const noChannelDetail = "This setting couldn't be enforced because the user channel doesn't exist for this host. Currently, Fleet creates the user channel for hosts that automatically enroll."
+	rejection := fleet.MDMAppleDDMStatusErrorReason{
+		Code:        "Error.ConfigurationCannotBeApplied",
+		Description: "Configuration cannot be applied",
+	}
+	rejectedDetail := apple_mdm.FmtDDMError([]fleet.MDMAppleDDMStatusErrorReason{rejection})
+
+	lateHost, lateDevice := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+	rejectingHost, rejectingDevice := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+	require.NoError(t, rejectingDevice.UserEnroll())
+
+	s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{
+		{Name: "User.json", Contents: declarationForTestWithScope("com.fleet.user", fleet.PayloadScopeUser)},
+	}}, http.StatusNoContent)
+	t.Cleanup(func() {
+		s.Do("POST", "/api/v1/fleet/mdm/profiles/batch", batchSetMDMProfilesRequest{Profiles: []fleet.MDMProfileBatchPayload{}}, http.StatusNoContent)
+	})
+
+	// Held while the user channel may still show up.
+	reconcile()
+	assertDeclaration(lateHost, fleet.MDMDeliveryPending, "")
+	syncUserChannel(rejectingDevice, fleet.MDMAppleDeclarationInvalid, rejection)
+	assertDeclaration(rejectingHost, fleet.MDMDeliveryFailed, rejectedDetail)
+
+	// Nobody logs in for 3 hours.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE nano_devices SET authenticate_at = DATE_SUB(NOW(), INTERVAL 3 HOUR) WHERE id IN (?, ?)`,
+			lateHost.UUID, rejectingHost.UUID)
+		return err
+	})
+	reconcile()
+	assertDeclaration(lateHost, fleet.MDMDeliveryFailed, noChannelDetail)
+	reconcile()
+	assertDeclaration(lateHost, fleet.MDMDeliveryFailed, noChannelDetail)
+
+	// The user logs in.
+	require.NoError(t, lateDevice.UserEnroll())
+	reconcile()
+	assertDeclaration(lateHost, fleet.MDMDeliveryPending, "")
+	syncUserChannel(lateDevice, fleet.MDMAppleDeclarationValid)
+	assertDeclaration(lateHost, fleet.MDMDeliveryVerified, "")
+
+	// Delivered once, and the rejected declaration is never sent again.
+	reconcile()
+	assertNoUserCommand(lateDevice)
+	assertNoUserCommand(rejectingDevice)
+	assertDeclaration(rejectingHost, fleet.MDMDeliveryFailed, rejectedDetail)
+}
+
 func declarationForTest(identifier string) []byte {
 	return []byte(fmt.Sprintf(`
 {

@@ -561,6 +561,8 @@ type AppleHostReconcileInfo struct {
 	Platform         string     `db:"platform"`
 	LabelUpdatedAt   time.Time  `db:"label_updated_at"`
 	DeviceEnrolledAt *time.Time `db:"device_enrolled_at"`
+	// HasUserChannel is true when the host has an enabled nano enrollment of type User.
+	HasUserChannel bool `db:"has_user_channel"`
 }
 
 // EffectiveTeamID returns 0 for hosts not in a team. team_id=0 is its own
