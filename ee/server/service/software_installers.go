@@ -2865,6 +2865,13 @@ func (svc *Service) storeSoftware(ctx context.Context, payload *fleet.UploadSoft
 		return ctxerr.Wrap(ctx, err, "checking if installer exists")
 	}
 	if !exists {
+		if payload.InstallerFile == nil {
+			return ctxerr.New(ctx, "installer is missing from the store and wasn't downloaded")
+		}
+		// A failed Put can leave the file partly read.
+		if err := payload.InstallerFile.Rewind(); err != nil {
+			return ctxerr.Wrap(ctx, err, "rewinding installer file")
+		}
 		if err := svc.softwareInstallStore.Put(ctx, payload.StorageID, payload.InstallerFile); err != nil {
 			return ctxerr.Wrap(ctx, err, "storing installer")
 		}
@@ -4509,6 +4516,9 @@ func (svc *Service) softwareBatchUpload(
 
 				return nil
 			}, retry.WithMaxAttempts(fleet.BatchUploadMaxRetries), retry.WithInterval(fleet.BatchSoftwareInstallerRetryInterval()))
+			if batchErr != nil {
+				return
+			}
 		}
 		if payload.Extension == "ipa" {
 			inHouseInstallers = append(inHouseInstallers, payload)
