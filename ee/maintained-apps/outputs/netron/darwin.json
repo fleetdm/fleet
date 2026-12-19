@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.4.0",
+      "version": "9.4.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.lutzroeder.netron';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lutzroeder.netron' AND version_compare(bundle_short_version, '9.4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lutzroeder.netron' AND version_compare(bundle_short_version, '9.4.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.lutzroeder.netron' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/lutzroeder/netron/releases/download/v9.4.0/Netron-9.4.0-mac.zip",
+      "installer_url": "https://github.com/lutzroeder/netron/releases/download/v9.4.1/Netron-9.4.1-mac.zip",
       "install_script_ref": "5eed56b2",
       "uninstall_script_ref": "34c6ab6c",
-      "sha256": "9993789150d33d735851421492c0134e438b68ec0849ddd07e3079cfc3c38944",
+      "sha256": "9b3bacf31427e3fd17d57b51612c204762cd30ab0b3adaec482aa62a5409b74f",
       "default_categories": [
         "Productivity"
       ]

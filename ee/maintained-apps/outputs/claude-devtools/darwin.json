@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.5.0",
+      "version": "0.6.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.claudecode.context';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.claudecode.context' AND version_compare(bundle_short_version, '0.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.claudecode.context' AND version_compare(bundle_short_version, '0.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.claudecode.context' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/matt1398/claude-devtools/releases/download/v0.5.0/claude-devtools-0.5.0-arm64.dmg",
+      "installer_url": "https://github.com/matt1398/claude-devtools/releases/download/v0.6.0/claude-devtools-0.6.0-arm64.dmg",
       "install_script_ref": "1d7ee4e8",
       "uninstall_script_ref": "0b8170df",
-      "sha256": "f37ec018a4052aa7b73e8ece741cf864bd2ee20c0e25b911211616f672bef441",
+      "sha256": "87e070183a7bee4adbcef2385f78a5e4656046675b5d982df6f9972b7888b4aa",
       "default_categories": [
         "Developer tools"
       ]

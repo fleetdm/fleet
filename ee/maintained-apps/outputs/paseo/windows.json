@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.21.6",
+      "version": "0.22.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Paseo %' AND publisher = 'Mohamed Boudra';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Paseo %' AND publisher = 'Mohamed Boudra' AND version_compare(version, '0.21.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Paseo %' AND publisher = 'Mohamed Boudra' AND version_compare(version, '0.22.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'paseo.exe');"
       },
-      "installer_url": "https://github.com/getpaseo/paseo/releases/download/v0.21.6/Paseo-Setup-0.21.6-x64.exe",
+      "installer_url": "https://github.com/getpaseo/paseo/releases/download/v0.22.0/Paseo-Setup-0.22.0-x64.exe",
       "install_script_ref": "2445b843",
       "uninstall_script_ref": "a97ec38b",
-      "sha256": "eb7218e20602bb51673da8973e12110bbf93030147e17745dcf1effca157bee2",
+      "sha256": "a91702e42a48d9be07b248d8160b468fb5a1782b9f6ad310ebf5e8f432ead50c",
       "default_categories": [
         "Developer tools"
       ]
