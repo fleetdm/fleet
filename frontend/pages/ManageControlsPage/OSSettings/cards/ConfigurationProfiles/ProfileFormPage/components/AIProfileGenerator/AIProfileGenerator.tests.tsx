@@ -476,6 +476,61 @@ describe("AIProfileGenerator", () => {
     expect(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
   });
 
+  it("shows the profile's delivery notes in a banner above the profile", async () => {
+    const notes =
+      "Replace CodeRequirement with the output of codesign -dr - /opt/homebrew/bin/restic.";
+    renderGenerator();
+    typeInstructions("Give restic Full Disk Access");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: notes })
+    );
+
+    const banner = screen.getByRole("note");
+    expect(banner).toHaveTextContent(notes);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      banner.compareDocumentPosition(screen.getByLabelText("Profile contents"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows no delivery notes banner when the notes are blank", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: " \n" })
+    );
+    expect(screen.getByLabelText("Profile contents")).toHaveValue(MOBILECONFIG);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it.each(["BitLocker", "FileVault"])(
+    "points a decline for %s settings to Disk encryption",
+    async (setting) => {
+      renderGenerator();
+      typeInstructions(`Require ${setting}`);
+      clickGenerate();
+      await act(async () =>
+        content.reject(
+          apiError(
+            "natural_language_instructions",
+            `The configuration profile can't include ${setting} settings. To control these settings use disk encryption endpoint.`
+          )
+        )
+      );
+      const banner = screen.getByRole("alert");
+      expect(banner).toHaveTextContent(
+        `Your request could not be processed. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption. Learn more about OS settings`
+      );
+      expect(banner).not.toHaveTextContent("endpoint");
+      expect(banner).not.toHaveTextContent("Couldn't add");
+      expect(screen.getByText("Disk encryption").tagName).toBe("B");
+    }
+  );
+
   it("shows a decline with its reason and a link, and keeps the instructions", async () => {
     renderGenerator();
     typeInstructions("Turn off AirDrop");
@@ -515,6 +570,60 @@ describe("AIProfileGenerator", () => {
         "Couldn't generate configuration profile. The AI service is unavailable. Please try again, or create your profile manually."
       )
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "Your AI provider's API key isn't valid.",
+      "Couldn't generate profile. Your AI provider's API key isn't valid. Check your AI provider settings in Organization settings > AI and MCP.",
+    ],
+    [
+      "Your AI provider account has no available credits.",
+      "Couldn't generate profile. Your AI provider account has no available credits. Add credits in your provider's console.",
+    ],
+    [
+      "Couldn't connect to your AI provider.",
+      "Couldn't generate profile. Couldn't connect to your AI provider. Please try again later.",
+    ],
+    [
+      "Your AI provider is rate limiting requests.",
+      "Couldn't generate profile. Your AI provider is rate limiting requests. Please try again later.",
+    ],
+    [
+      "The model wasn't found.",
+      "Couldn't generate profile. The model wasn't found. Check your AI provider settings in Organization settings > AI and MCP.",
+    ],
+  ])("shows the provider banner for %p", async (reason, want) => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => content.reject(apiError("ai_provider", reason)));
+    expect(screen.getByRole("alert")).toHaveTextContent(want);
+  });
+
+  it("shows the provider banner when only the name request fails at the provider, and clears the name", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () =>
+      nameDescription.reject(apiError("ai_provider", "The model wasn't found."))
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't generate profile. The model wasn't found."
+    );
+  });
+
+  it("shows an unknown provider reason as the server sent it", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () =>
+      content.reject(apiError("ai_provider", "Something new happened."))
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't generate profile. Something new happened."
+    );
   });
 
   it("shows the limit banner with the days until it resets and disables Generate", async () => {

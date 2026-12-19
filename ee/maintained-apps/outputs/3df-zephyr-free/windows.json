@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.503",
+      "version": "9.505",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE '3DF Zephyr Free %' AND publisher = '3Dflow srl';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE '3DF Zephyr Free %' AND publisher = '3Dflow srl' AND version_compare(version, '9.503') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE '3DF Zephyr Free %' AND publisher = '3Dflow srl' AND version_compare(version, '9.505') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = '3df zephyr free.exe');"
       },
-      "installer_url": "https://3df-eu.fra1.digitaloceanspaces.com/9.503/3DF%20Zephyr%20Free%20v9.503%20(x64).exe",
+      "installer_url": "https://3df-eu.fra1.digitaloceanspaces.com/9.505/3DF%20Zephyr%20Free%20v9.505%20(x64).exe",
       "install_script_ref": "df7f059c",
       "uninstall_script_ref": "740ec2ac",
-      "sha256": "c17af141e964451b1102ab82375f7f096aab46094c7858b60b0a62c9f05c6f78",
+      "sha256": "49183afb9c9e54a50e9c468bc0fb940f9dc61d946ddc75fafd447e5c49373712",
       "default_categories": [
         "Productivity"
       ]

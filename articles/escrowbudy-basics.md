@@ -13,7 +13,7 @@ Prior to Fleet 4.55.0, escrowing FileVault recovery keys was a manual process th
 With EscrowBuddy, the generation and escrowing of FileVault recovery keys happens automatically and transparently to the end user. This ensures 100% coverage across your Fleet-managed Macs. Fleet and EscrowBuddy ensure a valid key is always escrowed.
 
 ## How do I set up EscrowBuddy with Fleet?
-To escrow FileVault recovery keys in Fleet, the only thing admins need to do is enable disk encryption on the fleets for which disk encryption is required. To do this, in the Fleet UI, select your desired fleet and navigate to **Controls > OS settings > Disk encryption** then check the box next to **Turn on disk encryption**.
+To escrow FileVault recovery keys in Fleet, the only thing admins need to do is turn on disk encryption and key escrow on the fleets for which disk encryption is required. To do this, in the Fleet UI, select your desired fleet and navigate to **Controls > OS settings > Disk encryption**. On the **macOS** tab, check **Enable disk encryption (FileVault)** and **Escrow recovery key**.
 
 ![Turn on disk encryption](../website/assets/images/articles/escrowbuddy-basics-turn-on-disk-encryption-975x553@2x.png)
 

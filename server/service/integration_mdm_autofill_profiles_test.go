@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -115,6 +116,14 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		assert.Equal(t, field, body.Errors[0]["name"])
 		assert.Contains(t, body.Errors[0]["reason"], reasonContains)
 	}
+	requireContentErrorWithout := func(t *testing.T, params map[string]any, reasonExcludes string) {
+		t.Helper()
+		resp := s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content", params, http.StatusUnprocessableEntity)
+		var body autofillErrorBody
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+		require.Len(t, body.Errors, 1)
+		assert.NotContains(t, body.Errors[0]["reason"], reasonExcludes)
+	}
 
 	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
 	require.NoError(t, err)
@@ -206,8 +215,6 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 			FleetConfig:         &premiumConfig,
 			SkipCreateTestUsers: true,
 		})
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
 		registrationsBefore := registrationCount()
 
 		reqBody, err := json.Marshal(map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"})
@@ -218,7 +225,7 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer resp.Body.Close()
-		require.Equal(t, http.StatusOK, resp.StatusCode, "works without a private key")
+		require.Equal(t, http.StatusOK, resp.StatusCode)
 
 		assert.Equal(t, registrationsBefore, registrationCount())
 		mu.Lock()
@@ -409,7 +416,7 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 	})
 
 	t.Run("checks run against the requested fleet", func(t *testing.T) {
-		// FileVault is reserved while custom disk encryption is off.
+		// Premium accepts custom FileVault profiles.
 		generate("mobileconfig", fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 	<key>PayloadContent</key><array><dict>
@@ -426,8 +433,13 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 	<key>PayloadUUID</key><string>3B2C3D4E-5F60-4718-8293-A4B5C6D7E8F9</string>
 	<key>PayloadVersion</key><integer>1</integer>
 </dict></plist>`, mobileconfig.FleetFileVaultPayloadType))
-		requireContentError(t, map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"},
-			"natural_language_instructions", mobileconfig.DiskEncryptionProfileRestrictionErrMsg)
+		s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content",
+			map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"}, http.StatusOK)
+
+		// And custom BitLocker profiles.
+		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target><Data>1</Data></Item></Replace>`)
+		s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content",
+			map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows"}, http.StatusOK)
 
 		// OS updates configured on one fleet: the same declaration passes for the other fleet and fails for this one.
 		// Compared across two fleets rather than against Unassigned, whose OS updates other tests in the suite set.
@@ -441,16 +453,42 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 			"natural_language_instructions": "Update Macs to 26.1", "platform": "apple", "fleet_id": otherTeam.ID,
 		}, http.StatusOK)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Update Macs to 26.1", "platform": "apple", "fleet_id": team.ID},
-			"natural_language_instructions", fleet.OSUpdatesAlreadyConfiguredErrorMessage)
+			"natural_language_instructions", strings.TrimPrefix(fleet.OSUpdatesAlreadyConfiguredErrorMessage, "Couldn't add profile. "))
+		requireContentErrorWithout(t, map[string]any{"natural_language_instructions": "Update Macs to 26.1", "platform": "apple", "fleet_id": team.ID}, "Couldn't add")
 
 		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Update/DeferFeatureUpdatesPeriodInDays</LocURI></Target><Data>90</Data></Item></Replace>`)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Defer feature updates by 90 days", "platform": "windows", "fleet_id": team.ID},
-			"natural_language_instructions", fleet.OSUpdatesAlreadyConfiguredErrorMessage)
+			"natural_language_instructions", strings.TrimPrefix(fleet.OSUpdatesAlreadyConfiguredErrorMessage, "Couldn't add profile. "))
 
 		// A declaration can't reference an asset that doesn't exist.
 		generate("ddm", `{"Type": "com.apple.configuration.account.caldav", "Identifier": "com.example.caldav", "Payload": {"HostName": "cal.example.com", "AuthenticationCredentialsAssetReference": "com.example.missing-asset"}}`)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Add our calendar", "platform": "apple"},
 			"natural_language_instructions", "com.example.missing-asset")
+	})
+
+	t.Run("declaration types Fleet rejects are a decline", func(t *testing.T) {
+		generate("ddm", `{"Type": "com.apple.configuration.account.google", "Identifier": "com.example.google", "Payload": {}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Add our Google accounts", "platform": "apple"},
+			"natural_language_instructions", "com.apple.configuration.account.google"+fleet.MDMAppleDeclarationForbiddenTypeErrMsgSuffix)
+
+		generate("ddm", `{"Type": "com.apple.configuration.package", "Identifier": "com.example.package", "Payload": {"ManifestURL": "https://example.com/manifest.plist"}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Install our app", "platform": "apple"},
+			"natural_language_instructions", fleet.MDMAppleDeclarationSoftwareManagementErrMsg)
+
+		generate("ddm", `{"Type": "com.apple.configuration.management.status-subscriptions", "Identifier": "com.example.status", "Payload": {"StatusItems": [{"Name": "device.model.family"}]}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Report each Mac's model", "platform": "apple"},
+			"natural_language_instructions", fleet.MDMAppleDeclarationStatusSubscriptionErrMsg)
+	})
+
+	t.Run("output that fails a format check is an AI failure, not a decline", func(t *testing.T) {
+		generate("csp", `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess</LocURI></Target><Data>1</Data></Item>`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Block write access to removable storage", "platform": "windows"},
+			"base", "The file should include valid XML")
+
+		generate("ddm", `{"Type": "com.apple.configuration.passcode.settings", "Identifier": "`+
+			strings.Repeat("a", fleet.MDMAppleDeclarationIdentifierMaxLen+1)+`", "Payload": {"RequirePasscode": true}}`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Require a passcode", "platform": "apple"},
+			"base", "Identifier must be 64 bytes or fewer.")
 	})
 
 	t.Run("generator declines", func(t *testing.T) {
@@ -571,23 +609,6 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		setGenerationResponse(t, http.StatusUnauthorized, `Unauthorized`)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"}, "base", "The AI service is unavailable.")
 		assert.Equal(t, before, registrationCount())
-	})
-
-	t.Run("without a private key, Fleet Free is a 422 with no outbound call", func(t *testing.T) {
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
-		before := callCount()
-
-		requireContentError(t, map[string]any{"natural_language_instructions": "Turn off AirDrop", "platform": "apple"}, "base", fleet.AutofillConfigProfileMissingPrivateKeyReason)
-		resp := s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/name_description", map[string]any{
-			"natural_language_instructions": "Turn off AirDrop", "platform": "apple",
-		}, http.StatusUnprocessableEntity)
-		var body autofillErrorBody
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		assert.Equal(t, fleet.AutofillConfigProfileNameDescriptionErrorMessage, body.Message)
-		assert.Equal(t, []map[string]string{{"name": "base", "reason": fleet.AutofillConfigProfileMissingPrivateKeyReason}}, body.Errors)
-
-		assert.Equal(t, before, callCount())
 	})
 
 	t.Run("nothing is saved and no activity is created", func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -117,7 +118,10 @@ func TestPolicies(t *testing.T) {
 		{"TeamPolicyAutomationFilter", testTeamPolicyAutomationFilter},
 		{"BatchedPolicyMembershipCleanup", testBatchedPolicyMembershipCleanup},
 		{"BatchedPolicyMembershipCleanupOnPolicyUpdate", testBatchedPolicyMembershipCleanupOnPolicyUpdate},
+		{"DeletePoliciesDefersCleanup", testDeletePoliciesDefersCleanup},
 		{"CleanupPendingPolicyMembership", testCleanupPendingPolicyMembership},
+		{"EditDuringFullCleanup", testEditDuringFullCleanup},
+		{"RequestDuringPartialCleanup", testRequestDuringPartialCleanup},
 		{"PolicyChangesRequestMembershipCleanup", testPolicyChangesRequestMembershipCleanup},
 		{"SavePolicyDoesNotBlockUnrelatedPolicyIngestion", testSavePolicyDoesNotBlockUnrelatedPolicyIngestion},
 		{"SavePolicyPartialMembershipCleanup", testSavePolicyPartialMembershipCleanup},
@@ -325,15 +329,16 @@ func testGlobalPolicyPendingScriptsAndInstalls(t *testing.T, ds *Datastore) {
 		ScriptID:       &script.ID,
 	})
 	require.NoError(t, err)
-	pendingScripts, err := ds.ListPendingHostScriptExecutions(ctx, policy1.ID)
+	pendingScripts, err := ds.ListPendingHostScriptExecutions(ctx, host1.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, len(pendingScripts))
 
 	// delete the policy
 	_, err = ds.DeleteGlobalPolicies(ctx, []uint{policy1.ID})
 	require.NoError(t, err)
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 
-	pendingScripts, err = ds.ListPendingHostScriptExecutions(ctx, policy1.ID)
+	pendingScripts, err = ds.ListPendingHostScriptExecutions(ctx, host1.ID)
 	require.NoError(t, err)
 	require.Equal(t, 0, len(pendingScripts))
 
@@ -382,6 +387,7 @@ func testGlobalPolicyPendingScriptsAndInstalls(t *testing.T, ds *Datastore) {
 	// delete the policy
 	_, err = ds.DeleteGlobalPolicies(ctx, []uint{policy2.ID})
 	require.NoError(t, err)
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 
 	pendingInstalls, err = ds.listUpcomingSoftwareInstalls(ctx, host2.ID, false)
 	require.NoError(t, err)
@@ -1206,15 +1212,16 @@ func testTeamPolicyPendingScriptsAndInstalls(t *testing.T, ds *Datastore) {
 		ScriptID:       &script.ID,
 	})
 	require.NoError(t, err)
-	pendingScripts, err := ds.ListPendingHostScriptExecutions(ctx, policy1.ID)
+	pendingScripts, err := ds.ListPendingHostScriptExecutions(ctx, host1.ID)
 	require.NoError(t, err)
 	require.Equal(t, 1, len(pendingScripts))
 
 	// delete the policy
 	_, err = ds.DeleteTeamPolicies(ctx, team1.ID, []uint{policy1.ID})
 	require.NoError(t, err)
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 
-	pendingScripts, err = ds.ListPendingHostScriptExecutions(ctx, policy1.ID)
+	pendingScripts, err = ds.ListPendingHostScriptExecutions(ctx, host1.ID)
 	require.NoError(t, err)
 	require.Equal(t, 0, len(pendingScripts))
 
@@ -1259,6 +1266,7 @@ func testTeamPolicyPendingScriptsAndInstalls(t *testing.T, ds *Datastore) {
 	// delete the policy
 	_, err = ds.DeleteTeamPolicies(ctx, team2.ID, []uint{policy2.ID})
 	require.NoError(t, err)
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 
 	pendingInstalls, err = ds.listUpcomingSoftwareInstalls(ctx, host2.ID, false)
 	require.NoError(t, err)
@@ -8183,7 +8191,11 @@ func testDeletePolicyWithSoftwareActivatesNextActivity(t *testing.T, ds *Datasto
 	require.NoError(t, err)
 	_, err = ds.DeleteTeamPolicies(ctx, fleet.PolicyNoTeamID, []uint{policyNoTm.ID})
 	require.NoError(t, err)
+	// Before the cleanup that removes the policies runs.
+	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
+	checkUpcomingActivities(t, ds, hostTm)
 
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
 	checkUpcomingActivities(t, ds, hostTm)
 }
@@ -8283,7 +8295,11 @@ func testDeletePolicyWithScriptActivatesNextActivity(t *testing.T, ds *Datastore
 	require.NoError(t, err)
 	_, err = ds.DeleteTeamPolicies(ctx, fleet.PolicyNoTeamID, []uint{policyNoTm.ID})
 	require.NoError(t, err)
+	// Before the cleanup that removes the policies runs.
+	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
+	checkUpcomingActivities(t, ds, hostTm)
 
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	checkUpcomingActivities(t, ds, hostNoTm, scriptExec.ExecutionID)
 	checkUpcomingActivities(t, ds, hostTm)
 }
@@ -8687,6 +8703,248 @@ func testBatchedPolicyMembershipCleanup(t *testing.T, ds *Datastore) {
 	assert.Zero(t, count)
 }
 
+// hostFailingPolicyCounts returns the hosts' failing policy counts, in host ID order.
+func hostFailingPolicyCounts(t *testing.T, ds *Datastore, hostIDs []uint) []int {
+	t.Helper()
+	stmt, args, err := sqlx.In(`SELECT failing_policies_count FROM host_issues WHERE host_id IN (?) ORDER BY host_id`, hostIDs)
+	require.NoError(t, err)
+	var counts []int
+	require.NoError(t, sqlx.SelectContext(t.Context(), ds.writer(t.Context()), &counts, stmt, args...))
+	return counts
+}
+
+// testDeletePoliciesDefersCleanup checks that deleting policies only marks them: they are gone from every read at once
+// and free their name and script, but keep their per-host rows until the policy_membership_cleanup schedule removes
+// those, keeping the automation history detached, and then the policies.
+func testDeletePoliciesDefersCleanup(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+
+	script, err := ds.NewScript(ctx, &fleet.Script{Name: "script.sh", ScriptContents: "echo", TeamID: &team.ID})
+	require.NoError(t, err)
+	label, err := ds.NewLabel(ctx, &fleet.Label{Name: "label1", Query: "select 1;"})
+	require.NoError(t, err)
+
+	deleted, err := ds.NewTeamPolicy(ctx, team.ID, &user.ID, fleet.PolicyPayload{
+		Name: "deleted", Query: "select 1;", ScriptID: &script.ID, LabelsIncludeAny: []string{label.Name},
+		WebhooksAndTicketsEnabled: true, CalendarEventsEnabled: true, ConditionalAccessEnabled: true,
+	})
+	require.NoError(t, err)
+	kept := newTestPolicy(t, ds, user, "kept", "", &team.ID)
+	deletedGlobal := newTestPolicy(t, ds, user, "deleted_global", "", nil)
+	keptGlobal := newTestPolicy(t, ds, user, "kept_global", "", nil)
+	deletedIDs := []uint{deleted.ID, deletedGlobal.ID}
+	keptIDs := []uint{kept.ID, keptGlobal.ID}
+
+	host := newTestHostWithPlatform(t, ds, "host", "darwin", &team.ID)
+	require.NoError(t, ds.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{label.ID: new(true)}, time.Now(), false))
+	for _, id := range append(slices.Clone(deletedIDs), keptIDs...) {
+		recordFailingPolicyResults(t, ds, id, []*fleet.Host{host})
+	}
+	require.Equal(t, []int{4}, hostFailingPolicyCounts(t, ds, []uint{host.ID}))
+	// Has only answered the policies being deleted.
+	host2 := newTestHostWithPlatform(t, ds, "host2", "darwin", &team.ID)
+	for _, id := range deletedIDs {
+		recordFailingPolicyResults(t, ds, id, []*fleet.Host{host2})
+	}
+
+	// Completed automation history and a queued App Store install.
+	_, err = ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO vpp_apps (adam_id, platform, name, latest_version) VALUES ('adam-1', 'darwin', 'App', '1.0')`)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO host_script_results (host_id, execution_id, output, runtime, exit_code, policy_id) VALUES (?, ?, '', 0, 0, ?)`,
+		host.ID, uuid.NewString(), deleted.ID)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO host_software_installs (execution_id, host_id, policy_id, install_script_exit_code, installer_filename, version)
+		VALUES (?, ?, ?, 0, 'x', '1.0.0')`,
+		uuid.NewString(), host.ID, deleted.ID)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO host_vpp_software_installs (host_id, adam_id, platform, command_uuid, policy_id) VALUES (?, 'adam-1', 'darwin', ?, ?)`,
+		host.ID, uuid.NewString(), deleted.ID)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO host_policy_automation_run_counts (policy_id, activity_type, host_id, success_count) VALUES (?, 'ran_script', ?, 1)`,
+		deleted.ID, host.ID)
+	require.NoError(t, err)
+	res, err := ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload) VALUES (?, 'vpp_app_install', ?, '{}')`,
+		host.ID, uuid.NewString())
+	require.NoError(t, err)
+	upcomingID, err := res.LastInsertId()
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx,
+		`INSERT INTO vpp_app_upcoming_activities (upcoming_activity_id, adam_id, platform, policy_id) VALUES (?, 'adam-1', 'darwin', ?)`,
+		upcomingID, deleted.ID)
+	require.NoError(t, err)
+	historyTables := []string{
+		"host_script_results", "host_software_installs", "host_vpp_software_installs", "vpp_app_upcoming_activities",
+	}
+
+	// Policies of other fleets are left alone.
+	_, err = ds.DeleteTeamPolicies(ctx, team.ID, []uint{deleted.ID, keptGlobal.ID})
+	require.NoError(t, err)
+	_, err = ds.DeleteGlobalPolicies(ctx, []uint{deletedGlobal.ID})
+	require.NoError(t, err)
+
+	// An edit that read the policy before the delete can't put back what the delete cleared.
+	err = ds.SavePolicy(ctx, deleted, false, false)
+	require.True(t, fleet.IsNotFound(err))
+
+	for _, id := range deletedIDs {
+		require.Equal(t, 1, countRowsForTest(t, ds, `SELECT COUNT(*) FROM policies WHERE id = ?`, id))
+		require.Equal(t, 2, policyMembershipCount(t, ds, id))
+	}
+
+	for _, id := range deletedIDs {
+		_, err = ds.Policy(ctx, id)
+		require.True(t, fleet.IsNotFound(err), id)
+		_, err = ds.PolicyLite(ctx, id)
+		require.True(t, fleet.IsNotFound(err), id)
+		_, err = ds.PoliciesByID(ctx, []uint{id})
+		require.True(t, fleet.IsNotFound(err), id)
+	}
+	_, err = ds.TeamPolicy(ctx, team.ID, deleted.ID)
+	require.True(t, fleet.IsNotFound(err))
+
+	policyIDs := func(policies []*fleet.Policy) []uint {
+		ids := make([]uint, 0, len(policies))
+		for _, p := range policies {
+			ids = append(ids, p.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	globalPolicies, err := ds.ListGlobalPolicies(ctx, fleet.ListOptions{}, "")
+	require.NoError(t, err)
+	require.Equal(t, []uint{keptGlobal.ID}, policyIDs(globalPolicies))
+	teamPolicies, inherited, err := ds.ListTeamPolicies(ctx, team.ID, fleet.ListOptions{}, fleet.ListOptions{}, "", "")
+	require.NoError(t, err)
+	require.Equal(t, []uint{kept.ID}, policyIDs(teamPolicies))
+	require.Equal(t, []uint{keptGlobal.ID}, policyIDs(inherited))
+	merged, err := ds.ListMergedTeamPolicies(ctx, team.ID, fleet.ListOptions{}, "", "")
+	require.NoError(t, err)
+	require.Equal(t, keptIDs, policyIDs(merged))
+	inScope, err := ds.ListPoliciesInScope(ctx, &team.ID, true, fleet.ListOptions{}, fleet.PolicyListFilter{})
+	require.NoError(t, err)
+	require.Equal(t, keptIDs, policyIDs(inScope))
+
+	count, err := ds.CountPolicies(ctx, nil, "", "", "")
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	count, err = ds.CountPolicies(ctx, &team.ID, "", "", "")
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+	count, err = ds.CountMergedTeamPolicies(ctx, team.ID, "", "", "")
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+	count, err = ds.CountPoliciesInScope(ctx, &team.ID, true, "", fleet.PolicyListFilter{})
+	require.NoError(t, err)
+	require.Equal(t, 2, count)
+
+	byName, err := ds.WebhooksAndTicketsByPolicyName(ctx, &team.ID, []string{deleted.Name, kept.Name})
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{kept.Name: false}, byName)
+	byName, err = ds.WebhooksAndTicketsByPolicyName(ctx, nil, []string{deletedGlobal.Name, keptGlobal.Name})
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{keptGlobal.Name: false}, byName)
+	webhookPolicies, err := ds.FilterWebhooksAndTicketsPolicies(ctx, []uint{deleted.ID, kept.ID})
+	require.NoError(t, err)
+	require.Empty(t, webhookPolicies)
+	calendarPolicies, err := ds.GetCalendarPolicies(ctx, team.ID)
+	require.NoError(t, err)
+	require.Empty(t, calendarPolicies)
+	conditionalAccessPolicies, err := ds.GetPoliciesForConditionalAccess(ctx, team.ID, "darwin")
+	require.NoError(t, err)
+	require.Empty(t, conditionalAccessPolicies)
+	statsCount, err := amountPoliciesDB(ctx, ds.reader(ctx))
+	require.NoError(t, err)
+	require.Equal(t, 2, statsCount)
+
+	// Hosts are no longer sent the query, and results they still report for it are dropped.
+	wantQueries := map[string]string{fmt.Sprint(kept.ID): kept.Query, fmt.Sprint(keptGlobal.ID): keptGlobal.Query}
+	queries, err := ds.PolicyQueriesForHost(ctx, host)
+	require.NoError(t, err)
+	require.Equal(t, wantQueries, queries)
+	queries, err = ds.PolicyQueriesForHostFiltered(ctx, host, append(slices.Clone(deletedIDs), keptIDs...))
+	require.NoError(t, err)
+	require.Equal(t, wantQueries, queries)
+	hostPolicies, err := ds.ListPoliciesForHost(ctx, host)
+	require.NoError(t, err)
+	hostPolicyIDs := make([]uint, 0, len(hostPolicies))
+	for _, p := range hostPolicies {
+		hostPolicyIDs = append(hostPolicyIDs, p.ID)
+	}
+	slices.Sort(hostPolicyIDs)
+	require.Equal(t, keptIDs, hostPolicyIDs)
+	failing, _, err := ds.FailingPoliciesCount(ctx, host)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, failing)
+	for policyID, want := range map[uint]int{deleted.ID: 0, kept.ID: 1} {
+		hosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: user},
+			fleet.HostListOptions{PolicyIDFilter: &policyID, PolicyResponseFilter: new(false)})
+		require.NoError(t, err)
+		require.Len(t, hosts, want, policyID)
+	}
+	noResponseOpts := fleet.HostListOptions{PolicyIDFilter: &kept.ID}
+	hosts, err := ds.ListHosts(ctx, fleet.TeamFilter{User: user}, noResponseOpts)
+	require.NoError(t, err)
+	require.Len(t, hosts, 1)
+	require.Equal(t, host2.ID, hosts[0].ID)
+	count, err = ds.CountHosts(ctx, fleet.TeamFilter{User: user}, noResponseOpts)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	// Their script is free before the cleanup runs.
+	require.NoError(t, ds.DeleteScript(ctx, script.ID))
+
+	// Re-applying a deleted policy's own spec, as GitOps does when a policy comes back, creates it again under its
+	// freed name, and a later apply updates the new policy, not the deleted one with the same name.
+	specs := []*fleet.PolicySpec{
+		{Name: deletedGlobal.Name, Query: deletedGlobal.Query},
+		{Name: deleted.Name, Query: deleted.Query, Team: team.Name},
+	}
+	require.NoError(t, ds.ApplyPolicySpecs(ctx, user.ID, specs))
+	globalPolicies, err = ds.ListGlobalPolicies(ctx, fleet.ListOptions{}, "")
+	require.NoError(t, err)
+	teamPolicies, _, err = ds.ListTeamPolicies(ctx, team.ID, fleet.ListOptions{}, fleet.ListOptions{}, "", "")
+	require.NoError(t, err)
+	var recreatedIDs []uint
+	for _, p := range append(globalPolicies, teamPolicies...) {
+		if p.Name == deletedGlobal.Name || p.Name == deleted.Name {
+			require.NotContains(t, deletedIDs, p.ID)
+			recreatedIDs = append(recreatedIDs, p.ID)
+		}
+	}
+	require.Len(t, recreatedIDs, 2)
+	for _, spec := range specs {
+		spec.LabelsIncludeAny = []string{label.Name}
+	}
+	require.NoError(t, ds.ApplyPolicySpecs(ctx, user.ID, specs))
+	for _, id := range recreatedIDs {
+		recreated, err := ds.Policy(ctx, id)
+		require.NoError(t, err)
+		require.Equal(t, []fleet.LabelIdent{{LabelName: label.Name, LabelID: label.ID}}, recreated.LabelsIncludeAny)
+	}
+
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
+	for _, id := range deletedIDs {
+		require.Zero(t, countRowsForTest(t, ds, `SELECT COUNT(*) FROM policies WHERE id = ?`, id))
+		require.Zero(t, policyMembershipCount(t, ds, id))
+	}
+	require.Zero(t, countRowsForTest(t, ds, `SELECT COUNT(*) FROM host_policy_automation_run_counts WHERE policy_id = ?`, deleted.ID))
+	for _, table := range historyTables {
+		require.Equal(t, 1, countRowsForTest(t, ds, `SELECT COUNT(*) FROM `+table+` WHERE policy_id IS NULL`), table)
+	}
+	require.Equal(t, []int{2}, hostFailingPolicyCounts(t, ds, []uint{host.ID}))
+	_, err = ds.Policy(ctx, keptGlobal.ID)
+	require.NoError(t, err)
+}
+
 // testBatchedPolicyMembershipCleanupOnPolicyUpdate verifies that cleanupPolicyMembershipOnPolicyUpdate
 // deletes rows in batches for both the platform and label sections.
 func testBatchedPolicyMembershipCleanupOnPolicyUpdate(t *testing.T, ds *Datastore) {
@@ -8831,6 +9089,16 @@ func policyCleanupFlags(t *testing.T, ds *Datastore, policyID uint) (removeAll, 
 	require.NoError(t, ds.writer(t.Context()).GetContext(t.Context(), &flags,
 		`SELECT needs_full_membership_cleanup, needs_partial_membership_cleanup FROM policies WHERE id = ?`, policyID))
 	return flags.RemoveAll, flags.Partial
+}
+
+// countRowsForTest runs a SELECT COUNT(*) on the primary, expanding slice arguments for IN (?).
+func countRowsForTest(t *testing.T, ds *Datastore, stmt string, args ...any) int {
+	t.Helper()
+	stmt, args, err := sqlx.In(stmt, args...)
+	require.NoError(t, err)
+	var n int
+	require.NoError(t, sqlx.GetContext(t.Context(), ds.writer(t.Context()), &n, stmt, args...))
+	return n
 }
 
 func policyMembershipCount(t *testing.T, ds *Datastore, policyID uint) int {
@@ -9016,6 +9284,245 @@ func testCleanupPendingPolicyMembership(t *testing.T, ds *Datastore) {
 
 		require.NoError(t, <-cleanupErr)
 		assert.Zero(t, policyMembershipCount(t, ds, pol.ID))
+		removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
+		assert.False(t, removeAll)
+		assert.False(t, partial)
+	})
+}
+
+// stallPolicyCleanup runs CleanupPendingPolicyMembership in the background, one host per batch, held at stallAt's
+// result as a slow ingestion transaction would hold it. It returns once the results of the hosts behind are deleted.
+func stallPolicyCleanup(t *testing.T, ds *Datastore, policyID uint, stallAt *fleet.Host, behind []*fleet.Host) (release func() error) {
+	t.Helper()
+	ctx := t.Context()
+	orig := policyMembershipDeleteBatchSize
+	policyMembershipDeleteBatchSize = 1
+	t.Cleanup(func() { policyMembershipDeleteBatchSize = orig })
+
+	lockTx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lockTx.Rollback() })
+	_, err = lockTx.ExecContext(ctx, `SELECT 1 FROM policy_membership WHERE policy_id = ? AND host_id = ? FOR UPDATE`,
+		policyID, stallAt.ID)
+	require.NoError(t, err)
+
+	cleanupErr := make(chan error, 1)
+	go func() { cleanupErr <- ds.CleanupPendingPolicyMembership(ctx) }()
+	var once sync.Once
+	var workerErr error
+	release = func() error {
+		once.Do(func() {
+			_ = lockTx.Rollback()
+			workerErr = <-cleanupErr
+		})
+		return workerErr
+	}
+	// Runs before the batch size is restored, so a failed test doesn't leave the worker running.
+	t.Cleanup(func() { _ = release() })
+	stmt, args, err := sqlx.In(`SELECT COUNT(*) FROM policy_membership WHERE policy_id = ? AND host_id IN (?)`, policyID, hostIDs(behind))
+	require.NoError(t, err)
+	// Not countRowsForTest: Eventually runs this off the test goroutine, where require can't stop the test.
+	require.Eventually(t, func() bool {
+		var count int
+		err := ds.writer(ctx).GetContext(ctx, &count, stmt, args...)
+		return err == nil && count == 0
+	}, 10*time.Second, 50*time.Millisecond)
+
+	return release
+}
+
+// reportFailing records a failing result for each host the way ingestion does, and counts the hosts it made newly
+// failing, which is what runs the policy's automations.
+func reportFailing(t *testing.T, ds *Datastore, policyID uint, hosts []*fleet.Host, newlyFailing map[uint]int) {
+	t.Helper()
+	ctx := t.Context()
+	for _, h := range hosts {
+		incoming := map[uint]*bool{policyID: new(false)}
+		flipped, _, err := ds.FlippingPoliciesForHost(ctx, h.ID, incoming)
+		require.NoError(t, err)
+		_, err = ds.RecordPolicyQueryExecutions(ctx, h, incoming, time.Now(), false, nil)
+		require.NoError(t, err)
+		if slices.Contains(flipped, policyID) {
+			newlyFailing[h.ID]++
+		}
+	}
+}
+
+// testEditDuringFullCleanup checks that an edit requesting only a partial cleanup, made while a full cleanup runs,
+// doesn't restart it, so a still-failing host the full cleanup already passed is newly failing only once.
+func testEditDuringFullCleanup(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	noMembers, err := ds.NewLabel(ctx, &fleet.Label{Name: "no members", Query: "select 1;"})
+	require.NoError(t, err)
+
+	savePolicy := func(t *testing.T, name string) *fleet.Policy { return newTestPolicy(t, ds, user, name, "", nil) }
+	saveQueryChange := func(pol *fleet.Policy) error {
+		pol.Query = "SELECT 2;"
+		return ds.SavePolicy(ctx, pol, true, true)
+	}
+	applySpec := func(pol *fleet.Policy, excludeAny ...string) error {
+		return ds.ApplyPolicySpecs(ctx, user.ID, []*fleet.PolicySpec{{
+			Name: pol.Name, Query: pol.Query, Type: fleet.PolicyTypeDynamic, LabelsExcludeAny: excludeAny,
+		}})
+	}
+
+	// A server that predates the partial generation requests a cleanup with these statements.
+	oldServerRequest := func(stmt string) func(pol *fleet.Policy) error {
+		return func(pol *fleet.Policy) error {
+			_, err := ds.writer(ctx).ExecContext(ctx, stmt, pol.ID)
+			return err
+		}
+	}
+
+	cases := []struct {
+		name        string
+		newPolicy   func(t *testing.T, name string) *fleet.Policy
+		requestFull func(pol *fleet.Policy) error
+		edit        func(pol *fleet.Policy) error
+		// outOfScope is the platform of a host behind the cleanup that the edit takes out of scope.
+		outOfScope string
+		// rewipes means the full cleanup runs again, so the hosts behind it are newly failing a second time.
+		rewipes bool
+	}{
+		{
+			name: "rename", newPolicy: savePolicy, requestFull: saveQueryChange,
+			edit: func(pol *fleet.Policy) error {
+				pol.Name += " renamed"
+				return ds.SavePolicy(ctx, pol, false, false)
+			},
+		},
+		{
+			name: "label", newPolicy: savePolicy, requestFull: saveQueryChange,
+			edit: func(pol *fleet.Policy) error {
+				pol.LabelsExcludeAny = []fleet.LabelIdent{{LabelName: noMembers.Name}}
+				return ds.SavePolicy(ctx, pol, false, true)
+			},
+		},
+		{
+			name: "platform", newPolicy: savePolicy, requestFull: saveQueryChange, outOfScope: "darwin",
+			edit: func(pol *fleet.Policy) error {
+				pol.Platform = "linux"
+				return ds.SavePolicy(ctx, pol, false, true)
+			},
+		},
+		{
+			name: "ApplyPolicySpecs labels",
+			newPolicy: func(t *testing.T, name string) *fleet.Policy {
+				pol := &fleet.Policy{Name: name, Query: "SELECT 1;"}
+				require.NoError(t, applySpec(pol))
+				require.NoError(t, ds.writer(ctx).GetContext(ctx, &pol.ID, `SELECT id FROM policies WHERE name = ?`, name))
+				return pol
+			},
+			requestFull: func(pol *fleet.Policy) error {
+				pol.Query = "SELECT 2;"
+				return applySpec(pol)
+			},
+			edit: func(pol *fleet.Policy) error { return applySpec(pol, noMembers.Name) },
+		},
+		{
+			name: "old server full request", newPolicy: savePolicy, requestFull: saveQueryChange, rewipes: true,
+			edit: oldServerRequest(`UPDATE policies SET needs_full_membership_cleanup = 1,
+				membership_cleanup_generation = membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`),
+		},
+		{
+			// It can't tell an old server's partial request from a full one, so it runs the full cleanup again.
+			name: "old server partial request", newPolicy: savePolicy, requestFull: saveQueryChange, rewipes: true,
+			edit: oldServerRequest(`UPDATE policies SET needs_partial_membership_cleanup = 1,
+				membership_cleanup_generation = membership_cleanup_generation + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`),
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			prefix := "edit-during-full-" + strings.ReplaceAll(c.name, " ", "-")
+			pol := c.newPolicy(t, prefix)
+			var outOfScope []*fleet.Host
+			if c.outOfScope != "" {
+				outOfScope = append(outOfScope, newTestHostWithPlatform(t, ds, prefix+"-out", c.outOfScope, nil))
+			}
+			hosts := newPolicyTestHosts(t, ds, 4, prefix)
+			recordFailingPolicyResults(t, ds, pol.ID, slices.Concat(outOfScope, hosts))
+			require.NoError(t, c.requestFull(pol))
+
+			newlyFailing := map[uint]int{}
+			behind := slices.Concat(outOfScope, hosts[:2])
+			release := stallPolicyCleanup(t, ds, pol.ID, hosts[2], behind)
+			reportFailing(t, ds, pol.ID, behind, newlyFailing)
+			require.NoError(t, c.edit(pol))
+			require.NoError(t, release())
+
+			removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
+			assert.False(t, removeAll)
+			assert.False(t, partial)
+			if len(outOfScope) > 0 {
+				assert.Zero(t, countRowsForTest(t, ds, `SELECT COUNT(*) FROM policy_membership WHERE policy_id = ? AND host_id IN (?)`,
+					pol.ID, hostIDs(outOfScope)), "the partial cleanup removes the results of hosts out of scope")
+			}
+			assert.Zero(t, policyStatsCount(t, ds, pol.ID), "counts stay not yet run after a full cleanup, until the aggregation")
+
+			reportFailing(t, ds, pol.ID, hosts, newlyFailing)
+			for i, h := range hosts {
+				want := 1
+				if c.rewipes && i < 2 {
+					want = 2
+				}
+				assert.Equal(t, want, newlyFailing[h.ID], "newly failing count of host %d", h.ID)
+			}
+		})
+	}
+}
+
+// testRequestDuringPartialCleanup checks that a request made during a partial cleanup runs after it: a full request as a
+// full cleanup, and a partial request as another partial cleanup.
+func testRequestDuringPartialCleanup(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	newMacs := func(prefix string) []*fleet.Host {
+		return []*fleet.Host{
+			newTestHostWithPlatform(t, ds, prefix+"-mac-0", "darwin", nil),
+			newTestHostWithPlatform(t, ds, prefix+"-mac-1", "darwin", nil),
+		}
+	}
+
+	t.Run("full request", func(t *testing.T) {
+		pol := newTestPolicy(t, ds, user, "full during partial", "", nil)
+		macs := newMacs("full-during-partial")
+		linux := newPolicyTestHosts(t, ds, 2, "full-during-partial")
+		recordFailingPolicyResults(t, ds, pol.ID, slices.Concat(macs, linux))
+		pol.Platform = "linux"
+		require.NoError(t, ds.SavePolicy(ctx, pol, false, true))
+
+		release := stallPolicyCleanup(t, ds, pol.ID, macs[1], macs[:1])
+		pol.Query = "SELECT 2;"
+		require.NoError(t, ds.SavePolicy(ctx, pol, true, true))
+		require.NoError(t, release())
+
+		assert.Zero(t, policyMembershipCount(t, ds, pol.ID), "a full cleanup ran after the partial one")
+		assert.Zero(t, policyStatsCount(t, ds, pol.ID))
+		removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
+		assert.False(t, removeAll)
+		assert.False(t, partial)
+	})
+
+	t.Run("partial request", func(t *testing.T) {
+		pol := newTestPolicy(t, ds, user, "partial during partial", "", nil)
+		macs := newMacs("partial-during-partial")
+		windows := newTestHostWithPlatform(t, ds, "partial-during-partial-windows", "windows", nil)
+		linux := newPolicyTestHosts(t, ds, 2, "partial-during-partial")
+		recordFailingPolicyResults(t, ds, pol.ID, slices.Concat(macs, []*fleet.Host{windows}, linux))
+		pol.Platform = "linux,windows"
+		require.NoError(t, ds.SavePolicy(ctx, pol, false, true))
+
+		release := stallPolicyCleanup(t, ds, pol.ID, macs[1], macs[:1])
+		pol.Platform = "linux"
+		require.NoError(t, ds.SavePolicy(ctx, pol, false, true))
+		require.NoError(t, release())
+
+		assertPolicyMembership(t, ds, map[string]*fleet.Policy{pol.Name: pol}, map[string][]uint{pol.Name: hostIDs(linux)})
+		got, err := ds.Policy(ctx, pol.ID)
+		require.NoError(t, err)
+		assert.Equal(t, uint(len(linux)), got.FailingHostCount, "partial cleanups on their own refresh the counts")
+		assert.NotNil(t, got.HostCountUpdatedAt)
 		removeAll, partial := policyCleanupFlags(t, ds, pol.ID)
 		assert.False(t, removeAll)
 		assert.False(t, partial)
@@ -9392,7 +9899,7 @@ func testTeamPatchPolicy(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.DeleteSoftwareInstaller(ctx, installerID))
 
 	payload.FleetMaintainedAppID = &maintainedApp.ID
-	_, titleID, err = ds.MatchOrCreateSoftwareInstaller(context.Background(), payload)
+	installerID, titleID, err = ds.MatchOrCreateSoftwareInstaller(context.Background(), payload)
 	require.NoError(t, err)
 
 	p1, err := ds.NewTeamPolicy(ctx, team1.ID, &user1.ID, fleet.PolicyPayload{
@@ -9452,6 +9959,15 @@ func testTeamPatchPolicy(t *testing.T, ds *Datastore) {
 	require.Equal(t, p4.ID, data.ID)
 	require.Equal(t, p4.Name, data.Name)
 	require.False(t, data.NotifyBeforePatching)
+	require.False(t, data.ForcePatch)
+
+	// set the patch policy to install the Fleet-maintained app with no other patch option, force_patch should be set
+	p4.SoftwareInstallerID = &installerID
+	require.NoError(t, ds.SavePolicy(ctx, p4, false, false))
+
+	data, err = ds.GetPatchPolicy(ctx, &team1.ID, titleID)
+	require.NoError(t, err)
+	require.True(t, data.ForcePatch)
 
 	// notify_before_patching round-trips through SavePolicy and both read paths.
 	p4.NotifyBeforePatching = true
@@ -9465,6 +9981,7 @@ func testTeamPatchPolicy(t *testing.T, ds *Datastore) {
 	data, err = ds.GetPatchPolicy(ctx, &team1.ID, titleID)
 	require.NoError(t, err)
 	require.True(t, data.NotifyBeforePatching)
+	require.False(t, data.ForcePatch)
 
 	payload2 := &fleet.UploadSoftwareInstallerPayload{
 		Filename:        "bar",
@@ -10617,6 +11134,7 @@ func testRecordPolicyQueryExecutionsDeletedPolicy(t *testing.T, ds *Datastore) {
 	// Simulate policy deleted after query was distributed but before results arrived.
 	_, err = ds.DeleteGlobalPolicies(ctx, []uint{deletedPolicy.ID})
 	require.NoError(t, err)
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 
 	// A mixed batch (valid + deleted policy) must not return an error.
 	require.NoError(t, errOnly(ds.RecordPolicyQueryExecutions(ctx, host, map[uint]*bool{

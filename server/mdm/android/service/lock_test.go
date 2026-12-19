@@ -63,7 +63,7 @@ func TestLockAndroidHost(t *testing.T) {
 		}
 
 		logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-		svc, err := NewServiceWithClient(logger, s.fleetDS, s.apiClient, "test-private-key", &s.fleetDS.DataStore,
+		svc, err := NewServiceWithClient(logger, s.fleetDS, s.apiClient, &s.fleetDS.DataStore,
 			noopNewActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 		s.svc = svc.(*Service)

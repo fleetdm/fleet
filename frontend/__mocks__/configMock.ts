@@ -16,6 +16,7 @@ const DEFAULT_CONFIG_MDM_MOCK: IMdmConfig = {
   android_enabled_and_configured: false,
   apple_require_hardware_attestation: false,
   only_allow_apple_business_enrollment: false,
+  only_allow_android_zero_touch_enrollment: false,
   macos_updates: {
     minimum_version: "",
     deadline: "",
@@ -111,6 +112,12 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     ai_features_disabled: false,
     mcp_disabled: false,
     ai_sessions_disabled: false,
+  },
+  ai_provider: {
+    provider: "",
+    api_key: "",
+    low_model: "",
+    high_model: "",
   },
   smtp_settings: {
     enable_smtp: false,

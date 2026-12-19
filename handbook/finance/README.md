@@ -154,6 +154,10 @@ Use the following steps to update the [💸Finance department KPIs](https://docs
 - Copy the amount from the [numbers spreadsheet](https://docs.google.com/spreadsheets/d/1X-brkmUK7_Rgp7aq42drNcUg8ZipzEiS153uKZSabWc/edit#gid=1308221870&range=B3) and input in the cell for this week.
 
 
+**Amount charged back**: 
+- Log the total amount of Stripe disputes lost during the month, using the records from the weekly "Check Stripe for new disputes and submit evidence" ritual.
+
+
 ### Create an invoice
 
 To create a new invoice for a Fleet customer, follow these steps:
@@ -249,7 +253,7 @@ Thanks,
 
 6. Click "continue to offer details." This should bring you to "Step 1: Provide offer information."
 
-7. For offer name use the naming convention [YYYY] [Customer name] [initial term or renewal]. Example, "2025 Horus renewal."
+7. For offer name use the naming convention [YYYY] [Customer name] [initial term or renewal]. For example, "2025 Horus renewal."
 
 8. You can leave the offer description blank.
 

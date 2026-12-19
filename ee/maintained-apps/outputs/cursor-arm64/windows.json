@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.32.24",
+      "version": "3.35.4",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere' AND version_compare(version, '3.32.24') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('Grok Build', 'Cursor') AND publisher = 'Anysphere' AND version_compare(version, '3.35.4') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cursor.exe');"
       },
-      "installer_url": "https://downloads.cursor.com/production/35373c21b6adbc9abeeaff77fdc78e2c008ba8a2/win32/arm64/system-setup/CursorSetup-arm64-3.32.24.exe",
+      "installer_url": "https://downloads.cursor.com/production/212f328bc5d0111a7380463c78912885b648b440/win32/arm64/system-setup/CursorSetup-arm64-3.35.4.exe",
       "install_script_ref": "0bc662a4",
       "uninstall_script_ref": "03b61efd",
-      "sha256": "168ab41864c28cd257e3706adf276f27c5aefacf85d3817f6a74dae4788b4e8a",
+      "sha256": "6129475576cd8f0fecd81a9d0cbb4e89418a71eee8ccf35f36d7075e2c99e848",
       "default_categories": [
         "Developer tools"
       ]

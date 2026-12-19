@@ -150,6 +150,17 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 	}
 	s.googleCASService.VerifyCAPoolFunc = func(_ context.Context, _ fleet.GoogleCASCA) error { return nil }
 
+	// applyChanges applies the request and returns the CA changes that the response lists.
+	applyChanges := func(req batchApplyCertificateAuthoritiesRequest) fleet.CertificateAuthorityChanges {
+		var resp batchApplyCertificateAuthoritiesResponse
+		s.DoJSON("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK, &resp)
+		return resp.CertificateAuthorityChanges
+	}
+	refs := func(refs ...fleet.CertificateAuthorityRef) []fleet.CertificateAuthorityRef {
+		return append([]fleet.CertificateAuthorityRef{}, refs...)
+	}
+	ndesRef := fleet.CertificateAuthorityRef{Type: string(fleet.CATypeNDESSCEPProxy), Name: "NDES"}
+
 	// newApplyRequest creates a new applyCertificateAuthoritiesSpecRequest. The given payload
 	// should be one of fleet.DigiCertCA, fleet.CustomSCEPProxyCA, fleet.HydrantCA, or fleet.NDESSCEPProxyCA.
 	newApplyRequest := func(p interface{}, dryRun bool) (batchApplyCertificateAuthoritiesRequest, error) {
@@ -397,29 +408,36 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 		t.Run("happy path add then update then delete", func(t *testing.T) {
 			checkNDESApplied(t, nil)
 
+			added := fleet.CertificateAuthorityChanges{Added: refs(ndesRef), Updated: refs(), Deleted: refs()}
 			req, err := newApplyRequest(goodNDESSCEPCA, true)
 			require.NoError(t, err)
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, added, applyChanges(req))
 			checkNDESApplied(t, nil) // dry run
 			req.DryRun = false
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, added, applyChanges(req))
 			checkNDESApplied(t, &goodNDESSCEPCA)
 
 			// update
+			updated := fleet.CertificateAuthorityChanges{Added: refs(), Updated: refs(ndesRef), Deleted: refs()}
 			testCopy := goodNDESSCEPCA
 			testCopy.Password = "new-password"
 			req, err = newApplyRequest(testCopy, true)
 			require.NoError(t, err)
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, updated, applyChanges(req))
 			checkNDESApplied(t, &goodNDESSCEPCA) // dry run should not change anything
 			req.DryRun = false
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK)
+			require.Equal(t, updated, applyChanges(req))
 			checkNDESApplied(t, &testCopy)
 
 			// delete
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", batchApplyCertificateAuthoritiesRequest{DryRun: true}, http.StatusOK)
+			deleted := fleet.CertificateAuthorityChanges{Added: refs(), Updated: refs(), Deleted: refs(ndesRef)}
+			// The planned delete holds the stored password, so check that the response only names the CA.
+			res := s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", batchApplyCertificateAuthoritiesRequest{DryRun: true}, http.StatusOK)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			require.JSONEq(t, `{"added":[],"updated":[],"deleted":[{"type":"ndes_scep_proxy","name":"NDES"}]}`, string(body))
 			checkNDESApplied(t, &testCopy) // dry run should not change anything
-			_ = s.Do("POST", "/api/v1/fleet/spec/certificate_authorities", batchApplyCertificateAuthoritiesRequest{DryRun: false}, http.StatusOK)
+			require.Equal(t, deleted, applyChanges(batchApplyCertificateAuthoritiesRequest{DryRun: false}))
 			checkNDESApplied(t, nil) // prior ndes should be deleted
 		})
 	})
@@ -1479,7 +1497,16 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 		lastID := s.lastActivityMatches("", "", 0)
 
 		// Deletes are enabled, as the request doesn't set skip_deletes: each CA is renamed, not deleted.
-		apply(named("case_x"), http.StatusOK)
+		renamed := refs(
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeCustomESTProxy), Name: "case_x_est"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeCustomSCEPProxy), Name: "case_x_scep"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeDigiCert), Name: "case_x_digicert"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeGoogleCAS), Name: "case_x_google_cas"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeHydrant), Name: "case_x_hydrant"},
+			fleet.CertificateAuthorityRef{Type: string(fleet.CATypeSmallstep), Name: "case_x_smallstep"},
+		)
+		require.Equal(t, fleet.CertificateAuthorityChanges{Added: refs(), Updated: renamed, Deleted: refs()},
+			applyChanges(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: named("case_x")}))
 		s.checkAppliedCAs(t, s.ds, named("case_x"))
 		var activities listActivitiesResponse
 		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &activities, "order_key", "id", "order_direction", "desc", "per_page", "20")
@@ -1495,9 +1522,10 @@ func (s *integrationMDMTestSuite) TestBatchApplyCertificateAuthorities() {
 			fleet.ActivityEditedSmallstep{}.ActivityName(), fleet.ActivityEditedGoogleCAS{}.ActivityName(),
 		}, newTypes)
 
-		// Applying the same CAs again changes nothing, so no activity is recorded.
+		// Applying the same CAs again changes nothing, so no activity is recorded and no change is listed.
 		lastID = s.lastActivityMatches("", "", 0)
-		apply(named("case_x"), http.StatusOK)
+		require.Equal(t, fleet.CertificateAuthorityChanges{Added: refs(), Updated: refs(), Deleted: refs()},
+			applyChanges(batchApplyCertificateAuthoritiesRequest{CertificateAuthorities: named("case_x")}))
 		s.lastActivityMatches("", "", lastID)
 
 		duplicates := named("DUP_X", "dup_x")
@@ -3119,10 +3147,33 @@ func (s *integrationMDMTestSuite) TestBatchApplyEJBCACertificateAuthorities() {
 		Type: string(fleet.CATypeCustomSCEPProxy), Name: new("NOT_IN_SPEC"), URL: new(scepServer.URL + "/scep"), Challenge: new("challenge"),
 	})
 	require.NoError(t, err)
-	applyCAs(batchApplyCertificateAuthoritiesRequest{
+	moveName := batchApplyCertificateAuthoritiesRequest{
 		CertificateAuthorities: fleet.GroupedCertificateAuthorities{CustomScepProxy: []fleet.CustomSCEPProxyCA{scepSpec("ejbca_wifi")}},
-		SkipDeletes:            true,
-	}, http.StatusOK)
+	}
+	changes := func(req batchApplyCertificateAuthoritiesRequest) fleet.CertificateAuthorityChanges {
+		var resp batchApplyCertificateAuthoritiesResponse
+		s.DoJSON("POST", "/api/v1/fleet/spec/certificate_authorities", req, http.StatusOK, &resp)
+		return resp.CertificateAuthorityChanges
+	}
+	movedTo := []fleet.CertificateAuthorityRef{{Type: string(fleet.CATypeCustomSCEPProxy), Name: "ejbca_wifi"}}
+	movedAway := fleet.CertificateAuthorityRef{Type: string(fleet.CATypeEJBCA), Name: "ejbca_wifi"}
+	// GitOps dry runs don't skip deletes, since they apply nothing, so they list the deletes that the real run defers too.
+	dryRun := moveName
+	dryRun.DryRun = true
+	require.Equal(t, fleet.CertificateAuthorityChanges{
+		Added: movedTo, Updated: []fleet.CertificateAuthorityRef{},
+		Deleted: []fleet.CertificateAuthorityRef{{Type: string(fleet.CATypeCustomSCEPProxy), Name: "NOT_IN_SPEC"}, movedAway},
+	}, changes(dryRun))
+	require.ElementsMatch(t, []string{"ejbca:ejbca_wifi", "custom_scep_proxy:NOT_IN_SPEC"}, caNames())
+	moveName.SkipDeletes = true
+	dryRun.SkipDeletes = true
+	require.Equal(t, fleet.CertificateAuthorityChanges{
+		Added: movedTo, Updated: []fleet.CertificateAuthorityRef{}, Deleted: []fleet.CertificateAuthorityRef{movedAway},
+	}, changes(dryRun))
+	require.ElementsMatch(t, []string{"ejbca:ejbca_wifi", "custom_scep_proxy:NOT_IN_SPEC"}, caNames())
+	require.Equal(t, fleet.CertificateAuthorityChanges{
+		Added: movedTo, Updated: []fleet.CertificateAuthorityRef{}, Deleted: []fleet.CertificateAuthorityRef{movedAway},
+	}, changes(moveName))
 	require.ElementsMatch(t, []string{"custom_scep_proxy:ejbca_wifi", "custom_scep_proxy:NOT_IN_SPEC"}, caNames())
 	s.lastActivityOfTypeMatches(fleet.ActivityDeletedEJBCA{}.ActivityName(), `{"name":"ejbca_wifi"}`, 0)
 	applyCAs(batchApplyCertificateAuthoritiesRequest{

@@ -546,3 +546,48 @@ describe("HostTableConfig - Fleet column", () => {
     expect(toFleetColumnId("hostname")).toBe("hostname");
   });
 });
+
+describe("HostTableConfig - Selection column", () => {
+  const getSelectionColumn = () =>
+    (generateAvailableTableHeaders({
+      isFreeTier: false,
+      isOnlyObserver: false,
+    }).find((h) => (h as Column<IHost>).id === "selection") as unknown) as {
+      Header: React.ElementType;
+      Cell: React.ElementType;
+    };
+
+  it("names each row checkbox after its host", () => {
+    const { Cell } = getSelectionColumn();
+    render(
+      <Cell
+        row={{
+          original: { id: 1, display_name: "DESKTOP-U3RE7T8" },
+          getToggleRowSelectedProps: () => ({ checked: false }),
+          toggleRowSelected: jest.fn(),
+        }}
+      />
+    );
+
+    expect(
+      screen.getByRole("checkbox", { name: "Select DESKTOP-U3RE7T8" })
+    ).toBeVisible();
+  });
+
+  it("names the select-all checkbox", () => {
+    const { Header } = getSelectionColumn();
+    render(
+      <Header
+        getToggleAllRowsSelectedProps={() => ({
+          checked: false,
+          indeterminate: false,
+        })}
+        toggleAllRowsSelected={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByRole("checkbox", { name: "Select all hosts on this page" })
+    ).toBeVisible();
+  });
+});

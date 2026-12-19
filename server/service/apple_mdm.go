@@ -31,12 +31,14 @@ import (
 	"github.com/fleetdm/fleet/v4/server"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 
+	fleetplist "github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
+	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	mdm_types "github.com/fleetdm/fleet/v4/server/mdm"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -246,9 +248,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 	// Screens the PayloadDisplayName too, so a reserved payload can't be
 	// smuggled in under a custom name.
-	if err := cp.ValidateUserProvided(svc.config.MDM.IsCustomDiskEncryptionEnabled()); err != nil {
-		if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-			return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: err.Error() + ` To control these settings use disk encryption endpoint.`})
+	if err := cp.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+		if errors.Is(err, fleet.ErrMissingLicense) {
+			return nil, nil, "", ctxerr.Wrap(ctx, err)
 		}
 		return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: err.Error()})
 	}
@@ -1269,7 +1271,8 @@ func (svc *Service) handleDeclarationAssetReferences(ctx context.Context, decl *
 		assetUUID, ok := assetsByIdentifier[ref]
 		if !ok {
 			return nil, &fleet.BadRequestError{
-				Message: fmt.Sprintf("Couldn't add. Asset (%q) doesn't exist. Make sure the asset is uploaded in OS Settings > Configuration profiles > Assets before referencing it in a profile.", ref),
+				Message:     fmt.Sprintf("Couldn't add. Asset (%q) doesn't exist. Make sure the asset is uploaded in OS Settings > Configuration profiles > Assets before referencing it in a profile.", ref),
+				InternalErr: fleet.ErrDDMAssetNotFound,
 			}
 		}
 		assetReferenceUUIDs = append(assetReferenceUUIDs, assetUUID)
@@ -1488,7 +1491,7 @@ func (svc *MDMAppleDDMService) replaceDeclarationFleetVariables(
 		if err := hydrateHost(); err != nil {
 			return nil, err
 		}
-		users, err := fleet.GetEndUsers(ctx, svc.ds, hostLite.ID)
+		users, _, err := fleet.GetEndUsersForIdentity(ctx, svc.ds, hostLite.ID)
 		if err != nil {
 			return nil, fmt.Errorf("get end users for host: %w", err)
 		}
@@ -2272,10 +2275,13 @@ func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.R
 			InternalErr: err,
 		}
 	}
+	if err := cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
+	}
 
 	deviceInfo := fleet.MDMAppleAccountDrivenUserEnrollDeviceInfo{}
 
-	err = plist.Unmarshal(p7.Content, &deviceInfo)
+	err = fleetplist.Unmarshal(p7.Content, &deviceInfo, apple_mdm.DeviceInfoPlistLimits)
 	if err != nil {
 		return nil, &fleet.BadRequestError{
 			Message:     "invalid request body",
@@ -3129,12 +3135,10 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 
 	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
 
-	enabling := false
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
 			return false
 		}
-		enabling = enabling || *v
 		*dst = optjson.SetBool(*v)
 		return true
 	}
@@ -3142,8 +3146,6 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	macOSChanged = apply(&ac.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, changes.MacOSEscrow) || macOSChanged
 	windowsChanged := apply(&ac.MDM.WindowsSettings.EnableDiskEncryption, changes.WindowsEnable)
 	linuxChanged := apply(&ac.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, changes.LinuxEscrow)
-	// the PIN is updated outside of apply: it doesn't enable key escrow, so it
-	// must not trigger the private-key requirement (mirrors the team path)
 	if requireBitLockerPIN != nil {
 		if ac.MDM.BitLockerPINRequired() != *requireBitLockerPIN {
 			windowsChanged = true
@@ -3156,10 +3158,6 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 
 	if !macOSChanged && !windowsChanged && !linuxChanged {
 		return nil
-	}
-
-	if enabling && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	// the BitLocker PIN requires the Windows disk encryption setting
@@ -3673,6 +3671,8 @@ type initiateMDMSSORequest struct {
 	UserIdentifier string `json:"user_identifier,omitempty"` // optional, passed by Apple for account-driven enrollment
 	HostUUID       string `json:"host_uuid,omitempty"`       // optional, passed by Orbit for non-Apple IdP auth
 	DeviceInfo     string `json:"deviceinfo,omitempty"`      // required for mdm_sso, passed by the UI from the Setup Assistant web view
+	// SignInToken is passed by the UI from the Windows zero-touch sign-in URL that fleetd got in its config.
+	SignInToken string `json:"sign_in_token,omitempty"`
 }
 
 type initiateMDMSSOResponse struct {
@@ -3703,7 +3703,7 @@ func initiateMDMSSOEndpoint(ctx context.Context, request any, svc fleet.Service)
 		}
 	}
 
-	sessionID, sessionDurationSeconds, idpProviderURL, err := svc.InitiateMDMSSO(ctx, req.Initiator, "", req.HostUUID, deviceInfo)
+	sessionID, sessionDurationSeconds, idpProviderURL, err := svc.InitiateMDMSSO(ctx, req.Initiator, "", req.HostUUID, req.SignInToken, deviceInfo)
 	if err != nil {
 		return initiateMDMSSOResponse{Err: err}, nil
 	}
@@ -3735,7 +3735,7 @@ func parseMDMSSODeviceInfo(ctx context.Context, di string) (*fleet.MDMAppleMachi
 	return parsed, nil
 }
 
-func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	// skipauth: No authorization check needed due to implementation
 	// returning only license error.
 	svc.authz.SkipAuthorization(ctx)
@@ -4521,6 +4521,7 @@ func (svc *MDMAppleCheckinAndCommandService) Authenticate(r *mdm.Request, m *mdm
 		UserEnrollmentID:       m.EnrollmentID,
 		TeamID:                 byodTeamID,
 		PersonalEnrollmentType: personalType,
+		SerialAttested:         appleSerialAttestedByCert(r.Certificate, m),
 	}); err != nil {
 		svc.logger.WarnContext(r.Context, "could not reset Apple mdm information", "UDID", m.UDID, "EnrollmentID", m.EnrollmentID, "err", err)
 		return err
@@ -5072,9 +5073,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			}
 			// If succesful or only if failed on non user-enrollment, as those always fail but never wipe.
 			if requestType == "EraseDevice" && (succeeded || (failed && r.Type == mdm.Device)) {
-				host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+				host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 				if err != nil {
-					return nil, ctxerr.Wrap(r.Context, err, "EraseDevice: get host by identifier")
+					return nil, ctxerr.Wrap(r.Context, err, "EraseDevice: get host by uuid")
 				}
 				err = cancelActivitiesAndNotificationsForHost(r.Context, svc.ds, svc.notificationsSvc, svc.logger, host.ID)
 				if err != nil {
@@ -5089,9 +5090,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			cmdResult.Status == fleet.MDMAppleStatusError ||
 			cmdResult.Status == fleet.MDMAppleStatusCommandFormatError {
 
-			host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+			host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 			if err != nil {
-				return nil, ctxerr.Wrap(r.Context, err, "DisableLostMode: get host by identifier")
+				return nil, ctxerr.Wrap(r.Context, err, "DisableLostMode: get host by uuid")
 			}
 
 			if err := svc.ds.DeleteHostLocationData(r.Context, host.ID); err != nil {
@@ -5294,9 +5295,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 		}
 	case "InstalledApplicationList":
 		svc.logger.DebugContext(r.Context, "calling handlers for InstalledApplicationList")
-		host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+		host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 		if err != nil {
-			return nil, ctxerr.Wrap(r.Context, err, "get host by identifier")
+			return nil, ctxerr.Wrap(r.Context, err, "get host by uuid")
 		}
 		res, err := NewInstalledApplicationListResult(r.Context, cmdResult.Raw, cmdResult.CommandUUID, cmdResult.Identifier(), host.Platform)
 		if err != nil {
@@ -5311,9 +5312,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 
 	case fleet.DeviceLocationCmdName:
 		if cmdResult.Status == fleet.MDMAppleStatusAcknowledged {
-			host, err := svc.ds.HostByIdentifier(r.Context, cmdResult.Identifier())
+			host, err := svc.ds.HostByUUID(r.Context, cmdResult.Identifier())
 			if err != nil {
-				return nil, ctxerr.Wrap(r.Context, err, "device location command result: get host by identifier")
+				return nil, ctxerr.Wrap(r.Context, err, "device location command result: get host by uuid")
 			}
 
 			res, err := NewDeviceLocationResult(cmdResult, host.ID)
@@ -5550,9 +5551,9 @@ func (svc *MDMAppleCheckinAndCommandService) maybeRefetchForManagedLocalAccountU
 
 func (svc *MDMAppleCheckinAndCommandService) handleRefetch(r *mdm.Request, cmdResult *mdm.CommandResults) (*mdm.Command, error) {
 	ctx := r.Context
-	host, err := svc.ds.HostByIdentifier(ctx, cmdResult.Identifier())
+	host, err := svc.ds.HostByUUID(ctx, cmdResult.Identifier())
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "failed to get host by identifier")
+		return nil, ctxerr.Wrap(ctx, err, "failed to get host by uuid")
 	}
 
 	switch {
@@ -6614,6 +6615,11 @@ func (svc *MDMAppleCheckinAndCommandService) handleRefetchDeviceResults(ctx cont
 	if productNameOK {
 		host.HardwareModel = productName
 	}
+	ip, err := publicip.ValidFromContext(ctx)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "invalid public IP on device information refetch", "host_uuid", host.UUID, "err", err)
+	}
+	host.PublicIP = ip
 	host.DetailUpdatedAt = time.Now()
 	// iOS/iPadOS devices do not support dynamic labels at this time so we should update their LabelUpdatedAt timestamp
 	// on refetch similar to other platforms to simplify exclusion logic with dynamic labels
@@ -8119,15 +8125,6 @@ func (svc *Service) GenerateABMKeyPair(ctx context.Context) (*fleet.MDMAppleDEPK
 		return nil, err
 	}
 
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't download public key. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
-
 	var publicKeyPEM, privateKeyPEM []byte
 	assets, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{
 		fleet.MDMAssetABMCert,
@@ -8631,9 +8628,12 @@ func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (i
 			InternalErr: err,
 		}
 	}
+	if err := cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, &fleet.BadRequestError{Message: "invalid request body", InternalErr: err}
+	}
 
 	var request mdmAppleOTARequest
-	err = plist.Unmarshal(p7.Content, &request.DeviceInfo)
+	err = fleetplist.Unmarshal(p7.Content, &request.DeviceInfo, apple_mdm.DeviceInfoPlistLimits)
 	if err != nil {
 		return nil, &fleet.BadRequestError{
 			Message:     "invalid request body",
@@ -8860,7 +8860,9 @@ func (svc *Service) MDMAppleProcessOTAEnrollment(
 	if personal {
 		otaPersonalType = fleet.PersonalEnrollmentTypeManualProfile
 	}
-	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType)
+	// The device info matched the phase 1 binding, which was minted from Apple-signed MachineInfo.
+	previousAcctUUID, err := svc.ds.IngestMDMAppleDeviceFromOTAEnrollment(ctx, enrollSecretInfo.TeamID, idpUUID, deviceInfo, otaPersonalType,
+		fleet.WithMDMAppleSerialAttested(apple_mdm.MachineInfoVerificationEnabled()))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating new host record")
 	}

@@ -13,6 +13,7 @@ import {
 } from "interfaces/host";
 import { HostPlatform } from "interfaces/platform";
 import { IHostPolicy } from "interfaces/policy";
+import { SetupStepStatus, WindowsZeroTouchStatus } from "interfaces/setup";
 import PATHS from "router/paths";
 import deviceUserAPI, {
   IGetSetupExperienceStatusesResponse,
@@ -216,6 +217,62 @@ describe("Device User Page", () => {
       return user;
     };
 
+    const setupInstall = ({
+      platform,
+      mdm,
+      signInScreen,
+      stepStatus = "failure",
+      zeroTouchStatus,
+    }: {
+      platform: HostPlatform;
+      mdm: Partial<IDUPDetails["global_config"]["mdm"]>;
+      signInScreen: boolean;
+      stepStatus?: SetupStepStatus;
+      zeroTouchStatus?: WindowsZeroTouchStatus;
+    }) => {
+      const host = createMockHost() as IHostDevice;
+      host.platform = platform;
+
+      return setupTest(
+        {
+          host,
+          global_config: {
+            features: {
+              enable_software_inventory: true,
+              enable_conditional_access: false,
+              enable_conditional_access_bypass: false,
+            },
+            mdm: {
+              enabled_and_configured: true,
+              macos_require_all_software: false,
+              windows_require_all_software: false,
+              only_allow_apple_business_enrollment: false,
+              ...mdm,
+            },
+          },
+        },
+        {
+          setup_experience_results: {
+            software: [
+              {
+                type: "software_installer",
+                name: "step 1",
+                status: stepStatus,
+                error: "error message",
+              },
+            ],
+            scripts: [],
+            zero_touch_status: zeroTouchStatus,
+          },
+        },
+        {
+          query: signInScreen
+            ? { setup_only: "1", sign_in_screen: "1" }
+            : { setup_only: "1" },
+        }
+      );
+    };
+
     it("does not check for setup experience software on Fleet Free", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "linux";
@@ -297,6 +354,85 @@ describe("Device User Page", () => {
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
     });
+    it.each([
+      [{ setup_only: "1" }, true],
+      [{ setup_only: "1", sign_in_screen: "1" }, false],
+    ])(
+      "shows the info button on a Windows setup page with query %o: %s",
+      async (query, showsInfo) => {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(!!screen.queryByRole("button", { name: /Info/ })).toBe(
+          showsInfo
+        );
+      }
+    );
+    it("shows no links on the sign-in screen's setup page, even in a narrow window", async () => {
+      const originalMatchMedia = window.matchMedia;
+      window.matchMedia = jest.fn().mockImplementation((query) => ({
+        matches: true,
+        media: query,
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        onchange: null,
+        dispatchEvent: jest.fn(),
+      })) as typeof window.matchMedia;
+      try {
+        const host = createMockHost() as IHostDevice;
+        host.platform = "windows";
+
+        await setupTest(
+          { host },
+          {
+            setup_experience_results: {
+              software: [
+                {
+                  name: "step 1.msi",
+                  status: "pending",
+                  type: "software_installer",
+                },
+              ],
+              scripts: [],
+            },
+          },
+          { query: { setup_only: "1", sign_in_screen: "1" } }
+        );
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        expect(screen.queryAllByRole("link")).toHaveLength(0);
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
     it("renders the regular setup experience page if some software failed and macos_require_all_software is not true", async () => {
       const host = createMockHost() as IHostDevice;
       host.platform = "darwin";
@@ -351,6 +487,7 @@ describe("Device User Page", () => {
             mdm: {
               enabled_and_configured: true,
               macos_require_all_software: true,
+              windows_require_all_software: false,
               only_allow_apple_business_enrollment: false,
             },
           },
@@ -403,6 +540,7 @@ describe("Device User Page", () => {
             mdm: {
               enabled_and_configured: true,
               macos_require_all_software: true,
+              windows_require_all_software: false,
               only_allow_apple_business_enrollment: false,
             },
           },
@@ -441,6 +579,155 @@ describe("Device User Page", () => {
       });
 
       expect(screen.queryByText(REGULAR_DUP_MATCHER)).toBeNull();
+    });
+    it.each([
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Please contact your IT admin/i,
+        hides: /Restart your device/i,
+      },
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "windows" as HostPlatform,
+        mdm: { macos_require_all_software: true },
+        signInScreen: true,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "darwin" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        platform: "darwin" as HostPlatform,
+        mdm: { macos_require_all_software: true },
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        shows: /Restart your device/i,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        platform: "ubuntu" as HostPlatform,
+        mdm: { windows_require_all_software: true },
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        shows: /successfully configured/i,
+        hides: SETUP_FAILED_MATCHER,
+      },
+    ])(
+      "renders $title for a failed install on $platform with $mdm, sign-in screen $signInScreen",
+      async ({ platform, mdm, signInScreen, title, shows, hides }) => {
+        await setupInstall({ platform, mdm, signInScreen });
+
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeInTheDocument();
+        });
+        expect(screen.getByText(shows)).toBeInTheDocument();
+        expect(screen.queryByText(hides)).toBeNull();
+      }
+    );
+
+    it.each([
+      {
+        zeroTouchStatus: "failed" as const,
+        signInScreen: true,
+        title: SETUP_FAILED_MATCHER,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        zeroTouchStatus: "failed" as const,
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        hides: SETUP_FAILED_MATCHER,
+      },
+      {
+        zeroTouchStatus: "setting_up" as const,
+        signInScreen: true,
+        title: SETTING_UP_YOUR_DEVICE_MATCHER,
+        hides: CONFIG_COMPLETE_MATCHER,
+      },
+      {
+        zeroTouchStatus: "setting_up" as const,
+        signInScreen: false,
+        title: CONFIG_COMPLETE_MATCHER,
+        hides: SETTING_UP_YOUR_DEVICE_MATCHER,
+      },
+    ])(
+      "renders $title on Windows when zero-touch is $zeroTouchStatus with every step done, sign-in screen $signInScreen",
+      async ({ zeroTouchStatus, signInScreen, title, hides }) => {
+        await setupInstall({
+          platform: "windows",
+          mdm: { windows_require_all_software: true },
+          signInScreen,
+          stepStatus: "success",
+          zeroTouchStatus,
+        });
+
+        await waitFor(() => {
+          expect(screen.getByText(title)).toBeInTheDocument();
+        });
+        expect(screen.queryByText(hides)).toBeNull();
+      }
+    );
+
+    describe("on the Windows sign-in screen", () => {
+      beforeEach(() => {
+        // Fake from before the render, since the setup status poll is scheduled on first load.
+        jest.useFakeTimers({ doNotFake: ["Date"] });
+      });
+
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it("keeps checking after the steps finish until zero-touch setup ends", async () => {
+        await setupInstall({
+          platform: "windows",
+          mdm: { windows_require_all_software: true },
+          signInScreen: true,
+          stepStatus: "success",
+          zeroTouchStatus: "setting_up",
+        });
+        await waitFor(() => {
+          expect(
+            screen.getByText(SETTING_UP_YOUR_DEVICE_MATCHER)
+          ).toBeInTheDocument();
+        });
+
+        mockServer.use(
+          deviceSetupExperienceHandler({
+            setup_experience_results: {
+              software: [
+                { type: "software_install", name: "step 1", status: "success" },
+              ],
+              scripts: [],
+              zero_touch_status: "failed",
+            },
+          })
+        );
+        act(() => {
+          jest.advanceTimersByTime(5000);
+        });
+
+        await waitFor(() => {
+          expect(screen.getByText(SETUP_FAILED_MATCHER)).toBeInTheDocument();
+        });
+      });
     });
   });
 
@@ -652,6 +939,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -677,6 +965,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -702,6 +991,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: false,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -728,6 +1018,7 @@ describe("Device User Page", () => {
           mdm: {
             enabled_and_configured: true,
             macos_require_all_software: false,
+            windows_require_all_software: false,
             only_allow_apple_business_enrollment: false,
           },
           features: {
@@ -829,6 +1120,52 @@ describe("Device User Page", () => {
       expect(
         screen.queryByRole("button", { name: "Resolve later" })
       ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Vitals device identity", () => {
+    beforeEach(() => {
+      mockServer.use(defaultDeviceCertificatesHandler);
+      mockServer.use(emptySetupExperienceHandler);
+    });
+
+    const renderMac = (mdm: Partial<IHostDevice["mdm"]>) => {
+      const defaultHost = createMockHost();
+      const host = createMockHost({
+        platform: "darwin",
+        mdm: { ...defaultHost.mdm, ...mdm },
+      }) as IHostDevice;
+      mockServer.use(customDeviceHandler({ host }));
+      createCustomRenderer({ withBackendMock: true })(
+        <DeviceUserPage
+          router={mockRouter}
+          params={{ device_auth_token: "testToken" }}
+          location={{
+            ...mockLocation,
+            pathname: PATHS.DEVICE_USER_DETAILS("testToken"),
+          }}
+        />
+      );
+    };
+
+    it("shows Enrollment ID, not UUID or Serial number, for a personal Mac", async () => {
+      renderMac({
+        enrollment_status: "On (personal)",
+        is_personal_enrollment: true,
+      });
+      expect(await screen.findByText("Enrollment ID")).toBeInTheDocument();
+      expect(screen.queryByText("UUID")).not.toBeInTheDocument();
+      expect(screen.queryByText("Serial number")).not.toBeInTheDocument();
+    });
+
+    it("shows UUID and Serial number for a company-owned Mac", async () => {
+      renderMac({
+        enrollment_status: "On (automatic)",
+        is_personal_enrollment: false,
+      });
+      expect(await screen.findByText("UUID")).toBeInTheDocument();
+      expect(screen.getByText("Serial number")).toBeInTheDocument();
+      expect(screen.queryByText("Enrollment ID")).not.toBeInTheDocument();
     });
   });
 

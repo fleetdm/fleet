@@ -86,7 +86,9 @@ module.exports = {
     let whatToDescribe = {
       apple: `an Apple configuration profile.  Describe only what the profile does for the people and devices it
 reaches.  Never name a key, payload type, declaration type, or file format: whether the profile ends up as
-a declaration or a .mobileconfig is decided elsewhere, after you answer.`,
+a declaration or a .mobileconfig is decided elsewhere, after you answer.  A limit on failed passcode attempts
+erases all data on an iPhone or iPad once it is reached, and only a Mac locks, so when the instructions ask
+for one, say that iPhones and iPads are erased, never only that devices lock.`,
       windows: `a Windows CSP configuration profile.  The description may name the CSP node it sets, in backticks, e.g.
 \`./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess\`.`,
     }[platform];

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.2.0",
+      "version": "26.3.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'DBeaverLite %' AND publisher = 'DBeaver Corp';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'DBeaverLite %' AND publisher = 'DBeaver Corp' AND version_compare(version, '26.2.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'DBeaverLite %' AND publisher = 'DBeaver Corp' AND version_compare(version, '26.3.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'dbeaver.exe');"
       },
-      "installer_url": "https://downloads.dbeaver.net/lite/26.2.0/dbeaver-le-26.2.0-windows-x86_64.exe",
+      "installer_url": "https://downloads.dbeaver.net/lite/26.3.0/dbeaver-le-26.3.0-windows-x86_64.exe",
       "install_script_ref": "f305c446",
       "uninstall_script_ref": "6763cb51",
-      "sha256": "b94dff6e3a9c6887c15a700b20f0489214bf94260d78ce92108c3ec76c082928",
+      "sha256": "fa9edbd3cba43f67256d9d52d68f78c206588a2d251b080fd90a7759a6574e65",
       "default_categories": [
         "Developer tools"
       ]

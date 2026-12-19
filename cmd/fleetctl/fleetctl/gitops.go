@@ -675,7 +675,7 @@ func gitopsCommand() *cli.Command {
 						if caErr != nil {
 							return fmt.Errorf("invalid certificate_authorities: %w", caErr)
 						}
-						if caErr = fleetClient.ApplyCertificateAuthoritiesSpec(*groupedCAs, fleet.ApplySpecOptions{}, fleet.BatchApplyCertificateAuthoritiesOpts{}); caErr != nil {
+						if caErr = fleetClient.ApplyCertificateAuthoritiesSpec(*groupedCAs, fleet.ApplySpecOptions{}, fleet.BatchApplyCertificateAuthoritiesOpts{}, logf); caErr != nil {
 							return fmt.Errorf("applying certificate authorities: %w", caErr)
 						}
 						return nil

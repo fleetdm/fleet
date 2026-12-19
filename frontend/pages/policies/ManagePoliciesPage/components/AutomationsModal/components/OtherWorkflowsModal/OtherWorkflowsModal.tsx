@@ -57,7 +57,7 @@ const getDestinationUrlError = (url: string): string | undefined => {
     return "Please add a destination URL";
   }
   if (!isValidURL({ url })) {
-    return "Destination URL is not a valid URL";
+    return "Enter a valid destination URL";
   }
   return undefined;
 };

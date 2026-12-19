@@ -76,13 +76,16 @@ func (svc *Service) AutofillConfigProfileNameDescription(ctx context.Context, in
 		return "", "", err
 	}
 
-	instructions, err := svc.validateAutofillConfigProfileRequest(ctx, instructions, platform, fleet.AutofillConfigProfileNameDescriptionErrorMessage)
+	instructions, aiProvider, err := svc.validateAutofillConfigProfileRequest(ctx, instructions, platform, fleet.AutofillConfigProfileNameDescriptionErrorMessage)
 	if err != nil {
 		return "", "", err
 	}
 
 	callCtx, cancel := context.WithTimeout(ctx, autofillConfigProfileTimeout)
 	defer cancel()
+	if aiProvider.Configured() {
+		return svc.nameAndDescribeConfigProfileWithAIProvider(ctx, callCtx, aiProvider, instructions, platform)
+	}
 	credential, err := svc.profileGeneratorCredential(callCtx, fleet.AutofillConfigProfileNameDescriptionErrorMessage)
 	if err != nil {
 		return "", "", err
@@ -140,7 +143,7 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 		return nil, ctxerr.Wrap(ctx, err)
 	}
 
-	instructions, err := svc.validateAutofillConfigProfileRequest(ctx, instructions, platform, fleet.AutofillConfigProfileContentErrorMessage)
+	instructions, aiProvider, err := svc.validateAutofillConfigProfileRequest(ctx, instructions, platform, fleet.AutofillConfigProfileContentErrorMessage)
 	if err != nil {
 		return nil, err
 	}
@@ -152,54 +155,20 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 		}
 	}
 
-	// Only the calls to fleetdm.com share the budget, not the checks that run on the profile afterward.
+	// Only generating shares the budget, not the checks that run on the profile afterward.
 	callCtx, cancel := context.WithTimeout(ctx, autofillConfigProfileTimeout)
 	defer cancel()
-	credential, err := svc.profileGeneratorCredential(callCtx, fleet.AutofillConfigProfileContentErrorMessage)
+	var generated *fleet.AIGeneratedProfile
+	if aiProvider.Configured() {
+		generated, err = svc.generateConfigProfileWithAIProvider(ctx, callCtx, aiProvider, instructions, platform)
+	} else {
+		generated, err = svc.generateConfigProfileWithFleetdmCom(ctx, callCtx, instructions, platform)
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	status, body, err := postToConfigProfileGenerator(callCtx, autofillConfigProfileContentPath, instructions, platform, credential)
-	if err != nil {
-		return nil, autofillUpstreamError(ctx, fleet.AutofillConfigProfileContentErrorMessage, err)
-	}
-	if limitErr := autofillLimitError(ctx, fleet.AutofillConfigProfileContentErrorMessage, status, body, time.Now()); limitErr != nil {
-		return nil, limitErr
-	}
-
-	if status == http.StatusBadRequest {
-		var decline struct {
-			Error  string `json:"error"`
-			Reason string `json:"reason"`
-		}
-		if json.Unmarshal(body, &decline) == nil && decline.Error == "couldNotGenerateProfile" {
-			reason := decline.Reason
-			if reason == "" {
-				reason = "The AI couldn't generate a configuration profile from these instructions."
-			}
-			return nil, ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
-				Message: fleet.AutofillConfigProfileContentErrorMessage,
-				Field:   "natural_language_instructions",
-				Reason:  reason,
-			}, "generator declined")
-		}
-	}
-	if status != http.StatusOK {
-		return nil, autofillUnavailableError(ctx, fleet.AutofillConfigProfileContentErrorMessage, status)
-	}
-
-	var generated struct {
-		ProfileType        string            `json:"profileType"`
-		Profile            string            `json:"profile"`
-		DeliveryNotes      string            `json:"deliveryNotes"`
-		AdditionalProfiles []json.RawMessage `json:"additionalProfiles"`
-	}
-	if err := json.Unmarshal(body, &generated); err != nil || generated.Profile == "" {
-		return nil, autofillUnreadableError(ctx, fleet.AutofillConfigProfileContentErrorMessage, err)
-	}
-
-	if len(generated.AdditionalProfiles) > 0 {
+	if generated.AdditionalProfiles > 0 {
 		return nil, ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 			Message: fleet.AutofillConfigProfileContentErrorMessage,
 			Field:   "natural_language_instructions",
@@ -256,6 +225,51 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 	return result, nil
 }
 
+// generateConfigProfileWithFleetdmCom generates a profile with the fleetdm.com configuration profile generator.
+func (svc *Service) generateConfigProfileWithFleetdmCom(ctx, callCtx context.Context, instructions, platform string) (*fleet.AIGeneratedProfile, error) {
+	credential, err := svc.profileGeneratorCredential(callCtx, fleet.AutofillConfigProfileContentErrorMessage)
+	if err != nil {
+		return nil, err
+	}
+
+	status, body, err := postToConfigProfileGenerator(callCtx, autofillConfigProfileContentPath, instructions, platform, credential)
+	if err != nil {
+		return nil, autofillUpstreamError(ctx, fleet.AutofillConfigProfileContentErrorMessage, err)
+	}
+	if limitErr := autofillLimitError(ctx, fleet.AutofillConfigProfileContentErrorMessage, status, body, time.Now()); limitErr != nil {
+		return nil, limitErr
+	}
+
+	if status == http.StatusBadRequest {
+		var decline struct {
+			Error  string `json:"error"`
+			Reason string `json:"reason"`
+		}
+		if json.Unmarshal(body, &decline) == nil && decline.Error == "couldNotGenerateProfile" {
+			return nil, autofillDeclinedError(ctx, decline.Reason)
+		}
+	}
+	if status != http.StatusOK {
+		return nil, autofillUnavailableError(ctx, fleet.AutofillConfigProfileContentErrorMessage, status)
+	}
+
+	var generated struct {
+		ProfileType        string            `json:"profileType"`
+		Profile            string            `json:"profile"`
+		DeliveryNotes      string            `json:"deliveryNotes"`
+		AdditionalProfiles []json.RawMessage `json:"additionalProfiles"`
+	}
+	if err := json.Unmarshal(body, &generated); err != nil || generated.Profile == "" {
+		return nil, autofillUnreadableError(ctx, fleet.AutofillConfigProfileContentErrorMessage, err)
+	}
+	return &fleet.AIGeneratedProfile{
+		ProfileType:        generated.ProfileType,
+		Profile:            generated.Profile,
+		DeliveryNotes:      generated.DeliveryNotes,
+		AdditionalProfiles: len(generated.AdditionalProfiles),
+	}, nil
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Helpers
 ////////////////////////////////////////////////////////////////////////////////
@@ -282,15 +296,15 @@ func (svc *Service) authorizeConfigProfileWriteOnAnyFleet(ctx context.Context) e
 	return ctxerr.Wrap(ctx, svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{TeamID: &teamID}, fleet.ActionWrite))
 }
 
-// validateAutofillConfigProfileRequest returns the trimmed instructions, or the error that stops the request
-// before anything is sent to fleetdm.com.
-func (svc *Service) validateAutofillConfigProfileRequest(ctx context.Context, instructions, platform, errMessage string) (string, error) {
+// validateAutofillConfigProfileRequest returns the trimmed instructions and the customer's AI provider, or the error
+// that stops the request before anything is sent to an AI service.
+func (svc *Service) validateAutofillConfigProfileRequest(ctx context.Context, instructions, platform, errMessage string) (string, fleet.AIProviderSettings, error) {
 	appConfig, err := svc.ds.AppConfig(ctx)
 	if err != nil {
-		return "", ctxerr.Wrap(ctx, err, "get app config")
+		return "", fleet.AIProviderSettings{}, ctxerr.Wrap(ctx, err, "get app config")
 	}
 	if appConfig.ServerSettings.AIFeaturesDisabled {
-		return "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "AI features are disabled (server_settings.ai_features_disabled)"})
+		return "", fleet.AIProviderSettings{}, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "AI features are disabled (server_settings.ai_features_disabled)"})
 	}
 
 	var mdmEnabled bool
@@ -301,28 +315,28 @@ func (svc *Service) validateAutofillConfigProfileRequest(ctx context.Context, in
 	case fleet.AutofillConfigProfilePlatformWindows:
 		mdmEnabled, mdmOffMessage = appConfig.MDM.WindowsEnabledAndConfigured, fleet.WindowsMDMNotConfiguredMessage
 	default:
-		return "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: `'platform' must be "apple" or "windows"`})
+		return "", fleet.AIProviderSettings{}, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: `'platform' must be "apple" or "windows"`})
 	}
 
 	instructions = strings.TrimSpace(instructions)
 	if instructions == "" {
-		return "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "'natural_language_instructions' cannot be empty"})
+		return "", fleet.AIProviderSettings{}, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "'natural_language_instructions' cannot be empty"})
 	}
 	if utf8.RuneCountInString(instructions) > fleet.MaxAutofillConfigProfileInstructionsLength {
-		return "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "'natural_language_instructions' must be 2,000 characters or fewer"})
+		return "", fleet.AIProviderSettings{}, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "'natural_language_instructions' must be 2,000 characters or fewer"})
 	}
 
-	// Checked before calling fleetdm.com, since the profile checks would fail anyway and the generation takes
-	// up to 10 seconds.
+	// Checked before generating, since the profile checks would fail anyway and the generation takes up to 10
+	// seconds.
 	if !mdmEnabled {
-		return "", ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
+		return "", fleet.AIProviderSettings{}, ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 			Message: errMessage,
 			Field:   "base",
 			Reason:  mdmOffMessage,
 		}, "platform MDM is off")
 	}
 
-	return instructions, nil
+	return instructions, appConfig.AIProvider, nil
 }
 
 // autofillConfigProfileBaseURL is fleetdm.com unless dev mode overrides it.
@@ -394,19 +408,6 @@ func (svc *Service) profileGeneratorCredential(ctx context.Context, errMessage s
 		if licInfo, ok := lic.(*fleet.LicenseInfo); ok && licInfo.IsPremium() && !licInfo.IsExpired() && svc.config.License.Key != "" {
 			return profileGeneratorCredential{licenseKey: svc.config.License.Key}, nil
 		}
-	}
-
-	// The secret is stored encrypted with the server private key.
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-	if privateKey == "" {
-		return profileGeneratorCredential{}, ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
-			Message: errMessage,
-			Field:   "base",
-			Reason:  fleet.AutofillConfigProfileMissingPrivateKeyReason,
-		}, "no server private key to store the profile generator secret")
 	}
 
 	secret, err := svc.storedProfileGeneratorSecret(ctx)
@@ -560,11 +561,25 @@ func autofillUpstreamError(ctx context.Context, message string, err error) error
 	}, "calling fleetdm.com")
 }
 
+// autofillDeclinedError is the generator declining the request, with its reason when it gave one.
+func autofillDeclinedError(ctx context.Context, reason string) error {
+	if reason == "" {
+		reason = "The AI couldn't generate a configuration profile from these instructions."
+	}
+	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
+		Message: fleet.AutofillConfigProfileContentErrorMessage,
+		Field:   "natural_language_instructions",
+		Reason:  reason,
+	}, "generator declined")
+}
+
+const autofillUnavailableReason = "The AI service is unavailable."
+
 func autofillUnavailableError(ctx context.Context, message string, status int) error {
 	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 		Message:     message,
 		Field:       "base",
-		Reason:      "The AI service is unavailable.",
+		Reason:      autofillUnavailableReason,
 		InternalErr: errors.New("fleetdm.com returned " + http.StatusText(status)),
 	}, "calling fleetdm.com")
 }
@@ -595,9 +610,30 @@ func autofillCheckError(ctx context.Context, err error) error {
 	if errors.As(cause, &invalid) && len(invalid.Invalid()) > 0 {
 		reason = invalid.Invalid()[0]["reason"]
 	}
+	// Like a schema failure, the AI's mistake goes under "base"; only a check that rejects the setting itself is a
+	// decline.
+	field := "base"
+	if rejectsRequestedSetting(cause, reason) {
+		field = "natural_language_instructions"
+	}
+	// The checks are the upload's, but nothing has been added yet.
+	for _, uploadPrefix := range []string{"Couldn't add profile. ", "Couldn't add. "} {
+		reason = strings.TrimPrefix(reason, uploadPrefix)
+	}
 	return ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
 		Message: fleet.AutofillConfigProfileContentErrorMessage,
-		Field:   "natural_language_instructions",
+		Field:   field,
 		Reason:  reason,
 	}, "generated profile failed checks")
+}
+
+// rejectsRequestedSetting is true for the add checks no rewrite of the profile would get past: what was asked
+// for needs Premium, isn't supported, is managed elsewhere in Fleet, or needs an asset uploaded first.
+func rejectsRequestedSetting(cause error, reason string) bool {
+	return errors.Is(cause, fleet.ErrMissingLicense) ||
+		errors.Is(cause, fleet.ErrDDMAssetNotFound) ||
+		reason == fleet.OSUpdatesAlreadyConfiguredErrorMessage ||
+		strings.HasSuffix(reason, fleet.MDMAppleDeclarationForbiddenTypeErrMsgSuffix) ||
+		reason == fleet.MDMAppleDeclarationStatusSubscriptionErrMsg ||
+		reason == fleet.MDMAppleDeclarationSoftwareManagementErrMsg
 }

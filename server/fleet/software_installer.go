@@ -57,6 +57,12 @@ type SoftwareInstallDetails struct {
 	AppOpenQuery string `json:"-" db:"app_open_query"`
 	// OverridePreInstallQuery means the install needs to use AppOpenQuery as its pre-install condition.
 	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+
+	// VPPAppTeamID is set for a Microsoft Store install, whose scripts need SubstituteStoreVariables with AppStoreID
+	// and PackageFamilyName before delivery.
+	VPPAppTeamID      *uint  `json:"-" db:"vpp_app_team_id"`
+	AppStoreID        string `json:"-" db:"app_store_id"`
+	PackageFamilyName string `json:"-" db:"package_family_name"`
 }
 
 type SoftwareInstallerURL struct {
@@ -69,6 +75,9 @@ type SoftwareInstallerURL struct {
 // SoftwareInstaller represents a software installer package that can be used to install software on
 // hosts in Fleet.
 type SoftwareInstaller struct {
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Datastore methods call HydrateIDAlias after scan.
+	ID uint `json:"id" db:"-"`
 	// TeamID is the ID of the team. A value of nil means it is scoped to hosts that are assigned to
 	// no team.
 	TeamID *uint `json:"fleet_id" db:"team_id"`
@@ -161,6 +170,15 @@ type SoftwareInstaller struct {
 	UninstallScriptEdited bool `json:"-" db:"uninstall_script_edited"`
 }
 
+// HydrateIDAlias mirrors InstallerID into ID so JSON responses carry the new
+// `id` key. Datastore methods call this after scan.
+func (s *SoftwareInstaller) HydrateIDAlias() {
+	if s == nil {
+		return
+	}
+	s.ID = s.InstallerID
+}
+
 // SoftwarePackageResponse is the response type used when applying software by batch.
 type SoftwarePackageResponse struct {
 	// TeamID is the ID of the team.
@@ -168,6 +186,10 @@ type SoftwarePackageResponse struct {
 	TeamID *uint `json:"fleet_id" db:"team_id"`
 	// TitleID is the id of the software title associated with the software installer.
 	TitleID *uint `json:"title_id" db:"title_id"`
+	// PackageID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. Hydrated by HydrateIDAlias; call it after scan or
+	// construction.
+	PackageID uint `json:"package_id" db:"-"`
 	// InstallerID is the row ID of the specific software_installers entry this
 	// response describes. Zero for in-house apps, which come from a different
 	// table. GitOps uses this to pin a policy to the exact package the YAML
@@ -192,6 +214,15 @@ type SoftwarePackageResponse struct {
 	LocalIconHash string `json:"-" db:"-"`
 	// LocalIconPath is the path to the icon specified in YAML
 	LocalIconPath string `json:"-" db:"-"`
+}
+
+// HydrateIDAlias mirrors InstallerID into PackageID so JSON responses carry the
+// new `package_id` key. Callers that build this struct invoke this.
+func (p *SoftwarePackageResponse) HydrateIDAlias() {
+	if p == nil {
+		return
+	}
+	p.PackageID = p.InstallerID
 }
 
 func (p SoftwarePackageResponse) GetTeamID() uint {
@@ -577,6 +608,12 @@ type HostSoftwareInstallerResult struct {
 	PatchDeadline bool `json:"-" db:"patch_deadline"`
 	// OverridePreInstallQuery means this install needs to use the app open query as its pre-install condition.
 	OverridePreInstallQuery bool `json:"-" db:"override_pre_install_query"`
+	// VPPAppTeamID is the Microsoft Store app version (vpp_apps_teams row) for a Microsoft Store install, else nil.
+	VPPAppTeamID *uint `json:"-" db:"vpp_app_team_id"`
+	// AppStoreID is the Microsoft Store ID of a Microsoft Store install, or nil when not one or the version was deleted.
+	AppStoreID *string `json:"-" db:"app_store_id"`
+	// VersionName is the Microsoft Store app version's name, or nil when not one or the version was deleted.
+	VersionName *string `json:"-" db:"version_name"`
 }
 
 const (
@@ -753,6 +790,12 @@ func (p *UploadSoftwareInstallerPayload) FMADisplayName() string {
 		return p.FMAName
 	}
 	return p.Title
+}
+
+// FromMaintainedApp reports whether the payload was built from a Fleet-maintained app. An app added with
+// edited scripts has no FleetMaintainedAppID, but keeps its catalog name.
+func (p *UploadSoftwareInstallerPayload) FromMaintainedApp() bool {
+	return p.FleetMaintainedAppID != nil || p.FMAName != ""
 }
 
 // SoftwareInstallerLookupRow projects the columns needed to resolve an
@@ -1025,9 +1068,11 @@ type AutomaticInstallPolicy struct {
 type PatchPolicyData struct {
 	ID                           uint   `json:"id" db:"id"`
 	Name                         string `json:"name" db:"name"`
+	SoftwareInstallerID          *uint  `json:"-" db:"software_installer_id"`
 	PatchWhenClosed              bool   `json:"patch_when_closed" db:"patch_when_closed"`
 	NotifyBeforePatching         bool   `json:"notify_before_patching" db:"notify_before_patching"`
 	PatchDeadline                bool   `json:"patch_deadline" db:"patch_deadline"`
+	ForcePatch                   bool   `json:"force_patch" db:"-"`
 	ContinuousAutomationsEnabled bool   `json:"continuous_automations_enabled" db:"continuous_automations_enabled"`
 }
 
@@ -1068,8 +1113,12 @@ type SoftwarePackageOrApp struct {
 // SoftwarePackageListItem is the trimmed list-response package shape; it omits the
 // host-only last_install/last_uninstall fields that SoftwarePackageOrApp carries.
 type SoftwarePackageListItem struct {
-	// InstallerID is the per-package id used to pin a policy to a specific package.
+	// ID mirrors InstallerID so callers can migrate off the deprecated
+	// `installer_id` key. No HydrateIDAlias method; callers construct this
+	// struct inline and set ID alongside InstallerID.
+	ID                       uint                     `json:"id"`
 	InstallerID              uint                     `json:"installer_id"`
+	HashSHA256               string                   `json:"hash_sha256"`
 	Name                     string                   `json:"name"`
 	AutomaticInstallPolicies []AutomaticInstallPolicy `json:"automatic_install_policies"`
 	Version                  string                   `json:"version"`

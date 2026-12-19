@@ -575,24 +575,27 @@ const PolicyForm = ({
       ","
     ) as CommaSeparatedPlatformString;
 
-    if (!defaultPolicy) {
-      // Empty string in platformContext is a legacy "no restriction → check
-      // all four" signal in usePlatformSelector. Persist null so clicking Save
-      // with zero platforms doesn't flip to "all platforms" when the modal
-      // opens.
-      setLastEditedQueryPlatform(newPlatformString || null);
-    }
-
     if (!isEditMode) {
       // Seed the save modal with the query's compatible platforms, mirroring
       // the "new report" flow in EditQueryForm.handleSaveQuery. Without this,
       // the modal opens with every platform unchecked because new policies
       // have no platform selector on the page.
-      platformSelector.setSelectedPlatforms(
-        platformCompatibility.getCompatiblePlatforms()
+      const compatiblePlatforms = platformCompatibility.getCompatiblePlatforms();
+      // usePlatformSelector re-applies platformContext whenever it changes, so
+      // set it to the seed too, not to the previous modal's selection.
+      // null, not "": "" means "check all four" there.
+      setLastEditedQueryPlatform(
+        (compatiblePlatforms.join(",") as CommaSeparatedPlatformString) || null
       );
+      platformSelector.setSelectedPlatforms(compatiblePlatforms);
       setIsSaveNewPolicyModalOpen(true);
     } else {
+      if (!defaultPolicy) {
+        // Empty string in platformContext is a legacy "no restriction → check
+        // all four" signal in usePlatformSelector. Persist null so clicking
+        // Save with zero platforms doesn't flip to "all platforms".
+        setLastEditedQueryPlatform(newPlatformString || null);
+      }
       const payload: IPolicyFormData = {
         name: lastEditedQueryName,
         description: lastEditedQueryDescription,
@@ -736,11 +739,11 @@ const PolicyForm = ({
         >
           <TooltipWrapper
             tipContent={
-              <p>
+              <>
                 If automations are turned on, this information is included. If
                 Okta conditional access is configured, end users can never
                 bypass critical policies.
-              </p>
+              </>
             }
           >
             Critical

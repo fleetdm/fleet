@@ -23,7 +23,6 @@ import {
   formatSoftwareVersion,
   SoftwareAggregateStatus,
 } from "interfaces/software";
-import { abmIssueTooltip } from "pages/DashboardPage/cards/ABMIssueHosts/ABMIssueHosts";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import {
   HOSTS_QUERY_PARAMS,
@@ -46,6 +45,13 @@ import BootstrapPackageStatusFilter from "../BootstrapPackageStatusFilter/Bootst
 import DiskEncryptionStatusFilter from "../DiskEncryptionStatusFilter";
 import FilterPill from "../FilterPill";
 import PoliciesFilter from "../PoliciesFilter";
+
+const abmIssueTooltip = (): JSX.Element => (
+  <span>
+    Hosts that have Apple Business (AB) profile assignment issue. Migration or
+    new Mac setup won&apos;t work.
+  </span>
+);
 
 const baseClass = "hosts-filter-block";
 

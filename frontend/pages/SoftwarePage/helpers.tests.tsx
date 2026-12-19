@@ -24,6 +24,10 @@ import {
   routeVersionNameError,
   rewriteVariableErrorReason,
   getSoftwareListName,
+  IOS_CONFIG_SCAFFOLD,
+  placeCursorInIosConfigScaffold,
+  routeConfigurationError,
+  validateXml,
 } from "./helpers";
 
 jest.mock("components/ToastNotification", () => ({
@@ -366,14 +370,15 @@ describe("rewriteVariableErrorReason", () => {
     render(
       <div>
         {rewriteVariableErrorReason(
-          'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade'
+          'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade',
+          "Couldn't update configuration."
         )}
       </div>
     );
 
     expect(
       screen.getByText(
-        /Couldn't edit\. The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable/
+        /Couldn't update configuration\. The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable/
       )
     ).toBeInTheDocument();
     expect(
@@ -504,22 +509,10 @@ describe("routeVersionNameError", () => {
     );
   });
 
-  // iOS/iPadOS BE phrases the error as lowercase "unsupported variable ...".
-  // Must be rewritten so the admin sees the same copy Edit configuration uses
-  // ("Couldn't edit. Variable \"...\" doesn't exist.") instead of the raw BE
-  // reason.
-  it("rewrites an unknown $FLEET_VAR_ reason to the Edit configuration copy", () => {
+  it("falls back to the generic message on a server failure", () => {
     const err = {
-      response: {
-        data: {
-          errors: [
-            {
-              name: "base",
-              reason: "unsupported variable $FLEET_VAR_PW_BOGUS",
-            },
-          ],
-        },
-      },
+      status: 500,
+      data: { errors: [{ name: "base", reason: "internal: db timeout" }] },
     };
 
     routeVersionNameError(
@@ -528,75 +521,253 @@ describe("routeVersionNameError", () => {
       "Couldn't update. Please try again."
     );
 
-    expect(setServerErrors).not.toHaveBeenCalled();
+    expect(notifyError).toHaveBeenCalledWith(
+      "Couldn't update. Please try again.",
+      {
+        response: err,
+      }
+    );
+  });
+});
+
+describe("routeConfigurationError", () => {
+  const setConfigError = jest.fn();
+  const notifyError = notify.error as jest.Mock;
+  const PREFIX = "Couldn't update configuration.";
+
+  // Shape sendRequest rejects with: the axios response.
+  const apiError = (status: number, name: string, reason: string) => ({
+    status,
+    data: { message: "Validation Failed", errors: [{ name, reason }] },
+  });
+
+  const renderToast = () => render(<div>{notifyError.mock.calls[0][0]}</div>);
+
+  beforeEach(() => {
+    setConfigError.mockClear();
+    notifyError.mockClear();
+  });
+
+  it("shows the inline error and one toast with the reason and Learn more for an iOS 422", () => {
+    const err = apiError(
+      422,
+      "configuration",
+      '"Command" doesn\'t support "example1"'
+    );
+
+    expect(routeConfigurationError(err, PREFIX, true, setConfigError)).toBe(
+      true
+    );
+
+    expect(setConfigError).toHaveBeenCalledWith("Enter a valid configuration");
+    expect(notifyError).toHaveBeenCalledTimes(1);
+    renderToast();
+    expect(
+      screen.getByText(
+        `Couldn't update configuration. "Command" doesn't support "example1".`,
+        { exact: false }
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("ios-software-managed-configuration")
+    );
+  });
+
+  it("keeps a reason's own period", () => {
+    routeConfigurationError(
+      apiError(422, "configuration", "The configuration isn't valid XML."),
+      "Couldn't add.",
+      true,
+      setConfigError
+    );
+    renderToast();
+    expect(
+      screen.getByText("Couldn't add. The configuration isn't valid XML.", {
+        exact: false,
+      })
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "unsupported variable $FLEET_VAR_BLA_BLA",
+      `Couldn't add. Variable "$FLEET_VAR_BLA_BLA" doesn't exist.`,
+    ],
+    [
+      "unsupported variable $FLEET_VAR_NDES_SCEP_FOO",
+      `Couldn't add. Variable "$FLEET_VAR_NDES_SCEP_FOO" doesn't exist.`,
+    ],
+    [
+      "unsupported variable $FLEET_VAR_NDES_SCEP_CHALLENGE",
+      `Couldn't add. Variable "$FLEET_VAR_NDES_SCEP_CHALLENGE" isn't supported in managed configuration. It can only be used in configuration profiles.`,
+    ],
+    [
+      'Couldn\'t add. Secret variable "$FLEET_SECRET_BLA" missing from database',
+      `Couldn't add. Variable "$FLEET_SECRET_BLA" doesn't exist.`,
+    ],
+    [
+      'Couldn\'t add. Secret variables "$FLEET_SECRET_A", "$FLEET_SECRET_B" missing from database',
+      `Couldn't add. Variables "$FLEET_SECRET_A", "$FLEET_SECRET_B" don't exist.`,
+    ],
+  ])(
+    "rewrites the variable error %s with the prefix and no Learn more",
+    (reason, toast) => {
+      const err = apiError(422, "configuration", reason);
+
+      routeConfigurationError(err, "Couldn't add.", true, setConfigError);
+
+      expect(setConfigError).toHaveBeenCalledWith(
+        "Enter a valid configuration"
+      );
+      expect(notifyError).toHaveBeenCalledTimes(1);
+      expect(notifyError).toHaveBeenCalledWith(toast, { response: err });
+    }
+  );
+
+  it.each([
+    "NDES_SCEP_PROXY_URL",
+    "DIGICERT_DATA_myCA",
+    "DIGICERT_PASSWORD_myCA",
+    "SCEP_WINDOWS_CERTIFICATE_ID",
+    "SMALLSTEP_SCEP_CHALLENGE_myCA",
+    "SMALLSTEP_SCEP_PROXY_URL_myCA",
+    "CUSTOM_SCEP_CHALLENGE_myCA",
+    "CUSTOM_SCEP_PROXY_URL_myCA",
+    "SCEP_RENEWAL_ID",
+  ])("explains that $FLEET_VAR_%s is profile-only", (varSuffix) => {
+    const err = apiError(
+      422,
+      "configuration",
+      `unsupported variable $FLEET_VAR_${varSuffix}`
+    );
+    routeConfigurationError(err, PREFIX, true, setConfigError);
     expect(
       notifyError
     ).toHaveBeenCalledWith(
-      `Couldn't edit. Variable "$FLEET_VAR_PW_BOGUS" doesn't exist.`,
+      `Couldn't update configuration. Variable "$FLEET_VAR_${varSuffix}" isn't supported in managed configuration. It can only be used in configuration profiles.`,
       { response: err }
     );
   });
 
-  // A profile-only variable (e.g. NDES_SCEP_CHALLENGE) in a managed
-  // configuration gets the profile-only explanation, matching Edit
-  // configuration.
-  it("rewrites a profile-only $FLEET_VAR_ reason with the profile-only copy", () => {
-    const err = {
-      response: {
-        data: {
-          errors: [
-            {
-              name: "base",
-              reason: "unsupported variable $FLEET_VAR_NDES_SCEP_CHALLENGE",
-            },
-          ],
-        },
-      },
-    };
-
-    routeVersionNameError(
-      err,
-      setServerErrors,
-      "Couldn't update. Please try again."
+  it("toasts an Android variable error with the prefix and no inline error", () => {
+    const err = apiError(
+      422,
+      "configuration",
+      "unsupported variable $FLEET_VAR_BLA"
     );
 
-    expect(setServerErrors).not.toHaveBeenCalled();
+    expect(routeConfigurationError(err, PREFIX, false, setConfigError)).toBe(
+      true
+    );
+
+    expect(setConfigError).not.toHaveBeenCalled();
     expect(
       notifyError
     ).toHaveBeenCalledWith(
-      `Couldn't edit. Variable "$FLEET_VAR_NDES_SCEP_CHALLENGE" isn't supported in managed configuration. It can only be used in configuration profiles.`,
+      `Couldn't update configuration. Variable "$FLEET_VAR_BLA" doesn't exist.`,
       { response: err }
     );
   });
 
-  // Missing $FLEET_SECRET_ reasons also get the Edit configuration rewrite.
-  it("rewrites a missing $FLEET_SECRET_ reason to the Edit configuration copy", () => {
-    const err = {
-      response: {
-        data: {
-          errors: [
-            {
-              name: "base",
-              reason:
-                'Couldn\'t add. Secret variable "$FLEET_SECRET_BLA" missing from database',
-            },
-          ],
-        },
-      },
-    };
-
-    routeVersionNameError(
-      err,
-      setServerErrors,
-      "Couldn't update. Please try again."
+  it("leaves Android's other configuration errors to the caller", () => {
+    const err = apiError(
+      422,
+      "configuration",
+      'Couldn\'t update configuration. Unknown top-level key "pwUnsupportedKey".'
     );
 
-    expect(setServerErrors).not.toHaveBeenCalled();
-    expect(
-      notifyError
-    ).toHaveBeenCalledWith(
-      `Couldn't edit. Variable "$FLEET_SECRET_BLA" doesn't exist.`,
-      { response: err }
+    expect(routeConfigurationError(err, PREFIX, false, setConfigError)).toBe(
+      false
     );
+    expect(setConfigError).not.toHaveBeenCalled();
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a server failure", apiError(500, "base", "internal error")],
+    ["a non-configuration error", apiError(422, "base", "something else")],
+    ["a network error", { response: undefined }],
+  ])("leaves %s to the caller", (_label, err) => {
+    expect(routeConfigurationError(err, PREFIX, true, setConfigError)).toBe(
+      false
+    );
+    expect(setConfigError).not.toHaveBeenCalled();
+    expect(notifyError).not.toHaveBeenCalled();
+  });
+});
+
+describe("validateXml", () => {
+  it.each([
+    ["the scaffold", IOS_CONFIG_SCAFFOLD],
+    ["an empty string", ""],
+    ["a <dict> root", "<dict><key>k</key><string>v</string></dict>"],
+    ["an empty <dict>", "<dict/>"],
+    [
+      "a <plist> wrapping a <dict>",
+      "<plist><dict><key>k</key><string>v</string></dict></plist>",
+    ],
+    [
+      "a full plist with XML declaration and DOCTYPE",
+      [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+        '<plist version="1.0">',
+        "<dict>",
+        "  <key>ForceLoginWithSSO</key>",
+        "  <true/>",
+        "</dict>",
+        "</plist>",
+      ].join("\n"),
+    ],
+  ])("accepts %s", (_label, xml) => {
+    expect(validateXml(xml)).toBeNull();
+  });
+
+  it.each([
+    ["an unclosed tag", "<dict><unclosed"],
+    ["mismatched tags", "<dict><key>k</string></dict>"],
+  ])("returns 'Enter valid XML' for %s", (_label, xml) => {
+    expect(validateXml(xml)).toBe("Enter valid XML");
+  });
+
+  it.each([
+    ["an <array> root", "<array><string>hi</string></array>"],
+    ["a <string> root", "<string>just a string</string>"],
+    [
+      "a <plist> wrapping an <array>",
+      "<plist><array><string>hi</string></array></plist>",
+    ],
+  ])("asks for a <dict> root for %s", (_label, xml) => {
+    expect(validateXml(xml)).toBe("Enter a configuration with a <dict> root");
+  });
+});
+
+describe("placeCursorInIosConfigScaffold", () => {
+  const fakeEditor = (value: string) => ({
+    getValue: () => value,
+    moveCursorTo: jest.fn(),
+    clearSelection: jest.fn(),
+  });
+
+  it("puts the cursor on the blank line inside the inner <dict>", () => {
+    const editor = fakeEditor(IOS_CONFIG_SCAFFOLD);
+    placeCursorInIosConfigScaffold(
+      (editor as unknown) as Parameters<
+        typeof placeCursorInIosConfigScaffold
+      >[0]
+    );
+    expect(IOS_CONFIG_SCAFFOLD.split("\n")[3]).toBe("    ");
+    expect(editor.moveCursorTo).toHaveBeenCalledWith(3, 4);
+  });
+
+  it("leaves the cursor alone on a saved configuration", () => {
+    const editor = fakeEditor("<dict><key>k</key><true/></dict>");
+    placeCursorInIosConfigScaffold(
+      (editor as unknown) as Parameters<
+        typeof placeCursorInIosConfigScaffold
+      >[0]
+    );
+    expect(editor.moveCursorTo).not.toHaveBeenCalled();
   });
 });

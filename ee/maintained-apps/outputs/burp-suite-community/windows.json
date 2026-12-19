@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.11.3",
+      "version": "2026.12.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name LIKE 'Burp Suite 2%' OR name LIKE 'Burp Suite Professional %' OR name LIKE 'Burp Suite Community Edition %') AND publisher = 'PortSwigger Web Security';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name LIKE 'Burp Suite 2%' OR name LIKE 'Burp Suite Professional %' OR name LIKE 'Burp Suite Community Edition %') AND publisher = 'PortSwigger Web Security') AND version_compare(version, '2026.11.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name LIKE 'Burp Suite 2%' OR name LIKE 'Burp Suite Professional %' OR name LIKE 'Burp Suite Community Edition %') AND publisher = 'PortSwigger Web Security') AND version_compare(version, '2026.12.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('burpsuite.exe','burpsuitepro.exe','burpsuitecommunity.exe'));"
       },
-      "installer_url": "https://portswigger.net/burp/releases/download?product=desktop&version=2026.11.3&type=WindowsX64",
+      "installer_url": "https://portswigger.net/burp/releases/download?product=desktop&version=2026.12.4&type=WindowsX64",
       "install_script_ref": "3305ee90",
       "uninstall_script_ref": "0a72a98e",
-      "sha256": "f7537619ca466914042ea63e7bb53471a4ab4487b51d53e7db3389a9463a5158",
+      "sha256": "8403711d864e6fd73c61d3e4ab99c31bc3a1472ea0d9fdb424a9cff8877d23bb",
       "default_categories": [
         "Developer tools"
       ]

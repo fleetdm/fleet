@@ -380,18 +380,23 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		// "the request changes it" is measured against that
 		legacyDiskEncryptionChanged := legacyDiskEncryption.Valid &&
 			legacyDiskEncryption.Value != oldDiskEncryption.AllEnabled()
-		var diskEncryptionUpdated, enablingDiskEncryption bool
+		// mdmDiskEncryptionUpdated only counts the settings that MDM applies;
+		// Linux key escrow goes through fleetd, so it doesn't need MDM unless
+		// the deprecated flat toggle changed it (that toggle requires MDM)
+		var mdmDiskEncryptionUpdated bool
 		for _, f := range []struct {
 			incoming optjson.Bool
 			target   *optjson.Bool
 			old      bool
+			viaMDM   bool
 		}{
-			{incomingMacOSEnable, &team.Config.MDM.MacOSSettings.EnableDiskEncryption, oldDiskEncryption.MacOSEnabled},
-			{incomingMacOSEscrow, &team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.MacOSEscrowEnabled},
-			{incomingWindowsEnable, &team.Config.MDM.WindowsSettings.EnableDiskEncryption, oldDiskEncryption.WindowsEnabled},
-			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled},
+			{incomingMacOSEnable, &team.Config.MDM.MacOSSettings.EnableDiskEncryption, oldDiskEncryption.MacOSEnabled, true},
+			{incomingMacOSEscrow, &team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.MacOSEscrowEnabled, true},
+			{incomingWindowsEnable, &team.Config.MDM.WindowsSettings.EnableDiskEncryption, oldDiskEncryption.WindowsEnabled, true},
+			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled, false},
 		} {
 			incomingChanged := f.incoming.Valid && f.incoming.Value != f.old
+			needsMDM := f.viaMDM
 			switch {
 			case incomingChanged && legacyDiskEncryptionChanged && f.incoming.Value != legacyDiskEncryption.Value:
 				// both the deprecated toggle and this per-platform setting are
@@ -405,19 +410,16 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 				// the request carries but does not change (the common
 				// GET-modify-PATCH round-trip) and fills in absent ones
 				*f.target = optjson.SetBool(legacyDiskEncryption.Value)
+				needsMDM = true
 			case f.incoming.Valid:
 				*f.target = f.incoming
 			}
-			diskEncryptionUpdated = diskEncryptionUpdated || f.target.Value != f.old
-			enablingDiskEncryption = enablingDiskEncryption || (f.target.Value && !f.old)
+			mdmDiskEncryptionUpdated = mdmDiskEncryptionUpdated || (needsMDM && f.target.Value != f.old)
 		}
 
-		if diskEncryptionUpdated && !appCfg.MDM.EnabledAndConfigured && !appCfg.MDM.WindowsEnabledAndConfigured {
+		if mdmDiskEncryptionUpdated && !appCfg.MDM.EnabledAndConfigured && !appCfg.MDM.WindowsEnabledAndConfigured {
 			return nil, fleet.NewInvalidArgumentError("mdm.enable_disk_encryption",
 				"Couldn't update mdm.enable_disk_encryption because neither Apple MDM nor Windows MDM is turned on in Fleet.")
-		}
-		if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-			return nil, ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 		}
 
 		newDiskEncryption := team.Config.MDM.DiskEncryptionConfig()
@@ -1645,6 +1647,17 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 			tmID = team.ID
 		}
 
+		// checkAuthorizationForTeams resolved specs against the state before
+		// any spec was applied; earlier specs in this batch can change which
+		// fleet a filename or name resolves to, so authorize what we write.
+		authzTarget := team
+		if create {
+			authzTarget = &fleet.Team{}
+		}
+		if err := svc.authz.Authorize(ctx, authzTarget, fleet.ActionWrite); err != nil {
+			return nil, err
+		}
+
 		// Enforce uniqueness against *other* teams, whether this spec creates a
 		// team or edits the one matched above. Excluding the matched team's id
 		// lets a self-rename to a variant of its own name ("ABC" → "abc")
@@ -1898,8 +1911,6 @@ func (svc *Service) createTeamFromSpec(
 	}
 	linuxSettings.EnableEscrowDiskEncryptionKey = optjson.SetBool(linuxSettings.EnableEscrowDiskEncryptionKey.Value)
 	macOSDiskEncryptionOn := macOSSettings.EnableDiskEncryption.Value || macOSSettings.EnableEscrowDiskEncryptionKey.Value
-	anyDiskEncryptionOn := macOSDiskEncryptionOn || windowsSettings.EnableDiskEncryption.Value ||
-		linuxSettings.EnableEscrowDiskEncryptionKey.Value
 	// the flat toggle is virtual: the AND of the four
 	enableDiskEncryption := macOSSettings.EnableDiskEncryption.Value && macOSSettings.EnableEscrowDiskEncryptionKey.Value &&
 		windowsSettings.EnableDiskEncryption.Value && linuxSettings.EnableEscrowDiskEncryptionKey.Value
@@ -1915,9 +1926,6 @@ func (svc *Service) createTeamFromSpec(
 	}
 
 	invalid := &fleet.InvalidArgumentError{}
-	if anyDiskEncryptionOn && svc.config.Server.PrivateKey == "" {
-		return nil, ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
 	var hostExpirySettings fleet.HostExpirySettings
 	if spec.HostExpirySettings != nil {
 		if spec.HostExpirySettings.HostExpiryEnabled && spec.HostExpirySettings.HostExpiryWindow <= 0 {
@@ -2257,14 +2265,6 @@ func (svc *Service) editTeamFromSpec(
 	// the flat toggle is virtual: keep the stored value consistent
 	team.Config.MDM.EnableDiskEncryption = newDiskEncryption.MacOSEnabled && newDiskEncryption.MacOSEscrowEnabled &&
 		newDiskEncryption.WindowsEnabled && newDiskEncryption.LinuxEscrowEnabled
-
-	enablingDiskEncryption := (newDiskEncryption.MacOSEnabled && !oldDiskEncryption.MacOSEnabled) ||
-		(newDiskEncryption.MacOSEscrowEnabled && !oldDiskEncryption.MacOSEscrowEnabled) ||
-		(newDiskEncryption.WindowsEnabled && !oldDiskEncryption.WindowsEnabled) ||
-		(newDiskEncryption.LinuxEscrowEnabled && !oldDiskEncryption.LinuxEscrowEnabled)
-	if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
 
 	// the deprecated top-level windows_require_bitlocker_pin mirrors the
 	// canonical windows_settings.require_bitlocker_pin home
@@ -2749,12 +2749,10 @@ func unmarshalWithGlobalDefaults(b *json.RawMessage) (fleet.Features, error) {
 func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.Team, changes fleet.DiskEncryptionSettingsChanges, requireBitLockerPIN *bool) error {
 	oldDiskEncryption := tm.Config.MDM.DiskEncryptionConfig()
 
-	enabling := false
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
 			return false
 		}
-		enabling = enabling || *v
 		*dst = optjson.SetBool(*v)
 		return true
 	}
@@ -2762,8 +2760,6 @@ func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.T
 	macOSChanged = apply(&tm.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, changes.MacOSEscrow) || macOSChanged
 	windowsChanged := apply(&tm.Config.MDM.WindowsSettings.EnableDiskEncryption, changes.WindowsEnable)
 	linuxChanged := apply(&tm.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, changes.LinuxEscrow)
-	// the PIN is updated outside of apply: it doesn't enable key escrow, so it
-	// must not trigger the private-key requirement
 	if requireBitLockerPIN != nil {
 		if oldDiskEncryption.BitLockerPINRequired != *requireBitLockerPIN {
 			windowsChanged = true
@@ -2776,10 +2772,6 @@ func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.T
 
 	if !macOSChanged && !windowsChanged && !linuxChanged {
 		return nil
-	}
-
-	if enabling && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	// the BitLocker PIN requires the Windows disk encryption setting
