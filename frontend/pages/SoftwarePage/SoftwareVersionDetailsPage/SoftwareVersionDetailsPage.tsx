@@ -20,6 +20,7 @@ import {
   formatSoftwareVersion,
   isAndroidSoftwareSource,
 } from "interfaces/software";
+import PATHS from "router/paths";
 import hostsCountAPI, {
   IHostsCountQueryKey,
   IHostsCountResponse,
@@ -29,6 +30,7 @@ import softwareAPI, {
   IGetSoftwareVersionQueryKey,
 } from "services/entities/software";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
+import { getPathWithQueryParams } from "utilities/url";
 
 import DetailsNoHosts from "../components/cards/DetailsNoHosts";
 import SoftwareDetailsSummary from "../components/cards/SoftwareDetailsSummary";
@@ -185,6 +187,21 @@ const SoftwareVersionDetailsPage = ({
                   softwareVersion.display_name,
                   softwareVersion.bundle_identifier
                 )}, ${formatSoftwareVersion(softwareVersion)}`}
+                onClickViewSoftware={
+                  softwareVersion.software_title_id
+                    ? () => {
+                        const titleId = softwareVersion.software_title_id;
+                        if (titleId) {
+                          router.push(
+                            getPathWithQueryParams(
+                              PATHS.SOFTWARE_TITLE_DETAILS(titleId.toString()),
+                              { fleet_id: teamIdForApi }
+                            )
+                          );
+                        }
+                      }
+                    : undefined
+                }
                 type={formatSoftwareType(softwareVersion)}
                 hostCount={hostsCount}
                 queryParams={{

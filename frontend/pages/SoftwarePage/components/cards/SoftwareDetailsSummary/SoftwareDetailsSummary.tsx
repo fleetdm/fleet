@@ -133,6 +133,8 @@ interface ISoftwareDetailsSummaryProps {
   isOperatingSystem?: boolean;
   /** Shows Actions dropdown allowing user to edit software */
   canManageSoftware?: boolean;
+  /** Shows a subdued "View software >" button at the top right (e.g. software version page) */
+  onClickViewSoftware?: () => void;
   /** Displays an edit CTA to edit the software's icon and display name
    * Should only be defined for team view of an installable software */
   onClickEditAppearance?: () => void;
@@ -179,6 +181,7 @@ const SoftwareDetailsSummary = ({
   iconUrl,
   isOperatingSystem,
   canManageSoftware = false,
+  onClickViewSoftware,
   onClickEditAppearance,
   onClickEditSoftware,
   onClickDeploy,
@@ -309,6 +312,19 @@ const SoftwareDetailsSummary = ({
               <TooltipTruncatedText value={displayName} />
             )}
           </h1>
+          {!canManageSoftware && onClickViewSoftware && (
+            <div className={`${baseClass}__actions-wrapper`}>
+              <Button
+                variant="subdued"
+                size="small"
+                icon="chevron-right"
+                iconPosition="right"
+                onClick={onClickViewSoftware}
+              >
+                View software
+              </Button>
+            </div>
+          )}
           {canManageSoftware && (
             <div className={`${baseClass}__actions-wrapper`}>
               {useSingleEditAppearanceButton ? (
