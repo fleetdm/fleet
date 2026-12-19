@@ -540,10 +540,12 @@ func (a *AppleMDM) runPostDEPReleaseDevice(ctx context.Context, args appleMDMArg
 		// reconciler dropped the install of a profile that no longer applies),
 		// so the device will never answer it and it must not hold the release.
 		// The exception is an install still waiting in the host's upcoming
-		// activities: it has no MDM command until it's activated. Only non-macOS
-		// hosts use upcoming activities in this flow, so macOS skips the lookup.
+		// activities: it has no MDM command until it's activated. macOS only uses
+		// upcoming activities in this flow for the App Store apps installed during
+		// an MDM migration (activated at most a few at a time), so other macOS
+		// enrollments skip the lookup.
 		completed := len(res) == 0
-		if completed && !isMacOS(args.Platform) {
+		if completed && (!isMacOS(args.Platform) || args.FromMDMMigration) {
 			if hostID == nil {
 				h, err := a.Datastore.HostLiteByIdentifier(primaryCtx, args.HostUUID)
 				if err != nil {
@@ -877,6 +879,7 @@ func (a *AppleMDM) installSetupExperienceAppStoreAppsForMigration(ctx context.Co
 		if err != nil {
 			a.Log.ErrorContext(ctx, "failed to send App Store app install during MDM migration",
 				"host_uuid", hostUUID, "adam_id", app.AdamID, "err", err)
+			a.newMigrationAppStoreInstallFailedActivity(ctx, host, teamID, app)
 			continue
 		}
 		cmdUUIDs = append(cmdUUIDs, cmdUUID)
@@ -891,6 +894,40 @@ func (a *AppleMDM) installSetupExperienceAppStoreAppsForMigration(ctx context.Co
 		}
 	}
 	return cmdUUIDs, nil
+}
+
+// newMigrationAppStoreInstallFailedActivity records the failed install for an app the service rejected
+// before queueing it (e.g. no licenses left), since no command result will ever report it.
+func (a *AppleMDM) newMigrationAppStoreInstallFailedActivity(ctx context.Context, host *fleet.Host, teamID *uint, app fleet.VPPAppTeam) {
+	if a.NewActivityFn == nil {
+		return
+	}
+	meta, err := a.Datastore.GetVPPAppMetadataByAdamIDPlatformTeamID(ctx, app.AdamID, app.Platform, teamID)
+	if err != nil {
+		a.Log.WarnContext(ctx, "failed to look up App Store app for MDM migration install failure activity", "err", err)
+		return
+	}
+	displayName, err := a.Datastore.GetSoftwareTitleDisplayName(ctx, teamID, meta.TitleID)
+	if err != nil {
+		a.Log.WarnContext(ctx, "failed to look up software display name for MDM migration install failure activity", "err", err)
+	}
+	vppToken, err := fleet.ActivityVPPTokenByID(ctx, a.Datastore, app.VPPTokenID)
+	if err != nil {
+		a.Log.WarnContext(ctx, "failed to look up VPP token for MDM migration install failure activity", "err", err)
+	}
+	if err := a.NewActivityFn(ctx, nil, fleet.ActivityInstalledAppStoreApp{
+		VPPToken:            vppToken,
+		HostID:              host.ID,
+		HostDisplayName:     host.DisplayName(),
+		SoftwareTitle:       meta.Name,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		AppStoreID:          app.AdamID,
+		Status:              string(fleet.SoftwareInstallFailed),
+		HostPlatform:        host.Platform,
+		FromSetupExperience: true,
+	}); err != nil {
+		a.Log.WarnContext(ctx, "failed to create activity for App Store app install failure during MDM migration", "err", err)
+	}
 }
 
 func (a *AppleMDM) installSoftwareFromVPP(ctx context.Context, host *fleet.Host, vppApp *fleet.VPPApp, appleDevice bool, opts fleet.HostSoftwareInstallOptions) (string, error) {
