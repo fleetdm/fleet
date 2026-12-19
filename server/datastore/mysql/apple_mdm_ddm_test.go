@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -443,7 +444,7 @@ func testBulkUpsertHostDeclarationsDetail(t *testing.T, ds *Datastore) {
 		var rows []storedRow
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			return sqlx.SelectContext(ctx, q, &rows, `
-				SELECT declaration_uuid, status, detail FROM host_mdm_apple_declarations
+				SELECT declaration_uuid, status, COALESCE(detail, '') AS detail FROM host_mdm_apple_declarations
 				WHERE host_uuid = ? ORDER BY declaration_uuid`, hostUUID)
 		})
 		return rows
@@ -455,10 +456,10 @@ func testBulkUpsertHostDeclarationsDetail(t *testing.T, ds *Datastore) {
 		row("decl-old", fleet.MDMOperationTypeRemove, fleet.MDMDeliveryPending, ""),
 	}))
 	require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
-		row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryFailed, "no user channel"),
+		row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryFailed, apple_mdm.UserChannelMissingDetail),
 	}))
 	require.Equal(t, []storedRow{
-		{"decl-new", "failed", "no user channel"},
+		{"decl-new", "failed", apple_mdm.UserChannelMissingDetail},
 		{"decl-old", "pending", ""},
 	}, stored())
 
@@ -467,6 +468,28 @@ func testBulkUpsertHostDeclarationsDetail(t *testing.T, ds *Datastore) {
 		row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryPending, ""),
 	}))
 	require.Equal(t, []storedRow{{"decl-new", "verified", ""}}, stored())
+
+	// The host reported a result after the reconciler read its snapshot: the write keeps it, unless the content changed.
+	retry := row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryPending, "")
+	for _, reported := range []string{"rejected", ""} {
+		require.NoError(t, ds.SetHostMDMAppleDeclarationStatus(ctx, hostUUID, "decl-new", &fleet.MDMDeliveryFailed, reported, nil))
+		require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{retry}))
+		require.Equal(t, []storedRow{{"decl-new", "failed", reported}}, stored())
+		require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{
+			row("decl-new", fleet.MDMOperationTypeInstall, fleet.MDMDeliveryFailed, apple_mdm.UserChannelMissingDetail),
+		}))
+		require.Equal(t, []storedRow{{"decl-new", "failed", reported}}, stored())
+	}
+	changedAt := time.Now().UTC().Truncate(time.Microsecond)
+	for _, change := range []func(){
+		func() { retry.AssetsUpdatedAt = &changedAt },
+		func() { retry.VariablesUpdatedAt = &changedAt },
+	} {
+		require.NoError(t, ds.SetHostMDMAppleDeclarationStatus(ctx, hostUUID, "decl-new", &fleet.MDMDeliveryVerified, "", nil))
+		change()
+		require.NoError(t, ds.BulkUpsertMDMAppleHostDeclarations(ctx, []*fleet.MDMAppleHostDeclaration{retry}))
+		require.Equal(t, []storedRow{{"decl-new", "pending", ""}}, stored())
+	}
 }
 
 func testListAppleDDMAssets(t *testing.T, ds *Datastore) {

@@ -632,7 +632,7 @@ func TestComputeDeclarationDeltas(t *testing.T) {
 		}{
 			{"no user channel yet", false, UserChannelMissingDetail, false},
 			{"user channel now exists", true, UserChannelMissingDetail, true},
-			{"rejected by the device", true, "Error.ConfigurationCannotBeApplied: Configuration cannot be applied", false},
+			{"rejected by the device", true, "Error.ConfigurationCannotBeApplied: Configuration cannot be applied map[]\n", false},
 			{"failed without a detail", true, "", false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {

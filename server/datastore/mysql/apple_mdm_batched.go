@@ -9,6 +9,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/jmoiron/sqlx"
 )
@@ -1041,6 +1042,10 @@ func (ds *Datastore) SetMDMAppleDeclarationReconcileCursor(_ context.Context, _ 
 // directly (per-row), unlike the legacy
 // mdmAppleBatchSetPendingHostDeclarationsDB which forces a single
 // status across all rows. Used by the batched DDM reconciler.
+//
+// A row that gained a status for the same content after the reconciler read its
+// snapshot, such as a result from the host, keeps it. A failure for a missing
+// user channel is always replaced.
 func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 	ctx context.Context,
 	rows []*fleet.MDMAppleHostDeclaration,
@@ -1049,6 +1054,18 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		return nil
 	}
 
+	// MySQL applies the assignments in order, so the columns keepStored reads come
+	// last. detail is the exception: a replaced row stores NULL for an empty detail,
+	// so keepStored stays false for it and stays true for a failure the host
+	// reported without a reason.
+	const keepStored = `(
+		    status IS NOT NULL AND NOT (status = 'failed' AND (detail IS NULL OR detail = ?))
+		    AND operation_type = VALUES(operation_type) AND token = VALUES(token) AND scope = VALUES(scope)
+		    AND secrets_updated_at <=> VALUES(secrets_updated_at)
+		    AND assets_updated_at <=> VALUES(assets_updated_at)
+		    AND activation_updated_at <=> VALUES(activation_updated_at)
+		    AND variables_updated_at <=> VALUES(variables_updated_at)
+		  )`
 	const baseStmt = `
 		INSERT INTO host_mdm_apple_declarations
 		  (host_uuid, declaration_uuid, declaration_identifier, declaration_name,
@@ -1056,7 +1073,8 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		   activation_updated_at, scope, detail)
 		VALUES %s
 		ON DUPLICATE KEY UPDATE
-		  status = VALUES(status),
+		  detail = IF(` + keepStored + `, detail, NULLIF(VALUES(detail), '')),
+		  status = IF(` + keepStored + `, status, VALUES(status)),
 		  operation_type = VALUES(operation_type),
 		  token = VALUES(token),
 		  declaration_identifier = VALUES(declaration_identifier),
@@ -1065,8 +1083,7 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		  variables_updated_at = VALUES(variables_updated_at),
 		  assets_updated_at = VALUES(assets_updated_at),
 		  activation_updated_at = VALUES(activation_updated_at),
-		  scope = VALUES(scope),
-		  detail = VALUES(detail)
+		  scope = VALUES(scope)
 	`
 
 	const batchSize = 1000
@@ -1077,7 +1094,7 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		valueParts := make([]string, 0, len(batch))
 		// Keep the per-row placeholder count under 60: MySQL caps a prepared
 		// statement at 65535 placeholders, and each batch binds batchSize rows.
-		args := make([]any, 0, len(batch)*13)
+		args := make([]any, 0, len(batch)*13+2)
 		batchByKey := make(map[string]*fleet.MDMAppleHostDeclaration, len(batch))
 		hostUUIDs := make([]string, 0, len(batch))
 		for _, r := range batch {
@@ -1096,6 +1113,7 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 			)
 			batchByKey[fmt.Sprintf("%s\n%s", r.HostUUID, r.DeclarationUUID)] = r
 		}
+		args = append(args, apple_mdm.UserChannelMissingDetail, apple_mdm.UserChannelMissingDetail)
 
 		stmt := fmt.Sprintf(baseStmt, strings.Join(valueParts, ","))
 		err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {

@@ -221,6 +221,9 @@ func TestAppleHostReconcileInfoHasUserChannel(t *testing.T) {
 	newHost("uuid-disabled-user", true)
 	_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE device_id = 'uuid-disabled-user' AND type = 'User'`)
 	require.NoError(t, err)
+	newHost("uuid-user-enrollment", false)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE nano_enrollments SET type = 'User Enrollment (Device)' WHERE device_id = 'uuid-user-enrollment'`)
+	require.NoError(t, err)
 	newHost("uuid-with-user", true)
 
 	hosts, _, _, _, _, err := ds.GetAppleDeclarationReconcileSnapshot(ctx, "", 10)
@@ -231,7 +234,8 @@ func TestAppleHostReconcileInfoHasUserChannel(t *testing.T) {
 
 		single, err := ds.GetAppleMDMHostForReconcile(ctx, h.UUID)
 		require.NoError(t, err)
+		require.NotNil(t, single)
 		require.Equal(t, h.HasUserChannel, single.HasUserChannel)
 	}
-	require.Equal(t, map[string]bool{"uuid-device-only": false, "uuid-disabled-user": false, "uuid-with-user": true}, got)
+	require.Equal(t, map[string]bool{"uuid-device-only": false, "uuid-disabled-user": false, "uuid-user-enrollment": false, "uuid-with-user": true}, got)
 }
