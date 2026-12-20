@@ -1005,8 +1005,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is for OAUTH2 token based auth
 	// ne.POST(apple_mdm.EnrollPath+"/token", mdmAppleAccountEnrollTokenEndpoint, mdmAppleAccountEnrollTokenRequest{})
 
-	// These endpoint are used by Microsoft devices during MDM device enrollment phase
-	neWindowsMDM := ne.WithHTTPPreAuth(windowsMDMPreAuth(svc, logger))
+	// These endpoint are used by Microsoft devices during MDM device enrollment phase. Windows MDM is checked before the body is
+	// read, and again after, since reading it can take a while.
+	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM()).WithHTTPPreAuth(windowsMDMPreAuth(svc, logger))
 
 	// Microsoft MS-MDE2 Endpoints
 	// This endpoint is unauthenticated and is used by Microsoft devices to discover the MDM server endpoints

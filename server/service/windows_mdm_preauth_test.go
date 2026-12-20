@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The routes are checked to use windowsMDMPreAuth by TestMDMNotConfiguredEndpoints, which sends them a body that isn't XML.
+// TestMDMNotConfiguredEndpoints checks that the Windows MDM routes use windowsMDMPreAuth.
 func TestWindowsMDMPreAuth(t *testing.T) {
 	ds := new(mock.Store)
 	svc, _ := newTestService(t, ds, nil, nil)

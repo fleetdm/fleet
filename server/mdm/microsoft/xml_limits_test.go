@@ -47,6 +47,8 @@ func TestUnmarshalSyncML(t *testing.T) {
 		`Description="Allows members of the Everyone group to run applications that are located in the Program Files folder." ` +
 		`UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePathCondition Path="%PROGRAMFILES%\*"/></Conditions></FilePathRule>`
 	manyAttrs := repeatToFill(` a=""`, windowsMDMBodyLimit-500)
+	// Start tags each one attribute under the limit for a tag.
+	tagsUnderAttrLimit := repeatToFill(`<x`+strings.Repeat(` a=""`, maxXMLAttrsPerTag-1)+`/>`, windowsMDMBodyLimit-500)
 	// Equal signs that aren't attributes, in all the places XML allows them.
 	equalSigns := repeatToFill("=", windowsMDMBodyLimit/8)
 	// The smallest Status a device could send: a short CmdRef and no whitespace.
@@ -149,7 +151,7 @@ func TestUnmarshalSyncML(t *testing.T) {
 		},
 		{
 			name: "attributes spread over start tags in Data",
-			body: syncMLWithBody(`<Results><Item><Data>` + repeatToFill(`<x`+strings.Repeat(` a=""`, 999)+`/>`, windowsMDMBodyLimit-500) +
+			body: syncMLWithBody(`<Results><Item><Data>` + tagsUnderAttrLimit +
 				`</Data></Item></Results>`),
 			wantErr: "too many attributes",
 		},
@@ -283,6 +285,7 @@ func TestUnmarshalSoapRequest(t *testing.T) {
 // of what decoding a device's message of the same size takes, which is over 25 times its size.
 func TestUnmarshalSyncMLBoundsAllocations(t *testing.T) {
 	manyAttrs := repeatToFill(` a=""`, windowsMDMBodyLimit-500)
+	tagsUnderAttrLimit := repeatToFill(`<x`+strings.Repeat(` a=""`, maxXMLAttrsPerTag-1)+`/>`, windowsMDMBodyLimit-500)
 	cases := []struct {
 		name    string
 		body    []byte
@@ -294,7 +297,7 @@ func TestUnmarshalSyncMLBoundsAllocations(t *testing.T) {
 		{"attributes in one start tag", syncMLWithBody(`<Status` + manyAttrs + `/>`), "more than 1000 attributes"},
 		// Decoding the whole body allocates over 50 MB.
 		{"attributes spread over start tags in Data", syncMLWithBody(`<Results><Item><Data>` +
-			repeatToFill(`<x`+strings.Repeat(` a=""`, 999)+`/>`, windowsMDMBodyLimit-500) + `</Data></Item></Results>`), "too many attributes"},
+			tagsUnderAttrLimit + `</Data></Item></Results>`), "too many attributes"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

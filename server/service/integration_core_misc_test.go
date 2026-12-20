@@ -12,6 +12,7 @@ package service
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,10 +22,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/guregu/null.v3"
@@ -528,6 +531,25 @@ func (s *integrationTestSuite) TestMDMNotConfiguredEndpoints() {
 	h := createHostAndDeviceToken(t, s.ds, tkn)
 	orbitKey := setOrbitEnrollment(t, h, s.ds)
 	h.OrbitNodeKey = &orbitKey
+
+	// The Windows MDM protocol routes take no sign-in, so they must turn a request away before reading any of its body.
+	var gzipped bytes.Buffer
+	gz := gzip.NewWriter(&gzipped)
+	_, err := gz.Write([]byte(strings.Repeat(`<Status/>`, 10_000)))
+	require.NoError(t, err)
+	require.NoError(t, gz.Close())
+	for _, path := range []string{
+		microsoft_mdm.MDE2DiscoveryPath, microsoft_mdm.MDE2PolicyPath, microsoft_mdm.MDE2EnrollPath, microsoft_mdm.MDE2ManagementPath,
+	} {
+		body := &uploadPreAuthBody{Reader: bytes.NewReader(gzipped.Bytes())}
+		req := httptest.NewRequest(http.MethodPost, path, body)
+		req.Header.Set("Content-Encoding", "gzip")
+		w := httptest.NewRecorder()
+		s.server.Config.Handler.ServeHTTP(w, req)
+		assert.Equal(t, fleet.ErrWindowsMDMNotConfigured.StatusCode(), w.Code, path)
+		assert.Contains(t, w.Body.String(), fleet.ErrWindowsMDMNotConfigured.Error(), path)
+		assert.Zero(t, body.bytesRead, path)
+	}
 
 	windowsOnly := windowsMDMConfigurationRequiredEndpoints()
 	androidOnly := androidMDMConfigurationRequiredEndpoints()
