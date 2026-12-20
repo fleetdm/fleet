@@ -86,6 +86,10 @@ Set-RegValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kerne
 Set-RegValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters' `
     -Name 'DisableIPSourceRouting' -Value 2
 
+# Ensure 'MSS: (DisableIPSourceRouting IPv6) IP source routing protection level' is Highest Protection
+Set-RegValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters' `
+    -Name 'DisableIPSourceRouting' -Value 2
+
 # 18.4.4 Ensure 'MSS: NetBIOS protection' (NoNameReleaseOnDemand) is Enabled
 Set-RegValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters' `
     -Name 'NoNameReleaseOnDemand' -Value 1
