@@ -459,6 +459,9 @@ func (svc *Service) parseCSR(ctx context.Context, csr string) (*x509.Certificate
 	if err := checkCSRAttributes(req); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "checking CSR attributes")
 	}
+	if err := checkCSRSubjectAltNames(req); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking CSR subject alternative names")
+	}
 
 	return req, nil
 }
@@ -510,6 +513,35 @@ func checkCSRAttributes(req *x509.CertificateRequest) error {
 			}
 		case attr.Type.Equal(oidMicrosoftCertExtensions), attr.Type.Equal(oidMicrosoftEnrollmentNameValue):
 			return fmt.Errorf("CSR has a Microsoft attribute (%s) that can request certificate contents, use the extension request", attr.Type)
+		}
+	}
+	return nil
+}
+
+var oidSubjectAltName = asn1.ObjectIdentifier{2, 5, 29, 17}
+
+// checkCSRSubjectAltNames requires each SAN extension to be exact DER, with every name in the form DER gives its
+// GeneralName choice. Go skips a name in another form, such as a constructed rfc822Name, that other parsers read, so it
+// would reach the CA without the identity checks seeing it.
+func checkCSRSubjectAltNames(req *x509.CertificateRequest) error {
+	for _, ext := range req.Extensions {
+		if !ext.Id.Equal(oidSubjectAltName) {
+			continue
+		}
+		names, err := unmarshalExactDER[[]asn1.RawValue](ext.Value)
+		if err != nil {
+			return fmt.Errorf("SAN: %w", err)
+		}
+		if err := checkNestedDER(ext.Value, 0); err != nil {
+			return fmt.Errorf("SAN: %w", err)
+		}
+		for _, name := range names {
+			// otherName [0], x400Address [3], directoryName [4] and ediPartyName [5] are constructed, and the other
+			// choices, up to registeredID [8], primitive.
+			constructed := name.Tag == 0 || name.Tag == 3 || name.Tag == 4 || name.Tag == 5
+			if name.Class != asn1.ClassContextSpecific || name.Tag > 8 || name.IsCompound != constructed {
+				return fmt.Errorf("SAN: name with class %d and tag %d isn't a GeneralName in DER form", name.Class, name.Tag)
+			}
 		}
 	}
 	return nil

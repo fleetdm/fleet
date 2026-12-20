@@ -1301,6 +1301,17 @@ func TestRequestCertificate(t *testing.T) {
 		attribute := func(id asn1.ObjectIdentifier, values ...[]byte) []byte { return sequence(oid(id), set(values...)) }
 		extensionRequestOID := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 14}
 		fleetieSANValue := sanValue(emailSAN("fleetie@example.com"), upnSAN("fleetie@example.com"))
+		sanNames := func(sans ...sanEntry) []byte {
+			var b []byte
+			for _, san := range sans {
+				encoded, err := asn1.Marshal(san)
+				require.NoError(t, err)
+				b = append(b, encoded...)
+			}
+			return b
+		}
+		fleetieSANNames := sanNames(emailSAN("fleetie@example.com"), upnSAN("fleetie@example.com"))
+		otherSANNames := sanNames(emailSAN("other.user@example.com"), upnSAN("other.user@example.com"))
 		fleetieExtensions := sequence(sequence(sanOID, fleetieSANValue))
 		keyUsageExtension := sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 15}), octetString([]byte{0x03, 0x02, 0x07, 0x80}))
 		otherExtensions := sequence(sanExtension(emailSAN("other.user@example.com"), upnSAN("other.user@example.com")))
@@ -1373,6 +1384,14 @@ func TestRequestCertificate(t *testing.T) {
 					attribute(privateAttributeOID, der(asn1.ClassUniversal, asn1.TagUTF8String, true, utf8String("abc")))),
 				"end-of-contents marker inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(privateAttributeOID, sequence(utf8String("abc"), []byte{0x00, 0x00}))),
+				"constructed email for another user in the SAN": rawTestCSR(t, nil, subject, attribute(extensionRequestOID,
+					sequence(sequence(sanOID, octetString(sequence(fleetieSANNames, der(asn1.ClassContextSpecific, 1, true,
+						der(asn1.ClassUniversal, asn1.TagIA5String, false, []byte("other.user@example.com"))))))))),
+				"data after the SAN": rawTestCSR(t, nil, subject, attribute(extensionRequestOID,
+					sequence(sequence(sanOID, octetString(append(sequence(fleetieSANNames), sequence(otherSANNames)...)))))),
+				"constructed DNS name in the SAN": rawTestCSR(t, nil, subject, attribute(extensionRequestOID,
+					sequence(sequence(sanOID, octetString(sequence(fleetieSANNames, der(asn1.ClassContextSpecific, 2, true,
+						der(asn1.ClassUniversal, asn1.TagIA5String, false, []byte("host.example.com"))))))))),
 				"attribute Go doesn't know nested too deeply": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(privateAttributeOID, nestedSequences(maxNestedDERDepth+1))),
 			} {
@@ -1395,6 +1414,10 @@ func TestRequestCertificate(t *testing.T) {
 				attributes [][]byte
 			}{
 				"extension request, Hydrant": {ca: hydrantCA, attributes: [][]byte{fleetieRequest}},
+				"SAN with DNS, URI, IP and directory names, Hydrant": {ca: hydrantCA, attributes: [][]byte{attribute(extensionRequestOID,
+					sequence(sequence(sanOID, octetString(sequence(fleetieSANNames, sanNames(dnsSAN("host.example.com"),
+						uriSAN("https://example.com/host")), der(asn1.ClassContextSpecific, 7, false, []byte{192, 0, 2, 1}),
+						der(asn1.ClassContextSpecific, 4, true, subject))))))}},
 				"extension request with a critical extension, Hydrant": {ca: hydrantCA, attributes: [][]byte{attribute(extensionRequestOID,
 					sequence(sequence(sanOID, fleetieSANValue), sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 15}),
 						der(asn1.ClassUniversal, asn1.TagBoolean, false, []byte{0xff}), octetString([]byte{0x03, 0x02, 0x07, 0x80}))))}},
