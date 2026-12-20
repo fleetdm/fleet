@@ -1290,14 +1290,19 @@ func TestRequestCertificate(t *testing.T) {
 			require.NoError(t, err)
 			return b
 		}
-		sanExtension := func(sans ...sanEntry) []byte {
+		octetString := func(content []byte) []byte { return der(asn1.ClassUniversal, asn1.TagOctetString, false, content) }
+		sanValue := func(sans ...sanEntry) []byte {
 			value, err := asn1.Marshal(sans)
 			require.NoError(t, err)
-			return sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 17}), der(asn1.ClassUniversal, asn1.TagOctetString, false, value))
+			return octetString(value)
 		}
+		sanOID := oid(asn1.ObjectIdentifier{2, 5, 29, 17})
+		sanExtension := func(sans ...sanEntry) []byte { return sequence(sanOID, sanValue(sans...)) }
 		attribute := func(id asn1.ObjectIdentifier, values ...[]byte) []byte { return sequence(oid(id), set(values...)) }
 		extensionRequestOID := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 14}
-		fleetieExtensions := sequence(sanExtension(emailSAN("fleetie@example.com"), upnSAN("fleetie@example.com")))
+		fleetieSANValue := sanValue(emailSAN("fleetie@example.com"), upnSAN("fleetie@example.com"))
+		fleetieExtensions := sequence(sequence(sanOID, fleetieSANValue))
+		keyUsageExtension := sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 15}), octetString([]byte{0x03, 0x02, 0x07, 0x80}))
 		otherExtensions := sequence(sanExtension(emailSAN("other.user@example.com"), upnSAN("other.user@example.com")))
 		fleetieRequest := attribute(extensionRequestOID, fleetieExtensions)
 		otherRequest := attribute(extensionRequestOID, otherExtensions)
@@ -1312,6 +1317,15 @@ func TestRequestCertificate(t *testing.T) {
 				b = binary.BigEndian.AppendUint16(b, u)
 			}
 			return der(asn1.ClassUniversal, asn1.TagBMPString, false, b)
+		}
+		utf8String := func(s string) []byte { return der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte(s)) }
+		privateAttributeOID := asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1}
+		nestedSequences := func(depth int) []byte {
+			value := utf8String("abc")
+			for range depth {
+				value = sequence(value)
+			}
+			return value
 		}
 		subject, err := asn1.Marshal(pkix.Name{CommonName: "Test"}.ToRDNSequence())
 		require.NoError(t, err)
@@ -1336,8 +1350,11 @@ func TestRequestCertificate(t *testing.T) {
 				"second set of values in an attribute": rawTestCSR(t, nil, subject,
 					sequence(oid(extensionRequestOID), set(fleetieExtensions), set(otherExtensions))),
 				"two extension requests": rawTestCSR(t, nil, subject, fleetieRequest,
-					attribute(extensionRequestOID, sequence(sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 15}),
-						der(asn1.ClassUniversal, asn1.TagOctetString, false, []byte{0x03, 0x02, 0x07, 0x80}))))),
+					attribute(extensionRequestOID, sequence(keyUsageExtension))),
+				"extension with another value after its value": rawTestCSR(t, nil, subject, attribute(extensionRequestOID,
+					sequence(sequence(sanOID, fleetieSANValue, sanValue(emailSAN("other.user@example.com"), upnSAN("other.user@example.com")))))),
+				"extension marked non-critical explicitly": rawTestCSR(t, nil, subject, attribute(extensionRequestOID,
+					sequence(sequence(sanOID, der(asn1.ClassUniversal, asn1.TagBoolean, false, []byte{0x00}), fleetieSANValue)))),
 				"Microsoft extensions attribute": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 14}, otherExtensions)),
 				"Microsoft name-value pair": rawTestCSR(t, nil, subject, fleetieRequest,
@@ -1348,6 +1365,14 @@ func TestRequestCertificate(t *testing.T) {
 						der(asn1.ClassContextSpecific, 0, true, otherRequest))
 				}),
 				"signature that doesn't verify": withBadSignature(rawTestCSR(t, nil, subject, fleetieRequest)),
+				"non-DER length inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(privateAttributeOID, sequence([]byte{0x0c, 0x81, 0x03, 'a', 'b', 'c'}))),
+				"indefinite length inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(privateAttributeOID, sequence([]byte{0x30, 0x80, 0x0c, 0x01, 'a', 0x00, 0x00}))),
+				"constructed string inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(privateAttributeOID, der(asn1.ClassUniversal, asn1.TagUTF8String, true, utf8String("abc")))),
+				"attribute Go doesn't know nested too deeply": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(privateAttributeOID, nestedSequences(maxNestedDERDepth+1))),
 			} {
 				for _, ca := range []*fleet.CertificateAuthority{hydrantCA, customESTCA, ndesCA} {
 					t.Run(name+", "+ca.Type, func(t *testing.T) {
@@ -1368,8 +1393,13 @@ func TestRequestCertificate(t *testing.T) {
 				attributes [][]byte
 			}{
 				"extension request, Hydrant": {ca: hydrantCA, attributes: [][]byte{fleetieRequest}},
+				"extension request with a critical extension, Hydrant": {ca: hydrantCA, attributes: [][]byte{attribute(extensionRequestOID,
+					sequence(sequence(sanOID, fleetieSANValue), sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 15}),
+						der(asn1.ClassUniversal, asn1.TagBoolean, false, []byte{0xff}), octetString([]byte{0x03, 0x02, 0x07, 0x80}))))}},
 				"extension request and an unstructured name, custom EST": {ca: customESTCA, attributes: [][]byte{fleetieRequest,
-					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 2}, der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte("host")))}},
+					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 2}, utf8String("host"))}},
+				"extension request and a nested attribute Go doesn't know, custom EST": {ca: customESTCA, attributes: [][]byte{fleetieRequest,
+					attribute(privateAttributeOID, nestedSequences(maxNestedDERDepth))}},
 				"challenge password and extension request, NDES": {ca: ndesCA, attributes: [][]byte{
 					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7},
 						der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte(ndesChallenge))),

@@ -493,15 +493,53 @@ func checkCSRAttributes(req *x509.CertificateRequest) error {
 		if err != nil {
 			return fmt.Errorf("CSR attribute: %w", err)
 		}
+		for _, value := range attr.Values {
+			if err := checkNestedDER(value.FullBytes, 0); err != nil {
+				return fmt.Errorf("CSR attribute %s: %w", attr.Type, err)
+			}
+		}
 		switch {
 		case attr.Type.Equal(oidExtensionRequest):
 			extensionRequests++
 			if extensionRequests > 1 || len(attr.Values) != 1 {
 				return errors.New("CSR must request its extensions in a single extension request attribute, with a single value")
 			}
+			// Go ignores data after an extension's fields, and accepts an explicit non-critical flag that DER leaves out.
+			if canonical, err := asn1.Marshal(req.Extensions); err != nil || !bytes.Equal(canonical, attr.Values[0].FullBytes) {
+				return errors.New("CSR extension request is not DER, or holds data Go doesn't read")
+			}
 		case attr.Type.Equal(oidMicrosoftCertExtensions), attr.Type.Equal(oidMicrosoftEnrollmentNameValue):
 			return fmt.Errorf("CSR has a Microsoft attribute (%s) that can request certificate contents, use the extension request", attr.Type)
 		}
+	}
+	return nil
+}
+
+// maxNestedDERDepth is well above what any CSR attribute value needs, and bounds the recursion.
+const maxNestedDERDepth = 32
+
+// checkNestedDER requires every element in der, at any depth, to have a DER tag and length, and DER's form: universal
+// types other than SEQUENCE and SET are primitive. Go checks only the levels it decodes into a type, and attribute values
+// it doesn't know stay raw.
+func checkNestedDER(der []byte, depth int) error {
+	if depth > maxNestedDERDepth {
+		return errors.New("nested too deeply")
+	}
+	for len(der) > 0 {
+		var v asn1.RawValue
+		rest, err := asn1.Unmarshal(der, &v)
+		if err != nil {
+			return fmt.Errorf("not DER: %w", err)
+		}
+		if v.Class == asn1.ClassUniversal && v.IsCompound != (v.Tag == asn1.TagSequence || v.Tag == asn1.TagSet) {
+			return fmt.Errorf("not DER: universal tag %d in the wrong form", v.Tag)
+		}
+		if v.IsCompound {
+			if err := checkNestedDER(v.Bytes, depth+1); err != nil {
+				return err
+			}
+		}
+		der = rest
 	}
 	return nil
 }
