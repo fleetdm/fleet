@@ -2143,6 +2143,101 @@ func (s *integrationMDMTestSuite) TestWindowsFreshEnrollEmptyQuery() {
 	require.NotEmpty(t, dqResp.Queries, "fleet_detail_query_mdm_device_id_windows")
 }
 
+// TestWindowsMDMXMLDecodeLimits checks that the MS-MDE2 routes reject a small body packed with empty elements, which would
+// take far more memory to decode than its size, and still take a large message from an enrolled device.
+func (s *integrationMDMTestSuite) TestWindowsMDMXMLDecodeLimits() {
+	t := s.T()
+
+	gzipped := func(body string) []byte {
+		var buf bytes.Buffer
+		zw := gzip.NewWriter(&buf)
+		_, err := zw.Write([]byte(body))
+		require.NoError(t, err)
+		require.NoError(t, zw.Close())
+		return buf.Bytes()
+	}
+	soapEnvelope := func(body string) string {
+		return `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://www.w3.org/2005/08/addressing">` +
+			`<s:Header></s:Header><s:Body>` + body + `</s:Body></s:Envelope>`
+	}
+	authPolicies := soapEnvelope(`<Discover xmlns="http://schemas.microsoft.com/windows/management/2012/01/enrollment"><request>` +
+		`<AuthPolicies>` + strings.Repeat(`<AuthPolicy/>`, 160_000) + `</AuthPolicies></request></Discover>`)
+	contextItems := soapEnvelope(`<wst:RequestSecurityToken xmlns:wst="http://docs.oasis-open.org/ws-sx/ws-trust/200512">` +
+		`<ac:AdditionalContext xmlns:ac="http://schemas.xmlsoap.org/ws/2006/12/authorization">` +
+		strings.Repeat(`<ac:ContextItem/>`, 122_000) + `</ac:AdditionalContext></wst:RequestSecurityToken>`)
+	statuses := `<SyncML xmlns="SYNCML:SYNCML1.2"><SyncHdr><VerDTD>1.2</VerDTD></SyncHdr><SyncBody>` +
+		strings.Repeat(`<Status/>`, 232_222) + `</SyncBody></SyncML>`
+
+	for _, c := range []struct {
+		name, path, contentType, body string
+	}{
+		{"discovery auth policies", microsoft_mdm.MDE2DiscoveryPath, syncml.SoapContentType, authPolicies},
+		{"policy context items", microsoft_mdm.MDE2PolicyPath, syncml.SoapContentType, contextItems},
+		{"enroll context items", microsoft_mdm.MDE2EnrollPath, syncml.SoapContentType, contextItems},
+		{"management statuses", microsoft_mdm.MDE2ManagementPath, syncml.SyncMLContentType, statuses},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			require.Less(t, len(c.body), int(fleet.MaxMicrosoftMDMSize))
+			res := s.DoRawWithHeaders("POST", c.path, gzipped(c.body), http.StatusBadRequest,
+				map[string]string{"Content-Type": c.contentType, "Content-Encoding": "gzip"})
+			assert.Contains(t, extractServerErrorText(res.Body), "too many elements")
+		})
+	}
+
+	// An enrolled device answers a session with many commands in one message.
+	host, d := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	const numCommands = 500
+	cmdUUIDs := make([]string, 0, numCommands)
+	for range numCommands {
+		cmdUUID := uuid.NewString()
+		cmdUUIDs = append(cmdUUIDs, cmdUUID)
+		err := s.ds.MDMWindowsInsertCommandForHosts(t.Context(), []string{host.UUID}, &fleet.MDMWindowsCommand{
+			CommandUUID:  cmdUUID,
+			RawCommand:   fmt.Appendf(nil, `<Get><CmdID>%s</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`, cmdUUID),
+			TargetLocURI: "./DevDetail/SwV",
+		})
+		require.NoError(t, err)
+	}
+	cmds, err := d.StartManagementSession()
+	require.NoError(t, err)
+	for _, cmdUUID := range cmdUUIDs {
+		require.Contains(t, cmds, cmdUUID)
+	}
+	msgID, err := d.GetCurrentMsgID()
+	require.NoError(t, err)
+	for _, cmdUUID := range cmdUUIDs {
+		d.AppendResponse(fleet.SyncMLCmd{
+			XMLName: xml.Name{Local: fleet.CmdStatus},
+			CmdID:   fleet.CmdID{Value: uuid.NewString()},
+			MsgRef:  &msgID,
+			CmdRef:  &cmdUUID,
+			Cmd:     new(fleet.CmdGet),
+			Data:    new("200"),
+		})
+		d.AppendResponse(fleet.SyncMLCmd{
+			XMLName: xml.Name{Local: fleet.CmdResults},
+			CmdID:   fleet.CmdID{Value: uuid.NewString()},
+			MsgRef:  &msgID,
+			CmdRef:  &cmdUUID,
+			Cmd:     new(fleet.CmdGet),
+			Items: []fleet.CmdItem{{
+				Source: new("./DevDetail/SwV"),
+				Meta:   &fleet.Meta{Format: &fleet.MetaAttr{XMLNS: "syncml:metinf", Content: new("chr")}},
+				Data:   &fleet.RawXmlData{Content: "10.0.26100.1"},
+			}},
+		})
+	}
+	_, err = d.SendResponse()
+	require.NoError(t, err)
+
+	for _, cmdUUID := range []string{cmdUUIDs[0], cmdUUIDs[numCommands-1]} {
+		results, err := s.ds.GetMDMWindowsCommandResults(t.Context(), cmdUUID, host.UUID)
+		require.NoError(t, err)
+		require.Len(t, results, 1)
+		assert.Equal(t, "200", results[0].Status)
+	}
+}
+
 func (s *integrationMDMTestSuite) TestWindowsMigrationEnabled() {
 	t := s.T()
 

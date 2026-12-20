@@ -73,7 +73,7 @@ func (req *SoapRequestContainer) DecodeBody(ctx context.Context, r io.Reader, u 
 
 	if len(reqBytes) != 0 {
 		// Unmarshal the XML data from the request into the SoapRequest struct
-		err = xml.Unmarshal(reqBytes, &req.Data)
+		err = microsoft_mdm.UnmarshalSoapRequest(reqBytes, &req.Data)
 		if err != nil {
 			// We log the request body for debug by using an error implementing ErrWithInternal interface.
 			return ctxerr.Wrap(ctx, &fleet.BadRequestError{
@@ -134,7 +134,7 @@ func (req *SyncMLReqMsgContainer) DecodeBody(ctx context.Context, r io.Reader, u
 
 	if len(reqBytes) != 0 {
 		// Unmarshal the XML data from the request into the SoapRequest struct
-		err = xml.Unmarshal(reqBytes, &req.Data)
+		err = microsoft_mdm.UnmarshalSyncML(reqBytes, &req.Data)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "unmarshalling SyncML message request")
 		}
