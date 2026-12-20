@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.3",
+      "version": "2.3.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.apptorium.Workspaces2-paddle';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.apptorium.Workspaces2-paddle' AND version_compare(bundle_short_version, '2.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.apptorium.Workspaces2-paddle' AND version_compare(bundle_short_version, '2.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.apptorium.Workspaces2-paddle' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.apptorium.com/public/products/workspaces/releases/Workspaces-2.3.zip",
+      "installer_url": "https://www.apptorium.com/public/products/workspaces/releases/Workspaces-2.3.1.zip",
       "install_script_ref": "637b58a9",
       "uninstall_script_ref": "bde6d9db",
-      "sha256": "eff13cfff0c139eeb7c457297c07a16a65253ad56f9c88a592d228fcae8e6336",
+      "sha256": "f479d12775836d749e1fc5a38e019bff8019362940a0d322c346383e3fc519ed",
       "default_categories": [
         "Productivity"
       ]
