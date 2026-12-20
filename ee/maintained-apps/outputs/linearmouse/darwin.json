@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.13.0",
+      "version": "0.14.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.lujjjh.LinearMouse';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lujjjh.LinearMouse' AND version_compare(bundle_short_version, '0.13.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lujjjh.LinearMouse' AND version_compare(bundle_short_version, '0.14.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.lujjjh.LinearMouse' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.linearmouse.org/v0.13.0/LinearMouse.dmg",
+      "installer_url": "https://dl.linearmouse.org/v0.14.0/LinearMouse.dmg",
       "install_script_ref": "76eb442e",
       "uninstall_script_ref": "a886fed4",
-      "sha256": "609276d5db79874034c9469a4eb56ccde6ed6fd01c52404f41fd4b493042789b",
+      "sha256": "a70172bd0d3c32a375424d94ac8a2bfb49e0abab4122d1a3f4c04d0a621018d0",
       "default_categories": [
         "Productivity"
       ]

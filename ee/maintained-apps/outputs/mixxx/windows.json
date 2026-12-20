@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.5.6",
+      "version": "2.5.7",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Mixxx' AND publisher = 'Mixxx Project';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mixxx' AND publisher = 'Mixxx Project' AND version_compare(version, '2.5.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mixxx' AND publisher = 'Mixxx Project' AND version_compare(version, '2.5.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'mixxx.exe');"
       },
-      "installer_url": "https://downloads.mixxx.org/releases/2.5.6/mixxx-2.5.6-win64.msi",
+      "installer_url": "https://downloads.mixxx.org/releases/2.5.7/mixxx-2.5.7-win64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "f5a43650",
-      "sha256": "0d1f01a1f5c2e4d4180cd462e60365d0230b405808e7bd2b6625b62a53a29c72",
+      "sha256": "48c27cc2724134e52f76384afb50daa69c91cdc0c27668b3b7e222cb5ce0fe26",
       "default_categories": [
         "Productivity"
       ],

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "242.63.3",
+      "version": "242.64.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'P4 Apps' AND publisher = 'Perforce Software';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'P4 Apps' AND publisher = 'Perforce Software' AND version_compare(version, '242.63.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'P4 Apps' AND publisher = 'Perforce Software' AND version_compare(version, '242.64.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'p4v.exe');"
       },
-      "installer_url": "https://filehost.perforce.com/perforce/r26.3/bin.ntx64/p4vinst64.msi",
+      "installer_url": "https://filehost.perforce.com/perforce/r26.4/bin.ntx64/p4vinst64.msi",
       "install_script_ref": "2c667e95",
       "uninstall_script_ref": "5decb1f4",
-      "sha256": "282d57dd9dd0a07f76f128d89298f79b8118f2058bca73af3eb94653902f3a39",
+      "sha256": "83f5d1d2515c0155cf5ead51a1100004fc5f221b3fac6879a048b88ffbaac4a6",
       "default_categories": [
         "Developer tools"
       ],

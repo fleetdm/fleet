@@ -1123,6 +1123,52 @@ describe("Device User Page", () => {
     });
   });
 
+  describe("Vitals device identity", () => {
+    beforeEach(() => {
+      mockServer.use(defaultDeviceCertificatesHandler);
+      mockServer.use(emptySetupExperienceHandler);
+    });
+
+    const renderMac = (mdm: Partial<IHostDevice["mdm"]>) => {
+      const defaultHost = createMockHost();
+      const host = createMockHost({
+        platform: "darwin",
+        mdm: { ...defaultHost.mdm, ...mdm },
+      }) as IHostDevice;
+      mockServer.use(customDeviceHandler({ host }));
+      createCustomRenderer({ withBackendMock: true })(
+        <DeviceUserPage
+          router={mockRouter}
+          params={{ device_auth_token: "testToken" }}
+          location={{
+            ...mockLocation,
+            pathname: PATHS.DEVICE_USER_DETAILS("testToken"),
+          }}
+        />
+      );
+    };
+
+    it("shows Enrollment ID, not UUID or Serial number, for a personal Mac", async () => {
+      renderMac({
+        enrollment_status: "On (personal)",
+        is_personal_enrollment: true,
+      });
+      expect(await screen.findByText("Enrollment ID")).toBeInTheDocument();
+      expect(screen.queryByText("UUID")).not.toBeInTheDocument();
+      expect(screen.queryByText("Serial number")).not.toBeInTheDocument();
+    });
+
+    it("shows UUID and Serial number for a company-owned Mac", async () => {
+      renderMac({
+        enrollment_status: "On (automatic)",
+        is_personal_enrollment: false,
+      });
+      expect(await screen.findByText("UUID")).toBeInTheDocument();
+      expect(screen.getByText("Serial number")).toBeInTheDocument();
+      expect(screen.queryByText("Enrollment ID")).not.toBeInTheDocument();
+    });
+  });
+
   describe("Vitals refetch toasts", () => {
     const OFFLINE_MESSAGE =
       "This host is offline. Please try refetching host vitals later.";
