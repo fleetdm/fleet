@@ -1371,6 +1371,8 @@ func TestRequestCertificate(t *testing.T) {
 					attribute(privateAttributeOID, sequence([]byte{0x30, 0x80, 0x0c, 0x01, 'a', 0x00, 0x00}))),
 				"constructed string inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(privateAttributeOID, der(asn1.ClassUniversal, asn1.TagUTF8String, true, utf8String("abc")))),
+				"end-of-contents marker inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(privateAttributeOID, sequence(utf8String("abc"), []byte{0x00, 0x00}))),
 				"attribute Go doesn't know nested too deeply": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(privateAttributeOID, nestedSequences(maxNestedDERDepth+1))),
 			} {

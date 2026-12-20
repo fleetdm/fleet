@@ -530,6 +530,10 @@ func checkNestedDER(der []byte, depth int) error {
 		if err != nil {
 			return fmt.Errorf("not DER: %w", err)
 		}
+		if v.Class == asn1.ClassUniversal && v.Tag == 0 {
+			// End-of-contents only closes an indefinite length, which DER doesn't have.
+			return errors.New("not DER: end-of-contents marker")
+		}
 		if v.Class == asn1.ClassUniversal && v.IsCompound != derConstructedUniversal(v.Tag) {
 			return fmt.Errorf("not DER: universal tag %d in the wrong form", v.Tag)
 		}
