@@ -21,7 +21,7 @@ Policies are split by CIS profile:
 | File | CIS profile | Policies | Description |
 |------|-------------|----------|-------------|
 | `bl_win11_intune.yml` | BitLocker (BL) | 29 | BitLocker and the device-installation/DMA settings that protect it. Apply together with Level 1 on devices that use BitLocker |
-| `l1_win11_intune.yml` | Level 1 | 307 | Standard security configuration for most environments |
+| `l1_win11_intune.yml` | Level 1 | 300 | Standard security configuration for most environments |
 | `l2_win11_intune.yml` | Level 2 | 83 | High-security configuration for environments requiring stricter controls |
 
 Every policy carries the tag scheme from [#34684](https://github.com/fleetdm/fleet/issues/34684) in a comment (`framework`, `benchmark`, `level`, `category`, `control`, `cis_safeguard_ids`). `cis_safeguard_ids` is the recommendation number in v5.0.0 (for example `CIS45.7`).
@@ -30,7 +30,7 @@ Every policy carries the tag scheme from [#34684](https://github.com/fleetdm/fle
 
 | Change | Count | Notes |
 |--------|-------|-------|
-| Added | 23 | SMB hardening for Lanman Server and Lanman Workstation (13), new Device Compliance section (7), `Allow Toasts` above lock, `Allow Custom SSPs and APs to be loaded into LSASS`, `Require Ipps Policy` (L2) |
+| Added | 16 | SMB hardening for Lanman Server and Lanman Workstation (13), `Allow Toasts` above lock, `Allow Custom SSPs and APs to be loaded into LSASS`, `Require Ipps Policy` (L2). The 7 new Device Compliance recommendations are Manual (see Limitations) |
 | Removed | 61 | Microsoft Defender Antivirus, attack surface reduction and exploit protection settings (36; Defender Antivirus now has its own CIS Microsoft Intune for Microsoft Defender Antivirus benchmark), Device Lock password settings (9), BitLocker startup authentication (5), and 11 legacy or redundant settings (for example the "if client/server agrees" SMB signing settings, `Do not store LAN Manager hash value`, two L2 services) |
 | Changed value | 8 | Includes `Privilege Use Audit Sensitive Privilege Use` (now `Success`), firewall log file paths (any configured path), `Generate Security Audits` and `Impersonate Client` (add `RESTRICTED SERVICES\PrintSpoolerService`), Windows LAPS `Password Complexity` (passphrases conform) |
 | Moved from L1 to L2 | 4 | `Interactive logon: Do not require CTRL+ALT+DEL`, `Limit Diagnostic Log Collection`, `Limit Dump Collection`, `Allow widgets` |
@@ -40,7 +40,20 @@ Policy names didn't change unless the CIS title changed, so existing GitOps refe
 
 ### Limitations
 
-- **Device Compliance (section 106).** These seven recommendations are Intune compliance-policy settings that Intune evaluates in the service. Fleet can't read an Intune compliance policy, so these policies check the device state each setting requires instead: BitLocker protection on the OS drive, Secure Boot, code integrity (no test-signing or disabled integrity checks in the boot options), firewall and antivirus health in Windows Security Center, an enabled and activated TPM, and an active antispyware product.
+The following v5.0.0 recommendations are Manual assessments and have no policy in these files. They're Intune compliance-policy settings that Intune evaluates in its own service, and a Fleet policy can't read an Intune compliance policy.
+
+| CIS ID | Level | Recommendation |
+|--------|-------|----------------|
+| 106.1.1 | L1 | Ensure 'Device Health: BitLocker' is set to 'Require' |
+| 106.1.2 | L1 | Ensure 'Device Health: Secure Boot' is set to 'Require' |
+| 106.1.3 | L1 | Ensure 'Device Health: Code integrity' is set to 'Require' |
+| 106.2.1.1 | L1 | Ensure 'System Security: Device Security: Firewall' is set to 'Require' |
+| 106.2.1.2 | L1 | Ensure 'System Security: Device Security: Trusted Platform Module (TPM)' is set to 'Require' |
+| 106.2.1.3 | L1 | Ensure 'System Security: Device Security: Antivirus' is set to 'Require' |
+| 106.2.1.4 | L1 | Ensure 'System Security: Device Security: Antispyware' is set to 'Require' |
+
+Other notes:
+
 - **Microsoft Defender Antivirus.** v5.0.0 moved the Defender Antivirus and attack surface reduction settings to the separate CIS Microsoft Intune for Microsoft Defender Antivirus benchmark, so they're no longer in these files.
 
 ### How these policies work
