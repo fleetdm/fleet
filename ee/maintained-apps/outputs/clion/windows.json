@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.2.4",
+      "version": "2026.3.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'CLion %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CLion %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '262.11879.74') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CLion %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.8311.200') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('clion.exe','clion64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/cpp/CLion-2026.2.4.exe",
+      "installer_url": "https://download.jetbrains.com/cpp/CLion-2026.3.1.exe",
       "install_script_ref": "e073d208",
       "uninstall_script_ref": "7da7c7ff",
-      "sha256": "02303f8f837b87dc383026ce450c8d83d1b2ede2de59a9a1a1e0392b2cba967f",
+      "sha256": "62da8ea1f114c5368fde29957493e454aaf85be91716ff479c3ae236a8a8cdd2",
       "default_categories": [
         "Developer tools"
       ]
