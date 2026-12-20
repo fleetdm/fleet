@@ -245,7 +245,7 @@ To connect again with the same settings, select **Edit** and **Save** on the **G
 - **"Couldn't connect to Google with the read-only devices scope"**: The delegation from Step 3 is missing the `cloud-identity.devices.readonly` scope, or the change isn't active yet. Add the scope, wait a few minutes, and try again.
 - **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com stopped answering. Try again.
 - **"This Google customer ID is already connected to another Fleet server."**: Delete the integration on the other server first. If that server is gone, contact [Fleet support](https://fleetdm.com/support).
-- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again.
+- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again. GitOps runs don't try again after this error.
 - **"fleetdm.com couldn't use this server's proof."**: Check that your Fleet server's clock is correct and connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"The connection attempt expired."**: Connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Prerequisites](#prerequisites).
