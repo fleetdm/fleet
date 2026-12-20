@@ -85,7 +85,7 @@ https://www.googleapis.com/auth/cloud-identity.devices,https://www.googleapis.co
 
 With the first scope, the service account can list your devices and mark them as managed or unmanaged. The second is read-only. Fleet uses it when you connect, to prove your Google Workspace approved this Fleet server. Neither scope can read mail, files, or users.
 
-> **Note:** If you connected Google before Fleet 5.1, it keeps working. Before you connect again (delete and set it up again, change the customer ID, or change your Fleet server URL), add the second scope to the client ID's delegation.
+> **Note:** If you connected Google before Fleet 5.0.1, it keeps working. Before you connect again (delete and set it up again, for example after changing your Fleet server URL, or change the customer ID), add the second scope to the client ID's delegation.
 
 > **Note:** Delegation can take a few minutes to become active. In rare cases, Google takes up to 24 hours.
 
