@@ -34,7 +34,7 @@ Every policy carries the tag scheme from [#34684](https://github.com/fleetdm/fle
 | Removed | 61 | Microsoft Defender Antivirus, attack surface reduction and exploit protection settings (36; Defender Antivirus now has its own CIS Microsoft Intune for Microsoft Defender Antivirus benchmark), Device Lock password settings (9), BitLocker startup authentication (5), and 11 legacy or redundant settings (for example the "if client/server agrees" SMB signing settings, `Do not store LAN Manager hash value`, two L2 services) |
 | Changed value | 8 | Includes `Privilege Use Audit Sensitive Privilege Use` (now `Success`), firewall log file paths (any configured path), `Generate Security Audits` and `Impersonate Client` (add `RESTRICTED SERVICES\PrintSpoolerService`), Windows LAPS `Password Complexity` (passphrases conform) |
 | Moved from L1 to L2 | 4 | `Interactive logon: Do not require CTRL+ALT+DEL`, `Limit Diagnostic Log Collection`, `Limit Dump Collection`, `Allow widgets` |
-| Renumbered | 219 | Section numbers shifted after the removals; only the `cis_safeguard_ids` tag changed |
+| Renumbered | 215 | Section numbers shifted after the removals; only the `cis_safeguard_ids` tag changed. Four policies that were missing the tag (`Accounts: Rename administrator/guest account`, `Interactive logon: Message text/title`) now have it |
 
 Policy names didn't change unless the CIS title changed, so existing GitOps references keep working for unchanged recommendations.
 
