@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.9.0",
+      "version": "3.9.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.superduper.superwhisper';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superduper.superwhisper' AND version_compare(bundle_short_version, '3.9.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.superduper.superwhisper' AND version_compare(bundle_short_version, '3.9.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.superduper.superwhisper' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://builds.superwhisper.com/v3.9.0/superwhisper.zip",
+      "installer_url": "https://builds.superwhisper.com/v3.9.1/superwhisper.zip",
       "install_script_ref": "ab83b3f2",
       "uninstall_script_ref": "02cf35e5",
-      "sha256": "182fba51235d78810e297b8ce2e1b0cea0b5869994391767b3a9474250ab4fc9",
+      "sha256": "203f3e8491146cedc85e5a6264a98d6c24d93cbd49a9a9a03d4243d0451e7559",
       "default_categories": [
         "Productivity"
       ]
