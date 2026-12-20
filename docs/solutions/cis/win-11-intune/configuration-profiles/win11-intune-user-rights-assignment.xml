@@ -204,7 +204,7 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/UserRights/GenerateSecurityAudits</LocURI>
     </Target>
-    <Data>*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-99</Data>
+    <Data>*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229</Data>
   </Item>
 </Replace>
 <Replace>
@@ -216,7 +216,7 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/UserRights/ImpersonateClient</LocURI>
     </Target>
-    <Data>*S-1-5-32-544&#xF000;*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-6&#xF000;*S-1-5-99</Data>
+    <Data>*S-1-5-32-544&#xF000;*S-1-5-19&#xF000;*S-1-5-20&#xF000;*S-1-5-6&#xF000;*S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229</Data>
   </Item>
 </Replace>
 <Replace>
