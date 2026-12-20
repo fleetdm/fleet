@@ -19,6 +19,7 @@ import { AppContext } from "context/app";
 import { IMdmConfig } from "interfaces/config";
 import PATHS from "router/paths";
 import { AutofillConfigProfilePlatform } from "services/entities/autofill";
+import { getAIProviderErrorMessage } from "utilities/ai_provider_errors";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { pluralize } from "utilities/strings/stringUtils";
 
@@ -128,6 +129,12 @@ const ErrorBanner = ({ error }: { error: IGenerationError }) => (
             text="Learn more about OS settings"
             newTab
           />
+        </>
+      )}
+      {error.kind === "provider" && (
+        <>
+          Couldn&apos;t generate profile.{" "}
+          {getAIProviderErrorMessage(error.reason)}
         </>
       )}
       {error.kind === "failure" && (

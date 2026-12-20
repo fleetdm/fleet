@@ -4059,9 +4059,15 @@ See the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custo
 
 ### mdm.allow_all_declarations
 
-> Enable this feature flag to deploy any device-scoped, configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Assets and user-scoped declarations are [coming in Fleet 4.90](https://github.com/fleetdm/fleet/issues/38986). At the same time, Fleet will enable this feature flag out-of-the-box. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
+> Enable this feature flag to deploy any device-scoped or user-scoped configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
 
-If disabled (default), Fleet doesn't allow [these configurations](https://github.com/fleetdm/fleet/blob/9589631a7f25a342ed24571c08deffbc959661ec/server/fleet/apple_mdm.go#L704-L717).
+If disabled (default), Fleet blocks these configurations:
+
+- `com.apple.configuration.watch.enrollment`
+- `com.apple.configuration.account.google`
+- `com.apple.management.server-capabilities`
+- `com.apple.configuration.management.status-subscriptions`
+- `com.apple.configuration.package`
 
 [Asset](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations#Assets) declarations require additional infrastructure. You need to self-host the asset and include the URL in the [declaration](https://developer.apple.com/documentation/devicemanagement/assetdata#Asset-example).
 
@@ -4100,6 +4106,8 @@ Controls whether fleetd can enroll a host into a fleet that requires [end user a
 When `true` (default), Fleet skips sign-in for hosts whose fleetd can't prompt for it: fleetd older than 1.50.0, installers built with `fleetctl package --bypass-end-user-auth`, and macOS hosts. Anyone with the fleet's enroll secret can use this to skip sign-in.
 
 When `false`, Fleet blocks those hosts with `END_USER_AUTH_REQUIRED`. Linux and Windows hosts need fleetd 1.50.0 or later. macOS hosts can only enroll by turning on MDM through automatic enrollment (ADE) or the `/enroll` link, which both require sign-in.
+
+When `false`, osquery can also only enroll into a host that fleetd already enrolled, so hosts that run osquery without fleetd, including ChromeOS hosts, can't enroll into a fleet that requires end user authentication.
 
 Either way, hosts that already enrolled, and Windows hosts that signed in during MDM enrollment, aren't prompted again.
 

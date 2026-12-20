@@ -3051,7 +3051,7 @@ func (svc *Service) BatchSetMDMProfiles(
 		decl.Activation = act
 	}
 
-	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap, svc.config.MDM)
+	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "validating Windows profiles")
 	}
@@ -3543,15 +3543,11 @@ func getAppleProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			var iae *fleet.InvalidArgumentError
-			if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-				iae = fleet.NewInvalidArgumentError(prof.Name,
-					mobileconfig.DiskEncryptionProfileRestrictionErrMsg+` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`)
-			} else {
-				iae = fleet.NewInvalidArgumentError(prof.Name, err.Error())
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", prof.Name)))
 			}
-			return nil, nil, ctxerr.Wrap(ctx, iae)
+			return nil, nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(prof.Name, err.Error()))
 		}
 
 		// An explicit name replaces the PayloadDisplayName. fleetctl sends the
@@ -3606,7 +3602,6 @@ func getWindowsProfiles(
 	appCfg *fleet.AppConfig,
 	profiles map[int]fleet.MDMProfileBatchPayload,
 	labelMap map[string]fleet.ConfigurationProfileLabel,
-	mdmConfig config.MDMConfig,
 ) (map[int]*fleet.MDMWindowsConfigProfile, error) {
 	profs := make(map[int]*fleet.MDMWindowsConfigProfile, len(profiles))
 
@@ -3652,13 +3647,12 @@ func getWindowsProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			msg := err.Error()
-			if strings.Contains(msg, syncml.DiskEncryptionProfileRestrictionErrMsg) {
-				msg += ` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", profile.Name)))
 			}
 			return nil, ctxerr.Wrap(ctx,
-				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), msg))
+				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), err.Error()))
 		}
 
 		profs[i] = mdmProf
@@ -4308,9 +4302,6 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 // GET /mdm/apple/request_csr
 ////////////////////////////////////////////////////////////////////////////////
 
-// Used for overriding the env var value in testing
-var testSetEmptyPrivateKey bool
-
 type getMDMAppleCSRRequest struct{}
 
 type getMDMAppleCSRResponse struct {
@@ -4332,15 +4323,6 @@ func getMDMAppleCSREndpoint(ctx context.Context, request interface{}, svc fleet.
 func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return nil, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't download signed CSR. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	vc, ok := viewer.FromContext(ctx)
@@ -4503,15 +4485,6 @@ func uploadMDMAppleAPNSCertEndpoint(ctx context.Context, request interface{}, sv
 func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeeker) error {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return ctxerr.New(ctx, "Couldn't add APNs certificate. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	if cert == nil {

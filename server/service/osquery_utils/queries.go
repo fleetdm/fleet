@@ -3559,9 +3559,17 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		automatic = isAutopilot
 	}
 
+	mdmSolutionName := deduceMDMNameWindows(data)
+	if enrolled && !automatic && mdmSolutionName == fleet.WellKnownMDMFleet {
+		isZeroTouch, err := HostSetUpWithWindowsZeroTouch(ctx, ds, host.ID)
+		if err != nil {
+			return err
+		}
+		automatic = isZeroTouch
+	}
+
 	isServer := strings.Contains(strings.ToLower(data["installation_type"]), "server")
 
-	mdmSolutionName := deduceMDMNameWindows(data)
 	if !enrolled && mdmSolutionName != fleet.WellKnownMDMFleet && host.RefetchCriticalQueriesUntil != nil {
 		// the host was unenrolled from a non-Fleet MDM solution, and the refetch
 		// critical queries timestamp was set, so clear it.
@@ -4844,6 +4852,20 @@ func maybeUpdateLastRestartedAt(now time.Time, host *fleet.Host) {
 
 	// Update the last restarted at time.
 	host.LastRestartedAt = newLastRestartedAt
+}
+
+// HostSetUpWithWindowsZeroTouch reports whether Fleet holds, or held, the host for Windows zero-touch setup. Such a host is set up
+// without its end user, like an Autopilot one, so its MDM enrollment is automatic.
+func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
+	_, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
+	switch {
+	case err == nil:
+		return true, nil
+	case fleet.IsNotFound(err):
+		return false, nil
+	default:
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
 }
 
 // hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still

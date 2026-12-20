@@ -9,7 +9,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add the tvOS built-in label", Up_20261130135236, Down_20261130135236)
+	MigrationClient.AddMigration("Add the tvOS built-in label", Up_20261130135236)
 }
 
 func Up_20261130135236(tx *sql.Tx) error {
@@ -113,9 +113,5 @@ func renameConflictingTvOSLabel20261130135236(tx *sql.Tx) error {
 			}
 		}
 	}
-	return nil
-}
-
-func Down_20261130135236(_ *sql.Tx) error {
 	return nil
 }

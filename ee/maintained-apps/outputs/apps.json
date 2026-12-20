@@ -16,6 +16,13 @@
       "description": "010 Editor is a toolkit for working with text and binary data."
     },
     {
+      "name": "1Password CLI",
+      "slug": "1password-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "1Password CLI",
+      "description": "1Password CLI is a command-line tool for accessing and managing 1Password items and secrets."
+    },
+    {
       "name": "1Password",
       "slug": "1password/darwin",
       "platform": "darwin",
@@ -651,6 +658,20 @@
       "platform": "darwin",
       "unique_identifier": "com.veertu.anka",
       "description": "Anka is a tool for managing and creating virtual machines."
+    },
+    {
+      "name": "Anki",
+      "slug": "anki/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.ankiweb.anki",
+      "description": "Anki is a spaced-repetition flashcard app for memorizing information."
+    },
+    {
+      "name": "Anomaly Hex",
+      "slug": "anomaly-hex/darwin",
+      "platform": "darwin",
+      "unique_identifier": "anomaly.hex",
+      "description": "Anomaly Hex is an on-device voice dictation app."
     },
     {
       "name": "Another Redis Desktop Manager",
@@ -2046,6 +2067,20 @@
       "description": "CodeMeter Runtime Kit is WIBU-SYSTEMS software licensing runtime required by CodeMeter-protected applications."
     },
     {
+      "name": "Coder Desktop (ARM64)",
+      "slug": "coder-desktop-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Coder Desktop",
+      "description": "Coder Desktop is a client that connects your computer to Coder workspaces over a secure VPN tunnel and syncs files between them."
+    },
+    {
+      "name": "Coder Desktop",
+      "slug": "coder-desktop/windows",
+      "platform": "windows",
+      "unique_identifier": "Coder Desktop",
+      "description": "Coder Desktop is a client that connects your computer to Coder workspaces over a secure VPN tunnel and syncs files between them."
+    },
+    {
       "name": "CodeRunner",
       "slug": "coderunner/darwin",
       "platform": "darwin",
@@ -2632,6 +2667,13 @@
       "platform": "windows",
       "unique_identifier": "Dell Display and Peripheral Manager",
       "description": "Dell Display and Peripheral Manager sets up and configures Dell monitors and peripherals such as keyboards, mice, webcams, audio devices, and active pens."
+    },
+    {
+      "name": "Dell Optimizer",
+      "slug": "dell-optimizer/windows",
+      "platform": "windows",
+      "unique_identifier": "Dell Optimizer",
+      "description": "Dell Optimizer is an application that tunes power, battery, display, and collaboration settings on Dell computers."
     },
     {
       "name": "Descript",
@@ -5112,6 +5154,20 @@
       "description": "Jellyfin is a media system."
     },
     {
+      "name": "JetBrains Gateway",
+      "slug": "jetbrains-gateway/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.jetbrains.gateway",
+      "description": "JetBrains Gateway is a remote development launcher that connects to IDEs running on remote machines."
+    },
+    {
+      "name": "JetBrains Gateway",
+      "slug": "jetbrains-gateway/windows",
+      "platform": "windows",
+      "unique_identifier": "JetBrains Gateway",
+      "description": "JetBrains Gateway is a remote development launcher that connects to IDEs running on remote machines."
+    },
+    {
       "name": "JetBrains Toolbox",
       "slug": "jetbrains-toolbox/darwin",
       "platform": "darwin",
@@ -5731,7 +5787,7 @@
       "name": "Loom",
       "slug": "loom/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.loom.desktop",
+      "unique_identifier": "com.loom.desktop.native",
       "description": "Loom is screen and video recording software."
     },
     {
@@ -7518,6 +7574,27 @@
       "platform": "darwin",
       "unique_identifier": "tv.parsec.www",
       "description": "Parsec is a remote desktop app for low-latency streaming and remote access to computers."
+    },
+    {
+      "name": "Paseo (ARM64)",
+      "slug": "paseo-arm64/windows",
+      "platform": "windows",
+      "unique_identifier": "Paseo",
+      "description": "Paseo (ARM64) is the native ARM64 build of Paseo, a desktop app for running and orchestrating multiple coding agents."
+    },
+    {
+      "name": "Paseo",
+      "slug": "paseo/darwin",
+      "platform": "darwin",
+      "unique_identifier": "sh.paseo.desktop",
+      "description": "Paseo is a desktop app for running and orchestrating multiple coding agents from desktop and mobile."
+    },
+    {
+      "name": "Paseo",
+      "slug": "paseo/windows",
+      "platform": "windows",
+      "unique_identifier": "Paseo",
+      "description": "Paseo is a desktop app for running and orchestrating multiple coding agents from desktop and mobile."
     },
     {
       "name": "Password Safe",
@@ -11571,13 +11648,6 @@
       "platform": "windows",
       "unique_identifier": "YubiKey Manager CLI",
       "description": "YubiKey Manager CLI is a command-line tool for configuring YubiKey security keys."
-    },
-    {
-      "name": "Zappy",
-      "slug": "zappy/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.blackbeltlabs.Zappy",
-      "description": "Zappy is a screen capture tool for remote teams."
     },
     {
       "name": "Zeal",
