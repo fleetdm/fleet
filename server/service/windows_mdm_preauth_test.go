@@ -18,7 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestMDMNotConfiguredEndpoints checks that the Windows MDM routes use windowsMDMPreAuth.
+// TestWindowsMDMPreAuth tests the wrapper on its own. That the Windows MDM routes use it is checked by
+// TestMDMNotConfiguredEndpoints.
 func TestWindowsMDMPreAuth(t *testing.T) {
 	ds := new(mock.Store)
 	svc, _ := newTestService(t, ds, nil, nil)
