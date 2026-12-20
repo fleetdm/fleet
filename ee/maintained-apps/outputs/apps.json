@@ -660,6 +660,13 @@
       "description": "Anka is a tool for managing and creating virtual machines."
     },
     {
+      "name": "Anki",
+      "slug": "anki/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.ankiweb.anki",
+      "description": "Anki is a spaced-repetition flashcard app for memorizing information."
+    },
+    {
       "name": "Anomaly Hex",
       "slug": "anomaly-hex/darwin",
       "platform": "darwin",
