@@ -1,6 +1,8 @@
-# Windows 11 Enterprise benchmarks (Intune)
+# CIS Microsoft Intune for Windows 11 benchmark
 
-Fleet's policies have been written against v8.1 of the CIS benchmark for Windows 11 Enterprise, targeting devices enrolled in Microsoft Intune. You can refer to the [CIS website](https://www.cisecurity.org/cis-benchmarks) for full details about this version.
+Fleet's policies are written against the **CIS Microsoft Intune for Windows 11 Benchmark v5.0.0** (released June 25, 2026), for Windows 11 devices whose settings are delivered through an MDM (Intune Settings Catalog paths or the equivalent CSPs). CIS has since published v5.0.1; it doesn't change any recommendation's number, title, profile, or Settings Catalog path, so these policies cover both. You can refer to the [CIS website](https://www.cisecurity.org/benchmark/intune) for full details about this benchmark.
+
+This is a different benchmark from the CIS Microsoft Windows 11 Enterprise benchmark (see [`../win-11`](../win-11)). Earlier versions of this README said "v8.1 of the CIS benchmark for Windows 11 Enterprise"; the `v8.1` came from the `framework:CISv8.1` tag, which refers to CIS Controls v8.1. The previous version of these files covered CIS Microsoft Intune for Windows 11 Benchmark v4.0.0.
 
 For requirements and usage details, see the [CIS Benchmarks](https://fleetdm.com/docs/using-fleet/cis-benchmarks) documentation.
 
@@ -8,24 +10,39 @@ For requirements and usage details, see the [CIS Benchmarks](https://fleetdm.com
 
 | Folder | Description |
 |--------|-------------|
-| `policies/` | GitOps-compatible policy YAML (bl/l1/l2) — import via `fleetctl apply` or reference with `- path:` in `fleet.yml` |
-| `configuration-profiles/` | SyncML XML profiles — upload via Fleet UI or `fleetctl apply` to enforce the settings checked by the policies |
-| `scripts/` | PowerShell scripts — upload via Fleet UI or `fleetctl apply` and link as `run_script` remediation in the corresponding policy |
+| `policies/` | GitOps-compatible policy YAML (bl/l1/l2): import via `fleetctl apply` or reference with `- path:` in `fleet.yml` |
+| `configuration-profiles/` | SyncML XML profiles: upload via Fleet UI or `fleetctl apply` to enforce a subset of the settings checked by the policies |
+| `scripts/` | PowerShell script (registry-based settings): upload via Fleet UI or `fleetctl apply` and link as `run_script` remediation in the corresponding policy |
 
 ### Policy files
 
-Policies are split by CIS level:
+Policies are split by CIS profile:
 
-| File | Level | Description |
-|------|-------|-------------|
-| `bl_win11_intune.yml` | Baseline | Foundational controls required regardless of level |
-| `l1_win11_intune.yml` | Level 1 | Standard security configuration for most environments |
-| `l2_win11_intune.yml` | Level 2 | High-security configuration for environments requiring stricter controls |
+| File | CIS profile | Policies | Description |
+|------|-------------|----------|-------------|
+| `bl_win11_intune.yml` | BitLocker (BL) | 29 | BitLocker and the device-installation/DMA settings that protect it. Apply together with Level 1 on devices that use BitLocker |
+| `l1_win11_intune.yml` | Level 1 | 307 | Standard security configuration for most environments |
+| `l2_win11_intune.yml` | Level 2 | 83 | High-security configuration for environments requiring stricter controls |
+
+Every policy carries the tag scheme from [#34684](https://github.com/fleetdm/fleet/issues/34684) in a comment (`framework`, `benchmark`, `level`, `category`, `control`, `cis_safeguard_ids`). `cis_safeguard_ids` is the recommendation number in v5.0.0 (for example `CIS45.7`).
+
+### Changes from v4.0.0
+
+| Change | Count | Notes |
+|--------|-------|-------|
+| Added | 23 | SMB hardening for Lanman Server and Lanman Workstation (13), new Device Compliance section (7), `Allow Toasts` above lock, `Allow Custom SSPs and APs to be loaded into LSASS`, `Require Ipps Policy` (L2) |
+| Removed | 61 | Microsoft Defender Antivirus, attack surface reduction and exploit protection settings (36; Defender Antivirus now has its own CIS Microsoft Intune for Microsoft Defender Antivirus benchmark), Device Lock password settings (9), BitLocker startup authentication (5), and 11 legacy or redundant settings (for example the "if client/server agrees" SMB signing settings, `Do not store LAN Manager hash value`, two L2 services) |
+| Changed value | 8 | Includes `Privilege Use Audit Sensitive Privilege Use` (now `Success`), firewall log file paths (any configured path), `Generate Security Audits` and `Impersonate Client` (add `RESTRICTED SERVICES\PrintSpoolerService`), Windows LAPS `Password Complexity` (passphrases conform) |
+| Moved from L1 to L2 | 4 | `Interactive logon: Do not require CTRL+ALT+DEL`, `Limit Diagnostic Log Collection`, `Limit Dump Collection`, `Allow widgets` |
+| Renumbered | 219 | Section numbers shifted after the removals; only the `cis_safeguard_ids` tag changed |
+
+Policy names didn't change unless the CIS title changed, so existing GitOps references keep working for unchanged recommendations.
 
 ### Limitations
 
-> None. All items in this version of the benchmark are able to be automated.
+- **Device Compliance (section 106).** These seven recommendations are Intune compliance-policy settings that Intune evaluates in the service. Fleet can't read an Intune compliance policy, so these policies check the device state each setting requires instead: BitLocker protection on the OS drive, Secure Boot, code integrity (no test-signing or disabled integrity checks in the boot options), firewall and antivirus health in Windows Security Center, an enabled and activated TPM, and an active antispyware product.
+- **Microsoft Defender Antivirus.** v5.0.0 moved the Defender Antivirus and attack surface reduction settings to the separate CIS Microsoft Intune for Microsoft Defender Antivirus benchmark, so they're no longer in these files.
 
 ### How these policies work
 
-Each policy uses `mdm_bridge` queries to read CSP (Configuration Service Provider) values via OMA-URI, allowing Fleet to verify settings that were applied through Intune configuration profiles.
+Most policies use `mdm_bridge` queries to read CSP (Configuration Service Provider) values via OMA-URI, allowing Fleet to verify settings that were applied through Intune or Fleet configuration profiles. Settings without a readable CSP result are checked in the registry.

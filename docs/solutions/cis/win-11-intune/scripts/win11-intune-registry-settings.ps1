@@ -1,11 +1,11 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    CIS Windows 11 Enterprise Benchmark (Intune) v8.1 - Registry-based Security Settings
+    Registry-based security settings for Fleet's CIS Microsoft Intune for Windows 11 Benchmark v5.0.0 policies
 
 .DESCRIPTION
     Configures registry-based security settings checked by registry osquery queries
-    in the CIS Windows 11 Enterprise (Intune) benchmark. Settings are grouped by
+    in Fleet's CIS Microsoft Intune for Windows 11 v5.0.0 policies. Settings are grouped by
     CIS category.
 
     This script is idempotent - safe to run multiple times.
@@ -136,13 +136,6 @@ Set-RegValue -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Exp
 # 18.10.3 Ensure 'Turn off Autoplay' is Enabled (All Drives)
 Set-RegValue -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' `
     -Name 'NoDriveTypeAutoRun' -Value 255
-
-# ============================================================
-# Section 18.11 - BitLocker
-# ============================================================
-
-# Configure BitLocker startup PIN (informational - requires manual configuration)
-Write-Output "INFO: BitLocker startup PIN and encryption settings require manual configuration via BitLocker Drive Encryption control panel or Intune policy."
 
 # ============================================================
 # Section 18.17 - SMB Settings
