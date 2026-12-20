@@ -251,10 +251,9 @@ func (svc *Service) newCertificateIssuer(ca *fleet.CertificateAuthority) (certif
 	}
 }
 
-// issueESTCertificate serves Hydrant and custom EST CAs.
-// The CSR is sent re-encoded from the DER that was parsed and checked, so
-// nothing else in the request payload reaches the CA. It is wrapped because EST bodies use MIME
-// base64 (RFC 7030 via RFC 2045), which limits lines to 76 characters.
+// issueESTCertificate serves Hydrant and custom EST CAs. The CA receives the CSR's DER as the client signed it, base64
+// encoded, so nothing else in the request payload reaches it, and parseCSR has checked the DER holds nothing Go didn't
+// parse. It is wrapped because EST bodies use MIME base64 (RFC 7030 via RFC 2045), which limits lines to 76 characters.
 func issueESTCertificate(ctx context.Context, estService fleet.ESTService, ca fleet.ESTProxyCA, csr *x509.CertificateRequest) ([]byte, error) {
 	certificate, err := estService.GetCertificate(ctx, ca, string(wrapBase64(csr.Raw))) //nolint (staticheck bug)
 	if err != nil {
@@ -454,8 +453,74 @@ func (svc *Service) parseCSR(ctx context.Context, csr string) (*x509.Certificate
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to parse CSR")
 	}
+	if err := req.CheckSignature(); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking CSR signature")
+	}
+	if err := checkCSRAttributes(req); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking CSR attributes")
+	}
 
 	return req, nil
+}
+
+var (
+	oidExtensionRequest = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 14}
+	// Microsoft CAs also take requested extensions, and SANs, from these attributes.
+	oidMicrosoftCertExtensions      = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 14}
+	oidMicrosoftEnrollmentNameValue = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 13, 2, 1}
+)
+
+// checkCSRAttributes requires the CSR to hold no attribute that Go didn't parse. The CA receives the CSR as the client
+// signed it, while the identity checks read what Go parsed, and Go skips an attribute it can't decode as DER, data after
+// the fields it knows, every value of an extension request but the first, and attributes it doesn't know. A CA that
+// reads any of those could issue a certificate for an identity that was never checked.
+func checkCSRAttributes(req *x509.CertificateRequest) error {
+	tbs, err := unmarshalExactDER[struct {
+		Version    int
+		Subject    asn1.RawValue
+		PublicKey  asn1.RawValue
+		Attributes []asn1.RawValue `asn1:"tag:0"`
+	}](req.RawTBSCertificateRequest)
+	if err != nil {
+		return fmt.Errorf("CSR: %w", err)
+	}
+	extensionRequests := 0
+	for _, raw := range tbs.Attributes {
+		attr, err := unmarshalExactDER[struct {
+			Type   asn1.ObjectIdentifier
+			Values []asn1.RawValue `asn1:"set"`
+		}](raw.FullBytes)
+		if err != nil {
+			return fmt.Errorf("CSR attribute: %w", err)
+		}
+		switch {
+		case attr.Type.Equal(oidExtensionRequest):
+			extensionRequests++
+			if extensionRequests > 1 || len(attr.Values) != 1 {
+				return errors.New("CSR must request its extensions in a single extension request attribute, with a single value")
+			}
+		case attr.Type.Equal(oidMicrosoftCertExtensions), attr.Type.Equal(oidMicrosoftEnrollmentNameValue):
+			return fmt.Errorf("CSR has a Microsoft attribute (%s) that can request certificate contents, use the extension request", attr.Type)
+		}
+	}
+	return nil
+}
+
+// unmarshalExactDER decodes der as a T, requiring it to be T's DER encoding exactly: nothing after it, nothing T has no
+// field for, and nothing encoded another way than DER allows.
+func unmarshalExactDER[T any](der []byte) (T, error) {
+	var v T
+	rest, err := asn1.Unmarshal(der, &v)
+	if err != nil {
+		return v, fmt.Errorf("not DER: %w", err)
+	}
+	if len(rest) > 0 {
+		return v, errors.New("data after the DER")
+	}
+	if again, err := asn1.Marshal(v); err != nil || !bytes.Equal(again, der) {
+		return v, errors.New("not DER, or holds data Go doesn't read")
+	}
+	return v, nil
 }
 
 // Extract email and UPN fields from the provided CSR. Requires exactly one email and exactly one

@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -27,6 +28,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/fleetdm/fleet/v4/ee/pkg/hostidentity/types"
 	"github.com/fleetdm/fleet/v4/ee/server/service/est"
@@ -1273,6 +1275,122 @@ func TestRequestCertificate(t *testing.T) {
 			})
 		}
 	})
+
+	// The CA receives the CSR as the client signed it, but every identity check reads what Go parsed. Go skips an
+	// attribute it can't decode as DER, reads one value of an extension request, ignores data after the fields it
+	// knows and ignores attributes it doesn't know, so any of those could ask the CA for an identity nobody checked.
+	t.Run("Request a certificate - CSR attributes", func(t *testing.T) {
+		der := func(class, tag int, compound bool, content ...[]byte) []byte {
+			return testDER(t, class, tag, compound, content...)
+		}
+		sequence := func(content ...[]byte) []byte { return der(asn1.ClassUniversal, asn1.TagSequence, true, content...) }
+		set := func(content ...[]byte) []byte { return der(asn1.ClassUniversal, asn1.TagSet, true, content...) }
+		oid := func(id asn1.ObjectIdentifier) []byte {
+			b, err := asn1.Marshal(id)
+			require.NoError(t, err)
+			return b
+		}
+		sanExtension := func(sans ...sanEntry) []byte {
+			value, err := asn1.Marshal(sans)
+			require.NoError(t, err)
+			return sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 17}), der(asn1.ClassUniversal, asn1.TagOctetString, false, value))
+		}
+		attribute := func(id asn1.ObjectIdentifier, values ...[]byte) []byte { return sequence(oid(id), set(values...)) }
+		extensionRequestOID := asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 14}
+		fleetieExtensions := sequence(sanExtension(emailSAN("fleetie@example.com"), upnSAN("fleetie@example.com")))
+		otherExtensions := sequence(sanExtension(emailSAN("other.user@example.com"), upnSAN("other.user@example.com")))
+		fleetieRequest := attribute(extensionRequestOID, fleetieExtensions)
+		otherRequest := attribute(extensionRequestOID, otherExtensions)
+		// The other user sorts after fleetie, so two values in one set are DER. A set with a long-form length shorter
+		// than 128 is BER, which Go refuses and skips.
+		require.Less(t, len(otherExtensions), 128)
+		nonDEROtherRequest := sequence(oid(extensionRequestOID),
+			append([]byte{0x31, 0x81, byte(len(otherExtensions))}, otherExtensions...)) //nolint:gosec // checked below 128 above
+		bmpString := func(s string) []byte {
+			var b []byte
+			for _, u := range utf16.Encode([]rune(s)) {
+				b = binary.BigEndian.AppendUint16(b, u)
+			}
+			return der(asn1.ClassUniversal, asn1.TagBMPString, false, b)
+		}
+		subject, err := asn1.Marshal(pkix.Name{CommonName: "Test"}.ToRDNSequence())
+		require.NoError(t, err)
+		withBadSignature := func(csr string) string {
+			block, _ := pem.Decode([]byte(csr))
+			block.Bytes[len(block.Bytes)-1] ^= 0xff
+			return string(pem.EncodeToMemory(block))
+		}
+		fleetieHost := func(t *testing.T) (*Service, *mock.Store, context.Context) {
+			svc, ds, ctx := deviceSetup(t, new(uint(1)))
+			ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
+				return []*fleet.HostDeviceMapping{{HostID: hostID, Email: "fleetie@example.com", Source: fleet.DeviceMappingIDP}}, nil
+			}
+			return svc, ds, ctx
+		}
+
+		t.Run("rejected before any CA call", func(t *testing.T) {
+			for name, csr := range map[string]string{
+				"extension request for another user with a non-DER length": rawTestCSR(t, nil, subject, nonDEROtherRequest, fleetieRequest),
+				"second value in the extension request": rawTestCSR(t, nil, subject,
+					attribute(extensionRequestOID, fleetieExtensions, otherExtensions)),
+				"second set of values in an attribute": rawTestCSR(t, nil, subject,
+					sequence(oid(extensionRequestOID), set(fleetieExtensions), set(otherExtensions))),
+				"two extension requests": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(extensionRequestOID, sequence(sequence(oid(asn1.ObjectIdentifier{2, 5, 29, 15}),
+						der(asn1.ClassUniversal, asn1.TagOctetString, false, []byte{0x03, 0x02, 0x07, 0x80}))))),
+				"Microsoft extensions attribute": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 14}, otherExtensions)),
+				"Microsoft name-value pair": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 13, 2, 1},
+						sequence(bmpString("SAN"), bmpString("upn=other.user@example.com")))),
+				"second attributes block": signTestCSR(t, func(spki []byte) []byte {
+					return sequence([]byte{0x02, 0x01, 0x00}, subject, spki, der(asn1.ClassContextSpecific, 0, true, fleetieRequest),
+						der(asn1.ClassContextSpecific, 0, true, otherRequest))
+				}),
+				"signature that doesn't verify": withBadSignature(rawTestCSR(t, nil, subject, fleetieRequest)),
+			} {
+				for _, ca := range []*fleet.CertificateAuthority{hydrantCA, customESTCA, ndesCA} {
+					t.Run(name+", "+ca.Type, func(t *testing.T) {
+						svc, ds, ctx := fleetieHost(t)
+						cert, err := svc.RequestCertificate(ctx, fleet.RequestCertificatePayload{ID: ca.ID, CSR: csr})
+						require.ErrorIs(t, err, invalidCSR)
+						require.Nil(t, cert)
+						require.False(t, ds.GetCertificateAuthorityByIDFuncInvoked)
+						require.Zero(t, hydrantSimpleEnrollCalls.Load())
+					})
+				}
+			}
+		})
+
+		t.Run("accepted and sent to the CA as signed", func(t *testing.T) {
+			for name, tc := range map[string]struct {
+				ca         *fleet.CertificateAuthority
+				attributes [][]byte
+			}{
+				"extension request, Hydrant": {ca: hydrantCA, attributes: [][]byte{fleetieRequest}},
+				"extension request and an unstructured name, custom EST": {ca: customESTCA, attributes: [][]byte{fleetieRequest,
+					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 2}, der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte("host")))}},
+				"challenge password and extension request, NDES": {ca: ndesCA, attributes: [][]byte{
+					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7},
+						der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte(ndesChallenge))),
+					fleetieRequest,
+				}},
+			} {
+				t.Run(name, func(t *testing.T) {
+					svc, _, ctx := fleetieHost(t)
+					csr := rawTestCSR(t, nil, subject, tc.attributes...)
+					cert, err := svc.RequestCertificate(ctx, fleet.RequestCertificatePayload{ID: tc.ca.ID, CSR: csr})
+					require.NoError(t, err)
+					require.NotNil(t, cert)
+					if tc.ca != ndesCA {
+						block, _ := pem.Decode([]byte(csr))
+						require.Equal(t, string(wrapBase64(block.Bytes)), *hydrantSimpleEnrollBody.Load())
+					}
+				})
+			}
+		})
+	})
+
 	t.Run("Request a certificate - Google CAS", func(t *testing.T) {
 		svc, _, ctx := baseSetupForTests()
 		csr := newGoogleCASTestCSR(t, upnSAN("fleetie@example.com"))
@@ -1392,14 +1510,14 @@ func TestRequestCertificate(t *testing.T) {
 				extension(asn1.ObjectIdentifier{2, 5, 29, 15}, []byte{0x03, 0x02, 0x01, 0x06}), fleetie),
 			"extension other than the SAN (private)": newGoogleCASTestCSRWith(t, pkix.Name{},
 				extension(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 32473, 1}, []byte{0x05, 0x00}), fleetie),
-			"challenge password attribute": rawGoogleCASTestCSR(t, nil, rdns(), fleetieRequest,
+			"challenge password attribute": rawTestCSR(t, nil, rdns(), fleetieRequest,
 				attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7}, der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte("password")))),
-			"SAN marked not critical explicitly": rawGoogleCASTestCSR(t, nil, rdns(), attribute(extensionRequest, extensions(explicitlyNotCritical))),
-			"unsupported public key algorithm": rawGoogleCASTestCSR(t, der(asn1.ClassUniversal, asn1.TagSequence, true,
+			"SAN marked not critical explicitly": rawTestCSR(t, nil, rdns(), attribute(extensionRequest, extensions(explicitlyNotCritical))),
+			"unsupported public key algorithm": rawTestCSR(t, der(asn1.ClassUniversal, asn1.TagSequence, true,
 				der(asn1.ClassUniversal, asn1.TagSequence, true, rsaPSS), der(asn1.ClassUniversal, asn1.TagBitString, false, []byte{0, 1, 2, 3})),
 				rdns(), fleetieRequest),
-			"data after the signature": withTrailingData(rawGoogleCASTestCSR(t, nil, rdns(), fleetieRequest)),
-			"common name with a trailing value": rawGoogleCASTestCSR(t, nil, rdns(der(asn1.ClassUniversal, asn1.TagSet, true,
+			"data after the signature": withTrailingData(rawTestCSR(t, nil, rdns(), fleetieRequest)),
+			"common name with a trailing value": rawTestCSR(t, nil, rdns(der(asn1.ClassUniversal, asn1.TagSet, true,
 				der(asn1.ClassUniversal, asn1.TagSequence, true, cnOID, utf8String("fleetie@example.com"), utf8String("other@example.com")))),
 				fleetieRequest),
 			"common name that isn't the UPN":                      subject(pkix.Name{CommonName: "other@example.com"}),
@@ -1411,8 +1529,8 @@ func TestRequestCertificate(t *testing.T) {
 			"subject with more than a common name (email address)": subject(pkix.Name{CommonName: "fleetie@example.com", ExtraNames: []pkix.AttributeTypeAndValue{
 				{Type: asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 1}, Value: "other@example.com"},
 			}}),
-			"common name of another string type": rawGoogleCASTestCSR(t, nil, rdns(cn(asn1.TagT61String, []byte("fleetie@example.com"))), fleetieRequest),
-			"empty name before the common name": rawGoogleCASTestCSR(t, nil, rdns(der(asn1.ClassUniversal, asn1.TagSet, true), cn(asn1.TagUTF8String,
+			"common name of another string type": rawTestCSR(t, nil, rdns(cn(asn1.TagT61String, []byte("fleetie@example.com"))), fleetieRequest),
+			"empty name before the common name": rawTestCSR(t, nil, rdns(der(asn1.ClassUniversal, asn1.TagSet, true), cn(asn1.TagUTF8String,
 				[]byte("fleetie@example.com"))), fleetieRequest),
 		} {
 			t.Run(name, func(t *testing.T) {
@@ -1634,6 +1752,10 @@ func directoryNameSAN(t *testing.T, commonName string) sanEntry {
 	return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 4, IsCompound: true, Bytes: name}
 }
 
+func emailSAN(email string) sanEntry {
+	return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, Bytes: []byte(email)}
+}
+
 func dnsSAN(name string) sanEntry {
 	return asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 2, Bytes: []byte(name)}
 }
@@ -1655,23 +1777,37 @@ func googleCASTestCSRFor(t *testing.T, upn string) string {
 	return newGoogleCASTestCSRWith(t, pkix.Name{CommonName: "CustomerUserNetworkAccess:" + upn}, nil, upnSAN(upn))
 }
 
-// rawGoogleCASTestCSR signs a CSR assembled from DER parts, for encodings x509.CreateCertificateRequest doesn't produce. A nil spki
+// rawTestCSR signs a CSR assembled from DER parts, for encodings x509.CreateCertificateRequest doesn't produce. A nil spki
 // uses the signing key's.
-func rawGoogleCASTestCSR(t *testing.T, spki, subject []byte, attributes ...[]byte) string {
+func rawTestCSR(t *testing.T, spki, subject []byte, attributes ...[]byte) string {
+	t.Helper()
+	return signTestCSR(t, func(keySPKI []byte) []byte {
+		if spki == nil {
+			spki = keySPKI
+		}
+		return testDER(t, asn1.ClassUniversal, asn1.TagSequence, true, []byte{0x02, 0x01, 0x00}, subject, spki,
+			testDER(t, asn1.ClassContextSpecific, 0, true, attributes...))
+	})
+}
+
+// testDER returns the DER element of the given class and tag holding content.
+func testDER(t *testing.T, class, tag int, compound bool, content ...[]byte) []byte {
+	b, err := asn1.Marshal(asn1.RawValue{Class: class, Tag: tag, IsCompound: compound, Bytes: bytes.Join(content, nil)})
+	require.NoError(t, err)
+	return b
+}
+
+// signTestCSR signs the request body that buildTBS returns given the signing key's public key info.
+func signTestCSR(t *testing.T, buildTBS func(spki []byte) []byte) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
-	if spki == nil {
-		spki, err = x509.MarshalPKIXPublicKey(&key.PublicKey)
-		require.NoError(t, err)
-	}
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
 	der := func(class, tag int, compound bool, content ...[]byte) []byte {
-		b, err := asn1.Marshal(asn1.RawValue{Class: class, Tag: tag, IsCompound: compound, Bytes: bytes.Join(content, nil)})
-		require.NoError(t, err)
-		return b
+		return testDER(t, class, tag, compound, content...)
 	}
-	tbs := der(asn1.ClassUniversal, asn1.TagSequence, true, []byte{0x02, 0x01, 0x00}, subject, spki,
-		der(asn1.ClassContextSpecific, 0, true, attributes...))
+	tbs := buildTBS(spki)
 	digest := sha256.Sum256(tbs)
 	signature, err := ecdsa.SignASN1(rand.Reader, key, digest[:])
 	require.NoError(t, err)
