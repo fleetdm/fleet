@@ -1,7 +1,6 @@
 package microsoft_mdm
 
 import (
-	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -19,6 +18,8 @@ const (
 	xmlBytesPerCountedElement = 48
 	xmlBytesPerAttr           = 32
 	minXMLLimit               = 1000
+	// The decoder grows one slice for the attributes of a start tag, which allocates several times its final size.
+	maxXMLAttrsPerTag = 1000
 )
 
 // syncMLListElements are the SyncML elements that each decode into a new slice entry of fleet.SyncML.
@@ -59,16 +60,17 @@ func UnmarshalSoapRequest(data []byte, v any) error {
 	return xml.Unmarshal(data, v)
 }
 
-// checkXMLDecodeCost scans data without keeping what it reads. It returns a bad request error when data nests too deep, or
-// holds more elements that counted reports, or more attributes, than its size allows. Inside an element named
-// rawContentElement, only the depth is checked. A syntax error is returned as is.
+// checkXMLDecodeCost scans the root element of data, as xml.Unmarshal reads it, without keeping what it reads. It returns a
+// bad request error when data nests too deep, or holds more elements that counted reports, or more attributes, than its
+// size allows. Inside an element named rawContentElement, elements are not counted. A syntax error is returned as is.
 func checkXMLDecodeCost(data []byte, counted func(xml.Name) bool, rawContentElement string) error {
 	maxCounted := max(minXMLLimit, len(data)/xmlBytesPerCountedElement)
-	maxAttrs := max(minXMLLimit, len(data)/xmlBytesPerAttr)
+	attrs := &attrCountingReader{data: data, maxAttrs: max(minXMLLimit, len(data)/xmlBytesPerAttr)}
 
-	var depth, rawContentDepth, numCounted, numAttrs int
-	dec := xml.NewDecoder(bytes.NewReader(data))
+	var depth, rawContentDepth, numCounted int
+	dec := xml.NewDecoder(attrs)
 	for {
+		attrs.startToken(int(dec.InputOffset()))
 		tok, err := dec.RawToken()
 		if errors.Is(err, io.EOF) {
 			return nil
@@ -94,15 +96,86 @@ func checkXMLDecodeCost(data []byte, counted func(xml.Name) bool, rawContentElem
 					return &fleet.BadRequestError{Message: fmt.Sprintf("XML has too many elements for its size, the limit is %d", maxCounted)}
 				}
 			}
-			numAttrs += len(t.Attr)
-			if numAttrs > maxAttrs {
-				return &fleet.BadRequestError{Message: fmt.Sprintf("XML has too many attributes for its size, the limit is %d", maxAttrs)}
-			}
 		case xml.EndElement:
 			if depth == rawContentDepth {
 				rawContentDepth = 0
 			}
 			depth--
+			if depth == 0 {
+				return nil
+			}
 		}
 	}
+}
+
+// attrCountingReader gives data to the decoder one byte at a time and counts the attributes of each start tag as the decoder
+// reads them. The decoder builds every attribute of a start tag before it returns the token, so counting the token's
+// attributes would let a single tag with a whole body of them through first.
+type attrCountingReader struct {
+	data        []byte
+	pos         int
+	inStartTag  bool
+	quote       byte
+	numAttrs    int
+	numTagAttrs int
+	maxAttrs    int
+}
+
+// startToken takes the decoder's offset before it reads a token. Telling a start tag apart there, from its first two bytes,
+// keeps the count exact without following comments, CDATA sections and directives, which can hold any byte the count looks
+// for.
+func (r *attrCountingReader) startToken(offset int) {
+	r.inStartTag = false
+	r.quote = 0
+	r.numTagAttrs = 0
+	if offset+1 < len(r.data) && r.data[offset] == '<' {
+		switch r.data[offset+1] {
+		case '/', '?', '!':
+		default:
+			r.inStartTag = true
+		}
+	}
+}
+
+func (r *attrCountingReader) ReadByte() (byte, error) {
+	if r.pos >= len(r.data) {
+		return 0, io.EOF
+	}
+	b := r.data[r.pos]
+	r.pos++
+	if r.inStartTag {
+		switch {
+		case r.quote != 0:
+			if b == r.quote {
+				r.quote = 0
+			}
+		case b == '"' || b == '\'':
+			r.quote = b
+		case b == '>':
+			r.inStartTag = false
+		case b == '=':
+			// The decoder, which is strict, takes every attribute with an = and allows no other = outside its value.
+			r.numAttrs++
+			r.numTagAttrs++
+			if r.numAttrs > r.maxAttrs {
+				return 0, &fleet.BadRequestError{Message: fmt.Sprintf("XML has too many attributes for its size, the limit is %d", r.maxAttrs)}
+			}
+			if r.numTagAttrs > maxXMLAttrsPerTag {
+				return 0, &fleet.BadRequestError{Message: fmt.Sprintf("XML has a start tag with more than %d attributes", maxXMLAttrsPerTag)}
+			}
+		}
+	}
+	return b, nil
+}
+
+// Read makes attrCountingReader an io.Reader. The decoder only calls ReadByte.
+func (r *attrCountingReader) Read(p []byte) (int, error) {
+	for i := range p {
+		b, err := r.ReadByte()
+		if err != nil {
+			return i, err
+		}
+		p[i] = b
+	}
+	return len(p), nil
 }

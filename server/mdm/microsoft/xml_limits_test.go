@@ -41,8 +41,14 @@ func TestUnmarshalSyncML(t *testing.T) {
 		`<Item><Source><LocURI>./DevDetail/SwV</LocURI></Source>` +
 		`<Meta><Format xmlns="syncml:metinf">chr</Format><Type xmlns="syncml:metinf">text/plain</Type></Meta>` +
 		`<Data>10.0.26100.1</Data></Item></Results>`
-	// Raw XML in Data, as dense in attributes as real XML documents get.
-	rawXMLRule := `<Rule Id="1" Name="n" Sid="S-1-1-0" Action="Allow"><Item Path="%OSDRIVE%\x"/><Status/></Rule>`
+	// Raw XML in Data: the default AppLocker rule that Windows creates.
+	rawXMLRule := `<FilePathRule Id="921cc481-6e17-4653-8f75-050b80acca20" ` +
+		`Name="(Default Rule) All files located in the Program Files folder" ` +
+		`Description="Allows members of the Everyone group to run applications that are located in the Program Files folder." ` +
+		`UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePathCondition Path="%PROGRAMFILES%\*"/></Conditions></FilePathRule>`
+	manyAttrs := repeatToFill(` a=""`, windowsMDMBodyLimit-500)
+	// Equal signs that aren't attributes, in all the places XML allows them.
+	equalSigns := repeatToFill("=", windowsMDMBodyLimit/8)
 	// The smallest Status a device could send: a short CmdRef and no whitespace.
 	shortStatus := `<Status><CmdID>1</CmdID><MsgRef>1</MsgRef><CmdRef>1</CmdRef><Cmd>Get</Cmd><Data>200</Data></Status>`
 
@@ -128,8 +134,39 @@ func TestUnmarshalSyncML(t *testing.T) {
 		},
 		{
 			name:    "attributes on a Data element",
-			body:    syncMLWithBody(`<Results><Item><Data` + repeatToFill(` a=""`, windowsMDMBodyLimit-500) + `/></Item></Results>`),
+			body:    syncMLWithBody(`<Results><Item><Data` + manyAttrs + `/></Item></Results>`),
+			wantErr: "more than 1000 attributes",
+		},
+		{
+			name:    "attributes in raw XML in Data",
+			body:    syncMLWithBody(`<Results><Item><Data><x` + manyAttrs + `/></Data></Item></Results>`),
+			wantErr: "more than 1000 attributes",
+		},
+		{
+			name:    "attributes after a directive with a quoted >",
+			body:    append([]byte(`<!DOCTYPE SyncML "a><b ">`), syncMLWithBody(`<Status`+manyAttrs+`/>`)...),
+			wantErr: "more than 1000 attributes",
+		},
+		{
+			name: "attributes spread over start tags in Data",
+			body: syncMLWithBody(`<Results><Item><Data>` + repeatToFill(`<x`+strings.Repeat(` a=""`, 999)+`/>`, windowsMDMBodyLimit-500) +
+				`</Data></Item></Results>`),
 			wantErr: "too many attributes",
+		},
+		{
+			name: "equal signs that aren't attributes",
+			body: append([]byte(`<?xml version="1.0"?><?pi `+equalSigns+`?><!-- `+equalSigns+` -->`), syncMLWithBody(
+				`<Status a="`+equalSigns+`"><CmdID>1</CmdID><Data>`+equalSigns+`<![CDATA[`+equalSigns+`]]></Data></Status>`)...),
+			want: func(t *testing.T, msg *fleet.SyncML) {
+				require.Len(t, msg.SyncBody.Status, 1)
+			},
+		},
+		{
+			name: "content after the root element",
+			body: append(syncMLWithBody(deviceStatus), []byte(`&bad;<Status/>`)...),
+			want: func(t *testing.T, msg *fleet.SyncML) {
+				require.Len(t, msg.SyncBody.Status, 1)
+			},
 		},
 		{
 			name:    "deep nesting",
@@ -242,20 +279,35 @@ func TestUnmarshalSoapRequest(t *testing.T) {
 	}
 }
 
-// TestUnmarshalSyncMLBoundsAllocations checks that a body packed with empty elements is rejected before it costs much
-// more than its size.
+// TestUnmarshalSyncMLBoundsAllocations checks that a body packed with what is costly to decode is rejected for a small part
+// of what decoding a device's message of the same size takes, which is over 25 times its size.
 func TestUnmarshalSyncMLBoundsAllocations(t *testing.T) {
-	body := syncMLWithBody(repeatToFill(`<Status/>`, windowsMDMBodyLimit-500))
+	manyAttrs := repeatToFill(` a=""`, windowsMDMBodyLimit-500)
+	cases := []struct {
+		name    string
+		body    []byte
+		wantErr string
+	}{
+		// Decoding the whole body allocates over 300 MB.
+		{"empty statuses", syncMLWithBody(repeatToFill(`<Status/>`, windowsMDMBodyLimit-500)), "too many elements"},
+		// Reading the start tag allocates over 100 MB.
+		{"attributes in one start tag", syncMLWithBody(`<Status` + manyAttrs + `/>`), "more than 1000 attributes"},
+		// Decoding the whole body allocates over 50 MB.
+		{"attributes spread over start tags in Data", syncMLWithBody(`<Results><Item><Data>` +
+			repeatToFill(`<x`+strings.Repeat(` a=""`, 999)+`/>`, windowsMDMBodyLimit-500) + `</Data></Item></Results>`), "too many attributes"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			var msg fleet.SyncML
+			err := UnmarshalSyncML(c.body, &msg)
+			runtime.ReadMemStats(&after)
 
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	var msg fleet.SyncML
-	err := UnmarshalSyncML(body, &msg)
-	runtime.ReadMemStats(&after)
-
-	require.ErrorContains(t, err, "too many elements")
-	// Decoding the whole body allocates over 300 MB.
-	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(4*len(body)))
+			require.ErrorContains(t, err, c.wantErr)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8*len(c.body)))
+		})
+	}
 }
 
 // TestSyncMLListElements checks that every repeated element of fleet.SyncML counts toward the limit, so that a new slice
