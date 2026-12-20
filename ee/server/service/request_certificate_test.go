@@ -1400,6 +1400,8 @@ func TestRequestCertificate(t *testing.T) {
 					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 2}, utf8String("host"))}},
 				"extension request and a nested attribute Go doesn't know, custom EST": {ca: customESTCA, attributes: [][]byte{fleetieRequest,
 					attribute(privateAttributeOID, nestedSequences(maxNestedDERDepth))}},
+				"extension request and an EXTERNAL in an attribute Go doesn't know, custom EST": {ca: customESTCA, attributes: [][]byte{
+					fleetieRequest, attribute(privateAttributeOID, []byte{0x28, 0x05, 0xa0, 0x03, 0x02, 0x01, 0x01})}},
 				"challenge password and extension request, NDES": {ca: ndesCA, attributes: [][]byte{
 					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7},
 						der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte(ndesChallenge))),

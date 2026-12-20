@@ -518,9 +518,8 @@ func checkCSRAttributes(req *x509.CertificateRequest) error {
 // maxNestedDERDepth is well above what any CSR attribute value needs, and bounds the recursion.
 const maxNestedDERDepth = 32
 
-// checkNestedDER requires every element in der, at any depth, to have a DER tag and length, and DER's form: universal
-// types other than SEQUENCE and SET are primitive. Go checks only the levels it decodes into a type, and attribute values
-// it doesn't know stay raw.
+// checkNestedDER requires every element in der, at any depth, to have a DER tag and length, and the form DER gives its
+// type if it is universal. Go checks only the levels it decodes into a type, and attribute values it doesn't know stay raw.
 func checkNestedDER(der []byte, depth int) error {
 	if depth > maxNestedDERDepth {
 		return errors.New("nested too deeply")
@@ -531,7 +530,7 @@ func checkNestedDER(der []byte, depth int) error {
 		if err != nil {
 			return fmt.Errorf("not DER: %w", err)
 		}
-		if v.Class == asn1.ClassUniversal && v.IsCompound != (v.Tag == asn1.TagSequence || v.Tag == asn1.TagSet) {
+		if v.Class == asn1.ClassUniversal && v.IsCompound != derConstructedUniversal(v.Tag) {
 			return fmt.Errorf("not DER: universal tag %d in the wrong form", v.Tag)
 		}
 		if v.IsCompound {
@@ -542,6 +541,16 @@ func checkNestedDER(der []byte, depth int) error {
 		der = rest
 	}
 	return nil
+}
+
+// derConstructedUniversal reports whether DER encodes the universal type with this tag constructed: SEQUENCE, SET,
+// EXTERNAL, EMBEDDED PDV and CHARACTER STRING. Every other universal type is primitive.
+func derConstructedUniversal(tag int) bool {
+	switch tag {
+	case asn1.TagSequence, asn1.TagSet, 8, 11, 29:
+		return true
+	}
+	return false
 }
 
 // unmarshalExactDER decodes der as a T, requiring it to be T's DER encoding exactly: nothing after it, nothing T has no
