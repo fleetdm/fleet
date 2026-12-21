@@ -1,7 +1,6 @@
 import classnames from "classnames";
 import { millisecondsToHours, millisecondsToMinutes } from "date-fns";
 import React from "react";
-import { Link } from "react-router";
 
 import CriticalPolicyBadge from "components/CriticalPolicyBadge";
 import Graphic from "components/Graphic";
@@ -9,9 +8,9 @@ import HiddenPolicyBadge from "components/HiddenPolicyBadge";
 import Icon from "components/Icon";
 import { PATCH_TOOLTIP_CONTENT } from "components/SoftwareInstallPolicyBadges/SoftwareInstallPolicyBadges";
 import {
-  baseClass as tableBaseClass,
   createFleetColumnHelper,
   HeaderCell,
+  LinkCell,
   TooltipTruncatedTextCell,
 } from "components/Table";
 import type { FleetColumnDef } from "components/Table";
@@ -269,21 +268,17 @@ export const generatePoliciesColumns = ({
           PATHS.POLICY_DETAILS(row.original.id),
           {
             fleet_id:
-              fleet_id ??
-              (selectedTeamId !== -1 ? selectedTeamId : null),
+              fleet_id ?? (selectedTeamId !== -1 ? selectedTeamId : null),
           }
         );
         return (
-          <Link
-            to={detailsPath}
-            className={`${tableBaseClass}__link-cell w250`}
-          >
-            <TooltipTruncatedTextCell
-              value={value}
-              suffix={suffix}
-              isInsideLink
-            />
-          </Link>
+          <LinkCell
+            path={detailsPath}
+            value={value}
+            suffix={suffix}
+            className="w250"
+            tooltipTruncate
+          />
         );
       },
       // Name column keeps the default "textCaseSensitive" sortFn + tie-breaker.
