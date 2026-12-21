@@ -1,14 +1,8 @@
 import React from "react";
-import { Link } from "react-router";
 
 import ActionsDropdown from "components/ActionsDropdown";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
-import {
-  baseClass as tableBaseClass,
-  createFleetColumnHelper,
-  TextCell,
-  TooltipTruncatedTextCell,
-} from "components/Table";
+import { createFleetColumnHelper, LinkCell, TextCell } from "components/Table";
 import type { FleetColumnDef } from "components/Table";
 import { IDropdownOption } from "interfaces/dropdownOption";
 import { ITeam as IFleet } from "interfaces/team";
@@ -30,12 +24,12 @@ export const generateFleetsColumns = (
       // Cell-level link (not row-wide nav): the fleet's name is the only
       // clickable surface; the Actions dropdown lives in its own column.
       cell: ({ getValue, row }) => (
-        <Link
-          to={PATHS.FLEET_DETAILS_USERS(row.original.id)}
-          className={`${tableBaseClass}__link-cell w400`}
-        >
-          <TooltipTruncatedTextCell value={getValue()} isInsideLink />
-        </Link>
+        <LinkCell
+          path={PATHS.FLEET_DETAILS_USERS(row.original.id)}
+          value={getValue()}
+          className="w400"
+          tooltipTruncate
+        />
       ),
     }),
     helper.accessor("host_count", {
