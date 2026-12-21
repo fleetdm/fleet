@@ -9789,11 +9789,12 @@ Update an existing Apple asset declaration. Use this endpoint to upload a new as
 | ------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------- |
 | asset_uuid                | string   | url  | **Required.** The UUID of the asset to update. |
 | asset                     | file     | body | A replacement JSON asset declaration. It must have the same `Identifier` and `Type` as the existing asset. If omitted, the current asset declaration is kept. |
+| name                      | string   | body | The display name for the asset. If omitted, the current name is kept, even if you upload a new asset declaration file. |
 | data                      | file     | body | A replacement JSON data file. Required if the new asset declaration's `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL` and the asset doesn't already have Fleet-hosted data. If omitted, the current data is kept. Supported for `com.apple.asset.data`, `com.apple.asset.credential.acme`, and `com.apple.asset.credential.scep` assets. |
 
-At least one of `asset` or `data` must be included.
+At least one of `asset`, `data`, or `name` must be included.
 
-Updating an asset doesn't change its `asset_uuid`. Hosts with a configuration profile that references the asset get the updated asset.
+Uploading a new asset declaration file doesn't rename the asset. To rename it, use `name`. Renaming an asset doesn't change its `asset_uuid`, and configuration profiles that reference the asset aren't affected. If another asset in the same fleet already uses the new name, the request is rejected with a `409` status.
 
 #### Example
 
