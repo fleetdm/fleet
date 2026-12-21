@@ -2,7 +2,7 @@
 
 Zero touch with Fleet creates the end user's account with their identity provider (IdP) information and installs their software before they reach the desktop. It doesn't use Windows Autopilot, so it doesn't require Microsoft Entra ID. The video below shows what end users see.
 
-Use `fleetctl package --zero-touch` to make all of the files you need to prepare the device, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give it to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
+Use `fleetctl package --zero-touch` to make all of the files you need to prepare the device, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give it to your OEM to flash computers quickly. A Fleet factory image is coming soon.
 
 <div purpose="embedded-content">
    <iframe src="https://www.youtube.com/embed/pir9jn_gBxQ" allowfullscreen></iframe>
@@ -57,13 +57,13 @@ The folder contains these files:
 
 ### Before copying the files
 
-Windows reads `Unattend.xml` before the first setup screen, so copy the files to each computer before anyone turns Windows on for the first time. Follow the provisioning package guide's [Copy the files to the device](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#copy-the-files-to-the-device).
+Windows reads `Unattend.xml` before the first setup screen, so copy the files to each computer before anyone turns Windows on for the first time.
 
 To set which enrollment screens are skipped, edit `Unattend.xml`. Learn more in Microsoft's [OOBE settings](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-shell-setup-oobe).
 
 > **Note:** Don't hide the Join Wireless Network page (`HideWirelessSetupInOOBE`) unless the computers connect with Ethernet. End users need a network connection to sign in.
 
-If a vendor prepares your computers, give them the folder. They don't need to follow the next few headings. Skip to [step 3](#step-3-deploy-the-zero-touch–devices).
+If a vendor prepares your computers, give them the folder. They don't need to follow the next few headings. Skip to [step 3](#step-3-deploy-the-zero-touch-devices).
 
 Follow these steps before the device boots into Windows for the first time.
 

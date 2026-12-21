@@ -149,7 +149,7 @@ The script will not cross filesystem boundaries — it uses `--one-file-system` 
 
 Reset a Windows host to repurpose it for another end user. Reset removes the end user's files and keeps the provisioning packages on the host. The host must have MDM turned on. To wipe a lost or stolen host instead, see [Wipe a host](#wipe-a-host).
 
-If you set up the host with a [provisioning package that installs Fleet's agent](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) with or without zero-touch, Windows reapplies the package after the reset, and the host comes back with Fleet's agent installed. The next end user signs in with your identity provider (IdP), and Fleet sets up the host before they reach the desktop.
+If you set up the host with a [provisioning package that installs Fleet's agent](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot) with or without zero-touch, Windows reapplies the package after the reset, and the host comes back with Fleet's agent installed. The next end user signs in with your identity provider (IdP), and Fleet sets up the host before they reach the desktop.
 
 Reset works without a provisioning package or zero touch, but Fleet's agent isn't reinstalled.
 

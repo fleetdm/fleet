@@ -6724,7 +6724,7 @@
       answer: |
         Not necessarily. Autopilot Reset removes apps, and the MDM enrollment stays in place, so the host doesn't go through a fresh enrollment that would reinstall the agent.
 
-        Autopilot Reset reapplies provisioning packages, so the most reliable approach is to [install fleetd with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package). Test on one host before resetting a group.
+        Autopilot Reset reapplies provisioning packages, so the most reliable approach is to [install fleetd with a provisioning package](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Test on one host before resetting a group.
     - question: How do I know doAutomaticRedeployment worked?
       answer: |
         A `200` in `fleetctl get mdm-command-results --id=<CmdID>` means Windows accepted the request. It doesn't mean the reset finished.
@@ -6920,7 +6920,7 @@
       answer: |
         As a custom command, which requires Fleet Premium. Save only the `<Exec>` element with a new, unique `<CmdID>` and run `fleetctl mdm run-command --hosts=<hostname> --payload=wipe-cloud-keep-ppkg.xml`, or use the [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API.
 
-        It's most useful when your package installs fleetd, so the host can come back into Fleet on its own. See [Preinstall Fleet's agent on Windows with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package).
+        It's most useful when your package installs fleetd, so the host can come back into Fleet on its own. See [Windows zero touch without Entra or Autopilot](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
     - question: How do I know doWipeCloudPersistProvisionedData worked?
       answer: |
         A `200` in `fleetctl get mdm-command-results --id=<CmdID>` means Windows accepted the command. Fleet doesn't change the host's wipe status for custom wipe commands.
@@ -6984,7 +6984,7 @@
       answer: |
         As a custom command, which requires Fleet Premium. Save only the `<Exec>` element with a new, unique `<CmdID>` and run `fleetctl mdm run-command --hosts=<hostname> --payload=reset-cloud-keep-files.xml`, or use the [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API.
 
-        Apps are removed, which can include fleetd. Test on one host first, and plan how fleetd and your software will be reinstalled, for example with [a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package).
+        Apps are removed, which can include fleetd. Test on one host first, and plan how fleetd and your software will be reinstalled, for example with [a provisioning package](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
     - question: How do I know doWipeCloudPersistUserData worked?
       answer: |
         A `200` in `fleetctl get mdm-command-results --id=<CmdID>` means Windows accepted the command. Fleet doesn't change the host's wipe status for custom wipe commands.
@@ -7044,7 +7044,7 @@
       answer: |
         As a custom command, which requires Fleet Premium. Save only the `<Exec>` element with a new, unique `<CmdID>` and run `fleetctl mdm run-command --hosts=<hostname> --payload=wipe-keep-ppkg.xml`, or use the [Run MDM command](https://fleetdm.com/docs/rest-api/rest-api#run-mdm-command) API.
 
-        If your package installs fleetd, the host can come back into Fleet without hands-on work. See [Preinstall Fleet's agent on Windows with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package).
+        If your package installs fleetd, the host can come back into Fleet without hands-on work. See [Windows zero touch without Entra or Autopilot](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
     - question: Do I need to include a value of 1 in the command?
       answer: |
         No. Microsoft's note about a dummy value of `1` applies to OMA Client Provisioning, not to MDM commands. For MDM, leave `<Data>` out or empty. Fleet's own Windows wipe sends an empty `<Data>` element.
@@ -7107,7 +7107,7 @@
       answer: |
         Don't count on it. Apps are removed, which can include fleetd, so the host may stop reporting to Fleet until the agent is reinstalled.
 
-        Test on one host first. To have fleetd come back automatically, [install it with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and send `doWipePersistProvisionedData` instead if you don't need to keep user files.
+        Test on one host first. To have fleetd come back automatically, [install it with a provisioning package](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot) and send `doWipePersistProvisionedData` instead if you don't need to keep user files.
     - question: How do I know doWipePersistUserData worked?
       answer: |
         A `200` in `fleetctl get mdm-command-results --id=<CmdID>` means Windows accepted the reset. Fleet doesn't change the host's wipe status for custom wipe commands.
