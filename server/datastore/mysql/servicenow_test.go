@@ -289,7 +289,7 @@ func testServiceNowListHostSoftware(t *testing.T, ds *Datastore) {
 	other := test.NewHost(t, ds, "host2", "10.0.0.2", "key2", "uuid2", now)
 	empty := test.NewHost(t, ds, "host3", "10.0.0.3", "key3", "uuid3", now)
 
-	opened := now.Add(-time.Hour)
+	opened, installed := now.Add(-time.Hour), now.Add(-24*time.Hour)
 	zoom := fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened}
 	jq := fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"}
 	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{zoom, jq})
@@ -306,6 +306,14 @@ func testServiceNowListHostSoftware(t *testing.T, ds *Datastore) {
 			JOIN software s ON s.id = hs.software_id
 			JOIN (SELECT '/Applications/zoom.us.app' AS path UNION ALL SELECT '/Users/ana/Applications/zoom.us.app') p
 			WHERE hs.host_id = ? AND s.name = 'zoom.us'`, host.ID)
+		if err != nil {
+			return err
+		}
+		// Fleet stamps software it first sees with the database's time. Rows
+		// from before it recorded that have none.
+		_, err = q.ExecContext(ctx, `
+			UPDATE host_software hs JOIN software s ON s.id = hs.software_id
+			SET hs.last_installed_at = IF(s.name = 'zoom.us', ?, NULL)`, installed)
 		return err
 	})
 
@@ -320,7 +328,7 @@ func testServiceNowListHostSoftware(t *testing.T, ds *Datastore) {
 		return rows
 	}
 
-	zoomRow := row{HostID: host.ID, Name: "zoom.us", Version: "6.2.0", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened}
+	zoomRow := row{HostID: host.ID, Name: "zoom.us", Version: "6.2.0", Vendor: "Zoom", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened, LastInstalledAt: &installed}
 	inApplications, inHome := zoomRow, zoomRow
 	inApplications.InstalledPath, inHome.InstalledPath = new("/Applications/zoom.us.app"), new("/Users/ana/Applications/zoom.us.app")
 	require.ElementsMatch(t, []row{

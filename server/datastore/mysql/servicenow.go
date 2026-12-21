@@ -189,7 +189,7 @@ func (ds *Datastore) ListServiceNowHostSoftware(ctx context.Context, hostIDs []u
 		SELECT
 			hs.host_id, s.name, s.version, s.vendor,
 			COALESCE(s.bundle_identifier, '') AS bundle_identifier,
-			hs.last_opened_at, hsip.installed_path
+			hs.last_opened_at, hs.last_installed_at, hsip.installed_path
 		FROM host_software hs
 		JOIN software s ON s.id = hs.software_id
 		LEFT JOIN host_software_installed_paths hsip

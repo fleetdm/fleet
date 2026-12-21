@@ -62,6 +62,7 @@ type ServiceNowHostSoftware struct {
 	Vendor           string     `db:"vendor"`
 	BundleIdentifier string     `db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `db:"last_opened_at"`
+	LastInstalledAt  *time.Time `db:"last_installed_at"`
 	InstalledPath    *string    `db:"installed_path"`
 }
 

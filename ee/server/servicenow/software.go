@@ -20,7 +20,7 @@ import (
 
 var softwareInstallFields = []string{
 	"sys_id", "installed_on", "display_name", "version", "discovery_source", "active",
-	"publisher", "last_used", "install_location",
+	"publisher", "last_used", "install_location", "install_date",
 }
 
 // softwareInstall is one software version on a host. ServiceNow keeps one record per
@@ -32,6 +32,7 @@ type softwareInstall struct {
 	publisher  string
 	location   string
 	lastOpened *time.Time
+	installed  *time.Time
 }
 
 // ServiceNow matches names regardless of letter case.
@@ -61,6 +62,9 @@ func mergeSoftwareInstalls(rows []*fleet.ServiceNowHostSoftware) map[uint]map[st
 		i.location = lesser(i.location, ptr.ValOrZero(row.InstalledPath))
 		if opened := row.LastOpenedAt; opened != nil && (i.lastOpened == nil || opened.After(*i.lastOpened)) {
 			i.lastOpened = opened
+		}
+		if installed := row.LastInstalledAt; installed != nil && (i.installed == nil || installed.Before(*i.installed)) {
+			i.installed = installed
 		}
 	}
 	return byHost
@@ -109,6 +113,9 @@ func (i *softwareInstall) values(scanned time.Time) map[string]string {
 		// ServiceNow stores a date here. Sending a time makes it rewrite the record on every sync.
 		values["last_used"] = i.lastOpened.UTC().Format(syncDateFormat)
 	}
+	if i.installed != nil {
+		values["install_date"] = i.installed.UTC().Format(syncTimeFormat)
+	}
 	return values
 }
 
@@ -149,7 +156,11 @@ func softwareInstallsChecksum(sysID string, installs map[string]*softwareInstall
 	sum.Write([]byte(sysID + "\x00"))
 	for _, key := range slices.Sorted(maps.Keys(installs)) {
 		if i := installs[key]; i != nil {
-			for _, value := range []string{key, i.publisher, i.location} {
+			installed := ""
+			if i.installed != nil {
+				installed = i.installed.UTC().Format(syncTimeFormat)
+			}
+			for _, value := range []string{key, i.publisher, i.location, installed} {
 				sum.Write([]byte(value + "\x00"))
 			}
 		}

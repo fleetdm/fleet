@@ -56,8 +56,17 @@ func (e *env) installedPath(h *fleet.Host, name, path string) {
 		WHERE hs.host_id = ? AND s.name = ?`, path, h.ID, name)
 }
 
+// Fleet stamps software it first sees with the database's time, so tests set it.
+func (e *env) installedAt(h *fleet.Host, name, source string, at *time.Time) {
+	e.sql(`UPDATE host_software hs JOIN software s ON s.id = hs.software_id
+		SET hs.last_installed_at = ?
+		WHERE hs.host_id = ? AND s.name = ? AND s.source = ?`, at, h.ID, name, source)
+}
+
 func testSoftwareInstallsFieldMapping(t *testing.T, e *env) {
 	opened := e.clock.Now().Add(-48 * time.Hour)
+	installed := e.clock.Now().Add(-30 * 24 * time.Hour).Truncate(time.Second)
+	later := installed.Add(24 * time.Hour)
 	h := e.host("host-a", "SERIAL-A", "uuid-a", "darwin")
 	e.software(h,
 		fleet.Software{Name: "zoom.us", Version: "6.2.0", Source: "apps", BundleIdentifier: "us.zoom.xos", LastOpenedAt: &opened},
@@ -67,6 +76,11 @@ func testSoftwareInstallsFieldMapping(t *testing.T, e *env) {
 		fleet.Software{Name: "jq", Version: "1.7", Source: "homebrew_packages"})
 	e.installedPath(h, "zoom.us", "/Users/ana/Applications/zoom.us.app")
 	e.installedPath(h, "zoom.us", "/Applications/zoom.us.app")
+	e.installedAt(h, "zoom.us", "apps", &installed)
+	e.installedAt(h, "Google Chrome", "apps", &later)
+	e.installedAt(h, "Google Chrome", "programs", &installed)
+	// Software that was in Fleet before it recorded when it first saw it.
+	e.installedAt(h, "jq", "homebrew_packages", nil)
 
 	e.sync()
 
@@ -84,11 +98,15 @@ func testSoftwareInstallsFieldMapping(t *testing.T, e *env) {
 		"last_used":        opened.Format(syncDateFormat),
 		"last_scanned":     e.clock.Now().Add(-2 * time.Minute).Format(syncDateFormat),
 		"install_location": "/Applications/zoom.us.app",
+		"install_date":     installed.Format(syncTimeFormat),
 	}, installs["zoom.us 6.2.0"], "the guide's field mapping, and nothing else")
 	assert.Equal(t, "Google LLC", installs["Google Chrome 131.0"]["publisher"])
+	assert.Equal(t, installed.Format(syncTimeFormat), installs["Google Chrome 131.0"]["install_date"],
+		"the earliest of the rows that are one installation")
 	// A field Fleet has no value for is left out.
 	assert.NotContains(t, installs["jq 1.7"], "publisher")
 	assert.NotContains(t, installs["jq 1.7"], "last_used")
+	assert.NotContains(t, installs["jq 1.7"], "install_date")
 	assert.Equal(t, "true", installs["jq 1.7"]["active"])
 	assert.NotEqual(t, fakeWriteTime, e.sn.ci("sys_id", ci)["last_discovered"],
 		"a software write carries the time Fleet last saw the host")
