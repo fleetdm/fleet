@@ -2894,6 +2894,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 
 			// Until osquery enrolls, node_key is a copy of the orbit node key (see the insert below), so it follows a new one.
+			// It's assigned first, so it's compared with the old orbit node key.
 			sqlUpdate := `
       UPDATE
         hosts

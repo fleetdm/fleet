@@ -882,13 +882,18 @@ const windowsWipeAcknowledged = `EXISTS (
 	WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
 )`
 
-// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, before that
-// status goes, since the device lost its agent. The device can then claim the host again like one no agent has enrolled as, and
-// end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper of
-// MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
+// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, and the enroll key
+// of its zero-touch fleetd install, before that status goes, since the device lost its agent. The device can then claim the host
+// again like one no agent has enrolled as, and end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper
+// of MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
 func forgetAgentAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
 	if hostUUID == "" {
 		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id SET wzt.enroll_key_hash = NULL
+		WHERE h.uuid = ? AND `+windowsWipeAcknowledged, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear windows zero-touch enroll key after wipe")
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE hosts h SET h.orbit_node_key = NULL, h.node_key = NULL
