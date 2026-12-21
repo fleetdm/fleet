@@ -153,7 +153,7 @@ If you set up the host with a [provisioning package that installs Fleet's agent]
 
 Reset works without a provisioning package or zero touch, but Fleet's agent isn't reinstalled.
 
-> **Note:** If the end user resets a zero-touch host outside Fleet, for example with **Reset this PC**, the device waits at the Windows sign-in screen until you delete its host in Fleet. Then it goes through zero-touch again.
+> **Note:** If one-time enroll secrets are enabled and the end user resets a zero-touch host outside Fleet, for example with **Reset this PC**, the device waits at the Windows sign-in screen until you delete its host in Fleet. Then it goes through zero-touch again.
 
 1. Navigate to the **Hosts** page by clicking the "Hosts" tab in the main navigation header. Find the Windows host you want to reset.
 2. Click the host to open the **Host details** page.
