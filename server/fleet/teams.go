@@ -21,8 +21,6 @@ const (
 	RoleObserverPlus = "observer_plus"
 	RoleGitOps       = "gitops"
 	RoleTechnician   = "technician"
-	TeamNameNoTeam   = "No team"
-	TeamNameAllTeams = "All teams"
 )
 
 const (
@@ -30,7 +28,7 @@ const (
 	ReservedNameNoTeam   = "No team"
 )
 
-// Display names used in user-facing error messages.
+// Names of the Unassigned fleet (ID 0) and of all fleets in requests and responses.
 const (
 	DisplayNameNoTeam   = "Unassigned"
 	DisplayNameAllTeams = "All fleets"
@@ -50,12 +48,38 @@ func IsReservedTeamName(name string) bool {
 		normalizedName == "unassigned" || normalizedName == "all fleets"
 }
 
+var reservedTeamNamesByKey = map[string]string{
+	TeamNameKey(DisplayNameNoTeam):    DisplayNameNoTeam,
+	TeamNameKey(DisplayNameAllTeams):  DisplayNameAllTeams,
+	TeamNameKey(ReservedNameNoTeam):   ReservedNameNoTeam,
+	TeamNameKey(ReservedNameAllTeams): ReservedNameAllTeams,
+}
+
+// ReservedTeamNameReason returns the validation reason for a fleet name that
+// matches a reserved name by TeamNameKey, the comparison used for fleet name
+// uniqueness. It returns "" for a name a fleet can have.
+func ReservedTeamNameReason(name string) string {
+	if IsReservedTeamName(name) {
+		return fmt.Sprintf("%q is a reserved fleet name", name)
+	}
+	if reserved, ok := reservedTeamNamesByKey[TeamNameKey(name)]; ok {
+		return fmt.Sprintf("%q is too similar to the reserved name %q", name, reserved)
+	}
+	return ""
+}
+
 // TeamNameNoLetterOrNumberReason is the validation reason for a fleet name
 // whose TeamNameKey is empty.
 const TeamNameNoLetterOrNumberReason = "must include at least one letter or number"
 
 // TeamNameConflictHint ends every fleet name conflict error.
-const TeamNameConflictHint = "Choose a fleet name distinct from other fleets."
+const TeamNameConflictHint = "Please try another name."
+
+// TeamNameConflictMessage is the error for a fleet name that matches the name
+// of the existing fleet.
+func TeamNameConflictMessage(name, existing string) string {
+	return fmt.Sprintf("%q is too similar to the fleet name %q. %s", name, existing, TeamNameConflictHint)
+}
 
 // TeamNameKey returns the form of a fleet name that must be unique across
 // fleets: compatibility-decomposed, case-folded, and reduced to letters and
@@ -153,6 +177,8 @@ type TeamPayloadMDM struct {
 	IOSUpdates *AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates *AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates *AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates *WindowsUpdates `json:"windows_updates"`
 
@@ -161,11 +187,24 @@ type TeamPayloadMDM struct {
 
 	// MacOSSettings exposes only the disk encryption surface on the team PATCH endpoint;
 	// configuration profiles are managed through their own endpoints.
-	MacOSSettings *TeamPayloadMacOSSettings `json:"macos_settings" renameto:"apple_settings"`
+	MacOSSettings *TeamPayloadMacOSSettings `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	// WindowsSettings exposes only the disk encryption surfaces
 	// on the team PATCH endpoint; configuration profiles are managed through their own endpoints.
 	WindowsSettings *TeamPayloadWindowsSettings `json:"windows_settings"`
 	LinuxSettings   *TeamPayloadLinuxSettings   `json:"linux_settings"`
+}
+
+// AppleOSUpdatesConfigured reports whether the payload configures OS updates for any Apple platform.
+func (m *TeamPayloadMDM) AppleOSUpdatesConfigured() bool {
+	if m == nil {
+		return false
+	}
+	for _, s := range []*AppleOSUpdateSettings{m.MacOSUpdates, m.IOSUpdates, m.IPadOSUpdates, m.TvOSUpdates} {
+		if s != nil && s.Configured() {
+			return true
+		}
+	}
+	return false
 }
 
 // TeamPayloadMacOSSetup is setup_experience on the team PATCH endpoint. EnableEndUserAuthentication shadows the plain
@@ -175,7 +214,7 @@ type TeamPayloadMacOSSetup struct {
 	EnableEndUserAuthentication optjson.Bool `json:"enable_end_user_authentication"`
 }
 
-// TeamPayloadMacOSSettings is the subset of macos_settings (apple_settings) fields
+// TeamPayloadMacOSSettings is the subset of apple_settings fields
 // settable via the team PATCH endpoint.
 type TeamPayloadMacOSSettings struct {
 	EnableDiskEncryption          optjson.Bool `json:"enable_disk_encryption"`
@@ -508,6 +547,11 @@ type TeamSpecAppStoreApp struct {
 	AutoUpdateStartTime *string                      `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                      `json:"auto_update_window_end,omitempty"`
 	Versions            []TeamSpecAppStoreAppVersion `json:"versions,omitempty"`
+	// Microsoft Store apps only. Apply to the single version when Versions is empty.
+	InstallScript     TeamSpecSoftwareAsset `json:"install_script,omitzero"`
+	UninstallScript   TeamSpecSoftwareAsset `json:"uninstall_script,omitzero"`
+	PreInstallQuery   TeamSpecSoftwareAsset `json:"pre_install_query,omitzero"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
 type TeamSpecAppStoreAppVersion struct {
@@ -521,11 +565,20 @@ type TeamSpecAppStoreAppVersion struct {
 	AutoUpdateEnabled   *bool                 `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string               `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string               `json:"auto_update_window_end,omitempty"`
+	// Microsoft Store apps only.
+	InstallScript     TeamSpecSoftwareAsset `json:"install_script,omitzero"`
+	UninstallScript   TeamSpecSoftwareAsset `json:"uninstall_script,omitzero"`
+	PreInstallQuery   TeamSpecSoftwareAsset `json:"pre_install_query,omitzero"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
 func (spec TeamSpecAppStoreApp) ResolvePaths(baseDir string) TeamSpecAppStoreApp {
 	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
 	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
+	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
+	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
+	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
+	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
 
 	// Copy the versions so resolving their paths doesn't change the spec they came from
 	if spec.Versions != nil {
@@ -533,6 +586,10 @@ func (spec TeamSpecAppStoreApp) ResolvePaths(baseDir string) TeamSpecAppStoreApp
 		copy(versions, spec.Versions)
 		for i := range versions {
 			versions[i].Configuration.Path = resolveApplyRelativePath(baseDir, versions[i].Configuration.Path)
+			versions[i].InstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].InstallScript.Path)
+			versions[i].UninstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].UninstallScript.Path)
+			versions[i].PreInstallQuery.Path = resolveApplyRelativePath(baseDir, versions[i].PreInstallQuery.Path)
+			versions[i].PostInstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].PostInstallScript.Path)
 		}
 		spec.Versions = versions
 	}
@@ -556,6 +613,10 @@ func (spec TeamSpecAppStoreApp) ListVersions() []TeamSpecAppStoreAppVersion {
 		AutoUpdateEnabled:   spec.AutoUpdateEnabled,
 		AutoUpdateStartTime: spec.AutoUpdateStartTime,
 		AutoUpdateEndTime:   spec.AutoUpdateEndTime,
+		InstallScript:       spec.InstallScript,
+		UninstallScript:     spec.UninstallScript,
+		PreInstallQuery:     spec.PreInstallQuery,
+		PostInstallScript:   spec.PostInstallScript,
 	}}
 }
 
@@ -566,8 +627,9 @@ type TeamMDM struct {
 	MacOSUpdates               AppleOSUpdateSettings `json:"macos_updates"`
 	IOSUpdates                 AppleOSUpdateSettings `json:"ios_updates"`
 	IPadOSUpdates              AppleOSUpdateSettings `json:"ipados_updates"`
+	TvOSUpdates                AppleOSUpdateSettings `json:"tvos_updates"`
 	WindowsUpdates             WindowsUpdates        `json:"windows_updates"`
-	MacOSSettings              MacOSSettings         `json:"macos_settings" renameto:"apple_settings"`
+	MacOSSettings              MacOSSettings         `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	MacOSSetup                 MacOSSetup            `json:"setup_experience" removedkey:"macos_setup" renamescope:"mdm"`
 
 	WindowsSettings WindowsSettings `json:"windows_settings"`
@@ -705,13 +767,15 @@ type TeamSpecMDM struct {
 	IOSUpdates AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates WindowsUpdates `json:"windows_updates"`
 
 	// A map is used for the macos settings so that we can easily detect if its
 	// sub-keys were provided or not in an "apply" call, and leave the existing
 	// value unmodified when they aren't.
-	MacOSSettings map[string]any `json:"macos_settings" renameto:"apple_settings"`
+	MacOSSettings map[string]any `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	MacOSSetup    MacOSSetupSpec `json:"setup_experience" removedkey:"macos_setup" renamescope:"mdm"`
 
 	WindowsSettings WindowsSettings `json:"windows_settings"`
@@ -781,10 +845,6 @@ func (t *TeamConfig) Copy() *TeamConfig {
 	if t.WebhookSettings.HostActivitiesWebhook != nil {
 		hostActivitiesCopy := *t.WebhookSettings.HostActivitiesWebhook
 		clone.WebhookSettings.HostActivitiesWebhook = &hostActivitiesCopy
-	}
-	if len(t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs) > 0 {
-		clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs = make([]uint, len(t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs))
-		copy(clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs, t.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
 	}
 
 	// Deep copy integrations

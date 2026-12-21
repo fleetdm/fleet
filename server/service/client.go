@@ -33,10 +33,18 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/version"
 	kithttp "github.com/go-kit/kit/transport/http"
 )
 
 const batchSize = 100
+
+var (
+	clientVersion = version.Version().Version
+	// clientUserAgent tells Fleet that the client is fleetctl 5 or later. Fleet refuses the version check of fleetctl 4, which sends
+	// Go's default User-Agent.
+	clientUserAgent = "fleetctl/" + clientVersion
+)
 
 // Client is used to consume Fleet APIs from Go code
 type Client struct {
@@ -120,21 +128,29 @@ func WithCustomHeaders(headers map[string]string) ClientOption {
 }
 
 func (c *Client) doContextWithBodyAndHeaders(ctx context.Context, verb, path, rawQuery string, bodyBytes []byte, headers map[string]string) (*http.Response, error) {
+	requestURL, err := c.RequestURL(path, rawQuery)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "building request URL")
+	}
 	request, err := http.NewRequestWithContext(
 		ctx,
 		verb,
-		c.URL(path, rawQuery).String(),
+		requestURL,
 		bytes.NewBuffer(bodyBytes),
 	)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "creating request object")
 	}
 
+	// Set before the custom headers, so that a User-Agent among them wins.
+	request.Header.Set("User-Agent", clientUserAgent)
 	// set the custom headers first, they should not override the actual headers
 	// we set explicitly.
 	for k, v := range c.customHeaders {
 		request.Header.Set(k, v)
 	}
+	// Set after the custom headers, so that they can't override it.
+	request.Header.Set(fleet.HeaderClientVersion, clientVersion)
 	for k, v := range headers {
 		request.Header.Set(k, v)
 	}
@@ -374,7 +390,11 @@ func getProfilesContents(baseDir string, macProfiles, windowsProfiles, androidPr
 			// their PayloadDisplayName when we parse the profile below)
 			name := strings.TrimSuffix(filepath.Base(filePath), ext)
 			// for validation errors, we want to include the platform and file name in the error message
-			prefixErrMsg := fmt.Sprintf("Couldn't edit %s_settings.custom_settings (%s%s)", platform, name, ext)
+			settingsKey := platform + "_settings"
+			if platform == "macos" {
+				settingsKey = "apple_settings"
+			}
+			prefixErrMsg := fmt.Sprintf("Couldn't edit %s.configuration_profiles (%s%s)", settingsKey, name, ext)
 
 			if platform == "macos" && (ext == ".mobileconfig" || ext == ".xml") {
 				// Parse and check for signed mobile configs before expanding.
@@ -668,15 +688,16 @@ func (c *Client) ApplyGroup(
 
 	if specs.CertificateAuthorities != nil {
 		// In GitOps, skip deletes here. CA deletions are deferred to a post-op so that team configs
-		// can clean up certificate templates (which have FK references to CAs) first.
-		if err := c.ApplyCertificateAuthoritiesSpec(*specs.CertificateAuthorities, opts.ApplySpecOptions, fleet.BatchApplyCertificateAuthoritiesOpts{SkipDeletes: viaGitOps}); err != nil {
+		// can clean up certificate templates (which have FK references to CAs) first. A dry run
+		// applies nothing and has no post-op, so it asks for every delete, to list them.
+		skipDeletes := viaGitOps && !opts.DryRun
+		if err := c.ApplyCertificateAuthoritiesSpec(*specs.CertificateAuthorities, opts.ApplySpecOptions, fleet.BatchApplyCertificateAuthoritiesOpts{SkipDeletes: skipDeletes}, logfn); err != nil {
 			// only do this custom message for gitops as we reference the applying filename which only makes sense in gitops
 			if err.Error() == "missing or invalid license" && viaGitOps && filename != nil {
 				return nil, nil, nil, nil, fmt.Errorf("Couldn't edit \"%s\" at \"certificate_authorities\": Missing or invalid license. Certificate authorities are available in Fleet Premium only.", *filename)
 			}
 			return nil, nil, nil, nil, fmt.Errorf("applying certificate authorities: %w", err)
 		}
-		// TODO(hca): is more detailed logging a hard requirement or can it be a follow up improvement?
 		if opts.DryRun {
 			logfn("[+] would've applied certificate authorities\n")
 		} else {
@@ -774,7 +795,7 @@ func (c *Client) ApplyGroup(
 			if err != nil {
 				return nil, nil, nil, nil, fmt.Errorf("applying scripts for unassigned hosts: %w", err)
 			}
-			teamsScripts["No team"] = noTeamScripts
+			teamsScripts[fleet.DisplayNameNoTeam] = noTeamScripts
 
 			if opts.DryRun {
 				logfn(dryRunAppliedFormat, numberWithPluralization(len(scriptPayloads), "script", "scripts"))
@@ -838,7 +859,7 @@ func (c *Client) ApplyGroup(
 		// same GitOps run can reference an asset uploaded alongside it. Assets
 		// require premium and turned-on MDM (the batch endpoint rejects the call
 		// otherwise), so skip it when either is missing. A non-nil spec means
-		// macos_settings is managed, so reconcile even when the asset set is empty
+		// apple_settings is managed, so reconcile even when the asset set is empty
 		// (that clears any existing assets).
 		if macosAssets := extractAppCfgMacOSAssets(specs.AppConfig); macosAssets != nil &&
 			appconfig != nil && appconfig.License.IsPremium() && appconfig.MDM.EnabledAndConfigured {
@@ -923,7 +944,7 @@ func (c *Client) ApplyGroup(
 			fileContents, err := getProfilesContents(baseDir, profileSpecs.macos, profileSpecs.windows, profileSpecs.android, opts.ExpandEnvConfigProfiles)
 			if err != nil {
 				// TODO: consider adding team name to improve error messages generally for other parts of the config because multiple team configs can be processed at once
-				return nil, nil, nil, nil, fmt.Errorf("Team %s: %w", k, err)
+				return nil, nil, nil, nil, fmt.Errorf("Fleet %s: %w", k, err)
 			}
 			tmFileContents[k] = fileContents
 		}
@@ -934,7 +955,7 @@ func (c *Client) ApplyGroup(
 		for k, assetSpecs := range tmAssetSpecs {
 			assetContents, err := getAssetsContents(baseDir, assetSpecs, opts.ExpandEnvConfigProfiles)
 			if err != nil {
-				return nil, nil, nil, nil, fmt.Errorf("Team %s: %w", k, err)
+				return nil, nil, nil, nil, fmt.Errorf("Fleet %s: %w", k, err)
 			}
 			tmAssetContents[k] = assetContents
 		}
@@ -1105,6 +1126,9 @@ func (c *Client) ApplyGroup(
 					if appConfig != nil {
 						payload.Configuration = appConfig
 					}
+					if err := setAppStoreAppScripts(&payload, version); err != nil {
+						return nil, nil, nil, nil, err
+					}
 					appPayloads = append(appPayloads, payload)
 				}
 
@@ -1157,7 +1181,7 @@ func (c *Client) ApplyGroup(
 		// references against the database.
 		if afterTeamApply != nil {
 			if err := afterTeamApply(teamIDsByName); err != nil {
-				return nil, nil, nil, nil, fmt.Errorf("after-team-create hook: %w", err)
+				return nil, nil, nil, nil, fmt.Errorf("after-fleet-create hook: %w", err)
 			}
 		}
 
@@ -1436,6 +1460,115 @@ func validateTeamOrNoTeamMacOSSetupSoftware(teamName string, macOSSetupSoftware 
 	return nil
 }
 
+type softwareScriptContents struct {
+	installScript     []byte
+	uninstallScript   []byte
+	postInstallScript []byte
+	preInstallQuery   string
+}
+
+func readSoftwareScriptFiles(softwareID, installPath, uninstallPath, preInstallQueryPath, postInstallPath string) (softwareScriptContents, error) {
+	var out softwareScriptContents
+	var err error
+
+	if preInstallQueryPath != "" {
+		queryFile := preInstallQueryPath
+		rawSpec, err := os.ReadFile(queryFile)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read pre-install query file %s: %w", softwareID, queryFile, err)
+		}
+
+		rawSpecExpanded, err := spec.ExpandEnvBytes(rawSpec)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to expand environment variable in YAML file %s: %w", softwareID, queryFile, err)
+		}
+
+		var top any
+
+		if err := yaml.Unmarshal(rawSpecExpanded, &top); err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", softwareID, queryFile, err)
+		}
+
+		if _, ok := top.(map[any]any); ok {
+			// Old apply format
+			group, err := spec.GroupFromBytes(rawSpecExpanded)
+			if err != nil {
+				return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install apply format query YAML file %s: %w", softwareID, queryFile, err)
+			}
+
+			if len(group.Queries) > 1 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", softwareID, queryFile)
+			}
+
+			if len(group.Queries) == 0 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", softwareID, queryFile)
+			}
+
+			out.preInstallQuery = group.Queries[0].Query
+		} else {
+			// Gitops format
+			var querySpecs []fleet.QuerySpec
+			if err := yaml.Unmarshal(rawSpecExpanded, &querySpecs); err != nil {
+				return out, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", softwareID, queryFile, err)
+			}
+
+			if len(querySpecs) > 1 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", softwareID, queryFile)
+			}
+
+			if len(querySpecs) == 0 {
+				return out, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", softwareID, queryFile)
+			}
+
+			out.preInstallQuery = querySpecs[0].Query
+		}
+	}
+
+	if installPath != "" {
+		out.installScript, err = os.ReadFile(installPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read install script file %s: %w", softwareID, installPath, err)
+		}
+	}
+
+	if postInstallPath != "" {
+		out.postInstallScript, err = os.ReadFile(postInstallPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read post-install script file %s: %w", softwareID, postInstallPath, err)
+		}
+	}
+
+	if uninstallPath != "" {
+		out.uninstallScript, err = os.ReadFile(uninstallPath)
+		if err != nil {
+			return out, fmt.Errorf("Couldn't edit software (%s). Unable to read uninstall script file %s: %w", softwareID, uninstallPath, err)
+		}
+	}
+
+	return out, nil
+}
+
+func setAppStoreAppScripts(payload *fleet.VPPBatchPayload, version fleet.TeamSpecAppStoreAppVersion) error {
+	scripts, err := readSoftwareScriptFiles(payload.AppStoreID, version.InstallScript.Path, version.UninstallScript.Path,
+		version.PreInstallQuery.Path, version.PostInstallScript.Path)
+	if err != nil {
+		return err
+	}
+	if version.InstallScript.Path != "" {
+		payload.InstallScript = new(string(scripts.installScript))
+	}
+	if version.UninstallScript.Path != "" {
+		payload.UninstallScript = new(string(scripts.uninstallScript))
+	}
+	if version.PreInstallQuery.Path != "" {
+		payload.PreInstallQuery = new(scripts.preInstallQuery)
+	}
+	if version.PostInstallScript.Path != "" {
+		payload.PostInstallScript = new(string(scripts.postInstallScript))
+	}
+	return nil
+}
+
 func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuringSetupKeys map[fleet.MacOSSetupSoftware]struct{}) ([]fleet.SoftwareInstallerPayload, error) {
 	softwarePayloads := make([]fleet.SoftwareInstallerPayload, len(specs))
 	for i, si := range specs {
@@ -1443,93 +1576,15 @@ func buildSoftwarePackagesPayload(specs []fleet.SoftwarePackageSpec, installDuri
 			return nil, errors.New("Couldn't edit software. The 'always_download' option cannot be used with 'hash_sha256'.")
 		}
 
-		var qc string
-		var err error
-
-		if si.PreInstallQuery.Path != "" {
-			queryFile := si.PreInstallQuery.Path
-			rawSpec, err := os.ReadFile(queryFile)
-			if err != nil {
-				return nil, fmt.Errorf("reading pre-install query: %w", err)
-			}
-
-			rawSpecExpanded, err := spec.ExpandEnvBytes(rawSpec)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't exit software (%s). Unable to expand environment variable in YAML file %s: %w", si.URL, queryFile, err)
-			}
-
-			var top any
-
-			if err := yaml.Unmarshal(rawSpecExpanded, &top); err != nil {
-				return nil, fmt.Errorf("Couldn't exit software (%s). Unable to expand environment variable in YAML file %s: %w", si.URL, queryFile, err)
-			}
-
-			if _, ok := top.(map[any]any); ok {
-				// Old apply format
-				group, err := spec.GroupFromBytes(rawSpecExpanded)
-				if err != nil {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install apply format query YAML file %s: %w", si.URL, queryFile, err)
-				}
-
-				if len(group.Queries) > 1 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", si.URL, queryFile)
-				}
-
-				if len(group.Queries) == 0 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", si.URL, queryFile)
-				}
-
-				qc = group.Queries[0].Query
-			} else {
-				// Gitops format
-				var querySpecs []fleet.QuerySpec
-				if err := yaml.Unmarshal(rawSpecExpanded, &querySpecs); err != nil {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Unable to parse pre-install query YAML file %s: %w", si.URL, queryFile, err)
-				}
-
-				if len(querySpecs) > 1 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s should have only one query.", si.URL, queryFile)
-				}
-
-				if len(querySpecs) == 0 {
-					return nil, fmt.Errorf("Couldn't edit software (%s). Pre-install query YAML file %s doesn't have a query defined.", si.URL, queryFile)
-				}
-
-				qc = querySpecs[0].Query
-			}
+		scripts, err := readSoftwareScriptFiles(si.URL, si.InstallScript.Path, si.UninstallScript.Path, si.PreInstallQuery.Path, si.PostInstallScript.Path)
+		if err != nil {
+			return nil, err
 		}
+		qc, ic, pc, us := scripts.preInstallQuery, scripts.installScript, scripts.postInstallScript, scripts.uninstallScript
 
 		iconHash, err := getIconHashIfValid(si.Icon.Path)
 		if err != nil {
 			return nil, fmt.Errorf("Couldn't edit software (%s). Invalid icon file %s: %w", si.URL, si.Icon.Path, err)
-		}
-
-		var ic []byte
-		if si.InstallScript.Path != "" {
-			installScriptFile := si.InstallScript.Path
-			ic, err = os.ReadFile(installScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read install script file %s: %w", si.URL, si.InstallScript.Path, err)
-			}
-		}
-
-		var pc []byte
-		if si.PostInstallScript.Path != "" {
-			postInstallScriptFile := si.PostInstallScript.Path
-			pc, err = os.ReadFile(postInstallScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read post-install script file %s: %w", si.URL, si.PostInstallScript.Path, err)
-			}
-		}
-
-		var us []byte
-		if si.UninstallScript.Path != "" {
-			uninstallScriptFile := si.UninstallScript.Path
-			us, err = os.ReadFile(uninstallScriptFile)
-			if err != nil {
-				return nil, fmt.Errorf("Couldn't edit software (%s). Unable to read uninstall script file %s: %w", si.URL,
-					si.UninstallScript.Path, err)
-			}
 		}
 
 		var installDuringSetup *bool
@@ -1649,6 +1704,9 @@ func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 	if path == "" {
 		return nil, nil
 	}
+	if platform == string(fleet.WindowsPlatform) {
+		return nil, errors.New("Microsoft Store apps don't support configurations.")
+	}
 
 	contents, err := os.ReadFile(path)
 	if err != nil {
@@ -1662,7 +1720,7 @@ func getAppStoreAppConfig(platform, path string) (json.RawMessage, error) {
 			return nil, err
 		}
 		return config, nil
-	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform):
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform):
 		if err := fleet.ValidateAppleAppConfiguration(contents); err != nil {
 			return nil, err
 		}
@@ -1793,8 +1851,8 @@ func withoutGitOpsOnlyKeys(spec any) (json.RawMessage, error) {
 		{"mdm", "setup_experience", "apple_setup_assistant"},
 		{"mdm", "setup_experience", "macos_script"},
 	}
-	for _, settings := range []string{"macos_settings", "apple_settings", "windows_settings", "android_settings"} {
-		paths = append(paths, []string{"mdm", settings, "custom_settings"}, []string{"mdm", settings, "configuration_profiles"})
+	for _, settings := range []string{"apple_settings", "windows_settings", "android_settings"} {
+		paths = append(paths, []string{"mdm", settings, "configuration_profiles"})
 	}
 	return endpointer.RemoveJSONKeys(b, paths...)
 }
@@ -2000,21 +2058,17 @@ func legacyExtractAppCfgCustomSettings(mmdm map[string]any, platformKey string) 
 	if !ok || mos == nil {
 		return nil, nil
 	}
-	cs, ok := mos["custom_settings"]
+	cs, ok := mos["configuration_profiles"]
 	if !ok {
 		// custom settings is not present
 		return nil, nil
 	}
 
-	settingsKey := platformKey
-	if platformKey == "macos_settings" {
-		settingsKey = "apple_settings"
-	}
 	var specs []fleet.MDMProfileSpec
-	if err := decodeSpecValue(settingsKey+".configuration_profiles", cs, &specs); err != nil {
+	if err := decodeSpecValue(platformKey+".configuration_profiles", cs, &specs); err != nil {
 		return nil, err
 	}
-	// return a non-nil slice, so the caller knows that the custom_settings key was actually provided.
+	// return a non-nil slice, so the caller knows that the configuration_profiles key was actually provided.
 	csSpecs := make([]fleet.MDMProfileSpec, 0, len(specs))
 	for _, spec := range specs {
 		if spec.Path != "" {
@@ -2025,7 +2079,7 @@ func legacyExtractAppCfgCustomSettings(mmdm map[string]any, platformKey string) 
 }
 
 func extractAppCfgMacOSCustomSettings(appCfg any) ([]fleet.MDMProfileSpec, error) {
-	return extractAppCfgCustomSettings(appCfg, "macos_settings")
+	return extractAppCfgCustomSettings(appCfg, "apple_settings")
 }
 
 func extractAppCfgWindowsCustomSettings(appCfg any) ([]fleet.MDMProfileSpec, error) {
@@ -2036,13 +2090,13 @@ func extractAppCfgAndroidCustomSettings(appCfg any) ([]fleet.MDMProfileSpec, err
 	return extractAppCfgCustomSettings(appCfg, "android_settings")
 }
 
-// extractMacOSAssetSpecs returns the Apple DDM asset specs from a macos_settings
+// extractMacOSAssetSpecs returns the Apple DDM asset specs from an apple_settings
 // value, which may be a fleet.GitOpsMacOSSettings struct (GitOps) or a raw map
 // (fleetctl apply).
 func extractMacOSAssetSpecs(macOSSettings any) []fleet.MDMProfileSpec {
 	switch v := macOSSettings.(type) {
 	case fleet.GitOpsMacOSSettings:
-		// macos_settings is present (GitOps decodes it into the struct), so assets
+		// apple_settings is present (GitOps decodes it into the struct), so assets
 		// are reconciled even when none are listed. Normalize nil to a non-nil
 		// empty slice so the caller treats it as "reconcile to empty".
 		if v.Assets == nil {
@@ -2084,16 +2138,16 @@ func extractAppCfgMacOSAssets(appCfg any) []fleet.MDMProfileSpec {
 	if !ok {
 		return nil
 	}
-	return extractMacOSAssetSpecs(mmdm["macos_settings"])
+	return extractMacOSAssetSpecs(mmdm["apple_settings"])
 }
 
 // extractTmSpecsMDMAssets returns the Apple DDM asset specs keyed by team name.
 //
-// Assets are reconciled whenever a team manages macos_settings (the key is
-// present), mirroring how custom_settings behaves: a present-but-empty asset
-// set is a request to clear all of the team's assets. macos_settings is decoded
+// Assets are reconciled whenever a team manages apple_settings (the key is
+// present), mirroring how configuration_profiles behaves: a present-but-empty asset
+// set is a request to clear all of the team's assets. apple_settings is decoded
 // through a pointer so its absence (leave assets untouched) is distinguishable
-// from an empty macos_settings (reconcile assets to the provided, possibly
+// from an empty apple_settings (reconcile assets to the provided, possibly
 // empty, set).
 func extractTmSpecsMDMAssets(tmSpecs []json.RawMessage) map[string][]fleet.MDMProfileSpec {
 	var m map[string][]fleet.MDMProfileSpec
@@ -2103,7 +2157,7 @@ func extractTmSpecsMDMAssets(tmSpecs []json.RawMessage) map[string][]fleet.MDMPr
 			MDM  struct {
 				MacOSSettings *struct {
 					Assets []fleet.MDMProfileSpec `json:"assets"`
-				} `json:"macos_settings"`
+				} `json:"apple_settings"`
 			} `json:"mdm"`
 		}
 		if err := json.Unmarshal(tm, &spec); err != nil {
@@ -2112,7 +2166,7 @@ func extractTmSpecsMDMAssets(tmSpecs []json.RawMessage) map[string][]fleet.MDMPr
 		}
 		spec.Name = norm.NFC.String(spec.Name)
 		if spec.Name == "" || spec.MDM.MacOSSettings == nil {
-			// macos_settings not managed for this team; leave its assets untouched.
+			// apple_settings not managed for this team; leave its assets untouched.
 			continue
 		}
 		if m == nil {
@@ -2219,13 +2273,13 @@ func extractTmSpecsMDMCustomSettings(tmSpecs []json.RawMessage) (map[string]prof
 			Name string `json:"name"`
 			MDM  struct {
 				MacOSSettings struct {
-					CustomSettings json.RawMessage `json:"custom_settings"`
-				} `json:"macos_settings"`
+					CustomSettings json.RawMessage `json:"configuration_profiles"`
+				} `json:"apple_settings"`
 				WindowsSettings struct {
-					CustomSettings json.RawMessage `json:"custom_settings"`
+					CustomSettings json.RawMessage `json:"configuration_profiles"`
 				} `json:"windows_settings"`
 				AndroidSettings struct {
-					CustomSettings json.RawMessage `json:"custom_settings"`
+					CustomSettings json.RawMessage `json:"configuration_profiles"`
 				} `json:"android_settings"`
 			} `json:"mdm"`
 		}
@@ -2724,6 +2778,11 @@ func (c *Client) DoGitOps(
 		} else if gwList, ok := gw.([]any); ok && allGoogleWorkspaceEntriesEmpty(gwList) {
 			integrations.(map[string]any)["google_workspace"] = []any{}
 		}
+		// Google conditional access is turned off when it is not set: sending the key as null
+		// tells the server so, where a missing key keeps it for older fleetctl versions.
+		if _, ok := integrations.(map[string]any)["google_conditional_access"]; !ok {
+			integrations.(map[string]any)["google_conditional_access"] = json.RawMessage("null")
+		}
 		if conditionalAccessEnabled, ok := integrations.(map[string]interface{})["conditional_access_enabled"]; !ok || conditionalAccessEnabled == nil {
 			integrations.(map[string]interface{})["conditional_access_enabled"] = false
 		}
@@ -2872,6 +2931,11 @@ func (c *Client) DoGitOps(
 			mdmAppConfig["only_allow_apple_business_enrollment"] = false
 		}
 
+		mdmAppConfig["only_allow_android_zero_touch_enrollment"] = incoming.Controls.OnlyAllowAndroidZeroTouchEnrollment
+		if incoming.Controls.OnlyAllowAndroidZeroTouchEnrollment == nil {
+			mdmAppConfig["only_allow_android_zero_touch_enrollment"] = false
+		}
+
 		// unlike the other controls booleans, omitted means true
 		mdmAppConfig["enable_profile_validation"] = incoming.Controls.EnableProfileValidation
 		if incoming.Controls.EnableProfileValidation == nil {
@@ -3005,7 +3069,7 @@ func (c *Client) DoGitOps(
 		}
 		features, ok = features.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("Team %s features config is not a map", *incoming.TeamName)
+			return nil, fmt.Errorf("Fleet %s features config is not a map", *incoming.TeamName)
 		}
 		if enableSoftwareInventory, ok := features.(map[string]any)["enable_software_inventory"]; !ok || enableSoftwareInventory == nil {
 			features.(map[string]any)["enable_software_inventory"] = true
@@ -3016,7 +3080,7 @@ func (c *Client) DoGitOps(
 		// historical_data sub-keys default to true on every gitops apply.
 		// See ensureHistoricalDataDefaults for the rationale.
 		if err := ensureHistoricalDataDefaults(features.(map[string]any)); err != nil {
-			return nil, fmt.Errorf("Team %s %w", *incoming.TeamName, err)
+			return nil, fmt.Errorf("Fleet %s %w", *incoming.TeamName, err)
 		}
 
 		// Integrations
@@ -3069,11 +3133,11 @@ func (c *Client) DoGitOps(
 		mdmAppConfig["name_template"] = nameTemplate
 
 		// Common controls settings between org and team settings
-		// Put in default values for macos_settings
+		// Put in default values for apple_settings
 		if incoming.Controls.MacOSSettings != nil {
-			mdmAppConfig["macos_settings"] = incoming.Controls.MacOSSettings
+			mdmAppConfig["apple_settings"] = incoming.Controls.MacOSSettings
 		} else {
-			mdmAppConfig["macos_settings"] = fleet.GitOpsMacOSSettings{
+			mdmAppConfig["apple_settings"] = fleet.GitOpsMacOSSettings{
 				CustomSettings: []fleet.MDMProfileSpec{},
 			}
 		}
@@ -3150,6 +3214,25 @@ func (c *Client) DoGitOps(
 		// update_new_hosts is only used for macOS so ignore any values posted for iPadOS
 		iPadOSUpdates["update_new_hosts"] = nil
 
+		// Put in default values for tvos_updates
+		if incoming.Controls.TvOSUpdates != nil {
+			mdmAppConfig["tvos_updates"] = incoming.Controls.TvOSUpdates
+		} else {
+			mdmAppConfig["tvos_updates"] = map[string]any{}
+		}
+		tvOSUpdates := mdmAppConfig["tvos_updates"].(map[string]any)
+		if minimumVersion, ok := tvOSUpdates["minimum_version"]; !ok || minimumVersion == nil {
+			tvOSUpdates["minimum_version"] = ""
+		}
+		if deadline, ok := tvOSUpdates["deadline"]; !ok || deadline == nil {
+			tvOSUpdates["deadline"] = ""
+		}
+		if _, ok := tvOSUpdates["deadline_days"]; !ok {
+			tvOSUpdates["deadline_days"] = nil
+		}
+		// update_new_hosts is only used for macOS so ignore any values posted for tvOS
+		tvOSUpdates["update_new_hosts"] = nil
+
 		// Put in default values for setup_experience
 		if incoming.Controls.MacOSSetup != nil {
 			incoming.Controls.MacOSSetup.SetDefaultsIfNeeded()
@@ -3195,7 +3278,7 @@ func (c *Client) DoGitOps(
 			}
 		}
 
-		macOSSettings := mdmAppConfig["macos_settings"].(fleet.GitOpsMacOSSettings)
+		macOSSettings := mdmAppConfig["apple_settings"].(fleet.GitOpsMacOSSettings)
 		windowsSettings := mdmAppConfig["windows_settings"].(fleet.GitOpsWindowsSettings)
 		linuxSettings := mdmAppConfig["linux_settings"].(fleet.LinuxSettings)
 
@@ -3262,7 +3345,7 @@ func (c *Client) DoGitOps(
 		if incoming.Controls.RequireBitLockerPIN == nil {
 			defaultUnsetToFalse(&windowsSettings.RequireBitLockerPIN)
 		}
-		mdmAppConfig["macos_settings"] = macOSSettings
+		mdmAppConfig["apple_settings"] = macOSSettings
 		mdmAppConfig["windows_settings"] = windowsSettings
 		mdmAppConfig["linux_settings"] = linuxSettings
 
@@ -3379,7 +3462,7 @@ func (c *Client) DoGitOps(
 				teamSoftwareInstallers = noTeamSoftwareInstallers
 				teamVPPApps = noTeamVPPApps
 			}
-			teamScripts = teamsScripts["No team"]
+			teamScripts = teamsScripts[fleet.DisplayNameNoTeam]
 		}
 	}
 
@@ -3401,9 +3484,13 @@ func (c *Client) DoGitOps(
 		return nil, err
 	}
 
-	err = c.doGitOpsPolicies(incoming, teamSoftwareInstallers, teamVPPApps, teamScripts, logFn, dryRun)
-	if err != nil {
-		return nil, err
+	// "Unassigned" policies are Premium, so Fleet Free has none to sync unless the file adds some, which the server
+	// then rejects.
+	freeUnassigned := incoming.IsNoTeam() && (appConfig == nil || appConfig.License == nil || !appConfig.License.IsPremium())
+	if !freeUnassigned || len(incoming.Policies) > 0 {
+		if err := c.doGitOpsPolicies(incoming, teamSoftwareInstallers, teamVPPApps, teamScripts, logFn, dryRun); err != nil {
+			return nil, err
+		}
 	}
 
 	// apply icon changes from software installers and VPP apps
@@ -3620,6 +3707,9 @@ func (c *Client) doGitOpsNoTeamSetupAndSoftware(
 				}
 				if appConfig != nil {
 					payload.Configuration = appConfig
+				}
+				if err := setAppStoreAppScripts(&payload, version); err != nil {
+					return nil, nil, err
 				}
 				appsPayload = append(appsPayload, payload)
 			}
@@ -3960,6 +4050,10 @@ func resolvePolicySoftwareTitleID(
 		if id, ok := byAppStoreID[policy.InstallSoftware.Other.AppStoreID]; ok {
 			return id, nil, true
 		}
+		// The server stores Microsoft Store IDs uppercase, and the spec keeps them as written.
+		if id, ok := byAppStoreID[strings.ToUpper(policy.InstallSoftware.Other.AppStoreID)]; ok {
+			return id, nil, true
+		}
 	}
 	if policy.InstallSoftware.Other.HashSHA256 != "" {
 		if id, ok := byHash[policy.InstallSoftware.Other.HashSHA256]; ok {
@@ -3977,28 +4071,13 @@ func resolvePolicySoftwareTitleID(
 	return 0, nil, false
 }
 
+// unresolvedPolicyFMAError is returned when a policy's Fleet-maintained app has no
+// software title after the fleet's software was applied in the same run.
+func unresolvedPolicyFMAError(policyName, slug string) error {
+	return fmt.Errorf("policy %q: could not resolve software title ID for fleet_maintained_app_slug %q", policyName, slug)
+}
+
 func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []fleet.SoftwarePackageResponse, teamVPPApps []fleet.VPPAppResponse, teamScripts []fleet.ScriptResponse, logFn func(format string, args ...interface{}), dryRun bool) error {
-	// Collect policy names that have webhooks_and_tickets_enabled set.
-	var policyNamesWithWebhooks []string
-	for _, p := range config.Policies {
-		if p.WebhooksAndTicketsEnabled {
-			policyNamesWithWebhooks = append(policyNamesWithWebhooks, p.Name)
-		}
-	}
-
-	// Get failing policies webhook settings to check for conflicts with policies that have webhooks_and_tickets_enabled.
-	fpw := extractFailingPoliciesWebhookFromConfig(config)
-
-	if len(fpw.PolicyIDs) > 0 {
-		if len(policyNamesWithWebhooks) > 0 {
-			return errors.New(
-				"cannot use both 'webhooks_and_tickets_enabled' on policies and 'policy_ids' in failing_policies_webhook settings; please use one or the other",
-			)
-		}
-		// Log a deprecation warning.
-		logFn("[!] WARNING: using 'policy_ids' in failing_policies_webhook settings is deprecated; please use 'webhooks_and_tickets_enabled: true' on individual policies instead\n")
-	}
-
 	var teamID *uint // Global policies (nil)
 	switch {
 	case config.TeamID != nil: // Team policies
@@ -4064,8 +4143,8 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			}
 		}
 		for _, vppApp := range teamVPPApps {
-			if vppApp.Platform != fleet.MacOSPlatform {
-				continue // ignore iPad/iPhone VPP apps as they aren't relevant for policies
+			if vppApp.Platform != fleet.MacOSPlatform && vppApp.Platform != fleet.WindowsPlatform {
+				continue // ignore mobile apps as they aren't relevant for policies
 			}
 			if vppApp.TitleID == nil {
 				// Should not happen, but to not panic we just log a warning.
@@ -4090,12 +4169,14 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 			// validation or silently pin the wrong package. Reset before resolve.
 			config.Policies[i].SoftwarePackageID = nil
 
-			if config.Policies[i].Type == fleet.PolicyTypePatch && !config.Policies[i].InstallSoftware.IsOther && config.Policies[i].InstallSoftware.Bool {
+			if config.Policies[i].Type == fleet.PolicyTypePatch && (config.Policies[i].ForcePatch || config.Policies[i].PatchWhenClosed ||
+				config.Policies[i].NotifyBeforePatching || config.Policies[i].PatchDeadline) {
 				softwareTitleID, ok := softwareTitleIDsBySlug[config.Policies[i].FleetMaintainedAppSlug]
 				if !ok {
-					// Should not happen because FMAs are uploaded first.
+					// Should not happen because FMAs are uploaded first. Fail rather than
+					// apply the policy without its automation.
 					if !dryRun {
-						logFn("[!] fleet-maintained app slug without software title ID: %s\n", config.Policies[i].FleetMaintainedAppSlug)
+						return unresolvedPolicyFMAError(config.Policies[i].Name, config.Policies[i].FleetMaintainedAppSlug)
 					}
 					continue
 				}
@@ -4138,6 +4219,9 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 				}
 			} else {
 				if !dryRun {
+					if slug := config.Policies[i].InstallSoftware.Other.FleetMaintainedAppSlug; slug != "" {
+						return unresolvedPolicyFMAError(config.Policies[i].Name, slug)
+					}
 					logFn("[!] policy %q: could not resolve software title ID (url=%q, hash=%q)\n",
 						config.Policies[i].Name, config.Policies[i].InstallSoftwareURL,
 						config.Policies[i].InstallSoftware.Other.HashSHA256)
@@ -4289,16 +4373,7 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 					end = len(policiesToDelete)
 				}
 				totalDeleted += end - i
-				var teamID *uint
-				switch {
-				case config.TeamID != nil: // Team policies
-					teamID = config.TeamID
-				case config.IsNoTeam(): // No team policies
-					teamID = ptr.Uint(fleet.PolicyNoTeamID)
-				default: // Global policies
-					teamID = nil
-				}
-				if err := c.DeletePolicies(teamID, policiesToDelete[i:end]); err != nil {
+				if err := c.DeletePolicies(policiesToDelete[i:end]); err != nil {
 					return fmt.Errorf("error deleting policies: %w", err)
 				}
 				logFn("[-] deleted %s\n", numberWithPluralization(totalDeleted, "policy", "policies"))
@@ -4306,90 +4381,7 @@ func (c *Client) doGitOpsPolicies(config *spec.GitOps, teamSoftwareInstallers []
 		}
 	}
 
-	// If any policies have webhooks_and_tickets_enabled, resolve their IDs
-	// and update the failing policies webhook settings with the policy_ids list.
-	if len(policyNamesWithWebhooks) > 0 {
-		if dryRun {
-			logFn("[+] would've enabled failed policy reporting for %s\n",
-				numberWithPluralization(len(policyNamesWithWebhooks), "policy", "policies"))
-		} else {
-			// Resolve policy names to IDs. First try using the policies we already
-			// fetched earlier; only re-fetch if some names are missing (i.e.,
-			// newly created policies whose IDs we don't have yet).
-			policyNameSet := make(map[string]bool, len(policyNamesWithWebhooks))
-			for _, name := range policyNamesWithWebhooks {
-				policyNameSet[name] = true
-			}
-			var resolvedIDs []uint
-			for _, p := range policies {
-				if policyNameSet[p.Name] {
-					resolvedIDs = append(resolvedIDs, p.ID)
-					delete(policyNameSet, p.Name)
-				}
-			}
-			// If we have names left that couldn't resolve, re-fetch all the policies
-			// to get the IDs for the newly created ones.
-			if len(policyNameSet) > 0 {
-				// Some policies were newly created; re-fetch to get their IDs.
-				allPolicies, err := c.GetPolicies(teamID)
-				if err != nil {
-					return fmt.Errorf("error getting policies to resolve webhooks_and_tickets_enabled: %w", err)
-				}
-				for _, p := range allPolicies {
-					if policyNameSet[p.Name] {
-						resolvedIDs = append(resolvedIDs, p.ID)
-					}
-				}
-			}
-
-			// Extract the existing webhook config and set the resolved policy IDs.
-			fpw.PolicyIDs = resolvedIDs
-
-			// Re-apply the webhook settings with the resolved policy IDs.
-			if config.TeamName == nil {
-				if err := c.ApplyAppConfig(map[string]any{
-					"webhook_settings": map[string]any{"failing_policies_webhook": fpw},
-				}, fleet.ApplySpecOptions{}); err != nil {
-					return fmt.Errorf("error updating failing policies webhook: %w", err)
-				}
-			} else {
-				var patchTeamID uint
-				if config.IsNoTeam() {
-					patchTeamID = 0
-				} else {
-					patchTeamID = *config.TeamID
-				}
-				if err := c.PatchFleet(patchTeamID, fleet.TeamPayload{
-					WebhookSettings: &fleet.TeamSpecWebhookSettings{FailingPoliciesWebhook: &fpw},
-				}); err != nil {
-					return fmt.Errorf("error updating failing policies webhook: %w", err)
-				}
-			}
-			logFn("[+] enabled failed policy reporting for %s\n",
-				numberWithPluralization(len(resolvedIDs), "policy", "policies"))
-		}
-	}
-
 	return nil
-}
-
-// extractFailingPoliciesWebhookFromConfig extracts the FailingPoliciesWebhookSettings
-// from the gitops config's settings (org or team).
-func extractFailingPoliciesWebhookFromConfig(config *spec.GitOps) fleet.FailingPoliciesWebhookSettings {
-	var settings map[string]any
-	if config.TeamName == nil {
-		settings = config.OrgSettings
-	} else {
-		settings = config.TeamSettings
-	}
-	if settings == nil {
-		return fleet.FailingPoliciesWebhookSettings{}
-	}
-	webhookSettings, ok := settings["webhook_settings"]
-	if !ok || webhookSettings == nil {
-		return fleet.FailingPoliciesWebhookSettings{}
-	}
-	return extractFailingPoliciesWebhook(webhookSettings)
 }
 
 func (c *Client) doGitOpsQueries(config *spec.GitOps, logFn func(format string, args ...interface{}), dryRun bool) error {
@@ -4479,7 +4471,7 @@ func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fle
 	teamName := ""
 	switch {
 	case config.IsNoTeam():
-		teamName = "No team"
+		teamName = fleet.DisplayNameNoTeam
 		teamID = "0"
 	case config.TeamID != nil:
 		teamName = *config.TeamName

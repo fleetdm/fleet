@@ -15,6 +15,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -39,6 +40,7 @@ import (
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/push"
 	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
@@ -2362,6 +2364,38 @@ func (s *integrationMDMTestSuite) TestManagedLocalAccount() {
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/managed_account_password", host.ID), nil, http.StatusOK, &pwdResp)
 		require.NotEqual(t, afterFirstRotation, pwdResp.ManagedLocalAccount.Password)
 
+		// A failed push still leaves SetAutoAdminPassword queued with the new password's hash,
+		// so the manual rotation succeeds and Fleet ends up holding the password the device applies.
+		beforeFailedPush := pwdResp.ManagedLocalAccount.Password
+		preFailedPushID := s.lastActivityOfTypeMatches(rotatedName, "", 0)
+		origPush := s.pushProvider.PushFunc
+		t.Cleanup(func() { s.pushProvider.PushFunc = origPush })
+		s.pushProvider.PushFunc = func(context.Context, []*mdm.Push) (map[string]*push.Response, error) {
+			return nil, errors.New("push provider unavailable")
+		}
+		s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/managed_account_password/rotate", host.ID), nil, http.StatusNoContent)
+		s.pushProvider.PushFunc = origPush
+		require.Greater(t, s.lastActivityOfTypeMatches(rotatedName, "", 0), preFailedPushID)
+
+		cmd, err = mdmDevice.Idle()
+		require.NoError(t, err)
+		foundSetAutoAdmin = false
+		for cmd != nil {
+			if cmd.Command.RequestType == fleet.SetAutoAdminPasswordCmdName {
+				foundSetAutoAdmin = true
+			}
+			cmd, err = mdmDevice.Acknowledge(cmd.CommandUUID)
+			require.NoError(t, err)
+		}
+		require.True(t, foundSetAutoAdmin, "SetAutoAdminPassword should stay queued when the push fails")
+
+		hostResp = getHostResponse{}
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID), nil, http.StatusOK, &hostResp)
+		require.Equal(t, "verified", *hostResp.Host.MDM.OSSettings.ManagedLocalAccount.Status)
+		require.False(t, hostResp.Host.MDM.OSSettings.ManagedLocalAccount.PendingRotation)
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/managed_account_password", host.ID), nil, http.StatusOK, &pwdResp)
+		require.NotEqual(t, beforeFailedPush, pwdResp.ManagedLocalAccount.Password)
+
 		// Deferred rotation: clear account_uuid, click rotate, verify deferred state
 		// without a command in the queue.
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
@@ -2622,7 +2656,7 @@ func (s *integrationMDMTestSuite) TestRemovedSetupExperienceNames() {
 	t := s.T()
 
 	removedMsg := func(name string) string {
-		return `The "` + name + `" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`
+		return `The "` + name + `" parameter is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`
 	}
 
 	const setupPath = "/api/latest/fleet/setup_experience"

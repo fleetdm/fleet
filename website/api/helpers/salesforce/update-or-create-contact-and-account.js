@@ -25,10 +25,10 @@ module.exports = {
       isIn: [
         '1 - Unaware',
         '2 - Aware',
-        '3 - Intrigued',
-        '4 - Has use case',
-        '5 - Personally confident',
-        '6 - Has team buy-in'
+        '3 - Skeptical',
+        '4 - Enthusiastic',
+        '5 - Serious',
+        '6 - Proud'
       ]
     },
     psychologicalStageChangeReason: {
@@ -139,8 +139,6 @@ module.exports = {
       };
     }
 
-    require('assert')(sails.config.custom.salesforceIntegrationUsername);
-    require('assert')(sails.config.custom.salesforceIntegrationPasskey);
     require('assert')(sails.config.custom.iqSecret);
     require('assert')(sails.config.custom.RX_PROTOCOL_AND_COMMON_SUBDOMAINS);
 
@@ -154,11 +152,7 @@ module.exports = {
     //  ║  ║ ║║ ╦║║║║   ║ ║ ║  ╚═╗╠═╣║  ║╣ ╚═╗╠╣ ║ ║╠╦╝║  ║╣
     //  ╩═╝╚═╝╚═╝╩╝╚╝   ╩ ╚═╝  ╚═╝╩ ╩╩═╝╚═╝╚═╝╚  ╚═╝╩╚═╚═╝╚═╝
     // Log in to Salesforce.
-    let jsforce = require('jsforce');
-    let salesforceConnection = new jsforce.Connection({
-      loginUrl : 'https://fleetdm.my.salesforce.com'
-    });
-    await salesforceConnection.login(sails.config.custom.salesforceIntegrationUsername, sails.config.custom.salesforceIntegrationPasskey);
+    let salesforceConnection = await sails.helpers.salesforce.getConnection();
 
     let salesforceContactId;
     let salesforceAccountId;

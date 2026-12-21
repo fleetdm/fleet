@@ -30,6 +30,19 @@ describe("Modal", () => {
     expect(screen.getByText("Foobar")).toBeVisible();
   });
 
+  it("calls onExit from the close button, which screen readers announce as 'Close'", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Test" onExit={onExit}>
+        <div>content</div>
+      </Modal>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }));
+    act(() => jest.runAllTimers());
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
   it("calls onExit when clicking the background overlay", async () => {
     const onExit = jest.fn();
     const { container } = render(
@@ -190,6 +203,68 @@ describe("Modal", () => {
     await clickBackground(background);
     act(() => jest.runAllTimers());
     expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("closes on Enter when the dialog container has focus and no onEnter is wired", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Add hosts" onExit={onExit}>
+        <input type="text" aria-label="inside" />
+      </Modal>
+    );
+
+    // Dialog container is focused on open.
+    fireEvent.keyDown(document, { code: "Enter" });
+    jest.advanceTimersByTime(200);
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not close on Enter when focus has moved into an input", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Add hosts" onExit={onExit}>
+        <input type="text" aria-label="inside" />
+      </Modal>
+    );
+
+    screen.getByLabelText("inside").focus();
+    fireEvent.keyDown(document, { code: "Enter" });
+    jest.advanceTimersByTime(200);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("does not close on Enter when disableClosingModal is set", () => {
+    const onExit = jest.fn();
+    render(
+      <Modal title="Locked" onExit={onExit} disableClosingModal>
+        <div>content</div>
+      </Modal>
+    );
+
+    fireEvent.keyDown(document, { code: "Enter" });
+    jest.advanceTimersByTime(200);
+    expect(onExit).not.toHaveBeenCalled();
+  });
+
+  it("fires onExit exactly once when Enter presses the autofocused close button under isContentDisabled", async () => {
+    const onExit = jest.fn();
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    render(
+      <Modal title="Submitting" onExit={onExit} isContentDisabled>
+        <div>content</div>
+      </Modal>
+    );
+
+    // Close button autofocuses under isContentDisabled.
+    expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    jest.advanceTimersByTime(200);
+
+    // Native button activation runs onClick → handleClose, the doc-level
+    // Enter fallback is skipped (focus is on the close button, not the
+    // container), and isClosingRef guards any re-entry inside the animation
+    // window. Net: one onExit.
+    expect(onExit).toHaveBeenCalledTimes(1);
   });
 
   it("ignores Enter while hidden and handles it once shown", () => {
@@ -490,6 +565,509 @@ describe("Modal", () => {
       firstModal.unmount();
       expect(document.body).not.toHaveClass("modal-open");
       expect(getBodyPaddingRight()).toBe("");
+    });
+  });
+
+  describe("focus trap", () => {
+    it("sets role=dialog and aria-modal=true for assistive tech", () => {
+      render(
+        <Modal title="Accessible" onExit={noop}>
+          <div>content</div>
+        </Modal>
+      );
+
+      const dialog = screen.getByRole("dialog", { name: "Accessible" });
+      expect(dialog).toHaveAttribute("aria-modal", "true");
+    });
+
+    it("gives JSX titles an accessible name via aria-labelledby", () => {
+      render(
+        <Modal title={<em>Fancy title</em>} onExit={noop}>
+          <div>content</div>
+        </Modal>
+      );
+
+      expect(
+        screen.getByRole("dialog", { name: "Fancy title" })
+      ).toBeInTheDocument();
+    });
+
+    it("focuses the dialog container on open so Enter stays with onEnter", () => {
+      render(
+        <Modal title="Focus" onExit={noop}>
+          <input type="text" aria-label="first-input" />
+        </Modal>
+      );
+
+      // Landing on the Close button would let native Enter activation close
+      // the dialog before the document-level onEnter listener could run.
+      expect(screen.getByRole("dialog", { name: "Focus" })).toHaveFocus();
+    });
+
+    it("gives the header Close button an accessible name for SR users", () => {
+      render(
+        <Modal title="Focus" onExit={noop}>
+          <input type="text" aria-label="first-input" />
+        </Modal>
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Close dialog" })
+      ).toBeInTheDocument();
+    });
+
+    it("restores focus to the trigger element when the modal unmounts", () => {
+      const trigger = document.createElement("button");
+      trigger.textContent = "open";
+      document.body.appendChild(trigger);
+      trigger.focus();
+
+      const { unmount } = render(
+        <Modal title="Focus restore" onExit={noop}>
+          <input type="text" aria-label="inside" />
+        </Modal>
+      );
+
+      unmount();
+
+      expect(trigger).toHaveFocus();
+      document.body.removeChild(trigger);
+    });
+
+    it("traps Tab from the last focusable back to the first", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="only-input" />
+        </Modal>
+      );
+
+      const closeButton = screen.getByTestId("close-icon").closest("button");
+      const input = screen.getByLabelText("only-input");
+
+      input.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+      expect(closeButton).toHaveFocus();
+    });
+
+    it("traps Shift+Tab from the first focusable back to the last", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="only-input" />
+        </Modal>
+      );
+
+      const closeButton = screen.getByTestId("close-icon").closest("button");
+      const input = screen.getByLabelText("only-input");
+
+      closeButton?.focus();
+      fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+      expect(input).toHaveFocus();
+    });
+
+    it("pulls focus back into the modal when Tab is pressed from outside", () => {
+      const outside = document.createElement("button");
+      outside.textContent = "outside";
+      document.body.appendChild(outside);
+
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="inside" />
+        </Modal>
+      );
+
+      outside.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+      const closeButton = screen.getByTestId("close-icon").closest("button");
+      expect(closeButton).toHaveFocus();
+      document.body.removeChild(outside);
+    });
+
+    it("treats focus on the dialog container as a backward boundary for Shift+Tab", () => {
+      const outside = document.createElement("button");
+      outside.textContent = "outside";
+      document.body.appendChild(outside);
+      outside.focus();
+
+      const { container } = render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="inside" />
+        </Modal>
+      );
+      const dialog = container.querySelector<HTMLElement>('[role="dialog"]');
+      const input = screen.getByLabelText("inside");
+      dialog?.focus();
+
+      fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+      expect(input).toHaveFocus();
+      document.body.removeChild(outside);
+    });
+
+    it("skips trailing controls with tabIndex=-1 when wrapping Tab", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="real-input" />
+          <button type="button" tabIndex={-1}>
+            skipped-trailing
+          </button>
+        </Modal>
+      );
+
+      const realInput = screen.getByLabelText("real-input");
+      realInput.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Must wrap to the close button, not land on the tabIndex=-1 button.
+      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    });
+
+    it("skips controls inside display:none ancestors when choosing boundaries", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="real-input" />
+          <div style={{ display: "none" }}>
+            <input type="text" aria-label="hidden-input" />
+          </div>
+        </Modal>
+      );
+
+      const closeButton = screen.getByTestId("close-icon").closest("button");
+      closeButton?.focus();
+      fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+
+      // Must land on the real input, not the display:none one.
+      expect(screen.getByLabelText("real-input")).toHaveFocus();
+    });
+
+    it("does not steal focus from an autofocused child on open", () => {
+      const AutoFocusInput = () => {
+        const ref = React.useRef<HTMLInputElement>(null);
+        React.useEffect(() => {
+          ref.current?.focus();
+        }, []);
+        return <input ref={ref} type="text" aria-label="auto" />;
+      };
+      render(
+        <Modal title="AutoFocus" onExit={noop}>
+          <AutoFocusInput />
+        </Modal>
+      );
+      expect(screen.getByLabelText("auto")).toHaveFocus();
+    });
+
+    it("restores focus to the opener even when a child autofocuses on mount", () => {
+      const trigger = document.createElement("button");
+      trigger.textContent = "open";
+      document.body.appendChild(trigger);
+      trigger.focus();
+
+      const AutoFocusInput = () => {
+        const ref = React.useRef<HTMLInputElement>(null);
+        React.useEffect(() => {
+          ref.current?.focus();
+        }, []);
+        return <input ref={ref} type="text" aria-label="auto" />;
+      };
+      const { unmount } = render(
+        <Modal title="Restore" onExit={noop}>
+          <AutoFocusInput />
+        </Modal>
+      );
+      unmount();
+
+      expect(trigger).toHaveFocus();
+      document.body.removeChild(trigger);
+    });
+
+    it("moves focus into a dialog that transitions from hidden to visible", () => {
+      const Stacked = () => {
+        const [showSecond, setShowSecond] = useState(false);
+        return (
+          <>
+            <Modal title="First" isHidden={showSecond} onExit={noop}>
+              <button type="button" onClick={() => setShowSecond(true)}>
+                open-second
+              </button>
+            </Modal>
+            {showSecond && (
+              <Modal title="Second" onExit={noop}>
+                <input type="text" aria-label="second-input" />
+              </Modal>
+            )}
+          </>
+        );
+      };
+      render(<Stacked />);
+
+      fireEvent.click(screen.getByText("open-second"));
+
+      expect(screen.getByRole("dialog", { name: "Second" })).toHaveFocus();
+    });
+
+    it("yields Tab handling to a higher modal dialog above it", () => {
+      render(
+        <Modal title="Lower" onExit={noop}>
+          <input type="text" aria-label="lower-input" />
+        </Modal>
+      );
+
+      // Simulate a higher aria-modal dialog (e.g. cmdk / Radix) opening above.
+      // Its root sets role="dialog" and aria-modal="true" but doesn't join
+      // Fleet Modal's focusTrapStack.
+      const palette = document.createElement("div");
+      palette.setAttribute("role", "dialog");
+      palette.setAttribute("aria-modal", "true");
+      const paletteInput = document.createElement("input");
+      palette.appendChild(paletteInput);
+      document.body.appendChild(palette);
+      paletteInput.focus();
+
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Focus must stay in the palette; the modal below must not pull it back.
+      expect(paletteInput).toHaveFocus();
+      document.body.removeChild(palette);
+    });
+
+    it("yields Tab to a higher dialog even when the modal has no focusables", () => {
+      // FileProgressModal-style: no children, disableClosingModal hides the
+      // header's close button too. Cmd+K opening a palette above it must not
+      // get its Tab blocked by this trap's empty-focusables fallback.
+      render(
+        <Modal title="Progress" onExit={noop} disableClosingModal>
+          <></>
+        </Modal>
+      );
+
+      const palette = document.createElement("div");
+      palette.setAttribute("role", "dialog");
+      palette.setAttribute("aria-modal", "true");
+      const paletteInput = document.createElement("input");
+      palette.appendChild(paletteInput);
+      document.body.appendChild(palette);
+      paletteInput.focus();
+
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      expect(paletteInput).toHaveFocus();
+      document.body.removeChild(palette);
+    });
+
+    it("yields Tab handling to a portaled listbox opened from inside the modal", () => {
+      // react-select-based menus (ActionsDropdown, DropdownWrapper) portal
+      // their options to document.body. An option with focus is outside the
+      // modal container but belongs to a menu spawned from inside it — the
+      // trap must not pull focus back to the modal's first control.
+      render(
+        <Modal title="With dropdown" onExit={noop}>
+          <input type="text" aria-label="modal-input" />
+        </Modal>
+      );
+
+      const listbox = document.createElement("div");
+      listbox.setAttribute("role", "listbox");
+      const option = document.createElement("div");
+      option.setAttribute("role", "option");
+      option.tabIndex = 0;
+      listbox.appendChild(option);
+      document.body.appendChild(listbox);
+      option.focus();
+
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      expect(option).toHaveFocus();
+      document.body.removeChild(listbox);
+    });
+
+    it("skips controls inside a disabled fieldset when choosing boundaries", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="real-input" />
+          <fieldset disabled>
+            <input type="text" aria-label="fieldset-input" />
+          </fieldset>
+        </Modal>
+      );
+
+      const realInput = screen.getByLabelText("real-input");
+      realInput.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Must wrap to the close button, not the disabled-fieldset input.
+      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    });
+
+    it("skips disabled buttons that carry an explicit tabIndex when wrapping Tab", () => {
+      render(
+        <Modal title="Trap" onExit={noop}>
+          <input type="text" aria-label="real-input" />
+          <button type="button" disabled tabIndex={0}>
+            disabled-explicit-tabindex
+          </button>
+        </Modal>
+      );
+
+      const realInput = screen.getByLabelText("real-input");
+      realInput.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      expect(screen.getByTestId("close-icon").closest("button")).toHaveFocus();
+    });
+
+    it("lets native Tab handle a tabIndex=-1 descendant so Chrome's scrollable-div focus and SR headings don't cycle back", () => {
+      // The trap must NOT preventDefault on Tab from a non-focusable
+      // descendant: Chrome auto-focuses scrollable divs for keyboard
+      // scrolling, and intercepting Tab trapped focus in a loop between the
+      // close button and the scrollable content (ScriptDetailsModal). The
+      // outside-container branch catches any accidental escape.
+      const { container: root } = render(
+        <Modal title="Trap" onExit={noop}>
+          <h2 tabIndex={-1} aria-label="announce">
+            announce
+          </h2>
+          <input type="text" aria-label="real-input" />
+        </Modal>
+      );
+
+      const heading = screen.getByLabelText("announce");
+      heading.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Trap must not preventDefault here; it lets native Tab advance.
+      // In jsdom, native Tab is a no-op, so focus stays on the heading;
+      // the key assertion is that focus hasn't been yanked elsewhere by
+      // the trap and the dialog still contains it.
+      const dialog = root.querySelector('[role="dialog"]');
+      expect(heading).toHaveFocus();
+      expect(dialog?.contains(document.activeElement)).toBe(true);
+    });
+
+    it("focuses plain-text content under isContentDisabled + disableClosingModal (no close button)", () => {
+      render(
+        <Modal
+          title="Disabled"
+          onExit={noop}
+          isContentDisabled
+          disableClosingModal
+        >
+          plain text with no focusable children
+        </Modal>
+      );
+
+      // No close button, no focusables: the dialog container itself takes
+      // focus so screen-reader users land inside the dialog.
+      expect(screen.getByRole("dialog", { name: "Disabled" })).toHaveFocus();
+    });
+
+    it("restores focus to a trigger inside a lower dialog when a stacked preview closes", () => {
+      // Mirrors AutomationsModal's "Preview calendar event" flow: the preview
+      // opens stacked on top (not isHidden), so closing it must restore focus
+      // to the Preview button inside the lower dialog.
+      const Stacked = ({ showPreview }: { showPreview: boolean }) => (
+        <>
+          <Modal title="Lower" onExit={noop}>
+            <button type="button" aria-label="preview-trigger">
+              open preview
+            </button>
+          </Modal>
+          {showPreview && (
+            <Modal title="Preview" onExit={noop}>
+              <input type="text" aria-label="preview-input" />
+            </Modal>
+          )}
+        </>
+      );
+
+      const { rerender } = render(<Stacked showPreview={false} />);
+      const trigger = screen.getByLabelText("preview-trigger");
+      trigger.focus();
+
+      rerender(<Stacked showPreview />);
+
+      rerender(<Stacked showPreview={false} />);
+      // Preview was visible (not hidden), so its unmount restores focus to
+      // the trigger it captured: the Preview button inside the lower dialog.
+      expect(trigger).toHaveFocus();
+    });
+
+    it("does not restore focus to the opener when an inactive hidden sibling unmounts", () => {
+      const trigger = document.createElement("button");
+      trigger.textContent = "open";
+      document.body.appendChild(trigger);
+      trigger.focus();
+
+      const ScriptModalGroup = ({ showHidden }: { showHidden: boolean }) => (
+        <>
+          <Modal title="Visible" onExit={noop}>
+            <input type="text" aria-label="visible-input" />
+          </Modal>
+          {showHidden && (
+            <Modal title="Hidden" onExit={noop} isHidden>
+              <input type="text" aria-label="hidden-input" />
+            </Modal>
+          )}
+        </>
+      );
+
+      const { rerender } = render(<ScriptModalGroup showHidden />);
+      // Simulate the user tabbing to the visible dialog's input.
+      const visibleInput = screen.getByLabelText("visible-input");
+      visibleInput.focus();
+      expect(visibleInput).toHaveFocus();
+
+      // Hidden sibling unmounts: must NOT restore focus to the opener,
+      // which would pull focus off the still-mounted visible dialog.
+      rerender(<ScriptModalGroup showHidden={false} />);
+      expect(visibleInput).toHaveFocus();
+      expect(trigger).not.toHaveFocus();
+
+      document.body.removeChild(trigger);
+    });
+
+    it("only the topmost of two stacked modals handles Enter", () => {
+      const lowerOnEnter = jest.fn();
+      const upperOnEnter = jest.fn();
+      render(
+        <>
+          <Modal title="Lower" onExit={noop} onEnter={lowerOnEnter}>
+            <input type="text" aria-label="lower-input" />
+          </Modal>
+          <Modal title="Upper" onExit={noop} onEnter={upperOnEnter}>
+            <input type="text" aria-label="upper-input" />
+          </Modal>
+        </>
+      );
+
+      fireEvent.keyDown(document, { code: "Enter" });
+      jest.advanceTimersByTime(200);
+
+      // Lower's listener would otherwise fire first and preventDefault,
+      // starving the upper's onEnter.
+      expect(upperOnEnter).toHaveBeenCalledTimes(1);
+      expect(lowerOnEnter).not.toHaveBeenCalled();
+    });
+
+    it("only the topmost of two stacked modals handles Tab", () => {
+      render(
+        <>
+          <Modal title="Lower" onExit={noop}>
+            <input type="text" aria-label="lower-input" />
+          </Modal>
+          <Modal title="Upper" onExit={noop}>
+            <input type="text" aria-label="upper-input" />
+          </Modal>
+        </>
+      );
+
+      const upperInput = screen.getByLabelText("upper-input");
+      upperInput.focus();
+      fireEvent.keyDown(document, { key: "Tab" });
+
+      // Upper is topmost; Tab from its last focusable (the input) wraps back
+      // to its first focusable (its own close button), not the lower modal.
+      const upperCloseButton = screen
+        .getAllByTestId("close-icon")[1]
+        .closest("button");
+      expect(upperCloseButton).toHaveFocus();
     });
   });
 });

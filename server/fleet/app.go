@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,6 +103,10 @@ type ConditionalAccessSettings struct {
 	OktaAudienceURI                 optjson.String `json:"okta_audience_uri"`
 	OktaCertificate                 optjson.String `json:"okta_certificate"`
 	BypassDisabled                  optjson.Bool   `json:"bypass_disabled"`
+
+	// Google is the read-only Google connection state, filled from the integration
+	// table and the stored key on GET and never persisted.
+	Google *ConditionalAccessGoogleStatus `json:"google,omitempty"`
 }
 
 // OktaConfigured returns true if all Okta conditional access fields are configured.
@@ -172,6 +177,7 @@ type MDMAppleABMAssignmentInfo struct {
 	MacOSTeam        string `json:"macos_fleet"`
 	IOSTeam          string `json:"ios_fleet"`
 	IpadOSTeam       string `json:"ipados_fleet"`
+	TvOSTeam         string `json:"tvos_fleet"`
 	BYODTeam         string `json:"byod_fleet"`
 }
 
@@ -188,7 +194,7 @@ func (m *MDMAppleABMAssignmentInfo) RenameTeam(oldName, newName string) bool {
 		return false
 	}
 	var renamed bool
-	for _, f := range []*string{&m.MacOSTeam, &m.IOSTeam, &m.IpadOSTeam, &m.BYODTeam} {
+	for _, f := range []*string{&m.MacOSTeam, &m.IOSTeam, &m.IpadOSTeam, &m.TvOSTeam, &m.BYODTeam} {
 		if *f == oldName {
 			*f, renamed = newName, true
 		}
@@ -250,10 +256,12 @@ type MDM struct {
 	IOSUpdates AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates WindowsUpdates `json:"windows_updates"`
 
-	MacOSSettings                  MacOSSettings            `json:"macos_settings" renameto:"apple_settings"`
+	MacOSSettings                  MacOSSettings            `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	MacOSSetup                     MacOSSetup               `json:"setup_experience" removedkey:"macos_setup" renamescope:"mdm"`
 	MacOSMigration                 MacOSMigration           `json:"macos_migration"`
 	WindowsMigrationEnabled        bool                     `json:"windows_mdm_migration_enabled" removedkey:"windows_migration_enabled" renamescope:"mdm"`
@@ -268,6 +276,9 @@ type MDM struct {
 	// (BYOD) enrollment are blocked. When combined with AppleRequireHardwareAttestation,
 	// new SCEP issuance is also blocked so only ACME-attested devices can enroll or renew.
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
+	// OnlyAllowAndroidZeroTouchEnrollment blocks Android QR code (fully managed) and work profile
+	// enrollment, so only devices provisioned with the zero-touch token can enroll.
+	OnlyAllowAndroidZeroTouchEnrollment bool `json:"only_allow_android_zero_touch_enrollment"`
 	// EnableProfileValidation turns on schema validation of admin-uploaded
 	// configuration profiles. Defaults to true.
 	EnableProfileValidation bool `json:"enable_profile_validation"`
@@ -292,6 +303,8 @@ type MDM struct {
 	// with the similarly named macOS-specific fields.
 	WindowsEnabledAndConfigured bool `json:"windows_mdm_enabled" removedkey:"windows_enabled_and_configured" renamescope:"mdm"`
 
+	// Deprecated: use the per-platform MacOSSettings, WindowsSettings and LinuxSettings fields. Kept for API/GitOps
+	// compatibility only (writes fan out to every platform, reads report the AND of the four); removal: #61720.
 	EnableDiskEncryption optjson.Bool `json:"enable_disk_encryption"`
 
 	HostNameTemplate optjson.String `json:"name_template"`
@@ -491,6 +504,55 @@ func ResolveBitLockerPINAlias(deprecated, canonical optjson.Bool) (optjson.Bool,
 		return canonical, nil
 	}
 	return deprecated, nil
+}
+
+// CustomDiskEncryptionProfiles summarizes a fleet's user profiles with disk encryption settings.
+type CustomDiskEncryptionProfiles struct {
+	AppleFileVault bool // some profile has has_filevault_payload
+	AppleEscrow    bool // some profile has has_fde_recovery_key_escrow_payload
+	// WindowsBitLocker holds the unexpanded SyncML of profiles with targets_bitlocker_csp; whether one conflicts
+	// depends on the allowlist, applied at check time.
+	WindowsBitLocker [][]byte
+}
+
+// DiskEncryptionSettingsConflict reports a setting that turns on, from old to cfg, while the fleet, or Unassigned
+// (teamID 0), has a custom profile that conflicts with it. It returns the offending field and message, or empty
+// strings. Settings that stay on aren't checked, so fleets that had both before custom profiles were allowed keep
+// both.
+func DiskEncryptionSettingsConflict(ctx context.Context, ds Datastore, teamID uint, old, cfg DiskEncryptionConfig) (field, msg string, err error) {
+	macOS := cfg.MacOSEnabled && !old.MacOSEnabled
+	escrowOnly := cfg.MacOSEscrowEnabled && !cfg.MacOSEnabled && !old.MacOSEscrowEnabled
+	windows := cfg.WindowsEnabled && !old.WindowsEnabled
+	if !macOS && !escrowOnly && !windows {
+		return "", "", nil
+	}
+	profs, err := ds.GetCustomDiskEncryptionProfiles(ctx, teamID)
+	if err != nil {
+		return "", "", err
+	}
+	switch {
+	case macOS && profs.AppleFileVault:
+		return "mdm.apple_settings.enable_disk_encryption", DiskEncryptionProfileExistsErrorMessage, nil
+	case escrowOnly && profs.AppleEscrow:
+		return "mdm.apple_settings.enable_escrow_disk_encryption_key", DiskEncryptionProfileExistsErrorMessage, nil
+	}
+	if !windows {
+		return "", "", nil
+	}
+	const windowsField = "mdm.windows_settings.enable_disk_encryption"
+	for _, syncML := range profs.WindowsBitLocker {
+		expanded, err := ds.ExpandEmbeddedSecrets(ctx, string(syncML))
+		if err != nil {
+			if IsMissingSecretsError(err) {
+				return windowsField, err.Error(), nil
+			}
+			return "", "", err
+		}
+		if SyncMLConflictsWithDiskEncryption([]byte(expanded), cfg) {
+			return windowsField, DiskEncryptionProfileExistsErrorMessage, nil
+		}
+	}
+	return "", "", nil
 }
 
 // BitLockerPINRequirementError reports requiring a BitLocker PIN while Windows
@@ -871,7 +933,7 @@ func (s *MacOSSettings) FromMap(m map[string]interface{}) (map[string]bool, erro
 			return nil, &json.UnmarshalTypeError{
 				Value: fmt.Sprintf("%T", v),
 				Type:  reflect.TypeFor[bool](),
-				Field: "macos_settings.enable_disk_encryption",
+				Field: "apple_settings.enable_disk_encryption",
 			}
 		}
 		s.EnableDiskEncryption = optjson.SetBool(b)
@@ -885,7 +947,7 @@ func (s *MacOSSettings) FromMap(m map[string]interface{}) (map[string]bool, erro
 			return nil, &json.UnmarshalTypeError{
 				Value: fmt.Sprintf("%T", v),
 				Type:  reflect.TypeFor[bool](),
-				Field: "macos_settings.enable_escrow_disk_encryption_key",
+				Field: "apple_settings.enable_escrow_disk_encryption_key",
 			}
 		}
 		s.EnableEscrowDiskEncryptionKey = optjson.SetBool(b)
@@ -1130,6 +1192,9 @@ type AppConfig struct {
 	// Note: In API responses, this is combined with Microsoft Entra settings from the database.
 	ConditionalAccess *ConditionalAccessSettings `json:"conditional_access,omitempty"`
 
+	// AIProvider is the customer's own AI provider for Fleet's generative AI features.
+	AIProvider AIProviderSettings `json:"ai_provider"`
+
 	// when true, strictDecoding causes the UnmarshalJSON method to return an
 	// error if there are unknown fields in the raw JSON.
 	strictDecoding bool
@@ -1168,6 +1233,10 @@ func (c *AppConfig) Obfuscate() {
 	// secret), so the API never leaks it but still signals it's set.
 	if c.MDM.AppleAccountProvisioning.Configured() || c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret.Value != "" {
 		c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret = optjson.SetString(MaskedPassword)
+	}
+	// The AI provider's API key lives in mdm_config_assets too, and a provider is only saved with a key.
+	if c.AIProvider.Configured() {
+		c.AIProvider.APIKey = MaskedPassword
 	}
 	// // TODO(hca): confirm that we're properly masking credentials in the new endpoints
 	// if c.Integrations.NDESSCEPProxy.Valid {
@@ -1223,10 +1292,6 @@ func (c *AppConfig) Copy() *AppConfig {
 	// FleetDesktop: nothing needs cloning
 	// VulnerabilitySettings: nothing needs cloning
 
-	if c.WebhookSettings.FailingPoliciesWebhook.PolicyIDs != nil {
-		clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs = make([]uint, len(c.WebhookSettings.FailingPoliciesWebhook.PolicyIDs))
-		copy(clone.WebhookSettings.FailingPoliciesWebhook.PolicyIDs, c.WebhookSettings.FailingPoliciesWebhook.PolicyIDs)
-	}
 	if c.Integrations.Jira != nil {
 		clone.Integrations.Jira = make([]*JiraIntegration, len(c.Integrations.Jira))
 		for i, j := range c.Integrations.Jira {
@@ -1262,6 +1327,10 @@ func (c *AppConfig) Copy() *AppConfig {
 				maps.Copy(clone.Integrations.GoogleWorkspace[i].ApiKey.Values, g.ApiKey.Values)
 			}
 		}
+	}
+	if c.Integrations.GoogleConditionalAccess != nil {
+		gca := *c.Integrations.GoogleConditionalAccess
+		clone.Integrations.GoogleConditionalAccess = &gca
 	}
 	if c.Integrations.CertificatesIdPIntrospectionURLs.Value != nil {
 		clone.Integrations.CertificatesIdPIntrospectionURLs.Value = slices.Clone(c.Integrations.CertificatesIdPIntrospectionURLs.Value)
@@ -1308,6 +1377,13 @@ func (c *AppConfig) Copy() *AppConfig {
 	// ConditionalAccess: deep copy the pointer to avoid shared state
 	if c.ConditionalAccess != nil {
 		conditionalAccess := *c.ConditionalAccess
+		if c.ConditionalAccess.Google != nil {
+			google := *c.ConditionalAccess.Google
+			if google.ErrorMessage != nil {
+				google.ErrorMessage = new(*google.ErrorMessage)
+			}
+			conditionalAccess.Google = &google
+		}
 		clone.ConditionalAccess = &conditionalAccess
 	}
 
@@ -1450,8 +1526,8 @@ type FailingPoliciesWebhookSettings struct {
 	Enable bool `json:"enable_failing_policies_webhook"`
 	// DestinationURL is the webhook's URL.
 	DestinationURL string `json:"destination_url"`
-	// PolicyIDs is a list of policy IDs for which the webhook will be configured.
-	PolicyIDs []uint `json:"policy_ids"`
+	// Each policy's webhooks_and_tickets_enabled replaced the list of policy IDs.
+	_ struct{} `json:"-" removedkey:"policy_ids" renamescope:"failing_policies_webhook"`
 	// HostBatchSize allows sending multiple requests in batches of hosts for each policy.
 	// A value of 0 means no batching.
 	HostBatchSize int `json:"host_batch_size"`
@@ -1677,6 +1753,9 @@ type ServerSettings struct {
 	AIFeaturesDisabled   bool   `json:"ai_features_disabled"`
 	MCPDisabled          bool   `json:"mcp_disabled"`
 	QueryReportCap       int    `json:"report_cap" removedkey:"query_report_cap" renamescope:"server_settings"`
+	// AISessionsDisabled stops Fleet from collecting AI agent sessions and their tool calls from hosts. Those
+	// already collected are kept until they expire.
+	AISessionsDisabled bool `json:"ai_sessions_disabled"`
 }
 
 const DefaultMaxQueryReportRows int = 1000
@@ -1722,6 +1801,7 @@ type Features struct {
 	EnableSoftwareInventory bool                   `json:"enable_software_inventory"`
 	AdditionalQueries       *json.RawMessage       `json:"additional_queries,omitempty"` //nolint:apiparamcheck // osquery host-details queries
 	HistoricalData          HistoricalDataSettings `json:"historical_data"`
+	_                       struct{}               `json:"-" removedkey:"detail_query_overrides" renamescope:"features,host_settings"`
 
 	// VulnerabilityExposureHistoricalReporting holds the GitOps-managed default
 	// filter state for the Vulnerability exposure dashboard chart. It is a
@@ -2251,6 +2331,10 @@ const (
 	HeaderLicenseValueExpired = "Expired"
 )
 
+// HeaderClientVersion carries the version of the fleetctl that sends the request. Fleet can rely on it, unlike the User-Agent, which
+// admins can override with custom headers.
+const HeaderClientVersion = "X-Fleet-Client-Version"
+
 type Logging struct {
 	Debug  bool          `json:"debug"`
 	Json   bool          `json:"json"`
@@ -2369,6 +2453,7 @@ type DeviceGlobalConfig struct {
 type DeviceGlobalMDMConfig struct {
 	EnabledAndConfigured             bool `json:"enabled_and_configured"`
 	RequireAllSoftware               bool `json:"macos_require_all_software"`
+	RequireAllSoftwareWindows        bool `json:"windows_require_all_software"`
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
 }
 

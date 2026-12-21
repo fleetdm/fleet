@@ -26,7 +26,7 @@ forget_pkg() {
 
 forget_receipt() {
   local PKGID="$1"
-  sudo pkgutil --forget "$PKGID"
+  pkgutil --forget "$PKGID"
 }
 
 app_process_running() {
@@ -50,17 +50,23 @@ app_pids() {
 }
 
 force_quit_application() {
-  local bundle_id="$1" console_user="$2" pids
+  local bundle_id="$1" console_user="$2" pids kill_cmd=(kill)
+  [[ $EUID -ne 0 ]] || kill_cmd=(sudo -u "$console_user" kill)
   if ! pids=$(app_pids "$bundle_id" "$console_user"); then
     echo "Couldn't check whether application '$bundle_id' is running."
     return 1
   fi
   if [[ -z "$pids" ]]; then
+    if ! app_process_running "$bundle_id" &&
+      [[ "$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null)" == "false" ]]; then
+      echo "Application '$bundle_id' is no longer running."
+      return 0
+    fi
     echo "Found no process to stop for application '$bundle_id'."
     return 1
   fi
   echo "Stopping application '$bundle_id'..."
-  kill -TERM $pids 2>/dev/null
+  "${kill_cmd[@]}" -TERM $pids 2>/dev/null
   for _ in {1..10}; do
     sleep 1
     if pids=$(app_pids "$bundle_id" "$console_user") && [[ -z "$pids" ]]; then
@@ -70,7 +76,7 @@ force_quit_application() {
   done
   if [[ -n "$pids" ]]; then
     echo "Application '$bundle_id' didn't stop; forcing it to quit."
-    kill -KILL $pids 2>/dev/null
+    "${kill_cmd[@]}" -KILL $pids 2>/dev/null
     for _ in {1..5}; do
       sleep 1
       if pids=$(app_pids "$bundle_id" "$console_user") && [[ -z "$pids" ]]; then
@@ -132,7 +138,7 @@ remove_launchctl_service() {
   local booleans=("true" "false")
   local plist_status
   local paths
-  local should_sudo
+  local system_pass
 
   echo "Removing launchctl service ${service}"
 
@@ -174,8 +180,8 @@ remove_launchctl_service() {
 
   local service_label
   for service_label in "${services[@]}"; do
-    for should_sudo in "${booleans[@]}"; do
-      if [[ $should_sudo == "false" && -n "$console_uid" ]]; then
+    for system_pass in "${booleans[@]}"; do
+      if [[ $system_pass == "false" && -n "$console_uid" ]]; then
         if launchctl print "gui/${console_uid}/${service_label}" &>/dev/null; then
           launchctl bootout "gui/${console_uid}/${service_label}"
           sleep 1
@@ -184,11 +190,7 @@ remove_launchctl_service() {
         plist_status=$(launchctl list "${service_label}" 2>/dev/null)
 
         if [[ $plist_status == \{* ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo launchctl remove "${service_label}"
-          else
-            launchctl remove "${service_label}"
-          fi
+          launchctl remove "${service_label}"
           sleep 1
         fi
       fi
@@ -198,8 +200,8 @@ remove_launchctl_service() {
         "/Library/LaunchDaemons/${service_label}.plist"
       )
 
-      # if not using sudo, prepend the home directory to the paths
-      if [[ $should_sudo == "false" ]]; then
+      # the user pass looks under the home directory
+      if [[ $system_pass == "false" ]]; then
         local user_home="${HOME}"
         if [[ -n "$console_uid" ]]; then
           user_home="/Users/${console_user}"
@@ -211,11 +213,7 @@ remove_launchctl_service() {
 
       for path in "${paths[@]}"; do
         if [[ -e "$path" ]]; then
-          if [[ $should_sudo == "true" ]]; then
-            sudo rm -f -- "$path"
-          else
-            rm -f -- "$path"
-          fi
+          rm -f -- "$path"
         fi
       done
     done
@@ -243,14 +241,14 @@ remove_receipt_files() {
     FULL_INSTALL_LOCATION=$(echo "$FULL_INSTALL_LOCATION" | sed 's|//|/|g')
   fi
 
-  echo "sudo pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-files --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-files --files "$PKGID" | sed "s|^|/${INSTALL_LOCATION}/|" | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
-  echo "sudo pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf"
-  sudo pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/sudo -u root -E -- /usr/bin/xargs -0 -- /bin/rm -rf
+  echo "pkgutil --only-dirs --files \"$PKGID\" | sed \"s|^|${FULL_INSTALL_LOCATION}/|\" | grep '\\.app$' | tr '\\\\n' '\\\\0' | /usr/bin/xargs -0 -- /bin/rm -rf"
+  pkgutil --only-dirs --files "$PKGID" | sed "s|^|${FULL_INSTALL_LOCATION}/|" | grep '\.app$' | tr '\n' '\0' | /usr/bin/xargs -0 -- /bin/rm -rf
 
   root_app_dir=$(
-    sudo pkgutil --only-dirs --files "$PKGID" \
+    pkgutil --only-dirs --files "$PKGID" \
       | sed "s|^|${FULL_INSTALL_LOCATION}/|" \
       | grep 'Applications' \
       | awk '{ print length, $0 }' \
@@ -259,8 +257,8 @@ remove_receipt_files() {
       | cut -d' ' -f2-
   )
   if [ -n "$root_app_dir" ]; then
-    echo "sudo rmdir -p \"$root_app_dir\" 2>/dev/null || :"
-    sudo rmdir -p "$root_app_dir" 2>/dev/null || :
+    echo "rmdir -p \"$root_app_dir\" 2>/dev/null || :"
+    rmdir -p "$root_app_dir" 2>/dev/null || :
   fi
 }
 
@@ -347,12 +345,34 @@ trash() {
   fi
 }
 
-remove_launchctl_service 'com.microsoft.office.licensingV2.helper'
+# Every Office app installs and uses the same licensing helper, so it's only
+# removed with the last one. The pkg receipts don't list the helper: the
+# licensing package's postinstall moves it into place.
+remove_office_licensing_helper() {
+  local app label
+  for app in 'Microsoft Word' 'Microsoft Excel' 'Microsoft PowerPoint' 'Microsoft Outlook' 'Microsoft OneNote'; do
+    if [[ -e "/Applications/${app}.app" ]]; then
+      echo "Keeping the Office licensing helper: ${app} is still installed."
+      return
+    fi
+  done
+  for label in com.microsoft.office.licensingV2.helper com.microsoft.office.licensingV3.helper; do
+    remove_launchctl_service "$label"
+    if [[ -e "/Library/PrivilegedHelperTools/${label}" ]]; then
+      echo "removing /Library/PrivilegedHelperTools/${label}."
+      remove_system_path "/Library/PrivilegedHelperTools/${label}"
+    fi
+  done
+  remove_pkg_files 'com.microsoft.pkg.licensing'
+  forget_pkg 'com.microsoft.pkg.licensing'
+  remove_pkg_files 'com.microsoft.pkg.licensing.v3'
+  forget_pkg 'com.microsoft.pkg.licensing.v3'
+}
+
 quit_application 'com.microsoft.autoupdate2'
 remove_pkg_files 'com.microsoft.package.Microsoft_Word.app'
 forget_pkg 'com.microsoft.package.Microsoft_Word.app'
-remove_pkg_files 'com.microsoft.pkg.licensing'
-forget_pkg 'com.microsoft.pkg.licensing'
+remove_office_licensing_helper
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/com.microsoft.Word'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/com.microsoft.word.sfl*'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/CrashReporter/Microsoft Word_*.plist'

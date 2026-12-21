@@ -1,0 +1,1 @@
+- Windows MDM endpoints now check that Windows MDM is turned on before reading the request body, and bound SyncML and SOAP message decoding to depth, element, and attribute limits.

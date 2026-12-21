@@ -87,12 +87,13 @@ const apiError = (name: string, reason: string) => ({
   data: { message: "Couldn't generate", errors: [{ name, reason }] },
 });
 
-const limitError = (retryAfter?: string) => ({
+const limitError = (retryAfter?: string, limit = 15) => ({
   status: 429,
   headers: retryAfter ? { "retry-after": retryAfter } : {},
   data: {
     message: "Too many requests",
     errors: [{ name: "base", reason: "Profile generation limit reached." }],
+    limit,
   },
 });
 
@@ -101,6 +102,8 @@ const appleOnly = {
   enabled_and_configured: true,
   windows_mdm_enabled: false,
 };
+
+const APPLE_OPTION = "Apple (macOS, iOS, iPadOS, tvOS)";
 
 const MANUAL_LOCATION = {
   pathname: "/controls/os-settings/configuration-profiles/new/manual",
@@ -111,6 +114,12 @@ const renderGenerator = ({
   isPremiumTier = true,
   teamId = 2,
   mdm = appleOnly,
+  defaultPlatform,
+}: {
+  isPremiumTier?: boolean;
+  teamId?: number;
+  mdm?: typeof appleOnly;
+  defaultPlatform?: string;
 } = {}) => {
   const router = createMockRouter();
   const render = createCustomRenderer({
@@ -133,6 +142,7 @@ const renderGenerator = ({
       gitOpsModeEnabled={false}
       listPath="/controls/os-settings/configuration-profiles?fleet_id=2"
       manualLocation={MANUAL_LOCATION}
+      defaultPlatform={defaultPlatform}
     />
   );
   return { ...results, router };
@@ -191,7 +201,7 @@ describe("AIProfileGenerator", () => {
 
   it("offers only the platforms whose MDM is on", async () => {
     const { user } = renderGenerator();
-    expect(screen.getByText("Apple (macOS, iOS, iPadOS)")).toBeInTheDocument();
+    expect(screen.getByText(APPLE_OPTION)).toBeInTheDocument();
     await user.click(screen.getByRole("combobox"));
     expect(screen.queryByText("Windows")).not.toBeInTheDocument();
   });
@@ -202,6 +212,20 @@ describe("AIProfileGenerator", () => {
     });
     await user.click(screen.getByRole("combobox"));
     expect(screen.getByText("Windows")).toBeInTheDocument();
+  });
+
+  it("preselects the platform from the default when its MDM is on", () => {
+    renderGenerator({
+      mdm: { ...appleOnly, windows_mdm_enabled: true },
+      defaultPlatform: "windows",
+    });
+    expect(screen.getByText("Windows")).toBeInTheDocument();
+    expect(screen.queryByText(APPLE_OPTION)).not.toBeInTheDocument();
+  });
+
+  it("falls back to the first platform when the default's MDM is off", () => {
+    renderGenerator({ defaultPlatform: "windows" });
+    expect(screen.getByText(APPLE_OPTION)).toBeInTheDocument();
   });
 
   it("names the fleet the profile is added to", () => {
@@ -452,6 +476,54 @@ describe("AIProfileGenerator", () => {
     expect(screen.getByRole("button", { name: "Add profile" })).toBeEnabled();
   });
 
+  it("shows the profile's delivery notes in a banner above the profile", async () => {
+    const notes =
+      "Replace CodeRequirement with the output of codesign -dr - /opt/homebrew/bin/restic.";
+    renderGenerator();
+    typeInstructions("Give restic Full Disk Access");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: notes })
+    );
+
+    const banner = screen.getByRole("note");
+    expect(banner).toHaveTextContent(notes);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      banner.compareDocumentPosition(screen.getByLabelText("Profile contents"))
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows no delivery notes banner when the notes are blank", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => nameDescription.resolve(NAME_DESCRIPTION));
+    await act(async () =>
+      content.resolve({ ...MOBILECONFIG_RESPONSE, delivery_notes: " \n" })
+    );
+    expect(screen.getByLabelText("Profile contents")).toHaveValue(MOBILECONFIG);
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    "Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    "Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    // Fleet Free, for a FileVault or BitLocker profile
+    "Requires Fleet Premium license",
+  ])("shows the server's disk encryption decline: %s", async (reason) => {
+    renderGenerator();
+    typeInstructions("Require FileVault");
+    clickGenerate();
+    await act(async () =>
+      content.reject(apiError("natural_language_instructions", reason))
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Your request could not be processed. ${reason} Learn more about OS settings`
+    );
+  });
+
   it("shows a decline with its reason and a link, and keeps the instructions", async () => {
     renderGenerator();
     typeInstructions("Turn off AirDrop");
@@ -493,18 +565,77 @@ describe("AIProfileGenerator", () => {
     ).toBeInTheDocument();
   });
 
+  it.each([
+    [
+      "Your AI provider's API key isn't valid.",
+      "Couldn't generate profile. Your AI provider's API key isn't valid. Check your AI provider settings in Organization settings > AI and MCP.",
+    ],
+    [
+      "Your AI provider account has no available credits.",
+      "Couldn't generate profile. Your AI provider account has no available credits. Add credits in your provider's console.",
+    ],
+    [
+      "Couldn't connect to your AI provider.",
+      "Couldn't generate profile. Couldn't connect to your AI provider. Please try again later.",
+    ],
+    [
+      "Your AI provider is rate limiting requests.",
+      "Couldn't generate profile. Your AI provider is rate limiting requests. Please try again later.",
+    ],
+    [
+      "The model wasn't found.",
+      "Couldn't generate profile. The model wasn't found. Check your AI provider settings in Organization settings > AI and MCP.",
+    ],
+  ])("shows the provider banner for %p", async (reason, want) => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => content.reject(apiError("ai_provider", reason)));
+    expect(screen.getByRole("alert")).toHaveTextContent(want);
+  });
+
+  it("shows the provider banner when only the name request fails at the provider, and clears the name", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () =>
+      nameDescription.reject(apiError("ai_provider", "The model wasn't found."))
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't generate profile. The model wasn't found."
+    );
+  });
+
+  it("shows an unknown provider reason as the server sent it", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () =>
+      content.reject(apiError("ai_provider", "Something new happened."))
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't generate profile. Something new happened."
+    );
+  });
+
   it("shows the limit banner with the days until it resets and disables Generate", async () => {
     const { user } = renderGenerator({ isPremiumTier: false });
     typeInstructions("Turn off AirDrop");
     clickGenerate();
     await act(async () => content.reject(limitError("2505600")));
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "You have reached the 15 prompt limit. Try again in 29 days, or upgrade to Fleet Premium"
+      "You have reached the monthly 15 prompt limit. Try again in 29 days, or use your own AI. Learn how"
     );
-    expect(screen.getByRole("link", { name: /Fleet Premium/ })).toHaveAttribute(
+    const learnHow = screen.getByRole("link", { name: /Learn how/ });
+    expect(learnHow).toHaveAttribute(
       "href",
-      "https://fleetdm.com/upgrade"
+      "https://fleetdm.com/learn-more-about/build-configuration-profiles-with-ai"
     );
+    expect(learnHow).toHaveAttribute("target", "_blank");
+    expect(
+      screen.queryByRole("link", { name: /Fleet Premium/ })
+    ).not.toBeInTheDocument();
     // editing doesn't lift the limit
     typeInstructions("Turn off the camera");
     const generate = screen.getByRole("button", { name: "Generate profile" });
@@ -516,6 +647,27 @@ describe("AIProfileGenerator", () => {
     expect(
       screen.getByRole("button", { name: "Create manually" })
     ).toBeEnabled();
+  });
+
+  it("shows the limit fleetdm.com reported, such as Fleet Premium's", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => content.reject(limitError("2505600", 300)));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You have reached the monthly 300 prompt limit. Try again in 29 days, or use your own AI. Learn how"
+    );
+  });
+
+  it("keeps the link when Fleet doesn't say when the limit resets", async () => {
+    renderGenerator();
+    typeInstructions("Turn off AirDrop");
+    clickGenerate();
+    await act(async () => content.reject(limitError(undefined, 300)));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You have reached the monthly 300 prompt limit. Try again next month, or use your own AI. Learn how"
+    );
+    expect(screen.getByRole("link", { name: /Learn how/ })).toBeInTheDocument();
   });
 
   it("rounds less than a day up to 1 day", async () => {

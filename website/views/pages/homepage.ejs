@@ -6,7 +6,7 @@
         <h1>Deliver entire IT projects in minutes, not weeks</h1>
         <ajax-form purpose="hero-email-form" action="deliverTalkToUsFormSubmission" :form-data="heroFormData" :form-rules="heroFormRules" :form-errors.sync="heroFormErrors" :syncing.sync="syncing" :cloud-error.sync="heroCloudError" @submitted="submittedHeroEmailForm">
           <div purpose="hero-email-input">
-            <input class="form-control" type="email" aria-label="Work email" placeholder="Your work email here" autocomplete="email" :class="[heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain' ? 'is-invalid' : '']" v-model.trim="heroFormData.emailAddress">
+            <input class="form-control" type="email" aria-label="Work email" placeholder="Your work email here" autocomplete="email" data-1p-ignore :class="[heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain' ? 'is-invalid' : '']" v-model.trim="heroFormData.emailAddress">
             <div class="invalid-feedback" v-if="heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain'">Please enter a valid work email address.</div>
             <cloud-error class="p-0 mt-1 mb-0 bg-transparent" v-if="heroCloudError && heroCloudError !== 'invalidEmailDomain'"></cloud-error>
           </div>
@@ -465,7 +465,7 @@
       </div>
 
       <%/* You don't need the Microsoft bundle */%>
-      <div purpose="microsoft-bundle-section">
+      <div purpose="microsoft-bundle-section" id="you-dont-need-the-microsoft-bundle">
         <div purpose="microsoft-bundle-intro">
           <h2>You don’t need the Microsoft bundle</h2>
           <p>If you’re not 100% Microsoft, you should probably get Fleet. You could save your organization lots of time and money.</p>
@@ -697,7 +697,7 @@
         <strong>Curious?</strong> Get product updates and news
       </p>
       <ajax-form purpose="newsletter-form" action="createOrUpdateOneNewsletterSubscription" :form-errors.sync="newsletterFormErrors" :form-data="newsletterFormData" :form-rules="newsletterFormRules" :syncing.sync="newsletterSyncing" :cloud-error.sync="newsletterCloudError" @submitted="submittedNewsletterForm()">
-        <input purpose="newsletter-form-input" class="form-control form-control-sm" type="email" aria-label="Work email" autocomplete="email" v-model.trim="newsletterFormData.emailAddress" placeholder="Enter your work email" :aria-invalid="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain' ? 'true' : false" :aria-describedby="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain' ? 'newsletter-error' : false">
+        <input purpose="newsletter-form-input" class="form-control form-control-sm" type="email" aria-label="Work email" autocomplete="email" data-1p-ignore v-model.trim="newsletterFormData.emailAddress" placeholder="Enter your work email" :aria-invalid="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain' ? 'true' : false" :aria-describedby="newsletterFormErrors.emailAddress || newsletterCloudError === 'invalidEmailDomain' ? 'newsletter-error' : false">
         <ajax-button purpose="subscribe-button" type="submit" :syncing="newsletterSyncing" class="btn btn-primary btn-sm">Subscribe</ajax-button>
       </ajax-form>
     </div>

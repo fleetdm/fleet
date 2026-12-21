@@ -50,6 +50,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm/cryptoutil"
 	mdmlifecycle "github.com/fleetdm/fleet/v4/server/mdm/lifecycle"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	nanomdm_cryptoutil "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	nanomdm "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -446,10 +447,17 @@ func runMDMCommandEndpoint(ctx context.Context, request interface{}, svc fleet.S
 	}, nil
 }
 
+// APNs pushes and per-host activity writes for larger Apple batches can outlive the load balancer timeout.
+const maxAppleMDMCommandHosts = 2_000
+
 func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, hostUUIDs []string) (result *fleet.CommandEnqueueResult, err error) {
 	hosts, err := svc.authorizeAllHostsTeams(ctx, hostUUIDs, fleet.ActionWrite, &fleet.MDMCommandAuthz{})
 	if err != nil {
 		return nil, err
+	}
+	// An unlinked Windows enrollment has host_uuid = '', which a blank UUID matches (UUID columns ignore trailing spaces).
+	if slices.ContainsFunc(hostUUIDs, func(hostUUID string) bool { return strings.TrimSpace(hostUUID) == "" }) {
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_uuids", "Host UUIDs can't be empty."))
 	}
 	if len(hosts) == 0 {
 		err := fleet.NewInvalidArgumentError("host_uuids", "No hosts targeted. Make sure you provide a valid UUID.").WithStatus(http.StatusNotFound)
@@ -484,7 +492,7 @@ func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, host
 		return nil, ctxerr.Wrap(ctx, err, "check host platform")
 	}
 
-	// check that the platform-specific MDM is enabled
+	// check that the platform-specific MDM is enabled and host limits
 	switch commandPlatform {
 	case "windows":
 		if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
@@ -497,6 +505,10 @@ func (svc *Service) RunMDMCommand(ctx context.Context, rawBase64Cmd string, host
 			return nil, ctxerr.Wrap(ctx, err, "check android MDM enabled")
 		}
 	default:
+		if len(hosts) > maxAppleMDMCommandHosts {
+			err := fleet.NewInvalidArgumentError("host_uuids", fmt.Sprintf("Can't run an Apple MDM command on more than %d hosts at once.", maxAppleMDMCommandHosts))
+			return nil, ctxerr.Wrap(ctx, err, "check apple host count")
+		}
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
 			err := fleet.NewInvalidArgumentError("host_uuids", fleet.AppleMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest)
 			return nil, ctxerr.Wrap(ctx, err, "check macOS MDM enabled")
@@ -621,6 +633,13 @@ func (svc *Service) enqueueAndroidMDMCommand(ctx context.Context, rawJSON []byte
 		if err := fleet.ValidateAndroidWipeRequest(ctx, svc.ds, hostWithMDM); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validate android wipe request")
 		}
+		lockWipe, err := svc.ds.GetHostLockWipeStatus(ctx, hostWithMDM)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+		}
+		if err := lockWipe.ValidateWipeRequest(); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "validate host lock/wipe status")
+		}
 	}
 
 	cmd, err := svc.androidSvc.IssueCustomCommand(ctx, host.ID, rawJSON)
@@ -673,7 +692,7 @@ func (svc *Service) validateAppleMDMCommand(ctx context.Context, rawXMLCmd []byt
 			if recoveryLockEnabled {
 				err := fleet.NewInvalidArgumentError(
 					"command",
-					"Could not run command. Recovery Lock password is already set for one or more hosts. To set a custom password, disable Recovery Lock passwords for those hosts' teams. To rotate the password, learn how: https://fleetdm.com/learn-more-about/recovery-lock-passwords",
+					"Could not run command. Recovery Lock password is already set for one or more hosts. To set a custom password, disable Recovery Lock passwords for those hosts' fleets. To rotate the password, learn how: https://fleetdm.com/learn-more-about/recovery-lock-passwords",
 				).WithStatus(http.StatusConflict)
 				return ctxerr.Wrap(ctx, err, "SetRecoveryLock blocked by team config")
 			}
@@ -847,7 +866,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	// otherwise, load all command results for the command UUID without any host filtering
-	results, err := svc.getMDMCommandResults(ctx, commandUUID, "")
+	results, platform, err := svc.getMDMCommandResults(ctx, commandUUID, "")
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get mdm command results with authz")
 	}
@@ -855,9 +874,13 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	// now we can load the hosts (lite) corresponding to those command results,
 	// and do the final authorization check with the proper team(s). Include observers,
 	// as they are able to view command results for their teams' hosts.
-	hostUUIDs := make([]string, len(results))
-	for i, res := range results {
-		hostUUIDs[i] = res.HostUUID
+	// A result with no host UUID comes from an unlinked Windows enrollment; matching it on '' would attribute it to an unrelated
+	// host whose UUID is blank (UUID columns ignore trailing spaces).
+	hostUUIDs := make([]string, 0, len(results))
+	for _, res := range results {
+		if strings.TrimSpace(res.HostUUID) != "" {
+			hostUUIDs = append(hostUUIDs, res.HostUUID)
+		}
 	}
 
 	// build team filter for the user from context
@@ -892,6 +915,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	var commandAuthz fleet.MDMCommandAuthz
+	canRunCommandsByTeam := make(map[uint]bool, len(teamIDs))
 	for tmID := range teamIDs {
 		commandAuthz.TeamID = &tmID
 		if tmID == 0 {
@@ -901,6 +925,7 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 		if err := svc.authz.Authorize(ctx, commandAuthz, fleet.ActionRead); err != nil {
 			return nil, ctxerr.Wrap(ctx, err)
 		}
+		canRunCommandsByTeam[tmID] = svc.canRunMDMCommands(ctx, commandAuthz.TeamID)
 	}
 
 	// A command UUID can target hosts across multiple teams. ListHostsLiteByUUIDs
@@ -915,6 +940,9 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 			continue
 		}
 		res.Hostname = h.Hostname
+		if !canRunCommandsByTeam[ptr.ValOrZero(h.TeamID)] {
+			hideMDMCommandRequest(res, platform)
+		}
 
 		if res.RequestType == "InstallApplication" {
 			hasInstallApp = true
@@ -944,12 +972,13 @@ func (svc *Service) GetMDMCommandResults(ctx context.Context, commandUUID string
 	return results, nil
 }
 
-func (svc *Service) getMDMCommandResults(ctx context.Context, commandUUID string, hostUUID string) ([]*fleet.MDMCommandResult, error) {
+// getMDMCommandResults returns the command's results and its platform.
+func (svc *Service) getMDMCommandResults(ctx context.Context, commandUUID string, hostUUID string) ([]*fleet.MDMCommandResult, string, error) {
 	// check that command exists first, to return 404 on invalid commands
 	// (the command may exist but have no results yet).
 	p, err := svc.ds.GetMDMCommandPlatform(ctx, commandUUID)
 	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err)
+		return nil, "", ctxerr.Wrap(ctx, err)
 	}
 
 	var results []*fleet.MDMCommandResult
@@ -966,10 +995,10 @@ func (svc *Service) getMDMCommandResults(ctx context.Context, commandUUID string
 	}
 
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
-	return results, nil
+	return results, p, nil
 }
 
 func (svc *Service) getDeviceSoftwareMDMCommandResults(ctx context.Context, commandUUID string) ([]*fleet.MDMCommandResult, error) {
@@ -1048,20 +1077,38 @@ func (svc *Service) getHostIdentifierMDMCommandResults(ctx context.Context, comm
 		return nil, ctxerr.Wrap(ctx, err)
 	}
 
-	results, err := svc.getMDMCommandResults(ctx, commandUUID, hi[0].UUID)
+	results, platform, err := svc.getMDMCommandResults(ctx, commandUUID, hi[0].UUID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get mdm command results by platform")
 	}
 
+	canRunCommands := svc.canRunMDMCommands(ctx, hi[0].TeamID)
 	// FIXME: we could potentially pass the hostname to the datastore method and plug it into the
 	// SELECT to avoid this loop, but for now we're following the same pattern as in
 	// GetMDMCommandResults and we're only expecting a single result here, so not a
 	// big deal.
 	for _, res := range results {
 		res.Hostname = hi[0].Hostname
+		if !canRunCommands {
+			hideMDMCommandRequest(res, platform)
+		}
 	}
 
 	return results, nil
+}
+
+// hideMDMCommandRequest removes what was sent with the command from its result, keeping the outcome.
+func hideMDMCommandRequest(res *fleet.MDMCommandResult, platform string) {
+	res.Payload = nil
+	if platform == "android" {
+		res.Result = android.OperationWithoutCommandInputs(res.Result)
+	}
+}
+
+// canRunMDMCommands reports whether the user can run MDM commands on hosts in the team. Call it only after the
+// request's own Authorize call: it marks the authorization context as checked too.
+func (svc *Service) canRunMDMCommands(ctx context.Context, teamID *uint) bool {
+	return svc.authz.Authorize(ctx, fleet.MDMCommandAuthz{TeamID: teamID}, fleet.ActionWrite) == nil
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1224,7 +1271,7 @@ func (svc *Service) ListMDMCommands(ctx context.Context, opts *fleet.MDMCommandL
 	}
 
 	if authzErr != nil {
-		svc.logger.ErrorContext(ctx, "unauthorized to view some team commands", "details", authzErr)
+		svc.logger.ErrorContext(ctx, "unauthorized to view some fleet commands", "details", authzErr)
 
 		// filter-out the teams that the user is not allowed to view
 		allowedResults := make([]*fleet.MDMCommand, 0, len(results))
@@ -1870,25 +1917,14 @@ func (newMDMConfigProfileRequest) DecodeRequest(ctx context.Context, r *http.Req
 	decoded.SelfService, decoded.Hidden = ptr.ValOrZero(selfService), ptr.ValOrZero(hidden)
 
 	// add labels
-	var existsInclAll, existsInclAny, existsDepr bool
-	var deprecatedLabels []string
+	var existsInclAll, existsInclAny bool
 	decoded.LabelsIncludeAll, existsInclAll = r.MultipartForm.Value[string(fleet.LabelsIncludeAll)]
 	decoded.LabelsIncludeAny, existsInclAny = r.MultipartForm.Value[string(fleet.LabelsIncludeAny)]
 	decoded.LabelsExcludeAny = r.MultipartForm.Value[string(fleet.LabelsExcludeAny)]
-	deprecatedLabels, existsDepr = r.MultipartForm.Value["labels"]
 
-	// validate that at most one include mode is provided; labels_exclude_any may be combined with any include mode
-	var includeCount int
-	for _, b := range []bool{existsInclAll, existsInclAny, existsDepr} {
-		if b {
-			includeCount++
-		}
-	}
-	if includeCount > 1 {
-		return nil, &fleet.BadRequestError{Message: `Only one of "labels_include_all", "labels_include_any", or "labels" can be included.`}
-	}
-	if existsDepr {
-		decoded.LabelsIncludeAll = deprecatedLabels
+	// labels_exclude_any may be combined with either include mode
+	if existsInclAll && existsInclAny {
+		return nil, &fleet.BadRequestError{Message: `Only one of "labels_include_all" or "labels_include_any" can be included.`}
 	}
 
 	includeLabels := append(decoded.LabelsIncludeAll, decoded.LabelsIncludeAny...) //nolint:gocritic
@@ -2492,7 +2528,7 @@ func (svc *Service) updateMDMAndroidConfigProfile(ctx context.Context, profileUU
 	if _, ok := fleetNames[existing.Name]; ok {
 		return &fleet.BadRequestError{
 			Message:     "profiles managed by Fleet can't be edited using this endpoint.",
-			InternalErr: fmt.Errorf("editing profile %s for team %s not allowed because it's managed by Fleet", existing.Name, teamName),
+			InternalErr: fmt.Errorf("editing profile %s for fleet %s not allowed because it's managed by Fleet", existing.Name, teamName),
 		}
 	}
 
@@ -2908,6 +2944,13 @@ func (svc *Service) BatchSetMDMProfiles(
 			}
 			continue
 		}
+		// Not detected by platform: an unquoted variable makes Android JSON invalid until secrets are expanded.
+		if bytes.HasPrefix(bytes.TrimSpace(p.Contents), []byte("{")) {
+			if err := fleet.ValidateAndroidPasscodeProfileVariables(p.Contents); err != nil {
+				return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(p.Name, err.Error()))
+			}
+			continue
+		}
 		if !isMobileconfigContents(p.Contents) {
 			continue
 		}
@@ -3008,7 +3051,7 @@ func (svc *Service) BatchSetMDMProfiles(
 		decl.Activation = act
 	}
 
-	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap, svc.config.MDM)
+	windowsProfiles, err := getWindowsProfiles(ctx, tmID, appCfg, profilesWithSecrets, labelMap)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "validating Windows profiles")
 	}
@@ -3031,9 +3074,9 @@ func (svc *Service) BatchSetMDMProfiles(
 	if tmID != nil {
 		batchTeamID = *tmID
 	}
-	if err := svc.validateBatchProfileSchemas(ctx, appCfg, batchTeamID, profilesWithSecrets, profiles,
+	if err := svc.validateBatchChangedProfiles(ctx, appCfg, batchTeamID, profilesWithSecrets, profiles,
 		appleProfiles, appleDecls, windowsProfiles); err != nil {
-		return ctxerr.Wrap(ctx, err, "validating profile schemas")
+		return ctxerr.Wrap(ctx, err, "validating changed profiles")
 	}
 
 	// Now that validation is done, we remove the exposed secret variables from the profiles
@@ -3389,7 +3432,7 @@ func getAppleProfiles(
 
 			if err := fleet.ValidateMDMProfileName(prof.Name); err != nil {
 				reason := err.Error()
-				name := fmt.Sprintf("apple_settings.configuration_profiles[%d]", i)
+				name := "apple_settings.configuration_profiles"
 				if iae, ok := errors.AsType[*fleet.InvalidArgumentError](err); ok && iae.HasErrors() {
 					reason = iae.Invalid()[0]["reason"] // nolint:nilaway // iae.HasErrors check length, so [0] is not a nil potential
 					name = fmt.Sprintf("%s.%s", name, iae.Invalid()[0]["name"])
@@ -3500,15 +3543,11 @@ func getAppleProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			var iae *fleet.InvalidArgumentError
-			if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-				iae = fleet.NewInvalidArgumentError(prof.Name,
-					mobileconfig.DiskEncryptionProfileRestrictionErrMsg+` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`)
-			} else {
-				iae = fleet.NewInvalidArgumentError(prof.Name, err.Error())
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", prof.Name)))
 			}
-			return nil, nil, ctxerr.Wrap(ctx, iae)
+			return nil, nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(prof.Name, err.Error()))
 		}
 
 		// An explicit name replaces the PayloadDisplayName. fleetctl sends the
@@ -3545,7 +3584,7 @@ func getAppleProfiles(
 		// NOTE: in order to prevent an error when Fleet MDM is not enabled but no
 		// profile is provided, which can happen if a user runs `fleetctl get
 		// config` and tries to apply that YAML, as it will contain an empty/null
-		// custom_settings key, we just return a success response in this
+		// configuration_profiles key, we just return a success response in this
 		// situation.
 		if len(profs) == 0 && len(decls) == 0 {
 			return nil, nil, nil
@@ -3563,7 +3602,6 @@ func getWindowsProfiles(
 	appCfg *fleet.AppConfig,
 	profiles map[int]fleet.MDMProfileBatchPayload,
 	labelMap map[string]fleet.ConfigurationProfileLabel,
-	mdmConfig config.MDMConfig,
 ) (map[int]*fleet.MDMWindowsConfigProfile, error) {
 	profs := make(map[int]*fleet.MDMWindowsConfigProfile, len(profiles))
 
@@ -3609,13 +3647,12 @@ func getWindowsProfiles(
 			}
 		}
 
-		if err := mdmProf.ValidateUserProvided(mdmConfig.IsCustomDiskEncryptionEnabled()); err != nil {
-			msg := err.Error()
-			if strings.Contains(msg, syncml.DiskEncryptionProfileRestrictionErrMsg) {
-				msg += ` To control disk encryption use config API endpoint or add "enable_disk_encryption" to your YAML file.`
+		if err := mdmProf.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+			if errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(fmt.Sprintf("Profile %q", profile.Name)))
 			}
 			return nil, ctxerr.Wrap(ctx,
-				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), msg))
+				fleet.NewInvalidArgumentError(fmt.Sprintf("profiles[%s]", profile.Name), err.Error()))
 		}
 
 		profs[i] = mdmProf
@@ -3625,7 +3662,7 @@ func getWindowsProfiles(
 		// NOTE: in order to prevent an error when Fleet MDM is not enabled but no
 		// profile is provided, which can happen if a user runs `fleetctl get
 		// config` and tries to apply that YAML, as it will contain an empty/null
-		// custom_settings key, we just return a success response in this
+		// configuration_profiles key, we just return a success response in this
 		// situation.
 		if len(profs) == 0 {
 			return nil, nil
@@ -3698,7 +3735,7 @@ func getAndroidProfiles(ctx context.Context,
 		// NOTE: in order to prevent an error when Fleet MDM is not enabled but no
 		// profile is provided, which can happen if a user runs `fleetctl get
 		// config` and tries to apply that YAML, as it will contain an empty/null
-		// custom_settings key, we just return a success response in this
+		// configuration_profiles key, we just return a success response in this
 		// situation.
 		if len(profs) == 0 {
 			return nil, nil
@@ -3752,7 +3789,7 @@ func validateProfiles(profiles map[int]fleet.MDMProfileBatchPayload) error {
 		if platform != "darwin" && platform != "windows" && platform != "android" {
 			// We can only display a generic error message here because at this point
 			// we don't know the file extension or whether the profile is intended
-			// for macos_settings, windows_settings or android_settings. We should expect to never see this
+			// for apple_settings, windows_settings or android_settings. We should expect to never see this
 			// in practice because the client should be validating the profiles
 			// before sending them to the server so the client can surface  more helpful
 			// error messages to the user. However, we're validating again here just
@@ -3774,8 +3811,11 @@ func validateProfiles(profiles map[int]fleet.MDMProfileBatchPayload) error {
 ////////////////////////////////////////////////////////////////////////////////
 
 type listMDMConfigProfilesRequest struct {
-	TeamID      *uint             `query:"fleet_id,optional"`
-	ListOptions fleet.ListOptions `url:"list_options"`
+	TeamID *uint `query:"fleet_id,optional"`
+	// Comma-separated label IDs, matching the dashboard chart filters.
+	LabelIDs        string            `query:"label_ids,optional"`
+	ExcludeLabelIDs string            `query:"exclude_label_ids,optional"`
+	ListOptions     fleet.ListOptions `url:"list_options"`
 }
 
 type listMDMConfigProfilesResponse struct {
@@ -3789,7 +3829,21 @@ func (r listMDMConfigProfilesResponse) Error() error { return r.Err }
 func listMDMConfigProfilesEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*listMDMConfigProfilesRequest)
 
-	profs, meta, err := svc.ListMDMConfigProfiles(ctx, req.TeamID, req.ListOptions)
+	labelIDs, labelErr := parseLabelIDsParam(ctx, "label_ids", req.LabelIDs)
+	excludeLabelIDs, excludeErr := parseLabelIDsParam(ctx, "exclude_label_ids", req.ExcludeLabelIDs)
+	if err := cmp.Or(labelErr, excludeErr); err != nil {
+		// The service never runs, so mark authz as checked; otherwise the
+		// missing-authorization guard replaces the 400.
+		if az, ok := authz_ctx.FromContext(ctx); ok {
+			az.SetChecked()
+		}
+		return &listMDMConfigProfilesResponse{Err: err}, nil
+	}
+
+	profs, meta, err := svc.ListMDMConfigProfiles(ctx, req.TeamID, fleet.MDMConfigProfileLabelFilter{
+		LabelIDs:        labelIDs,
+		ExcludeLabelIDs: excludeLabelIDs,
+	}, req.ListOptions)
 	if err != nil {
 		return &listMDMConfigProfilesResponse{Err: err}, nil
 	}
@@ -3802,7 +3856,25 @@ func listMDMConfigProfilesEndpoint(ctx context.Context, request interface{}, svc
 	return &res, nil
 }
 
-func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
+// parseLabelIDsParam rejects any value that isn't a label ID, so that a
+// malformed filter fails instead of silently matching every profile.
+func parseLabelIDsParam(ctx context.Context, name, value string) ([]uint, error) {
+	if value == "" {
+		return nil, nil
+	}
+	parts := strings.Split(value, ",")
+	ids := make([]uint, 0, len(parts))
+	for _, p := range parts {
+		id, err := strconv.ParseUint(strings.TrimSpace(p), 10, 32)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, badRequestf("Invalid %s: %s", name, value))
+		}
+		ids = append(ids, uint(id))
+	}
+	return ids, nil
+}
+
+func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, labelFilter fleet.MDMConfigProfileLabelFilter, opt fleet.ListOptions) ([]*fleet.MDMConfigProfilePayload, *fleet.PaginationMetadata, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{TeamID: teamID}, fleet.ActionRead); err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err)
 	}
@@ -3819,12 +3891,10 @@ func (svc *Service) ListMDMConfigProfiles(ctx context.Context, teamID *uint, opt
 	// custom ordering is not supported, always by name
 	opt.OrderKey = "name"
 	opt.OrderDirection = fleet.OrderAscending
-	// no matching query support
-	opt.MatchQuery = ""
 	// always include metadata for profiles
 	opt.IncludeMetadata = true
 
-	return svc.ds.ListMDMConfigProfiles(ctx, teamID, opt)
+	return svc.ds.ListMDMConfigProfiles(ctx, teamID, labelFilter, opt)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -4197,7 +4267,7 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 		if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", fleet.AppleMDMNotConfiguredMessage).WithStatus(http.StatusBadRequest), "check apple mdm enabled")
 		}
-		if host.Platform != "darwin" && host.Platform != "ios" && host.Platform != "ipados" {
+		if !fleet.IsApplePlatform(host.Platform) {
 			return nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("HostMDMProfile", "Profile is not compatible with host platform."), "check host platform")
 		}
 		prof, err := svc.ds.GetMDMAppleConfigProfile(ctx, profileUUID)
@@ -4232,9 +4302,6 @@ func getProfileToResendDetails(ctx context.Context, profileUUID string, svc *Ser
 // GET /mdm/apple/request_csr
 ////////////////////////////////////////////////////////////////////////////////
 
-// Used for overriding the env var value in testing
-var testSetEmptyPrivateKey bool
-
 type getMDMAppleCSRRequest struct{}
 
 type getMDMAppleCSRResponse struct {
@@ -4256,15 +4323,6 @@ func getMDMAppleCSREndpoint(ctx context.Context, request interface{}, svc fleet.
 func (svc *Service) GetMDMAppleCSR(ctx context.Context) ([]byte, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return nil, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't download signed CSR. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	vc, ok := viewer.FromContext(ctx)
@@ -4429,15 +4487,6 @@ func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeek
 		return err
 	}
 
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return ctxerr.New(ctx, "Couldn't add APNs certificate. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
-
 	if cert == nil {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
 	}
@@ -4472,6 +4521,30 @@ func (svc *Service) UploadMDMAppleAPNSCert(ctx context.Context, cert io.ReadSeek
 	_, err = tls.X509KeyPair(certBytes, assets[fleet.MDMAssetAPNSKey].Value)
 	if err != nil {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
+	}
+
+	// Enrolled hosts are bound to the current push topic, so a certificate with
+	// another topic silently strands them. An unreadable current certificate
+	// skips the check so it can always be replaced.
+	currentCert, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{fleet.MDMAssetAPNSCert}, nil)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "retrieving current APNs certificate")
+	}
+	var currentTopic string
+	if err == nil {
+		currentTopic, _ = nanomdm_cryptoutil.TopicFromPEMCert(currentCert[fleet.MDMAssetAPNSCert].Value)
+	}
+	if currentTopic != "" {
+		newTopic, err := nanomdm_cryptoutil.TopicFromPEMCert(certBytes)
+		if err != nil {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate", "Invalid certificate. Please provide a valid certificate from Apple Push Certificate Portal."))
+		}
+		if newTopic != currentTopic {
+			return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("certificate",
+				"Couldn't renew. This certificate's common name (CN) doesn't match the current one. "+
+					"In Apple Push Certificate Portal, select Renew on the certificate with the same CN. "+
+					"To use a new certificate, turn off MDM first, then download a new CSR and use it to create or renew the certificate."))
+		}
 	}
 
 	// delete the old certificate and insert the new one
@@ -4883,7 +4956,7 @@ func (svc *Service) UnenrollMDM(ctx context.Context, hostID uint) error {
 		return &fleet.BadRequestError{
 			Message: fleet.CantTurnOffMDMForWindowsHostsMessage,
 		}
-	case "ios", "ipados", "darwin":
+	case "ios", "ipados", "tvos", "darwin":
 		// Turning MDM off clears Fleet's enrolled flag right away, so check the flag here to avoid re-enqueuing another unenroll.
 		hostMDM, err := svc.ds.GetHostMDM(ctx, hostID)
 		switch {

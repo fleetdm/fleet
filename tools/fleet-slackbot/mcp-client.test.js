@@ -127,3 +127,18 @@ test("connects over Streamable HTTP and sends the token on every request", async
   assert.ok(authHeaders.length >= 3, `expected initialize, tools/list and tools/call, got ${authHeaders.length} requests`);
   assert.ok(authHeaders.every((h) => h === "Bearer api-only-user-token"));
 });
+
+test("does not split a surrogate pair when truncating a long result", async () => {
+  const long = "x".repeat(19999) + "\u{1F600}" + "y".repeat(100);
+  const { mcp } = clientWithStub(async () => ({ content: [{ type: "text", text: long }] }));
+  const text = await mcp.callTool("run_live_query", { sql: "SELECT 1" });
+  assert.ok(text.isWellFormed(), "truncated result has a lone surrogate");
+  assert.ok(text.startsWith("x".repeat(19999) + "\n\n[… truncated from 20101 chars."));
+});
+
+test("truncates a long result at the limit when no surrogate pair is cut", async () => {
+  const long = "x".repeat(20000) + "\u{1F600}";
+  const { mcp } = clientWithStub(async () => ({ content: [{ type: "text", text: long }] }));
+  const text = await mcp.callTool("run_live_query", { sql: "SELECT 1" });
+  assert.ok(text.startsWith("x".repeat(20000) + "\n\n[… truncated from 20002 chars."));
+});

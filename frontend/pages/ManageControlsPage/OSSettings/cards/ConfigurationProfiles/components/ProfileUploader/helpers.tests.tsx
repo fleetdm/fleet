@@ -110,7 +110,7 @@ describe("getErrorMessage", () => {
       <div>
         {getErrorMessage(
           createErrResponse(
-            'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration'
+            'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade'
           ),
           "edit"
         )}
@@ -123,8 +123,47 @@ describe("getErrorMessage", () => {
       )
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: /fleet-5-migration/ })
+      screen.getByRole("link", { name: "Learn more" })
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "add",
+      "Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    ],
+    [
+      "edit",
+      "Couldn't edit profile. Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    ],
+    [
+      "add",
+      "Couldn't add profile. Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    ],
+    [
+      "edit",
+      "Couldn't edit profile. Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    ],
+    // Fleet Free, for a FileVault or BitLocker profile
+    ["add", "Requires Fleet Premium license"],
+  ] as const)(
+    "shows the server's disk encryption reason on %s",
+    (action, reason) => {
+      expect(getErrorMessage(createErrResponse(reason), action)).toBe(reason);
+    }
+  );
+
+  it("bolds the settings page in a profile validation error", () => {
+    // The server's profile validation hint (profileValidationUIHint) names this page.
+    const reason =
+      'Couldn\'t add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.';
+    const { container } = render(
+      <div>{getErrorMessage(createErrResponse(reason))}</div>
+    );
+    expect(container).toHaveTextContent(reason);
+    expect(screen.getByText("Organization settings > Advanced").tagName).toBe(
+      "STRONG"
+    );
   });
 
   it("returns the api reason verbatim when it isn't specially handled", () => {

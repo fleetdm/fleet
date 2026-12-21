@@ -171,6 +171,11 @@ func (svc *Service) AddFleetMaintainedApp(
 		version = meta.Version
 	}
 
+	bundleIdentifier, err := maintained_apps.InstallerBundleIdentifier(ctx, svc.ds, app, teamID, nil)
+	if err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "resolving installer bundle identifier")
+	}
+
 	payload := &fleet.UploadSoftwareInstallerPayload{
 		InstallerFile:         installerTFR,
 		Title:                 appName,
@@ -181,7 +186,7 @@ func (svc *Service) AddFleetMaintainedApp(
 		Platform:              app.Platform,
 		Source:                app.Source(),
 		Extension:             extension,
-		BundleIdentifier:      app.BundleIdentifier(),
+		BundleIdentifier:      bundleIdentifier,
 		UpgradeCode:           app.UpgradeCode,
 		StorageID:             app.SHA256,
 		FleetMaintainedAppID:  maintainedAppID,
@@ -207,6 +212,11 @@ func (svc *Service) AddFleetMaintainedApp(
 	payload.Categories = categories
 	payload.CategoryIDs = catIDs
 
+	// Save in S3 before creating the software installers record
+	if err := svc.storeSoftware(ctx, payload); err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "upload maintained app installer to S3")
+	}
+
 	// Create record in software installers table
 	_, titleID, err = svc.ds.MatchOrCreateSoftwareInstaller(ctx, payload)
 	if err != nil {
@@ -230,11 +240,6 @@ func (svc *Service) AddFleetMaintainedApp(
 		}
 	}
 
-	// Save in S3
-	if err := svc.storeSoftware(ctx, payload); err != nil {
-		return 0, ctxerr.Wrap(ctx, err, "upload maintained app installer to S3")
-	}
-
 	// Create activity
 	var teamName *string
 	if payload.TeamID != nil && *payload.TeamID != 0 {
@@ -246,25 +251,27 @@ func (svc *Service) AddFleetMaintainedApp(
 	}
 
 	actLabelsInclAny, actLabelsExclAny, actLabelsInclAll := activitySoftwareLabelsFromValidatedLabels(payload.ValidatedLabels)
+	displayName, err := svc.ds.GetSoftwareTitleDisplayName(ctx, payload.TeamID, titleID)
+	if err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "getting software title display name for added software")
+	}
 	if err := svc.NewActivity(ctx, vc.User, fleet.ActivityTypeAddedSoftware{
-		SoftwareTitle:    payload.Title,
-		SoftwarePackage:  payload.Filename,
-		TeamName:         teamName,
-		TeamID:           payload.TeamID,
-		SelfService:      payload.SelfService,
-		SoftwareTitleID:  titleID,
-		LabelsIncludeAny: actLabelsInclAny,
-		LabelsExcludeAny: actLabelsExclAny,
-		LabelsIncludeAll: actLabelsInclAll,
+		SoftwareTitle:       payload.Title,
+		SoftwarePackage:     payload.Filename,
+		TeamName:            teamName,
+		TeamID:              payload.TeamID,
+		SelfService:         payload.SelfService,
+		SoftwareTitleID:     titleID,
+		SoftwareDisplayName: ptr.ValOrZero(displayName),
+		LabelsIncludeAny:    actLabelsInclAny,
+		LabelsExcludeAny:    actLabelsExclAny,
+		LabelsIncludeAll:    actLabelsInclAll,
 	}); err != nil {
 		return 0, ctxerr.Wrap(ctx, err, "creating activity for added software")
 	}
 
 	if automaticInstall && payload.AddedAutomaticInstallPolicy != nil {
-		policyAct := fleet.ActivityTypeCreatedPolicy{
-			ID:   payload.AddedAutomaticInstallPolicy.ID,
-			Name: payload.AddedAutomaticInstallPolicy.Name,
-		}
+		policyAct := createdAutomaticInstallPolicyActivity(payload.AddedAutomaticInstallPolicy, teamName)
 
 		if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), policyAct); err != nil {
 			svc.logger.WarnContext(ctx, "failed to create activity for create automatic install policy for FMA", "err", err)

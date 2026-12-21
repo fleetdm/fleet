@@ -15,6 +15,11 @@ spec:
   host_expiry_settings:
     host_expiry_enabled: false
     host_expiry_window: 0
+  ai_provider:
+    provider: ""
+    api_key: ""
+    low_model: ""
+    high_model: ""
   activity_expiry_settings:
     activity_expiry_enabled: false
     activity_expiry_window: 0
@@ -27,6 +32,10 @@ spec:
     okta_audience_uri: null
     okta_certificate: null
     bypass_disabled: null
+    google:
+      service_account_key_configured: false
+      state: ""
+      error_message: null
   integrations:
     certificates_disable_host_end_user_binding: null
     certificates_idp_client_ids: null
@@ -58,14 +67,12 @@ spec:
     microsoft_graph_credential_invalid: false
     apple_require_hardware_attestation: false
     only_allow_apple_business_enrollment: false
+    only_allow_android_zero_touch_enrollment: false
     enable_profile_validation: false
     macos_migration:
       enable: false
       mode: ""
       webhook_url: ""
-    macos_settings:
-      enable_disk_encryption: false
-      enable_escrow_disk_encryption_key: false
     apple_settings:
       enable_disk_encryption: false
       enable_escrow_disk_encryption_key: false
@@ -105,6 +112,11 @@ spec:
       deadline_days: null
       minimum_version: null
       update_new_hosts: null
+    tvos_updates:
+      deadline: null
+      deadline_days: null
+      minimum_version: null
+      update_new_hosts: null
     windows_updates:
       deadline_days: null
       grace_period_days: null
@@ -127,6 +139,7 @@ spec:
     discard_reports_data: false
     server_url: https://example.org
     ai_features_disabled: false
+    ai_sessions_disabled: false
     mcp_disabled: false
   smtp_settings:
     authentication_method: ""
@@ -164,7 +177,6 @@ spec:
       destination_url: ""
       enable_failing_policies_webhook: false
       host_batch_size: 0
-      policy_ids: null
     host_status_webhook:
       days_count: 0
       destination_url: ""

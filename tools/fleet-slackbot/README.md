@@ -16,7 +16,7 @@ The bot queries the live Fleet environment via the Fleet MCP server and responds
 > "Set the minimum macOS version to 15.4 with a deadline of June 1."
 > "Install 1Password on the servers team."
 
-The bot generates the required GitOps YAML and opens a draft GitHub pull request for review.
+The bot generates the required GitOps YAML and opens a draft GitHub pull request for review. The pull request description starts with who requested the change and a link to the Slack thread.
 
 **Auto-fix CI failures**
 When a GitOps CI check fails on one of its PRs, the bot automatically reads the error, proposes a fix, and pushes a corrected commit.
@@ -53,7 +53,7 @@ graph TD
 Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps) with:
 
 - **Socket Mode** enabled (generates the App-Level Token)
-- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`
+- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`, `users:read`
 - **Event Subscriptions:** `app_mention`, `message.im`
 
 ### 2. GitHub
@@ -83,7 +83,7 @@ GITHUB_BOT_USERNAME=your-bot-github-username   # used to ignore the bot's own PR
 GITOPS_BASE_PATH=it-and-security                # path within the repo to the GitOps config
 
 ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-opus-4-6                  # optional, this is the default
+ANTHROPIC_MODEL=claude-opus-5-5                  # optional, this is the default (overrides must support effort and fallbacks: "default")
 MAX_TOOL_CALLS=100                               # safety cap on tool calls per response (default: 100)
 
 FLEET_MCP_URL=https://fleet.example.com/api/v1/fleet/mcp

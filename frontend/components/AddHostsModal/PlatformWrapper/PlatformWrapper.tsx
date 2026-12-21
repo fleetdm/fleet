@@ -48,6 +48,10 @@ const platformSubNav: IPlatformSubNav[] = [
     type: "ios-ipados",
   },
   {
+    name: "tvOS",
+    type: "tvos",
+  },
+  {
     name: "Android",
     type: "android",
   },
@@ -346,8 +350,21 @@ const PlatformWrapper = ({
       );
     }
 
+    if (packageType === "tvos") {
+      return <p>Only tvOS hosts in Apple Business can enroll.</p>;
+    }
+
     if (packageType === "android") {
-      return <AndroidPanel enrollSecret={enrollSecret} />;
+      return (
+        <AndroidPanel
+          enrollSecret={enrollSecret}
+          isZeroTouchOnly={
+            // The server ignores the setting on Fleet Free (trial licenses still enforce it).
+            !!config?.mdm.only_allow_android_zero_touch_enrollment &&
+            config.license.tier !== "free"
+          }
+        />
+      );
     }
 
     if (packageType === "pkg") {
@@ -484,7 +501,7 @@ const PlatformWrapper = ({
               id="workstation-host"
               checked={hostType === "workstation"}
               value="workstation"
-              name="host-typ"
+              name="host-type"
               onChange={() => setHostType("workstation")}
             />
             <Radio

@@ -1,0 +1,1 @@
+- Email change confirmation links now expire after 24 hours and stop working when the user's password changes or a newer email change is requested.

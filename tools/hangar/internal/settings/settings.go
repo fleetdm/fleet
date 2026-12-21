@@ -98,11 +98,6 @@ type ServerProfile struct {
 	ComposeProject string           `json:"compose_project"` // docker compose -p value
 	FleetServe     FleetServeConfig `json:"fleet_serve"`
 	Enabled        bool             `json:"enabled"`
-	// MockAPNs runs cmd/apple-apns-mock with this server's stack and points
-	// fleet serve's Apple MDM pushes at it, so osquery-perf's simulated Apple
-	// devices can MDM-enroll. Real Apple devices on this server get no pushes
-	// while it's on.
-	MockAPNs bool `json:"mock_apns"`
 }
 
 // DefaultPortsForIndex returns the canonical port block for the i-th server
@@ -225,9 +220,6 @@ type InstallersConfig struct {
 	Targets      map[string]InstallerTarget `json:"targets"`
 	ManualTarget InstallerTarget            `json:"manual_target"`
 	Options      InstallerOptions           `json:"options"`
-	// SharePort is the port for sharing the packages folder over HTTP; 0 means
-	// pick a free one.
-	SharePort uint16 `json:"share_port"`
 }
 
 // InstallerTarget is where one context's packages enroll. The Fleet URL and
@@ -441,11 +433,28 @@ func migrate(s *Settings) {
 }
 
 // Save writes settings.json to dir (pretty-printed, 2-space indent to match
-// the Rust serde_json output).
+// the Rust serde_json output). The write goes through a temp file and rename
+// so a crash never leaves a truncated file.
 func Save(dir string, s Settings) error {
 	b, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, fileName), b, 0o644)
+	tmp, err := os.CreateTemp(dir, fileName+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dir, fileName))
 }

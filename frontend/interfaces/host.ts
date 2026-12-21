@@ -204,11 +204,12 @@ interface IMdmMacOsSetup {
   bootstrap_package_name: string;
 }
 
-export type HostMdmDeviceStatus = "unlocked" | "locked" | "wiped";
+export type HostMdmDeviceStatus = "unlocked" | "locked" | "wiped" | "reset";
 export type HostMdmPendingAction =
   | "unlock"
   | "lock"
   | "wipe"
+  | "reset"
   | "clear_passcode"
   | "location"
   | "unenroll"
@@ -257,6 +258,11 @@ export interface IHostMdmData {
   wipe_allowed?: boolean;
   lock_allowed?: boolean;
   clear_passcode_allowed?: boolean;
+  /**
+   * Android only; only populated by host details. True when Fleet has a stored
+   * unlock PIN the host acknowledged and no lock/unenroll/wipe/clear passcode is pending.
+   */
+  unlock_pin_available?: boolean;
 }
 
 export interface IHostMaintenanceWindow {
@@ -300,11 +306,24 @@ export interface IPolicyHostResponse {
   status?: string;
 }
 
+export const LocationSource = {
+  Device: "device",
+  PublicIp: "public_ip",
+} as const;
+export type LocationSource = typeof LocationSource[keyof typeof LocationSource];
+
+export const GeometryType = {
+  Point: "Point",
+} as const;
+export type GeometryType = typeof GeometryType[keyof typeof GeometryType];
+
 export interface IGeoLocation {
+  source: LocationSource;
   country_iso: string;
   city_name: string;
+  region_iso?: string;
   geometry?: {
-    type: string;
+    type: GeometryType;
     coordinates: number[];
   };
 }
@@ -329,6 +348,9 @@ export interface IDUPDetails {
   platform?: HostPlatform;
   global_config: IDeviceGlobalConfig;
   self_service: boolean;
+  /** Whether an iOS or iPadOS host should ask the Google status route for a
+   * sign-in URL. */
+  google_conditional_access_sign_in_required?: boolean;
 }
 
 export interface IHostEncrpytionKeyResponse {
@@ -633,6 +655,11 @@ export interface IHost {
   api_level?: number;
   security_posture_details?: IHostMdmAndroidPostureDetail[];
   telephony_infos?: IHostMdmAndroidTelephonyInfo[];
+  /** Reported by the Fleet Android agent, for company-owned and personal
+   * hosts alike. An empty carrier means the device has no SIM. */
+  is_roaming?: boolean;
+  carrier?: string;
+  agent_vitals_reported_at?: string;
 }
 
 /*

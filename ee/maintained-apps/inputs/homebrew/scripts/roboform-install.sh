@@ -14,6 +14,28 @@ app_process_running() {
 }
 
 
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
+
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
   uid=$(id -u "$2") || return 1
@@ -27,17 +49,23 @@ app_pids() {
 }
 
 force_quit_application() {
-  local bundle_id="$1" console_user="$2" pids
+  local bundle_id="$1" console_user="$2" pids kill_cmd=(kill)
+  [[ $EUID -ne 0 ]] || kill_cmd=(sudo -u "$console_user" kill)
   if ! pids=$(app_pids "$bundle_id" "$console_user"); then
     echo "Couldn't check whether application '$bundle_id' is running."
     return 1
   fi
   if [[ -z "$pids" ]]; then
+    if ! app_process_running "$bundle_id" &&
+      [[ "$(osascript -e 'on run argv' -e 'return application id (item 1 of argv) is running' -e 'end run' -- "$bundle_id" 2>/dev/null)" == "false" ]]; then
+      echo "Application '$bundle_id' is no longer running."
+      return 0
+    fi
     echo "Found no process to stop for application '$bundle_id'."
     return 1
   fi
   echo "Stopping application '$bundle_id'..."
-  kill -TERM $pids 2>/dev/null
+  "${kill_cmd[@]}" -TERM $pids 2>/dev/null
   for _ in {1..10}; do
     sleep 1
     if pids=$(app_pids "$bundle_id" "$console_user") && [[ -z "$pids" ]]; then
@@ -47,7 +75,7 @@ force_quit_application() {
   done
   if [[ -n "$pids" ]]; then
     echo "Application '$bundle_id' didn't stop; forcing it to quit."
-    kill -KILL $pids 2>/dev/null
+    "${kill_cmd[@]}" -KILL $pids 2>/dev/null
     for _ in {1..5}; do
       sleep 1
       if pids=$(app_pids "$bundle_id" "$console_user") && [[ -z "$pids" ]]; then
@@ -118,11 +146,13 @@ quit_and_track_application() {
 
 relaunch_application() {
   local bundle_id="$1"
+  local app_path="${2:-}"
   local var_name="APP_WAS_RUNNING_${bundle_id//[^[:alnum:]_]/_}"
   local was_running
 
-  # Check if the app was running before installation
-  eval "was_running=\$$var_name"
+  # Check if the app was running before installation. Default the variable so a
+  # script running under 'set -u' doesn't abort when the quit helper never ran.
+  eval "was_running=\${$var_name:-0}"
   if [[ "$was_running" != "1" ]]; then
     return
   fi
@@ -141,54 +171,81 @@ relaunch_application() {
   # Use 'launchctl asuser' to bootstrap into the console user's Mach namespace
   # and GUI session — 'sudo -u' alone doesn't do this, which can cause
   # LSOpenURLsWithRole() failures even when 'open' exits 0.
-  local open_status=0
-  if [[ $EUID -eq 0 ]]; then
-    local console_uid
-    console_uid=$(id -u "$console_user")
-    /bin/launchctl asuser "$console_uid" sudo -u "$console_user" open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  else
-    open -b "$bundle_id" >/dev/null 2>&1 || open_status=$?
-  fi
+  local open_args=(-b "$bundle_id")
+  [[ -z "$app_path" ]] || open_args=("$app_path")
+  local timeout_duration=30
+  local attempt=0 delay=2 open_status open_output
+  SECONDS=0
+  while true; do
+    attempt=$((attempt + 1))
+    open_status=0
+    if [[ $EUID -eq 0 ]]; then
+      local console_uid
+      console_uid=$(id -u "$console_user")
+      open_output=$(/bin/launchctl asuser "$console_uid" sudo -u "$console_user" open "${open_args[@]}" 2>&1) || open_status=$?
+    else
+      open_output=$(open "${open_args[@]}" 2>&1) || open_status=$?
+    fi
 
-  if [[ $open_status -eq 0 ]]; then
-    echo "Application '$bundle_id' relaunched successfully."
-  else
-    echo "Failed to relaunch application '$bundle_id'."
-  fi
+    if [[ $open_status -eq 0 ]]; then
+      echo "Application '$bundle_id' relaunched successfully."
+      return
+    fi
+    echo "Attempt $attempt to relaunch application '$bundle_id' failed (exit $open_status): $open_output"
+    # Back off 2, 4, 8, then 10 seconds. The budget bounds when the last
+    # attempt may start, not how long one takes: a slow 'open' is usually
+    # Gatekeeper checking the newly copied bundle, which is worth waiting out.
+    (( SECONDS + delay <= timeout_duration )) || break
+    sleep "$delay"
+    # sleep only guarantees at least $delay, so a late wake-up — the Mac
+    # suspending mid-sleep, say — can land past the budget. Check again rather
+    # than trusting the estimate above; landing exactly on it still retries.
+    (( SECONDS <= timeout_duration )) || break
+    delay=$(( delay * 2 > 10 ? 10 : delay * 2 ))
+  done
+  echo "Failed to relaunch application '$bundle_id'."
 }
 
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
 # The disk image's RoboForm.app is an installer that unpacks the real app from
 # a zip in its resources, so install the real app from that zip.
 APP_ZIP=$(compgen -G "$MOUNT_POINT/RoboForm.app/Contents/Resources/roboform-mac-*.zip" | head -n 1)
-if [[ -z "$APP_ZIP" ]] || ! sudo ditto -x -k "$APP_ZIP" "$TMPDIR"; then
+if [[ -z "$APP_ZIP" ]] || ! ditto -x -k "$APP_ZIP" "$TMPDIR"; then
 	echo "Couldn't extract RoboForm.app from the disk image."
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.sibersystems.RoboFormMac' || exit 1
+rm -rf "$APPDIR/.RoboForm.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.RoboForm.app.fleet-new" || ! cp -R "$TMPDIR/RoboForm.app" "$APPDIR/.RoboForm.app.fleet-new/RoboForm.app"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.sibersystems.RoboFormMac' || { rm -rf "$APPDIR/.RoboForm.app.fleet-new"; exit 1; }
 # RoboForm 9 reports com.SiberSystems.RoboForm from the same path.
 if ! quit_and_track_application 'com.SiberSystems.RoboForm'; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
 	relaunch_application 'com.sibersystems.RoboFormMac'
 	exit 1
 fi
-if [ -d "$APPDIR/RoboForm.app" ]; then
-	sudo mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp" || exit $?
+if [ -d "$APPDIR/RoboForm.app" ] && ! mv "$APPDIR/RoboForm.app" "$TMPDIR/RoboForm.app.bkp"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/RoboForm.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/RoboForm.app"
-	if [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
-		sudo mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
+if ! mv "$APPDIR/.RoboForm.app.fleet-new/RoboForm.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.RoboForm.app.fleet-new"
+	if [ -e "$APPDIR/RoboForm.app" ]; then
+		echo "RoboForm.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/RoboForm.app.bkp" ]; then
+		mv "$TMPDIR/RoboForm.app.bkp" "$APPDIR/RoboForm.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.RoboForm.app.fleet-new"
 if [[ "$APP_WAS_RUNNING_com_SiberSystems_RoboForm" == "1" ]]; then
 	# Register the new bundle ID with the user's Launch Services so it can be reopened.
 	console_user=$(stat -f "%Su" /dev/console)

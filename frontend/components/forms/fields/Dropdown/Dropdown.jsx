@@ -19,6 +19,7 @@ class Dropdown extends Component {
     searchable: PropTypes.bool,
     disabled: PropTypes.bool,
     error: PropTypes.string,
+    ariaLabel: PropTypes.string,
     label: PropTypes.oneOfType([PropTypes.array, PropTypes.string]),
     labelClassName: PropTypes.string,
     multi: PropTypes.bool,
@@ -182,6 +183,7 @@ class Dropdown extends Component {
     } = this;
     const {
       error,
+      ariaLabel,
       className,
       clearable,
       disabled,
@@ -216,6 +218,7 @@ class Dropdown extends Component {
         className={wrapperClassName}
       >
         <Select
+          aria-label={ariaLabel}
           className={selectClasses}
           clearable={clearable}
           disabled={disabled}

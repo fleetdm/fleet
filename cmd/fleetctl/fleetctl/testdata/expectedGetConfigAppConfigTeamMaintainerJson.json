@@ -16,11 +16,18 @@
       "enable_analytics": false,
       "deferred_save_host": false,
       "ai_features_disabled": false,
+      "ai_sessions_disabled": false,
       "mcp_disabled": false
     },
     "host_expiry_settings": {
       "host_expiry_enabled": false,
       "host_expiry_window": 0
+    },
+    "ai_provider": {
+      "provider": "",
+      "api_key": "",
+      "low_model": "",
+      "high_model": ""
     },
     "activity_expiry_settings": {
       "activity_expiry_enabled": false,
@@ -66,7 +73,6 @@
       "failing_policies_webhook": {
         "enable_failing_policies_webhook": false,
         "destination_url": "",
-        "policy_ids": null,
         "host_batch_size": 0
       },
       "vulnerabilities_webhook": {
@@ -121,6 +127,12 @@
         "deadline_days": null,
         "update_new_hosts": null
       },
+      "tvos_updates": {
+        "minimum_version": null,
+        "deadline": null,
+        "deadline_days": null,
+        "update_new_hosts": null
+      },
       "windows_updates": {
         "deadline_days": 7,
         "grace_period_days": 3
@@ -132,6 +144,7 @@
       "microsoft_graph_credential_invalid": false,
       "apple_require_hardware_attestation": false,
       "only_allow_apple_business_enrollment": false,
+      "only_allow_android_zero_touch_enrollment": false,
       "enable_profile_validation": false,
       "macos_migration": {
         "enable": false,
@@ -139,10 +152,6 @@
         "webhook_url": ""
       },
       "apple_settings": {
-        "enable_disk_encryption": false,
-        "enable_escrow_disk_encryption_key": false
-      },
-      "macos_settings": {
         "enable_disk_encryption": false,
         "enable_escrow_disk_encryption_key": false
       },

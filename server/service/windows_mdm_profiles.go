@@ -38,7 +38,7 @@ func (svc *Service) NewMDMWindowsConfigProfile(ctx context.Context, teamID uint,
 	if err != nil {
 		return nil, err
 	}
-	cp, usesFleetVars, teamName, err := svc.parseAndValidateWindowsConfigProfile(ctx, teamID, profileName, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't add. ", validation)
+	cp, usesFleetVars, teamName, err := svc.parseAndValidateWindowsConfigProfile(ctx, teamID, profileName, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't add. ", validation, true)
 	if err != nil {
 		return nil, profileValidationUserError(err, false)
 	}
@@ -79,7 +79,8 @@ func (svc *Service) NewMDMWindowsConfigProfile(ctx context.Context, teamID uint,
 // create and update paths. It returns the constructed profile (with labels
 // set), the Fleet variable names it uses, and the team's name (empty string
 // for no team).
-func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, teamID uint, profileName string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, errPrefix string, validation *profilevalidation.Mode) (*fleet.MDMWindowsConfigProfile, []fleet.FleetVarName, string, error) {
+// contentChanged is false when an edit resends the stored file, which skips the disk encryption conflict check.
+func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, teamID uint, profileName string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, errPrefix string, validation *profilevalidation.Mode, contentChanged bool) (*fleet.MDMWindowsConfigProfile, []fleet.FleetVarName, string, error) {
 	// check that Windows MDM is enabled - the middleware of that endpoint checks
 	// only that any MDM is enabled, maybe it's just macOS
 	if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
@@ -115,12 +116,11 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		Name:   profileName,
 		SyncML: data,
 	}
-	if err := cp.ValidateUserProvided(svc.config.MDM.IsCustomDiskEncryptionEnabled()); err != nil {
-		msg := err.Error()
-		if strings.Contains(msg, syncml.DiskEncryptionProfileRestrictionErrMsg) {
-			return nil, nil, "", ctxerr.Wrap(ctx,
-				&fleet.BadRequestError{Message: msg + " To control these settings use disk encryption endpoint."})
+	if err := cp.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+		if errors.Is(err, fleet.ErrMissingLicense) {
+			return nil, nil, "", ctxerr.Wrap(ctx, err)
 		}
+		msg := err.Error()
 
 		// this is not great, but since the validations are shared between the CLI
 		// and the API, we must make some changes to error message here.
@@ -169,6 +169,8 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		if err != nil {
 			return nil, nil, "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("profile", err.Error()))
 		}
+		// ValidateUserProvided classified the stored form; a secret can supply the BitLocker target.
+		cp.TargetsBitLockerCSP = fleet.SyncMLTargetsBitLockerCSP([]byte(expanded))
 	}
 
 	foundVars, err := validateWindowsProfileFleetVariables(expanded, lic, groupedCAs)
@@ -190,6 +192,12 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 
 	if err := svc.handleWindowsProfileSoftwareUpdate(ctx, cp.SyncML, teamID); err != nil {
 		return nil, nil, "", ctxerr.Wrap(ctx, err, "handling windows profile software update")
+	}
+
+	if contentChanged {
+		if err := svc.checkWindowsProfileDiskEncryption(ctx, &cp, []byte(expanded), teamID); err != nil {
+			return nil, nil, "", err
+		}
 	}
 
 	return &cp, usesFleetVars, teamName, nil
@@ -230,7 +238,7 @@ func (svc *Service) updateMDMWindowsConfigProfile(ctx context.Context, profileUU
 	if _, ok := fleetNames[existing.Name]; ok {
 		return &fleet.BadRequestError{
 			Message:     "profiles managed by Fleet can't be edited using this endpoint.",
-			InternalErr: fmt.Errorf("editing profile %s for team %s not allowed because it's managed by Fleet", existing.Name, teamName),
+			InternalErr: fmt.Errorf("editing profile %s for fleet %s not allowed because it's managed by Fleet", existing.Name, teamName),
 		}
 	}
 
@@ -254,12 +262,13 @@ func (svc *Service) updateMDMWindowsConfigProfile(ctx context.Context, profileUU
 	var usesFleetVars []fleet.FleetVarName
 	if len(profile) > 0 {
 		var validation *profilevalidation.Mode
-		if !bytes.Equal(profile, existing.SyncML) {
+		changed := !bytes.Equal(profile, existing.SyncML)
+		if changed {
 			if validation, err = svc.lenientProfileValidationMode(ctx); err != nil {
 				return err
 			}
 		}
-		cp, usesFleetVars, _, err = svc.parseAndValidateWindowsConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't edit. ", validation)
+		cp, usesFleetVars, _, err = svc.parseAndValidateWindowsConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, "Couldn't edit. ", validation, changed)
 		if err != nil {
 			return profileValidationUserError(err, true)
 		}
@@ -352,6 +361,22 @@ func (svc *Service) handleWindowsProfileSoftwareUpdate(
 	return nil
 }
 
+// checkWindowsProfileDiskEncryption rejects a profile whose secret-expanded content conflicts with its fleet's saved
+// Windows disk encryption settings. Free is left to the license check in ValidateUserProvided.
+func (svc *Service) checkWindowsProfileDiskEncryption(ctx context.Context, cp *fleet.MDMWindowsConfigProfile, expanded []byte, teamID uint) error {
+	if !cp.TargetsBitLockerCSP || !license.IsPremium(ctx) {
+		return nil
+	}
+	cfg, err := svc.ds.GetConfigEnableDiskEncryption(ctx, &teamID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting disk encryption settings")
+	}
+	if fleet.SyncMLConflictsWithDiskEncryption(expanded, cfg) {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: fleet.DiskEncryptionAlreadyEnforcedErrorMessage})
+	}
+	return nil
+}
+
 func isWindowsOSUpdatesConfigured(ctx context.Context, teamID uint, svc *Service) (bool, error) {
 	var windowsOSUpdates fleet.WindowsUpdates
 	if teamID > 0 {
@@ -393,6 +418,7 @@ var fleetVarsSupportedInWindowsProfiles = []fleet.FleetVarName{
 	fleet.FleetVarNDESSCEPChallenge,
 	fleet.FleetVarNDESSCEPProxyURL,
 	fleet.FleetVarConditionalAccessSCEPURL,
+	fleet.FleetVarConditionalAccessSCEPChallenge,
 }
 
 var (
@@ -525,18 +551,20 @@ func additionalNDESValidationForWindowsProfiles(contents string, ndesVars *NDESV
 }
 
 // conditionalAccessChallengeInvalidMsg is the upload error when the challenge of a conditional access SCEP profile is
-// missing, empty, or has characters Windows can't encode as a PrintableString.
-const conditionalAccessChallengeInvalidMsg = `The SCEP certificate's "Challenge" field must contain a global enroll secret made of letters, numbers, spaces, and ' ( ) + , - . / : = ?`
+// missing, empty, or a literal with characters Windows can't encode as a PrintableString.
+const conditionalAccessChallengeInvalidMsg = `The SCEP certificate's "Challenge" field must contain $FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE, or a global enroll secret made of letters, numbers, spaces, and ' ( ) + , - . / : = ?`
 
-// additionalConditionalAccessValidationForWindowsProfiles checks that the conditional access SCEP URL variable is in,
-// and only in, the SCEP node's ServerURL, that the SubjectName carries the renewal ID, and that the challenge, which the
-// admin writes in (secret variables are expanded before validation), is one Windows can send. The variable scan that
-// gets us here reads raw XML, comments included, so the ServerURL item must be seen in the parsed items too.
+// additionalConditionalAccessValidationForWindowsProfiles checks that the conditional access SCEP URL and challenge
+// variables are in, and only in, the SCEP node's ServerURL and Challenge, and that the SubjectName carries the renewal
+// ID. A literal challenge, which profiles written before the challenge variable carry (secret variables are expanded
+// before validation), must be one Windows can send. The variable scan that gets us here reads raw XML, comments
+// included, so the ServerURL item must be seen in the parsed items too.
 func additionalConditionalAccessValidationForWindowsProfiles(contents string, conditionalAccessVars *ConditionalAccessVarsFound) error {
 	if conditionalAccessVars == nil {
 		return nil
 	}
 	urlVar := fleet.FleetVarConditionalAccessSCEPURL
+	challengeVar := fleet.FleetVarConditionalAccessSCEPChallenge
 
 	var cmdMsg *fleet.SyncMLCmd
 	// An admin's upload, already parsed as SyncML by the profile validators; encoding/xml resolves no external entities.
@@ -544,7 +572,7 @@ func additionalConditionalAccessValidationForWindowsProfiles(contents string, co
 	urlMissingErr := &fleet.BadRequestError{
 		Message: fmt.Sprintf("Variable %q must be in the SCEP certificate's \"ServerURL\" field.", urlVar.WithPrefix()),
 	}
-	challengeFound, serverURLFound := false, false
+	challengeFound, challengeIsVar, serverURLFound := false, false, false
 	for {
 		if err := dec.Decode(&cmdMsg); err != nil {
 			if errors.Is(err, io.EOF) {
@@ -566,13 +594,19 @@ func additionalConditionalAccessValidationForWindowsProfiles(contents string, co
 				dataContent = cmd.Data.Content
 			}
 
-			if containsFleetVar(target, urlVar) {
+			if containsFleetVar(target, urlVar) || containsFleetVar(target, challengeVar) {
 				return &fleet.BadRequestError{Message: "Conditional access Fleet variables must not appear in LocURI target paths."}
 			}
 			isServerURL := strings.HasSuffix(target, "/Install/ServerURL")
+			isChallenge := strings.HasSuffix(target, "/Install/Challenge")
 			if !isServerURL && containsFleetVar(dataContent, urlVar) {
 				return &fleet.BadRequestError{
 					Message: fmt.Sprintf("Variable %q must only be in the SCEP certificate's \"ServerURL\" field.", urlVar.WithPrefix()),
+				}
+			}
+			if !isChallenge && containsFleetVar(dataContent, challengeVar) {
+				return &fleet.BadRequestError{
+					Message: fmt.Sprintf("Variable %q must only be in the SCEP certificate's \"Challenge\" field.", challengeVar.WithPrefix()),
 				}
 			}
 			if isServerURL {
@@ -581,9 +615,11 @@ func additionalConditionalAccessValidationForWindowsProfiles(contents string, co
 				}
 				serverURLFound = true
 			}
-			if strings.HasSuffix(target, "/Install/Challenge") {
+			if isChallenge {
 				challengeFound = true
-				if dataContent == "" || !microsoft_mdm.IsValidWindowsSCEPChallenge(dataContent) {
+				challengeIsVar = isFleetVar(dataContent, challengeVar)
+				validLiteral := dataContent != "" && microsoft_mdm.IsValidWindowsSCEPChallenge(dataContent)
+				if !challengeIsVar && !validLiteral {
 					return &fleet.BadRequestError{Message: conditionalAccessChallengeInvalidMsg}
 				}
 			}
@@ -599,6 +635,13 @@ func additionalConditionalAccessValidationForWindowsProfiles(contents string, co
 	}
 	if !challengeFound {
 		return &fleet.BadRequestError{Message: conditionalAccessChallengeInvalidMsg}
+	}
+	// The variable appears at most once, so requiring it as the challenge also keeps it out of the parts of the profile
+	// the item checks don't read, such as Meta.
+	if conditionalAccessVars.ChallengeFound() && !challengeIsVar {
+		return &fleet.BadRequestError{
+			Message: fmt.Sprintf("Variable %q must be in the SCEP certificate's \"Challenge\" field.", challengeVar.WithPrefix()),
+		}
 	}
 	return nil
 }

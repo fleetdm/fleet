@@ -124,6 +124,21 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 				return nil, "", nil
 			}
 		}
+		if mockDS.WebhooksAndTicketsByPatchPolicySlugFunc == nil {
+			mockDS.WebhooksAndTicketsByPatchPolicySlugFunc = func(ctx context.Context, teamID uint, slugs []string) (map[string]bool, error) {
+				return nil, nil
+			}
+		}
+		if mockDS.WebhooksAndTicketsByPolicyNameFunc == nil {
+			mockDS.WebhooksAndTicketsByPolicyNameFunc = func(ctx context.Context, teamID *uint, names []string) (map[string]bool, error) {
+				return nil, nil
+			}
+		}
+		if mockDS.FilterWebhooksAndTicketsPoliciesFunc == nil {
+			mockDS.FilterWebhooksAndTicketsPoliciesFunc = func(ctx context.Context, policyIDs []uint) ([]fleet.PolicyIDAndTeam, error) {
+				return nil, nil
+			}
+		}
 		// Default to none configured so tests that don't care don't panic on a nil mock.
 		if mockDS.ListMicrosoftGraphCredentialsFunc == nil {
 			mockDS.ListMicrosoftGraphCredentialsFunc = func(ctx context.Context) ([]*fleet.MicrosoftGraphCredential, error) {
@@ -229,6 +244,9 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 			mailer, err = mail.NewService(config.TestConfig())
 			require.NoError(t, err)
 		}
+		if opts[0].MailService != nil {
+			mailer = opts[0].MailService
+		}
 		if opts[0].SoftwareInstallStore != nil {
 			softwareInstallStore = opts[0].SoftwareInstallStore
 		}
@@ -252,6 +270,7 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 	ctx := license.NewContext(context.Background(), lic)
 
 	cronSchedulesService := fleet.NewCronSchedules()
+	RegisterImmediatePolicyMembershipCleanup(cronSchedulesService, ds)
 
 	var eh *errorstore.Handler
 	if len(opts) > 0 {
@@ -280,6 +299,11 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 		// The Conditional Access feature is gated on Fleet Premium; callers that
 		// exercise it must provide a premium license via opts[0].License.
 		require.True(t, lic.IsPremium(), "ConditionalAccessMicrosoftProxy requires a premium license via opts.License")
+	}
+
+	var googleConditionalAccess *GoogleConditionalAccessClient
+	if len(opts) > 0 {
+		googleConditionalAccess = opts[0].ConditionalAccessGoogleClient
 	}
 
 	if len(opts) > 0 && opts[0].AndroidModule != nil {
@@ -331,6 +355,7 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 		scepConfigService,
 		digiCertService,
 		conditionalAccessMicrosoftProxy,
+		googleConditionalAccess,
 		keyValueStore,
 		installAttemptCounter,
 		androidService,
@@ -338,6 +363,12 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 	)
 	if err != nil {
 		panic(err)
+	}
+	if len(opts) > 0 && opts[0].AIProviderClient != nil {
+		SetAIProviderClientForTests(svc, opts[0].AIProviderClient)
+	}
+	if len(opts) > 0 && opts[0].AIProfileGenerator != nil {
+		svc.SetAIProfileGenerator(opts[0].AIProfileGenerator)
 	}
 	if lic.IsPremium() {
 		if softwareInstallStore == nil {
@@ -752,7 +783,7 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 	apiHandler, err := MakeHandler(svc, cfg, logger, limitStore, redisPool, carveStore, featureRoutes, extra...)
 	require.NoError(t, err)
 	// SCIM endpoints are served by a prefix-mounted handler (see scim.RegisterSCIM)
-	// that gorilla/mux can't introspect, so surface their routes to the validator
+	// that the API router's route table doesn't list, so surface their routes to the validator
 	// explicitly. They're always in the catalog, regardless of opts[0].EnableSCIM.
 	extraInitFeatureRoutes = append(extraInitFeatureRoutes, scim.RegisterValidationRoutes)
 	if err := apiendpoints.Validate(apiHandler, extraInitFeatureRoutes...); err != nil {
@@ -982,7 +1013,6 @@ func mdmConfigurationRequiredEndpoints() []struct {
 		deviceAuthenticated bool
 		premiumOnly         bool
 	}{
-		{"GET", "/api/latest/fleet/mdm/apple/devices", false, false},
 		{"DELETE", "/api/latest/fleet/hosts/1/mdm", false, false},
 		{"GET", "/api/latest/fleet/hosts/1/configuration_profiles", false, true},
 		{"GET", "/api/latest/fleet/apns", false, false},
@@ -1002,6 +1032,11 @@ func mdmConfigurationRequiredEndpoints() []struct {
 		{"GET", "/api/latest/fleet/commands?host_identifier=some-host", false, false},
 		{"POST", "/api/fleet/orbit/disk_encryption_key", false, false},
 		{"POST", "/api/fleet/orbit/disk_encryption_protection", false, false},
+		{"POST", microsoft_mdm.MDE2DiscoveryPath, false, false},
+		{"POST", microsoft_mdm.MDE2PolicyPath, false, false},
+		{"POST", microsoft_mdm.MDE2EnrollPath, false, false},
+		{"POST", microsoft_mdm.MDE2ManagementPath, false, false},
+		{"GET", microsoft_mdm.MDE2TOSPath, false, false},
 		{"GET", "/api/latest/fleet/configuration_profiles/1", false, false},
 		// TODO: those endpoints accept multipart/form data that gets
 		// parsed before the MDM check, we need to refactor this
@@ -1035,6 +1070,11 @@ func windowsMDMConfigurationRequiredEndpoints() []string {
 		"/api/fleet/orbit/disk_encryption_key",
 		"/api/fleet/orbit/disk_encryption_protection",
 		"/api/latest/fleet/setup_experience/eula/metadata?platform=windows",
+		microsoft_mdm.MDE2DiscoveryPath,
+		microsoft_mdm.MDE2PolicyPath,
+		microsoft_mdm.MDE2EnrollPath,
+		microsoft_mdm.MDE2ManagementPath,
+		microsoft_mdm.MDE2TOSPath,
 	}
 }
 

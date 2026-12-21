@@ -12,7 +12,9 @@ import {
   DEFAULT_HOST_HOSTNAME,
   createMockHostSoftwarePackage,
 } from "__mocks__/hostMock";
+import { notify } from "components/ToastNotification";
 import { customDeviceSoftwareHandler } from "test/handlers/device-handler";
+import { emptyDeviceSelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
 import mockServer from "test/mock-server";
 import {
   createCustomRenderer,
@@ -21,6 +23,15 @@ import {
 } from "test/test-utils";
 
 import SelfService, { ISoftwareSelfServiceProps } from "./SelfService";
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
+  },
+}));
 
 /**
  * Finds the "More" actions dropdown combobox.
@@ -58,6 +69,11 @@ const TEST_PROPS: ISoftwareSelfServiceProps = {
   hostDisplayName: DEFAULT_HOST_HOSTNAME,
   mdmEnrollmentStatus: "Off",
 };
+
+// The card loads the device's self-service categories when it renders.
+beforeEach(() => {
+  mockServer.use(emptyDeviceSelfServiceCategoriesHandler);
+});
 
 describe("SelfService", () => {
   it("should render the self service items correctly", async () => {
@@ -471,6 +487,85 @@ describe("SelfService", () => {
     ).not.toBeInTheDocument();
   });
 
+  // Pending-install polling refetches host details after installs complete so
+  // installed_versions updates for inventory-detectable apps. Failed or skipped
+  // installs don't change inventory, so the host-details refetch is wasted work
+  // (and compounds on bulk installs where many fail/skip at once).
+  it("does not refetch host details when pending installs complete as failed", async () => {
+    // Call #1 (main query) returns the pending app, triggering the poll. The
+    // immediate poll refetch (call #2) returns the terminal failed status.
+    let callCount = 0;
+    mockServer.use(
+      http.get(baseUrl("/device/:token/software"), () => {
+        callCount += 1;
+        const app = createMockDeviceSoftware({
+          id: 1,
+          name: "test-app",
+          status: callCount === 1 ? "pending_install" : "failed_install",
+        });
+        return HttpResponse.json(
+          createMockDeviceSoftwareResponse({ software: [app], count: 1 })
+        );
+      })
+    );
+
+    const refetchHostDetails = jest.fn();
+    const render = createCustomRenderer({ withBackendMock: true });
+    render(
+      <SelfService {...TEST_PROPS} refetchHostDetails={refetchHostDetails} />
+    );
+
+    await screen.findAllByText("test-app");
+
+    // Await the Failed status rendering so the polling query's onSuccess has
+    // completed. callCount increments inside the request handler before the
+    // response is processed, so asserting on it alone can run before the gate.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("install-status-cell__status--test")
+      ).toHaveTextContent("Failed")
+    );
+
+    expect(refetchHostDetails).not.toHaveBeenCalled();
+  });
+
+  it("refetches host details when a pending install completes successfully", async () => {
+    let callCount = 0;
+    mockServer.use(
+      http.get(baseUrl("/device/:token/software"), () => {
+        callCount += 1;
+        const app =
+          callCount === 1
+            ? createMockDeviceSoftware({
+                id: 1,
+                name: "test-app",
+                status: "pending_install",
+              })
+            : createMockDeviceSoftware({
+                id: 1,
+                name: "test-app",
+                status: "installed",
+                installed_versions: [DEFAULT_INSTALLED_VERSION],
+              });
+        return HttpResponse.json(
+          createMockDeviceSoftwareResponse({ software: [app], count: 1 })
+        );
+      })
+    );
+
+    const refetchHostDetails = jest.fn();
+    const render = createCustomRenderer({ withBackendMock: true });
+    render(
+      <SelfService {...TEST_PROPS} refetchHostDetails={refetchHostDetails} />
+    );
+
+    await screen.findAllByText("test-app");
+
+    await waitFor(() => {
+      expect(refetchHostDetails).toHaveBeenCalled();
+    });
+  });
+
   it("sorts rows by display name, falling back to the title name", async () => {
     // Served in raw-name order so the assertion fails both if the table sorts by
     // the raw name (a package identifier or script filename) and if it doesn't
@@ -510,5 +605,92 @@ describe("SelfService", () => {
       .map((row) => expected.find((n) => row.textContent?.includes(n)));
 
     expect(rendered).toEqual(expected);
+  });
+
+  it("renders the admin display name override in the Uninstall confirmation modal", async () => {
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            id: 1,
+            name: "clipy.app",
+            display_name: "Clipy Pro",
+            status: "installed",
+            installed_versions: [DEFAULT_INSTALLED_VERSION],
+          }),
+        ],
+      })
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(<SelfService {...TEST_PROPS} />);
+
+    await screen.findAllByText("Clipy Pro");
+
+    const moreDropdown = getMoreDropdown();
+    await user.click(moreDropdown);
+    const listboxId = moreDropdown.getAttribute("aria-controls");
+    const dropdown = listboxId ? document.getElementById(listboxId) : null;
+    if (!dropdown) {
+      throw new Error("Could not find the dropdown actions");
+    }
+    await user.click(within(dropdown).getByText(/Uninstall/i));
+
+    const body = await screen.findByText(
+      /Uninstalling this software will remove it and may remove Clipy Pro data from your device/i
+    );
+    expect(body).toBeVisible();
+    expect(
+      screen.queryByText(/may remove clipy\.app data/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders the display name override in the 'Couldn't update' batch failure toast", async () => {
+    const LAST_INSTALL_AT = "2022-01-01T12:00:00Z";
+    const HOST_SOFTWARE_UPDATED_AT = "2022-06-01T12:00:00Z";
+    mockServer.use(
+      customDeviceSoftwareHandler({
+        software: [
+          createMockDeviceSoftware({
+            id: 1,
+            name: "vscode.app",
+            display_name: "Custom name for VS Code",
+            status: "installed",
+            installed_versions: [
+              { ...DEFAULT_INSTALLED_VERSION, version: "1.0.0" },
+            ],
+            package: createMockHostSoftwarePackage({
+              version: "2.0.0",
+              last_install: {
+                install_uuid: "abc-123",
+                installed_at: LAST_INSTALL_AT,
+              },
+            }),
+          }),
+        ],
+        count: 1,
+      }),
+      http.post(baseUrl("/device/:token/software/install/:id"), () =>
+        HttpResponse.json({ message: "boom" }, { status: 500 })
+      )
+    );
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    const { user } = render(
+      <SelfService
+        {...TEST_PROPS}
+        hostSoftwareUpdatedAt={HOST_SOFTWARE_UPDATED_AT}
+      />
+    );
+
+    await screen.findByRole("button", { name: "Update all" });
+    await user.click(screen.getByRole("button", { name: "Update all" }));
+
+    await waitFor(() => {
+      expect(notify.batch).toHaveBeenCalled();
+    });
+    const batchArg = (notify.batch as jest.Mock).mock.calls[0][0];
+    expect(batchArg[0].message).toContain("Custom name for VS Code");
+    expect(batchArg[0].message).not.toContain("vscode.app");
   });
 });

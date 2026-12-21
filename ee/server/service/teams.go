@@ -98,8 +98,8 @@ func (svc *Service) NewTeam(ctx context.Context, p fleet.TeamPayload) (*fleet.Te
 	if utf8.RuneCountInString(*p.Name) > fleet.MaxTeamNameLength {
 		return nil, fleet.NewInvalidArgumentError("name", fmt.Sprintf("may not exceed %d characters", fleet.MaxTeamNameLength))
 	}
-	if fleet.IsReservedTeamName(*p.Name) {
-		return nil, fleet.NewInvalidArgumentError("name", fmt.Sprintf("%q is a reserved fleet name", *p.Name))
+	if reason := fleet.ReservedTeamNameReason(*p.Name); reason != "" {
+		return nil, fleet.NewInvalidArgumentError("name", reason)
 	}
 	if fleet.TeamNameKey(*p.Name) == "" {
 		return nil, fleet.NewInvalidArgumentError("name", fleet.TeamNameNoLetterOrNumberReason)
@@ -111,7 +111,7 @@ func (svc *Service) NewTeam(ctx context.Context, p fleet.TeamPayload) (*fleet.Te
 	}
 	if conflict != nil {
 		return nil, ctxerr.Wrap(ctx, &fleet.ConflictError{
-			Message: fmt.Sprintf("A fleet named %q already exists. %s", conflict.Name, fleet.TeamNameConflictHint),
+			Message: fleet.TeamNameConflictMessage(*p.Name, conflict.Name),
 		})
 	}
 
@@ -193,8 +193,8 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		if utf8.RuneCountInString(*payload.Name) > fleet.MaxTeamNameLength {
 			return nil, fleet.NewInvalidArgumentError("name", fmt.Sprintf("may not exceed %d characters", fleet.MaxTeamNameLength))
 		}
-		if fleet.IsReservedTeamName(*payload.Name) {
-			return nil, fleet.NewInvalidArgumentError("name", fmt.Sprintf("%q is a reserved fleet name", *payload.Name))
+		if reason := fleet.ReservedTeamNameReason(*payload.Name); reason != "" {
+			return nil, fleet.NewInvalidArgumentError("name", reason)
 		}
 		if fleet.TeamNameKey(*payload.Name) == "" {
 			return nil, fleet.NewInvalidArgumentError("name", fleet.TeamNameNoLetterOrNumberReason)
@@ -206,7 +206,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		}
 		if conflict != nil {
 			return nil, ctxerr.Wrap(ctx, &fleet.ConflictError{
-				Message: fmt.Sprintf("A fleet named %q already exists. %s", conflict.Name, fleet.TeamNameConflictHint),
+				Message: fleet.TeamNameConflictMessage(*payload.Name, conflict.Name),
 			})
 		}
 		oldName = team.Name
@@ -242,6 +242,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		macOSManagedLocalAccountUpdated bool
 		conditionalAccessUpdated        bool
 		nameTemplateUpdated             bool
+		tvOSMinVersionUpdated           bool
 	)
 	var windowsManagedLocalAccountUpdated bool
 	if payload.MDM != nil {
@@ -284,6 +285,19 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			}
 		}
 
+		if payload.MDM.TvOSUpdates != nil {
+			if err := payload.MDM.TvOSUpdates.Validate(); err != nil {
+				return nil, fleet.NewInvalidArgumentError("tvos_updates", err.Error())
+			}
+			if payload.MDM.TvOSUpdates.MinimumVersion.Set || payload.MDM.TvOSUpdates.Deadline.Set || payload.MDM.TvOSUpdates.DeadlineDays.Set {
+				tvOSMinVersionUpdated = team.Config.MDM.TvOSUpdates.MinimumVersion.Value != payload.MDM.TvOSUpdates.MinimumVersion.Value ||
+					team.Config.MDM.TvOSUpdates.Deadline.Value != payload.MDM.TvOSUpdates.Deadline.Value ||
+					team.Config.MDM.TvOSUpdates.DeadlineDays.Value != payload.MDM.TvOSUpdates.DeadlineDays.Value ||
+					team.Config.MDM.TvOSUpdates.DeadlineDays.Valid != payload.MDM.TvOSUpdates.DeadlineDays.Valid
+				team.Config.MDM.TvOSUpdates = *payload.MDM.TvOSUpdates
+			}
+		}
+
 		// Only check whether specified versions are supported by Apple if they were updated in this request.
 		// Note that we're validating against the full, non-public asset set of OS versions here because
 		// in our DEP flow the minimum version just acts as the threshold for whether or not to update
@@ -302,8 +316,11 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		if v, ok := m["ipados"]; ok && iPadOSMinVersionUpdated {
 			return nil, fleet.NewInvalidArgumentError("ipados_updates.minimum_version", v)
 		}
+		if v, ok := m["tvos"]; ok && tvOSMinVersionUpdated {
+			return nil, fleet.NewInvalidArgumentError("tvos_updates.minimum_version", v)
+		}
 
-		if payload.MDM != nil && (payload.MDM.MacOSUpdates != nil && payload.MDM.MacOSUpdates.Configured()) || (payload.MDM.IOSUpdates != nil && payload.MDM.IOSUpdates.Configured()) || (payload.MDM.IPadOSUpdates != nil && payload.MDM.IPadOSUpdates.Configured()) {
+		if payload.MDM.AppleOSUpdatesConfigured() {
 			// Verify that we don't have a custom OS updates declaration
 			hasProfile, err := svc.ds.HasAppleUpdateConfigProfileConfigured(ctx, teamID)
 			if err != nil {
@@ -363,18 +380,23 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		// "the request changes it" is measured against that
 		legacyDiskEncryptionChanged := legacyDiskEncryption.Valid &&
 			legacyDiskEncryption.Value != oldDiskEncryption.AllEnabled()
-		var diskEncryptionUpdated, enablingDiskEncryption bool
+		// mdmDiskEncryptionUpdated only counts the settings that MDM applies;
+		// Linux key escrow goes through fleetd, so it doesn't need MDM unless
+		// the deprecated flat toggle changed it (that toggle requires MDM)
+		var mdmDiskEncryptionUpdated bool
 		for _, f := range []struct {
 			incoming optjson.Bool
 			target   *optjson.Bool
 			old      bool
+			viaMDM   bool
 		}{
-			{incomingMacOSEnable, &team.Config.MDM.MacOSSettings.EnableDiskEncryption, oldDiskEncryption.MacOSEnabled},
-			{incomingMacOSEscrow, &team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.MacOSEscrowEnabled},
-			{incomingWindowsEnable, &team.Config.MDM.WindowsSettings.EnableDiskEncryption, oldDiskEncryption.WindowsEnabled},
-			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled},
+			{incomingMacOSEnable, &team.Config.MDM.MacOSSettings.EnableDiskEncryption, oldDiskEncryption.MacOSEnabled, true},
+			{incomingMacOSEscrow, &team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.MacOSEscrowEnabled, true},
+			{incomingWindowsEnable, &team.Config.MDM.WindowsSettings.EnableDiskEncryption, oldDiskEncryption.WindowsEnabled, true},
+			{incomingLinuxEscrow, &team.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, oldDiskEncryption.LinuxEscrowEnabled, false},
 		} {
 			incomingChanged := f.incoming.Valid && f.incoming.Value != f.old
+			needsMDM := f.viaMDM
 			switch {
 			case incomingChanged && legacyDiskEncryptionChanged && f.incoming.Value != legacyDiskEncryption.Value:
 				// both the deprecated toggle and this per-platform setting are
@@ -388,19 +410,16 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 				// the request carries but does not change (the common
 				// GET-modify-PATCH round-trip) and fills in absent ones
 				*f.target = optjson.SetBool(legacyDiskEncryption.Value)
+				needsMDM = true
 			case f.incoming.Valid:
 				*f.target = f.incoming
 			}
-			diskEncryptionUpdated = diskEncryptionUpdated || f.target.Value != f.old
-			enablingDiskEncryption = enablingDiskEncryption || (f.target.Value && !f.old)
+			mdmDiskEncryptionUpdated = mdmDiskEncryptionUpdated || (needsMDM && f.target.Value != f.old)
 		}
 
-		if diskEncryptionUpdated && !appCfg.MDM.EnabledAndConfigured && !appCfg.MDM.WindowsEnabledAndConfigured {
+		if mdmDiskEncryptionUpdated && !appCfg.MDM.EnabledAndConfigured && !appCfg.MDM.WindowsEnabledAndConfigured {
 			return nil, fleet.NewInvalidArgumentError("mdm.enable_disk_encryption",
 				"Couldn't update mdm.enable_disk_encryption because neither Apple MDM nor Windows MDM is turned on in Fleet.")
-		}
-		if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-			return nil, ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 		}
 
 		newDiskEncryption := team.Config.MDM.DiskEncryptionConfig()
@@ -445,6 +464,12 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 		// PIN on"
 		if field, msg := fleet.BitLockerPINRequirementError(oldDiskEncryption.WindowsEnabled,
 			team.Config.MDM.DiskEncryptionConfig()); msg != "" {
+			return nil, fleet.NewInvalidArgumentError(field, msg)
+		}
+		if field, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, team.ID, oldDiskEncryption,
+			team.Config.MDM.DiskEncryptionConfig()); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+		} else if msg != "" {
 			return nil, fleet.NewInvalidArgumentError(field, msg)
 		}
 
@@ -651,7 +676,7 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 	); err != nil {
 		err = ctxerr.Wrap(ctx, err, "OnHistoricalDataChanged")
 		ctxerr.Handle(ctx, err)
-		svc.logger.ErrorContext(ctx, "OnHistoricalDataChanged", "err", err, "team_id", team.ID)
+		svc.logger.ErrorContext(ctx, "OnHistoricalDataChanged", "err", err, "fleet_id", team.ID)
 	}
 
 	if macOSMinVersionUpdated {
@@ -706,6 +731,24 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			},
 		); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "create activity for team iPadOS min version edited")
+		}
+	}
+	if tvOSMinVersionUpdated {
+		if err := svc.mdmAppleEditedAppleOSUpdates(ctx, &team.ID, fleet.TvOS, team.Config.MDM.TvOSUpdates); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "update DDM profile on tvOS updates change")
+		}
+
+		if err := svc.NewActivity(
+			ctx,
+			authz.UserFromContext(ctx),
+			fleet.ActivityTypeEditedTvOSMinVersion{
+				TeamID:         &team.ID,
+				TeamName:       &team.Name,
+				MinimumVersion: team.Config.MDM.TvOSUpdates.MinimumVersion.Value,
+				Deadline:       team.Config.MDM.TvOSUpdates.Deadline.Value,
+			},
+		); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "create activity for team tvOS min version edited")
 		}
 	}
 
@@ -910,7 +953,7 @@ func (svc *Service) ModifyTeamAgentOptions(ctx context.Context, teamID uint, tea
 			err = fleet.SuggestAgentOptionsCorrection(err)
 			err = fleet.NewUserMessageError(err, http.StatusBadRequest)
 			if applyOptions.Force && !applyOptions.DryRun {
-				svc.logger.InfoContext(ctx, "force-apply team agent options with validation errors", "err", err)
+				svc.logger.InfoContext(ctx, "force-apply fleet agent options with validation errors", "err", err)
 			}
 			if !applyOptions.Force {
 				return nil, ctxerr.Wrap(ctx, err, "validate agent options")
@@ -977,7 +1020,7 @@ func (svc *Service) AddTeamUsers(ctx context.Context, teamID uint, users []fleet
 		}
 		if fullUser.HasAnyGlobalRole() && (currentUser == nil || !currentUser.HasAnyGlobalRole()) {
 			return nil, authz.ForbiddenWithInternal(
-				"A user with a global role cannot be added to a team by a non global user.",
+				"A user with a global role cannot be added to a fleet by a non global user.",
 				currentUser, fullUser, fleet.ActionWriteMembers,
 			)
 		}
@@ -1087,7 +1130,6 @@ func (svc *Service) ListTeams(ctx context.Context, opt fleet.ListOptions) ([]*fl
 	if err != nil {
 		return nil, err
 	}
-
 	if err = obfuscateSecrets(vc.User, teams); err != nil {
 		return nil, err
 	}
@@ -1254,12 +1296,11 @@ func (svc *Service) GetTeam(ctx context.Context, teamID uint) (*fleet.Team, erro
 		if err != nil {
 			return nil, err
 		}
-
 		// Convert TeamConfig to Team for API compatibility
 		// Team ID 0 represents "No Team"
 		team := &fleet.Team{
 			ID:     0,
-			Name:   fleet.ReservedNameNoTeam,
+			Name:   fleet.DisplayNameNoTeam,
 			Config: *config,
 		}
 
@@ -1303,7 +1344,6 @@ func (svc *Service) GetTeam(ctx context.Context, teamID uint) (*fleet.Team, erro
 	if err != nil {
 		return nil, err
 	}
-
 	if err = obfuscateSecrets(user, []*fleet.Team{team}); err != nil {
 		return nil, err
 	}
@@ -1392,7 +1432,7 @@ func (svc *Service) ModifyTeamEnrollSecrets(ctx context.Context, teamID uint, se
 		activity := fleet.ActivityTypeEditedEnrollSecrets{}
 		team, err := svc.ds.TeamLite(ctx, teamID)
 		if err != nil {
-			svc.logger.ErrorContext(ctx, "error while fetching team for edited enroll secret activity", "err", err, "teamID", teamID)
+			svc.logger.ErrorContext(ctx, "error while fetching fleet for edited enroll secret activity", "err", err, "fleet_id", teamID)
 		}
 		if team != nil {
 			activity = fleet.ActivityTypeEditedEnrollSecrets{
@@ -1400,7 +1440,7 @@ func (svc *Service) ModifyTeamEnrollSecrets(ctx context.Context, teamID uint, se
 				TeamName: &team.Name,
 			}
 		} else {
-			svc.logger.ErrorContext(ctx, "team not found for edited enroll secret activity", "teamID", teamID)
+			svc.logger.ErrorContext(ctx, "fleet not found for edited enroll secret activity", "fleet_id", teamID)
 		}
 
 		if err := svc.NewActivity(
@@ -1408,7 +1448,7 @@ func (svc *Service) ModifyTeamEnrollSecrets(ctx context.Context, teamID uint, se
 			authz.UserFromContext(ctx),
 			activity,
 		); err != nil {
-			errMsg := fmt.Sprintf("creating edited enroll secret activity for team %d", teamID)
+			errMsg := fmt.Sprintf("creating edited enroll secret activity for fleet %d", teamID)
 			return nil, ctxerr.Wrap(ctx, err, errMsg)
 		}
 	}
@@ -1558,8 +1598,8 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 		if utf8.RuneCountInString(spec.Name) > fleet.MaxTeamNameLength {
 			return nil, fleet.NewInvalidArgumentError("name", fmt.Sprintf("may not exceed %d characters", fleet.MaxTeamNameLength))
 		}
-		if fleet.IsReservedTeamName(spec.Name) {
-			return nil, fleet.NewInvalidArgumentError("name", fmt.Sprintf("%q is a reserved fleet name", spec.Name))
+		if reason := fleet.ReservedTeamNameReason(spec.Name); reason != "" {
+			return nil, fleet.NewInvalidArgumentError("name", reason)
 		}
 		if fleet.TeamNameKey(spec.Name) == "" {
 			return nil, fleet.NewInvalidArgumentError("name", fleet.TeamNameNoLetterOrNumberReason)
@@ -1594,9 +1634,9 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 					// The spec supplied a filename that matched no existing
 					// team, but the team matched by name is already managed
 					// by a different filename.
-					svc.logger.InfoContext(ctx, "GitOps filename changed for existing team",
-						"team_id", team.ID,
-						"team_name", team.Name,
+					svc.logger.InfoContext(ctx, "GitOps filename changed for existing fleet",
+						"fleet_id", team.ID,
+						"fleet_name", team.Name,
 						"old_filename", *team.Filename,
 						"new_filename", *spec.Filename,
 					)
@@ -1613,6 +1653,17 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 			tmID = team.ID
 		}
 
+		// checkAuthorizationForTeams resolved specs against the state before
+		// any spec was applied; earlier specs in this batch can change which
+		// fleet a filename or name resolves to, so authorize what we write.
+		authzTarget := team
+		if create {
+			authzTarget = &fleet.Team{}
+		}
+		if err := svc.authz.Authorize(ctx, authzTarget, fleet.ActionWrite); err != nil {
+			return nil, err
+		}
+
 		// Enforce uniqueness against *other* teams, whether this spec creates a
 		// team or edits the one matched above. Excluding the matched team's id
 		// lets a self-rename to a variant of its own name ("ABC" → "abc")
@@ -1623,10 +1674,7 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 			return nil, err
 		}
 		if conflict != nil {
-			return nil, ctxerr.Wrap(ctx, &fleet.ConflictError{Message: fmt.Sprintf(
-				"fleet name %q conflicts with existing fleet %q. %s",
-				spec.Name, conflict.Name, fleet.TeamNameConflictHint,
-			)})
+			return nil, ctxerr.Wrap(ctx, &fleet.ConflictError{Message: fleet.TeamNameConflictMessage(spec.Name, conflict.Name)})
 		}
 
 		if len(spec.AgentOptions) > 0 && !bytes.Equal(spec.AgentOptions, jsonNull) {
@@ -1634,7 +1682,7 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 				err = fleet.SuggestAgentOptionsCorrection(err)
 				err = fleet.NewUserMessageError(err, http.StatusBadRequest)
 				if applyOpts.Force && !applyOpts.DryRun {
-					svc.logger.InfoContext(ctx, "force-apply team agent options with validation errors", "err", err)
+					svc.logger.InfoContext(ctx, "force-apply fleet agent options with validation errors", "err", err)
 				}
 				if !applyOpts.Force {
 					return nil, ctxerr.Wrap(ctx, err, "validate agent options")
@@ -1659,6 +1707,9 @@ func (svc *Service) ApplyTeamSpecs(ctx context.Context, specs []*fleet.TeamSpec,
 		}
 		if err := spec.MDM.IPadOSUpdates.Validate(); err != nil {
 			return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("ipados_updates", err.Error()))
+		}
+		if err := spec.MDM.TvOSUpdates.Validate(); err != nil {
+			return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("tvos_updates", err.Error()))
 		}
 		if err := spec.MDM.WindowsUpdates.Validate(); err != nil {
 			return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("windows_updates", err.Error()))
@@ -1733,7 +1784,7 @@ func validateVulnExposureFilters(ctx context.Context, veFilters *fleet.VulnExpos
 		return nil
 	}
 	invalid := &fleet.InvalidArgumentError{}
-	veFilters.Validate("team.settings.features", invalid)
+	veFilters.Validate("features", invalid)
 	if invalid.HasErrors() {
 		return ctxerr.Wrap(ctx, invalid)
 	}
@@ -1853,7 +1904,8 @@ func (svc *Service) createTeamFromSpec(
 	requireBitLockerPIN := resolvedPIN.Value
 	windowsSettings.RequireBitLockerPIN = optjson.SetBool(requireBitLockerPIN)
 	// the BitLocker PIN requires the Windows disk encryption setting; a new
-	// fleet has no previous state, so this is always the "enabling the PIN" case
+	// fleet has no previous state, so this is always the "enabling the PIN" case.
+	// A new fleet has no profiles yet, so there's no disk encryption conflict to check.
 	if field, msg := fleet.BitLockerPINRequirementError(false, fleet.DiskEncryptionConfig{
 		WindowsEnabled:       windowsSettings.EnableDiskEncryption.Value,
 		BitLockerPINRequired: requireBitLockerPIN,
@@ -1866,8 +1918,6 @@ func (svc *Service) createTeamFromSpec(
 	}
 	linuxSettings.EnableEscrowDiskEncryptionKey = optjson.SetBool(linuxSettings.EnableEscrowDiskEncryptionKey.Value)
 	macOSDiskEncryptionOn := macOSSettings.EnableDiskEncryption.Value || macOSSettings.EnableEscrowDiskEncryptionKey.Value
-	anyDiskEncryptionOn := macOSDiskEncryptionOn || windowsSettings.EnableDiskEncryption.Value ||
-		linuxSettings.EnableEscrowDiskEncryptionKey.Value
 	// the flat toggle is virtual: the AND of the four
 	enableDiskEncryption := macOSSettings.EnableDiskEncryption.Value && macOSSettings.EnableEscrowDiskEncryptionKey.Value &&
 		windowsSettings.EnableDiskEncryption.Value && linuxSettings.EnableEscrowDiskEncryptionKey.Value
@@ -1883,9 +1933,6 @@ func (svc *Service) createTeamFromSpec(
 	}
 
 	invalid := &fleet.InvalidArgumentError{}
-	if anyDiskEncryptionOn && svc.config.Server.PrivateKey == "" {
-		return nil, ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
 	var hostExpirySettings fleet.HostExpirySettings
 	if spec.HostExpirySettings != nil {
 		if spec.HostExpirySettings.HostExpiryEnabled && spec.HostExpirySettings.HostExpiryWindow <= 0 {
@@ -1906,6 +1953,12 @@ func (svc *Service) createTeamFromSpec(
 	if spec.WebhookSettings.HostActivitiesWebhook != nil {
 		fleet.ValidateEnabledHostActivitiesWebhook(*spec.WebhookSettings.HostActivitiesWebhook, invalid)
 		hostActivitiesWebhook = spec.WebhookSettings.HostActivitiesWebhook
+	}
+
+	var failingPoliciesWebhook fleet.FailingPoliciesWebhookSettings
+	if spec.WebhookSettings.FailingPoliciesWebhook != nil {
+		fleet.ValidateEnabledFailingPoliciesTeamIntegrations(*spec.WebhookSettings.FailingPoliciesWebhook, fleet.TeamIntegrations{}, invalid)
+		failingPoliciesWebhook = *spec.WebhookSettings.FailingPoliciesWebhook
 	}
 
 	if spec.Integrations.GoogleCalendar != nil {
@@ -1935,7 +1988,7 @@ func (svc *Service) createTeamFromSpec(
 				return nil, err
 			}
 			if !available {
-				invalid.Append("secrets", fmt.Sprintf("a provided enroll secret for team '%s' is already being used", spec.Name))
+				invalid.Append("secrets", fmt.Sprintf("a provided enroll secret for fleet '%s' is already being used", spec.Name))
 				break
 			}
 		}
@@ -1962,6 +2015,7 @@ func (svc *Service) createTeamFromSpec(
 				MacOSUpdates:               spec.MDM.MacOSUpdates,
 				IOSUpdates:                 spec.MDM.IOSUpdates,
 				IPadOSUpdates:              spec.MDM.IPadOSUpdates,
+				TvOSUpdates:                spec.MDM.TvOSUpdates,
 				WindowsUpdates:             spec.MDM.WindowsUpdates,
 				MacOSSettings:              macOSSettings,
 				MacOSSetup:                 macOSSetup.MacOSSetup,
@@ -1972,8 +2026,9 @@ func (svc *Service) createTeamFromSpec(
 			},
 			HostExpirySettings: hostExpirySettings,
 			WebhookSettings: fleet.TeamWebhookSettings{
-				HostStatusWebhook:     hostStatusWebhook,
-				HostActivitiesWebhook: hostActivitiesWebhook,
+				FailingPoliciesWebhook: failingPoliciesWebhook,
+				HostStatusWebhook:      hostStatusWebhook,
+				HostActivitiesWebhook:  hostActivitiesWebhook,
 			},
 			Integrations: fleet.TeamIntegrations{
 				GoogleCalendar:           spec.Integrations.GoogleCalendar,
@@ -2060,7 +2115,7 @@ func (svc *Service) editTeamFromSpec(
 	opts fleet.ApplyTeamSpecOptions,
 ) error {
 	if team == nil {
-		return ctxerr.New(ctx, "editing team from spec: team is nil")
+		return ctxerr.New(ctx, "editing fleet from spec: fleet is nil")
 	}
 
 	var oldName string
@@ -2098,6 +2153,7 @@ func (svc *Service) editTeamFromSpec(
 		mdmMacOSUpdatesEdited   bool
 		mdmIOSUpdatesEdited     bool
 		mdmIPadOSUpdatesEdited  bool
+		mdmTvOSUpdatesEdited    bool
 		mdmWindowsUpdatesEdited bool
 	)
 	if spec.MDM.MacOSUpdates.Deadline.Set || spec.MDM.MacOSUpdates.MinimumVersion.Set || spec.MDM.MacOSUpdates.DeadlineDays.Set || spec.MDM.MacOSUpdates.UpdateNewHosts.Set {
@@ -2121,8 +2177,15 @@ func (svc *Service) editTeamFromSpec(
 			team.Config.MDM.IPadOSUpdates.DeadlineDays.Valid != spec.MDM.IPadOSUpdates.DeadlineDays.Valid
 		team.Config.MDM.IPadOSUpdates = spec.MDM.IPadOSUpdates
 	}
+	if spec.MDM.TvOSUpdates.Deadline.Set || spec.MDM.TvOSUpdates.MinimumVersion.Set || spec.MDM.TvOSUpdates.DeadlineDays.Set {
+		mdmTvOSUpdatesEdited = team.Config.MDM.TvOSUpdates.MinimumVersion.Value != spec.MDM.TvOSUpdates.MinimumVersion.Value ||
+			team.Config.MDM.TvOSUpdates.Deadline.Value != spec.MDM.TvOSUpdates.Deadline.Value ||
+			team.Config.MDM.TvOSUpdates.DeadlineDays.Value != spec.MDM.TvOSUpdates.DeadlineDays.Value ||
+			team.Config.MDM.TvOSUpdates.DeadlineDays.Valid != spec.MDM.TvOSUpdates.DeadlineDays.Valid
+		team.Config.MDM.TvOSUpdates = spec.MDM.TvOSUpdates
+	}
 
-	if spec.MDM.MacOSUpdates.Configured() || spec.MDM.IOSUpdates.Configured() || spec.MDM.IPadOSUpdates.Configured() {
+	if spec.MDM.MacOSUpdates.Configured() || spec.MDM.IOSUpdates.Configured() || spec.MDM.IPadOSUpdates.Configured() || spec.MDM.TvOSUpdates.Configured() {
 		// Verify that we don't have a custom OS updates declaration
 		hasProfile, err := svc.ds.HasAppleUpdateConfigProfileConfigured(ctx, team.ID)
 		if err != nil {
@@ -2210,14 +2273,6 @@ func (svc *Service) editTeamFromSpec(
 	team.Config.MDM.EnableDiskEncryption = newDiskEncryption.MacOSEnabled && newDiskEncryption.MacOSEscrowEnabled &&
 		newDiskEncryption.WindowsEnabled && newDiskEncryption.LinuxEscrowEnabled
 
-	enablingDiskEncryption := (newDiskEncryption.MacOSEnabled && !oldDiskEncryption.MacOSEnabled) ||
-		(newDiskEncryption.MacOSEscrowEnabled && !oldDiskEncryption.MacOSEscrowEnabled) ||
-		(newDiskEncryption.WindowsEnabled && !oldDiskEncryption.WindowsEnabled) ||
-		(newDiskEncryption.LinuxEscrowEnabled && !oldDiskEncryption.LinuxEscrowEnabled)
-	if enablingDiskEncryption && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
-
 	// the deprecated top-level windows_require_bitlocker_pin mirrors the
 	// canonical windows_settings.require_bitlocker_pin home
 	incomingPIN, err := fleet.ResolveBitLockerPINAlias(
@@ -2236,6 +2291,12 @@ func (svc *Service) editTeamFromSpec(
 	// the BitLocker PIN requires the Windows disk encryption setting
 	if field, msg := fleet.BitLockerPINRequirementError(oldDiskEncryption.WindowsEnabled,
 		team.Config.MDM.DiskEncryptionConfig()); msg != "" {
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if field, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, team.ID, oldDiskEncryption,
+		team.Config.MDM.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
 	}
 
@@ -2462,7 +2523,7 @@ func (svc *Service) editTeamFromSpec(
 				return err
 			}
 			if !available {
-				invalid.Append("secrets", fmt.Sprintf("a provided enroll secret for team '%s' is already being used", spec.Name))
+				invalid.Append("secrets", fmt.Sprintf("a provided enroll secret for fleet '%s' is already being used", spec.Name))
 				break
 			}
 		}
@@ -2516,7 +2577,7 @@ func (svc *Service) editTeamFromSpec(
 	); err != nil {
 		err = ctxerr.Wrap(ctx, err, "OnHistoricalDataChanged")
 		ctxerr.Handle(ctx, err)
-		svc.logger.ErrorContext(ctx, "OnHistoricalDataChanged", "err", err, "team_id", team.ID)
+		svc.logger.ErrorContext(ctx, "OnHistoricalDataChanged", "err", err, "fleet_id", team.ID)
 	}
 
 	if appCfg.MDM.EnabledAndConfigured && didUpdateMacOSDiskEncryption {
@@ -2599,6 +2660,11 @@ func (svc *Service) editTeamFromSpec(
 	}
 	if mdmIPadOSUpdatesEdited {
 		if err := svc.mdmAppleEditedAppleOSUpdates(ctx, &team.ID, fleet.IPadOS, team.Config.MDM.IPadOSUpdates); err != nil {
+			return err
+		}
+	}
+	if mdmTvOSUpdatesEdited {
+		if err := svc.mdmAppleEditedAppleOSUpdates(ctx, &team.ID, fleet.TvOS, team.Config.MDM.TvOSUpdates); err != nil {
 			return err
 		}
 	}
@@ -2696,12 +2762,10 @@ func unmarshalWithGlobalDefaults(b *json.RawMessage) (fleet.Features, error) {
 func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.Team, changes fleet.DiskEncryptionSettingsChanges, requireBitLockerPIN *bool) error {
 	oldDiskEncryption := tm.Config.MDM.DiskEncryptionConfig()
 
-	enabling := false
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
 			return false
 		}
-		enabling = enabling || *v
 		*dst = optjson.SetBool(*v)
 		return true
 	}
@@ -2709,8 +2773,6 @@ func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.T
 	macOSChanged = apply(&tm.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey, changes.MacOSEscrow) || macOSChanged
 	windowsChanged := apply(&tm.Config.MDM.WindowsSettings.EnableDiskEncryption, changes.WindowsEnable)
 	linuxChanged := apply(&tm.Config.MDM.LinuxSettings.EnableEscrowDiskEncryptionKey, changes.LinuxEscrow)
-	// the PIN is updated outside of apply: it doesn't enable key escrow, so it
-	// must not trigger the private-key requirement
 	if requireBitLockerPIN != nil {
 		if oldDiskEncryption.BitLockerPINRequired != *requireBitLockerPIN {
 			windowsChanged = true
@@ -2725,14 +2787,15 @@ func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.T
 		return nil
 	}
 
-	if enabling && svc.config.Server.PrivateKey == "" {
-		return ctxerr.New(ctx, "Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
-
 	// the BitLocker PIN requires the Windows disk encryption setting
 	newDiskEncryption := tm.Config.MDM.DiskEncryptionConfig()
 	if field, msg := fleet.BitLockerPINRequirementError(oldDiskEncryption.WindowsEnabled, newDiskEncryption); msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if _, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, tm.ID, oldDiskEncryption, newDiskEncryption); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: msg})
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent
@@ -3031,7 +3094,6 @@ func (svc *Service) modifyDefaultTeamConfig(ctx context.Context, payload fleet.T
 	if err != nil {
 		return nil, err
 	}
-
 	// Apply and validate webhook settings if provided
 	if payload.WebhookSettings != nil {
 		if err := validateTeamWebhookSettings(ctx, payload.WebhookSettings); err != nil {
@@ -3047,7 +3109,7 @@ func (svc *Service) modifyDefaultTeamConfig(ctx context.Context, payload fleet.T
 		if payload.Integrations.GoogleCalendar != nil ||
 			payload.Integrations.ConditionalAccessEnabled.Set {
 			return nil, fleet.NewInvalidArgumentError("integrations",
-				"google_calendar and conditional_access_enabled are not supported for \"No team\"")
+				"google_calendar and conditional_access_enabled are not supported for \"Unassigned\"")
 		}
 
 		// Get app config for integration validation (needed even if clearing integrations)
@@ -3096,7 +3158,7 @@ func (svc *Service) modifyDefaultTeamConfig(ctx context.Context, payload fleet.T
 	// Return as a Team for API compatibility
 	team := &fleet.Team{
 		ID:     0,
-		Name:   fleet.ReservedNameNoTeam,
+		Name:   fleet.DisplayNameNoTeam,
 		Config: *config,
 	}
 

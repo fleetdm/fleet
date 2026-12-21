@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.2.4",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'JetBrains Rider %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains Rider %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '262.11879.110') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains Rider %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.9005.99') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('rider.exe','rider64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/rider/JetBrains.Rider-2026.2.4.exe",
+      "installer_url": "https://download.jetbrains.com/rider/JetBrains.Rider-2026.3.2.exe",
       "install_script_ref": "91a1d9cd",
       "uninstall_script_ref": "c5bf08c9",
-      "sha256": "5043c0112babb32367bd11accbce8a83f9c0f52736dc73d78a6630f343c6456a",
+      "sha256": "7b5ae0783970e61f8b983930e8a5dcc485b47b9f188e9def822dafbe5989b6c6",
       "default_categories": [
         "Developer tools"
       ]

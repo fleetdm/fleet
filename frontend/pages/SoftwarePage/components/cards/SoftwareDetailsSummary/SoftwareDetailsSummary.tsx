@@ -26,6 +26,7 @@ import {
   isSafeImagePreviewUrl,
 } from "pages/SoftwarePage/helpers";
 import paths from "router/paths";
+import { MICROSOFT_STORE_APP_URL } from "utilities/constants";
 import { getPathWithQueryParams, QueryParams } from "utilities/url";
 
 import OSIcon from "../../icons/OSIcon";
@@ -163,6 +164,7 @@ interface ISoftwareDetailsSummaryProps {
    * App Store app). */
   vppToken?: IVppTokenSummary;
   googlePlayId?: string;
+  msStoreId?: string;
 }
 
 const SoftwareDetailsSummary = ({
@@ -191,6 +193,7 @@ const SoftwareDetailsSummary = ({
   appStoreId,
   vppToken,
   googlePlayId,
+  msStoreId,
 }: ISoftwareDetailsSummaryProps) => {
   const hostCountPath = getPathWithQueryParams(paths.MANAGE_HOSTS, queryParams);
 
@@ -234,7 +237,8 @@ const SoftwareDetailsSummary = ({
         <img
           src={iconPreviewUrl}
           alt="Uploaded icon preview"
-          style={{ width: 96, height: 96 }}
+          // App Store icons for tvOS are 5:3; letterbox instead of stretching.
+          style={{ width: 96, height: 96, objectFit: "contain" }}
         />
       );
     }
@@ -267,6 +271,10 @@ const SoftwareDetailsSummary = ({
     vppToken?.country_code ? `${vppToken.country_code.toLowerCase()}/` : ""
   }app/id${appStoreId}`;
 
+  const msStoreUrl = msStoreId
+    ? `${MICROSOFT_STORE_APP_URL}${msStoreId}`
+    : undefined;
+
   const actionOptions = buildActionOptions({
     canEditSoftware: !!onClickEditSoftware,
     canEditConfiguration: !!onClickEditConfiguration,
@@ -290,14 +298,11 @@ const SoftwareDetailsSummary = ({
           )}
         </div>
         <div className={`${baseClass}__info`}>
-          <h1
-            aria-label="software display name"
-            className={`${baseClass}__title`}
-          >
+          <h1 className={`${baseClass}__title`}>
             {isRollingArch ? (
               // wrap a tooltip around the "rolling" suffix
               <>
-                {displayName.slice(0, -8)}
+                {displayName.slice(0, -8)}&nbsp;
                 <TooltipWrapperArchLinuxRolling />
               </>
             ) : (
@@ -369,6 +374,7 @@ const SoftwareDetailsSummary = ({
               />
             )}
             {renderGitOpsIdDataSet("Google Play ID", googlePlayId)}
+            {renderGitOpsIdDataSet("Microsoft Store ID", msStoreId, msStoreUrl)}
           </dl>
           {headerPills && (
             <div className={`${baseClass}__header-pills`}>{headerPills}</div>

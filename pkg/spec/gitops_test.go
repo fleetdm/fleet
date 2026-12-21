@@ -3,6 +3,7 @@ package spec
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,8 +14,10 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/ghodss/yaml"
+	"github.com/hashicorp/go-multierror"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -852,7 +855,7 @@ func TestWhitespaceOnlyTeamName(t *testing.T) {
 	config += `name: "     "`
 	_, err := gitOpsFromString(t, config)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "team 'name' is required")
+	require.Contains(t, err.Error(), "fleet 'name' is required")
 }
 
 func TestTeamNameWithoutLetterOrNumber(t *testing.T) {
@@ -1166,15 +1169,15 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					require.ErrorContains(t, err, removedNoTeamFileMessage(t))
 					require.ErrorContains(t, err, removedNoTeamNameMessage(t))
 
-					// 'Unassigned' team in unassigned.yml should work and coerce to "No team" internally.
+					// 'Unassigned' team in unassigned.yml should work.
 					config = getConfig([]string{"name", "settings"})
 					config += "name: Unassigned\n"
 					unassignedPath1, unassignedBasePath1 := createNamedFileOnTempDir(t, "unassigned.yml", config)
 					gitops, err = GitOpsFromFile(unassignedPath1, unassignedBasePath1, nil, nopLogf)
 					assert.NoError(t, err)
 					assert.NotNil(t, gitops)
-					assert.True(t, gitops.IsNoTeam(), "unassigned.yml should be treated as no-team after coercion")
-					assert.Equal(t, "No team", *gitops.TeamName)
+					assert.True(t, gitops.IsNoTeam(), "unassigned.yml should be treated as no-team")
+					assert.Equal(t, "Unassigned", *gitops.TeamName)
 
 					// 'Unassigned' team with wrong filename should fail.
 					config = getConfig([]string{"name", "settings"})
@@ -1558,6 +1561,22 @@ secrets:
 		mdm := gitops.OrgSettings["mdm"].(map[string]any)
 		assert.Equal(t, filepath.Join(tmpDir, "docs/eula.pdf"), mdm["end_user_license_agreement"])
 		assert.Equal(t, filepath.Join(tmpDir, "docs/terms.md"), mdm["windows_eula"])
+	})
+
+	t.Run("yara_rules paths resolve relative to nested file", func(t *testing.T) {
+		gitops, tmpDir := setup(t, `
+server_settings:
+  server_url: https://fleet.example.com
+org_info:
+  contact_url: https://example.com/contact
+  org_name: Test Org
+yara_rules:
+  - path: ../lib/rule1.yar
+secrets:
+`)
+		rules := gitops.OrgSettings["yara_rules"].([]any)
+		require.Len(t, rules, 1)
+		assert.Equal(t, filepath.Join(tmpDir, "lib/rule1.yar"), rules[0].(map[string]any)["path"])
 	})
 
 	t.Run("absolute paths in nested file are untouched", func(t *testing.T) {
@@ -2013,6 +2032,77 @@ policies:
 	assert.ErrorContains(t, err, "run_script can only be set on fleet-level policies")
 }
 
+func TestGitOpsPolicyAutomationKeys(t *testing.T) {
+	t.Parallel()
+	parse := func(t *testing.T, global bool, policies string) (string, error) {
+		var config string
+		if global {
+			config = getGlobalConfig([]string{"policies"})
+		} else {
+			config = getTeamConfig([]string{"policies"})
+		}
+		path, basePath := createTempFile(t, "", config+"\npolicies:\n"+policies)
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		return filepath.Base(path), err
+	}
+
+	for _, c := range []struct {
+		name, policy, keys string
+	}{
+		{"script and calendar", "  run_script:\n    path: ./script.sh\n  calendar_events_enabled: true\n", "run_script, calendar_events_enabled"},
+		{"conditional access and webhook", "  conditional_access_enabled: true\n  webhooks_and_tickets_enabled: true\n",
+			"conditional_access_enabled, webhooks_and_tickets_enabled"},
+		{"software and webhook", "  install_software:\n    package_path: ./pkg.yml\n  webhooks_and_tickets_enabled: true\n",
+			"install_software, webhooks_and_tickets_enabled"},
+		{"patch software and webhook", "  type: patch\n  fleet_maintained_app_slug: zoom/darwin\n  install_software: true\n  webhooks_and_tickets_enabled: true\n",
+			"install_software, webhooks_and_tickets_enabled"},
+		{"profile and calendar", "  resend_configuration_profile: Profile\n  calendar_events_enabled: true\n",
+			"resend_configuration_profile, calendar_events_enabled"},
+		{"three", "  conditional_access_enabled: true\n  calendar_events_enabled: true\n  webhooks_and_tickets_enabled: true\n",
+			"calendar_events_enabled, conditional_access_enabled, webhooks_and_tickets_enabled"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			file, err := parse(t, false, "- name: Two automations\n  query: SELECT 1;\n"+c.policy)
+			require.ErrorContains(t, err, fmt.Sprintf(`Couldn't apply policy "Two automations" in %s: a policy can only have one automation, but it sets %s.`,
+				file, c.keys))
+		})
+	}
+
+	t.Run("keys turned off don't count", func(t *testing.T) {
+		_, err := parse(t, false, `- name: Webhook
+  query: SELECT 1;
+  calendar_events_enabled: false
+  conditional_access_enabled: false
+  resend_configuration_profile: " "
+  webhooks_and_tickets_enabled: true
+`)
+		require.NoError(t, err)
+	})
+
+	t.Run("policies file", func(t *testing.T) {
+		config := getTeamConfig([]string{"policies"}) + "\npolicies:\n  - path: ./lib/policies.yml\n"
+		path, basePath := createTempFile(t, "", config)
+		require.NoError(t, os.MkdirAll(filepath.Join(basePath, "lib"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(basePath, "lib", "policies.yml"), []byte(`- name: Two automations
+  query: SELECT 1;
+  calendar_events_enabled: true
+  webhooks_and_tickets_enabled: true
+`), 0o644))
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.ErrorContains(t, err, `Couldn't apply policy "Two automations" in policies.yml: a policy can only have one automation`)
+	})
+
+	t.Run("All fleets", func(t *testing.T) {
+		for _, key := range []string{"calendar_events_enabled", "conditional_access_enabled"} {
+			file, err := parse(t, true, "- name: Global\n  query: SELECT 1;\n  "+key+": true\n")
+			require.ErrorContains(t, err, fmt.Sprintf(`Couldn't apply policy "Global" in %s: "All fleets" policies can only have webhooks_and_tickets_enabled, not %s.`,
+				file, key))
+		}
+		_, err := parse(t, true, "- name: Global\n  query: SELECT 1;\n  webhooks_and_tickets_enabled: true\n")
+		require.NoError(t, err)
+	})
+}
+
 func TestGitOpsTeamPolicyWithInvalidInstallSoftware(t *testing.T) {
 	t.Parallel()
 	config := getTeamConfig([]string{"policies"})
@@ -2444,7 +2534,7 @@ func TestMultiPackageFieldPlacement(t *testing.T) {
 		_, err := setup(t, "", fmt.Sprintf(`hash_sha256: %s
 self_service: true
 `, hashA))
-		expectedErr := `The single package format in "software/pkgs.yml" is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`
+		expectedErr := `The single package format in "software/pkgs.yml" is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`
 		require.ErrorContains(t, err, expectedErr)
 	})
 
@@ -2526,7 +2616,7 @@ software:
 		Tier: fleet.TierPremium,
 	}
 	_, err = GitOpsFromFile(path, basePath, &appConfig, nopLogf)
-	assert.ErrorContains(t, err, "the software package defined in software/single-package.yml must not have icons, scripts, queries, URL, or hash specified at the team level")
+	assert.ErrorContains(t, err, "the software package defined in software/single-package.yml must not have icons, scripts, queries, URL, or hash specified at the fleet level")
 }
 
 func TestScriptOnlyPackagesPathWithInline(t *testing.T) {
@@ -2683,7 +2773,7 @@ software:
 	_, err := GitOpsFromFile(path, basePath, &appConfig, nopLogf)
 	// The message must not claim scripts/queries are forbidden — they're allowed
 	// for script-only packages.
-	require.ErrorContains(t, err, "must not have install_script, URL, or hash specified at the team level")
+	require.ErrorContains(t, err, "must not have install_script, URL, or hash specified at the fleet level")
 }
 
 func TestIllegalFleetSecret(t *testing.T) {
@@ -2761,6 +2851,21 @@ software:
 		assert.ErrorContains(t, err, "display_name is too long (max 255 characters)")
 	})
 
+	t.Run("fleet_maintained_app_duplicate_slug", func(t *testing.T) {
+		config := getTeamConfig([]string{"name", "software"})
+		config += `name: Test Team
+software:
+  fleet_maintained_apps:
+    - slug: maccy/darwin
+      self_service: true
+    - slug: maccy/darwin
+      self_service: false
+`
+		path, basePath := createTempFile(t, "", config)
+		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		assert.ErrorContains(t, err, `duplicate fleet_maintained_apps slugs: [maccy/darwin]`)
+	})
+
 	t.Run("multibyte_display_name_at_rune_limit", func(t *testing.T) {
 		// 255 multibyte characters fit the utf8mb4 varchar(255) column, so they
 		// must be accepted even though they take more than 255 bytes
@@ -2828,125 +2933,98 @@ func TestWebhookPolicyIDsValidation(t *testing.T) {
 	appConfig.License = &fleet.LicenseInfo{
 		Tier: fleet.TierPremium,
 	}
+	removed := func(path string) string {
+		entry, ok := removednames.Find(removednames.KindYAMLKey, path, "")
+		require.True(t, ok, path)
+		return entry.Message()
+	}
+	fleetRemoved := removed("settings.webhook_settings.failing_policies_webhook.policy_ids")
+	orgRemoved := removed("org_settings.webhook_settings.failing_policies_webhook.policy_ids")
 
-	t.Run("no_team_invalid_policy_ids_as_number", func(t *testing.T) {
-		config := getTeamConfig([]string{"name", "settings"})
-		config += `name: Unassigned
+	// policy_ids was removed in Fleet 5, so every value of it is rejected.
+	for _, c := range []struct {
+		name      string
+		policyIDs string
+	}{
+		{"number", "567"},
+		{"string", `"567"`},
+		{"array", "[567, 890]"},
+		{"empty_array", "[]"},
+		{"yaml_list", "\n        - 567\n        - 890"},
+	} {
+		t.Run("no_team_policy_ids_as_"+c.name, func(t *testing.T) {
+			config := getTeamConfig([]string{"name", "settings"})
+			config += `name: Unassigned
 settings:
   webhook_settings:
     failing_policies_webhook:
       enable_failing_policies_webhook: true
       destination_url: https://webhook.site/test
-      policy_ids: 567
+      policy_ids: ` + c.policyIDs + `
       host_batch_size: 0
 software:
   packages: []
 policies: []
 `
-		noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		_, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
-		assert.ErrorContains(t, err, "policy_ids' must be an array")
-	})
+			noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
+			_, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
+			assert.ErrorContains(t, err, fleetRemoved)
+		})
+	}
 
-	t.Run("no_team_invalid_policy_ids_as_string", func(t *testing.T) {
-		config := getTeamConfig([]string{"name", "settings"})
-		config += `name: Unassigned
-settings:
-  webhook_settings:
-    failing_policies_webhook:
-      enable_failing_policies_webhook: true
-      destination_url: https://webhook.site/test
-      policy_ids: "567"
-      host_batch_size: 0
-software:
-  packages: []
-policies: []
-`
-		noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		_, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
-		assert.ErrorContains(t, err, "policy_ids' must be an array")
-	})
-
-	t.Run("no_team_valid_policy_ids_as_array", func(t *testing.T) {
-		config := getTeamConfig([]string{"name", "settings"})
-		config += `name: Unassigned
-settings:
-  webhook_settings:
-    failing_policies_webhook:
-      enable_failing_policies_webhook: true
-      destination_url: https://webhook.site/test
-      policy_ids: [567, 890]
-      host_batch_size: 0
-software:
-  packages: []
-policies: []
-`
-		noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		gitops, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
-		assert.NoError(t, err)
-		assert.NotNil(t, gitops)
-		assert.True(t, gitops.IsNoTeam())
-	})
-
-	t.Run("no_team_valid_policy_ids_as_empty_array", func(t *testing.T) {
-		config := getTeamConfig([]string{"name", "settings"})
-		config += `name: Unassigned
-settings:
-  webhook_settings:
-    failing_policies_webhook:
-      enable_failing_policies_webhook: true
-      destination_url: https://webhook.site/test
-      policy_ids: []
-      host_batch_size: 0
-software:
-  packages: []
-policies: []
-`
-		noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		gitops, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
-		assert.NoError(t, err)
-		assert.NotNil(t, gitops)
-	})
-
-	t.Run("no_team_valid_policy_ids_as_yaml_list", func(t *testing.T) {
-		config := getTeamConfig([]string{"name", "settings"})
-		config += `name: Unassigned
-settings:
-  webhook_settings:
-    failing_policies_webhook:
-      enable_failing_policies_webhook: true
-      destination_url: https://webhook.site/test
-      policy_ids:
-        - 567
-        - 890
-      host_batch_size: 0
-software:
-  packages: []
-policies: []
-`
-		noTeamPath, noTeamBasePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
-		gitops, err := GitOpsFromFile(noTeamPath, noTeamBasePath, appConfig, nopLogf)
-		assert.NoError(t, err)
-		assert.NotNil(t, gitops)
-	})
-
-	t.Run("regular_team_invalid_policy_ids_as_number", func(t *testing.T) {
-		config := getTeamConfig([]string{"settings"})
-		config += `settings:
+	for _, policyIDs := range []string{"567", "[567, 890]"} {
+		t.Run("regular_team_policy_ids_"+policyIDs, func(t *testing.T) {
+			config := getTeamConfig([]string{"settings"})
+			config += `settings:
   secrets:
     - secret: test123
   webhook_settings:
     failing_policies_webhook:
       enable_failing_policies_webhook: true
       destination_url: https://webhook.site/test
-      policy_ids: 567
+      policy_ids: ` + policyIDs + `
       host_batch_size: 0
+`
+			_, err := gitOpsFromString(t, config)
+			assert.ErrorContains(t, err, fleetRemoved)
+		})
+	}
+
+	t.Run("regular_team_settings_file", func(t *testing.T) {
+		config := getTeamConfig([]string{"settings"}) + "settings:\n  path: ./settings.yml\n"
+		path, basePath := createTempFile(t, "", config)
+		require.NoError(t, os.WriteFile(filepath.Join(basePath, "settings.yml"), []byte(`secrets:
+  - secret: test123
+webhook_settings:
+  failing_policies_webhook:
+    policy_ids: [567]
+`), 0o644))
+		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		assert.ErrorContains(t, err, "./settings.yml: "+fleetRemoved)
+	})
+
+	t.Run("org_settings", func(t *testing.T) {
+		config := getGlobalConfig([]string{"org_settings"}) + `org_settings:
+  webhook_settings:
+    failing_policies_webhook:
+      policy_ids: []
 `
 		_, err := gitOpsFromString(t, config)
-		assert.ErrorContains(t, err, "policy_ids' must be an array")
+		assert.ErrorContains(t, err, orgRemoved)
 	})
 
-	t.Run("regular_team_valid_policy_ids_as_array", func(t *testing.T) {
+	t.Run("org_settings_file", func(t *testing.T) {
+		config := getGlobalConfig([]string{"org_settings"}) + "org_settings:\n  path: ./org-settings.yml\n"
+		path, basePath := createTempFile(t, "", config)
+		require.NoError(t, os.WriteFile(filepath.Join(basePath, "org-settings.yml"), []byte(`webhook_settings:
+  failing_policies_webhook:
+    policy_ids: [567]
+`), 0o644))
+		_, err := GitOpsFromFile(path, basePath, appConfig, nopLogf)
+		assert.ErrorContains(t, err, "./org-settings.yml: "+orgRemoved)
+	})
+
+	t.Run("regular_team_webhook_without_policy_ids", func(t *testing.T) {
 		config := getTeamConfig([]string{"settings"})
 		config += `settings:
   secrets:
@@ -2955,7 +3033,6 @@ policies: []
     failing_policies_webhook:
       enable_failing_policies_webhook: true
       destination_url: https://webhook.site/test
-      policy_ids: [567, 890]
       host_batch_size: 0
 `
 		gitops, err := gitOpsFromString(t, config)
@@ -3128,19 +3205,135 @@ func TestExpandBaseItems(t *testing.T) {
 		requireErrorContains(t, errs, `no "path" or "paths" field`)
 	})
 
-	t.Run("no_matches_warning", func(t *testing.T) {
+	// An existing but empty directory is a valid starting point (e.g. the
+	// `fleetctl new` scaffold globs over .gitkeep-only folders), so it only warns.
+	t.Run("no_matches_existing_dir_warning", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		for _, pattern := range []string{
+			"*.yml",
+			"platforms/*/reports/*.yml",
+			"platforms/**/reports/*.yml",
+			"platforms/**/*.yml",
+		} {
+			var warnings []string
+			logFn := func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			items := []fleet.BaseItem{{Paths: new(pattern)}}
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			require.Empty(t, errs, pattern)
+			assert.Empty(t, result, pattern)
+			require.Len(t, warnings, 1, pattern)
+			assert.Contains(t, warnings[0], "matched no test", pattern)
+		}
+	})
+
+	t.Run("no_matches_missing_dir_error", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		for _, pattern := range []string{
+			"wrong-dir/reports/*.yml",
+			"wrong-dir/**/*.yml",
+			"../" + filepath.Base(dir) + "-missing/*.yml",
+			"platforms/macos/reprots/*.yml",
+			"platforms/*/reprots/*.yml",
+			"platforms/**/reprots/*.yml",
+			"platfroms/*/reports/*.yml",
+		} {
+			var warnings []string
+			logFn := func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			items := []fleet.BaseItem{{Paths: new(pattern)}}
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			require.Len(t, errs, 1, pattern)
+			assert.Contains(t, errs[0].Error(), fmt.Sprintf(`test "paths" %q matched no files`, pattern))
+			assert.Contains(t, errs[0].Error(), "no directory matches", pattern)
+			assert.Empty(t, result, pattern)
+			assert.Empty(t, warnings, pattern)
+		}
+	})
+
+	// A brace group can span the last separator, so each alternative's own
+	// directory is checked.
+	t.Run("no_matches_brace_alternatives", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		for pattern, wantErr := range map[string]bool{
+			"{platforms/macos/reports/*.yml,policies/*.yml}":    false,
+			"{policies/*.yml,platforms/macos/reports/*.yml}":    false,
+			"platforms/macos/{policies/*.yml,reports/*.yml}":    false,
+			"platforms/{windows,macos}/{reports/*.yml,x/*.yml}": false,
+			"platforms/[m{]acos/{policies/*.yml,reports/*.yml}": false,
+			"{policies/*.yml,platforms/macos/reprots/*.yml}":    true,
+			"platforms/macos/{policies/*.yml,reprots/*.yml}":    true,
+			"platforms/{windows,linux}/{reports/*.yml,x/*.yml}": true,
+		} {
+			var warnings []string
+			logFn := func(format string, args ...any) {
+				warnings = append(warnings, fmt.Sprintf(format, args...))
+			}
+			items := []fleet.BaseItem{{Paths: new(pattern)}}
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			assert.Empty(t, result, pattern)
+			if wantErr {
+				require.Len(t, errs, 1, pattern)
+				assert.Contains(t, errs[0].Error(), "no directory matches", pattern)
+				assert.Empty(t, warnings, pattern)
+				continue
+			}
+			require.Empty(t, errs, pattern)
+			require.Len(t, warnings, 1, pattern)
+			assert.Contains(t, warnings[0], "matched no test", pattern)
+		}
+	})
+
+	t.Run("no_matches_base_is_file_error", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "reports"), []byte(""), 0o644))
+		items := []fleet.BaseItem{{Paths: new("reports/*.yml")}}
+		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		require.Len(t, errs, 1)
+		assert.Contains(t, errs[0].Error(), "no directory matches")
+	})
+
+	t.Run("all_matches_filtered_out_warning", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(""), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitkeep"), []byte(""), 0o644))
 		var warnings []string
 		logFn := func(format string, args ...any) {
 			warnings = append(warnings, fmt.Sprintf(format, args...))
 		}
-		items := []fleet.BaseItem{{Paths: ptr.String("*.yml")}} //nolint:modernize
+		items := []fleet.BaseItem{{Paths: new("*")}}
 		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
 		require.Empty(t, errs)
 		assert.Empty(t, result)
-		require.Len(t, warnings, 1)
-		assert.Contains(t, warnings[0], "matched no test")
+		require.Len(t, warnings, 3)
+		assert.Contains(t, warnings[2], "matched no test")
+	})
+
+	t.Run("mixed_path_and_missing_dir_paths_error", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "single.yml"), []byte(""), 0o644))
+		items := []fleet.BaseItem{
+			{Path: new("single.yml")},
+			{Paths: new("wrong-dir/*.yml")},
+			{Paths: new("also-missing/*.yml")},
+		}
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		require.Len(t, errs, 2)
+		assert.Contains(t, errs[0].Error(), `"wrong-dir/*.yml"`)
+		assert.Contains(t, errs[1].Error(), `"also-missing/*.yml"`)
+		require.Len(t, result, 1)
+		assert.Equal(t, filepath.Join(dir, "single.yml"), *result[0].Path)
 	})
 
 	t.Run("duplicate_basenames_error", func(t *testing.T) {
@@ -3228,6 +3421,24 @@ func TestExpandBaseItems(t *testing.T) {
 	})
 }
 
+func TestExpandBraceAlternatives(t *testing.T) {
+	t.Parallel()
+	for pattern, want := range map[string][]string{
+		"reports/*.yml":     {"reports/*.yml"},
+		"{a/*.yml,b/*.yml}": {"a/*.yml", "b/*.yml"},
+		"{a,b}/{c,d}.yml":   {"a/c.yml", "a/d.yml", "b/c.yml", "b/d.yml"},
+		"{a,{b,c}/x}.yml":   {"a.yml", "b/x.yml", "c/x.yml"},
+		`\{a,b}/*.yml`:      {`\{a,b}/*.yml`},
+		"{a,b/*.yml":        {"{a,b/*.yml"},
+		"a}/{b,}*.yml":      {"a}/b*.yml", "a}/*.yml"},
+		"[a{]/{b,c}.yml":    {"[a{]/b.yml", "[a{]/c.yml"},
+		`[\]{]/{b,c}.yml`:   {`[\]{]/b.yml`, `[\]{]/c.yml`},
+		"[a/{b,c}.yml":      {"[a/b.yml", "[a/c.yml"},
+	} {
+		assert.Equal(t, want, expandBraceAlternatives(pattern), pattern)
+	}
+}
+
 func TestResolveScriptPaths(t *testing.T) {
 	t.Parallel()
 
@@ -3272,6 +3483,14 @@ func TestResolveScriptPaths(t *testing.T) {
 			got = append(got, filepath.Base(*r.Path))
 		}
 		assert.Equal(t, []string{"a.sh", "b.ps1", "c.py"}, got)
+	})
+
+	t.Run("glob_missing_dir_errors", func(t *testing.T) {
+		t.Parallel()
+		items := []fleet.BaseItem{{Paths: new("wrong-dir/*.sh")}}
+		_, errs := resolveScriptPaths(items, t.TempDir(), nopLogf)
+		require.Len(t, errs, 1)
+		assert.Contains(t, errs[0].Error(), `script "paths" "wrong-dir/*.sh" matched no files`)
 	})
 
 	t.Run("inline_not_allowed", func(t *testing.T) {
@@ -3353,6 +3572,28 @@ func TestLabelsIgnoredInNoTeamFile(t *testing.T) {
 
 		assert.Contains(t, strings.Join(logMessages, "\n"), "'labels' is not supported in unassigned.yml")
 	})
+}
+
+func TestParsePoliciesPathLabelFilters(t *testing.T) {
+	dir := t.TempDir()
+	const policy = "- name: FilePolicy\n  query: SELECT 1\n  labels_include_any: [Production]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "policy.yml"), []byte(policy), 0o644))
+	for _, key := range []string{"labels_include_any", "labels_exclude_any"} {
+		for _, entry := range []string{"path: policy.yml", "paths: '*.yml'"} {
+			t.Run(key+"/"+entry, func(t *testing.T) {
+				top := yamlToRawJSON(t, "policies:\n  - "+entry+"\n    "+key+": [Production]\n")
+				err := parsePolicies(top, &GitOps{}, dir, nopLogf, "fleet.yml", nil)
+				require.ErrorContains(t, err.ErrorOrNil(), key)
+				require.ErrorContains(t, err.ErrorOrNil(), "policy file")
+			})
+		}
+	}
+	result := &GitOps{}
+	top := yamlToRawJSON(t, "policies:\n  - path: policy.yml\n")
+	err := parsePolicies(top, result, dir, nopLogf, "fleet.yml", nil)
+	require.NoError(t, err.ErrorOrNil())
+	require.Len(t, result.Policies, 1)
+	require.Equal(t, []string{"Production"}, result.Policies[0].LabelsIncludeAny)
 }
 
 func TestParsePoliciesGlob(t *testing.T) {
@@ -3448,6 +3689,26 @@ reports:
 		require.Len(t, result.Queries, 2)
 		assert.Equal(t, "ReportA", result.Queries[0].Name)
 		assert.Equal(t, "ReportB", result.Queries[1].Name)
+	})
+
+	// A typo'd directory must fail instead of parsing to zero reports, which
+	// would make GitOps delete every existing report.
+	t.Run("glob_missing_dir_errors", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "fleets"), 0o755))
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, "platforms", "macos", "reports"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "platforms", "macos", "reports", "a.yml"), []byte("- name: ReportA\n  query: SELECT 1;\n"), 0o644))
+
+		top := yamlToRawJSON(t, `
+reports:
+  - paths: "../platforms/*/reprots/*.yml"
+`)
+		teamName := "TestTeam"
+		result := &GitOps{TeamName: &teamName}
+		multiErr := parseReports(top, result, filepath.Join(dir, "fleets"), nopLogf, "test.yml", nil)
+		require.Error(t, multiErr.ErrorOrNil())
+		assert.ErrorContains(t, multiErr, `report "paths" "../platforms/*/reprots/*.yml" matched no files`)
 	})
 }
 
@@ -4147,6 +4408,66 @@ func TestGitOpsEnableProfileValidation(t *testing.T) {
 	})
 }
 
+func TestGitOpsOnlyAllowAndroidZeroTouchEnrollment(t *testing.T) {
+	t.Parallel()
+
+	const controls = "controls:\n  only_allow_android_zero_touch_enrollment: true\n"
+	const globalOnlyErr = "only_allow_android_zero_touch_enrollment can only be configured in the global configuration"
+
+	t.Run("parsed in global config", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getGlobalConfig([]string{"controls"})+controls)
+		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.NoError(t, err)
+		assert.Equal(t, true, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
+		assert.True(t, gitops.Controls.Set())
+	})
+
+	t.Run("nil when omitted", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getGlobalConfig(nil))
+		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.NoError(t, err)
+		assert.Nil(t, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
+	})
+
+	t.Run("accepted in unassigned.yml", func(t *testing.T) {
+		t.Parallel()
+		config := getTeamConfig([]string{"name", "settings", "controls"}) + "name: Unassigned\n" + controls
+		path, basePath := createNamedFileOnTempDir(t, "unassigned.yml", config)
+		gitops, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.NoError(t, err)
+		assert.Equal(t, true, gitops.Controls.OnlyAllowAndroidZeroTouchEnrollment)
+		assert.True(t, gitops.Controls.Set())
+	})
+
+	t.Run("rejected in a specific fleet's file", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+controls)
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), globalOnlyErr)
+	})
+
+	t.Run("rejected in a specific fleet's file when false", func(t *testing.T) {
+		t.Parallel()
+		config := getTeamConfig([]string{"controls"}) + "controls:\n  only_allow_android_zero_touch_enrollment: false\n"
+		path, basePath := createTempFile(t, "", config)
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), globalOnlyErr)
+	})
+
+	t.Run("rejected in a fleet's referenced controls file", func(t *testing.T) {
+		t.Parallel()
+		path, basePath := createTempFile(t, "", getTeamConfig([]string{"controls"})+"controls:\n  path: ./controls.yml\n")
+		require.NoError(t, os.WriteFile(filepath.Join(basePath, "controls.yml"), []byte("only_allow_android_zero_touch_enrollment: true\n"), 0o644))
+		_, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), globalOnlyErr)
+	})
+}
+
 func TestUnknownKeyDetection(t *testing.T) {
 	t.Parallel()
 
@@ -4421,7 +4742,7 @@ software:
 					"  windows_enabled_and_configured: true\n  windows_migration_enabled: false\n"+
 					"  setup_experience:\n    require_all_software_macos: true\n    require_all_software_windows: false\n", ""),
 				want: []string{
-					`The "controls.enable_recovery_lock_password" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`,
+					`The "controls.enable_recovery_lock_password" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
 					// the path names the parent by its current name, not the file's alias
 					`The "controls.setup_experience.require_all_software_macos" key is not available anymore.`,
 					`The "controls.setup_experience.require_all_software_windows" key is not available anymore.`,
@@ -4490,10 +4811,22 @@ software:
 				want:   []string{`The "org_settings.server_settings.scripts_disabled" key is not available anymore.`},
 			},
 			{
+				name: "org_settings features detail_query_overrides", file: "default.yml",
+				config: orgInfoFile("  features:\n    detail_query_overrides:\n      users: null\n"),
+				want: []string{
+					`The "org_settings.features.detail_query_overrides" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+				},
+			},
+			{
+				name: "fleet settings features detail_query_overrides", file: "workstations.yml",
+				config: fleetFile("", "  features:\n    Detail_Query_Overrides:\n      users: null\n"),
+				want:   []string{`The "settings.features.detail_query_overrides" key is not available anymore.`},
+			},
+			{
 				name: "org_settings report server settings", file: "default.yml",
 				config: scriptsDisabledFile("    live_query_disabled: false\n    query_reports_disabled: true\n    Query_Report_Cap: 2000\n"),
 				want: []string{
-					`The "org_settings.server_settings.live_query_disabled" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`,
+					`The "org_settings.server_settings.live_query_disabled" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
 					`The "org_settings.server_settings.query_reports_disabled" key is not available anymore.`,
 					`The "org_settings.server_settings.query_report_cap" key is not available anymore.`,
 				},
@@ -4514,7 +4847,7 @@ software:
 				name: "org_settings org_info logo URLs", file: "default.yml",
 				config: orgInfoFile("    org_logo_url: https://example.com/dark.png\n    org_logo_url_light_background: https://example.com/light.png\n"),
 				want: []string{
-					`The "org_settings.org_info.org_logo_url" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`,
+					`The "org_settings.org_info.org_logo_url" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
 					`The "org_settings.org_info.org_logo_url_light_background" key is not available anymore.`,
 				},
 			},
@@ -4541,6 +4874,40 @@ software:
 					`The "org_settings.mdm.enable_recovery_lock_password" key is not available anymore.`,
 					`The "org_settings.mdm.windows_enabled_and_configured" key is not available anymore.`,
 				},
+			},
+			{
+				name: "fleet controls settings containers", file: "workstations.yml",
+				config: fleetFile("  macos_settings:\n    enable_disk_encryption: true\n"+
+					"  windows_settings:\n    custom_settings:\n      - path: ./a.xml\n"+
+					"  android_settings:\n    Custom_Settings:\n      - path: ./a.json\n", ""),
+				want: []string{
+					`The "controls.macos_settings" key is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`,
+					`The "controls.windows_settings.custom_settings" key is not available anymore.`,
+					`The "controls.android_settings.custom_settings" key is not available anymore.`,
+				},
+			},
+			{
+				name: "fleet controls apple_settings profiles", file: "workstations.yml",
+				config: fleetFile("  apple_settings:\n    custom_settings:\n      - path: ./a.mobileconfig\n", ""),
+				want:   []string{`The "controls.apple_settings.custom_settings" key is not available anymore.`},
+			},
+			{
+				name: "controls file", file: "workstations.yml",
+				config: fleetFile("  path: ./controls.yml\n", ""),
+				extra: map[string]string{
+					"controls.yml": "macos_settings:\n  custom_settings:\n",
+				},
+				want: []string{`The "controls.macos_settings" key is not available anymore.`},
+			},
+			{
+				name: "fleet settings", file: "workstations.yml",
+				config: fleetFile("", "  mdm:\n    macos_settings:\n      enable_disk_encryption: true\n"),
+				want:   []string{`The "settings.mdm.macos_settings" key is not available anymore.`},
+			},
+			{
+				name: "org_settings", file: "default.yml",
+				config: globalFile("    macos_settings:\n      enable_disk_encryption: true\n"),
+				want:   []string{`The "org_settings.mdm.macos_settings" key is not available anymore.`},
 			},
 		} {
 			for _, allowUnknown := range []bool{false, true} {
@@ -4598,7 +4965,7 @@ software:
 				result, err := GitOpsFromFile(path, basePath, premiumAppConfig(), logFn)
 				require.NoError(t, err)
 				require.Contains(t, logMessages, `[!] in "`+warningFile+`": The "org_settings.server_settings.scripts_disabled" key is not available anymore. `+
-					"What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration\n")
+					"What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade\n")
 
 				// read the parsed org settings, the removed key should be dropped and the rest kept
 				serverSettings, ok := result.OrgSettings["server_settings"].(map[string]any)
@@ -5015,153 +5382,6 @@ org_settings:
 	})
 
 	// Test that duplicate settings with old and new key names produce an error
-	t.Run("duplicate_old_and_new_keys_error_apple_settings", func(t *testing.T) {
-		dir := t.TempDir()
-		profileDir := filepath.Join(dir, "lib")
-		require.NoError(t, os.Mkdir(profileDir, 0o755))
-		config := `
-reports:
-policies:
-agent_options:
-org_settings:
-  server_settings:
-  org_info:
-  secrets:
-controls:
-  apple_settings:
-    configuration_profiles:
-      - path: ./lib/macos-password.mobileconfig
-  macos_settings:
-`
-		yamlPath := filepath.Join(dir, "gitops.yml")
-		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "cannot specify both")
-		require.Contains(t, err.Error(), "apple_settings")
-		require.Contains(t, err.Error(), "'controls.macos_settings' (deprecated)")
-	})
-
-	t.Run("duplicate_old_and_new_keys_error_apple_custom_settings", func(t *testing.T) {
-		dir := t.TempDir()
-		profileDir := filepath.Join(dir, "lib")
-		require.NoError(t, os.Mkdir(profileDir, 0o755))
-		config := `
-reports:
-policies:
-agent_options:
-org_settings:
-  server_settings:
-  org_info:
-  secrets:
-controls:
-  apple_settings:
-    configuration_profiles:
-      - path: ./lib/macos-password.mobileconfig
-    custom_settings:
-      - path: ./lib/macos-password.mobileconfig
-`
-		yamlPath := filepath.Join(dir, "gitops.yml")
-		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "cannot specify both")
-		require.Contains(t, err.Error(), "configuration_profiles")
-		require.Contains(t, err.Error(), "'controls.apple_settings.custom_settings' (deprecated)")
-	})
-
-	t.Run("duplicate_old_and_new_keys_error_windows_custom_settings", func(t *testing.T) {
-		dir := t.TempDir()
-		profileDir := filepath.Join(dir, "lib")
-		require.NoError(t, os.Mkdir(profileDir, 0o755))
-		config := `
-reports:
-policies:
-agent_options:
-org_settings:
-  server_settings:
-  org_info:
-  secrets:
-controls:
-  windows_settings:
-    configuration_profiles:
-      - path: ./lib/foo
-    custom_settings:
-      - path: ./lib/bar
-`
-		yamlPath := filepath.Join(dir, "gitops.yml")
-		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "cannot specify both")
-		require.Contains(t, err.Error(), "configuration_profiles")
-		require.Contains(t, err.Error(), "'controls.windows_settings.custom_settings' (deprecated)")
-	})
-
-	t.Run("duplicate_old_and_new_keys_error_android_custom_settings", func(t *testing.T) {
-		dir := t.TempDir()
-		profileDir := filepath.Join(dir, "lib")
-		require.NoError(t, os.Mkdir(profileDir, 0o755))
-		config := `
-reports:
-policies:
-agent_options:
-org_settings:
-  server_settings:
-  org_info:
-  secrets:
-controls:
-  android_settings:
-    configuration_profiles:
-      - path: ./lib/foo
-    custom_settings:
-      - path: ./lib/bar
-`
-		yamlPath := filepath.Join(dir, "gitops.yml")
-		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "cannot specify both")
-		require.Contains(t, err.Error(), "configuration_profiles")
-		require.Contains(t, err.Error(), "'controls.android_settings.custom_settings' (deprecated)")
-	})
-
-	t.Run("duplicate_keys_external_file", func(t *testing.T) {
-		t.Parallel()
-
-		dir := t.TempDir()
-		profileDir := filepath.Join(dir, "lib")
-		require.NoError(t, os.Mkdir(profileDir, 0o755))
-
-		controlsYAML := `
-apple_settings:
-macos_settings:
-`
-		controlsPath := filepath.Join(dir, "controls.yml")
-		require.NoError(t, os.WriteFile(controlsPath, []byte(controlsYAML), 0o644))
-
-		config := `
-controls:
-  path: ./controls.yml
-reports:
-policies:
-agent_options:
-org_settings:
-  secrets:
-`
-		yamlPath := filepath.Join(dir, "gitops.yml")
-		require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
-
-		_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "cannot specify both")
-		require.Contains(t, err.Error(), "apple_settings")
-		require.Contains(t, err.Error(), "`macos_settings` (deprecated)")
-	})
 }
 
 // TestAppleBusinessKeyRename verifies that the new mdm.apple_business key is
@@ -5673,7 +5893,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 		packages := []*fleet.SoftwarePackageSpec{{SHA256: sha}}
 		errs := parsePolicyInstallSoftware(".", &teamName, policy, packages, nil, nil)
 		require.Len(t, errs, 1)
-		expectedErr := fmt.Sprintf(`install_software.package_path: The single package format in %q is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-migration`, path)
+		expectedErr := fmt.Sprintf(`install_software.package_path: The single package format in %q is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`, path)
 		assert.Equal(t, expectedErr, errs[0].Error())
 	})
 
@@ -6089,7 +6309,7 @@ custom_host_vitals:
   - name: Asset tag
 `)
 		_, err := GitOpsFromFile(path, basePath, nil, nopLogf)
-		require.ErrorContains(t, err, "'custom_host_vitals' cannot be set on a team file")
+		require.ErrorContains(t, err, "'custom_host_vitals' cannot be set on a fleet file")
 	})
 
 	t.Run("rejects an invalid name", func(t *testing.T) {
@@ -6372,6 +6592,10 @@ software:
 		wantCA *bool
 		// wantDeadline, when set, asserts the resulting PatchDeadline on the single policy.
 		wantDeadline *bool
+		// wantForcePatch, when set, asserts the resulting ForcePatch on the single policy.
+		wantForcePatch *bool
+		// wantLog, when set, is a message the parser must log.
+		wantLog string
 	}{
 		{
 			name:     "patch_when_closed with continuous_automations omitted auto-sets it true",
@@ -6508,7 +6732,7 @@ policies:
     patch_when_closed: true
     notify_before_patching: true
 `,
-			wantErrs: []string{`Only one of "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`},
+			wantErrs: []string{`Only one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`},
 		},
 		{
 			// The dry run skips the policy apply, so without this check only a real apply rejects it.
@@ -6615,7 +6839,7 @@ policies:
     patch_when_closed: true
     patch_deadline: true
 `,
-			wantErrs: []string{`Only one of "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`},
+			wantErrs: []string{`Only one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`},
 		},
 		{
 			name:     "patch_deadline together with notify_before_patching is rejected",
@@ -6629,7 +6853,7 @@ policies:
     notify_before_patching: true
     patch_deadline: true
 `,
-			wantErrs: []string{`Only one of "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`},
+			wantErrs: []string{`Only one of "force_patch", "patch_when_closed", "notify_before_patching", or "patch_deadline" can be set to true.`},
 		},
 		{
 			name:     "patch_deadline on a Windows Fleet-maintained app is rejected",
@@ -6658,6 +6882,155 @@ policies:
 			wantCA:       new(false),
 			wantDeadline: new(false),
 		},
+		{
+			name:     "force_patch on a patch policy applies and leaves continuous_automations off",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    force_patch: true
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(true),
+		},
+		{
+			name:     "install_software true alone on a patch policy force patches and logs the deprecation warning",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(true),
+			wantLog:        `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
+		},
+		{
+			name:     "install_software object alone on a patch policy force patches and logs the deprecation warning",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software:
+      fleet_maintained_app_slug: google-chrome/darwin
+`,
+			wantForcePatch: new(true),
+			wantLog:        `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
+		},
+		{
+			name:     "install_software true with patch_when_closed patches when closed and the warning names patch_when_closed",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    patch_when_closed: true
+`,
+			wantCA:         new(true),
+			wantForcePatch: new(false),
+			wantLog:        `[!] The "policies.install_software" key is deprecated. Use "policies.patch_when_closed" instead.`,
+		},
+		{
+			name:     "install_software true together with force_patch is rejected and logs the deprecation warning",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: true
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
+			wantLog:  `[!] The "policies.install_software" key is deprecated. Use "policies.force_patch" instead.`,
+		},
+		{
+			name:     "install_software true with force_patch false is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
+		},
+		{
+			name:     "install_software true with force_patch false and patch_when_closed is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: true
+    force_patch: false
+    patch_when_closed: true
+`,
+			wantErrs: []string{`Couldn't apply policy "Chrome up to date": If "force_patch" is set, "install_software" can't be set.`},
+		},
+		{
+			name:     "install_software false together with notify_before_patching is rejected",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: false
+    notify_before_patching: true
+`,
+			wantErrs:     []string{`Couldn't apply policy "Chrome up to date": If "notify_before_patching" is true, "install_software" can't be set to false.`},
+			unwantedErrs: []string{"fleet-5-upgrade"},
+		},
+		{
+			name:     "install_software false with force_patch false is allowed",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: false
+    force_patch: false
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(false),
+		},
+		{
+			name:     "install_software false alone on a patch policy applies as report only and logs the deprecation warning",
+			software: fmaSoftware,
+			policies: `
+policies:
+  - name: Chrome up to date
+    type: patch
+    platform: darwin
+    fleet_maintained_app_slug: google-chrome/darwin
+    install_software: false
+`,
+			wantCA:         new(false),
+			wantForcePatch: new(false),
+			wantLog:        "[!] The \"policies.install_software\" key is deprecated.\n",
+		},
 	}
 
 	for _, tc := range tests {
@@ -6665,7 +7038,14 @@ policies:
 			t.Parallel()
 			config := getTeamConfig([]string{"policies"}) + tc.software + tc.policies
 			path, basePath := createTempFile(t, "", config)
-			g, err := GitOpsFromFile(path, basePath, premiumAppConfig(), nopLogf)
+			var logs strings.Builder
+			logFn := func(format string, a ...any) {
+				logs.WriteString(fmt.Sprintf(format, a...))
+			}
+			g, err := GitOpsFromFile(path, basePath, premiumAppConfig(), logFn)
+			if tc.wantLog != "" {
+				assert.Contains(t, logs.String(), tc.wantLog)
+			}
 			if len(tc.wantErrs) > 0 {
 				for _, want := range tc.wantErrs {
 					require.ErrorContains(t, err, want)
@@ -6682,6 +7062,9 @@ policies:
 			}
 			if tc.wantDeadline != nil {
 				assert.Equal(t, *tc.wantDeadline, g.Policies[0].PatchDeadline)
+			}
+			if tc.wantForcePatch != nil {
+				assert.Equal(t, *tc.wantForcePatch, g.Policies[0].ForcePatch)
 			}
 		})
 	}
@@ -6855,12 +7238,12 @@ func TestGitOpsPolicyWithResendConfigurationProfile(t *testing.T) {
 		}
 		config += `
 controls:
-  macos_settings:
-    custom_settings:
+  apple_settings:
+    configuration_profiles:
       - path: ./lib/password.MOBILECoNFIG
       - path: ./lib/cert.mobileconfig
   windows_settings:
-    custom_settings:
+    configuration_profiles:
       - path: ./lib/screenlock.XmL
 ` + policies
 
@@ -7052,7 +7435,7 @@ software:
       versions:
         - name: Production
 `,
-			expectedError: `Couldn't add software ("12345"). self_service, labels, categories, configuration, and auto-update settings can be specified only in each version when the app has versions.`,
+			expectedError: `Couldn't add software ("12345"). self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`,
 		},
 		{
 			name:          "eleven_versions_fail",
@@ -7274,4 +7657,536 @@ func TestGitOpsPatchDeadlineSettings(t *testing.T) {
 		_, err := GitOpsFromFile(path, base, premiumAppConfig(), nopLogf)
 		require.ErrorContains(t, err, "'software' cannot be set on global file")
 	})
+}
+
+func TestMicrosoftStoreAppScripts(t *testing.T) {
+	appConfig := &fleet.EnrichedAppConfig{}
+	appConfig.License = &fleet.LicenseInfo{Tier: fleet.TierPremium}
+
+	setup := func(t *testing.T, software string, extraFiles map[string]string) (string, string) {
+		dir := t.TempDir()
+		files := map[string]string{
+			"scripts/install.ps1":   "Write-Host $FLEET_SECRET_STORE_TOKEN",
+			"scripts/uninstall.ps1": "Write-Host uninstall",
+			"scripts/post.ps1":      "Write-Host post",
+			"queries/pre.yml":       "- name: pre\n  query: SELECT 1;\n",
+		}
+		maps.Copy(files, extraFiles)
+		for name, content := range files {
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+		}
+		config := getTeamConfig([]string{"software"}) + "software:\n  app_store_apps:\n" + software
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(config), 0o644))
+		return path, dir
+	}
+	const allScripts = `      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+      pre_install_query:
+        path: ./queries/pre.yml
+      post_install_script:
+        path: ./scripts/post.ps1
+`
+
+	t.Run("single_version_scripts_resolve_and_gather_secrets", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_TOKEN", "token")
+		path, dir := setup(t, `    - app_store_id: "9nblggh4nns1"
+      platform: windows
+`+allScripts, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		require.Len(t, result.Software.AppStoreApps, 1)
+		app := result.Software.AppStoreApps[0]
+		assert.Equal(t, "9nblggh4nns1", app.AppStoreID)
+		versions := app.ListVersions()
+		require.Len(t, versions, 1)
+		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), versions[0].InstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "scripts/uninstall.ps1"), versions[0].UninstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "queries/pre.yml"), versions[0].PreInstallQuery.Path)
+		assert.Equal(t, filepath.Join(dir, "scripts/post.ps1"), versions[0].PostInstallScript.Path)
+		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("windows_id_keeps_its_casing_at_parse", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "not_a_valid_app_lowercase"
+      platform: windows
+`, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		require.Len(t, result.Software.AppStoreApps, 1)
+		assert.Equal(t, "not_a_valid_app_lowercase", result.Software.AppStoreApps[0].AppStoreID)
+	})
+
+	t.Run("versions_carry_their_own_scripts", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_TOKEN", "token")
+		path, dir := setup(t, `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      versions:
+        - name: Production
+          install_script:
+            path: ./scripts/install.ps1
+        - name: Test
+          post_install_script:
+            path: ./scripts/post.ps1
+`, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		versions := result.Software.AppStoreApps[0].ListVersions()
+		require.Len(t, versions, 2)
+		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), versions[0].InstallScript.Path)
+		assert.Empty(t, versions[0].PostInstallScript.Path)
+		assert.Empty(t, versions[1].InstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "scripts/post.ps1"), versions[1].PostInstallScript.Path)
+		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("path_referenced_entry_resolves_against_its_file", func(t *testing.T) {
+		t.Setenv("FLEET_SECRET_STORE_TOKEN", "token")
+		path, dir := setup(t, "    - path: ./lib/apps.yml\n", map[string]string{
+			"lib/apps.yml": `- app_store_id: "9nblggh4nns1"
+  platform: windows
+  versions:
+    - name: Production
+      install_script:
+        path: ../scripts/install.ps1
+      pre_install_query:
+        path: ../queries/pre.yml
+`,
+		})
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		app := result.Software.AppStoreApps[0]
+		assert.Equal(t, "9nblggh4nns1", app.AppStoreID)
+		assert.Equal(t, filepath.Join(dir, "scripts/install.ps1"), app.Versions[0].InstallScript.Path)
+		assert.Equal(t, filepath.Join(dir, "queries/pre.yml"), app.Versions[0].PreInstallQuery.Path)
+		assert.Equal(t, "token", result.FleetSecrets["FLEET_SECRET_STORE_TOKEN"])
+	})
+
+	t.Run("unset_secret_in_store_script_fails", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      install_script:
+        path: ./scripts/install.ps1
+`, map[string]string{"scripts/install.ps1": "Write-Host $FLEET_SECRET_NOT_SET_FOR_STORE_TEST"})
+		_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.ErrorContains(t, err, fmt.Sprintf(`Couldn't apply (app_store_id "9NBLGGH4NNS1"). failed to lookup environment secrets for %s`, filepath.Join(dir, "scripts/install.ps1")))
+		require.ErrorContains(t, err, `environment variable "FLEET_SECRET_NOT_SET_FOR_STORE_TEST" not set`)
+	})
+
+	t.Run("unknown_platform_skips_script_rule", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "1091189122"
+      platform: macos
+`+allScripts, nil)
+		_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+	})
+
+	t.Run("apple_app_without_platform_is_unchanged", func(t *testing.T) {
+		path, dir := setup(t, `    - app_store_id: "1091189122"
+      self_service: true
+`, nil)
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		app := result.Software.AppStoreApps[0]
+		assert.Equal(t, "1091189122", app.AppStoreID)
+		assert.Empty(t, app.Platform)
+		assert.True(t, app.SelfService)
+	})
+
+	t.Run("policy_app_store_id_matches_store_app_case_insensitively", func(t *testing.T) {
+		dir := t.TempDir()
+		config := getTeamConfig([]string{"software", "policies"}) + `software:
+  app_store_apps:
+    - app_store_id: "9nblggh4nns1"
+      platform: windows
+policies:
+  - name: Install the app
+    query: SELECT 1;
+    install_software:
+      app_store_id: "9nblGGH4nns1"
+`
+		path := filepath.Join(dir, "fleet.yml")
+		require.NoError(t, os.WriteFile(path, []byte(config), 0o644))
+		result, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+		require.NoError(t, err)
+		require.Len(t, result.Policies, 1)
+		assert.Equal(t, "9nblggh4nns1", result.Policies[0].InstallSoftware.Other.AppStoreID)
+	})
+
+	invalidCases := []struct {
+		name     string
+		software string
+		files    map[string]string
+		// expected is a list of exact error lines; {dir} is replaced with the test directory.
+		expected []string
+	}{
+		{
+			name: "store_id_without_platform",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+`,
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). platform is required for Microsoft Store apps.`},
+		},
+		{
+			name: "install_script_on_ios",
+			software: `    - app_store_id: "1091189122"
+      platform: ios
+      install_script:
+        path: ./scripts/install.ps1
+`,
+			expected: []string{`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for iOS apps, because scripts aren't supported on mobile.`},
+		},
+		{
+			name: "install_and_uninstall_script_on_tvos",
+			software: `    - app_store_id: "1091189122"
+      platform: tvos
+      install_script:
+        path: ./scripts/install.ps1
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "1091189122"). install_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`,
+				`Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for tvOS apps, because scripts aren't supported on Apple TV.`,
+			},
+		},
+		{
+			name: "pre_install_query_on_ipados",
+			software: `    - app_store_id: "1091189122"
+      platform: ipados
+      pre_install_query:
+        path: ./queries/pre.yml
+`,
+			expected: []string{`Couldn't apply (app_store_id "1091189122"). pre_install_query isn't supported for iPadOS apps, because queries aren't supported on mobile.`},
+		},
+		{
+			name: "script_on_apple_app_without_platform_names_macos",
+			software: `    - app_store_id: "1091189122"
+      uninstall_script:
+        path: ./scripts/uninstall.ps1
+`,
+			expected: []string{`Couldn't apply (app_store_id "1091189122"). uninstall_script isn't supported for macOS App Store apps. To customize how a macOS app installs and uninstalls, add it as a custom package (packages) or Fleet-maintained app (fleet_maintained_apps) instead.`},
+		},
+		{
+			name: "script_on_each_android_version",
+			software: `    - app_store_id: "com.example.app"
+      platform: android
+      versions:
+        - name: Production
+          post_install_script:
+            path: ./scripts/post.ps1
+        - name: Test
+          post_install_script:
+            path: ./scripts/post.ps1
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "com.example.app"). post_install_script isn't supported for Android apps, because scripts aren't supported on mobile.`,
+				`Couldn't apply (app_store_id "com.example.app"). post_install_script isn't supported for Android apps, because scripts aren't supported on mobile.`,
+			},
+		},
+		{
+			name: "configuration_on_windows",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      versions:
+        - name: Production
+          configuration:
+            path: ./config.json
+`,
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Microsoft Store apps don't support configurations.`},
+		},
+		{
+			name: "location_on_windows",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      location: ca
+`,
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). location isn't supported for Microsoft Store apps.`},
+		},
+		{
+			name: "app_level_script_next_to_versions",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      install_script:
+        path: ./scripts/install.ps1
+      versions:
+        - name: Production
+`,
+			expected: []string{`Couldn't add software ("9NBLGGH4NNS1"). self_service, labels, categories, configuration, auto-update settings, scripts, and queries can be specified only in each version when the app has versions.`},
+		},
+		{
+			name: "missing_script_and_query_files",
+			software: `    - app_store_id: "9NBLGGH4NNS1"
+      platform: windows
+      uninstall_script:
+        path: ./scripts/missing.ps1
+      pre_install_query:
+        path: ./queries/missing.yml
+`,
+			expected: []string{
+				`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Unable to read uninstall_script file {dir}/scripts/missing.ps1.`,
+				`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Unable to read pre_install_query file {dir}/queries/missing.yml.`,
+			},
+		},
+		{
+			name: "missing_file_in_path_referenced_entry",
+			software: `    - path: ./lib/apps.yml
+`,
+			files: map[string]string{"lib/apps.yml": `- app_store_id: "9NBLGGH4NNS1"
+  platform: windows
+  versions:
+    - name: Production
+      post_install_script:
+        path: ./missing.ps1
+`},
+			expected: []string{`Couldn't apply (app_store_id "9NBLGGH4NNS1"). Unable to read post_install_script file {dir}/lib/missing.ps1.`},
+		},
+	}
+	for _, c := range invalidCases {
+		t.Run(c.name, func(t *testing.T) {
+			path, dir := setup(t, c.software, c.files)
+			_, err := GitOpsFromFile(path, dir, appConfig, nopLogf)
+			require.Error(t, err)
+			var merr *multierror.Error
+			require.ErrorAs(t, err, &merr)
+			var got []string
+			for _, e := range merr.Errors {
+				got = append(got, e.Error())
+			}
+			var want []string
+			for _, e := range c.expected {
+				want = append(want, strings.ReplaceAll(e, "{dir}", dir))
+			}
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// diskEncryptionMobileconfig builds a profile with one payload per type; a type may carry extra plist keys after a "|".
+func diskEncryptionMobileconfig(payloadTypes ...string) string {
+	var payloads string
+	for i, pt := range payloadTypes {
+		pt, extra, _ := strings.Cut(pt, "|")
+		payloads += fmt.Sprintf(`<dict><key>PayloadType</key><string>%s</string><key>PayloadIdentifier</key><string>p%d</string><key>PayloadUUID</key><string>u%d</string><key>PayloadVersion</key><integer>1</integer>%s</dict>`, pt, i, i, extra)
+	}
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadContent</key><array>` + payloads + `</array>
+<key>PayloadDisplayName</key><string>DE</string>
+<key>PayloadIdentifier</key><string>com.example.de</string>
+<key>PayloadType</key><string>Configuration</string>
+<key>PayloadUUID</key><string>top</string>
+<key>PayloadVersion</key><integer>1</integer>
+</dict></plist>`
+}
+
+func TestGitOpsDiskEncryptionProfileConflict(t *testing.T) {
+	t.Parallel()
+
+	const (
+		blocked   = `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication</LocURI></Target></Item></Replace>`
+		allowed   = `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption</LocURI></Target></Item></Replace>`
+		enforced  = "controls.%s_settings.configuration_profiles[]: %q: " + fleet.DiskEncryptionAlreadyEnforcedErrorMessage
+		escrowMsg = "controls.apple_settings.configuration_profiles[]: %q: " + fleet.DiskEncryptionEscrowAlreadyOnErrorMessage
+	)
+	files := map[string]string{
+		"fv.mobileconfig":            diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType),
+		"fv.xml":                     diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType),
+		"escrow.mobileconfig":        diskEncryptionMobileconfig(mobileconfig.FleetRecoveryKeyEscrowPayloadType),
+		"other.mobileconfig":         diskEncryptionMobileconfig("com.apple.security.scep"),
+		"broken.mobileconfig":        "not a plist",
+		"decl.json":                  `{"Type":"com.apple.configuration.passcode.settings","Identifier":"x","Payload":{}}`,
+		"blocked.xml":                blocked,
+		"allowed.xml":                allowed,
+		"mcx-destroy.mobileconfig":   diskEncryptionMobileconfig(mobileconfig.FleetCustomSettingsPayloadType + "|<key>DestroyFVKeyOnStandby</key><false/>"),
+		"mcx-dontallow.mobileconfig": diskEncryptionMobileconfig(mobileconfig.FleetCustomSettingsPayloadType + "|<key>dontAllowFDEEnable</key><true/>"),
+		"mcx-other.mobileconfig":     diskEncryptionMobileconfig(mobileconfig.FleetCustomSettingsPayloadType + "|<key>dontAllowFDEDisable</key><true/>"),
+		"unset-env.mobileconfig":     strings.Replace(diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType), "<string>DE</string>", "<string>$GITOPS_TEST_UNSET_VAR</string>", 1),
+	}
+
+	cases := []struct {
+		name     string
+		file     string // gitops.yml (global = Unassigned), fleet.yml, or unassigned.yml
+		controls string
+		// controlsFile moves the controls into a separate file referenced by controls.path.
+		controlsFile bool
+		wantErr      string
+	}{
+		{
+			name:     "macOS enforcement with FileVault profile",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with FileVault profile with .xml extension",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.xml"),
+		},
+		{
+			name:     "custom profile name is used",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n        name: My FileVault\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "My FileVault"),
+		},
+		{
+			name:     "macOS escrow with escrow profile",
+			controls: "apple_settings:\n    enable_escrow_disk_encryption_key: true\n    configuration_profiles:\n      - path: escrow.mobileconfig\n",
+			wantErr:  fmt.Sprintf(escrowMsg, "escrow.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with escrow profile reports enforcement",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    enable_escrow_disk_encryption_key: true\n    configuration_profiles:\n      - path: escrow.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "escrow.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with MCX DestroyFVKeyOnStandby",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: mcx-destroy.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "mcx-destroy.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with MCX dontAllowFDEEnable",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: mcx-dontallow.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "mcx-dontallow.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with MCX dontAllowFDEDisable only",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: mcx-other.mobileconfig\n",
+		},
+		{
+			name:     "macOS enforcement with profile from a glob",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - paths: escrow*.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "escrow.mobileconfig"),
+		},
+		{
+			name:         "controls in a separate file",
+			controlsFile: true,
+			controls:     "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:      fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "profile with an unset env var is left to the upload",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: unset-env.mobileconfig\n",
+		},
+		{
+			name:     "macOS escrow alone with FileVault-only profile",
+			controls: "apple_settings:\n    enable_escrow_disk_encryption_key: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "macOS enforcement with unrelated, unparseable and declaration profiles",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: other.mobileconfig\n      - path: broken.mobileconfig\n      - path: decl.json\n",
+		},
+		{
+			name:     "macOS off with FileVault profile",
+			controls: "apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "Windows enforcement with blocked BitLocker profile",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: allowed.xml\n      - path: blocked.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "windows", "blocked.xml"),
+		},
+		{
+			name:     "Windows enforcement with allowlisted profile",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: allowed.xml\n",
+		},
+		{
+			name:     "Windows enforcement doesn't check Apple profiles",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n  apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "deprecated key with FileVault profile",
+			controls: "enable_disk_encryption: true\n  apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "deprecated key with blocked BitLocker profile",
+			controls: "enable_disk_encryption: true\n  windows_settings:\n    configuration_profiles:\n      - path: blocked.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "windows", "blocked.xml"),
+		},
+		{
+			name:     "deprecated key off with FileVault profile",
+			controls: "enable_disk_encryption: false\n  apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "fleet file",
+			file:     "fleet.yml",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "unassigned.yml",
+			file:     "unassigned.yml",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: blocked.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "windows", "blocked.xml"),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for name, contents := range files {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644))
+			}
+			var config string
+			switch tc.file {
+			case "", "gitops.yml":
+				tc.file = "gitops.yml"
+				config = getGlobalConfig([]string{"controls"})
+			case "fleet.yml":
+				config = getTeamConfig([]string{"controls"})
+			case "unassigned.yml":
+				config = getTeamConfig([]string{"controls", "name", "settings"}) + "name: Unassigned\n"
+			}
+			if tc.controlsFile {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "controls.yml"), []byte(strings.ReplaceAll("  "+tc.controls, "\n  ", "\n")[2:]), 0o644))
+				config += "controls:\n  path: ./controls.yml\n"
+			} else {
+				config += "controls:\n  " + tc.controls
+			}
+			yamlPath := filepath.Join(dir, tc.file)
+			require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
+
+			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+// Not parallel: t.Setenv.
+func TestGitOpsDiskEncryptionProfileConflictSecret(t *testing.T) {
+	t.Setenv("FLEET_SECRET_BL_NODE", "./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication")
+	// Escaped like the server does, so the XML stays valid and the target after it is still read.
+	t.Setenv("FLEET_SECRET_AMP", "a&b<c")
+	t.Setenv("FLEET_SECRET_WHOLE_PROFILE", diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType))
+
+	cases := []struct {
+		name, file, contents, platform string
+	}{
+		{"secret LocURI", "bl.xml", `<Replace><Item><Target><LocURI>$FLEET_SECRET_BL_NODE</LocURI></Target></Item></Replace>`, "windows"},
+		{
+			"secret needing XML escaping", "amp.xml",
+			`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/X</LocURI></Target><Data>$FLEET_SECRET_AMP</Data></Item></Replace>` +
+				`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication</LocURI></Target></Item></Replace>`,
+			"windows",
+		},
+		{"whole-profile secret", "whole.mobileconfig", "$FLEET_SECRET_WHOLE_PROFILE", "apple"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.contents), 0o644))
+			config := getGlobalConfig([]string{"controls"}) + fmt.Sprintf(
+				"controls:\n  %s_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: %s\n", tc.platform, tc.file)
+			yamlPath := filepath.Join(dir, "gitops.yml")
+			require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
+
+			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			require.ErrorContains(t, err, fmt.Sprintf("controls.%s_settings.configuration_profiles[]: %q: %s", tc.platform, tc.file, fleet.DiskEncryptionAlreadyEnforcedErrorMessage))
+		})
+	}
 }

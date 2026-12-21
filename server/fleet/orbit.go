@@ -116,10 +116,12 @@ type OrbitConfig struct {
 	// persistent WebSocket to the server as a check-in notification channel
 	// (ADR-0011). Absent (nil) means disabled; old orbit versions ignore it.
 	WebSocketTransport *OrbitWebSocketTransportConfig `json:"websocket_transport,omitempty"`
-	// EntraDeviceTokenRequest, when set, asks fleetd on macOS to get an Entra ID token
+	// EntraDeviceTokenRequest, when set, asks fleetd on macOS or Windows to get an Entra ID token
 	// proving the device's Entra device ID and post it to the server, for the Microsoft
 	// "Conditional access" integration. Its values only change with the integration.
 	EntraDeviceTokenRequest *OrbitEntraDeviceTokenRequest `json:"entra_device_token_request,omitempty"`
+	// WindowsZeroTouch is set for a host that Fleet holds, or held, for Windows zero-touch setup. Absent for every other host.
+	WindowsZeroTouch *OrbitWindowsZeroTouch `json:"windows_zero_touch,omitempty"`
 }
 
 // OrbitEntraDeviceTokenRequest holds the parameters of the Entra device token request.
@@ -148,6 +150,12 @@ type OrbitWebSocketTransportConfig struct {
 	// OsqueryConfigPollInterval seconds as a fallback. Unset means osquery
 	// fetches its config from the server directly.
 	OsqueryConfigPollInterval *int `json:"osquery_config_poll_interval,omitempty"`
+	// DesktopPollInterval, when set, directs orbit to relay desktop nudges
+	// (AgentWSMessageTypeDesktop) and its connection state to Fleet Desktop,
+	// which then stops pinging the server while orbit is connected and fetches
+	// its summary when nudged and every DesktopPollInterval seconds as a
+	// fallback. Unset means Fleet Desktop polls on its own.
+	DesktopPollInterval *int `json:"desktop_poll_interval,omitempty"`
 }
 
 type OrbitConfigReceiver interface {
@@ -197,6 +205,8 @@ type OrbitHostInfo struct {
 	// AutopilotDeviceID is the Windows Autopilot device ID (ZTDID) the device cached from its Autopilot profile. Empty
 	// when the device has no Autopilot profile.
 	AutopilotDeviceID string
+	// WindowsZeroTouch is set when fleetd asks to be held for Windows zero-touch setup (see EnrollOrbitRequest).
+	WindowsZeroTouch bool
 }
 
 // DatastoreEnrollOrbitConfig holds the configuration for datastore Orbit enrollment
@@ -220,7 +230,25 @@ type DatastoreEnrollOrbitConfig struct {
 
 	// Created, when non-nil, is set to true if enrollment inserted a new hosts row.
 	Created *bool
+	// AgentEnrolledBefore, when non-nil, is set to true if the matched hosts row already had an orbit or osquery node key.
+	AgentEnrolledBefore *bool
+
+	// WindowsZeroTouchHold holds the host for Windows zero-touch setup, in the enrollment transaction.
+	WindowsZeroTouchHold WindowsZeroTouchEnrollHold
 }
+
+// WindowsZeroTouchEnrollHold is how an orbit enrollment holds the host for Windows zero-touch setup.
+type WindowsZeroTouchEnrollHold string
+
+const (
+	// WindowsZeroTouchEnrollHoldNone doesn't hold the host.
+	WindowsZeroTouchEnrollHoldNone WindowsZeroTouchEnrollHold = ""
+	// WindowsZeroTouchEnrollHoldNew holds a new host, or a host whose last setup ended. A host that's setting up keeps setting up.
+	WindowsZeroTouchEnrollHoldNew WindowsZeroTouchEnrollHold = "new"
+	// WindowsZeroTouchEnrollHoldAfterReset also holds a host that's setting up again. Used when the host acknowledged a Reset from Fleet, which
+	// forgets its end user, and hasn't enrolled in Windows MDM again yet.
+	WindowsZeroTouchEnrollHoldAfterReset WindowsZeroTouchEnrollHold = "after_reset"
+)
 
 // DatastoreEnrollOrbitOption is a functional option for configuring datastore Orbit enrollment
 type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
@@ -230,6 +258,21 @@ type DatastoreEnrollOrbitOption func(*DatastoreEnrollOrbitConfig)
 func WithEnrollOrbitCreated(created *bool) DatastoreEnrollOrbitOption {
 	return func(c *DatastoreEnrollOrbitConfig) {
 		c.Created = created
+	}
+}
+
+// WithEnrollOrbitAgentEnrolledBefore sets *enrolled to true when enrollment matched a hosts row that orbit or osquery had
+// already enrolled as.
+func WithEnrollOrbitAgentEnrolledBefore(enrolled *bool) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.AgentEnrolledBefore = enrolled
+	}
+}
+
+// WithEnrollOrbitWindowsZeroTouchHold holds the host for Windows zero-touch setup.
+func WithEnrollOrbitWindowsZeroTouchHold(hold WindowsZeroTouchEnrollHold) DatastoreEnrollOrbitOption {
+	return func(c *DatastoreEnrollOrbitConfig) {
+		c.WindowsZeroTouchHold = hold
 	}
 }
 
