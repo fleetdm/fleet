@@ -38,7 +38,7 @@ parasails.registerPage('basic-documentation', {
       return _.startsWith(page.url, '/docs');
     });
     this.pagesBySectionSlug = (() => {
-      const DOCS_SLUGS = ['get-started', 'deploy', 'configuration', 'rest-api'];
+      const DOCS_SLUGS = ['get-started', 'deploy', 'configuration', 'api'];
       let sectionSlugs = _.uniq(this.pages.map((page) => page.url.split(/\//).slice(-2)[0]));
       let pagesBySectionSlug = {};
 
@@ -71,6 +71,23 @@ parasails.registerPage('basic-documentation', {
           pagesBySectionSlug[slug] = pages;
         }
       }
+      // Add links to pages that live outside of the docs/ folder to the sidebar sections they belong in (before any FAQ).
+      let LINKS_OUTSIDE_OF_DOCS_BY_SECTION_SLUG = {
+        'get-started': [
+          { title: 'MDM commands', url: '/mdm-commands' },
+        ],
+        'api': [
+          { title: 'Vitals', url: '/vitals' },
+          { title: 'Software inventory', url: '/guides/software-inventory-reference' },
+          { title: 'Reports', url: '/reports' },
+          { title: 'Data tables', url: '/tables' },
+        ],
+      };
+      for (let slug in LINKS_OUTSIDE_OF_DOCS_BY_SECTION_SLUG) {
+        let pages = pagesBySectionSlug[slug];
+        let faqIndex = pages.findIndex((page) => page.title === 'FAQ');
+        pages.splice(faqIndex === -1 ? pages.length : faqIndex, 0, ...LINKS_OUTSIDE_OF_DOCS_BY_SECTION_SLUG[slug]);
+      }
 
       return pagesBySectionSlug;
     })();
@@ -91,8 +108,9 @@ parasails.registerPage('basic-documentation', {
       let elementWithMatchingId = document.getElementById(possibleHashToScrollTo);
       // If the hash matches a header's ID, we'll scroll to that section.
       if(elementWithMatchingId){
-        // Get the distance of the specified element, and reduce it by 90 so the section is not hidden by the page header.
-        let amountToScroll = elementWithMatchingId.offsetTop - 90;
+        // Get the distance of the specified element, and reduce it by 90 (plus the announcement banner, if shown) so the section is not hidden by the page header.
+        let announcementBannerHeight = parseInt(document.documentElement.style.getPropertyValue('--announcement-banner-height')) || 0;
+        let amountToScroll = elementWithMatchingId.offsetTop - 90 - announcementBannerHeight;
         window.scrollTo({
           top: amountToScroll,
           left: 0,

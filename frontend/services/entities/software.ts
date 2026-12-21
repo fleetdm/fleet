@@ -5,8 +5,6 @@ import {
   CommaSeparatedPlatformString,
 } from "interfaces/platform";
 import {
-  ISoftwareResponse,
-  ISoftwareCountResponse,
   ISoftwareVersion,
   ISoftwareTitle,
   ISoftwareTitleDetails,
@@ -17,6 +15,7 @@ import {
 } from "interfaces/software";
 import { IPackageFormData } from "pages/SoftwarePage/components/forms/PackageForm/PackageForm";
 import { ISoftwareAndroidFormData } from "pages/SoftwarePage/components/forms/SoftwareAndroidForm/SoftwareAndroidForm";
+import { ISoftwareMsStoreFormData } from "pages/SoftwarePage/components/forms/SoftwareMsStoreForm/SoftwareMsStoreForm";
 import { ISoftwareVppFormData } from "pages/SoftwarePage/components/forms/SoftwareVppForm/SoftwareVppForm";
 import { IAddFleetMaintainedData } from "pages/SoftwarePage/SoftwareAddPage/SoftwareFleetMaintained/FleetMaintainedAppDetailsPage/FleetMaintainedAppDetailsPage";
 import { ISoftwareAutoUpdateConfigFormData } from "pages/SoftwarePage/SoftwareTitleDetailsPage/EditAutoUpdateConfigModal/EditAutoUpdateConfigModal";
@@ -51,10 +50,13 @@ export interface ISoftwareApiParams {
   max_cvss_score?: number;
   min_cvss_score?: number;
   exploit?: boolean;
+  without_vulnerability_details?: boolean;
   /** Comma-separated software sources. */
   source?: string;
   /** Comma-separated extension_for values, each narrowing its own source. */
   extension_for?: string;
+  /** Premium only: limits results to software Fleet marked as an AI tool. */
+  aiTool?: boolean;
   availableForInstall?: boolean;
   packagesOnly?: boolean;
   selfService?: boolean;
@@ -96,15 +98,6 @@ export interface ISoftwareVersionsQueryKey extends ISoftwareApiParams {
 export interface ISoftwareTitlesQueryKey extends ISoftwareApiParams {
   platform?: CommaSeparatedPlatformString;
   scope: "software-titles" | "software-library";
-}
-
-export interface ISoftwareQueryKey extends ISoftwareApiParams {
-  scope: "software";
-}
-
-export interface ISoftwareCountQueryKey
-  extends Pick<ISoftwareApiParams, "query" | "vulnerable" | "teamId"> {
-  scope: "softwareCount";
 }
 
 export interface IGetSoftwareTitleQueryParams {
@@ -177,7 +170,11 @@ interface IAddFleetMaintainedAppFormData {
 export interface IAddAppStoreAppFormData {
   app_store_id: string;
   fleet_id: number;
-  platform: ApplePlatform | "android";
+  platform: ApplePlatform | "android" | "windows";
+  /** Admin-provided version name for the App Store app, unique per title per
+   * fleet. Required by the backend for iOS/iPadOS/Android; omitted for macOS
+   * VPP, which has a single version. */
+  name?: string;
   // True by default for android apps
   self_service?: boolean;
   // No automatic_install on add Android app
@@ -186,11 +183,27 @@ export interface IAddAppStoreAppFormData {
   labels_include_all?: string[];
   labels_exclude_any?: string[];
   categories?: SoftwareCategory[];
+  /** Serialized managed app configuration. iOS/iPadOS sends an XML plist
+   * string; Android sends a parsed JSON object (axios serializes it to
+   * the wire). The two shapes share this field. */
+  configuration?: string | Record<string, unknown>;
+  auto_update_enabled?: boolean;
+  auto_update_window_start?: string;
+  auto_update_window_end?: string;
+  /** Apple App Store apps only. The API rejects it for Android. */
+  vpp_token_id?: number;
+  /** Microsoft Store apps only. The backend substitutes the defaults when
+   * install_script or uninstall_script are empty. */
+  install_script?: string;
+  uninstall_script?: string;
+  pre_install_query?: string;
+  post_install_script?: string;
 }
 
-// 4.77 Edit for Android app is not yet available
 export interface IEditAppStoreAppFormData {
   fleet_id: number;
+  /** Rename the version. Must be unique for the title per fleet. */
+  name?: string;
   self_service?: boolean;
   // No automatic_install on edit VPP or android app
   labels_include_any?: string[];
@@ -198,14 +211,54 @@ export interface IEditAppStoreAppFormData {
   labels_exclude_any?: string[];
   categories?: SoftwareCategory[];
   display_name?: string;
-  configuration?: string;
+  /** iOS/iPadOS: XML plist string. Android: parsed JSON object. `null`
+   * (iOS/iPadOS) or `{}` (Android) clears a stored configuration. */
+  configuration?: string | Record<string, unknown> | null;
   auto_update_enabled?: boolean;
   auto_update_window_start?: string;
   auto_update_window_end?: string;
 }
 
-const ORDER_KEY = "name";
-const ORDER_DIRECTION = "asc";
+const handleMsStoreForm = (
+  teamId: number,
+  formData: ISoftwareMsStoreFormData
+) => {
+  const { SOFTWARE_APP_STORE_APPS } = endpoints;
+
+  // Microsoft Store POST accepts an empty install/uninstall script and
+  // substitutes the shared Fleet default; PATCH on the edit path rejects
+  // empty. The FE keeps both call sites consistent by coercing a cleared
+  // editor back to the default before send (see AddVersionModal and
+  // EditVersionModal), so this handler always receives non-empty strings.
+  const body: IAddAppStoreAppFormData = {
+    app_store_id: formData.applicationID,
+    fleet_id: teamId,
+    platform: formData.platform,
+    self_service: formData.selfService,
+    install_script: formData.installScript,
+    uninstall_script: formData.uninstallScript,
+  };
+
+  if (formData.preInstallQuery.trim()) {
+    body.pre_install_query = formData.preInstallQuery;
+  }
+  if (formData.postInstallScript.trim()) {
+    body.post_install_script = formData.postInstallScript;
+  }
+
+  if (formData.targetType === "Custom") {
+    const selectedLabels = listNamesFromSelectedLabels(formData.labelTargets);
+    if (formData.customTarget === "labelsIncludeAny") {
+      body.labels_include_any = selectedLabels;
+    } else if (formData.customTarget === "labelsIncludeAll") {
+      body.labels_include_all = selectedLabels;
+    } else {
+      body.labels_exclude_any = selectedLabels;
+    }
+  }
+
+  return sendRequest("POST", SOFTWARE_APP_STORE_APPS, body);
+};
 
 const handleAndroidForm = (
   teamId: number,
@@ -252,6 +305,7 @@ const handleVppAppForm = (teamId: number, formData: ISoftwareVppFormData) => {
     platform: formData.selectedApp?.platform, // Nested platform
     self_service: formData.selfService,
     automatic_install: formData.automaticInstall,
+    vpp_token_id: formData.vppTokenId,
   };
 
   if (formData.categories && formData.categories.length > 0) {
@@ -431,71 +485,6 @@ const handleEditAppStoreAppForm = (
 };
 
 export default {
-  load: async ({
-    page,
-    perPage,
-    orderKey = ORDER_KEY,
-    orderDirection: orderDir = ORDER_DIRECTION,
-    query,
-    vulnerable,
-    // availableForInstall, // TODO: Is this supported for the versions endpoint?
-    teamId,
-  }: Omit<
-    ISoftwareApiParams,
-    "availableForInstall" | "selfService"
-  >): Promise<ISoftwareResponse> => {
-    const { SOFTWARE } = endpoints;
-    const queryParams = {
-      page,
-      perPage,
-      orderKey,
-      orderDirection: orderDir,
-      teamId,
-      query,
-      vulnerable,
-      // availableForInstall,
-    };
-
-    const snakeCaseParams = convertParamsToSnakeCase(queryParams);
-    const { team_id, ...restParams } = snakeCaseParams;
-    const queryString = buildQueryStringFromParams({
-      ...restParams,
-      fleet_id: team_id,
-    });
-    const path = `${SOFTWARE}?${queryString}`;
-
-    try {
-      return sendRequest("GET", path);
-    } catch (error) {
-      throw error;
-    }
-  },
-
-  getCount: async ({
-    query,
-    teamId,
-    vulnerable,
-  }: Pick<
-    ISoftwareApiParams,
-    "query" | "teamId" | "vulnerable"
-  >): Promise<ISoftwareCountResponse> => {
-    const { SOFTWARE } = endpoints;
-    const path = `${SOFTWARE}/count`;
-    const queryParams = {
-      query,
-      teamId,
-      vulnerable,
-    };
-    const snakeCaseParams = convertParamsToSnakeCase(queryParams);
-    const { team_id, ...restCountParams } = snakeCaseParams;
-    const queryString = buildQueryStringFromParams({
-      ...restCountParams,
-      fleet_id: team_id,
-    });
-
-    return sendRequest("GET", path.concat(`?${queryString}`));
-  },
-
   getSoftwareTitles: (
     params: ISoftwareApiParams
   ): Promise<ISoftwareTitlesResponse> => {
@@ -645,7 +634,7 @@ export default {
     data,
     orignalPackage,
     softwareId,
-    installerId,
+    packageId,
     teamId,
     timeout,
     onUploadProgress,
@@ -660,9 +649,8 @@ export default {
       | IVersionPinFormData;
     orignalPackage?: ISoftwarePackage;
     softwareId: number;
-    /** Targets one specific package on a multi-package title. Omit on
-     * single-package titles to keep the legacy single-package edit behavior. */
-    installerId?: number;
+    /** The package this edit targets. */
+    packageId: number;
     teamId: number;
     timeout?: number;
     onUploadProgress?: (progressEvent: AxiosProgressEvent) => void;
@@ -670,11 +658,9 @@ export default {
     omitPreInstallQuery?: boolean;
     directUpload?: boolean;
   }) => {
-    const { EDIT_SOFTWARE_PACKAGE } = endpoints;
+    const { SOFTWARE_TITLE_PACKAGE } = endpoints;
     const formData = new FormData();
     formData.append("fleet_id", teamId.toString());
-    installerId !== undefined &&
-      formData.append("installer_id", installerId.toString());
 
     if ("configuration" in data) {
       // Handles Edit configuration form (iOS/iPadOS in-house apps)
@@ -713,7 +699,7 @@ export default {
 
     return sendRequestWithProgressAndHeaders({
       method: "PATCH",
-      path: EDIT_SOFTWARE_PACKAGE(softwareId),
+      path: SOFTWARE_TITLE_PACKAGE(softwareId, packageId),
       data: formData,
       customHeaders: { [SCRIPTS_ENCODED_HEADER]: "base64" },
       timeout,
@@ -727,10 +713,15 @@ export default {
 
   addAppStoreApp: (
     teamId: number,
-    formData: ISoftwareVppFormData | ISoftwareAndroidFormData
+    formData:
+      | ISoftwareVppFormData
+      | ISoftwareAndroidFormData
+      | ISoftwareMsStoreFormData
   ) => {
     if ("platform" in formData) {
-      // Android form data
+      if (formData.platform === "windows") {
+        return handleMsStoreForm(teamId, formData as ISoftwareMsStoreFormData);
+      }
       return handleAndroidForm(teamId, formData as ISoftwareAndroidFormData);
     }
 
@@ -738,9 +729,85 @@ export default {
     return handleVppAppForm(teamId, formData as ISoftwareVppFormData);
   },
 
+  // Dedicated add-another-version call for multi-version App Store titles
+  // (iOS/iPadOS/Android). Posts to the same endpoint as `addAppStoreApp` with
+  // the title's existing `app_store_id` + `platform`, plus the per-version
+  // name and any provided per-version settings.
+  addAppStoreAppVersion: (
+    teamId: number,
+    data: {
+      app_store_id: string;
+      platform: ApplePlatform | "android" | "windows";
+      name: string;
+      self_service?: boolean;
+      configuration?: string | Record<string, unknown>;
+      labels_include_any?: string[];
+      labels_include_all?: string[];
+      labels_exclude_any?: string[];
+      categories?: SoftwareCategory[];
+      auto_update_enabled?: boolean;
+      auto_update_window_start?: string;
+      auto_update_window_end?: string;
+      vpp_token_id?: number;
+      /** Microsoft Store versions only. */
+      install_script?: string;
+      uninstall_script?: string;
+      pre_install_query?: string;
+      post_install_script?: string;
+    }
+  ) => {
+    const { SOFTWARE_APP_STORE_APPS } = endpoints;
+    const body: IAddAppStoreAppFormData = {
+      fleet_id: teamId,
+      ...data,
+    };
+    return sendRequest("POST", SOFTWARE_APP_STORE_APPS, body);
+  },
+
+  // Dedicated edit-this-version call for multi-version App Store titles.
+  // Sends the combined payload in one PATCH so a save can simultaneously
+  // change name + configuration + labels + auto-update + self-service.
+  // Distinct from the field-sliced `editAppStoreApp` paths used elsewhere.
+  editAppStoreAppVersion: (
+    softwareId: number,
+    teamId: number,
+    versionId: number,
+    data: {
+      name?: string;
+      self_service?: boolean;
+      /** `null` (iOS/iPadOS) or `{}` (Android) clears a stored configuration. */
+      configuration?: string | Record<string, unknown> | null;
+      labels_include_any?: string[];
+      labels_include_all?: string[];
+      labels_exclude_any?: string[];
+      categories?: SoftwareCategory[];
+      auto_update_enabled?: boolean;
+      auto_update_window_start?: string;
+      auto_update_window_end?: string;
+      /** Microsoft Store versions only. */
+      install_script?: string;
+      uninstall_script?: string;
+      pre_install_query?: string;
+      post_install_script?: string;
+    }
+  ) => {
+    const { SOFTWARE_TITLE_APP_STORE_APP } = endpoints;
+    const body: IEditAppStoreAppFormData = {
+      fleet_id: teamId,
+      ...data,
+    };
+    return sendRequest(
+      "PATCH",
+      SOFTWARE_TITLE_APP_STORE_APP(softwareId, versionId),
+      body
+    );
+  },
+
   editAppStoreApp: (
     softwareId: number,
     teamId: number,
+    /** The App Store app version this edit targets. */
+    versionId: number,
     formData:
       | ISoftwareVppFormData
       | ISoftwareAndroidFormData
@@ -748,7 +815,7 @@ export default {
       | ISoftwareConfigurationFormData
       | ISoftwareAutoUpdateConfigFormData
   ) => {
-    const { EDIT_SOFTWARE_APP_STORE_APP } = endpoints;
+    const { SOFTWARE_TITLE_APP_STORE_APP } = endpoints;
 
     const body: IEditAppStoreAppFormData = { fleet_id: teamId };
 
@@ -776,7 +843,11 @@ export default {
       handleEditAppStoreAppForm(formData as IEditPackageFormData, body);
     }
 
-    return sendRequest("PATCH", EDIT_SOFTWARE_APP_STORE_APP(softwareId), body);
+    return sendRequest(
+      "PATCH",
+      SOFTWARE_TITLE_APP_STORE_APP(softwareId, versionId),
+      body
+    );
   },
 
   getSoftwareIcon: (softwareId: number, teamId: number) => {
@@ -830,18 +901,28 @@ export default {
     return sendRequest("PUT", path, formData);
   },
 
-  // Endpoint for deleting packages or VPP. Pass `installerId` to delete one
-  // specific package on a multi-package title; omit to keep the legacy
-  // single-package / VPP behavior (deletes the whole installer slot).
-  deleteSoftwareInstaller: (
+  deleteSoftwarePackage: (
     softwareId: number,
     teamId: number,
-    installerId?: number
+    packageId: number
   ) => {
-    const { SOFTWARE_AVAILABLE_FOR_INSTALL } = endpoints;
+    const { SOFTWARE_TITLE_PACKAGE } = endpoints;
     const path = getPathWithQueryParams(
-      SOFTWARE_AVAILABLE_FOR_INSTALL(softwareId),
-      { fleet_id: teamId, installer_id: installerId }
+      SOFTWARE_TITLE_PACKAGE(softwareId, packageId),
+      { fleet_id: teamId }
+    );
+    return sendRequest("DELETE", path);
+  },
+
+  deleteAppStoreApp: (
+    softwareId: number,
+    teamId: number,
+    versionId: number
+  ) => {
+    const { SOFTWARE_TITLE_APP_STORE_APP } = endpoints;
+    const path = getPathWithQueryParams(
+      SOFTWARE_TITLE_APP_STORE_APP(softwareId, versionId),
+      { fleet_id: teamId }
     );
     return sendRequest("DELETE", path);
   },
@@ -851,14 +932,14 @@ export default {
     teamId: number,
     /** Pins the token to a specific package on a multi-package title. Omit for
      * single-package titles to fall back to the first-added package. */
-    installerId?: number
+    packageId?: number
   ): Promise<ISoftwareInstallTokenResponse> => {
     const path = `${endpoints.SOFTWARE_PACKAGE_TOKEN(
       softwareTitleId
     )}?${buildQueryStringFromParams({
       alt: "media",
       fleet_id: teamId,
-      installer_id: installerId,
+      package_id: packageId,
     })}`;
 
     return sendRequest("POST", path);

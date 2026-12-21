@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Button from "components/buttons/Button";
 import Card from "components/Card";
 import CardHeader from "components/CardHeader";
+import CustomLink from "components/CustomLink";
 import DataSet from "components/DataSet";
 import { HumanTimeDiffWithFleetLaunchCutoff } from "components/HumanTimeDiffWithDateTip";
 import Icon from "components/Icon/Icon";
@@ -12,7 +13,12 @@ import TooltipTruncatedText from "components/TooltipTruncatedText";
 import TooltipWrapper from "components/TooltipWrapper";
 import TooltipWrapperArchLinuxRolling from "components/TooltipWrapperArchLinuxRolling";
 import { IHostCustomVital } from "interfaces/custom_host_vitals";
-import { IHostMdmData, IMunkiData } from "interfaces/host";
+import {
+  IGeoLocation,
+  IHostMdmData,
+  IMunkiData,
+  LocationSource,
+} from "interfaces/host";
 import {
   isPersonalEnrollment,
   wasBYODEnrolled,
@@ -20,6 +26,8 @@ import {
 } from "interfaces/mdm";
 import {
   isAndroid,
+  isAppleTV,
+  isAppleMdmOnlyPlatform,
   isIPadOrIPhone,
   isChrome,
   platformSupportsDiskEncryption,
@@ -32,36 +40,38 @@ import { DEFAULT_EMPTY_CELL_VALUE, BATTERY_TOOLTIP } from "utilities/constants";
 import {
   humanHostMemory,
   wrapFleetHelper,
-  removeOSPrefix,
+  getHostOSDisplayName,
   compareVersions,
   internationalTimeFormat,
 } from "utilities/helpers";
 
-import { getCityCountryLocation } from "../../modals/LocationModal/LocationModal";
-
 import buildAndroidHostVitals, {
   stripAndroidOSPatchLevel,
 } from "./androidVitals";
+import {
+  buildGoogleMapsLinkFromGeo,
+  getCityCountryLocation,
+} from "./utilities";
 
 /** Everything buildHostVitals needs to render the pre-existing host vitals.
  * Shared with the "View all" modal so both surfaces build the same rows from
  * one implementation. */
 export interface IHostVitalsSources {
-  vitalsData: { [key: string]: any };
+  vitalsData: { [key: string]: any; geolocation?: IGeoLocation };
   munki?: IMunkiData | null;
   mdm?: IHostMdmData;
+  /** Ownership for callers that withhold `mdm` (My device), so personal hosts
+   * show Enrollment ID instead of hardware identifiers. `mdm` wins when set. */
+  mdmEnrollment?: Pick<
+    IHostMdmData,
+    "enrollment_status" | "is_personal_enrollment"
+  >;
   /** The OS version the host is required to reach, resolved per host by the
    * server. "Pending" while Fleet is still working it out for a "latest"
    * requirement, and undefined when OS updates aren't configured. */
   osUpdateMinimumVersion?: string | null;
   /** The deadline for osUpdateMinimumVersion, following the same states. */
   osUpdateDeadline?: string | null;
-  /**
-   * Opens the Location modal. Presence of this handler also makes the
-   * Location row interactive — omit it for read-only contexts (e.g., the
-   * My device page) so the row renders as plain text instead of a link.
-   */
-  toggleLocationModal?: () => void;
   /**
    * Opens the MDM status modal. Presence of this handler also makes the
    * MDM status row interactive — omit it for read-only contexts (e.g.,
@@ -70,6 +80,7 @@ export interface IHostVitalsSources {
   toggleMDMStatusModal?: () => void;
   customHostVitals?: IHostCustomVital[];
   onEditCustomHostVital?: (vital: IHostCustomVital) => void;
+  onMyDevicePage?: boolean;
 }
 
 interface IVitalsProps extends IHostVitalsSources {
@@ -115,26 +126,14 @@ const OS_UPDATE_REQUIREMENT_PENDING = "Pending";
 
 const DISK_ENCRYPTION_MESSAGES = {
   darwin: {
-    enabled: (
-      <>
-        The disk is encrypted. The user must enter their
-        <br /> password when they start their computer.
-      </>
-    ),
-    disabled: (
-      <>
-        The disk might be encrypted, but FileVault is off. The
-        <br /> disk can be accessed without entering a password.
-      </>
-    ),
+    enabled:
+      "The disk is encrypted. The user must enter their password when they start their computer.",
+    disabled:
+      "The disk might be encrypted, but FileVault is off. The disk can be accessed without entering a password.",
   },
   windows: {
-    enabled: (
-      <>
-        The disk is encrypted. If recently turned on,
-        <br /> encryption could take awhile.
-      </>
-    ),
+    enabled:
+      "The disk is encrypted. If recently turned on, encryption could take a while.",
     disabled: "The disk is unencrypted.",
   },
   linux: {
@@ -180,15 +179,18 @@ export const buildHostVitals = ({
   vitalsData,
   munki,
   mdm,
+  mdmEnrollment,
   osUpdateMinimumVersion,
   osUpdateDeadline,
-  toggleLocationModal,
   toggleMDMStatusModal,
   customHostVitals,
   onEditCustomHostVital,
+  onMyDevicePage,
 }: IHostVitalsSources): VitalForSort[] => {
   const isIosOrIpadosHost = isIPadOrIPhone(vitalsData.platform);
+  const isMdmOnlyAppleHost = isAppleMdmOnlyPlatform(vitalsData.platform);
   const isAndroidHost = isAndroid(vitalsData.platform);
+  const isAppleTVHost = isAppleTV(vitalsData.platform);
   const isChromeHost = isChrome(vitalsData.platform);
 
   const {
@@ -197,6 +199,9 @@ export const buildHostVitals = ({
     mdm_enrollment_hardware_attested,
     disk_encryption_enabled: diskEncryptionEnabled,
   } = vitalsData;
+  const osDisplayName =
+    getHostOSDisplayName(vitalsData.os_name, os_version) ||
+    DEFAULT_EMPTY_CELL_VALUE;
 
   const vitals: VitalForSort[] = [];
 
@@ -216,7 +221,7 @@ export const buildHostVitals = ({
   });
 
   // Agent / Osquery
-  if (!isIosOrIpadosHost && !isAndroidHost) {
+  if (!isMdmOnlyAppleHost && !isAndroidHost) {
     const {
       orbit_version,
       osquery_version,
@@ -262,6 +267,7 @@ export const buildHostVitals = ({
 
   // Battery condition
   if (
+    !isAppleTVHost &&
     vitalsData.batteries !== null &&
     typeof vitalsData.batteries === "object" &&
     vitalsData.batteries?.[0]?.health !== "Unknown"
@@ -285,7 +291,7 @@ export const buildHostVitals = ({
   }
 
   // Disk encryption
-  if (platformSupportsDiskEncryption(platform, os_version)) {
+  if (platformSupportsDiskEncryption(platform, osDisplayName)) {
     const tooltipMessage = getHostDiskEncryptionTooltipMessage(
       platform,
       diskEncryptionEnabled
@@ -304,7 +310,7 @@ export const buildHostVitals = ({
         break;
       case (diskEncryptionEnabled === null ||
         diskEncryptionEnabled === undefined) &&
-        platformSupportsDiskEncryption(platform, os_version):
+        platformSupportsDiskEncryption(platform, osDisplayName):
         statusText = "Unknown";
         break;
       default:
@@ -329,9 +335,10 @@ export const buildHostVitals = ({
     });
   }
 
-  // Disk space
+  // Disk space. tvOS doesn't report storage over MDM.
   if (
     !isChromeHost &&
+    !isAppleTVHost &&
     !(
       typeof vitalsData.gigs_disk_space_available === "number" &&
       vitalsData.gigs_disk_space_available < 0
@@ -369,9 +376,13 @@ export const buildHostVitals = ({
   }
 
   // Device identity
+  const enrollment = mdm ?? mdmEnrollment;
   if (
-    mdm &&
-    wasBYODEnrolled(mdm.enrollment_status, mdm.is_personal_enrollment)
+    enrollment &&
+    wasBYODEnrolled(
+      enrollment.enrollment_status,
+      enrollment.is_personal_enrollment
+    )
   ) {
     //  Personal (BYOD) devices do not report their serial numbers, so show the enrollment id
     //  instead. This holds after the host unenrolls too, hence wasBYODEnrolled rather than the
@@ -399,6 +410,40 @@ export const buildHostVitals = ({
           key="serial-number"
           title="Serial number"
           value={<TooltipTruncatedText value={vitalsData.hardware_serial} />}
+        />
+      ),
+    });
+
+    if (!isAndroidHost && !isChromeHost) {
+      vitals.push({
+        sortKey: "UUID",
+        element: (
+          <DataSet
+            key="uuid"
+            title="UUID"
+            value={<TooltipTruncatedText value={vitalsData.uuid} />}
+          />
+        ),
+      });
+    }
+  }
+
+  if (
+    (isIosOrIpadosHost || isAndroidHost) &&
+    vitalsData.google_device_id &&
+    vitalsData.google_device_id !== DEFAULT_EMPTY_CELL_VALUE
+  ) {
+    vitals.push({
+      sortKey: "Google device ID",
+      element: (
+        <DataSet
+          key="google-device-id"
+          title={
+            <TooltipWrapper tipContent="The host's device ID in Google, used for conditional access.">
+              Google device ID
+            </TooltipWrapper>
+          }
+          value={<TooltipTruncatedText value={vitalsData.google_device_id} />}
         />
       ),
     });
@@ -435,7 +480,7 @@ export const buildHostVitals = ({
   });
 
   // Last restarted
-  if (!isIosOrIpadosHost && !isAndroidHost && !isChromeHost) {
+  if (!isMdmOnlyAppleHost && !isAndroidHost) {
     vitals.push({
       sortKey: "Last restarted",
       element: (
@@ -455,23 +500,13 @@ export const buildHostVitals = ({
 
   // Location
   const geolocation = vitalsData.geolocation;
-  const isAdeIDevice =
-    isIosOrIpadosHost && mdm?.enrollment_status === "On (automatic)";
+  const locationUrl = geolocation && buildGoogleMapsLinkFromGeo(geolocation);
 
-  if (isAdeIDevice ? toggleLocationModal : geolocation) {
-    const label = isAdeIDevice
-      ? "Show location"
-      : getCityCountryLocation(geolocation);
-    const truncatedLabel = (
-      <TooltipTruncatedText value={label} fixedPositionStrategy />
-    );
-    const locationValue = toggleLocationModal ? (
-      <Button variant="link" onClick={toggleLocationModal}>
-        {truncatedLabel}
-      </Button>
-    ) : (
-      truncatedLabel
-    );
+  if (geolocation && locationUrl) {
+    const label =
+      geolocation.source === LocationSource.Device
+        ? "Reported by device"
+        : getCityCountryLocation(geolocation);
     vitals.push({
       sortKey: "Location",
       element: (
@@ -479,7 +514,19 @@ export const buildHostVitals = ({
           className={`${baseClass}__location`}
           key="location"
           title="Location"
-          value={locationValue}
+          value={
+            <TooltipTruncatedText
+              value={
+                onMyDevicePage ? (
+                  label
+                ) : (
+                  <CustomLink newTab url={locationUrl} text={label} />
+                )
+              }
+              tooltip={label}
+              fixedPositionStrategy
+            />
+          }
         />
       ),
     });
@@ -548,7 +595,7 @@ export const buildHostVitals = ({
     );
   }
 
-  if (!isIosOrIpadosHost) {
+  if (!isMdmOnlyAppleHost) {
     vitals.push({
       sortKey: "Memory",
       element: (
@@ -584,8 +631,8 @@ export const buildHostVitals = ({
 
   if (!osUpdateMinimumVersion) {
     const version = isAndroidHost
-      ? stripAndroidOSPatchLevel(vitalsData.os_version)
-      : vitalsData.os_version;
+      ? stripAndroidOSPatchLevel(osDisplayName) ?? osDisplayName
+      : osDisplayName;
     const versionForRender = ROLLING_ARCH_LINUX_VERSIONS.includes(version) ? (
       <>
         {version.slice(0, -8)}&nbsp;
@@ -630,10 +677,7 @@ export const buildHostVitals = ({
       osUpdateMinimumVersion === OS_UPDATE_REQUIREMENT_PENDING;
     const osVersionRequirementMet =
       isPendingRequirement ||
-      compareVersions(
-        removeOSPrefix(vitalsData.os_version),
-        osUpdateMinimumVersion
-      ) >= 0;
+      compareVersions(os_version, osUpdateMinimumVersion) >= 0;
 
     vitals.push({
       sortKey: "Operating system",
@@ -644,7 +688,7 @@ export const buildHostVitals = ({
           value={
             <span className={`${baseClass}__os-version`}>
               {!osVersionRequirementMet && (
-                <Icon name="error-outline" color="ui-fleet-black-75" />
+                <Icon name="error" color="ui-fleet-black-75" />
               )}
               <TooltipWrapper
                 className={`${baseClass}__ellipsis-tooltip`}
@@ -657,7 +701,7 @@ export const buildHostVitals = ({
                 }
               >
                 <span className={`${baseClass}__ellipsis-tooltip-text`}>
-                  {vitalsData.os_version}
+                  {osDisplayName}
                 </span>
               </TooltipWrapper>
             </span>
@@ -668,18 +712,16 @@ export const buildHostVitals = ({
     });
   }
 
-  // IP addresses
-  if (!isIosOrIpadosHost && !isAndroidHost) {
-    vitals.push({
-      sortKey: "Private IP address",
-      element: (
-        <DataSet
-          key="private-ip-address"
-          title="Private IP address"
-          value={<TooltipTruncatedText value={vitalsData.primary_ip} />}
-        />
-      ),
-    });
+  // IP addresses. Android hosts have them only once the Fleet Android agent
+  // reports, so the rows are left out until then.
+  const isDesktopHost = !isMdmOnlyAppleHost && !isAndroidHost;
+  // The card gets normalizeEmptyValues output, so an empty IP arrives as the
+  // empty-cell string.
+  const hasIp = (ip?: string) => !!ip && ip !== DEFAULT_EMPTY_CELL_VALUE;
+  const hasAndroidAgentIps =
+    isAndroidHost &&
+    (hasIp(vitalsData.primary_ip) || hasIp(vitalsData.public_ip));
+  if (!isAndroidHost || hasAndroidAgentIps) {
     vitals.push({
       sortKey: "Public IP address",
       element: (
@@ -694,6 +736,22 @@ export const buildHostVitals = ({
         />
       ),
     });
+  }
+
+  if (isDesktopHost || hasAndroidAgentIps) {
+    vitals.push({
+      sortKey: "Private IP address",
+      element: (
+        <DataSet
+          key="private-ip-address"
+          title="Private IP address"
+          value={<TooltipTruncatedText value={vitalsData.primary_ip} />}
+        />
+      ),
+    });
+  }
+
+  if (isDesktopHost) {
     vitals.push({
       sortKey: "MAC address",
       element: (
@@ -706,7 +764,7 @@ export const buildHostVitals = ({
     });
   }
 
-  if (!isIosOrIpadosHost) {
+  if (!isMdmOnlyAppleHost) {
     vitals.push({
       sortKey: "Processor type",
       element: (
@@ -719,14 +777,28 @@ export const buildHostVitals = ({
     });
   }
 
-  if (isIosOrIpadosHost && vitalsData?.timezone) {
-    const hasValidTimezone = vitalsData.timezone !== DEFAULT_EMPTY_CELL_VALUE;
-    const localTime = hasValidTimezone
-      ? // toZonedTime shifts the instant so its epoch value reads as the
-        // host's timezone under the system's own default-timezone formatting,
-        // letting internationalTimeFormat run unmodified/as-is elsewhere.
-        internationalTimeFormat(toZonedTime(new Date(), vitalsData.timezone))
+  const hasValidTimezone =
+    !!vitalsData?.timezone && vitalsData.timezone !== DEFAULT_EMPTY_CELL_VALUE;
+  // Android and Chrome don't report a timezone. iOS/iPadOS/tvOS report one
+  // only after MDM check-in, so the row stays hidden until that lands. macOS,
+  // Windows, and Linux always show the row, with "---" until osquery fills
+  // it in.
+  const showTimezone =
+    !isAndroidHost &&
+    !isChromeHost &&
+    (!isMdmOnlyAppleHost || hasValidTimezone);
+  if (showTimezone) {
+    // toZonedTime shifts the instant so its epoch value reads as the host's
+    // timezone under the system's own default-timezone formatting, letting
+    // internationalTimeFormat run unmodified/as-is elsewhere. It returns an
+    // Invalid Date for a zone the browser doesn't know, which would throw.
+    const hostNow = hasValidTimezone
+      ? toZonedTime(new Date(), vitalsData.timezone)
       : null;
+    const localTime =
+      hostNow && !Number.isNaN(hostNow.getTime())
+        ? internationalTimeFormat(hostNow)
+        : DEFAULT_EMPTY_CELL_VALUE;
 
     vitals.push({
       sortKey: "Timezone",
@@ -785,7 +857,7 @@ export const buildHostVitals = ({
           className={`${baseClass}__custom-vital`}
           key={`custom-host-vital-${vital.custom_host_vital_id}`}
           title={title}
-          value={displayValue}
+          value={<TooltipTruncatedText value={displayValue} />}
         />
       ),
     });
@@ -803,14 +875,15 @@ const Vitals = ({
   vitalsData,
   munki,
   mdm,
+  mdmEnrollment,
   osUpdateMinimumVersion,
   osUpdateDeadline,
   className,
-  toggleLocationModal,
   toggleMDMStatusModal,
   toggleVitalsModal,
   customHostVitals,
   onEditCustomHostVital,
+  onMyDevicePage,
 }: IVitalsProps) => {
   const isIosOrIpadosHost = isIPadOrIPhone(vitalsData.platform);
   // Unlike the Enrollment ID row, this keys off the *current* enrollment status on
@@ -837,12 +910,13 @@ const Vitals = ({
     vitalsData,
     munki,
     mdm,
+    mdmEnrollment,
     osUpdateMinimumVersion,
     osUpdateDeadline,
-    toggleLocationModal,
     toggleMDMStatusModal,
     customHostVitals,
     onEditCustomHostVital,
+    onMyDevicePage,
   });
 
   const sortedVitals = sortHostVitals(allVitals);

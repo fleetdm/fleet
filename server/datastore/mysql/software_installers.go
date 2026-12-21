@@ -23,10 +23,6 @@ import (
 
 const setupExperienceSoftwareInstallsRetries uint = 2 // 3 attempts = 1 initial + 2 retries
 
-func (ds *Datastore) ListPendingSoftwareInstalls(ctx context.Context, hostID uint) ([]string, error) {
-	return ds.listUpcomingSoftwareInstalls(ctx, hostID, false)
-}
-
 func (ds *Datastore) ListReadyToExecuteSoftwareInstalls(ctx context.Context, hostID uint) ([]string, error) {
 	return ds.listUpcomingSoftwareInstalls(ctx, hostID, true)
 }
@@ -62,72 +58,94 @@ func (ds *Datastore) listUpcomingSoftwareInstalls(ctx context.Context, hostID ui
 }
 
 func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId string) (*fleet.SoftwareInstallDetails, error) {
+	// Microsoft Store rows have no software installer: scripts and the pre-install query come from the App Store app
+	// version (vpp_apps_teams) instead.
 	const stmt = `
   SELECT
     hsi.host_id AS host_id,
     hsi.execution_id AS execution_id,
-    hsi.software_installer_id AS installer_id,
+    COALESCE(hsi.software_installer_id, 0) AS installer_id,
     hsi.self_service AS self_service,
-    COALESCE(si.pre_install_query, '') AS pre_install_condition,
-    si.app_open_query AS app_open_query,
+    COALESCE(si.pre_install_query, vat.pre_install_query, '') AS pre_install_condition,
+    COALESCE(si.app_open_query, '') AS app_open_query,
     -- Snapshot (not a live policies join): fleetd and the classifier must agree
     -- on this value. A post-activation policy toggle applies to future
     -- activations, not to already-queued/in-flight installs.
     hsi.override_pre_install_query AS override_pre_install_query,
     inst.contents AS install_script,
     uninst.contents AS uninstall_script,
-    COALESCE(pisnt.contents, '') AS post_install_script
+    COALESCE(pisnt.contents, '') AS post_install_script,
+    hsi.vpp_app_team_id AS vpp_app_team_id,
+    COALESCE(vap.adam_id, '') AS app_store_id,
+    COALESCE(vap.bundle_identifier, '') AS package_family_name
   FROM
     host_software_installs hsi
-  INNER JOIN
+  LEFT OUTER JOIN
     software_installers si
     ON hsi.software_installer_id = si.id
   LEFT OUTER JOIN
+    vpp_apps_teams vat
+    ON vat.id = hsi.vpp_app_team_id AND hsi.software_installer_id IS NULL
+  LEFT OUTER JOIN
+    vpp_apps vap
+    ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+  LEFT OUTER JOIN
     script_contents inst
-    ON inst.id = si.install_script_content_id
+    ON inst.id = COALESCE(si.install_script_content_id, vat.install_script_content_id)
   LEFT OUTER JOIN
     script_contents uninst
-    ON uninst.id = si.uninstall_script_content_id
+    ON uninst.id = COALESCE(si.uninstall_script_content_id, vat.uninstall_script_content_id)
   LEFT OUTER JOIN
     script_contents pisnt
-    ON pisnt.id = si.post_install_script_content_id
+    ON pisnt.id = COALESCE(si.post_install_script_content_id, vat.post_install_script_content_id)
   WHERE
     hsi.execution_id = ? AND
-    hsi.canceled = 0
+    hsi.canceled = 0 AND
+    (si.id IS NOT NULL OR vat.id IS NOT NULL)
 
 	UNION
 
   SELECT
     ua.host_id AS host_id,
     ua.execution_id AS execution_id,
-    siua.software_installer_id AS installer_id,
+    COALESCE(siua.software_installer_id, 0) AS installer_id,
 		ua.payload->'$.self_service' AS self_service,
-    COALESCE(si.pre_install_query, '') AS pre_install_condition,
-    si.app_open_query AS app_open_query,
+    COALESCE(si.pre_install_query, vat.pre_install_query, '') AS pre_install_condition,
+    COALESCE(si.app_open_query, '') AS app_open_query,
     COALESCE(ua.payload->'$.override_pre_install_query', 0) AS override_pre_install_query,
     inst.contents AS install_script,
     uninst.contents AS uninstall_script,
-    COALESCE(pisnt.contents, '') AS post_install_script
+    COALESCE(pisnt.contents, '') AS post_install_script,
+    siua.vpp_app_team_id AS vpp_app_team_id,
+    COALESCE(vap.adam_id, '') AS app_store_id,
+    COALESCE(vap.bundle_identifier, '') AS package_family_name
   FROM
     upcoming_activities ua
   INNER JOIN
     software_install_upcoming_activities siua
     ON ua.id = siua.upcoming_activity_id
-  INNER JOIN
+  LEFT OUTER JOIN
     software_installers si
     ON siua.software_installer_id = si.id
   LEFT OUTER JOIN
+    vpp_apps_teams vat
+    ON vat.id = siua.vpp_app_team_id AND siua.software_installer_id IS NULL
+  LEFT OUTER JOIN
+    vpp_apps vap
+    ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+  LEFT OUTER JOIN
     script_contents inst
-    ON inst.id = si.install_script_content_id
+    ON inst.id = COALESCE(si.install_script_content_id, vat.install_script_content_id)
   LEFT OUTER JOIN
     script_contents uninst
-    ON uninst.id = si.uninstall_script_content_id
+    ON uninst.id = COALESCE(si.uninstall_script_content_id, vat.uninstall_script_content_id)
   LEFT OUTER JOIN
     script_contents pisnt
-    ON pisnt.id = si.post_install_script_content_id
+    ON pisnt.id = COALESCE(si.post_install_script_content_id, vat.post_install_script_content_id)
   WHERE
     ua.execution_id = ? AND
-		ua.activated_at IS NULL -- if already activated, then it is covered by the other SELECT
+		ua.activated_at IS NULL AND -- if already activated, then it is covered by the other SELECT
+    (si.id IS NOT NULL OR vat.id IS NOT NULL)
 `
 
 	result := &fleet.SoftwareInstallDetails{}
@@ -142,15 +160,10 @@ func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId 
 		result.PreInstallCondition = result.AppOpenQuery
 	}
 
-	// Install scripts run per-host, so custom host vitals resolve against the target host.
 	expand := func(script, kind string) (string, error) {
 		expanded, err := ds.ExpandEmbeddedSecrets(ctx, script)
 		if err != nil {
 			return "", ctxerr.Wrapf(ctx, err, "expanding secrets in %s script", kind)
-		}
-		expanded, err = ds.ExpandCustomHostVitals(ctx, result.HostID, expanded)
-		if err != nil {
-			return "", ctxerr.Wrapf(ctx, err, "expanding custom host vitals in %s script", kind)
 		}
 		return expanded, nil
 	}
@@ -184,6 +197,28 @@ func (ds *Datastore) GetSoftwareInstallDetails(ctx context.Context, executionId 
 	return result, nil
 }
 
+func (ds *Datastore) GetMicrosoftStoreAppForExecution(ctx context.Context, executionID string) (string, string, error) {
+	const stmt = `
+SELECT
+	COALESCE(vap.adam_id, '') AS adam_id,
+	COALESCE(vap.bundle_identifier, '') AS bundle_identifier
+FROM host_software_installs hsi
+LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
+LEFT JOIN vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+WHERE hsi.execution_id = ? AND hsi.vpp_app_team_id IS NOT NULL`
+	var res struct {
+		AdamID           string `db:"adam_id"`
+		BundleIdentifier string `db:"bundle_identifier"`
+	}
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &res, stmt, executionID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", ctxerr.Wrap(ctx, notFound("MicrosoftStoreAppExecution").WithName(executionID))
+		}
+		return "", "", ctxerr.Wrap(ctx, err, "get Microsoft Store app for execution")
+	}
+	return res.AdamID, res.BundleIdentifier, nil
+}
+
 func (ds *Datastore) checkVPPAppExistsForTitleIdentifier(ctx context.Context, q sqlx.QueryerContext, teamID *uint, platform, bundleIdentifier, source, browser string) (bool, error) {
 	const stmt = `
 SELECT
@@ -211,6 +246,21 @@ WHERE
 	return exists == 1, nil
 }
 
+func checkMicrosoftStoreAppExistsForTitle(ctx context.Context, q sqlx.QueryerContext, teamID *uint, titleID uint) (bool, error) {
+	var exists bool
+	err := sqlx.GetContext(ctx, q, &exists, `
+SELECT EXISTS (
+	SELECT 1
+	FROM vpp_apps va
+	JOIN vpp_apps_teams vat ON vat.adam_id = va.adam_id AND vat.platform = va.platform
+	WHERE va.title_id = ? AND va.platform = 'windows' AND vat.global_or_team_id = ?
+)`, titleID, ptr.ValOrZero(teamID))
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check Microsoft Store app exists for title")
+	}
+	return exists, nil
+}
+
 func (ds *Datastore) MatchOrCreateSoftwareInstaller(ctx context.Context, payload *fleet.UploadSoftwareInstallerPayload) (installerID, titleID uint, err error) {
 	if payload.ValidatedLabels == nil {
 		// caller must ensure this is not nil; if caller intends no labels to be created,
@@ -223,16 +273,16 @@ func (ds *Datastore) MatchOrCreateSoftwareInstaller(ctx context.Context, payload
 		return 0, 0, err
 	}
 
-	// Insert in house app instead of software installer
-	// And add both iOS and ipadOS titles per https://github.com/fleetdm/fleet/issues/34283
+	// Insert an in-house app instead of a software installer. An iOS archive
+	// gets both an iOS and an iPadOS title, a tvOS archive a tvOS one.
 	if payload.Extension == "ipa" {
 		installerID, titleID, err := ds.insertInHouseApp(ctx, &fleet.InHouseAppPayload{
 			TeamID:          payload.TeamID,
+			Platform:        payload.Platform,
 			Title:           payload.Title,
 			Filename:        payload.Filename,
 			BundleID:        payload.BundleIdentifier,
 			StorageID:       payload.StorageID,
-			Platform:        payload.Platform,
 			ValidatedLabels: payload.ValidatedLabels,
 			CategoryIDs:     payload.CategoryIDs,
 			Version:         payload.Version,
@@ -424,7 +474,7 @@ INSERT INTO software_installers (
 }
 
 func (ds *Datastore) getTeamName(ctx context.Context, teamID *uint) (string, error) {
-	teamName := fleet.TeamNameNoTeam
+	teamName := fleet.DisplayNameNoTeam
 	if teamID != nil && *teamID > 0 {
 		tm, err := ds.TeamLite(ctx, *teamID)
 		if err != nil {
@@ -505,7 +555,7 @@ func getAvailablePolicyName(ctx context.Context, db sqlx.QueryerContext, teamID 
 	availableName := tentativePolicyName
 	for i := 2; ; i++ {
 		var count int
-		if err := sqlx.GetContext(ctx, db, &count, `SELECT COUNT(*) FROM policies WHERE team_id = ? AND name = ?`, teamID, availableName); err != nil {
+		if err := sqlx.GetContext(ctx, db, &count, `SELECT COUNT(*) FROM policies WHERE team_id = ? AND name = ? AND pending_deletion = 0`, teamID, availableName); err != nil {
 			return "", ctxerr.Wrapf(ctx, err, "get policy by team and name")
 		}
 		if count == 0 {
@@ -520,7 +570,15 @@ func softwareInstallerTitleSelect(payload *fleet.UploadSoftwareInstallerPayload)
 	switch {
 	case payload.BundleIdentifier != "":
 		// match by bundle identifier and source first, or standard matching if we don't have a bundle identifier match
-		return `SELECT id FROM software_titles WHERE (bundle_identifier = ? AND source = ?) OR (name = ? AND source = ? AND extension_for = '') ORDER BY bundle_identifier = ? DESC LIMIT 1`,
+		nameMatch := `name = ? AND source = ? AND extension_for = ''`
+		if payload.FromMaintainedApp() {
+			// A package's bundle identifier is read from its metadata and can differ from what hosts report,
+			// which the name match makes up for. A Fleet-maintained app's comes from the catalog, so a
+			// same-named title with another bundle identifier is a different app (ChatGPT's former
+			// com.openai.chat title), and hosts would never report the installer's software under it.
+			nameMatch += ` AND bundle_identifier IS NULL`
+		}
+		return `SELECT id FROM software_titles WHERE (bundle_identifier = ? AND source = ?) OR (` + nameMatch + `) ORDER BY bundle_identifier = ? DESC LIMIT 1`,
 			[]any{payload.BundleIdentifier, payload.Source, payload.Title, payload.Source, payload.BundleIdentifier}
 	case payload.Source == "programs" && payload.UpgradeCode != "":
 		// select by either name or upgrade code, preferring upgrade code
@@ -579,12 +637,38 @@ func (ds *Datastore) getOrGenerateSoftwareInstallerTitleID(ctx context.Context, 
 
 	// update the upgrade code for a title, since optimisticGetOrInsert uses only the select if it already exists
 	if payload.Source == "programs" && payload.UpgradeCode != "" {
+		// The UPDATE locks the title row even when nothing changes, which holds up installs of this title in every
+		// fleet until the caller's transaction commits, so skip it when nothing would change.
+		var current struct {
+			Name        string  `db:"name"`
+			UpgradeCode *string `db:"upgrade_code"`
+		}
+		if err := sqlx.GetContext(ctx, tx, &current, `SELECT name, upgrade_code FROM software_titles WHERE id = ? FOR SHARE`, titleID); err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "load software title")
+		}
+		// Name the title after a Windows FMA with an upgrade code. We already update software titles with
+		// macOS FMA names on FMA catalog sync, so we only do Windows here.
+		renameToFMA := payload.FleetMaintainedAppID != nil && current.Name != payload.Title
+		if renameToFMA && strings.HasSuffix(payload.Title, " (ARM64)") {
+			// The x64 and ARM64 builds of an MSI can share an upgrade code, putting two FMAs (in different
+			// fleets) on one title. The x64 name wins regardless of add order, since x64 hosts' inventory
+			// lands on the same title; renaming on every add would flip it back and forth.
+			var otherFMAOwnsTitle bool
+			if err := sqlx.GetContext(ctx, tx, &otherFMAOwnsTitle,
+				`SELECT EXISTS (SELECT 1 FROM software_installers WHERE title_id = ? AND fleet_maintained_app_id != ?)`,
+				titleID, *payload.FleetMaintainedAppID); err != nil {
+				return 0, ctxerr.Wrap(ctx, err, "check for another fleet-maintained app on software title")
+			}
+			renameToFMA = !otherFMAOwnsTitle
+		}
+		if ptr.ValOrZero(current.UpgradeCode) == payload.UpgradeCode && !renameToFMA {
+			return titleID, nil
+		}
+
 		updateStmt := `UPDATE software_titles SET upgrade_code = ? WHERE id = ?`
 		updateArgs := []any{payload.UpgradeCode, titleID}
 
-		// Update the software title name if this is a Windows FMA with an upgrade code. We already update
-		// software titles with macOS FMA names on FMA catalog sync, so we only do Windows here.
-		if payload.FleetMaintainedAppID != nil {
+		if renameToFMA {
 			updateStmt = `UPDATE software_titles SET name = ?, upgrade_code = ? WHERE id = ?`
 			updateArgs = []any{payload.Title, payload.UpgradeCode, titleID}
 		}
@@ -1178,8 +1262,10 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 
 	var touchUploaded string
 	if payload.InstallerFile != nil {
-		// installer cannot be changed when associated with an FMA
-		touchUploaded = ", uploaded_at = NOW(6)"
+		// installer cannot be changed when associated with an FMA.
+		// The stored ETag described the URL's bytes, not the new file, so it can't
+		// be used for conditional downloads anymore.
+		touchUploaded = ", uploaded_at = NOW(6), http_etag = NULL"
 	}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -1440,6 +1526,7 @@ WHERE
 	}
 
 	dest.DisplayName = displayName
+	dest.HydrateIDAlias()
 
 	return &dest, nil
 }
@@ -1645,6 +1732,8 @@ WHERE
 		}
 	}
 
+	dest.HydrateIDAlias()
+
 	return &dest, nil
 }
 
@@ -1657,6 +1746,7 @@ SELECT
   si.title_id,
   si.storage_id,
   si.fleet_maintained_app_id,
+  COALESCE(fma.slug, '') AS fleet_maintained_app_slug,
   si.package_ids,
   si.upgrade_code,
   si.filename,
@@ -1680,6 +1770,7 @@ SELECT
 FROM
   software_installers si
   JOIN software_titles st ON st.id = si.title_id
+  LEFT OUTER JOIN fleet_maintained_apps fma ON fma.id = si.fleet_maintained_app_id
   LEFT OUTER JOIN script_contents inst ON inst.id = si.install_script_content_id
   LEFT OUTER JOIN script_contents pinst ON pinst.id = si.post_install_script_content_id
   LEFT OUTER JOIN script_contents uninst ON uninst.id = si.uninstall_script_content_id
@@ -1699,6 +1790,7 @@ ORDER BY si.id ASC`
 		if err != nil {
 			return nil, err
 		}
+		pkg.HydrateIDAlias()
 	}
 
 	return packages, nil
@@ -1888,11 +1980,13 @@ func (ds *Datastore) deletePendingSoftwareInstallsForPolicy(ctx context.Context,
 	const cancelPendingStmt = `
 		UPDATE host_software_installs SET canceled = 1
 		WHERE policy_id = ? AND status IN('pending_install', 'pending_uninstall')
-		AND software_installer_id IN (
+		AND (software_installer_id IN (
 			SELECT id FROM software_installers WHERE global_or_team_id = ?
-		)
+		) OR vpp_app_team_id IN (
+			SELECT id FROM vpp_apps_teams WHERE global_or_team_id = ?
+		))
 `
-	if _, err := ds.writer(ctx).ExecContext(ctx, cancelPendingStmt, policyID, globalOrTeamID); err != nil {
+	if _, err := ds.writer(ctx).ExecContext(ctx, cancelPendingStmt, policyID, globalOrTeamID, globalOrTeamID); err != nil {
 		return ctxerr.Wrap(ctx, err, "cancel pending software installs for policy")
 	}
 
@@ -1907,12 +2001,14 @@ func (ds *Datastore) deletePendingSoftwareInstallsForPolicy(ctx context.Context,
 			ua.activity_type = 'software_install' AND
 			ua.activated_at IS NOT NULL AND
 			siua.policy_id = ? AND
-			siua.software_installer_id IN (
+			(siua.software_installer_id IN (
 				SELECT id FROM software_installers WHERE global_or_team_id = ?
-			)`
+			) OR siua.vpp_app_team_id IN (
+				SELECT id FROM vpp_apps_teams WHERE global_or_team_id = ?
+			))`
 	var affectedHosts []uint
 	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &affectedHosts,
-		loadAffectedHostsStmt, policyID, globalOrTeamID); err != nil {
+		loadAffectedHostsStmt, policyID, globalOrTeamID, globalOrTeamID); err != nil {
 		return ctxerr.Wrap(ctx, err, "load affected hosts for software installs")
 	}
 
@@ -1926,11 +2022,13 @@ func (ds *Datastore) deletePendingSoftwareInstallsForPolicy(ctx context.Context,
 		WHERE
 			upcoming_activities.activity_type = 'software_install' AND
 			siua.policy_id = ? AND
-			siua.software_installer_id IN (
+			(siua.software_installer_id IN (
 				SELECT id FROM software_installers WHERE global_or_team_id = ?
-			)
+			) OR siua.vpp_app_team_id IN (
+				SELECT id FROM vpp_apps_teams WHERE global_or_team_id = ?
+			))
 	`
-	_, err := ds.writer(ctx).ExecContext(ctx, deleteUAStmt, policyID, globalOrTeamID)
+	_, err := ds.writer(ctx).ExecContext(ctx, deleteUAStmt, policyID, globalOrTeamID, globalOrTeamID)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "delete upcoming software installs for policy")
 	}
@@ -2011,6 +2109,10 @@ VALUES
 	execID := uuid.NewString()
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if err := lockInstallerForEnqueue(ctx, tx, installerDetails.TitleID, softwareInstallerID); err != nil {
+			return err
+		}
+
 		res, err := tx.ExecContext(ctx, insertUAStmt,
 			hostID,
 			opts.Priority(),
@@ -2051,6 +2153,29 @@ VALUES
 		return nil
 	})
 	return execID, ctxerr.Wrap(ctx, err, "inserting new install software request")
+}
+
+// lockInstallerForEnqueue locks the title and installer before an install or uninstall writes its activity rows, in
+// the order a GitOps apply locks them. It returns not found for a custom package the apply removed: an inactive
+// custom row is one waiting for its queued installs to be cleared. Inactive Fleet-maintained versions stay
+// installable, since patch notifications and setup experience queue them by stored ID.
+func lockInstallerForEnqueue(ctx context.Context, tx sqlx.ExtContext, titleID *uint, installerID uint) error {
+	var locked bool
+	if titleID != nil {
+		if err := sqlx.GetContext(ctx, tx, &locked, `SELECT 1 FROM software_titles WHERE id = ? FOR SHARE`, *titleID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return ctxerr.Wrap(ctx, err, "lock software title")
+		}
+	}
+	if err := sqlx.GetContext(ctx, tx, &locked, `SELECT is_active = 1 OR fleet_maintained_app_id IS NOT NULL FROM software_installers WHERE id = ? FOR SHARE`, installerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("SoftwareInstaller").WithID(installerID)
+		}
+		return ctxerr.Wrap(ctx, err, "lock software installer")
+	}
+	if !locked {
+		return notFound("SoftwareInstaller").WithID(installerID)
+	}
+	return nil
 }
 
 func (ds *Datastore) ProcessInstallerUpdateSideEffects(ctx context.Context, installerID uint, wasMetadataUpdated bool, wasPackageUpdated bool) error {
@@ -2250,6 +2375,10 @@ VALUES
 	}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if err := lockInstallerForEnqueue(ctx, tx, installerDetails.TitleID, softwareInstallerID); err != nil {
+			return err
+		}
+
 		res, err := tx.ExecContext(ctx, insertUAStmt,
 			hostID,
 			// uninstalls are always user-initiated (never setup experience, never
@@ -2298,9 +2427,14 @@ SELECT
 	stdn.display_name AS software_display_name,
 	hsi.software_title_id,
 	hsi.software_installer_id,
+	si.global_or_team_id AS installer_global_or_team_id,
+	h.team_id AS host_team_id,
 	si.storage_id AS hash_sha256,
 	COALESCE(hsi.execution_status, '') AS status,
-	hsi.installer_filename AS software_package,
+	COALESCE(hsi.installer_filename, '') AS software_package,
+	hsi.vpp_app_team_id,
+	va.adam_id AS app_store_id,
+	vat.name AS version_name,
 	hsi.user_id AS user_id,
 	hsi.post_install_script_exit_code,
 	hsi.install_script_exit_code,
@@ -2312,12 +2446,16 @@ SELECT
 	st.source,
 	hsi.attempt_number,
 	hsi.patch_when_closed,
-	hsi.override_pre_install_query AND NOT hsi.patch_when_closed AS notify_before_patching,
+	hsi.override_pre_install_query AND NOT hsi.patch_when_closed AND NOT COALESCE(p.patch_deadline, 0) AS notify_before_patching,
+	hsi.override_pre_install_query AND NOT hsi.patch_when_closed AND COALESCE(p.patch_deadline, 0) AS patch_deadline,
 	hsi.override_pre_install_query
 FROM
 	host_software_installs hsi
 	LEFT JOIN software_titles st ON hsi.software_title_id = st.id
 	LEFT JOIN software_installers si ON hsi.software_installer_id = si.id
+	LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
+	LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
+	LEFT JOIN policies p ON p.id = hsi.policy_id
 	LEFT JOIN hosts h ON h.id = hsi.host_id
 	LEFT JOIN software_title_display_names stdn
 		ON stdn.software_title_id = hsi.software_title_id
@@ -2339,9 +2477,14 @@ SELECT
 	stdn.display_name AS software_display_name,
 	siua.software_title_id,
 	siua.software_installer_id,
+	si.global_or_team_id AS installer_global_or_team_id,
+	h.team_id AS host_team_id,
 	si.storage_id AS hash_sha256,
 	'pending_install' AS status,
-	ua.payload->>'$.installer_filename' AS software_package,
+	COALESCE(ua.payload->>'$.installer_filename', '') AS software_package,
+	siua.vpp_app_team_id,
+	va.adam_id AS app_store_id,
+	vat.name AS version_name,
 	ua.user_id AS user_id,
 	NULL AS post_install_script_exit_code,
 	NULL AS install_script_exit_code,
@@ -2354,6 +2497,7 @@ SELECT
 	NULL AS attempt_number,
 	COALESCE(p.patch_when_closed, 0) AS patch_when_closed,
 	COALESCE(p.notify_before_patching, 0) AS notify_before_patching,
+	COALESCE(p.patch_deadline, 0) AS patch_deadline,
 	COALESCE(ua.payload->'$.override_pre_install_query', 0) AS override_pre_install_query
 FROM
 	upcoming_activities ua
@@ -2363,6 +2507,8 @@ FROM
 		ON siua.software_title_id = st.id
 	LEFT JOIN software_installers si
 		ON siua.software_installer_id = si.id
+	LEFT JOIN vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+	LEFT JOIN vpp_apps va ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 	LEFT JOIN policies p
 		ON siua.policy_id = p.id
 	LEFT JOIN hosts h ON h.id = ua.host_id
@@ -2413,9 +2559,11 @@ upcoming AS (
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
 			JOIN hosts h ON ua.host_id = h.id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			ua.activity_type IN('software_install', 'software_uninstall')
 			AND siua.software_installer_id = :installer_id
+			AND COALESCE(h.team_id, 0) = si.global_or_team_id
 	) ranked
 	WHERE rn = 1
 ),
@@ -2442,8 +2590,10 @@ past AS (
 			AND hsi.canceled = 0
 	) ranked
 	JOIN hosts h ON h.id = ranked.host_id
+	JOIN software_installers si ON si.id = :installer_id
 	WHERE
 		ranked.rn = 1
+		AND COALESCE(h.team_id, 0) = si.global_or_team_id
 		AND ranked.host_id NOT IN(SELECT host_id FROM upcoming) -- antijoin to exclude hosts with upcoming activities
 )
 
@@ -2488,7 +2638,84 @@ FROM upcoming
 	return &dest, nil
 }
 
-func (ds *Datastore) vppAppJoin(appID fleet.VPPAppID, status fleet.SoftwareInstallerStatus) (string, []interface{}, error) {
+// vppAppJoin builds the status-join for a VPP app title. When vppAppTeamID is
+// non-nil, it matches the hosts counted in that version's status summary.
+func (ds *Datastore) vppAppJoin(ctx context.Context, appID fleet.VPPAppID, vppAppTeamID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
+	if appID.Platform == fleet.WindowsPlatform {
+		// Microsoft Store installs live in the package install tables and support uninstall, so uninstall statuses
+		// keep their own values. The fleet filter in the statuses query keeps each host to its current fleet's versions.
+		var versionIDs []uint
+		var err error
+		versionCond := ""
+		if vppAppTeamID != nil {
+			versionIDs, err = ds.GetAppStoreAppVersionIDsFromSpecificVersion(ctx, *vppAppTeamID)
+			versionCond = " AND hss.vpp_app_team_id = :vpp_app_team_id"
+		} else {
+			err = sqlx.SelectContext(ctx, ds.reader(ctx), &versionIDs,
+				`SELECT id FROM vpp_apps_teams WHERE adam_id = ? AND platform = ? AND global_or_team_id = ?`,
+				appID.AdamID, appID.Platform, globalOrTeamID)
+		}
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "vpp app join: Microsoft Store app version ids")
+		}
+		// Match no hosts for a version that doesn't exist
+		if len(versionIDs) == 0 {
+			versionIDs = []uint{0}
+		}
+
+		statuses := []fleet.SoftwareInstallerStatus{status}
+		switch status {
+		case fleet.SoftwarePending:
+			statuses = []fleet.SoftwareInstallerStatus{fleet.SoftwareInstallPending, fleet.SoftwareUninstallPending}
+		case fleet.SoftwareFailed:
+			statuses = []fleet.SoftwareInstallerStatus{fleet.SoftwareInstallFailed, fleet.SoftwareUninstallFailed}
+		}
+
+		stmt := fmt.Sprintf(`JOIN (%s) hss ON hss.host_id = h.id AND hss.status IN (:statuses)`+versionCond, storeAppVersionHostStatusesQuery)
+		query, args, err := sqlx.Named(stmt, map[string]any{
+			"statuses":        statuses,
+			"vpp_app_team_id": ptr.ValOrZero(vppAppTeamID),
+			"version_ids":     versionIDs,
+		})
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "vpp app join: Microsoft Store named query")
+		}
+		return sqlx.In(query, args...)
+	}
+
+	if vppAppTeamID != nil {
+		// TODO: Update this when VPP supports uninstall, for now we map the generic and uninstall statuses to the install statuses
+		switch status {
+		case fleet.SoftwarePending, fleet.SoftwareUninstallPending:
+			status = fleet.SoftwareInstallPending
+		case fleet.SoftwareFailed:
+			status = fleet.SoftwareInstallFailed
+		}
+
+		versionIDs, err := ds.GetAppStoreAppVersionIDsFromSpecificVersion(ctx, *vppAppTeamID)
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "vpp app join: version ids")
+		}
+		// Match no hosts for a version that doesn't exist
+		if len(versionIDs) == 0 {
+			versionIDs = []uint{*vppAppTeamID}
+		}
+
+		stmt := fmt.Sprintf(`JOIN (%s) hss ON hss.host_id = h.id AND hss.vpp_app_team_id = :vpp_app_team_id AND hss.status = :status`, vppAppVersionHostStatusesQuery)
+		query, args, err := sqlx.Named(stmt, map[string]any{
+			"status":                    status,
+			"vpp_app_team_id":           *vppAppTeamID,
+			"version_ids":               versionIDs,
+			"software_status_pending":   fleet.SoftwareInstallPending,
+			"software_status_failed":    fleet.SoftwareInstallFailed,
+			"software_status_installed": fleet.SoftwareInstalled,
+		})
+		if err != nil {
+			return "", nil, ctxerr.Wrap(ctx, err, "vpp app join: named query")
+		}
+		return sqlx.In(query, args...)
+	}
+
 	// for pending status, we'll join through upcoming_activities
 	// EXCEPT for android VPP apps, which currently bypass upcoming activities
 	// NOTE: this should change when standard VPP app installs are supported for Android
@@ -2501,6 +2728,7 @@ FROM (
 	SELECT host_id
 	FROM upcoming_activities ua
 		JOIN vpp_app_upcoming_activities vppua ON ua.id = vppua.upcoming_activity_id
+		JOIN vpp_apps_teams vat ON vat.id = vppua.vpp_app_team_id
 	WHERE
 		%s
 
@@ -2508,16 +2736,18 @@ FROM (
 
 	SELECT host_id
 	FROM host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = ? AND
 		hvsi.platform = ? AND
+		vat.global_or_team_id = ? AND
 		hvsi.platform = 'android' AND
 		hvsi.verification_at IS NULL AND
 		hvsi.verification_failed_at IS NULL
 	) combined_pending
 ) hss ON hss.host_id = h.id`
 
-		filter := "vppua.adam_id = ? AND vppua.platform = ?"
+		filter := "vppua.adam_id = ? AND vppua.platform = ? AND vat.global_or_team_id = ?"
 		switch status {
 		case fleet.SoftwareInstallPending:
 			filter += " AND ua.activity_type = 'vpp_app_install'"
@@ -2529,7 +2759,7 @@ FROM (
 			// activity type that is associated with the app (i.e. both install and uninstall)
 		}
 
-		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, appID.AdamID, appID.Platform}, nil
+		return fmt.Sprintf(stmt, filter), []any{appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID}, nil
 	}
 
 	// TODO: Update this when VPP supports uninstall so that we map for now we map the generic failed status to the install statuses
@@ -2558,9 +2788,11 @@ FROM (
 		) AS rn
 	FROM
 		host_vpp_software_installs hvsi
+		JOIN vpp_apps_teams vat ON vat.id = hvsi.vpp_app_team_id
 	WHERE
 		hvsi.adam_id = :adam_id
 		AND hvsi.platform = :platform
+		AND vat.global_or_team_id = :global_or_team_id
 		AND hvsi.canceled = 0
 ) ranked
 LEFT JOIN
@@ -2572,7 +2804,7 @@ WHERE
 	-- with verification_failed_at set, no MDM command. See same comment in
 	-- vpp.go GetSummaryHostVPPAppInstalls. Checked after ranking, so a host whose
 	-- most recent row lacks a command result is dropped rather than falling back.
-	AND (ncr.id IS NOT NULL OR ranked.verification_failed_at IS NOT NULL OR (:platform = 'android' AND ncr.id IS NULL))
+	AND (ncr.id IS NOT NULL OR ranked.verification_at IS NOT NULL OR ranked.verification_failed_at IS NOT NULL OR (:platform = 'android' AND ncr.id IS NULL))
 	AND (%s) = :status
 	AND ranked.host_id NOT IN (
 		SELECT
@@ -2580,18 +2812,21 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN vpp_app_upcoming_activities vaua ON ua.id = vaua.upcoming_activity_id
+			JOIN vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 		WHERE
 			vaua.adam_id = :adam_id
 			AND vaua.platform = :platform
+			AND vat.global_or_team_id = :global_or_team_id
 			AND ua.activity_type = 'vpp_app_install'
 	)
 ) hss ON hss.host_id = h.id
 `, vppAppHostStatusNamedQuery("ranked", "ncr", ""))
 
-	return sqlx.Named(stmt, map[string]interface{}{
+	return sqlx.Named(stmt, map[string]any{
 		"status":                    status,
 		"adam_id":                   appID.AdamID,
 		"platform":                  appID.Platform,
+		"global_or_team_id":         globalOrTeamID,
 		"software_status_installed": fleet.SoftwareInstalled,
 		"software_status_failed":    fleet.SoftwareInstallFailed,
 		"software_status_pending":   fleet.SoftwareInstallPending,
@@ -2601,7 +2836,12 @@ WHERE
 	})
 }
 
-func (ds *Datastore) softwareInstallerJoin(titleID uint, status fleet.SoftwareInstallerStatus) (string, []interface{}, error) {
+// softwareInstallerJoin builds the status-join for a software-installer title.
+// When installerID is non-nil, the ranked and pending-queue subqueries are also
+// scoped to that specific installer so composition with the status filter picks
+// the host's latest row FOR THAT INSTALLER (not the title as a whole) and the
+// pending-install path only matches queued installs of that installer.
+func (ds *Datastore) softwareInstallerJoin(titleID uint, installerID *uint, globalOrTeamID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
 	// for pending status, we'll join through upcoming_activities
 	if status == fleet.SoftwarePending || status == fleet.SoftwareInstallPending || status == fleet.SoftwareUninstallPending {
 		stmt := `JOIN (
@@ -2610,10 +2850,16 @@ SELECT DISTINCT
 FROM
 	upcoming_activities ua
 	JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+	JOIN software_installers si ON si.id = siua.software_installer_id
 WHERE
 	%s) hss ON hss.host_id = h.id`
 
-		filter := "siua.software_title_id = ?"
+		filter := "siua.software_title_id = ? AND si.global_or_team_id = ?"
+		args := []any{titleID, globalOrTeamID}
+		if installerID != nil {
+			filter += " AND siua.software_installer_id = ?"
+			args = append(args, *installerID)
+		}
 		switch status {
 		case fleet.SoftwareInstallPending:
 			filter += " AND ua.activity_type = 'software_install'"
@@ -2623,7 +2869,7 @@ WHERE
 			// no change
 		}
 
-		return fmt.Sprintf(stmt, filter), []interface{}{titleID}, nil
+		return fmt.Sprintf(stmt, filter), args, nil
 	}
 
 	// for non-pending statuses, we'll join through host_software_installs filtered by the status
@@ -2635,6 +2881,15 @@ WHERE
 	if status == fleet.SoftwareFailed {
 		// failed is a special case, we must include both install and uninstall failures
 		statusFilter = "ranked.status IN (:installFailed, :uninstallFailed)"
+	}
+
+	// When scoped to a specific installer, rank only that installer's history so
+	// the "latest row per host" check is per-installer rather than per-title.
+	installerScope := ""
+	pendingInstallerScope := ""
+	if installerID != nil {
+		installerScope = "AND hsi.software_installer_id = :installer_id"
+		pendingInstallerScope = "AND siua.software_installer_id = :installer_id"
 	}
 
 	stmt := fmt.Sprintf(`JOIN (
@@ -2650,8 +2905,11 @@ FROM (
 		) AS rn
 	FROM
 		host_software_installs hsi
+		JOIN software_installers si ON si.id = hsi.software_installer_id
 	WHERE
 		hsi.software_title_id = :title_id
+		AND si.global_or_team_id = :global_or_team_id
+		%s
 		AND hsi.removed = 0
 		AND hsi.canceled = 0
 ) ranked
@@ -2666,19 +2924,27 @@ WHERE
 		FROM
 			upcoming_activities ua
 			JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
+			JOIN software_installers si ON si.id = siua.software_installer_id
 		WHERE
 			siua.software_title_id = :title_id
+			AND si.global_or_team_id = :global_or_team_id
+			%s
 			AND ua.activity_type = 'software_install'
 	)
 ) hss ON hss.host_id = h.id
-`, statusFilter)
+`, installerScope, statusFilter, pendingInstallerScope)
 
-	return sqlx.Named(stmt, map[string]interface{}{
-		"status":          status,
-		"installFailed":   fleet.SoftwareInstallFailed,
-		"uninstallFailed": fleet.SoftwareUninstallFailed,
-		"title_id":        titleID,
-	})
+	named := map[string]any{
+		"status":            status,
+		"installFailed":     fleet.SoftwareInstallFailed,
+		"uninstallFailed":   fleet.SoftwareUninstallFailed,
+		"title_id":          titleID,
+		"global_or_team_id": globalOrTeamID,
+	}
+	if installerID != nil {
+		named["installer_id"] = *installerID
+	}
+	return sqlx.Named(stmt, named)
 }
 
 func (ds *Datastore) inHouseAppJoin(inHouseID uint, status fleet.SoftwareInstallerStatus) (string, []any, error) {
@@ -2793,6 +3059,8 @@ func (ds *Datastore) getLatestUpcomingInstall(ctx context.Context, hostID, insta
 SELECT
 	execution_id,
 	'pending_install' AS status,
+	'pending_install' AS execution_status,
+	created_at,
 	updated_at,
 	payload->'$.override_pre_install_query' IS TRUE AS override_pre_install_query
 FROM
@@ -2821,6 +3089,8 @@ func (ds *Datastore) getLatestPastInstall(ctx context.Context, hostID, installer
 SELECT
 	execution_id,
 	status,
+	execution_status,
+	created_at,
 	updated_at,
 	override_pre_install_query
 FROM
@@ -2862,8 +3132,11 @@ const deletableHostSoftwareInstallPredicate = `(hsi.canceled = 1 OR hsi.removed 
 // on (created_at, id) behind a visibility filter, getLatestPastInstall on id
 // alone behind canceled = 0. Requiring the newer row to be at least as visible
 // column by column leaves a winner under any of them with no match here.
+// Microsoft Store rows have no installer and match on their App Store app version.
 const supersededHostSoftwareInstall = `newer.host_id = hsi.host_id
-	AND newer.software_installer_id = hsi.software_installer_id
+	AND newer.software_installer_id <=> hsi.software_installer_id
+	AND newer.vpp_app_team_id <=> hsi.vpp_app_team_id
+	AND (hsi.software_installer_id IS NOT NULL OR hsi.vpp_app_team_id IS NOT NULL)
 	AND newer.uninstall = hsi.uninstall
 	AND newer.id > hsi.id AND newer.created_at >= hsi.created_at
 	AND (hsi.canceled = 1 OR newer.canceled = 0)
@@ -2925,7 +3198,21 @@ LIMIT ?`
 		for i, row := range rows {
 			ids[i] = row.ID
 		}
-		n, err := deleteHostSoftwareInstallsByIDs(ctx, ds.writer(ctx), ids, olderThan)
+
+		var n int64
+		err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+			// Decrement from the automation runs so it lines up with the number of rows in the table. Microsoft Store
+			// installs count under the App Store activity.
+			for _, act := range []fleet.ActivityDetails{fleet.ActivityTypeInstalledSoftware{}, fleet.ActivityInstalledAppStoreApp{}} {
+				if err := decrementHostPolicyAutomationRunCountsDB(ctx, tx, act, ids, olderThan); err != nil {
+					return err
+				}
+			}
+
+			var err error
+			n, err = deleteHostSoftwareInstallsByIDs(ctx, tx, ids, olderThan)
+			return err
+		})
 		if err != nil {
 			return deleted, err
 		}
@@ -2991,169 +3278,6 @@ func (ds *Datastore) CleanupUnusedSoftwareInstallers(ctx context.Context, softwa
 const maxCachedFMAVersions = 2
 
 func (ds *Datastore) BatchSetSoftwareInstallers(ctx context.Context, tmID *uint, installers []*fleet.UploadSoftwareInstallerPayload) ([]uint, error) {
-	const unsetAllInstallersFromPolicies = `
-UPDATE
-  policies
-SET
-  software_installer_id = NULL
-WHERE
-  team_id = ?
-`
-
-	const unsetAllPatchPolicies = `
-UPDATE
-	policies
-SET
-	patch_software_title_id = NULL
-WHERE
-	team_id = ? AND
-	type = 'patch'
-`
-
-	const deleteAllPendingUninstallScriptExecutions = `
-		DELETE FROM host_script_results WHERE execution_id IN (
-			SELECT execution_id FROM host_software_installs WHERE status = 'pending_uninstall'
-			AND software_installer_id IN (
-				SELECT id FROM software_installers WHERE global_or_team_id = ?
-			)
-		)
-`
-
-	const cancelSetupExperienceStatusForAllDeletedPendingSoftwareInstalls = `
-UPDATE setup_experience_status_results SET status=? WHERE status IN (?, ?) AND host_software_installs_execution_id IN (
-	  SELECT execution_id FROM host_software_installs hsi INNER JOIN software_installers si ON hsi.software_installer_id=si.id
-	  WHERE hsi.status IN ('pending_install', 'pending_uninstall') AND si.global_or_team_id = ?
-	UNION
-	  SELECT ua.execution_id FROM upcoming_activities ua INNER JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
-	  INNER JOIN software_installers si ON siua.software_installer_id=si.id
-	  WHERE ua.activity_type IN ('software_install', 'software_uninstall') AND si.global_or_team_id = ?
-)
-`
-
-	const cancelAllPendingSoftwareInstallsHSI = `
-		UPDATE host_software_installs SET canceled = 1
-		WHERE status IN('pending_install', 'pending_uninstall')
-		AND software_installer_id IN (
-			SELECT id FROM software_installers WHERE global_or_team_id = ?
-		)
-`
-
-	const loadAffectedHostsPendingSoftwareInstallsUA = `
-		SELECT
-			DISTINCT host_id
-		FROM
-			upcoming_activities ua
-		INNER JOIN software_install_upcoming_activities siua
-			ON ua.id = siua.upcoming_activity_id
-		WHERE
-			ua.activity_type IN ('software_install', 'software_uninstall') AND
-			ua.activated_at IS NOT NULL AND
-			siua.software_installer_id IN (
-				SELECT id FROM software_installers WHERE global_or_team_id = ?
-		)
-`
-
-	const deleteAllPendingSoftwareInstallsUA = `
-		DELETE FROM upcoming_activities
-		USING upcoming_activities
-		INNER JOIN software_install_upcoming_activities siua
-			ON upcoming_activities.id = siua.upcoming_activity_id
-		WHERE
-			activity_type IN ('software_install', 'software_uninstall') AND
-			siua.software_installer_id IN (
-				SELECT id FROM software_installers WHERE global_or_team_id = ?
-		)
-`
-	const markAllSoftwareInstallsAsRemoved = `
-		UPDATE host_software_installs SET removed = 1
-		WHERE status IS NOT NULL AND canceled = 0 AND host_deleted_at IS NULL
-		AND software_installer_id IN (
-			SELECT id FROM software_installers WHERE global_or_team_id = ?
-		)
-`
-
-	const deleteAllInstallersInTeam = `
-DELETE FROM
-  software_installers
-WHERE
-  global_or_team_id = ?
-`
-
-	const deletePendingUninstallScriptExecutionsNotInList = `
-		DELETE FROM host_script_results WHERE execution_id IN (
-			SELECT execution_id FROM host_software_installs WHERE status = 'pending_uninstall'
-			AND software_installer_id IN (
-				SELECT id FROM software_installers WHERE global_or_team_id = ? AND title_id NOT IN (?)
-			)
-		)
-`
-
-	const cancelSetupExperienceStatusForDeletedSoftwareInstalls = `
-		UPDATE setup_experience_status_results SET status=? WHERE status IN (?, ?) AND host_software_installs_execution_id IN (
-			  SELECT execution_id FROM host_software_installs hsi INNER JOIN software_installers si ON hsi.software_installer_id=si.id
-			  WHERE hsi.status IN ('pending_install', 'pending_uninstall') AND si.global_or_team_id = ? AND si.title_id NOT IN (?)
-			UNION
-			  SELECT ua.execution_id FROM upcoming_activities ua INNER JOIN software_install_upcoming_activities siua ON ua.id = siua.upcoming_activity_id
-			  INNER JOIN software_installers si ON siua.software_installer_id=si.id
-			  WHERE ua.activity_type IN ('software_install', 'software_uninstall') AND si.global_or_team_id = ? AND si.title_id NOT IN (?)
-		)
-	`
-
-	const cancelPendingSoftwareInstallsNotInListHSI = `
-		UPDATE host_software_installs SET canceled = 1
-		WHERE status IN('pending_install', 'pending_uninstall')
-		AND software_installer_id IN (
-			SELECT id FROM software_installers WHERE global_or_team_id = ? AND title_id NOT IN (?)
-		)
-`
-
-	const loadAffectedHostsPendingSoftwareInstallsNotInListUA = `
-		SELECT
-			DISTINCT host_id
-		FROM
-			upcoming_activities ua
-		INNER JOIN software_install_upcoming_activities siua
-			ON ua.id = siua.upcoming_activity_id
-		WHERE
-			ua.activity_type IN ('software_install', 'software_uninstall') AND
-			ua.activated_at IS NOT NULL AND
-			siua.software_installer_id IN (
-				SELECT id FROM software_installers WHERE global_or_team_id = ? AND title_id NOT IN (?)
-			)
-`
-
-	const deletePendingSoftwareInstallsNotInListUA = `
-		DELETE FROM upcoming_activities
-		USING upcoming_activities
-		INNER JOIN software_install_upcoming_activities siua
-			ON upcoming_activities.id = siua.upcoming_activity_id
-		WHERE
-			activity_type IN ('software_install', 'software_uninstall') AND
-			siua.software_installer_id IN (
-				SELECT id FROM software_installers WHERE global_or_team_id = ? AND title_id NOT IN (?)
-			)
-`
-	const markSoftwareInstallsNotInListAsRemoved = `
-		UPDATE host_software_installs SET removed = 1
-			WHERE status IS NOT NULL AND canceled = 0 AND host_deleted_at IS NULL
-				AND software_installer_id IN (
-					SELECT id FROM software_installers WHERE global_or_team_id = ? AND title_id NOT IN (?)
-			   )
-`
-
-	const unsetInstallersNotInListFromPolicies = `
-UPDATE
-  policies
-SET
-  software_installer_id = NULL
-WHERE
-  software_installer_id IN (
-    SELECT id FROM software_installers
-    WHERE global_or_team_id = ? AND
-    title_id NOT IN (?)
-  )
-`
-
 	// Plain read, then update by ID: a locking scan on team_id X-locks every policy in the fleet, which
 	// the foreign key check of each software install being queued for it waits on.
 	const loadPatchPoliciesWithInstallersNotInList = `SELECT id FROM policies WHERE team_id = ? AND patch_software_title_id NOT IN (?)`
@@ -3180,14 +3304,6 @@ FROM
 WHERE
   si.global_or_team_id = ? AND
   si.title_id NOT IN (?)
-`
-
-	const deleteInstallersNotInList = `
-DELETE FROM
-  software_installers
-WHERE
-  global_or_team_id = ? AND
-  title_id NOT IN (?)
 `
 
 	// Locking read so an installer added after this transaction's snapshot is still removed.
@@ -3433,15 +3549,17 @@ SET p.software_installer_id = s.survivor_id
 WHERE d.global_or_team_id = ? AND d.title_id IN (?) AND d.id NOT IN (?)
 `
 
-	// custom rows left on a title that is switching to a Fleet-maintained app.
-	const findStaleCustomInstallers = `
+	// rows left on a title that is switching to a Fleet-maintained app: custom
+	// packages, or versions of another app that shares the title (e.g. Druva inSync
+	// and Druva inSync (GovCloud) have the same bundle identifier).
+	const findStaleInstallersForFMA = `
 SELECT id FROM software_installers
-WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
+WHERE global_or_team_id = ? AND title_id = ? AND NOT (fleet_maintained_app_id <=> ?)
 `
 
 	// use a team id of 0 if no-team
 	var globalOrTeamID uint
-	teamName := fleet.TeamNameNoTeam
+	teamName := fleet.DisplayNameNoTeam
 	if tmID != nil {
 		globalOrTeamID = *tmID
 		tm, err := ds.TeamLite(ctx, *tmID)
@@ -3463,63 +3581,11 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 	var activateAffectedHostIDs []uint
 	var modifiedInstallers []uint
 
+	// custom packages this apply removes, cleared after commit
+	var tombstonedIDs []uint
+
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		// if no installers are provided, just delete whatever was in
-		// the table
-		if len(installers) == 0 {
-			if _, err := tx.ExecContext(ctx, unsetAllInstallersFromPolicies, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "unset all obsolete installers in policies")
-			}
-
-			if _, err := tx.ExecContext(ctx, unsetAllPatchPolicies, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "unset all obsolete patch policies")
-			}
-
-			if _, err := tx.ExecContext(ctx, deleteAllPendingUninstallScriptExecutions, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete all pending uninstall script executions")
-			}
-
-			if _, err := tx.ExecContext(ctx, cancelSetupExperienceStatusForAllDeletedPendingSoftwareInstalls, fleet.SetupExperienceStatusCancelled, fleet.SetupExperienceStatusPending, fleet.SetupExperienceStatusRunning,
-				globalOrTeamID, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "cancel pending setup experience software installs")
-			}
-
-			if _, err := tx.ExecContext(ctx, cancelAllPendingSoftwareInstallsHSI, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "cancel all pending host software installs")
-			}
-
-			var affectedHostIDs []uint
-			if err := sqlx.SelectContext(ctx, tx, &affectedHostIDs,
-				loadAffectedHostsPendingSoftwareInstallsUA, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "load affected hosts for upcoming software installs")
-			}
-			activateAffectedHostIDs = affectedHostIDs
-
-			if _, err := tx.ExecContext(ctx, deleteAllPendingSoftwareInstallsUA, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete all upcoming pending host software install records")
-			}
-
-			if _, err := tx.ExecContext(ctx, markAllSoftwareInstallsAsRemoved, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "mark all host software installs as removed")
-			}
-
-			// reuse query to delete all display names associated with installers, by providing just 0
-			// which should make the WHERE clause equivalent to WHERE stdn.team_id = ? AND TRUE
-			if _, err := tx.ExecContext(ctx, deleteDisplayNamesNotInList, globalOrTeamID, 0); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete all display names associated with software installers")
-			}
-
-			if _, err := tx.ExecContext(ctx, deleteAllInstallersInTeam, globalOrTeamID); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete obsolete software installers")
-			}
-
-			// reuse the NOT IN query with sentinel 0 to clear all FMA pins for the team
-			if _, err := tx.ExecContext(ctx, deletePinnedVersionsNotInList, globalOrTeamID, 0); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete all FMA version pins")
-			}
-
-			return nil
-		}
+		tombstonedIDs = nil
 
 		titleIDs := make([]uint, 0, len(installers))
 		titleIDByInstaller := make(map[*fleet.UploadSoftwareInstallerPayload]uint, len(installers))
@@ -3547,9 +3613,25 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			if err != nil {
 				return ctxerr.Wrapf(ctx, err, "get or generate software title id for installer with name %q", installer.Filename)
 			}
+			if installer.Platform == string(fleet.WindowsPlatform) {
+				exists, err := checkMicrosoftStoreAppExistsForTitle(ctx, tx, tmID, titleID)
+				if err != nil {
+					return err
+				}
+				if exists {
+					return ctxerr.Wrap(ctx, fleet.ConflictError{
+						Message: fmt.Sprintf(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage, installer.Title, teamName),
+					}, "software installer conflicts with existing Microsoft Store app")
+				}
+			}
 			titleIDs = append(titleIDs, titleID)
 			titleIDByInstaller[installer] = titleID
 			installersByTitle[titleID] = append(installersByTitle[titleID], installer)
+		}
+
+		// An empty list removes every installer. No title has ID 0, and sqlx.In rejects an empty list.
+		if len(titleIDs) == 0 {
+			titleIDs = []uint{0}
 		}
 
 		// Validate the per-title rules inside the tx so a title created here rolls back
@@ -3568,8 +3650,6 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			}
 		}
 
-		// The not-in-list cleanups below can scan and lock every fleet's policies and pending installs,
-		// so skip them when no installer is being removed.
 		stmt, args, err := sqlx.In(loadInstallersNotInList, globalOrTeamID, titleIDs)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build statement to load obsolete installers")
@@ -3578,18 +3658,6 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 		if err := sqlx.SelectContext(ctx, tx, &removedInstallerIDs, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "load obsolete installers")
 		}
-		removingInstallers := len(removedInstallerIDs) > 0
-
-		if removingInstallers {
-			stmt, args, err = sqlx.In(unsetInstallersNotInListFromPolicies, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to unset obsolete installers from policies")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "unset obsolete software installers from policies")
-			}
-		}
-
 		stmt, args, err = sqlx.In(loadPatchPoliciesWithInstallersNotInList, globalOrTeamID, titleIDs)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build statement to load obsolete patch policies")
@@ -3637,75 +3705,12 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			}
 		}
 
-		if removingInstallers {
-			stmt, args, err = sqlx.In(deletePendingUninstallScriptExecutionsNotInList, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to delete pending uninstall script executions")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete obsolete pending uninstall script executions")
-			}
-
-			stmt, args, err = sqlx.In(cancelSetupExperienceStatusForDeletedSoftwareInstalls, fleet.SetupExperienceStatusCancelled, fleet.SetupExperienceStatusPending, fleet.SetupExperienceStatusRunning,
-				globalOrTeamID, titleIDs, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to cancel pending setup experience software installs")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "cancel pending setup experience software installs for obsolete host software install records")
-			}
-
-			stmt, args, err = sqlx.In(cancelPendingSoftwareInstallsNotInListHSI, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to cancel obsolete pending software installs")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "cancel obsolete pending host software install records")
-			}
-
-			stmt, args, err = sqlx.In(loadAffectedHostsPendingSoftwareInstallsNotInListUA, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to load affected hosts for upcoming software installs")
-			}
-			var affectedHostIDs []uint
-			if err := sqlx.SelectContext(ctx, tx, &affectedHostIDs, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "load affected hosts for upcoming software installs")
-			}
-			activateAffectedHostIDs = affectedHostIDs
-
-			stmt, args, err = sqlx.In(deletePendingSoftwareInstallsNotInListUA, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to delete upcoming pending software installs")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete obsolete upcoming pending host software install records")
-			}
-
-			stmt, args, err = sqlx.In(markSoftwareInstallsNotInListAsRemoved, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to mark obsolete host software installs as removed")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "mark obsolete host software installs as removed")
-			}
-		}
-
 		stmt, args, err = sqlx.In(deleteDisplayNamesNotInList, globalOrTeamID, titleIDs)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "build statement to delete obsolete display names")
 		}
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "delete obsolete display names")
-		}
-
-		if removingInstallers {
-			stmt, args, err = sqlx.In(deleteInstallersNotInList, globalOrTeamID, titleIDs)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "build statement to delete obsolete installers")
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrap(ctx, err, "delete obsolete software installers")
-			}
 		}
 
 		stmt, args, err = sqlx.In(deletePinnedVersionsNotInList, globalOrTeamID, titleIDs)
@@ -3732,9 +3737,29 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 		// installer ids written by this batch, used after the loop to remove custom
 		// package versions dropped from the YAML.
 		keptInstallerIDs := make([]uint, 0, len(installers))
+		// installers removed after the loop
+		dropIDs := slices.Clone(removedInstallerIDs)
 		for _, installer := range installers {
 			if installer.ValidatedLabels == nil {
 				return ctxerr.Errorf(ctx, "labels have not been validated for installer with name %s", installer.Filename)
+			}
+
+			titleID := titleIDByInstaller[installer]
+
+			// Leave an unchanged package alone. Rewriting it locks its row and its scripts' rows until the
+			// apply commits, which holds up every install and script queued against them.
+			unchangedID, err := unchangedInstallerID(ctx, tx, globalOrTeamID, titleID, installer)
+			if err != nil {
+				return ctxerr.Wrapf(ctx, err, "check for unchanged installer with name %q", installer.Filename)
+			}
+			if unchangedID != 0 {
+				if displayNameIDMap[titleID] != installer.DisplayName {
+					if err := updateSoftwareTitleDisplayName(ctx, tx, tmID, titleID, installer.DisplayName); err != nil {
+						return ctxerr.Wrapf(ctx, err, "update software title display name for installer with name %q", installer.Filename)
+					}
+				}
+				keptInstallerIDs = append(keptInstallerIDs, unchangedID)
+				continue
 			}
 
 			isRes, err := insertScriptContents(ctx, tx, installer.InstallScript)
@@ -3759,8 +3784,6 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 				insertID, _ := pisRes.LastInsertId()
 				postInstallScriptID = &insertID
 			}
-
-			titleID := titleIDByInstaller[installer]
 
 			// dedup_token is storage_id for a custom package, version for an FMA.
 			dedupToken := installer.StorageID
@@ -3806,6 +3829,20 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 				}
 			}
 
+			// An FMA apply can write a cached inactive version (including one another app
+			// sharing the title cached) rather than existing[0], so that row's own changes
+			// need the same side effects.
+			var writtenFMARow *existingInstallerUpdateCheckResult
+			if installer.FleetMaintainedAppID != nil && len(existing) > 0 {
+				var rows []existingInstallerUpdateCheckResult
+				if err := sqlx.SelectContext(ctx, tx, &rows, checkExistingInstaller, append(slices.Clone(wasUpdatedArgs), dedupToken)...); err != nil {
+					return ctxerr.Wrapf(ctx, err, "checking for cached FMA version %q of %q", installer.Version, installer.Filename)
+				}
+				if len(rows) > 0 && rows[0].InstallerID != existing[0].InstallerID {
+					writtenFMARow = &rows[0]
+				}
+			}
+
 			// Non-FMA installers are always active, FMA installers start inactive and are activated later
 			isActive := 0
 			if installer.FleetMaintainedAppID == nil {
@@ -3847,14 +3884,16 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			// for this team+title. This prevents duplicate rows from repeated batch sets
 			// that re-download the same latest version. Match on storage_id too so a
 			// rebuilt package (same version, new hash) is upserted rather than skipped.
+			// Match on the app too: another app sharing the title can have cached the
+			// same file, and skipping would leave that row linked to the other app.
 			var skipInsert bool
 			var existingID uint
 			if installer.FleetMaintainedAppID != nil {
 				err := sqlx.GetContext(ctx, tx, &existingID, `
 					SELECT id FROM software_installers
-					WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NOT NULL AND version = ? AND storage_id = ?
+					WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id = ? AND version = ? AND storage_id = ?
 					LIMIT 1
-				`, globalOrTeamID, titleID, installer.Version, installer.StorageID)
+				`, globalOrTeamID, titleID, installer.FleetMaintainedAppID, installer.Version, installer.StorageID)
 				if err == nil {
 					skipInsert = true
 				} else if !errors.Is(err, sql.ErrNoRows) {
@@ -3914,6 +3953,20 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			// For FMA installers: determine the active version, then evict old versions
 			// (protecting the active one from eviction).
 			if installer.FleetMaintainedAppID != nil {
+				// Lock the title's installers before re-pointing their policies below, in the order queuing an install
+				// takes them.
+				if _, err := tx.ExecContext(ctx, `SELECT id FROM software_installers WHERE global_or_team_id = ? AND title_id = ? FOR UPDATE`, globalOrTeamID, titleID); err != nil {
+					return ctxerr.Wrapf(ctx, err, "lock installers for %q", installer.Filename)
+				}
+
+				// A title switching to an FMA can't also hold custom rows or another
+				// FMA's versions. They're removed below once their policies are re-pointed,
+				// so they must not take the incoming app's eviction slots.
+				var staleIDs []uint
+				if err := sqlx.SelectContext(ctx, tx, &staleIDs, findStaleInstallersForFMA, globalOrTeamID, titleID, installer.FleetMaintainedAppID); err != nil {
+					return ctxerr.Wrapf(ctx, err, "find stale installers for FMA title %q", installer.Filename)
+				}
+
 				// Determine which installer should be "active" for this FMA and team. A literal RollbackVersion pins
 				// that exact cached version; a "^major" caret or an empty value falls through to the newest just
 				// inserted version, which the slug resolver already chose, so the caret string must not be matched here.
@@ -3922,14 +3975,14 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 					var pinnedID uint
 					err := sqlx.GetContext(ctx, tx, &pinnedID, `
 						SELECT id FROM software_installers
-						WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NOT NULL AND version = ?
+						WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id = ? AND version = ?
 						ORDER BY uploaded_at DESC, id DESC LIMIT 1
-					`, globalOrTeamID, titleID, installer.RollbackVersion)
+					`, globalOrTeamID, titleID, installer.FleetMaintainedAppID, installer.RollbackVersion)
 					if err != nil {
 						if errors.Is(err, sql.ErrNoRows) {
 							return ctxerr.Wrap(ctx, &fleet.BadRequestError{
 								Message: fmt.Sprintf(
-									"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Edit software.",
+									"Couldn't edit %q: specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.",
 									installer.Filename,
 								),
 							})
@@ -3946,7 +3999,9 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 				if err != nil {
 					return ctxerr.Wrapf(ctx, err, "list FMA installer versions for eviction for %q", installer.Filename)
 				}
-				versions := fmaVersions[titleID]
+				versions := slices.DeleteFunc(fmaVersions[titleID], func(v fleet.FleetMaintainedVersion) bool {
+					return slices.Contains(staleIDs, v.ID)
+				})
 
 				if len(versions) > maxCachedFMAVersions {
 					// Build the keep set: active installer + most recent up to max.
@@ -4014,13 +4069,16 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 				`, activeInstallerID, globalOrTeamID, titleID, activeInstallerID); err != nil {
 					return ctxerr.Wrapf(ctx, err, "re-point policies to active FMA installer %q", installer.Filename)
 				}
-				// A title switching to an FMA can't also hold custom rows, so remove
-				// them. Their policies were already re-pointed to the active FMA.
-				var staleCustomIDs []uint
-				if err := sqlx.SelectContext(ctx, tx, &staleCustomIDs, findStaleCustomInstallers, globalOrTeamID, titleID); err != nil {
-					return ctxerr.Wrapf(ctx, err, "find stale custom installers for FMA title %q", installer.Filename)
-				}
-				installerIDsToDelete = append(installerIDsToDelete, staleCustomIDs...)
+				dropIDs = append(dropIDs, staleIDs...)
+			}
+
+			// Labels are written to installerID, which is the cached row when writtenFMARow is set.
+			var labelTarget *existingInstallerUpdateCheckResult
+			switch {
+			case writtenFMARow != nil:
+				labelTarget = writtenFMARow
+			case len(existing) > 0:
+				labelTarget = &existing[0]
 			}
 
 			// process the labels associated with that software installer
@@ -4031,10 +4089,10 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 					return ctxerr.Wrapf(ctx, err, "delete installer labels for %s", installer.Filename)
 				}
 
-				if n, _ := res.RowsAffected(); n > 0 && len(existing) > 0 {
+				if n, _ := res.RowsAffected(); n > 0 && labelTarget != nil {
 					// if it did delete a row, then the target changed so pending
 					// installs/uninstalls must be deleted
-					existing[0].IsMetadataModified = true
+					labelTarget.IsMetadataModified = true
 				}
 			} else {
 				// there are new labels to apply, delete only the obsolete ones
@@ -4051,15 +4109,15 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 				if err != nil {
 					return ctxerr.Wrapf(ctx, err, "delete installer labels not in list for %s", installer.Filename)
 				}
-				if n, _ := res.RowsAffected(); n > 0 && len(existing) > 0 {
+				if n, _ := res.RowsAffected(); n > 0 && labelTarget != nil {
 					// if it did delete a row, then the target changed so pending
 					// installs/uninstalls must be deleted
-					existing[0].IsMetadataModified = true
+					labelTarget.IsMetadataModified = true
 				}
 
 				excludeLabels := installer.ValidatedLabels.LabelScope == fleet.LabelScopeExcludeAny
 				requireAllLabels := installer.ValidatedLabels.LabelScope == fleet.LabelScopeIncludeAll
-				if len(existing) > 0 && !existing[0].IsMetadataModified {
+				if labelTarget != nil && !labelTarget.IsMetadataModified {
 					// load the remaining labels for that installer, so that we can detect
 					// if any label changed (if the counts differ, then labels did change,
 					// otherwise if the exclude/require all bool changed, the target did change).
@@ -4073,11 +4131,11 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 					}
 
 					if len(existingLabels) != len(labelIDs) {
-						existing[0].IsMetadataModified = true
+						labelTarget.IsMetadataModified = true
 					}
 					if len(existingLabels) > 0 && (existingLabels[0].Exclude != excludeLabels || existingLabels[0].RequireAll != requireAllLabels) {
 						// same labels are provided, but the include <-> exclude or require all changed
-						existing[0].IsMetadataModified = true
+						labelTarget.IsMetadataModified = true
 					}
 				}
 
@@ -4132,13 +4190,20 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 			}
 
 			// perform side effects if this was an update (related to pending (un)install requests)
+			var updated []existingInstallerUpdateCheckResult
 			if len(existing) > 0 {
+				updated = append(updated, existing[0])
+			}
+			if writtenFMARow != nil {
+				updated = append(updated, *writtenFMARow)
+			}
+			for _, u := range updated {
 				affectedHostIDs, err := ds.runInstallerUpdateSideEffectsInTransaction(
 					ctx,
 					tx,
-					existing[0].InstallerID,
-					existing[0].IsMetadataModified,
-					existing[0].IsPackageModified,
+					u.InstallerID,
+					u.IsMetadataModified,
+					u.IsPackageModified,
 					true,
 				)
 				if err != nil {
@@ -4146,13 +4211,13 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 				}
 				activateAffectedHostIDs = append(activateAffectedHostIDs, affectedHostIDs...)
 
-				if existing[0].IsMetadataModified || existing[0].IsPackageModified {
-					modifiedInstallers = append(modifiedInstallers, existing[0].InstallerID)
+				if u.IsMetadataModified || u.IsPackageModified {
+					modifiedInstallers = append(modifiedInstallers, u.InstallerID)
 				}
 			}
 
-			// These installers were replaced by a newer version and had their policies
-			// re-pointed above, so delete them without touching policies.
+			// These FMA versions were evicted and had their policies re-pointed above, so
+			// delete them without touching policies.
 			for _, id := range installerIDsToDelete {
 				affectedHostIDs, err := ds.deleteInstallerInBatch(ctx, tx, id)
 				if err != nil {
@@ -4165,18 +4230,52 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 		// Source of truth for titles with custom packages: remove any row this batch
 		// didn't write, which drops old custom versions and any leftover FMA row when a
 		// title switches to custom packages. FMA titles keep their cached versions.
+		var droppedInstallerIDs []uint
 		if len(customPackageTitleIDs) > 0 {
-			// Re-point policies off the dropped packages before deleting them, since the
-			// policies FK is RESTRICT. A title removed entirely is handled by the
-			// not-in-list cleanup above, so here the title always keeps a package.
 			droppedStmt, droppedArgs, err := sqlx.In(findDroppedPackages, globalOrTeamID, customPackageTitleIDs, keptInstallerIDs)
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "build statement to find dropped packages")
 			}
-			var droppedInstallerIDs []uint
 			if err := sqlx.SelectContext(ctx, tx, &droppedInstallerIDs, droppedStmt, droppedArgs...); err != nil {
 				return ctxerr.Wrap(ctx, err, "find dropped packages")
 			}
+			dropIDs = append(dropIDs, droppedInstallerIDs...)
+		}
+
+		// Remove installers last, so an install being queued for one waits only for the end of this transaction.
+		// Lock them before writing their policies, in the order queuing an install takes them. Custom packages are
+		// only marked inactive here; their queued installs and rows are cleared after commit.
+		if len(dropIDs) > 0 {
+			stmt, args, err := sqlx.In(`SELECT id, fleet_maintained_app_id IS NULL AS custom FROM software_installers WHERE id IN (?) FOR UPDATE`, dropIDs)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "build statement to lock removed installers")
+			}
+			var dropped []struct {
+				ID     uint `db:"id"`
+				Custom bool `db:"custom"`
+			}
+			if err := sqlx.SelectContext(ctx, tx, &dropped, stmt, args...); err != nil {
+				return ctxerr.Wrap(ctx, err, "lock removed installers")
+			}
+			var fmaIDs []uint
+			for _, d := range dropped {
+				if d.Custom {
+					tombstonedIDs = append(tombstonedIDs, d.ID)
+				} else {
+					fmaIDs = append(fmaIDs, d.ID)
+				}
+			}
+			if len(tombstonedIDs) > 0 {
+				stmt, args, err := sqlx.In(`UPDATE software_installers SET is_active = 0 WHERE id IN (?)`, tombstonedIDs)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "build statement to deactivate removed installers")
+				}
+				if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+					return ctxerr.Wrap(ctx, err, "deactivate removed installers")
+				}
+			}
+
+			// A dropped package's title keeps a package, so its policies move to it. A removed title's lose theirs.
 			if len(droppedInstallerIDs) > 0 {
 				repointStmt, repointArgs, err := sqlx.In(repointDeletedInstallerPolicies, globalOrTeamID, keptInstallerIDs, globalOrTeamID, customPackageTitleIDs, keptInstallerIDs)
 				if err != nil {
@@ -4186,7 +4285,27 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 					return ctxerr.Wrap(ctx, err, "re-point dropped policies")
 				}
 			}
-			for _, id := range droppedInstallerIDs {
+			if len(removedInstallerIDs) > 0 {
+				stmt, args, err := sqlx.In(`UPDATE policies SET software_installer_id = NULL WHERE software_installer_id IN (?)`, removedInstallerIDs)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "build statement to unset obsolete installers from policies")
+				}
+				if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+					return ctxerr.Wrap(ctx, err, "unset obsolete software installers from policies")
+				}
+			}
+
+			for _, id := range fmaIDs {
+				// Unlinking the app makes the row a removed custom package, cleared after commit like the others. That
+				// fails if another row of the title has the same file, since the file becomes the row's dedup key.
+				_, err := tx.ExecContext(ctx, `UPDATE software_installers SET is_active = 0, fleet_maintained_app_id = NULL WHERE id = ?`, id)
+				if err == nil {
+					tombstonedIDs = append(tombstonedIDs, id)
+					continue
+				}
+				if !IsDuplicate(err) {
+					return ctxerr.Wrap(ctx, err, "unlink removed Fleet-maintained app installer")
+				}
 				affectedHostIDs, err := ds.deleteInstallerInBatch(ctx, tx, id)
 				if err != nil {
 					return err
@@ -4200,10 +4319,250 @@ WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NULL
 	if err != nil {
 		return nil, err
 	}
+	for _, id := range tombstonedIDs {
+		hostIDs, err := ds.drainRemovedInstaller(ctx, id)
+		activateAffectedHostIDs = append(activateAffectedHostIDs, hostIDs...)
+		if err != nil {
+			// The row stays inactive, so it can't be queued, and a later apply that drops it again finishes the job.
+			ds.logger.ErrorContext(ctx, "clear removed software installer", "installer_id", id, "err", err)
+		}
+	}
 	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, activateAffectedHostIDs); err != nil {
-		return nil, err
+		// The apply has committed, so don't report it as failed.
+		ds.logger.ErrorContext(ctx, "activate next activity after software apply", "err", err)
 	}
 	return modifiedInstallers, nil
+}
+
+var errInstallerReapplied = errors.New("removed installer was re-applied")
+
+// drainRemovedInstaller clears the queued installs of a custom package that BatchSetSoftwareInstallers
+// marked inactive, then deletes it. Queued installs go in chunks, each its own transaction. It stops if the
+// package is re-applied, which marks the row active again. It returns the hosts whose activated install it
+// removed.
+func (ds *Datastore) drainRemovedInstaller(ctx context.Context, installerID uint) (affectedHostIDs []uint, err error) {
+	const isRemoved = `SELECT 1 FROM software_installers WHERE id = ? AND is_active = 0 AND fleet_maintained_app_id IS NULL`
+	for done := false; !done; {
+		// Pick the chunk with a plain read, then lock it in its own transaction.
+		var chunk []struct {
+			ExecutionID string `db:"execution_id"`
+			Activated   bool   `db:"activated"`
+		}
+		if err := sqlx.SelectContext(ctx, ds.writer(ctx), &chunk, `SELECT ua.execution_id, ua.activated_at IS NOT NULL AS activated
+			FROM software_install_upcoming_activities siua
+			JOIN upcoming_activities ua ON ua.id = siua.upcoming_activity_id
+			WHERE siua.software_installer_id = ? LIMIT 500`, installerID); err != nil {
+			return affectedHostIDs, ctxerr.Wrap(ctx, err, "load queued installs")
+		}
+		done = len(chunk) < 500
+		if len(chunk) == 0 {
+			break
+		}
+		var execIDs, activatedExecIDs []string
+		for _, c := range chunk {
+			execIDs = append(execIDs, c.ExecutionID)
+			if c.Activated {
+				activatedExecIDs = append(activatedExecIDs, c.ExecutionID)
+			}
+		}
+		err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+			// Cancel the history of installs already started before removing them from the queue, in the order
+			// recording a result takes, so a clear that stops partway leaves nothing pending.
+			if len(activatedExecIDs) > 0 {
+				for _, q := range []string{
+					`DELETE FROM host_script_results WHERE execution_id IN (
+						SELECT execution_id FROM host_software_installs WHERE execution_id IN (?) AND status = 'pending_uninstall')`,
+					`UPDATE host_software_installs SET canceled = 1 WHERE execution_id IN (?) AND status IN ('pending_install', 'pending_uninstall')`,
+				} {
+					stmt, args, err := sqlx.In(q, activatedExecIDs)
+					if err != nil {
+						return ctxerr.Wrap(ctx, err, "build statement to cancel started installs")
+					}
+					if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+						return ctxerr.Wrap(ctx, err, "cancel started installs")
+					}
+				}
+			}
+
+			var rows []struct {
+				ID        uint `db:"id"`
+				HostID    uint `db:"host_id"`
+				Activated bool `db:"activated"`
+			}
+			// Lock through the execution ID index, the order a completed activity's delete takes. Pin it here and
+			// PRIMARY in the delete: when the chunk is a large share of a small table, the optimizer scans an index or
+			// the table instead, locking other hosts' queued activities.
+			stmt, args, err := sqlx.In(`SELECT id, host_id, activated_at IS NOT NULL AS activated
+				FROM upcoming_activities FORCE INDEX (idx_upcoming_activities_execution_id)
+				WHERE execution_id IN (?) FOR UPDATE`, execIDs)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "build statement to lock queued installs")
+			}
+			if err := sqlx.SelectContext(ctx, tx, &rows, stmt, args...); err != nil {
+				return ctxerr.Wrap(ctx, err, "lock queued installs")
+			}
+			// Last, so a re-apply never waits on this chunk's other locks. Shared, so it can't reactivate the package
+			// until this chunk commits. If it already did, roll the chunk back.
+			var ok bool
+			if err := sqlx.GetContext(ctx, tx, &ok, isRemoved+` FOR SHARE`, installerID); errors.Is(err, sql.ErrNoRows) {
+				return errInstallerReapplied
+			} else if err != nil {
+				return ctxerr.Wrap(ctx, err, "check removed installer")
+			}
+			if len(rows) == 0 {
+				return nil
+			}
+			ids := make([]uint, 0, len(rows))
+			for _, r := range rows {
+				ids = append(ids, r.ID)
+				if r.Activated {
+					affectedHostIDs = append(affectedHostIDs, r.HostID)
+				}
+			}
+			stmt, args, err = sqlx.In(`DELETE /*+ INDEX(upcoming_activities PRIMARY) */ FROM upcoming_activities WHERE id IN (?)`, ids)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "build statement to delete queued installs")
+			}
+			_, err = tx.ExecContext(ctx, stmt, args...)
+			return ctxerr.Wrap(ctx, err, "delete queued installs")
+		})
+		if errors.Is(err, errInstallerReapplied) {
+			break
+		}
+		if err != nil {
+			return affectedHostIDs, err
+		}
+	}
+
+	// The queue is empty, so nothing can activate this installer any more: cancel its pending history and delete
+	// it. No upcoming_activities join, whose plan can scan and lock every queued activity. A shared lock blocks a
+	// re-apply but lets an install being queued for it read the row and return not found without waiting.
+	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		var ok bool
+		if err := sqlx.GetContext(ctx, tx, &ok, isRemoved+` FOR SHARE`, installerID); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return ctxerr.Wrap(ctx, err, "lock removed installer")
+		}
+		for _, stmt := range []string{
+			`DELETE FROM host_script_results WHERE execution_id IN (
+				SELECT execution_id FROM host_software_installs WHERE software_installer_id = ? AND status = 'pending_uninstall')`,
+			`UPDATE host_software_installs SET canceled = 1 WHERE software_installer_id = ? AND status IN ('pending_install', 'pending_uninstall')`,
+			`UPDATE host_software_installs SET removed = 1
+				WHERE software_installer_id = ? AND status IS NOT NULL AND canceled = 0 AND host_deleted_at IS NULL`,
+			`DELETE FROM software_installers WHERE id = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, stmt, installerID); err != nil {
+				return ctxerr.Wrap(ctx, err, "delete removed installer")
+			}
+		}
+		return nil
+	})
+	return affectedHostIDs, err
+}
+
+// unchangedInstallerID returns the ID of the stored package that already matches p in everything
+// BatchSetSoftwareInstallers writes for it, or 0 if there's none.
+func unchangedInstallerID(ctx context.Context, tx sqlx.ExtContext, globalOrTeamID, titleID uint, p *fleet.UploadSoftwareInstallerPayload) (uint, error) {
+	isFMA := p.FleetMaintainedAppID != nil
+	dedupToken := p.StorageID
+	if isFMA {
+		dedupToken = p.Version
+	}
+	// Scripts are compared by checksum, so an unchanged package never upserts script_contents. Text is compared as
+	// BINARY because the columns' collation ignores case, accents, and trailing spaces.
+	const stmt = `
+SELECT si.id
+FROM software_installers si
+JOIN script_contents isc ON isc.id = si.install_script_content_id
+JOIN script_contents usc ON usc.id = si.uninstall_script_content_id
+LEFT JOIN script_contents psc ON psc.id = si.post_install_script_content_id
+LEFT JOIN users u ON u.id = si.user_id
+WHERE si.global_or_team_id = ? AND si.title_id = ? AND si.dedup_token = ? AND si.fleet_maintained_app_id <=> ?
+	AND si.is_active = 1 AND BINARY si.storage_id = BINARY ?
+	AND isc.md5_checksum = UNHEX(?) AND usc.md5_checksum = UNHEX(?) AND psc.md5_checksum <=> UNHEX(?)
+	AND BINARY si.pre_install_query = BINARY ? AND si.self_service = ? AND BINARY si.patch_query = BINARY ?
+	AND BINARY si.app_open_query = BINARY ? AND si.install_script_edited = ? AND si.uninstall_script_edited = ?
+	AND (? IS NULL OR si.install_during_setup = ?)
+	AND (? OR (BINARY si.filename = BINARY ? AND BINARY si.extension = BINARY ? AND BINARY si.version = BINARY ?
+	AND BINARY si.platform = BINARY ? AND BINARY si.upgrade_code = BINARY ? AND BINARY si.url = BINARY ?
+	AND BINARY si.http_etag <=> BINARY ? AND si.user_id = ?
+	AND BINARY si.user_name = BINARY u.name AND BINARY si.user_email = BINARY u.email))
+	AND COALESCE((SELECT GROUP_CONCAT(label_id, ':', exclude, ':', require_all ORDER BY label_id)
+		FROM software_installer_labels WHERE software_installer_id = si.id), '') = ?
+	AND COALESCE((SELECT GROUP_CONCAT(software_category_id ORDER BY software_category_id)
+		FROM software_installer_software_categories WHERE software_installer_id = si.id), '') = ?
+FOR SHARE OF si`
+
+	var postInstallMD5 *string
+	if p.PostInstallScript != "" {
+		postInstallMD5 = new(md5ChecksumScriptContent(p.PostInstallScript))
+	}
+	labelFlags := "0:0" // exclude:require_all
+	switch p.ValidatedLabels.LabelScope {
+	case fleet.LabelScopeExcludeAny:
+		labelFlags = "1:0"
+	case fleet.LabelScopeIncludeAll:
+		labelFlags = "0:1"
+	}
+	labelIDs := make([]uint, 0, len(p.ValidatedLabels.ByName))
+	for _, l := range p.ValidatedLabels.ByName {
+		labelIDs = append(labelIDs, l.LabelID)
+	}
+	labels := make([]string, 0, len(labelIDs))
+	for _, id := range slices.Sorted(slices.Values(labelIDs)) {
+		labels = append(labels, fmt.Sprintf("%d:%s", id, labelFlags))
+	}
+	categories := make([]string, 0, len(p.CategoryIDs))
+	for _, id := range slices.Sorted(slices.Values(p.CategoryIDs)) {
+		categories = append(categories, fmt.Sprint(id))
+	}
+
+	var id uint
+	err := sqlx.GetContext(ctx, tx, &id, stmt,
+		globalOrTeamID, titleID, dedupToken, p.FleetMaintainedAppID, p.StorageID,
+		md5ChecksumScriptContent(p.InstallScript), md5ChecksumScriptContent(p.UninstallScript), postInstallMD5,
+		p.PreInstallQuery, p.SelfService, p.PatchQuery,
+		p.AppOpenQuery, p.InstallScriptEdited, p.UninstallScriptEdited,
+		p.InstallDuringSetup, p.InstallDuringSetup,
+		isFMA, p.Filename, p.Extension, p.Version,
+		p.Platform, p.UpgradeCode, p.URL,
+		p.HTTPETag, p.UserID,
+		strings.Join(labels, ","), strings.Join(categories, ","),
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, ctxerr.Wrap(ctx, err, "load unchanged installer")
+	}
+
+	if isFMA {
+		// Nothing for the full path to activate, evict, re-point, re-pin, or clean up. Custom rows and another
+		// app's versions on the title are cleaned up even when inactive.
+		var state struct {
+			Pin      string `db:"pin"`
+			Versions int    `db:"versions"`
+			Others   int    `db:"others"`
+			Policies int    `db:"policies"`
+		}
+		if err := sqlx.GetContext(ctx, tx, &state, `
+SELECT
+	COALESCE((SELECT pinned_version FROM software_title_team_pins WHERE team_id = ? AND title_id = ?), '') pin,
+	(SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND title_id = ? AND fleet_maintained_app_id IS NOT NULL) versions,
+	(SELECT COUNT(*) FROM software_installers WHERE global_or_team_id = ? AND id != ?
+		AND ((title_id = ? AND (is_active = 1 OR NOT (fleet_maintained_app_id <=> ?))) OR (fleet_maintained_app_id = ? AND is_active = 1))) others,
+	(SELECT COUNT(*) FROM policies p JOIN software_installers si ON si.id = p.software_installer_id
+		WHERE si.global_or_team_id = ? AND si.title_id = ? AND si.id != ?) policies`,
+			globalOrTeamID, titleID, globalOrTeamID, titleID, globalOrTeamID, id, titleID, *p.FleetMaintainedAppID, *p.FleetMaintainedAppID,
+			globalOrTeamID, titleID, id); err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "load FMA state")
+		}
+		if state.Pin != p.RollbackVersion || state.Versions > maxCachedFMAVersions || state.Others > 0 || state.Policies > 0 {
+			return 0, nil
+		}
+	}
+	return id, nil
 }
 
 func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostPlatform string, hostTeamID *uint) (bool, error) {
@@ -4235,54 +4594,66 @@ func (ds *Datastore) HasSelfServiceSoftwareInstallers(ctx context.Context, hostP
 	return hasInstallers, nil
 }
 
-func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, error) {
+func (ds *Datastore) GetDetailsForUninstallFromExecutionID(ctx context.Context, executionID string) (string, *string, bool, *string, string, error) {
+	// Microsoft Store rows have vpp_app_team_id set and no installer. That column has no FK, so a Store row stays
+	// readable after its version is deleted, with an empty Store ID.
 	stmt := `
 	SELECT
 		COALESCE(st.name, hsi.software_title_name) name,
 		stdn.display_name AS display_name,
-		hsi.self_service
-	FROM software_titles st
-	INNER JOIN software_installers si ON si.title_id = st.id
-	INNER JOIN host_software_installs hsi ON hsi.software_installer_id = si.id
+		hsi.self_service,
+		IF(hsi.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id,
+		COALESCE(vat.name, '') AS version_name
+	FROM host_software_installs hsi
+	LEFT JOIN software_installers si ON si.id = hsi.software_installer_id
+	LEFT JOIN vpp_apps_teams vat ON vat.id = hsi.vpp_app_team_id
+	LEFT JOIN vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+	LEFT JOIN software_titles st ON st.id = IF(hsi.vpp_app_team_id IS NULL, si.title_id, hsi.software_title_id)
 	LEFT JOIN hosts h ON h.id = hsi.host_id
 	LEFT JOIN software_title_display_names stdn
 		ON stdn.software_title_id = st.id
 		AND stdn.team_id = COALESCE(h.team_id, 0)
-	WHERE hsi.execution_id = ? AND hsi.uninstall = TRUE
+	WHERE hsi.execution_id = ? AND hsi.uninstall = TRUE AND (si.id IS NOT NULL OR hsi.vpp_app_team_id IS NOT NULL)
 
 	UNION
 
 	SELECT
-		st.name,
+		COALESCE(st.name, ua.payload->>'$.software_title_name', '') AS name,
 		stdn.display_name AS display_name,
-		COALESCE(ua.payload->'$.self_service', FALSE) self_service
+		COALESCE(ua.payload->'$.self_service', FALSE) self_service,
+		IF(siua.vpp_app_team_id IS NULL, NULL, COALESCE(vap.adam_id, '')) AS app_store_id,
+		COALESCE(vat.name, '') AS version_name
 	FROM
-		software_titles st
-		INNER JOIN software_installers si ON si.title_id = st.id
-		INNER JOIN software_install_upcoming_activities siua
-			ON siua.software_installer_id = si.id
-		INNER JOIN upcoming_activities ua ON ua.id = siua.upcoming_activity_id
+		upcoming_activities ua
+		INNER JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+		LEFT JOIN software_installers si ON si.id = siua.software_installer_id
+		LEFT JOIN vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+		LEFT JOIN vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+		LEFT JOIN software_titles st ON st.id = COALESCE(si.title_id, vap.title_id, siua.software_title_id)
 		LEFT JOIN hosts h ON h.id = ua.host_id
 		LEFT JOIN software_title_display_names stdn
 			ON stdn.software_title_id = st.id
 			AND stdn.team_id = COALESCE(h.team_id, 0)
 	WHERE
 		ua.execution_id = ? AND
-		ua.activity_type = 'software_uninstall'
+		ua.activity_type = 'software_uninstall' AND
+		(si.id IS NOT NULL OR siua.vpp_app_team_id IS NOT NULL)
 	`
 	var result struct {
 		Name        string  `db:"name"`
 		DisplayName *string `db:"display_name"`
 		SelfService bool    `db:"self_service"`
+		AppStoreID  *string `db:"app_store_id"`
+		VersionName string  `db:"version_name"`
 	}
 	// Read from the primary: this feeds the uninstall activity's frozen display
 	// name. A replica read could miss a rename committed to the primary moments
 	// earlier and record the raw title instead. See GetSoftwareTitleDisplayName.
 	err := sqlx.GetContext(ctx, ds.reader(ctxdb.RequirePrimary(ctx, true)), &result, stmt, executionID, executionID)
 	if err != nil {
-		return "", nil, false, ctxerr.Wrap(ctx, err, "get software details for uninstall activity from execution ID")
+		return "", nil, false, nil, "", ctxerr.Wrap(ctx, err, "get software details for uninstall activity from execution ID")
 	}
-	return result.Name, result.DisplayName, result.SelfService, nil
+	return result.Name, result.DisplayName, result.SelfService, result.AppStoreID, result.VersionName, nil
 }
 
 func (ds *Datastore) GetSoftwareInstallersPendingUninstallScriptPopulation(ctx context.Context) (map[uint]string, error) {
@@ -4371,7 +4742,25 @@ WHERE
 		return nil
 	}
 
-	return ds.ProcessInstallerUpdateSideEffects(ctx, installerID, true, false)
+	if err := ds.ProcessInstallerUpdateSideEffects(ctx, installerID, true, false); err != nil {
+		return err
+	}
+
+	// Sync the title's patch policy now rather than at the next auto-update run.
+	var policyID uint
+	err = sqlx.GetContext(ctx, ds.writer(ctx), &policyID, `
+SELECT p.id
+FROM policies p
+JOIN software_installers si ON si.global_or_team_id = p.team_id AND si.title_id = p.patch_software_title_id
+WHERE si.id = ? AND p.type = ?
+`, installerID, fleet.PolicyTypePatch)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return ctxerr.Wrap(ctx, err, "getting patch policy for installer")
+	}
+	return ds.syncPatchPolicyQuery(ctx, policyID)
 }
 
 func (ds *Datastore) UpdateSoftwareInstallerWithoutPackageIDs(ctx context.Context, id uint,
@@ -4416,7 +4805,9 @@ FROM
 	LEFT JOIN fleet_maintained_apps fma ON
 		si.fleet_maintained_app_id = fma.id
 WHERE
-	global_or_team_id = ?
+	global_or_team_id = ? AND
+	-- removed custom package not yet deleted
+	NOT (si.is_active = 0 AND si.fleet_maintained_app_id IS NULL)
 
 UNION ALL
 
@@ -4443,6 +4834,9 @@ WHERE
 		loadInsertedSoftwareInstallers, teamID, teamID); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get software installers")
 	}
+	for i := range softwarePackages {
+		softwarePackages[i].HydrateIDAlias()
+	}
 	return softwarePackages, nil
 }
 
@@ -4452,11 +4846,10 @@ func (ds *Datastore) GetSoftwareInstallersPendingDeletion(ctx context.Context, t
 		globalOrTeamID = *tmID
 	}
 
-	// An installer survives a batch set iff its title matches an incoming
-	// (unique_identifier, source) key with extension_for = '' — the same
-	// matching BatchSetSoftwareInstallers uses to upsert titles before
-	// deleting installers with title_id NOT IN the upserted set. DISTINCT
-	// collapses multiple installer rows (cached FMA versions) of one title.
+	// Reports the team's installers whose title matches no incoming
+	// (unique_identifier, source) key with extension_for = ''. BatchSetSoftwareInstallers
+	// also keeps a title a payload attaches to by name; the caller drops those.
+	// DISTINCT collapses multiple installer rows (cached FMA versions) of one title.
 	stmt := `
 SELECT DISTINCT
   si.team_id,
@@ -4491,10 +4884,6 @@ WHERE
 
 func (ds *Datastore) IsSoftwareInstallerLabelScoped(ctx context.Context, installerID, hostID uint) (bool, error) {
 	return ds.isSoftwareLabelScoped(ctx, installerID, hostID, softwareTypeInstaller)
-}
-
-func (ds *Datastore) IsVPPAppLabelScoped(ctx context.Context, vppAppTeamID, hostID uint) (bool, error) {
-	return ds.isSoftwareLabelScoped(ctx, vppAppTeamID, hostID, softwareTypeVPP)
 }
 
 func (ds *Datastore) isSoftwareLabelScoped(ctx context.Context, softwareID, hostID uint, swType softwareType) (bool, error) {
@@ -4623,9 +5012,29 @@ FROM (
 		WHERE
 			sil.%[1]s_id = %[2]s
 			AND sil.exclude = 0
+			AND sil.require_all = 0
 		HAVING
 			count_installer_labels > 0
 			AND count_host_labels > 0
+
+		UNION
+
+		-- include all
+		SELECT
+			COUNT(*) AS count_installer_labels,
+			COUNT(lm.label_id) AS count_host_labels,
+			0 AS count_host_updated_after_labels
+		FROM
+			%[1]s_labels sil
+		LEFT OUTER JOIN label_membership lm ON lm.label_id = sil.label_id
+		AND lm.host_id = h.id
+		WHERE
+			sil.%[1]s_id = %[2]s
+			AND sil.exclude = 0
+			AND sil.require_all = 1
+		HAVING
+			count_installer_labels > 0
+			AND count_host_labels = count_installer_labels
 
 		UNION
 
@@ -4653,10 +5062,10 @@ HAVING
 	AND count_host_labels = 0) t`
 
 func (ds *Datastore) GetIncludedHostIDMapForSoftwareInstaller(ctx context.Context, installerID uint) (map[uint]struct{}, error) {
-	return ds.getIncludedHostIDMapForSoftware(ctx, ds.writer(ctx), installerID, softwareTypeInstaller)
+	return ds.getIncludedHostIDMapForSoftware(ctx, ds.writer(ctx), installerID, softwareTypeInstaller, nil)
 }
 
-func (ds *Datastore) getIncludedHostIDMapForSoftware(ctx context.Context, tx sqlx.ExtContext, softwareID uint, swType softwareType) (map[uint]struct{}, error) {
+func (ds *Datastore) getIncludedHostIDMapForSoftware(ctx context.Context, tx sqlx.ExtContext, softwareID uint, swType softwareType, onlyHostIDs []uint) (map[uint]struct{}, error) {
 	filter := fmt.Sprintf(labelScopedFilter, swType, "?")
 	stmt := fmt.Sprintf(`SELECT
 	h.id
@@ -4665,50 +5074,23 @@ FROM
 WHERE
 	EXISTS (%s)
 `, filter)
+	args := []any{softwareID, softwareID, softwareID, softwareID}
+	if len(onlyHostIDs) > 0 {
+		var err error
+		stmt, args, err = sqlx.In(stmt+" AND h.id IN (?)", append(args, onlyHostIDs)...)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "build host ids included in software scope query")
+		}
+	}
 
 	var hostIDs []uint
-	if err := sqlx.SelectContext(ctx, tx, &hostIDs, stmt, softwareID, softwareID, softwareID); err != nil {
+	if err := sqlx.SelectContext(ctx, tx, &hostIDs, stmt, args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "listing host ids included in software scope")
 	}
 
 	res := make(map[uint]struct{}, len(hostIDs))
 	for _, id := range hostIDs {
 		res[id] = struct{}{}
-	}
-
-	return res, nil
-}
-
-func (ds *Datastore) GetIncludedHostUUIDMapForAppStoreApp(ctx context.Context, vppAppTeamID uint) (map[string]string, error) {
-	return ds.getIncludedHostUUIDMapForSoftware(ctx, ds.writer(ctx), vppAppTeamID, softwareTypeVPP)
-}
-
-func (ds *Datastore) getIncludedHostUUIDMapForSoftware(ctx context.Context, tx sqlx.ExtContext, softwareID uint, swType softwareType) (map[string]string, error) {
-	filter := fmt.Sprintf(labelScopedFilter, swType, "?")
-	stmt := fmt.Sprintf(`SELECT
-		h.uuid AS uuid,
-		ad.applied_policy_id AS applied_policy_id
-FROM
-		hosts h
-		JOIN android_devices ad ON ad.enterprise_specific_id = h.uuid
-		JOIN vpp_apps_teams vat ON vat.team_id <=> h.team_id AND vat.id = ?
-WHERE
-		EXISTS (%s)
-		AND h.platform = 'android'
-`, filter)
-
-	var queryResults []struct {
-		UUID            string  `db:"uuid"`
-		AppliedPolicyID *string `db:"applied_policy_id"`
-	}
-	if err := sqlx.SelectContext(ctx, tx, &queryResults, stmt, softwareID, softwareID, softwareID, softwareID); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "listing hosts included in software scope")
-	}
-
-	res := make(map[string]string, len(queryResults))
-	for _, result := range queryResults {
-		polID := ptr.ValOrZero(result.AppliedPolicyID)
-		res[result.UUID] = polID
 	}
 
 	return res, nil
@@ -4729,7 +5111,7 @@ WHERE
 `, filter)
 
 	var hostIDs []uint
-	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &hostIDs, stmt, softwareID, softwareID, softwareID); err != nil {
+	if err := sqlx.SelectContext(ctx, ds.writer(ctx), &hostIDs, stmt, softwareID, softwareID, softwareID, softwareID); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "listing hosts excluded from software scope")
 	}
 
@@ -4760,7 +5142,8 @@ SELECT
 	st.bundle_identifier,
 	st.name AS title,
 	si.package_ids,
-	si.install_script_content_id
+	si.install_script_content_id,
+	si.upgrade_code
 FROM
 	software_installers si
 	JOIN software_titles st ON si.title_id = st.id
@@ -4782,7 +5165,8 @@ SELECT
 	st.bundle_identifier,
 	st.name AS title,
 	'' AS package_ids,
-	0 AS install_script_content_id
+	0 AS install_script_content_id,
+	'' AS upgrade_code
 FROM
 	in_house_apps iha
 	JOIN software_titles st ON iha.title_id = st.id
@@ -4812,7 +5196,7 @@ WHERE
 			tmID = *installer.TeamID
 		}
 		if _, ok := byTeam[tmID]; ok && installer.Extension != "ipa" {
-			return nil, ctxerr.New(ctx, fmt.Sprintf("cannot have multiple installers with the same hash %q on one team", sha256))
+			return nil, ctxerr.New(ctx, fmt.Sprintf("cannot have multiple installers with the same hash %q on one fleet", sha256))
 		}
 		if installer.PackageIDList != "" {
 			installer.PackageIDs = strings.Split(installer.PackageIDList, ",")
@@ -4838,7 +5222,8 @@ SELECT
 	st.name AS title,
 	si.package_ids AS package_ids,
 	si.http_etag AS http_etag,
-	si.install_script_content_id AS install_script_content_id
+	si.install_script_content_id AS install_script_content_id,
+	si.upgrade_code AS upgrade_code
 FROM
 	software_installers si
 	JOIN software_titles st ON si.title_id = st.id
@@ -4882,14 +5267,12 @@ func (ds *Datastore) checkSoftwareConflictsByIdentifier(ctx context.Context, pay
 	}
 
 	switch payload.Platform {
-	// currently, the platform will always be ios for .ipa files
-	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform):
-		// at the point where this method is called, we attempt to create both iOS and iPadOS entries
-		// for ipa apps, so check for conflicts on either platform.
-		for platform, source := range map[string]string{
-			string(fleet.IOSPlatform):    "ios_apps",
-			string(fleet.IPadOSPlatform): "ipados_apps",
-		} {
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform):
+		// An iOS .ipa creates both an iOS and an iPadOS entry, so check for conflicts on either platform. A tvOS
+		// .ipa only creates a tvOS entry.
+		for _, inHousePlatform := range fleet.InHouseAppPlatforms(payload.Platform) {
+			platform := string(inHousePlatform)
+			source := fleet.AppleSoftwareSourceForPlatform(platform)
 			exists, err := ds.checkVPPAppExistsForTitleIdentifier(ctx, ds.reader(ctx), payload.TeamID, platform, payload.BundleIdentifier, source, "")
 			if err != nil {
 				return ctxerr.Wrap(ctx, err, "check if VPP app exists for title identifier")
@@ -4914,6 +5297,20 @@ func (ds *Datastore) checkSoftwareConflictsByIdentifier(ctx context.Context, pay
 		}
 		if exists {
 			return conflict(fleet.SoftwareAlreadyHasVPPAppMessage)
+		}
+	case string(fleet.WindowsPlatform):
+		titleID, err := ds.GetExistingSoftwareInstallerTitleID(ctx, payload)
+		if err != nil && !fleet.IsNotFound(err) {
+			return err
+		}
+		if err == nil {
+			exists, err := checkMicrosoftStoreAppExistsForTitle(ctx, ds.reader(ctx), payload.TeamID, titleID)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return conflict(fleet.SoftwareAlreadyHasMicrosoftStoreAppMessage)
+			}
 		}
 	}
 
@@ -5098,7 +5495,7 @@ func (ds *Datastore) GetSoftwareTitlesForInstallAll(ctx context.Context, host *f
 		}
 
 		if cat.TeamID != ptr.ValOrZero(host.TeamID) {
-			return nil, nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "software category team does not match host team"})
+			return nil, nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "software category fleet does not match host fleet"})
 		}
 		categoryName = &cat.Name
 	}
@@ -5176,13 +5573,6 @@ func (ds *Datastore) GetPinnedVersion(ctx context.Context, teamID *uint, titleID
 		return nil, ctxerr.Wrap(ctx, err, "get pinned version")
 	}
 	return &version, nil
-}
-
-func (ds *Datastore) SetPinnedVersion(ctx context.Context, teamID *uint, titleID uint, version string) error {
-	if err := setPinnedVersionDB(ctx, ds.writer(ctx), ptr.ValOrZero(teamID), titleID, version); err != nil {
-		return ctxerr.Wrap(ctx, err, "set pinned version")
-	}
-	return nil
 }
 
 func (ds *Datastore) DeletePinnedVersion(ctx context.Context, teamID *uint, titleID uint) error {

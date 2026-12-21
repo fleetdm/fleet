@@ -1,12 +1,15 @@
 import { screen, waitFor } from "@testing-library/react";
 import React from "react";
 
+import createMockConfig from "__mocks__/configMock";
 import {
   createMockSoftwarePackage,
   createMockSoftwareTitle,
 } from "__mocks__/softwareMock";
 import { InstallerType } from "interfaces/software";
 import softwareAPI from "services/entities/software";
+import { emptySelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
+import mockServer from "test/mock-server";
 import { createCustomRenderer } from "test/test-utils";
 
 import EditIconModal from "./EditIconModal";
@@ -33,7 +36,59 @@ const MOCK_PROPS = {
   },
 };
 
+// The modal loads the self-service categories when it renders.
+beforeEach(() => {
+  mockServer.use(emptySelfServiceCategoriesHandler);
+});
+
 describe("EditIconModal", () => {
+  it("disables fields and gates Save behind the GitOps tooltip when GitOps mode is on", () => {
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: {
+        app: {
+          isPremiumTier: true,
+          isGlobalAdmin: true,
+          config: createMockConfig({
+            gitops: {
+              gitops_mode_enabled: true,
+              repository_url: "https://example.com/repo",
+              exceptions: { labels: false, software: false, secrets: false },
+            },
+          }),
+        },
+      },
+    });
+    render(<EditIconModal {...MOCK_PROPS} />);
+
+    expect(screen.getByLabelText("Display name")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Choose file" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("leaves fields and Save enabled when the software exception is on", () => {
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: {
+        app: {
+          isPremiumTier: true,
+          isGlobalAdmin: true,
+          config: createMockConfig({
+            gitops: {
+              gitops_mode_enabled: true,
+              exceptions: { labels: false, software: true, secrets: false },
+              repository_url: "https://example.com/repo",
+            },
+          }),
+        },
+      },
+    });
+    render(<EditIconModal {...MOCK_PROPS} />);
+
+    expect(screen.getByLabelText("Display name")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Choose file" })).toBeEnabled();
+  });
+
   it("renders with the correct modal title for software, FileUploader, Preview tabs, save button", () => {
     const render = createCustomRenderer({ withBackendMock: true });
     render(<EditIconModal {...MOCK_PROPS} />);
@@ -61,6 +116,22 @@ describe("EditIconModal", () => {
     expect(screen.getByText("Preview")).toBeInTheDocument();
     expect(screen.queryByText("Fleet")).not.toBeInTheDocument();
     expect(screen.queryByText("Self-service")).not.toBeInTheDocument();
+    expect(screen.getByText("Version")).toBeInTheDocument();
+  });
+
+  it("shows only the Fleet preview for tvOS apps", () => {
+    const render = createCustomRenderer({ withBackendMock: true });
+    const TVOS_PROPS = {
+      ...MOCK_PROPS,
+      previewInfo: {
+        ...MOCK_PROPS.previewInfo,
+        source: "tvos_apps",
+      },
+    };
+    render(<EditIconModal {...TVOS_PROPS} />);
+
+    expect(screen.getByText("Preview")).toBeInTheDocument();
+    expect(screen.queryByText("Self service")).not.toBeInTheDocument();
     expect(screen.getByText("Version")).toBeInTheDocument();
   });
 
@@ -137,9 +208,8 @@ describe("EditIconModal", () => {
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "New Name" }, // whitespace was trimmed
-        // Multi-package titles require installer_id on every PATCH; the modal
-        // targets `software_package` (mirror of `packages[0]`).
-        installerId: softwarePackage.installer_id,
+        // The modal targets `packages[0]`.
+        packageId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
@@ -173,24 +243,22 @@ describe("EditIconModal", () => {
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith({
         data: { displayName: "" },
-        installerId: softwarePackage.installer_id,
+        packageId: softwarePackage.id,
         softwareId: 123,
         teamId: 456,
       });
     });
 
-    it("forwards the software package's installer_id on display-name save (#49239)", async () => {
+    it("targets the software package's id on display-name save", async () => {
       // Regression guard for the multi-package Edit-appearance flow: the
-      // backend rejects display-name PATCHes without installer_id on titles
-      // with multiple packages, so the modal must always send the id of the
-      // package it's targeting (software_package == packages[0]).
+      // modal must always name the package it's targeting (packages[0]).
       const editSoftwarePackageSpy = jest
         .spyOn(softwareAPI, "editSoftwarePackage")
         .mockResolvedValue({});
 
       const MULTI_PACKAGE_PROPS = {
         ...MOCK_PROPS,
-        software: createMockSoftwarePackage({ installer_id: 42 }),
+        software: createMockSoftwarePackage({ id: 42 }),
       };
 
       const render = createCustomRenderer({ withBackendMock: true });
@@ -203,7 +271,7 @@ describe("EditIconModal", () => {
       await user.click(saveButton);
 
       expect(editSoftwarePackageSpy).toHaveBeenCalledWith(
-        expect.objectContaining({ installerId: 42 })
+        expect.objectContaining({ packageId: 42 })
       );
     });
 

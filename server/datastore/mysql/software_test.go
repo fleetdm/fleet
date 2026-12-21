@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	crand "crypto/rand"
 	"crypto/sha256"
@@ -45,16 +46,21 @@ func TestSoftware(t *testing.T) {
 		{"CheckForDeletedInstalledSoftware", testCheckForDeletedInstalledSoftware},
 		{"LoadVulnerabilities", testSoftwareLoadVulnerabilities},
 		{"ListSoftwareCPEs", testListSoftwareCPEs},
+		{"ListSoftwarePagingTies", testListSoftwarePagingTies},
 		{"NothingChanged", testSoftwareNothingChanged},
 		{"LoadSupportsTonsOfCVEs", testSoftwareLoadSupportsTonsOfCVEs},
 		{"List", testSoftwareList},
+		{"ListSharedCVEs", testSoftwareListSharedCVEs},
 		{"SyncHostsSoftware", testSoftwareSyncHostsSoftware},
 		{"LoadHostsPopulateSoftware", testLoadHostSoftwarePopulateSoftwareInstalledPath},
 		{"DeleteSoftwareVulnerabilities", testDeleteSoftwareVulnerabilities},
 		{"HostsByCVE", testHostsByCVE},
 		{"HostVulnSummariesBySoftwareIDs", testHostVulnSummariesBySoftwareIDs},
 		{"UpdateHostSoftware", testUpdateHostSoftware},
+		{"HostSoftwareLastInstalledAt", testHostSoftwareLastInstalledAt},
 		{"GoBinaries", testSoftwareGoBinaries},
+		{"AITool", testSoftwareAITool},
+		{"UpdateHostSoftwarePreserveSources", testUpdateHostSoftwarePreserveSources},
 		{"UpdateHostSoftwareDeadlock", testUpdateHostSoftwareDeadlock},
 		{"UpdateHostSoftwareUpdatesSoftware", testUpdateHostSoftwareUpdatesSoftware},
 		{"UpdateHostSoftwareSameBundleIDDifferentNames", testUpdateHostSoftwareSameBundleIDDifferentNames},
@@ -65,13 +71,14 @@ func TestSoftware(t *testing.T) {
 		{"UpdateHostBundleIDRenameOnlyNoNewSoftware", testUpdateHostBundleIDRenameOnlyNoNewSoftware},
 		{"UpdateHostBundleIDRenameWithNewSoftware", testUpdateHostBundleIDRenameWithNewSoftware},
 		{"UpdateHostBrowserExtensions", testUpdateHostBrowserExtensions},
+		{"UpdateHostSoftwareAfterMaintainedAppRename", testUpdateHostSoftwareAfterMaintainedAppRename},
 		{"ListSoftwareByHostIDShort", testListSoftwareByHostIDShort},
 		{"ListSoftwareVulnerabilitiesByHostIDsSource", testListSoftwareVulnerabilitiesByHostIDsSource},
 		{"InsertSoftwareVulnerability", testInsertSoftwareVulnerability},
 		{"InsertSoftwareVulnerabilities", testInsertSoftwareVulnerabilities},
-		{"ListCVEs", testListCVEs},
 		{"ListSoftwareForVulnDetection", testListSoftwareForVulnDetection},
 		{"ListSoftwareForVulnDetectionByOSVersion", testListSoftwareForVulnDetectionByOSVersion},
+		{"UpdateHostSoftwareMetadata", testUpdateHostSoftwareMetadata},
 		{"ListSoftwareVulnerabilitiesBySoftwareIDs", testListSoftwareVulnerabilitiesBySoftwareIDs},
 		{"AllSoftwareIterator", testAllSoftwareIterator},
 		{"AllSoftwareIteratorForCustomLinuxImages", testSoftwareIteratorForLinuxKernelCustomImages},
@@ -97,10 +104,13 @@ func TestSoftware(t *testing.T) {
 		{"ListHostSoftwareMacOSApplicationsFilter", testListHostSoftwareMacOSApplicationsFilter},
 		{"ListSoftwareTypeFilter", testListSoftwareTypeFilter},
 		{"ListHostSoftwareTypeFilter", testListHostSoftwareTypeFilter},
+		{"ListSoftwareAIToolFilter", testListSoftwareAIToolFilter},
+		{"ListHostSoftwareAIToolFilter", testListHostSoftwareAIToolFilter},
 		{"ListHostSoftwareHomebrewExecutableHashes", testListHostSoftwareHomebrewExecutableHashes},
 		{"ListHostSoftwarePaginationWithMultipleInstallers", testListHostSoftwarePaginationWithMultipleInstallers},
 		{"ListLinuxHostSoftware", testListLinuxHostSoftware},
 		{"ListIOSHostSoftware", testListIOSHostSoftware},
+		{"ListTvOSHostSoftwareAvailableForInstall", testListTvOSHostSoftwareAvailableForInstall},
 		{"ListHostSoftwareWithVPPApps", testListHostSoftwareWithVPPApps},
 		{"ListHostSoftwareVPPSelfService", testListHostSoftwareVPPSelfService},
 		{"ListHostSoftwareVPPSelfServiceTeamFilter", testListHostSoftwareVPPSelfServiceTeamFilter},
@@ -129,6 +139,7 @@ func TestSoftware(t *testing.T) {
 			testListHostSoftwareSelfServiceVPPAppOutOfScopeWhileSameAdamIDIsInScopeForAnotherPlatform,
 		},
 		{"TestListHostSoftwareLastOpenedAt", testListHostSoftwareLastOpenedAt},
+		{"TestListHostSoftwareInstalledVersionValues", testListHostSoftwareInstalledVersionValues},
 		{"DeletedInstalledSoftware", testDeletedInstalledSoftware},
 		{"SoftwareCategories", testSoftwareCategories},
 		{"SoftwareCategoryCRUD", testSoftwareCategoryCRUD},
@@ -138,6 +149,7 @@ func TestSoftware(t *testing.T) {
 		{"ListHostSoftwareWithExtensionFor", testListHostSoftwareWithExtensionFor},
 		{"LongestCommonPrefix", testLongestCommonPrefix},
 		{"ListHostSoftwareInHouseApps", testListHostSoftwareInHouseApps},
+		{"ListHostSoftwareInHouseAppsTransferFleet", testListHostSoftwareInHouseAppsTransferFleet},
 		{"ListHostSoftwareAndroidVPPAppMatching", testListHostSoftwareAndroidVPPAppMatching},
 		{"CountHostSoftwareInstallAttempts", testCountHostSoftwareInstallAttempts},
 		{"ResetNonPolicyInstallAttempts", testResetNonPolicyInstallAttempts},
@@ -157,6 +169,7 @@ func TestSoftware(t *testing.T) {
 		{"BatchNewSoftwareCategoriesIdempotent", testBatchNewSoftwareCategoriesIdempotent},
 		{"CreateIntermediateInstallFailureRecordAfterDeletion", testCreateIntermediateInstallFailureRecordAfterDeletion},
 		{"ListHostSoftwareSortByDisplayName", testListHostSoftwareSortByDisplayName},
+		{"CleanupUnusedSoftwareBatches", testCleanupUnusedSoftwareBatches},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -172,14 +185,14 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	host2 := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now())
 
 	software1 := []fleet.Software{
-		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
+		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
 	}
 	software2 := []fleet.Software{
-		{Name: "foo", Version: "0.0.2", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "bar", Version: "0.0.3", Source: "deb_packages", BundleIdentifier: "com.some.identifier"},
-		{Name: "zoo", Version: "0.0.5", Source: "deb_packages", BundleIdentifier: ""},
+		{Name: "foo", Version: "0.0.2", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "bar", Version: "0.0.3", Source: "deb_packages", BundleIdentifier: "com.some.identifier", AITool: new(false)},
+		{Name: "zoo", Version: "0.0.5", Source: "deb_packages", BundleIdentifier: "", AITool: new(false)},
 	}
 
 	getHostSoftware := func(h *fleet.Host) []fleet.Software {
@@ -202,6 +215,8 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	soft1ByID, err := ds.SoftwareByID(context.Background(), host1.HostSoftware.Software[0].ID, nil, false, nil)
 	require.NoError(t, err)
 	require.NotNil(t, soft1ByID)
+	// SoftwareByID isn't scoped to a host, so it has no install time.
+	host1Software[0].LastInstalledAt = nil
 	assert.Equal(t, host1Software[0], *soft1ByID)
 
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host2, false))
@@ -209,9 +224,9 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	test.ElementsMatchSkipIDAndHostCount(t, software2, host2Software)
 
 	software1 = []fleet.Software{
-		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "towel", Version: "42.0.0", Source: "apps"},
+		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "towel", Version: "42.0.0", Source: "apps", AITool: new(false)},
 	}
 	software2 = []fleet.Software{}
 
@@ -229,8 +244,8 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	test.ElementsMatchSkipIDAndHostCount(t, software2, host2Software)
 
 	software1 = []fleet.Software{
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "towel", Version: "42.0.0", Source: "apps"},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "towel", Version: "42.0.0", Source: "apps", AITool: new(false)},
 	}
 
 	_, err = ds.UpdateHostSoftware(context.Background(), host1.ID, software1)
@@ -240,10 +255,10 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	test.ElementsMatchSkipIDAndHostCount(t, software1, host1Software)
 
 	software2 = []fleet.Software{
-		{Name: "foo", Version: "0.0.2", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "bar", Version: "0.0.3", Source: "deb_packages", BundleIdentifier: "com.some.identifier"},
-		{Name: "zoo", Version: "0.0.5", Source: "deb_packages", BundleIdentifier: "com.zoo"}, // "empty" -> "non-empty"
+		{Name: "foo", Version: "0.0.2", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "bar", Version: "0.0.3", Source: "deb_packages", BundleIdentifier: "com.some.identifier", AITool: new(false)},
+		{Name: "zoo", Version: "0.0.5", Source: "deb_packages", BundleIdentifier: "com.zoo", AITool: new(false)}, // "empty" -> "non-empty"
 	}
 	_, err = ds.UpdateHostSoftware(context.Background(), host2.ID, software2)
 	require.NoError(t, err)
@@ -252,10 +267,10 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	test.ElementsMatchSkipIDAndHostCount(t, software2, host2Software)
 
 	software2 = []fleet.Software{
-		{Name: "foo", Version: "0.0.2", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "bar", Version: "0.0.3", Source: "deb_packages", BundleIdentifier: "com.some.other"}, // "non-empty" -> "non-empty"
-		{Name: "zoo", Version: "0.0.5", Source: "deb_packages", BundleIdentifier: ""},               // non-empty -> empty
+		{Name: "foo", Version: "0.0.2", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "bar", Version: "0.0.3", Source: "deb_packages", BundleIdentifier: "com.some.other", AITool: new(false)}, // "non-empty" -> "non-empty"
+		{Name: "zoo", Version: "0.0.5", Source: "deb_packages", BundleIdentifier: "", AITool: new(false)},               // non-empty -> empty
 	}
 	_, err = ds.UpdateHostSoftware(context.Background(), host2.ID, software2)
 	require.NoError(t, err)
@@ -336,6 +351,12 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 		_, err = ds.InsertSoftwareVulnerability(context.Background(), v, fleet.NVDSource)
 		require.NoError(t, err)
 	}
+	// Only CVE-2022-0001 is published by NVD, so only it links to NVD.
+	published := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, ds.InsertCVEMeta(context.Background(), []fleet.CVEMeta{
+		{CVE: "CVE-2022-0001", Published: &published},
+		{CVE: "CVE-2022-0002"},
+	}))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host, false))
 
 	softByID, err := ds.SoftwareByID(context.Background(), host.HostSoftware.Software[0].ID, nil, false, nil)
@@ -343,6 +364,14 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 	require.NotNil(t, softByID)
 	require.Len(t, softByID.Vulnerabilities, 2)
 	assert.GreaterOrEqual(t, softByID.Vulnerabilities[0].CreatedAt, time.Now().Add(-time.Minute))
+	softByIDLinks := map[string]string{}
+	for _, v := range softByID.Vulnerabilities {
+		softByIDLinks[v.CVE] = v.DetailsLink
+	}
+	assert.Equal(t, map[string]string{
+		"CVE-2022-0001": "https://nvd.nist.gov/vuln/detail/CVE-2022-0001",
+		"CVE-2022-0002": "",
+	}, softByIDLinks)
 
 	assert.Equal(t, "somecpe", host.Software[0].GenerateCPE)
 	require.Len(t, host.Software[0].Vulnerabilities, 2)
@@ -355,8 +384,7 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 	assert.Equal(t,
 		"https://nvd.nist.gov/vuln/detail/CVE-2022-0001", host.Software[0].Vulnerabilities[0].DetailsLink)
 	assert.Equal(t, "CVE-2022-0002", host.Software[0].Vulnerabilities[1].CVE)
-	assert.Equal(t,
-		"https://nvd.nist.gov/vuln/detail/CVE-2022-0002", host.Software[0].Vulnerabilities[1].DetailsLink)
+	assert.Empty(t, host.Software[0].Vulnerabilities[1].DetailsLink)
 	assert.Equal(t, "someothercpewithoutvulns", host.Software[1].GenerateCPE)
 	require.Len(t, host.Software[1].Vulnerabilities, 0)
 }
@@ -408,6 +436,7 @@ func testListSoftwareCPEs(t *testing.T, ds *Datastore) {
 }
 
 func testSoftwareNothingChanged(t *testing.T, ds *Datastore) {
+	lastOpened := time.Now()
 	cases := []struct {
 		desc     string
 		current  []fleet.Software
@@ -472,6 +501,30 @@ func testSoftwareNothingChanged(t *testing.T, ds *Datastore) {
 			true,
 		},
 		{
+			"last open 4 seconds later",
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened)}},
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened.Add(4 * time.Second))}},
+			true,
+		},
+		{
+			"last open 5 seconds later",
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened)}},
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened.Add(5 * time.Second))}},
+			false,
+		},
+		{
+			"same last open",
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened)}},
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened)}},
+			true,
+		},
+		{
+			"earlier last open",
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened)}},
+			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD", LastOpenedAt: new(lastOpened.Add(-time.Hour))}},
+			true,
+		},
+		{
 			"identical with duplicates incoming",
 			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD"}},
 			[]fleet.Software{{Name: "A", Version: "1.0", Source: "ASD"}, {Name: "A", Version: "1.0", Source: "ASD"}},
@@ -490,7 +543,7 @@ func testSoftwareNothingChanged(t *testing.T, ds *Datastore) {
 	}
 	for _, c := range cases {
 		t.Run(c.desc, func(t *testing.T) {
-			current, incoming, got := nothingChanged(c.current, c.incoming, defaultMinLastOpenedAtDiff)
+			current, incoming, got := nothingChanged(c.current, c.incoming)
 			if c.want {
 				assert.True(t, got)
 				assert.Equal(t, len(current), len(incoming))
@@ -507,11 +560,13 @@ func generateCVEMeta(n int) fleet.CVEMeta {
 	cvssScore := ptr.Float64(rand.Float64() * 10)
 	epssProbability := ptr.Float64(rand.Float64())
 	cisaKnownExploit := ptr.Bool(rand.Intn(2) == 1)
+	published := time.Now().UTC().Truncate(time.Second)
 	return fleet.CVEMeta{
 		CVE:              CVEID,
 		CVSSScore:        cvssScore,
 		EPSSProbability:  epssProbability,
 		CISAKnownExploit: cisaKnownExploit,
+		Published:        &published,
 	}
 }
 
@@ -621,6 +676,10 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 	notSelected := map[string]struct{}{
 		"last_opened_at": {},
 	}
+	// Returned by the list, but a flag is not a useful sort key.
+	notSortable := map[string]struct{}{
+		"ai_tool": {},
+	}
 
 	sortable := softwareOrderKeys(fleet.SoftwareListOptions{IncludeCVEScores: true, WithHostCounts: true})
 	typ := reflect.TypeFor[fleet.Software]()
@@ -630,7 +689,9 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 			continue
 		}
 		_, allowed := sortable[column]
-		_, skipped := notSelected[column]
+		_, notSelectedColumn := notSelected[column]
+		_, notSortableColumn := notSortable[column]
+		skipped := notSelectedColumn || notSortableColumn
 
 		if field.Tag.Get("json") == "-" {
 			assert.False(t, allowed, "%s is not returned by the list, so sorting on it would expose it", column)
@@ -639,6 +700,105 @@ func TestSoftwareOrderKeysCoverListedColumns(t *testing.T) {
 		assert.True(t, allowed || skipped,
 			"%s is returned by the list: add it to softwareAllowedOrderKeys, or to notSelected here if the query doesn't select it",
 			column)
+	}
+}
+
+// testListSoftwarePagingTies pages through vulnerable software versions sorted by
+// order keys that have only a few distinct values, and checks that the pages
+// together return every version once, ordered by the key and then by id.
+func testListSoftwarePagingTies(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "tie-host", "", "tiehostkey", "tiehostuuid", time.Now())
+
+	const numSoftware, perPage = 300, 20
+	software := make([]fleet.Software, 0, numSoftware)
+	for i := range numSoftware {
+		software = append(software, fleet.Software{Name: fmt.Sprintf("tie-%03d", i), Version: "1.0", Source: "deb_packages"})
+	}
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	require.Len(t, host.Software, numSoftware)
+
+	// One CVE per version. Each CVE order key has only two distinct values, and
+	// every version has the same version and source, so most rows tie.
+	published := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	cveMeta := make([]fleet.CVEMeta, 0, numSoftware)
+	for i, sw := range host.Software {
+		cve := fmt.Sprintf("CVE-2026-9%04d", i)
+		_, err := ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: sw.ID, CVE: cve}, fleet.NVDSource)
+		require.NoError(t, err)
+		cveMeta = append(cveMeta, fleet.CVEMeta{
+			CVE:              cve,
+			CVSSScore:        new(float64(5 + 4*(i%2))),
+			EPSSProbability:  new(0.1 + 0.8*float64(i%2)),
+			CISAKnownExploit: new(i%10 == 0),
+			Published:        new(published.Add(time.Duration(i%2) * time.Hour)),
+		})
+	}
+	require.NoError(t, ds.InsertCVEMeta(ctx, cveMeta))
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+
+	// The rank of the i-th version under each order key, matching the values above.
+	alternating := func(i int) int { return i % 2 }
+	rankByKey := map[string]func(i int) int{
+		"cisa_known_exploit": func(i int) int {
+			if i%10 == 0 {
+				return 1
+			}
+			return 0
+		},
+		"cvss_score":       alternating,
+		"epss_probability": alternating,
+		"cve_published":    alternating,
+		"version":          func(int) int { return 0 },
+		"source":           func(int) int { return 0 },
+	}
+
+	for key, rank := range rankByKey {
+		for dirName, dir := range map[string]fleet.OrderDirection{"asc": fleet.OrderAscending, "desc": fleet.OrderDescending} {
+			t.Run(key+"_"+dirName, func(t *testing.T) {
+				type ranked struct {
+					id   uint
+					rank int
+				}
+				want := make([]ranked, 0, numSoftware)
+				for i, sw := range host.Software {
+					want = append(want, ranked{sw.ID, rank(i)})
+				}
+				// Ties are broken by id ascending in either direction.
+				std_slices.SortFunc(want, func(a, b ranked) int {
+					byRank := cmp.Compare(a.rank, b.rank)
+					if dir == fleet.OrderDescending {
+						byRank = -byRank
+					}
+					return cmp.Or(byRank, cmp.Compare(a.id, b.id))
+				})
+				wantIDs := make([]uint, 0, numSoftware)
+				for _, w := range want {
+					wantIDs = append(wantIDs, w.id)
+				}
+
+				gotIDs := make([]uint, 0, numSoftware)
+				for page := uint(0); page*perPage < numSoftware; page++ {
+					got, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{
+						ListOptions: fleet.ListOptions{
+							OrderKey:       key,
+							OrderDirection: dir,
+							PerPage:        perPage,
+							Page:           page,
+						},
+						VulnerableOnly:   true,
+						IncludeCVEScores: true,
+					})
+					require.NoError(t, err)
+					for _, sw := range got {
+						gotIDs = append(gotIDs, sw.ID)
+					}
+				}
+				require.Equal(t, wantIDs, gotIDs)
+			})
+		}
 	}
 }
 
@@ -735,6 +895,7 @@ func testSoftwareList(t *testing.T, ds *Datastore) {
 		Version:     "0.0.1",
 		Source:      "chrome_extensions",
 		GenerateCPE: "somecpe",
+		AITool:      new(false),
 		Vulnerabilities: fleet.Vulnerabilities{
 			{
 				CVE:               "CVE-2022-0001",
@@ -758,14 +919,15 @@ func testSoftwareList(t *testing.T, ds *Datastore) {
 			},
 		},
 	}
-	foo002 := fleet.Software{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions"}
-	foo003 := fleet.Software{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", GenerateCPE: "someothercpewithoutvulns"}
-	bar003 := fleet.Software{Name: "bar", Version: "0.0.3", Source: "deb_packages"}
+	foo002 := fleet.Software{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions", AITool: new(false)}
+	foo003 := fleet.Software{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", GenerateCPE: "someothercpewithoutvulns", AITool: new(false)}
+	bar003 := fleet.Software{Name: "bar", Version: "0.0.3", Source: "deb_packages", AITool: new(false)}
 	baz001 := fleet.Software{
 		Name:        "baz",
 		Version:     "0.0.1",
 		Source:      "deb_packages",
 		GenerateCPE: "somecpe2",
+		AITool:      new(false),
 		Vulnerabilities: fleet.Vulnerabilities{
 			{
 				CVE:               "CVE-2022-0003",
@@ -1080,24 +1242,33 @@ func testSoftwareList(t *testing.T, ds *Datastore) {
 		assert.Equal(t, foo001.Version, software[0].Version)
 	})
 
-	t.Run("nil cve scores if IncludeCVEScores is false", func(t *testing.T) {
-		opts := fleet.SoftwareListOptions{
-			ListOptions: fleet.ListOptions{
-				OrderKey:       "name,version",
-				OrderDirection: fleet.OrderDescending,
-			},
-			IncludeCVEScores: false,
-		}
-
-		software := listSoftwareCheckCount(t, ds, 5, 5, opts, false)
-		for _, s := range software {
-			for _, vuln := range s.Vulnerabilities {
-				assert.Nil(t, vuln.CVSSScore)
-				assert.Nil(t, vuln.EPSSProbability)
-				assert.Nil(t, vuln.CISAKnownExploit)
+	// Both the covering-index path (default order) and the goqu path must omit details.
+	for _, orderKey := range []string{"", "name,version"} {
+		t.Run("nil cve details if IncludeCVEScores is false order="+orderKey, func(t *testing.T) {
+			opts := fleet.SoftwareListOptions{
+				ListOptions: fleet.ListOptions{
+					OrderKey:       orderKey,
+					OrderDirection: fleet.OrderDescending,
+				},
+				IncludeCVEScores: false,
 			}
-		}
-	})
+
+			software := listSoftwareCheckCount(t, ds, 5, 5, opts, false)
+			var vulnCount int
+			for _, s := range software {
+				for _, vuln := range s.Vulnerabilities {
+					vulnCount++
+					require.Nil(t, vuln.CVSSScore)
+					require.Nil(t, vuln.EPSSProbability)
+					require.Nil(t, vuln.CISAKnownExploit)
+					require.Nil(t, vuln.CVEPublished)
+					require.Nil(t, vuln.Description)
+					require.Nil(t, vuln.ResolvedInVersion)
+				}
+			}
+			require.Equal(t, 3, vulnCount)
+		})
+	}
 
 	t.Run("SQL injection prevention in OrderKey", func(t *testing.T) {
 		maliciousPayloads := []string{
@@ -1329,17 +1500,17 @@ func testSoftwareSyncHostsSoftware(t *testing.T, ds *Datastore) {
 	_ = listSoftwareCheckCount(t, ds, 0, 0, globalOpts, false)
 
 	software0 := []fleet.Software{
-		{Name: "abc", Version: "0.0.1", Source: "apps", BundleIdentifier: "com.example.abc"},
-		{Name: "def", Version: "0.0.1", Source: "apps", BundleIdentifier: "com.example.def"},
+		{Name: "abc", Version: "0.0.1", Source: "apps", BundleIdentifier: "com.example.abc", AITool: new(false)},
+		{Name: "def", Version: "0.0.1", Source: "apps", BundleIdentifier: "com.example.def", AITool: new(false)},
 	}
 	software1 := []fleet.Software{
-		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
+		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
 	}
 	software2 := []fleet.Software{
-		{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "bar", Version: "0.0.3", Source: "deb_packages"},
+		{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "bar", Version: "0.0.3", Source: "deb_packages", AITool: new(false)},
 	}
 	softwareTemp := make([]fleet.Software, 0, 10)
 	for i := 0; i < 10; i++ {
@@ -1379,8 +1550,8 @@ func testSoftwareSyncHostsSoftware(t *testing.T, ds *Datastore) {
 
 	// update host2, remove "bar" software
 	software2 = []fleet.Software{
-		{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
+		{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
 	}
 	_, err = ds.UpdateHostSoftware(ctx, host2.ID, software2)
 	require.NoError(t, err)
@@ -1424,11 +1595,11 @@ func testSoftwareSyncHostsSoftware(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.AddHostsToTeam(context.Background(), fleet.NewAddHostsToTeamParams(&team1.ID, []uint{host1.ID})))
 	// use some software for host3 and host4
 	software3 := []fleet.Software{
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
 	}
 	software4 := []fleet.Software{
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "bar", Version: "0.0.3", Source: "deb_packages"},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "bar", Version: "0.0.3", Source: "deb_packages", AITool: new(false)},
 	}
 
 	_, err = ds.UpdateHostSoftware(ctx, host3.ID, software3)
@@ -1494,7 +1665,7 @@ func testSoftwareSyncHostsSoftware(t *testing.T, ds *Datastore) {
 
 	// update host4 (team2), remove "bar" software
 	software4 = []fleet.Software{
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
 	}
 
 	_, err = ds.UpdateHostSoftware(ctx, host4.ID, software4)
@@ -2185,6 +2356,132 @@ func testSoftwareGoBinaries(t *testing.T, ds *Datastore) {
 	require.Equal(t, []string{"30.el7"}, releasesByTitle["openssl"])
 }
 
+func testHostSoftwareLastInstalledAt(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "installed-at", "", "lastinstalledatkey", "lastinstalledatuuid", time.Now())
+
+	lastInstalledAts := func() map[string]*time.Time {
+		require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+		m := make(map[string]*time.Time, len(host.Software))
+		for _, s := range host.Software {
+			m[s.Name+" "+s.Version] = s.LastInstalledAt
+		}
+		return m
+	}
+
+	foo := fleet.Software{Name: "foo", Version: "1.0", Source: "deb_packages"}
+	bar := fleet.Software{Name: "bar", Version: "1.0", Source: "deb_packages"}
+
+	before := time.Now().Add(-time.Minute)
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar})
+	require.NoError(t, err)
+	seen := lastInstalledAts()
+	require.Len(t, seen, 2)
+	for name, ts := range seen {
+		require.NotNil(t, ts, name)
+		require.WithinRange(t, *ts, before, time.Now().Add(time.Minute), name)
+	}
+
+	longAgo := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	setLastInstalledAt := func(ts *time.Time) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_software SET last_installed_at = ? WHERE host_id = ?`, ts, host.ID)
+			return err
+		})
+	}
+	setLastInstalledAt(&longAgo)
+	requireSeenLongAgo := func(got *time.Time) {
+		require.NotNil(t, got)
+		require.True(t, longAgo.Equal(*got), got)
+	}
+	requireSeenAnew := func(got *time.Time) {
+		require.NotNil(t, got)
+		require.True(t, got.After(longAgo), got)
+	}
+
+	// Later reports keep the time, also when something else about the software changes.
+	foo.LastOpenedAt = new(time.Now())
+	baz := fleet.Software{Name: "baz", Version: "1.0", Source: "deb_packages"}
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, baz})
+	require.NoError(t, err)
+	seen = lastInstalledAts()
+	requireSeenLongAgo(seen["foo 1.0"])
+	requireSeenLongAgo(seen["bar 1.0"])
+	requireSeenAnew(seen["baz 1.0"])
+
+	// Software that is uninstalled and installed again, or updated, is seen anew.
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, baz})
+	require.NoError(t, err)
+	barV2 := fleet.Software{Name: "bar", Version: "2.0", Source: "deb_packages"}
+	foo.Version = "2.0"
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, baz})
+	require.NoError(t, err)
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, barV2, baz})
+	require.NoError(t, err)
+	seen = lastInstalledAts()
+	require.NotContains(t, seen, "foo 1.0")
+	requireSeenAnew(seen["foo 2.0"])
+	requireSeenAnew(seen["bar 1.0"])
+	requireSeenAnew(seen["bar 2.0"])
+
+	// Software inventoried before Fleet recorded install times stays unknown.
+	setLastInstalledAt(nil)
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, barV2, baz})
+	require.NoError(t, err)
+	for name, ts := range lastInstalledAts() {
+		require.Nil(t, ts, name)
+	}
+
+	// A report can unlink the host from a software row and link it back in one go, when the row's
+	// stored epoch isn't the reported one (see correctStoredEpochsDB). It's the same software, so
+	// it keeps its time, known or not.
+	rpmHost := test.NewHost(t, ds, "installed-at-rpm", "", "lastinstalledatrpmkey", "lastinstalledatrpmuuid", time.Now())
+	modSSL := fleet.Software{
+		Name: "mod_ssl", Version: "2.4.62", Release: "13.el9_8.6", Arch: "x86_64", Source: "rpm_packages",
+		Epoch: new(uint32(1)),
+	}
+	httpd := fleet.Software{
+		Name: "httpd", Version: "2.4.62", Release: "13.el9_8.6", Arch: "x86_64", Source: "rpm_packages",
+		Epoch: new(uint32(2)),
+	}
+	_, err = ds.UpdateHostSoftware(ctx, rpmHost.ID, []fleet.Software{modSSL, httpd})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, `
+			UPDATE host_software hs JOIN software s ON s.id = hs.software_id
+			SET hs.last_installed_at = IF(s.name = 'mod_ssl', ?, NULL) WHERE hs.host_id = ?`, longAgo, rpmHost.ID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `
+			UPDATE software_metadata sm JOIN host_software hs ON hs.software_id = sm.software_id
+			SET sm.epoch = 99 WHERE hs.host_id = ?`, rpmHost.ID)
+		return err
+	})
+	result, err := ds.UpdateHostSoftware(ctx, rpmHost.ID, []fleet.Software{modSSL, httpd})
+	require.NoError(t, err)
+	require.Len(t, result.Deleted, 2)
+	require.Len(t, result.Inserted, 2)
+	host = rpmHost
+	seen = lastInstalledAts()
+	requireSeenLongAgo(seen["mod_ssl 2.4.62"])
+	require.Nil(t, seen["httpd 2.4.62"])
+
+	// The host software list returns the time for each installed version.
+	titles, _, err := ds.ListHostSoftware(ctx, rpmHost, fleet.HostSoftwareTitleListOptions{
+		ListOptions: fleet.ListOptions{PerPage: 10},
+	})
+	require.NoError(t, err)
+	versionsSeen := make(map[string]*time.Time)
+	for _, title := range titles {
+		for _, v := range title.InstalledVersions {
+			versionsSeen[title.Name+" "+v.Version] = v.LastInstalledAt
+		}
+	}
+	require.Len(t, versionsSeen, 2)
+	requireSeenLongAgo(versionsSeen["mod_ssl 2.4.62"])
+	require.Nil(t, versionsSeen["httpd 2.4.62"])
+}
+
 func testUpdateHostSoftware(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 	softwareInsertBatchSizeOrig := softwareInsertBatchSize
@@ -2271,6 +2568,17 @@ func testUpdateHostSoftware(t *testing.T, ds *Datastore) {
 	_, err = ds.UpdateHostSoftware(ctx, host.ID, sw)
 	require.NoError(t, err)
 	validateSoftware(tup{name: "qux"}, tup{"bar", lastYear}, tup{"baz", now}) // baz hasn't been updated to nowish, too small diff
+
+	// a 6 second change on baz is above the minimum diff, so it's saved
+	sixSecondsLater := now.Add(6 * time.Second)
+	sw = []fleet.Software{
+		{Name: "bar", Version: "0.0.2", Source: "test", GenerateCPE: "cpe_bar"},
+		{Name: "baz", Version: "0.0.3", Source: "test", GenerateCPE: "cpe_baz", LastOpenedAt: &sixSecondsLater},
+		{Name: "qux", Version: "0.0.4", Source: "test", GenerateCPE: "cpe_qux"},
+	}
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, sw)
+	require.NoError(t, err)
+	validateSoftware(tup{name: "qux"}, tup{"bar", lastYear}, tup{"baz", sixSecondsLater})
 
 	// more changes: bar receives a date further in the past, baz and qux to future
 	lastLastYear := lastYear.Add(-365 * 24 * time.Hour)
@@ -2768,13 +3076,13 @@ func testListSoftwareByHostIDShort(t *testing.T, ds *Datastore) {
 	host2 := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now())
 
 	software1 := []fleet.Software{
-		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
+		{Name: "foo", Version: "0.0.1", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
 	}
 	software2 := []fleet.Software{
-		{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions"},
-		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions"},
-		{Name: "bar", Version: "0.0.3", Source: "deb_packages"},
+		{Name: "foo", Version: "v0.0.2", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "foo", Version: "0.0.3", Source: "chrome_extensions", AITool: new(false)},
+		{Name: "bar", Version: "0.0.3", Source: "deb_packages", AITool: new(false)},
 	}
 
 	_, err := ds.UpdateHostSoftware(context.Background(), host1.ID, software1)
@@ -2783,6 +3091,14 @@ func testListSoftwareByHostIDShort(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host1, false))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host2, false))
+
+	for _, list := range [][]fleet.Software{software1, software2} {
+		for i := range list {
+			checksum, err := list[i].ComputeRawChecksum()
+			require.NoError(t, err)
+			list[i].Checksum = string(checksum)
+		}
+	}
 
 	software, err := ds.ListSoftwareByHostIDShort(context.Background(), host1.ID)
 	require.NoError(t, err)
@@ -3066,36 +3382,6 @@ func testInsertSoftwareVulnerabilities(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		assert.True(t, afterTS.After(pastTime), "updated_at should be refreshed on upsert")
 	})
-}
-
-func testListCVEs(t *testing.T, ds *Datastore) {
-	ctx := context.Background()
-
-	now := time.Now().UTC()
-	threeDaysAgo := now.Add(-3 * 24 * time.Hour)
-	twoWeeksAgo := now.Add(-14 * 24 * time.Hour)
-	twoMonthsAgo := now.Add(-60 * 24 * time.Hour)
-
-	testCases := []fleet.CVEMeta{
-		{CVE: "cve-1", Published: &threeDaysAgo, Description: "cve-1 description"},
-		{CVE: "cve-2", Published: &twoWeeksAgo, Description: "cve-2 description"},
-		{CVE: "cve-3", Published: &twoMonthsAgo}, // past maxAge
-		{CVE: "cve-4"},                           // no published date
-	}
-
-	err := ds.InsertCVEMeta(ctx, testCases)
-	require.NoError(t, err)
-
-	result, err := ds.ListCVEs(ctx, 30*24*time.Hour)
-	require.NoError(t, err)
-
-	expected := []string{"cve-1", "cve-1 description", "cve-2", "cve-2 description"}
-	var actual []string
-	for _, r := range result {
-		actual = append(actual, r.CVE)
-		actual = append(actual, r.Description)
-	}
-	require.ElementsMatch(t, expected, actual)
 }
 
 func testListSoftwareForVulnDetection(t *testing.T, ds *Datastore) {
@@ -4617,7 +4903,7 @@ func TestSoftwareTitleUpgradeCodeDriftMatch(t *testing.T) {
 }
 
 func testListHostSoftwareMacOSApplicationsFilter(t *testing.T, ds *Datastore) {
-	ctx := context.Background()
+	ctx := t.Context()
 
 	host := test.NewHost(t, ds, "macos-apps-host", "", "macappskey", "macappsuuid", time.Now(), test.WithPlatform("darwin"))
 	linuxHost := test.NewHost(t, ds, "linux-apps-host", "", "linuxappskey", "linuxappsuuid", time.Now(), test.WithPlatform("ubuntu"))
@@ -4628,16 +4914,26 @@ func testListHostSoftwareMacOSApplicationsFilter(t *testing.T, ds *Datastore) {
 		{Name: "Helper", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.helper"},
 		{Name: "SystemApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.system"},
 		{Name: "UserApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.user"},
+		{Name: "VendorFolderApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.vendorfolder"},
+		{Name: "DeepFolderApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.deepfolder"},
+		{Name: "WrappedIOSApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.wrappedios"},
+		{Name: "UtilitiesApp", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.utilities"},
+		{Name: "UtilitiesHelper", Version: "1.0", Source: "apps", BundleIdentifier: "com.example.utilitieshelper"},
 	}
 	mutationResults, err := ds.UpdateHostSoftware(ctx, host.ID, software)
 	require.NoError(t, err)
 	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
 
 	pathByName := map[string]string{
-		"TopLevel":  "/Applications/TopLevel.app",                             // kept
-		"Helper":    "/Applications/TopLevel.app/Contents/Helpers/Helper.app", // nested, dropped
-		"SystemApp": "/System/Applications/SystemApp.app",                     // system, dropped
-		"UserApp":   "/Users/alice/Applications/UserApp.app",                  // user-local, dropped
+		"TopLevel":        "/Applications/TopLevel.app",                                   // kept
+		"VendorFolderApp": "/Applications/Vendor/VendorFolderApp.app",                     // vendor folder, kept
+		"DeepFolderApp":   "/Applications/Vendor/Suite 2025/Tools/DeepFolderApp.app",      // any depth, kept
+		"Helper":          "/Applications/TopLevel.app/Contents/Helpers/Helper.app",       // nested, dropped
+		"WrappedIOSApp":   "/Applications/TopLevel.app/Wrapper/WrappedIOSApp.app",         // nested outside Contents, dropped
+		"UtilitiesApp":    "/Applications/Utilities/UtilitiesApp.app",                     // Utilities, dropped
+		"UtilitiesHelper": "/Applications/Utilities/Vendor Sync/Sync/UtilitiesHelper.app", // Utilities subfolder, dropped
+		"SystemApp":       "/System/Applications/SystemApp.app",                           // system, dropped
+		"UserApp":         "/Users/alice/Applications/UserApp.app",                        // user-local, dropped
 	}
 
 	swPaths := map[string]fleet.ExecutableHashes{}
@@ -4651,21 +4947,26 @@ func testListHostSoftwareMacOSApplicationsFilter(t *testing.T, ds *Datastore) {
 
 	baseOpts := fleet.HostSoftwareTitleListOptions{ListOptions: fleet.ListOptions{PerPage: 20, IncludeMetadata: true, OrderKey: "name"}}
 
-	// filter off: all four apps returned
+	// filter off: every app returned
 	opts := baseOpts
 	sw, meta, err := ds.ListHostSoftware(ctx, host, opts)
 	require.NoError(t, err)
-	require.Len(t, sw, 4)
-	require.EqualValues(t, 4, meta.TotalResults)
+	require.Len(t, sw, len(software))
+	require.NotNil(t, meta)
+	require.EqualValues(t, len(software), meta.TotalResults)
 
-	// filter on: only the top-level /Applications app
+	// filter on: only apps under /Applications that aren't nested in a bundle or in Utilities
 	opts = baseOpts
 	opts.MacOSApplicationsOnly = true
 	sw, meta, err = ds.ListHostSoftware(ctx, host, opts)
 	require.NoError(t, err)
-	require.Len(t, sw, 1)
-	require.Equal(t, "TopLevel", sw[0].Name)
-	require.EqualValues(t, 1, meta.TotalResults)
+	names := make([]string, 0, len(sw))
+	for _, s := range sw {
+		names = append(names, s.Name)
+	}
+	require.Equal(t, []string{"DeepFolderApp", "TopLevel", "VendorFolderApp"}, names)
+	require.NotNil(t, meta)
+	require.EqualValues(t, 3, meta.TotalResults)
 
 	// filter is ignored on a non-macOS host
 	linuxSoftware := []fleet.Software{
@@ -5595,33 +5896,33 @@ func testListHostSoftware(t *testing.T, ds *Datastore) {
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.MacOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	_, err = ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.IOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	vatm1, err := ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.MacOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, &tm.ID)
+		}, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 	va2, err := ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_2", Platform: fleet.MacOSPlatform}}, Name: "vpp2",
 			BundleIdentifier: "com.app.vpp2",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	// create vpp3 app that allows self-service
 	va3, err := ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_3", Platform: fleet.MacOSPlatform}, SelfService: true}, Name: "vpp3",
 			BundleIdentifier: "com.app.vpp3",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	vpp2, vpp3 := va2.AdamID, va3.AdamID
 
@@ -6217,6 +6518,48 @@ func testListLinuxHostSoftware(t *testing.T, ds *Datastore) {
 	})
 }
 
+// An Apple TV has no osquery, so everything it can install arrives over MDM.
+// Its team's tvOS App Store apps have to show up as available for install.
+func testListTvOSHostSoftwareAvailableForInstall(t *testing.T, ds *Datastore) {
+	ctx := context.Background()
+	host := test.NewHost(t, ds, "tvhost", "", "tvhostkey", "tvhostuuid", time.Now(), test.WithPlatform("tvos"))
+	nanoEnroll(t, ds, host, false)
+
+	test.CreateInsertGlobalVPPToken(t, ds)
+
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "apple tv team"})
+	require.NoError(t, err)
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm.ID, []uint{host.ID})))
+	host.TeamID = &tm.ID
+
+	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		AdamID:           "adam_tvos_1",
+		Platform:         fleet.TVOSPlatform,
+		Name:             "tvapp1",
+		BundleIdentifier: "com.app.tvapp1",
+	}, &tm.ID, nil)
+	require.NoError(t, err)
+
+	opts := fleet.HostSoftwareTitleListOptions{
+		ListOptions:             fleet.ListOptions{PerPage: 10, IncludeMetadata: true, OrderKey: "name"},
+		OnlyAvailableForInstall: true,
+		IsMDMEnrolled:           true,
+	}
+	sw, _, err := ds.ListHostSoftware(ctx, host, opts)
+	require.NoError(t, err)
+	require.Len(t, sw, 1)
+	require.Equal(t, "tvapp1", sw[0].Name)
+	require.NotNil(t, sw[0].AppStoreApp)
+	require.Equal(t, string(fleet.TVOSPlatform), sw[0].AppStoreApp.Platform)
+
+	// Self-service is the one listing that keys off MDM enrollment, and an Apple
+	// TV has no end user interface to self-serve from, so it stays empty.
+	opts.SelfServiceOnly = true
+	sw, _, err = ds.ListHostSoftware(ctx, host, opts)
+	require.NoError(t, err)
+	require.Empty(t, sw)
+}
+
 func testListIOSHostSoftware(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 	host := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now(), test.WithPlatform("ios"))
@@ -6421,44 +6764,44 @@ func testListIOSHostSoftware(t *testing.T, ds *Datastore) {
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.IOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	_, err = ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.MacOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	_, err = ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.IPadOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	_, err = ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.IPadOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, &tm.ID)
+		}, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 	va2, err := ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_2", Platform: fleet.IOSPlatform}}, Name: "vpp2",
 			BundleIdentifier: "com.app.vpp2",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	va3, err := ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_3", Platform: fleet.IOSPlatform}}, Name: "vpp3",
 			BundleIdentifier: "com.app.vpp3",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	va4, err := ds.InsertVPPAppWithTeam(ctx,
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_4", Platform: fleet.IOSPlatform}}, Name: "vpp4",
 			BundleIdentifier: "com.app.vpp4",
-		}, nil)
+		}, nil, nil)
 	require.NoError(t, err)
 	vpp2, vpp3, vpp4 := va2.AdamID, va3.AdamID, va4.AdamID
 
@@ -6469,6 +6812,8 @@ func testListIOSHostSoftware(t *testing.T, ds *Datastore) {
 	// make vpp1 install a success, while vpp2 has its initial request as failed
 	// and a subsequent request as pending.
 	createVPPAppInstallResult(t, ds, host, vpp1CmdUUID, fleet.MDMAppleStatusAcknowledged)
+	err = ds.SetVPPInstallAsVerified(ctx, host.ID, vpp1CmdUUID, uuid.NewString())
+	require.NoError(t, err)
 	createVPPAppInstallResult(t, ds, host, vpp2CmdUUID, fleet.MDMAppleStatusError)
 	time.Sleep(time.Second) // ensure a different created_at timestamp
 	vpp2bCmdUUID := createVPPAppInstallRequest(t, ds, host, vpp2, user)
@@ -6578,7 +6923,7 @@ func testListHostSoftwareWithVPPApps(t *testing.T, ds *Datastore) {
 		BundleIdentifier: "com.app.vpp1",
 		LatestVersion:    "1.0.0",
 	}
-	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID)
+	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 
@@ -6730,11 +7075,16 @@ func testListHostSoftwareWithVPPApps(t *testing.T, ds *Datastore) {
 	// Enable auto-updates for the VPP title and confirm hydration surfaces the
 	// window on the host-software list. This is the plumbing that lets the
 	// FE host software / device software tables render the auto-update icon.
-	err = ds.UpdateSoftwareTitleAutoUpdateConfig(ctx, va1.TitleID, tm.ID, fleet.SoftwareAutoUpdateConfig{
+	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		AdamID:              "adam_vpp_1",
+		Platform:            fleet.MacOSPlatform,
 		AutoUpdateEnabled:   new(true),
 		AutoUpdateStartTime: new("02:00"),
 		AutoUpdateEndTime:   new("04:00"),
-	})
+		Name:                "vpp1",
+		BundleIdentifier:    "com.app.vpp1",
+		LatestVersion:       "1.0.0",
+	}, &tm.ID, nil)
 	require.NoError(t, err)
 
 	sw, _, err = ds.ListHostSoftware(ctx, anotherHost, opts)
@@ -6787,7 +7137,7 @@ func testListHostSoftwareVPPSelfService(t *testing.T, ds *Datastore) {
 		BundleIdentifier: "com.app.vpp1",
 		LatestVersion:    "1.0.0",
 	}
-	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID)
+	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 
@@ -6806,7 +7156,7 @@ func testListHostSoftwareVPPSelfService(t *testing.T, ds *Datastore) {
 		BundleIdentifier: "com.app.vpp2",
 		LatestVersion:    "1.0.1",
 	}
-	_, err = ds.InsertVPPAppWithTeam(ctx, vPPApp2, &tm.ID)
+	_, err = ds.InsertVPPAppWithTeam(ctx, vPPApp2, &tm.ID, nil)
 	require.NoError(t, err)
 	res, err := ds.writer(ctx).ExecContext(ctx, `
         INSERT INTO software (name, version, source, bundle_identifier, title_id, checksum)
@@ -6904,14 +7254,14 @@ func testListHostSoftwareVPPSelfServiceTeamFilter(t *testing.T, ds *Datastore) {
 		BundleIdentifier: "com.app.vppfilter",
 		LatestVersion:    "1.0.0",
 	}
-	va, err := ds.InsertVPPAppWithTeam(ctx, vppApp, &tm.ID)
+	va, err := ds.InsertVPPAppWithTeam(ctx, vppApp, &tm.ID, nil)
 	require.NoError(t, err)
 
 	// Also add the same app globally with self_service=false
 	// This simulates the bug scenario where multiple vpp_apps_teams entries exist
 	_, err = ds.writer(ctx).ExecContext(ctx, `
-		INSERT INTO vpp_apps_teams (adam_id, platform, global_or_team_id, self_service)
-		VALUES (?, ?, 0, 0)
+		INSERT INTO vpp_apps_teams (adam_id, platform, global_or_team_id, self_service, name)
+		VALUES (?, ?, 0, 0, 'Default version')
 		ON DUPLICATE KEY UPDATE self_service = 0
 	`, vppApp.AdamID, vppApp.Platform)
 	require.NoError(t, err)
@@ -7006,7 +7356,7 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	})
 
 	// Create an intermediate failure record
-	failedExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID, originalInstall, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "original-uuid",
 		InstallScriptExitCode: ptr.Int(1),
@@ -7015,6 +7365,13 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, failedExecID)
+
+	// Check the returned install, it should be the original row the failure record copied from
+	require.NotNil(t, originalInstall)
+	require.NotNil(t, originalInstall.SoftwareInstallerID)
+	require.Equal(t, installerID, *originalInstall.SoftwareInstallerID)
+	require.NotNil(t, originalInstall.UserID)
+	require.Equal(t, user.ID, *originalInstall.UserID)
 
 	// Verify original record is still pending using GetSoftwareInstallResults
 	originalResult, err := ds.GetSoftwareInstallResults(ctx, "original-uuid")
@@ -7053,7 +7410,7 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	require.Equal(t, 2, count)
 
 	// Test idempotency: calling again with same retries_remaining should return same UUID and not create new record
-	failedExecID2, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID2, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "original-uuid",
 		InstallScriptExitCode: ptr.Int(1),
@@ -7075,7 +7432,7 @@ func testCreateIntermediateInstallFailureRecord(t *testing.T, ds *Datastore) {
 	require.Equal(t, "network timeout updated", *updatedResult.Output)
 
 	// Test with different retries_remaining creates new record
-	failedExecID3, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID3, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "original-uuid",
 		InstallScriptExitCode: ptr.Int(1),
@@ -7298,7 +7655,7 @@ func testListHostSoftwareInstallThenTransferTeam(t *testing.T, ds *Datastore) {
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.MacOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, &team1.ID)
+		}, &team1.ID, nil)
 	require.NoError(t, err)
 
 	// fail to install it on the host
@@ -7430,7 +7787,7 @@ func testListHostSoftwareFailInstallThenTransferTeam(t *testing.T, ds *Datastore
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.MacOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1",
-		}, &team1.ID)
+		}, &team1.ID, nil)
 	require.NoError(t, err)
 
 	// install it on the host
@@ -7698,7 +8055,7 @@ func testListHostSoftwareFailVPPInstallThenLabelExclude(t *testing.T, ds *Datast
 	require.NoError(t, err)
 
 	vppApp := &fleet.VPPApp{Name: "vpp_app_fail_test", VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "999", Platform: fleet.MacOSPlatform}}, BundleIdentifier: "com.test.vppfail"}
-	vppApp, err = ds.InsertVPPAppWithTeam(ctx, vppApp, nil)
+	vppApp, err = ds.InsertVPPAppWithTeam(ctx, vppApp, nil, nil)
 	require.NoError(t, err)
 	vppAppTeamID := vppApp.VPPAppTeam.AppTeamID
 
@@ -7872,12 +8229,14 @@ func testListHostSoftwareInstallThenDeleteInstallers(t *testing.T, ds *Datastore
 		&fleet.VPPApp{
 			VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_1", Platform: fleet.MacOSPlatform}}, Name: "vpp1",
 			BundleIdentifier: "com.app.vpp1", LatestVersion: "1.0",
-		}, &team1.ID)
+		}, &team1.ID, nil)
 	require.NoError(t, err)
 
 	// install it on the host
 	vpp1CmdUUID := createVPPAppInstallRequest(t, ds, host, vppTm1.AdamID, user)
 	createVPPAppInstallResult(t, ds, host, vpp1CmdUUID, fleet.MDMAppleStatusAcknowledged)
+	err = ds.SetVPPInstallAsVerified(ctx, host.ID, vpp1CmdUUID, uuid.NewString())
+	require.NoError(t, err)
 
 	// add the successful VPP app to the reported installed software
 	software = []fleet.Software{
@@ -7906,7 +8265,7 @@ func testListHostSoftwareInstallThenDeleteInstallers(t *testing.T, ds *Datastore
 	// delete both installers
 	err = ds.DeleteSoftwareInstaller(ctx, installerTm1)
 	require.NoError(t, err)
-	err = ds.DeleteVPPAppFromTeam(ctx, &team1.ID, vppTm1.VPPAppID)
+	err = ds.DeleteVPPAppFromTeam(ctx, &team1.ID, vppTm1.VPPAppID, nil)
 	require.NoError(t, err)
 
 	// listing the host's software (including available for install) should now
@@ -8482,7 +8841,7 @@ func testListHostSoftwareHostVitalsExcludeAnyLabel(t *testing.T, ds *Datastore) 
 		Name:             "hv-vpp-app",
 		BundleIdentifier: "hv-vpp-app",
 		VPPAppTeam:       fleet.VPPAppTeam{SelfService: true, VPPAppID: fleet.VPPAppID{AdamID: "1", Platform: fleet.MacOSPlatform}},
-	}, nil)
+	}, nil, nil)
 	require.NoError(t, err)
 	vppAppTeamID := vppApp.VPPAppTeam.AppTeamID
 
@@ -8567,10 +8926,10 @@ func testListHostSoftwareHostVitalsExcludeAnyLabel(t *testing.T, ds *Datastore) 
 	scoped, err = ds.IsSoftwareInstallerLabelScoped(ctx, dynInstallerID, nonMember.ID)
 	require.NoError(t, err)
 	require.False(t, scoped)
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppAppTeamID, nonMember.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppAppTeamID, nonMember.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppAppTeamID, member.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppAppTeamID, member.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.False(t, scoped)
 	scoped, err = ds.IsInHouseAppLabelScoped(ctx, inHouseAppID, iosNonMember.ID)
@@ -9371,7 +9730,7 @@ func testListHostSoftwareVulnerableAndVPP(t *testing.T, ds *Datastore) {
 		Name:             "vpp1",
 		BundleIdentifier: "com.app.vpp1",
 	}
-	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID)
+	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 	vpp1CmdUUID := createVPPAppInstallRequest(t, ds, tmHost, vpp1, user)
@@ -9505,7 +9864,7 @@ func testListHostSoftwareVulnerableAndVPP(t *testing.T, ds *Datastore) {
 		Name:             "vpp2",
 		BundleIdentifier: "com.app.vpp2",
 	}
-	va2, err := ds.InsertVPPAppWithTeam(ctx, pendingVPPApp, &tm.ID)
+	va2, err := ds.InsertVPPAppWithTeam(ctx, pendingVPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp2 := va2.AdamID
 	createVPPAppInstallRequest(t, ds, tmHost, vpp2, user)
@@ -9534,7 +9893,7 @@ func testListHostSoftwareVulnerableAndVPP(t *testing.T, ds *Datastore) {
 		Name:             "vpp3",
 		BundleIdentifier: "com.app.vpp3",
 	}
-	hvpp, err := ds.InsertVPPAppWithTeam(ctx, hostInstalledVpps, &tm.ID)
+	hvpp, err := ds.InsertVPPAppWithTeam(ctx, hostInstalledVpps, &tm.ID, nil)
 	require.NoError(t, err)
 	res, err = ds.writer(ctx).ExecContext(ctx, `
 		INSERT INTO software (name, version, source, bundle_identifier, title_id, checksum)
@@ -9806,7 +10165,7 @@ func testListHostSoftwareQuerySearching(t *testing.T, ds *Datastore) {
 		Name:             "microsoft teams",
 		BundleIdentifier: "com.app.teams",
 	}
-	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID)
+	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 	vpp1CmdUUID := createVPPAppInstallRequest(t, ds, host, vpp1, user)
@@ -9857,7 +10216,7 @@ func testListHostSoftwareQuerySearching(t *testing.T, ds *Datastore) {
 		Name:             "slack",
 		BundleIdentifier: "com.app.slack",
 	}
-	_, err = ds.InsertVPPAppWithTeam(ctx, vPPAppSlack, &tm.ID)
+	_, err = ds.InsertVPPAppWithTeam(ctx, vPPAppSlack, &tm.ID, nil)
 	require.NoError(t, err)
 
 	vPPApp1Password := &fleet.VPPApp{
@@ -9865,7 +10224,7 @@ func testListHostSoftwareQuerySearching(t *testing.T, ds *Datastore) {
 		Name:             "1password",
 		BundleIdentifier: "com.app.1password",
 	}
-	_, err = ds.InsertVPPAppWithTeam(ctx, vPPApp1Password, &tm.ID)
+	_, err = ds.InsertVPPAppWithTeam(ctx, vPPApp1Password, &tm.ID, nil)
 	require.NoError(t, err)
 
 	opts := fleet.HostSoftwareTitleListOptions{
@@ -9890,6 +10249,56 @@ func testListHostSoftwareQuerySearching(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	assert.Len(t, sw, 1)
 	require.Equal(t, vPPApp1Password.Name, sw[0].Name)
+
+	// A host with no inventory can install chrome, whose only version (on the first host) is
+	// vulnerable. The install record keeps the title listed for it.
+	noInventoryHost := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now(), test.WithTeamID(tm.ID))
+	installerID, chromeTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		Title:            "chrome",
+		Source:           "apps",
+		BundleIdentifier: "com.example.chrome",
+		InstallScript:    "echo",
+		Filename:         "chrome.pkg",
+		Extension:        "pkg",
+		Platform:         "darwin",
+		Version:          "2.0",
+		StorageID:        "chrome-storage",
+		TeamID:           &tm.ID,
+		UserID:           user.ID,
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	_, err = ds.InsertSoftwareInstallRequest(ctx, noInventoryHost.ID, installerID, fleet.HostSoftwareInstallOptions{})
+	require.NoError(t, err)
+
+	opts = fleet.HostSoftwareTitleListOptions{
+		IncludeAvailableForInstall: true,
+		ListOptions:                fleet.ListOptions{PerPage: 10, IncludeMetadata: true, OrderKey: "name", MatchQuery: "chrome"},
+	}
+	sw, _, err = ds.ListHostSoftware(ctx, host, opts)
+	require.NoError(t, err)
+	require.Len(t, sw, 1)
+	require.Equal(t, chromeTitleID, sw[0].ID)
+	require.Len(t, sw[0].InstalledVersions, 1)
+
+	// It finds the title by name, without the other host's version.
+	sw, _, err = ds.ListHostSoftware(ctx, noInventoryHost, opts)
+	require.NoError(t, err)
+	require.Len(t, sw, 1)
+	require.Equal(t, chromeTitleID, sw[0].ID)
+	require.Empty(t, sw[0].InstalledVersions)
+
+	// The other host's CVE and vulnerable version do not match it.
+	opts.ListOptions.MatchQuery = "CVE-2024-0001"
+	sw, _, err = ds.ListHostSoftware(ctx, noInventoryHost, opts)
+	require.NoError(t, err)
+	require.Empty(t, sw)
+
+	opts.ListOptions.MatchQuery = ""
+	opts.VulnerableOnly = true
+	sw, _, err = ds.ListHostSoftware(ctx, noInventoryHost, opts)
+	require.NoError(t, err)
+	require.Empty(t, sw)
 }
 
 func testListHostSoftwareSearchByBundleAndDisplayName(t *testing.T, ds *Datastore) {
@@ -9983,7 +10392,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	time.Sleep(time.Second) // ensure the labels_updated_at timestamp is before labels creation
 
 	vppApp := &fleet.VPPApp{Name: "vpp_app_1", VPPAppTeam: fleet.VPPAppTeam{SelfService: true, VPPAppID: fleet.VPPAppID{AdamID: "1", Platform: fleet.MacOSPlatform}}, BundleIdentifier: "b1"}
-	vppApp, err = ds.InsertVPPAppWithTeam(ctx, vppApp, nil)
+	vppApp, err = ds.InsertVPPAppWithTeam(ctx, vppApp, nil, nil)
 	require.NoError(t, err)
 	vppAppTeamID := vppApp.VPPAppTeam.AppTeamID
 
@@ -10030,6 +10439,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 		},
 		vppApp.Name: {
 			AppStoreID:  vppApp.AdamID,
+			VersionID:   vppAppTeamID,
 			SelfService: new(true),
 			Platform:    "darwin",
 		},
@@ -10071,7 +10481,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.True(t, scoped)
 
 	// vppApp should be in scope since it has no labels
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 
@@ -10164,7 +10574,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	time.Sleep(time.Second)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, fourthHost.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, fourthHost.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 
@@ -10279,7 +10689,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	checkSoftware(software, vppApp.Name)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.False(t, scoped)
 
@@ -10293,7 +10703,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	checkSoftware(software)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 
@@ -10314,7 +10724,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	checkSoftware(software, vppApp.Name)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.False(t, scoped)
 
@@ -10328,7 +10738,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	checkSoftware(software)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 
@@ -10344,7 +10754,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 
 	// The host need not update its LabelUpdatedAt because the label is manually scoped and not applied,
 	// so it is immediately resolvable (and the host doesn't have the excluded label applied to it)
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 
@@ -10367,7 +10777,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// host has neither required label — out of scope
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.False(t, scoped)
 
@@ -10382,7 +10792,7 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	time.Sleep(time.Second)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.False(t, scoped)
 
@@ -10397,13 +10807,117 @@ func testListHostSoftwareWithLabelScopingVPP(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	time.Sleep(time.Second)
 
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vppApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 
 	software, _, err = ds.ListHostSoftware(ctx, host, opts)
 	require.NoError(t, err)
 	checkSoftware(software)
+}
+
+func testListHostSoftwareInstalledVersionValues(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	unfiltered := fleet.HostSoftwareTitleListOptions{
+		ListOptions: fleet.ListOptions{PerPage: 20, IncludeMetadata: true, OrderKey: "name"},
+	}
+	search := func(q string) fleet.HostSoftwareTitleListOptions {
+		opts := unfiltered
+		opts.ListOptions.MatchQuery = q
+		return opts
+	}
+	// listedIDs lists the host's software, checks that each installed version of title has its
+	// stored version, and returns their software IDs.
+	listedIDs := func(t *testing.T, host *fleet.Host, opts fleet.HostSoftwareTitleListOptions, title string) []uint {
+		t.Helper()
+		require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+		stored := make(map[uint]string, len(host.Software))
+		for _, s := range host.Software {
+			stored[s.ID] = s.Version
+		}
+		sw, _, err := ds.ListHostSoftware(ctx, host, opts)
+		require.NoError(t, err)
+		var gotIDs []uint
+		for _, s := range sw {
+			if s.Name != title {
+				continue
+			}
+			for _, v := range s.InstalledVersions {
+				require.Equal(t, stored[v.SoftwareID], v.Version, "software %d", v.SoftwareID)
+				gotIDs = append(gotIDs, v.SoftwareID)
+			}
+		}
+		return gotIDs
+	}
+	idsOf := func(t *testing.T, host *fleet.Host, name string) []uint {
+		require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+		var ids []uint
+		for _, s := range host.Software {
+			if s.Name == name {
+				ids = append(ids, s.ID)
+			}
+		}
+		return ids
+	}
+
+	t.Run("versions past group_concat_max_len", func(t *testing.T) {
+		host := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now(), test.WithPlatform("ubuntu"))
+		// Each version is 255 four-byte characters, so the title's versions joined together pass
+		// MySQL's 4 MiB group_concat_max_len.
+		const versionCount = 4200
+		pad := strings.Repeat("😀", fleet.SoftwareVersionMaxLength-6)
+		software := make([]fleet.Software, 0, versionCount)
+		for i := range versionCount {
+			software = append(software, fleet.Software{Name: "planted", Version: fmt.Sprintf("%06d", i) + pad, Source: "deb_packages"})
+		}
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+		require.NoError(t, err)
+
+		ids := idsOf(t, host, "planted")
+		require.Len(t, ids, versionCount)
+		require.ElementsMatch(t, ids, listedIDs(t, host, unfiltered, "planted"))
+		require.ElementsMatch(t, ids, listedIDs(t, host, search("planted"), "planted"))
+	})
+
+	t.Run("commas in versions", func(t *testing.T) {
+		host := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now(), test.WithPlatform("ubuntu"))
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+			{Name: "commas", Version: "1.0,rc1", Source: "deb_packages"},
+			{Name: "commas", Version: "2.0", Source: "deb_packages"},
+		})
+		require.NoError(t, err)
+
+		ids := idsOf(t, host, "commas")
+		require.Len(t, ids, 2)
+		require.ElementsMatch(t, ids, listedIDs(t, host, unfiltered, "commas"))
+		require.ElementsMatch(t, ids, listedIDs(t, host, search("commas"), "commas"))
+	})
+
+	t.Run("vulnerable filter", func(t *testing.T) {
+		host := test.NewHost(t, ds, "host3", "", "host3key", "host3uuid", time.Now(), test.WithPlatform("ubuntu"))
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+			{Name: "mixed", Version: "1.0", Source: "deb_packages"},
+			{Name: "mixed", Version: "2.0", Source: "deb_packages"},
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+		var vulnerableID uint
+		for _, s := range host.Software {
+			if s.Version == "1.0" {
+				vulnerableID = s.ID
+			}
+		}
+		require.NotZero(t, vulnerableID)
+		_, err = ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: vulnerableID, CVE: "CVE-2026-0167"}, fleet.NVDSource)
+		require.NoError(t, err)
+
+		opts := unfiltered
+		opts.VulnerableOnly = true
+		// The title's first inventory row is always listed as installed, so the clean version can
+		// appear as well.
+		require.Contains(t, listedIDs(t, host, opts, "mixed"), vulnerableID)
+		require.ElementsMatch(t, idsOf(t, host, "mixed"), listedIDs(t, host, unfiltered, "mixed"))
+	})
 }
 
 func testListHostSoftwareLastOpenedAt(t *testing.T, ds *Datastore) {
@@ -10469,6 +10983,7 @@ func testListHostSoftwareLastOpenedAt(t *testing.T, ds *Datastore) {
 				require.NoError(t, err)
 				require.Len(t, sw, 1)
 				require.Len(t, sw[0].InstalledVersions, 2)
+				require.Less(t, sw[0].InstalledVersions[0].SoftwareID, sw[0].InstalledVersions[1].SoftwareID)
 
 				for _, installedVersion := range sw[0].InstalledVersions {
 					version := installedVersion.Version
@@ -10595,7 +11110,7 @@ func testListHostSoftwareSelfServiceWithLabelScopingHostInstalled(t *testing.T, 
 		BundleIdentifier: "com.app.vpp1",
 		LatestVersion:    "1.0.0",
 	}
-	_, err = ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID)
+	_, err = ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 
 	// Install software on host
@@ -10647,7 +11162,7 @@ func testListHostSoftwareSelfServiceWithLabelScopingHostInstalled(t *testing.T, 
 	require.NoError(t, err)
 	require.Contains(t, hostsInScope, host.ID)
 	// vppApp should be in scope since it has no labels
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vPPApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vPPApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.True(t, scoped)
 	hostsInScope, err = ds.GetIncludedHostIDMapForVPPApp(ctx, vPPApp.VPPAppTeam.AppTeamID)
@@ -10685,7 +11200,7 @@ func testListHostSoftwareSelfServiceWithLabelScopingHostInstalled(t *testing.T, 
 	require.Empty(t, hostsInScope)
 
 	// vppApp should not be in scope since it has exclude any label
-	scoped, err = ds.IsVPPAppLabelScoped(ctx, vPPApp.VPPAppTeam.AppTeamID, host.ID)
+	scoped, err = ds.isSoftwareLabelScoped(ctx, vPPApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 	require.NoError(t, err)
 	require.False(t, scoped)
 	hostsInScope, err = ds.GetIncludedHostIDMapForVPPApp(ctx, vPPApp.VPPAppTeam.AppTeamID)
@@ -10746,7 +11261,7 @@ func testListHostSoftwareSelfServiceVPPAppOutOfScopeWhileSameAdamIDIsInScopeForA
 			BundleIdentifier: "net.whatsapp.WhatsApp" + c.name,
 			LatestVersion:    "2.0.0",
 		}
-		_, err = ds.InsertVPPAppWithTeam(ctx, macOSApp, c.teamID)
+		_, err = ds.InsertVPPAppWithTeam(ctx, macOSApp, c.teamID, nil)
 		require.NoError(t, err, c.name)
 
 		iOSApp := &fleet.VPPApp{
@@ -10757,7 +11272,7 @@ func testListHostSoftwareSelfServiceVPPAppOutOfScopeWhileSameAdamIDIsInScopeForA
 			BundleIdentifier: "net.whatsapp.WhatsApp" + c.name,
 			LatestVersion:    "2.0.0",
 		}
-		_, err = ds.InsertVPPAppWithTeam(ctx, iOSApp, c.teamID)
+		_, err = ds.InsertVPPAppWithTeam(ctx, iOSApp, c.teamID, nil)
 		require.NoError(t, err, c.name)
 
 		targetLabel, err := ds.NewLabel(ctx, &fleet.Label{Name: "Target label " + c.name})
@@ -10772,7 +11287,7 @@ func testListHostSoftwareSelfServiceVPPAppOutOfScopeWhileSameAdamIDIsInScopeForA
 		}, softwareTypeVPP)
 		require.NoError(t, err, c.name)
 
-		scoped, err := ds.IsVPPAppLabelScoped(ctx, macOSApp.VPPAppTeam.AppTeamID, host.ID)
+		scoped, err := ds.isSoftwareLabelScoped(ctx, macOSApp.VPPAppTeam.AppTeamID, host.ID, softwareTypeVPP)
 		require.NoError(t, err, c.name)
 		require.False(t, scoped, c.name)
 
@@ -10884,11 +11399,12 @@ func testSoftwareCategories(t *testing.T, ds *Datastore) {
 	require.Equal(t, "category2", cat2.Name)
 
 	// get the IDs
-	ids, err := ds.GetSoftwareCategoryIDs(ctx, 0, []string{cat1.Name, cat2.Name})
+	idsByName, err := ds.GetSoftwareCategoryNameToIDMap(ctx, 0, []string{cat1.Name, cat2.Name})
 	require.NoError(t, err)
-	require.Len(t, ids, 2)
-	require.Contains(t, ids, cat1.ID)
-	require.Contains(t, ids, cat2.ID)
+	require.Len(t, idsByName, 2)
+	require.Equal(t, cat1.ID, idsByName[cat1.Name])
+	require.Equal(t, cat2.ID, idsByName[cat2.Name])
+	ids := []uint{cat1.ID, cat2.ID}
 
 	// create a software installer for no team
 	tfr1, err := fleet.NewTempFileReader(strings.NewReader("hello"), t.TempDir)
@@ -10934,7 +11450,7 @@ func testSoftwareCategories(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	vppApp := &fleet.VPPApp{Name: "vpp_app_1", VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "1", Platform: fleet.MacOSPlatform}, CategoryIDs: ids}, BundleIdentifier: "b1"}
-	vppApp, err = ds.InsertVPPAppWithTeam(ctx, vppApp, nil)
+	vppApp, err = ds.InsertVPPAppWithTeam(ctx, vppApp, nil, nil)
 	require.NoError(t, err)
 	vppAppTitleID := vppApp.TitleID
 
@@ -11386,7 +11902,7 @@ func testInventoryPendingSoftware(t *testing.T, ds *Datastore) {
 		Name:             "vpp1",
 		BundleIdentifier: "com.app.vpp1",
 	}
-	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID)
+	va1, err := ds.InsertVPPAppWithTeam(ctx, vPPApp, &tm.ID, nil)
 	require.NoError(t, err)
 	vpp1 := va1.AdamID
 
@@ -11447,9 +11963,9 @@ func testCheckForDeletedInstalledSoftware(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team1.ID, []uint{host1.ID})))
 
-	existingSw, err := fleet.SoftwareFromOsqueryRow("htop", "3.4.0-2", "deb_packages", "", "", "", "", "", "", "", "", "")
+	existingSw, err := fleet.SoftwareFromOsqueryRow("htop", "3.4.0-2", "deb_packages", "", "", "", "", "", "", "", "", "", "")
 	require.NoError(t, err)
-	updateSw, err := fleet.SoftwareFromOsqueryRow("htop", "3.4.1-5", "deb_packages", "", "", "", "", "", "", "", "", "")
+	updateSw, err := fleet.SoftwareFromOsqueryRow("htop", "3.4.1-5", "deb_packages", "", "", "", "", "", "", "", "", "", "")
 	require.NoError(t, err)
 
 	_, err = ds.UpdateHostSoftware(ctx, host1.ID, []fleet.Software{*existingSw})
@@ -11489,7 +12005,7 @@ func testCheckForDeletedInstalledSoftware(t *testing.T, ds *Datastore) {
 		}, nil)
 		require.NoError(t, err)
 
-		_, err = ds.applyChangesForNewSoftwareDB(ctx, host1.ID, []fleet.Software{*updateSw})
+		_, err = ds.applyChangesForNewSoftwareDB(ctx, host1.ID, []fleet.Software{*updateSw}, fleet.UpdateHostSoftwareOptions{})
 		require.NoError(t, err)
 
 		var removed int
@@ -11526,7 +12042,7 @@ func testCheckForDeletedInstalledSoftware(t *testing.T, ds *Datastore) {
 			}, nil)
 			require.NoError(t, err)
 
-			_, err = ds.applyChangesForNewSoftwareDB(ctx, host.ID, []fleet.Software{*updateSw})
+			_, err = ds.applyChangesForNewSoftwareDB(ctx, host.ID, []fleet.Software{*updateSw}, fleet.UpdateHostSoftwareOptions{})
 			require.NoError(t, err)
 		}
 
@@ -11714,17 +12230,17 @@ func testUpdateHostBundleIDRenameWithNewSoftware(t *testing.T, ds *Datastore) {
 }
 
 // testUpdateHostBrowserExtensions explicitly tests browser extension handling.
-// Browser extensions have extension IDs and browser fields, but no bundle identifiers.
+// Browser extensions have extension IDs but no bundle identifiers.
 func testUpdateHostBrowserExtensions(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	host := test.NewHost(t, ds, "ext-test-host", "", "extkey", "extuuid", time.Now())
 
 	// Test Case 1: Add multiple browser extensions
 	extensions := []fleet.Software{
-		{Name: "1Password", Version: "1.45.0", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", Browser: "chrome"},
-		{Name: "React Developer Tools", Version: "3.14.2", Source: "browser_plugins", ExtensionID: "cfhdojbkjhnklbpkdaibdccddilifddb", Browser: "chrome"},
-		{Name: "Grammarly", Version: "14.1.0", Source: "browser_plugins", ExtensionID: "kbfnbcaeplbcioakkpcpgfkobkghlhen", Browser: "chrome"},
-		{Name: "uBlock Origin", Version: "1.52.2", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", Browser: "firefox"}, // Same ext ID, different browser
+		{Name: "1Password", Version: "1.45.0", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm"},
+		{Name: "React Developer Tools", Version: "3.14.2", Source: "browser_plugins", ExtensionID: "cfhdojbkjhnklbpkdaibdccddilifddb"},
+		{Name: "Grammarly", Version: "14.1.0", Source: "browser_plugins", ExtensionID: "kbfnbcaeplbcioakkpcpgfkobkghlhen"},
+		{Name: "uBlock Origin", Version: "1.52.2", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm"},
 	}
 
 	_, err := ds.UpdateHostSoftware(ctx, host.ID, extensions)
@@ -11752,11 +12268,11 @@ func testUpdateHostBrowserExtensions(t *testing.T, ds *Datastore) {
 
 	// Test Case 2: Update extension version (same extension ID, new version)
 	updatedExtensions := []fleet.Software{
-		{Name: "1Password", Version: "1.46.0", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", Browser: "chrome"},             // Version update
-		{Name: "React Developer Tools", Version: "3.14.2", Source: "browser_plugins", ExtensionID: "cfhdojbkjhnklbpkdaibdccddilifddb", Browser: "chrome"}, // No change
+		{Name: "1Password", Version: "1.46.0", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm"},             // Version update
+		{Name: "React Developer Tools", Version: "3.14.2", Source: "browser_plugins", ExtensionID: "cfhdojbkjhnklbpkdaibdccddilifddb"}, // No change
 		// Grammarly removed
-		{Name: "uBlock Origin", Version: "1.52.2", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", Browser: "firefox"},
-		{Name: "Bitwarden", Version: "2023.10.1", Source: "browser_plugins", ExtensionID: "nngceckbapebfimnlniiiahkandclblb", Browser: "chrome"}, // New extension
+		{Name: "uBlock Origin", Version: "1.52.2", Source: "browser_plugins", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm"},
+		{Name: "Bitwarden", Version: "2023.10.1", Source: "browser_plugins", ExtensionID: "nngceckbapebfimnlniiiahkandclblb"}, // New extension
 	}
 
 	_, err = ds.UpdateHostSoftware(ctx, host.ID, updatedExtensions)
@@ -11780,9 +12296,9 @@ func testUpdateHostBrowserExtensions(t *testing.T, ds *Datastore) {
 	// Test Case 3: Extensions with same name but different browsers/extension IDs
 	// This simulates cross-browser extensions
 	crossBrowserExtensions := []fleet.Software{
-		{Name: "Adblock", Version: "5.0", Source: "browser_plugins", ExtensionID: "gighmmpiobklfepjocnamgkkbiglidom", Browser: "chrome"},
-		{Name: "Adblock", Version: "5.0", Source: "browser_plugins", ExtensionID: "jid1-NIfFY2CA8fy1tg", Browser: "firefox"},
-		{Name: "Adblock", Version: "4.9", Source: "browser_plugins", ExtensionID: "pdffkfellgipmhklpdmokmckkkfcopbh", Browser: "edge"},
+		{Name: "Adblock", Version: "5.0", Source: "browser_plugins", ExtensionID: "gighmmpiobklfepjocnamgkkbiglidom"},
+		{Name: "Adblock", Version: "5.0", Source: "browser_plugins", ExtensionID: "jid1-NIfFY2CA8fy1tg"},
+		{Name: "Adblock", Version: "4.9", Source: "browser_plugins", ExtensionID: "pdffkfellgipmhklpdmokmckkkfcopbh"},
 	}
 
 	host2 := test.NewHost(t, ds, "ext-test-host2", "", "extkey2", "extuuid2", time.Now())
@@ -11836,6 +12352,126 @@ func testUpdateHostBrowserExtensions(t *testing.T, ds *Datastore) {
 			require.Equal(t, "browser_plugins", s.Source)
 		}
 	}
+}
+
+// testUpdateHostSoftwareAfterMaintainedAppRename covers software stored under its
+// Fleet-maintained app name while hosts report it under another one.
+func testUpdateHostSoftwareAfterMaintainedAppRename(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	type pathRow struct {
+		ID            uint   `db:"id"`
+		SoftwareID    uint   `db:"software_id"`
+		InstalledPath string `db:"installed_path"`
+	}
+	installedPaths := func(t *testing.T, host *fleet.Host) []pathRow {
+		var rows []pathRow
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rows,
+			`SELECT id, software_id, installed_path FROM host_software_installed_paths WHERE host_id = ? ORDER BY installed_path`, host.ID))
+		return rows
+	}
+	ingest := func(t *testing.T, host *fleet.Host, paths map[string]string, report ...fleet.Software) *fleet.UpdateHostSoftwareDBResult {
+		reported := make(map[string]fleet.ExecutableHashes, len(report))
+		for _, sw := range report {
+			key := fleet.HostSoftwareInstalledPathKey{InstalledPath: paths[sw.Name], TeamIdentifier: "TEAMID", SoftwareUniqueStr: sw.ToUniqueStr()}
+			reported[key.String()] = nil
+		}
+		res, err := ds.UpdateHostSoftware(ctx, host.ID, report)
+		require.NoError(t, err)
+		require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, reported, res))
+		return res
+	}
+	// software_updated_at has one-second precision, so it is backdated rather than waited on.
+	past := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	requireUnchanged := func(t *testing.T, host *fleet.Host, paths map[string]string, report ...fleet.Software) {
+		before := installedPaths(t, host)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_updates SET software_updated_at = ? WHERE host_id = ?`, past, host.ID)
+			return err
+		})
+
+		res := ingest(t, host, paths, report...)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		require.Equal(t, before, installedPaths(t, host))
+		var updatedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &updatedAt,
+			`SELECT software_updated_at FROM host_updates WHERE host_id = ?`, host.ID))
+		require.True(t, past.Equal(updatedAt), "software_updated_at changed to %s", updatedAt)
+	}
+
+	t.Run("renamed by the reconcile job", func(t *testing.T) {
+		host := test.NewHost(t, ds, "reconciled-host", "", "reconciled-host-key", "reconciled-host-uuid", time.Now())
+		zoom := func(name string) fleet.Software {
+			return fleet.Software{Name: name, Version: "6.0.0", Source: "apps", BundleIdentifier: "us.zoom.xos"}
+		}
+		chrome := fleet.Software{Name: "Google Chrome", Version: "130.0", Source: "apps", BundleIdentifier: "com.google.Chrome"}
+		paths := map[string]string{
+			"zoom.us":       "/Applications/zoom.us.app",
+			"Zoom Copy":     "/Applications/Zoom Copy.app",
+			"Google Chrome": "/Applications/Google Chrome.app",
+		}
+
+		res := ingest(t, host, paths, zoom("zoom.us"), chrome)
+		require.Len(t, res.Inserted, 2)
+		_, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+			Name: "Zoom", Slug: "zoom/darwin", Platform: "darwin", UniqueIdentifier: "us.zoom.xos",
+		})
+		require.NoError(t, err)
+		require.NoError(t, ds.ReconcileMaintainedAppSoftwareNames(ctx))
+		require.Equal(t, []string{"Zoom"}, softwareNames(t, ds, "us.zoom.xos"))
+
+		requireUnchanged(t, host, paths, zoom("zoom.us"), chrome)
+
+		// The app moves on disk: its path is replaced and the host stays linked to the same row.
+		before := installedPaths(t, host)
+		require.Len(t, before, 2)
+		zoomID := before[1].SoftwareID
+		moved := map[string]string{"zoom.us": "/Applications/Video/zoom.us.app", "Google Chrome": paths["Google Chrome"]}
+		res = ingest(t, host, moved, zoom("zoom.us"), chrome)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		after := installedPaths(t, host)
+		require.Len(t, after, 2)
+		require.Equal(t, before[0], after[0])
+		require.Equal(t, "/Applications/Video/zoom.us.app", after[1].InstalledPath)
+		require.Equal(t, zoomID, after[1].SoftwareID)
+
+		// A later last opened time is saved on the same row.
+		opened := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+		used := zoom("zoom.us")
+		used.LastOpenedAt = &opened
+		res = ingest(t, host, moved, used, chrome)
+		require.Empty(t, res.Deleted)
+		require.Empty(t, res.Inserted)
+		var lastOpenedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &lastOpenedAt,
+			`SELECT last_opened_at FROM host_software WHERE host_id = ? AND software_id = ?`, host.ID, zoomID))
+		require.True(t, opened.Equal(lastOpenedAt), "last_opened_at is %s", lastOpenedAt)
+
+		// Another app with the same bundle identifier and version is not the same software.
+		res = ingest(t, host, paths, zoom("Zoom Copy"), chrome)
+		require.Len(t, res.Deleted, 1)
+		require.Equal(t, zoomID, res.Deleted[0].ID)
+		require.Len(t, res.Inserted, 1)
+		require.NotEqual(t, zoomID, res.Inserted[0].ID)
+	})
+
+	t.Run("named after the catalog when first reported", func(t *testing.T) {
+		host := test.NewHost(t, ds, "catalog-host", "", "catalog-host-key", "catalog-host-uuid", time.Now())
+		_, err := ds.UpsertMaintainedApp(ctx, &fleet.MaintainedApp{
+			Name: "Microsoft Visual Studio Code", Slug: "visual-studio-code/darwin", Platform: "darwin", UniqueIdentifier: "com.microsoft.VSCode",
+		})
+		require.NoError(t, err)
+		code := fleet.Software{Name: "Code", Version: "1.85.0", Source: "apps", BundleIdentifier: "com.microsoft.VSCode"}
+		paths := map[string]string{"Code": "/Applications/Visual Studio Code.app"}
+
+		res := ingest(t, host, paths, code)
+		require.Len(t, res.Inserted, 1)
+		require.Equal(t, []string{"Microsoft Visual Studio Code"}, softwareNames(t, ds, "com.microsoft.VSCode"))
+
+		requireUnchanged(t, host, paths, code)
+	})
 }
 
 func testListHostSoftwareWithExtensionFor(t *testing.T, ds *Datastore) {
@@ -11936,6 +12572,261 @@ func findSoftware(sw []*fleet.HostSoftwareWithInstaller, name, extensionFor stri
 		}
 	}
 	return nil
+}
+
+func testListHostSoftwareInHouseAppsTransferFleet(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	t.Cleanup(func() { ds.testActivateSpecificNextActivities = nil })
+	user := test.NewUser(t, ds, "user1", "user1@example.com", true)
+
+	teamA, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet a"})
+	require.NoError(t, err)
+	teamB, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet b"})
+	require.NoError(t, err)
+	teamNoCopy, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet without a copy"})
+	require.NoError(t, err)
+
+	const bundleID = "com.example.transfer"
+	addCopy := func(teamID *uint, filename, version string, selfService bool) (appID, titleID uint) {
+		appID, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			TeamID:           teamID,
+			UserID:           user.ID,
+			Title:            "transfer app",
+			Source:           "ios_apps",
+			Filename:         filename,
+			Extension:        "ipa",
+			Platform:         "ios",
+			Version:          version,
+			BundleIdentifier: bundleID,
+			StorageID:        filename + "-storage",
+			SelfService:      selfService,
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+		})
+		require.NoError(t, err)
+		return appID, titleID
+	}
+	appA, titleID := addCopy(&teamA.ID, "transfer-a.ipa", "1.0", false)
+	appB, titleIDB := addCopy(&teamB.ID, "transfer-b.ipa", "2.0", true)
+	_, titleIDNoFleet := addCopy(nil, "transfer-no-fleet.ipa", "3.0", false)
+	require.Equal(t, titleID, titleIDB)
+	require.Equal(t, titleID, titleIDNoFleet)
+
+	moveHostToTeam := func(host *fleet.Host, teamID *uint) {
+		require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(teamID, []uint{host.ID})))
+		host.TeamID = teamID
+	}
+	var hostSeq int
+	newHostOn := func(teamID *uint) *fleet.Host {
+		hostSeq++
+		name := fmt.Sprintf("transfer-host%d", hostSeq)
+		host := test.NewHost(t, ds, name, "", name+"key", name+"uuid", time.Now(), test.WithPlatform("ios"))
+		nanoEnroll(t, ds, host, false)
+		moveHostToTeam(host, teamID)
+		return host
+	}
+	attempt := func(host *fleet.Host, appID uint, result string) string {
+		cmdUUID := createInHouseAppInstallRequest(t, ds, host.ID, appID, titleID, user)
+		ds.testActivateSpecificNextActivities = []string{cmdUUID}
+		_, err := ds.activateNextUpcomingActivity(ctx, ds.writer(ctx), host.ID, "")
+		require.NoError(t, err)
+		if result == "Acknowledged" {
+			createInHouseAppInstallResultVerified(t, ds, host, cmdUUID, result)
+		} else {
+			createInHouseAppInstallResult(t, ds, host, cmdUUID, result)
+		}
+		return cmdUUID
+	}
+	putOnDevice := func(host *fleet.Host) {
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{{
+			Name: "transfer app", Version: "1.0", Source: "ios_apps", BundleIdentifier: bundleID,
+		}})
+		require.NoError(t, err)
+		require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+		require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+	}
+	listOpts := fleet.ListOptions{PerPage: 10, IncludeMetadata: true, OrderKey: "name", TestSecondaryOrderKey: "source"}
+	libraryTab := fleet.HostSoftwareTitleListOptions{ListOptions: listOpts, OnlyAvailableForInstall: true, IsMDMEnrolled: true}
+	includeAvailable := fleet.HostSoftwareTitleListOptions{ListOptions: listOpts, IncludeAvailableForInstall: true, IsMDMEnrolled: true}
+	selfService := fleet.HostSoftwareTitleListOptions{ListOptions: listOpts, IncludeAvailableForInstall: true, SelfServiceOnly: true, IsMDMEnrolled: true}
+	inventory := fleet.HostSoftwareTitleListOptions{ListOptions: listOpts, IsMDMEnrolled: true}
+
+	const readsToCatchRandomResults = 50
+	requirePackageOnEveryRead := func(t *testing.T, host *fleet.Host, opts fleet.HostSoftwareTitleListOptions, wantName, wantVersion string, wantStatus *fleet.SoftwareInstallerStatus, wantLastInstall string) {
+		t.Helper()
+		for range readsToCatchRandomResults {
+			sw, _, err := ds.ListHostSoftware(ctx, host, opts)
+			require.NoError(t, err)
+			require.Len(t, sw, 1)
+			require.NotNil(t, sw[0].SoftwarePackage, "software_package must be set on every read")
+			require.Equal(t, wantName, sw[0].SoftwarePackage.Name)
+			require.Equal(t, wantVersion, sw[0].SoftwarePackage.Version)
+			require.Equal(t, wantStatus, sw[0].Status)
+			if wantLastInstall == "" {
+				require.Nil(t, sw[0].SoftwarePackage.LastInstall)
+			} else {
+				require.NotNil(t, sw[0].SoftwarePackage.LastInstall)
+				require.Equal(t, wantLastInstall, sw[0].SoftwarePackage.LastInstall.CommandUUID)
+			}
+		}
+	}
+
+	t.Run("failed attempt on the old fleet's copy offers the new fleet's copy", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		bystander := newHostOn(&teamB.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamB.ID)
+
+		requirePackageOnEveryRead(t, host, libraryTab, "transfer-b.ipa", "2.0", nil, "")
+		requirePackageOnEveryRead(t, host, includeAvailable, "transfer-b.ipa", "2.0", nil, "")
+		requirePackageOnEveryRead(t, bystander, libraryTab, "transfer-b.ipa", "2.0", nil, "")
+	})
+
+	t.Run("app installed from the old fleet's copy and then deleted offers the new fleet's copy", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Acknowledged")
+		putOnDevice(host)
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, nil)
+		require.NoError(t, err)
+		require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+		require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+		moveHostToTeam(host, &teamB.ID)
+
+		requirePackageOnEveryRead(t, host, libraryTab, "transfer-b.ipa", "2.0", nil, "")
+	})
+
+	t.Run("attempts on both copies report the new fleet's attempt", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamB.ID)
+		cmdB := attempt(host, appB, "Error")
+
+		requirePackageOnEveryRead(t, host, libraryTab, "transfer-b.ipa", "2.0", new(fleet.SoftwareInstallFailed), cmdB)
+	})
+
+	t.Run("moving back reports the attempt on that fleet's copy", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		cmdA := attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamB.ID)
+		attempt(host, appB, "Error")
+		moveHostToTeam(host, &teamA.ID)
+
+		requirePackageOnEveryRead(t, host, libraryTab, "transfer-a.ipa", "1.0", new(fleet.SoftwareInstallFailed), cmdA)
+	})
+
+	t.Run("move to no fleet offers the no fleet copy", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, nil)
+
+		requirePackageOnEveryRead(t, host, libraryTab, "transfer-no-fleet.ipa", "3.0", nil, "")
+	})
+
+	t.Run("new fleet without a copy lists nothing", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamNoCopy.ID)
+
+		sw, _, err := ds.ListHostSoftware(ctx, host, libraryTab)
+		require.NoError(t, err)
+		require.Empty(t, sw)
+	})
+
+	t.Run("self-service lists the new fleet's copy", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamB.ID)
+
+		requirePackageOnEveryRead(t, host, selfService, "transfer-b.ipa", "2.0", nil, "")
+	})
+
+	t.Run("self-service lists nothing when the new fleet's copy isn't self-service", func(t *testing.T) {
+		host := newHostOn(&teamB.ID)
+		attempt(host, appB, "Error")
+		moveHostToTeam(host, &teamA.ID)
+
+		sw, _, err := ds.ListHostSoftware(ctx, host, selfService)
+		require.NoError(t, err)
+		require.Empty(t, sw)
+	})
+
+	t.Run("host with MDM off lists nothing for an app that isn't on the device", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamB.ID)
+
+		mdmOff := libraryTab
+		mdmOff.IsMDMEnrolled = false
+		sw, meta, err := ds.ListHostSoftware(ctx, host, mdmOff)
+		require.NoError(t, err)
+		require.Empty(t, sw)
+		require.Zero(t, meta.TotalResults)
+	})
+
+	t.Run("app on the device from the old fleet's attempt", func(t *testing.T) {
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Acknowledged")
+		putOnDevice(host)
+		moveHostToTeam(host, &teamB.ID)
+
+		installed := new(fleet.SoftwareInstalled)
+		requirePackageOnEveryRead(t, host, libraryTab, "transfer-b.ipa", "2.0", installed, "")
+		requirePackageOnEveryRead(t, host, includeAvailable, "transfer-b.ipa", "2.0", nil, "")
+
+		sw, _, err := ds.ListHostSoftware(ctx, host, inventory)
+		require.NoError(t, err)
+		require.Len(t, sw, 1)
+		require.Nil(t, sw[0].SoftwarePackage)
+		require.Len(t, sw[0].InstalledVersions, 1)
+	})
+
+	t.Run("app on the device with attempts on both copies reports the new fleet's attempt", func(t *testing.T) {
+		host := newHostOn(&teamB.ID)
+		cmdB := attempt(host, appB, "Error")
+		putOnDevice(host)
+		moveHostToTeam(host, &teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &teamB.ID)
+
+		requirePackageOnEveryRead(t, host, inventory, "transfer-b.ipa", "2.0", new(fleet.SoftwareInstallFailed), cmdB)
+	})
+
+	t.Run("app on the device keeps the package when the attempt was removed", func(t *testing.T) {
+		host := newHostOn(&teamB.ID)
+		cmd := attempt(host, appB, "Acknowledged")
+		putOnDevice(host)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_in_house_software_installs SET removed = 1 WHERE command_uuid = ?`, cmd)
+			return err
+		})
+
+		sw, _, err := ds.ListHostSoftware(ctx, host, inventory)
+		require.NoError(t, err)
+		require.Len(t, sw, 1)
+		require.NotNil(t, sw[0].SoftwarePackage)
+		require.Equal(t, "transfer-b.ipa", sw[0].SoftwarePackage.Name)
+	})
+
+	t.Run("new fleet's copy out of scope lists nothing", func(t *testing.T) {
+		team, err := ds.NewTeam(ctx, &fleet.Team{Name: "fleet with a scoped copy"})
+		require.NoError(t, err)
+		scopedApp, _ := addCopy(&team.ID, "transfer-scoped.ipa", "4.0", false)
+		label, err := ds.NewLabel(ctx, &fleet.Label{Name: "transfer exclude", Query: "select 1"})
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO in_house_app_labels (in_house_app_id, label_id, exclude) VALUES (?, ?, 1)`, scopedApp, label.ID)
+			return err
+		})
+
+		host := newHostOn(&teamA.ID)
+		attempt(host, appA, "Error")
+		moveHostToTeam(host, &team.ID)
+		require.NoError(t, ds.AddLabelsToHost(ctx, host.ID, []uint{label.ID}))
+		host.LabelUpdatedAt = time.Now().Add(time.Second)
+
+		sw, _, err := ds.ListHostSoftware(ctx, host, libraryTab)
+		require.NoError(t, err)
+		require.Empty(t, sw)
+	})
 }
 
 func testListHostSoftwareInHouseApps(t *testing.T, ds *Datastore) {
@@ -12370,7 +13261,7 @@ func testListHostSoftwareAndroidVPPAppMatching(t *testing.T, ds *Datastore) {
 		IconURL:          "https://example.com/amazon-icon.png",
 	}
 
-	vppApp, err := ds.InsertVPPAppWithTeam(ctx, androidApp, &tm.ID)
+	vppApp, err := ds.InsertVPPAppWithTeam(ctx, androidApp, &tm.ID, nil)
 	require.NoError(t, err)
 	require.NotZero(t, vppApp.TitleID)
 
@@ -14054,6 +14945,174 @@ func testListSoftwareForVulnDetectionByOSVersion(t *testing.T, ds *Datastore) {
 	require.ErrorContains(t, err, "empty software source")
 }
 
+func testUpdateHostSoftwareMetadata(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	rocky := fleet.OSVersion{Platform: "rhel", Name: "Rocky Linux 9.3.0"}
+
+	newRHELHost := func(name string) *fleet.Host {
+		h := test.NewHost(t, ds, name, "", name+"key", name+"uuid", time.Now())
+		h.Platform = rocky.Platform
+		h.OSVersion = rocky.Name
+		require.NoError(t, ds.UpdateHost(ctx, h))
+		return h
+	}
+	rpm := func(name, version, release string, epoch *uint32) fleet.Software {
+		return fleet.Software{
+			Name: name, Version: version, Release: release, Arch: "x86_64", Vendor: "Rocky", Source: "rpm_packages",
+			Epoch: epoch,
+		}
+	}
+	storedEpochs := func() map[uint]uint32 {
+		var rows []struct {
+			SoftwareID uint   `db:"software_id"`
+			Epoch      uint32 `db:"epoch"`
+		}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &rows, `SELECT software_id, epoch FROM software_metadata`)
+		})
+		m := make(map[uint]uint32, len(rows))
+		for _, r := range rows {
+			m[r.SoftwareID] = r.Epoch
+		}
+		return m
+	}
+	hostSoftwareIDs := func(hostID uint) map[string]uint {
+		sw, err := ds.ListSoftwareByHostIDShort(ctx, hostID)
+		require.NoError(t, err)
+		m := make(map[string]uint, len(sw))
+		for _, s := range sw {
+			m[s.Name] = s.ID
+		}
+		return m
+	}
+	softwareUpdatedAt := func(hostID uint) time.Time {
+		var ts time.Time
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &ts, `SELECT software_updated_at FROM host_updates WHERE host_id = ?`, hostID)
+		})
+		return ts
+	}
+	vulnDetectionEpochs := func() map[uint]*uint32 {
+		sw, err := ds.ListSoftwareForVulnDetectionByOSVersion(ctx, rocky, []string{"rpm_packages"})
+		require.NoError(t, err)
+		m := make(map[uint]*uint32, len(sw))
+		for _, s := range sw {
+			m[s.ID] = s.Epoch
+		}
+		return m
+	}
+
+	modSSL := rpm("mod_ssl", "2.4.62", "13.el9_8.6", new(uint32(1)))
+	httpd := rpm("httpd", "2.4.62", "13.el9_8.6", nil)
+	tomcatWithoutEpoch := rpm("tomcat", "9.0.120", "2.el9_8", nil)
+	tomcat := rpm("tomcat", "9.0.120", "2.el9_8", new(uint32(1)))
+
+	// New software stores its epoch; software without one gets no metadata row.
+	h1 := newRHELHost("h1")
+	_, err := ds.UpdateHostSoftware(ctx, h1.ID, []fleet.Software{modSSL, httpd, tomcatWithoutEpoch})
+	require.NoError(t, err)
+	h1IDs := hostSoftwareIDs(h1.ID)
+	require.Len(t, h1IDs, 3)
+	require.Equal(t, map[uint]uint32{h1IDs["mod_ssl"]: 1}, storedEpochs())
+
+	// Reporting the same software again, epochs included, changes nothing.
+	pastUpdate := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_updates SET software_updated_at = ? WHERE host_id = ?`, pastUpdate, h1.ID)
+		return err
+	})
+	_, err = ds.UpdateHostSoftware(ctx, h1.ID, []fleet.Software{modSSL, httpd, tomcatWithoutEpoch})
+	require.NoError(t, err)
+	require.Equal(t, h1IDs, hostSoftwareIDs(h1.ID))
+	require.True(t, pastUpdate.Equal(softwareUpdatedAt(h1.ID)))
+
+	// Another host reporting a different epoch for the same package gets its own software row and
+	// leaves h1's row, and what vulnerability detection reads for it, untouched.
+	h2 := newRHELHost("h2")
+	tomcatEpoch99 := rpm("tomcat", "9.0.120", "2.el9_8", new(uint32(99)))
+	_, err = ds.UpdateHostSoftware(ctx, h2.ID, []fleet.Software{tomcatEpoch99, httpd})
+	require.NoError(t, err)
+	h2IDs := hostSoftwareIDs(h2.ID)
+	require.NotEqual(t, h1IDs["tomcat"], h2IDs["tomcat"])
+	require.Equal(t, h1IDs["httpd"], h2IDs["httpd"])
+	require.Equal(t, map[uint]uint32{h1IDs["mod_ssl"]: 1, h2IDs["tomcat"]: 99}, storedEpochs())
+	require.Equal(t, map[uint]*uint32{
+		h1IDs["mod_ssl"]: new(uint32(1)),
+		h1IDs["httpd"]:   nil,
+		h1IDs["tomcat"]:  nil,
+		h2IDs["tomcat"]:  new(uint32(99)),
+	}, vulnDetectionEpochs())
+
+	// The same holds when the host with the unusual epoch reported first: a later host without an
+	// epoch doesn't link to its row.
+	h3 := newRHELHost("h3")
+	bindLibsEpoch7 := rpm("bind-libs", "9.16.23", "34.el9_8", new(uint32(7)))
+	_, err = ds.UpdateHostSoftware(ctx, h3.ID, []fleet.Software{bindLibsEpoch7})
+	require.NoError(t, err)
+	h4 := newRHELHost("h4")
+	_, err = ds.UpdateHostSoftware(ctx, h4.ID, []fleet.Software{rpm("bind-libs", "9.16.23", "34.el9_8", nil)})
+	require.NoError(t, err)
+	h3IDs, h4IDs := hostSoftwareIDs(h3.ID), hostSoftwareIDs(h4.ID)
+	require.NotEqual(t, h3IDs["bind-libs"], h4IDs["bind-libs"])
+	require.Equal(t, uint32(7), storedEpochs()[h3IDs["bind-libs"]])
+	require.Nil(t, vulnDetectionEpochs()[h4IDs["bind-libs"]])
+
+	// A host whose reported epoch changes moves to the row for the new epoch; the stored epoch of
+	// the row it leaves is never rewritten.
+	modSSLEpoch2 := rpm("mod_ssl", "2.4.62", "13.el9_8.6", new(uint32(2)))
+	_, err = ds.UpdateHostSoftware(ctx, h1.ID, []fleet.Software{modSSLEpoch2, httpd, tomcat})
+	require.NoError(t, err)
+	h1NewIDs := hostSoftwareIDs(h1.ID)
+	require.NotEqual(t, h1IDs["mod_ssl"], h1NewIDs["mod_ssl"])
+	require.NotEqual(t, h1IDs["tomcat"], h1NewIDs["tomcat"])
+	require.NotEqual(t, h2IDs["tomcat"], h1NewIDs["tomcat"])
+	require.Equal(t, h1IDs["httpd"], h1NewIDs["httpd"])
+	stored := storedEpochs()
+	require.Equal(t, uint32(1), stored[h1IDs["mod_ssl"]])
+	require.Equal(t, uint32(2), stored[h1NewIDs["mod_ssl"]])
+	require.Equal(t, uint32(1), stored[h1NewIDs["tomcat"]])
+	require.Equal(t, uint32(99), stored[h2IDs["tomcat"]])
+
+	// Cleaning up software no host has anymore removes its metadata.
+	require.NoError(t, ds.cleanupUnusedSoftware(ctx))
+	require.Equal(t, map[uint]uint32{
+		h1NewIDs["mod_ssl"]: 2,
+		h1NewIDs["tomcat"]:  1,
+		h2IDs["tomcat"]:     99,
+		h3IDs["bind-libs"]:  7,
+	}, storedEpochs())
+
+	// A stored epoch that isn't the one in its row's checksum, which only a server from before the
+	// epoch was part of the checksum can write, is corrected by the next report that links to the
+	// row. The host's software then stops changing.
+	setStoredEpoch := func(softwareID uint, epoch uint32) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`INSERT INTO software_metadata (software_id, epoch) VALUES (?, ?) ON DUPLICATE KEY UPDATE epoch = VALUES(epoch)`,
+				softwareID, epoch)
+			return err
+		})
+	}
+	setStoredEpoch(h1NewIDs["httpd"], 99)
+	setStoredEpoch(h1NewIDs["mod_ssl"], 99)
+	_, err = ds.UpdateHostSoftware(ctx, h1.ID, []fleet.Software{modSSLEpoch2, httpd, tomcat})
+	require.NoError(t, err)
+	require.Equal(t, h1NewIDs, hostSoftwareIDs(h1.ID))
+	stored = storedEpochs()
+	require.NotContains(t, stored, h1NewIDs["httpd"])
+	require.Equal(t, uint32(2), stored[h1NewIDs["mod_ssl"]])
+	// h2 has the same httpd row, so what vulnerability detection reads for it is corrected too.
+	require.Nil(t, vulnDetectionEpochs()[h2IDs["httpd"]])
+
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE host_updates SET software_updated_at = ? WHERE host_id = ?`, pastUpdate, h1.ID)
+		return err
+	})
+	_, err = ds.UpdateHostSoftware(ctx, h1.ID, []fleet.Software{modSSLEpoch2, httpd, tomcat})
+	require.NoError(t, err)
+	require.True(t, pastUpdate.Equal(softwareUpdatedAt(h1.ID)))
+}
+
 func testListSoftwareVulnerabilitiesBySoftwareIDs(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 
@@ -14424,6 +15483,59 @@ func testListHostSoftwareSortByDisplayName(t *testing.T, ds *Datastore) {
 	assert.Equal(t, "zzz-installer", hostSw[0].Name, "AAA Script (zzz-installer) should sort first")
 	assert.Equal(t, "bravo", hostSw[1].Name, "bravo (no display name) should sort second")
 	assert.Equal(t, "alpha", hostSw[2].Name, "Zulu (alpha) should sort last")
+
+	// Details are looked up per page: alpha, alone on the second page, keeps its CVE, icon, display
+	// name and install policy.
+	user := test.NewUser(t, ds, "user1", "user1@example.com", true)
+	installerID, installerTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		Title:           "alpha",
+		Source:          "apps",
+		InstallScript:   "echo",
+		Filename:        "alpha.pkg",
+		Extension:       "pkg",
+		Platform:        "darwin",
+		Version:         "2.0",
+		StorageID:       "alpha-storage",
+		TeamID:          &team.ID,
+		UserID:          user.ID,
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	require.Equal(t, alphaID, installerTitleID)
+	_, err = ds.NewTeamPolicy(ctx, team.ID, &user.ID, fleet.PolicyPayload{
+		Name: "install alpha", Query: "SELECT 1", SoftwareInstallerID: &installerID,
+	})
+	require.NoError(t, err)
+	_, err = ds.CreateOrUpdateSoftwareTitleIcon(ctx, &fleet.UploadSoftwareTitleIconPayload{
+		TeamID: team.ID, TitleID: alphaID, StorageID: "icon-storage", Filename: "alpha.png",
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	for _, hs := range host.Software {
+		if hs.Name == "alpha" {
+			_, err = ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: hs.ID, CVE: "CVE-2024-0001"}, fleet.NVDSource)
+			require.NoError(t, err)
+		}
+	}
+
+	lastPage, meta, err := ds.ListHostSoftware(ctx, host, fleet.HostSoftwareTitleListOptions{
+		IncludeAvailableForInstall: true,
+		ListOptions: fleet.ListOptions{
+			Page: 1, PerPage: 2, IncludeMetadata: true, OrderKey: "name", OrderDirection: fleet.OrderAscending,
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, meta)
+	require.EqualValues(t, 3, meta.TotalResults)
+	require.Len(t, lastPage, 1)
+	require.Equal(t, "alpha", lastPage[0].Name)
+	require.Equal(t, "Zulu", lastPage[0].DisplayName)
+	require.NotNil(t, lastPage[0].IconUrl)
+	require.Len(t, lastPage[0].InstalledVersions, 1)
+	require.Equal(t, []string{"CVE-2024-0001"}, lastPage[0].InstalledVersions[0].Vulnerabilities)
+	require.NotNil(t, lastPage[0].SoftwarePackage)
+	require.Len(t, lastPage[0].SoftwarePackage.AutomaticInstallPolicies, 1)
+	require.Equal(t, "install alpha", lastPage[0].SoftwarePackage.AutomaticInstallPolicies[0].Name)
 }
 
 func testBatchNewSoftwareCategoriesIdempotent(t *testing.T, ds *Datastore) {
@@ -14529,7 +15641,7 @@ func testHostVPPInstallNoDropout(t *testing.T, ds *Datastore) {
 	app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
 		Name: "vppdrop", BundleIdentifier: "com.app.vppdrop",
 		VPPAppTeam: fleet.VPPAppTeam{VPPAppID: fleet.VPPAppID{AdamID: "adam_vpp_drop", Platform: fleet.MacOSPlatform}},
-	}, nil)
+	}, nil, nil)
 	require.NoError(t, err)
 	appID := app.VPPAppID
 	host := test.NewHost(t, ds, "vppdrop-host", "1", "vppdropkey", "vppdropuuid", time.Now())
@@ -14734,7 +15846,7 @@ func testHostVPPInstallLatestPerApp(t *testing.T, ds *Datastore) {
 		app, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
 			Name: "vpplatest" + n, BundleIdentifier: "com.app.vpplatest" + n,
 			AdamID: "adam_vpp_latest_" + n, Platform: fleet.MacOSPlatform,
-		}, nil)
+		}, nil, nil)
 		require.NoError(t, err)
 		return app.VPPAppID
 	}
@@ -14880,7 +15992,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	require.Nil(t, removedInstall.InstallerID)
 	require.Nil(t, removedInstall.Status) // removed nulls the aggregate status
 
-	failedExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "removed-installer-uuid",
 		InstallScriptExitCode: new(1),
@@ -14938,7 +16050,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	require.Nil(t, titleDeletedRow.TitleID)
 	require.Nil(t, titleDeletedRow.Status) // removed nulls the aggregate status
 
-	failedExecID2, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	failedExecID2, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "deleted-title-uuid",
 		InstallScriptExitCode: new(1),
@@ -15000,7 +16112,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	_, err = ds.GetSoftwareInstallResults(ctx, "pending-delete-uuid")
 	require.True(t, fleet.IsNotFound(err))
 
-	pendingDeleteExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	pendingDeleteExecID, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "pending-delete-uuid",
 		InstallScriptExitCode: new(1),
@@ -15109,7 +16221,7 @@ func testCreateIntermediateInstallFailureRecordAfterDeletion(t *testing.T, ds *D
 	require.True(t, batchDoneRow.Removed)
 	require.Nil(t, batchDoneRow.Status) // removed nulls the aggregate status
 
-	batchPendingExecID, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
+	batchPendingExecID, _, err := ds.CreateIntermediateInstallFailureRecord(ctx, &fleet.HostSoftwareInstallResultPayload{
 		HostID:                host.ID,
 		InstallUUID:           "batch-pending-uuid",
 		InstallScriptExitCode: new(1),
@@ -15701,7 +16813,7 @@ func testListHostSoftwareTypeFilter(t *testing.T, ds *Datastore) {
 	vppApp, err := ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
 		Name: "VPPApp", BundleIdentifier: "com.example.vppapp",
 		AdamID: "adam_vpp_mac", Platform: fleet.MacOSPlatform,
-	}, &tm.ID)
+	}, &tm.ID, nil)
 	require.NoError(t, err)
 	cmdUUID := createVPPAppInstallRequest(t, ds, host, vppApp.AdamID, user)
 	createVPPAppInstallResult(t, ds, host, cmdUUID, fleet.MDMAppleStatusAcknowledged)
@@ -15845,4 +16957,654 @@ func testListHostSoftwareTypeFilter(t *testing.T, ds *Datastore) {
 			}
 		})
 	}
+}
+
+func testSoftwareAITool(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	fleetdHost := test.NewHost(t, ds, "aitool1", "", "aitool1key", "aitool1uuid", time.Now(), test.WithPlatform("darwin"))
+	osqueryHost := test.NewHost(t, ds, "aitool2", "", "aitool2key", "aitool2uuid", time.Now(), test.WithPlatform("darwin"))
+
+	aiToolByName := func(t *testing.T) map[string]bool {
+		var rows []struct {
+			Name   string `db:"name"`
+			AITool bool   `db:"ai_tool"`
+		}
+		require.NoError(t, sqlx.SelectContext(ctx, ds.reader(ctx), &rows, `SELECT name, ai_tool FROM software WHERE name IN ('Claude', 'Safari', 'github', 'Codex')`))
+		out := make(map[string]bool, len(rows))
+		for _, r := range rows {
+			out[r.Name] = r.AITool
+		}
+		return out
+	}
+
+	claude := fleet.Software{Name: "Claude", Version: "1.2.4", Source: "apps", BundleIdentifier: "com.anthropic.claudefordesktop"}
+	safari := fleet.Software{Name: "Safari", Version: "18.0", Source: "apps", BundleIdentifier: "com.apple.Safari"}
+	codex := fleet.Software{Name: "Codex", Version: "0.46.0", Source: "npm_packages"}
+	github := fleet.Software{Name: "github", Source: "mcp_servers", AITool: new(true)}
+	flaggedClaude := claude
+	flaggedClaude.AITool = new(true)
+
+	// New rows are inserted with the flag.
+	_, err := ds.UpdateHostSoftware(ctx, fleetdHost.ID, []fleet.Software{flaggedClaude, safari, github})
+	require.NoError(t, err)
+	require.Equal(t, map[string]bool{"Claude": true, "Safari": false, "github": true}, aiToolByName(t))
+
+	// The host's current software carries the flag, so ingestion can skip rows already flagged.
+	result, err := ds.UpdateHostSoftware(ctx, fleetdHost.ID, []fleet.Software{flaggedClaude, safari, github})
+	require.NoError(t, err)
+	currentAITool := make(map[string]bool, len(result.WasCurrInstalled))
+	for _, sw := range result.WasCurrInstalled {
+		currentAITool[sw.Name] = ptr.ValOrZero(sw.AITool)
+	}
+	require.Equal(t, map[string]bool{"Claude": true, "Safari": false, "github": true}, currentAITool)
+
+	// The same software reported by a host without the table leaves the flag alone.
+	_, err = ds.UpdateHostSoftware(ctx, osqueryHost.ID, []fleet.Software{claude, safari})
+	require.NoError(t, err)
+	require.NoError(t, ds.MarkSoftwareAsAITool(ctx, nil))
+	require.Equal(t, map[string]bool{"Claude": true, "Safari": false, "github": true}, aiToolByName(t))
+
+	// A row that already exists unflagged is flagged even when the host's software set is
+	// unchanged, which writes nothing in UpdateHostSoftware.
+	_, err = ds.UpdateHostSoftware(ctx, osqueryHost.ID, []fleet.Software{claude, safari, codex})
+	require.NoError(t, err)
+	require.False(t, aiToolByName(t)["Codex"])
+	flaggedCodex := codex
+	flaggedCodex.AITool = new(true)
+	result, err = ds.UpdateHostSoftware(ctx, osqueryHost.ID, []fleet.Software{claude, safari, flaggedCodex})
+	require.NoError(t, err)
+	require.Empty(t, result.Inserted)
+	require.Empty(t, result.Deleted)
+	require.False(t, aiToolByName(t)["Codex"])
+	require.NoError(t, ds.MarkSoftwareAsAITool(ctx, []fleet.Software{flaggedCodex}))
+	require.Equal(t, map[string]bool{"Claude": true, "Safari": false, "github": true, "Codex": true}, aiToolByName(t))
+
+	// Rows already flagged are not written again: the hourly ingest stays off the writer.
+	_, err = ds.writer(ctx).ExecContext(ctx, `CREATE TABLE test_software_updates (id INT AUTO_INCREMENT PRIMARY KEY)`)
+	require.NoError(t, err)
+	_, err = ds.writer(ctx).ExecContext(ctx, `CREATE TRIGGER test_count_software_updates AFTER UPDATE ON software FOR EACH ROW INSERT INTO test_software_updates () VALUES ()`)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = ds.writer(ctx).ExecContext(ctx, `DROP TRIGGER IF EXISTS test_count_software_updates`)
+		_, _ = ds.writer(ctx).ExecContext(ctx, `DROP TABLE IF EXISTS test_software_updates`)
+	})
+	require.NoError(t, ds.MarkSoftwareAsAITool(ctx, []fleet.Software{flaggedCodex, flaggedClaude}))
+	var updates int
+	require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &updates, `SELECT COUNT(*) FROM test_software_updates`))
+	require.Zero(t, updates)
+
+	// Unknown software is ignored.
+	require.NoError(t, ds.MarkSoftwareAsAITool(ctx, []fleet.Software{{Name: "never-seen", Source: "ai_clis", AITool: new(true)}}))
+
+	// The versions list reads the flag on the optimized path and the fallback path.
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+	listOpts := func(orderKey string) fleet.SoftwareListOptions {
+		return fleet.SoftwareListOptions{ListOptions: fleet.ListOptions{OrderKey: orderKey}, WithHostCounts: true}
+	}
+	require.True(t, canUseOptimizedListQuery(listOpts("hosts_count")))
+	require.False(t, canUseOptimizedListQuery(listOpts("name")))
+	for _, orderKey := range []string{"hosts_count", "name"} {
+		listed, _, err := ds.ListSoftware(ctx, listOpts(orderKey))
+		require.NoError(t, err)
+		got := make(map[string]bool, len(listed))
+		for _, sw := range listed {
+			require.NotNil(t, sw.AITool, sw.Name)
+			got[sw.Name] = *sw.AITool
+		}
+		require.Equal(t, map[string]bool{"Claude": true, "Safari": false, "github": true, "Codex": true}, got, orderKey)
+	}
+}
+
+func testUpdateHostSoftwarePreserveSources(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "preserve1", "", "preserve1key", "preserve1uuid", time.Now(), test.WithPlatform("darwin"))
+
+	safari := fleet.Software{Name: "Safari", Version: "18.0", Source: "apps", BundleIdentifier: "com.apple.Safari"}
+	notes := fleet.Software{Name: "Notes", Version: "1.0", Source: "apps", BundleIdentifier: "com.apple.Notes"}
+	codex := fleet.Software{Name: "codex", Version: "0.46.0", Source: "ai_clis", AITool: new(true)}
+	github := fleet.Software{Name: "github", Source: "mcp_servers", AITool: new(true)}
+	skill := fleet.Software{Name: "CLAUDE.md", Source: "ai_skills", AITool: new(true)}
+	preserveAISources := fleet.PreserveSoftwareSources("ai_clis", "mcp_servers", "ai_skills")
+
+	pathKey := func(sw fleet.Software, path string) string {
+		return fleet.HostSoftwareInstalledPathKey{InstalledPath: path, SoftwareUniqueStr: sw.ToUniqueStr()}.String()
+	}
+	names := func(software []fleet.Software) []string {
+		out := make([]string, 0, len(software))
+		for _, sw := range software {
+			out = append(out, sw.Name)
+		}
+		sort.Strings(out)
+		return out
+	}
+	installedNames := func() []string {
+		current, err := ds.ListSoftwareByHostIDShort(ctx, host.ID)
+		require.NoError(t, err)
+		return names(current)
+	}
+	storedPaths := func() []string {
+		stored, err := ds.getHostSoftwareInstalledPaths(ctx, host.ID)
+		require.NoError(t, err)
+		out := make([]string, 0, len(stored))
+		for _, p := range stored {
+			out = append(out, p.InstalledPath)
+		}
+		sort.Strings(out)
+		return out
+	}
+	softwareUpdatedAt := func() time.Time {
+		var updatedAt time.Time
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &updatedAt, `SELECT software_updated_at FROM host_updates WHERE host_id = ?`, host.ID))
+		return updatedAt
+	}
+
+	// A source the host has no rows of is a no-op.
+	result, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari, notes}, preserveAISources)
+	require.NoError(t, err)
+	require.Len(t, result.Inserted, 2)
+	require.Empty(t, result.Preserved)
+
+	result, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari, notes, codex, github, skill})
+	require.NoError(t, err)
+	require.Len(t, result.Inserted, 3)
+	require.Empty(t, result.Preserved)
+	safariPaths := map[string]fleet.ExecutableHashes{pathKey(safari, "/Applications/Safari.app"): nil}
+	allPaths := map[string]fleet.ExecutableHashes{
+		pathKey(safari, "/Applications/Safari.app"):  nil,
+		pathKey(codex, "/usr/local/bin/codex"):       nil,
+		pathKey(github, "/Users/a/.cursor/mcp.json"): nil,
+	}
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, allPaths, result))
+	require.Equal(t, []string{"/Applications/Safari.app", "/Users/a/.cursor/mcp.json", "/usr/local/bin/codex"}, storedPaths())
+
+	// The ai_tools query did not run: its rows and their paths survive, while a removed app
+	// is still deleted.
+	result, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari}, preserveAISources)
+	require.NoError(t, err)
+	require.Equal(t, []string{"Notes"}, names(result.Deleted))
+	require.Empty(t, result.Inserted)
+	require.Equal(t, []string{"CLAUDE.md", "codex", "github"}, names(result.Preserved))
+	require.Equal(t, []string{"CLAUDE.md", "Safari", "codex", "github"}, names(result.CurrInstalled()))
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, safariPaths, result))
+	require.Equal(t, []string{"CLAUDE.md", "Safari", "codex", "github"}, installedNames())
+	require.Equal(t, []string{"/Applications/Safari.app", "/Users/a/.cursor/mcp.json", "/usr/local/bin/codex"}, storedPaths())
+
+	// The same report again changes nothing and never reaches the writer.
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE host_updates SET software_updated_at = '2000-01-01 00:00:00' WHERE host_id = ?`, host.ID)
+	require.NoError(t, err)
+	before := softwareUpdatedAt()
+	result, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari}, preserveAISources)
+	require.NoError(t, err)
+	require.Empty(t, result.Deleted)
+	require.Empty(t, result.Inserted)
+	require.Equal(t, []string{"CLAUDE.md", "codex", "github"}, names(result.Preserved))
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, safariPaths, result))
+	require.Equal(t, before, softwareUpdatedAt())
+	require.Equal(t, []string{"CLAUDE.md", "Safari", "codex", "github"}, installedNames())
+	require.Equal(t, []string{"/Applications/Safari.app", "/Users/a/.cursor/mcp.json", "/usr/local/bin/codex"}, storedPaths())
+
+	// A preserved source the report does contain is reconciled as usual: only the absent rows
+	// are preserved, and the reported row's paths are replaced rather than duplicated.
+	result, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari, codex}, preserveAISources)
+	require.NoError(t, err)
+	require.Empty(t, result.Deleted)
+	require.Empty(t, result.Inserted)
+	require.Equal(t, []string{"CLAUDE.md", "github"}, names(result.Preserved))
+	movedCodexPaths := map[string]fleet.ExecutableHashes{
+		pathKey(safari, "/Applications/Safari.app"): nil,
+		pathKey(codex, "/opt/homebrew/bin/codex"):   nil,
+	}
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, movedCodexPaths, result))
+	require.Equal(t, []string{"/Applications/Safari.app", "/Users/a/.cursor/mcp.json", "/opt/homebrew/bin/codex"}, storedPaths())
+
+	// The query ran and reported fewer rows: the usual full replace.
+	result, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari, codex})
+	require.NoError(t, err)
+	require.Equal(t, []string{"CLAUDE.md", "github"}, names(result.Deleted))
+	require.Empty(t, result.Preserved)
+	codexPaths := map[string]fleet.ExecutableHashes{
+		pathKey(safari, "/Applications/Safari.app"): nil,
+		pathKey(codex, "/usr/local/bin/codex"):      nil,
+	}
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, codexPaths, result))
+	require.Equal(t, []string{"Safari", "codex"}, installedNames())
+	require.Equal(t, []string{"/Applications/Safari.app", "/usr/local/bin/codex"}, storedPaths())
+
+	// Without the option, the ai_tools rows are deleted like any other source.
+	result, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{safari})
+	require.NoError(t, err)
+	require.Equal(t, []string{"codex"}, names(result.Deleted))
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, safariPaths, result))
+	require.Equal(t, []string{"Safari"}, installedNames())
+	require.Equal(t, []string{"/Applications/Safari.app"}, storedPaths())
+}
+
+func testListSoftwareAIToolFilter(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	host1 := test.NewHost(t, ds, "host1", "", "host1key", "host1uuid", time.Now())
+	host2 := test.NewHost(t, ds, "host2", "", "host2key", "host2uuid", time.Now())
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm.ID, []uint{host1.ID})))
+
+	res1, err := ds.UpdateHostSoftware(ctx, host1.ID, []fleet.Software{
+		{Name: "Claude", Version: "1.0", Source: "apps", BundleIdentifier: "com.anthropic.claude", AITool: new(true)},
+		{Name: "Slack", Version: "1.0", Source: "apps", BundleIdentifier: "com.slack"},
+		{Name: "codex", Version: "1.0", Source: "ai_clis", AITool: new(true)},
+	})
+	require.NoError(t, err)
+	// Versions read their own row: Claude 2.0 isn't flagged even though Claude 1.0 is.
+	res2, err := ds.UpdateHostSoftware(ctx, host2.ID, []fleet.Software{
+		{Name: "Claude", Version: "2.0", Source: "apps", BundleIdentifier: "com.anthropic.claude"},
+		{Name: "Slack", Version: "2.0", Source: "apps", BundleIdentifier: "com.slack"},
+		{Name: "github", Version: "0.1", Source: "mcp_servers", AITool: new(true)},
+	})
+	require.NoError(t, err)
+	softwareIDs := make(map[string]uint)
+	for _, s := range append(res1.Inserted, res2.Inserted...) {
+		softwareIDs[s.Name+" "+s.Version] = s.ID
+	}
+	for _, name := range []string{"Claude 1.0", "Slack 1.0"} {
+		_, err = ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: softwareIDs[name], CVE: "CVE-2024-0001"}, fleet.NVDSource)
+		require.NoError(t, err)
+	}
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+	// listAll lists every page with a small page size, asserts CountSoftware matches the list and
+	// returns each version's ai_tool.
+	listAll := func(t *testing.T, opts fleet.SoftwareListOptions) map[string]bool {
+		t.Helper()
+		opts.WithHostCounts = true
+		opts.ListOptions.IncludeMetadata = true
+		opts.ListOptions.PerPage = 2
+
+		got := make(map[string]bool)
+		for page := uint(0); ; page++ {
+			opts.ListOptions.Page = page
+			software, meta, err := ds.ListSoftware(ctx, opts)
+			require.NoError(t, err)
+			for _, s := range software {
+				require.NotNil(t, s.AITool, s.Name)
+				got[s.Name+" "+s.Version] = *s.AITool
+			}
+			require.NotNil(t, meta)
+			if !meta.HasNextResults {
+				break
+			}
+			require.Len(t, software, 2)
+		}
+		count, err := ds.CountSoftware(ctx, opts)
+		require.NoError(t, err)
+		require.Equal(t, len(got), count)
+		return got
+	}
+
+	for _, orderKey := range []string{"hosts_count", "name"} {
+		t.Run("ai_tool field order="+orderKey, func(t *testing.T) {
+			require.Equal(t, map[string]bool{
+				"Claude 1.0": true, "Claude 2.0": false, "Slack 1.0": false, "Slack 2.0": false, "codex 1.0": true, "github 0.1": true,
+			}, listAll(t, fleet.SoftwareListOptions{ListOptions: fleet.ListOptions{OrderKey: orderKey}}))
+		})
+	}
+
+	cases := []struct {
+		name              string
+		source            string
+		vulnerable        bool
+		query             string
+		all, team, noTeam []string
+	}{
+		{name: "ai_tool", all: []string{"Claude 1.0", "codex 1.0", "github 0.1"}, team: []string{"Claude 1.0", "codex 1.0"}, noTeam: []string{"github 0.1"}},
+		{name: "with source", source: "apps", all: []string{"Claude 1.0"}, team: []string{"Claude 1.0"}},
+		{name: "with vulnerable", vulnerable: true, all: []string{"Claude 1.0"}, team: []string{"Claude 1.0"}},
+		{name: "with search", query: "c", all: []string{"Claude 1.0", "codex 1.0"}, team: []string{"Claude 1.0", "codex 1.0"}},
+	}
+	for _, c := range cases {
+		filter, err := fleet.ParseSoftwareTypeFilter(c.source, "")
+		require.NoError(t, err)
+		for _, view := range []struct {
+			name   string
+			teamID *uint
+			want   []string
+		}{
+			{"all fleets", nil, c.all},
+			{"fleet", &tm.ID, c.team},
+			{"no fleet", new(uint(0)), c.noTeam},
+		} {
+			for _, orderKey := range []string{"hosts_count", "name"} {
+				t.Run(fmt.Sprintf("%s %s order=%s", c.name, view.name, orderKey), func(t *testing.T) {
+					opts := fleet.SoftwareListOptions{
+						ListOptions:    fleet.ListOptions{OrderKey: orderKey, MatchQuery: c.query},
+						TeamID:         view.teamID,
+						VulnerableOnly: c.vulnerable,
+						TypeFilter:     filter,
+						AITool:         true,
+						WithHostCounts: true,
+					}
+					require.Equal(t, orderKey == "hosts_count", canUseOptimizedListQuery(opts))
+					got := listAll(t, opts)
+					require.ElementsMatch(t, view.want, std_slices.Collect(maps.Keys(got)))
+					for name, aiTool := range got {
+						require.True(t, aiTool, name)
+					}
+				})
+			}
+		}
+	}
+
+	t.Run("by id", func(t *testing.T) {
+		for name, want := range map[string]bool{"Claude 1.0": true, "Claude 2.0": false} {
+			sw, err := ds.SoftwareByID(ctx, softwareIDs[name], nil, false, nil)
+			require.NoError(t, err)
+			require.NotNil(t, sw.AITool, name)
+			require.Equal(t, want, *sw.AITool, name)
+		}
+	})
+}
+
+func testListHostSoftwareAIToolFilter(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "team1"})
+	require.NoError(t, err)
+	host := test.NewHost(t, ds, "macos-host", "", "macoshostkey", "macoshostuuid", time.Now(), test.WithPlatform("darwin"))
+	require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm.ID, []uint{host.ID})))
+	host.TeamID = &tm.ID
+	user := test.NewUser(t, ds, "user1", "user1@example.com", true)
+
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		Title:           "setup script",
+		Source:          "sh_packages",
+		InstallScript:   "echo",
+		Filename:        "setup.sh",
+		Extension:       "sh",
+		Platform:        "darwin",
+		TeamID:          &tm.ID,
+		UserID:          user.ID,
+		ValidatedLabels: &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+
+	mutationResults, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "Claude", Version: "1.0", Source: "apps", BundleIdentifier: "com.anthropic.claude", AITool: new(true)},
+		{Name: "Claude Helper", Version: "1.0", Source: "apps", BundleIdentifier: "com.anthropic.claude.helper", AITool: new(true)},
+		{Name: "Slack", Version: "1.0", Source: "apps", BundleIdentifier: "com.slack"},
+		{Name: "codex", Version: "1.0", Source: "ai_clis", AITool: new(true)},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	pathByName := map[string]string{
+		"Claude":        "/Applications/Claude.app",
+		"Claude Helper": "/Applications/Claude.app/Contents/Helpers/Claude Helper.app",
+		"Slack":         "/Applications/Slack.app",
+	}
+	swPaths := map[string]fleet.ExecutableHashes{}
+	hostDetailsAITool := make(map[string]bool)
+	for _, hs := range host.Software {
+		require.NotNil(t, hs.AITool, hs.Name)
+		hostDetailsAITool[hs.Name] = *hs.AITool
+		if hs.Name == "Claude" || hs.Name == "Slack" {
+			_, err = ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: hs.ID, CVE: "CVE-2024-0001"}, fleet.NVDSource)
+			require.NoError(t, err)
+		}
+		path, ok := pathByName[hs.Name]
+		if !ok {
+			continue
+		}
+		key := fmt.Sprintf("%s%s%s%s%s%s%s%s%s%s%s", path, fleet.SoftwareFieldSeparator, "", fleet.SoftwareFieldSeparator, "", fleet.SoftwareFieldSeparator, "", fleet.SoftwareFieldSeparator, "", fleet.SoftwareFieldSeparator, hs.ToUniqueStr())
+		swPaths[key] = nil
+	}
+	require.Equal(t, map[string]bool{"Claude": true, "Claude Helper": true, "Slack": false, "codex": true}, hostDetailsAITool)
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, swPaths, mutationResults))
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+	require.NoError(t, ds.SyncHostsSoftwareTitles(ctx, time.Now()))
+
+	// listAll lists every page with a small page size, asserts the total matches the list and
+	// returns each title's ai_tool.
+	listAll := func(t *testing.T, opts fleet.HostSoftwareTitleListOptions) map[string]bool {
+		t.Helper()
+		opts.IsMDMEnrolled = true
+		opts.ListOptions = fleet.ListOptions{PerPage: 2, IncludeMetadata: true, OrderKey: "name", MatchQuery: opts.ListOptions.MatchQuery}
+
+		got := make(map[string]bool)
+		var total uint
+		for page := uint(0); ; page++ {
+			opts.ListOptions.Page = page
+			sw, meta, err := ds.ListHostSoftware(ctx, host, opts)
+			require.NoError(t, err)
+			require.NotNil(t, meta)
+			for _, s := range sw {
+				require.NotContains(t, got, s.Name)
+				require.NotNil(t, s.AITool, s.Name)
+				got[s.Name] = *s.AITool
+			}
+			total = meta.TotalResults
+			if !meta.HasNextResults {
+				break
+			}
+			require.Len(t, sw, 2)
+		}
+		require.EqualValues(t, len(got), total)
+		return got
+	}
+
+	t.Run("ai_tool field", func(t *testing.T) {
+		require.Equal(t, map[string]bool{
+			"Claude": true, "Claude Helper": true, "Slack": false, "codex": true, "setup script": false,
+		}, listAll(t, fleet.HostSoftwareTitleListOptions{IncludeAvailableForInstall: true}))
+	})
+
+	cases := []struct {
+		name                string
+		source              string
+		macOSApplications   bool
+		availableForInstall bool
+		onlyAvailable       bool
+		vulnerable          bool
+		query               string
+		want                []string
+	}{
+		{name: "ai_tool", want: []string{"Claude", "Claude Helper", "codex"}},
+		{name: "with available for install", availableForInstall: true, want: []string{"Claude", "Claude Helper", "codex"}},
+		{name: "with only available for install", availableForInstall: true, onlyAvailable: true, want: nil},
+		{name: "with macos applications", macOSApplications: true, want: []string{"Claude"}},
+		{name: "with source", source: "ai_clis", want: []string{"codex"}},
+		{name: "with source and macos applications", source: "apps", macOSApplications: true, want: []string{"Claude"}},
+		{name: "with vulnerable", vulnerable: true, want: []string{"Claude"}},
+		{name: "with search", query: "helper", want: []string{"Claude Helper"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			filter, err := fleet.ParseSoftwareTypeFilter(c.source, "")
+			require.NoError(t, err)
+			got := listAll(t, fleet.HostSoftwareTitleListOptions{
+				ListOptions:                fleet.ListOptions{MatchQuery: c.query},
+				TypeFilter:                 filter,
+				AITool:                     true,
+				MacOSApplicationsOnly:      c.macOSApplications,
+				IncludeAvailableForInstall: c.availableForInstall,
+				OnlyAvailableForInstall:    c.onlyAvailable,
+				VulnerableOnly:             c.vulnerable,
+			})
+			require.ElementsMatch(t, c.want, std_slices.Collect(maps.Keys(got)))
+			for name, aiTool := range got {
+				require.True(t, aiTool, name)
+			}
+		})
+	}
+}
+
+func testCleanupUnusedSoftwareBatches(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	defer func(size, iterations int) {
+		cleanupBatchSize, cleanupMaxIterations = size, iterations
+	}(cleanupBatchSize, cleanupMaxIterations)
+	cleanupBatchSize, cleanupMaxIterations = 2, 10
+
+	host := test.NewHost(t, ds, "cleanup-host", "", "cleanup-hostkey", "cleanup-hostuuid", time.Now())
+	// Add one package at a time so software IDs ascend with the names.
+	software := make([]fleet.Software, 0, 6)
+	for i := range 6 {
+		software = append(software, fleet.Software{Name: fmt.Sprintf("sw%d", i), Version: "1.0", Source: "deb_packages"})
+		_, err := ds.UpdateHostSoftware(ctx, host.ID, software)
+		require.NoError(t, err)
+	}
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{software[2], software[5]})
+	require.NoError(t, err)
+
+	// Batches are (sw0, sw1) then (sw3, sw4). Orphaning sw2 after the second batch puts it behind the
+	// cursor, so it must survive until the next run instead of being found by a rescan.
+	var batches int
+	cleanupUnusedSoftwareAfterBatchHook = func() {
+		batches++
+		if batches == 2 {
+			_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{software[5]})
+			require.NoError(t, err)
+		}
+	}
+	t.Cleanup(func() { cleanupUnusedSoftwareAfterBatchHook = nil })
+
+	softwareNames := func() []string {
+		var names []string
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &names, `SELECT name FROM software ORDER BY name`))
+		return names
+	}
+
+	require.NoError(t, ds.cleanupUnusedSoftware(ctx))
+	require.Equal(t, []string{"sw2", "sw5"}, softwareNames())
+
+	cleanupUnusedSoftwareAfterBatchHook = nil
+	require.NoError(t, ds.cleanupUnusedSoftware(ctx))
+	require.Equal(t, []string{"sw5"}, softwareNames())
+}
+
+// testSoftwareListSharedCVEs covers CVE details on a list where several software
+// versions share a CVE: the per-CVE metadata is the same for each of them, while
+// resolved_in_version stays per software version, and a CVE without metadata still
+// shows up with null details on Premium.
+func testSoftwareListSharedCVEs(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "sharedcves", "", "sharedcveskey", "sharedcvesuuid", time.Now())
+
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+		{Name: "alpha", Version: "1.0", Source: "apps"},
+		{Name: "alpha", Version: "2.0", Source: "apps"},
+		{Name: "beta", Version: "1.0", Source: "apps"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+	byVersion := make(map[string]uint, len(host.Software))
+	for _, s := range host.Software {
+		byVersion[s.Name+" "+s.Version] = s.ID
+	}
+	alpha1, alpha2 := byVersion["alpha 1.0"], byVersion["alpha 2.0"]
+
+	for _, v := range []fleet.SoftwareVulnerability{
+		{SoftwareID: alpha1, CVE: "CVE-2026-0001", ResolvedInVersion: new("1.5")},
+		{SoftwareID: alpha2, CVE: "CVE-2026-0001", ResolvedInVersion: new("2.5")},
+		{SoftwareID: alpha1, CVE: "CVE-2026-0002"},
+	} {
+		_, err = ds.InsertSoftwareVulnerability(ctx, v, fleet.NVDSource)
+		require.NoError(t, err)
+	}
+	published := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	// CVE-2026-0002 deliberately has no cve_meta row.
+	require.NoError(t, ds.InsertCVEMeta(ctx, []fleet.CVEMeta{{
+		CVE:              "CVE-2026-0001",
+		CVSSScore:        new(7.5),
+		EPSSProbability:  new(0.42),
+		CISAKnownExploit: new(true),
+		Published:        &published,
+		Description:      "shared description",
+	}}))
+	require.NoError(t, ds.SyncHostsSoftware(ctx, time.Now()))
+
+	bySoftware := func(list []fleet.Software) map[string]fleet.Software {
+		m := make(map[string]fleet.Software, len(list))
+		for _, s := range list {
+			m[s.Name+" "+s.Version] = s
+		}
+		return m
+	}
+
+	t.Run("premium details", func(t *testing.T) {
+		list, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{
+			IncludeCVEScores: true,
+			WithHostCounts:   true,
+		})
+		require.NoError(t, err)
+		got := bySoftware(list)
+		require.Len(t, got, 3)
+
+		a1 := got["alpha 1.0"].Vulnerabilities
+		require.Len(t, a1, 2)
+		require.Equal(t, "CVE-2026-0001", a1[0].CVE)
+		require.Equal(t, "CVE-2026-0002", a1[1].CVE)
+		require.Equal(t, "shared description", **a1[0].Description)
+		require.Equal(t, "1.5", **a1[0].ResolvedInVersion)
+		require.False(t, a1[0].CreatedAt.IsZero())
+		// No metadata: details are present but null, not omitted.
+		require.NotNil(t, a1[1].CVSSScore)
+		require.Nil(t, *a1[1].CVSSScore)
+		require.NotNil(t, a1[1].Description)
+		require.Nil(t, *a1[1].Description)
+		require.NotNil(t, a1[1].ResolvedInVersion)
+		require.Nil(t, *a1[1].ResolvedInVersion)
+
+		a2 := got["alpha 2.0"].Vulnerabilities
+		require.Len(t, a2, 1)
+		require.Equal(t, "CVE-2026-0001", a2[0].CVE)
+		require.Equal(t, "shared description", **a2[0].Description)
+		require.Equal(t, "2.5", **a2[0].ResolvedInVersion)
+
+		require.Empty(t, got["beta 1.0"].Vulnerabilities)
+	})
+
+	t.Run("host software with details", func(t *testing.T) {
+		require.NoError(t, ds.LoadHostSoftware(ctx, host, true))
+		got := make(map[string]fleet.HostSoftwareEntry, len(host.Software))
+		for _, s := range host.Software {
+			got[s.Name+" "+s.Version] = s
+		}
+		require.Len(t, got, 3)
+		a1 := got["alpha 1.0"].Vulnerabilities
+		require.Len(t, a1, 2)
+		require.Equal(t, "CVE-2026-0001", a1[0].CVE)
+		require.Equal(t, "shared description", **a1[0].Description)
+		require.Equal(t, "1.5", **a1[0].ResolvedInVersion)
+		require.NotNil(t, a1[1].CVSSScore)
+		require.Nil(t, *a1[1].CVSSScore)
+		require.Equal(t, "2.5", **got["alpha 2.0"].Vulnerabilities[0].ResolvedInVersion)
+		require.Empty(t, got["beta 1.0"].Vulnerabilities)
+	})
+
+	t.Run("CVEs shared across batches", func(t *testing.T) {
+		orig := listSoftwareCVEsBatchSize
+		t.Cleanup(func() { listSoftwareCVEsBatchSize = orig })
+		listSoftwareCVEsBatchSize = 1
+
+		list, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{IncludeCVEScores: true, WithHostCounts: true})
+		require.NoError(t, err)
+		got := bySoftware(list)
+		require.Len(t, got["alpha 1.0"].Vulnerabilities, 2)
+		require.Len(t, got["alpha 2.0"].Vulnerabilities, 1)
+		require.Equal(t, "shared description", **got["alpha 2.0"].Vulnerabilities[0].Description)
+		require.Equal(t, "2.5", **got["alpha 2.0"].Vulnerabilities[0].ResolvedInVersion)
+	})
+
+	t.Run("vulnerable only with cvss filter", func(t *testing.T) {
+		list, _, err := ds.ListSoftware(ctx, fleet.SoftwareListOptions{
+			VulnerableOnly:   true,
+			IncludeCVEScores: true,
+			MinimumCVSS:      7,
+			WithHostCounts:   true,
+		})
+		require.NoError(t, err)
+		got := bySoftware(list)
+		require.Len(t, got, 2)
+		// The CVSS filter selects software, not the CVEs listed on it.
+		require.Len(t, got["alpha 1.0"].Vulnerabilities, 2)
+	})
 }

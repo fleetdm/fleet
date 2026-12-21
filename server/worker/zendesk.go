@@ -42,7 +42,7 @@ var zendeskTemplates = struct {
 		// will test if nil or not, and not its actual boolean value. Hence, "deref".
 		"deref": func(b *bool) bool { return *b },
 	}).Parse(
-		`See vulnerability (CVE) details in National Vulnerability Database (NVD) here: [{{ .CVE }}]({{ .NVDURL }}{{ .CVE }}).
+		`{{ if .NVDLink }}See vulnerability (CVE) details in National Vulnerability Database (NVD) here: [{{ .CVE }}]({{ .NVDLink }}).{{ end }}
 
 {{ if .IsPremium }}{{ if .EPSSProbability }}
 &nbsp;
@@ -99,7 +99,7 @@ This issue was created automatically by your Fleet Zendesk integration.
 }
 
 type zendeskVulnTplArgs struct {
-	NVDURL   string
+	NVDLink  string
 	FleetURL string
 	CVE      string
 	Hosts    []fleet.HostVulnerabilitySummary
@@ -310,7 +310,7 @@ func (z *Zendesk) runVuln(ctx context.Context, cli ZendeskClient, args zendeskAr
 	}
 
 	tplArgs := &zendeskVulnTplArgs{
-		NVDURL:           nvdCVEURL,
+		NVDLink:          fleet.NVDDetailsLink(vargs.CVE, vargs.CVEPublished),
 		FleetURL:         z.FleetURL,
 		CVE:              vargs.CVE,
 		Hosts:            hosts,
@@ -346,7 +346,7 @@ func (z *Zendesk) runFailingPolicy(ctx context.Context, cli ZendeskClient, args 
 		"ticket_id", createdTicket.ID,
 	}
 	if args.FailingPolicy.TeamID != nil {
-		attrs = append(attrs, "team_id", *args.FailingPolicy.TeamID)
+		attrs = append(attrs, "fleet_id", *args.FailingPolicy.TeamID)
 	}
 	z.Log.DebugContext(ctx, "created zendesk ticket for failing policy", attrs...)
 
@@ -441,7 +441,7 @@ func QueueZendeskFailingPolicyJob(ctx context.Context, ds fleet.Datastore, logge
 		"hosts_count", len(hosts),
 	}
 	if policy.TeamID != nil {
-		attrs = append(attrs, "team_id", *policy.TeamID)
+		attrs = append(attrs, "fleet_id", *policy.TeamID)
 	}
 	if len(hosts) == 0 {
 		logger.DebugContext(ctx, "skipping, no host", attrs...)

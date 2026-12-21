@@ -74,6 +74,8 @@ wails3 generate bindings -clean=true -ts
   — the same ID the original Rust app used, so settings written by it carry over untouched.
   Settings live under `~/Library/Application Support/<id>/` and logs under
   `~/Library/Logs/<id>/`; DB backups live in `<repo>/db-backups/`.
+- **settings.json.** While Hangar runs it's the only writer: hand edits are ignored, then
+  overwritten by its next save. Quit Hangar before editing the file.
 - **Distribution.** `task package` produces only an ad-hoc-signed `.app`; `task dist` zips
   whatever bundle is in `bin/` into `bin/Fleet Hangar.zip` (via `ditto`, so the signature
   survives) for handoff. Two paths:
@@ -91,6 +93,31 @@ wails3 generate bindings -clean=true -ts
   version from the app's `Info.plist` to track install status. Like `dist`, it never rebuilds, so
   notarize first (`task darwin:sign:notarize`) for real hosts — an ad-hoc build installs cleanly
   only because a pkg install skips the quarantine flag.
+
+- **fleetd packages.** The Installers tab runs `fleetctl package` for every platform and
+  architecture (macOS `.pkg`; `.msi`, `.deb`, `.rpm` and Arch `.pkg.tar.zst` for amd64 and arm64)
+  for a fleetctl context: it reads the context's Fleet server for its `server_url` and fleets, and
+  bakes in the picked fleet's enroll secret. If the server can't be read (down, expired token,
+  untrusted certificate), or there's no context, the Fleet URL and secret are typed in instead.
+  Packages land in `<file server directory>/packages/<context>/` when python http.server has a
+  directory set, and the tab's *Start sharing* runs that same python http.server (one folder and
+  port, set in Settings), with install commands per package. Without a directory they go in
+  `<server 1's repo>/packages/` (gitignored) and aren't shared, since python would serve the whole
+  repo. A context pointing at one of Hangar's servers builds with that server's own `fleetctl`.
+  The selected platforms build at the same time, one `fleetctl package` each, so a full set takes
+  about as long as the slowest `.msi`; each log line is tagged with its platform. `.msi` builds
+  need Docker.
+- **Mock APNs.** osquery-perf won't start simulated macOS hosts that can enroll in MDM, or any
+  iOS/iPadOS host, without a mock APNs server (`--mdm_apns_url`). The osquery-perf tab's *Mock
+  APNs* card runs one for the run's target server: `cmd/apple-apns-mock` from server 1's clone, on
+  that server's Redis. Start stays off until that clone has the mock, the Redis answers `PING` and
+  the port is free, so it can't start into an immediate exit. A `fleet serve` started while the
+  mock runs pushes to it through `FLEET_DEV_MDM_APPLE_PUSH_SERVER_URL`; Fleet reads that only at
+  startup, so starting the mock restarts a running serve, and the Server tab offers a restart
+  after it stops. Fleet sends every Apple push to that one URL, so while serve pushes to the mock,
+  real Apple devices on that server get none. Start all doesn't start it, and its card is on the
+  Server tab only while it runs. See [the mock's design
+  doc](../../docs/Contributing/mdm/apple/apple-apns-mock.md).
 
 ## Versioning
 
@@ -120,12 +147,66 @@ Bumping the version is what makes an install register as an upgrade: Fleet's sof
 keys off `CFBundleShortVersionString`, so shipping two different builds both claiming `1.0.0`
 leaves hosts reporting the old version.
 
+## Agent API
+
+Coding agents drive a reserved s2 or s3 slot through HTTP/JSON on a Unix socket served by the
+running app. Processes an agent starts show up in the GUI like any other.
+
+- **Socket:** `<data dir>/agent/hangar.sock`, mode `0600` in a `0700` directory. Other uids are
+  rejected. The API stays off when the path exceeds macOS's 104-byte limit.
+- **Data dir:** `HANGAR_DATA_DIR` (absolute) replaces `~/Library/Application Support/com.fleetdm.fleet-hangar`,
+  and logs move to `$HANGAR_DATA_DIR/logs`. A second Hangar on the same data dir exits at startup.
+- **Reservations:** `reserve` and `release` record them in `<data dir>/reservations.json`, under
+  an exclusive lock on `reservations.lock` beside it. `HANGAR_RESERVATIONS_FILE` (absolute) moves
+  the file.
+
+| Route | Does |
+|---|---|
+| `GET /v1` | Routes, actions with their body fields, the usual flow, and status codes |
+| `GET /v1/slots` | Slots with worktree, ports, compose project, reservation owner, and process states. No env values. |
+| `POST /v1/slots/{id}/actions` | `reserve`, `assign`, `build`, `docker-up`, `prepare-db`, `serve`, `stop`, `backup`, or `release`. Body: `action`, `worktree`, and `target` (assign) or `name` (backup). |
+| `GET /v1/jobs/{id}` | Job state, process ids, result, and error |
+| `GET /v1/jobs/{id}/log` | The job's log lines, with bearer tokens and `token=`/`password=` values scrubbed |
+
+```sh
+sock="$HOME/Library/Application Support/com.fleetdm.fleet-hangar/agent/hangar.sock"
+curl -s --unix-socket "$sock" http://hangar/v1        # start here
+curl -s --unix-socket "$sock" http://hangar/v1/slots
+curl -s --unix-socket "$sock" -X POST http://hangar/v1/slots/s2/actions \
+  -d '{"action":"build","worktree":"/path/to/worktree"}'
+```
+
+The usual flow is `reserve`, `assign`, then `build`, `docker-up`, `prepare-db`, and `serve`,
+polling each job. `docker-up` finishes once MySQL answers. Cleanup is `stop`, `assign` back to the
+reservation's previous worktree, then `release`. If the agent is gone, *Release* on the slot's
+card in Settings → Servers drops the reservation; the slot stays on its current worktree.
+
+Every mutating call is checked in Hangar:
+
+- **s1 is off limits.** The API refuses slot `s1`, any slot sharing one of its ports, its compose
+  project, its worktree, or its repo's primary checkout.
+- **The caller holds the reservation.** `reserve` refuses a slot another worktree holds. Every other
+  action needs the caller's reservation, with ports and compose project matching the slot.
+- **Assign and release need a quiet slot.** No slot process, perf run, or container may be running.
+  Assign only targets the reservation's worktree or previous worktree. Release needs the slot
+  assigned back to the previous worktree.
+- **One action per slot at a time.** While an action runs, GUI starts, stops, and Docker calls on
+  that slot are refused. A reserved slot's worktree, ports, and compose project can't be changed
+  or removed from the GUI. The slot list shows the reservation and the running action.
+- **Data is kept.** `prepare-db` backs up a non-empty database first. When the worktree has a
+  `docker-compose.override.yml`, `prepare-db` and `serve` also check that MySQL uses a volume it
+  names; without one, the slot uses its compose project's volume, as in the GUI. `stop` never
+  removes volumes, and `backup` never overwrites a file.
+
+These guards prevent mistakes by cooperating agents. Any process running as the same user can
+still edit `settings.json` or run `docker` directly.
+
 ## Logs
 
 Two different things live in `~/Library/Logs/com.fleetdm.fleet-hangar/`:
 
 - **`<channel>.log`** — the output of the processes Hangar spawns (`fleet-serve-s1`, `scep-scep1`,
-  `tuf-build`, ...). This is what the Logs tab shows, and its *Reveal in Finder* button opens this
+  `tuf-build`, `installers-build`, ...). This is what the Logs tab shows, and its *Reveal in Finder* button opens this
   folder. Rotated at 16 MB, one generation kept as `.log.1`.
 - **`hangar.log`** — Hangar's own diagnostics: startup, the macOS sleep/wake and screen-change
   events it saw, which quit path it took, a heartbeat every five minutes, and — because file

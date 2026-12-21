@@ -110,7 +110,12 @@ var requiredKeys = []requiredKeyRule{
 		},
 	},
 	{
-		definition:           "YaraRule",
+		definition:           "GitOpsPatchDeadlineSettings",
+		message:              "patch_deadline_settings must set days and time.",
+		validKeyCombinations: [][]string{{"days", "time"}},
+	},
+	{
+		definition:           "YaraRuleSpec",
 		message:              "A yara_rules entry must set path.",
 		validKeyCombinations: [][]string{{"path"}},
 	},

@@ -1,4 +1,4 @@
-import { omit, pick } from "lodash";
+import { noop, omit, pick } from "lodash";
 import React, {
   useContext,
   useState,
@@ -47,7 +47,7 @@ import EnrollmentAttemptDetailsModal, {
 import FailedEnrollmentProfileModal, {
   IFailedEnrollmentProfileModalProps,
 } from "components/modals/FailedEnrollmentProfileModal";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
@@ -57,6 +57,10 @@ import {
   IActivityDetails,
   IHostUpcomingActivity,
 } from "interfaces/activity";
+import {
+  AI_SESSIONS_DEFAULT_SORT,
+  IHostAISession,
+} from "interfaces/ai_sessions";
 import {
   IHostCertificate,
   CERTIFICATES_DEFAULT_SORT,
@@ -76,6 +80,7 @@ import {
   isAppleDevice,
   isMacOS,
   isAndroid,
+  isAppleMdmOnlyPlatform,
   isIPadOrIPhone,
   isLinuxLike,
   isWindows,
@@ -105,6 +110,8 @@ import activitiesAPI, {
 } from "services/entities/activities";
 import commandAPI from "services/entities/command";
 import hostAPI, {
+  IGetHostAISessionsApiParams,
+  IGetHostAISessionsResponse,
   IGetHostCertificatesResponse,
   IGetHostCertsApiParams,
 } from "services/entities/hosts";
@@ -121,7 +128,11 @@ import {
   DEFAULT_USE_QUERY_OPTIONS,
 } from "utilities/constants";
 import { timeAgo } from "utilities/date_format";
-import { normalizeEmptyValues, wrapFleetHelper } from "utilities/helpers";
+import {
+  getHostOSDisplayName,
+  normalizeEmptyValues,
+  wrapFleetHelper,
+} from "utilities/helpers";
 import local from "utilities/local";
 import permissions from "utilities/permissions";
 import { getPathWithQueryParams } from "utilities/url";
@@ -130,6 +141,7 @@ import DeleteHostModal from "../../components/DeleteHostModal";
 import TransferHostModal from "../../components/TransferHostModal";
 import ActivityCard from "../cards/Activity";
 import AgentOptionsCard from "../cards/AgentOptions";
+import AISessionsCard from "../cards/AISessions";
 import CertificatesCard from "../cards/Certificates";
 import ControlsCard from "../cards/Controls";
 import { shouldShowControlsTab } from "../cards/Controls/helpers";
@@ -144,7 +156,6 @@ import LabelsCard from "../cards/Labels";
 import LocalUserAccountsCard from "../cards/LocalUserAccounts";
 import MunkiIssuesCard from "../cards/MunkiIssues";
 import PoliciesCard from "../cards/Policies";
-import PolicyDetailsModal from "../cards/Policies/HostPoliciesTable/PolicyDetailsModal";
 import SoftwareInventoryCard from "../cards/Software";
 import { parseHostSoftwareQueryParams } from "../cards/Software/HostSoftware";
 import UserCard from "../cards/User";
@@ -153,20 +164,22 @@ import VitalsCard from "../cards/Vitals";
 import {
   HostMdmDeviceStatusUIState,
   getHostDeviceStatusUIState,
+  getWipeRequestedUIState,
 } from "../helpers";
 import HostReportsTab from "../HostReportsTab";
+import AISessionModal from "../modals/AISessionModal";
 import CertificateDetailsModal from "../modals/CertificateDetailsModal";
 import EditHostVitalModal from "../modals/EditHostVitalModal";
 import HostOnlineHistoryModal from "../modals/HostOnlineHistoryModal";
 import InventoryVersionsModal from "../modals/InventoryVersionsModal";
-import LocationModal from "../modals/LocationModal";
 import MDMStatusModal from "../modals/MDMStatusModal";
 import VitalsModal from "../modals/VitalsModal";
 
-import HostDetailsBanners from "./components/HostDetailsBanners";
+import { useHostDetailsBanner } from "./components/HostDetailsBanners";
 import ReleaseFromABModal from "./components/ReleaseFromABModal";
 import {
   canShowMyDeviceButton,
+  canViewHostAISessions,
   getErrorMessage,
   hasEverEnrolled,
   getCanManageSelfServiceProfiles,
@@ -181,10 +194,12 @@ import DiskEncryptionKeyModal from "./modals/DiskEncryptionKeyModal";
 import LockModal from "./modals/LockModal";
 import ManagedAccountModal from "./modals/ManagedAccountModal";
 import RecoveryLockPasswordModal from "./modals/RecoveryLockPasswordModal";
+import ResetModal from "./modals/ResetModal";
 import ScriptModalGroup from "./modals/ScriptModalGroup";
 import SelectReportModal from "./modals/SelectReportModal";
 import UnenrollMdmModal from "./modals/UnenrollMdmModal";
 import UnlockModal from "./modals/UnlockModal";
+import ViewUnlockPinModal from "./modals/ViewUnlockPinModal";
 import WipeModal from "./modals/WipeModal";
 
 const baseClass = "host-details";
@@ -194,10 +209,13 @@ const fullWidthCardClass = `${baseClass}__card--full-width`;
 const tripleHeightCardClass = `${baseClass}__card--triple-height`;
 
 export const REFETCH_HOST_DETAILS_POLLING_INTERVAL = 2000; // 2 seconds
+export const REFETCH_HOST_DETAILS_TIMEOUT = 60000; // 60 seconds
 const ANDROID_SW_INSTALL_LEARN_MORE_LINK =
   "https://fleetdm.com/learn-more-about/install-google-play-apps";
 const NIXOS_PACKAGE_MANAGEMENT_LINK =
   "https://fleetdm.com/learn-more-about/nixos-package-management";
+const SOFTWARE_LIBRARY_UNSUPPORTED_HEADER =
+  "Software library is currently not supported on this host";
 
 /** Returns the empty state explaining why the software library is unsupported
  * on the host's platform, or undefined if it's supported. Android hosts don't
@@ -206,7 +224,7 @@ const NIXOS_PACKAGE_MANAGEMENT_LINK =
 const getSoftwareLibraryUnsupportedState = (platform: HostPlatform) => {
   if (isAndroid(platform)) {
     return {
-      header: "Software library is currently not supported on this host",
+      header: SOFTWARE_LIBRARY_UNSUPPORTED_HEADER,
       info: (
         <>
           Software install is coming soon.{" "}
@@ -221,6 +239,7 @@ const getSoftwareLibraryUnsupportedState = (platform: HostPlatform) => {
   }
   if (platform === "nixos") {
     return {
+      header: SOFTWARE_LIBRARY_UNSUPPORTED_HEADER,
       info: (
         <>
           Installing software on NixOS hosts happens outside of Fleet.{" "}
@@ -245,6 +264,30 @@ export const getMDMCommandsToggleLocalState = (): boolean =>
 
 export const setMDMCommandsToggleLocalState = (show: boolean): void => {
   local.setItem(SHOW_MDM_COMMANDS_STORAGE_KEY, show ? "true" : "false");
+};
+
+const refetchTimedOutStorageKey = (hostId: number) =>
+  `fleet:host-refetch-timed-out:${hostId}`;
+
+const hasRefetchTimedOut = (hostId: number): boolean => {
+  try {
+    return sessionStorage.getItem(refetchTimedOutStorageKey(hostId)) !== null;
+  } catch {
+    // If sessionStorage is unavailable for some reason, assume the refetch has not timed out.
+    return false;
+  }
+};
+
+const setRefetchTimedOut = (hostId: number, timedOut: boolean): void => {
+  try {
+    if (timedOut) {
+      sessionStorage.setItem(refetchTimedOutStorageKey(hostId), "true");
+    } else {
+      sessionStorage.removeItem(refetchTimedOutStorageKey(hostId));
+    }
+  } catch {
+    // Nothing to do.
+  }
 };
 
 interface IHostDetailsProps {
@@ -282,13 +325,14 @@ interface IHostDetailsSubNavItem {
 const DEFAULT_ACTIVITY_PAGE_SIZE = 8;
 const DEFAULT_CERTIFICATES_PAGE_SIZE = 10;
 const DEFAULT_CERTIFICATES_PAGE = 0;
+const DEFAULT_AI_SESSIONS_PAGE_SIZE = 10;
 
 const HostDetailsPage = ({
   router,
   location,
   params: { host_id },
 }: IHostDetailsProps): JSX.Element => {
-  const hostIdFromURL = parseInt(host_id, 10);
+  const hostIdFromURL = /^\d+$/.test(host_id) ? Number(host_id) : NaN;
 
   const {
     config,
@@ -304,13 +348,23 @@ const HostDetailsPage = ({
     isMacMdmEnabledAndConfigured,
   } = useContext(AppContext);
 
+  // The host list the user came from, so leaving this page keeps their fleet and filters
+  const hostsListPath =
+    filteredHostsPath ||
+    getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
+      fleet_id: location.query.fleet_id,
+    });
+
   const handlePageError = useErrorHandler();
+
+  if (!hostIdFromURL) {
+    handlePageError({ status: 404 });
+  }
 
   const [showDeleteHostModal, setShowDeleteHostModal] = useState(false);
   const [showTransferHostModal, setShowTransferHostModal] = useState(false);
   const [showSelectReportModal, setShowSelectReportModal] = useState(false);
   const [showScriptModalGroup, setShowScriptModalGroup] = useState(false);
-  const [showPolicyDetailsModal, setPolicyDetailsModal] = useState(false);
   const [showUnenrollMdmModal, setShowUnenrollMdmModal] = useState(false);
   const [showDiskEncryptionModal, setShowDiskEncryptionModal] = useState(false);
   const [
@@ -323,12 +377,17 @@ const HostDetailsPage = ({
   );
   const [showLockHostModal, setShowLockHostModal] = useState(false);
   const [showUnlockHostModal, setShowUnlockHostModal] = useState(false);
+  // The PIN belongs to one host: remember which host opened the modal so it
+  // can't mount (and request a PIN) for a different host after navigation.
+  const [viewUnlockPinHostId, setViewUnlockPinHostId] = useState<number | null>(
+    null
+  );
+  useEffect(() => {
+    setViewUnlockPinHostId(null);
+  }, [hostIdFromURL]);
   const [showWipeModal, setShowWipeModal] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
   const [showUpdateEndUserModal, setShowUpdateEndUserModal] = useState(false);
-  // Undefined used to return to true after closing the lock modal
-  const [showLocationModal, setShowLocationModal] = useState<
-    boolean | undefined
-  >(false);
   const [showMDMStatusModal, setShowMDMStatusModal] = useState(
     location.query.show_mdm_status === "true"
   );
@@ -353,9 +412,6 @@ const HostDetailsPage = ({
 
   // Used in activities to show run script details modal
   const [scriptExecutionId, setScriptExecutiontId] = useState("");
-  const [selectedPolicy, setSelectedPolicy] = useState<IHostPolicy | null>(
-    null
-  );
   const [
     packageInstallDetails,
     setPackageInstallDetails,
@@ -422,10 +478,6 @@ const HostDetailsPage = ({
   // Holds the pending next-poll timer so a focus-triggered re-entry into
   // `onSuccess` can replace it instead of stacking a second loop.
   const pollingTimerRef = useRef<NodeJS.Timeout | null>(null);
-  // Last hostId whose refetch cycle timed out. Blocks the focus-triggered
-  // "timer just started" branch from restarting a cycle on a stale server
-  // `refetch_requested: true` after give-up.
-  const timedOutHostIdRef = useRef<number | null>(null);
   const [showRefetchSpinner, setShowRefetchSpinner] = useState(false);
   const [usersState, setUsersState] = useState<{ username: string }[]>([]);
   const [usersSearchString, setUsersSearchString] = useState("");
@@ -480,6 +532,23 @@ const HostDetailsPage = ({
     ...CERTIFICATES_DEFAULT_SORT,
   });
 
+  // AI sessions states
+  const [
+    selectedAISession,
+    setSelectedAISession,
+  ] = useState<IHostAISession | null>(null);
+  const [aiSessionsPage, setAISessionsPage] = useState(0);
+  const [sortAISessions, setSortAISessions] = useState<IListSort>({
+    ...AI_SESSIONS_DEFAULT_SORT,
+  });
+
+  // The route keeps this page mounted when moving to another host.
+  useEffect(() => {
+    setSelectedAISession(null);
+    setAISessionsPage(0);
+    setSortAISessions({ ...AI_SESSIONS_DEFAULT_SORT });
+  }, [hostIdFromURL]);
+
   const { data: teams, isError: isTeamsError } = useQuery<
     ILoadTeamsResponse,
     Error,
@@ -487,7 +556,7 @@ const HostDetailsPage = ({
   >("teams", () => teamAPI.loadAll(), {
     enabled: !!hostIdFromURL && !!isPremiumTier,
     retry: false,
-    select: (data: ILoadTeamsResponse) => data.teams,
+    select: (data: ILoadTeamsResponse) => data.fleets,
   });
 
   const { data: macadmins, refetch: refetchMacadmins } = useQuery(
@@ -535,6 +604,10 @@ const HostDetailsPage = ({
   const refetchExtensions = () => {
     macadmins !== null && refetchMacadmins();
     hostCertificates && refetchHostCertificates();
+    // Not on cached data: keepPreviousData holds the last host's sessions
+    // after moving to one whose card is hidden, and refetch ignores enabled.
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    showAISessionsCard && refetchHostAISessions();
   };
 
   // Clears any pending next-poll timer so re-entries into onSuccess (e.g. react-query's
@@ -581,22 +654,15 @@ const HostDetailsPage = ({
       retry: false,
       select: (data: IHostResponse) => data.host,
       onSuccess: (returnedHost) => {
-        // Server flipped THIS host's refetch_requested back to false, so a prior
-        // timeout for this host is no longer "sticky". Scope the clear to the
-        // current host so navigating A (timed out) -> B -> A doesn't forget A's
-        // timeout and restart its cycle.
-        if (
-          !returnedHost.refetch_requested &&
-          timedOutHostIdRef.current === hostIdFromURL
-        ) {
-          timedOutHostIdRef.current = null;
+        // The host responded, so a prior timeout for it is no longer sticky.
+        if (!returnedHost.refetch_requested) {
+          setRefetchTimedOut(hostIdFromURL, false);
         }
         // If this host's previous refetch cycle gave up and the server still reports
         // refetch_requested: true (common with slow hosts), skip the restart path so a
-        // focus-triggered re-entry doesn't open a fresh 60s window + repeat toast.
+        // focus refetch, remount, or reload doesn't open a fresh 60s window + repeat toast.
         const alreadyTimedOut =
-          timedOutHostIdRef.current === hostIdFromURL &&
-          refetchStartTime === null;
+          hasRefetchTimedOut(hostIdFromURL) && refetchStartTime === null;
         // If API returns refetch_requested: true,
         // only set timer if *not* already set!
         // Pending hosts carry the flag from the moment they're created, so ignore it unless the host has enrolled and
@@ -629,17 +695,17 @@ const HostDetailsPage = ({
               // Timer just started - poll again after interval!
               if (
                 returnedHost.status === "online" ||
-                isIPadOrIPhone(returnedHost.platform)
+                isAppleMdmOnlyPlatform(returnedHost.platform)
               ) {
                 scheduleNextPoll();
               } else {
                 resetHostRefetchStates();
               }
-            } else if (totalElapsedTime < 60000) {
+            } else if (totalElapsedTime < REFETCH_HOST_DETAILS_TIMEOUT) {
               // Timer running, still inside poll window
               if (
                 returnedHost.status === "online" ||
-                isIPadOrIPhone(returnedHost.platform)
+                isAppleMdmOnlyPlatform(returnedHost.platform)
               ) {
                 scheduleNextPoll();
               } else {
@@ -657,7 +723,7 @@ const HostDetailsPage = ({
                   `Refetch sent but vitals are taking longer than expected to load. You’ll see an update when the host responds.`
                 );
               }
-              timedOutHostIdRef.current = hostIdFromURL;
+              setRefetchTimedOut(hostIdFromURL, true);
               resetHostRefetchStates();
             }
           }
@@ -678,12 +744,49 @@ const HostDetailsPage = ({
     }
   );
 
+  const showAISessionsCard = canViewHostAISessions({
+    isPremiumTier,
+    currentUser,
+    host,
+  });
+
+  const {
+    data: hostAISessions,
+    isLoading: isLoadingHostAISessions,
+    isPreviousData: isPreviousDataHostAISessions,
+    isError: isErrorHostAISessions,
+    refetch: refetchHostAISessions,
+  } = useQuery<
+    IGetHostAISessionsResponse,
+    Error,
+    IGetHostAISessionsResponse,
+    Array<IGetHostAISessionsApiParams & { scope: "host-ai-sessions" }>
+  >(
+    [
+      {
+        scope: "host-ai-sessions",
+        host_id: hostIdFromURL,
+        page: aiSessionsPage,
+        per_page: DEFAULT_AI_SESSIONS_PAGE_SIZE,
+        order_key: sortAISessions.order_key,
+        order_direction: sortAISessions.order_direction,
+      },
+    ],
+    ({ queryKey }) => hostAPI.getHostAISessions(queryKey[0]),
+    {
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      enabled: showAISessionsCard,
+      keepPreviousData: true,
+      staleTime: 15000,
+    }
+  );
+
   // get activities data. This is at the host details level because we want to
   // wait to show the host details page until we have the activities data.
   const {
     data: pastActivities,
-    isFetching: pastActivitiesIsFetching,
     isLoading: pastActivitiesIsLoading,
+    isPreviousData: pastActivitiesIsPreviousData,
     isError: pastActivitiesIsError,
     refetch: refetchPastActivities,
   } = useQuery<
@@ -695,7 +798,6 @@ const HostDetailsPage = ({
       hostId: number;
       pageIndex: number;
       perPage: number;
-      activeTab: "past" | "upcoming";
     }>
   >(
     [
@@ -704,7 +806,6 @@ const HostDetailsPage = ({
         hostId: hostIdFromURL,
         pageIndex: activityPage,
         perPage: DEFAULT_ACTIVITY_PAGE_SIZE,
-        activeTab: activeActivityTab,
       },
     ],
     ({ queryKey: [{ hostId, pageIndex, perPage }] }) => {
@@ -719,8 +820,8 @@ const HostDetailsPage = ({
 
   const {
     data: upcomingActivities,
-    isFetching: upcomingActivitiesIsFetching,
     isLoading: upcomingActivitiesIsLoading,
+    isPreviousData: upcomingActivitiesIsPreviousData,
     isError: upcomingActivitiesIsError,
     refetch: refetchUpcomingActivities,
   } = useQuery<
@@ -732,7 +833,6 @@ const HostDetailsPage = ({
       hostId: number;
       pageIndex: number;
       perPage: number;
-      activeTab: "past" | "upcoming";
     }>
   >(
     [
@@ -741,7 +841,6 @@ const HostDetailsPage = ({
         hostId: hostIdFromURL,
         pageIndex: activityPage,
         perPage: DEFAULT_ACTIVITY_PAGE_SIZE,
-        activeTab: activeActivityTab,
       },
     ],
     ({ queryKey: [{ hostId, pageIndex, perPage }] }) => {
@@ -758,8 +857,8 @@ const HostDetailsPage = ({
     }
   );
 
-  const mdmConfig = host?.team_id
-    ? teams?.find((t) => t.id === host.team_id)?.mdm
+  const mdmConfig = host?.fleet_id
+    ? teams?.find((t) => t.id === host.fleet_id)?.mdm
     : config?.mdm;
 
   // We must check if the host has a UUID. Not-yet-enrolled hosts synced over from ABM will have
@@ -772,8 +871,8 @@ const HostDetailsPage = ({
   const {
     data: pastMDMCommands,
     isError: pastMDMCommandsIsError,
-    isFetching: pastMDMCommandsIsFetching,
     isLoading: pastMDMCommandsIsLoading,
+    isPreviousData: pastMDMCommandsIsPreviousData,
   } = useQuery(
     [
       {
@@ -781,7 +880,6 @@ const HostDetailsPage = ({
         pageIndex: activityPage,
         perPage: DEFAULT_ACTIVITY_PAGE_SIZE,
         hostUUID: host?.uuid,
-        activeTab: activeActivityTab,
         commandStatus: "ran,failed",
       },
     ],
@@ -789,7 +887,7 @@ const HostDetailsPage = ({
       return commandAPI.getCommands({
         page: pageIndex,
         per_page: perPage,
-        host_identifier: hostUUID,
+        host_identifier: hostUUID ?? "",
         command_status: commandStatus,
       });
     },
@@ -804,8 +902,8 @@ const HostDetailsPage = ({
   const {
     data: upcomingMDMCommands,
     isError: upcomingMDMCommandsIsError,
-    isFetching: upcomingMDMCommandsIsFetching,
     isLoading: upcomingMDMCommandsIsLoading,
+    isPreviousData: upcomingMDMCommandsIsPreviousData,
   } = useQuery(
     [
       {
@@ -813,7 +911,6 @@ const HostDetailsPage = ({
         pageIndex: activityPage,
         perPage: DEFAULT_ACTIVITY_PAGE_SIZE,
         hostUUID: host?.uuid,
-        activeTab: activeActivityTab,
         commandStatus: "pending",
       },
     ],
@@ -821,7 +918,7 @@ const HostDetailsPage = ({
       return commandAPI.getCommands({
         page: pageIndex,
         per_page: perPage,
-        host_identifier: hostUUID,
+        host_identifier: hostUUID ?? "",
         command_status: commandStatus,
       });
     },
@@ -833,8 +930,20 @@ const HostDetailsPage = ({
     }
   );
 
-  const featuresConfig = host?.team_id
-    ? teams?.find((t) => t.id === host.team_id)?.features
+  // Nil the MDM commands data when the host can't take MDM commands
+  // (non-Apple). The queries are disabled in that state, but keepPreviousData
+  // keeps the previous (Apple) host's results alive, which would otherwise
+  // leak into the command feed, the Upcoming badge count, and anywhere else
+  // downstream reads these.
+  const availablePastMDMCommands = canGetMDMCommands
+    ? pastMDMCommands
+    : undefined;
+  const availableUpcomingMDMCommands = canGetMDMCommands
+    ? upcomingMDMCommands
+    : undefined;
+
+  const featuresConfig = host?.fleet_id
+    ? teams?.find((t) => t.id === host.fleet_id)?.features
     : config?.features;
 
   // undefined = still resolving. Global config must be loaded, and for a
@@ -842,7 +951,7 @@ const HostDetailsPage = ({
   // teams-load failure falls back to the global setting rather than spinning
   // forever; a missing team-level override is treated as "not disabled".
   const teamFeaturesResolved =
-    !host?.team_id || teams !== undefined || isTeamsError;
+    !host?.fleet_id || teams !== undefined || isTeamsError;
   const uptimeGloballyEnabled =
     config?.features?.historical_data?.uptime ?? true;
   const uptimeCollectionEnabled: boolean | undefined =
@@ -887,21 +996,28 @@ const HostDetailsPage = ({
 
   const osqueryData = normalizeEmptyValues(pick(host, HOST_OSQUERY_DATA));
 
-  const togglePolicyDetailsModal = useCallback(
+  // The policy page filters its automation runs to this host when the policy
+  // has an automation, which it only knows once the policy loads.
+  const onClickPolicy = useCallback(
     (policy: IHostPolicy) => {
-      setPolicyDetailsModal(!showPolicyDetailsModal);
-      setSelectedPolicy(policy);
+      router.push({
+        pathname: PATHS.POLICY_DETAILS(policy.id),
+        // Inherited policies have no fleet, so keep the host's fleet, or No
+        // fleet (0) for an unassigned host. Free tier has no fleets.
+        query: {
+          fleet_id: isPremiumTier
+            ? policy.fleet_id ?? host?.fleet_id ?? 0
+            : undefined,
+        },
+        state: { hostSearch: host?.display_name },
+      });
     },
-    [showPolicyDetailsModal, setPolicyDetailsModal, setSelectedPolicy]
+    [router, isPremiumTier, host?.fleet_id, host?.display_name]
   );
 
   const toggleBootstrapPackageModal = useCallback(() => {
     setShowBootstrapPackageModal(!showBootstrapPackageModal);
   }, [showBootstrapPackageModal, setShowBootstrapPackageModal]);
-
-  const toggleLocationModal = useCallback(() => {
-    setShowLocationModal(!showLocationModal);
-  }, [showLocationModal, setShowLocationModal]);
 
   const toggleVitalsModal = useCallback(() => {
     setShowVitalsModal(!showVitalsModal);
@@ -918,7 +1034,8 @@ const HostDetailsPage = ({
       // sharing the URL won't reopen the modal. Opening never adds the param
       // — it's only set by external deep-links.
       if (closing && location.query.show_mdm_status === "true") {
-        const { show_mdm_status: _, ...rest } = location.query;
+        const rest = { ...location.query };
+        delete rest.show_mdm_status;
         router.replace({ pathname: location.pathname, query: rest });
       }
       return !prev;
@@ -929,22 +1046,25 @@ const HostDetailsPage = ({
     setShowClearPasscodeModal(!showClearPasscodeModal);
   }, [showClearPasscodeModal, setShowClearPasscodeModal]);
 
-  const onCancelPolicyDetailsModal = useCallback(() => {
-    setPolicyDetailsModal(false);
-    setSelectedPolicy(null);
-  }, [setPolicyDetailsModal, setSelectedPolicy]);
-
   const toggleUnenrollMdmModal = useCallback(() => {
     setShowUnenrollMdmModal(!showUnenrollMdmModal);
   }, [showUnenrollMdmModal, setShowUnenrollMdmModal]);
+
+  const onWipeSuccess = () =>
+    setHostMdmDeviceState(getWipeRequestedUIState(hostMdmDeviceStatus));
 
   const onDestroyHost = async () => {
     if (host) {
       setIsUpdating(true);
       try {
         await hostAPI.destroy(host);
+        queryClient.invalidateQueries(["hosts_count_for_license"]);
+        // Removed rather than invalidated so the Hosts page doesn't render the
+        // cached list, which still includes the deleted host.
+        queryClient.removeQueries([{ scope: "hosts" }]);
+        queryClient.removeQueries([{ scope: "hosts_count" }]);
         notify.success(`Host "${host.display_name}" was successfully deleted.`);
-        router.push(PATHS.MANAGE_HOSTS);
+        router.push(hostsListPath);
       } catch (error) {
         console.log(error);
         notify.error(`Host "${host.display_name}" could not be deleted.`, {
@@ -967,7 +1087,7 @@ const HostDetailsPage = ({
       // Trigger APNS ping independently
       if (
         canTriggerAPNSPing(host) &&
-        permissions.isGlobalOrTeamObserverOrAbove(currentUser, host.team_id)
+        permissions.isGlobalOrTeamObserverOrAbove(currentUser, host.fleet_id)
       ) {
         hostAPI.apnsPing(host.id).catch((error) => {
           notify.error("Failed to send APNS ping", { response: error });
@@ -976,7 +1096,7 @@ const HostDetailsPage = ({
 
       try {
         await hostAPI.refetch(host).then(() => {
-          timedOutHostIdRef.current = null;
+          setRefetchTimedOut(hostIdFromURL, false);
           setRefetchStart({
             hostId: hostIdFromURL,
             at: Date.now(),
@@ -1048,8 +1168,28 @@ const HostDetailsPage = ({
   }, [host?.id]);
 
   const onChangeActivityTab = (tabIndex: number) => {
-    setActiveActivityTab(tabIndex === 0 ? "past" : "upcoming");
+    const newTab = tabIndex === 0 ? "past" : "upcoming";
+    setActiveActivityTab(newTab);
     setActivityPage(0);
+    // Invalidate the destination tab's queries across all page keys so the
+    // re-render at page 0 refetches even within staleTime; manual refetch()
+    // would close over the pre-reset pageIndex. Upcoming is always
+    // invalidated (its counts power the badge visible from either tab). MDM
+    // command scopes are skipped when canGetMDMCommands is false: those
+    // queries are disabled, and an unguarded fetch with the command_status
+    // filter returns 400 on non-Apple hosts (server/datastore/mysql/mdm.go).
+    const scopes = new Set<string>(["upcoming-activities"]);
+    if (canGetMDMCommands) scopes.add("host-upcoming-mdm-commands");
+    if (newTab === "past") {
+      scopes.add("past-activities");
+      if (canGetMDMCommands) scopes.add("host-past-mdm-commands");
+    }
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        scopes.has(
+          (query.queryKey[0] as { scope?: string } | undefined)?.scope ?? ""
+        ),
+    });
   };
 
   const onShowActivityDetails = useCallback(
@@ -1079,6 +1219,7 @@ const HostDetailsPage = ({
               actorFullName: actor_full_name,
               fleetInitiated: fleet_initiated,
               selfService: details?.self_service,
+              activityCreatedAt: created_at,
             });
           } else if (SCRIPT_PACKAGE_SOURCES.includes(details?.source || "")) {
             setScriptPackageDetails({
@@ -1088,6 +1229,7 @@ const HostDetailsPage = ({
               // the host object if it's available.
               host_display_name:
                 host?.display_name || details?.host_display_name || "",
+              activity_created_at: created_at,
             });
           } else {
             setPackageInstallDetails({
@@ -1097,10 +1239,14 @@ const HostDetailsPage = ({
               // the host object if it's available.
               host_display_name:
                 host?.display_name || details?.host_display_name || "",
+              activity_created_at: created_at,
             });
           }
           break;
+        // Microsoft Store uninstalls carry the same shape (script_execution_id
+        // for the fleetd-run uninstall script) and open the same modal.
         case "uninstalled_software":
+        case "uninstalled_app_store_app":
           setPackageUninstallDetails({
             ...details,
             softwareName: getDisplayedSoftwareName(
@@ -1113,25 +1259,41 @@ const HostDetailsPage = ({
           });
           break;
         case "installed_app_store_app":
-          setActivityVPPInstallDetails({
-            appName: getDisplayedSoftwareName(
-              details?.software_title,
-              details?.software_display_name
-            ),
-            fleetInstallStatus: (details?.status ||
-              "pending_install") as SoftwareInstallUninstallStatus,
-            commandUuid: details?.command_uuid || "",
-            // FIXME: It seems like the backend is not using the correct display name when it returns
-            // upcoming install activities. As a workaround, we'll prefer the display name from
-            // the host object if it's available.
-            hostDisplayName:
-              host?.display_name || details?.host_display_name || "",
-            platform: details?.host_platform || host?.platform,
-            failureReason: details?.failure_reason,
-            actorFullName: actor_full_name,
-            fleetInitiated: fleet_initiated,
-            selfService: details?.self_service,
-          });
+          // Microsoft Store installs ride through the script-run path, so they
+          // carry install_uuid instead of command_uuid and belong in the
+          // standard install details modal (which renders pre/install/post
+          // script output). VPP keeps the command_uuid branch for its own
+          // MDM-flavored modal.
+          if (details?.install_uuid) {
+            setPackageInstallDetails({
+              ...details,
+              host_display_name:
+                host?.display_name || details?.host_display_name || "",
+              activity_created_at: created_at,
+            });
+          } else {
+            setActivityVPPInstallDetails({
+              appName: getDisplayedSoftwareName(
+                details?.software_title,
+                details?.software_display_name
+              ),
+              fleetInstallStatus: (details?.status ||
+                "pending_install") as SoftwareInstallUninstallStatus,
+              commandUuid: details?.command_uuid || "",
+              // FIXME: It seems like the backend is not using the correct display name when it returns
+              // upcoming install activities. As a workaround, we'll prefer the display name from
+              // the host object if it's available.
+              hostDisplayName:
+                host?.display_name || details?.host_display_name || "",
+              platform: details?.host_platform || host?.platform,
+              failureReason: details?.failure_reason,
+              actorFullName: actor_full_name,
+              fleetInitiated: fleet_initiated,
+              selfService: details?.self_service,
+              vppTokenLocation: details?.vpp_token?.location,
+              activityCreatedAt: created_at,
+            });
+          }
           break;
         case "installed_certificate":
           setCertificateInstallDetails({
@@ -1288,8 +1450,8 @@ const HostDetailsPage = ({
 
   // enforce-only (macOS disk encryption on, escrow off) fleets never receive
   // keys, so the disk encryption control drops its key phrasing
-  const hostFleetMdm = host?.team_id
-    ? teams?.find((team) => team.id === host.team_id)?.mdm
+  const hostFleetMdm = host?.fleet_id
+    ? teams?.find((team) => team.id === host.fleet_id)?.mdm
     : config?.mdm;
   const fleetDiskEncryptionSettings = getDiskEncryptionSettings(hostFleetMdm);
 
@@ -1328,8 +1490,14 @@ const HostDetailsPage = ({
       case "unlock":
         setShowUnlockHostModal(true);
         break;
+      case "viewUnlockPin":
+        setViewUnlockPinHostId(hostIdFromURL);
+        break;
       case "wipe":
         setShowWipeModal(true);
+        break;
+      case "reset":
+        setShowResetModal(true);
         break;
       case "clearPasscode":
         setShowClearPasscodeModal(true);
@@ -1353,7 +1521,7 @@ const HostDetailsPage = ({
 
     return (
       <HostActionsDropdown
-        hostTeamId={host.team_id}
+        hostTeamId={host.fleet_id}
         onSelect={onSelectHostAction}
         hostPlatform={host.platform}
         hostCpuType={host.cpu_type}
@@ -1366,7 +1534,7 @@ const HostDetailsPage = ({
         isDEPAssignedToFleet={host.dep_assigned_to_fleet}
         hostScriptsEnabled={host.scripts_enabled}
         isRecoveryLockPasswordEnabled={
-          mdmConfig?.enable_recovery_lock_password ?? false
+          mdmConfig?.macos_recovery_lock_password_enabled ?? false
         }
         diskEncryptionProfileStatus={diskEncryptionProfile?.status}
         recoveryLockPasswordAvailable={
@@ -1378,8 +1546,10 @@ const HostDetailsPage = ({
         }
         isManagedLocalAccountEnabled={
           host.platform === "windows"
-            ? mdmConfig?.windows_settings?.enable_managed_local_account ?? false
-            : mdmConfig?.macos_setup?.enable_managed_local_account ?? false
+            ? mdmConfig?.setup_experience
+                ?.windows_managed_local_account_enabled ?? false
+            : mdmConfig?.setup_experience
+                ?.macos_managed_local_account_enabled ?? false
         }
         managedAccountStatus={
           host.mdm.os_settings?.managed_local_account?.status
@@ -1394,6 +1564,7 @@ const HostDetailsPage = ({
         wipeAllowed={host.mdm.wipe_allowed}
         lockAllowed={host.mdm.lock_allowed}
         clearPasscodeAllowed={host.mdm.clear_passcode_allowed}
+        unlockPinAvailable={host.mdm.unlock_pin_available}
       />
     );
   };
@@ -1478,6 +1649,24 @@ const HostDetailsPage = ({
     }
   };
 
+  // Computed before the loading return so MainContent knows whether this page
+  // has its own banner, which outranks the license host limit banner.
+  const hostDetailsBanner = useHostDetailsBanner({
+    mdmEnrollmentStatus: host?.mdm.enrollment_status ?? null,
+    hostPlatform: host?.platform,
+    macDiskEncryptionStatus: host?.mdm.apple_settings?.disk_encryption,
+    diskEncryptionActionRequired: host?.mdm.apple_settings?.action_required,
+    connectedToFleetMdm: host?.mdm.connected_to_fleet,
+    diskEncryptionOSSetting: host?.mdm.os_settings?.disk_encryption,
+    diskIsEncrypted: host?.disk_encryption_enabled,
+    diskEncryptionKeyAvailable: host?.mdm.encryption_key_available,
+    lastMdmEnrolledAt: host?.last_mdm_enrolled_at,
+    detailUpdatedAt: host?.detail_updated_at,
+    depAssignedToFleet: host?.dep_assigned_to_fleet || false,
+    onlyAllowAppleBusinessEnrollment:
+      config?.mdm.only_allow_apple_business_enrollment || false,
+  });
+
   if (
     !host ||
     isLoadingHost ||
@@ -1486,32 +1675,35 @@ const HostDetailsPage = ({
     pastMDMCommandsIsLoading ||
     upcomingMDMCommandsIsLoading
   ) {
-    return <Spinner />;
+    return <PageLoadingSpinner />;
   }
   const failingPoliciesCount = host?.issues.failing_policies_count || 0;
 
   const isMacOSHost = isMacOS(host.platform);
   const isIosOrIpadosHost = isIPadOrIPhone(host.platform);
+  const isMdmOnlyAppleHost = isAppleMdmOnlyPlatform(host.platform);
   const isAndroidHost = isAndroid(host.platform);
   const isWindowsHost = isWindows(host.platform);
   const isLinuxHost = isLinuxLike(host.platform);
   const isAppleDeviceHost = isAppleDevice(host.platform);
   const isChromeOsHost = host?.platform === "chrome";
 
+  // Reports and policies both need osquery, which the MDM-only Apple platforms
+  // and Android don't have.
   const showReportsTab =
-    !isIosOrIpadosHost && !isAndroidHost && !isChromeOsHost;
-  const showPoliciesTab = !isIosOrIpadosHost && !isAndroidHost;
+    !isMdmOnlyAppleHost && !isAndroidHost && !isChromeOsHost;
+  const showPoliciesTab = !isMdmOnlyAppleHost && !isAndroidHost;
 
   const failedControlsCount = countFailedControls(controls);
 
   const showControlsTab = shouldShowControlsTab({
     platform: host.platform,
-    osVersion: host.os_version,
+    osVersion: getHostOSDisplayName(host.os_name, host.os_version),
     enrollmentStatus: host.mdm?.enrollment_status ?? null,
     hasControls: controls.length > 0,
     isPlatformMdmEnabled:
       (isAppleDeviceHost && !!config?.mdm.enabled_and_configured) ||
-      (isWindowsHost && !!config?.mdm.windows_enabled_and_configured) ||
+      (isWindowsHost && !!config?.mdm.windows_mdm_enabled) ||
       (isAndroidHost && !!config?.mdm.android_enabled_and_configured),
   });
 
@@ -1604,19 +1796,19 @@ const HostDetailsPage = ({
     );
   };
 
-  const isHostTeamAdmin = permissions.isTeamAdmin(currentUser, host?.team_id);
+  const isHostTeamAdmin = permissions.isTeamAdmin(currentUser, host?.fleet_id);
   const isHostTeamMaintainer = permissions.isTeamMaintainer(
     currentUser,
-    host?.team_id
+    host?.fleet_id
   );
   const isHostTeamTechnician = permissions.isTeamTechnician(
     currentUser,
-    host?.team_id
+    host?.fleet_id
   );
 
   const isHostTeamObserverPlus =
     !!currentUser &&
-    permissions.isObserverPlus(currentUser, host?.team_id ?? null);
+    permissions.isObserverPlus(currentUser, host?.fleet_id ?? null);
 
   // CTA permissions are checked against the host's specific team, not the
   // currently selected team in the nav. Must align with the /reports/new
@@ -1696,8 +1888,8 @@ const HostDetailsPage = ({
     host.platform
   );
   const showReportsEmptyState = host.mdm?.enrollment_status === "Pending";
-  const showAgentOptionsCard = !isIosOrIpadosHost && !isAndroidHost;
-  const showLocalUserAccountsCard = !isIosOrIpadosHost && !isAndroidHost;
+  const showAgentOptionsCard = !isMdmOnlyAppleHost && !isAndroidHost;
+  const showLocalUserAccountsCard = !isMdmOnlyAppleHost && !isAndroidHost;
   const showCertificatesCard =
     (isAppleDeviceHost || isWindowsHost) &&
     (isErrorHostCertificates || !!hostCertificates?.certificates.length);
@@ -1730,7 +1922,7 @@ const HostDetailsPage = ({
                 onShowInventoryVersions={
                   onSetSelectedHostSWForInventoryVersions
                 }
-                hostTeamId={host.team_id || 0}
+                hostTeamId={host.fleet_id || 0}
                 hostMdmEnrollmentStatus={host.mdm.enrollment_status}
               />
               {isMacOSHost && macadmins?.munki?.version && (
@@ -1754,18 +1946,18 @@ const HostDetailsPage = ({
                   isSoftwareEnabled={featuresConfig?.enable_software_inventory}
                   router={router}
                   queryParams={{
-                    // Types filter the Inventory tab only.
-                    ...omit(
-                      parseHostSoftwareQueryParams(location.query),
-                      "types"
-                    ),
+                    // Types and AI tools filter the Inventory tab only.
+                    ...omit(parseHostSoftwareQueryParams(location.query), [
+                      "types",
+                      "ai_tool",
+                    ]),
                     available_for_install: true,
                   }}
                   pathname={location.pathname}
                   onShowInventoryVersions={
                     onSetSelectedHostSWForInventoryVersions
                   }
-                  hostTeamId={host.team_id || 0}
+                  hostTeamId={host.fleet_id || 0}
                   hostName={host.display_name}
                   hostMDMEnrolled={host.mdm.connected_to_fleet}
                   isHostOnline={host.status === "online"}
@@ -1789,7 +1981,7 @@ const HostDetailsPage = ({
               }}
               pathname={location.pathname}
               onShowInventoryVersions={onSetSelectedHostSWForInventoryVersions}
-              hostTeamId={host.team_id || 0}
+              hostTeamId={host.fleet_id || 0}
             />
             {isMacOSHost && macadmins?.munki?.version && (
               <MunkiIssuesCard
@@ -1805,41 +1997,16 @@ const HostDetailsPage = ({
   };
 
   const renderContent = (mainContentConfig: IMainContentConfig) => {
+    const getActiveMDMCommands = () =>
+      activeActivityTab === "past"
+        ? availablePastMDMCommands
+        : availableUpcomingMDMCommands;
     return (
       <>
         <>
-          {!mainContentConfig.renderedBanner && (
-            <HostDetailsBanners
-              mdmEnrollmentStatus={host?.mdm.enrollment_status}
-              hostPlatform={host?.platform}
-              macDiskEncryptionStatus={
-                host?.mdm.apple_settings?.disk_encryption
-              }
-              diskEncryptionActionRequired={
-                host?.mdm.apple_settings?.action_required
-              }
-              connectedToFleetMdm={host?.mdm.connected_to_fleet}
-              diskEncryptionOSSetting={host?.mdm.os_settings?.disk_encryption}
-              diskIsEncrypted={host?.disk_encryption_enabled}
-              diskEncryptionKeyAvailable={host?.mdm.encryption_key_available}
-              lastMdmEnrolledAt={host?.last_mdm_enrolled_at}
-              detailUpdatedAt={host?.detail_updated_at}
-              depAssignedToFleet={host?.dep_assigned_to_fleet || false}
-              onlyAllowAppleBusinessEnrollment={
-                config?.mdm.only_allow_apple_business_enrollment || false
-              }
-            />
-          )}
+          {!mainContentConfig.renderedBanner && hostDetailsBanner}
           <div className={`${baseClass}__header-links`}>
-            <BackButton
-              text="Back to all hosts"
-              path={
-                filteredHostsPath ||
-                getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
-                  fleet_id: location.query.fleet_id,
-                })
-              }
-            />
+            <BackButton text="Back to all hosts" path={hostsListPath} />
           </div>
           <div className={`${baseClass}__header-summary`}>
             <HostHeader
@@ -1874,6 +2041,7 @@ const HostDetailsPage = ({
                   summaryData={summaryData}
                   bootstrapPackageData={bootstrapPackageData}
                   isPremiumTier={isPremiumTier}
+                  showPatchDeadline
                   toggleBootstrapPackageModal={toggleBootstrapPackageModal}
                   toggleOnlineHistoryModal={toggleOnlineHistoryModal}
                   className={fullWidthCardClass}
@@ -1885,7 +2053,6 @@ const HostDetailsPage = ({
                   mdm={host?.mdm}
                   osUpdateMinimumVersion={host.os_update_minimum_version}
                   osUpdateDeadline={host.os_update_deadline}
-                  toggleLocationModal={toggleLocationModal}
                   toggleMDMStatusModal={toggleMDMStatusModal}
                   toggleVitalsModal={toggleVitalsModal}
                   customHostVitals={host.custom_host_vitals}
@@ -1894,6 +2061,7 @@ const HostDetailsPage = ({
                       ? setEditingCustomHostVital
                       : undefined
                   }
+                  onMyDevicePage={false}
                 />
                 <ActivityCard
                   className={
@@ -1907,16 +2075,19 @@ const HostDetailsPage = ({
                       ? pastActivities
                       : upcomingActivities
                   }
-                  commands={
-                    activeActivityTab === "past"
-                      ? pastMDMCommands
-                      : upcomingMDMCommands
-                  }
+                  commands={getActiveMDMCommands()}
                   isLoading={
                     activeActivityTab === "past"
-                      ? pastActivitiesIsFetching || pastMDMCommandsIsFetching
-                      : upcomingActivitiesIsFetching ||
-                        upcomingMDMCommandsIsFetching
+                      ? pastActivitiesIsLoading ||
+                        pastActivitiesIsPreviousData ||
+                        (canGetMDMCommands &&
+                          (pastMDMCommandsIsLoading ||
+                            pastMDMCommandsIsPreviousData))
+                      : upcomingActivitiesIsLoading ||
+                        upcomingActivitiesIsPreviousData ||
+                        (canGetMDMCommands &&
+                          (upcomingMDMCommandsIsLoading ||
+                            upcomingMDMCommandsIsPreviousData))
                   }
                   isError={
                     activeActivityTab === "past"
@@ -1930,8 +2101,8 @@ const HostDetailsPage = ({
                   onShowMDMCommands={() => updateShowMDMCommands(true)}
                   onHideMDMCommands={() => updateShowMDMCommands(false)}
                   upcomingCount={
-                    (upcomingActivities?.count || 0) +
-                    (upcomingMDMCommands?.count || 0)
+                    (upcomingActivities?.count ?? 0) +
+                    (availableUpcomingMDMCommands?.count ?? 0)
                   }
                   onChangeTab={onChangeActivityTab}
                   onNextPage={() => setActivityPage(activityPage + 1)}
@@ -1982,6 +2153,26 @@ const HostDetailsPage = ({
                     isChromeOS={host?.platform === "chrome"}
                   />
                 )}
+                {showAISessionsCard && (
+                  <AISessionsCard
+                    className={fullWidthCardClass}
+                    data={hostAISessions}
+                    isLoading={isLoadingHostAISessions}
+                    isPreviousData={isPreviousDataHostAISessions}
+                    isError={isErrorHostAISessions}
+                    page={aiSessionsPage}
+                    pageSize={DEFAULT_AI_SESSIONS_PAGE_SIZE}
+                    onSelectSession={setSelectedAISession}
+                    onNextPage={() => setAISessionsPage(aiSessionsPage + 1)}
+                    onPreviousPage={() => setAISessionsPage(aiSessionsPage - 1)}
+                    sortDirection={sortAISessions.order_direction}
+                    sortHeader={sortAISessions.order_key}
+                    onSortChange={(sort) => {
+                      setAISessionsPage(0);
+                      setSortAISessions(sort);
+                    }}
+                  />
+                )}
                 {showLocalUserAccountsCard && (
                   <LocalUserAccountsCard
                     className={fullWidthCardClass}
@@ -2026,7 +2217,7 @@ const HostDetailsPage = ({
                     canResendHostNameTemplate={canResendProfiles}
                     canAddControls={canAddControls}
                     isConnectedToFleetMdm={!!host.mdm?.connected_to_fleet}
-                    teamId={host.team_id}
+                    teamId={host.fleet_id}
                     resendRequest={resendProfile}
                     resendCertificateRequest={resendCertificate}
                     rotateRecoveryLockPassword={rotateRecoveryLockPassword}
@@ -2040,6 +2231,7 @@ const HostDetailsPage = ({
                       fleetDiskEncryptionSettings
                     )}
                     router={router}
+                    location={location}
                   />
                 </TabPanel>
               )}
@@ -2061,7 +2253,7 @@ const HostDetailsPage = ({
                     router={router}
                     location={location}
                     saveReportsDisabledInConfig={
-                      config?.server_settings?.query_reports_disabled
+                      config?.server_settings?.discard_reports_data
                     }
                     showReportsEmptyState={showReportsEmptyState}
                     canScheduleReport={canScheduleReport}
@@ -2069,7 +2261,7 @@ const HostDetailsPage = ({
                       router.push(
                         getPathWithQueryParams(PATHS.NEW_REPORT, {
                           host_id: host.id,
-                          fleet_id: host.team_id,
+                          fleet_id: host.fleet_id,
                         })
                       )
                     }
@@ -2081,15 +2273,15 @@ const HostDetailsPage = ({
                   <PoliciesCard
                     policies={host?.policies || []}
                     isLoading={isLoadingHost}
-                    togglePolicyDetailsModal={togglePolicyDetailsModal}
-                    closePolicyDetailsModal={onCancelPolicyDetailsModal}
+                    togglePolicyDetailsModal={onClickPolicy}
+                    closePolicyDetailsModal={noop}
                     hostPlatform={host.platform}
                     currentTeamId={currentTeam?.id}
                     canManagePolicies={canManagePolicies}
                     onManagePolicies={() =>
                       router.push(
                         getPathWithQueryParams(PATHS.MANAGE_POLICIES, {
-                          fleet_id: host.team_id,
+                          fleet_id: host.fleet_id,
                         })
                       )
                     }
@@ -2114,7 +2306,7 @@ const HostDetailsPage = ({
               onCancel={() => setShowSelectReportModal(false)}
               isOnlyObserver={isOnlyObserver}
               hostId={hostIdFromURL}
-              hostTeamId={host?.team_id}
+              hostTeamId={host?.fleet_id}
               router={router}
               currentTeamId={currentTeam?.id}
             />
@@ -2134,13 +2326,7 @@ const HostDetailsPage = ({
               teams={teams || []}
               isGlobalAdmin={isGlobalAdmin as boolean}
               isUpdating={isUpdating}
-              hostsTeamId={host.team_id}
-            />
-          )}
-          {!!host && showPolicyDetailsModal && (
-            <PolicyDetailsModal
-              onCancel={onCancelPolicyDetailsModal}
-              policy={selectedPolicy}
+              hostsTeamId={host.fleet_id}
             />
           )}
           {!!host && showReleaseFromABModal && (
@@ -2153,12 +2339,7 @@ const HostDetailsPage = ({
               onExit={() => setShowReleaseFromABModal(false)}
               onRelease={() => {
                 if (host.mdm.enrollment_status === "Pending") {
-                  router.push(
-                    filteredHostsPath ||
-                      getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
-                        fleet_id: location.query.fleet_id,
-                      })
-                  );
+                  router.push(hostsListPath);
                   return;
                 }
                 refetchHostDetails();
@@ -2292,6 +2473,7 @@ const HostDetailsPage = ({
                   "pending_install") as SoftwareInstallUninstallStatus,
                 hostDisplayName: ipaPackageInstallDetails.hostDisplayName || "",
                 commandUuid: ipaPackageInstallDetails.commandUuid || "",
+                activityCreatedAt: ipaPackageInstallDetails.activityCreatedAt,
               }}
               onCancel={onCancelIpaSoftwareInstallDetailsModal}
             />
@@ -2325,8 +2507,7 @@ const HostDetailsPage = ({
             <CommandResultsModal
               command={activityCommandDetails}
               contentBody={(cls, result) => {
-                const isPending =
-                  getIconName(result.status) === "pending-outline";
+                const isPending = getIconName(result.status) === "pending";
                 const cmdDisplayName = getMdmCommandDisplayName(
                   result.request_type
                 );
@@ -2394,14 +2575,13 @@ const HostDetailsPage = ({
               id={host.id}
               platform={host.platform}
               hostName={host.display_name}
+              hostMdmEnrollmentStatus={host.mdm.enrollment_status}
               onSuccess={() => {
                 setHostMdmDeviceState("locking");
-                setShowLocationModal(false);
                 setShowLockHostModal(false);
               }}
               onClose={() => {
                 setShowLockHostModal(false);
-                showLocationModal === undefined && setShowLocationModal(true);
               }}
             />
           )}
@@ -2417,6 +2597,14 @@ const HostDetailsPage = ({
               onClose={() => setShowUnlockHostModal(false)}
             />
           )}
+          {viewUnlockPinHostId === hostIdFromURL && (
+            <ViewUnlockPinModal
+              id={host.id}
+              onClose={() => setViewUnlockPinHostId(null)}
+              // viewing the PIN logs a viewed_host_unlock_pin activity
+              onViewed={refetchPastActivities}
+            />
+          )}
           {showWipeModal && (
             <WipeModal
               id={host.id}
@@ -2424,8 +2612,25 @@ const HostDetailsPage = ({
               hostPlatform={host.platform}
               isWindowsHost={isWindowsHost}
               isLinuxHost={isLinuxHost}
-              onSuccess={() => setHostMdmDeviceState("wiping")}
+              onSuccess={onWipeSuccess}
               onClose={() => setShowWipeModal(false)}
+            />
+          )}
+          {showResetModal && (
+            <ResetModal
+              key={host.id}
+              id={host.id}
+              hostName={host.display_name}
+              onSuccess={() => {
+                // Not refetching the host: its lock/wipe status is read from a
+                // replica, which can still lack the reset and clear the badge.
+                setHostMdmDeviceState("resetting");
+                setActivityPage(0);
+                queryClient.invalidateQueries([
+                  { scope: "past-activities", hostId: host.id },
+                ]);
+              }}
+              onClose={() => setShowResetModal(false)}
             />
           )}
           {selectedHostSWForInventoryVersions && (
@@ -2457,6 +2662,13 @@ const HostDetailsPage = ({
               onExit={() => setSelectedCertificate(null)}
             />
           )}
+          {showAISessionsCard && selectedAISession && (
+            <AISessionModal
+              hostId={host.id}
+              session={selectedAISession}
+              onExit={() => setSelectedAISession(null)}
+            />
+          )}
         </>
         {showUpdateEndUserModal && (
           <UpdateEndUserModal
@@ -2467,21 +2679,6 @@ const HostDetailsPage = ({
             onExit={() => setShowUpdateEndUserModal(false)}
           />
         )}
-        {showLocationModal && (
-          <LocationModal
-            hostGeolocation={host.geolocation}
-            onExit={toggleLocationModal}
-            iosOrIpadosDetails={{
-              isIosOrIpadosHost,
-              hostMdmDeviceStatus,
-            }}
-            onClickLock={() => {
-              setShowLockHostModal(true);
-              setShowLocationModal(undefined);
-            }}
-            detailsUpdatedAt={host.detail_updated_at}
-          />
-        )}
         {showVitalsModal && (
           <VitalsModal
             host={host}
@@ -2490,19 +2687,19 @@ const HostDetailsPage = ({
             mdm={host?.mdm}
             osUpdateMinimumVersion={host.os_update_minimum_version}
             osUpdateDeadline={host.os_update_deadline}
-            toggleLocationModal={toggleLocationModal}
             toggleMDMStatusModal={toggleMDMStatusModal}
             customHostVitals={host.custom_host_vitals}
             onEditCustomHostVital={
               canEditCustomHostVitals ? setEditingCustomHostVital : undefined
             }
+            onMyDevicePage={false}
             onExit={toggleVitalsModal}
           />
         )}
         {showOnlineHistoryModal && (
           <HostOnlineHistoryModal
             hostId={host.id}
-            fleetId={host.team_id ?? undefined}
+            fleetId={host.fleet_id ?? undefined}
             uptimeCollectionEnabled={uptimeCollectionEnabled}
             uptimeGloballyEnabled={uptimeGloballyEnabled}
             onExit={toggleOnlineHistoryModal}
@@ -2522,7 +2719,7 @@ const HostDetailsPage = ({
         )}
         {showMDMStatusModal && host.mdm.enrollment_status && (
           <MDMStatusModal
-            fleetId={host.team_id}
+            fleetId={host.fleet_id}
             hostId={host.id}
             depProfileError={host.mdm.dep_profile_error}
             enrollmentStatus={host.mdm.enrollment_status}
@@ -2563,7 +2760,11 @@ const HostDetailsPage = ({
     );
   };
 
-  return <MainContent className={baseClass}>{renderContent}</MainContent>;
+  return (
+    <MainContent className={baseClass} pageHasBanner={!!hostDetailsBanner}>
+      {renderContent}
+    </MainContent>
+  );
 };
 
 export default HostDetailsPage;

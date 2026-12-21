@@ -1,10 +1,34 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import React from "react";
 
-import { createMockSoftwarePackage } from "__mocks__/softwareMock";
+import {
+  createMockAppStoreApp,
+  createMockSoftwarePackage,
+} from "__mocks__/softwareMock";
+import { notify } from "components/ToastNotification";
+import softwareAPI from "services/entities/software";
+import { emptySelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
+import mockServer from "test/mock-server";
 import { createCustomRenderer } from "test/test-utils";
 
 import EditSoftwareModal from "./EditSoftwareModal";
+
+jest.mock("services/entities/software", () => ({
+  __esModule: true,
+  default: {
+    editSoftwarePackage: jest.fn().mockResolvedValue({}),
+    editAppStoreApp: jest.fn().mockResolvedValue({}),
+  },
+}));
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
+  },
+}));
 
 const BASE_PROPS: React.ComponentProps<typeof EditSoftwareModal> = {
   softwareId: 1,
@@ -26,6 +50,11 @@ const renderModal = (
   return render(<EditSoftwareModal {...BASE_PROPS} {...overrides} />);
 };
 
+// The modal loads the self-service categories when it renders.
+beforeEach(() => {
+  mockServer.use(emptySelfServiceCategoriesHandler);
+});
+
 describe("EditSoftwareModal — multi-package title", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -34,20 +63,13 @@ describe("EditSoftwareModal — multi-package title", () => {
   it("renders the 'Edit software' title by default (single-package legacy path)", () => {
     renderModal();
     expect(screen.getByText("Edit software")).toBeInTheDocument();
-    expect(screen.queryByText("Edit package")).not.toBeInTheDocument();
+    expect(screen.queryByText("Edit version")).not.toBeInTheDocument();
   });
 
-  it("renders the 'Edit package' title when canActivateMultiplePackages is true", () => {
+  it("renders the 'Edit version' title when canActivateMultiplePackages is true", () => {
     renderModal({ canActivateMultiplePackages: true });
-    expect(screen.getByText("Edit package")).toBeInTheDocument();
+    expect(screen.getByText("Edit version")).toBeInTheDocument();
     expect(screen.queryByText("Edit software")).not.toBeInTheDocument();
-  });
-
-  it("accepts an installerId prop (threaded into the API call on save)", () => {
-    // Smoke test — the prop is optional and exists on the interface. We don't
-    // submit here since that would require asserting against the mocked API
-    // client; the page tests cover the submit path end-to-end.
-    expect(() => renderModal({ installerId: 7 })).not.toThrow();
   });
 
   // Regression: a patch-when-closed installer must treat the pre-install query
@@ -133,5 +155,98 @@ describe("EditSoftwareModal — multi-package title", () => {
         /Pre-install query won't run when install is triggered via self-service/
       )
     ).not.toBeInTheDocument();
+  });
+
+  // Regression (#56506): currentData must mirror formData's shape so that
+  // deepDifference only reports fields that actually changed. If currentData
+  // regresses on `software` (the installer reference) or `automaticInstall`,
+  // the self-service-only diff gains an extra key, hasChangeSideEffects
+  // flips to true, and the "cancel pending installs" modal shows for an
+  // edit that cancels nothing. Save flow is the right place to catch this
+  // since the helper tests use hand-rolled diff objects and wouldn't see a
+  // shape regression.
+  it("saves a package self-service-only edit without the cancel-installs confirm modal", async () => {
+    const { user } = renderModal({
+      softwareInstaller: createMockSoftwarePackage({
+        id: 11,
+        self_service: false,
+      }),
+    });
+
+    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.queryByText("Save changes?")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(softwareAPI.editSoftwarePackage).toHaveBeenCalledWith(
+        expect.objectContaining({ softwareId: 1, packageId: 11, teamId: 1 })
+      );
+    });
+  });
+
+  it("saves a VPP self-service-only edit without the cancel-installs confirm modal", async () => {
+    const { user } = renderModal({
+      installerType: "app-store",
+      softwareInstaller: createMockAppStoreApp({
+        id: 12,
+        self_service: false,
+      }),
+    });
+
+    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.queryByText("Save changes?")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(softwareAPI.editAppStoreApp).toHaveBeenCalledWith(
+        1,
+        1,
+        12,
+        expect.anything()
+      );
+    });
+  });
+
+  // In-house iOS/iPadOS edits take the same package save path. The backend
+  // (updateInHouseAppInstaller) only cancels pending installs on real
+  // side-effect edits (new installer file, label targeting, managed app
+  // configuration), so the FE treats self-service-only the same as any
+  // other package.
+  it("saves an in-house iOS/iPadOS self-service-only edit without the cancel-installs confirm modal", async () => {
+    const { user } = renderModal({
+      isIosOrIpadosApp: true,
+      softwareInstaller: createMockSoftwarePackage({ self_service: false }),
+    });
+
+    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(screen.queryByText("Save changes?")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(softwareAPI.editSoftwarePackage).toHaveBeenCalled();
+    });
+  });
+
+  it("renders the display name override in the Successfully edited toast on VPP save", async () => {
+    const { user } = renderModal({
+      installerType: "app-store",
+      softwareInstaller: createMockAppStoreApp({ name: "Slack" }),
+      name: "Slack",
+      displayName: "Slack (renamed by admin)",
+    });
+
+    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(softwareAPI.editAppStoreApp).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(notify.success).toHaveBeenCalled();
+    });
+    const toastNode = (notify.success as jest.Mock).mock.calls[0][0];
+    const { container } = createCustomRenderer()(toastNode);
+    expect(container).toHaveTextContent("Slack (renamed by admin)");
+    expect(container).not.toHaveTextContent(/^Slack\.$/);
   });
 });

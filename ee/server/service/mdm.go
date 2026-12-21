@@ -14,13 +14,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/pkg/file"
+	"github.com/fleetdm/fleet/v4/pkg/markdown"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/authz"
@@ -40,91 +42,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/worker"
 	"github.com/google/uuid"
 )
-
-// Deprecated: use the new GetABMTokens API endpoint.
-func (svc *Service) GetAppleBM(ctx context.Context) (*fleet.AppleBM, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionRead); err != nil {
-		return nil, err
-	}
-
-	appCfg, err := svc.AppConfigObfuscated(ctx)
-	if err != nil {
-		return nil, err
-	}
-	mdmServerURL, err := apple_mdm.ResolveAppleMDMURL(appCfg.ServerSettings.ServerURL)
-	if err != nil {
-		return nil, err
-	}
-
-	tokens, err := svc.ds.ListABMTokens(ctx)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "GetAppleBM: listing ABM tokens")
-	}
-
-	if len(tokens) == 0 {
-		return nil, &notFoundError{}
-	}
-
-	if len(tokens) > 1 {
-		return nil, errors.New("This API endpoint has been deprecated. Please use the new GET /ab_tokens API endpoint documented here: https://fleetdm.com/learn-more-about/apple-business-manager-tokens-api")
-	}
-
-	abmToken := tokens[0]
-
-	var appleBM fleet.AppleBM
-	// transfer the abmToken metadata info to the appleBM struct
-	appleBM.AppleID = abmToken.AppleID
-	appleBM.OrgName = abmToken.OrganizationName
-	appleBM.RenewDate = abmToken.RenewAt
-	appleBM.DefaultTeam = appCfg.MDM.DeprecatedAppleBMDefaultTeam
-	appleBM.MDMServerURL = mdmServerURL
-
-	return &appleBM, nil
-}
-
-func (svc *Service) MDMAppleDeviceLock(ctx context.Context, hostID uint) error {
-	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionList); err != nil {
-		return err
-	}
-
-	host, err := svc.ds.HostLite(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "host lite")
-	}
-
-	// TODO: define and use right permissions according to the spec.
-	if err := svc.authz.Authorize(ctx, host, fleet.ActionWrite); err != nil {
-		return err
-	}
-
-	_, err = svc.mdmAppleCommander.DeviceLock(ctx, host, uuid.New().String())
-	if err != nil {
-		return err
-	}
-	return nil
-}
-
-func (svc *Service) MDMAppleEraseDevice(ctx context.Context, hostID uint) error {
-	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionList); err != nil {
-		return err
-	}
-
-	host, err := svc.ds.HostLite(ctx, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "host lite")
-	}
-
-	// TODO: define and use right permissions according to the spec.
-	if err := svc.authz.Authorize(ctx, host, fleet.ActionWrite); err != nil {
-		return err
-	}
-
-	err = svc.mdmAppleCommander.EraseDevice(ctx, host, uuid.New().String())
-	if err != nil {
-		return err
-	}
-	return nil
-}
 
 func (svc *Service) MDMListHostConfigurationProfiles(ctx context.Context, hostID uint) ([]*fleet.MDMAppleConfigProfile, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionSelectiveList); err != nil {
@@ -292,6 +209,30 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 		didUpdate = true
 	}
 
+	requireBootstrapPackage := svc.bootstrapPackageRequirement(ctx, 0)
+
+	if payload.MacOSEnableBootstrapPackageDuringManualEnrollment != nil &&
+		ac.MDM.MacOSSetup.MacOSEnableBootstrapPackageDuringManualEnrollment != *payload.MacOSEnableBootstrapPackageDuringManualEnrollment {
+		if *payload.MacOSEnableBootstrapPackageDuringManualEnrollment {
+			if err := requireBootstrapPackage("Couldn't enable macos_enable_bootstrap_package_during_manual_enrollment. To use this option, first specify a macos_bootstrap_package."); err != nil {
+				return err
+			}
+		}
+		ac.MDM.MacOSSetup.MacOSEnableBootstrapPackageDuringManualEnrollment = *payload.MacOSEnableBootstrapPackageDuringManualEnrollment
+		didUpdate = true
+	}
+
+	if payload.MacOSEnableBootstrapPackageDuringMigration != nil &&
+		ac.MDM.MacOSSetup.MacOSEnableBootstrapPackageDuringMigration != *payload.MacOSEnableBootstrapPackageDuringMigration {
+		if *payload.MacOSEnableBootstrapPackageDuringMigration {
+			if err := requireBootstrapPackage("Couldn't enable macos_enable_bootstrap_package_during_migration. To use this option, first specify a macos_bootstrap_package."); err != nil {
+				return err
+			}
+		}
+		ac.MDM.MacOSSetup.MacOSEnableBootstrapPackageDuringMigration = *payload.MacOSEnableBootstrapPackageDuringMigration
+		didUpdate = true
+	}
+
 	if payload.EnableReleaseDeviceManually != nil {
 		if ac.MDM.MacOSSetup.EnableReleaseDeviceManually.Value != *payload.EnableReleaseDeviceManually {
 			ac.MDM.MacOSSetup.EnableReleaseDeviceManually = optjson.SetBool(*payload.EnableReleaseDeviceManually)
@@ -301,15 +242,10 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 
 	if payload.ManualAgentInstall != nil {
 		if ac.MDM.MacOSSetup.ManualAgentInstall.Value != *payload.ManualAgentInstall {
-			// Try to load the bootstrap package to verify it exists.
-			_, err := svc.GetMDMAppleBootstrapPackageMetadata(ctx, 0, false)
-			// If we got an error other than not found, return it.
-			if err != nil && !fleet.IsNotFound(err) {
-				return ctxerr.Wrap(ctx, err, "checking bootstrap package")
-			}
-			// Otherwise if we got a not found error, we can't enable manual agent install.
-			if *payload.ManualAgentInstall && err != nil {
-				return fleet.NewUserMessageError(errors.New("Couldn’t enable macos_manual_agent_install. To use this option, first specify a macos_bootstrap_package."), http.StatusUnprocessableEntity)
+			if *payload.ManualAgentInstall {
+				if err := requireBootstrapPackage("Couldn’t enable macos_manual_agent_install. To use this option, first specify a macos_bootstrap_package."); err != nil {
+					return err
+				}
 			}
 			sec, err := svc.ds.GetSetupExperienceCount(ctx, string(fleet.MacOSPlatform), nil)
 			if err != nil {
@@ -334,6 +270,13 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 		}
 	}
 
+	var didUpdateWindowsManagedLocalAccount bool
+	if payload.EnableManagedLocalAccountWindows != nil && ac.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value != *payload.EnableManagedLocalAccountWindows {
+		ac.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(*payload.EnableManagedLocalAccountWindows)
+		didUpdateWindowsManagedLocalAccount = true
+		didUpdate = true
+	}
+
 	if didUpdateFromValidation, err := payload.Validate(&ac.MDM.MacOSSetup); err != nil {
 		return err
 	} else if didUpdateFromValidation {
@@ -351,6 +294,11 @@ func (svc *Service) updateAppConfigMDMAppleSetup(ctx context.Context, payload fl
 		}
 		if didUpdateMacOSManagedLocalAccount {
 			if err := svc.logEnableManagedLocalAccountActivity(ctx, ac.MDM.MacOSSetup.EnableManagedLocalAccount.Value, "darwin", nil, nil); err != nil {
+				return err
+			}
+		}
+		if didUpdateWindowsManagedLocalAccount {
+			if err := svc.logEnableManagedLocalAccountActivity(ctx, ac.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, "windows", nil, nil); err != nil {
 				return err
 			}
 		}
@@ -389,6 +337,27 @@ func (svc *Service) logEnableManagedLocalAccountActivity(ctx context.Context, en
 	return nil
 }
 
+// bootstrapPackageRequirement returns a func that fails with msg when the team
+// has no bootstrap package. The package is read at most once, on first use. It
+// reads the datastore directly since the caller is already authorized and the
+// gitops role can't read bootstrap packages.
+func (svc *Service) bootstrapPackageRequirement(ctx context.Context, teamID uint) func(msg string) error {
+	var checked, exists bool
+	return func(msg string) error {
+		if !checked {
+			_, err := svc.ds.GetMDMAppleBootstrapPackageMeta(ctx, teamID)
+			if err != nil && !fleet.IsNotFound(err) {
+				return ctxerr.Wrap(ctx, err, "checking bootstrap package")
+			}
+			checked, exists = true, err == nil
+		}
+		if !exists {
+			return fleet.NewUserMessageError(errors.New(msg), http.StatusUnprocessableEntity)
+		}
+		return nil
+	}
+}
+
 func (svc *Service) validateMDMAppleSetupPayload(ctx context.Context, payload fleet.MDMAppleSetupPayload) error {
 	// appconfig is only used internally, it's fine to read it unobfuscated
 	// (svc.AppConfigObfuscated must not be used because the write-only users
@@ -400,11 +369,13 @@ func (svc *Service) validateMDMAppleSetupPayload(ctx context.Context, payload fl
 
 	// If anything besides enable_end_user_authentication is being updated, ensure MDM is on.
 	if (payload.RequireAllSoftware != nil || payload.EnableReleaseDeviceManually != nil || payload.ManualAgentInstall != nil ||
+		payload.MacOSEnableBootstrapPackageDuringManualEnrollment != nil || payload.MacOSEnableBootstrapPackageDuringMigration != nil ||
 		payload.EnableManagedLocalAccount != nil || payload.EndUserLocalAccountType != nil) && !ac.MDM.EnabledAndConfigured {
 		return fleet.ErrMDMNotConfigured
 	}
 
-	if payload.RequireAllSoftwareWindows != nil && *payload.RequireAllSoftwareWindows && !ac.MDM.WindowsEnabledAndConfigured {
+	if ((payload.RequireAllSoftwareWindows != nil && *payload.RequireAllSoftwareWindows) ||
+		(payload.EnableManagedLocalAccountWindows != nil && *payload.EnableManagedLocalAccountWindows)) && !ac.MDM.WindowsEnabledAndConfigured {
 		return fleet.ErrWindowsMDMNotConfigured
 	}
 
@@ -514,6 +485,11 @@ func (svc *Service) MDMAppleUploadBootstrapPackage(ctx context.Context, name str
 			return err
 		}
 	}
+	// The insert replaces an existing package, which is logged as a delete followed by the add.
+	replaced, err := svc.ds.GetMDMAppleBootstrapPackageMeta(ctx, teamID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return ctxerr.Wrap(ctx, err, "get existing bootstrap package")
+	}
 	if err := svc.ds.InsertMDMAppleBootstrapPackage(ctx, bp, svc.bootstrapPackageStore); err != nil {
 		return err
 	}
@@ -521,6 +497,14 @@ func (svc *Service) MDMAppleUploadBootstrapPackage(ctx context.Context, name str
 		svc.deleteStagedUpload(ctx, stagedUploadID)
 	}
 
+	if replaced != nil {
+		if err := svc.NewActivity(
+			ctx, authz.UserFromContext(ctx),
+			fleet.ActivityTypeDeletedBootstrapPackage{BootstrapPackageName: replaced.Name, TeamID: ptrTeamId, TeamName: ptrTeamName},
+		); err != nil {
+			return ctxerr.Wrap(ctx, err, "create activity for replaced bootstrap package")
+		}
+	}
 	if err := svc.NewActivity(
 		ctx, authz.UserFromContext(ctx),
 		fleet.ActivityTypeAddedBootstrapPackage{BootstrapPackageName: name, TeamID: ptrTeamId, TeamName: ptrTeamName},
@@ -628,31 +612,35 @@ func (svc *Service) GetMDMAppleBootstrapPackageSummary(ctx context.Context, team
 	return summary, nil
 }
 
-func (svc *Service) MDMCreateEULA(ctx context.Context, name string, f io.ReadSeeker, dryRun bool) error {
+func (svc *Service) MDMCreateEULA(ctx context.Context, platform fleet.MDMEULAPlatform, name string, f io.ReadSeeker, dryRun bool) error {
 	if err := svc.authz.Authorize(ctx, &fleet.MDMEULA{}, fleet.ActionWrite); err != nil {
 		return err
 	}
+	platform, err := fleet.ValidateEULAPlatform(ctx, svc, platform)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err)
+	}
 
-	if err := file.CheckPDF(f); err != nil {
-		if errors.Is(err, file.ErrInvalidType) {
-			return &fleet.BadRequestError{
-				Message:     err.Error(),
-				InternalErr: err,
-			}
+	name = fleet.SanitizeEULAFileName(name)
+	var content []byte
+	switch platform {
+	case fleet.MDMEULAPlatformWindows:
+		if content, err = readMarkdownEULA(ctx, f); err != nil {
+			return err
 		}
-
-		return ctxerr.Wrap(ctx, err, "checking pdf")
-	}
-
-	// ensure we read the file from the start
-	_, err := f.Seek(0, io.SeekStart)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "seeking start of PDF file")
-	}
-
-	bytes, err := io.ReadAll(f)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "reading EULA bytes")
+		if err := validateMarkdownEULA(name, content); err != nil {
+			return err
+		}
+	default:
+		if name == "" {
+			name = fleet.MDMEULADefaultDarwinFileName
+		}
+		if utf8.RuneCountInString(name) > fleet.MaxEULAFileNameLength {
+			return &fleet.BadRequestError{Message: "The file name must be 255 characters or fewer."}
+		}
+		if content, err = readPDFEULA(ctx, f); err != nil {
+			return err
+		}
 	}
 
 	if dryRun {
@@ -660,20 +648,67 @@ func (svc *Service) MDMCreateEULA(ctx context.Context, name string, f io.ReadSee
 	}
 
 	hash := sha256.New()
-	_, _ = hash.Write(bytes)
+	_, _ = hash.Write(content)
 
 	eula := &fleet.MDMEULA{
-		Name:   name,
-		Token:  uuid.New().String(),
-		Sha256: hash.Sum(nil),
-		Bytes:  bytes,
+		Name:     name,
+		Token:    uuid.New().String(),
+		Sha256:   hash.Sum(nil),
+		Bytes:    content,
+		Platform: platform,
 	}
 
 	if err := svc.ds.MDMInsertEULA(ctx, eula); err != nil {
 		return ctxerr.Wrap(ctx, err, "inserting EULA")
 	}
 
+	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx),
+		fleet.ActivityTypeAddedEndUserAgreement{Platform: platform}); err != nil {
+		return ctxerr.Wrap(ctx, err, "create activity for added end user agreement")
+	}
+
 	return nil
+}
+
+func readPDFEULA(ctx context.Context, f io.ReadSeeker) ([]byte, error) {
+	if err := file.CheckPDF(f); err != nil {
+		if errors.Is(err, file.ErrInvalidType) {
+			return nil, &fleet.BadRequestError{
+				Message:     "The file must be a PDF (.pdf).",
+				InternalErr: err,
+			}
+		}
+		return nil, ctxerr.Wrap(ctx, err, "checking pdf")
+	}
+
+	// ensure we read the file from the start
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "seeking start of PDF file")
+	}
+	content, err := io.ReadAll(f)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "reading EULA bytes")
+	}
+	return content, nil
+}
+
+// readMarkdownEULA refuses an oversized file before reading it.
+func readMarkdownEULA(ctx context.Context, f io.ReadSeeker) ([]byte, error) {
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "seeking end of Windows EULA file")
+	}
+	if size > markdown.MaxTermsSize {
+		return nil, &fleet.BadRequestError{Message: markdown.ErrTooLarge.Message}
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "seeking start of Windows EULA file")
+	}
+	content, err := io.ReadAll(f)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "reading Windows EULA bytes")
+	}
+	return content, nil
 }
 
 func (svc *Service) MDMGetEULABytes(ctx context.Context, token string) (*fleet.MDMEULA, error) {
@@ -681,7 +716,15 @@ func (svc *Service) MDMGetEULABytes(ctx context.Context, token string) (*fleet.M
 	// request.
 	svc.authz.SkipAuthorization(ctx)
 
-	return svc.ds.MDMGetEULABytes(ctx, token)
+	platform, err := svc.eulaPlatformForToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	eula, err := svc.ds.MDMGetEULABytes(ctx, platform, token)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting EULA")
+	}
+	return eula, nil
 }
 
 func (svc *Service) MDMDeleteEULA(ctx context.Context, token string, dryRun bool) error {
@@ -689,28 +732,83 @@ func (svc *Service) MDMDeleteEULA(ctx context.Context, token string, dryRun bool
 		return err
 	}
 
+	platform, err := svc.eulaPlatformForToken(ctx, token)
+	if err != nil {
+		return err
+	}
+
 	if dryRun {
 		return nil
 	}
 
-	if err := svc.ds.MDMDeleteEULA(ctx, token); err != nil {
+	if err := svc.ds.MDMDeleteEULA(ctx, platform, token); err != nil {
 		return ctxerr.Wrap(ctx, err, "deleting EULA")
+	}
+
+	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx),
+		fleet.ActivityTypeDeletedEndUserAgreement{Platform: platform}); err != nil {
+		return ctxerr.Wrap(ctx, err, "create activity for deleted end user agreement")
 	}
 
 	return nil
 }
 
-func (svc *Service) MDMGetEULAMetadata(ctx context.Context) (*fleet.MDMEULA, error) {
+// eulaPlatformForToken returns the platform of the EULA the token belongs to,
+// once that platform's MDM is turned on. The token alone identifies the EULA.
+func (svc *Service) eulaPlatformForToken(ctx context.Context, token string) (fleet.MDMEULAPlatform, error) {
+	platform, err := svc.ds.MDMGetEULAPlatform(ctx, token)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "getting EULA platform")
+	}
+	if platform, err = fleet.ValidateEULAPlatform(ctx, svc, platform); err != nil {
+		return "", ctxerr.Wrap(ctx, err)
+	}
+	return platform, nil
+}
+
+func (svc *Service) MDMGetEULAMetadata(ctx context.Context, platform fleet.MDMEULAPlatform) (*fleet.MDMEULA, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.MDMEULA{}, fleet.ActionRead); err != nil {
 		return nil, err
 	}
+	platform, err := fleet.ValidateEULAPlatform(ctx, svc, platform)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err)
+	}
 
-	eula, err := svc.ds.MDMGetEULAMetadata(ctx)
+	// The per-instance cache is for the enrollment pages, which read this on
+	// every request; admin and GitOps reads are rare and skip it.
+	ctx = ctxdb.BypassCachedMysql(ctx, true)
+	eula, err := svc.ds.MDMGetEULAMetadata(ctx, platform)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "getting EULA metadata")
 	}
 
 	return eula, nil
+}
+
+// validateMarkdownEULA accepts what the Windows terms page can show in full.
+// Markdown has no magic bytes, so the extension stands in for a type check.
+func validateMarkdownEULA(name string, content []byte) error {
+	if !strings.EqualFold(filepath.Ext(name), ".md") {
+		return &fleet.BadRequestError{Message: "The file must be a markdown (.md) file."}
+	}
+	if utf8.RuneCountInString(name) > fleet.MaxEULAFileNameLength {
+		return &fleet.BadRequestError{Message: "The file name must be 255 characters or fewer."}
+	}
+	if len(bytes.TrimSpace(content)) == 0 {
+		return &fleet.BadRequestError{Message: "The file is empty."}
+	}
+
+	err := markdown.ValidateTerms(content)
+	var termsErr *markdown.TermsError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &termsErr):
+		return &fleet.BadRequestError{Message: termsErr.Message, InternalErr: err}
+	default:
+		return &fleet.BadRequestError{Message: "The file couldn't be read as markdown.", InternalErr: err}
+	}
 }
 
 func (svc *Service) SetOrUpdateMDMAppleSetupAssistant(ctx context.Context, asst *fleet.MDMAppleSetupAssistant) (*fleet.MDMAppleSetupAssistant, error) {
@@ -947,7 +1045,7 @@ func (svc *Service) DeleteMDMAppleSetupAssistant(ctx context.Context, teamID *ui
 	return nil
 }
 
-func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	// skipauth: User context does not yet exist. Unauthenticated users may
 	// initiate MDM SSO.
 	svc.authz.SkipAuthorization(ctx)
@@ -962,8 +1060,10 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
+	var windowsZeroTouch bool
 	if initiator == fleet.SSOInitiatorOrbitSetupExperience {
-		if err := svc.checkOrbitSetupExperienceSSO(ctx, hostUUID); err != nil {
+		windowsZeroTouch, err = svc.checkOrbitSetupExperienceSSO(ctx, hostUUID, signInToken)
+		if err != nil {
 			return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 		}
 	}
@@ -971,6 +1071,9 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	requestData := sso.SSORequestData{
 		HostUUID:  hostUUID,
 		Initiator: initiator,
+	}
+	if windowsZeroTouch {
+		requestData.WindowsZeroTouchSignInToken = signInToken
 	}
 	if initiator == fleet.SSOInitiatorAppleMDMSSO {
 		// The callback binds the one-time enrollment token to this device.
@@ -994,7 +1097,13 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	// Note: enable_end_user_authentication is a team-specific setting,
 	// this means some teams may not use SSO even if it is configured.
 	if mdmSSOSettings.IsEmpty() {
-		err := &fleet.BadRequestError{Message: "organization not configured to use sso"}
+		if windowsZeroTouch {
+			err := &fleet.SSOSignInStartError{
+				Reason: fleet.WindowsZeroTouchIdPNotConfigured, Message: fleet.WindowsZeroTouchNoIdPMessage, Status: http.StatusConflict,
+			}
+			return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
+		}
+		err := &fleet.SSOSignInStartError{Reason: fleet.WindowsZeroTouchIdPNotConfigured, Message: "organization not configured to use sso"}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
@@ -1015,7 +1124,20 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		&mdmSSOSettings,
 	)
 	if err != nil {
+		// A BadRequestError is the metadata failing to download or parse; anything else is the ACS URL, which is Fleet's.
+		if _, ok := errors.AsType[*fleet.BadRequestError](err); ok {
+			err = &fleet.SSOSignInStartError{
+				Reason: fleet.WindowsZeroTouchIdPUnavailable, Message: "failed to get and parse IdP metadata", InternalErr: err,
+			}
+		}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "failed to create provider from metadata")
+	}
+	// Checked like the sign-in screen's config, so the two agree on whether the IdP can be used.
+	if _, err := sso.SignInDestinationURL(samlProvider.IDPMetadata); err != nil {
+		err = &fleet.SSOSignInStartError{
+			Reason: fleet.WindowsZeroTouchIdPUnavailable, Message: "IdP metadata has no usable sign-in endpoint", InternalErr: err,
+		}
+		return "", 0, "", ctxerr.Wrap(ctx, err, "initiate mdm sso")
 	}
 
 	originalURL := "/"
@@ -1043,7 +1165,11 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 		originalURL = customOriginalURL
 	}
 
-	sessionDurationSeconds = int(svc.config.Auth.SsoSessionValidityPeriod.Seconds())
+	sessionDuration := svc.config.Auth.SsoSessionValidityPeriod
+	if windowsZeroTouch && sessionDuration < windowsZeroTouchSSOSessionValidity {
+		sessionDuration = windowsZeroTouchSSOSessionValidity
+	}
+	sessionDurationSeconds = int(sessionDuration.Seconds())
 	sessionID, idpURL, err = sso.CreateAuthorizationRequest(
 		ctx,
 		samlProvider, svc.ssoSessionStore, originalURL,
@@ -1058,21 +1184,57 @@ func (svc *Service) InitiateMDMSSO(ctx context.Context, initiator, customOrigina
 	return sessionID, sessionDurationSeconds, idpURL, nil
 }
 
+// windowsZeroTouchSSOSessionValidity is the least time an end user gets between
+// clicking Sign in on a new computer's sign-in screen and finishing at the IdP,
+// since they may step away from the computer in between.
+const windowsZeroTouchSSOSessionValidity = 60 * time.Minute
+
 // checkOrbitSetupExperienceSSO refuses a setup_experience SSO request that does
 // not name a device Fleet just answered with END_USER_AUTH_REQUIRED.
-func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID string) error {
+func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID, signInToken string) (windowsZeroTouch bool, err error) {
+	// A sign-in token comes only from the sign-in screen of a host held for Windows zero-touch setup, and only that host's
+	// current token starts its sign-in.
+	if signInToken != "" {
+		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if !zt.SignInTokenMatches(signInToken) {
+			svc.logger.WarnContext(ctx, "refusing setup experience mdm sso request: no held windows zero-touch host with this sign-in token",
+				"host_uuid", hostUUID)
+			return false, fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		}
+		return true, nil
+	}
+
 	pending, err := shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+		return false, ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+	}
+	if pending {
+		// A prompt from an earlier enrollment can outlive the hold that replaced it, and only the token signs in a held host.
+		if pending, err = svc.notHeldForWindowsZeroTouch(ctx, hostUUID); err != nil {
+			return false, err
+		}
 	}
 	if !pending {
 		// This endpoint is unauthenticated, so the response must not reveal
 		// whether a given host UUID is waiting to enroll.
 		svc.logger.WarnContext(ctx, "refusing setup experience mdm sso request: no pending end user auth prompt",
 			"host_uuid", hostUUID)
-		return fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		return false, fleet.NewAuthFailedError("end user authentication was not requested for this device")
 	}
-	return nil
+	return false, nil
+}
+
+// notHeldForWindowsZeroTouch reports whether no host with hostUUID is held for Windows zero-touch setup.
+func (svc *Service) notHeldForWindowsZeroTouch(ctx context.Context, hostUUID string) (bool, error) {
+	// A hold that just started may not be on a replica yet.
+	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	return !zt.Held(), nil
 }
 
 // bindHostToIdPAccountFromSSO records the host <-> IdP account link the setup
@@ -1081,15 +1243,46 @@ func (svc *Service) checkOrbitSetupExperienceSSO(ctx context.Context, hostUUID s
 // started earlier may fill in a missing link but must not take one over. A
 // legitimate flow never needs to overwrite, because the prompt only fires when
 // the host has no link.
-func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID string, acct *fleet.MDMIdPAccount) error {
-	replaceExisting, err := shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
-	}
+//
+// For a host held for Windows zero-touch setup, the sign-in decides who the
+// device belongs to, so it replaces any link and ends the host's hold.
+func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID, windowsZeroTouchSignInToken string,
+	acct *fleet.MDMIdPAccount,
+) error {
+	var replaceExisting bool
+	var previousAcctUUID string
+	if windowsZeroTouchSignInToken != "" {
+		var err error
+		previousAcctUUID, err = svc.signInWindowsZeroTouchHost(ctx, hostUUID, windowsZeroTouchSignInToken, acct)
+		if err != nil {
+			return err
+		}
+		replaceExisting = true
+	} else {
+		var err error
+		replaceExisting, err = shared_mdm.HasEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID, svc.clock.Now())
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "get pending end user auth prompt")
+		}
+		// A sign-in that started before the host was held must not record its end user. The primary has a hold that just started.
+		zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctxdb.RequirePrimary(ctx, true), hostUUID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt.Held() {
+			svc.logger.WarnContext(ctx, "refusing setup experience sso callback without a sign-in token for a held windows zero-touch host",
+				"host_uuid", hostUUID)
+			return fleet.NewAuthFailedError("end user authentication was not requested for this device")
+		}
+		// Only the sign-in token decides who a zero-touch host belongs to.
+		if zt != nil {
+			replaceExisting = false
+		}
 
-	previousAcctUUID, err := svc.ds.AssociateHostMDMIdPAccountFromSSO(ctx, hostUUID, acct.UUID, replaceExisting)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "saving host-account link from IdP")
+		previousAcctUUID, err = svc.ds.AssociateHostMDMIdPAccountFromSSO(ctx, hostUUID, acct.UUID, replaceExisting)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "saving host-account link from IdP")
+		}
 	}
 	if previousAcctUUID == acct.UUID {
 		// Nothing changed; the end user signed in as the account already linked.
@@ -1122,6 +1315,34 @@ func (svc *Service) bindHostToIdPAccountFromSSO(ctx context.Context, hostUUID st
 	return nil
 }
 
+// signInWindowsZeroTouchHost records the IdP account as the end user of the host held for Windows zero-touch setup and
+// ends its hold, if the sign-in token is still the host's. It returns the account the host was linked to before.
+func (svc *Service) signInWindowsZeroTouchHost(ctx context.Context, hostUUID, signInToken string, acct *fleet.MDMIdPAccount) (string, error) {
+	zt, err := svc.ds.GetWindowsZeroTouchHostByHostUUID(ctx, hostUUID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return "", ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
+	if zt == nil {
+		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("no windows zero-touch host awaits this sign-in"))
+	}
+	signedIn, previousAcctUUID, err := svc.ds.SignInWindowsZeroTouchHost(ctx, zt.HostID, signInToken, acct.UUID)
+	if err != nil {
+		return "", ctxerr.Wrap(ctx, err, "sign in windows zero-touch host")
+	}
+	if !signedIn {
+		// The token was used or replaced since the sign-in started.
+		return "", ctxerr.Wrap(ctx, fleet.NewAuthFailedError("the windows zero-touch sign-in token is no longer valid"))
+	}
+	svc.logger.InfoContext(ctx, "ended windows zero-touch hold after the end user's sign-in", "host_id", zt.HostID)
+	if err := shared_mdm.ClearEndUserAuthPrompt(ctx, svc.keyValueStore, hostUUID); err != nil {
+		svc.logger.ErrorContext(ctx, "clear end user auth prompt after windows zero-touch sign-in", "err", err, "host_id", zt.HostID)
+	}
+	if err := svc.ds.MaybeAssociateHostWithScimUser(ctx, zt.HostID); err != nil {
+		svc.logger.ErrorContext(ctx, "associate windows zero-touch host with scim user", "err", err, "host_id", zt.HostID)
+	}
+	return previousAcctUUID, nil
+}
+
 // deviceSSOErrorURL sends the end user back to the device page they came from,
 // flagging why sign-in did not produce a session.
 func deviceSSOErrorURL(originalURL, reason string) string {
@@ -1142,7 +1363,7 @@ func (svc *Service) MDMSSOCallback(ctx context.Context, sessionID string, samlRe
 
 	logging.WithLevel(logging.WithNoUser(ctx), slog.LevelInfo)
 
-	profileToken, enrollmentRef, eulaToken, originalURL, ssoRequestData, err := svc.mdmSSOHandleCallbackAuth(ctx, sessionID, samlResponse)
+	profileToken, enrollmentRef, eulaToken, originalURL, ssoRequestData, err := svc.mdmSSOHandleCallbackAuth(ctx, sessionID, samlResponse, false)
 	if err != nil {
 		logging.WithErr(ctx, err)
 		if errors.Is(err, sso.ErrSessionNotFound) {
@@ -1225,29 +1446,9 @@ func (svc *Service) MDMSSOCallback(ctx context.Context, sessionID string, samlRe
 		return u.String(), byodSessionID, "", 0
 
 	case ssoRequestData.Initiator == fleet.SSOInitiatorFleetDesktop:
-		// Re-check the feature is still on: an admin may have disabled it between
-		// initiation and this callback, and a session minted now would outlive
-		// that change by its whole TTL.
-		appConfig, err := svc.ds.AppConfig(ctx)
-		if err != nil {
-			logging.WithErr(ctx, ctxerr.Wrap(ctx, err, "get app config for device sso callback"))
-			return deviceSSOErrorURL(originalURL, "server_error"), "", "", 0
-		}
-		if !appConfig.FleetDesktop.SSOEnabled {
-			logging.WithErr(ctx, ctxerr.Wrap(ctx, errors.New("fleet desktop sso is disabled"), "device sso callback"))
-			return deviceSSOErrorURL(originalURL, "sso_disabled"), "", "", 0
-		}
-
-		host, err := svc.ds.HostByUUID(ctx, ssoRequestData.HostUUID)
-		if err != nil {
-			logging.WithErr(ctx, ctxerr.Wrap(ctx, err, "get host for device sso callback"))
-			return deviceSSOErrorURL(originalURL, "server_error"), "", "", 0
-		}
-
-		deviceSSOSessionID, deviceSSOSessionTTL, err := svc.createDeviceSSOSession(ctx, host, enrollmentRef)
-		if err != nil {
-			logging.WithErr(ctx, ctxerr.Wrap(ctx, err, "create device sso session"))
-			return deviceSSOErrorURL(originalURL, "server_error"), "", "", 0
+		deviceSSOSessionID, deviceSSOSessionTTL, failureReason := svc.deviceSSOSessionFromCallback(ctx, ssoRequestData.HostUUID, enrollmentRef)
+		if failureReason != "" {
+			return deviceSSOErrorURL(originalURL, failureReason), "", "", 0
 		}
 		return originalURL, "", deviceSSOSessionID, int(deviceSSOSessionTTL.Seconds())
 
@@ -1256,10 +1457,16 @@ func (svc *Service) MDMSSOCallback(ctx context.Context, sessionID string, samlRe
 	}
 }
 
+// verifyBeforeConsume keeps the SSO session until the SAML response has been
+// verified. A cookie-bound session is consumed up front, since only the
+// browser that started it can name it. A native callback's session ID travels
+// in RelayState, so anyone who saw the IdP URL could otherwise post a junk
+// response and cancel a sign-in that is still in progress.
 func (svc *Service) mdmSSOHandleCallbackAuth(
 	ctx context.Context,
 	sessionID string,
 	samlResponse []byte,
+	verifyBeforeConsume bool,
 ) (profileToken string, enrollmentReference string,
 	eulaToken string, originalURL string, ssoRequestData sso.SSORequestData, err error,
 ) {
@@ -1294,9 +1501,19 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 		serverURL,
 		acsURL.String(),
 	}
-	session, err := svc.ssoSessionStore.Fullfill(sessionID)
+	session, err := svc.ssoSessionStore.Get(sessionID)
 	if err != nil {
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "validate request in session")
+	}
+	if !verifyBeforeConsume {
+		// A native session's ID is public in RelayState, so it can't stand in for
+		// the handshake cookie, and a forged cookie must not cancel that sign-in.
+		if session.RequestData.NativeCallback {
+			return "", "", "", "", sso.SSORequestData{}, ctxerr.New(ctx, "sso session was started for a native callback")
+		}
+		if _, err := svc.ssoSessionStore.Fullfill(sessionID); err != nil {
+			return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "validate request in session")
+		}
 	}
 
 	var auth fleet.Auth
@@ -1367,6 +1584,12 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, fleet.NewAuthFailedError(reason))
 	}
 
+	if verifyBeforeConsume {
+		if _, err := svc.ssoSessionStore.Fullfill(sessionID); err != nil {
+			return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "consume verified sso session")
+		}
+	}
+
 	isAppleMDMSSO := ssoRequestData.Initiator == fleet.SSOInitiatorAppleMDMSSO
 	if isAppleMDMSSO && (ssoRequestData.DeviceSerial == "" || ssoRequestData.DeviceUDID == "") {
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.New(ctx, "mdm sso session has no device identity")
@@ -1398,21 +1621,22 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "retrieving new account data from IdP")
 	}
 
-	// If the initiator is setup_experience, we can insert the host idp account record
-	// right away, as the host uuid is provided in the SSO request data.
-	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
-		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, idpAcc); err != nil {
-			return "", "", "", "", sso.SSORequestData{}, err
-		}
-	}
-
-	eula, err := svc.ds.MDMGetEULAMetadata(ctx)
+	// Look up the EULA first: binding a Windows zero-touch host uses up its sign-in token, so nothing after it should fail.
+	eula, err := svc.ds.MDMGetEULAMetadata(ctx, fleet.MDMEULAPlatformDarwin)
 	if err != nil && !fleet.IsNotFound(err) {
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "getting EULA metadata")
 	}
 
 	if eula != nil {
 		eulaToken = eula.Token
+	}
+
+	// If the initiator is setup_experience, we can insert the host idp account record
+	// right away, as the host uuid is provided in the SSO request data.
+	if ssoRequestData.Initiator == fleet.SSOInitiatorOrbitSetupExperience && ssoRequestData.HostUUID != "" {
+		if err := svc.bindHostToIdPAccountFromSSO(ctx, ssoRequestData.HostUUID, ssoRequestData.WindowsZeroTouchSignInToken, idpAcc); err != nil {
+			return "", "", "", "", sso.SSORequestData{}, err
+		}
 	}
 
 	// For automatic enrollments, hand out a one-time token that only the device
@@ -1436,207 +1660,6 @@ func (svc *Service) mdmAppleSyncDEPProfiles(ctx context.Context) error {
 		return ctxerr.Wrap(ctx, err, "queue macos setup assistant update all profiles job")
 	}
 	return nil
-}
-
-func (svc *Service) MDMApplePreassignProfile(ctx context.Context, payload fleet.MDMApplePreassignProfilePayload) error {
-	// for the preassign and match features, we don't know yet what team(s) will
-	// be affected, so we authorize only users with write-access to the no-team
-	// config profiles and with team-write access.
-	if err := svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{}, fleet.ActionWrite); err != nil {
-		return ctxerr.Wrap(ctx, err)
-	}
-	if err := svc.authz.Authorize(ctx, &fleet.Team{}, fleet.ActionWrite); err != nil {
-		return ctxerr.Wrap(ctx, err)
-	}
-	if err := svc.profileMatcher.PreassignProfile(ctx, payload); err != nil {
-		return ctxerr.Wrap(ctx, err, "preassign profile")
-	}
-	return nil
-}
-
-func (svc *Service) MDMAppleMatchPreassignment(ctx context.Context, externalHostIdentifier string) error {
-	// for the preassign and match features, we don't know yet what team(s) will
-	// be affected, so we authorize only users with write-access to the no-team
-	// config profiles and with team-write access.
-	if err := svc.authz.Authorize(ctx, &fleet.MDMConfigProfileAuthz{}, fleet.ActionWrite); err != nil {
-		return ctxerr.Wrap(ctx, err)
-	}
-	if err := svc.authz.Authorize(ctx, &fleet.Team{}, fleet.ActionWrite); err != nil {
-		return ctxerr.Wrap(ctx, err)
-	}
-
-	profs, err := svc.profileMatcher.RetrieveProfiles(ctx, externalHostIdentifier)
-	if err != nil {
-		return err
-	}
-	if len(profs.Profiles) == 0 || profs.HostUUID == "" {
-		return nil // nothing to do
-	}
-
-	// force-use the primary DB instance for all the following reads/writes
-	// (we may create a team and need to read it back, but also to get latest
-	// team matching the profiles)
-	ctx = ctxdb.RequirePrimary(ctx, true)
-
-	// load the host and ensure it is enrolled in Fleet MDM
-	host, err := svc.ds.HostByIdentifier(ctx, profs.HostUUID)
-	if err != nil {
-		return err // will return a not found error if host does not exist
-	}
-
-	connected, err := svc.ds.IsHostConnectedToFleetMDM(ctx, host)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "checking if host is connected to Fleet")
-	}
-	if !connected {
-		err = errors.New("host is not enrolled in Fleet MDM")
-		return ctxerr.Wrap(ctx, &fleet.BadRequestError{
-			Message:     err.Error(),
-			InternalErr: err,
-		})
-	}
-
-	// Collect the profiles' groups in case we need to create a new team,
-	// and the list of raw profiles bytes.
-	groups, rawProfiles := make([]string, 0, len(profs.Profiles)),
-		make([][]byte, 0, len(profs.Profiles))
-	for _, prof := range profs.Profiles {
-		if prof.Group != "" {
-			groups = append(groups, prof.Group)
-		}
-
-		if !prof.Exclude {
-			rawProfiles = append(rawProfiles, prof.Profile)
-		}
-	}
-
-	team, err := svc.getOrCreatePreassignTeam(ctx, groups)
-	if err != nil {
-		return err
-	}
-
-	// create profiles for that team via the service call, so that uniqueness
-	// of profile identifier/name is verified, activity created, etc.
-	if err := svc.BatchSetMDMAppleProfiles(ctx, &team.ID, nil, rawProfiles, false, true); err != nil {
-		return err
-	}
-
-	// assign host to that team via the service call, which will trigger
-	// deployment of the profiles.
-	if err := svc.AddHostsToTeam(ctx, &team.ID, []uint{host.ID}, true); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (svc *Service) getOrCreatePreassignTeam(ctx context.Context, groups []string) (*fleet.Team, error) {
-	teamName := teamNameFromPreassignGroups(groups)
-	team, err := svc.ds.TeamByName(ctx, teamName)
-	if err != nil {
-		if !fleet.IsNotFound(err) {
-			return nil, err
-		}
-
-		// Create a new team for this set of groups. Creating via the service
-		// call so that it properly assigns the agent options and creates audit
-		// activities, etc.
-		payload := fleet.TeamPayload{Name: &teamName}
-		team, err = svc.NewTeam(ctx, payload)
-		if err != nil {
-			return nil, err
-		}
-
-		// Get default bootstrap package and end user auth settings for no team.
-		ac, err := svc.ds.AppConfig(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		spec := &fleet.TeamSpec{
-			Name: teamName,
-			MDM: fleet.TeamSpecMDM{
-				// the deprecated flat toggle would fan out to these, but set them
-				// directly so this doesn't depend on the fan-out outliving it
-				MacOSSettings: map[string]any{
-					"enable_disk_encryption":            true,
-					"enable_escrow_disk_encryption_key": true,
-				},
-				WindowsSettings: fleet.WindowsSettings{
-					EnableDiskEncryption: optjson.SetBool(true),
-				},
-				LinuxSettings: fleet.LinuxSettings{
-					EnableEscrowDiskEncryptionKey: optjson.SetBool(true),
-				},
-				MacOSSetup: fleet.MacOSSetup{
-					MacOSSetupAssistant: ac.MDM.MacOSSetup.MacOSSetupAssistant,
-					// NOTE: BootstrapPackage gets set by
-					// CopyDefaultMDMAppleBootstrapPackage below
-					// BootstrapPackage:            ac.MDM.MacOSSetup.BootstrapPackage,
-					EnableEndUserAuthentication: ac.MDM.MacOSSetup.EnableEndUserAuthentication,
-					EnableReleaseDeviceManually: ac.MDM.MacOSSetup.EnableReleaseDeviceManually,
-					LockEndUserInfo:             optjson.SetBool(ac.MDM.MacOSSetup.LockEndUserInfo.Value),
-				},
-			},
-		}
-		if _, err := svc.ApplyTeamSpecs(ctx, []*fleet.TeamSpec{spec}, fleet.ApplyTeamSpecOptions{}); err != nil {
-			return nil, err
-		}
-		if err := svc.ds.CopyDefaultMDMAppleBootstrapPackage(ctx, ac, team.ID); err != nil {
-			return nil, err
-		}
-
-		// get the global setup assistant contents (this is different
-		// from MDM.MacOSSetup.MacOSSetupAssistant we set above, the
-		// prior is the path to the file, this is the actual file
-		// contents.
-		asst, err := svc.ds.GetMDMAppleSetupAssistant(ctx, nil)
-		if err != nil {
-			// if "no team" doesn't have custom setup assistant
-			// settings configured, this team won't have either.
-			if fleet.IsNotFound(err) {
-				return team, nil
-			}
-			return nil, ctxerr.Wrap(ctx, err, "get global setup assistant")
-
-		}
-		_, err = svc.SetOrUpdateMDMAppleSetupAssistant(ctx, &fleet.MDMAppleSetupAssistant{
-			TeamID:  &team.ID,
-			Name:    asst.Name,
-			Profile: asst.Profile,
-		})
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "set setup assistant for new team")
-		}
-	}
-	return team, nil
-}
-
-// teamNameFromPreassignGroups returns the team name to use for a new team
-// created to match the set of profiles preassigned to a host. The team name is
-// derived from the "group" field provided with each request to pre-assign a
-// profile to a host (in fleet.MDMApplePreassignProfilePayload). That field is
-// optional, and empty groups are ignored.
-func teamNameFromPreassignGroups(groups []string) string {
-	const defaultName = "default"
-
-	dedupeGroups := make(map[string]struct{}, len(groups))
-	for _, group := range groups {
-		if group != "" {
-			dedupeGroups[group] = struct{}{}
-		}
-	}
-	groups = groups[:0]
-	for group := range dedupeGroups {
-		groups = append(groups, group)
-	}
-	sort.Strings(groups)
-
-	if len(groups) == 0 {
-		groups = []string{defaultName}
-	}
-
-	return strings.Join(groups, " - ")
 }
 
 func (svc *Service) GetMDMDiskEncryptionSummary(ctx context.Context, teamID *uint) (*fleet.MDMDiskEncryptionSummary, error) {
@@ -1703,9 +1726,6 @@ func (svc *Service) GetMDMDiskEncryptionSummary(ctx context.Context, teamID *uin
 }
 
 func (svc *Service) mdmAppleEditedAppleOSUpdates(ctx context.Context, teamID *uint, appleDevice fleet.AppleDevice, updates fleet.AppleOSUpdateSettings) error {
-	const (
-		softwareUpdateIdentSuffix = `-software-update-94f4bbdf-f439-4fb1-8d27-ae1bb793e105`
-	)
 	var (
 		softwareUpdateIdentifier string
 		osUpdatesProfileName     string
@@ -1713,17 +1733,21 @@ func (svc *Service) mdmAppleEditedAppleOSUpdates(ctx context.Context, teamID *ui
 	)
 	switch appleDevice {
 	case fleet.MacOS:
-		softwareUpdateIdentifier = "macos" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.MacOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetMacOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelMacOS14Plus // OS update DDMs are supported on macOS 14+ devices.
 	case fleet.IOS:
-		softwareUpdateIdentifier = "ios" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.IOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetIOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelIOS
 	case fleet.IPadOS:
-		softwareUpdateIdentifier = "ipados" + softwareUpdateIdentSuffix
+		softwareUpdateIdentifier = apple_mdm.IpadOSDDMSoftwareUpdateIdentifier
 		osUpdatesProfileName = mdm.FleetIPadOSUpdatesProfileName
 		labelName = fleet.BuiltinLabelIPadOS
+	case fleet.TvOS:
+		softwareUpdateIdentifier = apple_mdm.TvOSDDMSoftwareUpdateIdentifier
+		osUpdatesProfileName = mdm.FleetTvOSUpdatesProfileName
+		labelName = fleet.BuiltinLabelTvOS
 	default:
 		panic(fmt.Sprintf("invalid AppleDevice: %d", appleDevice))
 	}
@@ -1823,6 +1847,10 @@ func (svc *Service) GetMDMManualEnrollmentProfile(ctx context.Context, personal 
 	if appConfig.MDM.OnlyAllowAppleBusinessEnrollment {
 		return nil, &fleet.BadRequestError{Message: fleet.AdminOnlyEnrollmentForbiddenErrMsg}
 	}
+	// the manual profile isn't tied to a device, so it can only carry the static challenge
+	if !svc.config.MDM.AppleSCEPStaticChallengeEnabled {
+		return nil, &fleet.NotAllowedByDefaultDeprecationError{Method: "GET", Endpoint: "/enrollment_profiles/manual"}
+	}
 
 	topic, err := assets.APNSTopic(ctx, svc.ds)
 	if err != nil {
@@ -1879,21 +1907,23 @@ func syncABMTokensToAppConfig(appCfg *fleet.AppConfig, tokens []*fleet.ABMToken)
 		idxByOrg[entry.OrganizationName] = i
 	}
 
-	abmTeamName := func(name string) string {
-		if name == fleet.TeamNameNoTeam {
+	// Unassigned is ID 0. Going by ID keeps a fleet created as "Unassigned" before that name was reserved.
+	abmTeamName := func(tm fleet.ABMTokenTeam) string {
+		if tm.ID == 0 {
 			return ""
 		}
-		return name
+		return tm.Name
 	}
 
 	for _, tok := range tokens {
 		entry := fleet.MDMAppleABMAssignmentInfo{
 			OrganizationName: tok.OrganizationName,
 			Default:          tok.IsDefault,
-			MacOSTeam:        abmTeamName(tok.MacOSTeam.Name),
-			IOSTeam:          abmTeamName(tok.IOSTeam.Name),
-			IpadOSTeam:       abmTeamName(tok.IPadOSTeam.Name),
-			BYODTeam:         abmTeamName(tok.BYODTeam.Name),
+			MacOSTeam:        abmTeamName(tok.MacOSTeam),
+			IOSTeam:          abmTeamName(tok.IOSTeam),
+			IpadOSTeam:       abmTeamName(tok.IPadOSTeam),
+			TvOSTeam:         abmTeamName(tok.TvOSTeam),
+			BYODTeam:         abmTeamName(tok.BYODTeam),
 		}
 
 		if i, ok := idxByOrg[tok.OrganizationName]; ok {
@@ -1912,7 +1942,7 @@ func (svc *Service) UploadABMToken(ctx context.Context, token io.Reader) (*fleet
 		return nil, ctxerr.Wrap(ctx, err, "decrypting uploaded ABM token")
 	}
 
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionWrite); err != nil {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -1947,7 +1977,7 @@ func (svc *Service) UploadABMToken(ctx context.Context, token io.Reader) (*fleet
 }
 
 func (svc *Service) DeleteABMToken(ctx context.Context, tokenID uint) error {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionWrite); err != nil {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return err
 	}
 
@@ -1999,7 +2029,7 @@ func (svc *Service) DeleteABMToken(ctx context.Context, tokenID uint) error {
 }
 
 func (svc *Service) ListABMTokens(ctx context.Context) ([]*fleet.ABMToken, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionList); err != nil {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionList); err != nil {
 		return nil, err
 	}
 
@@ -2027,8 +2057,8 @@ func (svc *Service) CountABMTokens(ctx context.Context) (int, error) {
 	return tokens, nil
 }
 
-func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOSTeamID, iOSTeamID, iPadOSTeamID, byodTeamID *uint) (*fleet.ABMToken, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionWrite); err != nil {
+func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, teamIDs fleet.ABTokenTeamIDs) (*fleet.ABMToken, error) {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -2037,67 +2067,45 @@ func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOS
 		return nil, ctxerr.Wrap(ctx, err, "get ABM token to update teams")
 	}
 
-	// validate the team IDs
-	token.MacOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.MacOSDefaultTeamID = nil
-	token.IOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.IOSDefaultTeamID = nil
-	token.IPadOSTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.IPadOSDefaultTeamID = nil
-	token.BYODTeam = fleet.ABMTokenTeam{Name: fleet.TeamNameNoTeam}
-	token.BYODDefaultTeamID = nil
+	// A nil or zero id clears the assignment back to "Unassigned", so every platform
+	// starts cleared and is only set if a valid team id was submitted.
+	assign := func(label string, teamID *uint, team *fleet.ABMTokenTeam, defaultTeamID **uint) error {
+		*team = fleet.ABMTokenTeam{Name: fleet.DisplayNameNoTeam}
+		*defaultTeamID = nil
 
-	if macOSTeamID != nil && *macOSTeamID != 0 {
-		macOSTeam, err := svc.ds.TeamLite(ctx, *macOSTeamID)
+		if teamID == nil || *teamID == 0 {
+			return nil
+		}
+
+		tm, err := svc.ds.TeamLite(ctx, *teamID)
 		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *macOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of macOS team"),
+			return &fleet.BadRequestError{
+				Message:     fmt.Sprintf("fleet with ID %d not found", *teamID),
+				InternalErr: ctxerr.Wrapf(ctx, err, "checking existence of %s team", label),
 			}
 		}
 
-		token.MacOSTeam.Name = macOSTeam.Name
-		token.MacOSTeam.ID = *macOSTeamID
-		token.MacOSDefaultTeamID = macOSTeamID
+		team.Name = tm.Name
+		team.ID = *teamID
+		*defaultTeamID = teamID
+		return nil
 	}
 
-	if iOSTeamID != nil && *iOSTeamID != 0 {
-		iOSTeam, err := svc.ds.TeamLite(ctx, *iOSTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *iOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of iOS team"),
-			}
+	for _, platform := range []struct {
+		label         string
+		teamID        *uint
+		team          *fleet.ABMTokenTeam
+		defaultTeamID **uint
+	}{
+		{"macOS", teamIDs.MacOS, &token.MacOSTeam, &token.MacOSDefaultTeamID},
+		{"iOS", teamIDs.IOS, &token.IOSTeam, &token.IOSDefaultTeamID},
+		{"iPadOS", teamIDs.IPadOS, &token.IPadOSTeam, &token.IPadOSDefaultTeamID},
+		{"tvOS", teamIDs.TvOS, &token.TvOSTeam, &token.TvOSDefaultTeamID},
+		{"BYOD", teamIDs.BYOD, &token.BYODTeam, &token.BYODDefaultTeamID},
+	} {
+		if err := assign(platform.label, platform.teamID, platform.team, platform.defaultTeamID); err != nil {
+			return nil, err
 		}
-		token.IOSTeam.Name = iOSTeam.Name
-		token.IOSTeam.ID = *iOSTeamID
-		token.IOSDefaultTeamID = iOSTeamID
-	}
-
-	if iPadOSTeamID != nil && *iPadOSTeamID != 0 {
-		iPadOSTeam, err := svc.ds.TeamLite(ctx, *iPadOSTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *iPadOSTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of iPadOS team"),
-			}
-		}
-		token.IPadOSTeam.Name = iPadOSTeam.Name
-		token.IPadOSTeam.ID = *iPadOSTeamID
-		token.IPadOSDefaultTeamID = iPadOSTeamID
-	}
-
-	if byodTeamID != nil && *byodTeamID != 0 {
-		byodTeam, err := svc.ds.TeamLite(ctx, *byodTeamID)
-		if err != nil {
-			return nil, &fleet.BadRequestError{
-				Message:     fmt.Sprintf("team with ID %d not found", *byodTeamID),
-				InternalErr: ctxerr.Wrap(ctx, err, "checking existence of BYOD team"),
-			}
-		}
-		token.BYODTeam.Name = byodTeam.Name
-		token.BYODTeam.ID = *byodTeamID
-		token.BYODDefaultTeamID = byodTeamID
 	}
 
 	if err := svc.ds.SaveABMToken(ctx, token); err != nil {
@@ -2120,7 +2128,7 @@ func (svc *Service) UpdateABMTokenTeams(ctx context.Context, tokenID uint, macOS
 }
 
 func (svc *Service) SetABMTokenDefault(ctx context.Context, tokenID uint, isDefault *bool) (*fleet.ABMToken, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionWrite); err != nil {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionWrite); err != nil {
 		return nil, err
 	}
 
@@ -2181,7 +2189,7 @@ func (svc *Service) SetABMTokenDefault(ctx context.Context, tokenID uint, isDefa
 }
 
 func (svc *Service) RenewABMToken(ctx context.Context, token io.Reader, tokenID uint) (*fleet.ABMToken, error) {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionRead); err != nil {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionRead); err != nil {
 		return nil, err
 	}
 
@@ -2209,7 +2217,7 @@ func (svc *Service) RenewABMToken(ctx context.Context, token io.Reader, tokenID 
 }
 
 func (svc *Service) decryptUploadedABMToken(ctx context.Context, token io.Reader) (encryptedToken []byte, decryptedToken *client.OAuth1Tokens, err error) {
-	if err := svc.authz.Authorize(ctx, &fleet.AppleBM{}, fleet.ActionRead); err != nil {
+	if err := svc.authz.Authorize(ctx, &fleet.ABMToken{}, fleet.ActionRead); err != nil {
 		return nil, nil, err
 	}
 
@@ -2293,11 +2301,8 @@ func (svc *Service) ClearPasscode(ctx context.Context, hostID uint) (*fleet.Comm
 }
 
 func (svc *Service) CancelHostMDMCommand(ctx context.Context, hostID uint, commandUUID string) error {
-	// The selective-list gate (rather than host read) admits gitops, which can
-	// send raw MDM commands via POST /commands/run — whoever can send a
-	// command can cancel one. Mirrors authorizeAllHostsTeams on that endpoint.
-	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionSelectiveList); err != nil {
-		return err
+	if err := svc.authz.Authorize(ctx, &fleet.Host{}, fleet.ActionList); err != nil {
+		return authz.GitOpsHostListError(ctx, err)
 	}
 
 	host, err := svc.ds.HostLite(ctx, hostID)
@@ -2309,7 +2314,7 @@ func (svc *Service) CancelHostMDMCommand(ctx context.Context, hostID uint, comma
 	// MDM commands, so host IDs outside their visibility can't be probed.
 	notFoundErr := ctxerr.Wrap(ctx, common_mysql.NotFound("Host").WithID(hostID), "cancel host mdm command")
 	if err := svc.authz.AuthorizeOrNotFound(ctx, fleet.MDMCommandAuthz{TeamID: host.TeamID}, fleet.ActionWrite, notFoundErr); err != nil {
-		return err
+		return authz.GitOpsMDMCommandError(ctx, host.TeamID, err)
 	}
 
 	// Non-Apple hosts have no nano queue rows; without this guard they would
@@ -2356,6 +2361,23 @@ func (svc *Service) clearPasscodeAndroid(ctx context.Context, host *fleet.Host, 
 		})
 	}
 
+	// Lock is also RESET_PASSWORD on Android, so a clear landing after a pending lock would leave a stale PIN marked available.
+	// Read from the primary so a lock or wipe committed by an earlier request isn't missed.
+	lockWipe, err := svc.ds.GetHostLockWipeStatus(ctxdb.RequirePrimary(ctx, true), host)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get host lock/wipe status")
+	}
+	switch {
+	case lockWipe.IsPendingWipe():
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(
+			"host_id", "Host has pending wipe request. Cannot process clear passcode requests once host is wiped.",
+		))
+	case lockWipe.IsPendingLock():
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(
+			"host_id", "Host has pending lock request. Passcode cannot be cleared until lock is complete.",
+		))
+	}
+
 	commandUUID, err := svc.androidModule.ClearAndroidPasscode(ctx, host.ID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "issuing android clear-passcode")
@@ -2388,6 +2410,17 @@ func (svc *Service) clearPasscodeApple(ctx context.Context, host *fleet.Host, ap
 		})
 	}
 
+	// The unlock token survives unenrollment, so it can't stand in for this check.
+	connected, err := svc.ds.IsHostConnectedToFleetMDM(ctx, host)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "checking if host is connected to Fleet")
+	}
+	if !connected {
+		return nil, ctxerr.Wrap(ctx, &fleet.BadRequestError{
+			Message: "Can't clear passcode for the host because it doesn't have MDM turned on.",
+		})
+	}
+
 	mdmData, err := svc.ds.GetHostMDM(ctx, host.ID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get host MDM data")
@@ -2402,8 +2435,7 @@ func (svc *Service) clearPasscodeApple(ctx context.Context, host *fleet.Host, ap
 	// The enrollment profile can restrict the Device Lock & Passcode Removal
 	// access right (BYOD manual enrollments); enforce it here rather than
 	// relying on the UI hiding the action, since the API can be called
-	// directly. Missing permissions rows fall back to unrestricted rights,
-	// matching the host details response.
+	// directly.
 	perms, err := svc.ds.GetHostMDMAppleEnrollmentPermissions(ctx, host.UUID)
 	if err != nil && !fleet.IsNotFound(err) {
 		return nil, ctxerr.Wrap(ctx, err, "get host mdm apple enrollment permissions")

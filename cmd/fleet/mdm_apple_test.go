@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"log/slog"
 	"strings"
 	"testing"
@@ -123,18 +124,6 @@ func TestReconcileAppleMDMAPNsAndSCEPAssets(t *testing.T) {
 		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked, "datastore must not be touched")
 	})
 
-	t.Run("configured without server private key fails fast", func(t *testing.T) {
-		ds := new(mock.Store)
-		cfg := config.FleetConfig{
-			MDM: config.MDMConfig{AppleAPNsCert: "apns.cert"},
-		}
-		called := false
-		reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), cfg, ds, discardLogger(),
-			func(err error, msg string) { called = true })
-		require.True(t, called, "initFatal must be called when private key is missing")
-		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked, "must fail before touching datastore")
-	})
-
 	t.Run("assets already present skips insert", func(t *testing.T) {
 		ds := new(mock.Store)
 		ds.GetAllMDMConfigAssetsByNameFunc = assetsPresentFunc()
@@ -160,16 +149,32 @@ func TestReconcileAppleMDMABMAssets(t *testing.T) {
 		require.False(t, called)
 		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked)
 	})
+}
 
-	t.Run("ABM set without server private key fails fast", func(t *testing.T) {
-		ds := new(mock.Store)
-		cfg := config.FleetConfig{
-			MDM: config.MDMConfig{AppleBMCert: "abm.cert"},
+func TestCheckSilentMigrationEnrollmentProfile(t *testing.T) {
+	const static = "static-challenge"
+	ds := new(mock.Store)
+	ds.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, names []fleet.MDMAssetName, _ sqlx.QueryerContext) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+		return map[fleet.MDMAssetName]fleet.MDMConfigAsset{fleet.MDMAssetSCEPChallenge: {Value: []byte(static)}}, nil
+	}
+	check := func(t *testing.T, profile *string) string {
+		if profile != nil {
+			t.Setenv("FLEET_SILENT_MIGRATION_ENROLLMENT_PROFILE", base64.StdEncoding.EncodeToString([]byte(*profile)))
 		}
-		called := false
-		reconcileAppleMDMABMAssets(context.Background(), cfg, ds, discardLogger(),
-			func(err error, msg string) { called = true })
-		require.True(t, called)
-		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked)
-	})
+		var logs strings.Builder
+		checkSilentMigrationEnrollmentProfile(t.Context(), ds, slog.New(slog.NewTextHandler(&logs, nil)))
+		return logs.String()
+	}
+
+	profileWith := func(challenge string) *string {
+		return new(`<plist version="1.0"><dict><key>PayloadContent</key><array><dict>
+<key>PayloadType</key><string>com.apple.security.scep</string>
+<key>PayloadContent</key><dict><key>Challenge</key><string>` + challenge + `</string></dict>
+</dict></array></dict></plist>`)
+	}
+
+	require.Empty(t, check(t, nil))
+	require.Empty(t, check(t, profileWith(fleet.FleetVarSilentMigrationSCEPChallenge.WithPrefix())))
+	require.Empty(t, check(t, profileWith(static)))
+	require.Contains(t, check(t, profileWith("other")), "level=ERROR")
 }

@@ -1,8 +1,10 @@
 package fleet
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -337,7 +339,6 @@ func TestHostSoftwareEntryMarshalJSON(t *testing.T) {
 			BundleIdentifier: "com.test.software",
 			ExtensionID:      "test-extension-id",
 			ExtensionFor:     "chrome",
-			Browser:          "",
 			Release:          "1",
 			Vendor:           "Test Vendor",
 			Arch:             "x86_64",
@@ -362,7 +363,7 @@ func TestHostSoftwareEntryMarshalJSON(t *testing.T) {
 	data, err := entry.MarshalJSON()
 	require.NoError(t, err)
 
-	// Expected JSON with all fields including browser and extension_for
+	// Expected JSON with all fields
 	expectedJSON := `{
 		"id": 1,
 		"name": "Test Software",
@@ -372,7 +373,6 @@ func TestHostSoftwareEntryMarshalJSON(t *testing.T) {
 		"extension_id": "test-extension-id",
 		"extension_for": "chrome",
 		"display_name": "",
-		"browser": "chrome",
 		"release": "1",
 		"vendor": "Test Vendor",
 		"arch": "x86_64",
@@ -380,6 +380,7 @@ func TestHostSoftwareEntryMarshalJSON(t *testing.T) {
 		"vulnerabilities": [],
 		"hosts_count": 5,
 		"application_id": "com.test.app",
+		"last_installed_at": "",
 		"installed_paths": ["/usr/local/bin/test", "/opt/test"],
 		"signature_information": [
 			{
@@ -629,6 +630,45 @@ func TestHostSoftwareInstalledVersionMarshalJSONLastOpenedAt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHostSoftwareLastInstalledAtJSON(t *testing.T) {
+	seen := time.Date(2026, 3, 10, 17, 41, 9, 0, time.UTC)
+
+	marshal := func(v any) map[string]any {
+		data, err := json.Marshal(v)
+		require.NoError(t, err)
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(data, &m))
+		return m
+	}
+
+	// last_installed_at is on every source, as "" when Fleet doesn't know, never null.
+	for _, lastInstalledAt := range []*time.Time{&seen, nil} {
+		want := ""
+		if lastInstalledAt != nil {
+			want = "2026-03-10T17:41:09Z"
+		}
+
+		entry := HostSoftwareEntry{Name: "ext", Source: "chrome_extensions", LastInstalledAt: lastInstalledAt}
+		assert.Equal(t, want, marshal(&entry)["last_installed_at"])
+		var gotEntry HostSoftwareEntry
+		data, err := json.Marshal(&entry)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(data, &gotEntry))
+		assert.Equal(t, lastInstalledAt, gotEntry.LastInstalledAt)
+
+		version := HostSoftwareInstalledVersion{Version: "1.0", Source: "python_packages", LastInstalledAt: lastInstalledAt}
+		assert.Equal(t, want, marshal(&version)["last_installed_at"])
+		var gotVersion HostSoftwareInstalledVersion
+		data, err = json.Marshal(&version)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(data, &gotVersion))
+		assert.Equal(t, lastInstalledAt, gotVersion.LastInstalledAt)
+	}
+
+	// Software outside a host's inventory has no install time.
+	assert.NotContains(t, marshal(&Software{Name: "app", Source: "apps", LastInstalledAt: &seen}), "last_installed_at")
 }
 
 func TestSoftwareUnmarshalJSON(t *testing.T) {
@@ -1307,6 +1347,17 @@ func TestParseSoftwareTypeFilter(t *testing.T) {
 			},
 		},
 		{
+			name:   "AI tool sources",
+			source: "ai_clis,mcp_servers,ai_skills",
+			want:   SoftwareTypeFilter{"ai_clis": nil, "mcp_servers": nil, "ai_skills": nil},
+		},
+		{
+			name:       "the ai_tools pseudo-source is never stored",
+			source:     "ai_tools",
+			wantArg:    "source",
+			wantReason: `Invalid source: "ai_tools" isn't a valid source. See the options: https://fleetdm.com/docs/rest-api/rest-api#list-software`,
+		},
+		{
 			name:       "unknown source",
 			source:     "apps,app",
 			wantArg:    "source",
@@ -1387,4 +1438,116 @@ func TestParseSoftwareTypeFilter(t *testing.T) {
 			require.Equal(t, []map[string]string{{"name": tc.wantArg, "reason": tc.wantReason}}, argErr.Invalid())
 		})
 	}
+}
+
+func TestSoftwareFromOsqueryRowEpoch(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		epoch  string
+		want   *uint32
+	}{
+		{"rpm with epoch", "rpm_packages", "1", new(uint32(1))},
+		{"rpm with large epoch", "rpm_packages", "32", new(uint32(32))},
+		{"rpm without epoch", "rpm_packages", "", nil},
+		{"rpm with zero epoch", "rpm_packages", "0", nil},
+		{"rpm with invalid epoch", "rpm_packages", "abc", nil},
+		{"rpm with negative epoch", "rpm_packages", "-1", nil},
+		{"non-rpm source ignores epoch", "deb_packages", "1", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			sw, err := SoftwareFromOsqueryRow("tomcat", "9.0.117", tc.source, "", "", "2.el9_8", "noarch", "", "", "", "", "", tc.epoch)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, sw.Epoch)
+		})
+	}
+}
+
+// TestSoftwareFromOsqueryRowRejectsNUL keeps a host from reporting one field that reads as two.
+// The software identity joins its fields with a NUL, so a field that contains one could take the
+// identity of different software.
+func TestSoftwareFromOsqueryRowRejectsNUL(t *testing.T) {
+	fromRow := func(row map[string]string) (*Software, error) {
+		return SoftwareFromOsqueryRow(row["name"], row["version"], row["source"], row["vendor"], "", row["release"],
+			row["arch"], row["bundle_identifier"], row["extension_id"], row["extension_for"], "", row["upgrade_code"], row["epoch"])
+	}
+	valid := map[string]string{
+		"name": "tomcat", "version": "9.0.117", "source": "rpm_packages", "vendor": "Rocky", "release": "2.el9_8",
+		"arch": "noarch", "epoch": "1",
+	}
+	_, err := fromRow(valid)
+	require.NoError(t, err)
+
+	for _, field := range []string{
+		"name", "version", "source", "vendor", "release", "arch", "bundle_identifier", "extension_id", "extension_for", "upgrade_code",
+	} {
+		t.Run(field, func(t *testing.T) {
+			row := maps.Clone(valid)
+			row[field] += "\x00x"
+			_, err := fromRow(row)
+			require.ErrorContains(t, err, "NUL character")
+		})
+	}
+}
+
+// TestSoftwareEpochPartOfIdentity pins the epoch inside the software identity, so hosts that
+// report different epochs for the same package never share a software row.
+func TestSoftwareEpochPartOfIdentity(t *testing.T) {
+	withoutEpoch := Software{Name: "tomcat", Version: "9.0.117", Release: "2.el9_8", Arch: "noarch", Vendor: "Rocky Enterprise Software Foundation", Source: "rpm_packages"}
+	epoch1 := withoutEpoch
+	epoch1.Epoch = new(uint32(1))
+	epoch2 := withoutEpoch
+	epoch2.Epoch = new(uint32(2))
+
+	uniqueStrs := map[string]struct{}{}
+	checksums := map[string]struct{}{}
+	for _, sw := range []Software{withoutEpoch, epoch1, epoch2} {
+		uniqueStrs[sw.ToUniqueStr()] = struct{}{}
+		sum, err := sw.ComputeRawChecksum()
+		require.NoError(t, err)
+		checksums[string(sum)] = struct{}{}
+	}
+	require.Len(t, uniqueStrs, 3)
+	require.Len(t, checksums, 3)
+
+	// Software without an epoch can't have the checksum of software with one, whatever its fields
+	// contain. A name ending in a NUL and the epoch could be stored before reported fields were
+	// checked for NUL.
+	forged := withoutEpoch
+	forged.Name += "\x00epoch:1"
+	forgedSum, err := forged.ComputeRawChecksum()
+	require.NoError(t, err)
+	epoch1Sum, err := epoch1.ComputeRawChecksum()
+	require.NoError(t, err)
+	require.NotEqual(t, epoch1Sum, forgedSum)
+
+	// Software without an epoch keeps the checksum it had before the epoch was collected, so
+	// existing rows are not replaced.
+	sum, err := withoutEpoch.ComputeRawChecksum()
+	require.NoError(t, err)
+	require.Equal(t, "d4fb0090ed1f068afb08ef67d8e9efab", hex.EncodeToString(sum))
+
+	// Epoch 0 is the same as no epoch.
+	epoch0 := withoutEpoch
+	epoch0.Epoch = new(uint32(0))
+	require.Equal(t, withoutEpoch.ToUniqueStr(), epoch0.ToUniqueStr())
+	sum0, err := epoch0.ComputeRawChecksum()
+	require.NoError(t, err)
+	require.Equal(t, sum, sum0)
+}
+
+// TestSoftwareAIToolNotPartOfIdentity pins the flag outside the software identity, so an
+// existing row can be flagged in place instead of becoming a second row.
+func TestSoftwareAIToolNotPartOfIdentity(t *testing.T) {
+	sw := Software{Name: "Claude", Version: "1.2.4", Source: "apps", BundleIdentifier: "com.anthropic.claudefordesktop"}
+	flagged := sw
+	flagged.AITool = new(true)
+
+	require.Equal(t, sw.ToUniqueStr(), flagged.ToUniqueStr())
+	want, err := sw.ComputeRawChecksum()
+	require.NoError(t, err)
+	got, err := flagged.ComputeRawChecksum()
+	require.NoError(t, err)
+	require.Equal(t, want, got)
 }

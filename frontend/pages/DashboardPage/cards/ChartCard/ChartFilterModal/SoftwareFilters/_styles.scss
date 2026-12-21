@@ -11,7 +11,7 @@
 
   &__categories-error {
     font-size: $xx-small;
-    color: $core-vibrant-red;
+    color: $ui-error;
   }
 
   &__section-title {
@@ -68,28 +68,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: $pad-xsmall;
-  }
-
-  &__pill {
-    display: inline-flex;
-    align-items: center;
-    gap: $pad-xsmall;
-    padding: 4px $pad-small;
-    border: 1px solid $ui-fleet-black-25;
-    border-radius: $border-radius;
-    background: $core-fleet-white;
-    font-size: $xx-small;
-    color: $core-fleet-black;
-    cursor: pointer;
-
-    &:hover {
-      border-color: $ui-fleet-black-50;
-    }
-
-    .fleeticon {
-      font-size: 10px;
-      color: $ui-fleet-black-50;
-    }
   }
 
   &__results-list {

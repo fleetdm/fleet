@@ -8,10 +8,10 @@ import Checkbox from "components/forms/fields/Checkbox";
 // @ts-ignore
 import Dropdown from "components/forms/fields/Dropdown";
 import InputField from "components/forms/fields/InputField";
-import validURL from "components/forms/validators/valid_url";
+import { isValidURL } from "components/forms/validators";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import SectionHeader from "components/SectionHeader";
-import Spinner from "components/Spinner";
 import { notify } from "components/ToastNotification";
 import useTeamIdParam from "hooks/useTeamIdParam";
 import { HistoricalDataConfigKey } from "interfaces/charts";
@@ -74,9 +74,9 @@ const validateTeamSettingsFormData = (
 
   // validate host webhook fields
   if (curFormData.teamHostStatusWebhookEnabled) {
-    if (!validURL({ url: curFormData.teamHostStatusWebhookDestinationUrl })) {
+    if (!isValidURL({ url: curFormData.teamHostStatusWebhookDestinationUrl })) {
       const errorPrefix = curFormData.teamHostStatusWebhookDestinationUrl
-        ? `${curFormData.teamHostStatusWebhookDestinationUrl} is not`
+        ? "Enter"
         : "Please enter";
       errors.host_status_webhook_destination_url = `${errorPrefix} a valid webhook destination URL`;
     }
@@ -172,7 +172,7 @@ const TeamSettings = ({ location, router }: ITeamSubnavProps) => {
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
       enabled: isRouteOk && !!teamIdForApi,
-      select: (data) => data.team,
+      select: (data) => data.fleet,
       onSuccess: (tC) => {
         const teamHistoricalData = tC?.features?.historical_data;
         const disableHostsActive = teamHistoricalData
@@ -362,7 +362,7 @@ const TeamSettings = ({ location, router }: ITeamSubnavProps) => {
       return <DataError verticalPaddingSize="pad-xxxlarge" />;
     }
     if (isLoadingTeamConfig || isLoadingAppConfig) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     return (
       <form onSubmit={updateTeamSettings}>

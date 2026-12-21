@@ -5,38 +5,60 @@ import {
 import {
   getAutomationNotifiedMessage,
   getCaveatMessage,
+  SKIPPED_INSTALL_DEADLINE_EXPLANATION,
   SKIPPED_INSTALL_NOTIFY_EXPLANATION,
 } from "components/ActivityDetails/NotifyBeforePatchingDetailsModal/helpers";
 import { ActivityType } from "interfaces/activity";
 import { IPolicyAutomationActivity } from "interfaces/policy";
+import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import { Colors } from "styles/var/colors";
 
 const withName = (base: string, name?: string) =>
   name ? `${base} (${name})` : base;
 
-// Undefined on pre-4.93 skips, which were all patch-when-closed, so only an explicit false means notify.
+// The automation activities endpoint returns raw pre_install_output (empty on
+// skips, since EnhanceOutputDetails runs only on the single-install-result
+// path), so the deadline/notify discriminator must come from the dedicated
+// booleans on the activity details. Both are undefined on legacy skip rows.
+export const isDeadlineSkip = (activity: IPolicyAutomationActivity): boolean =>
+  activity.details?.patch_deadline === true;
+
 export const isNotifySkip = (activity: IPolicyAutomationActivity): boolean =>
-  activity.details?.patch_when_closed === false;
+  activity.details?.notify_before_patching === true ||
+  (activity.details?.notify_before_patching === undefined &&
+    activity.details?.patch_when_closed === false &&
+    !isDeadlineSkip(activity));
 
 // One notify activity can cover several policies (bundled toast). The row is
 // scoped to a single policy, so pick the title paired with currentPolicyId
-// from the parallel software_titles / policy_ids arrays. Pairing is only safe
-// when the two arrays are the same length (the BE skips policy_ids entries
-// for deleted policies, which desyncs indexing).
+// from the parallel software / software_titles / policy_ids arrays. Pairing
+// is only safe when the array used and policy_ids have the same length (the
+// BE skips policy_ids entries for deleted policies, which desyncs indexing).
+// Prefer `software` so admin display-name overrides win; fall back to the
+// legacy flat `software_titles` for pre-override activity rows.
 const getNotifySoftwareName = (
   details: IPolicyAutomationActivity["details"] | undefined,
   currentPolicyId?: number
 ): string | undefined => {
+  const software = details?.software;
   const titles = details?.software_titles;
   const policyIds = details?.policy_ids;
-  if (
-    currentPolicyId !== undefined &&
-    titles &&
-    policyIds &&
-    titles.length === policyIds.length
-  ) {
+  const pickIndex = (len: number): number | undefined => {
+    if (currentPolicyId === undefined || !policyIds) return undefined;
+    if (policyIds.length !== len) return undefined;
     const i = policyIds.indexOf(currentPolicyId);
-    if (i !== -1) return titles[i];
+    return i === -1 ? undefined : i;
+  };
+  if (software && software.length > 0) {
+    const i = pickIndex(software.length) ?? 0;
+    return getDisplayedSoftwareName(
+      software[i].title,
+      software[i].display_name
+    );
+  }
+  if (titles && titles.length > 0) {
+    const i = pickIndex(titles.length);
+    if (i !== undefined) return titles[i];
   }
   return details?.software_title || titles?.[0];
 };
@@ -52,15 +74,20 @@ export const getAutomationRunDisplayName = (
 
   switch (type) {
     case ActivityType.InstalledSoftware:
-    case ActivityType.InstalledAppStoreApp:
+    case ActivityType.InstalledAppStoreApp: {
+      const installedName = getDisplayedSoftwareName(
+        details?.software_title,
+        details?.software_display_name
+      );
       // App-open skips are recorded as failed_install but aren't failures.
       if (details?.skipped_install) {
-        return withName("Patch skipped", details?.software_title);
+        return withName("Patch skipped", installedName);
       }
       return withName(
         failed ? "Software failed" : "Software installed",
-        details?.software_title
+        installedName
       );
+    }
     case ActivityType.NotifiedEndUserBeforePatching:
       return withName(
         failed ? "Failed to notify" : "Notified end user",
@@ -100,19 +127,17 @@ export const getAutomationRunDisplayName = (
  *  red for failures, green for successes. */
 export const getAutomationStatusIcon = (
   activity: IPolicyAutomationActivity
-): { name: "error-outline" | "success-outline"; color?: Colors } => {
+): { name: "error" | "success"; color?: Colors } => {
   if (activity.details?.skipped_install) {
-    return { name: "error-outline", color: "ui-fleet-black-50" };
+    return { name: "error", color: "ui-fleet-black-50" };
   }
   if (
     activity.type === ActivityType.NotifiedEndUserBeforePatching &&
     activity.status === "success"
   ) {
-    return { name: "error-outline", color: "ui-fleet-black-50" };
+    return { name: "error", color: "ui-fleet-black-50" };
   }
-  return activity.status === "error"
-    ? { name: "error-outline" }
-    : { name: "success-outline" };
+  return activity.status === "error" ? { name: "error" } : { name: "success" };
 };
 
 /**
@@ -145,9 +170,9 @@ export const getDetailOutputText = (
     if (reason) return reason;
   }
   if (activity.details?.skipped_install) {
-    return isNotifySkip(activity)
-      ? SKIPPED_INSTALL_NOTIFY_EXPLANATION
-      : SKIPPED_INSTALL_DETAILS;
+    if (isDeadlineSkip(activity)) return SKIPPED_INSTALL_DEADLINE_EXPLANATION;
+    if (isNotifySkip(activity)) return SKIPPED_INSTALL_NOTIFY_EXPLANATION;
+    return SKIPPED_INSTALL_DETAILS;
   }
   if (activity.status === "error" && activity.details?.error_response) {
     return activity.details.error_response;

@@ -16,7 +16,7 @@ The bot queries the live Fleet environment via the Fleet MCP server and responds
 > "Set the minimum macOS version to 15.4 with a deadline of June 1."
 > "Install 1Password on the servers team."
 
-The bot generates the required GitOps YAML and opens a draft GitHub pull request for review.
+The bot generates the required GitOps YAML and opens a draft GitHub pull request for review. The pull request description starts with who requested the change and a link to the Slack thread.
 
 **Auto-fix CI failures**
 When a GitOps CI check fails on one of its PRs, the bot automatically reads the error, proposes a fix, and pushes a corrected commit.
@@ -53,7 +53,7 @@ graph TD
 Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps) with:
 
 - **Socket Mode** enabled (generates the App-Level Token)
-- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`
+- **Bot Token Scopes:** `chat:write`, `app_mentions:read`, `channels:history`, `groups:history`, `im:history`, `reactions:write`, `reactions:read`, `files:write`, `users:read`
 - **Event Subscriptions:** `app_mention`, `message.im`
 
 ### 2. GitHub
@@ -63,7 +63,9 @@ Create a Slack app at [api.slack.com/apps](https://api.slack.com/apps) with:
 
 ### 3. Fleet MCP server
 
-Run the [Fleet MCP server](https://github.com/fleetdm/fleet-mcp) and note its URL (default: `http://localhost:8181/sse`).
+The bot uses the MCP server built into Fleet Premium, at `/api/v1/fleet/mcp` on your Fleet server. Create an API-only user for the bot. If you limit its API endpoints, grant **Use Fleet's MCP server** (`POST /api/v1/fleet/mcp`) and the endpoints for the tools the bot should use (see the [Fleet MCP guide](https://fleetdm.com/guides/fleet-mcp)). Its API token is `FLEET_MCP_AUTH_TOKEN`.
+
+The [standalone MCP server](https://github.com/fleetdm/fleet/tree/main/cmd/fleet-mcp) also works: use its `/mcp` URL and its `MCP_AUTH_TOKEN`.
 
 ### 4. Environment variables
 
@@ -81,10 +83,12 @@ GITHUB_BOT_USERNAME=your-bot-github-username   # used to ignore the bot's own PR
 GITOPS_BASE_PATH=it-and-security                # path within the repo to the GitOps config
 
 ANTHROPIC_API_KEY=sk-ant-...
-ANTHROPIC_MODEL=claude-opus-4-6                  # optional, this is the default
+ANTHROPIC_MODEL=claude-opus-5-5                  # optional, this is the default (overrides must support effort and fallbacks: "default")
 MAX_TOOL_CALLS=100                               # safety cap on tool calls per response (default: 100)
 
-FLEET_MCP_URL=http://localhost:8181/sse
+FLEET_MCP_URL=https://fleet.example.com/api/v1/fleet/mcp
+FLEET_MCP_AUTH_TOKEN=...                         # API token of the bot's API-only Fleet user
+FLEET_MCP_TOOL_TIMEOUT_MS=240000                 # optional, per-tool-call timeout (default: 4 minutes)
 PORT=3000                                        # port for the GitHub webhook listener
 
 GITOPS_CI_CHECK_NAME=fleet-gitops               # name of the CI check to watch for auto-fix

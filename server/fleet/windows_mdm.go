@@ -2,7 +2,6 @@ package fleet
 
 import (
 	"bytes"
-	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -32,21 +31,33 @@ type MDMWindowsBitLockerSummary struct {
 	RemovingEnforcement uint `json:"removing_enforcement" db:"removing_enforcement"`
 }
 
+const (
+	// WindowsProfileRemovalBehaviorURL explains why some settings stay on Windows hosts after their profile is deleted:
+	// not every CSP accepts <Delete>.
+	WindowsProfileRemovalBehaviorURL = "https://fleetdm.com/learn-more-about/removal-behavior"
+	// WindowsProfileDeletedWarning is returned when a Windows configuration profile is deleted through the API.
+	WindowsProfileDeletedWarning = "Some Windows settings may not be cleanly removed from hosts and will remain at their last configured value. See " +
+		WindowsProfileRemovalBehaviorURL
+)
+
 // MDMWindowsConfigProfile represents a Windows MDM profile in Fleet.
 type MDMWindowsConfigProfile struct {
 	// ProfileUUID is the unique identifier of the configuration profile in
 	// Fleet. For Windows profiles, it is the letter "w" followed by a uuid.
-	ProfileUUID      string                      `db:"profile_uuid" json:"profile_uuid"`
-	TeamID           *uint                       `db:"team_id" json:"team_id" renameto:"fleet_id"`
-	Name             string                      `db:"name" json:"name"`
-	Description      string                      `db:"description" json:"description"`
-	SyncML           []byte                      `db:"syncml" json:"-"`
-	Hidden           bool                        `db:"hidden" json:"hidden"`
-	LabelsIncludeAll []ConfigurationProfileLabel `db:"-" json:"labels_include_all,omitempty"`
-	LabelsIncludeAny []ConfigurationProfileLabel `db:"-" json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ConfigurationProfileLabel `db:"-" json:"labels_exclude_any,omitempty"`
-	CreatedAt        time.Time                   `db:"created_at" json:"created_at"`
-	UploadedAt       time.Time                   `db:"uploaded_at" json:"updated_at"` // NOTE: JSON field is still `updated_at` for historical reasons, would be an API breaking change
+	ProfileUUID string `db:"profile_uuid" json:"profile_uuid"`
+	TeamID      *uint  `db:"team_id" json:"fleet_id"`
+	Name        string `db:"name" json:"name"`
+	Description string `db:"description" json:"description"`
+	SyncML      []byte `db:"syncml" json:"-"`
+	Hidden      bool   `db:"hidden" json:"hidden"`
+	// TargetsBitLockerCSP is whether any Add/Replace targets the BitLocker CSP, not whether it conflicts with Fleet's
+	// disk encryption: that's decided by the allowlist when a check runs.
+	TargetsBitLockerCSP bool                        `db:"targets_bitlocker_csp" json:"-"`
+	LabelsIncludeAll    []ConfigurationProfileLabel `db:"-" json:"labels_include_all,omitempty"`
+	LabelsIncludeAny    []ConfigurationProfileLabel `db:"-" json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ConfigurationProfileLabel `db:"-" json:"labels_exclude_any,omitempty"`
+	CreatedAt           time.Time                   `db:"created_at" json:"created_at"`
+	UploadedAt          time.Time                   `db:"uploaded_at" json:"updated_at"` // NOTE: JSON field is still `updated_at` for historical reasons, would be an API breaking change
 }
 
 type windowsProfileValidator struct {
@@ -80,8 +91,8 @@ type windowsProfileValidator struct {
 	// that no single CharData token contains the full reserved string.
 	locURIAccumulator strings.Builder
 
-	// When true, custom BitLocker (disk encryption) LocURIs are allowed instead of being rejected.
-	allowCustomDiskEncryption bool
+	// Custom BitLocker LocURIs need Fleet Premium; on Free they're rejected with the license error.
+	isPremium bool
 
 	// The decoder which is used for reading the XML tokens.
 	decoder *xml.Decoder
@@ -105,11 +116,12 @@ var validTopLevelElements = map[string]struct{}{
 //
 // Note that we only need to check for well-formedness, but validation is not required.
 //
-// Returns an error if these conditions are not met.
+// Returns an error if these conditions are not met. On success it also sets TargetsBitLockerCSP, so every user path that
+// validates a profile stores it.
 //
 // [1]: http://www.w3.org/TR/2006/REC-xml-20060816
 // [2]: https://winprotocoldoc.blob.core.windows.net/productionwindowsarchives/MS-MDM/%5bMS-MDM%5d.pdf
-func (m *MDMWindowsConfigProfile) ValidateUserProvided(allowCustomDiskEncryption bool) error {
+func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 	if len(bytes.TrimSpace(m.SyncML)) == 0 {
 		return errors.New("The file should include valid XML.")
 	}
@@ -124,24 +136,104 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(allowCustomDiskEncryption
 		return errors.New(MaxProfileNameLengthErrMsg + ".")
 	}
 
-	validator := newWindowsProfileValidator(m.SyncML, allowCustomDiskEncryption)
+	validator := newWindowsProfileValidator(m.SyncML, isPremium)
 	// Substring match for the secret prefix. A literal "FLEET_SECRET_" appearing in profile data with no "$" sigil would
 	// also flip this flag, but the only consequence is skipping the top-level element check on that upload, which is
 	// acceptable.
 	validator.containsServerSecret = bytes.Contains(m.SyncML, []byte(ServerSecretPrefix))
-	return validator.validate()
+	if err := validator.validate(); err != nil {
+		return err
+	}
+	m.TargetsBitLockerCSP = SyncMLTargetsBitLockerCSP(m.SyncML)
+	return nil
 }
 
-func newWindowsProfileValidator(syncML []byte, allowCustomDiskEncryption bool) *windowsProfileValidator {
+// SyncMLTargetsBitLockerCSP reports whether any <Target><LocURI> in the profile targets the BitLocker CSP. It reads every
+// item and command, joins CDATA- and comment-split text, and ignores LocURIs elsewhere (e.g. in <Data> or <Source>). It
+// applies none of the validator's rules, so stored profiles that predate a rule are still classified. Malformed XML is
+// classified by the LocURIs read before the error.
+func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
+	return len(syncMLBitLockerTargets(syncML)) > 0
+}
+
+// bitLockerAllowedSettings are the BitLocker CSP settings a profile may set while Fleet enforces BitLocker: they cover
+// removable and fixed data drives, never the OS drive Fleet encrypts.
+var bitLockerAllowedSettings = map[string]struct{}{
+	"RemovableDrivesRequireEncryption":      {},
+	"RemovableDrivesConfigureBDE":           {},
+	"RemovableDrivesEncryptionType":         {},
+	"RemovableDrivesExcludedFromEncryption": {},
+	"FixedDrivesRequireEncryption":          {},
+	"FixedDrivesRecoveryOptions":            {},
+	"FixedDrivesEncryptionType":             {},
+}
+
+// SyncMLConflictsWithDiskEncryption reports whether a (secret-expanded) profile can't be added alongside the Windows
+// disk encryption settings in cfg: with enforcement on, any BitLocker target other than an allowed setting, matched
+// exactly (no sub-nodes, CSP root or ./User scope) so settings Microsoft adds later stay blocked.
+func SyncMLConflictsWithDiskEncryption(syncML []byte, cfg DiskEncryptionConfig) bool {
+	if !cfg.WindowsEnabled {
+		return false
+	}
+	for _, locURI := range syncMLBitLockerTargets(syncML) {
+		setting, ok := strings.CutPrefix(CanonicalLocURI(locURI), strings.TrimPrefix(syncml.FleetBitLockerTargetLocURI, "/")+"/")
+		if _, allowed := bitLockerAllowedSettings[setting]; !ok || !allowed {
+			return true
+		}
+	}
+	return false
+}
+
+// syncMLBitLockerTargets returns the BitLocker CSP LocURIs read as described on SyncMLTargetsBitLockerCSP.
+func syncMLBitLockerTargets(syncML []byte) []string {
+	dec := xml.NewDecoder(bytes.NewReader(syncML))
+	dec.Strict = true
+	var targets []string
+	var path []string // open elements
+	var inLocURI bool
+	var locURI strings.Builder
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return targets
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			path = append(path, t.Name.Local)
+			// Only an Item's own Target counts: raw XML inside <Data> is a value, not a target.
+			n := len(path)
+			if t.Name.Local == "LocURI" && n >= 3 && path[n-2] == "Target" && path[n-3] == "Item" && !slices.Contains(path, "Data") {
+				inLocURI = true
+				locURI.Reset()
+			}
+		case xml.CharData:
+			if inLocURI {
+				locURI.Write(t)
+			}
+		case xml.EndElement:
+			if len(path) > 0 {
+				path = path[:len(path)-1]
+			}
+			if t.Name.Local == "LocURI" && inLocURI {
+				inLocURI = false
+				if LocURITargetsReservedNode(locURI.String(), syncml.FleetBitLockerTargetLocURI) {
+					targets = append(targets, locURI.String())
+				}
+			}
+		}
+	}
+}
+
+func newWindowsProfileValidator(syncML []byte, isPremium bool) *windowsProfileValidator {
 	dec := xml.NewDecoder(bytes.NewReader(syncML))
 	// use strict mode to check for a variety of common mistakes like
 	// unclosed tags, etc.
 	dec.Strict = true
 
 	return &windowsProfileValidator{
-		scepValidator:             newWindowsSCEPProfileValidator(),
-		decoder:                   dec,
-		allowCustomDiskEncryption: allowCustomDiskEncryption,
+		scepValidator: newWindowsSCEPProfileValidator(),
+		decoder:       dec,
+		isPremium:     isPremium,
 	}
 }
 
@@ -247,7 +339,7 @@ func (v *windowsProfileValidator) handleEndElement(el xml.EndElement) error {
 
 		// Check for Fleet-reserved LocURIs (e.g. BitLocker, Windows Updates). Runs first so users
 		// get the specific "managed by Fleet" error instead of a generic format error.
-		if err := validateFleetProvidedLocURI(locURI, v.allowCustomDiskEncryption); err != nil {
+		if err := validateFleetProvidedLocURI(locURI, v.isPremium); err != nil {
 			return err
 		}
 
@@ -337,14 +429,14 @@ var fleetProvidedLocURIValidationMap = map[string][]string{
 	syncml.FleetBitLockerTargetLocURI: nil,
 }
 
-func validateFleetProvidedLocURI(locURI string, allowCustomDiskEncryption bool) error {
+func validateFleetProvidedLocURI(locURI string, isPremium bool) error {
 	for fleetLocURI, errHints := range fleetProvidedLocURIValidationMap {
 		if LocURITargetsReservedNode(locURI, fleetLocURI) {
 			if fleetLocURI == syncml.FleetBitLockerTargetLocURI {
-				if allowCustomDiskEncryption {
+				if isPremium {
 					continue
 				}
-				return errors.New(syncml.DiskEncryptionProfileRestrictionErrMsg)
+				return ErrMissingLicense
 			}
 			if len(errHints) == 2 {
 				return fmt.Errorf("Custom configuration profiles can't include %s settings. To control these settings, use the %s option.",
@@ -717,41 +809,20 @@ func (p *WindowsProfileForReconcile) HasBrokenLabel() bool {
 	return anyMDMLabelBroken(p.IncludeLabels) || anyMDMLabelBroken(p.ExcludeLabels)
 }
 
-// MDMWindowsWipeType specifies what type of remote wipe we want
-// to perform.
-type MDMWindowsWipeType int
-
+// RemoteWipe CSP nodes Fleet sends. A power cycle can't interrupt doWipeProtected, so Wipe (lost or stolen hosts) uses
+// it. doWipePersistProvisionedData keeps provisioning packages, so Reset can bring back a host that was set up with one.
 const (
-	MDMWindowsWipeTypeDoWipe MDMWindowsWipeType = iota
-	MDMWindowsWipeTypeDoWipeProtected
+	WindowsRemoteWipeProtected              = "doWipeProtected"
+	WindowsRemoteWipePersistProvisionedData = "doWipePersistProvisionedData"
 )
 
-var wipeTypeVariants = map[MDMWindowsWipeType]string{
-	MDMWindowsWipeTypeDoWipe:          "doWipe",
-	MDMWindowsWipeTypeDoWipeProtected: "doWipeProtected",
-}
+// WindowsResetRestartWindow is how long a Windows host can still open an MDM session after acknowledging a reset, before it
+// restarts to reset. A session on the same enrollment after this window means the reset was interrupted and rolled back.
+// Hosts without on-demand sync check in every minute, so it leaves room for a slow restart; a rollback is reported later.
+const WindowsResetRestartWindow = 10 * time.Minute
 
-func (wt *MDMWindowsWipeType) String() string {
-	if wt == nil {
-		return "<nil>"
-	}
-	return wipeTypeVariants[*wt]
-}
-
-func (wt *MDMWindowsWipeType) UnmarshalJSON(b []byte) error {
-	var s string
-	if err := json.Unmarshal(b, &s); err != nil {
-		return err
-	}
-	for k, v := range wipeTypeVariants {
-		if v == s {
-			*wt = k
-			return nil
-		}
-	}
-	return fmt.Errorf("invalid WipeType: %s", s)
-}
-
-type MDMWindowsWipeMetadata struct {
-	WipeType MDMWindowsWipeType `json:"wipe_type"`
+// WindowsRemoteWipeLocURI is the LocURI Fleet executes for a RemoteWipe CSP node. It is also the command's request type
+// when its status is loaded, which is how a reset is told apart from a wipe.
+func WindowsRemoteWipeLocURI(node string) string {
+	return "./Device" + syncml.FleetRemoteWipeTargetLocURI + "/" + node
 }

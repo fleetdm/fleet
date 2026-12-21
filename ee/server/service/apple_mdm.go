@@ -75,18 +75,19 @@ func (svc *Service) GetMDMAppleAccountEnrollmentProfile(ctx context.Context, enr
 		return nil, ctxerr.Wrap(ctx, err, "extracting topic from APNs cert")
 	}
 
-	assets, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{
-		fleet.MDMAssetSCEPChallenge,
-	}, nil)
+	scepChallenge, err := svc.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+		Purpose:        fleet.AppleMDMCertPurposeADUE,
+		IDPAccountUUID: &enrollChallenge.IdPAccountUUID,
+	}, fleet.AppleSCEPEnrollmentChallengeTTL)
 	if err != nil {
-		return nil, fmt.Errorf("loading SCEP challenge from the database: %w", err)
+		return nil, ctxerr.Wrap(ctx, err, "creating account driven enrollment SCEP challenge")
 	}
 	enrollURL := appConfig.MDMUrl()
 
 	enrollmentProf, err := apple_mdm.GenerateAccountDrivenEnrollmentProfileMobileconfig(
 		appConfig.OrgInfo.OrgName,
 		enrollURL,
-		string(assets[fleet.MDMAssetSCEPChallenge].Value),
+		scepChallenge,
 		topic,
 		idpAccount.Email,
 		true, // fresh enrollment
@@ -157,6 +158,10 @@ func (svc *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name 
 		return "", authzErr
 	}
 
+	if err := validateAppleDDMAssetName(name); err != nil {
+		return "", err
+	}
+
 	identifier, _, err := svc.validateAppleDDMAsset(ctx, data)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "validating Apple DDM asset")
@@ -167,9 +172,9 @@ func (svc *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name 
 		if alreadyExistsErr, ok := err.(fleet.AlreadyExistsError); ok && alreadyExistsErr.IsExists() {
 			switch {
 			case strings.Contains(alreadyExistsErr.Error(), "asset_name"):
-				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the name %q already exists for this team", name)}
+				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the name %q already exists for this fleet", name)}
 			case strings.Contains(alreadyExistsErr.Error(), "asset_identifier"):
-				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the identifier %q already exists for this team", identifier)}
+				return "", &fleet.ConflictError{Message: fmt.Sprintf("An asset with the identifier %q already exists for this fleet", identifier)}
 			}
 		}
 		return "", ctxerr.Wrap(ctx, err, "creating Apple DDM asset")
@@ -201,6 +206,13 @@ func (svc *Service) assetActivityTeam(ctx context.Context, teamID *uint) (*uint,
 		return nil, nil, ctxerr.Wrap(ctx, err, "loading team for asset activity")
 	}
 	return teamID, &tm.Name, nil
+}
+
+func validateAppleDDMAssetName(name string) error {
+	if strings.ContainsAny(name, `/\`) {
+		return &fleet.BadRequestError{Message: `Asset name must not contain "/" or "\".`}
+	}
+	return nil
 }
 
 func (svc *Service) validateAppleDDMAsset(ctx context.Context, data []byte) (identifier, assetType string, err error) {
@@ -291,7 +303,7 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 	}
 	if teamID != nil && tmName != nil {
 		svc.authz.SkipAuthorization(ctx)
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("team_name", "cannot specify both team_id and team_name"))
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("fleet_name", "cannot specify both fleet_id and fleet_name"))
 	}
 
 	var resolvedTeamName string
@@ -301,7 +313,7 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 			return ctxerr.Wrap(ctx, err, "resolving team for assets batch")
 		}
 		if tm == nil {
-			return ctxerr.Wrap(ctx, common_mysql.NotFound("Team"))
+			return ctxerr.Wrap(ctx, common_mysql.NotFound("Fleet"))
 		}
 		teamID = &tm.ID
 		resolvedTeamName = tm.Name
@@ -309,6 +321,26 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 
 	if err := svc.authz.Authorize(ctx, &fleet.DDMAssetAuthz{TeamID: teamID}, fleet.ActionWrite); err != nil {
 		return err
+	}
+
+	// A name already saved in this fleet can be sent again even with a path separator, which new names can't have.
+	savedNames := map[string]struct{}{}
+	if slices.ContainsFunc(assets, func(a fleet.MDMAppleDDMAssetBatchPayload) bool { return strings.ContainsAny(a.Name, `/\`) }) {
+		saved, err := svc.ds.ListAppleDDMAssets(ctx, teamID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "listing saved assets")
+		}
+		for _, sa := range saved {
+			savedNames[sa.Name] = struct{}{}
+		}
+	}
+	for _, a := range assets {
+		if _, saved := savedNames[a.Name]; saved {
+			continue
+		}
+		if err := validateAppleDDMAssetName(a.Name); err != nil {
+			return ctxerr.Wrapf(ctx, err, "validating asset %q", a.Name)
+		}
 	}
 
 	// Secrets may not be available during a dry run (e.g. GitOps), so skip

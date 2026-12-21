@@ -4,6 +4,7 @@ import { CellProps, Column } from "react-table";
 
 import { ISWUninstallDetailsParentState } from "components/ActivityDetails/InstallDetails/SoftwareUninstallDetailsModal/SoftwareUninstallDetailsModal";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import TextCell from "components/TableContainer/DataTable/TextCell";
@@ -13,7 +14,8 @@ import {
   IHostAppStoreApp,
   IHostSoftware,
   IVPPHostSoftware,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
+  isMsStoreApp,
 } from "interfaces/software";
 import VersionCell, {
   VersionsColumnCell,
@@ -102,7 +104,7 @@ export const generateHostSWLibraryTableHeaders = ({
           source,
           icon_url,
           app_store_app,
-          software_package,
+          package: pkg,
           auto_update_enabled,
           auto_update_window_start,
           auto_update_window_end,
@@ -113,16 +115,22 @@ export const generateHostSWLibraryTableHeaders = ({
           { fleet_id: teamId }
         );
 
-        const hasInstaller = !!app_store_app || !!software_package;
-        const isSelfService =
-          app_store_app?.self_service || software_package?.self_service;
+        const hasInstaller = !!app_store_app || !!pkg;
+        const isSelfService = app_store_app?.self_service || pkg?.self_service;
         const automaticInstallPoliciesCount = getAutomaticInstallPoliciesCount(
           cellProps.row.original
         );
         const isAndroidPlayStoreApp =
           !!app_store_app && source === "android_apps";
 
-        const isIosOrIpadosApp = isIpadOrIphoneSoftwareSource(source);
+        const isIosOrIpadosApp = isAppleMdmOnlySoftwareSource(source);
+
+        // BE gates presence of version_name.
+        const deliveredVersionName =
+          (isIosOrIpadosApp || isAndroidPlayStoreApp) &&
+          app_store_app?.version_name
+            ? app_store_app.version_name
+            : undefined;
 
         return (
           <SoftwareNameCell
@@ -142,6 +150,7 @@ export const generateHostSWLibraryTableHeaders = ({
             autoUpdateEnabled={auto_update_enabled}
             autoUpdateWindowStart={auto_update_window_start}
             autoUpdateWindowEnd={auto_update_window_end}
+            deliveredVersionName={deliveredVersionName}
           />
         );
       },
@@ -185,17 +194,16 @@ export const generateHostSWLibraryTableHeaders = ({
       // need to access the same data. This is not supported with a string
       // accessor.
       accessor: (originalRow) =>
-        originalRow.software_package || originalRow.app_store_app,
+        originalRow.package || originalRow.app_store_app,
       Cell: (cellProps: IVersionsCellProps) => {
         const softwareTitle = cellProps.row.original;
-        const installerData = softwareTitle.software_package
-          ? softwareTitle.software_package
+        const installerData = softwareTitle.package
+          ? softwareTitle.package
           : (softwareTitle.app_store_app as IHostAppStoreApp);
         const isAndroidPlayStoreApp =
           !!softwareTitle.app_store_app &&
           softwareTitle.source === "android_apps";
 
-        // For Android Play Store apps, we show "Latest" in the UI
         if (isAndroidPlayStoreApp) {
           const androidPlayStoreId =
             cellProps.row.original.app_store_app?.app_store_id;
@@ -209,6 +217,12 @@ export const generateHostSWLibraryTableHeaders = ({
               }
             />
           );
+        }
+
+        if (isMsStoreApp(softwareTitle.app_store_app)) {
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
         }
 
         return (

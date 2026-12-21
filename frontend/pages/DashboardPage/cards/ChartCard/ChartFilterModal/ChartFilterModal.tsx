@@ -8,7 +8,6 @@ import Checkbox from "components/forms/fields/Checkbox";
 // @ts-ignore
 import Dropdown from "components/forms/fields/Dropdown";
 import SearchField from "components/forms/fields/SearchField";
-import Icon from "components/Icon";
 import Modal from "components/Modal";
 import {
   ANY_SEVERITY_VALUE,
@@ -19,6 +18,7 @@ import {
 } from "components/SeverityFilter";
 import TabNav from "components/TabNav";
 import TabText from "components/TabText";
+import Tag from "components/Tag";
 import { ALL_CVE_SOFTWARE_CATEGORY_VALUES } from "interfaces/charts";
 import { IHost } from "interfaces/host";
 import { ILabelSummary } from "interfaces/label";
@@ -51,6 +51,7 @@ export const PLATFORM_OPTIONS = [
   { label: "ChromeOS", value: "chrome" },
   { label: "iOS", value: "ios" },
   { label: "iPadOS", value: "ipados" },
+  { label: "tvOS", value: "tvos" },
   { label: "Android", value: "android" },
 ];
 
@@ -405,15 +406,15 @@ const ChartFilterModal = ({
       {selectedHosts.length > 0 && (
         <div className={`${baseClass}__pills`}>
           {selectedHosts.map((host) => (
-            <button
+            <Tag
               key={host.id}
-              type="button"
-              className={`${baseClass}__pill`}
-              onClick={() => removeHost(host.id)}
+              type="dismissible"
+              size="small"
+              dismissLabel={`Remove ${host.display_name}`}
+              onDismiss={() => removeHost(host.id)}
             >
               {host.display_name}
-              <Icon name="close" />
-            </button>
+            </Tag>
           ))}
         </div>
       )}
@@ -426,6 +427,9 @@ const ChartFilterModal = ({
           <div key={host.id} className={`${baseClass}__results-row`}>
             <Checkbox
               name={`host-${host.id}`}
+              ariaLabel={`Select ${
+                host.display_name || host.hostname || `Host ${host.id}`
+              }`}
               value={selectedHostIds.has(host.id)}
               onChange={() => toggleHost(host)}
             >
@@ -453,6 +457,7 @@ const ChartFilterModal = ({
   const renderHostFilters = () => (
     <div className={`${baseClass}__form`}>
       <Dropdown
+        ariaLabel="Labels"
         label="Labels"
         name="labels"
         options={labelOptions}
@@ -470,6 +475,7 @@ const ChartFilterModal = ({
         clearable
       />
       <Dropdown
+        ariaLabel="Platforms"
         label="Platforms"
         name="platforms"
         options={PLATFORM_OPTIONS}

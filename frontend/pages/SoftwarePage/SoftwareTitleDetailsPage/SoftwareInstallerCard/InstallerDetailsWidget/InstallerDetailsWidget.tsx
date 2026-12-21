@@ -7,6 +7,7 @@ import React from "react";
 import CustomLink from "components/CustomLink";
 import Graphic from "components/Graphic";
 import AndroidLatestVersionWithTooltip from "components/MDM/AndroidLatestVersionWithTooltip";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import TooltipWrapper from "components/TooltipWrapper";
 import { useCheckTruncatedElement } from "hooks/useCheckTruncatedElement";
 import { InstallerType, SoftwareSource } from "interfaces/software";
@@ -45,22 +46,47 @@ const InstallerName = ({ name, disableTooltip }: IInstallerNameProps) => {
   );
 };
 
-const renderInstallerDisplayText = (
-  installerType: string,
-  isFma: boolean,
-  androidPlayStoreId?: string
-) => {
+/** Apple VPP is the default when no other platform flag is set. */
+type InstallerKind =
+  | "custom-package"
+  | "fma-package"
+  | "apple-vpp"
+  | "google-play-store"
+  | "google-play-web-app"
+  | "ms-store";
+
+const getInstallerKind = ({
+  installerType,
+  isFma,
+  androidPlayStoreId,
+  msStoreId,
+}: {
+  installerType: InstallerType;
+  isFma: boolean;
+  androidPlayStoreId?: string;
+  msStoreId?: string;
+}): InstallerKind => {
   if (installerType === "package") {
-    return isFma ? "Fleet-maintained" : "Custom package";
+    return isFma ? "fma-package" : "custom-package";
   }
   if (androidPlayStoreId) {
-    if (isAndroidWebApp(androidPlayStoreId)) {
-      return "Web app";
-    }
-
-    return "Google Play Store";
+    return isAndroidWebApp(androidPlayStoreId)
+      ? "google-play-web-app"
+      : "google-play-store";
   }
-  return "App Store (VPP)";
+  if (msStoreId) {
+    return "ms-store";
+  }
+  return "apple-vpp";
+};
+
+const INSTALLER_KIND_LABEL: Record<InstallerKind, string> = {
+  "custom-package": "Custom package",
+  "fma-package": "Fleet-maintained",
+  "apple-vpp": "App Store (VPP)",
+  "google-play-store": "Google Play Store",
+  "google-play-web-app": "Web app",
+  "ms-store": "Microsoft Store",
 };
 
 interface IInstallerDetailsWidgetProps {
@@ -75,11 +101,23 @@ interface IInstallerDetailsWidgetProps {
   /** Software source, used to pick the file icon (e.g. `file-py` for `py_packages`). */
   source?: SoftwareSource;
   androidPlayStoreId?: string;
+  msStoreId?: string;
   customDetails?: string;
   /** Suppress the leading installer-type label ("Custom package", "App Store (VPP)",
    * etc.). Used when the widget is embedded somewhere that already conveys the type
    * (e.g. LibraryItemAccordion, where the icon + container do the same work). */
   hideInstallerType?: boolean;
+  /** Override the auto-picked icon. Used for App Store app version rows
+   * where the row represents a configuration (not an app), so the icon
+   * reads as a configuration profile instead of the store badge. */
+  graphicOverride?: import("components/graphics").GraphicNames;
+  /** Render this node as the icon, taking precedence over `graphicOverride`. */
+  iconOverride?: React.ReactNode;
+  /** Suppress the version-chip tooltip (e.g. "Updated every hour." for App
+   * Store, Play Store link for Android). Used on App Store app version rows
+   * where the parent screen already surfaces that tooltip in the app
+   * metadata header above the list. */
+  hideVersion?: boolean;
   /** Suppress every hover tooltip the widget would normally render (title
    * truncation, FMA "change in Actions > Edit" hint, App Store "Updated every
    * hour", Android Play Store link, "Fleet couldn't read the version", and the
@@ -101,22 +139,40 @@ const InstallerDetailsWidget = ({
   isScriptPackage,
   source,
   androidPlayStoreId,
+  msStoreId,
   customDetails,
   hideInstallerType = false,
   disableTooltips = false,
+  graphicOverride,
+  iconOverride,
+  hideVersion = false,
 }: IInstallerDetailsWidgetProps) => {
   const classNames = classnames(baseClass, className);
 
-  const renderIcon = () => {
-    if (installerType === "app-store") {
-      if (androidPlayStoreId) {
+  const renderAppStoreIcon = () => {
+    const kind = getInstallerKind({
+      installerType,
+      isFma,
+      androidPlayStoreId,
+      msStoreId,
+    });
+    switch (kind) {
+      case "google-play-store":
+      case "google-play-web-app":
         return <SoftwareIcon name="androidPlayStore" size="medium" />;
-      }
-      return <SoftwareIcon name="appleAppStore" size="medium" />;
+      case "ms-store":
+        return <SoftwareIcon name="microsoftStore" size="medium" />;
+      case "apple-vpp":
+      default:
+        return <SoftwareIcon name="appleAppStore" size="medium" />;
     }
-    if (source === "py_packages") {
-      return <Graphic name="file-py" />;
-    }
+  };
+
+  const renderIcon = () => {
+    if (iconOverride) return iconOverride;
+    if (graphicOverride) return <Graphic name={graphicOverride} />;
+    if (installerType === "app-store") return renderAppStoreIcon();
+    if (source === "py_packages") return <Graphic name="file-py" />;
     return <Graphic name="file-pkg" />;
   };
 
@@ -129,8 +185,16 @@ const InstallerDetailsWidget = ({
     // separator is added by the caller so that callers who suppress the
     // preceding type label don't get a stray middot.
     const renderVersionChip = (): React.ReactNode => {
-      // Hide version info from script package and Android Play Store web apps
-      if (isScriptPackage || isAndroidWebApp(androidPlayStoreId)) {
+      // Hide version info entirely — script packages, Android Play Store web
+      // apps, and callers that explicitly suppress it (e.g. App Store app
+      // version rows, which show the version in the title header above).
+      // Returning null here also drops the leading " • " separator in the
+      // joined `parts` array below.
+      if (
+        hideVersion ||
+        isScriptPackage ||
+        isAndroidWebApp(androidPlayStoreId)
+      ) {
         return null;
       }
 
@@ -144,6 +208,11 @@ const InstallerDetailsWidget = ({
             androidPlayStoreId={androidPlayStoreId}
           />
         );
+      }
+
+      if (msStoreId) {
+        if (disableTooltips) return <span>Latest</span>;
+        return <MsStoreLatestVersionWithTooltip />;
       }
 
       if (!version) {
@@ -218,7 +287,14 @@ const InstallerDetailsWidget = ({
     const parts: React.ReactNode[] = [];
     if (!hideInstallerType) {
       parts.push(
-        renderInstallerDisplayText(installerType, isFma, androidPlayStoreId)
+        INSTALLER_KIND_LABEL[
+          getInstallerKind({
+            installerType,
+            isFma,
+            androidPlayStoreId,
+            msStoreId,
+          })
+        ]
       );
     }
     const versionChip = renderVersionChip();

@@ -8,15 +8,18 @@ import (
 	mockredis "github.com/fleetdm/fleet/v4/server/mock/redis"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/stretchr/testify/assert"
@@ -95,6 +98,59 @@ func TestAssetCacheControl(t *testing.T) {
 	}
 }
 
+func TestServeStaticAssetsNotFound(t *testing.T) {
+	assets := http.FS(fstest.MapFS{
+		"bundle.js":            {Data: []byte("js")},
+		"fonts/inter/bold.ttf": {Data: []byte("font")},
+	})
+	notFound := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/assets/redirect/" {
+			http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
+			return
+		}
+		_, _ = w.Write([]byte("fleet 404 page"))
+	})
+	h := serveStaticAssets("/assets/", false, assets, notFound)
+
+	for _, tc := range []struct {
+		path   string
+		status int
+		body   string
+	}{
+		{"/assets/bundle.js", http.StatusOK, "js"},
+		{"/assets/fonts/inter/bold.ttf", http.StatusOK, "font"},
+		{"/assets/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts/inter/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/fonts/../fonts/", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/missing.js", http.StatusNotFound, "fleet 404 page"},
+		{"/assets/redirect/", http.StatusTemporaryRedirect, ""},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			require.Equal(t, tc.status, rec.Code)
+			if tc.body != "" {
+				require.Equal(t, tc.body, rec.Body.String())
+			}
+			if tc.status != http.StatusOK {
+				require.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+			}
+			require.NotContains(t, rec.Body.String(), "bundle.js")
+			require.NotContains(t, rec.Body.String(), "inter")
+		})
+	}
+
+	// The filesystem wrapper still blocks listings if a directory ever
+	// reaches http.FileServer directly.
+	direct := http.FileServer(noDirListingFS{assets})
+	rec := httptest.NewRecorder()
+	direct.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/fonts/", nil))
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.NotContains(t, rec.Body.String(), "inter")
+}
+
 func TestServeEndUserEnrollOTA(t *testing.T) {
 	if !hasBuildTag("full") {
 		t.Skip("This test requires running with -tags full")
@@ -122,14 +178,31 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 
 	svc, _ := newTestService(t, ds, nil, nil)
 
-	for _, enabled := range []bool{true, false} {
-		t.Run(fmt.Sprintf("MDM enabled: %t", enabled), func(t *testing.T) {
-			appCfg.MDM.EnabledAndConfigured = enabled
-			appCfg.MDM.AndroidEnabledAndConfigured = enabled
+	cases := []struct {
+		name          string
+		enabled       bool
+		zeroTouchOnly bool
+		tier          string
+		wantBlocked   bool
+	}{
+		{name: "MDM enabled", enabled: true, tier: fleet.TierPremium},
+		{name: "MDM disabled, zero-touch only", zeroTouchOnly: true, tier: fleet.TierPremium, wantBlocked: true},
+		{name: "MDM enabled, zero-touch only", enabled: true, zeroTouchOnly: true, tier: fleet.TierPremium, wantBlocked: true},
+		{name: "zero-touch only left on after downgrade to free", enabled: true, zeroTouchOnly: true, tier: fleet.TierFree},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			appCfg.MDM.EnabledAndConfigured = c.enabled
+			appCfg.MDM.AndroidEnabledAndConfigured = c.enabled
+			appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = c.zeroTouchOnly
 
 			logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 			h := ServeEndUserEnrollOTA(svc, "", ds, newMemKeyValueStore(), clock.C, logger, false)
-			ts := httptest.NewServer(h)
+			ts := httptest.NewUnstartedServer(h)
+			ts.Config.BaseContext = func(net.Listener) context.Context {
+				return license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: c.tier})
+			}
+			ts.Start()
 			t.Cleanup(func() {
 				ts.Close()
 			})
@@ -148,8 +221,88 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 			bodyString := string(bodyBytes)
 			require.Contains(t, bodyString, "api/v1/fleet/enrollment_profiles/ota?enroll_secret=foo")
 			require.Contains(t, bodyString, "/api/v1/fleet/android_enterprise/enrollment_token")
-			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, enabled))
-			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, c.enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, c.enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED = "%t" == "true";`, c.wantBlocked))
+		})
+	}
+}
+
+// The next-steps page is informational, so it must render for anyone who lands
+// on it: no enroll secret, no datastore lookup, and above all no IdP redirect,
+// which would bounce a user who already authenticated back through SSO just to
+// read the instructions.
+func TestServeEndUserEnrollNextSteps(t *testing.T) {
+	if !hasBuildTag("full") {
+		t.Skip("This test requires running with -tags full")
+	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	ts := httptest.NewServer(ServeEndUserEnrollNextSteps("", logger, false))
+	t.Cleanup(ts.Close)
+
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{name: "with enroll secret", query: "?enroll_secret=foo"},
+		{name: "without enroll secret", query: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response, err := http.DefaultClient.Get(ts.URL + tc.query)
+			require.NoError(t, err)
+			defer response.Body.Close()
+
+			assert.Equal(t, http.StatusOK, response.StatusCode)
+			assert.Equal(t, "text/html; charset=utf-8", response.Header.Get("Content-Type"))
+
+			bodyBytes, err := io.ReadAll(response.Body)
+			require.NoError(t, err)
+			bodyString := string(bodyBytes)
+			assert.Contains(t, bodyString, `IS_NEXT_STEPS = "true"`)
+			assert.Contains(t, bodyString, "After setup...")
+			assert.Contains(t, bodyString, "Close this page after you set up your work profile.")
+			assert.Contains(t, bodyString, "Having issues?")
+		})
+	}
+}
+
+// The next-steps page is only reachable if it is actually mounted, and a
+// stdlib ServeMux matches "/enroll/next-steps" exactly: without the trailing
+// slash pattern the URL the design specifies falls through to the "/" catch-all
+// and serves the admin UI to an enrolling end user.
+func TestEnrollNextStepsMuxRouting(t *testing.T) {
+	nextSteps := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("next-steps"))
+	})
+	ota := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ota"))
+	})
+	catchAll := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("catch-all"))
+	})
+
+	mux := http.NewServeMux()
+	mux.Handle("/enroll", ota)
+	mux.Handle("/enroll/next-steps", nextSteps)
+	mux.Handle("/enroll/next-steps/", nextSteps)
+	mux.Handle("/", catchAll)
+
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{path: "/enroll", want: "ota"},
+		{path: "/enroll?enroll_secret=foo", want: "ota"},
+		{path: "/enroll/next-steps", want: "next-steps"},
+		{path: "/enroll/next-steps/", want: "next-steps"},
+		{path: "/enroll/next-steps?enroll_secret=foo", want: "next-steps"},
+		{path: "/enroll/next-steps/?enroll_secret=foo", want: "next-steps"},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			mux.ServeHTTP(recorder, httptest.NewRequest("GET", tc.path, nil))
+			assert.Equal(t, tc.want, recorder.Body.String())
 		})
 	}
 }
@@ -161,7 +314,7 @@ type ssoURLCaptureService struct {
 	capturedOriginalURL string
 }
 
-func (s *ssoURLCaptureService) InitiateMDMSSO(_ context.Context, _, customOriginalURL, _ string, _ *fleet.MDMAppleMachineInfo) (string, int, string, error) {
+func (s *ssoURLCaptureService) InitiateMDMSSO(_ context.Context, _, customOriginalURL, _, _ string, _ *fleet.MDMAppleMachineInfo) (string, int, string, error) {
 	s.capturedOriginalURL = customOriginalURL
 	return "session-id", 300, "https://idp.example.com/sso", nil
 }

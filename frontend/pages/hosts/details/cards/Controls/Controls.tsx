@@ -1,4 +1,5 @@
 import classnames from "classnames";
+import { omit } from "lodash";
 import React, { useCallback, useContext, useMemo, useState } from "react";
 import { InjectedRouter } from "react-router";
 import { Row } from "react-table";
@@ -26,6 +27,10 @@ const profileStatusKey = (profile: IHostMdmProfileWithAddedStatus) =>
 
 const HIDDEN_PROFILES_TOOLTIP =
   "Some of the profiles on this device have been hidden by your IT admin. These include automatically installed profiles that don't require action from you.";
+
+// A repeated param (`?query=a&query=b`) parses to an array.
+const firstQueryValue = (value: string | string[] | undefined) =>
+  (Array.isArray(value) ? value[0] : value) ?? "";
 
 interface IControlsProps {
   /** Rows derived from the host's MDM data by `generateTableData`. */
@@ -58,6 +63,12 @@ interface IControlsProps {
   installRequest?: (profileUUID: string) => Promise<void>;
   uninstallRequest?: (profileUUID: string) => Promise<void>;
   router: InjectedRouter;
+  /** When set, the search is kept in the URL's `query` param so the filtered
+   * view can be shared. My device leaves it out and keeps the search local. */
+  location?: {
+    pathname: string;
+    query: Record<string, string | string[] | undefined>;
+  };
   className?: string;
 }
 
@@ -83,6 +94,7 @@ const Controls = ({
   uninstallRequest,
   isPremiumTier = false,
   router,
+  location,
   className,
 }: IControlsProps) => {
   const [
@@ -90,7 +102,10 @@ const Controls = ({
     setSelectedControl,
   ] = useState<IHostMdmProfileWithAddedStatus | null>(null);
   const [typeFilter, setTypeFilter] = useState<string>("all_available");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [localSearchQuery, setLocalSearchQuery] = useState<string>("");
+  const searchQuery = location
+    ? firstQueryValue(location.query.query)
+    : localSearchQuery;
   const [showHiddenProfiles, setShowHiddenProfiles] = useState(false);
   const [
     profileToUninstall,
@@ -203,13 +218,29 @@ const Controls = ({
   };
 
   const onAddControls = useCallback(() => {
-    // A no-team host reports `team_id: null`, but the Controls page reads "No
+    // A no-team host reports `fleet_id: null`, but the Controls page reads "No
     // team" as fleet_id=0 — an absent param means "keep whatever fleet you were
     // on", which lands the user somewhere else entirely.
     router.push(
       getPathWithQueryParams(PATHS.CONTROLS, { fleet_id: teamId ?? 0 })
     );
   }, [router, teamId]);
+
+  const onQueryChange = useCallback(
+    ({ searchQuery: newQuery }: { searchQuery: string }) => {
+      if (!location) {
+        setLocalSearchQuery(newQuery);
+        return;
+      }
+      if (newQuery === searchQuery) return;
+      const rest = omit(location.query, "query");
+      router.replace({
+        pathname: location.pathname,
+        query: newQuery ? { ...rest, query: newQuery } : rest,
+      });
+    },
+    [location, router, searchQuery]
+  );
 
   const filteredControls = useMemo(() => {
     let filtered = controls;
@@ -220,8 +251,11 @@ const Controls = ({
       filtered = filtered.filter((control) => control.self_service);
     }
     if (searchQuery) {
-      filtered = filtered.filter((control) =>
-        control.name.toLowerCase().includes(searchQuery.toLowerCase())
+      const q = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (control) =>
+          control.name.toLowerCase().includes(q) ||
+          control.profile_uuid.toLowerCase().includes(q)
       );
     }
     return filtered;
@@ -229,7 +263,7 @@ const Controls = ({
 
   const tableCustomFilters = (): JSX.Element | null => {
     if (isDeviceUser) {
-      if (!isPremiumTier) {
+      if (!isPremiumTier || !controls.some((control) => control.hidden)) {
         return null;
       }
 
@@ -288,6 +322,7 @@ const Controls = ({
     <div
       className={classnames(baseClass, className, {
         [`${baseClass}--self-service`]: canManageSelfServiceProfiles,
+        [`${baseClass}--device-user`]: isDeviceUser,
       })}
     >
       <TableContainer
@@ -300,20 +335,24 @@ const Controls = ({
         renderCount={() => (
           <TableCount name="controls" count={filteredControls.length} />
         )}
-        emptyComponent={() => (
-          <EmptyState
-            header="No controls"
-            info={emptyStateInfo()}
-            primaryButton={
-              // Adding controls doesn't help a host that can't receive them.
-              !isDeviceUser && canAddControls && isConnectedToFleetMdm ? (
-                <Button onClick={onAddControls} type="button">
-                  Add controls
-                </Button>
-              ) : undefined
-            }
-          />
-        )}
+        emptyComponent={() =>
+          searchQuery || typeFilter === "self_service" ? (
+            <EmptyState header="No items match the current search criteria" />
+          ) : (
+            <EmptyState
+              header="No controls"
+              info={emptyStateInfo()}
+              primaryButton={
+                // Adding controls doesn't help a host that can't receive them.
+                !isDeviceUser && canAddControls && isConnectedToFleetMdm ? (
+                  <Button onClick={onAddControls} type="button">
+                    Add controls
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
+        }
         showMarkAllPages={false}
         isAllPagesSelected={false}
         disableMultiRowSelect // Removes the multi-select checkbox column
@@ -324,13 +363,12 @@ const Controls = ({
         onClickRow={(row: Row<IHostMdmProfileWithAddedStatus>) => {
           setSelectedControl(row.original);
         }}
-        inputPlaceHolder="Search by name"
+        inputPlaceHolder="Search by name or UUID"
         // My device only gets the hidden-profiles toggle.
         searchable={!isDeviceUser}
+        defaultSearchQuery={searchQuery}
         searchQuery={searchQuery}
-        onQueryChange={(data) => {
-          setSearchQuery(data.searchQuery);
-        }}
+        onQueryChange={onQueryChange}
         isClientSideFilter
         customControl={tableCustomFilters}
         keyboardSelectableRows

@@ -47,6 +47,7 @@ var macosPostinstallTemplate = template.Must(template.New("").Option("missingkey
 	`#!/bin/bash
 
 ln -sf /opt/orbit/bin/orbit/macos/{{.OrbitChannel}}/orbit /opt/orbit/bin/orbit/orbit
+mkdir -p /usr/local/bin
 ln -sf /opt/orbit/bin/orbit/orbit /usr/local/bin/orbit
 {{ if .LegacyVarLibSymlink }}
 # Symlink needed to support old versions of orbit.

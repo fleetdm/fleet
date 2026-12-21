@@ -10,17 +10,18 @@ import { useSoftwareInstaller } from "hooks/useSoftwareInstallerMeta";
 import {
   formatSoftwareType,
   isAndroidSoftwareSource,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
   ISoftwareTitleDetails,
 } from "interfaces/software";
 import SoftwareDetailsSummary from "pages/SoftwarePage/components/cards/SoftwareDetailsSummary";
 import {
+  getAutoUpdateTooltip,
   getDisplayedSoftwareName,
   getSelfServiceTooltip,
+  isAndroidWebApp,
   mergePolicies,
 } from "pages/SoftwarePage/helpers";
 import PATHS from "router/paths";
-import { internationalTimeOnlyFormat } from "utilities/helpers";
 import { pluralize } from "utilities/strings/stringUtils";
 import { getPathWithQueryParams } from "utilities/url";
 
@@ -40,11 +41,21 @@ interface ISoftwareSummaryCard {
   /** Opens the page-owned Versions modal; the Actions item is gated here by
    * `canManageVersions`. */
   onClickVersions: () => void;
+  /** Bumped after an Edit appearance save so every icon of this title
+   * (summary and the web app Library row) refetches. Owned by the page. */
+  iconUploadedAt: string;
+  setIconUploadedAt: (timestamp: string) => void;
   /** Canonical "this title can hold multiple custom packages" flag. When
    * true the card hides its Self-service / Auto install / Patch chips
    * (Library accordion rows show per-package icons instead) and collapses
    * the Actions dropdown into a single pencil-icon Edit-appearance button. */
   canActivateMultiplePackages?: boolean;
+  /** Parallel of `canActivateMultiplePackages` for multi-version iOS/iPadOS/
+   * Android App Store app titles. When true: hides title-level chips whose
+   * state is now per-version (Self service, Auto update), swaps the Versions
+   * data value to the admin-added version count, and collapses the Actions
+   * dropdown into a single pencil-icon Edit (appearance) button. */
+  canActivateMultipleVersions?: boolean;
 }
 
 const baseClass = "software-summary-card";
@@ -70,12 +81,14 @@ const SoftwareSummaryCard = ({
   router,
   refetchSoftwareTitle,
   onClickVersions,
+  iconUploadedAt,
+  setIconUploadedAt,
   canActivateMultiplePackages = false,
+  canActivateMultipleVersions = false,
 }: ISoftwareSummaryCard) => {
   const { isPremiumTier } = useContext(AppContext);
   const installerResult = useSoftwareInstaller(softwareTitle);
 
-  const [iconUploadedAt, setIconUploadedAt] = useState("");
   const [showEditIconModal, setShowEditIconModal] = useState(false);
   const [showEditSoftwareModal, setShowEditSoftwareModal] = useState(false);
   const [showDeployModal, setShowDeployModal] = useState(false);
@@ -117,6 +130,7 @@ const SoftwareSummaryCard = ({
   const installerType = installerResult?.meta.installerType;
   const isFleetMaintainedApp = !!installerResult?.meta.isFleetMaintainedApp;
   const isAndroidPlayStoreApp = !!installerResult?.meta.isAndroidPlayStoreApp;
+  const isMsStoreApp = !!installerResult?.meta.isMsStoreApp;
   const isCustomPackage = !!installerResult?.meta.isCustomPackage;
   const isIosOrIpadosApp = !!installerResult?.meta.isIosOrIpadosApp;
   const canManageSoftware = !!installerResult?.meta.canManageSoftware;
@@ -125,10 +139,11 @@ const SoftwareSummaryCard = ({
   // when both are nullish — `?? []` would mint a fresh array literal each
   // render and bust the cache (and cascade into `headerPills` below).
   const packageAutoInstallPolicies =
-    softwareTitle.software_package?.automatic_install_policies;
+    softwareTitle.packages?.[0]?.automatic_install_policies;
+  const firstAppStoreApp = softwareTitle.app_store_apps?.[0];
   const appStoreAutoInstallPolicies =
-    softwareTitle.app_store_app?.automatic_install_policies;
-  const patchPolicy = softwareTitle.software_package?.patch_policy;
+    firstAppStoreApp?.automatic_install_policies;
+  const patchPolicy = softwareTitle.packages?.[0]?.patch_policy;
   const mergedPolicies = useMemo(
     () =>
       mergePolicies({
@@ -139,10 +154,10 @@ const SoftwareSummaryCard = ({
     [packageAutoInstallPolicies, appStoreAutoInstallPolicies, patchPolicy]
   );
   const isSelfService =
-    !!softwareTitle.software_package?.self_service ||
-    !!softwareTitle.app_store_app?.self_service;
+    !!softwareTitle.packages?.[0]?.self_service ||
+    !!firstAppStoreApp?.self_service;
   // Show the Auto install pill whenever the title has any linked policy —
-  // patch-only policies live under `software_package.patch_policy` (not in
+  // patch-only policies live under `packages[0].patch_policy` (not in
   // `automatic_install_policies`), so we key off the merged set.
   const hasLinkedPolicies = mergedPolicies.length > 0;
   // If every linked policy is patch-only, surface a "Patch policy" pill
@@ -154,7 +169,8 @@ const SoftwareSummaryCard = ({
   // VPP / App Store distinguishes by installer source (app-store vs package),
   // not by the host OS — VPP apps can be macOS too, and an iOS/iPadOS title can
   // ship as a custom package.
-  const isAppleVpp = installerType === "app-store" && !isAndroidPlayStoreApp;
+  const isAppleVpp =
+    installerType === "app-store" && !isAndroidPlayStoreApp && !isMsStoreApp;
   // Multi-package custom titles pluralize the kind chip — a title with two
   // .pkg installers reads "Custom packages", not "Custom package". Falls back
   // to singular for single-package titles (and back-compat responses where
@@ -175,7 +191,7 @@ const SoftwareSummaryCard = ({
     ? ([
         [isFleetMaintainedApp, "Fleet-maintained"],
         [isAppleVpp, "App Store (VPP)"],
-        [isAndroidPlayStoreApp, "Play Store"],
+        [isMsStoreApp, "Microsoft Store"],
         [isCustomPackage, customPackageChipLabel],
       ] as const).find(([flag]) => flag)?.[1]
     : undefined;
@@ -189,20 +205,26 @@ const SoftwareSummaryCard = ({
   // On "All fleets" the backend returns state from an arbitrary team, so hide
   // the chips rather than mislabel it as an all-fleets fact.
   const showSelfServiceChip =
-    hasValidTeamId && isSelfService && !canActivateMultiplePackages;
+    hasValidTeamId &&
+    isSelfService &&
+    !canActivateMultiplePackages &&
+    !canActivateMultipleVersions;
   const showAutoInstallChip =
     hasValidTeamId && hasLinkedPolicies && !canActivateMultiplePackages;
-  // Gates on `app_store_app` directly since `isAppleVpp` flips false when
-  // a co-existing custom package hides the VPP installer.
+  // Gates on `app_store_apps` directly since `isAppleVpp` flips false when
+  // a co-existing custom package hides the VPP installer. Suppressed on
+  // multi-version titles because auto-update is a per-version setting there.
+  const hasAppStoreApp = !!softwareTitle.app_store_apps?.length;
   const showAutoUpdateChip =
     hasValidTeamId &&
-    !!softwareTitle.app_store_app &&
+    hasAppStoreApp &&
     isIosOrIpadosApp &&
+    !canActivateMultipleVersions &&
     !!softwareTitle.auto_update_enabled &&
     !!softwareTitle.auto_update_window_start &&
     !!softwareTitle.auto_update_window_end;
   const canEditAutoUpdateConfig =
-    !!softwareTitle.app_store_app && isIosOrIpadosApp && canManageSoftware;
+    hasAppStoreApp && isIosOrIpadosApp && canManageSoftware;
 
   const showHeaderPills =
     !!installerKindLabel ||
@@ -219,10 +241,10 @@ const SoftwareSummaryCard = ({
         {installerKindLabel && <Chip text={installerKindLabel} />}
         {showSelfServiceChip && (
           <Chip
-            icon="user"
+            icon="self-service"
             text="Self service"
             tooltip={getSelfServiceTooltip(
-              isIpadOrIphoneSoftwareSource(softwareTitle.source),
+              isAppleMdmOnlySoftwareSource(softwareTitle.source),
               isAndroidSoftwareSource(softwareTitle.source)
             )}
             tooltipTextBalanced={false}
@@ -230,7 +252,7 @@ const SoftwareSummaryCard = ({
         )}
         {showAutoInstallChip && (
           <Chip
-            icon={isPatchPolicyOnly ? undefined : "refresh"}
+            icon={isPatchPolicyOnly ? undefined : "install-auto"}
             text={isPatchPolicyOnly ? "Patch policy" : "Auto install"}
             onClick={() => {
               // Single-policy case: jump straight to the policy. The modal
@@ -254,26 +276,17 @@ const SoftwareSummaryCard = ({
         )}
         {showAutoUpdateChip && (
           <Chip
-            icon="refresh"
+            icon="install-auto"
             text="Auto updates"
             onClick={
               canEditAutoUpdateConfig
                 ? () => setShowEditAutoUpdateConfigModal(true)
                 : undefined
             }
-            tooltip={
-              <>
-                Between{" "}
-                {internationalTimeOnlyFormat(
-                  softwareTitle.auto_update_window_start ?? ""
-                )}{" "}
-                and{" "}
-                {internationalTimeOnlyFormat(
-                  softwareTitle.auto_update_window_end ?? ""
-                )}{" "}
-                (host local time).
-              </>
-            }
+            tooltip={getAutoUpdateTooltip(
+              softwareTitle.auto_update_window_start ?? "",
+              softwareTitle.auto_update_window_end ?? ""
+            )}
           />
         )}
       </>
@@ -302,14 +315,33 @@ const SoftwareSummaryCard = ({
     />
   );
 
+  // Android web apps can only ever have one version, so Versions is hidden
+  // and Type reads "Web app".
+  const isWebApp = isAndroidWebApp(firstAppStoreApp?.app_store_id);
+  const softwareType = isWebApp
+    ? "Web app (Android)"
+    : formatSoftwareType(softwareTitle);
+
+  // Multi-version App Store titles show the admin-added version count (the
+  // number of versions on the title's `app_store_apps` array) rather than
+  // the inventory version count.
+  const getVersionsCount = () => {
+    if (isWebApp) return undefined;
+    if (canActivateMultipleVersions) {
+      return softwareTitle.app_store_apps?.length ?? 0;
+    }
+    return softwareTitle.versions?.length ?? 0;
+  };
+  const versionsCount = getVersionsCount();
+
   if (!installerResult) {
     return (
       <>
         <Card className={baseClass}>
           <SoftwareDetailsSummary
             displayName={softwareDisplayName}
-            type={formatSoftwareType(softwareTitle)}
-            versions={softwareTitle.versions?.length ?? 0}
+            type={softwareType}
+            versions={versionsCount}
             hostCount={softwareTitle.hosts_count}
             countsUpdatedAt={softwareTitle.counts_updated_at}
             queryParams={{ software_title_id: softwareId, fleet_id: teamId }}
@@ -325,7 +357,26 @@ const SoftwareSummaryCard = ({
     );
   }
 
-  const { softwareInstaller, isAndroidPlayStoreWebApp } = installerResult.meta;
+  const {
+    softwareInstaller,
+    isAndroidPlayStoreWebApp,
+    androidPlayStoreId,
+  } = installerResult.meta;
+
+  const fleetMaintainedAppSlug =
+    isPremiumTier &&
+    isFleetMaintainedApp &&
+    "fleet_maintained_app_slug" in softwareInstaller
+      ? softwareInstaller.fleet_maintained_app_slug
+      : undefined;
+  const appStoreId =
+    isPremiumTier && isAppleVpp && "app_store_id" in softwareInstaller
+      ? softwareInstaller.app_store_id
+      : undefined;
+  const googlePlayId =
+    isPremiumTier && !isAndroidPlayStoreWebApp ? androidPlayStoreId : undefined;
+  const msStoreId =
+    isPremiumTier && isMsStoreApp ? installerResult?.meta.msStoreId : undefined;
 
   const canEditAppearance = canManageSoftware;
   const canEditSoftware = canManageSoftware && !isAndroidPlayStoreApp;
@@ -347,13 +398,20 @@ const SoftwareSummaryCard = ({
   const onClickEditAutoUpdateConfig = () =>
     setShowEditAutoUpdateConfigModal(true);
 
+  // Collapse the Actions dropdown into a single pencil-icon Edit (appearance)
+  // button when per-X controls move to the Library accordion rows: custom
+  // multi-package titles have per-package controls, multi-version App Store
+  // titles (iOS/iPadOS/Android) have per-version controls.
+  const useSingleEditAppearanceButton =
+    canActivateMultiplePackages || canActivateMultipleVersions;
+
   return (
     <>
       <Card className={baseClass}>
         <SoftwareDetailsSummary
           displayName={softwareDisplayName}
-          type={formatSoftwareType(softwareTitle)}
-          versions={softwareTitle.versions?.length ?? 0}
+          type={softwareType}
+          versions={versionsCount}
           hostCount={softwareTitle.hosts_count}
           countsUpdatedAt={softwareTitle.counts_updated_at}
           queryParams={{
@@ -369,16 +427,16 @@ const SoftwareSummaryCard = ({
             canEditAppearance ? onClickEditAppearance : undefined
           }
           onClickEditSoftware={
-            // Multi-package titles move per-installer editing to the Library
-            // accordion row; the page-level Edit button collapses to a single
-            // pencil-icon Edit-appearance button below. Single-package types
-            // (FMA, VPP, Google Play, iOS in-house .ipa) keep the Actions
-            // dropdown.
-            canEditSoftware && !canActivateMultiplePackages
+            // Multi-package AND multi-version titles move per-installer /
+            // per-version editing to the Library accordion row; the page-
+            // level Edit button collapses to a single pencil-icon Edit
+            // (appearance) button below. Single-slot types (FMA, macOS VPP,
+            // iOS in-house .ipa) keep the Actions dropdown.
+            canEditSoftware && !useSingleEditAppearanceButton
               ? onClickEditSoftware
               : undefined
           }
-          useSingleEditAppearanceButton={canActivateMultiplePackages}
+          useSingleEditAppearanceButton={useSingleEditAppearanceButton}
           onClickDeploy={canDeploySoftware ? onClickDeploy : undefined}
           onClickVersions={canManageVersions ? onClickVersions : undefined}
           onClickEditConfiguration={
@@ -388,7 +446,15 @@ const SoftwareSummaryCard = ({
             canEditAutoUpdateConfig ? onClickEditAutoUpdateConfig : undefined
           }
           headerPills={headerPills}
-          isAppleVpp={isAppleVpp}
+          fleetMaintainedAppSlug={fleetMaintainedAppSlug}
+          appStoreId={appStoreId}
+          vppToken={
+            isPremiumTier && isAppleVpp
+              ? firstAppStoreApp?.vpp_token ?? undefined
+              : undefined
+          }
+          googlePlayId={googlePlayId}
+          msStoreId={msStoreId}
         />
       </Card>
       {showEditIconModal && softwareInstallerOnTeam && (
@@ -404,7 +470,7 @@ const SoftwareSummaryCard = ({
           previewInfo={{
             name: softwareDisplayName,
             titleName: softwareTitle.name,
-            type: formatSoftwareType(softwareTitle),
+            type: softwareType,
             source: softwareTitle.source,
             currentIconUrl: softwareTitle.icon_url,
             versions: softwareTitle.versions?.length ?? 0,
@@ -428,7 +494,7 @@ const SoftwareSummaryCard = ({
           source={softwareTitle.source}
           iconUrl={softwareTitle.icon_url}
           preInstallQueryLocked={
-            softwareTitle.software_package?.patch_policy?.patch_when_closed
+            softwareTitle.packages?.[0]?.patch_policy?.patch_when_closed
           }
         />
       )}

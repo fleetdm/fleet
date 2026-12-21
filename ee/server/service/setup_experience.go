@@ -4,15 +4,19 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
+	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	platform_logging "github.com/fleetdm/fleet/v4/server/platform/logging"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 )
 
@@ -155,7 +159,7 @@ func (svc *Service) SetSetupExperienceScript(ctx context.Context, teamID *uint, 
 
 	// setup experience is only supported for macOS currently so we need to override the file
 	// extension check in the general script validation
-	if filepath.Ext(script.Name) != ".sh" {
+	if strings.ToLower(filepath.Ext(script.Name)) != ".sh" {
 		return fleet.NewInvalidArgumentError("script", "File type not supported. Only .sh file type is allowed.")
 	}
 	// now we can do our normal script validation
@@ -172,10 +176,12 @@ func (svc *Service) SetSetupExperienceScript(ctx context.Context, teamID *uint, 
 		if errors.As(err, &existsErr) {
 			err = fleet.NewInvalidArgumentError("script", err.Error()).WithStatus(http.StatusConflict) // TODO: confirm error message with product/frontend
 		} else if errors.As(err, &fkErr) {
-			err = fleet.NewInvalidArgumentError("team_id/fleet_id", "The fleet does not exist.").WithStatus(http.StatusNotFound)
+			err = fleet.NewInvalidArgumentError("fleet_id", "The fleet does not exist.").WithStatus(http.StatusNotFound)
 		}
 		return ctxerr.Wrap(ctx, err, "create setup experience script")
 	}
+
+	logSetupExperienceScriptDeprecation(ctx)
 
 	if !changed {
 		return nil
@@ -194,6 +200,14 @@ func (svc *Service) SetSetupExperienceScript(ctx context.Context, teamID *uint, 
 	}
 
 	return nil
+}
+
+// logSetupExperienceScriptDeprecation adds the deprecation warning to the request log entry.
+func logSetupExperienceScriptDeprecation(ctx context.Context) {
+	if platform_logging.TopicEnabled(platform_logging.DeprecatedFieldTopic) {
+		logging.WithLevel(ctx, slog.LevelWarn)
+		logging.WithExtras(ctx, "deprecation_warning", "The setup experience script is deprecated. Use a script-only package instead.")
+	}
 }
 
 func (svc *Service) DeleteSetupExperienceScript(ctx context.Context, teamID *uint) error {
@@ -223,6 +237,7 @@ func (svc *Service) DeleteSetupExperienceScript(ctx context.Context, teamID *uin
 	if err := svc.ds.DeleteSetupExperienceScript(ctx, teamID); err != nil {
 		return ctxerr.Wrap(ctx, err, "delete setup experience script")
 	}
+	logSetupExperienceScriptDeprecation(ctx)
 
 	if err := svc.NewActivity(
 		ctx,
@@ -282,7 +297,13 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 			case fleet.SetupExperienceStatusPending:
 				scriptsPending = append(scriptsPending, status)
 			case fleet.SetupExperienceStatusRunning:
-				scriptsRunning++
+				finished, err := svc.syncSetupExperienceScriptResult(ctx, hostUUID, status)
+				if err != nil {
+					return false, err
+				}
+				if !finished {
+					scriptsRunning++
+				}
 			}
 		}
 	}
@@ -346,6 +367,20 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 				return false, ctxerr.Wrap(ctx, err, "updating setup experience result with install uuid")
 			}
 
+		case sw.VPPAppTeamID != nil && ptr.ValOrZero(sw.VPPAppPlatform) == string(fleet.WindowsPlatform):
+			installUUID, err := svc.ds.InsertMicrosoftStoreAppInstallRequest(ctx, host.ID, *sw.VPPAppTeamID, fleet.HostSoftwareInstallOptions{
+				SelfService:        false,
+				ForSetupExperience: true,
+			})
+			if err != nil {
+				return false, ctxerr.Wrap(ctx, err, "queueing setup experience Microsoft Store app install request")
+			}
+			sw.HostSoftwareInstallsExecutionID = &installUUID
+			sw.Status = fleet.SetupExperienceStatusRunning
+			if err := svc.ds.UpdateSetupExperienceStatusResult(ctx, sw); err != nil {
+				return false, ctxerr.Wrap(ctx, err, "updating setup experience result with install uuid")
+			}
+
 		case sw.VPPAppTeamID != nil:
 			vppAppID, err := sw.VPPAppID()
 			if err != nil {
@@ -359,7 +394,9 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 			vppApp := &fleet.VPPApp{
 				TitleID: *sw.SoftwareTitleID,
 				VPPAppTeam: fleet.VPPAppTeam{
-					VPPAppID: *vppAppID,
+					VPPAppID:   *vppAppID,
+					AppTeamID:  ptr.ValOrZero(sw.VPPAppTeamID),
+					VPPTokenID: sw.VPPAppVPPTokenID,
 				},
 			}
 
@@ -389,15 +426,21 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 					}
 					softwareDisplayName = dn
 				}
+				vppToken, tokErr := fleet.ActivityVPPTokenByID(ctx, svc.ds, sw.VPPAppVPPTokenID)
+				if tokErr != nil {
+					svc.logger.WarnContext(ctx, "failed to look up VPP token for VPP install failure activity", "err", tokErr)
+				}
 				failActivity := fleet.ActivityInstalledAppStoreApp{
+					VPPToken:            vppToken,
 					HostID:              host.ID,
 					HostDisplayName:     host.DisplayName(),
 					SoftwareTitle:       sw.Name,
-					SoftwareDisplayName: softwareDisplayName,
+					SoftwareDisplayName: ptr.ValOrZero(softwareDisplayName),
 					AppStoreID:          ptr.ValOrZero(sw.VPPAppAdamID),
 					Status:              string(fleet.SoftwareInstallFailed),
 					HostPlatform:        host.Platform,
 					FromSetupExperience: true,
+					VersionName:         ptr.ValOrZero(sw.VPPAppVersionName),
 				}
 				if actErr := svc.NewActivity(ctx, nil, failActivity); actErr != nil {
 					svc.logger.WarnContext(ctx, "failed to create activity for VPP app install failure during setup experience", "err", actErr)
@@ -422,12 +465,12 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 				}
 			}
 		case sw.InHouseAppID != nil:
-			// In-house apps only install during setup experience on iOS/iPadOS,
+			// In-house apps only install during setup experience on iOS, iPadOS and tvOS,
 			// which is driven in one pass by the worker and never reaches this
 			// poll-driven flow. Fail the item instead of letting it fall through
 			// the switch silently and stall the queue.
 			sw.Status = fleet.SetupExperienceStatusFailure
-			sw.Error = new("In-house apps can only be installed during setup experience on iOS and iPadOS.")
+			sw.Error = new("In-house apps can only be installed during setup experience on iOS, iPadOS, and tvOS.")
 			if err := svc.ds.UpdateSetupExperienceStatusResult(ctx, sw); err != nil {
 				return false, ctxerr.Wrap(ctx, err, "updating setup experience status result to failure")
 			}
@@ -468,6 +511,36 @@ func (svc *Service) SetupExperienceNextStep(ctx context.Context, host *fleet.Hos
 	}
 
 	return false, nil
+}
+
+// syncSetupExperienceScriptResult marks a running setup experience script step finished if its result is already
+// recorded. Saving the result and updating the step are separate writes, and fleetd doesn't resend a result whose
+// save request failed, so a failure between them would otherwise leave the step running forever.
+func (svc *Service) syncSetupExperienceScriptResult(ctx context.Context, hostUUID string, step *fleet.SetupExperienceStatusResult) (bool, error) {
+	if step.ScriptExecutionID == nil {
+		return false, nil
+	}
+	res, err := svc.ds.GetHostScriptExecutionResult(ctx, *step.ScriptExecutionID)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return false, nil
+		}
+		return false, ctxerr.Wrap(ctx, err, "get setup experience script result")
+	}
+	if res.ExitCode == nil {
+		return false, nil
+	}
+	status := fleet.SetupExperienceScriptResult{ExitCode: int(*res.ExitCode)}.SetupExperienceStatus()
+	updated, err := svc.ds.MaybeUpdateSetupExperienceScriptStatus(ctx, hostUUID, *step.ScriptExecutionID, status)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "update setup experience script status from recorded result")
+	}
+	if !updated {
+		// The step moved to another execution or finished concurrently; re-read it on the next poll.
+		return false, nil
+	}
+	step.Status = status
+	return true, nil
 }
 
 // advancePolicyGatedSetupExperienceItem drives a policy-gated Windows/Linux setup-experience software item. The item's installer

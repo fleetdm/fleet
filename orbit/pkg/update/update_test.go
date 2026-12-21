@@ -3,6 +3,7 @@ package update
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
@@ -79,12 +80,6 @@ func TestLocalTargetPaths(t *testing.T) {
 			"",
 		},
 		{
-			NudgeMacOSTarget,
-			"root/bin/target/macos/stable/nudge.app.tar.gz",
-			"root/bin/target/macos/stable/Nudge.app/Contents/MacOS/Nudge",
-			"root/bin/target/macos/stable/Nudge.app",
-		},
-		{
 			DesktopLinuxTarget,
 			"root/bin/target/linux/stable/desktop.tar.gz",
 			"root/bin/target/linux/stable/fleet-desktop/fleet-desktop",
@@ -110,4 +105,21 @@ func TestLocalTargetPaths(t *testing.T) {
 		require.Equal(t, tt.wantExecPath, execPath)
 		require.Equal(t, tt.wantDirPath, dirPath)
 	}
+}
+
+func TestRemoveExtractedDir(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "target")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "nested"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "nested", "file"), []byte("content"), 0o600))
+	// What an earlier update couldn't delete.
+	require.NoError(t, os.MkdirAll(dir+".old", 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir+".old", "file"), []byte("content"), 0o600))
+
+	require.NoError(t, removeExtractedDir(dir))
+	require.NoDirExists(t, dir)
+	if runtime.GOOS == "windows" {
+		require.NoDirExists(t, dir+".old")
+	}
+
+	require.NoError(t, removeExtractedDir(dir), "nothing extracted yet")
 }

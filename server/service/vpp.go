@@ -19,7 +19,8 @@ import (
 //////////////////////////////////////////////////////////////////////////////
 
 type getAppStoreAppsRequest struct {
-	TeamID uint `query:"team_id" renameto:"fleet_id"`
+	TeamID     uint  `query:"fleet_id"`
+	VPPTokenID *uint `query:"vpp_token_id,optional"`
 }
 
 type getAppStoreAppsResponse struct {
@@ -31,7 +32,7 @@ func (r getAppStoreAppsResponse) Error() error { return r.Err }
 
 func getAppStoreAppsEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*getAppStoreAppsRequest)
-	apps, err := svc.GetAppStoreApps(ctx, &req.TeamID)
+	apps, err := svc.GetAppStoreApps(ctx, &req.TeamID, req.VPPTokenID)
 	if err != nil {
 		return &getAppStoreAppsResponse{Err: err}, nil
 	}
@@ -39,7 +40,7 @@ func getAppStoreAppsEndpoint(ctx context.Context, request interface{}, svc fleet
 	return &getAppStoreAppsResponse{AppStoreApps: apps}, nil
 }
 
-func (svc *Service) GetAppStoreApps(ctx context.Context, teamID *uint) ([]*fleet.VPPApp, error) {
+func (svc *Service) GetAppStoreApps(ctx context.Context, _ *uint, _ *uint) ([]*fleet.VPPApp, error) {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)
@@ -52,30 +53,42 @@ func (svc *Service) GetAppStoreApps(ctx context.Context, teamID *uint) ([]*fleet
 //////////////////////////////////////////////////////////////////////////////
 
 type addAppStoreAppRequest struct {
-	TeamID           *uint                           `json:"team_id" renameto:"fleet_id"`
-	AppStoreID       string                          `json:"app_store_id"`
-	Platform         fleet.InstallableDevicePlatform `json:"platform"`
-	SelfService      bool                            `json:"self_service"`
-	AutomaticInstall bool                            `json:"automatic_install"`
-	LabelsIncludeAny []string                        `json:"labels_include_any"`
-	LabelsExcludeAny []string                        `json:"labels_exclude_any"`
-	LabelsIncludeAll []string                        `json:"labels_include_all"`
-	Categories       []string                        `json:"categories"`
-	Configuration    json.RawMessage                 `json:"configuration,omitempty"`
+	TeamID              *uint                           `json:"fleet_id"`
+	AppStoreID          string                          `json:"app_store_id"`
+	Platform            fleet.InstallableDevicePlatform `json:"platform"`
+	SelfService         bool                            `json:"self_service"`
+	AutomaticInstall    bool                            `json:"automatic_install"`
+	LabelsIncludeAny    []string                        `json:"labels_include_any"`
+	LabelsExcludeAny    []string                        `json:"labels_exclude_any"`
+	LabelsIncludeAll    []string                        `json:"labels_include_all"`
+	Categories          []string                        `json:"categories"`
+	Configuration       json.RawMessage                 `json:"configuration,omitempty"`
+	Name                string                          `json:"name"`
+	AutoUpdateEnabled   *bool                           `json:"auto_update_enabled,omitempty"`
+	AutoUpdateStartTime *string                         `json:"auto_update_window_start,omitempty"`
+	AutoUpdateEndTime   *string                         `json:"auto_update_window_end,omitempty"`
+	VPPTokenID          *uint                           `json:"vpp_token_id"`
+	InstallScript       *string                         `json:"install_script"`
+	UninstallScript     *string                         `json:"uninstall_script"`
+	PreInstallQuery     *string                         `json:"pre_install_query"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string                         `json:"post_install_script"`
 }
 
 type addAppStoreAppResponse struct {
-	TitleID uint   `json:"software_title_id,omitempty"`
-	Name    string `json:"name,omitempty"`
-	Err     error  `json:"error,omitempty"`
+	TitleID   uint   `json:"software_title_id,omitempty"`
+	Name      string `json:"name,omitempty"`
+	VersionID uint   `json:"version_id,omitempty"`
+	Err       error  `json:"error,omitempty"`
 }
 
 func (r addAppStoreAppResponse) Error() error { return r.Err }
 
 func addAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*addAppStoreAppRequest)
-	titleID, name, err := svc.AddAppStoreApp(ctx, req.TeamID, fleet.VPPAppTeam{
-		VPPAppID:             fleet.VPPAppID{AdamID: req.AppStoreID, Platform: req.Platform},
+	addedApp, err := svc.AddAppStoreApp(ctx, req.TeamID, fleet.VPPAppTeam{
+		AdamID:               req.AppStoreID,
+		Platform:             req.Platform,
+		VersionName:          req.Name,
 		SelfService:          req.SelfService,
 		LabelsIncludeAny:     req.LabelsIncludeAny,
 		LabelsExcludeAny:     req.LabelsExcludeAny,
@@ -83,20 +96,28 @@ func addAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fleet.
 		AddAutoInstallPolicy: req.AutomaticInstall,
 		Categories:           req.Categories,
 		Configuration:        req.Configuration,
+		AutoUpdateEnabled:    req.AutoUpdateEnabled,
+		AutoUpdateStartTime:  req.AutoUpdateStartTime,
+		AutoUpdateEndTime:    req.AutoUpdateEndTime,
+		VPPTokenID:           req.VPPTokenID,
+		InstallScript:        req.InstallScript,
+		UninstallScript:      req.UninstallScript,
+		PreInstallQuery:      req.PreInstallQuery,
+		PostInstallScript:    req.PostInstallScript,
 	})
 	if err != nil {
 		return &addAppStoreAppResponse{Err: err}, nil
 	}
 
-	return &addAppStoreAppResponse{TitleID: titleID, Name: name}, nil
+	return &addAppStoreAppResponse{TitleID: addedApp.TitleID, Name: addedApp.Name, VersionID: addedApp.AppTeamID}, nil
 }
 
-func (svc *Service) AddAppStoreApp(ctx context.Context, _ *uint, _ fleet.VPPAppTeam) (uint, string, error) {
+func (svc *Service) AddAppStoreApp(ctx context.Context, _ *uint, _ fleet.VPPAppTeam) (*fleet.VPPApp, error) {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)
 
-	return 0, "", fleet.ErrMissingLicense
+	return nil, fleet.ErrMissingLicense
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -104,8 +125,13 @@ func (svc *Service) AddAppStoreApp(ctx context.Context, _ *uint, _ fleet.VPPAppT
 //////////////////////////////////////////////////////////////////////////////
 
 type updateAppStoreAppRequest struct {
-	TitleID           uint            `url:"title_id"`
-	TeamID            *uint           `json:"team_id" renameto:"fleet_id"`
+	TitleID uint `url:"title_id"`
+	// PathVersionID is the version id from the per-item URL; nil on the deprecated route, which reads version_id from
+	// the body.
+	PathVersionID     *uint           `url:"version_id,optional" json:"-"`
+	TeamID            *uint           `json:"fleet_id"`
+	VersionID         *uint           `json:"version_id"`
+	Name              *string         `json:"name"`
 	SelfService       *bool           `json:"self_service"`
 	LabelsIncludeAny  []string        `json:"labels_include_any"`
 	LabelsExcludeAny  []string        `json:"labels_exclude_any"`
@@ -121,6 +147,10 @@ type updateAppStoreAppRequest struct {
 	// If the end time is less than the start time, the window wraps to the next day.
 	// This is only applicable when viewing a title in the context of a team.
 	AutoUpdateEndTime *string `json:"auto_update_window_end,omitempty"`
+	InstallScript     *string `json:"install_script"`
+	UninstallScript   *string `json:"uninstall_script"`
+	PreInstallQuery   *string `json:"pre_install_query"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script"`
 }
 
 type updateAppStoreAppResponse struct {
@@ -133,7 +163,15 @@ func (r updateAppStoreAppResponse) Error() error { return r.Err }
 func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*updateAppStoreAppRequest)
 
+	versionID := req.PathVersionID
+	if versionID == nil {
+		versionID = req.VersionID
+		logDeprecatedSoftwarePath(ctx, "PATCH /software/titles/:title_id/app_store_app",
+			"PATCH /software/titles/:software_title_id/app_store_apps/:version_id")
+	}
 	updatedApp, activity, err := svc.UpdateAppStoreApp(ctx, req.TitleID, req.TeamID, fleet.AppStoreAppUpdatePayload{
+		VersionID:        versionID,
+		VersionName:      req.Name,
 		SelfService:      req.SelfService,
 		LabelsIncludeAny: req.LabelsIncludeAny,
 		LabelsExcludeAny: req.LabelsExcludeAny,
@@ -146,34 +184,13 @@ func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fle
 			AutoUpdateStartTime: req.AutoUpdateStartTime,
 			AutoUpdateEndTime:   req.AutoUpdateEndTime,
 		},
+		InstallScript:     req.InstallScript,
+		UninstallScript:   req.UninstallScript,
+		PreInstallQuery:   req.PreInstallQuery,
+		PostInstallScript: req.PostInstallScript,
 	})
 	if err != nil {
 		return updateAppStoreAppResponse{Err: err}, nil
-	}
-
-	if req.AutoUpdateEnabled != nil {
-		// Update AutoUpdateConfig separately
-		err = svc.UpdateSoftwareTitleAutoUpdateConfig(ctx, req.TitleID, req.TeamID, fleet.SoftwareAutoUpdateConfig{
-			AutoUpdateEnabled:   req.AutoUpdateEnabled,
-			AutoUpdateStartTime: req.AutoUpdateStartTime,
-			AutoUpdateEndTime:   req.AutoUpdateEndTime,
-		})
-		if err != nil {
-			return updateAppStoreAppResponse{Err: err}, nil
-		}
-	}
-
-	// Re-fetch the software title to get the updated auto-update config.
-	updatedTitle, err := svc.SoftwareTitleByID(ctx, req.TitleID, req.TeamID)
-	if err != nil {
-		return updateAppStoreAppResponse{Err: err}, nil
-	}
-	if updatedTitle.AutoUpdateEnabled != nil {
-		activity.AutoUpdateEnabled = updatedTitle.AutoUpdateEnabled
-		if *updatedTitle.AutoUpdateEnabled {
-			activity.AutoUpdateStartTime = updatedTitle.AutoUpdateStartTime
-			activity.AutoUpdateEndTime = updatedTitle.AutoUpdateEndTime
-		}
 	}
 
 	if err := svc.NewActivity(ctx, authz.UserFromContext(ctx), activity); err != nil {
@@ -331,13 +348,13 @@ func (svc *Service) UpdateVPPToken(ctx context.Context, tokenID uint, token io.R
 	return nil, fleet.ErrMissingLicense
 }
 
-////////////////////////////////////////////////////
-// PATCH /api/_version_/fleet/vpp_tokens/%d/teams //
-////////////////////////////////////////////////////
+/////////////////////////////////////////////////////
+// PATCH /api/_version_/fleet/vpp_tokens/%d/fleets //
+/////////////////////////////////////////////////////
 
 type patchVPPTokensTeamsRequest struct {
 	ID      uint   `url:"id"`
-	TeamIDs []uint `json:"teams" renameto:"fleets"`
+	TeamIDs []uint `json:"fleets"`
 }
 
 type patchVPPTokensTeamsResponse struct {

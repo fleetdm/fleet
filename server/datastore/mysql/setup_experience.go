@@ -27,6 +27,23 @@ const windowsFreshEnrollmentWindow = 5 * time.Minute
 // table to be aliased as `p`.
 const setupExperienceGatingPolicyClause = `p.type != '` + fleet.PolicyTypePatch + `'`
 
+// setupExperienceStoreOnlyPlatform reports whether a platform's setup-experience
+// software comes exclusively from an app store (VPP or Google Play). These
+// platforms have no uploaded-installer path.
+func setupExperienceStoreOnlyPlatform(platform string) bool {
+	switch platform {
+	case string(fleet.IOSPlatform), string(fleet.IPadOSPlatform), string(fleet.TVOSPlatform), string(fleet.AndroidPlatform):
+		return true
+	}
+	return false
+}
+
+// setupExperienceSupportsStoreApps reports whether a platform can have store
+// apps in its setup experience at all. macOS and Windows additionally support installers.
+func setupExperienceSupportsStoreApps(platform string) bool {
+	return platform == string(fleet.MacOSPlatform) || platform == string(fleet.WindowsPlatform) || setupExperienceStoreOnlyPlatform(platform)
+}
+
 func (ds *Datastore) EnqueueSetupExperienceItems(ctx context.Context, hostPlatform, hostPlatformLike, hostUUID string, teamID uint) (bool, error) {
 	return ds.enqueueSetupExperienceItems(ctx, hostPlatform, hostPlatformLike, hostUUID, teamID, false)
 }
@@ -65,7 +82,7 @@ func (ds *Datastore) enqueueSetupExperienceItems(ctx context.Context, hostPlatfo
 		hostPlatformLike = hostPlatform
 	}
 
-	if hostPlatformLike != "darwin" && hostPlatformLike != "ios" && hostPlatformLike != "ipados" {
+	if hostPlatformLike != "darwin" && !fleet.IsAppleMDMOnlyPlatform(hostPlatformLike) {
 		// Find the host with the given UUID and platform. If it's already been enrolled for > the cutoff,
 		// don't enqueue any items. This handles the edge case where an enrolled host upgrades from an
 		// Orbit version that didn't support setup experience to one that does.
@@ -160,7 +177,20 @@ func (ds *Datastore) enqueueSetupExperienceItems(ctx context.Context, hostPlatfo
 						found = true
 					}
 				}
-				if found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone || time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow) {
+				// A zero-touch host enrolls during Windows setup and can wait days at the sign-in screen. Its setup experience starts
+				// when the hold ends.
+				var windowsZeroTouchHoldEnded bool
+				if err := sqlx.GetContext(ctx, ds.reader(ctx), &windowsZeroTouchHoldEnded, `
+					SELECT EXISTS (
+						SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
+						WHERE (h.osquery_host_id = ? OR h.uuid = ?) AND h.platform = 'windows'
+							AND wzt.status = ? AND wzt.hold_ended_at > NOW(6) - INTERVAL ? SECOND
+					)`, hostUUID, hostUUID, fleet.WindowsZeroTouchSettingUp,
+					int(fleet.WindowsZeroTouchSetupWindow.Seconds())); err != nil {
+					return false, ctxerr.Wrap(ctx, err, "checking windows zero-touch hold end for setup experience age guard")
+				}
+				if windowsZeroTouchHoldEnded || (found && (mdmState.AwaitingConfiguration != fleet.WindowsMDMAwaitingConfigurationNone ||
+					time.Since(mdmState.CreatedAt) < windowsFreshEnrollmentWindow)) {
 					ds.logger.DebugContext(ctx, "Windows host enrolled >24h ago but has fresh MDM enrollment state; running setup experience for re-enrollment",
 						"host_uuid", hostUUID,
 						"awaiting_configuration", mdmState.AwaitingConfiguration,
@@ -198,8 +228,8 @@ WHERE host_uuid = ? AND %s`
 	var softwareUnionParts []string
 	var softwareArgs []any
 
-	includeSoftwareInstallers := fleetPlatform != "ios" && fleetPlatform != "ipados"
-	includeVPPApps := fleetPlatform == "darwin" || fleetPlatform == "ios" || fleetPlatform == "ipados"
+	includeSoftwareInstallers := !setupExperienceStoreOnlyPlatform(fleetPlatform)
+	includeVPPApps := fleetPlatform == "darwin" || fleetPlatform == "windows" || fleet.IsAppleMDMOnlyPlatform(fleetPlatform)
 
 	if includeSoftwareInstallers {
 		installerSelect := `
@@ -340,11 +370,11 @@ AND %s`
 		}
 	}
 
-	// In-house apps (.ipa) install during setup on iOS/iPadOS only. Deliberately
+	// In-house apps (.ipa) install during setup on iOS, iPadOS and tvOS only. Deliberately
 	// no in_house_app_labels join: labels don't apply during setup (see the
 	// comment on the INSERT below), and a freshly-enrolled host has no computed
 	// label membership yet anyway.
-	if fleetPlatform == "ios" || fleetPlatform == "ipados" {
+	if fleet.IsAppleMDMOnlyPlatform(fleetPlatform) {
 		inHouseSelect := `
 SELECT
 	? AS host_uuid,
@@ -379,9 +409,9 @@ AND %s`
 
 	var stmtSoftwareCombined string
 	if len(softwareUnionParts) > 0 {
-		// A title can now hold several packages, and more than one can be flagged for setup. Queue only
-		// the first-added (smallest installer_id) package per title so setup doesn't double-queue; labels
-		// don't apply during setup. VPP apps are single-package per title, so they pass through untouched.
+		// A title can now have several packages or App Store app versions, and more than one can be flagged
+		// for setup. Queue only the first-added (smallest installer_id, then smallest vpp_app_team_id) package
+		// or version per title so setup doesn't double-queue; labels don't apply during setup.
 		stmtSoftwareCombined = fmt.Sprintf(`
 INSERT INTO setup_experience_status_results (
 	host_uuid,
@@ -395,12 +425,12 @@ INSERT INTO setup_experience_status_results (
 SELECT host_uuid, name, status, software_installer_id, vpp_app_team_id, in_house_app_id, policy_gated FROM (
 	SELECT combined.*, ROW_NUMBER() OVER (
 		PARTITION BY software_title_id
-		ORDER BY (software_installer_id IS NULL), software_installer_id ASC
+		ORDER BY (software_installer_id IS NULL), software_installer_id ASC, vpp_app_team_id ASC
 	) AS first_added_rank FROM (
 		%s
 	) AS combined
 ) AS deduped
-WHERE software_installer_id IS NULL OR first_added_rank = 1
+WHERE (software_installer_id IS NULL AND vpp_app_team_id IS NULL) OR first_added_rank = 1
 ORDER BY sort_name ASC, COALESCE(software_installer_id, vpp_app_team_id, in_house_app_id, 0)`, strings.Join(softwareUnionParts, " UNION ALL "))
 	}
 
@@ -454,7 +484,7 @@ WHERE global_or_team_id = ?`
 		}
 
 		// Set setup experience on Apple hosts only if they have something configured.
-		if fleetPlatform == "darwin" || fleetPlatform == "ios" || fleetPlatform == "ipados" {
+		if fleetPlatform == "darwin" || fleet.IsAppleMDMOnlyPlatform(fleetPlatform) {
 			if totalInsertions > 0 {
 				if err := setHostAwaitingConfiguration(ctx, tx, hostUUID, true); err != nil {
 					return ctxerr.Wrap(ctx, err, "setting host awaiting configuration to true")
@@ -475,13 +505,14 @@ func (ds *Datastore) SetSetupExperienceSoftwareTitles(ctx context.Context, platf
 	case string(fleet.MacOSPlatform),
 		string(fleet.IOSPlatform),
 		string(fleet.IPadOSPlatform),
+		string(fleet.TVOSPlatform),
 		string(fleet.AndroidPlatform),
 		"windows",
 		"linux":
 		// ok, valid platform
 	default:
-		return ctxerr.Errorf(ctx, "platform %q is not supported, only %q, %q, %q, %q, \"windows\", or \"linux\" platforms are supported",
-			platform, fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.AndroidPlatform)
+		return ctxerr.Errorf(ctx, "platform %q is not supported, only %q, %q, %q, %q, %q, \"windows\", or \"linux\" platforms are supported",
+			platform, fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform, fleet.AndroidPlatform)
 	}
 
 	titleIDQuestionMarks := strings.Join(slices.Repeat([]string{"?"}, len(titleIDs)), ",")
@@ -524,7 +555,7 @@ WHERE
 	vat.global_or_team_id = ?
 AND
 	st.id IN (%s)
-AND va.platform IN ('darwin', 'ios', 'ipados', 'android')
+AND va.platform IN ('darwin', 'ios', 'ipados', 'tvos', 'android', 'windows')
 `, titleIDQuestionMarks)
 
 	stmtSelectInHouseAppIDs := fmt.Sprintf(`
@@ -605,7 +636,7 @@ VALUES %s`
 		}
 
 		// Select requested software installers
-		if platform != string(fleet.IOSPlatform) && platform != string(fleet.IPadOSPlatform) && platform != string(fleet.AndroidPlatform) {
+		if !setupExperienceStoreOnlyPlatform(platform) {
 			if len(titleIDs) > 0 {
 				if err := sqlx.SelectContext(ctx, tx, &softwareIDPlatforms, stmtSelectInstallersIDs, titleIDAndTeam...); err != nil {
 					return ctxerr.Wrap(ctx, err, "selecting software IDs using title IDs")
@@ -630,8 +661,7 @@ VALUES %s`
 		}
 
 		// Select requested VPP apps
-		if platform == string(fleet.MacOSPlatform) || platform == string(fleet.IOSPlatform) || platform == string(fleet.IPadOSPlatform) ||
-			platform == string(fleet.AndroidPlatform) {
+		if setupExperienceSupportsStoreApps(platform) {
 			if len(titleIDs) > 0 {
 				if err := sqlx.SelectContext(ctx, tx, &vppIDPlatforms, stmtSelectVPPAppsTeamsID, titleIDAndTeam...); err != nil {
 					return ctxerr.Wrap(ctx, err, "selecting vpp app team IDs using title IDs")
@@ -650,8 +680,8 @@ VALUES %s`
 			}
 		}
 
-		// Select requested in-house apps; setup experience only supports them on iOS/iPadOS.
-		if platform == string(fleet.IOSPlatform) || platform == string(fleet.IPadOSPlatform) {
+		// Select requested in-house apps; setup experience only supports them on iOS, iPadOS and tvOS.
+		if fleet.IsAppleMDMOnlyPlatform(platform) {
 			if len(titleIDs) > 0 {
 				if err := sqlx.SelectContext(ctx, tx, &inHouseIDPlatforms, stmtSelectInHouseAppIDs, titleIDAndTeam...); err != nil {
 					return ctxerr.Wrap(ctx, err, "selecting in-house app IDs using title IDs")
@@ -694,8 +724,7 @@ VALUES %s`
 		}
 
 		// Unset all vpp apps
-		if platform == string(fleet.MacOSPlatform) || platform == string(fleet.IOSPlatform) ||
-			platform == string(fleet.IPadOSPlatform) || platform == string(fleet.AndroidPlatform) {
+		if setupExperienceSupportsStoreApps(platform) {
 			if _, err := tx.ExecContext(ctx, stmtUnsetVPPAppsTeams, platform, teamID); err != nil {
 				return ctxerr.Wrap(ctx, err, "unsetting vpp app teams")
 			}
@@ -719,15 +748,14 @@ VALUES %s`
 			}
 		}
 
-		if (platform == string(fleet.MacOSPlatform) || platform == string(fleet.IOSPlatform) ||
-			platform == string(fleet.IPadOSPlatform) || platform == string(fleet.AndroidPlatform)) && len(vppAppTeamIDs) > 0 {
+		if setupExperienceSupportsStoreApps(platform) && len(vppAppTeamIDs) > 0 {
 			stmtSetVPPAppsTeamsLoop := fmt.Sprintf(stmtSetVPPAppsTeams, questionMarks(len(vppAppTeamIDs)))
 			if _, err := tx.ExecContext(ctx, stmtSetVPPAppsTeamsLoop, vppAppTeamIDs...); err != nil {
 				return ctxerr.Wrap(ctx, err, "setting vpp app teams")
 			}
 		}
 
-		if platform == string(fleet.IOSPlatform) || platform == string(fleet.IPadOSPlatform) {
+		if fleet.IsAppleMDMOnlyPlatform(platform) {
 			if _, err := tx.ExecContext(ctx, stmtUnsetInHouseApps, platform, teamID); err != nil {
 				return ctxerr.Wrap(ctx, err, "unsetting in-house apps")
 			}
@@ -815,13 +843,14 @@ func (ds *Datastore) ListSetupExperienceSoftwareTitles(ctx context.Context, plat
 		case string(fleet.MacOSPlatform),
 			string(fleet.IOSPlatform),
 			string(fleet.IPadOSPlatform),
+			string(fleet.TVOSPlatform),
 			string(fleet.AndroidPlatform),
 			"windows",
 			"linux":
 			// ok, valid platform
 		default:
-			return nil, 0, nil, ctxerr.Errorf(ctx, "platform %q is not supported, only %q, %q, %q, %q, \"windows\", or \"linux\" platforms are supported",
-				p, fleet.MacOSPlatform, fleet.IOSPlatform, fleet.AndroidPlatform, fleet.IPadOSPlatform)
+			return nil, 0, nil, ctxerr.Errorf(ctx, "platform %q is not supported, only %q, %q, %q, %q, %q, \"windows\", or \"linux\" platforms are supported",
+				p, fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform, fleet.AndroidPlatform)
 		}
 	}
 
@@ -874,6 +903,8 @@ SELECT
 	sesr.policy_gated,
 	NULLIF(va.adam_id, '') AS vpp_app_adam_id,
 	NULLIF(va.platform, '') AS vpp_app_platform,
+	vat.name AS vpp_app_version_name,
+	vat.vpp_token_id AS vpp_app_vpp_token_id,
 	ses.script_content_id,
 	COALESCE(si.title_id, va.title_id, iha.title_id) AS software_title_id,
 	COALESCE(
@@ -1246,6 +1277,31 @@ func (ds *Datastore) MaybeUpdateSetupExperienceScriptStatus(ctx context.Context,
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// HostIDBySetupExperienceUUID returns the ID of the host that fleet.HostUUIDForSetupExperience gives hostUUID for. That is the osquery host
+// ID on Windows and Linux, so both columns are matched, like the other setup experience queries do. A UUID match comes first, so another
+// host's osquery host ID can't take an Apple host's UUID, as when this lookup matched any host identifier.
+func (ds *Datastore) HostIDBySetupExperienceUUID(ctx context.Context, hostUUID string) (uint, error) {
+	if hostUUID == "" {
+		return 0, ctxerr.Wrap(ctx, notFound("Host").WithName(hostUUID))
+	}
+	var hostID uint
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &hostID, `
+		SELECT candidates.id FROM (
+			(SELECT id, 0 AS priority FROM hosts WHERE uuid = ? ORDER BY id LIMIT 1)
+			UNION ALL
+			(SELECT id, 1 AS priority FROM hosts WHERE osquery_host_id = ?)
+		) candidates
+		ORDER BY candidates.priority
+		LIMIT 1`, hostUUID, hostUUID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ctxerr.Wrap(ctx, notFound("Host").WithName(hostUUID))
+		}
+		return 0, ctxerr.Wrap(ctx, err, "get host id by setup experience uuid")
+	}
+	return hostID, nil
 }
 
 func (ds *Datastore) CancelPendingSetupExperienceSteps(ctx context.Context, hostUUID string) error {

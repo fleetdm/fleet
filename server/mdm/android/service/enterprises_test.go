@@ -30,7 +30,7 @@ func TestEnterprisesAuth(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	fleetDS := InitCommonDSMocks()
 	newActivity := noopNewActivity // This test does not verify activity creation.
-	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 
 	testCases := []struct {
@@ -122,29 +122,6 @@ func TestEnterprisesAuth(t *testing.T) {
 	})
 }
 
-func TestEnterpriseSignupMissingPrivateKey(t *testing.T) {
-	androidAPIClient := android_mock.Client{}
-	androidAPIClient.InitCommonMocks()
-	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
-	fleetDS := InitCommonDSMocks()
-	newActivity := noopNewActivity // This test does not verify activity creation.
-
-	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
-	require.NoError(t, err)
-
-	user := &fleet.User{ID: 1, GlobalRole: ptr.String(fleet.RoleAdmin)}
-	ctx := viewer.NewContext(context.Background(), viewer.Viewer{User: user})
-
-	testSetEmptyPrivateKey = true
-	t.Cleanup(func() { testSetEmptyPrivateKey = false })
-
-	_, err = svc.EnterpriseSignup(ctx)
-	require.Error(t, err)
-
-	require.Contains(t, err.Error(), "missing required private key")
-	require.Contains(t, err.Error(), "https://fleetdm.com/learn-more-about/fleet-server-private-key")
-}
-
 func checkAuthErr(t *testing.T, shouldFail bool, err error) {
 	t.Helper()
 	if shouldFail {
@@ -186,9 +163,24 @@ func InitCommonDSMocks() *AndroidMockDS {
 	ds.Store.DeleteZeroTouchEnrollmentTokensFunc = func(_ context.Context) error {
 		return nil
 	}
+	ds.DataStore.SetHostAndroidSoftwareInstallsVerifiedFunc = func(ctx context.Context, hostID uint, appliedPolicyVersion int64) error {
+		return nil
+	}
+	ds.DataStore.ReplaceHostAndroidSoftwareInstallsFunc = func(ctx context.Context, hostID uint, installs []fleet.HostAndroidSoftwareInstall) error {
+		return nil
+	}
+	ds.DataStore.NewAndroidPolicyRequestFunc = func(ctx context.Context, req *android.MDMAndroidPolicyRequest) error {
+		return nil
+	}
+	ds.DataStore.AndroidDeviceExistsByDeviceIDFunc = func(ctx context.Context, deviceID string) (bool, error) {
+		return false, nil
+	}
 
 	ds.Store.AppConfigFunc = func(_ context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{}, nil
+	}
+	ds.Store.ListHostMDMAndroidVPPAppsLatestFailedInstallFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostAndroidVPPSoftwareInstall, error) {
+		return nil, nil
 	}
 	ds.Store.SetAndroidEnabledAndConfiguredFunc = func(_ context.Context, configured bool) error {
 		return nil
@@ -284,7 +276,7 @@ func TestGetEnterprise(t *testing.T) {
 
 		fleetDS := InitCommonDSMocks()
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		enterprise, err := svc.GetEnterprise(ctx)
@@ -304,7 +296,7 @@ func TestGetEnterprise(t *testing.T) {
 		}
 
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		enterprise, err := svc.GetEnterprise(ctx)
@@ -350,7 +342,7 @@ func TestVerifyExistingEnterpriseIfAny(t *testing.T) {
 		}
 
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		err = svc.VerifyExistingEnterpriseIfAny(ctx)
@@ -399,7 +391,7 @@ func TestVerifyExistingEnterpriseIfAny(t *testing.T) {
 		}
 
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		err = svc.VerifyExistingEnterpriseIfAny(ctx)
@@ -440,7 +432,7 @@ func TestVerifyExistingEnterpriseIfAny(t *testing.T) {
 		}
 
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		err = svc.VerifyExistingEnterpriseIfAny(ctx)
@@ -481,7 +473,7 @@ func TestVerifyExistingEnterpriseIfAny(t *testing.T) {
 		}
 
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		err = svc.VerifyExistingEnterpriseIfAny(ctx)
@@ -548,7 +540,7 @@ func TestVerifyExistingEnterpriseIfAny(t *testing.T) {
 				}
 
 				newActivity := noopNewActivity // This test does not verify activity creation.
-				svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+				svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 				require.NoError(t, err)
 
 				err = svc.VerifyExistingEnterpriseIfAny(ctx)
@@ -578,7 +570,7 @@ func TestVerifyExistingEnterpriseIfAny(t *testing.T) {
 		}
 
 		newActivity := noopNewActivity // This test does not verify activity creation.
-		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
+		svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, newActivity, config.AndroidAgentConfig{})
 		require.NoError(t, err)
 
 		err = svc.VerifyExistingEnterpriseIfAny(ctx)

@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_agent_sessions"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/cryptoinfotable"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/dataflattentable"
@@ -20,10 +23,15 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/sentinelone"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/sntp_request"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/yaml_to_json"
+	macadminsutils "github.com/macadmins/osquery-extension/pkg/utils"
 	"github.com/macadmins/osquery-extension/tables/chromeuserprofiles"
 	"github.com/macadmins/osquery-extension/tables/fileline"
+	gomodules "github.com/macadmins/osquery-extension/tables/go_modules"
+	mcpservers "github.com/macadmins/osquery-extension/tables/mcp_servers"
 	"github.com/macadmins/osquery-extension/tables/puppet"
+	terraformproviders "github.com/macadmins/osquery-extension/tables/terraform_providers"
 	"github.com/osquery/osquery-go"
+	osquerygen "github.com/osquery/osquery-go/gen/osquery"
 	"github.com/osquery/osquery-go/plugin/table"
 	"github.com/rs/zerolog/log"
 )
@@ -39,6 +47,12 @@ type Runner struct {
 	tableExtensions []Extension
 	plugins         []osquery.OsqueryPlugin
 	executeDone     chan struct{}
+
+	// newClient creates a client to osquery's extension manager.
+	newClient func(timeout time.Duration) (osquery.ExtensionManager, error)
+	// checkInterval is how often the runner verifies osquery still lists the
+	// extension as registered.
+	checkInterval time.Duration
 
 	// mu protects access to srv, ctx and cancel in Execute and Interrupt.
 	mu     sync.Mutex
@@ -83,8 +97,12 @@ func WithPlugin(p osquery.OsqueryPlugin) Opt {
 // NewRunner creates an extension runner.
 func NewRunner(socket string, opts ...Opt) *Runner {
 	r := &Runner{
-		socket:      socket,
-		executeDone: make(chan struct{}),
+		socket:        socket,
+		executeDone:   make(chan struct{}),
+		checkInterval: 10 * time.Second,
+	}
+	r.newClient = func(timeout time.Duration) (osquery.ExtensionManager, error) {
+		return osquery.NewClient(r.socket, timeout)
 	}
 	for _, fn := range opts {
 		fn(r)
@@ -102,32 +120,6 @@ func (r *Runner) Execute() error {
 
 	ctx, _ := r.getContextAndCancel()
 
-	ticker := time.NewTicker(200 * time.Millisecond)
-	for {
-		srv, err := osquery.NewExtensionManagerServer(
-			ExtensionName,
-			r.socket,
-			// This timeout is only used for registering the extension tables
-			// and for the heartbeat ping requests in r.srv.Run().
-			//
-			// On some systems, registering tables takes more than a couple
-			// of seconds, thus set timeout to minutes instead (see #3878).
-			osquery.ServerTimeout(5*time.Minute))
-		if err == nil {
-			r.setSrv(srv)
-			ticker.Stop()
-			break
-		}
-
-		select {
-		case <-ticker.C:
-			log.Error().Err(err).Msg("NewExtensionManagerServer failed")
-		case <-ctx.Done():
-			ticker.Stop()
-			return ctx.Err()
-		}
-	}
-
 	opts := PluginOpts{Socket: r.socket}
 	plugins := OrbitDefaultTables(opts)
 	platformTables, err := PlatformTables(opts)
@@ -144,13 +136,211 @@ func (r *Runner) Execute() error {
 		))
 	}
 	plugins = append(plugins, r.plugins...)
-	r.srv.RegisterPlugin(plugins...)
 
-	if err := r.srv.Run(); err != nil {
-		return err
+	return r.run(ctx, plugins, func(client osquery.ExtensionManager) (*osquery.ExtensionManagerServer, error) {
+		return osquery.NewExtensionManagerServer(ExtensionName, r.socket,
+			osquery.WithClient(client),
+			// Besides the client, on Windows it's also the timeout of the
+			// connections osquery opens to the extension.
+			osquery.ServerTimeout(serverClientTimeout))
+	})
+}
+
+const (
+	// serverClientTimeout is the timeout of the client the extension manager
+	// server uses to register the extension and ping osquery. On some systems,
+	// registering tables takes more than a couple of seconds (see #3878).
+	serverClientTimeout = 5 * time.Minute
+	// maxRegistrationCheckFailures is how many registration checks in a row can
+	// fail before the runner gives up on osquery.
+	maxRegistrationCheckFailures = 3
+)
+
+var errExtensionNotRegistered = errors.New("osquery no longer lists the extension as registered")
+
+// run registers plugins and serves them until osquery goes away or drops the
+// extension. If osquery rejects the registration because another extension
+// (e.g. a third-party one loaded via --extensions_autoload) already registered
+// an item with the same name, the conflicting plugin is dropped and
+// registration is retried, so that a name collision doesn't take orbit down.
+func (r *Runner) run(ctx context.Context, plugins []osquery.OsqueryPlugin, newServer func(osquery.ExtensionManager) (*osquery.ExtensionManagerServer, error)) error {
+	for {
+		srv, client, err := r.newServer(ctx, newServer)
+		if err != nil {
+			return err
+		}
+		srv.RegisterPlugin(plugins...)
+
+		err = r.serve(srv, client)
+		if err == nil {
+			return nil
+		}
+		name, ok := registryConflictItem(err)
+		if !ok || ctx.Err() != nil {
+			return err
+		}
+		// Only tables are dropped; losing another kind of plugin (e.g. distributed)
+		// would silently break orbit, so that conflict stays fatal.
+		remaining := slices.DeleteFunc(slices.Clone(plugins), func(p osquery.OsqueryPlugin) bool {
+			return p.RegistryName() == "table" && p.Name() == name
+		})
+		if len(remaining) == len(plugins) {
+			// The conflicting item isn't one of our tables, retrying won't help.
+			return err
+		}
+		plugins = remaining
+		log.Warn().Str("table", name).Msg("skipping fleetd table: osquery or another extension already registered an item with the same name")
 	}
+}
 
-	return nil
+// serve runs srv until it stops, or returns errExtensionNotRegistered once
+// osquery no longer lists the extension as registered.
+//
+// osquery-go only pings the extension manager, which proves osqueryd is alive
+// but not that this extension is still registered with it. When osquery drops
+// the extension, the returned error restarts orbit and osqueryd with it:
+// registering again with the same osqueryd isn't enough, as it can keep the
+// dropped extension's tables or lose its extension manager socket.
+func (r *Runner) serve(srv *osquery.ExtensionManagerServer, client *registrationClient) error {
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- srv.Run()
+	}()
+
+	ticker := time.NewTicker(r.checkInterval)
+	defer ticker.Stop()
+	var checkClient osquery.ExtensionManager
+	defer func() {
+		if checkClient != nil {
+			checkClient.Close()
+		}
+	}()
+	checkFailures := 0
+	for {
+		select {
+		case err := <-runErr:
+			// srv doesn't close a client passed with osquery.WithClient.
+			client.Close()
+			return err
+		case <-ticker.C:
+		}
+
+		uuid, ok := client.registeredUUID()
+		if !ok {
+			continue
+		}
+		listed, err := r.isListed(&checkClient, uuid)
+		switch {
+		case err != nil:
+			// osqueryd can lose its extension manager listener while osquery-go's
+			// ping keeps working over its existing connection, so failing checks
+			// can't be left to the ping.
+			checkFailures++
+			if checkFailures >= maxRegistrationCheckFailures {
+				return fmt.Errorf("check extension registration: %w", err)
+			}
+			log.Debug().Err(err).Int("failures", checkFailures).Msg("check extension registration")
+		case !listed:
+			// Interrupt shuts srv down; waiting for it here could hold up the restart.
+			return errExtensionNotRegistered
+		default:
+			checkFailures = 0
+		}
+	}
+}
+
+// isListed reports whether osquery lists the extension with the given UUID,
+// connecting checkClient first if needed.
+func (r *Runner) isListed(checkClient *osquery.ExtensionManager, uuid osquerygen.ExtensionRouteUUID) (bool, error) {
+	c := *checkClient
+	if c == nil {
+		var err error
+		if c, err = r.newClient(r.checkInterval); err != nil {
+			return false, err
+		}
+		*checkClient = c
+	}
+	extensions, err := c.Extensions()
+	if err != nil {
+		c.Close()
+		*checkClient = nil
+		return false, err
+	}
+	_, ok := extensions[uuid]
+	return ok, nil
+}
+
+// registrationClient records the UUID osquery assigns to the extension, which
+// osquery-go's ExtensionManagerServer doesn't expose.
+type registrationClient struct {
+	osquery.ExtensionManager
+
+	mu         sync.Mutex
+	uuid       osquerygen.ExtensionRouteUUID
+	registered bool
+}
+
+func (c *registrationClient) RegisterExtension(info *osquerygen.InternalExtensionInfo, registry osquerygen.ExtensionRegistry) (*osquerygen.ExtensionStatus, error) {
+	stat, err := c.ExtensionManager.RegisterExtension(info, registry)
+	if err == nil && stat != nil && stat.Code == 0 {
+		c.mu.Lock()
+		c.uuid, c.registered = stat.UUID, true
+		c.mu.Unlock()
+	}
+	return stat, err
+}
+
+func (c *registrationClient) registeredUUID() (osquerygen.ExtensionRouteUUID, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.uuid, c.registered
+}
+
+// newServer creates the extension manager server, retrying until it succeeds
+// or ctx is canceled.
+func (r *Runner) newServer(ctx context.Context, newServer func(osquery.ExtensionManager) (*osquery.ExtensionManagerServer, error)) (*osquery.ExtensionManagerServer, *registrationClient, error) {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		srv, client, err := r.tryNewServer(newServer)
+		if err == nil {
+			r.setSrv(srv)
+			return srv, client, nil
+		}
+
+		select {
+		case <-ticker.C:
+			log.Error().Err(err).Msg("NewExtensionManagerServer failed")
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	}
+}
+
+func (r *Runner) tryNewServer(newServer func(osquery.ExtensionManager) (*osquery.ExtensionManagerServer, error)) (*osquery.ExtensionManagerServer, *registrationClient, error) {
+	c, err := r.newClient(serverClientTimeout)
+	if err != nil {
+		return nil, nil, err
+	}
+	client := &registrationClient{ExtensionManager: c}
+	srv, err := newServer(client)
+	if err != nil {
+		client.Close()
+		return nil, nil, err
+	}
+	return srv, client, nil
+}
+
+// registryConflictRegexp matches the error osquery returns when an extension
+// registers an item already registered by another extension.
+var registryConflictRegexp = regexp.MustCompile(`Registry item (\S+) conflicts with another item of the same name`)
+
+func registryConflictItem(err error) (string, bool) {
+	m := registryConflictRegexp.FindStringSubmatch(err.Error())
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 func OrbitDefaultTables(opts PluginOpts) []osquery.OsqueryPlugin {
@@ -196,6 +386,13 @@ func OrbitDefaultTables(opts PluginOpts) []osquery.OsqueryPlugin {
 		// factors. Vendored from github.com/karmine05/agentic-detector.
 		table.NewPlugin("ai_tools", ai_tools.Columns(), ai_tools.Generate),
 
+		// ai_agent_sessions / ai_agent_session_messages: sessions of AI coding
+		// agents (Claude Code, Copilot CLI, Cursor CLI, Codex CLI, Gemini CLI)
+		// and their content, from every user's transcripts. Ported from
+		// github.com/allenhouchins/fleet-extensions.
+		table.NewPlugin("ai_agent_sessions", ai_agent_sessions.SessionsColumns(), ai_agent_sessions.GenerateSessions),
+		table.NewPlugin("ai_agent_session_messages", ai_agent_sessions.MessagesColumns(), ai_agent_sessions.GenerateMessages),
+
 		// netskope: local Netskope client state, from `nsdiag -f`.
 		// Registered on every platform: hosts without the client report a single
 		// row with client_installed = 0.
@@ -204,6 +401,25 @@ func OrbitDefaultTables(opts PluginOpts) []osquery.OsqueryPlugin {
 		// sentinelone: local SentinelOne agent state, from `sentinelctl status`.
 		// Registered on every platform: hosts without the agent report no rows.
 		table.NewPlugin("sentinelone", sentinelone.Columns(), sentinelone.Generate),
+
+		// From the Mac Admins extension, which relies on RecoverPanics at registration
+		// (as upstream's main.go does): osquery-go doesn't recover, so a panic in a
+		// generate func would otherwise crash orbit.
+		table.NewPlugin("mcp_servers", mcpservers.MCPServersColumns(),
+			macadminsutils.RecoverPanics("mcp_servers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return mcpservers.MCPServersGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
+		table.NewPlugin("go_modules", gomodules.GoModulesColumns(),
+			macadminsutils.RecoverPanics("go_modules", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return gomodules.GoModulesGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
+		table.NewPlugin("terraform_providers", terraformproviders.TerraformProvidersColumns(),
+			macadminsutils.RecoverPanics("terraform_providers", func(ctx context.Context, queryContext table.QueryContext) ([]map[string]string, error) {
+				return terraformproviders.TerraformProvidersGenerate(ctx, queryContext, opts.Socket)
+			}),
+		),
 	}
 	return plugins
 }

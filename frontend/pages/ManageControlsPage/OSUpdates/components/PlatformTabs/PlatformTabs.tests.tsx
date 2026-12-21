@@ -20,19 +20,23 @@ const defaultProps = {
   defaultIPadOSVersion: "18.5",
   defaultIPadOSDeadline: "2024-12-31",
   defaultIPadOSDeadlineDays: "",
+  defaultTvOSVersion: "18.4",
+  defaultTvOSDeadline: "2024-12-31",
+  defaultTvOSDeadlineDays: "",
   defaultWindowsDeadlineDays: "5",
   defaultWindowsGracePeriodDays: "2",
   onSelectPlatform: noop,
   refetchAppConfig: noop,
   refetchTeamConfig: noop,
+  isAppleMdmEnabled: true,
   isWindowsMdmEnabled: true,
-  isAndroidMdmEnabled: true,
 };
 
 describe("PlatformTabs", () => {
   // Only the Apple forms offer a target to choose; Windows is always deadline
-  // driven and Android isn't supported yet. The tabs decide which form each
-  // platform gets, so the dropdown must not leak into the other two.
+  // driven, and Android and Linux only show an empty state. The tabs decide
+  // which form each platform gets, so the dropdown must not leak into the
+  // other platforms.
   it("renders the target dropdown on the macOS tab", () => {
     render(<PlatformTabs {...defaultProps} selectedPlatform="darwin" />);
 
@@ -52,6 +56,12 @@ describe("PlatformTabs", () => {
     expect(screen.getByLabelText(/Target/i)).toBeInTheDocument();
   });
 
+  it("renders the target dropdown on the tvOS tab", () => {
+    render(<PlatformTabs {...defaultProps} selectedPlatform="tvos" />);
+
+    expect(screen.getByLabelText(/Target/i)).toBeInTheDocument();
+  });
+
   it("does not render the target dropdown on the Windows tab", () => {
     render(<PlatformTabs {...defaultProps} selectedPlatform="windows" />);
 
@@ -65,25 +75,59 @@ describe("PlatformTabs", () => {
     render(<PlatformTabs {...defaultProps} selectedPlatform="android" />);
 
     expect(screen.queryByLabelText(/Target/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Android updates are coming soon/i)).toBeVisible();
+    expect(
+      screen.getByText(/Android updates are coming soon/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Learn how/i })).toHaveAttribute(
+      "href",
+      "https://fleetdm.com/learn-more-about/android-os-updates"
+    );
   });
 
-  it("hides the Windows and Android tabs when their MDM isn't enabled", () => {
+  it("does not render the target dropdown on the Linux tab", () => {
+    render(<PlatformTabs {...defaultProps} selectedPlatform="linux" />);
+
+    expect(screen.getByRole("tab", { name: /Linux/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Target/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Enforce Linux OS updates with a policy and script/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Learn how/i })).toHaveAttribute(
+      "href",
+      "https://fleetdm.com/learn-more-about/linux-os-updates"
+    );
+  });
+
+  it("shows the Windows tab with an empty state when Windows MDM isn't enabled", () => {
+    render(
+      <PlatformTabs
+        {...defaultProps}
+        selectedPlatform="windows"
+        isWindowsMdmEnabled={false}
+      />
+    );
+
+    expect(screen.getByRole("tab", { name: /macOS/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Windows/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Android/i })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Turn on MDM to enforce OS updates/i)
+    ).toBeInTheDocument();
+  });
+
+  it("shows Apple tabs with empty states when Apple MDM isn't enabled", () => {
     render(
       <PlatformTabs
         {...defaultProps}
         selectedPlatform="darwin"
-        isWindowsMdmEnabled={false}
-        isAndroidMdmEnabled={false}
+        isAppleMdmEnabled={false}
       />
     );
 
     expect(screen.getByRole("tab", { name: /macOS/i })).toBeInTheDocument();
     expect(
-      screen.queryByRole("tab", { name: /Windows/i })
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("tab", { name: /Android/i })
-    ).not.toBeInTheDocument();
+      screen.getByText(/Turn on MDM to enforce OS updates/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Minimum version/i)).not.toBeInTheDocument();
   });
 });

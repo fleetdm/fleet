@@ -79,12 +79,12 @@ Download the Okta Verify installer from the Admin Console at **Settings** → **
 
 Install Okta Verify on your Windows hosts using Fleet's software deployment:
 
-1. In Fleet, select the team you want to deploy Desktop MFA to
+1. In Fleet, select the fleet you want to deploy Desktop MFA to
 2. Navigate to **Software** → **Add software** → **Custom package**
 3. Click **Choose file** and select the Okta Verify installer you downloaded from Okta
 4. For **Install script**, upload the install script below
 5. For **Uninstall script**, upload the uninstall script below
-6. Choose **Automatic** to have Fleet install on all hosts, or **Manual** to control installation per host
+6. Optionally, turn on **Self service**. Automatic install isn't available for .exe installers, so install Okta Verify from each host's **Software** tab or with a policy automation
 
 ### Install script
 
@@ -97,9 +97,9 @@ The install script reads OAuth credentials from Fleet secrets and installs Okta 
 $exeFilePath = "${env:INSTALLER_PATH}"
 
 # Read Fleet secret variables
-$oktaOrgUrl = $env:FLEET_SECRET_OKTA_DESKTOP_MFA_TENANT_URL
-$oktaClientId = $env:FLEET_SECRET_OKTA_DESKTOP_MFA_CLIENT_ID
-$oktaClientSecret = $env:FLEET_SECRET_OKTA_DESKTOP_MFA_CLIENT_SECRET
+$oktaOrgUrl = "$FLEET_SECRET_OKTA_DESKTOP_MFA_TENANT_URL"
+$oktaClientId = "$FLEET_SECRET_OKTA_DESKTOP_MFA_CLIENT_ID"
+$oktaClientSecret = "$FLEET_SECRET_OKTA_DESKTOP_MFA_CLIENT_SECRET"
 
 $exitCode = 0
 
@@ -238,7 +238,7 @@ After Okta Verify is installed, deploy registry policies to enforce MFA at Windo
 
 Deploy this script via Fleet to configure registry policies:
 
-1. In Fleet, navigate to **Scripts**
+1. In Fleet, navigate to **Controls** > **Scripts**
 2. Click **Add script**
 3. Paste the policy configuration script below
 4. Save and run the script on hosts that have Okta Verify installed
@@ -315,10 +315,10 @@ Now configure Fleet automation to run the policy configuration script when hosts
 
 1. In Fleet, navigate to **Policies**
 2. Find the "Okta Desktop MFA configured" policy you just created
-3. Click the policy name to open policy details
-4. Click **Manage automations**
-5. Under **Run script**, select the MFA policy configuration script you uploaded earlier
-6. Save the automation
+3. Click the pencil icon in the policy's **Automation** column
+4. In the **Automation** dropdown, choose **Run script**
+5. Select the MFA policy configuration script you uploaded earlier
+6. Click **Save**
 
 With this automation configured, Fleet will:
 
@@ -371,7 +371,7 @@ If the key is missing, re-run the policy configuration script.
 
 ## Additional resources
 
-For more information about Okta Desktop MFA configuration and troubleshooting, see the [official Okta Desktop MFA documentation](https://help.okta.com/oie/en-us/content/topics/oda/windows-mfa/deploy-win-mfa.htm).
+For more information about Okta Desktop MFA configuration and troubleshooting, see the [official Okta Desktop MFA documentation](https://help.okta.com/oie/en-us/content/topics/oda/windows-mfa/configure-deploy-win-mfa.htm).
 
 To learn more about Fleet's software deployment and script execution capabilities, see the [Fleet documentation](https://fleetdm.com/docs).
 
@@ -382,4 +382,4 @@ To learn more about Fleet's software deployment and script execution capabilitie
 <meta name="authorFullName" value="Mitch Francese">
 <meta name="publishedOn" value="2026-02-06">
 <meta name="articleTitle" value="Deploying Okta Desktop MFA for Windows">
-<meta name="description" value="Learn how to deploy Okta Desktop MFA to Windows devices using Fleet MDM">
+<meta name="description" value="Learn how to deploy Okta Desktop MFA to Windows devices using Fleet">

@@ -36,11 +36,12 @@ module.exports = {
     let futureWorkshops = [];
 
     // If the platform record was updated in the past two hours, use the event details stored in the website's database.
-    if(eventDetails.length > 0 && !eventDetailsWereUpdatedLessThanTwoHoursAgo) {
+    // Cached details saved before the page needed a topic for each event are treated as stale.
+    if(eventDetails.length > 0 && eventDetails[0].topic && !eventDetailsWereUpdatedLessThanTwoHoursAgo) {
       futureWorkshops = eventDetails;
     } else {// Otherwise, fetch fresh data from the EventBrite API
       let futureGitopsEvents = await sails.helpers.http.get.with({
-        url: `https://www.eventbriteapi.com/v3/organizations/${sails.config.custom.eventbriteOrgId}/events/?show_series_parent=true&page_size=200&time_filter=current_future&status=live`,
+        url: `https://www.eventbriteapi.com/v3/organizations/${sails.config.custom.eventbriteOrgId}/events/?show_series_parent=true&page_size=200&time_filter=current_future&status=live&expand=venue`,
         headers: {
           authorization: `Bearer ${sails.config.custom.eventbriteApiToken}`
         },
@@ -79,12 +80,16 @@ module.exports = {
       });
 
       await sails.helpers.flow.simultaneouslyForEach(eventsToGetDetailsFor, async (event)=>{
-        // Determine if this event is a GitOps workshop or an Apple administrator workshop.
-        let eventType = _.contains(event.name.text.toLowerCase(), 'gitops') ? 'GitOps workshop' : _.contains(event.name.text.toLowerCase(), 'apple administrator') ? 'Apple administrator workshop' : undefined;
+        // Determine if this event is a GitOps, Apple administrator, Windows administrator, or Linux administrator workshop.
+        let lowercaseEventName = event.name.text.toLowerCase();
+        let workshopTopic = _.contains(lowercaseEventName, 'gitops') ? 'GitOps' : _.contains(lowercaseEventName, 'apple administrator') ? 'Apple administrator' :  _.contains(lowercaseEventName, 'windows administrator') ? 'Windows administrator' : _.contains(lowercaseEventName, 'linux') ? 'Linux administrator' : undefined;
         // If it is not one of those types of events, skip it.
-        if(!eventType) {
+        if(!workshopTopic) {
           return;
         }
+        // Include the workshop level (e.g., "GitOps level 2") so different levels of the same workshop can be told apart.
+        let workshopLevelMatch = lowercaseEventName.match(/\blevel\s*(\d+)\b/);
+        let eventType = workshopLevelMatch ? `${workshopTopic} level ${workshopLevelMatch[1]}` : workshopTopic;
 
         // Convert the ISO timestamps that represent the start and end time of the event into a formatted string.
         // Create new Date objects from the start and end times.
@@ -135,31 +140,61 @@ module.exports = {
           eventTime: eventTimeDetailsString,
           startsAt: eventStartsAt,
           type: eventType,
+          topic: workshopTopic,
+          level: workshopLevelMatch ? Number(workshopLevelMatch[1]) : undefined,
+          track: workshopTopic.split(' ')[0].toLowerCase(),
+          month: new Intl.DateTimeFormat('en-US', {timeZone: eventTimeZone, month: 'short'}).format(eventStartsOn),
+          day: new Intl.DateTimeFormat('en-US', {timeZone: eventTimeZone, day: 'numeric'}).format(eventStartsOn),
+          timeRange: `${startTime} – ${endTime} ${abbreviatedTimeZoneString}`,
         };
+        let venueCountry;
+        let venueState;
 
-        // If an event has a venue_id, we'll send a request to the Eventbrite API to get details about the venue.
-        if(event.venue_id) {
-          let eventVenueResponse = await sails.helpers.http.get.with({
-            url: `https://www.eventbriteapi.com/v3/venues/${event.venue_id}/`,
-            headers: {
-              authorization: `Bearer ${sails.config.custom.eventbriteApiToken}`
-            },
-          }).tolerate((err)=>{
-            sails.log.warn(`When a user visited the workshop page, details about a venue for an event (${event.name.text}) could not be obtained from the Eventbrite API. Full error: ${require('util').inspect(err)}`);
-            // If there was an error getting details about the venue for this event, set the address to 'TBA' and use the event name instead of the city name.
-            return {
-              address: { city: event.name.text },
-              name: 'TBA'
-            };
-          });
-          eventDetails.workshopCity = eventVenueResponse.address.city;
-          eventDetails.workshopAddress = eventVenueResponse.name;
+        // The venue for each event is included in the events response (expand=venue).
+        if(event.venue && event.venue.address) {
+          eventDetails.workshopCity = event.venue.address.city;
+          eventDetails.workshopAddress = event.venue.name;
+          venueCountry = event.venue.address.country;
+          venueState = event.venue.address.region;
         } else {
-          // IF the event is missing a venue_id, set the address to 'TBA' and use the event name instead of the city name.
+          // If the event is missing a venue, set the address to 'TBA' and use the event name instead of the city name.
           eventDetails.workshopCity = event.name.text;
           eventDetails.workshopAddress = 'TBA';
         }
 
+        // Determine the region this event is filtered by on the workshops page.
+        // Events outside of these regions are only listed when no region is selected.
+        if(venueCountry === 'CA' || _.contains(['America/Vancouver', 'America/Edmonton', 'America/Regina', 'America/Winnipeg', 'America/Toronto', 'America/Montreal', 'America/Halifax', 'America/St_Johns'], eventTimeZone)) {
+          eventDetails.region = 'Canada';
+        } else if(venueCountry === 'IN' || _.contains(['Asia/Kolkata', 'Asia/Calcutta'], eventTimeZone)) {
+          eventDetails.region = 'India';
+        } else if(_.startsWith(eventTimeZone, 'Europe/')) {
+          eventDetails.region = 'Europe';
+        } else if(_.contains(['AU', 'NZ'], venueCountry) || _.startsWith(eventTimeZone, 'Australia/') || eventTimeZone === 'Pacific/Auckland') {
+          eventDetails.region = 'Australia & NZ';
+        } else if(_.startsWith(eventTimeZone, 'Africa/') || _.contains(['Asia/Dubai', 'Asia/Riyadh', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Jerusalem', 'Asia/Tel_Aviv', 'Asia/Amman', 'Asia/Beirut', 'Asia/Baghdad', 'Asia/Tehran'], eventTimeZone)) {
+          eventDetails.region = 'Middle East & Africa';
+        } else if(_.startsWith(eventTimeZone, 'Asia/')) {
+          eventDetails.region = 'Asia';
+        } else if(_.contains(['MX', 'GT', 'BZ', 'SV', 'HN', 'NI', 'CR', 'PA', 'CO', 'VE', 'EC', 'PE', 'BO', 'CL', 'AR', 'UY', 'PY', 'BR', 'DO', 'PR', 'CU'], venueCountry) || _.startsWith(eventTimeZone, 'America/Argentina/') || _.contains(['America/Mexico_City', 'America/Monterrey', 'America/Cancun', 'America/Guatemala', 'America/El_Salvador', 'America/Costa_Rica', 'America/Panama', 'America/Bogota', 'America/Caracas', 'America/Guayaquil', 'America/Lima', 'America/La_Paz', 'America/Santiago', 'America/Buenos_Aires', 'America/Montevideo', 'America/Asuncion', 'America/Sao_Paulo', 'America/Santo_Domingo', 'America/Puerto_Rico'], eventTimeZone)) {
+          eventDetails.region = 'Latin America';
+        } else if(venueCountry === 'US' && _.contains(['CT', 'DC', 'DE', 'FL', 'GA', 'IN', 'KY', 'MA', 'MD', 'ME', 'MI', 'NC', 'NH', 'NJ', 'NY', 'OH', 'PA', 'RI', 'SC', 'VA', 'VT', 'WV'], venueState)) {
+          eventDetails.region = 'US East';
+        } else if(venueCountry === 'US' && _.contains(['AL', 'AR', 'IA', 'IL', 'KS', 'LA', 'MN', 'MO', 'MS', 'ND', 'NE', 'OK', 'SD', 'TN', 'TX', 'WI'], venueState)) {
+          eventDetails.region = 'US Central';
+        } else if(venueCountry === 'US' && _.contains(['AK', 'AZ', 'CA', 'CO', 'HI', 'ID', 'MT', 'NM', 'NV', 'OR', 'UT', 'WA', 'WY'], venueState)) {
+          eventDetails.region = 'US West';
+        } else if(!venueCountry || venueCountry === 'US') {
+          // If the venue is missing or has no state, fall back to the event's time zone abbreviation.
+          // Other countries share these abbreviations, so they are only used for US venues.
+          if(/^E[SD]T$/.test(abbreviatedTimeZoneString)) {
+            eventDetails.region = 'US East';
+          } else if(/^C[SD]T$/.test(abbreviatedTimeZoneString)) {
+            eventDetails.region = 'US Central';
+          } else if(/^(M|P|AK)[SD]T$|^HST$/.test(abbreviatedTimeZoneString)) {
+            eventDetails.region = 'US West';
+          }
+        }
 
         futureWorkshops.push(eventDetails);
       });

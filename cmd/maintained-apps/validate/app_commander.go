@@ -19,7 +19,9 @@ type AppCommander struct {
 	Name             string
 	Slug             string
 	UniqueIdentifier string
+	ExistsQuery      string
 	Version          string
+	PatchedQuery     string
 	AppPath          string
 	UninstallScript  string
 	InstallScript    string
@@ -94,7 +96,7 @@ func (ac *AppCommander) uninstallApp(ctx context.Context) bool {
 	}
 	ac.appLogger.DebugContext(ctx, fmt.Sprintf("Output: %s", output))
 
-	existance, err := appExists(ctx, ac.appLogger, ac.Name, ac.UniqueIdentifier, ac.Version, ac.AppPath)
+	existance, _, err := appExists(ctx, ac.appLogger, ac.Name, ac.UniqueIdentifier, ac.Version, ac.PatchedQuery, ac.AppPath, ac.ExistsQuery)
 	if err != nil {
 		ac.appLogger.ErrorContext(ctx, fmt.Sprintf("Error checking if app exists after uninstall: %v", err))
 		return false
@@ -107,7 +109,7 @@ func (ac *AppCommander) uninstallApp(ctx context.Context) bool {
 	return true
 }
 
-func (ac *AppCommander) expectToChangeFileSystem(ctx context.Context, changer func() error) (string, error, error) {
+func (ac *AppCommander) expectToChangeFileSystem(ctx context.Context, changer func() error) ([]string, error, error) {
 	var preListError, postListError, listError error
 	appListPre, err := listDirectoryContents(ac.cfg.installationSearchDirectory)
 	if err != nil {
@@ -121,11 +123,12 @@ func (ac *AppCommander) expectToChangeFileSystem(ctx context.Context, changer fu
 		postListError = fmt.Errorf("Error listing %s directory: %v", ac.cfg.installationSearchDirectory, err)
 	}
 
-	appPath, changed := detectApplicationChange(ac.cfg.installationSearchDirectory, appListPre, appListPost)
-	if appPath == "" {
+	appPaths, added := detectApplicationChange(ac.cfg.installationSearchDirectory, appListPre, appListPost)
+	if len(appPaths) == 0 {
 		ac.appLogger.WarnContext(ctx, fmt.Sprintf("no changes detected in %s directory after running application script.", ac.cfg.installationSearchDirectory))
-	} else {
-		if changed {
+	}
+	for _, appPath := range appPaths {
+		if added {
 			ac.appLogger.InfoContext(ctx, fmt.Sprintf("New application detected at: %s", appPath))
 		} else {
 			ac.appLogger.InfoContext(ctx, fmt.Sprintf("Application removal detected at: %s", appPath))
@@ -141,5 +144,5 @@ func (ac *AppCommander) expectToChangeFileSystem(ctx context.Context, changer fu
 		listError = fmt.Errorf("app post list: %v", postListError)
 	}
 
-	return appPath, changerError, listError
+	return appPaths, changerError, listError
 }

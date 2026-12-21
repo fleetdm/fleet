@@ -80,6 +80,41 @@ describe("SoftwareFiltersModal component", () => {
     expect(screen.getByRole("button", { name: /Cancel/i })).toBeInTheDocument();
   });
 
+  it("hides the vulnerability filters when showVulnerabilityFilters is false", () => {
+    renderModal({ showVulnerabilityFilters: false });
+    expect(screen.queryByText(/Vulnerable software/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("CISA known exploit (KEV)")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Advanced" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Apply/i })).toBeInTheDocument();
+  });
+
+  it("drops vulnerability filters on Apply when they are hidden", async () => {
+    const onSubmit = jest.fn();
+    const { user } = setUpModal({
+      showVulnerabilityFilters: false,
+      onSubmit,
+      filters: {
+        vulnerable: true,
+        exploit: true,
+        minCvssScore: 11,
+        maxCvssScore: undefined,
+      },
+    });
+    await user.click(screen.getByRole("button", { name: /Apply/i }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        vulnerable: false,
+        exploit: undefined,
+        minCvssScore: undefined,
+        maxCvssScore: undefined,
+      })
+    );
+  });
+
   it("disables input fields when Vulnerable software is off", async () => {
     const { user } = setUpModal({
       filters: { ...filtersDefault, minCvssScore: 2 },
@@ -441,6 +476,71 @@ describe("SoftwareFiltersModal component", () => {
     ).not.toBeInTheDocument();
   });
 
+  describe("AI tools", () => {
+    const aiToolsSwitch = () =>
+      screen.queryByRole("switch", { name: "AI tools" });
+
+    it("renders above Vulnerable software, off by default", () => {
+      renderModal({ showAiToolFilter: true });
+
+      const switches = screen.getAllByRole("switch");
+      expect(switches).toHaveLength(2);
+      expect(switches[0]).toBe(aiToolsSwitch());
+      expect(aiToolsSwitch()).toHaveAttribute("aria-checked", "false");
+    });
+
+    it("starts on when the filter is applied", () => {
+      renderModal({
+        showAiToolFilter: true,
+        filters: { ...filtersDefault, aiTool: true },
+      });
+
+      expect(aiToolsSwitch()).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("is hidden on Fleet Free", () => {
+      renderModal({ showAiToolFilter: true, isPremiumTier: false });
+
+      expect(aiToolsSwitch()).not.toBeInTheDocument();
+      expect(screen.getByText(/Vulnerable software/i)).toBeInTheDocument();
+    });
+
+    it("is hidden unless the page asks for it", () => {
+      renderModal();
+
+      expect(aiToolsSwitch()).not.toBeInTheDocument();
+    });
+
+    it("submits the AI tools filter without Vulnerable software", async () => {
+      const onSubmitSpy = jest.fn();
+      const { user } = setUpModal({
+        showAiToolFilter: true,
+        onSubmit: onSubmitSpy,
+      });
+
+      await user.click(screen.getByRole("switch", { name: "AI tools" }));
+      await user.click(screen.getByRole("button", { name: /Apply/i }));
+
+      expect(onSubmitSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ aiTool: true, vulnerable: false })
+      );
+    });
+
+    it("submits no AI tools filter when switched off", async () => {
+      const onSubmitSpy = jest.fn();
+      const { user } = setUpModal({
+        showAiToolFilter: true,
+        filters: { ...filtersDefault, aiTool: true },
+        onSubmit: onSubmitSpy,
+      });
+
+      await user.click(screen.getByRole("switch", { name: "AI tools" }));
+      await user.click(screen.getByRole("button", { name: /Apply/i }));
+
+      expect(onSubmitSpy.mock.calls[0][0].aiTool).toBeFalsy();
+    });
+  });
+
   describe("Types picker", () => {
     it("is not rendered without a list of types", () => {
       renderModal();
@@ -458,12 +558,12 @@ describe("SoftwareFiltersModal component", () => {
         onSubmit: onSubmitSpy,
       });
 
-      await user.click(screen.getByRole("checkbox", { name: "macOS app" }));
+      await user.click(screen.getByRole("checkbox", { name: "App (macOS)" }));
       await user.click(
-        screen.getByRole("checkbox", { name: "Brave extension" })
+        screen.getByRole("checkbox", { name: "Browser extension (Brave)" })
       );
       await user.click(
-        screen.getByRole("checkbox", { name: "Cursor extension" })
+        screen.getByRole("checkbox", { name: "IDE extension (Cursor)" })
       );
       await user.click(screen.getByRole("button", { name: /Apply/i }));
 

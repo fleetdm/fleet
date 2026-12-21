@@ -1,6 +1,6 @@
 # Fleet REST API conventions
 
-These patterns were mined from `docs/REST API/rest-api.md` on 2026-10-06 (552 documented routes). The counts show how strong each convention is. Re-mine before trusting a count for a close call, using the commands at the bottom.
+These patterns were mined from `docs/API/rest-api.md` on 2026-10-06 (552 documented routes). The counts show how strong each convention is. Re-mine before trusting a count for a close call, using the commands at the bottom.
 
 **Majority** means follow it. **Split** means existing endpoints disagree: flag it for the API design DRI and don't enforce either side.
 
@@ -90,7 +90,7 @@ Shared names, with their type and location (use exactly these):
 - Premium-only endpoints and parameters start their description with `_Available in Fleet Premium._` (the punctuation varies: 126 have a trailing `.`, 70 and 51 use other forms. Prefer `_Available in Fleet Premium._`).
 - Non-default auth (Android node key, Fleet Desktop token) gets a `#### Request headers` section showing each accepted `Authorization` form.
 - A request body that can be larger than `FLEET_SERVER_DEFAULT_MAX_REQUEST_BODY_SIZE` (1 MiB) states its limit, and the code uses `ue.WithRequestBodySizeLimit`.
-- Every new endpoint goes in `server/api_endpoints/api_endpoints.yml` (`method`, `path` with `:param`, and a `display_name` that matches the doc heading). This drives granular permissions for API-only users (handbook: `handbook/product-design/README.md`).
+- Every new endpoint goes in `server/api_endpoints/api_endpoints.yml` (`method`, `path` with `:param`, and a `display_name` that matches the doc heading) in the implementation PR to `main`, not in the API design PR on a `docs-vX.X.X` branch. This drives granular permissions for API-only users (story template: "API-only user permissions" under Engineering).
 
 ## Doc section structure
 
@@ -113,7 +113,7 @@ Use `#### Example (<variant>)` for multiple examples. Add the endpoint to the se
 ## Re-mining
 
 ```bash
-F="docs/REST API/rest-api.md"
+F="docs/API/rest-api.md"
 # Methods
 grep -oE '^`(GET|POST|PATCH|PUT|DELETE) /api/[^`]+`' "$F" | awk '{print $1}' | sort | uniq -c
 # Parameter name/type/in

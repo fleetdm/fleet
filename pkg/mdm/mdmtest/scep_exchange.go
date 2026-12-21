@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"time"
 
 	scepclient "github.com/fleetdm/fleet/v4/server/mdm/scep/client"
@@ -22,6 +23,7 @@ import (
 type scepExchangeRequest struct {
 	URL       string
 	Subject   pkix.Name
+	URIs      []*url.URL
 	Challenge string
 	KeyBits   int // defaults to 2048 if 0
 }
@@ -71,6 +73,7 @@ func performSCEPExchange(
 	csrTpl := x509util.CertificateRequest{
 		CertificateRequest: x509.CertificateRequest{
 			Subject:            req.Subject,
+			URIs:               req.URIs,
 			SignatureAlgorithm: x509.SHA256WithRSA,
 		},
 		ChallengePassword: req.Challenge,
@@ -141,13 +144,15 @@ func NewPKCSReqUndecryptableBy(caCert *x509.Certificate) (*smallstepscep.PKIMess
 
 // certWithSameIssuerAndSerialAs returns a certificate that PKCS#7 recipient
 // matching cannot tell apart from caCert, but whose RSA public key belongs to a
-// throwaway private key that is discarded.
+// throwaway private key that is discarded. The key is one bit shorter than
+// caCert's, so anything encrypted to it is below caCert's modulus and reaches
+// the RSA decryption itself instead of failing its range check.
 func certWithSameIssuerAndSerialAs(caCert *x509.Certificate) (*x509.Certificate, error) {
 	keyBits := 2048
 	if pub, ok := caCert.PublicKey.(*rsa.PublicKey); ok {
 		keyBits = pub.N.BitLen()
 	}
-	key, err := rsa.GenerateKey(cryptorand.Reader, keyBits)
+	key, err := rsa.GenerateKey(cryptorand.Reader, keyBits-1)
 	if err != nil {
 		return nil, err
 	}

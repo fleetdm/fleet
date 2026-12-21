@@ -70,6 +70,7 @@ type Stats struct {
 	androidStatusReports           int
 	androidCommandAcks             int
 	androidCertVerifications       int
+	androidAgentVitalsReports      int
 	androidErrors                  int
 	pssoRegistrations              int
 	pssoLogins                     int
@@ -80,6 +81,17 @@ type Stats struct {
 	websocketConnects              int
 	websocketNotifications         int
 	websocketErrors                int
+	// orbit config fetches by cause (nudge, connect, fallback, fast), and the
+	// latency from an orbit/config nudge to its fetch completing
+	orbitConfigFetches       map[string]int
+	orbitConfigNudgeLatency  time.Duration
+	orbitConfigNudgeLatMax   time.Duration
+	orbitConfigNudgeLatCount int
+
+	// Fleet Desktop pings, and summary fetches by cause (nudge, fallback,
+	// legacy)
+	desktopPings     int
+	desktopSummaries map[string]int
 
 	// ETag / conditional config stats
 	configFullResponses       int64
@@ -457,6 +469,12 @@ func (s *Stats) IncrementAndroidCertVerifications() {
 	s.androidCertVerifications++
 }
 
+func (s *Stats) IncrementAndroidAgentVitalsReports() {
+	s.l.Lock()
+	defer s.l.Unlock()
+	s.androidAgentVitalsReports++
+}
+
 func (s *Stats) IncrementAndroidErrors() {
 	s.l.Lock()
 	defer s.l.Unlock()
@@ -591,6 +609,43 @@ func (s *Stats) IncrementWebSocketErrors() {
 	s.websocketErrors++
 }
 
+// IncrementDesktopPings counts a Fleet Desktop ping.
+func (s *Stats) IncrementDesktopPings() {
+	s.l.Lock()
+	defer s.l.Unlock()
+	s.desktopPings++
+}
+
+// IncrementDesktopSummaries counts a Fleet Desktop summary fetch by cause.
+func (s *Stats) IncrementDesktopSummaries(cause string) {
+	s.l.Lock()
+	defer s.l.Unlock()
+	if s.desktopSummaries == nil {
+		s.desktopSummaries = make(map[string]int)
+	}
+	s.desktopSummaries[cause]++
+}
+
+// IncrementOrbitConfigFetches counts an orbit config fetch by cause.
+func (s *Stats) IncrementOrbitConfigFetches(cause string) {
+	s.l.Lock()
+	defer s.l.Unlock()
+	if s.orbitConfigFetches == nil {
+		s.orbitConfigFetches = make(map[string]int)
+	}
+	s.orbitConfigFetches[cause]++
+}
+
+// RecordOrbitConfigNudgeLatency records the time from an orbit/config nudge to
+// its fetch completing.
+func (s *Stats) RecordOrbitConfigNudgeLatency(d time.Duration) {
+	s.l.Lock()
+	defer s.l.Unlock()
+	s.orbitConfigNudgeLatency += d
+	s.orbitConfigNudgeLatMax = max(s.orbitConfigNudgeLatMax, d)
+	s.orbitConfigNudgeLatCount++
+}
+
 func (s *Stats) Log() {
 	s.l.Lock()
 	defer s.l.Unlock()
@@ -625,6 +680,13 @@ func (s *Stats) Log() {
 		s.distributedReads, s.distributedWrites, s.distributedReadErrors, s.distributedWriteErrors)
 	fmt.Fprintf(&b, "    websocket:           connected=%d connects=%d notifications=%d (errs: %d)\n",
 		s.websocketConnected, s.websocketConnects, s.websocketNotifications, s.websocketErrors)
+	var avgNudgeLatency time.Duration
+	if s.orbitConfigNudgeLatCount > 0 {
+		avgNudgeLatency = s.orbitConfigNudgeLatency / time.Duration(s.orbitConfigNudgeLatCount)
+	}
+	fmt.Fprintf(&b, "    orbit config:        nudge=%d connect=%d fallback=%d fast=%d (nudge->fetch avg=%s max=%s)\n",
+		s.orbitConfigFetches["nudge"], s.orbitConfigFetches["connect"], s.orbitConfigFetches["fallback"], s.orbitConfigFetches["fast"],
+		avgNudgeLatency.Round(time.Millisecond), s.orbitConfigNudgeLatMax.Round(time.Millisecond))
 	fmt.Fprintf(&b, "    config requests:     %d (errs: %d)\n", s.configRequests, s.configErrors)
 	fmt.Fprintf(&b, "    config etags:        full=%d not_modified=%d conditional=%d drift=%d\n",
 		s.configFullResponses, s.configNotModified, s.configConditionalRequests, s.configETagDrift)
@@ -635,7 +697,8 @@ func (s *Stats) Log() {
 	fmt.Fprintf(&b, "    script execs:        %d (errs: %d)\n", s.scriptExecs, s.scriptExecErrs)
 	fmt.Fprintf(&b, "    software installs:   %d (errs: %d)\n", s.softwareInstalls, s.softwareInstallErrs)
 	fmt.Fprintf(&b, "    orbit errors:        %d\n", s.orbitErrors)
-	fmt.Fprintf(&b, "    desktop errors:      %d\n", s.desktopErrors)
+	fmt.Fprintf(&b, "    desktop:             pings=%d summaries: nudge=%d fallback=%d legacy=%d recovery=%d (errs: %d)\n",
+		s.desktopPings, s.desktopSummaries["nudge"], s.desktopSummaries["fallback"], s.desktopSummaries["legacy"], s.desktopSummaries["recovery"], s.desktopErrors)
 
 	// --- MDM ----------------------------------------------------------------
 	b.WriteString("  [MDM]\n")
@@ -663,8 +726,9 @@ func (s *Stats) Log() {
 	fmt.Fprintf(&b, "      status:            %s / %s\n",
 		deviceUser(s.ddmStatusSuccess, s.ddmUserStatusSuccess), deviceUser(s.ddmStatusErrors, s.ddmUserStatusErrors))
 
-	fmt.Fprintf(&b, "    android:             enrolls=%d status reports=%d command acks=%d cert verifications=%d errors=%d\n",
-		s.androidEnrollments, s.androidStatusReports, s.androidCommandAcks, s.androidCertVerifications, s.androidErrors)
+	fmt.Fprintf(&b, "    android:             enrolls=%d status reports=%d command acks=%d cert verifications=%d agent vitals reports=%d errors=%d\n",
+		s.androidEnrollments, s.androidStatusReports, s.androidCommandAcks, s.androidCertVerifications, s.androidAgentVitalsReports,
+		s.androidErrors)
 	fmt.Fprintf(&b, "    psso:                registrations=%d logins=%d key requests=%d key exchanges=%d errors=%d",
 		s.pssoRegistrations, s.pssoLogins, s.pssoKeyRequests, s.pssoKeyExchanges, s.pssoErrors)
 

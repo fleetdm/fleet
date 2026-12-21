@@ -1,17 +1,24 @@
 import { AxiosError, AxiosResponse } from "axios";
 import { isBefore } from "date-fns";
-import React, { useContext, useEffect, useState, useCallback } from "react";
+import React, {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+} from "react";
 import { ErrorBoundary } from "react-error-boundary";
 import { useQuery } from "react-query";
 import { InjectedRouter } from "react-router";
 
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import ToastNotification from "components/ToastNotification";
 import { AppContext } from "context/app";
 import PolicyProvider from "context/policy";
 import QueryProvider from "context/query";
 import TableProvider from "context/table";
 import useDeepEffect from "hooks/useDeepEffect";
+import { ICertificateAuthorityPartial } from "interfaces/certificates";
 import ErrorPageLayout from "layouts/ErrorPageLayout";
 // @ts-ignore
 import Fleet403 from "pages/errors/Fleet403";
@@ -21,6 +28,7 @@ import Fleet404 from "pages/errors/Fleet404";
 import Fleet500 from "pages/errors/Fleet500";
 import page_titles from "router/page_titles";
 import PATHS from "router/paths";
+import certificatesAPI from "services/entities/certificates";
 import configAPI from "services/entities/config";
 import hostCountAPI from "services/entities/host_count";
 import mdmAndroidAPI from "services/entities/mdm_android";
@@ -69,6 +77,16 @@ export const getEarliestExpiry = (records: RecordWithRenewDate[]): string => {
   return earliest.toISOString();
 };
 
+/** The earliest client certificate expiry of the EJBCA certificate authorities, or "" when there is none. */
+export const getEarliestEJBCACertExpiry = (
+  certAuthorities: ICertificateAuthorityPartial[]
+): string => {
+  const records = certAuthorities
+    .filter((ca) => ca.type === "ejbca" && ca.mtls_cert_expires_at)
+    .map((ca) => ({ renew_date: ca.mtls_cert_expires_at as string }));
+  return records.length ? getEarliestExpiry(records) : "";
+};
+
 const baseClass = "app";
 
 const App = ({ children, location, router }: IAppProps): JSX.Element => {
@@ -76,9 +94,9 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     config,
     currentUser,
     isGlobalAdmin,
+    isGlobalMaintainer,
     isGlobalObserver,
-    isOnlyObserver,
-    isAnyTeamMaintainerOrTeamAdmin,
+    isGlobalTechnician,
     setAvailableTeams,
     setUserSettings,
     setCurrentUser,
@@ -88,12 +106,19 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     setABMExpiry,
     setAPNsExpiry,
     setVppExpiry,
+    setEJBCAExpiry,
     setSandboxExpiry,
     setNoSandboxHosts,
+    setHostCount,
     isPremiumTier,
   } = useContext(AppContext);
 
   const [isLoading, setIsLoading] = useState(false);
+  // A server error from /me, shown in place of the page until /me succeeds
+  const [currentUserError, setCurrentUserError] = useState<{
+    status: number;
+  }>();
+  const latestMeRequest = useRef(0);
 
   // We will do a series of API calls to get the data that we need to display
   // warnings to the user about various token expirations.
@@ -191,6 +216,50 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     }
   );
 
+  // Get the client certificate expiry of the EJBCA certificate authorities. This shares its cache with the
+  // certificate authorities page, so adding, editing, or deleting one updates the banner.
+  useQuery(
+    ["certAuthorities"],
+    () => certificatesAPI.getCertificateAuthoritiesList(),
+    {
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      enabled: !!isGlobalAdmin && !!isPremiumTier,
+      onSuccess: ({ certificate_authorities }) => {
+        // react-query runs onSuccess on disabled queries too when another observer shares the key
+        if (!isGlobalAdmin || !isPremiumTier) {
+          return;
+        }
+        setEJBCAExpiry(getEarliestEJBCACertExpiry(certificate_authorities));
+      },
+    }
+  );
+
+  // Fleet-level users only see their own fleets' hosts, so only global users
+  // get a total that can be compared against the license.
+  const canCompareHostCountToLicense =
+    !!isPremiumTier &&
+    !!config?.license.device_count &&
+    (!!isGlobalAdmin ||
+      !!isGlobalMaintainer ||
+      !!isGlobalObserver ||
+      !!isGlobalTechnician);
+
+  useQuery(
+    ["hosts_count_for_license"],
+    () => hostCountAPI.load({ status: "enrolled" }),
+    {
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      enabled: canCompareHostCountToLicense,
+      onSuccess: ({ count }) => setHostCount(count),
+    }
+  );
+
+  useEffect(() => {
+    if (!canCompareHostCountToLicense) {
+      setHostCount(undefined);
+    }
+  }, [canCompareHostCountToLicense, setHostCount]);
+
   const fetchConfig = useCallback(async () => {
     try {
       const configResponse = await configAPI.loadAll();
@@ -212,16 +281,38 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   }, [setConfig, setSandboxExpiry, setNoSandboxHosts]);
 
   const fetchCurrentUser = useCallback(async () => {
+    // Each navigation starts a request; only the latest one may update the
+    // page, or a late error could replace a newer success with the error page.
+    latestMeRequest.current += 1;
+    const request = latestMeRequest.current;
     try {
-      const { user, available_teams, settings } = await usersAPI.me();
+      const { user, available_fleets, settings } = await usersAPI.me();
+      if (request !== latestMeRequest.current) {
+        return true;
+      }
       setCurrentUser(user);
-      setAvailableTeams(user, available_teams);
+      setAvailableTeams(user, available_fleets);
       setUserSettings(settings);
+      setCurrentUserError(undefined);
       fetchConfig();
     } catch (error) {
+      if (request !== latestMeRequest.current) {
+        return true;
+      }
+      const status = (error as { status?: number })?.status;
+      // A server error, like the database being briefly unreachable, says
+      // nothing about the session: keep the token so the user stays signed
+      // in once the server recovers, and show the error page meanwhile.
+      if (status !== undefined && status >= 500) {
+        setCurrentUserError({ status });
+        return true;
+      }
       if (
         // reseting a user's password requires the current token
         location?.pathname.includes("/login/reset") ||
+        // a no-access user who also needs a password reset gets a 401 from
+        // /me; don't redirect them away from the access denied page
+        location?.pathname.includes("/login/denied") ||
         // these errors can occur when user refreshes their page at certain intervals,
         // in which case we don't want to log them out
         (typeof error === "string" &&
@@ -231,7 +322,14 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
       ) {
         return true;
       }
+      // Signed out now, so an earlier server error no longer applies
+      setCurrentUserError(undefined);
       authToken.remove();
+      // AuthenticatedRoutes handles 401s with an SPA redirect; a reload here
+      // would lose the session-expired notice and the page to return to.
+      if (status === 401) {
+        return true;
+      }
       // if this is not the device user page,
       // redirect to login
       if (!location?.pathname.includes("/device/")) {
@@ -248,15 +346,19 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   ]);
 
   useEffect(() => {
-    // Skip on `/logout`: this request races the session-destroy call, and
-    // a 401 back here triggers the hard-reload branch below, which flashes
-    // the viewport white in dark mode.
+    // Skip on `/logout`: this request races the session-destroy call.
     if (
       authToken.get() &&
       !location?.pathname.includes("/device/") &&
       !location?.pathname.includes("/logout")
     ) {
       fetchCurrentUser();
+    } else {
+      // No /me here would clear a server error, so drop it, and supersede any
+      // /me still in flight so its late error can't cover this page either
+      // (e.g. signing out from the error page).
+      latestMeRequest.current += 1;
+      setCurrentUserError(undefined);
     }
   }, [location?.pathname, fetchCurrentUser]);
 
@@ -275,13 +377,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
 
   useDeepEffect(() => {
     const canGetEnrollSecret =
-      currentUser &&
-      typeof isGlobalObserver !== "undefined" &&
-      !isGlobalObserver &&
-      typeof isOnlyObserver !== "undefined" &&
-      !isOnlyObserver &&
-      typeof isAnyTeamMaintainerOrTeamAdmin !== "undefined" &&
-      !isAnyTeamMaintainerOrTeamAdmin &&
+      (!!isGlobalAdmin || !!isGlobalMaintainer) &&
       !location?.pathname.includes("/device/");
 
     const getEnrollSecret = async () => {
@@ -296,7 +392,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
     if (canGetEnrollSecret) {
       getEnrollSecret();
     }
-  }, [currentUser, isGlobalObserver, isOnlyObserver]);
+  }, [currentUser, isGlobalAdmin, isGlobalMaintainer]);
 
   // "any" is used on purpose. We are using Axios but this
   // function expects a native React Error type, which is incompatible.
@@ -322,7 +418,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
   };
 
   return isLoading ? (
-    <Spinner />
+    <PageLoadingSpinner />
   ) : (
     <TableProvider>
       <QueryProvider>
@@ -335,7 +431,11 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
             fallbackRender={renderErrorOverlay}
             resetKeys={[location?.pathname]}
           >
-            <div className={baseClass}>{children}</div>
+            {currentUserError ? (
+              renderErrorOverlay({ error: currentUserError })
+            ) : (
+              <div className={baseClass}>{children}</div>
+            )}
           </ErrorBoundary>
         </PolicyProvider>
       </QueryProvider>

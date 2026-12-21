@@ -17,7 +17,10 @@ import {
   MdmProfileStatus,
   ProfilePlatform,
 } from "interfaces/mdm";
-import { isAppleDevice } from "interfaces/platform";
+import {
+  isAppleDevice,
+  LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS,
+} from "interfaces/platform";
 import { isDDMProfile } from "services/entities/mdm";
 
 import {
@@ -213,7 +216,11 @@ const generateTableConfig = ({
       },
     },
     {
-      Header: <span className="sr-only">Actions</span>,
+      Header: isDeviceUser ? (
+        "Actions"
+      ) : (
+        <span className="sr-only">Actions</span>
+      ),
       id: "actions",
       disableSortBy: true,
       Cell: (cellProps: ITableStringCellProps) => {
@@ -349,9 +356,9 @@ const makeDarwinRows = ({
   return rows;
 };
 
-// iOS/iPadOS hosts don't surface disk-encryption or recovery-lock rows, but they
-// do get the synthetic "Host name" row when a template is enforced. They can also
-// have regular configuration profiles.
+// iOS/iPadOS/tvOS hosts don't surface disk-encryption or recovery-lock rows, but
+// they do get the synthetic "Host name" row when a template is enforced. They can
+// also have regular configuration profiles.
 const makeAppleMobileRows = (
   { profiles, os_settings, enrollment_status }: IHostMdmData,
   platform: ProfilePlatform
@@ -378,19 +385,24 @@ export const generateTableData = (
   hostMDMData: IHostMdmData,
   platform: string
 ) => {
+  // rhel is Fedora here: the OS settings card is only shown for Fedora among rhel-like hosts
+  if (
+    platform === "rhel" ||
+    LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS.includes(
+      platform as typeof LUKS_ESCROW_SUPPORTED_LINUX_PLATFORMS[number]
+    )
+  ) {
+    return makeLinuxRows(hostMDMData);
+  }
+
   switch (platform) {
     case "windows":
       return makeWindowsRows(hostMDMData);
     case "darwin":
       return makeDarwinRows(hostMDMData);
-    case "ubuntu":
-      return makeLinuxRows(hostMDMData);
-    case "zorin":
-      return makeLinuxRows(hostMDMData);
-    case "rhel":
-      return makeLinuxRows(hostMDMData);
     case "ios":
     case "ipados":
+    case "tvos":
       return makeAppleMobileRows(hostMDMData, platform);
     case "android":
       return hostMDMData.profiles;

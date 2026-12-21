@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
-	feednvd "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/oval"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/utils"
 )
@@ -38,15 +38,13 @@ type OSVArtifact struct {
 	Vulnerabilities map[string][]OSVVulnerability `json:"vulnerabilities"`
 }
 
-// OSVVulnerability represents a single vulnerability for a package
+// OSVVulnerability represents a single vulnerability for a package. It holds only the fields
+// matching reads; the artifact's other row fields (published, modified, details) are left undecoded.
 type OSVVulnerability struct {
-	CVE        string    `json:"cve"`
-	Published  time.Time `json:"published"`
-	Modified   time.Time `json:"modified"`
-	Details    string    `json:"details"`
-	Introduced string    `json:"introduced"`
-	Fixed      string    `json:"fixed,omitempty"`
-	Versions   []string  `json:"versions,omitempty"`
+	CVE        string   `json:"cve"`
+	Introduced string   `json:"introduced"`
+	Fixed      string   `json:"fixed,omitempty"`
+	Versions   []string `json:"versions,omitempty"`
 }
 
 type softwareMatcher func(software []fleet.Software) []fleet.SoftwareVulnerability
@@ -345,24 +343,18 @@ func isVulnerable(softwareVersion string, vuln OSVVulnerability, isKernelPackage
 		return false
 	}
 
-	// No explicit versions list - use range-based matching
+	// No explicit versions list - use range-based matching, ordered as dpkg orders versions
 	introduced := vuln.Introduced
 	if introduced == "" {
 		introduced = "0"
 	}
 
-	if introduced != "0" {
-		cmp := feednvd.SmartVerCmp(softwareVersion, introduced)
-		if cmp == -1 { // softwareVersion < introduced
-			return false
-		}
+	if introduced != "0" && utils.Dpkgvercmp(softwareVersion, introduced) < 0 {
+		return false
 	}
 
-	if vuln.Fixed != "" {
-		cmp := feednvd.SmartVerCmp(softwareVersion, vuln.Fixed)
-		if cmp != -1 { // softwareVersion >= fixed (not vulnerable)
-			return false
-		}
+	if vuln.Fixed != "" && utils.Dpkgvercmp(softwareVersion, vuln.Fixed) >= 0 {
+		return false
 	}
 
 	return true
@@ -435,8 +427,9 @@ func matchSoftwareToRHELOSV(software []fleet.Software, artifact *RHELOSVArtifact
 			continue
 		}
 
+		rpmVer := buildRPMVer(sw)
 		for _, vuln := range vulns {
-			if isVulnerableRPM(sw.Version, sw.Release, vuln) {
+			if isVulnerableRPM(rpmVer, vuln) {
 				var resolvedIn *string
 				if vuln.Fixed != "" {
 					fixed := vuln.Fixed
@@ -454,28 +447,35 @@ func matchSoftwareToRHELOSV(software []fleet.Software, artifact *RHELOSVArtifact
 	return result
 }
 
-// isVulnerableRPM checks if an RPM software version is vulnerable based on OSV data.
-// Uses Rpmvercmp for RPM epoch:version-release comparison.
-func isVulnerableRPM(softwareVersion, softwareRelease string, vuln OSVVulnerability) bool {
-	// Build current version string: "version-release"
-	current := softwareVersion
-	if softwareRelease != "" {
-		current = softwareVersion + "-" + softwareRelease
+// buildRPMVer returns the "[epoch:]version[-release]" string of an RPM package. A missing epoch is
+// left out, which Rpmvercmp compares as epoch 0.
+func buildRPMVer(sw fleet.Software) string {
+	v := sw.Version
+	if sw.Release != "" {
+		v += "-" + sw.Release
 	}
+	if sw.Epoch != nil {
+		v = strconv.FormatUint(uint64(*sw.Epoch), 10) + ":" + v
+	}
+	return v
+}
 
+// isVulnerableRPM checks if an RPM version, as returned by buildRPMVer, is vulnerable based on OSV
+// data, using Rpmvercmp for the epoch:version-release comparison.
+func isVulnerableRPM(rpmVer string, vuln OSVVulnerability) bool {
 	introduced := vuln.Introduced
 	if introduced == "" {
 		introduced = "0"
 	}
 
 	if introduced != "0" {
-		if utils.Rpmvercmp(current, introduced) < 0 {
+		if utils.Rpmvercmp(rpmVer, introduced) < 0 {
 			return false
 		}
 	}
 
 	if vuln.Fixed != "" {
-		return utils.Rpmvercmp(current, vuln.Fixed) < 0
+		return utils.Rpmvercmp(rpmVer, vuln.Fixed) < 0
 	}
 
 	// No fixed version — still vulnerable if introduced

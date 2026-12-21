@@ -1,6 +1,22 @@
 .cert-authority-list-item {
+  gap: $pad-large;
+
+  // Let a long name shrink and truncate. Don't add overflow: hidden here, it
+  // clips the tooltips.
+  .list-item__main-content,
+  .list-item__info {
+    flex: 1;
+    min-width: 0;
+  }
+
   &__action-button {
     width: 40px;
     height: 40px;
+  }
+
+  &__client-cert-expiry {
+    display: flex;
+    align-items: center;
+    gap: $pad-small;
   }
 }

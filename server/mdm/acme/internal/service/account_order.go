@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
@@ -140,7 +141,10 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	ctx, span := tracer.Start(ctx, "acme.service.FinalizeOrder")
 	defer span.End()
 
-	order, authorizations, err := s.store.GetOrderByID(ctx, account.ID, orderID)
+	// The checks below need the order's current state, which a replica may not have yet.
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+
+	order, authorizations, err := s.store.GetOrderByID(primaryCtx, account.ID, orderID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "getting order from datastore")
 	}
@@ -165,7 +169,7 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 		if authz.Status != types.AuthorizationStatusValid {
 			return nil, types.OrderNotReadyError(fmt.Sprintf("Order has correct status but authorization %s has status %s.", authzURL, authz.Status))
 		}
-		challenges, err := s.store.GetChallengesByAuthorizationID(ctx, authz.ID)
+		challenges, err := s.store.GetChallengesByAuthorizationID(primaryCtx, authz.ID)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "getting challenges for authorization from datastore")
 		}
@@ -216,7 +220,7 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	// Normalize the common name and OU to match Fleet-issued SCEP certs. Preserve Fleet's
 	// new-enrollment marker OU when the device presents it: it rides the enrollment profile's ACME
 	// Subject and lets the MDM checkin handler tell a fresh enrollment from a SCEP renewal (see
-	// certIsFromNewEnrollment in server/service/apple_mdm.go).
+	// apple_mdm.CertIsFromNewEnrollment).
 	newEnrollment := slices.Contains(parsedCSR.Subject.OrganizationalUnit, apple_mdm.FleetEnrollmentSubjectOU)
 
 	signer, err := s.providers.CSRSigner(ctx)
@@ -229,6 +233,10 @@ func (s *Service) FinalizeOrder(ctx context.Context, enrollment *types.Enrollmen
 	case fleet.AppleMDMCertPurposeACME:
 		extension.Serial = &enrollment.HostIdentifier
 	case fleet.AppleMDMCertPurposeACMERenewal:
+		// Authenticate would reject the certificate anyway; fail here so the error points at the enrollment
+		if enrollment.EnrollmentID == nil || *enrollment.EnrollmentID == "" {
+			return nil, ctxerr.New(ctx, "acme_renewal enrollment has no enrollment ID")
+		}
 		extension.EnrollmentID = enrollment.EnrollmentID
 		extension.Serial = &enrollment.HostIdentifier
 	default:
@@ -312,7 +320,10 @@ func (s *Service) ListAccountOrders(ctx context.Context, pathIdentifier string, 
 func (s *Service) GetCertificate(ctx context.Context, accountID, orderID uint) (string, error) {
 	// authorization is checked in the endpoint implementation for JWS-protected endpoints
 
-	order, _, err := s.store.GetOrderByID(ctx, accountID, orderID)
+	// The download follows finalization right away, before a replica may have the order.
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+
+	order, _, err := s.store.GetOrderByID(primaryCtx, accountID, orderID)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "get order from datastore")
 	}
@@ -321,7 +332,7 @@ func (s *Service) GetCertificate(ctx context.Context, accountID, orderID uint) (
 		return "", err
 	}
 
-	certPEM, err := s.store.GetCertificatePEMByOrderID(ctx, accountID, orderID)
+	certPEM, err := s.store.GetCertificatePEMByOrderID(primaryCtx, accountID, orderID)
 	if err != nil {
 		return "", ctxerr.Wrap(ctx, err, "get certificate from datastore")
 	}

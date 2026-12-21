@@ -1,5 +1,5 @@
 import classnames from "classnames";
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useLayoutEffect } from "react";
 
 import { COLORS } from "styles/var/colors";
 
@@ -24,9 +24,9 @@ const FleetAvatar = ({ className }: IFleetAvatarProps) => {
       <circle
         cx="16"
         cy="16"
-        r="15.25"
+        r="15"
         stroke={COLORS["ui-fleet-black-25"]}
-        strokeWidth="1.5"
+        strokeWidth="2"
       />
       <path
         d="M10.75 12.5C11.7165 12.5 12.5 11.7165 12.5 10.75C12.5 9.7835 11.7165 9 10.75 9C9.7835 9 9 9.7835 9 10.75C9 11.7165 9.7835 12.5 10.75 12.5Z"
@@ -74,10 +74,10 @@ const APIOnlyAvatar = ({ className }: IAPIOnlyAvatar) => {
       <circle
         cx="16"
         cy="16"
-        r="15.25"
+        r="15"
         fill="none"
         stroke={COLORS["ui-fleet-black-25"]}
-        strokeWidth="1.5"
+        strokeWidth="2"
       />
       <path
         d="M11.5 12.75L8 16L11.5 19.25"
@@ -119,7 +119,7 @@ const DefaultAvatar = ({ className }: IAPIOnlyAvatar) => {
         cx="16"
         cy="16"
         r="15.25"
-        stroke={COLORS["ui-fleet-black-25"]}
+        stroke={COLORS["ui-fleet-black-50"]}
         strokeWidth="1.5"
       />
       <circle
@@ -176,19 +176,24 @@ const Avatar = ({
     setIsError(true);
   }, []);
 
+  const { gravatar_url } = user;
+  // A layout effect, so the reset can't land after the new image's load or error event.
+  useLayoutEffect(() => {
+    setIsLoading(true);
+    setIsError(false);
+  }, [gravatar_url]);
+
   const avatarClasses = classnames(baseClass, className, {
     [`${baseClass}--${size?.toLowerCase()}`]: !!size,
     "has-white-background": !!hasWhiteBackground && !useApiOnlyAvatar,
   });
-  const { gravatar_url } = user;
-
   let avatar;
 
   if (useFleetAvatar) {
     avatar = <FleetAvatar className={avatarClasses} />;
   } else if (useApiOnlyAvatar) {
     avatar = <APIOnlyAvatar className={avatarClasses} />;
-  } else if (gravatar_url) {
+  } else if (gravatar_url && !isError) {
     avatar = (
       <img
         alt="User avatar"

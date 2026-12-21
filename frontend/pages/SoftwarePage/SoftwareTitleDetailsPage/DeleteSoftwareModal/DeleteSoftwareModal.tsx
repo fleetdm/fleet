@@ -21,7 +21,10 @@ const DELETE_SW_INSTALLED_DURING_SETUP_ERROR_MSG = (
   </>
 );
 
-const getPlatformMessage = (isAppStoreApp: boolean, isAndroidApp: boolean) => {
+const getPlatformMessage = (
+  isAppleAppStoreApp: boolean,
+  isAndroidApp: boolean
+) => {
   // Android apps do not have pending installs/uninstalls as they are initiated through setup experience or by user
   if (isAndroidApp) {
     return (
@@ -32,7 +35,7 @@ const getPlatformMessage = (isAppStoreApp: boolean, isAndroidApp: boolean) => {
   }
 
   // VPP apps pending installs/uninstalls commands are not cancelled (future story #25912) but results only show in activity feed, as software is removed from host's software library
-  if (isAppStoreApp) {
+  if (isAppleAppStoreApp) {
     return (
       <>
         <p>
@@ -53,7 +56,7 @@ const getPlatformMessage = (isAppStoreApp: boolean, isAndroidApp: boolean) => {
       </p>
       <p>
         Pending installs and uninstalls will be canceled. If they have already
-        started, they won&apos; be canceled, and the results won&apos;t appear
+        started, they won&apos;t be canceled, and the results won&apos;t appear
         in Fleet.
       </p>
     </>
@@ -63,44 +66,73 @@ const getPlatformMessage = (isAppStoreApp: boolean, isAndroidApp: boolean) => {
 interface IDeleteSoftwareModalProps {
   softwareId: number;
   teamId: number;
-  /** Per-installer id on a multi-package title. When set, only this
-   * specific package is deleted; otherwise the request deletes the legacy
-   * single-package row (or VPP/FMA installer slot). */
+  /** Package to delete. Takes precedence over `versionId`. */
   installerId?: number;
+  /** App Store app version to delete when no `installerId` is set. */
+  versionId?: number;
+  /** True when the row being deleted is one of a multi-version title's
+   * versions. Defaults to whether `versionId` is set. A single-version title
+   * still passes `versionId` to name its URL but reads as a title delete. */
+  isVersionDelete?: boolean;
+  /** True when the version being deleted is the only remaining version on
+   * the title. Last-version delete also tears down the title's custom icon
+   * and display name, so the modal surfaces that side-effect. */
+  isLastVersion?: boolean;
   onExit: () => void;
   onSuccess: () => void;
   gitOpsModeEnabled?: boolean;
-  isAppStoreApp?: boolean;
+  isAppleAppStoreApp?: boolean;
   isAndroidApp?: boolean;
-  /** When true, the modal title reads "Delete package" instead of "Delete
+  /** When true, the modal title reads "Delete version" instead of "Delete
    * software" and the title-level metadata warning is suppressed — we're
    * deleting one specific installer on a title that can hold several, not
    * the title itself. */
   canActivateMultiplePackages?: boolean;
+  /** File name of the package being deleted, shown in the success toast on
+   * multi-package titles. */
+  packageName?: string;
 }
 
 const DeleteSoftwareModal = ({
   softwareId,
   teamId,
   installerId,
+  versionId,
+  isVersionDelete = versionId !== undefined,
+  isLastVersion = false,
   onExit,
   onSuccess,
   gitOpsModeEnabled,
-  isAppStoreApp = false,
+  isAppleAppStoreApp = false,
   isAndroidApp = false,
   canActivateMultiplePackages = false,
+  packageName,
 }: IDeleteSoftwareModalProps) => {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const onDeleteSoftware = useCallback(async () => {
     setIsDeleting(true);
     try {
-      await softwareAPI.deleteSoftwareInstaller(
-        softwareId,
-        teamId,
-        installerId
+      if (installerId !== undefined) {
+        await softwareAPI.deleteSoftwarePackage(
+          softwareId,
+          teamId,
+          installerId
+        );
+      } else if (versionId !== undefined) {
+        await softwareAPI.deleteAppStoreApp(softwareId, teamId, versionId);
+      } else {
+        throw new Error("installerId or versionId is required");
+      }
+      notify.success(
+        canActivateMultiplePackages && packageName ? (
+          <>
+            Successfully deleted <b>{packageName}</b> version.
+          </>
+        ) : (
+          "Successfully deleted software."
+        )
       );
-      notify.success("Successfully deleted software.");
       onSuccess();
     } catch (error) {
       const reason = getErrorReason(error);
@@ -122,12 +154,34 @@ const DeleteSoftwareModal = ({
     }
     setIsDeleting(false);
     onExit();
-  }, [softwareId, teamId, installerId, onSuccess, onExit]);
+  }, [
+    softwareId,
+    teamId,
+    installerId,
+    versionId,
+    canActivateMultiplePackages,
+    packageName,
+    onSuccess,
+    onExit,
+  ]);
+
+  const getModalTitle = (): string => {
+    if (canActivateMultiplePackages) return "Delete version";
+    if (isVersionDelete) return "Delete version";
+    return "Delete software";
+  };
+  const modalTitle = getModalTitle();
+
+  // Side-effect sentence on the title's custom icon and display name shows
+  // when the delete tears down the whole title: full-title delete today (no
+  // version/installer id) OR deleting the last remaining version.
+  const isDeletingCustomMetaData =
+    !canActivateMultiplePackages && (!isVersionDelete || isLastVersion);
 
   return (
     <Modal
       className={baseClass}
-      title={canActivateMultiplePackages ? "Delete package" : "Delete software"}
+      title={modalTitle}
       onExit={onExit}
       isContentDisabled={isDeleting}
     >
@@ -137,8 +191,8 @@ const DeleteSoftwareModal = ({
           it will reappear when GitOps runs.
         </InfoBanner>
       )}
-      {getPlatformMessage(isAppStoreApp, isAndroidApp)}
-      {!canActivateMultiplePackages && (
+      {getPlatformMessage(isAppleAppStoreApp, isAndroidApp)}
+      {isDeletingCustomMetaData && (
         <p>Custom icon and display name will be deleted.</p>
       )}
       <div className="modal-cta-wrap">

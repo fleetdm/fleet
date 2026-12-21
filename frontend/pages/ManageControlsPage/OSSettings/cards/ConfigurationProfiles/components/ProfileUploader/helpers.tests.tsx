@@ -1,4 +1,6 @@
+import { render, screen } from "@testing-library/react";
 import { AxiosResponse } from "axios";
+import React from "react";
 
 import { IApiError } from "interfaces/errors";
 import { IMdmProfile } from "interfaces/mdm";
@@ -100,6 +102,67 @@ describe("getErrorMessage", () => {
   it("returns the edit default message when there is no api reason and action is edit", () => {
     expect(getErrorMessage(createErrResponse(""), "edit")).toEqual(
       DEFAULT_EDIT_ERROR_MESSAGE
+    );
+  });
+
+  it("links the guide in a Fleet 5 removed variable error", () => {
+    render(
+      <div>
+        {getErrorMessage(
+          createErrResponse(
+            'The "$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade'
+          ),
+          "edit"
+        )}
+      </div>
+    );
+
+    expect(
+      screen.getByText(
+        /Couldn't edit\. The "\$FLEET_VAR_HOST_END_USER_EMAIL_IDP" variable is not available anymore/
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Learn more" })
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      "add",
+      "Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    ],
+    [
+      "edit",
+      "Couldn't edit profile. Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    ],
+    [
+      "add",
+      "Couldn't add profile. Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    ],
+    [
+      "edit",
+      "Couldn't edit profile. Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    ],
+    // Fleet Free, for a FileVault or BitLocker profile
+    ["add", "Requires Fleet Premium license"],
+  ] as const)(
+    "shows the server's disk encryption reason on %s",
+    (action, reason) => {
+      expect(getErrorMessage(createErrResponse(reason), action)).toBe(reason);
+    }
+  );
+
+  it("bolds the settings page in a profile validation error", () => {
+    // The server's profile validation hint (profileValidationUIHint) names this page.
+    const reason =
+      'Couldn\'t add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.';
+    const { container } = render(
+      <div>{getErrorMessage(createErrResponse(reason))}</div>
+    );
+    expect(container).toHaveTextContent(reason);
+    expect(screen.getByText("Organization settings > Advanced").tagName).toBe(
+      "STRONG"
     );
   });
 
@@ -280,7 +343,7 @@ describe("detectProfileContentType", () => {
 
   it("derives an existing profile's type from the API shape", () => {
     const base = {
-      team_id: 0,
+      fleet_id: 0,
       name: "n",
       identifier: null,
       created_at: "",
@@ -374,7 +437,7 @@ describe("getAcceptedExtensions", () => {
     platform: IMdmProfile["platform"]
   ): IMdmProfile => ({
     profile_uuid: profileUUID,
-    team_id: 0,
+    fleet_id: 0,
     name: "n",
     platform,
     identifier: null,

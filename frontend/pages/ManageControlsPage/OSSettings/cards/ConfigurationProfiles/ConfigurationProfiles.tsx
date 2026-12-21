@@ -1,6 +1,5 @@
-import React, { useCallback, useContext, useRef, useState } from "react";
+import React, { useContext, useRef, useState } from "react";
 import { useQuery } from "react-query";
-import { Tab, TabList, TabPanel, Tabs } from "react-tabs";
 
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
@@ -11,21 +10,27 @@ import PageDescription from "components/PageDescription";
 import Pagination from "components/Pagination";
 import SectionHeader from "components/SectionHeader";
 import Spinner from "components/Spinner";
-import TabNav from "components/TabNav";
-import TabText from "components/TabText";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
 import { getErrorReason } from "interfaces/errors";
-import { IMdmProfile, isAnyMDMConfigured } from "interfaces/mdm";
+import { IMdmAsset, IMdmProfile, isAnyMDMConfigured } from "interfaces/mdm";
 import PATHS from "router/paths";
-import mdmAPI, { IMdmProfilesResponse } from "services/entities/mdm";
+import mdmAPI, {
+  IListAssetsResponse,
+  IMdmProfilesResponse,
+} from "services/entities/mdm";
 import { getPathWithQueryParams } from "utilities/url";
 
 import UploadList from "../../../../../components/UploadList";
 import { IOSSettingsCommonProps } from "../../OSSettingsNavItems";
 
-import AssetsTab from "./components/AssetsTab";
+import AddAssetModal from "./components/AddAssetModal";
+import AssetListItem from "./components/AssetListItem";
+import ConfigProfilesFilters, {
+  IConfigProfilesLabelFilters,
+} from "./components/ConfigProfilesFilters";
 import ConfigProfileStatusModal from "./components/ConfigProfileStatusModal";
+import DeleteAssetModal from "./components/DeleteAssetModal";
 import DeleteProfileModal from "./components/DeleteProfileModal/DeleteProfileModal";
 import ProfileListItem from "./components/ProfileListItem";
 import ResendConfigProfileModal from "./components/ResendConfigProfileModal";
@@ -34,22 +39,26 @@ const PROFILES_PER_PAGE = 10;
 
 const baseClass = "configuration-profiles";
 
-export type ConfigProfilesTab = "profiles" | "assets";
+const parseIdList = (value?: string) =>
+  (value ?? "")
+    .split(",")
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
 
-const TABS_BY_INDEX: ConfigProfilesTab[] = ["profiles", "assets"];
+type IConfigProfilesListItem =
+  | { key: string; kind: "profile"; profile: IMdmProfile }
+  | { key: string; kind: "asset"; asset: IMdmAsset };
 
 export type IConfigurationProfilesProps = IOSSettingsCommonProps & {
   currentPage?: number;
-  /** Which secondary tab is active, derived from the route section. */
-  activeTab?: ConfigProfilesTab;
 };
 
 const ConfigurationProfiles = ({
   currentTeamId,
   router,
   currentPage = 0,
-  activeTab = "profiles",
   onMutation,
+  locationQuery = {},
 }: IConfigurationProfilesProps) => {
   const {
     config,
@@ -66,6 +75,8 @@ const ConfigurationProfiles = ({
   const canTurnOnMdm = !!isGlobalAdmin;
 
   const mdmEnabled = isAnyMDMConfigured(config?.mdm);
+  // Assets are only referenced by Apple declaration (DDM) profiles.
+  const assetsEnabled = !!isPremiumTier && !!config?.mdm.enabled_and_configured;
 
   const [showDeleteProfileModal, setShowDeleteProfileModal] = useState(false);
   const [
@@ -77,14 +88,28 @@ const ConfigurationProfiles = ({
     setShowResendConfigProfileModal,
   ] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showAddAssetModal, setShowAddAssetModal] = useState(false);
+  const [showDeleteAssetModal, setShowDeleteAssetModal] = useState(false);
+  const [isDeletingAsset, setIsDeletingAsset] = useState(false);
+
+  // Filters live in the URL so other pages can link to a filtered list.
+  const searchQuery = locationQuery.query ?? "";
+  const labelIds = parseIdList(locationQuery.label_ids);
+  const excludeLabelIds = parseIdList(locationQuery.exclude_label_ids);
+  const hasLabelFilter = labelIds.length > 0 || excludeLabelIds.length > 0;
+  const hasActiveFilters = searchQuery !== "" || hasLabelFilter;
+  // Assets have no label targets, so a label filter excludes them.
+  const showAssets = assetsEnabled && !hasLabelFilter;
 
   const selectedProfile = useRef<IMdmProfile | null>(null);
+  const selectedAsset = useRef<IMdmAsset | null>(null);
   const selectedStatusHostCount = useRef<number | null>(null);
 
   const {
     data: profilesData,
     isLoading: isLoadingProfiles,
     isError: isErrorProfiles,
+    isPreviousData,
     refetch: refetchProfiles,
   } = useQuery<IMdmProfilesResponse, unknown>(
     [
@@ -93,6 +118,9 @@ const ConfigurationProfiles = ({
         team_id: currentTeamId,
         page: currentPage,
         per_page: PROFILES_PER_PAGE,
+        query: searchQuery,
+        label_ids: labelIds.join(","),
+        exclude_label_ids: excludeLabelIds.join(","),
       },
     ],
     () =>
@@ -100,14 +128,37 @@ const ConfigurationProfiles = ({
         fleet_id: currentTeamId,
         page: currentPage,
         per_page: PROFILES_PER_PAGE,
+        query: searchQuery,
+        label_ids: labelIds.join(","),
+        exclude_label_ids: excludeLabelIds.join(","),
       }),
     {
       enabled: mdmEnabled,
+      keepPreviousData: true,
       refetchOnWindowFocus: false,
     }
   );
   const profiles = profilesData?.profiles;
   const meta = profilesData?.meta;
+
+  const {
+    data: assets,
+    isLoading: isLoadingAssets,
+    refetch: refetchAssets,
+  } = useQuery<IListAssetsResponse, unknown, IMdmAsset[]>(
+    [{ scope: "assets", team_id: currentTeamId }],
+    () => mdmAPI.getAssets({ fleet_id: currentTeamId }),
+    {
+      enabled: assetsEnabled,
+      refetchOnWindowFocus: false,
+      select: (res) => res.assets ?? [],
+      // Assets are secondary here; don't hide the profiles if they fail.
+      onError: (e) =>
+        notify.error("Couldn't load assets. Please try again.", {
+          response: e,
+        }),
+    }
+  );
 
   const onCancelInfo = () => {
     selectedProfile.current = null;
@@ -150,28 +201,68 @@ const ConfigurationProfiles = ({
     setIsDeleting(false);
   };
 
-  // pagination controls
-  const path = PATHS.CONTROLS_CUSTOM_SETTINGS;
-  const queryString = isPremiumTier ? `?fleet_id=${currentTeamId}&` : "?";
+  const onClickDeleteAsset = (asset: IMdmAsset) => {
+    selectedAsset.current = asset;
+    setShowDeleteAssetModal(true);
+  };
 
-  const onPrevPage = useCallback(() => {
-    router.push(path.concat(`${queryString}page=${currentPage - 1}`));
-  }, [router, path, currentPage, queryString]);
+  const onCancelDeleteAsset = () => {
+    selectedAsset.current = null;
+    setShowDeleteAssetModal(false);
+  };
 
-  const onNextPage = useCallback(() => {
-    router.push(path.concat(`${queryString}page=${currentPage + 1}`));
-  }, [router, path, currentPage, queryString]);
+  const onDeleteAsset = async (assetUuid: string) => {
+    setIsDeletingAsset(true);
+    try {
+      await mdmAPI.deleteAsset(assetUuid);
+      refetchAssets();
+      notify.success("Successfully deleted.");
+    } catch (e) {
+      notify.error(getErrorReason(e) || "Couldn't delete. Please try again.", {
+        response: e,
+      });
+    } finally {
+      selectedAsset.current = null;
+      setShowDeleteAssetModal(false);
+      setIsDeletingAsset(false);
+    }
+  };
 
-  const handleTabChange = (index: number) => {
-    const tabPath =
-      TABS_BY_INDEX[index] === "assets"
-        ? PATHS.CONTROLS_ASSETS
-        : PATHS.CONTROLS_CUSTOM_SETTINGS;
-    router.push(
-      getPathWithQueryParams(tabPath, {
-        fleet_id: isPremiumTier ? currentTeamId : undefined,
-      })
-    );
+  const listQueryParams = {
+    ...fleetQuery,
+    query: searchQuery || undefined,
+    label_ids: labelIds.join(",") || undefined,
+    exclude_label_ids: excludeLabelIds.join(",") || undefined,
+  };
+  const getListPath = (params: Partial<typeof listQueryParams>, page: number) =>
+    getPathWithQueryParams(PATHS.CONTROLS_CUSTOM_SETTINGS, {
+      ...params,
+      page: page || undefined,
+    });
+
+  const onPrevPage = () => {
+    router.push(getListPath(listQueryParams, currentPage - 1));
+  };
+
+  const onNextPage = () => {
+    router.push(getListPath(listQueryParams, currentPage + 1));
+  };
+
+  // A filter change gives a new result set, so it goes back to the first
+  // page. Replace, not push, so typing a search doesn't flood history.
+  const updateFilters = (changes: Partial<typeof listQueryParams>) => {
+    router.replace(getListPath({ ...listQueryParams, ...changes }, 0));
+  };
+
+  const onSearchQueryChange = (value: string) => {
+    updateFilters({ query: value.trim() || undefined });
+  };
+
+  const onLabelFiltersChange = (filters: IConfigProfilesLabelFilters) => {
+    updateFilters({
+      label_ids: filters.labelIds.join(",") || undefined,
+      exclude_label_ids: filters.excludeLabelIds.join(",") || undefined,
+    });
   };
 
   const onClickInfo = (profile: IMdmProfile) => {
@@ -194,7 +285,7 @@ const ConfigurationProfiles = ({
   };
 
   const renderProfileList = () => {
-    if (isLoadingProfiles) {
+    if (isLoadingProfiles || (assetsEnabled && isLoadingAssets)) {
       return <Spinner />;
     }
 
@@ -202,10 +293,45 @@ const ConfigurationProfiles = ({
       return <DataError />;
     }
 
-    if (!profiles?.length) {
+    // Profiles are paginated and filtered server-side and assets aren't, so
+    // assets are filtered here and listed once, on the first page.
+    const filteredAssets =
+      currentPage === 0 && showAssets
+        ? (assets ?? []).filter((asset) =>
+            asset.name.toLowerCase().includes(searchQuery.toLowerCase())
+          )
+        : [];
+    const listItems: IConfigProfilesListItem[] = [
+      ...filteredAssets.map(
+        (asset): IConfigProfilesListItem => ({
+          key: asset.asset_uuid,
+          kind: "asset",
+          asset,
+        })
+      ),
+      ...(profiles ?? []).map(
+        (profile): IConfigProfilesListItem => ({
+          key: profile.profile_uuid,
+          kind: "profile",
+          profile,
+        })
+      ),
+    ];
+
+    if (!listItems.length && hasActiveFilters) {
       return (
         <EmptyState
-          variant="header-list"
+          variant="list"
+          header="No profiles match your filters"
+          info="Try a different search or filter."
+        />
+      );
+    }
+
+    if (!listItems.length) {
+      return (
+        <EmptyState
+          variant="list"
           header="No configuration profiles"
           info={
             canAddConfigurationProfile
@@ -230,22 +356,30 @@ const ConfigurationProfiles = ({
     return (
       <>
         <UploadList
-          keyAttribute="profile_uuid"
-          listItems={profiles}
-          ListItemComponent={({ listItem }) => (
-            <ProfileListItem
-              isPremium={!!isPremiumTier}
-              profile={listItem}
-              onClickInfo={onClickInfo}
-              onClickEdit={onClickEdit}
-              onClickDelete={onClickDelete}
-              isTechnician={isTechnician}
-            />
-          )}
+          keyAttribute="key"
+          listItems={listItems}
+          ListItemComponent={({ listItem }) =>
+            listItem.kind === "asset" ? (
+              <AssetListItem
+                asset={listItem.asset}
+                onClickDelete={onClickDeleteAsset}
+                isTechnician={isTechnician}
+              />
+            ) : (
+              <ProfileListItem
+                isPremium={!!isPremiumTier}
+                profile={listItem.profile}
+                onClickInfo={onClickInfo}
+                onClickEdit={onClickEdit}
+                onClickDelete={onClickDelete}
+                isTechnician={isTechnician}
+              />
+            )
+          }
         />
         <Pagination
-          disableNext={!meta?.has_next_results}
-          disablePrev={!meta?.has_previous_results}
+          disableNext={isPreviousData || !meta?.has_next_results}
+          disablePrev={isPreviousData || !meta?.has_previous_results}
           hidePagination={
             !meta?.has_next_results && !meta?.has_previous_results
           }
@@ -269,79 +403,97 @@ const ConfigurationProfiles = ({
     </>
   );
 
+  // Hide the filters on an empty first page, where they'd filter nothing.
+  const isEmptyUnfiltered =
+    !hasActiveFilters &&
+    currentPage === 0 &&
+    !profiles?.length &&
+    !(assetsEnabled && assets?.length);
+
   const showAddProfileButton = mdmEnabled && canAddConfigurationProfile;
+  const showAdvancedButton = assetsEnabled && canAddConfigurationProfile;
 
   return (
     <div className={baseClass}>
       <SectionHeader title="Configuration profiles" alignLeftHeaderVertically />
-      <TabNav secondary>
-        <Tabs
-          selectedIndex={TABS_BY_INDEX.indexOf(activeTab)}
-          onSelect={handleTabChange}
-        >
-          <TabList>
-            <Tab>
-              <TabText>Profiles</TabText>
-            </Tab>
-            <Tab>
-              <TabText>Assets</TabText>
-            </Tab>
-          </TabList>
-          <TabPanel>
-            <div className="profiles-tab">
-              <div className="profiles-tab__tab-header">
-                <PageDescription
-                  variant="right-panel"
-                  content={profilesDescription}
-                />
+      <div className={`${baseClass}__header`}>
+        <PageDescription variant="right-panel" content={profilesDescription} />
+        {(showAdvancedButton || showAddProfileButton) && (
+          <GitOpsModeTooltipWrapper
+            position="left"
+            renderChildren={(disableChildren) => (
+              <div className={`${baseClass}__header-actions`}>
+                {showAdvancedButton && (
+                  <Button
+                    variant="secondary"
+                    onClick={() => setShowAddAssetModal(true)}
+                    disabled={disableChildren}
+                  >
+                    Advanced
+                  </Button>
+                )}
                 {showAddProfileButton && (
-                  <GitOpsModeTooltipWrapper
-                    position="left"
-                    renderChildren={(disableChildren) => (
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        onClick={onClickAdd}
-                        disabled={disableChildren}
-                        icon="plus"
-                      >
-                        Add profile
-                      </Button>
-                    )}
-                  />
+                  <Button
+                    onClick={onClickAdd}
+                    disabled={disableChildren}
+                    icon="plus"
+                  >
+                    Add profile
+                  </Button>
                 )}
               </div>
-              {!mdmEnabled ? (
-                <EmptyState
-                  variant="header-list"
-                  header="Additional configuration required"
-                  info="MDM must be turned on to add configuration profiles."
-                  primaryButton={
-                    canTurnOnMdm ? (
-                      <Button
-                        onClick={() =>
-                          router.push(PATHS.ADMIN_INTEGRATIONS_MDM)
-                        }
-                      >
-                        Turn on
-                      </Button>
-                    ) : undefined
-                  }
-                />
-              ) : (
-                renderProfileList()
-              )}
-            </div>
-          </TabPanel>
-          <TabPanel>
-            <AssetsTab currentTeamId={currentTeamId} router={router} />
-          </TabPanel>
-        </Tabs>
-      </TabNav>
+            )}
+          />
+        )}
+      </div>
+      {!mdmEnabled ? (
+        <EmptyState
+          variant="header-list"
+          header="Additional configuration required"
+          info="MDM must be turned on to add configuration profiles."
+          primaryButton={
+            canTurnOnMdm ? (
+              <Button onClick={() => router.push(PATHS.ADMIN_INTEGRATIONS_MDM)}>
+                Turn on
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          {!isEmptyUnfiltered && (
+            <ConfigProfilesFilters
+              currentTeamId={currentTeamId}
+              searchQuery={searchQuery}
+              labelIds={labelIds}
+              excludeLabelIds={excludeLabelIds}
+              onSearchQueryChange={onSearchQueryChange}
+              onLabelFiltersChange={onLabelFiltersChange}
+            />
+          )}
+          {renderProfileList()}
+        </>
+      )}
+      {showAddAssetModal && (
+        <AddAssetModal
+          currentTeamId={currentTeamId}
+          onUpload={refetchAssets}
+          closeModal={() => setShowAddAssetModal(false)}
+        />
+      )}
+      {showDeleteAssetModal && selectedAsset.current && (
+        <DeleteAssetModal
+          assetUuid={selectedAsset.current.asset_uuid}
+          onCancel={onCancelDeleteAsset}
+          onDelete={onDeleteAsset}
+          isDeleting={isDeletingAsset}
+        />
+      )}
       {showDeleteProfileModal && selectedProfile.current && (
         <DeleteProfileModal
           profileName={selectedProfile.current.name}
           profileId={selectedProfile.current.profile_uuid}
+          platform={selectedProfile.current.platform}
           onCancel={onCancelDelete}
           onDelete={onDeleteProfile}
           isDeleting={isDeleting}
@@ -352,6 +504,7 @@ const ConfigurationProfiles = ({
           teamId={currentTeamId}
           name={selectedProfile.current.name}
           uuid={selectedProfile.current.profile_uuid}
+          payloadDisplayName={selectedProfile.current.payload_display_name}
           platform={selectedProfile.current.platform}
           onClickResend={(hostCount) => {
             selectedStatusHostCount.current = hostCount;
