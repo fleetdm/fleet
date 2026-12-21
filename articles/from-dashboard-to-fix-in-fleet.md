@@ -30,7 +30,7 @@ On the AI governance dashboard, every decision you make becomes something Fleet 
 
 ![Enforce it in Fleet: policies ready to copy as YAML](../website/assets/images/articles/12-days-of-dex-ai-governance-enforce-it-in-fleet-746x624@2x.png)
 
-Akira Okamoto, director of IT infrastructure at Veeva, described where this is heading at Fleet's Virtual Summit:
+Akira Okamoto, director of IT infrastructure at Veeva Systems, described where this is heading at Fleet's Virtual Summit:
 
 <div purpose="attribution-quote">
 
@@ -38,7 +38,7 @@ Akira Okamoto, director of IT infrastructure at Veeva, described where this is h
 
 **Akira Okamoto**
 
-Director of IT Infrastructure, Veeva
+Director of IT Infrastructure, Veeva Systems
 </div>
 
 Copy the policies as YAML, add them to your GitOps policies file, and automate a script or a ticket when one fails.
@@ -50,20 +50,22 @@ The Patch velocity dashboard ends with "What would speed this up," a short list 
 <!-- Numbers and screenshots come from the Dec 7, 2026 snapshot of Fleet's Workstations fleet. If you reshoot, re-pull the numbers in the same session. -->
 ![What would speed this up, worked out from Fleet's own data](../website/assets/images/articles/12-days-of-dex-patch-velocity-what-would-speed-this-up-1354x698@2x.png)
 
-On our own computers, it pointed to five slow computers that averaged 4.1 days to apply updates against 1.3 days for the fleet as a whole, four apps worth updating automatically, and 15 computers holding 46% of all outdated installs. Each line names the fix: follow up, automate, or set a deadline.
+On our own computers, it pointed to five slow computers that averaged 4.1 days to apply updates against 1.3 days for the fleet as a whole, four apps worth updating automatically, and 15 computers holding 46% of all outdated installs. Each line names the fix: follow up with people, automate updates, or get a group of computers up to date.
 
 ## Lists for the meetings that decide money
 
-Some fixes aren't settings. They're decisions in a budget or renewal meeting. Software usage groups every app into remove, right-size at renewal, or keep, and the reclaim list copies as CSV. Hardware lifecycle sorts every computer into refresh, repair, investigate, watch, or defer. Every trend chart has a "Copy as CSV" button for the slide that needs it.
+Some fixes aren't settings. They're decisions in a budget or renewal meeting. Software usage groups every app into remove, right-size at renewal, or keep, and the reclaim list copies as CSV. Hardware lifecycle sorts every computer into refresh, repair, investigate, watch, defer, or healthy. Every trend chart has a "Copy as CSV" button for the slide that needs it.
 
 <!-- Captured from the Dec 7, 2026 snapshot with All fleets selected, because the Dec 3 to 6 history recorded every computer as Unassigned and the Workstations view has gaps on those days. -->
 ![Hardware lifecycle: computers that need action over time, and where the older computers sit by age, processor, and warranty](../website/assets/images/articles/12-days-of-dex-hardware-lifecycle-over-time-1354x1078@2x.png)
 
 ## Ship the fix as code
 
-The fixes that last are the ones that live in code. Mohammed Saqr of Block described his team's rule for managing devices at Fleet's Virtual Summit: "Managing configs through code, and only through code."
+The fixes that last are the ones that live in code. Mohammed Saqr, who manages infrastructure and platform engineering at Block, described his team's rule for managing devices at Fleet's Virtual Summit: "Managing configs through code, and only through code."
 
 Profiles and policies from these dashboards fit straight into that workflow. Commit them to your Fleet GitOps repository, review them in a pull request, and let CI apply them to every computer you manage.
+
+Once a fix ships, you don't need to wait for tomorrow's dashboard to see if it worked. Ask Fleet in Teams or Slack through [Fleet's MCP server](/guides/claude-in-slack-and-teams), for example "Which computers are still failing the new policy?", or check the policy in Fleet.
 
 ## Finding, fix, done
 
@@ -71,7 +73,7 @@ The value of a dashboard isn't the chart. It's the change you make because of it
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up all nine dashboards.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) sets up all nine dashboards. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow, but there the AI policy decisions don't save.
 - **Get a demo:** [Talk to us](/contact) about managing devices as code with Fleet.
 
 *This is day 11 of [12 days of DEXmas](/articles/dex-overview-one-page-for-every-computer). Tomorrow: how we built all of it, and how to build your own.*
