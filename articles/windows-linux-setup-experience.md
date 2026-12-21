@@ -66,7 +66,7 @@ Requirements:
 
 - Fleet is connected to Entra. Connecting is how an Entra admin consents to Fleet using Microsoft's APIs for your tenant, which Entra requires before it issues the end user's token to Fleet. Follow steps 1 to 3 of the [Entra conditional access guide](https://fleetdm.com/guides/entra-conditional-access-integration). You don't have to turn on conditional access.
 - End user authentication is [turned on](https://fleetdm.com/guides/setup-experience#end-user-authentication) for the fleet. To turn it on, Fleet requires an IdP in **Settings > Integrations > Authentication (SSO) > End users**. It can be Entra or a different IdP. Hosts that use Himmelblau don't sign in with it, but hosts that don't use Himmelblau do.
-- The host runs fleetd 1.67.0 or higher. <!-- TODO: confirm the fleetd version with the release DRI before merging. -->
+- The host runs fleetd 1.67.0 or higher.
 - The end user is signed in to Entra at the host's desktop. Hosts without a desktop session, like servers you only reach over SSH, aren't supported.
 
 fleetd treats a host as using Himmelblau when the `/etc/himmelblau/himmelblau.conf` file exists. On these hosts, Fleet never opens the authentication window in the browser. If fleetd can't get a token, or Fleet can't verify it, fleetd keeps trying until it works. It waits 30 seconds after the first failure and longer after each one that follows, up to 5 minutes. For example, a host stays unenrolled while the user at the desktop is a local user instead of an Entra user. Hosts without the file get the authentication window in the browser as usual. If you remove Himmelblau from a host before it enrolls, delete the file too. Otherwise the host stays unenrolled.
