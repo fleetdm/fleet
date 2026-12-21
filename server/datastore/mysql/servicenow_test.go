@@ -20,6 +20,9 @@ func TestServiceNow(t *testing.T) {
 	}{
 		{"APIKey", testServiceNowAPIKey},
 		{"SaveHost", testServiceNowSaveHost},
+		{"SyncStatus", testServiceNowSyncStatus},
+		{"ListHostVitals", testServiceNowListHostVitals},
+		{"ListLinkedHosts", testServiceNowListLinkedHosts},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -114,4 +117,148 @@ func testServiceNowSaveHost(t *testing.T, ds *Datastore) {
 	require.Equal(t, []fleet.ServiceNowHost{
 		{HostID: other.ID, ExternalID: otherCI, DataSyncedAt: &now},
 	}, stored())
+}
+
+func testServiceNowSyncStatus(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	host := test.NewHost(t, ds, "host1", "10.0.0.1", "key1", "uuid1", now)
+	linked := func() int {
+		var count int
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &count, `SELECT COUNT(*) FROM servicenow_hosts`)
+		})
+		return count
+	}
+
+	_, err := ds.ServiceNowSyncStatus(ctx)
+	require.True(t, fleet.IsNotFound(err), "got %v", err)
+
+	// Saving the connection creates the row. The sync hasn't run against any instance yet.
+	require.NoError(t, ds.SaveServiceNowAPIKey(ctx, "key"))
+	status, err := ds.ServiceNowSyncStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &fleet.ServiceNowSyncStatus{State: fleet.ServiceNowStateSyncing}, status)
+
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, strings.Repeat("a", 32), nil, now))
+	status, err = ds.ServiceNowSyncStatus(ctx)
+	require.NoError(t, err)
+	require.True(t, status.HasSyncedHosts)
+	require.NoError(t, ds.DeleteServiceNowHosts(ctx))
+	require.Zero(t, linked())
+	require.NoError(t, ds.SetServiceNowSyncURL(ctx, "https://one.example.com"))
+	status, err = ds.ServiceNowSyncStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &fleet.ServiceNowSyncStatus{URL: "https://one.example.com", State: fleet.ServiceNowStateSyncing}, status)
+
+	require.NoError(t, ds.SetServiceNowSyncResult(ctx, fleet.ServiceNowStateSyncing, "", now))
+	status, err = ds.ServiceNowSyncStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &fleet.ServiceNowSyncStatus{URL: "https://one.example.com", State: fleet.ServiceNowStateSyncing, LastSyncedAt: &now}, status)
+
+	// A failure keeps the time of the last successful sync.
+	require.NoError(t, ds.SetServiceNowSyncResult(ctx, fleet.ServiceNowStateFailing, "instance is down", now.Add(time.Hour)))
+	status, err = ds.ServiceNowSyncStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &fleet.ServiceNowSyncStatus{
+		URL: "https://one.example.com", State: fleet.ServiceNowStateFailing, ErrorMessage: new("instance is down"), LastSyncedAt: &now,
+	}, status)
+
+	// Another instance's URL clears the last result. The stored key is kept.
+	require.NoError(t, ds.SetServiceNowSyncURL(ctx, "https://two.example.com"))
+	status, err = ds.ServiceNowSyncStatus(ctx)
+	require.NoError(t, err)
+	require.Equal(t, &fleet.ServiceNowSyncStatus{URL: "https://two.example.com", State: fleet.ServiceNowStateSyncing}, status)
+	apiKey, err := ds.ServiceNowAPIKey(ctx)
+	require.NoError(t, err)
+	require.Equal(t, "key", apiKey)
+
+	// Removing the connection leaves the hosts for the next sync to delete.
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, strings.Repeat("a", 32), nil, now))
+	require.NoError(t, ds.DeleteServiceNowIntegration(ctx))
+	require.Equal(t, 1, linked())
+	require.NoError(t, ds.DeleteServiceNowHosts(ctx))
+	require.Zero(t, linked())
+	_, err = ds.ServiceNowSyncStatus(ctx)
+	require.True(t, fleet.IsNotFound(err), "got %v", err)
+}
+
+func testServiceNowListHostVitals(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	newHost := func(name, platform string) *fleet.Host {
+		return test.NewHost(t, ds, name, "10.0.0.1", name+"-key", name+"-uuid", now, func(h *fleet.Host) {
+			h.ComputerName, h.HardwareSerial, h.Platform = name, name+"-serial", platform
+		})
+	}
+	exec := func(query string, args ...any) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, query, args...)
+			return err
+		})
+	}
+
+	mac := newHost("mac", "darwin")
+	exec(`UPDATE hosts SET hostname = 'mac.example.com', hardware_model = 'MacBookPro18,1', os_version = 'macOS 15.1',
+		primary_ip = '10.0.0.5', primary_mac = 'aa:bb:cc:dd:ee:ff', cpu_brand = 'Apple M1 Pro', memory = 17179869184 WHERE id = ?`, mac.ID)
+	require.NoError(t, ds.SetOrUpdateHostDisksSpace(ctx, mac.ID, 100, 20, 494.38, nil))
+	windows := newHost("windows", "windows")
+	linux := newHost("linux", "rhel")
+	for _, platform := range []string{"ios", "ipados", "android", "chrome", ""} {
+		newHost("not-listed-"+platform, platform)
+	}
+
+	// The IdP username is the linked IdP user's, or without one, the username added to the host.
+	exec(`INSERT INTO scim_users (user_name) VALUES ('ana@example.com')`)
+	exec(`INSERT INTO host_scim_user (host_id, scim_user_id) SELECT ?, id FROM scim_users`, mac.ID)
+	exec(`INSERT INTO host_emails (host_id, email, source) VALUES (?, 'ignored@example.com', ?), (?, 'bo@example.com', ?), (?, 'chrome@example.com', ?), (?, 'chrome@example.com', ?)`,
+		mac.ID, fleet.DeviceMappingMDMIdpAccounts, windows.ID, fleet.DeviceMappingIDP,
+		windows.ID, fleet.DeviceMappingGoogleChromeProfiles, linux.ID, fleet.DeviceMappingGoogleChromeProfiles)
+
+	ci, checksum := strings.Repeat("a", 32), []byte(strings.Repeat("1", 32))
+	require.NoError(t, ds.SaveServiceNowHost(ctx, mac.ID, ci, checksum, now))
+
+	hosts, err := ds.ListServiceNowHostVitals(ctx, 0, 2)
+	require.NoError(t, err)
+	require.Len(t, hosts, 2)
+	require.Equal(t, &fleet.ServiceNowHostVitals{
+		ID: mac.ID, UUID: "mac-uuid", Hostname: "mac.example.com", ComputerName: "mac", HardwareSerial: "mac-serial",
+		HardwareModel: "MacBookPro18,1", Platform: "darwin", OSVersion: "macOS 15.1", PrimaryIP: "10.0.0.5",
+		PrimaryMac: "aa:bb:cc:dd:ee:ff", CPUBrand: "Apple M1 Pro", Memory: 17179869184, GigsTotalDiskSpace: 494.38,
+		SeenTime: now, IdPUsername: new("ana@example.com"), ExternalID: &ci, Checksum: checksum, SyncedAt: &now,
+	}, hosts[0])
+	require.Equal(t, windows.ID, hosts[1].ID)
+	require.Equal(t, new("bo@example.com"), hosts[1].IdPUsername)
+	require.Nil(t, hosts[1].ExternalID)
+
+	hosts, err = ds.ListServiceNowHostVitals(ctx, windows.ID, 2)
+	require.NoError(t, err)
+	require.Len(t, hosts, 1, "only macOS, Windows, and Linux hosts")
+	require.Equal(t, linux.ID, hosts[0].ID)
+	require.Nil(t, hosts[0].IdPUsername)
+}
+
+func testServiceNowListLinkedHosts(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	host := test.NewHost(t, ds, "host1", "10.0.0.1", "key1", "uuid1", now, func(h *fleet.Host) { h.HardwareSerial = "serial1" })
+	other := test.NewHost(t, ds, "host2", "10.0.0.2", "key2", "uuid2", now)
+	ci, otherCI := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, ci, nil, now))
+	require.NoError(t, ds.SaveServiceNowHost(ctx, other.ID, otherCI, nil, now))
+
+	linked, err := ds.ListServiceNowLinkedHosts(ctx, nil)
+	require.NoError(t, err)
+	require.Empty(t, linked)
+
+	linked, err = ds.ListServiceNowLinkedHosts(ctx, []string{ci, strings.Repeat("c", 32)})
+	require.NoError(t, err)
+	require.Equal(t, []*fleet.ServiceNowLinkedHost{{HostID: host.ID, ExternalID: ci}}, linked)
+
+	// A write that finishes after its host was deleted saves the row again.
+	require.NoError(t, ds.DeleteHost(ctx, host.ID))
+	require.NoError(t, ds.SaveServiceNowHost(ctx, host.ID, ci, nil, now))
+	linked, err = ds.ListServiceNowLinkedHosts(ctx, []string{ci})
+	require.NoError(t, err)
+	require.Empty(t, linked)
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	eeservice "github.com/fleetdm/fleet/v4/ee/server/service"
+	"github.com/fleetdm/fleet/v4/ee/server/servicenow"
 	eewebhooks "github.com/fleetdm/fleet/v4/ee/server/webhooks"
 	"github.com/fleetdm/fleet/v4/server"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
@@ -3430,5 +3431,18 @@ func newGoogleConditionalAccessSyncerSchedule(
 		ctx, string(name), instanceID, interval, ds, ds,
 		schedule.WithLogger(logger),
 		schedule.WithJob(jobID, func(ctx context.Context) error { return job(syncer, ctx) }),
+	), nil
+}
+
+func newServiceNowSchedule(
+	ctx context.Context, instanceID string, ds fleet.Datastore, newActivityFn fleet.NewActivityFunc, logger *slog.Logger,
+) (*schedule.Schedule, error) {
+	name := string(fleet.CronServiceNowSync)
+	logger = logger.With("cron", name)
+	syncer := servicenow.NewSyncer(ds, newActivityFn, logger)
+	return schedule.New(
+		ctx, name, instanceID, time.Hour, ds, ds,
+		schedule.WithLogger(logger),
+		schedule.WithJob("sync_servicenow", syncer.Sync),
 	), nil
 }
