@@ -21,8 +21,10 @@ import PATHS from "router/paths";
 import { AutofillConfigProfilePlatform } from "services/entities/autofill";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { pluralize } from "utilities/strings/stringUtils";
+import { getPathWithQueryParams, QueryParams } from "utilities/url";
 
 import { getDiskEncryptionSettingsMessage } from "../../../components/ProfileUploader/helpers";
+import ArrowLink from "../ArrowLink";
 import EditTargetsModal, { IProfileTargets } from "../EditTargetsModal";
 import GeneratedProfileSummary from "../GeneratedProfileSummary";
 import ProfileBottomBar from "../ProfileBottomBar";
@@ -220,7 +222,7 @@ interface IAIProfileGeneratorProps {
   gitOpsModeEnabled: boolean;
   listPath: string;
   /** Where Create manually and the timeout go. */
-  manualLocation: { pathname: string; query: Record<string, unknown> };
+  manualLocation: { pathname: string; query: QueryParams };
   /** Preselects this platform in the dropdown when its MDM is on. */
   defaultPlatform?: string;
 }
@@ -254,11 +256,9 @@ const AIProfileGenerator = ({
   const [targets, setTargets] = useState<IProfileTargets>(DEFAULT_TARGETS);
   const [showEditTargetsModal, setShowEditTargetsModal] = useState(false);
 
-  const goToManual = (aiTimedOut = false) =>
-    router.push({ ...manualLocation, state: { aiTimedOut } });
-
   const generation = useProfileGeneration({
-    onTimeout: () => goToManual(true),
+    onTimeout: () =>
+      router.push({ ...manualLocation, state: { aiTimedOut: true } }),
   });
   const { status, nameDescription, profile, error, step, runId } = generation;
 
@@ -281,15 +281,16 @@ const AIProfileGenerator = ({
   };
 
   const renderCreateManually = () => (
-    <Button
-      variant="subdued"
-      icon="arrow"
-      iconPosition="right"
+    <ArrowLink
+      router={router}
+      path={getPathWithQueryParams(
+        manualLocation.pathname,
+        manualLocation.query
+      )}
       className={`${baseClass}__create-manually`}
-      onClick={() => goToManual()}
     >
       Create manually
-    </Button>
+    </ArrowLink>
   );
 
   const renderSendButton = (label: string, onClick: () => void) => (

@@ -3,7 +3,6 @@ import { useQuery } from "react-query";
 import { RouteComponentProps } from "react-router";
 
 import BackButton from "components/BackButton";
-import Button from "components/buttons/Button";
 import DataError from "components/DataError";
 import InfoBanner from "components/InfoBanner";
 import MainContent from "components/MainContent";
@@ -22,6 +21,7 @@ import { getPathWithQueryParams } from "utilities/url";
 import AIProfileGenerator, {
   getAIPlatformOptions,
 } from "./components/AIProfileGenerator";
+import ArrowLink from "./components/ArrowLink";
 import ProfileForm from "./components/ProfileForm";
 
 const baseClass = "profile-form-page";
@@ -220,26 +220,18 @@ const ProfileFormPage = ({
         renderBelowEditor={
           !profileUUID && isAIAvailable
             ? ({ isSubmitting }) => (
-                <Button
-                  variant="subdued"
-                  icon="arrow"
-                  iconPosition="right"
+                <ArrowLink
+                  router={router}
+                  path={getPathWithQueryParams(
+                    PATHS.CONTROLS_CUSTOM_SETTINGS_NEW,
+                    { fleet_id: isPremiumTier ? teamId : undefined }
+                  )}
                   className={`${baseClass}__generate-with-ai`}
                   // a save in flight would redirect away from the AI view
                   disabled={isSubmitting}
-                  onClick={() =>
-                    router.push(
-                      getPathWithQueryParams(
-                        PATHS.CONTROLS_CUSTOM_SETTINGS_NEW,
-                        {
-                          fleet_id: isPremiumTier ? teamId : undefined,
-                        }
-                      )
-                    )
-                  }
                 >
                   Generate with AI
-                </Button>
+                </ArrowLink>
               )
             : undefined
         }
