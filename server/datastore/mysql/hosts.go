@@ -525,13 +525,22 @@ func (ds *Datastore) DeleteHost(ctx context.Context, hid uint) error {
 }
 
 // hostUUIDsWithoutHostsDB returns the UUIDs that no host row has, compared
-// case-insensitively as the column's collation does. Empty UUIDs are dropped.
-func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
-	uuids = slices.DeleteFunc(slices.Clone(uuids), func(u string) bool { return u == "" })
+// case-insensitively as the column's collation does. With onlyFleetMDMHosts, only
+// hosts enrolled in Fleet's MDM count. Blank UUIDs are dropped.
+func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []string, onlyFleetMDMHosts bool) ([]string, error) {
+	uuids = slices.DeleteFunc(slices.Clone(uuids), isBlankHostUUID)
 	if len(uuids) == 0 {
 		return nil, nil
 	}
-	stmt, args, err := sqlx.In(`SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`, uuids)
+	query, queryArgs := `SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`, []any{uuids}
+	if onlyFleetMDMHosts {
+		query = `SELECT DISTINCT h.uuid FROM hosts h
+			JOIN host_mdm hm ON hm.host_id = h.id AND hm.enrolled = 1
+			JOIN mobile_device_management_solutions mdms ON mdms.id = hm.mdm_id AND mdms.name = ?
+			WHERE h.uuid IN (?)`
+		queryArgs = []any{fleet.WellKnownMDMFleet, uuids}
+	}
+	stmt, args, err := sqlx.In(query, queryArgs...)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "building select of remaining host uuids")
 	}
@@ -589,7 +598,8 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	}
 
 	// A UUID's MDM state stays with its Windows MDM owner when that host isn't being deleted, so deleting a stale Windows host that
-	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state.
+	// shares the UUID doesn't break the device. Deleting a host of another platform still clears the UUID's other MDM state,
+	// unless a host in Fleet's MDM remains.
 	deleting := make(map[uint]struct{}, len(hostIDs))
 	for _, id := range hostIDs {
 		deleting[id] = struct{}{}
@@ -645,7 +655,7 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 			mobileUUIDs = append(mobileUUIDs, info.UUID)
 		}
 	}
-	gone, err := hostUUIDsWithoutHostsDB(ctx, tx, mobileUUIDs)
+	gone, err := hostUUIDsWithoutHostsDB(ctx, tx, mobileUUIDs, false)
 	if err != nil {
 		return err
 	}
@@ -653,23 +663,28 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		return err
 	}
 
-	// no point trying the uuid-based tables if the host's uuid is missing
-	if len(hostUUIDs) != 0 {
-		for table, col := range additionalHostRefsByUUID {
-			uuids := hostUUIDs
-			if strings.HasPrefix(table, "host_mdm_windows_") {
-				uuids = windowsHostUUIDs
-			}
-			if len(uuids) == 0 {
-				continue
-			}
-			stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
-			if err != nil {
-				return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
-			}
-			if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
-				return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
-			}
+	// Apple and Android record no MDM owner of a UUID as Windows does in host_mdm_uuid_owners, and picking one (say, the first
+	// host to enroll) would hand a squatted UUID to the squatter. So their state stays while any host with the UUID is still
+	// enrolled in Fleet's MDM.
+	hostUUIDs, err = hostUUIDsWithoutHostsDB(ctx, tx, hostUUIDs, true)
+	if err != nil {
+		return err
+	}
+
+	for table, col := range additionalHostRefsByUUID {
+		uuids := hostUUIDs
+		if strings.HasPrefix(table, "host_mdm_windows_") {
+			uuids = windowsHostUUIDs
+		}
+		if len(uuids) == 0 {
+			continue
+		}
+		stmt, args, err := sqlx.In(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` IN (?)", table, col), uuids)
+		if err != nil {
+			return ctxerr.Wrapf(ctx, err, "building delete statement for %s for hosts %v", table, uuids)
+		}
+		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
+			return ctxerr.Wrapf(ctx, err, "deleting %s for host uuids %v", table, uuids)
 		}
 	}
 

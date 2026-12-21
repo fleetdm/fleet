@@ -185,6 +185,7 @@ func TestHosts(t *testing.T) {
 		{"OSVersionsStoredFormat", testOSVersionsStoredFormat},
 		{"DeleteHosts", testHostsDeleteHosts},
 		{"DeleteHostsIdPAccounts", testHostsDeleteHostsIdPAccounts},
+		{"DeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate", testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate},
 		{"HostIDsByOSVersion", testHostIDsByOSVersion},
 		{"ReplaceHostBatteries", testHostsReplaceHostBatteries},
 		{"ReplaceHostBatteriesDeadlock", testHostsReplaceHostBatteriesDeadlock},
@@ -11073,8 +11074,20 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 		require.True(t, ok, "table: %s", tbl)
 	}
 
+	// A duplicate enrolled in Fleet's MDM keeps the UUID's state, except the Windows state of the deleted owner.
+	survivor := test.NewHost(t, ds, "survivor.local", "10.0.0.9", "survivor-key", host.UUID, time.Now())
+	require.NoError(t, ds.SetOrUpdateMDMData(ctx, survivor.ID, false, true, "https://fleet.example.com", false, fleet.WellKnownMDMFleet, "", ""))
+
 	err = ds.DeleteHosts(context.Background(), []uint{host.ID})
 	require.NoError(t, err)
+
+	for tbl, col := range additionalHostRefsByUUID {
+		var ok bool
+		err = ds.writer(ctx).Get(&ok, fmt.Sprintf("SELECT 1 FROM %s WHERE %s = ?", tbl, col), host.UUID)
+		require.True(t, err == nil || errors.Is(err, sql.ErrNoRows), "table: %s", tbl)
+		require.Equal(t, !strings.HasPrefix(tbl, "host_mdm_windows_"), ok, "table: %s", tbl)
+	}
+	require.NoError(t, ds.DeleteHosts(ctx, []uint{survivor.ID}))
 
 	// Check that all the associated tables were cleaned up.
 	for _, hostRef := range hostRefs {
@@ -17417,4 +17430,71 @@ func TestHostSelectListsMatchHostFields(t *testing.T) {
 			require.Equal(t, e.field, m[1], "%s: the expression for %q loads column %q", name, e.field, m[1])
 		}
 	}
+}
+
+func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	optInKept := func(t *testing.T, hostUUID string) bool {
+		var n int
+		require.NoError(t, ds.writer(ctx).Get(&n, `SELECT COUNT(*) FROM host_mdm_profile_opt_ins WHERE host_uuid = ?`, hostUUID))
+		return n > 0
+	}
+	newHost := func(t *testing.T, hostUUID string) *fleet.Host {
+		name := "dup-" + uuid.NewString()
+		return test.NewHost(t, ds, name, "10.0.0.1", name, hostUUID, time.Now())
+	}
+	setMDM := func(t *testing.T, h *fleet.Host, enrolled bool, name string) {
+		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, enrolled, "https://"+name+".example.com", false, name, "", ""))
+	}
+
+	cases := []struct {
+		name          string
+		survivorUUID  func(string) string
+		setupSurvivor func(t *testing.T, h *fleet.Host)
+		deleteBoth    bool
+		wantKept      bool
+	}{
+		{"survivor enrolled in Fleet's MDM", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMFleet) }, false, true},
+		{"survivor UUID differs in case", strings.ToUpper, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMFleet) }, false, true},
+		{"survivor without host_mdm", nil, func(t *testing.T, h *fleet.Host) {}, false, false},
+		{"survivor not enrolled", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, false, fleet.WellKnownMDMFleet) }, false, false},
+		{"survivor enrolled in another MDM", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMJamf) }, false, false},
+		{"survivor enrolled with no MDM solution", nil, func(t *testing.T, h *fleet.Host) {
+			require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "", false, "", "", ""))
+		}, false, false},
+		{"both deleted together", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMFleet) }, true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			sharedUUID := uuid.NewString()
+			deleted := newHost(t, sharedUUID)
+			survivorUUID := sharedUUID
+			if c.survivorUUID != nil {
+				survivorUUID = c.survivorUUID(sharedUUID)
+			}
+			survivor := newHost(t, survivorUUID)
+			c.setupSurvivor(t, survivor)
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid) VALUES (?, 'a1')`, sharedUUID)
+				return err
+			})
+
+			ids := []uint{deleted.ID}
+			if c.deleteBoth {
+				ids = append(ids, survivor.ID)
+			}
+			require.NoError(t, ds.DeleteHosts(ctx, ids))
+			assert.Equal(t, c.wantKept, optInKept(t, sharedUUID))
+		})
+	}
+
+	t.Run("a blank UUID never clears another host's state", func(t *testing.T) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid) VALUES ('', 'a1')`)
+			return err
+		})
+		blank := newHost(t, " ")
+		require.NoError(t, ds.DeleteHosts(ctx, []uint{blank.ID}))
+		assert.True(t, optInKept(t, ""))
+	})
 }
