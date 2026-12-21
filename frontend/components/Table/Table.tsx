@@ -182,15 +182,19 @@ export const Table = <TData extends RowData>(
 
   // autoResetPageIndex is off (intentional for refetches staying on page N);
   // a search change still needs to jump back to page 0 so results are visible.
+  // Scoped to the fully-uncontrolled case: when the consumer controls either
+  // search or pagination (typically via useUrlSyncedTableState), the hook
+  // already resets page on user search edits and a URL that arrives carrying
+  // both a new search and a non-zero page is deliberate state restoration
+  // that must not be overwritten.
   const pageOnSearchChangeRef = useRef(effectiveSearch);
   useEffect(() => {
     if (effectiveSearch !== pageOnSearchChangeRef.current) {
       pageOnSearchChangeRef.current = effectiveSearch;
-      const current = pagination?.value ?? internalPage;
-      if (current.pageIndex !== 0) {
-        if (pagination?.onChange)
-          pagination.onChange({ ...current, pageIndex: 0 });
-        else setInternalPage({ ...current, pageIndex: 0 });
+      const isUncontrolled =
+        search?.value === undefined && pagination?.value === undefined;
+      if (isUncontrolled && internalPage.pageIndex !== 0) {
+        setInternalPage({ ...internalPage, pageIndex: 0 });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -258,6 +262,12 @@ export const Table = <TData extends RowData>(
     [effectiveSelection]
   );
 
+  // Hoisted above useTable so the onPaginationChange / onRowSelectionChange
+  // handlers inside can close over them without tripping use-before-define.
+  const selectedCount = Object.keys(v9RowSelection).length;
+  const hasSelection = selectedCount > 0;
+  const allPagesSelected = !!selection?.allPages?.isSelected;
+
   const table = useTable({
     features: fleetTableFeatures,
     data,
@@ -290,6 +300,17 @@ export const Table = <TData extends RowData>(
     onPaginationChange: (updater) => {
       const next =
         typeof updater === "function" ? updater(v9Pagination) : updater;
+      // v9's row model only materializes the current page's rows under
+      // manual pagination, so a selection carried across pages would silently
+      // drop rows in bulk actions. Clear selection (and the all-pages flag)
+      // when the user changes page under manual mode.
+      if (
+        pagination?.manual &&
+        (next as PageState).pageIndex !== v9Pagination.pageIndex
+      ) {
+        if (allPagesSelected) selection?.allPages?.onToggle(false);
+        if (hasSelection) handleSelectionChange({});
+      }
       handlePageChange(next as PageState);
     },
     onRowSelectionChange: (updater) => {
@@ -299,6 +320,10 @@ export const Table = <TData extends RowData>(
       Object.entries(next).forEach(([k, v]) => {
         if (v) filtered[k] = true;
       });
+      // An explicit row toggle drops the all-pages flag so a destructive bulk
+      // action can't still treat the selection as "all N results" after the
+      // user has deselected individual rows.
+      if (allPagesSelected) selection?.allPages?.onToggle(false);
       handleSelectionChange(filtered);
     },
     onGlobalFilterChange: (next: unknown) => {
@@ -333,10 +358,28 @@ export const Table = <TData extends RowData>(
     },
   });
 
-  const selectedCount = Object.keys(v9RowSelection).length;
-  const hasSelection = selectedCount > 0;
-  const allPagesSelected = !!selection?.allPages?.isSelected;
   const isSearching = (effectiveSearch ?? "").length > 0;
+
+  // Invalid-page recovery (manual pagination only): after a refetch reports
+  // a totalCount small enough that the current pageIndex is out of range
+  // (e.g., user deleted the only row on the last page, or landed on a stale
+  // bookmarked ?page=99), snap back to the last valid page instead of
+  // showing an empty table. Doesn't contradict the autoResetPageIndex=false
+  // contract: refetches that return the SAME range still stay on page N.
+  useEffect(() => {
+    if (!pagination?.manual || pagination.totalCount === undefined) return;
+    if (isLoading) return;
+    const { pageSize, pageIndex } = v9Pagination;
+    if (pageSize <= 0) return;
+    const maxPageIndex = Math.max(
+      0,
+      Math.ceil(pagination.totalCount / pageSize) - 1
+    );
+    if (pageIndex > maxPageIndex) {
+      handlePageChange({ pageIndex: maxPageIndex, pageSize });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pagination?.totalCount, v9Pagination.pageSize, isLoading]);
 
   const navigateRow = useCallback(
     (row: TData): void => {
@@ -406,6 +449,7 @@ export const Table = <TData extends RowData>(
     // Can't live on the outer .fleet-table because its display: inline-block
     // would kill the flex-column gap between header row, table, and footer.
     <div className="data-table-block">
+      {/* eslint-disable-next-line @typescript-eslint/no-use-before-define */}
       {showBulkOverlay && renderBulkActionBar()}
       <div
         className={`${baseClass}__table-wrapper data-table data-table__wrapper`}
@@ -558,7 +602,9 @@ export const Table = <TData extends RowData>(
       <div className="active-selection active-selection__container">
         <div className="active-selection__inner">
           <p>
-            <span>{allPagesSelected ? totalCount ?? selectedCount : selectedCount}</span>{" "}
+            <span>
+              {allPagesSelected ? totalCount ?? selectedCount : selectedCount}
+            </span>{" "}
             selected
           </p>
           {!!selection.secondaryActions?.length && (

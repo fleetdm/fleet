@@ -342,7 +342,10 @@ describe("Table", () => {
   });
 
   describe("search", () => {
-    it("page resets to 0 when the search value changes", () => {
+    it("search change does NOT reset page when either bundle is controlled (consumer owns the coordination, e.g. useUrlSyncedTableState)", () => {
+      // Guards against Table resetting page when a URL that arrives
+      // carrying BOTH a new search and a non-zero page would otherwise be
+      // clobbered by an eager internal reset.
       const onPageChange = jest.fn();
       const { rerender } = renderWithSetup(
         <Table<IRow>
@@ -372,7 +375,7 @@ describe("Table", () => {
           search={{ value: "foo", onChange: jest.fn() }}
         />
       );
-      expect(onPageChange).toHaveBeenCalledWith({ pageIndex: 0, pageSize: 10 });
+      expect(onPageChange).not.toHaveBeenCalled();
     });
 
     it("client-side search shows emptyOnSearchContent when the filter matches nothing", () => {
