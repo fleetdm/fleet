@@ -93,11 +93,7 @@ func (svc *Service) setPatchNotificationPayloadForDisplay(ctx context.Context, h
 // failPatchNotificationWithNothingToShow runs after the script's stand-in result is recorded, since
 // recording it puts the notification back in the queue under the stand-in exit code's reason.
 func (svc *Service) failPatchNotificationWithNothingToShow(ctx context.Context, notificationUUID string) error {
-	err := svc.notificationsSvc.SetNotificationStatus(ctx, notificationUUID,
-		notifications_api.EndUserNotificationFailed,
-		new(notifications_api.EndUserNotificationReasonNothingToShow),
-		[]string{notifications_api.EndUserNotificationPending, notifications_api.EndUserNotificationDispatched})
-	return ctxerr.Wrap(ctx, err, "fail patch notification with nothing to show")
+	return ctxerr.Wrap(ctx, svc.ds.FailPatchNotificationWithNoApps(ctx, notificationUUID), "fail patch notification with nothing to show")
 }
 
 // A notification can wait days for its 1 hour notice, so remove apps the host updated in the

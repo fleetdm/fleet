@@ -2082,7 +2082,7 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 			require.Empty(t, installsQueuedFor(t, host.ID))
 		})
 
-		t.Run("with the script already queued stays failed when the script reports back", func(t *testing.T) {
+		t.Run("with the script already queued stays failed without running the script", func(t *testing.T) {
 			host, oldFleetID := notifyTeamAndHost(t, "notif-move-queued-script")
 			newFleet, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "notif-move-queued-script-new"})
 			require.NoError(t, err)
@@ -2104,26 +2104,26 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 			moveToFleet(host, newFleet.ID)
 			require.Equal(t, notifications_api.EndUserNotificationFailed, getTestNotification(t, s.ds, notificationUUID).Status)
 
-			// Fleet Desktop exits 31 when the page gets an error, and that exit code retries a notification still out
-			fetchScript(t, host, *dispatched.ExecutionID)
-			postScriptResult(host, *dispatched.ExecutionID, 31)
+			// the fetch finds no apps, so the script comes back with a result already set and fleetd skips it
+			var resp fleet.OrbitGetScriptResponse
+			s.DoJSON("POST", "/api/fleet/orbit/scripts/request",
+				json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q}`, *host.OrbitNodeKey, *dispatched.ExecutionID)),
+				http.StatusOK, &resp)
+			require.NotNil(t, resp.HostScriptResult)
+			require.NotNil(t, resp.ExitCode)
+			require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *resp.ExitCode)
 
-			require.Equal(t, notifications_api.EndUserNotificationFailed, getTestNotification(t, s.ds, notificationUUID).Status)
+			got := getTestNotification(t, s.ds, notificationUUID)
+			require.Equal(t, notifications_api.EndUserNotificationFailed, got.Status)
+			require.NotNil(t, got.LastReason)
+			require.Equal(t, notifications_api.EndUserNotificationReasonNothingToShow, *got.LastReason)
 			require.Empty(t, installsQueuedFor(t, host.ID))
 
 			var hostFeed listActivitiesResponse
 			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/activities", host.ID), nil, http.StatusOK, &hostFeed)
-			var notified []fleet.ActivityTypeNotifiedEndUserBeforePatching
 			for _, activity := range hostFeed.Activities {
-				if activity.Type == "notified_end_user_before_patching" {
-					var details fleet.ActivityTypeNotifiedEndUserBeforePatching
-					require.NoError(t, json.Unmarshal(*activity.Details, &details))
-					notified = append(notified, details)
-				}
+				require.NotEqual(t, "notified_end_user_before_patching", activity.Type)
 			}
-			require.Len(t, notified, 1)
-			require.Equal(t, "failed", notified[0].Status)
-			require.Empty(t, notified[0].SoftwareTitles)
 		})
 
 		t.Run("ignores a skip from an install the old fleet queued before the move", func(t *testing.T) {

@@ -10,10 +10,13 @@ import (
 	"time"
 
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
+	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/stretchr/testify/require"
 )
 
@@ -1919,5 +1922,68 @@ func TestSetPatchNotificationPayloadForDisplayPrunesUpdatedApps(t *testing.T) {
 		require.NotEmpty(t, failureMessage)
 		require.False(t, nothingToShow)
 		require.False(t, notificationsSvc.SetNotificationPayloadFuncInvoked)
+	})
+}
+
+func TestGetHostScriptPatchNotificationWithNothingToShow(t *testing.T) {
+	const notificationUUID = "notification-uuid"
+	host := &fleet.Host{ID: 1, Platform: "darwin"}
+
+	newService := func(t *testing.T) (*Service, *mock.Store, *mock.MockNotificationsService) {
+		ds := new(mock.Store)
+		notificationsSvc := &mock.MockNotificationsService{}
+		svc := &Service{ds: ds, authz: authz.Must(), logger: slog.New(slog.DiscardHandler), notificationsSvc: notificationsSvc}
+
+		ds.GetHostScriptExecutionResultFunc = func(_ context.Context, execID string) (*fleet.HostScriptResult, error) {
+			return &fleet.HostScriptResult{HostID: host.ID, ExecutionID: execID, IsInternal: true,
+				ScriptContents: `open "$FLEET_VAR_PATCH_NOTIFICATION_URL"`}, nil
+		}
+		ds.ExpandEmbeddedSecretsFunc = func(_ context.Context, document string) (string, error) { return document, nil }
+		ds.GetPatchNotificationFunc = func(context.Context, string) (*fleet.PatchNotification, error) {
+			return &fleet.PatchNotification{}, nil
+		}
+		ds.ListPatchNotificationAppsForNotificationsFunc = func(ctx context.Context, _ []string) (map[string][]fleet.PatchNotificationAppDetail, error) {
+			require.True(t, ctxdb.IsPrimaryRequired(ctx), "a replica can miss an app that just joined")
+			return nil, nil
+		}
+		ds.SetHostScriptExecutionResultFunc = func(_ context.Context, result *fleet.HostScriptResultPayload, _ *int) (*fleet.HostScriptResult, string, error) {
+			exitCode := int64(result.ExitCode)
+			return &fleet.HostScriptResult{HostID: result.HostID, ExecutionID: result.ExecutionID, ExitCode: &exitCode}, "", nil
+		}
+		ds.FailPatchNotificationWithNoAppsFunc = func(_ context.Context, uuid string) error {
+			require.Equal(t, notificationUUID, uuid)
+			return nil
+		}
+		notificationsSvc.NotificationUUIDForExecutionFunc = func(context.Context, string) (string, error) {
+			return notificationUUID, nil
+		}
+		return svc, ds, notificationsSvc
+	}
+
+	t.Run("the notification is closed even when recording the stand-in result fails", func(t *testing.T) {
+		svc, ds, notificationsSvc := newService(t)
+		notificationsSvc.RecordOutcomeFunc = func(ctx context.Context, _ string, _ int64, _ string) error {
+			// the outcome reads back the apps that pruning just deleted
+			require.True(t, ctxdb.IsPrimaryRequired(ctx))
+			return errors.New("record outcome failed")
+		}
+
+		_, err := svc.GetHostScript(test.HostContext(t.Context(), host), "exec-1")
+		require.ErrorContains(t, err, "record outcome failed")
+		require.True(t, ds.FailPatchNotificationWithNoAppsFuncInvoked)
+	})
+
+	t.Run("a failure other than nothing to show doesn't close the notification", func(t *testing.T) {
+		svc, ds, notificationsSvc := newService(t)
+		ds.GetPatchNotificationFunc = func(context.Context, string) (*fleet.PatchNotification, error) {
+			return nil, errors.New("get patch notification failed")
+		}
+		notificationsSvc.RecordOutcomeFunc = func(context.Context, string, int64, string) error {
+			return errors.New("record outcome failed")
+		}
+
+		_, err := svc.GetHostScript(test.HostContext(t.Context(), host), "exec-1")
+		require.ErrorContains(t, err, "record outcome failed")
+		require.False(t, ds.FailPatchNotificationWithNoAppsFuncInvoked)
 	})
 }
