@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.08.3",
+      "version": "26.12.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Kdenlive' AND publisher = 'KDE e.V.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Kdenlive' AND publisher = 'KDE e.V.' AND version_compare(version, '26.08.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Kdenlive' AND publisher = 'KDE e.V.' AND version_compare(version, '26.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'kdenlive.exe');"
       },
-      "installer_url": "https://download.kde.org/stable/kdenlive/26.08/windows/kdenlive-26.08.3.exe",
+      "installer_url": "https://download.kde.org/stable/kdenlive/26.12/windows/kdenlive-26.12.0.exe",
       "install_script_ref": "8d85a14e",
       "uninstall_script_ref": "6df3c727",
-      "sha256": "1f4027f287c3066887b1c112664b10c4e71a6772914fd5ea41074df429652186",
+      "sha256": "c6f868226a51d99acfae77a6f87e258be07929099b2b6d004d7b289515e5fb8f",
       "default_categories": [
         "Productivity"
       ]

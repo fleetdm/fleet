@@ -139,17 +139,17 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 		{
 			testName:     "AllFileVaultScreened",
 			payloadTypes: []string{"com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX.FileVault2", "com.apple.security.FDERecoveryRedirect"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FileVault2Screened",
 			payloadTypes: []string{"com.apple.security.firewall", "com.apple.MCX.FileVault2"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FDERecoveryKeyEscrowScreened",
 			payloadTypes: []string{"com.apple.security.FDERecoveryKeyEscrow"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "FDERecoveryRedirectScreened",
@@ -164,7 +164,7 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 		{
 			testName:     "FileVaultMixedWithOtherPayloadTypes",
 			payloadTypes: []string{"com.apple.MCX.FileVault2", "com.apple.security.firewall", "com.apple.security.FDERecoveryKeyEscrow", "com.apple.MCX"},
-			shouldFail:   []string{mobileconfig.DiskEncryptionProfileRestrictionErrMsg},
+			shouldFail:   []string{ErrMissingLicense.Error()},
 		},
 		{
 			testName:     "NoPayloadContent",
@@ -181,7 +181,7 @@ func TestMDMAppleConfigProfileScreenPayloadContent(t *testing.T) {
 			require.Equal(t, "ValidName", parsed.Name)
 			require.Equal(t, "ValidIdentifier", parsed.Identifier)
 
-			// Test with allowCustomOSUpdatesAndFileVault = false (default behavior)
+			// Fleet Free
 			err = parsed.ValidateUserProvided(false)
 			for _, pt := range c.shouldFail {
 				require.Error(t, err)
@@ -225,7 +225,7 @@ func TestMDMAppleConfigProfileAllowCustomFileVault(t *testing.T) {
 			require.Equal(t, "ValidName", parsed.Name)
 			require.Equal(t, "ValidIdentifier", parsed.Identifier)
 
-			// When allowCustomFileVault = true, these profiles should be allowed
+			// Fleet Premium allows them
 			err = parsed.ValidateUserProvided(true)
 			require.NoError(t, err)
 		})
@@ -1570,4 +1570,85 @@ func TestIsAttestationCapableAppleTV(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestMDMAppleConfigProfileFreeFileVaultOptions(t *testing.T) {
+	mcx := func(key string) string {
+		return fmt.Sprintf(`<dict>
+		<key>PayloadType</key><string>%s</string>
+		<key>PayloadIdentifier</key><string>com.example.mcx</string>
+		<key>PayloadUUID</key><string>00000000-0000-0000-0000-000000000001</string>
+		<key>PayloadVersion</key><integer>1</integer>
+		<key>%s</key><true/>
+	</dict>`, mobileconfig.FleetCustomSettingsPayloadType, key)
+	}
+	for key, wantLicense := range map[string]bool{
+		"dontAllowFDEEnable":    false, // Free has accepted it since 4.67; only the conflict checks count it
+		"dontAllowFDEDisable":   false,
+		"DestroyFVKeyOnStandby": true,
+	} {
+		t.Run(key, func(t *testing.T) {
+			cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", mcx(key)), nil)
+			require.NoError(t, err)
+			err = cp.ValidateUserProvided(false)
+			if wantLicense {
+				require.ErrorIs(t, err, ErrMissingLicense)
+			} else {
+				require.NoError(t, err)
+				// accepted on Free, but still flagged for the conflict checks
+				require.Equal(t, key == "dontAllowFDEEnable", cp.HasFileVaultPayload)
+			}
+		})
+	}
+}
+
+func TestMDMAppleConfigProfileValidateUserProvidedSetsDiskEncryptionFlags(t *testing.T) {
+	payload := func(payloadType string) string {
+		return fmt.Sprintf(`<dict>
+		<key>PayloadType</key><string>%s</string>
+		<key>PayloadIdentifier</key><string>com.example.p</string>
+		<key>PayloadUUID</key><string>00000000-0000-0000-0000-000000000001</string>
+		<key>PayloadVersion</key><integer>1</integer>
+	</dict>`, payloadType)
+	}
+	cases := []struct {
+		name                      string
+		payloadType               string
+		wantFileVault, wantEscrow bool
+	}{
+		{"FileVault", mobileconfig.FleetFileVaultPayloadType, true, false},
+		{"escrow", mobileconfig.FleetRecoveryKeyEscrowPayloadType, true, true},
+		{"other", "com.apple.security.scep", false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", payload(c.payloadType)), nil)
+			require.NoError(t, err)
+			require.NoError(t, cp.ValidateUserProvided(true))
+			require.Equal(t, c.wantFileVault, cp.HasFileVaultPayload)
+			require.Equal(t, c.wantEscrow, cp.HasFDERecoveryKeyEscrowPayload)
+		})
+	}
+}
+
+func TestMDMAppleConfigProfileValidateUserProvidedDiskEncryptionParseErrors(t *testing.T) {
+	t.Run("non-boolean FileVault option is rejected on Premium", func(t *testing.T) {
+		mcx := fmt.Sprintf(`<dict>
+		<key>PayloadType</key><string>%s</string>
+		<key>PayloadIdentifier</key><string>com.example.mcx</string>
+		<key>PayloadUUID</key><string>00000000-0000-0000-0000-000000000001</string>
+		<key>PayloadVersion</key><integer>1</integer>
+		<key>dontAllowFDEEnable</key><integer>1</integer>
+	</dict>`, mobileconfig.FleetCustomSettingsPayloadType)
+		cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", mcx), nil)
+		require.NoError(t, err)
+		require.ErrorContains(t, cp.ValidateUserProvided(true), "checking for disk encryption payloads")
+	})
+
+	t.Run("empty payload content is accepted unflagged", func(t *testing.T) {
+		cp, err := NewMDMAppleConfigProfile(MobileconfigForTest("P", "com.example", "uuid", ""), nil)
+		require.NoError(t, err)
+		require.NoError(t, cp.ValidateUserProvided(true))
+		require.False(t, cp.HasFileVaultPayload)
+	})
 }

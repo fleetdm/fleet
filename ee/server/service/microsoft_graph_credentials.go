@@ -151,10 +151,6 @@ func (svc *Service) resolveMicrosoftGraphCredentials(
 				continue
 			}
 			cred.ClientSecret = existing.ClientSecret
-		} else if svc.config.Server.PrivateKey == "" {
-			invalid.Append("microsoft_graph_credentials",
-				"Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-			continue
 		}
 
 		resolved = append(resolved, cred)

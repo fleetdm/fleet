@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.4.0.0",
+      "version": "5.5.0.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Subtitle Edit' AND publisher = 'Nikse';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Subtitle Edit' AND publisher = 'Nikse' AND version_compare(version, '5.4.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Subtitle Edit' AND publisher = 'Nikse' AND version_compare(version, '5.5.0.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'subtitleedit.exe');"
       },
-      "installer_url": "https://github.com/SubtitleEdit/subtitleedit/releases/download/v5.4.0/SubtitleEdit-Windows-x64-Setup.exe",
+      "installer_url": "https://github.com/SubtitleEdit/subtitleedit/releases/download/v5.5.0/SubtitleEdit-Windows-x64-Setup.exe",
       "install_script_ref": "58746a89",
       "uninstall_script_ref": "95ddc187",
-      "sha256": "d7f83a1b618bb881e2f3b5b5ab7e8638b9b98007b2b5e40099bfcb7bb607fa8f",
+      "sha256": "1f99f2807df3fa463d458dc937bb92d80740671316bcd08d5c910d319aa7807b",
       "default_categories": [
         "Productivity"
       ]

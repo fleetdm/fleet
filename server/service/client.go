@@ -4050,6 +4050,10 @@ func resolvePolicySoftwareTitleID(
 		if id, ok := byAppStoreID[policy.InstallSoftware.Other.AppStoreID]; ok {
 			return id, nil, true
 		}
+		// The server stores Microsoft Store IDs uppercase, and the spec keeps them as written.
+		if id, ok := byAppStoreID[strings.ToUpper(policy.InstallSoftware.Other.AppStoreID)]; ok {
+			return id, nil, true
+		}
 	}
 	if policy.InstallSoftware.Other.HashSHA256 != "" {
 		if id, ok := byHash[policy.InstallSoftware.Other.HashSHA256]; ok {
