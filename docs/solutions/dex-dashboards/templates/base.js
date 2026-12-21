@@ -122,10 +122,17 @@ function pageLink(href, attrs, ...kids) {
   return h("a", { href, ...(/^https?:/i.test(href || "") ? { target: "_top" } : {}), ...attrs }, ...kids);
 }
 // [page, tab label, page title when the label is shorter]. Short labels keep all ten tabs on one row from about 900px.
-// Same order as the overview's cards.
-const NAV = [["overview", "Overview"], ["ai", "AI", "AI governance"], ["connectivity", "Connectivity"],
-  ["lifecycle", "Hardware", "Hardware lifecycle"], ["patch", "Patching", "Patch velocity"], ["software", "Software", "Software usage"],
-  ["sustainability", "Sustainability"], ["experience", "Experience", "Experience score"], ["policies", "Policies"], ["analytics", "Analytics"]];
+// Order from the Paper NavBar.
+const NAV = [["overview", "Overview"], ["experience", "Experience", "Experience score"], ["lifecycle", "Hardware", "Hardware lifecycle"],
+  ["patch", "Patching", "Patch velocity"], ["software", "Software", "Software usage"], ["ai", "AI", "AI governance"],
+  ["connectivity", "Connectivity"], ["sustainability", "Sustainability"], ["policies", "Policies"], ["analytics", "Analytics"]];
+// The six-dot DEX mark in Fleet colours, linking to the overview.
+function brand() {
+  const dots = [1, 2, 3, 4, 5, 6].map(() => h("i"));
+  const kids = [h("span", { class: "brand-mark", "aria-hidden": "true" }, dots), h("span", { class: "brand-name" }, "DEX")];
+  const home = (DATA.links || {}).overview;
+  return DATA.page !== "overview" && home ? pageLink(home, { class: "brand", "aria-label": "DEX overview" }, ...kids) : h("span", { class: "brand" }, ...kids);
+}
 function dashNav() {
   const links = DATA.links || {};
   const items = NAV.filter(([p]) => p === DATA.page || links[p]);
@@ -173,8 +180,8 @@ function dropdown(label, options, value, onChange) {
     svg("path", { d: "M12 6l-4 4-4-4", fill: "none", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
   const control = h("button", { type: "button", class: "dd-control", role: "combobox", "aria-label": label,
     "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": `${id}-list` }, text, chevron);
-  const items = options.map(([v, t], i) => h("li", { id: `${id}-${i}`, role: "option", class: "dd-option",
-    "aria-selected": v === value ? "true" : "false",
+  const items = options.map(([v, t, off], i) => h("li", { id: `${id}-${i}`, role: "option", class: "dd-option",
+    "aria-selected": v === value ? "true" : "false", "aria-disabled": off ? "true" : null, title: off || null,
     onmousemove: () => setActive(i), onmousedown: (e) => e.preventDefault(), onclick: () => choose(i) }, t));
   const menu = h("ul", { id: `${id}-list`, role: "listbox", class: "dd-menu", "aria-label": label, hidden: true }, items);
   // Like a native select, size the control to the longest option so it doesn't jump on change.
@@ -205,6 +212,7 @@ function dropdown(label, options, value, onChange) {
   }
   function outside(e) { if (!wrap.contains(e.target)) close(); }
   function choose(i) {
+    if (options[i][2]) return;
     close();
     control.focus();
     if (options[i][0] === value) return;
@@ -243,32 +251,50 @@ function dropdown(label, options, value, onChange) {
 }
 
 let PLATFORM = "";
+// Paper's Scope pill: one control for fleet and platform. A disclosure with a radio group per
+// filter, so it works with the keyboard and screen readers without a custom listbox.
+// groups: [{label, items: [[value, text, count|null, disabledReason|null]], get, set}]
+function scopeMenu(groups, onChange) {
+  const summary = h("summary", { class: "scope-pill" });
+  const panel = h("div", { class: "scope-panel" });
+  const el = h("details", { class: "scope" }, summary, panel);
+  const text = () => groups.map((g) => (g.items.find(([v]) => v === g.get()) || g.items[0])[1]).join(" · ");
+  const draw = () => {
+    summary.replaceChildren(h("span", {}, text()), svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" },
+      svg("path", { d: "M3 4.5l3 3 3-3", fill: "none", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })));
+    panel.replaceChildren(...groups.map((g) => h("div", { class: "scope-group", role: "radiogroup", "aria-label": g.label },
+      h("div", { class: "scope-label" }, g.label),
+      g.items.map(([v, t, n, off]) => h("button", { type: "button", role: "radio", class: "dd-option", "aria-checked": v === g.get() ? "true" : "false",
+        disabled: Boolean(off), title: off || null,
+        onclick: () => { if (v === g.get()) return; g.set(v); draw(); onChange(); } },
+        h("span", {}, t), n == null ? "" : h("b", { class: "num" }, fmt.n(n)))))));
+  };
+  draw();
+  document.addEventListener("click", (e) => { if (el.open && !el.contains(e.target)) el.open = false; });
+  el.addEventListener("keydown", (e) => { if (e.key === "Escape" && el.open) { el.open = false; summary.focus(); } });
+  return el;
+}
 // counts: {macos: n, ...}. unsupported: {linux: "why"} greys a platform out.
 function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
   const saved = store.get("dex-fleet");
   FLEET = fleets.includes(saved) ? saved : "";
   const savedP = store.get("dex-platform") || "";
   PLATFORM = savedP && counts[savedP] && !unsupported[savedP] ? savedP : "";
-  const toggle = h("div", { class: "seg-toggle", role: "group", "aria-label": "Platform" });
-  const drawToggle = () => toggle.replaceChildren(...[["", "All platforms"], ...PLATFORMS].map(([k, label]) => {
-    const why = unsupported[k];
-    const n = k ? counts[k] || 0 : Object.entries(counts).filter(([pk]) => !unsupported[pk]).reduce((a, [, c]) => a + c, 0);
-    const btn = h("button", { type: "button", "aria-pressed": PLATFORM === k ? "true" : "false", disabled: Boolean(why || (k && !n)),
-      title: why || (k && !n ? `No ${label} hosts` : null) || null,
-      onclick: () => { PLATFORM = k; store.set("dex-platform", k); drawToggle(); onChange(); } },
-      label, why ? "" : h("b", {}, fmt.n(n)));
-    return why ? tip(btn, why) : btn;
-  }));
-  drawToggle();
-  const sel = dropdown("Filter by fleet", [["", "All fleets"], ...fleets.map((f) => [f, f])], FLEET, (v) => {
-    FLEET = v; store.set("dex-fleet", FLEET); onChange();
-  });
+  const total = Object.entries(counts).filter(([pk]) => !unsupported[pk]).reduce((a, [, c]) => a + c, 0);
+  const platforms = [["", "All platforms", total], ...PLATFORMS.map(([k, label]) => [k, label, counts[k] || 0, unsupported[k]])];
+  const scope = scopeMenu([
+    { label: "Fleet", items: [["", "All fleets"], ...fleets.map((f) => [f, f])], get: () => FLEET,
+      set: (v) => { FLEET = v; store.set("dex-fleet", v); } },
+    { label: "Platform", items: platforms.map(([k, label, n, why]) => [k, label, why ? null : n, why || (k && !n ? `No ${label} hosts` : null)]),
+      get: () => PLATFORM, set: (v) => { PLATFORM = v; store.set("dex-platform", v); } },
+  ], onChange);
   const host = DATA.fleet_url.replace(/^https?:\/\//, "");
   mount("top",
-    dashNav(),
-    h("div", { class: "top-row" }, toggle, h("div", { class: "controls" }, sel, themeToggle())),
+    h("div", { class: "nav-row" }, brand(), dashNav()),
+    scope,
     h("div", { class: "meta" },
-      h("span", {}, `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host))));
+      h("span", {}, `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host)),
+      themeToggle()));
 }
 const inPlatform = (p) => !PLATFORM || p === PLATFORM;
 
@@ -427,8 +453,12 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
           end = [r.date, v];
         }
         if (!end) continue;
+        if (series.length === 1) {
+          const first = rows.find((r) => Number.isFinite(s.value(r)));
+          if (first) marks.push(svg("path", { d: `${d}L${x(end[0]).toFixed(1)},${y(0).toFixed(1)}L${x(first.date).toFixed(1)},${y(0).toFixed(1)}Z`, style: `fill:${s.color};fill-opacity:0.1;stroke:none` }));
+        }
         marks.push(svg("path", { class: "halo", d }), svg("path", { class: "series", style: `stroke:${s.color}`, d }));
-        marks.push(svg("circle", { class: "marker", cx: x(end[0]), cy: y(end[1]), r: 4, style: `fill:${s.color}` }));
+        marks.push(svg("circle", { class: "marker", cx: x(end[0]), cy: y(end[1]), r: 5, style: `fill:${s.color}` }));
         ends.push({ s, y: y(end[1]) });
       }
       // Direct labels at the line ends, nudged apart so close values don't overlap.
@@ -452,7 +482,7 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
       cross.setAttribute("visibility", "visible"); dots.setAttribute("visibility", "visible");
       dots.replaceChildren(...(kind === "line" ? series.map((s) => {
         const v = s.value(r);
-        return Number.isFinite(v) ? svg("circle", { class: "marker", cx, cy: y(v), r: 4, style: `fill:${s.color}` }) : null;
+        return Number.isFinite(v) ? svg("circle", { class: "marker", cx, cy: y(v), r: 5, style: `fill:${s.color}` }) : null;
       }) : []));
       const box = g.getBoundingClientRect();
       showTip([fmt.date(r.date), ...series.map((s) => `${s.label}: ${yFmt(s.value(r))}`)].join("\n"),
@@ -473,9 +503,11 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
     const g = svg("svg", { width: "100%", height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": summary },
       yTicks.map((v) => [svg("line", { class: v ? "grid-line" : "axis", x1: L, x2: W - R, y1: y(v), y2: y(v) }),
         svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, yFmt(v))]),
-      xTicks.map((t) => svg("text", { x: x(new Date(t).toISOString().slice(0, 10)), y: H - 6, "text-anchor": "middle" }, shortDate(t))),
+      xTicks.filter((t) => x(last.date) - x(new Date(t).toISOString().slice(0, 10)) > 48)
+        .map((t) => svg("text", { x: x(new Date(t).toISOString().slice(0, 10)), y: H - 6, "text-anchor": "middle" }, shortDate(t))),
+      svg("text", { x: x(last.date), y: H - 6, "text-anchor": "end" }, "Today"),
       marks, cross, dots, hit);
-    el.replaceChildren(...[g, series.length > 1 ? legend(series.map((s) => [s.label, s.color])) : null].filter(Boolean));
+    el.replaceChildren(...[series.length > 1 ? legend(series.map((s) => [s.label, s.color])) : null, g].filter(Boolean));
     el._drawn = true;
   };
   for (const c of trendCharts) if (c._drawn && !c.isConnected) { trendRO.unobserve(c); trendCharts.delete(c); }
@@ -501,6 +533,41 @@ function renderTrend(fields, panels) {
 
 // One row per item; each row is a track of colored segments. An item with onclick is a
 // toggle button, pressed when item.pressed is true.
+// ---- Paper components -------------------------------------------------------
+// One function per component in the Paper file (DEX-Overhaul), named after it in camelCase
+// and taking the same props. Pages compose these; their look lives in base.css as classes,
+// so light and dark come from the tokens.
+
+// Paper Stat: label, big value, small note. statStrip() is Paper StatStrip, a row of them.
+function stat(k, v, s) {
+  return h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
+}
+const statStrip = (...stats) => h("div", { class: "stats" }, stats);
+// Paper RailRow: a label and its number. tone "bad" turns the number red. rail() stacks them.
+function railRow(label, value, tone) {
+  return h("div", { class: "rail-row" }, h("span", {}, label), h("b", { class: tone === "bad" ? "hl-bad" : null }, value));
+}
+const rail = (...rows) => h("div", { class: "rail" }, rows);
+// Paper Tile: a rounded panel with a title.
+const tile = (title, ...children) => h("div", { class: "panel" }, title ? h("h3", {}, title) : null, children);
+// Paper CategoryCard: a pressable card; the pressed one fills with the accent.
+function categoryCard({ name, score, lines, pressed, title, onclick }) {
+  return h("button", { type: "button", class: "cat", "aria-pressed": pressed ? "true" : "false", title, onclick },
+    h("span", { class: "cat-name" }, name), h("b", { class: "cat-score" }, score), lines.map((l) => h("span", { class: "s" }, l)));
+}
+// Paper RingGauge: score 0 to 100 on a track, the number, grade and caption in the middle.
+function ringGauge(score, grade, caption) {
+  const R = 120, C = 2 * Math.PI * R;
+  const ok = Number.isFinite(score);
+  return h("div", { class: "ring", role: "img", "aria-label": ok ? `Average score ${Math.round(score)} of 100${grade ? `, ${grade}` : ""}` : "No score yet" },
+    svg("svg", { viewBox: "0 0 260 260", "aria-hidden": "true" },
+      svg("circle", { class: "ring-track", cx: 130, cy: 130, r: R }),
+      ok ? svg("circle", { class: "ring-arc", cx: 130, cy: 130, r: R, transform: "rotate(-90 130 130)",
+        "stroke-dasharray": `${(C * Math.max(0, Math.min(100, score))) / 100} ${C}` }) : null),
+    h("div", { class: "ring-mid", "aria-hidden": "true" }, h("b", {}, ok ? String(Math.round(score)) : "---"),
+      grade ? h("span", { class: "ring-grade" }, grade) : null, caption ? h("span", {}, caption) : null));
+}
+
 function barRows(items, max) {
   const top = max || Math.max(1, ...items.map((it) => it.segs.reduce((a, s) => a + s.value, 0)));
   return h("div", { class: "bars" }, items.map((it) => {
@@ -523,12 +590,14 @@ function barRows(items, max) {
 function legend(entries) {
   return h("div", { class: "legend" }, entries.map(([label, color]) => h("span", {}, h("i", { style: `background:${color}` }), label)));
 }
-function pill(label, tone) {
-  return h("span", { class: "pill", style: `--tone:var(--${tone})` }, label);
+// Paper Pill. tint: a capsule for a Decision-type value; leave it off for the dot version used in group headers and chips.
+function pill(label, tone, tint) {
+  return h("span", { class: tint ? `pill tint${tone === "good" || tone === "bad" || tone === "warn" ? ` ${tone}` : ""}` : "pill", style: `--tone:var(--${tone})` }, label);
 }
 function mini(p, tone) {
   return h("span", { class: "mini", style: `--tone:var(--${tone})`, "aria-hidden": "true" }, h("span", { style: `width:${Math.max(0, Math.min(100, p))}%` }));
 }
+// Paper EmptyState.
 function empty(title, body) {
   return h("div", { class: "empty" }, h("b", {}, title), body);
 }

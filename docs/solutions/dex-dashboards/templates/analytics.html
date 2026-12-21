@@ -1,4 +1,5 @@
 <title>Analytics</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,7 +13,7 @@
 .domain .k { color: var(--ink-2); }
 .domain .v { font-size: 20px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
 .domain .s { font-size: 12px; color: var(--ink-2); }
-.host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px 24px; font-size: 12px; }
+.host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 8px 24px; font-size: 12px; }
 .host-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; min-width: 0; }
 .host-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .mono { font-family: var(--font-mono); font-size: 12px; }
@@ -174,7 +175,6 @@ function render() {
       h("div", { class: "rail-row" }, h("span", {}, "Failing a policy"), h("b", {}, fmt.n(failing.length))),
       h("div", { class: "rail-row" }, h("span", {}, `Up ${DATA.uptime_overdue}+ days`), h("b", {}, fmt.n(overdue.length)))));
 
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
     stat(nounWord(true)[0].toUpperCase() + nounWord(true).slice(1), fmt.n(hosts.length), `checked in within ${DATA.stale_days} days`),
     stat("Every source fresh", fmt.pct(pct(allFresh.length, hosts.length)), `${fmt.n(allFresh.length)} of ${noun(hosts.length)}`),

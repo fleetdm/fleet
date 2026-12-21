@@ -1,4 +1,5 @@
 <title>Policies</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,7 +16,7 @@
 /* One 100% bar per policy: pass, fail, then no result, with a 2px gap between parts. */
 .stack { display: inline-flex; gap: 2px; width: 160px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--ui-fleet-black-5); vertical-align: middle; margin-right: 8px; }
 .stack > span { height: 100%; min-width: 3px; border-radius: 2px; }
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px 32px; }
 .detail-grid h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
 .detail-grid p { margin: 0 0 8px; white-space: pre-line; max-width: 70ch; }
 .host-list { display: flex; flex-wrap: wrap; gap: 4px 16px; }
@@ -218,7 +219,6 @@ function renderDateBar() {
 
 function render() {
   renderDateBar();
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   if (!DAYS.length) {
     mount("hero", h("div", {}, h("div", { class: "eyebrow" }, "Policy pass rate"), h("div", { class: "big" }, h("b", {}, "---"))),
       h("div", { class: "hero-mid" }, h("p", { class: "lede" }, "No policy results yet."), h("p", { class: "support" }, "Results show here once computers that checked in during the last 30 days report a policy.")));

@@ -1,4 +1,5 @@
 <title>Software usage</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -7,7 +8,7 @@
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 24px; margin-top: 12px; font-size: 12px; }
+.host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px 24px; margin-top: 12px; font-size: 12px; }
 .host-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; min-width: 0; }
 .host-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; color: var(--ink-2); }
@@ -137,7 +138,6 @@ function render() {
     h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Most idle apps"),
       top3.length ? top3.map((a) => h("div", { class: "rail-row" }, h("span", {}, a.name), h("b", {}, `${fmt.n(a.idle)} of ${fmt.n(a.installs)}`))) : h("span", { class: "support" }, "---")));
 
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
     stat(`Active ${nounWord(true)}`, fmt.n(activeMacs), `checked in within ${DATA.stale_days} days`),
     stat("Apps tracked", fmt.n(seats.length), `${fmt.n(listed.filter((a) => a.kind === "app").length)} on ${DATA.min_installs}+ ${nounWord(true)}`),

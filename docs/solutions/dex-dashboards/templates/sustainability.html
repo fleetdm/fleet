@@ -1,4 +1,5 @@
 <title>Sustainability</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -218,7 +219,6 @@ function render() {
       h("div", { class: "rail-row" }, h("span", {}, "Sleep turned off"), h("b", {}, fmt.n(off.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Batteries to service"), h("b", {}, fmt.n(service.length)))));
 
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   const settingRows = rows.filter((r) => r.sleep_off != null);
   const offStat = stat("Sleep turned off", fmt.n(off.length), `of ${fmt.plural(settingRows.length, "computer")} reporting settings`);
   const battStat = stat("Batteries to service", fmt.n(service.length), `of ${fmt.plural(rows.filter((r) => r.battery).length, "laptop")}`);

@@ -1,32 +1,53 @@
 <title>{{DEX_TITLE}}</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
 <style>
 /*__BASE_CSS__*/
-/* Cards share subgrid rows, so titles, numbers, and detail rows line up across a row of cards. */
-.dashes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-.dash { display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 16px; }
+/* Bento: Experience and Policies on top (2/3 + 1/3), then a 3-column grid of tiles, and Analytics as a strip.
+   Tiles share subgrid rows, so titles, numbers and detail rows line up across a row. */
+.dashes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.dash { display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 20px; transition: background 0.15s ease; }
 .dash > * { min-width: 0; }
-.dash h3 { margin: 0 0 4px; font-size: 16px; }
-.dash { cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.dash:hover, .dash:has(h3 a:focus-visible) { border-color: var(--line-2); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); }
+.dash h3 { margin: 0 0 6px; font-size: 21px; }
+.dash { cursor: pointer; }
+.dash:hover, .dash:has(h3 a:focus-visible) { background: color-mix(in srgb, var(--panel) 95%, var(--ink-1)); }
 .dash h3 a, .dash h3 a:hover { color: var(--ink); text-decoration: none; }
 .dash h3 a span { color: var(--ink-2); font-weight: 400; margin-left: 4px; }
-.dash .about { margin: 0; color: var(--ink-2); }
-.dash .big { margin-top: 2px; }
-.dash.wide { grid-column: 1 / -1; grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
-.dash.wide > :first-child { grid-column: 1 / -1; }
-/* Two cards that split a full row between them, whatever the main grid's column count. */
-.dash-pair { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.dash .about { margin: 0; font-size: 14px; color: var(--ink-2); }
+.dash .big { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 2px; }
+.dash .big b { font-size: 44px; }
+.dash .big span { font-size: 14px; }
+.dash .rail-row { min-height: 40px; font-size: 14px; }
+.dash.wide { grid-column: 1 / -1; grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; column-gap: 40px; padding: 28px 32px; }
+.dash.wide .big b { font-size: 56px; }
+.dash.wide .spark, .dash.wide .spark-empty, .dash.wide .spark-axis { display: none; }
+.dash.wide .rail { flex-direction: row; gap: 32px; justify-content: flex-end; }
+.dash.wide .rail-row { flex-direction: column; align-items: flex-start; justify-content: flex-start; min-height: 0; border-top: 0; gap: 2px; font-size: 13px; }
+.dash.wide .rail-row b { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
+/* Two tiles that split the first row: Experience takes two thirds, Policies one. */
+.dash-pair { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
+.dash.exp { grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 40px; }
+.dash.exp .exp-l { display: flex; flex-direction: column; gap: 20px; }
 .spark { margin-top: 12px; }
-.spark-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.spark-axis { display: none; }
 .spark-empty { height: 48px; margin-top: 12px; display: flex; align-items: center; justify-content: center; text-align: center;
-  font-size: 12px; color: var(--ink-2); background: var(--panel-2); border-radius: 4px; padding: 0 12px; }
-.spark-empty + .spark-axis { visibility: hidden; }
+  font-size: 13px; color: var(--ink-3); background: var(--panel-2); border-radius: 16px; padding: 0 12px; }
+@media (max-width: 1000px) {
+  .dashes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash.wide { grid-template-columns: minmax(0, 1fr); row-gap: 20px; }
+  .dash.wide .rail { justify-content: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 860px) {
+  .dash-pair { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
-  .dash.wide { grid-template-columns: minmax(0, 1fr); }
+  .dashes { grid-template-columns: minmax(0, 1fr); }
+  .dash.exp { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .dash.exp .exp-l { width: 100%; }
+  .dash.exp .ring { order: -1; }
 }
 </style>
 
@@ -141,8 +162,8 @@ const CARDS = [
     label: () => "Average experience score", spark: (r) => (r.scored ? r.score10 / r.scored / 10 : NaN), yMax: 100,
     keyFmt: (x) => (Number.isFinite(x) ? String(Math.round(x)) : "---"),
     unit: (r) => { const g = expGrade(r.scored ? r.score10 / r.scored / 10 : NaN); return `${g ? `grade ${g}, ` : ""}${fmt.plural(r.scored, "computer")} scored`; },
-    rows: (r) => { const low = expLowest(r); return [[`Good experience (${expPage.target}+)`, fmt.pct(pct(r.good || 0, r.scored))],
-      ["Below target", fmt.n(r.scored - (r.good || 0)), r.scored - (r.good || 0)], ["Lowest category", low ? `${low[0]}, ${Math.round(low[1])}` : "---"]]; } },
+    rows: (r) => { const low = expLowest(r); const below = r.scored - (r.good || 0); return [[`Computers scoring ${expPage.target} or more`, fmt.pct(pct(r.good || 0, r.scored))],
+      [`Computers scoring under ${expPage.target}`, fmt.n(below), below], ["Weakest category, average score", low ? `${low[0]}, ${Math.round(low[1])}` : "---"]]; } },
   { page: "policies", title: "Policies", about: "Which Fleet policies your computers pass and fail, today and on any day this year.", pair: true,
     label: () => "Policy pass rate", spark: (r) => pct(r.passed, r.passed + r.failed), keyFmt: fmt.pct, yMax: 100,
     unit: (r) => `${fmt.n(r.passed)} of ${fmt.n(r.passed + r.failed)} results`,
@@ -174,10 +195,9 @@ function spark(rows, value, { yMax, yFmt, label }) {
     const line = pts.map(([d, v], i) => `${i ? "L" : "M"}${x(d).toFixed(1)},${y(v).toFixed(1)}`).join("");
     const area = `${line}L${x(d1).toFixed(1)},${H - P}L${x(d0).toFixed(1)},${H - P}Z`;
     el.replaceChildren(svg("svg", { width: "100%", height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": summary },
-      svg("line", { class: "axis", x1: 0, x2: W, y1: H - P, y2: H - P }),
-      svg("path", { d: area, style: "fill:var(--info);fill-opacity:0.12;stroke:none" }),
+      svg("path", { d: area, style: "fill:var(--info);fill-opacity:0.1;stroke:none" }),
       svg("path", { class: "series", d: line, style: "stroke:var(--info)" }),
-      svg("circle", { class: "marker", cx: x(d1), cy: y(v1), r: 4, style: "fill:var(--info)" })));
+      svg("circle", { class: "marker", cx: x(d1), cy: y(v1), r: 5, style: "fill:var(--info)" })));
   };
   sparks.add(el);
   trendRO.observe(el);
@@ -222,7 +242,7 @@ function render() {
       railRow("Not checking in", silent, "connectivity"),
       railRow("High-risk AI findings", high, "ai"),
       railRow("Haven't slept", neverSlept, "sustainability"),
-      DATA.pages.experience ? railRow("Below experience target", belowTarget, "experience") : null));
+      DATA.pages.experience ? railRow("Computers under the experience target", belowTarget, "experience") : null));
 
   // Cards
   const cards = CARDS.map((c) => {
@@ -241,19 +261,33 @@ function render() {
     const link = pageLink(DATA.links[c.page], {}, c.title);
     // The whole card opens its dashboard, but the title stays the one link, for keyboards and
     // screen readers. A stretched link would cover the sparkline's tooltip.
-    return h("div", { class: `panel dash${c.wide ? " wide" : ""}`, onclick: (e) => {
+    const open = (e) => {
       if (e.target.closest("a") || e.metaKey || e.ctrlKey || e.shiftKey || String(getSelection())) return;
       link.click();
-    } },
-      h("div", {}, h("h3", {}, link), h("p", { class: "about" }, c.about)),
-      main, details);
+    };
+    const head = h("div", {}, h("h3", {}, link), h("p", { class: "about" }, c.about));
+    if (c.page === "experience") {
+      // The score as a ring: 260px, a 20px round-cap stroke, the number in the middle.
+      const score = key == null ? null : Math.max(0, Math.min(100, key));
+      const R = 120, C = 2 * Math.PI * R;
+      const g = last ? expGrade(key) : null;
+      const ring = h("div", { class: "ring", role: "img", "aria-label": score == null ? "No experience score yet" : `Average experience score ${Math.round(score)} of 100${g ? `, grade ${g}` : ""}` },
+        svg("svg", { viewBox: "0 0 260 260", "aria-hidden": "true" },
+          svg("circle", { class: "ring-track", cx: 130, cy: 130, r: R }),
+          score == null ? null : svg("circle", { class: "ring-arc", cx: 130, cy: 130, r: R, transform: "rotate(-90 130 130)",
+            "stroke-dasharray": `${(C * score) / 100} ${C}` })),
+        h("div", { class: "ring-mid", "aria-hidden": "true" }, h("b", {}, score == null ? "---" : keyFmt(key)),
+          ...(() => {
+            const m = last && c.unit(last).match(/^grade (\w+), (.*)$/);
+            return m ? [h("span", { class: "ring-grade" }, `Grade ${m[1]}`), h("span", {}, m[2])] : [h("span", {}, last ? c.unit(last) : "no data yet")];
+          })()));
+      return h("div", { class: "panel dash exp", onclick: open }, h("div", { class: "exp-l" }, head, details), ring);
+    }
+    return h("div", { class: `panel dash${c.wide ? " wide" : ""}`, onclick: open }, head, main, details);
   });
-  const grid = [];
-  cards.forEach((card, i) => {
-    if (!CARDS[i].pair) grid.push(card);
-    else if (CARDS[i - 1]?.pair) grid[grid.length - 1].append(card);
-    else grid.push(h("div", { class: "dash-pair" }, card));
-  });
+  // Experience and Policies lead, as one row; the rest follow in order, and the wide card closes.
+  const pair = cards.filter((_, i) => CARDS[i].pair);
+  const grid = [pair.length ? h("div", { class: "dash-pair" }, pair) : null, ...cards.filter((_, i) => !CARDS[i].pair)];
   mount("dashes", grid);
 
   document.getElementById("foot").textContent = `Data from ${DATA.fleet_url.replace(/^https?:\/\//, "")} via the Fleet API, from the same daily counts as each dashboard's Over time charts. Rebuilt daily.`;
