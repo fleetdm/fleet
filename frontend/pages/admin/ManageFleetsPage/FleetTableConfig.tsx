@@ -33,7 +33,7 @@ export const generateFleetsColumns = (
           to={PATHS.FLEET_DETAILS_USERS(row.original.id)}
           className="fleet-table__link-cell w400"
         >
-          <TooltipTruncatedTextCell value={getValue()} />
+          <TooltipTruncatedTextCell value={getValue()} isInsideLink />
         </Link>
       ),
     }),
