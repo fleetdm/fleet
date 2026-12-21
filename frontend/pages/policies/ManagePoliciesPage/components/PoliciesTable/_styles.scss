@@ -3,6 +3,11 @@
 
   thead {
     th {
+      // Platform column renders 2-5 OS icons. Cap the width so the "Targeted
+      // platforms" label doesn't push the column out of proportion.
+      &.platform__header {
+        width: 180px;
+      }
       &.passing_host_count__header,
       &.failing_host_count__header,
       &.webhook__header {
@@ -22,6 +27,24 @@
 
   .data-table tbody td.automations__cell {
     max-width: 300px;
+  }
+
+  // Policy name reads as a link within a clickable row: bold weight for
+  // scannability, row-level hover underline to signal the row navigates.
+  // Scope the bold to the visible cell text (not the tooltip portal content,
+  // which inherits weight through font: inherit otherwise).
+  .data-table tbody .name__cell .tooltip-truncated-cell {
+    .data-table__tooltip-truncated-text {
+      font-weight: $bold;
+      color: $ui-fleet-black-75;
+    }
+  }
+  .data-table tbody tr:hover
+    .name__cell
+    .tooltip-truncated-cell
+    .data-table__tooltip-truncated-text {
+    color: $core-fleet-black;
+    text-decoration: underline;
   }
 
   &__action-button-container {
