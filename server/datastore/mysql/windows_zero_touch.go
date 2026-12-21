@@ -43,6 +43,15 @@ func windowsZeroTouchEnrollKeyHash(enrollKey string) []byte {
 // saveWindowsZeroTouchEnrollKeyDB keeps the key hash of the install whose enrollment was just accepted, or clears it when that install
 // sent none, so only that install can enroll again while the host is held.
 func saveWindowsZeroTouchEnrollKeyDB(ctx context.Context, tx sqlx.ExtContext, hostID uint, enrollKey string) error {
+	// Most hosts have no zero-touch row: a plain read skips the locking update for them.
+	var zeroTouch bool
+	const zeroTouchStmt = `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ?)`
+	if err := sqlx.GetContext(ctx, tx, &zeroTouch, zeroTouchStmt, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "check windows zero-touch host for enroll key")
+	}
+	if !zeroTouch {
+		return nil
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE windows_zero_touch_hosts SET enroll_key_hash = ? WHERE host_id = ?`,
 		windowsZeroTouchEnrollKeyHash(enrollKey), hostID); err != nil {
 		return ctxerr.Wrap(ctx, err, "save windows zero-touch enroll key")
