@@ -42,6 +42,7 @@ If you would like to use Fleet's macOS MDM features, the following endpoints nee
 - `/api/*/fleet/setup_experience/eula/*`: If you use automatic enrollment and you require that the end user agrees to an [End User License Agreement (EULA)](https://fleetdm.com/guides/setup-experience#end-user-license-agreement-eula) during out-of-the-box macOS setup, allows end user to see the EULA.
 - `/api/*/fleet/bootstrap`: If you use automatic enrollment and you install a [bootstrap package](https://fleetdm.com/guides/setup-experience#bootstrap-package) during out-of-the-box macOS setup, installs the bootstrap package.
 - `/api/mdm/apple/psso/*` and `/.well-known/apple-app-site-association`: If you use Fleet's Platform SSO extension (not a third-party extension provided by your IdP), allows macOS hosts to authenticate for user provisioning and password syncing.
+- `/api/mdm/apple/asset_data/*`: If you use Fleet-hosted asset data, allows hosts to download it. Hosts authenticate with their MDM identity certificate, so treat this path like `/mdm/apple/mdm`, including any mutual TLS (mTLS) setup.
 
 > The `/mdm/apple/scep` and `/mdm/apple/mdm` endpoints are outside of the `/api` path because they
 > are not RESTful and are not intended for use by API clients or browsers.
