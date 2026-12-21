@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/assert"
@@ -149,6 +150,7 @@ func TestEnrollWithEntraIDToken(t *testing.T) {
 		res.key = key
 		// The token is the end user's credential and isn't kept after enrolling.
 		require.Empty(t, oc.entraIDToken)
+		require.Zero(t, oc.entraTokenFailures)
 		return res
 	}
 	hasToken := func(req fleet.EnrollOrbitRequest, _ int) bool { return req.EntraIDToken == idToken }
@@ -293,4 +295,48 @@ func TestParseResponseEndUserAuthRequired(t *testing.T) {
 	err = parse(`{"message": "Authentication required", "entra_token_request": {"tenant_id": "t", "client_id": "c", "nonce": "n"}}`)
 	require.ErrorIs(t, err, ErrUnauthenticated)
 	require.ErrorIs(t, parse(`not json`), ErrUnauthenticated)
+}
+
+func TestEntraTokenBackoff(t *testing.T) {
+	var slept []time.Duration
+	origSleep := entraTokenSleep
+	entraTokenSleep = func(d time.Duration) { slept = append(slept, d) }
+	t.Cleanup(func() { entraTokenSleep = origSleep })
+
+	authErr := &EndUserAuthRequiredError{EntraTokenRequest: &fleet.OrbitEntraDeviceTokenRequest{}}
+	var tokenErr error
+	var token string
+	oc := &OrbitClient{}
+	oc.SetEntraIDTokenFunc(func(fleet.OrbitEntraDeviceTokenRequest) (string, error) { return token, tokenErr })
+	try := func() []time.Duration {
+		slept = nil
+		require.True(t, oc.tryEntraIDToken(authErr))
+		return slept
+	}
+	const s = time.Second
+
+	// Each consecutive failure doubles the wait, up to the maximum.
+	tokenErr = assert.AnError
+	for _, want := range []time.Duration{20 * s, 40 * s, 80 * s, 160 * s, 300 * s, 300 * s} {
+		require.Equal(t, []time.Duration{want}, try())
+	}
+
+	// A token Fleet rejects counts too: getting one doesn't mean the host can enroll.
+	tokenErr, token = nil, "h.p.s"
+	require.Equal(t, []time.Duration{entraTokenEnrollDelay}, try())
+	require.Equal(t, "h.p.s", oc.entraIDToken)
+	require.Equal(t, []time.Duration{300 * s, entraTokenEnrollDelay}, try())
+	require.Equal(t, 7, oc.entraTokenFailures)
+
+	// Nobody logged in starts over, so the next user doesn't inherit a long wait.
+	oc.entraIDToken = ""
+	tokenErr = ErrEntraTokenNoUser
+	require.Equal(t, []time.Duration{20 * s}, try())
+	require.Zero(t, oc.entraTokenFailures)
+	tokenErr = assert.AnError
+	require.Equal(t, []time.Duration{20 * s}, try())
+
+	// Many failures don't overflow the delay.
+	oc.entraTokenFailures = 200
+	require.Equal(t, []time.Duration{300 * s}, try())
 }
