@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'JetBrains ReSharper%' AND name NOT LIKE 'JetBrains ReSharper C++%' AND name NOT LIKE 'JetBrains ReSharper SDK%' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains ReSharper%' AND name NOT LIKE 'JetBrains ReSharper C++%' AND name NOT LIKE 'JetBrains ReSharper SDK%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '2026.3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'JetBrains ReSharper%' AND name NOT LIKE 'JetBrains ReSharper C++%' AND name NOT LIKE 'JetBrains ReSharper SDK%' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '2026.3.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'resharper.exe');"
       },
-      "installer_url": "https://download.jetbrains.com/resharper/dotUltimate.2026.3.1/JetBrains.ReSharper.2026.3.1.web.exe",
+      "installer_url": "https://download.jetbrains.com/resharper/dotUltimate.2026.3.2/JetBrains.ReSharper.2026.3.2.web.exe",
       "install_script_ref": "a53fa150",
       "uninstall_script_ref": "78b5f38c",
-      "sha256": "e1722d1944903c1d1c1193756c9804045c0e93330e541f76b4f2b076ff98fde4",
+      "sha256": "3c95a1adf1f8b5bd9b547c0c8fd51d4fb9e05966578adcb5ce70c9362378950d",
       "default_categories": [
         "Developer tools"
       ]

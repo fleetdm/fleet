@@ -135,9 +135,11 @@ describe("EditConfigurationModal", () => {
       const render = createCustomRenderer({ withBackendMock: true });
       render(<EditConfigurationModal {...ANDROID_PROPS} />);
 
-      expect(screen.getAllByText(androidInstaller.name).length).toBeGreaterThan(
-        0
-      );
+      expect(
+        screen.getAllByText(
+          androidInstaller.display_name || androidInstaller.name
+        ).length
+      ).toBeGreaterThan(0);
       expect(screen.getByText("Android")).toBeInTheDocument();
     });
 
@@ -215,9 +217,11 @@ describe("EditConfigurationModal", () => {
       const render = createCustomRenderer({ withBackendMock: true });
       render(<EditConfigurationModal {...IOS_VPP_PROPS} />);
 
-      expect(screen.getAllByText(iosVppInstaller.name).length).toBeGreaterThan(
-        0
-      );
+      expect(
+        screen.getAllByText(
+          iosVppInstaller.display_name || iosVppInstaller.name
+        ).length
+      ).toBeGreaterThan(0);
       expect(screen.getByText(/App Store \(VPP\)/)).toBeInTheDocument();
     });
 
@@ -274,7 +278,9 @@ describe("EditConfigurationModal", () => {
       render(<EditConfigurationModal {...IOS_IN_HOUSE_PROPS} />);
 
       expect(
-        screen.getAllByText(iosInHouseInstaller.name).length
+        screen.getAllByText(
+          iosInHouseInstaller.display_name || iosInHouseInstaller.name
+        ).length
       ).toBeGreaterThan(0);
     });
 

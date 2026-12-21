@@ -17,6 +17,8 @@ module.exports.routes = {
     action: 'view-homepage-or-redirect',
     locals: {
       isHomepage: true,
+      pageTitleForMeta: 'AI-native device management for every OS',
+      pageDescriptionForMeta: 'Deliver entire IT projects in minutes, not weeks. Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.',
     }
   },
 
@@ -905,8 +907,8 @@ module.exports.routes = {
     action: 'landing-pages/view-open-by-design',
     locals: {
       hideHeaderLinks: true,
-      pageTitleForMeta: 'Open MDM, patching, and vulnerability management for every OS',
-      pageDescriptionForMeta: 'Manage, update, and secure all your devices like it\'s the 2020s.',
+      pageTitleForMeta: 'Open, AI-native device management for every OS',
+      pageDescriptionForMeta: 'Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.',
     }
   },
 
@@ -1541,7 +1543,7 @@ module.exports.routes = {
   'GET /learn-more-about/encrypt-linux-device': '/guides/linux-disk-encryption-end-user',
   'GET /contribute-to/policies': 'https://github.com/fleetdm/fleet/edit/main/docs/01-Using-Fleet/standard-query-library/standard-query-library.yml',
   'GET /learn-more-about/end-user-license-agreement': '/guides/setup-experience#end-user-license-agreement-eula',
-  'GET /learn-more-about/end-user-authentication': '/guides/setup-experience#require-idp-authentication',
+  'GET /learn-more-about/end-user-authentication': '/guides/setup-experience#end-user-authentication',
   'GET /learn-more-about/yaml-setup-experience-software': '/docs/configuration/yaml-files#software',
   'GET /learn-more-about/policy-templates': '/policies',
   'GET /learn-more-about/windows-mdm': '/guides/windows-mdm-setup',
@@ -1778,6 +1780,9 @@ module.exports.routes = {
   //  ║ ╦║ ║║ ║║ ╦║  ║╣   ╠═╝╠╦╝║ ║╔╩╦╝╚╦╝  ║╣ ║║║ ║║╠═╝║ ║║║║║ ║ ╚═╗
   //  ╚═╝╚═╝╚═╝╚═╝╩═╝╚═╝  ╩  ╩╚═╚═╝╩ ╚═ ╩   ╚═╝╝╚╝═╩╝╩  ╚═╝╩╝╚╝ ╩ ╚═╝
   'POST /api/v1/google-conditional-access': { action: 'google-proxy/create-google-conditional-access-customer', csrf: false },
+  'POST /api/v1/google-conditional-access/connect': { action: 'google-proxy/start-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/finish': { action: 'google-proxy/finish-google-conditional-access-connection', csrf: false },
+  'POST /api/v1/google-conditional-access/connect/status': { action: 'google-proxy/check-google-conditional-access-connection-status', csrf: false },
   'DELETE /api/v1/google-conditional-access': { action: 'google-proxy/remove-one-google-conditional-access-customer', csrf: false },
   'GET /api/v1/google-conditional-access/sign-in': { action: 'google-proxy/redirect-to-google-sign-in' },
   'GET /api/v1/google-conditional-access/callback': { action: 'google-proxy/receive-redirect-from-google' },

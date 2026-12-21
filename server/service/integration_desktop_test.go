@@ -63,10 +63,12 @@ func (s *integrationTestSuite) TestDeviceAuthenticatedEndpoints() {
 	appCfg, err := s.ds.AppConfig(ctx)
 	require.NoError(t, err)
 	appCfg.MDM.EnabledAndConfigured = true
+	appCfg.MDM.MacOSSetup.RequireAllSoftwareWindows = true
 	err = s.ds.SaveAppConfig(ctx, appCfg)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		appCfg.MDM.EnabledAndConfigured = false
+		appCfg.MDM.MacOSSetup.RequireAllSoftwareWindows = false
 		err = s.ds.SaveAppConfig(ctx, appCfg)
 	})
 
@@ -83,6 +85,8 @@ func (s *integrationTestSuite) TestDeviceAuthenticatedEndpoints() {
 	require.NotNil(t, getHostResp.Host.Batteries)
 	require.Equal(t, &fleet.HostBattery{CycleCount: 1, Health: "Normal"}, (*getHostResp.Host.Batteries)[0])
 	require.True(t, getHostResp.GlobalConfig.MDM.EnabledAndConfigured)
+	require.True(t, getHostResp.GlobalConfig.MDM.RequireAllSoftwareWindows)
+	require.False(t, getHostResp.GlobalConfig.MDM.RequireAllSoftware)
 	require.True(t, getHostResp.GlobalConfig.Features.EnableSoftwareInventory)
 	hostDevResp := getHostResp.Host
 
@@ -355,6 +359,10 @@ func (s *integrationTestSuite) TestErrorReporting() {
 	jsonData, err := json.Marshal(data)
 	require.NoError(t, err)
 	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+token+"/debug/errors", jsonData, http.StatusBadRequest)
+	res.Body.Close()
+
+	// the token is checked before the oversized body is read
+	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/no_such_token/debug/errors", jsonData, http.StatusUnauthorized)
 	res.Body.Close()
 
 	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+token+"/debug/errors", []byte("{}"), http.StatusOK)

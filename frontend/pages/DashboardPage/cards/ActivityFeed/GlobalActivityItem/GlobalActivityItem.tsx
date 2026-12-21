@@ -64,6 +64,7 @@ const ACTIVITIES_WITH_DETAILS = new Set([
   ActivityType.NotifiedEndUserBeforePatching,
   ActivityType.HostEnrollmentRejected,
   ActivityType.FailedToRotateDiskEncryptionKey,
+  ActivityType.FailedServiceNowSync,
 ]);
 
 const getProfilesPlatformDisplayName = (
@@ -198,6 +199,12 @@ const makeVersionSuffix = (
   if (isAppStoreAppActivity && platform === "windows")
     return ` (${versionName})`;
   return "";
+};
+
+const AI_PROVIDER_ACTIVITY_NAMES: Record<string, string> = {
+  fleet: "Fleet's built-in AI",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
 };
 
 const TAGGED_TEMPLATES = {
@@ -348,7 +355,7 @@ const TAGGED_TEMPLATES = {
               <>
                 The host expiry window configured in{" "}
                 <strong>
-                  Settings &gt; Organization settings &gt; Advanced options
+                  Settings &gt; Organization settings &gt; Advanced
                 </strong>
               </>
             }
@@ -2551,6 +2558,16 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  changedAIProvider: (activity: IActivity) => {
+    const { provider } = activity.details || {};
+    return (
+      <>
+        changed the AI provider to{" "}
+        {AI_PROVIDER_ACTIVITY_NAMES[provider ?? ""] ?? provider}.
+      </>
+    );
+  },
+  editedCustomAIProvider: () => <>edited custom AI settings.</>,
   deletedCustomHostVital: (activity: IActivity) => {
     const { custom_host_vital_name } = activity.details || {};
     return (
@@ -2813,6 +2830,18 @@ const TAGGED_TEMPLATES = {
         to <b>{daysLabel}</b> at <b>{time}</b>.
       </>
     );
+  },
+  serviceNowIntegration: (verb: string, activity: IActivity) => {
+    const url = activity.details?.url?.replace(/^https:\/\//, "");
+    return (
+      <>
+        {" "}
+        {verb} the ServiceNow integration{url ? ` (${url})` : ""}.
+      </>
+    );
+  },
+  failedServiceNowSync: () => {
+    return <>failed to sync hosts to ServiceNow.</>;
   },
 };
 
@@ -3374,6 +3403,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     case ActivityType.DeletedCustomHostVital: {
       return TAGGED_TEMPLATES.deletedCustomHostVital(activity);
     }
+    case ActivityType.ChangedAIProvider: {
+      return TAGGED_TEMPLATES.changedAIProvider(activity);
+    }
+    case ActivityType.EditedCustomAIProvider: {
+      return TAGGED_TEMPLATES.editedCustomAIProvider();
+    }
     case ActivityType.EditedSetupExperienceSoftware: {
       return TAGGED_TEMPLATES.editedSetupExperienceSoftware(activity);
     }
@@ -3442,6 +3477,18 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DisabledAndroidZeroTouchOnlyEnrollment: {
       return TAGGED_TEMPLATES.disabledOnlyAndroidZeroTouchEnrollment();
+    }
+    case ActivityType.AddedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.serviceNowIntegration("added", activity);
+    }
+    case ActivityType.EditedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.serviceNowIntegration("edited", activity);
+    }
+    case ActivityType.DeletedServiceNowIntegration: {
+      return TAGGED_TEMPLATES.serviceNowIntegration("deleted", activity);
+    }
+    case ActivityType.FailedServiceNowSync: {
+      return TAGGED_TEMPLATES.failedServiceNowSync();
     }
     default: {
       return TAGGED_TEMPLATES.defaultActivityTemplate(activity);
