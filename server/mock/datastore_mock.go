@@ -2388,6 +2388,8 @@ type SetMDMAndroidReconcileCursorFunc func(ctx context.Context, cursor string) e
 
 type ListAndroidFleetDefaultPolicyProfilesFunc func(ctx context.Context, teamID *uint) ([]*fleet.MDMAndroidConfigProfile, error)
 
+type HostHasAndroidPasscodeProfileFunc func(ctx context.Context, hostUUID string) (bool, error)
+
 type GetAndroidFleetDefaultPolicyChecksumsFunc func(ctx context.Context) (map[uint][]byte, error)
 
 type ListAndroidFleetDefaultPolicyDeletedFleetsFunc func(ctx context.Context) ([]uint, error)
@@ -6266,6 +6268,9 @@ type DataStore struct {
 
 	ListAndroidFleetDefaultPolicyProfilesFunc        ListAndroidFleetDefaultPolicyProfilesFunc
 	ListAndroidFleetDefaultPolicyProfilesFuncInvoked bool
+
+	HostHasAndroidPasscodeProfileFunc        HostHasAndroidPasscodeProfileFunc
+	HostHasAndroidPasscodeProfileFuncInvoked bool
 
 	GetAndroidFleetDefaultPolicyChecksumsFunc        GetAndroidFleetDefaultPolicyChecksumsFunc
 	GetAndroidFleetDefaultPolicyChecksumsFuncInvoked bool
@@ -15040,6 +15045,13 @@ func (s *DataStore) ListAndroidFleetDefaultPolicyProfiles(ctx context.Context, t
 	s.ListAndroidFleetDefaultPolicyProfilesFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListAndroidFleetDefaultPolicyProfilesFunc(ctx, teamID)
+}
+
+func (s *DataStore) HostHasAndroidPasscodeProfile(ctx context.Context, hostUUID string) (bool, error) {
+	s.mu.Lock()
+	s.HostHasAndroidPasscodeProfileFuncInvoked = true
+	s.mu.Unlock()
+	return s.HostHasAndroidPasscodeProfileFunc(ctx, hostUUID)
 }
 
 func (s *DataStore) GetAndroidFleetDefaultPolicyChecksums(ctx context.Context) (map[uint][]byte, error) {

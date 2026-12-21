@@ -723,6 +723,16 @@ const BYOD_DISABLED_TOOLTIPS: Record<string, JSX.Element> = {
   ),
 };
 
+const ANDROID_PASSCODE_REQUIRED_TOOLTIP = (
+  <>
+    This host has a profile that requires a passcode, so you can&apos;t clear
+    it.
+    <br />
+    To see profiles, go to Controls &gt; OS settings &gt; Configuration
+    profiles.
+  </>
+);
+
 // Available tooltips for disabled options
 export const getDropdownOptionTooltipContent = (
   value: string | number,
@@ -1003,9 +1013,17 @@ const modifyOptions = (
     byodDisableOptions(options.filter((option) => option.value === "lock"));
   }
   if (clearPasscodeAllowed === false) {
-    byodDisableOptions(
-      options.filter((option) => option.value === "clearPasscode")
+    const clearPasscodeOptions = options.filter(
+      (option) => option.value === "clearPasscode"
     );
+    if (isAndroid(hostPlatform)) {
+      clearPasscodeOptions.forEach((option) => {
+        option.disabled = true;
+        option.tooltipContent = ANDROID_PASSCODE_REQUIRED_TOOLTIP;
+      });
+    } else {
+      byodDisableOptions(clearPasscodeOptions);
+    }
   }
 
   return options;

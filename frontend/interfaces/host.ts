@@ -254,6 +254,8 @@ export interface IHostMdmData {
    * commands are permitted for this host based on the AccessRights delivered
    * in the host's manual (SCEP/ACME) enrollment profile. They are only
    * populated for the host-details endpoint; absent on list-hosts payloads.
+   * On Android, only clear_passcode_allowed is set: false when a profile
+   * requires a passcode.
    */
   wipe_allowed?: boolean;
   lock_allowed?: boolean;

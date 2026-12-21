@@ -4289,6 +4289,11 @@ type Datastore interface {
 	// every fleet's; otherwise only that fleet's (0 is Unassigned).
 	ListAndroidFleetDefaultPolicyProfiles(ctx context.Context, teamID *uint) ([]*MDMAndroidConfigProfile, error)
 
+	// HostHasAndroidPasscodeProfile reports whether a passcode profile (one that sets passwordPolicies or
+	// passwordRequirements) applies to the Android host: an install row for it in any status, or a label-less
+	// one in the host's fleet, which is in the default policy the host enrolled with.
+	HostHasAndroidPasscodeProfile(ctx context.Context, hostUUID string) (bool, error)
+
 	// GetAndroidFleetDefaultPolicyChecksums returns, keyed by team ID (0 is Unassigned), the checksum of the
 	// default policy last sent to AMAPI for each fleet.
 	GetAndroidFleetDefaultPolicyChecksums(ctx context.Context) (map[uint][]byte, error)
