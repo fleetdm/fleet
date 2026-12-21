@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -148,7 +149,6 @@ func TestEnrollWithEntraIDToken(t *testing.T) {
 		res.key = key
 		// The token is the end user's credential and isn't kept after enrolling.
 		require.Empty(t, oc.entraIDToken)
-		require.Zero(t, oc.entraTokenFailures)
 		return res
 	}
 	hasToken := func(req fleet.EnrollOrbitRequest, _ int) bool { return req.EntraIDToken == idToken }
@@ -164,12 +164,16 @@ func TestEnrollWithEntraIDToken(t *testing.T) {
 		require.Zero(t, res.ssoOpened)
 	})
 
-	t.Run("three failures then the SSO window", func(t *testing.T) {
-		res := run(t, true, func(int) (string, error) { return "", assert.AnError }, afterCalls(5))
-		require.Equal(t, 3, res.tokenCalls)
-		// One enroll request per failed token, then the browser.
-		require.Equal(t, 4, res.ssoOpenedAt)
-		require.Equal(t, []string{"", "", "", "", "", ""}, res.sentTokens)
+	t.Run("failing tokens are retried without ever opening the SSO window", func(t *testing.T) {
+		res := run(t, true, func(call int) (string, error) {
+			if call <= 10 {
+				return "", assert.AnError
+			}
+			return idToken, nil
+		}, hasToken)
+		require.Equal(t, 11, res.tokenCalls)
+		require.Len(t, res.sentTokens, 12)
+		require.Zero(t, res.ssoOpened)
 	})
 
 	t.Run("a token that works on the second try", func(t *testing.T) {
@@ -185,7 +189,8 @@ func TestEnrollWithEntraIDToken(t *testing.T) {
 
 	t.Run("no Entra tokens on this host goes to the SSO window at once", func(t *testing.T) {
 		res := run(t, true, func(int) (string, error) { return "", ErrEntraTokenUnavailable }, afterCalls(3))
-		require.Equal(t, 1, res.tokenCalls)
+		// Asked again at every retry, in case the host becomes able to get tokens.
+		require.Equal(t, 3, res.tokenCalls)
 		require.Equal(t, 1, res.ssoOpenedAt)
 		require.Equal(t, 3, res.ssoOpened)
 	})
@@ -202,12 +207,49 @@ func TestEnrollWithEntraIDToken(t *testing.T) {
 		require.Zero(t, res.ssoOpened)
 	})
 
-	t.Run("server rejects the tokens then the SSO window", func(t *testing.T) {
-		res := run(t, true, func(int) (string, error) { return idToken, nil }, afterCalls(5))
-		require.Equal(t, 3, res.tokenCalls)
+	t.Run("tokens the server rejects are replaced without ever opening the SSO window", func(t *testing.T) {
+		res := run(t, true, func(call int) (string, error) { return fmt.Sprintf("header.payload.%d", call), nil },
+			func(req fleet.EnrollOrbitRequest, _ int) bool { return req.EntraIDToken == "header.payload.8" })
 		// A rejected token isn't sent again.
-		require.Equal(t, []string{"", idToken, idToken, idToken, "", ""}, res.sentTokens)
-		require.Equal(t, 4, res.ssoOpenedAt)
+		require.Equal(t, []string{
+			"", "header.payload.1", "header.payload.2", "header.payload.3", "header.payload.4", "header.payload.5",
+			"header.payload.6", "header.payload.7", "header.payload.8",
+		}, res.sentTokens)
+		require.Zero(t, res.ssoOpened)
+	})
+
+	t.Run("a token request that goes away after a rejected token goes to the SSO window", func(t *testing.T) {
+		t.Setenv("FLEETD_ENROLL_RETRY_INTERVAL", "1ms")
+		origEnroll, origRetry := entraTokenEnrollDelay, entraTokenRetryDelay
+		entraTokenEnrollDelay, entraTokenRetryDelay = 0, 0
+		t.Cleanup(func() { entraTokenEnrollDelay, entraTokenRetryDelay = origEnroll, origRetry })
+		_, nodeKeyPath := newNodeKeyFile(t, "")
+
+		var sentTokens []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req fleet.EnrollOrbitRequest
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+			sentTokens = append(sentTokens, req.EntraIDToken)
+			switch len(sentTokens) {
+			case 1:
+				authRequired(t, w, true)
+			case 2, 3:
+				// Fleet was disconnected from Entra in the meantime.
+				authRequired(t, w, false)
+			default:
+				writeEnrollResponse(t, w, "new-key")
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+		var ssoOpened int
+		oc.SetOpenSSOWindowFunc(func() error { ssoOpened++; return assert.AnError })
+		oc.SetEntraIDTokenFunc(func(fleet.OrbitEntraDeviceTokenRequest) (string, error) { return idToken, nil })
+		_, err := oc.getNodeKeyOrEnroll()
+		require.NoError(t, err)
+		require.Equal(t, []string{"", idToken, "", ""}, sentTokens)
+		require.Equal(t, 2, ssoOpened)
 	})
 
 	t.Run("no token request behaves as before", func(t *testing.T) {
