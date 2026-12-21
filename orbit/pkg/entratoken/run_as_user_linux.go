@@ -4,6 +4,7 @@ package entratoken
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -16,6 +17,9 @@ import (
 // childTimeout bounds the entra-device-token command: execuser takes no context.
 const childTimeout = 45 * time.Second
 
+// loggedInGuiUser is a variable for tests.
+var loggedInGuiUser = user.LoggedInGuiUser
+
 // GetIDTokenAsLoggedInUser runs this executable's entra-device-token command as the user logged in
 // at the desktop, because Himmelblau only serves the Entra user it signed in. It returns
 // ErrNoBroker if the host doesn't run Himmelblau.
@@ -26,7 +30,10 @@ func GetIDTokenAsLoggedInUser(_ context.Context, r Request) (string, error) {
 	if _, err := os.Stat(himmelblauBrokerSocket); err != nil {
 		return "", ErrNoBroker
 	}
-	loggedIn, err := user.LoggedInGuiUser()
+	loggedIn, err := loggedInGuiUser()
+	if errors.Is(err, user.ErrNoUserSession) {
+		return "", ErrNoUserLoggedIn
+	}
 	if err != nil {
 		return "", fmt.Errorf("check logged in user: %w", err)
 	}

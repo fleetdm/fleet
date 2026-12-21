@@ -5,6 +5,8 @@ package entratoken
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/user"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -230,6 +233,32 @@ func TestHimmelblauBrokerCall(t *testing.T) {
 		})
 		require.ErrorIs(t, err, ErrNoBroker)
 	})
+}
+
+func TestGetIDTokenAsLoggedInUserNoUser(t *testing.T) {
+	newFakeBroker(t, func(fakeBrokerRequest) []byte { return []byte(`{}`) })
+	req := Request{
+		TenantID:    "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+		ClientID:    "d6f479f6-9b7c-459d-baa4-9146b15e93bb",
+		RedirectURI: DefaultRedirectURI,
+		Nonce:       "host.mac",
+	}
+	prev := loggedInGuiUser
+	t.Cleanup(func() { loggedInGuiUser = prev })
+
+	// Nobody logged in at all, and users logged in without a desktop session: orbit waits for one in both cases.
+	loggedInGuiUser = func() (*user.User, error) { return nil, fmt.Errorf("get login users: %w", user.ErrNoUserSession) }
+	_, err := GetIDTokenAsLoggedInUser(t.Context(), req)
+	require.ErrorIs(t, err, ErrNoUserLoggedIn)
+	loggedInGuiUser = func() (*user.User, error) { return nil, nil }
+	_, err = GetIDTokenAsLoggedInUser(t.Context(), req)
+	require.ErrorIs(t, err, ErrNoUserLoggedIn)
+
+	// A failure to list users is a failed attempt.
+	loggedInGuiUser = func() (*user.User, error) { return nil, errors.New("loginctl list-users exec failed") }
+	_, err = GetIDTokenAsLoggedInUser(t.Context(), req)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrNoUserLoggedIn)
 }
 
 func TestChildFailureReason(t *testing.T) {
