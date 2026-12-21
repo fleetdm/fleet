@@ -469,7 +469,7 @@ If the app is open during a reinstall, the Microsoft Store closes it to install 
 
 Only free apps are supported. Paid apps fail to install with a licensing error.
 
-Fleet uses the **Microsoft Store** app on the host to install apps, so keep it installed. If it's removed (for example, by a script that removes built-in Windows apps), installs fail with error `0x803FB01A`. To stop end users from using the Microsoft Store, [block it with a configuration profile](#let-end-users-install-only-the-apps-you-allow) instead.
+Fleet uses the **Microsoft Store** app on the host to install apps, so keep it installed. If it's removed (for example, by a script that removes built-in Windows apps), installs fail with error `0x803FB01A`. To stop end users from using the Microsoft Store, [block it with a configuration profile](#let-end-users-install-only-the-apps-you-allow) instead. If it was already removed, [reinstall it](#reinstall-the-microsoft-store-app).
 
 #### Let end users install only the apps you allow
 
@@ -490,6 +490,53 @@ To prevent end users from installing apps themselves, you can block access to th
   </Item>
 </Replace>
 ```
+
+#### Reinstall the Microsoft Store app
+
+If the **Microsoft Store** app was removed from a host, reinstall it before you install Microsoft Store apps on that host. Microsoft's [supported way](https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/cannot-remove-uninstall-or-reinstall-microsoft-store-app) to get it back is to reset or reinstall Windows. You can also reinstall it with [scripts](https://fleetdm.com/guides/scripts):
+
+1. Run the script below on the host. It downloads the Microsoft Store app again, but doesn't set it up for any user yet.
+
+```powershell
+wsreset.exe -i
+```
+
+2. Wait a few minutes for the download to finish. Then, while the end user is signed in, run the script below. Fleet runs scripts as the system, so the script uses a scheduled task to set up the Microsoft Store app for the signed-in user.
+
+```powershell
+$user = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName
+if (-not $user) {
+    Write-Output "No user is signed in. Run this script again while a user is signed in."
+    exit 1
+}
+
+$taskName = "Fleet - Set up Microsoft Store"
+$command = "Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.WindowsStore_8wekyb3d8bbwe"
+$action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command $command"
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
+Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
+Start-ScheduledTask -TaskName $taskName
+
+# Wait up to 5 minutes for the task to finish
+$deadline = (Get-Date).AddMinutes(5)
+do {
+    Start-Sleep -Seconds 5
+    $state = (Get-ScheduledTask -TaskName $taskName).State
+} while ($state -eq "Running" -and (Get-Date) -lt $deadline)
+
+$result = (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult
+Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+
+if ($result -ne 0) {
+    Write-Output ("Couldn't set up the Microsoft Store app for $user (0x{0:X8})." -f $result)
+    exit 1
+}
+Write-Output "Set up the Microsoft Store app for $user."
+```
+
+After that, Fleet can install Microsoft Store apps on the host again.
+
+> The Microsoft Store app comes back only for the user who was signed in when the second script ran. Other users on the host, including users who sign in later, don't get it back.
 
 
 ## API and GitOps
