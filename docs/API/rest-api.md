@@ -8827,6 +8827,7 @@ Only API-only users can use this endpoint. If the user is limited to specific AP
 - [Create Apple asset declaration](#create-apple-asset-declaration)
 - [List Apple asset declarations](#list-apple-asset-declarations)
 - [Get or download Apple asset declaration](#get-or-download-apple-asset-declaration)
+- [Update Apple asset declaration](#update-apple-asset-declaration)
 - [Delete Apple asset declaration](#delete-apple-asset-declaration)
 - [Update disk encryption](#update-disk-encryption)
 - [Get disk encryption status](#get-disk-encryption-status)
@@ -9765,6 +9766,54 @@ Content-Disposition: attachment;filename="2023-03-31 my-asset.zip"
   "Type": "com.apple.asset.data",
   "Identifier": "com.example.asset1",
   "ServerURL": "https://example.com/assets/my-asset.json"
+}
+```
+
+### Update Apple asset declaration
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+Update an existing Apple asset declaration. Use this endpoint to upload a new asset declaration file, a new data file, or both.
+
+> You need to send a request of type `multipart/form-data`.
+
+> This endpoint accepts a maximum request body size of 1.5MiB.
+
+`PATCH /api/v1/fleet/assets/:asset_uuid`
+
+#### Parameters
+
+| Name                      | Type     | In   | Description                                                                                                   |
+| ------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------- |
+| asset_uuid                | string   | url  | **Required.** The UUID of the asset to update. |
+| asset                     | file     | body | A replacement JSON asset declaration. It must have the same `Identifier` and `Type` as the existing asset. If omitted, the current asset declaration is kept. |
+| data                      | file     | body | A replacement JSON data file. Required if the new asset declaration's `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL` and the asset doesn't already have Fleet-hosted data. If omitted, the current data is kept. Supported for `com.apple.asset.data`, `com.apple.asset.credential.acme`, and `com.apple.asset.credential.scep` assets. |
+
+At least one of `asset` or `data` must be included.
+
+Updating an asset doesn't change its `asset_uuid`. Hosts with a configuration profile that references the asset get the updated asset.
+
+#### Example
+
+Upload a new data file for an asset with Fleet-hosted data.
+
+`PATCH /api/v1/fleet/assets/954ec5ea-a334-4825-87b3-937e7e381f24`
+
+##### Request body
+
+```
+data="my-asset-data.json"
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "asset_uuid": "954ec5ea-a334-4825-87b3-937e7e381f24"
 }
 ```
 
