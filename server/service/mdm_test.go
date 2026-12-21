@@ -1628,6 +1628,9 @@ func TestUploadWindowsMDMConfigProfileValidations(t *testing.T) {
 	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 		return &fleet.GroupedCertificateAuthorities{}, nil
 	}
+	ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+		return fleet.DiskEncryptionConfig{}, nil
+	}
 
 	cases := []struct {
 		desc          string
@@ -1938,6 +1941,9 @@ func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 			return fleet.MDMProfilesUpdates{}, nil
 		}
 		ds.ValidateEmbeddedSecretsFunc = func(ctx context.Context, documents []string) error { return nil }
+		ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+			return fleet.DiskEncryptionConfig{}, nil
+		}
 		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 			return &fleet.GroupedCertificateAuthorities{}, nil
 		}
@@ -1990,6 +1996,27 @@ func TestUploadWindowsMDMConfigProfileBitLockerLicense(t *testing.T) {
 			nil, fleet.LabelsIncludeAll, nil, "", false, false)
 		require.NoError(t, err)
 		require.True(t, storedTargetsBitLocker)
+	})
+
+	t.Run("Free never runs the disk encryption conflict check", func(t *testing.T) {
+		ds := newDS()
+		ds.ExpandEmbeddedSecretsFunc = func(ctx context.Context, document string) (string, error) {
+			return strings.ReplaceAll(document, "$FLEET_SECRET_BL_NODE", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption"), nil
+		}
+		ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+			return fleet.DiskEncryptionConfig{WindowsEnabled: true}, nil
+		}
+		opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierFree}, SkipCreateTestUsers: true}
+		svc, ctx := newTestServiceWithConfig(t, ds, config.TestConfig(), nil, nil, opts)
+		ctx = test.UserContext(ctx, test.UserAdmin)
+
+		// A secret-supplied target slips past Free's license check (#61979); either way it's never a conflict.
+		_, err := svc.NewMDMWindowsConfigProfile(ctx, 0, "secret", []byte(`<Replace><Item><Target><LocURI>$FLEET_SECRET_BL_NODE</LocURI></Target></Item></Replace>`),
+			nil, fleet.LabelsIncludeAll, nil, "", false, false)
+		if err != nil {
+			require.ErrorIs(t, err, fleet.ErrMissingLicense)
+		}
+		require.False(t, ds.GetConfigEnableDiskEncryptionFuncInvoked)
 	})
 }
 
@@ -2155,6 +2182,9 @@ func TestMDMBatchSetProfiles(t *testing.T) {
 	}
 	ds.ListAppleDDMAssetsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
 		return nil, nil
+	}
+	ds.GetMDMProfileChecksumsFunc = func(ctx context.Context, teamID uint) (*fleet.MDMProfileChecksums, error) {
+		return &fleet.MDMProfileChecksums{}, nil
 	}
 
 	testCases := []struct {
@@ -2936,8 +2966,12 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 	svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
 	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
+	var enforced bool
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}, nil
+		ac := &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}
+		ac.MDM.MacOSSettings.EnableDiskEncryption = optjson.SetBool(enforced)
+		ac.MDM.WindowsSettings.EnableDiskEncryption = optjson.SetBool(enforced)
+		return ac, nil
 	}
 	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
 		return document, nil, nil
@@ -2967,6 +3001,9 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string, hostUUIDs []string) (fleet.MDMProfilesUpdates, error) {
 		return fleet.MDMProfilesUpdates{}, nil
 	}
+	ds.GetMDMProfileChecksumsFunc = func(ctx context.Context, teamID uint) (*fleet.MDMProfileChecksums, error) {
+		return &fleet.MDMProfileChecksums{}, nil
+	}
 
 	profiles := []fleet.MDMProfileBatchPayload{
 		{Name: "N1", Contents: mobileconfigForTest("N1", "I1")},
@@ -2980,6 +3017,16 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 		"Disk A": true, "Disk A escrow": true,
 		"Disk W": true, "Other W": false,
 	}, stored)
+
+	// Free accepts dontAllowFDEEnable and never runs the conflict check, even with enforcement saved before a downgrade.
+	freeSvc, freeCtx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierFree}, SkipCreateTestUsers: true})
+	freeCtx = viewer.NewContext(freeCtx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	enforced = true
+	dontAllowFDEEnable := strings.Replace(string(mobileconfigForTestWithContent("MCX", "I5", "II5", mobileconfig.FleetCustomSettingsPayloadType, "")),
+		"<key>ShowRecoveryKey</key>", "<key>dontAllowFDEEnable</key><true/><key>ShowRecoveryKey</key>", 1)
+	require.NoError(t, freeSvc.BatchSetMDMProfiles(freeCtx, nil, nil, []fleet.MDMProfileBatchPayload{{Name: "MCX", Contents: []byte(dontAllowFDEEnable)}},
+		false, false, nil, nil, false))
+	require.True(t, stored["MCX"])
 }
 
 // TestMDMBatchSetProfilesWindowsAssumeEnabled is a regression test ensuring the assume_enabled flag is only honored on dry runs

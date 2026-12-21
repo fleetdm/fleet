@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.2",
+      "version": "1.12.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'HandBrake %';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'HandBrake %' AND version_compare(version, '1.11.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'HandBrake %' AND version_compare(version, '1.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'handbrake.exe');"
       },
-      "installer_url": "https://github.com/HandBrake/HandBrake/releases/download/1.11.2/HandBrake-1.11.2-x86_64-Win_GUI.exe",
+      "installer_url": "https://github.com/HandBrake/HandBrake/releases/download/1.12.0/HandBrake-1.12.0-x86_64-Win_GUI.exe",
       "install_script_ref": "07ab000e",
       "uninstall_script_ref": "95e6ab1b",
-      "sha256": "6becb8e5a041941d5f2fd6fe83c66fc15b2b16190e2e79f5ad47eb4cd18df8cd",
+      "sha256": "11935f48c0b8414c8ff944e3e24e19783980493522a0853f70e44f2e8bfdca67",
       "default_categories": [
         "Productivity"
       ]

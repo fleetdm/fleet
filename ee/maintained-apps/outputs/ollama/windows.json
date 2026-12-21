@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.40.24",
+      "version": "0.40.25",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Ollama version %' AND publisher = 'Ollama';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Ollama version %' AND publisher = 'Ollama' AND version_compare(version, '0.40.24') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Ollama version %' AND publisher = 'Ollama' AND version_compare(version, '0.40.25') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('ollama.exe','ollama app.exe'));"
       },
-      "installer_url": "https://github.com/ollama/ollama/releases/download/v0.40.24/OllamaSetup.exe",
+      "installer_url": "https://github.com/ollama/ollama/releases/download/v0.40.25/OllamaSetup.exe",
       "install_script_ref": "496636ae",
       "uninstall_script_ref": "015d6ed6",
-      "sha256": "6de987ad5e448e57c198ced2e08bdbae612c622689590c9211cdae5ce350e3bb",
+      "sha256": "60604424688d1f4faf091db6fc83b7c995124f2f5880ef49385108cd8fad2489",
       "default_categories": [
         "Developer tools"
       ]

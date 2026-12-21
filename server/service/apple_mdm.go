@@ -122,7 +122,7 @@ func (svc *Service) NewMDMAppleConfigProfile(ctx context.Context, teamID uint, d
 	if err != nil {
 		return nil, err
 	}
-	cp, varNames, teamName, err := svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation)
+	cp, varNames, teamName, err := svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation, true)
 	if err != nil {
 		return nil, profileValidationUserError(err, false)
 	}
@@ -171,7 +171,8 @@ func (svc *Service) NewMDMAppleConfigProfile(ctx context.Context, teamID uint, d
 // and the original unexpanded Mobileconfig set), the Fleet variable names it
 // uses, and the team's name (empty string for no team). An empty name means
 // the profile is named after its PayloadDisplayName.
-func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, teamID uint, name string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, validation *profilevalidation.Mode) (*fleet.MDMAppleConfigProfile, []fleet.FleetVarName, string, error) {
+// contentChanged is false when an edit resends the stored file, which skips the disk encryption conflict check.
+func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, teamID uint, name string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, validation *profilevalidation.Mode, contentChanged bool) (*fleet.MDMAppleConfigProfile, []fleet.FleetVarName, string, error) {
 	// check that Apple MDM is enabled - the middleware of that endpoint checks
 	// only that any MDM is enabled, maybe it's just Windows
 	if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
@@ -282,6 +283,12 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 		cp.LabelsIncludeAny = includeLabels
 	}
 	cp.LabelsExcludeAny = excludeLabels
+
+	if contentChanged {
+		if err := svc.checkAppleProfileDiskEncryption(ctx, cp, teamID); err != nil {
+			return nil, nil, "", err
+		}
+	}
 
 	// Convert profile variable names to FleetVarName type
 	varNames := make([]fleet.FleetVarName, 0, len(profileVars))
@@ -1396,6 +1403,22 @@ func (svc *Service) handleDeclarationSoftwareUpdate(
 	return nil
 }
 
+// checkAppleProfileDiskEncryption rejects a profile that conflicts with its fleet's saved macOS disk encryption
+// settings. Free is left to the license check in ValidateUserProvided.
+func (svc *Service) checkAppleProfileDiskEncryption(ctx context.Context, cp *fleet.MDMAppleConfigProfile, teamID uint) error {
+	if !cp.HasFileVaultPayload || !license.IsPremium(ctx) {
+		return nil
+	}
+	cfg, err := svc.ds.GetConfigEnableDiskEncryption(ctx, &teamID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting disk encryption settings")
+	}
+	if reason := cp.DiskEncryptionConflictReason(cfg); reason != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "Couldn't add profile. " + reason})
+	}
+	return nil
+}
+
 func isAppleOSUpdatesConfigured(ctx context.Context, teamID uint, svc *Service) (bool, error) {
 	// Get the relevant team-config, to check for OS updates being configured
 	var appleOSUpdates []fleet.AppleOSUpdateSettings
@@ -1827,12 +1850,13 @@ func (svc *Service) updateMDMAppleConfigProfile(ctx context.Context, profileUUID
 	var varNames []fleet.FleetVarName
 	if len(profile) > 0 {
 		var validation *profilevalidation.Mode
-		if !bytes.Equal(profile, existing.Mobileconfig) {
+		changed := !bytes.Equal(profile, existing.Mobileconfig)
+		if changed {
 			if validation, err = svc.lenientProfileValidationMode(ctx); err != nil {
 				return err
 			}
 		}
-		cp, varNames, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation)
+		cp, varNames, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation, changed)
 		if err != nil {
 			return profileValidationUserError(err, true)
 		}
@@ -3133,7 +3157,8 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 		return err
 	}
 
-	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
+	oldDiskEncryption := ac.MDM.DiskEncryptionConfig()
+	oldWindowsDiskEncryption := oldDiskEncryption.WindowsEnabled
 
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
@@ -3163,6 +3188,11 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	// the BitLocker PIN requires the Windows disk encryption setting
 	if field, msg := fleet.BitLockerPINRequirementError(oldWindowsDiskEncryption, ac.MDM.DiskEncryptionConfig()); msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if _, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, 0, oldDiskEncryption, ac.MDM.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: msg})
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent

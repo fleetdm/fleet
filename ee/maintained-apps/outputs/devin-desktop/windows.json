@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.17.22",
+      "version": "3.17.27",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Devin' AND publisher = 'Codeium';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '3.17.22') < 0)));",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '3.17.27') < 0)));",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('devin.exe','windsurf.exe'));"
       },
-      "installer_url": "https://windsurf-stable.codeiumdata.com/win32-x64/stable/02f105b8a2edc0a8ffc576ff516e94f5bc9a3c5c-54e3cb1b287d44efe29f2edc01a00459/DevinSetup-x64-3.17.22.exe",
+      "installer_url": "https://windsurf-stable.codeiumdata.com/win32-x64/stable/42de450d5a72459c003a41cb0c267ac27fadd7ca-6313aaa7a7fcc6fbfb6fdfd897eeac00/DevinSetup-x64-3.17.27.exe",
       "install_script_ref": "a839627f",
       "uninstall_script_ref": "ce548134",
-      "sha256": "2473c6d9c2467e1ade6b33b2b32b9b3c2b3c9d06c8b457ea82ebf59469290719",
+      "sha256": "ee70fd44163b7693ae9edd5c7e252c565e18a1f98f8decd61dbfbaf78e1577cf",
       "default_categories": [
         "Developer tools"
       ]

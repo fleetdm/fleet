@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.5.6",
+      "version": "2.5.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.mixxx.mixxx';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mixxx.mixxx' AND version_compare(bundle_short_version, '2.5.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.mixxx.mixxx' AND version_compare(bundle_short_version, '2.5.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.mixxx.mixxx' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.mixxx.org/releases/2.5.6/mixxx-2.5.6-macosarm.dmg",
+      "installer_url": "https://downloads.mixxx.org/releases/2.5.7/mixxx-2.5.7-macosarm.dmg",
       "install_script_ref": "af05bc24",
       "uninstall_script_ref": "0d93c4ad",
-      "sha256": "f724cd8b0048a60963f11694acbffb2438a89c1cf732117559ac3031f8486e27",
+      "sha256": "1b29d72d7cce0848c39291ecd492e26a24dbeabe658d7e04caabdad2aef8fd59",
       "default_categories": [
         "Productivity"
       ]

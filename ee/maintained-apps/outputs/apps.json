@@ -660,6 +660,13 @@
       "description": "Anka is a tool for managing and creating virtual machines."
     },
     {
+      "name": "Anki",
+      "slug": "anki/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.ankiweb.anki",
+      "description": "Anki is a spaced-repetition flashcard app for memorizing information."
+    },
+    {
       "name": "Anomaly Hex",
       "slug": "anomaly-hex/darwin",
       "platform": "darwin",
@@ -2660,6 +2667,13 @@
       "platform": "windows",
       "unique_identifier": "Dell Display and Peripheral Manager",
       "description": "Dell Display and Peripheral Manager sets up and configures Dell monitors and peripherals such as keyboards, mice, webcams, audio devices, and active pens."
+    },
+    {
+      "name": "Dell Optimizer",
+      "slug": "dell-optimizer/windows",
+      "platform": "windows",
+      "unique_identifier": "Dell Optimizer",
+      "description": "Dell Optimizer is an application that tunes power, battery, display, and collaboration settings on Dell computers."
     },
     {
       "name": "Descript",
