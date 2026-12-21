@@ -78,11 +78,12 @@ func writeEnrollKey(path, key string) error {
 		return fmt.Errorf("name zero-touch enroll key file: %w", err)
 	}
 	tmpPath := path + "." + hex.EncodeToString(suffix) + ".tmp"
+	// Fails harmlessly once renamed. Registered first: on Windows a failed create can leave the file behind.
+	defer os.Remove(tmpPath)
 	tmp, err := platform.CreateRestrictedFile(tmpPath)
 	if err != nil {
 		return fmt.Errorf("create zero-touch enroll key file: %w", err)
 	}
-	defer os.Remove(tmpPath) // fails harmlessly once renamed
 	if _, err := tmp.WriteString(key); err != nil {
 		tmp.Close()
 		return fmt.Errorf("write zero-touch enroll key file: %w", err)
