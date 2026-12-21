@@ -53,7 +53,13 @@ func (c *Client) ApplyNoTeamProfiles(profiles []fleet.MDMProfileBatchPayload, op
 		}
 	}
 	err = c.authenticatedRequestWithQuery(map[string]any{"profiles": profiles}, verb, path, nil, query.Encode())
-	return rewrapProfileBatchNameErr(err, profiles)
+	if err != nil {
+		return rewrapProfileBatchNameErr(err, profiles)
+	}
+	if opts.DryRun {
+		return c.checkDryRunProfileCANames(profiles, assumptions)
+	}
+	return nil
 }
 
 // GetAppConfig fetches the application config from the server API
