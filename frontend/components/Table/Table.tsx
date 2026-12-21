@@ -31,7 +31,10 @@ import type {
   TableProps,
 } from "./types";
 
-const baseClass = "fleet-table";
+// Exported so cell renderers, controls, and page-level consumers can build
+// `${baseClass}__*` class names without hardcoding the string (prevents
+// silent drift when the base changes).
+export const baseClass = "fleet-table";
 const DEFAULT_PAGE_SIZE = 20;
 
 // Dev-mode runtime warnings; stripped in production.

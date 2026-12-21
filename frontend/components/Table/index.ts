@@ -3,7 +3,7 @@ import type { RowData } from "@tanstack/table-core";
 
 import type { FleetTableFeatures } from "./features";
 
-export { default, Table } from "./Table";
+export { default, Table, baseClass } from "./Table";
 export { default as entityChrome } from "./entityChrome";
 export {
   HeaderCell,

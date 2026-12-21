@@ -5,6 +5,8 @@ import DropdownWrapper, {
 } from "components/forms/fields/DropdownWrapper/DropdownWrapper";
 import type { IconNames } from "components/icons";
 
+import { baseClass } from "../Table";
+
 interface ITableFilterDropdownProps {
   label?: string;
   value: string;
@@ -30,7 +32,7 @@ const TableFilterDropdown = ({
   // Fixed min-width so the dropdown doesn't jump when the selected option
   // label changes (e.g. "All platforms" vs "macOS").
   return (
-    <div className="fleet-table__filter-dropdown">
+    <div className={`${baseClass}__filter-dropdown`}>
       <DropdownWrapper
         name={slug}
         label={label}
