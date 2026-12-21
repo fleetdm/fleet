@@ -1,1 +1,2 @@
 - Connected conditional access cards (Okta, Microsoft Entra, Google) now show the provider name and supported platforms.
+- Status icons on Settings > Integrations cards now line up with the first line of text.
