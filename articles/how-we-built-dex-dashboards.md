@@ -19,7 +19,7 @@ Nothing new. Here's how it's built.
 
 ## How it works
 
-![How the DEX dashboards are built: Fleet, a read-only API token, a Claude Code routine, and private dashboards](../website/assets/images/articles/12-days-of-dex-how-it-works-diagram-1280x560@2x.png)
+![How the DEX dashboards are built: Fleet, a read-only API token, a Claude Code routine or GitHub Actions workflow, and private dashboards](../website/assets/images/articles/12-days-of-dex-how-it-works-diagram-1280x560@2x.png)
 
 Fleet already collects hardware details, software inventory, and policy results for every computer. You add 15 DEX reports that read a little more, such as battery health, Wi-Fi quality, and energy use, through Fleet's agent.
 
