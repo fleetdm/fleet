@@ -77,6 +77,16 @@
     gap: $gap-icon-text;
   }
 
+  // The <a> form of LinkCell (set when `path` is passed) underlines on its
+  // own hover only. Scoping to `a.…` means the <span> form stays underline-
+  // free since those rows own nav at the row level via `rowLinkTo` and the
+  // whole row underlines together there.
+  a.fleet-table__link-cell:hover,
+  a.fleet-table__link-cell:hover .data-table__tooltip-truncated-text {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
   &__count {
     display: flex;
     align-items: center;
