@@ -708,6 +708,15 @@
   },
   {
     "software": {
+      "name": ["Safari"],
+      "source": ["safari_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["oracle.mysql-shell-for-vs-code"],
       "source": ["vscode_extensions"]
     },
