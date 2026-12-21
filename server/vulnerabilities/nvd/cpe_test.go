@@ -68,6 +68,41 @@ func TestGhostExtensionDoesNotMatchCMS(t *testing.T) {
 	require.Equal(t, "cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*", cpe)
 }
 
+// NVD has no CPE for ONLYOFFICE Desktop Editors. A name search maps the macOS app to
+// onlyoffice:onlyoffice, whose CVEs are filed per server edition through sw_edition
+// (for example CVE-2023-34939 for community_server before 12.5.2). The search leaves
+// sw_edition unset, so it matches any edition and the desktop app inherits the
+// server CVEs.
+func TestONLYOFFICEDesktopEditorsDoesNotMatchServerEditions(t *testing.T) {
+	const onlyofficeEntries = `
+  <cpe-item name="cpe:/a:onlyoffice:onlyoffice:12.5.1:~~community_server~~~">
+    <title xml:lang="en-US">ONLYOFFICE Community Server 12.5.1</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:onlyoffice:onlyoffice:12.5.1:*:*:*:community_server:*:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", onlyofficeEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+
+	for _, version := range []string{"9.3.0", "10.0.0"} {
+		t.Run(version, func(t *testing.T) {
+			cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+				Name: "ONLYOFFICE.app", BundleIdentifier: "asc.onlyoffice.ONLYOFFICE",
+				Source: "apps", Version: version,
+			}, translations, newRegexpCache(), nil)
+			require.NoError(t, err)
+			require.Empty(t, cpe, "Desktop Editors must not inherit ONLYOFFICE server CVEs")
+		})
+	}
+}
+
 func TestCPEFromSoftware(t *testing.T) {
 	tempDir := t.TempDir()
 
