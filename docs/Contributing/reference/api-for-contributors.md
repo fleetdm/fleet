@@ -2426,7 +2426,7 @@ Used by fleetd to enroll a host. It's authenticated with the enroll secret and r
 
 When the fleet requires [end user authentication](https://fleetdm.com/guides/windows-linux-setup-experience#require-idp-authentication) and the host's end user hasn't authenticated, Fleet returns `Status: 401` with the `END_USER_AUTH_REQUIRED` message. fleetd then opens the sign-in page in the browser and retries.
 
-For Linux hosts, when Fleet Premium is connected to Microsoft Entra, the response also includes `entra_token_request`. On hosts joined to Entra with Himmelblau, fleetd uses its `tenant_id`, `client_id`, and `nonce` to get an Entra ID token for the logged-in end user, and sends it as `entra_id_token` in its next enroll request. Fleet verifies the token, maps the host to the token's user, and enrolls the host. If the token isn't valid, Fleet returns the same `Status: 401` response.
+For Linux hosts, when Fleet Premium is connected to Microsoft Entra, the response also includes `entra_token_request`. On hosts joined to Entra with Himmelblau, fleetd uses its `tenant_id`, `client_id`, and `nonce` to get an Entra ID token for the logged-in end user, and sends it as `entra_id_token` in its next enroll request. Fleet verifies the token, maps the host to the token's user, and enrolls the host. If the token isn't valid, Fleet returns the same `Status: 401` response, and fleetd gets a new token and tries again. On these hosts, fleetd doesn't open the sign-in page in the browser.
 
 `Status: 401`
 
