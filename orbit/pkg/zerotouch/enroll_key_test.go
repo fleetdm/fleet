@@ -72,4 +72,14 @@ func TestEnrollKeyWhenSaved(t *testing.T) {
 	close(stop)
 	_, err = EnrollKeyWhenSaved(missing, time.Minute, time.Hour, stop)
 	require.ErrorIs(t, err, ErrStopped)
+
+	// An install that has enrolled doesn't wait: it needs the key only if it has to enroll again.
+	enrolled := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(enrolled, constant.OrbitNodeKeyFileName), []byte("node key"), 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(enrolled, EnrollKeyFileName), 0o700))
+	start := time.Now()
+	_, err = EnrollKeyWhenSaved(enrolled, 5*time.Millisecond, 10*time.Second, nil)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrStopped)
+	require.Less(t, time.Since(start), 5*time.Second)
 }

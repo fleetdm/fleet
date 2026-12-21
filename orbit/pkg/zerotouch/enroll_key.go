@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/platform"
 	"github.com/rs/zerolog/log"
 )
@@ -43,10 +44,13 @@ func EnrollKey(rootDir string, create bool) (string, error) {
 	return key, nil
 }
 
-// EnrollKeyWhenSaved calls EnrollKey until the key is on disk, so the install can enroll again if Fleet's response is lost. After
-// maxWait it returns the last error, so a failure that doesn't clear still lets the device enroll. It returns ErrStopped once stop
-// is closed.
+// EnrollKeyWhenSaved calls EnrollKey until the key is on disk, so the install can enroll again if Fleet's response is lost. Only an
+// install that hasn't enrolled yet waits. After maxWait it returns the last error, so a failure that doesn't clear still lets the
+// device enroll. It returns ErrStopped once stop is closed.
 func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, stop <-chan struct{}) (string, error) {
+	if _, err := os.Stat(filepath.Join(rootDir, constant.OrbitNodeKeyFileName)); err == nil {
+		return EnrollKey(rootDir, true)
+	}
 	waitEnded := time.After(maxWait)
 	for failures := 0; ; failures++ {
 		key, err := EnrollKey(rootDir, true)
