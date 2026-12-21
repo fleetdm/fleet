@@ -373,8 +373,6 @@ input.search:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px
 input.search::placeholder { color: var(--ink-3); }
 
 /* Tables sit inside one white tile. No column borders; a hairline only between groups. */
-/* Long tables (up to 200 rows a group) skip layout and paint while off screen. It already clips, so nothing is cut off. */
-.tbl-wrap { content-visibility: auto; contain-intrinsic-size: auto 480px; }
 .tbl-wrap { overflow-x: auto; border: 1px solid var(--card-line); border-radius: var(--radius-tile); background: var(--panel); padding: 4px 20px; }
 .tbl-wrap, .dd-menu, pre { scrollbar-width: thin; scrollbar-color: var(--ink-3) transparent; }
 /* The table reaches 12px past the tile's padding, so a row's rounded highlight has room around its text and the text still lines up with the tile edge. */
