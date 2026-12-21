@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -312,8 +313,20 @@ func scanVulnerabilities(
 		}
 		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	} else {
-		recentV = vulns
-		matchingMeta = make(map[string]fleet.CVEMeta)
+		// Free doesn't filter by age, but still skips CVEs NVD hasn't published, as Premium does.
+		cves := make([]string, 0, len(vulns))
+		for _, v := range vulns {
+			cves = append(cves, v.GetCVE())
+		}
+		// vulns has one entry per software/CVE pair, so the same CVE repeats across software versions.
+		slices.Sort(cves)
+		cves = slices.Compact(cves)
+		meta, err := ds.ListPublishedCVEs(automationCtx, cves)
+		if err != nil {
+			errHandler(automationCtx, logger, "could not fetch published CVEs", err)
+			return nil
+		}
+		recentV, matchingMeta = utils.RecentVulns(vulns, meta)
 	}
 
 	automationSpan.SetAttributes(attribute.Int("recent_vulns", len(recentV)))

@@ -1,8 +1,11 @@
 import { screen, waitFor } from "@testing-library/react";
 import { noop } from "lodash";
+import { http, HttpResponse } from "msw";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "react-query";
 
+import { createMockActivity } from "__mocks__/activityMock";
+import { ActivityType } from "interfaces/activity";
 import {
   activityHandlerHasMoreActivities,
   activityHandlerHasPreviousActivities,
@@ -10,6 +13,7 @@ import {
 } from "test/handlers/activity-handlers";
 import mockServer from "test/mock-server";
 import {
+  baseUrl,
   createCustomRenderer,
   createMockRouter,
   renderWithSetup,
@@ -109,6 +113,45 @@ describe("Activity Feed", () => {
     await user.click(screen.getByRole("button", { name: "Next" }));
 
     expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+  });
+
+  it("opens the error details of a failed ServiceNow sync", async () => {
+    const error =
+      'ServiceNow has no "Fleet" discovery source. Add it to the discovery_source choice list';
+    mockServer.use(
+      http.get(baseUrl("/activities"), () =>
+        HttpResponse.json({
+          activities: [
+            createMockActivity({
+              type: ActivityType.FailedServiceNowSync,
+              fleet_initiated: true,
+              actor_full_name: undefined,
+              details: { error },
+            }),
+          ],
+          meta: { has_next_results: false, has_previous_results: false },
+        })
+      )
+    );
+    const render = createCustomRenderer({ withBackendMock: true });
+
+    const { user } = render(
+      <ActivityFeed
+        setShowActivityFeedTitle={noop}
+        setRefetchActivities={noop}
+        isPremiumTier
+        router={createMockRouter()}
+      />
+    );
+
+    await user.click(await screen.findByRole("button", { name: /show info/i }));
+
+    expect(screen.getByText("Sync details")).toBeInTheDocument();
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Details" }));
+
+    expect(screen.getByText(error)).toBeInTheDocument();
   });
 
   it("shows the card title when activities come from a fresh cache on return to the page", async () => {

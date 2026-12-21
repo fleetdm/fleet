@@ -644,6 +644,8 @@ type InsertCVEMetaFunc func(ctx context.Context, cveMeta []fleet.CVEMeta) error
 
 type ListCVEsFunc func(ctx context.Context, maxAge time.Duration) ([]fleet.CVEMeta, error)
 
+type ListPublishedCVEsFunc func(ctx context.Context, cves []string) ([]fleet.CVEMeta, error)
+
 type ListHostSoftwareFunc func(ctx context.Context, host *fleet.Host, opts fleet.HostSoftwareTitleListOptions) ([]*fleet.HostSoftwareWithInstaller, *fleet.PaginationMetadata, error)
 
 type IsSoftwareInstallerLabelScopedFunc func(ctx context.Context, installerID uint, hostID uint) (bool, error)
@@ -1091,6 +1093,8 @@ type EnrollOsqueryFunc func(ctx context.Context, opts ...fleet.DatastoreEnrollOs
 type EnrollOrbitFunc func(ctx context.Context, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error)
 
 type HostPreviouslyOrbitEnrolledFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool) (bool, error)
+
+type WindowsZeroTouchHoldAllowedFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool, afterReset bool) (allowed bool, refusal string, err error)
 
 type HostAgentEnrolledFunc func(ctx context.Context, hostID uint) (bool, error)
 
@@ -1565,6 +1569,16 @@ type MDMWindowsGetEnrolledDeviceWithHardwareIDFunc func(ctx context.Context, mdm
 type MDMWindowsEnqueuePollScheduleCommandFunc func(ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool) error
 
 type SetMDMWindowsEnrollmentLoginStatusFunc func(ctx context.Context, enrollmentID uint, status *fleet.WindowsMDMLoginStatus) error
+
+type SetMDMWindowsEnrollmentAccountSIDFunc func(ctx context.Context, enrollmentID uint, enrollUserID string, accountSID string) error
+
+type GetWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error)
+
+type GetWindowsZeroTouchHostByHostUUIDFunc func(ctx context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error)
+
+type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error)
+
+type SignInWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error)
 
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
@@ -2494,6 +2508,8 @@ type PurgeDeletedGoogleConditionalAccessIntegrationFunc func(ctx context.Context
 
 type SetGoogleConditionalAccessIntegrationStateFunc func(ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, errorMessage *string) (bool, error)
 
+type ClearGoogleConditionalAccessIntegrationSecretFunc func(ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, errorMessage *string) (bool, error)
+
 type GetGoogleConditionalAccessDeviceFunc func(ctx context.Context, hostUUID string, customerID string) (*fleet.GoogleConditionalAccessDevice, error)
 
 type StartGoogleConditionalAccessRegistrationFunc func(ctx context.Context, hostUUID string, customerID string, tokenHash []byte, tokenTTL time.Duration) (bool, error)
@@ -2645,6 +2661,8 @@ type DeletePSSODeviceFunc func(ctx context.Context, hostUUID string) error
 type HasAppleUpdateConfigProfileConfiguredFunc func(ctx context.Context, teamID uint) (bool, error)
 
 type HasWindowsUpdateConfigProfileConfiguredFunc func(ctx context.Context, teamID uint) (bool, error)
+
+type GetCustomDiskEncryptionProfilesFunc func(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error)
 
 type GetTraceSamplerSettingsFunc func(ctx context.Context) (*tracing.Settings, error)
 
@@ -3657,6 +3675,9 @@ type DataStore struct {
 	ListCVEsFunc        ListCVEsFunc
 	ListCVEsFuncInvoked bool
 
+	ListPublishedCVEsFunc        ListPublishedCVEsFunc
+	ListPublishedCVEsFuncInvoked bool
+
 	ListHostSoftwareFunc        ListHostSoftwareFunc
 	ListHostSoftwareFuncInvoked bool
 
@@ -4328,6 +4349,9 @@ type DataStore struct {
 
 	HostPreviouslyOrbitEnrolledFunc        HostPreviouslyOrbitEnrolledFunc
 	HostPreviouslyOrbitEnrolledFuncInvoked bool
+
+	WindowsZeroTouchHoldAllowedFunc        WindowsZeroTouchHoldAllowedFunc
+	WindowsZeroTouchHoldAllowedFuncInvoked bool
 
 	HostAgentEnrolledFunc        HostAgentEnrolledFunc
 	HostAgentEnrolledFuncInvoked bool
@@ -5039,6 +5063,21 @@ type DataStore struct {
 
 	SetMDMWindowsEnrollmentLoginStatusFunc        SetMDMWindowsEnrollmentLoginStatusFunc
 	SetMDMWindowsEnrollmentLoginStatusFuncInvoked bool
+
+	SetMDMWindowsEnrollmentAccountSIDFunc        SetMDMWindowsEnrollmentAccountSIDFunc
+	SetMDMWindowsEnrollmentAccountSIDFuncInvoked bool
+
+	GetWindowsZeroTouchHostFunc        GetWindowsZeroTouchHostFunc
+	GetWindowsZeroTouchHostFuncInvoked bool
+
+	GetWindowsZeroTouchHostByHostUUIDFunc        GetWindowsZeroTouchHostByHostUUIDFunc
+	GetWindowsZeroTouchHostByHostUUIDFuncInvoked bool
+
+	SetWindowsZeroTouchHostStatusFunc        SetWindowsZeroTouchHostStatusFunc
+	SetWindowsZeroTouchHostStatusFuncInvoked bool
+
+	SignInWindowsZeroTouchHostFunc        SignInWindowsZeroTouchHostFunc
+	SignInWindowsZeroTouchHostFuncInvoked bool
 
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
@@ -6432,6 +6471,9 @@ type DataStore struct {
 	SetGoogleConditionalAccessIntegrationStateFunc        SetGoogleConditionalAccessIntegrationStateFunc
 	SetGoogleConditionalAccessIntegrationStateFuncInvoked bool
 
+	ClearGoogleConditionalAccessIntegrationSecretFunc        ClearGoogleConditionalAccessIntegrationSecretFunc
+	ClearGoogleConditionalAccessIntegrationSecretFuncInvoked bool
+
 	GetGoogleConditionalAccessDeviceFunc        GetGoogleConditionalAccessDeviceFunc
 	GetGoogleConditionalAccessDeviceFuncInvoked bool
 
@@ -6659,6 +6701,9 @@ type DataStore struct {
 
 	HasWindowsUpdateConfigProfileConfiguredFunc        HasWindowsUpdateConfigProfileConfiguredFunc
 	HasWindowsUpdateConfigProfileConfiguredFuncInvoked bool
+
+	GetCustomDiskEncryptionProfilesFunc        GetCustomDiskEncryptionProfilesFunc
+	GetCustomDiskEncryptionProfilesFuncInvoked bool
 
 	GetTraceSamplerSettingsFunc        GetTraceSamplerSettingsFunc
 	GetTraceSamplerSettingsFuncInvoked bool
@@ -8953,6 +8998,13 @@ func (s *DataStore) ListCVEs(ctx context.Context, maxAge time.Duration) ([]fleet
 	return s.ListCVEsFunc(ctx, maxAge)
 }
 
+func (s *DataStore) ListPublishedCVEs(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
+	s.mu.Lock()
+	s.ListPublishedCVEsFuncInvoked = true
+	s.mu.Unlock()
+	return s.ListPublishedCVEsFunc(ctx, cves)
+}
+
 func (s *DataStore) ListHostSoftware(ctx context.Context, host *fleet.Host, opts fleet.HostSoftwareTitleListOptions) ([]*fleet.HostSoftwareWithInstaller, *fleet.PaginationMetadata, error) {
 	s.mu.Lock()
 	s.ListHostSoftwareFuncInvoked = true
@@ -10519,6 +10571,13 @@ func (s *DataStore) HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo fl
 	s.HostPreviouslyOrbitEnrolledFuncInvoked = true
 	s.mu.Unlock()
 	return s.HostPreviouslyOrbitEnrolledFunc(ctx, hostInfo, isMDMEnabled)
+}
+
+func (s *DataStore) WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo fleet.OrbitHostInfo, isMDMEnabled bool, afterReset bool) (allowed bool, refusal string, err error) {
+	s.mu.Lock()
+	s.WindowsZeroTouchHoldAllowedFuncInvoked = true
+	s.mu.Unlock()
+	return s.WindowsZeroTouchHoldAllowedFunc(ctx, hostInfo, isMDMEnabled, afterReset)
 }
 
 func (s *DataStore) HostAgentEnrolled(ctx context.Context, hostID uint) (bool, error) {
@@ -12178,6 +12237,41 @@ func (s *DataStore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enro
 	s.SetMDMWindowsEnrollmentLoginStatusFuncInvoked = true
 	s.mu.Unlock()
 	return s.SetMDMWindowsEnrollmentLoginStatusFunc(ctx, enrollmentID, status)
+}
+
+func (s *DataStore) SetMDMWindowsEnrollmentAccountSID(ctx context.Context, enrollmentID uint, enrollUserID string, accountSID string) error {
+	s.mu.Lock()
+	s.SetMDMWindowsEnrollmentAccountSIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetMDMWindowsEnrollmentAccountSIDFunc(ctx, enrollmentID, enrollUserID, accountSID)
+}
+
+func (s *DataStore) GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+	s.mu.Lock()
+	s.GetWindowsZeroTouchHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsZeroTouchHostFunc(ctx, hostID)
+}
+
+func (s *DataStore) GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*fleet.WindowsZeroTouchHost, error) {
+	s.mu.Lock()
+	s.GetWindowsZeroTouchHostByHostUUIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsZeroTouchHostByHostUUIDFunc(ctx, hostUUID)
+}
+
+func (s *DataStore) SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status fleet.WindowsZeroTouchStatus) (bool, error) {
+	s.mu.Lock()
+	s.SetWindowsZeroTouchHostStatusFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetWindowsZeroTouchHostStatusFunc(ctx, hostID, status)
+}
+
+func (s *DataStore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error) {
+	s.mu.Lock()
+	s.SignInWindowsZeroTouchHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.SignInWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
 }
 
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
@@ -15428,6 +15522,13 @@ func (s *DataStore) SetGoogleConditionalAccessIntegrationState(ctx context.Conte
 	return s.SetGoogleConditionalAccessIntegrationStateFunc(ctx, secret, fromStates, toState, errorMessage)
 }
 
+func (s *DataStore) ClearGoogleConditionalAccessIntegrationSecret(ctx context.Context, secret string, fromStates []fleet.ConditionalAccessGoogleState, toState fleet.ConditionalAccessGoogleState, errorMessage *string) (bool, error) {
+	s.mu.Lock()
+	s.ClearGoogleConditionalAccessIntegrationSecretFuncInvoked = true
+	s.mu.Unlock()
+	return s.ClearGoogleConditionalAccessIntegrationSecretFunc(ctx, secret, fromStates, toState, errorMessage)
+}
+
 func (s *DataStore) GetGoogleConditionalAccessDevice(ctx context.Context, hostUUID string, customerID string) (*fleet.GoogleConditionalAccessDevice, error) {
 	s.mu.Lock()
 	s.GetGoogleConditionalAccessDeviceFuncInvoked = true
@@ -15958,6 +16059,13 @@ func (s *DataStore) HasWindowsUpdateConfigProfileConfigured(ctx context.Context,
 	s.HasWindowsUpdateConfigProfileConfiguredFuncInvoked = true
 	s.mu.Unlock()
 	return s.HasWindowsUpdateConfigProfileConfiguredFunc(ctx, teamID)
+}
+
+func (s *DataStore) GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+	s.mu.Lock()
+	s.GetCustomDiskEncryptionProfilesFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetCustomDiskEncryptionProfilesFunc(ctx, fleetID)
 }
 
 func (s *DataStore) GetTraceSamplerSettings(ctx context.Context) (*tracing.Settings, error) {

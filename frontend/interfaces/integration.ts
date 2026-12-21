@@ -95,12 +95,18 @@ export interface IGlobalGoogleConditionalAccessIntegration {
   admin_email: string;
 }
 
+export interface IServiceNowIntegration {
+  url: string;
+  api_key: string;
+}
+
 // reality is that IZendeskJiraIntegrations are optional – should be something like `extends
 // Partial<IZendeskJiraIntegrations>`, but that leads to a mess of types to resolve.
 export interface IGlobalIntegrations extends IZendeskJiraIntegrations {
   google_calendar?: IGlobalCalendarIntegration[] | null;
   google_workspace?: IGlobalGoogleWorkspaceIntegration[];
   google_conditional_access?: IGlobalGoogleConditionalAccessIntegration | null;
+  servicenow?: IServiceNowIntegration | null;
   // whether or not conditional access is enabled for "No team"
   conditional_access_enabled?: boolean;
 }

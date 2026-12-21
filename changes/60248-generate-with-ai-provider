@@ -1,0 +1,1 @@
+- When `ai_provider` is set, Fleet generates configuration profiles and autofills policies with your own AI provider instead of Fleet's.

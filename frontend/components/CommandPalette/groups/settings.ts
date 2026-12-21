@@ -31,7 +31,7 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
         },
         {
           id: "settings-org-smtp",
-          label: "SMTP options",
+          label: "Mail (SMTP)",
           path: paths.ADMIN_ORGANIZATION_SMTP,
           keywords: ["email", "sender", "password reset"],
         },
@@ -67,8 +67,20 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
           ],
         },
         {
+          id: "settings-org-ai-and-mcp",
+          label: "AI and MCP",
+          path: paths.ADMIN_ORGANIZATION_AI_AND_MCP,
+          keywords: [
+            "generative ai",
+            "generative ai features",
+            "mcp server",
+            "ai models",
+            "llm",
+          ],
+        },
+        {
           id: "settings-org-advanced",
-          label: "Advanced options",
+          label: "Advanced",
           path: paths.ADMIN_ORGANIZATION_ADVANCED,
           keywords: [
             "live report",
@@ -80,7 +92,6 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
             "verify ssl certs",
             "starttls",
             "host expiry",
-            "generative ai features",
             "hardware attestation",
           ],
         },
@@ -115,9 +126,15 @@ const buildSettingsItems = (ctx: ICommandPaletteContext): ICommandItem[] => {
             "entra",
           ],
         },
-        // Calendars and Change management are Premium-only.
+        // Asset management, Calendars, and Change management are Premium-only.
         ...(isPremiumTier
           ? [
+              {
+                id: "settings-int-asset-management",
+                label: "Asset management",
+                path: paths.ADMIN_INTEGRATIONS_ASSET_MANAGEMENT,
+                keywords: ["servicenow", "cmdb", "itam"],
+              },
               {
                 id: "settings-int-calendars",
                 label: "Calendar events",

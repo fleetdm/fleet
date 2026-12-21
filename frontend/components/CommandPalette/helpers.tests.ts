@@ -146,6 +146,18 @@ describe("CommandPalette helpers", () => {
       expect(ids).not.toContain("manage-software-automations");
     });
 
+    it("includes the Asset management integrations sub-item on Premium", () => {
+      const integrations = buildPaletteItems(BASE_CONTEXT).find(
+        (i) => i.id === "settings-integrations"
+      );
+      const assetManagement = integrations?.subItems?.find(
+        (s) => s.id === "settings-int-asset-management"
+      );
+      expect(assetManagement?.path).toBe(
+        paths.ADMIN_INTEGRATIONS_ASSET_MANAGEMENT
+      );
+    });
+
     it("omits the teamName chip when destination matches current context", () => {
       // On Engineering, every action either stays on Engineering or goes
       // there — no chip should render.
@@ -347,6 +359,12 @@ describe("CommandPalette helpers", () => {
       expect(keywords).not.toContain("google calendar");
       expect(keywords).not.toContain("conditional access");
       expect(keywords).not.toContain("sso");
+    });
+
+    it("finds the AI and MCP settings page when searching generative AI", () => {
+      const items = buildPaletteItems(BASE_CONTEXT);
+      const [best] = computeBestMatch(items, "generative ai");
+      expect(best?.sub?.id ?? best?.item.id).toBe("settings-org-ai-and-mcp");
     });
 
     it("surfaces Add custom package when searching py / python (.py is an accepted upload type)", () => {
@@ -856,6 +874,7 @@ describe("CommandPalette helpers", () => {
         (i) => i.id === "settings-integrations"
       );
       const subIds = integrations?.subItems?.map((s) => s.id) ?? [];
+      expect(subIds).not.toContain("settings-int-asset-management");
       expect(subIds).not.toContain("settings-int-calendars");
       expect(subIds).not.toContain("settings-int-change-management");
       expect(subIds).not.toContain("settings-int-certificate-authorities");
@@ -1509,7 +1528,7 @@ describe("CommandPalette helpers", () => {
         subItems: [
           {
             id: "settings-org-smtp",
-            label: "SMTP options",
+            label: "Mail (SMTP)",
             path: "/settings/smtp",
             keywords: ["settings email"],
           },

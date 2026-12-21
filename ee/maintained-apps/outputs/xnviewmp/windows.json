@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.12.3.0",
+      "version": "1.12.4.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'XnView MP (x64)' AND publisher = 'Pierre-e Gougelet';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'XnView MP (x64)' AND publisher = 'Pierre-e Gougelet' AND version_compare(version, '1.12.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'XnView MP (x64)' AND publisher = 'Pierre-e Gougelet' AND version_compare(version, '1.12.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'xnviewmp.exe');"
       },
-      "installer_url": "https://download.xnview.com/old_versions/XnView_MP/XnView_MP-1.12.3-win-x64.exe",
+      "installer_url": "https://download.xnview.com/old_versions/XnView_MP/XnView_MP-1.12.4-win-x64.exe",
       "install_script_ref": "1b4617cf",
       "uninstall_script_ref": "bfabc3a8",
-      "sha256": "ec9129b1262ade2df8c5b6e4d71edf223b99576a3a6e74398c76802b36aa9d81",
+      "sha256": "c3c95623d1d50239371d84768a1ace3fa621da7d3e50388b55d43dc33dfca8aa",
       "default_categories": [
         "Productivity"
       ]

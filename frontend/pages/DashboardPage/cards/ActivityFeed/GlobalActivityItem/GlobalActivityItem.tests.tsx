@@ -3599,6 +3599,32 @@ describe("Activity Feed", () => {
     expect(screen.getByText("Asset tag")).toBeInTheDocument();
   });
 
+  it.each([
+    ["fleet", "changed the AI provider to Fleet's built-in AI."],
+    ["anthropic", "changed the AI provider to Anthropic."],
+    ["openai", "changed the AI provider to OpenAI."],
+  ])("renders a changed_ai_provider activity for %s", (provider, want) => {
+    const activity = createMockActivity({
+      type: ActivityType.ChangedAIProvider,
+      details: { provider },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(screen.getByText(want, { exact: false })).toBeInTheDocument();
+  });
+
+  it("renders an edited_custom_ai_provider activity", () => {
+    const activity = createMockActivity({
+      type: ActivityType.EditedCustomAIProvider,
+      details: { provider: "anthropic" },
+    });
+    render(<GlobalActivityItem activity={activity} isPremiumTier />);
+
+    expect(
+      screen.getByText("edited custom AI settings.", { exact: false })
+    ).toBeInTheDocument();
+  });
+
   it("renders a deleted_custom_host_vital activity", () => {
     const activity = createMockActivity({
       type: ActivityType.DeletedCustomHostVital,
@@ -4051,6 +4077,75 @@ describe("viewed_host_unlock_pin activity", () => {
 
     expect(container).toHaveTextContent(
       "Test User viewed the unlock PIN for Test Samsung."
+    );
+  });
+});
+
+describe("ServiceNow integration activities", () => {
+  it.each([
+    [ActivityType.AddedServiceNowIntegration, "added"],
+    [ActivityType.EditedServiceNowIntegration, "edited"],
+    [ActivityType.DeletedServiceNowIntegration, "deleted"],
+  ])("renders %s with the instance URL without its scheme", (type, verb) => {
+    const activity = createMockActivity({
+      type,
+      actor_full_name: "Test User",
+      details: { url: "https://example.service-now.com" },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      `Test User ${verb} the ServiceNow integration (example.service-now.com).`
+    );
+  });
+
+  it("renders without the URL when the activity has none", () => {
+    const activity = createMockActivity({
+      type: ActivityType.DeletedServiceNowIntegration,
+      actor_full_name: "Test User",
+      details: {},
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+
+    expect(container).toHaveTextContent(
+      "Test User deleted the ServiceNow integration."
+    );
+  });
+
+  it("renders a failed sync from Fleet with details", async () => {
+    const error =
+      "ServiceNow rejected the API key. Check the key, and that the Table API has an access policy that allows API keys";
+    const onDetailsClick = jest.fn();
+    const activity = createMockActivity({
+      type: ActivityType.FailedServiceNowSync,
+      fleet_initiated: true,
+      created_at: "2026-01-01T00:00:00Z",
+      details: { error },
+    });
+    const { container } = render(
+      <GlobalActivityItem
+        activity={activity}
+        isPremiumTier
+        onDetailsClick={onDetailsClick}
+      />
+    );
+
+    expect(container).toHaveTextContent(
+      "Fleet failed to sync hosts to ServiceNow."
+    );
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /show info/i }));
+    expect(onDetailsClick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: ActivityType.FailedServiceNowSync,
+        created_at: "2026-01-01T00:00:00Z",
+        details: expect.objectContaining({ error }),
+      })
     );
   });
 });

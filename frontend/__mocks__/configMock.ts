@@ -113,6 +113,12 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     mcp_disabled: false,
     ai_sessions_disabled: false,
   },
+  ai_provider: {
+    provider: "",
+    api_key: "",
+    low_model: "",
+    high_model: "",
+  },
   smtp_settings: {
     enable_smtp: false,
     configured: false,
@@ -186,6 +192,7 @@ const DEFAULT_CONFIG_MOCK: IConfig = {
     zendesk: [],
     google_calendar: [],
     google_workspace: [],
+    servicenow: null,
   },
   logging: {
     debug: false,
