@@ -17,17 +17,21 @@ import (
 // childTimeout bounds the entra-device-token command: execuser takes no context.
 const childTimeout = 45 * time.Second
 
+// himmelblauConfigFile tells a Himmelblau host apart from the rest. The daemon's socket can't: it
+// appears late at boot and goes away while the daemon restarts.
+var himmelblauConfigFile = "/etc/himmelblau/himmelblau.conf"
+
 // loggedInGuiUser is a variable for tests.
 var loggedInGuiUser = user.LoggedInGuiUser
 
 // GetIDTokenAsLoggedInUser runs this executable's entra-device-token command as the user logged in
 // at the desktop, because Himmelblau only serves the Entra user it signed in. It returns
-// ErrNoBroker if the host doesn't run Himmelblau.
+// ErrNoBroker if Himmelblau isn't configured on the host.
 func GetIDTokenAsLoggedInUser(_ context.Context, r Request) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(himmelblauBrokerSocket); err != nil {
+	if _, err := os.Stat(himmelblauConfigFile); err != nil {
 		return "", ErrNoBroker
 	}
 	loggedIn, err := loggedInGuiUser()

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -225,18 +226,35 @@ func TestHimmelblauBrokerCall(t *testing.T) {
 		_, err := brokerCall(t.Context(), "getAccounts", struct{}{})
 		require.ErrorContains(t, err, "connect to Himmelblau")
 
-		_, err = GetIDTokenAsLoggedInUser(t.Context(), Request{
-			TenantID:    "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
-			ClientID:    "d6f479f6-9b7c-459d-baa4-9146b15e93bb",
-			RedirectURI: DefaultRedirectURI,
-			Nonce:       "host.mac",
-		})
-		require.ErrorIs(t, err, ErrNoBroker)
 	})
 }
 
-func TestGetIDTokenAsLoggedInUserNoUser(t *testing.T) {
+func setHimmelblauConfigFile(t *testing.T, exists bool) {
+	path := filepath.Join(t.TempDir(), "himmelblau.conf")
+	if exists {
+		require.NoError(t, os.WriteFile(path, nil, 0o644))
+	}
+	prev := himmelblauConfigFile
+	himmelblauConfigFile = path
+	t.Cleanup(func() { himmelblauConfigFile = prev })
+}
+
+func TestGetIDTokenAsLoggedInUserNoHimmelblau(t *testing.T) {
+	// A running daemon isn't what makes a Himmelblau host.
 	newFakeBroker(t, func(fakeBrokerRequest) []byte { return []byte(`{}`) })
+	setHimmelblauConfigFile(t, false)
+	_, err := GetIDTokenAsLoggedInUser(t.Context(), Request{
+		TenantID:    "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+		ClientID:    "d6f479f6-9b7c-459d-baa4-9146b15e93bb",
+		RedirectURI: DefaultRedirectURI,
+		Nonce:       "host.mac",
+	})
+	require.ErrorIs(t, err, ErrNoBroker)
+}
+
+func TestGetIDTokenAsLoggedInUserNoUser(t *testing.T) {
+	// No daemon socket: the config file alone keeps the host on the token path.
+	setHimmelblauConfigFile(t, true)
 	req := Request{
 		TenantID:    "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
 		ClientID:    "d6f479f6-9b7c-459d-baa4-9146b15e93bb",
