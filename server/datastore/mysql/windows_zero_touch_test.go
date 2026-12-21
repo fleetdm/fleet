@@ -638,11 +638,15 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 			fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
 		}, opts...)...)
 	}
-	requireRefused := func(t *testing.T, err error) {
+	requireRefusedFor := func(t *testing.T, err error, reason string) {
 		t.Helper()
 		rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err)
 		require.True(t, ok, err)
-		require.Equal(t, fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled, rejected.Reason)
+		require.Equal(t, reason, rejected.Reason)
+	}
+	requireRefused := func(t *testing.T, err error) {
+		t.Helper()
+		requireRefusedFor(t, err, fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled)
 	}
 
 	host, err := enroll(fleet.WindowsZeroTouchEnrollHoldNew, "install-1")
@@ -710,13 +714,18 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 			// The host is still linked to the device's MDM enrollment from before the reset or wipe.
 			for _, oneTimeSecrets := range []bool{false, true} {
 				oneTime := fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(oneTimeSecrets)
+				// With one-time enroll secrets, the check for MDM hosts refuses first.
+				refusal := fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled
+				if oneTimeSecrets {
+					refusal = fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
+				}
 				cmdUUID := uuid.NewString()
 				require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
 					CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: locURI,
 				}))
 				newInstall = fmt.Sprintf("after %s, one-time secrets %t", locURI, oneTimeSecrets)
-				_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall)
-				requireRefused(t, err)
+				_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+				requireRefusedFor(t, err, refusal)
 
 				ack := buildWipeResponse(t, enrolled, cmdUUID, "200")
 				_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, ack, []string{})
@@ -728,8 +737,7 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 				requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
 				for _, enrollKey := range []string{"", "install-1"} {
 					_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, enrollKey, oneTime)
-					_, refused := errors.AsType[*fleet.EnrollmentRejectedError](err)
-					require.True(t, refused, err)
+					requireRefusedFor(t, err, refusal)
 				}
 			}
 		}
@@ -741,9 +749,7 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 			return err
 		})
 		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
-		rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err)
-		require.True(t, ok, err)
-		require.Equal(t, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, rejected.Reason)
+		requireRefusedFor(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost)
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx, `DELETE FROM host_autopilot_devices WHERE host_id = ?`, host.ID)
 			return err
