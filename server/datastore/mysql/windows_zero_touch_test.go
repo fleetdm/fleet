@@ -755,6 +755,22 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 			return err
 		})
 		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+
+		// The device's MDM enrollment can come back before its new fleetd install. The install the wipe removed doesn't enroll
+		// then.
+		cmdUUID := uuid.NewString()
+		require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+			TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected),
+		}))
+		_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
+		require.NoError(t, err)
+		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, enrolled.MDMHardwareID)
+		require.NoError(t, err)
+		windowsEnroll(t, ds, host)
+		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
+		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+		requireRefusedFor(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost)
 	})
 
 	t.Run("an install without a key can't enroll again", func(t *testing.T) {
