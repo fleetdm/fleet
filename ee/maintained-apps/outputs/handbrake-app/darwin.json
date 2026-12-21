@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.2",
+      "version": "1.12.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'fr.handbrake.HandBrake';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'fr.handbrake.HandBrake' AND version_compare(bundle_short_version, '1.11.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'fr.handbrake.HandBrake' AND version_compare(bundle_short_version, '1.12.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'fr.handbrake.HandBrake' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://handbrake.fr/rotation.php?file=HandBrake-1.11.2.dmg&update=true",
+      "installer_url": "https://handbrake.fr/rotation.php?file=HandBrake-1.12.0.dmg&update=true",
       "install_script_ref": "2b91a6ed",
       "uninstall_script_ref": "4f747c94",
-      "sha256": "4afe27aaa77a7bbb0dcda1a335d96a5f53649f2649fb84de6982ffecc35de9d7",
+      "sha256": "8d3de56b9a72146bb1804e53af56a97816509f98f478a520e8ea15499ed31309",
       "default_categories": [
         "Developer tools"
       ]
