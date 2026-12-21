@@ -1501,13 +1501,19 @@ func (svc *Service) mdmSSOHandleCallbackAuth(
 		serverURL,
 		acsURL.String(),
 	}
-	loadSession := svc.ssoSessionStore.Fullfill
-	if verifyBeforeConsume {
-		loadSession = svc.ssoSessionStore.Get
-	}
-	session, err := loadSession(sessionID)
+	session, err := svc.ssoSessionStore.Get(sessionID)
 	if err != nil {
 		return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "validate request in session")
+	}
+	if !verifyBeforeConsume {
+		// A native session's ID is public in RelayState, so it can't stand in for
+		// the handshake cookie, and a forged cookie must not cancel that sign-in.
+		if session.RequestData.NativeCallback {
+			return "", "", "", "", sso.SSORequestData{}, ctxerr.New(ctx, "sso session was started for a native callback")
+		}
+		if _, err := svc.ssoSessionStore.Fullfill(sessionID); err != nil {
+			return "", "", "", "", sso.SSORequestData{}, ctxerr.Wrap(ctx, err, "validate request in session")
+		}
 	}
 
 	var auth fleet.Auth

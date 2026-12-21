@@ -782,6 +782,31 @@ func (s *integrationMDMTestSuite) TestDeviceSSO() {
 	cookieBoundRes := s.CompleteDeviceSSO(cookieBoundClient, cookieBoundIdPURL, "sso_user", "user123#")
 	require.Equal(t, "https://localhost:8080/device/"+deviceToken, cookieBoundRes.Header.Get("Location"))
 
+	// The reverse: a native session's ID is public in RelayState, so it must not
+	// work as a handshake cookie either, even with a response that verifies.
+	nativeOnlyRes := s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+deviceToken+"/sso", nil, http.StatusOK, "native_callback", "true")
+	var nativeOnlyInitiation initiateDeviceSSOResponse
+	require.NoError(t, json.NewDecoder(nativeOnlyRes.Body).Decode(&nativeOnlyInitiation))
+	nativeOnlyIdPURL, err := url.Parse(nativeOnlyInitiation.URL)
+	require.NoError(t, err)
+	nativeOnlyRelayState := nativeOnlyIdPURL.Query().Get("RelayState")
+	nativeOnlySessionID, isNative := fleet.ParseSSONativeRelayState(nativeOnlyRelayState)
+	require.True(t, isNative)
+	forgedCookieClient := s.newSSOTestClient()
+	forgedCookieClient.Jar.SetCookies(serverURL, []*http.Cookie{
+		// Secure would keep the jar from sending it to the plain-HTTP test server.
+		{Name: cookieNameSSOSession, Value: nativeOnlySessionID, Path: "/"}, //nolint:gosec // G124
+	})
+	forgedCookieRes := s.CompleteDeviceSSOWithRelayState(forgedCookieClient, nativeOnlyInitiation.URL,
+		"sso_user", "user123#", fleet.SSOInitiatorFleetDesktop)
+	require.Equal(t, apple_mdm.FleetUIDeviceSSOError, forgedCookieRes.Header.Get("Location"))
+	for _, c := range forgedCookieRes.Cookies() {
+		require.NotEqual(t, cookieNameDeviceSSOSession, c.Name, "a native session must not mint a session cookie")
+	}
+	// ...and the attempt leaves the native sign-in intact for the app
+	require.NotEmpty(t, callbackCode(s.CompleteDeviceSSOWithRelayState(s.newSSOTestClient(), nativeOnlyInitiation.URL,
+		"sso_user", "user123#", nativeOnlyRelayState)))
+
 	// A failed callback sends the end user back to the device page with a
 	// reason, not to the admin SSO callback route, and mints nothing.
 	requireNoSessionMinted := func(res *http.Response, deviceToken, wantReason, msg string) {
