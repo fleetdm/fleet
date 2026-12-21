@@ -372,7 +372,7 @@ Follow these steps to perform quarterly reporting for Fleet's investors:
       **- Fleet does not "upsell" anything; we deliver more value and customers enroll more hosts), downgrade ARR and churn ARR (if any) for the previous quarter.**
     - Ending ARR for the previous quarter.
     - Starting number of customers, churned customers, and the number of new customers Fleet gained during the previous quarter.
-    - Total amount of Fleet customers at the end of the previous quarter.
+    - Total number of Fleet customers at the end of the previous quarter.
     - Gross margin % 
     - Net dollar retention rate
     - Cash burn
