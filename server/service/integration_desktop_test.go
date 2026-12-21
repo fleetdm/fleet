@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -334,12 +335,56 @@ func (s *integrationTestSuite) TestRateLimitOfEndpoints() {
 	require.NoError(s.T(), s.ds.SaveAppConfig(context.Background(), config))
 }
 
+// clearErrorReportLimits resets the error report quota of the hosts, now and when the test ends. It is kept in Redis,
+// where it outlives the test database that the host IDs come from.
+func (s *integrationTestSuite) clearErrorReportLimits(t *testing.T, hostIDs ...uint) {
+	clearKeys := func() {
+		for _, id := range hostIDs {
+			clearRedisKey(t, s.redisPool, fmt.Sprintf("ratelimit::device_error_report:%d", id))
+		}
+	}
+	clearKeys()
+	t.Cleanup(clearKeys)
+}
+
+func (s *integrationTestSuite) TestErrorReportingLimits() {
+	t := s.T()
+
+	hosts := s.createHosts(t)
+	path := func(token string) string { return "/api/latest/fleet/device/" + token + "/debug/errors" }
+	const tokenA, tokenB = "error_limits_a", "error_limits_b"
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[0].ID, tokenA))
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[1].ID, tokenB))
+	s.clearErrorReportLimits(t, hosts[0].ID, hosts[1].ID)
+	t.Cleanup(func() { s.Do("GET", "/debug/errors", nil, http.StatusOK, "flush", "true") })
+
+	// an oversized body is rejected
+	large := fmt.Appendf(nil, `{"error_message": %q}`, strings.Repeat("a", 65*1024))
+	s.DoRawNoAuth("POST", path(tokenA), large, http.StatusRequestEntityTooLarge).Body.Close()
+
+	// so is deeply nested additional info
+	nested := `{"error_additional_info": ` + strings.Repeat(`{"a":`, 100) + "1" + strings.Repeat("}", 101)
+	s.DoRawNoAuth("POST", path(tokenA), []byte(nested), http.StatusBadRequest).Body.Close()
+
+	for i := range 10 {
+		body := fmt.Appendf(nil, `{"error_message": "message %d"}`, i)
+		s.DoRawNoAuth("POST", path(tokenA), body, http.StatusOK).Body.Close()
+	}
+	res := s.DoRawNoAuth("POST", path(tokenA), []byte("{}"), http.StatusTooManyRequests)
+	res.Body.Close()
+	require.NotEmpty(t, res.Header.Get("Retry-After"))
+
+	// other hosts have their own quota
+	s.DoRawNoAuth("POST", path(tokenB), []byte("{}"), http.StatusOK).Body.Close()
+}
+
 func (s *integrationTestSuite) TestErrorReporting() {
 	t := s.T()
 
 	hosts := s.createHosts(t)
 	token := "much_valid"
 	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[0].ID, token))
+	s.clearErrorReportLimits(t, hosts[0].ID)
 
 	// invalid token is unauthorized
 	res := s.DoRawNoAuth("POST", "/api/latest/fleet/device/no_such_token/debug/errors", []byte("{}"), http.StatusUnauthorized)
@@ -358,7 +403,7 @@ func (s *integrationTestSuite) TestErrorReporting() {
 
 	jsonData, err := json.Marshal(data)
 	require.NoError(t, err)
-	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+token+"/debug/errors", jsonData, http.StatusBadRequest)
+	res = s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+token+"/debug/errors", jsonData, http.StatusRequestEntityTooLarge)
 	res.Body.Close()
 
 	// the token is checked before the oversized body is read

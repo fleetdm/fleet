@@ -1,0 +1,1 @@
+- Fleet now limits the size and rate of error reports that fleetd sends to the server, and removes them after 24 hours when `logging.error_retention_period` is 0. The request body limit for this endpoint is now 64 KiB; use `server.endpoint_request_size_overrides` to raise it.

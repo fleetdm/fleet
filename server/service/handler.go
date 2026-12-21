@@ -818,7 +818,13 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	deNoSSO.WithCustomMiddleware(errorLimiter).GET("/api/_version_/fleet/device/{token}/desktop", getFleetDesktopEndpoint, getFleetDesktopRequest{})
 	deNoSSO.WithCustomMiddleware(errorLimiter).HEAD("/api/_version_/fleet/device/{token}/ping", devicePingEndpoint, deviceAuthPingRequest{})
 	deNoSSO.WithCustomMiddleware(errorLimiter).GET("/api/_version_/fleet/device/{token}/transparency", transparencyURL, transparencyURLRequest{})
-	deNoSSO.WithCustomMiddleware(errorLimiter).WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).WithHTTPPreAuth(deviceTokenPreAuth(svc)).POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})
+	deviceErrorReportLimiter := limiter.Limit("device_error_report",
+		throttled.RateQuota{MaxRate: throttled.PerMin(1), MaxBurst: 9}, ratelimit.PerContextKey(hostIDRateLimitKey))
+	deNoSSO.WithCustomMiddleware(errorLimiter).
+		AppendCustomMiddlewareAfterAuth(deviceErrorReportLimiter). // needs the authenticated host
+		WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).
+		WithHTTPPreAuth(deviceTokenPreAuth(svc)).
+		POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})
 	// Device-authenticated, so unlike the unauthenticated SSO routes this needs no
 	// pre-auth flood guard. It is quota-limited for amplification instead: each
 	// successful call refetches the IdP metadata, so one leaked device token could

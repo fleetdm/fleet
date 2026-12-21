@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -331,6 +332,15 @@ func DeviceAuthMiddleware(
 			return next(ctx, request)
 		})
 	}
+}
+
+// hostIDRateLimitKey returns the ID of the authenticated host, or "" if there is none.
+func hostIDRateLimitKey(ctx context.Context) string {
+	host, ok := hostctx.FromContext(ctx)
+	if !ok {
+		return ""
+	}
+	return strconv.FormatUint(uint64(host.ID), 10)
 }
 
 // requireDeviceSSOSession enforces the Fleet Desktop SSO gate. It runs after
