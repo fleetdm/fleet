@@ -1844,7 +1844,8 @@ func microsoftStoreAppVersion(appID fleet.VPPAppTeam, storeID string) fleet.VPPA
 // existingMicrosoftStoreApp returns the app already added under the Store ID in any fleet, so GitOps doesn't need the
 // Store for it, or nil if the app is new.
 func (svc *Service) existingMicrosoftStoreApp(ctx context.Context, appID fleet.VPPAppTeam, teamID *uint) (*fleet.VPPApp, error) {
-	existing, err := svc.ds.GetVPPAppByAdamIDPlatform(ctx, strings.ToUpper(appID.AdamID), fleet.WindowsPlatform)
+	// Read the primary so replica lag doesn't hide an app added moments earlier.
+	existing, err := svc.ds.GetVPPAppByAdamIDPlatform(ctxdb.RequirePrimary(ctx, true), strings.ToUpper(appID.AdamID), fleet.WindowsPlatform)
 	switch {
 	case fleet.IsNotFound(err):
 		return nil, nil
