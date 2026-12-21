@@ -9,11 +9,11 @@
 /* Bento: Experience and Policies on top (2/3 + 1/3), then a 3-column grid of tiles, and Analytics as a strip.
    Tiles share subgrid rows, so titles, numbers and detail rows line up across a row. */
 .dashes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.dash { display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 20px; transition: background 0.15s ease; }
+.dash { display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 20px; transition: box-shadow 0.15s ease; }
 .dash > * { min-width: 0; }
 .dash h3 { margin: 0 0 6px; font-size: 21px; }
 .dash { cursor: pointer; }
-.dash:hover, .dash:has(h3 a:focus-visible) { background: color-mix(in srgb, var(--panel) 95%, var(--ink-1)); }
+.dash:hover, .dash:has(h3 a:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
 .dash h3 a, .dash h3 a:hover { color: var(--ink); text-decoration: none; }
 .dash h3 a span { color: var(--ink-2); font-weight: 400; margin-left: 4px; }
 .dash .about { margin: 0; font-size: 14px; color: var(--ink-2); }
@@ -268,19 +268,11 @@ function render() {
     const head = h("div", {}, h("h3", {}, link), h("p", { class: "about" }, c.about));
     if (c.page === "experience") {
       // The score as a ring: 260px, a 20px round-cap stroke, the number in the middle.
-      const score = key == null ? null : Math.max(0, Math.min(100, key));
-      const R = 120, C = 2 * Math.PI * R;
-      const g = last ? expGrade(key) : null;
-      const ring = h("div", { class: "ring", role: "img", "aria-label": score == null ? "No experience score yet" : `Average experience score ${Math.round(score)} of 100${g ? `, grade ${g}` : ""}` },
-        svg("svg", { viewBox: "0 0 260 260", "aria-hidden": "true" },
-          svg("circle", { class: "ring-track", cx: 130, cy: 130, r: R }),
-          score == null ? null : svg("circle", { class: "ring-arc", cx: 130, cy: 130, r: R, transform: "rotate(-90 130 130)",
-            "stroke-dasharray": `${(C * score) / 100} ${C}` })),
-        h("div", { class: "ring-mid", "aria-hidden": "true" }, h("b", {}, score == null ? "---" : keyFmt(key)),
-          ...(() => {
-            const m = last && c.unit(last).match(/^grade (\w+), (.*)$/);
-            return m ? [h("span", { class: "ring-grade" }, `Grade ${m[1]}`), h("span", {}, m[2])] : [h("span", {}, last ? c.unit(last) : "no data yet")];
-          })()));
+      // ringGauge shows "---" for a missing or NaN score (no scored computers in this scope).
+      const m = last && c.unit(last).match(/^grade (\w+), (.*)$/);
+      // Same tones as gradeTone on Experience: A good, B info, C warn, lower bad.
+      const tone = m ? ["good", "info", "warn"][expPage.grades.findIndex(([l]) => l === m[1])] || "bad" : null;
+      const ring = ringGauge(key, m ? m[1] : null, m ? m[2] : last ? c.unit(last) : "no data yet", tone);
       return h("div", { class: "panel dash exp", onclick: open }, h("div", { class: "exp-l" }, head, details), ring);
     }
     return h("div", { class: `panel dash${c.wide ? " wide" : ""}`, onclick: open }, head, main, details);

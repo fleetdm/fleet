@@ -18,6 +18,8 @@
   --accent-soft: #e1f3ef;
   --accent-ink: #00785f;
   --on-accent: #ffffff;
+  /* Accent-filled controls: 5.45:1 light, 7.84:1 dark (WCAG 1.4.3). */
+  --accent-fill: #00785f; --on-accent-fill: #ffffff;
   --teal: #30b0c7;
   --orange: #e8a317;
   --bad: #d9455f;
@@ -58,7 +60,7 @@
     --ground: #14161a; --tile: #1f2228; --tile-2: #272a31;
     --ink-1: #e8eaf1; --ink-secondary: #a8acbc; --ink-caption: #7c8094;
     --hairline: #2d3139; --grid: #2a2e36; --track: #2e323a;
-    --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --on-accent: #ffffff;
+    --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --on-accent: #ffffff; --accent-fill: #00c28b; --on-accent-fill: #14161a;
     --info: #8b89ff; --teal: #40c8e0; --orange: #f0b13a;
     --bad: #f0627a; --serious: #c58bf0; --warn: #f0b13a; --good: #4cc38a; --neutral: #4a4f5a;
     --good-ink: #6fd8a3; --good-tint: #17342a;
@@ -76,7 +78,7 @@
   --ground: #14161a; --tile: #1f2228; --tile-2: #272a31;
   --ink-1: #e8eaf1; --ink-secondary: #a8acbc; --ink-caption: #7c8094;
   --hairline: #2d3139; --grid: #2a2e36; --track: #2e323a;
-  --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --on-accent: #ffffff;
+  --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --on-accent: #ffffff; --accent-fill: #00c28b; --on-accent-fill: #14161a;
   --info: #8b89ff; --teal: #40c8e0; --orange: #f0b13a;
   --bad: #f0627a; --serious: #c58bf0; --warn: #f0b13a; --good: #4cc38a; --neutral: #4a4f5a;
   --good-ink: #6fd8a3; --good-tint: #17342a;
@@ -152,11 +154,13 @@ b, strong { font-weight: 600; color: var(--ink); }
   min-width: 240px; max-height: 70vh; overflow: auto; padding: 6px; border-radius: 16px; background: var(--tile);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.16); }
 .scope-label { padding: 6px 12px 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
-.scope-group button { display: flex; width: 100%; justify-content: space-between; gap: 12px; border: 0; background: none; font: inherit; text-align: left; }
-.scope-group button[aria-checked="true"] { font-weight: 600; background: var(--track); }
-.scope-group button:hover:not(:disabled) { background: var(--tile-2); }
-.scope-group button:disabled { color: var(--ink-3); cursor: not-allowed; }
-.scope-group button b { font-weight: 500; color: var(--ink-3); }
+.scope-group label { position: relative; display: flex; width: 100%; justify-content: space-between; gap: 12px; box-sizing: border-box; }
+.scope-group input { position: absolute; opacity: 0; pointer-events: none; }
+.scope-group label:has(input:checked) { font-weight: 600; background: var(--track); }
+.scope-group label:hover:not(:has(input:disabled)) { background: var(--tile-2); }
+.scope-group label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.scope-group label:has(input:disabled) { color: var(--ink-3); cursor: not-allowed; }
+.scope-group label b { font-weight: 500; color: var(--ink-3); }
 .dash-nav {
   position: relative; display: flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--track);
   overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; width: max-content; max-width: 100%; box-sizing: border-box;
@@ -297,12 +301,12 @@ h3 a:hover { text-decoration: underline; }
 .cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
 .cat { text-align: left; font: inherit; color: var(--ink); background: var(--panel); border: 0; border-radius: var(--radius-inner); padding: 24px;
   display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
-.cat:hover { background: color-mix(in srgb, var(--panel) 92%, var(--accent)); }
+.cat:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 .cat-name { font-size: 14px; line-height: 18px; font-weight: 600; }
 .cat-score { font-family: var(--font-display); font-size: 40px; line-height: 44px; font-weight: 600; letter-spacing: -0.03em; margin: 4px 0; font-variant-numeric: tabular-nums; color: inherit; }
 .cat .s { font-size: 13px; line-height: 18px; color: var(--ink-3); }
-.cat[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
-.cat[aria-pressed="true"] .s, .cat[aria-pressed="true"] .delta { color: var(--on-accent); opacity: 0.85; }
+.cat[aria-pressed="true"] { background: var(--accent-fill); color: var(--on-accent-fill); }
+.cat[aria-pressed="true"] .s, .cat[aria-pressed="true"] .delta { color: var(--on-accent-fill); opacity: 0.85; }
 .ring { position: relative; width: 260px; height: 260px; flex: none; }
 .ring svg { display: block; width: 260px; height: 260px; overflow: visible; }
 .ring .ring-track { fill: none; stroke: var(--track); stroke-width: 20; }
@@ -311,7 +315,15 @@ h3 a:hover { text-decoration: underline; }
 .ring-mid b { font-size: 88px; line-height: 1; font-weight: 600; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
 .ring-mid span { display: block; max-width: 150px; margin-top: 2px; font-size: 13px; line-height: 1.35; color: var(--ink-3); text-wrap: balance; }
 .ring-mid b + span { margin-top: 8px; }
-.ring-mid .ring-grade { font-weight: 600; color: var(--ink-2); }
+/* The grade chip: A good, B info, C warn, D and F bad (see gradeTone). */
+.grade { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box;
+  border-radius: 4px; font: 700 14px/1 var(--font-ui); color: var(--on-accent); background: var(--tone, var(--neutral)); }
+.ring-mid .ring-grade { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink-2); }
+/* In the ring the chip is tinted, so the letter reads at 5.5:1 or more for every tone and theme. */
+.ring-mid .ring-grade { line-height: 28px; }
+.ring-mid .ring-grade .grade { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 28px; height: 28px;
+  max-width: none; margin: 0; padding: 0 7px; border-radius: 6px; font: 700 16px/1 var(--font-ui);
+  color: color-mix(in srgb, var(--tone) 45%, var(--ink)); background: color-mix(in srgb, var(--tone) 18%, var(--panel)); }
 .ring-mid b { font-family: var(--font-display); color: var(--ink); }
 .panel-note { margin: 12px 0 0; font-size: 13px; color: var(--ink-3); }
 .empty { padding: 24px 16px; text-align: center; color: var(--ink-2); background: var(--panel-2); border-radius: 24px; }
@@ -358,8 +370,8 @@ h3 a:hover { text-decoration: underline; }
   border-radius: 999px; padding: 0 16px; height: 36px; cursor: pointer;
 }
 .btn:hover { background: color-mix(in srgb, var(--track) 70%, var(--ink-1) 8%); }
-.btn.primary { color: var(--on-accent); background: var(--accent); }
-.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
+.btn.primary { color: var(--on-accent-fill); background: var(--accent-fill); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent-fill) 88%, #000); }
 .btn.primary:active { transform: scale(0.98); }
 input.search {
   font: 400 14px var(--font-ui); color: var(--ink); background: var(--track); border: 0;
@@ -438,6 +450,7 @@ svg text { fill: var(--ink-3); font: 12px var(--font-ui); }
   .panel { padding: 24px; border-radius: 24px; }
   .tbl-wrap { padding: 8px 20px; border-radius: 24px; }
   .stats { flex-direction: column; border-radius: 24px; padding: 8px 0; }
+  .stats > * { flex: none; }
   .stat { border-left: 0; border-top: 1px solid var(--line); padding: 14px 24px; }
   .stat:first-child { border-top: 0; }
   .sec { margin-top: 40px; }

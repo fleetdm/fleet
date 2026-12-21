@@ -259,16 +259,16 @@ function scopeMenu(groups, onChange) {
   const panel = h("div", { class: "scope-panel" });
   const el = h("details", { class: "scope" }, summary, panel);
   const text = () => groups.map((g) => (g.items.find(([v]) => v === g.get()) || g.items[0])[1]).join(" · ");
-  const draw = () => {
-    summary.replaceChildren(h("span", {}, text()), svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" },
-      svg("path", { d: "M3 4.5l3 3 3-3", fill: "none", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })));
-    panel.replaceChildren(...groups.map((g) => h("div", { class: "scope-group", role: "radiogroup", "aria-label": g.label },
-      h("div", { class: "scope-label" }, g.label),
-      g.items.map(([v, t, n, off]) => h("button", { type: "button", role: "radio", class: "dd-option", "aria-checked": v === g.get() ? "true" : "false",
-        disabled: Boolean(off), title: off || null,
-        onclick: () => { if (v === g.get()) return; g.set(v); draw(); onChange(); } },
-        h("span", {}, t), n == null ? "" : h("b", { class: "num" }, fmt.n(n)))))));
-  };
+  // Only the summary is redrawn, so the focused option survives a change.
+  const draw = () => summary.replaceChildren(h("span", {}, text()), svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" },
+    svg("path", { d: "M3 4.5l3 3 3-3", fill: "none", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })));
+  // Native radios: arrow keys move and select, and each group is one tab stop.
+  panel.replaceChildren(...groups.map((g) => h("div", { class: "scope-group", role: "radiogroup", "aria-label": g.label },
+    h("div", { class: "scope-label", "aria-hidden": "true" }, g.label),
+    g.items.map(([v, t, n, off]) => h("label", { class: "dd-option", title: off || null },
+      h("input", { type: "radio", name: `scope-${g.label}`, value: v, checked: v === g.get(), disabled: Boolean(off),
+        onchange: () => { g.set(v); draw(); onChange(); } }),
+      h("span", {}, t), n == null ? "" : h("b", { class: "num" }, fmt.n(n)))))));
   draw();
   document.addEventListener("click", (e) => { if (el.open && !el.contains(e.target)) el.open = false; });
   el.addEventListener("keydown", (e) => { if (e.key === "Escape" && el.open) { el.open = false; summary.focus(); } });
@@ -505,7 +505,7 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
         svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, yFmt(v))]),
       xTicks.filter((t) => x(last.date) - x(new Date(t).toISOString().slice(0, 10)) > 48)
         .map((t) => svg("text", { x: x(new Date(t).toISOString().slice(0, 10)), y: H - 6, "text-anchor": "middle" }, shortDate(t))),
-      svg("text", { x: x(last.date), y: H - 6, "text-anchor": "end" }, "Today"),
+      svg("text", { x: x(last.date), y: H - 6, "text-anchor": "end" }, last.date === String(DATA.generated_at || "").slice(0, 10) ? "Today" : shortDate(last.date)),
       marks, cross, dots, hit);
     el.replaceChildren(...[series.length > 1 ? legend(series.map((s) => [s.label, s.color])) : null, g].filter(Boolean));
     el._drawn = true;
@@ -556,16 +556,17 @@ function categoryCard({ name, score, lines, pressed, title, onclick }) {
     h("span", { class: "cat-name" }, name), h("b", { class: "cat-score" }, score), lines.map((l) => h("span", { class: "s" }, l)));
 }
 // Paper RingGauge: score 0 to 100 on a track, the number, grade and caption in the middle.
-function ringGauge(score, grade, caption) {
+// grade is the letter; tone (good, info, warn, bad) colors its chip.
+function ringGauge(score, grade, caption, tone) {
   const R = 120, C = 2 * Math.PI * R;
   const ok = Number.isFinite(score);
-  return h("div", { class: "ring", role: "img", "aria-label": ok ? `Average score ${Math.round(score)} of 100${grade ? `, ${grade}` : ""}` : "No score yet" },
+  return h("div", { class: "ring", role: "img", "aria-label": `${ok ? `Average score ${Math.round(score)} of 100${grade ? `, grade ${grade}` : ""}` : "No score yet"}${caption ? `, ${caption}` : ""}` },
     svg("svg", { viewBox: "0 0 260 260", "aria-hidden": "true" },
       svg("circle", { class: "ring-track", cx: 130, cy: 130, r: R }),
       ok ? svg("circle", { class: "ring-arc", cx: 130, cy: 130, r: R, transform: "rotate(-90 130 130)",
         "stroke-dasharray": `${(C * Math.max(0, Math.min(100, score))) / 100} ${C}` }) : null),
     h("div", { class: "ring-mid", "aria-hidden": "true" }, h("b", {}, ok ? String(Math.round(score)) : "---"),
-      grade ? h("span", { class: "ring-grade" }, grade) : null, caption ? h("span", {}, caption) : null));
+      grade ? h("span", { class: "ring-grade" }, "Grade", h("span", { class: "grade", style: `--tone:var(--${tone || "neutral"})` }, grade)) : null, caption ? h("span", {}, caption) : null));
 }
 
 function barRows(items, max) {
