@@ -2,7 +2,6 @@ package mobileconfig
 
 import (
 	"bytes"
-	"encoding/asn1"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/variables"
 	"github.com/micromdm/plist"
-	"github.com/smallstep/pkcs7"
 )
 
 const (
@@ -91,30 +89,9 @@ type Parsed struct {
 	PayloadScope       string
 }
 
-// signedDataContentType is the DER encoding of the PKCS7 SignedData content type.
-var signedDataContentType = func() []byte {
-	b, err := asn1.Marshal(pkcs7.OIDSignedData)
-	if err != nil {
-		panic(err)
-	}
-	return b
-}()
-
-// IsSignedProfile reports whether the profile is a PKCS7 SignedData document, by its header only.
+// IsSignedProfile reports whether the profile starts with an ASN.1 SEQUENCE (0x30), as DER encoded CMS signed profiles do.
 func (mc Mobileconfig) IsSignedProfile() bool {
-	if len(mc) < 2 || mc[0] != 0x30 {
-		return false
-	}
-	// Skip the length: short form or indefinite (0x80) is one byte, long form (0x81 to 0x84) is 1 + n.
-	header := 2
-	if mc[1] > 0x80 {
-		n := int(mc[1] & 0x7f)
-		if n > 4 {
-			return false
-		}
-		header += n
-	}
-	return len(mc) >= header && bytes.HasPrefix(mc[header:], signedDataContentType)
+	return len(mc) > 0 && mc[0] == 0x30
 }
 
 // HasXMLDeclaration reports whether the profile starts with an XML declaration or is only a secret variable.

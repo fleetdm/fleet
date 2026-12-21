@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/asn1"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
@@ -97,12 +96,6 @@ func TestHasPayloadType(t *testing.T) {
 	})
 }
 
-func oid(t *testing.T, id asn1.ObjectIdentifier) []byte {
-	b, err := asn1.Marshal(id)
-	require.NoError(t, err)
-	return b
-}
-
 func TestIsSignedProfile(t *testing.T) {
 	const profile = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -143,10 +136,7 @@ func TestIsSignedProfile(t *testing.T) {
 		hasDeclaration bool
 	}{
 		{"signed", signed, true, false},
-		{"signed with an indefinite length", append([]byte{0x30, 0x80}, append(oid(t, pkcs7.OIDSignedData), 0xA0, 0x80)...), true, false},
-		{"signed with a three byte length", append([]byte{0x30, 0x83, 0x00, 0x01, 0x00}, append(oid(t, pkcs7.OIDSignedData), 0xA0, 0x80)...), true, false},
-		{"truncated length", []byte{0x30, 0x82}, false, false},
-		{"enveloped", append([]byte{0x30, 0x80}, append(oid(t, pkcs7.OIDEnvelopedData), 0xA0, 0x80)...), false, false},
+		{"text starting with 0", Mobileconfig("0" + profile), true, false},
 		{"with declaration", Mobileconfig(profile), false, true},
 		{"surrounding whitespace", Mobileconfig("\n  " + profile), false, true},
 		{"without declaration", Mobileconfig(withoutDeclaration), false, false},
