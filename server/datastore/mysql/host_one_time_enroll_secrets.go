@@ -772,8 +772,8 @@ func rejectSharedSecretForMDMManagedAppleSerial(ctx context.Context, tx sqlx.Ext
 // Fleetd enroll secret profile, which an admin resends when fleetd has to enroll again. An enrollment row linked to the host is the
 // signal: an unenroll alert or a re-enrollment of the device deletes it. A wipe or reset that the host acknowledged lets orbit in,
 // since the device comes back without fleetd or its MDM enrollment, as from a provisioning package with a shared secret. osquery
-// waits for orbit, whose enrollment clears that status. A host that would be inserted instead is checked by
-// rejectSharedSecretForMDMLinkedWindowsUUID.
+// waits for orbit, whose enrollment clears that status. The fleetd install that enrolled a host held for zero-touch sign-in proves
+// itself with its enroll key. A host that would be inserted instead is checked by rejectSharedSecretForMDMLinkedWindowsUUID.
 func rejectSharedSecretForMDMManagedWindowsHost(
 	ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string, plane fleet.EnrollmentPlane, zeroTouchEnrollKey string,
 ) error {
