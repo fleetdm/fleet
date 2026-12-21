@@ -1,0 +1,2 @@
+- Windows zero-touch: fleetd now checks for its own update before showing the sign-in page, retrying in the background from its start until the device is online, and holds later updates back until setup is done, so an update no longer restarts fleetd in the middle of setup.
+- Windows zero-touch: fixed an update of the sign-in components that arrived while the sign-in screen was showing leaving the device stuck at "Getting this computer ready".
