@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.2.0",
+      "version": "7.2.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'UVtools' AND publisher = 'PTRTECH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'UVtools' AND publisher = 'PTRTECH' AND version_compare(version, '7.2.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'UVtools' AND publisher = 'PTRTECH' AND version_compare(version, '7.2.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'uvtools.exe');"
       },
-      "installer_url": "https://github.com/sn4k3/UVtools/releases/download/v7.2.0/UVtools_win-x64_v7.2.0.msi",
+      "installer_url": "https://github.com/sn4k3/UVtools/releases/download/v7.2.3/UVtools_win-x64_v7.2.3.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "10da6e76",
-      "sha256": "bff100de33eafed55ae03f2065f11c8d071c92a8221fdb1bc0bca63382159414",
+      "sha256": "a157e5baaf8aacfda674846abcf69930aa1a9f8c595ba32a49e8b5effab81237",
       "default_categories": [
         "Productivity"
       ],

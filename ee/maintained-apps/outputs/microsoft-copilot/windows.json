@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "158.0.4370.61",
+      "version": "159.0.4402.72",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Copilot' AND publisher = 'Microsoft Corporation' AND upgrade_code = '{6A563EDD-8D30-342B-B6DA-5286634351BD}';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Copilot' AND publisher = 'Microsoft Corporation' AND upgrade_code = '{6A563EDD-8D30-342B-B6DA-5286634351BD}' AND version_compare(version, '158.0.4370.61') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Copilot' AND publisher = 'Microsoft Corporation' AND upgrade_code = '{6A563EDD-8D30-342B-B6DA-5286634351BD}' AND version_compare(version, '159.0.4402.72') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'copilotapp.exe');"
       },
-      "installer_url": "https://download.microsoft.com/download/77a17d6f-2ce2-4062-8f29-d315089596e9/CopilotStableEnterpriseX64.msi",
+      "installer_url": "https://download.microsoft.com/download/7466709b-05c7-4531-9db6-8836cd77d017/CopilotStableEnterpriseX64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "e2f85c98",
-      "sha256": "649293c6808082448fbfc9dbadc39b852369233039487fdbfa08d554ab02b908",
+      "sha256": "c68c8537cf535de476d2fee42d1f7217847e74481ce871e8af7954af83be683d",
       "default_categories": [
         "Productivity"
       ],

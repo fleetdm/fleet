@@ -194,6 +194,17 @@ This approach also produces better error messages. Most of our users encounter v
 Keeping validation in code also makes the behavior easier to understand and change. Engineers can see exactly when validation runs and what conditions are checked, and each validation can return a tailored message that teaches the user how to fix the configuration.
 
 
+## Why not deduplicate code the first time you repeat yourself?
+
+When the same code shows up in two places, it's tempting to combine it right away. At Fleet, we wait. A little repetition is cheaper than [the wrong abstraction](https://sandimetz.com/blog/2016/1/20/the-wrong-abstraction).
+
+- **Two uses don't show the pattern yet.** Code that looks the same today often needs to change in different ways later. An abstraction built too early is a guess about those changes, and the guess is often wrong.
+- **The wrong abstraction is expensive to undo.** Once several callers depend on shared code, every new case has to fit its shape. Contributors add options, fallbacks, and special cases until the shared code is harder to change than the repeated code ever was.
+- **Build on top of the simple version, don't replace it.** For example, a UI component that shows an avatar, a name, and a job title can accept each value separately. If most callers pass a user record, add a wrapper component that accepts the user and passes the values through. Callers with data that doesn't look like a user record can still use the simple component directly. A fleetie once watched a team replace a component like this with one that only accepted a user record, and then spend months fixing bugs every time the data didn't match.
+
+Repeat yourself first. Deduplicate once the pattern is clear.
+
+
 ## Why group Slack channels?
 
 Groups (`g-*`) are organized around goals. Connecting people with the same goals helps them produce better results by fostering freer communication. Some groups align with teams in the org chart.  Other groups, such as [product groups](https://fleetdm.com/handbook/company/development-groups), are cross-functional, with some group members who do not report to the same manager.
@@ -292,7 +303,7 @@ Fixing small inconsistencies quickly is worth it. When we tolerate and overlook 
 
 ## Why t-shirt size customer promises before committing? 
 
-[Customer promises](https://fleetdm.com/handbook/company/product-groups#new-customer-promise-s) are one of the ways we collaborate with our customers to improve Fleet. We [t-shirt size](https://fleetdm.com/handbook/company/product-groups#t-shirt-sizing-capacity-planning) all customer promises and place them on our [release planning project](https://github.com/orgs/fleetdm/projects/87) before committing to them. This allows us to make sure there is available product design and engineering capacity to deliver the promise before we commit to a delivery date.
+[Customer promises](https://fleetdm.com/handbook/company/product-groups#customer-promise-s) are one of the ways we collaborate with our customers to improve Fleet. We [t-shirt size](https://fleetdm.com/handbook/company/product-groups#t-shirt-sizing-capacity-planning) all customer promises and place them on our [release planning project](https://github.com/orgs/fleetdm/projects/87) before committing to them. This allows us to make sure there is available product design and engineering capacity to deliver the promise before we commit to a delivery date.
 
 
 ## Why make it obvious when stuff breaks?
@@ -301,7 +312,7 @@ At Fleet, we detect and fix bugs as quickly as possible.
 
 Breaking loudly means we can fix the break sooner and improve how fast and certain we are about making future changes.  Especially in an all-remote environment, this provides contributors with discipline around quality and stability of the main branch.  This is ["good annoying"](https://agilehope.blogspot.com/2014/12/diy-build-light-indicator.html).
 
-When contributing to Fleet, for every PR, the person submitting the PR tests it by hand before it is merged, regardless who else tested it, or who else reviewed the code.  Thanks to this, we should normally never end up in a situation where a merged PR causes a broken contributor experience, because the person submitting it would have experienced that broken contributor experience when testing.
+When contributing to Fleet, for every PR, the person submitting the PR tests it by hand before it is merged, regardless of who else tested it, or who else reviewed the code.  Thanks to this, we should normally never end up in a situation where a merged PR causes a broken contributor experience, because the person submitting it would have experienced that broken contributor experience when testing.
 
 If that happens by mistake, the first priority is merging a fix, then notifying the contributor who made the mistake so they're aware for future changes.  (This is not about blame; it's about clarity.)  We always prioritize fixing bugs, because bugs are the best early sign of misunderstandings, stale assumptions, and impactful coding mistakes that can fundamentally damage Fleet's long-term development speed, contributor experience, and code base complexity.
 
@@ -481,6 +492,17 @@ The device management industry has long suffered under the "cross platform" myth
 While Fleet aims to normalize across platforms where possible, there are inevitably times you need to go deeper.  In Fleet, rather than pretend that the world is truly "cross-platform", by using the phrase "multi-platform", we can communicate how Fleet supports the best in breed functionality for each platform, all the way down to the bare metal.
   
 
+## Why do patch policies check every copy of an app?
+
+Fleet's patch policies check every copy of an app that osquery finds on a host, not only the copy in `/Applications` on macOS or `Program Files` on Windows. An old copy in Downloads, on the Desktop, or installed for only one user is still out of date. It can still be opened, and its vulnerabilities can still be exploited, no matter which folder it's in.
+
+Scoping a patch policy to one folder would make it pass while vulnerable software is still on the device. That gives IT and security teams a false sense of security. An honest failing policy is more useful than a passing policy that hides a vulnerable copy.
+
+When a patch policy keeps failing because of an extra copy, the fix is to remove the copy, not to hide it. To find and remove extra copies, see [Fix patch policies that keep failing because of duplicate app copies](https://fleetdm.com/guides/fix-patch-policies-failing-from-duplicate-app-copies).
+
+Fleet-maintained apps make one narrow exception. A few of them skip a specific folder that the vendor's own updater uses for staging or rollback copies, such as Microsoft Edge's updater folder. Each exception names one vendor's folder, so copies anywhere else still count.
+
+
 ## Why Claude Teams?
 
 Fleet uses the Claude Team plan with automatic overages enabled instead of individual Max plans ($200/month per person).
@@ -509,6 +531,11 @@ Every internal meeting is inherently "optional" in the sense that if it's not a 
 ## Why think like a historian?
 
 When choosing a title for Google docs at Fleet, include enough context that someone in the future can understand not just _what_ is being discussed, but _why_ it matters and how it fits in.  This is especially important for meeting agendas.  A bare Google Doc title like "Write up scavenger hunt" is hard to find in search and can be difficult for other people to learn from or contribute to.  Compare that with "Write up scavenger hunt for SF party on May 12 celebrating announcement" — now anyone who finds the doc later knows the purpose of the meeting, without needing to ask.  This makes the Google doc more discoverable in search, more accessible, and more useful for everyone at the company — now and in the future.
+
+
+## Why do official contract templates live in git?
+
+Fleet's official contract templates, like the master services agreement (MSA), live in git so that anyone can look back at exactly what the terms said at any point in time, and why they changed.  Every change goes through a pull request, which means the reasons for a change are written down in the pull request discussion and commit history, where they can be referenced later.
 
 
 ## Why preserve large free blocks on calendars?

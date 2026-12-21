@@ -1,13 +1,13 @@
 import { getErrorReason } from "interfaces/errors";
-import { rewriteVariableErrorReason } from "pages/SoftwarePage/helpers";
+import { isServerFailure } from "pages/SoftwarePage/helpers";
 
-const DEFAULT_ERROR_MESSAGE =
-  "Couldn't update configuration. Please try again.";
-
-export const getErrorMessage = (err: unknown) => {
-  const reason = getErrorReason(err);
-  return rewriteVariableErrorReason(reason) || reason || DEFAULT_ERROR_MESSAGE;
-};
+/** Toast for an error `routeConfigurationError` didn't handle. A server
+ * failure's reason is internal, so it gets the generic message. */
+export const getErrorMessage = (err: unknown, isApplePlatform: boolean) =>
+  (!isServerFailure(err) && getErrorReason(err)) ||
+  (isApplePlatform
+    ? "Couldn't update. Please try again."
+    : "Couldn't update configuration. Please try again.");
 
 // Used to surface error.message in UI of unknown error type
 type ErrorWithMessage = {
@@ -40,39 +40,6 @@ export const validateJson = (value: string): string | null => {
     throw e;
   }
   return null;
-};
-
-/** Validates an XML plist string. Returns an error message or null if valid. */
-export const validateXml = (value: string): string | null => {
-  if (!value) {
-    return null;
-  }
-
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(value, "application/xml");
-
-  const parseError = doc.querySelector("parsererror");
-  if (parseError) {
-    return "Invalid XML";
-  }
-
-  const root = doc.documentElement;
-
-  // Accept <dict> directly
-  if (root.tagName === "dict") {
-    return null;
-  }
-
-  // Accept <plist>-wrapped configs when the plist's root value is a <dict>
-  if (root.tagName === "plist" && root.firstElementChild?.tagName === "dict") {
-    return null;
-  }
-
-  if (root.tagName === "plist") {
-    return "<plist> root must contain a <dict> element.";
-  }
-
-  return "Root element must be <dict>. Apple managed app configurations require a <dict> root element.";
 };
 
 /** Returns display label for a platform value. */

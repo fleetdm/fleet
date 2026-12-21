@@ -628,7 +628,7 @@ const allHostTableHeaders = (teamId?: number): IHostTableColumnConfig[] => [
     accessor: "public_ip",
     id: "public_ip",
     Cell: (cellProps: IHostTableStringCellProps) => {
-      if (isNonQueryablePlatform(cellProps.row.original.platform)) {
+      if (isAndroid(cellProps.row.original.platform)) {
         return NotSupported;
       }
       return (

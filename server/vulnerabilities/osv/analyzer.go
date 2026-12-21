@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
-	feednvd "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/oval"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/utils"
 )
@@ -39,15 +38,13 @@ type OSVArtifact struct {
 	Vulnerabilities map[string][]OSVVulnerability `json:"vulnerabilities"`
 }
 
-// OSVVulnerability represents a single vulnerability for a package
+// OSVVulnerability represents a single vulnerability for a package. It holds only the fields
+// matching reads; the artifact's other row fields (published, modified, details) are left undecoded.
 type OSVVulnerability struct {
-	CVE        string    `json:"cve"`
-	Published  time.Time `json:"published"`
-	Modified   time.Time `json:"modified"`
-	Details    string    `json:"details"`
-	Introduced string    `json:"introduced"`
-	Fixed      string    `json:"fixed,omitempty"`
-	Versions   []string  `json:"versions,omitempty"`
+	CVE        string   `json:"cve"`
+	Introduced string   `json:"introduced"`
+	Fixed      string   `json:"fixed,omitempty"`
+	Versions   []string `json:"versions,omitempty"`
 }
 
 type softwareMatcher func(software []fleet.Software) []fleet.SoftwareVulnerability
@@ -346,24 +343,18 @@ func isVulnerable(softwareVersion string, vuln OSVVulnerability, isKernelPackage
 		return false
 	}
 
-	// No explicit versions list - use range-based matching
+	// No explicit versions list - use range-based matching, ordered as dpkg orders versions
 	introduced := vuln.Introduced
 	if introduced == "" {
 		introduced = "0"
 	}
 
-	if introduced != "0" {
-		cmp := feednvd.SmartVerCmp(softwareVersion, introduced)
-		if cmp == -1 { // softwareVersion < introduced
-			return false
-		}
+	if introduced != "0" && utils.Dpkgvercmp(softwareVersion, introduced) < 0 {
+		return false
 	}
 
-	if vuln.Fixed != "" {
-		cmp := feednvd.SmartVerCmp(softwareVersion, vuln.Fixed)
-		if cmp != -1 { // softwareVersion >= fixed (not vulnerable)
-			return false
-		}
+	if vuln.Fixed != "" && utils.Dpkgvercmp(softwareVersion, vuln.Fixed) >= 0 {
+		return false
 	}
 
 	return true

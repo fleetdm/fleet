@@ -260,16 +260,13 @@ Each label is referenced by `labels_exclude_any` on both the policy and the conf
 We do not apply ultra restrictive Data Loss Prevention style policies to our devices. Instead, by using our company Google Drive, we make sure that the most critical company data never reaches our laptops, so it can remain secure while our laptops can remain productive.
 
 
-| #       | Setting                                                   |
-| ------- | --------------------------------------------------------- |
-| 2.6.1.4 | Ensure iCloud Drive Documents and Desktop sync is disabled |
-
 **Why?**
-* We do not use managed Apple IDs and allow contributors to use their own iCloud accounts. We disable iCloud Documents and Desktop sync to avoid accidentally copying data to iCloud, but we do allow iCloud drive.
+* Every Fleetie has a Managed Apple Account for work. Fleet-issued Macs should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet checks this. You can still use a personal Apple Account for the App Store. We allow iCloud Drive so Fleeties can [collaborate on Keynote presentations](https://fleetdm.com/handbook/company/communications#collaborating-on-keynote-presentations) and use other apps that store files in iCloud.
+* Desktop and Documents sync is turned off unless the Mac's primary iCloud account is your Managed Apple Account. This keeps work files out of personal iCloud accounts. A dynamic label, `Macs signed in to iCloud with a Managed Apple Account`, removes the restriction once the Mac signs in with a Managed Apple Account.
 
 **User experience impact**
 
-* iCloud remains permitted, but the Desktop and Documents folders will not be synchronized. Make sure you put your documents in our Google Drive, so you do not lose them if your laptop has an issue.
+* iCloud Drive is permitted. Desktop and Documents sync is permitted only after you sign in to iCloud with your Managed Apple Account. Keep company documents in our Google Drive so the rest of Fleet can find them and you don't lose them if your laptop has an issue.
 
 
 #### Miscellaneous security settings
@@ -397,6 +394,61 @@ We configure Chrome on company-owned devices with a basic policy.
 The use of personal devices is allowed for some applications, so long as the iOS or Android device's OS
 is kept up to date.
 
+To work on Keynote presentations from a personal iPhone or iPad, [sign in to your Managed Apple Account at work](https://fleetdm.com/handbook/company/communications#collaborate-from-an-iphone-or-ipad).
+
+
+### Endpoint detection and response
+
+Fleet doesn't deploy a separate endpoint detection and response (EDR) agent on company-owned devices. We take a layered approach instead, and Fleet itself provides the detection and response capabilities an EDR is usually bought for.
+
+**Prevention**
+
+These controls are enforced on every company-owned device:
+
+- **Built-in malware protection**, kept current through [enforced updates](https://fleetdm.com/handbook/it/security#enabling-automatic-updates): XProtect on macOS, and Microsoft Defender Antivirus on Windows, with real-time protection, cloud-delivered protection, and tamper protection turned on
+- **Only trusted apps run:** on macOS, [Gatekeeper](https://fleetdm.com/handbook/it/security#encryption-gatekeeper-and-firewall) only lets apps from identified developers that Apple has notarized run. On Windows, Microsoft Defender SmartScreen blocks unrecognized apps, downloads, and sites
+- **Application and binary allowlisting and blocklisting:** [Santa](https://northpole.dev) on macOS and App Control for Business (formerly Windows Defender Application Control, or WDAC) on Windows
+- Patch enforcement policies for the OS, browsers, and key business applications
+- **Host firewalls:** the [macOS firewall](https://fleetdm.com/handbook/it/security#encryption-gatekeeper-and-firewall) and Windows Defender Firewall
+- **Full-disk encryption:** FileVault on macOS and BitLocker on Windows
+- Least-privilege access
+- Secure configuration baselines, based on the [CIS Benchmarks](https://fleetdm.com/handbook/it/security#macos-devices)
+
+Windows also includes attack surface reduction rules and controlled folder access (ransomware protection).
+
+In addition, we require MFA to access sensitive data, and conditional access policies block access from any device that falls out of compliance.
+
+**Detection**
+
+- **Live reports:** ask every device a question and get answers within seconds, for example during an investigation or when a new indicator of compromise is published.
+- **Scheduled reports:** collect data on an interval and send results to our log destination or webhook for alerting and retention.
+- **Policies:** continuously check every device against a yes/no question (is the firewall on, is a known-bad file present, is this app patched) and flag any device that drifts.
+- **Built-in protection health:** policies confirm that expected security configurations are enabled and signatures are current, and flag any device where they aren't.
+- **Vulnerability detection:** match installed software and OS versions against known CVEs, including CISA's Known Exploited Vulnerabilities catalog.
+- **Event-based telemetry:** we record process, file, and network events (file integrity monitoring and process auditing) on macOS, Windows, and Linux devices.
+
+**Response**
+
+- **Automated remediation:** when a device fails a policy, Fleet can run a script, install or update software, or open a ticket or send a webhook, with no human in the loop.
+- **Patching:** OS updates are enforced with deadlines, and third-party apps are patched automatically.
+- **MDM commands:** remotely lock or wipe a device, or send any other MDM command.
+- **Conditional access:** block a non-compliant device from signing in to company apps until it's fixed.
+- **Scripts:** run any script on one device or many, on demand.
+
+**Why our security doesn't depend on any one device**
+
+Fleet is open source, and hundreds of people outside the company have contributed to it. We don't manage their devices, so the security of the code we ship can't depend on how any one laptop is configured, including ours. It depends on the controls every change has to pass, no matter who wrote it:
+
+- Every change to a protected branch needs an approving review and passes [automated security scanning](https://fleetdm.com/handbook/it/security#scanning-tools) before it merges. See [branch protection](https://fleetdm.com/handbook/it/security#branch-protection).
+- Access to Fleet's hosted environment follows least privilege, requires MFA, and is blocked by conditional access from any device that falls out of compliance.
+- Our source code is public, so customers and anyone else can review it.
+
+An EDR on our team's laptops wouldn't change any of these controls, and that's where the risk to customers lives.
+
+We use these capabilities as needed and can turn on more of them if our risk changes. Together with the prevention controls above, they cover the risks an EDR is meant to reduce. Adding an EDR on top wouldn't measurably improve the security of anything that affects our customers.
+
+If a specific control requirement or a risk to customer data or the Fleet service is behind a request for an EDR, reach out in [#help-it](https://fleetdm.slack.com/archives/C09861YJUJ2). We're happy to walk customers through how our current controls address it.
+
 
 ## GitHub security
 
@@ -477,7 +529,7 @@ Branch protection is one of the most important settings to configure and the mai
 
 By default, Fleet protects branches with these names: `main`, `patch[_-*]`, `feature[_-*]`, `minor[_-*]`, `rc-minor[_-*]`, `rc-patch[_-*]`, and `fleet-v*`.
 
-To see the rules for protected branches, go tothe Branches section of repository settings.
+To see the rules for protected branches, go to the Branches section of repository settings.
 
 
 ### Scanning tools
@@ -774,6 +826,13 @@ We use Google Drive and related applications for internal and external collabora
 | Question | Answer                                                                                                                                                 |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Will Fleet allow us to conduct our own penetration test?   | Yes                                                               |
+
+
+## Endpoint security
+
+| Question | Answer |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does Fleet deploy an endpoint detection and response (EDR) agent on company-owned devices? | No. Fleet uses layered prevention controls, plus Fleet's own detection and response capabilities. See [endpoint detection and response](https://fleetdm.com/handbook/it/security#endpoint-detection-and-response). |
 
 
 ## Service monitoring and logging
@@ -1883,7 +1942,7 @@ Encryption:
 Network:
 
 - Per-environment VPC with public and private subnet separation across three availability zones and NAT egress for private workloads.
-- VPC flow logs enabled in every environment with 365-day retention.
+- VPC flow logs enabled in every environment with 365-day retention, delivered to a KMS-encrypted S3 bucket in the same region.
 - Restrictive default network ACLs in every environment. SSH is limited to named administrator addresses, and IPv6 is explicitly denied.
 - Public TLS termination uses ACM certificates with DNS validation. Internal load balancer to container TLS uses a private CA issuing 90-day ECDSA certificates.
 - Security group ingress is referenced security group to security group rather than open CIDR ranges.
@@ -1903,7 +1962,7 @@ Compute and server operating systems:
 
 Logging and monitoring:
 
-- CloudWatch log retention is 365 days for every log group in the baseline (application, ECS cluster, Container Insights, and VPC flow logs).
+- CloudWatch log retention is 365 days for every log group in the baseline (application, ECS cluster, and Container Insights).
 - Load balancer access logging to a dedicated S3 bucket is enabled in every environment.
 - A monitoring addon provides load balancer 5xx alarms, RDS CPU alarms, and log metric security alarms (invalid enroll secret, enrollment abuse, and request size), routed to shared alerting.
 - Amazon Inspector scans EC2 and ECR in the workload accounts.

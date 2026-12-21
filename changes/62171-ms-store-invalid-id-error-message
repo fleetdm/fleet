@@ -1,0 +1,1 @@
+- Fixed the error for adding a Microsoft Store app with a malformed Application ID showing "Couldn't add." twice.

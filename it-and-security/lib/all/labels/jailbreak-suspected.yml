@@ -1,0 +1,7 @@
+- name: Jailbreak suspected
+  description: iPhones and iPads with a known jailbreak app installed (Jailbroken is "Suspected")
+  label_membership_type: host_vitals
+  criteria:
+    vital: custom_host_vital
+    custom_host_vital_id: 9
+    value: Suspected

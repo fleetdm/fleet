@@ -224,6 +224,22 @@ type MDMAppleConfigProfile struct {
 	SelfService bool `db:"self_service" json:"self_service"`
 	// Hidden can be used as an indicator in UI's to hide certain profiles from being displayed.
 	Hidden bool `db:"hidden" json:"hidden"`
+	// HasFileVaultPayload and HasFDERecoveryKeyEscrowPayload are mobileconfig.DiskEncryptionPayloads, stored for the
+	// disk encryption conflict checks.
+	HasFileVaultPayload            bool `db:"has_filevault_payload" json:"-"`
+	HasFDERecoveryKeyEscrowPayload bool `db:"has_fde_recovery_key_escrow_payload" json:"-"`
+}
+
+// DiskEncryptionConflictReason says why the profile can't be added alongside the macOS disk encryption settings in cfg,
+// or is empty when it can: enforcement rules out any FileVault payload, escrow alone only the escrow payload.
+func (cp *MDMAppleConfigProfile) DiskEncryptionConflictReason(cfg DiskEncryptionConfig) string {
+	switch {
+	case cfg.MacOSEnabled && cp.HasFileVaultPayload:
+		return DiskEncryptionAlreadyEnforcedReason
+	case !cfg.MacOSEnabled && cfg.MacOSEscrowEnabled && cp.HasFDERecoveryKeyEscrowPayload:
+		return DiskEncryptionEscrowAlreadyOnReason
+	}
+	return ""
 }
 
 // MDMProfilesUpdates flags updates that were done during batch processing of profiles.
@@ -373,7 +389,9 @@ func validateNoSecretsInProfileKey(xmlContent []byte, key string, topLevelOnly b
 	}
 }
 
-func (cp MDMAppleConfigProfile) ValidateUserProvided(allowCustomFileVault bool) error {
+// ValidateUserProvided also sets the stored disk encryption flags (HasFileVaultPayload,
+// HasFDERecoveryKeyEscrowPayload), so every user path that validates a profile stores them.
+func (cp *MDMAppleConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// first screen the top-level object for reserved identifiers and names
 	if _, ok := mobileconfig.FleetPayloadIdentifiers()[cp.Identifier]; ok {
 		return fmt.Errorf("payload identifier %s is not allowed", cp.Identifier)
@@ -384,7 +402,21 @@ func (cp MDMAppleConfigProfile) ValidateUserProvided(allowCustomFileVault bool) 
 	}
 
 	// then screen the payload content for reserved identifiers, names, and types
-	return cp.Mobileconfig.ScreenPayloads(allowCustomFileVault)
+	if err := cp.Mobileconfig.ScreenPayloads(isPremium); err != nil {
+		if !isPremium && errors.Is(err, mobileconfig.ErrDiskEncryptionPayload) {
+			return ErrMissingLicense
+		}
+		return err
+	}
+
+	var err error
+	cp.HasFileVaultPayload, cp.HasFDERecoveryKeyEscrowPayload, err = cp.Mobileconfig.DiskEncryptionPayloads()
+	// Content ScreenPayloads accepts without inspecting (empty or encrypted) stays unflagged; any other parse error, like a
+	// non-boolean FileVault option, rejects the profile rather than storing a wrong flag.
+	if err != nil && !errors.Is(err, mobileconfig.ErrEmptyPayloadContent) && !errors.Is(err, mobileconfig.ErrEncryptedPayloadContent) {
+		return fmt.Errorf("checking for disk encryption payloads: %w", err)
+	}
+	return nil
 }
 
 // HostMDMAppleProfile represents the status of an Apple MDM profile in a host.
@@ -438,6 +470,8 @@ type HostMDMCertificateProfile struct {
 	Type                 CAConfigAssetType  `db:"type"`
 	CAName               string             `db:"ca_name"`
 	Serial               *string            `db:"serial"`
+	// CommandUUID is the install command that delivered the profile. Only set for Windows profiles.
+	CommandUUID string `db:"command_uuid"`
 }
 
 type HostMDMProfileDetail string

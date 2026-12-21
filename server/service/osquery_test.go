@@ -481,7 +481,7 @@ func TestAgentOptionsForHost(t *testing.T) {
 var allDetailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{Vulnerabilities: config.VulnerabilitiesConfig{DisableWinOSVulnerabilities: true}}, nil, &fleet.Features{
 	EnableHostUsers:         true,
 	EnableSoftwareInventory: true,
-}, osquery_utils.Integrations{}, nil)
+}, nil)
 
 func expectedDetailQueriesForPlatform(platform string) map[string]osquery_utils.DetailQuery {
 	queries := make(map[string]osquery_utils.DetailQuery)
@@ -559,6 +559,77 @@ func TestEnrollOsquery(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"derived-uuid"}, certLookupNames)
+}
+
+func TestEnrollOsqueryEndUserAuthStrictMode(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		allowBypass bool
+		globalEUA   bool
+		teamEUA     bool
+		teamSecret  bool
+		wantRequire bool
+	}{
+		{name: "bypass allowed, fleet requires end user auth", allowBypass: true, teamEUA: true, teamSecret: true},
+		{name: "strict, fleet requires end user auth", teamEUA: true, teamSecret: true, wantRequire: true},
+		{name: "strict, fleet doesn't require end user auth", globalEUA: true, teamSecret: true},
+		{name: "strict, global secret, end user auth required globally", globalEUA: true, wantRequire: true},
+		{name: "strict, global secret, end user auth not required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.VerifyEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.EnrollSecret, error) {
+				if tc.teamSecret {
+					return &fleet.EnrollSecret{Secret: secret, TeamID: new(uint(3))}, nil
+				}
+				return &fleet.EnrollSecret{Secret: secret}, nil
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.MDM.MacOSSetup.EnableEndUserAuthentication = tc.globalEUA
+				return cfg, nil
+			}
+			ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
+				require.EqualValues(t, 3, tid)
+				team := &fleet.TeamLite{ID: tid}
+				team.Config.MDM.MacOSSetup.EnableEndUserAuthentication = tc.teamEUA
+				return team, nil
+			}
+			ds.GetHostIdentityCertByNameFunc = func(ctx context.Context, name string) (*types.HostIdentityCertificate, error) {
+				return nil, newNotFoundError()
+			}
+			var required bool
+			ds.EnrollOsqueryFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOsqueryOption) (*fleet.Host, error) {
+				enrollConfig := &fleet.DatastoreEnrollOsqueryConfig{}
+				for _, opt := range opts {
+					opt(enrollConfig)
+				}
+				required = enrollConfig.RequireOrbitEnrolledHost
+				if required {
+					return nil, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost
+				}
+				return &fleet.Host{OsqueryHostID: &enrollConfig.OsqueryHostID, NodeKey: &enrollConfig.NodeKey}, nil
+			}
+
+			cfg := config.TestConfig()
+			cfg.MDM.AllowOrbitEndUserAuthBypass = tc.allowBypass
+			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
+
+			nodeKey, err := svc.EnrollOsquery(ctx, "secret", "host123", nil)
+			require.Equal(t, tc.wantRequire, required)
+			if tc.wantRequire {
+				var osqueryErr *OsqueryError
+				require.ErrorAs(t, err, &osqueryErr)
+				require.True(t, osqueryErr.NodeInvalid())
+				require.Contains(t, err.Error(), "end user authentication required")
+				require.Empty(t, nodeKey)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, nodeKey)
+			require.Equal(t, tc.teamSecret && !tc.allowBypass, ds.TeamLiteFuncInvoked)
+		})
+	}
 }
 
 func TestEnrollOsqueryCertLoadError(t *testing.T) {

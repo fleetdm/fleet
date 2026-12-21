@@ -66,6 +66,9 @@ type Datastore struct {
 	// orbitConfigNotifier is nil unless orbit config nudges are enabled (see
 	// WithOrbitConfigNotifier).
 	orbitConfigNotifier fleet.AgentCheckInNotifier
+	// desktopNotifier is nil unless desktop nudges are enabled (see
+	// WithDesktopNotifier).
+	desktopNotifier fleet.AgentCheckInNotifier
 	android.Datastore
 
 	// nil if no read replica
@@ -84,6 +87,8 @@ type Datastore struct {
 	testUpsertMDMDesiredProfilesBatchSize int
 	// for tests, set to override the default page size of ReconcileWindowsProfilesStatus.
 	testWindowsProfilesStatusReconcileBatchSize int
+	// for tests, set to override the default page size of bulkSetPendingMDMAndroidHostProfilesDB.
+	testBulkSetPendingAndroidHostsPageSize int
 	// for tests, run dispatchWindowsProfilesStatusRollupRefresh synchronously so tests can assert
 	// rollup state immediately after bulk operations.
 	testSynchronousWindowsRollupDispatch bool
@@ -555,6 +560,7 @@ func setupIAMAuthIfNeeded(conf *config.MysqlConfig, opts *common_mysql.DBOptions
 }
 
 func (ds *Datastore) MigrateTables(ctx context.Context) error {
+	tables.SetServerPrivateKey(ds.serverPrivateKey)
 	return tables.MigrationClient.Up(ds.writer(ctx).DB, "")
 }
 
