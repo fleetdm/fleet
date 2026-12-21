@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.8",
+      "version": "2.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Raspberry Pi Imager' AND publisher = 'Raspberry Pi Ltd';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Raspberry Pi Imager' AND publisher = 'Raspberry Pi Ltd' AND version_compare(version, '2.0.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Raspberry Pi Imager' AND publisher = 'Raspberry Pi Ltd' AND version_compare(version, '2.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'rpi-imager.exe');"
       },
-      "installer_url": "https://github.com/raspberrypi/rpi-imager/releases/download/v2.0.8/imager-v2.0.8.exe",
+      "installer_url": "https://github.com/raspberrypi/rpi-imager/releases/download/v2.1.0/imager_2.1.0.exe",
       "install_script_ref": "0440fd23",
       "uninstall_script_ref": "51063ac4",
-      "sha256": "3a2eddf6598a6f1570ce683a76b2bfbe0e4b9ebfb24cde91ac0005140675cbf7",
+      "sha256": "4833209595c89ef260ab20b2d5d61a5d06db97c6da20b1bded893318f80bdf95",
       "default_categories": [
         "Developer tools"
       ]

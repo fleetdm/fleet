@@ -2,7 +2,9 @@
 
 #### [Releases](https://fleetdm.com/releases) &nbsp; · &nbsp; [Report a bug](https://github.com/fleetdm/fleet/issues/new) &nbsp; · &nbsp; [Docs](https://fleetdm.com/docs) &nbsp; · &nbsp; [Why open source?](https://fleetdm.com/handbook/company/why-this-way#why-open-source) &nbsp; · &nbsp; [Art](https://fleetdm.com/logos)
 
-Open-source platform for IT and security teams with thousands of computers and other devices. Designed for APIs, GitOps, webhooks, YAML, and humans.
+Open-source, AI-native device management, patching, and vulnerability management for every OS: macOS, Windows, Linux, Chromebooks, iOS, and Android (BYOD or corporate-owned).
+
+Deliver entire IT projects in minutes, not weeks. Ask Fleet in Slack or Teams, or bring your own AI tool like Claude or Copilot. Fleet drafts the change, and your team approves it.
 
 <a href="https://fleetdm.com/logos"><img src="https://github.com/fleetdm/fleet/assets/618009/f835ec29-1cb9-49ba-a0f3-395ffd9d5c9f" alt="A glass city in the clouds"/></a>
 

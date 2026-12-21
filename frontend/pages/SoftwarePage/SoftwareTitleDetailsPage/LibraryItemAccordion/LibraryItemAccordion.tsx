@@ -49,6 +49,8 @@ export interface ILibraryItemAccordionProps {
   installerType?: InstallerType;
   /** Play Store package id (e.g. `com.android.chrome`). Presence implies an Android app. */
   androidPlayStoreId?: string;
+  /** Microsoft Store ID (e.g. `9NBHCS1LX4R0`). Presence implies a Windows Store app. */
+  msStoreId?: string;
   /** Fleet-maintained app — switches the version tooltip to the "Actions > Edit" hint. */
   isFma?: boolean;
   isLatestFmaVersion?: boolean;
@@ -181,6 +183,7 @@ const LibraryItemAccordion = ({
   addedAt,
   installerType = "package",
   androidPlayStoreId,
+  msStoreId,
   isFma = false,
   isLatestFmaVersion,
   isScriptPackage = false,
@@ -720,6 +723,7 @@ const LibraryItemAccordion = ({
       isScriptPackage={isScriptPackage}
       source={source}
       androidPlayStoreId={androidPlayStoreId}
+      msStoreId={msStoreId}
       hideInstallerType
       graphicOverride={graphicOverride}
       iconOverride={iconOverride}

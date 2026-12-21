@@ -24,6 +24,7 @@ services:
       FLEET_SERVER_ADDRESS: 0.0.0.0:8080
       FLEET_SERVER_CERT: /fleet.crt
       FLEET_SERVER_KEY: /fleet.key
+      FLEET_SERVER_PRIVATE_KEY: upgrade-tool-private-key-insecure
       FLEET_LOGGING_JSON: "true"
       FLEET_OSQUERY_LABEL_UPDATE_INTERVAL: 1m
       FLEET_VULNERABILITIES_CURRENT_INSTANCE_CHECKS: "yes"

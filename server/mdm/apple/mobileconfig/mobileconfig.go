@@ -25,8 +25,7 @@ const (
 	ACMEPayloadType = "com.apple.security.acme"
 	// SCEPPayloadType is the Apple-defined PayloadType for SCEP certificate
 	// payloads (com.apple.security.scep).
-	SCEPPayloadType                        = "com.apple.security.scep"
-	DiskEncryptionProfileRestrictionErrMsg = "Couldn't add. The configuration profile can't include FileVault settings."
+	SCEPPayloadType = "com.apple.security.scep"
 
 	// FleetdConfigPayloadIdentifier is the value for the PayloadIdentifier used
 	// by fleetd to read configuration values from the system.
@@ -236,7 +235,7 @@ func (mc Mobileconfig) HasPayloadType(payloadType string) (bool, error) {
 	return false, nil
 }
 
-func (mc *Mobileconfig) ScreenPayloads(allowCustomFileVault bool) error {
+func (mc *Mobileconfig) ScreenPayloads(allowDiskEncryption bool) error {
 	pct, err := mc.payloadSummary()
 	if err != nil {
 		// don't error if there's nothing for us to screen.
@@ -268,23 +267,27 @@ func (mc *Mobileconfig) ScreenPayloads(allowCustomFileVault bool) error {
 		for _, t := range screenedTypes {
 			switch t {
 			case FleetFileVaultPayloadType, FleetRecoveryKeyEscrowPayloadType:
-				if !allowCustomFileVault {
-					return errors.New(DiskEncryptionProfileRestrictionErrMsg)
+				if !allowDiskEncryption {
+					return ErrDiskEncryptionPayload
 				}
 			case FleetCustomSettingsPayloadType:
+				if allowDiskEncryption {
+					continue
+				}
+				// Not DiskEncryptionPayloads: Free keeps accepting dontAllowFDEEnable, which only the conflict checks count.
 				contains, err := ContainsFDEFileVaultOptionsPayload(*mc)
 				if err != nil {
-					return fmt.Errorf("checking for FDEVileVaultOptions payload: %w", err)
+					return fmt.Errorf("checking for FDEFileVaultOptions payload: %w", err)
 				}
-				if contains && !allowCustomFileVault {
-					return errors.New(DiskEncryptionProfileRestrictionErrMsg)
+				if contains {
+					return ErrDiskEncryptionPayload
 				}
 			default:
 				unsupportedTypes = append(unsupportedTypes, t)
 			}
 		}
 		if len(unsupportedTypes) > 0 {
-			return fmt.Errorf("unsupported PayloadType(s): %s", strings.Join(screenedTypes, ", "))
+			return fmt.Errorf("unsupported PayloadType(s): %s", strings.Join(unsupportedTypes, ", "))
 		}
 	}
 
@@ -311,6 +314,8 @@ var (
 	ErrEmptyPayloadContent     = errors.New("empty PayloadContent")
 	ErrEncryptedPayloadContent = errors.New("encrypted PayloadContent")
 	ErrEmptyPayloadDisplayName = errors.New("empty PayloadDisplayName in profile")
+	// ErrDiskEncryptionPayload is returned by ScreenPayloads for FileVault payloads when they aren't allowed.
+	ErrDiskEncryptionPayload = errors.New("the configuration profile can't include FileVault settings")
 )
 
 // XMLEscapeString returns the escaped XML equivalent of the plain text data s.

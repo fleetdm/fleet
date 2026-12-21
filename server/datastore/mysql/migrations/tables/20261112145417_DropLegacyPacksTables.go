@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Drop the legacy packs tables", Up_20261112145417, Down_20261112145417)
+	MigrationClient.AddMigration("Drop the legacy packs tables", Up_20261112145417)
 }
 
 func Up_20261112145417(tx *sql.Tx) error {
@@ -41,9 +41,5 @@ func Up_20261112145417(tx *sql.Tx) error {
 			return fmt.Errorf("dropping %s: %w", table, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261112145417(tx *sql.Tx) error {
 	return nil
 }
