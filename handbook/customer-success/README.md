@@ -237,7 +237,7 @@ A Customer Solutions Architect (CSA) is a customer's lead technical advisor, fro
 
 If you're a Fleet customer, your CSA is the person who sits down with your team and gets you to a working Fleet deployment. Your CSA will:
 
-- **Go to bat for you.** When Fleet doesn't do something you need yet, your CSA writes up what you're trying to accomplish and why, and takes it to Fleet's product team as a [feature request](https://fleetdm.com/handbook/company/product-groups#how-feature-requests-are-prioritized). Your CSA and CSM keep you updated as the feature request moves through the process. If there's a gap in the meantime, your CSA can help with a workaround, like a script or a configuration.
+- **Go to bat for you.** When Fleet doesn't do something you need yet, your CSA writes up what you're trying to accomplish and why, and takes it to Fleet's product team as a [feature request](https://fleetdm.com/handbook/company/product-groups#how-feature-requests-are-prioritized). If there's a gap in the meantime, your CSA can help with a workaround, like a script or a configuration.
 - **Show you the way.** Your CSA points you to best practices, works through decisions with you, and leads your team through your migration and rollout to Fleet.
 - **Share what works.** CSAs publish guides, scripts, videos, and tools that come out of real customer work, so you and the rest of the community don't have to solve the same problem twice.
 - **Know the product deeply.** CSAs test each Fleet release in their own lab, know the platforms you manage (macOS, iOS and iPadOS, Windows, Linux, and Android), and help you build automations and AI-powered workflows on top of Fleet.
