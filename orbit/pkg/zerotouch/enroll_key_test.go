@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/stretchr/testify/require"
@@ -46,4 +47,29 @@ func TestEnrollKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, replaced, 43)
 	require.NotEqual(t, key, replaced)
+}
+
+func TestEnrollKeyWhenSaved(t *testing.T) {
+	// A folder that doesn't exist yet stands in for one that can't be written.
+	dir := filepath.Join(t.TempDir(), "orbit")
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = os.Mkdir(dir, 0o700)
+	}()
+	key, err := EnrollKeyWhenSaved(dir, 5*time.Millisecond, time.Minute, nil)
+	require.NoError(t, err)
+	saved, err := EnrollKey(dir, false)
+	require.NoError(t, err)
+	require.Equal(t, key, saved, "it waits until the key is on disk")
+
+	missing := filepath.Join(t.TempDir(), "missing")
+	key, err = EnrollKeyWhenSaved(missing, 5*time.Millisecond, 50*time.Millisecond, nil)
+	require.Error(t, err, "a failure that doesn't clear ends the wait")
+	require.NotErrorIs(t, err, ErrStopped)
+	require.Empty(t, key)
+
+	stop := make(chan struct{})
+	close(stop)
+	_, err = EnrollKeyWhenSaved(missing, time.Minute, time.Hour, stop)
+	require.ErrorIs(t, err, ErrStopped)
 }

@@ -44,9 +44,20 @@ func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan s
 // windowsZeroTouchEnrollKey returns the key this install enrolls with: zero-touch creates one, and it's sent even after fleetd stops
 // running zero-touch, while Fleet may still hold the host. Without it an enrollment whose response was lost leaves the device waiting
 // until IT deletes the host.
-func windowsZeroTouchEnrollKey(rootDir string, zeroTouch bool) string {
-	key, err := zerotouch.EnrollKey(rootDir, zeroTouch)
-	if err != nil {
+func windowsZeroTouchEnrollKey(rootDir string, zeroTouch bool, serviceStop <-chan struct{}) string {
+	var key string
+	var err error
+	if zeroTouch {
+		key, err = zerotouch.EnrollKeyWhenSaved(rootDir, setupCheckRetryInterval, setupCheckMaxWait, serviceStop)
+	} else {
+		key, err = zerotouch.EnrollKey(rootDir, false)
+	}
+	switch {
+	case errors.Is(err, zerotouch.ErrStopped):
+		// As in decideWindowsZeroTouch: the service starts again at the next boot.
+		log.Info().Msg("windows service stopped before the windows zero-touch enroll key was saved, exiting")
+		os.Exit(0)
+	case err != nil:
 		log.Error().Err(err).Msg("windows zero-touch: enroll key")
 		return ""
 	}

@@ -9,7 +9,7 @@ import (
 
 func decideWindowsZeroTouch(string, bool, <-chan struct{}) bool { return false }
 
-func windowsZeroTouchEnrollKey(string, bool) string { return "" }
+func windowsZeroTouchEnrollKey(string, bool, <-chan struct{}) string { return "" }
 
 func startWindowsZeroTouch(string, string, bool, zerotouch.Client, *update.Runner, func(*zerotouch.Runner), func() (string, error),
 	func(string), bool,

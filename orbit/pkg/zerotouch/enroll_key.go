@@ -10,8 +10,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/platform"
+	"github.com/rs/zerolog/log"
 )
 
 // EnrollKeyFileName is the file in fleetd's root directory that holds this install's zero-touch enroll key.
@@ -39,6 +41,33 @@ func EnrollKey(rootDir string, create bool) (string, error) {
 		return "", err
 	}
 	return key, nil
+}
+
+// EnrollKeyWhenSaved calls EnrollKey until the key is on disk, so the install can enroll again if Fleet's response is lost. After
+// maxWait it returns the last error, so a failure that doesn't clear still lets the device enroll. It returns ErrStopped once stop
+// is closed.
+func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, stop <-chan struct{}) (string, error) {
+	waitEnded := time.After(maxWait)
+	for failures := 0; ; failures++ {
+		key, err := EnrollKey(rootDir, true)
+		if err == nil {
+			if failures > 0 {
+				log.Info().Int("failed_attempts", failures).Msg("windows zero-touch: enroll key saved after failed attempts")
+			}
+			return key, nil
+		}
+		if failures == 0 {
+			log.Error().Err(err).Dur("retry_interval", retryInterval).Dur("max_wait", maxWait).Msg("windows zero-touch: " +
+				"waiting to enroll until the enroll key is saved")
+		}
+		select {
+		case <-stop:
+			return "", ErrStopped
+		case <-waitEnded:
+			return "", err
+		case <-time.After(retryInterval):
+		}
+	}
 }
 
 // writeEnrollKey writes the key atomically, so a restart never leaves a partial key behind. The temporary file is restricted
