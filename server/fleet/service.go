@@ -825,7 +825,7 @@ type Service interface {
 	GetPolicyByID(ctx context.Context, policyID uint) (*Policy, error)
 	// ResetPolicy clears a policy's pass/fail results for all hosts, or for a single host when hostID is set.
 	ResetPolicy(ctx context.Context, policyID uint, hostID *uint) error
-	ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts ListOptions, status string) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
+	ListPolicyAutomationActivities(ctx context.Context, policyID uint, opts ListOptions, status string, hostID *uint) ([]*PolicyAutomationActivity, *PaginationMetadata, error)
 	ApplyPolicySpecs(ctx context.Context, policies []*PolicySpec) error
 	CountGlobalPolicies(ctx context.Context, matchQuery string, platform string) (int, error)
 	AutofillPolicySql(ctx context.Context, sql string) (description string, resolution string, err error)

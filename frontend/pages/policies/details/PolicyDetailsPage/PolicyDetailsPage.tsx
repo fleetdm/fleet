@@ -60,9 +60,9 @@ interface IPolicyDetailsPageProps {
   location: {
     pathname: string;
     search: string;
-    query: { fleet_id?: string; query?: string };
+    query: { fleet_id?: string; query?: string; host_id?: string };
     /** Set when opened from a host's policy. */
-    state?: { hostSearch?: string };
+    state?: { hostSearch?: string; hostId?: number };
   };
 }
 
@@ -216,36 +216,62 @@ const PolicyDetailsPage = ({
   const disabledLiveQuery = config?.server_settings.live_reporting_disabled;
 
   // Captured on mount: a fleet redirect (e.g. dropping fleet_id on Free tier)
-  // replaces the location and loses its state. The host's name only filters
-  // the runs of a policy with an automation; a policy without one has none.
+  // replaces the location and loses its state. The host only filters the runs
+  // of a policy with an automation; a policy without one has none.
   const [hostSearch, setHostSearch] = useState(location.state?.hostSearch);
+  const [stateHostId, setStateHostId] = useState(location.state?.hostId);
+  const hasAutomation = !!storedPolicy?.automation_type;
   const searchQuery =
-    location.query.query ??
-    (storedPolicy?.automation_type ? hostSearch : undefined);
+    location.query.query ?? (hasAutomation ? hostSearch : undefined);
+  // Host names aren't unique and the search matches by prefix, so the host's
+  // own runs are filtered by id; the search only shows which host it is.
+  const hostId =
+    Number(location.query.host_id) || (hasAutomation ? stateHostId : undefined);
 
   // The URL's query always matches the runs search, so the page can be shared
   // or reloaded with the same filter.
   const replaceSearchQuery = useCallback(
-    (query?: string) => {
-      const rest = omit(location.query, "query");
+    (query?: string, searchHostId?: number) => {
+      const rest = omit(location.query, ["query", "host_id"]);
       router.replace({
         pathname: location.pathname,
-        query: query ? { ...rest, query } : rest,
+        query: {
+          ...rest,
+          ...(query && { query }),
+          ...(query && searchHostId && { host_id: String(searchHostId) }),
+        },
       });
     },
     [router, location.pathname, location.query]
   );
 
-  // Once the policy is known, moves the host's name from navigation state into
+  // Kept until the search is edited, so the runs never refetch unfiltered
+  // while the URL catches up with the host id.
+  const onSearchQueryChange = useCallback(
+    (query: string) => {
+      setStateHostId(undefined);
+      replaceSearchQuery(query);
+    },
+    [replaceSearchQuery]
+  );
+
+  // Once the policy is known, moves the host from navigation state into
   // the URL (or drops it), so a reload doesn't depend on the state.
   useEffect(() => {
     // isRouteOk: a cached policy can be present before a fleet redirect lands.
     if (isRouteOk && storedPolicy && hostSearch !== undefined) {
-      replaceSearchQuery(searchQuery);
+      replaceSearchQuery(searchQuery, hostId);
       // Applied once, so clearing the search doesn't bring the host back.
       setHostSearch(undefined);
     }
-  }, [isRouteOk, storedPolicy, hostSearch, searchQuery, replaceSearchQuery]);
+  }, [
+    isRouteOk,
+    storedPolicy,
+    hostSearch,
+    searchQuery,
+    hostId,
+    replaceSearchQuery,
+  ]);
 
   const backToPoliciesPath = getPathWithQueryParams(PATHS.MANAGE_POLICIES, {
     fleet_id: teamIdForApi,
@@ -516,7 +542,8 @@ const PolicyDetailsPage = ({
         <PolicyAutomationsActivitiesTable
           policy={storedPolicy}
           initialSearchQuery={searchQuery}
-          onSearchQueryChange={replaceSearchQuery}
+          onSearchQueryChange={onSearchQueryChange}
+          hostId={hostId}
           otherAutomationType={otherAutomationType}
           canResetPolicy={canEditPolicy}
         />

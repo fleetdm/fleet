@@ -672,7 +672,7 @@ func testStorePolicyRunResults(t *testing.T, ds *Datastore) {
 	}
 
 	filter := fleet.TeamFilter{User: &fleet.User{GlobalRole: new("admin")}, IncludeObserver: true}
-	activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, filter, fleet.ListOptions{PerPage: 10}, "")
+	activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, filter, fleet.ListOptions{PerPage: 10}, "", nil)
 	require.NoError(t, err)
 	require.Len(t, activities, 2)
 	outputByStatus := make(map[string]*string)
@@ -683,7 +683,7 @@ func testStorePolicyRunResults(t *testing.T, ds *Datastore) {
 	}
 	require.Equal(t, map[string]*string{"success": new("output"), "error": new("output")}, outputByStatus)
 
-	errorsOnly, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, filter, fleet.ListOptions{PerPage: 10}, "error")
+	errorsOnly, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, filter, fleet.ListOptions{PerPage: 10}, "error", nil)
 	require.NoError(t, err)
 	require.Len(t, errorsOnly, 1)
 }

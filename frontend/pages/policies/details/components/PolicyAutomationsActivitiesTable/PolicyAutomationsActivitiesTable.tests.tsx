@@ -728,6 +728,27 @@ describe("PolicyAutomationsActivitiesTable", () => {
     );
   });
 
+  it("fetches only the given host's runs", async () => {
+    (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
+      mockResponse([mockActivity()], 1)
+    );
+
+    render(
+      <PolicyAutomationsActivitiesTable
+        policy={mockPolicy}
+        canResetPolicy={false}
+        initialSearchQuery="Anna's MacBook Pro"
+        hostId={42}
+      />
+    );
+
+    await waitFor(() =>
+      expect(policiesAPI.getAutomationActivities).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "Anna's MacBook Pro", hostId: 42 })
+      )
+    );
+  });
+
   it("reports search changes", async () => {
     (policiesAPI.getAutomationActivities as jest.Mock).mockResolvedValue(
       mockResponse([mockActivity()], 1)

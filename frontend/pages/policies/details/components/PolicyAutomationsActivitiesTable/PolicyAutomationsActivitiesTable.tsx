@@ -54,6 +54,8 @@ interface IPolicyAutomationsActivitiesTableProps {
   /** Prefills the host search, e.g. when linked from a host's policy. */
   initialSearchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
+  /** Filters the runs to one host, e.g. when linked from a host's policy. */
+  hostId?: number;
 }
 
 const PolicyAutomationsActivitiesTable = ({
@@ -62,6 +64,7 @@ const PolicyAutomationsActivitiesTable = ({
   canResetPolicy,
   initialSearchQuery = "",
   onSearchQueryChange,
+  hostId,
 }: IPolicyAutomationsActivitiesTableProps): JSX.Element => {
   const { id: policyId } = policy;
   const queryClient = useQueryClient();
@@ -106,6 +109,7 @@ const PolicyAutomationsActivitiesTable = ({
       sortDirection,
       searchQuery,
       statusFilter,
+      hostId,
     ],
     () =>
       policiesAPI.getAutomationActivities({
@@ -116,6 +120,7 @@ const PolicyAutomationsActivitiesTable = ({
         orderDirection: sortDirection,
         query: searchQuery,
         status: statusFilter,
+        hostId,
       }),
     // A short staleTime lets paging back to a just-visited page reuse its rows
     // instead of refetching behind the loading spinner.

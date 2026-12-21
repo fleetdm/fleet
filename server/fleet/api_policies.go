@@ -144,6 +144,7 @@ type ListPolicyAutomationActivitiesRequest struct {
 	// Status filters by outcome: "error" (failed_* types), "success" (positive
 	// types), or empty (all types). Any other value returns HTTP 422.
 	Status string `query:"status,optional"`
+	HostID *uint  `query:"host_id,optional"`
 }
 
 type ListPolicyAutomationActivitiesResponse struct {

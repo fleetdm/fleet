@@ -84,6 +84,7 @@ export interface IGetPolicyAutomationActivitiesParams {
   orderDirection?: OrderDirection;
   query?: string;
   status?: PolicyAutomationActivityStatus | "";
+  hostId?: number;
 }
 
 export interface IPolicyAutomationActivitiesResponse
@@ -244,6 +245,7 @@ export default {
     orderDirection,
     query,
     status,
+    hostId,
   }: IGetPolicyAutomationActivitiesParams): Promise<IPolicyAutomationActivitiesResponse> => {
     const { POLICY_AUTOMATION_ACTIVITIES } = endpoints;
     const queryString = buildQueryStringFromParams({
@@ -253,6 +255,7 @@ export default {
       order_direction: orderDirection,
       query: query || undefined,
       status: status || undefined,
+      host_id: hostId,
     });
     const path = `${POLICY_AUTOMATION_ACTIVITIES(policyId)}?${queryString}`;
 

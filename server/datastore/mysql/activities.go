@@ -2460,13 +2460,13 @@ func buildPolicyAutomationBranches(ds *Datastore, policyID uint, filter fleet.Te
 //     host_software_installs.
 //  4. VPP software-install activities (installed_app_store_app), linked via
 //     host_vpp_software_installs.
-func (ds *Datastore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
+func (ds *Datastore) ListPolicyAutomationActivities(ctx context.Context, policyID uint, filter fleet.TeamFilter, opts fleet.ListOptions, status string, hostID *uint) ([]*fleet.PolicyAutomationActivity, *fleet.PaginationMetadata, error) {
 	branches, err := buildPolicyAutomationBranches(ds, policyID, filter, status)
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "build policy automation branches")
 	}
 
-	// Apply the optional host-name filter (shared by every branch) and collect
+	// Apply the optional host filters (shared by every branch) and collect
 	// each branch's SQL and args in order.
 	parts := make([]string, 0, len(branches))
 	var allArgs []any
@@ -2519,6 +2519,10 @@ func (ds *Datastore) ListPolicyAutomationActivities(ctx context.Context, policyI
 			sql += " AND hdn.display_name LIKE ?"
 			args = append(args, likeArg)
 		}
+		if hostID != nil {
+			sql += " AND ahp.host_id = ?"
+			args = append(args, *hostID)
+		}
 		parts = append(parts, "("+sql+branchOrderAndLimit+")")
 		allArgs = append(allArgs, args...)
 
@@ -2540,6 +2544,10 @@ func (ds *Datastore) ListPolicyAutomationActivities(ctx context.Context, policyI
 	if opts.MatchQuery != "" {
 		runCountSQL += " AND c.host_id IN (SELECT host_id FROM host_display_names WHERE display_name LIKE ?)"
 		countArgs = append(countArgs, likeArg)
+	}
+	if hostID != nil {
+		runCountSQL += " AND c.host_id = ?"
+		countArgs = append(countArgs, *hostID)
 	}
 
 	// Wrap the UNION in a subquery so ORDER BY / cursor pagination apply to the
