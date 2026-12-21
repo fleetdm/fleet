@@ -193,8 +193,10 @@ const ManagePolicyPage = ({
   // Functions to avoid race conditions
   const initialSearchQuery = (() => queryParams.query ?? "")();
   const initialSortHeader = (() =>
-    (queryParams?.order_key as "name" | "failing_host_count") ??
-    DEFAULT_SORT_COLUMN)();
+    (queryParams?.order_key as
+      | "name"
+      | "failing_host_count"
+      | "passing_host_count") ?? DEFAULT_SORT_COLUMN)();
   const initialSortDirection = (() =>
     (queryParams?.order_direction as "asc" | "desc") ??
     DEFAULT_SORT_DIRECTION)();
