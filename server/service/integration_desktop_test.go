@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -10,12 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 
+	redigo "github.com/gomodule/redigo/redis"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -335,12 +338,13 @@ func (s *integrationTestSuite) TestRateLimitOfEndpoints() {
 	require.NoError(s.T(), s.ds.SaveAppConfig(context.Background(), config))
 }
 
-// clearErrorReportLimits resets the error report quota of the hosts, now and when the test ends. It is kept in Redis,
-// where it outlives the test database that the host IDs come from.
-func (s *integrationTestSuite) clearErrorReportLimits(t *testing.T, hostIDs ...uint) {
+// clearErrorReportLimits resets the error report quota of the hosts and the quota shared by all hosts, now and when
+// the test ends. They are kept in Redis, where they outlive the test and the database that the host IDs come from.
+func clearErrorReportLimits(t *testing.T, redisPool fleet.RedisPool, hostIDs ...uint) {
 	clearKeys := func() {
+		clearRedisKey(t, redisPool, "ratelimit::device_error_report_total")
 		for _, id := range hostIDs {
-			clearRedisKey(t, s.redisPool, fmt.Sprintf("ratelimit::device_error_report:%d", id))
+			clearRedisKey(t, redisPool, fmt.Sprintf("ratelimit::device_error_report:%d", id))
 		}
 	}
 	clearKeys()
@@ -355,7 +359,7 @@ func (s *integrationTestSuite) TestErrorReportingLimits() {
 	const tokenA, tokenB = "error_limits_a", "error_limits_b"
 	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[0].ID, tokenA))
 	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[1].ID, tokenB))
-	s.clearErrorReportLimits(t, hosts[0].ID, hosts[1].ID)
+	clearErrorReportLimits(t, s.redisPool, hosts[0].ID, hosts[1].ID)
 	t.Cleanup(func() { s.Do("GET", "/debug/errors", nil, http.StatusOK, "flush", "true") })
 
 	// an oversized body is rejected
@@ -378,13 +382,88 @@ func (s *integrationTestSuite) TestErrorReportingLimits() {
 	s.DoRawNoAuth("POST", path(tokenB), []byte("{}"), http.StatusOK).Body.Close()
 }
 
+func (s *integrationTestSuite) TestErrorReportingTotalLimit() {
+	t := s.T()
+
+	hosts := s.createHosts(t, "debian", "rhel", "ubuntu", "windows", "darwin")
+	tokens := make([]string, len(hosts))
+	hostIDs := make([]uint, len(hosts))
+	for i, h := range hosts {
+		tokens[i] = fmt.Sprintf("error_total_limit_%d", i)
+		hostIDs[i] = h.ID
+		require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), h.ID, tokens[i]))
+	}
+	clearErrorReportLimits(t, s.redisPool, hostIDs...)
+	t.Cleanup(func() { s.Do("GET", "/debug/errors", nil, http.StatusOK, "flush", "true") })
+
+	client := fleethttp.NewClient()
+	var sent int
+	post := func(host int) (status int, retryAfter string) {
+		sent++
+		body := fmt.Appendf(nil, `{"error_message": "total limit %d"}`, sent)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
+			s.server.URL+"/api/latest/fleet/device/"+tokens[host]+"/debug/errors", bytes.NewReader(body))
+		require.NoError(t, err)
+		res, err := client.Do(req)
+		require.NoError(t, err)
+		res.Body.Close()
+		return res.StatusCode, res.Header.Get("Retry-After")
+	}
+	postN := func(host, n, wantStatus int) {
+		for i := range n {
+			status, _ := post(host)
+			require.Equal(t, wantStatus, status, "host %d, report %d", host, i+1)
+		}
+	}
+
+	// The shared quota allows 30 at once, then one more every 6 seconds.
+	start := time.Now()
+
+	// host 0 goes over its own quota of 10; the refused reports must not use the shared quota
+	postN(0, 10, http.StatusOK)
+	postN(0, 5, http.StatusTooManyRequests)
+
+	// so hosts 1 and 2 can still use the 20 shared slots that are left
+	postN(1, 10, http.StatusOK)
+	postN(2, 10, http.StatusOK)
+
+	// hosts 3 and 4 have their own quota left, but the shared one is used up
+	for _, host := range []int{3, 4} {
+		for {
+			status, retryAfter := post(host)
+			if status == http.StatusOK {
+				// only a slot that came back while the test ran
+				refilled := int(time.Since(start) / (6 * time.Second))
+				require.Positive(t, refilled, "host %d got a report through the full shared quota", host)
+				start = start.Add(6 * time.Second)
+				continue
+			}
+			require.Equal(t, http.StatusTooManyRequests, status, "host %d", host)
+			require.NotEmpty(t, retryAfter, "host %d", host)
+			break
+		}
+	}
+
+	// the two quotas are kept under separate keys
+	conn := redis.ConfigureDoer(s.redisPool, s.redisPool.Get())
+	defer conn.Close()
+	for _, key := range []string{
+		fmt.Sprintf("ratelimit::device_error_report:%d", hosts[0].ID),
+		"ratelimit::device_error_report_total",
+	} {
+		exists, err := redigo.Bool(conn.Do("EXISTS", key))
+		require.NoError(t, err)
+		require.True(t, exists, key)
+	}
+}
+
 func (s *integrationTestSuite) TestErrorReporting() {
 	t := s.T()
 
 	hosts := s.createHosts(t)
 	token := "much_valid"
 	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(t.Context(), hosts[0].ID, token))
-	s.clearErrorReportLimits(t, hosts[0].ID)
+	clearErrorReportLimits(t, s.redisPool, hosts[0].ID)
 
 	// invalid token is unauthorized
 	res := s.DoRawNoAuth("POST", "/api/latest/fleet/device/no_such_token/debug/errors", []byte("{}"), http.StatusUnauthorized)
@@ -682,6 +761,7 @@ func (s *integrationEnterpriseTestSuite) TestFleetDesktopSSOGate() {
 
 	token := "desktop_sso_gate_token"
 	host := createHostAndDeviceToken(t, s.ds, token)
+	clearErrorReportLimits(t, s.redisPool, host.ID)
 
 	// baseline: with the setting off the device page needs nothing but the token
 	s.DoRawNoAuth("GET", "/api/latest/fleet/device/"+token, nil, http.StatusOK).Body.Close()

@@ -3013,7 +3013,7 @@ The request body is limited to 64 KiB.
 
 ##### Too many requests
 
-Each host can send 10 reports at once, then one per minute. The `Retry-After` header holds the number of seconds to wait.
+Each host can send 10 reports at once, then one per minute. All hosts together can send 30 reports at once, then 10 per minute. The `Retry-After` header holds the number of seconds to wait.
 
 `Status: 429`
 

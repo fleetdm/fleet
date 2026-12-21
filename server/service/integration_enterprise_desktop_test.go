@@ -642,6 +642,7 @@ func (s *integrationEnterpriseTestSuite) TestDeviceAuthenticationMethods() {
 
 	t.Run("X-Client-Cert-Serial does not unlock token-only routes", func(t *testing.T) {
 		headers := map[string]string{"X-Client-Cert-Serial": "1"}
+		clearErrorReportLimits(t, s.redisPool, iosHost.ID)
 
 		res := s.DoRawWithHeaders("POST", fmt.Sprintf("/api/latest/fleet/device/%s/debug/errors", iosHost.UUID),
 			jsonMustMarshal(t, fleet.FleetdError{ErrorSource: "test", ErrorMessage: "test"}), http.StatusForbidden, headers)
