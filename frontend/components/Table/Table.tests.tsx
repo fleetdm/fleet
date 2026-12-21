@@ -336,9 +336,7 @@ describe("Table", () => {
           }}
         />
       );
-      expect(
-        screen.getByRole("searchbox", { name: "Search" })
-      ).toBeInTheDocument();
+      expect(screen.getByPlaceholderText("Search")).toBeInTheDocument();
       expect(screen.getByTestId("hdr")).toBeInTheDocument();
     });
   });

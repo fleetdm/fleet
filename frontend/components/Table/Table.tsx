@@ -13,12 +13,13 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { useDebouncedCallback } from "use-debounce";
 
 import Button from "components/buttons/Button";
 import Checkbox from "components/forms/fields/Checkbox";
-import Icon from "components/Icon";
+import SearchField from "components/forms/fields/SearchField";
+import Pagination from "components/Pagination";
 import Spinner from "components/Spinner";
+import TableLayoutContext from "components/TableContainer/TableLayoutContext";
 
 import { fleetTableFeatures, FleetColumnDef, FleetRow } from "./features";
 import type {
@@ -32,7 +33,6 @@ import type {
 
 const baseClass = "fleet-table";
 const DEFAULT_PAGE_SIZE = 20;
-const SEARCH_DEBOUNCE_MS = 200;
 
 // Dev-mode runtime warnings; stripped in production.
 const warnDev = (cond: boolean, msg: string): void => {
@@ -180,21 +180,10 @@ export const Table = <TData extends RowData>(
     [selection]
   );
 
-  const [searchInput, setSearchInput] = useState(effectiveSearch);
-  const debouncedUpstream = useDebouncedCallback(
-    handleSearchChange,
-    SEARCH_DEBOUNCE_MS
-  );
   // autoResetPageIndex is off (intentional for refetches staying on page N);
   // a search change still needs to jump back to page 0 so results are visible.
   const pageOnSearchChangeRef = useRef(effectiveSearch);
   useEffect(() => {
-    if (effectiveSearch !== searchInput) {
-      // External update supersedes any in-flight keystroke; cancel the pending
-      // debounce so it can't fire after and overwrite the restored value.
-      debouncedUpstream.cancel();
-      setSearchInput(effectiveSearch);
-    }
     if (effectiveSearch !== pageOnSearchChangeRef.current) {
       pageOnSearchChangeRef.current = effectiveSearch;
       const current = pagination?.value ?? internalPage;
@@ -362,6 +351,13 @@ export const Table = <TData extends RowData>(
     [rowLinkTo, router, onRowClick]
   );
 
+  // Legacy DataTable emits `<colId>__cell` and `<colId>__header`. The
+  // auto-prepended checkbox column has id `__selection`; strip the double
+  // underscore so the legacy `.selection__cell` / `.selection__header` rules
+  // (width: 0, 16px) apply for free.
+  const legacyColumnKey = (columnId: string): string =>
+    columnId.replace(/^__/, "");
+
   const renderRow = (row: FleetRow<TData>): JSX.Element => {
     const isLinkRow = !!rowLinkTo && !!router;
     const interactive = isLinkRow || !!onRowClick;
@@ -384,79 +380,96 @@ export const Table = <TData extends RowData>(
         tabIndex={interactive ? 0 : undefined}
         onClick={interactive ? handleClick : undefined}
         onKeyDown={interactive ? handleKeyDown : undefined}
-        className={classnames({ [`${baseClass}__row--link`]: isLinkRow })}
+        className={classnames({
+          [`${baseClass}__row--link`]: isLinkRow,
+          "clickable-row": interactive,
+        })}
       >
-        {row.getAllCells().map((cell) => (
-          <td
-            key={cell.id}
-            className={`${baseClass}__cell ${baseClass}__cell--${cell.column.id}`}
-          >
-            {flexRender(cell.column.columnDef.cell, cell.getContext())}
-          </td>
-        ))}
+        {row.getAllCells().map((cell) => {
+          const key = legacyColumnKey(cell.column.id);
+          return (
+            <td
+              key={cell.id}
+              className={`${baseClass}__cell ${baseClass}__cell--${cell.column.id} ${key}__cell`}
+            >
+              {flexRender(cell.column.columnDef.cell, cell.getContext())}
+            </td>
+          );
+        })}
       </tr>
     );
   };
 
   const renderTable = (): JSX.Element => (
-    <table
-      className={`${baseClass}__table`}
-      aria-label={ariaLabel}
-      aria-busy={isLoading}
-    >
-      <thead>
-        {table.getHeaderGroups().map((headerGroup) => (
-          <tr key={headerGroup.id}>
-            {headerGroup.headers.map((header) => {
-              const canSort = header.column.getCanSort();
-              const sortDir = header.column.getIsSorted();
-              const getAriaSort = ():
-                | "ascending"
-                | "descending"
-                | "none"
-                | undefined => {
-                if (sortDir === "desc") return "descending";
-                if (sortDir === "asc") return "ascending";
-                if (canSort) return "none";
-                return undefined;
-              };
-              const content = header.isPlaceholder
-                ? null
-                : flexRender(
-                    header.column.columnDef.header,
-                    header.getContext()
-                  );
-              return (
-                <th
-                  key={header.id}
-                  aria-sort={getAriaSort()}
-                  className={classnames({
-                    [`${baseClass}__th--sortable`]: canSort,
-                  })}
-                >
-                  {canSort ? (
-                    <button
-                      type="button"
-                      className={`${baseClass}__sort-button`}
-                      onClick={header.column.getToggleSortingHandler()}
+    // data-table-block wraps the card so the legacy nested rules
+    // (`.data-table-block .data-table__table thead { ... }` etc.) apply.
+    // Can't live on the outer .fleet-table because its display: inline-block
+    // would kill the flex-column gap between header row, table, and footer.
+    <div className="data-table-block">
+      <div
+        className={`${baseClass}__table-wrapper data-table data-table__wrapper`}
+      >
+        <table
+          className={`${baseClass}__table data-table__table`}
+          aria-label={ariaLabel}
+          aria-busy={isLoading}
+        >
+          <thead>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <tr key={headerGroup.id}>
+                {headerGroup.headers.map((header) => {
+                  const canSort = header.column.getCanSort();
+                  const sortDir = header.column.getIsSorted();
+                  const getAriaSort = ():
+                    | "ascending"
+                    | "descending"
+                    | "none"
+                    | undefined => {
+                    if (sortDir === "desc") return "descending";
+                    if (sortDir === "asc") return "ascending";
+                    if (canSort) return "none";
+                    return undefined;
+                  };
+                  const content = header.isPlaceholder
+                    ? null
+                    : flexRender(
+                        header.column.columnDef.header,
+                        header.getContext()
+                      );
+                  const key = legacyColumnKey(header.column.id);
+                  return (
+                    <th
+                      key={header.id}
+                      aria-sort={getAriaSort()}
+                      className={classnames(`${key}__header`, {
+                        [`${baseClass}__th--sortable`]: canSort,
+                      })}
                     >
-                      {content}
-                    </button>
-                  ) : (
-                    content
-                  )}
-                </th>
-              );
-            })}
-          </tr>
-        ))}
-      </thead>
-      <tbody>
-        {table
-          .getRowModel()
-          .rows.map((row) => renderRow(row as FleetRow<TData>))}
-      </tbody>
-    </table>
+                      {canSort ? (
+                        <button
+                          type="button"
+                          className={`${baseClass}__sort-button sortable-header`}
+                          onClick={header.column.getToggleSortingHandler()}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        content
+                      )}
+                    </th>
+                  );
+                })}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {table
+              .getRowModel()
+              .rows.map((row) => renderRow(row as FleetRow<TData>))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 
   const renderContent = (): JSX.Element => {
@@ -498,24 +511,13 @@ export const Table = <TData extends RowData>(
     const canNext = getCanNext();
 
     return (
-      <div className={`${baseClass}__pager`}>
-        <Button
-          variant="unstyled"
-          disabled={!canPrev}
-          onClick={() => table.previousPage()}
-          ariaLabel="Previous page"
-        >
-          <Icon name="chevron-left" />
-        </Button>
-        <Button
-          variant="unstyled"
-          disabled={!canNext}
-          onClick={() => table.nextPage()}
-          ariaLabel="Next page"
-        >
-          <Icon name="chevron-right" />
-        </Button>
-      </div>
+      <Pagination
+        disablePrev={!canPrev}
+        disableNext={!canNext}
+        onPrevPage={() => table.previousPage()}
+        onNextPage={() => table.nextPage()}
+        hidePagination={!canPrev && !canNext}
+      />
     );
   };
 
@@ -607,25 +609,25 @@ export const Table = <TData extends RowData>(
           renderBulkActionBar()
         ) : (
           <>
-            {headerControls && (
-              <div className={`${baseClass}__header-controls`}>
-                {headerControls}
-              </div>
+            {countContent && (
+              <div className={`${baseClass}__count`}>{countContent}</div>
             )}
-            {search && (
-              <div className={`${baseClass}__search`}>
-                <input
-                  type="search"
-                  placeholder={search.placeholder}
-                  value={searchInput}
-                  onChange={(e) => {
-                    setSearchInput(e.target.value);
-                    debouncedUpstream(e.target.value);
-                  }}
-                  aria-label="Search"
-                />
-              </div>
-            )}
+            <div className={`${baseClass}__header-right`}>
+              {headerControls && (
+                <div className={`${baseClass}__header-controls`}>
+                  {headerControls}
+                </div>
+              )}
+              {search && (
+                <div className={`${baseClass}__search`}>
+                  <SearchField
+                    placeholder={search.placeholder ?? "Search"}
+                    defaultValue={effectiveSearch}
+                    onChange={handleSearchChange}
+                  />
+                </div>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -637,21 +639,23 @@ export const Table = <TData extends RowData>(
   const showFetchingIndicator = !!isLoading && data.length > 0;
 
   return (
-    <div
-      className={classnames(baseClass, {
-        [`${baseClass}--fetching`]: showFetchingIndicator,
-      })}
-    >
-      {renderHeaderRow()}
-      {renderContent()}
-      {helpContent && <div className={`${baseClass}__help`}>{helpContent}</div>}
-      <div className={`${baseClass}__footer`}>
-        {countContent && (
-          <div className={`${baseClass}__count`}>{countContent}</div>
+    // Tells ActionsDropdown (and anything else that reads the context) to
+    // portal its menu to document.body so it isn't clipped by the card's
+    // overflow-x: auto.
+    <TableLayoutContext.Provider value={{ insideTable: true }}>
+      <div
+        className={classnames(baseClass, {
+          [`${baseClass}--fetching`]: showFetchingIndicator,
+        })}
+      >
+        {renderHeaderRow()}
+        {renderContent()}
+        {helpContent && (
+          <div className={`${baseClass}__help`}>{helpContent}</div>
         )}
-        {renderPager()}
+        <div className={`${baseClass}__footer`}>{renderPager()}</div>
       </div>
-    </div>
+    </TableLayoutContext.Provider>
   );
 };
 

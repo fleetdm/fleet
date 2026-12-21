@@ -6,7 +6,7 @@ import DropdownWrapper, {
 import type { IconNames } from "components/icons";
 
 interface ITableFilterDropdownProps {
-  label: string;
+  label?: string;
   value: string;
   options: CustomOptionType[];
   onChange: (value: string) => void;
@@ -16,7 +16,8 @@ interface ITableFilterDropdownProps {
 
 // Shared filter dropdown for the Table's headerControls slot. Wraps Fleet's
 // DropdownWrapper with the "table-filter" variant + a standard "filter" icon.
-// Pages pass label + options + value + onChange; widget hides all chrome.
+// The dropdown's selected-value chip conveys the current filter; an external
+// label is usually redundant, so omit it unless the slot needs disambiguation.
 const TableFilterDropdown = ({
   label,
   value,
@@ -24,19 +25,22 @@ const TableFilterDropdown = ({
   onChange,
   isDisabled,
   icon = "filter",
-}: ITableFilterDropdownProps): JSX.Element => (
-  <DropdownWrapper
-    name={label.toLowerCase().replace(/\s+/g, "-")}
-    label={label}
-    value={value}
-    options={options}
-    onChange={(opt) => {
-      if (opt) onChange(opt.value);
-    }}
-    variant="table-filter"
-    iconName={icon}
-    isDisabled={isDisabled}
-  />
-);
+}: ITableFilterDropdownProps): JSX.Element => {
+  const slug = (label ?? icon).toLowerCase().replace(/\s+/g, "-");
+  return (
+    <DropdownWrapper
+      name={slug}
+      label={label}
+      value={value}
+      options={options}
+      onChange={(opt) => {
+        if (opt) onChange(opt.value);
+      }}
+      variant="table-filter"
+      iconName={icon}
+      isDisabled={isDisabled}
+    />
+  );
+};
 
 export default TableFilterDropdown;

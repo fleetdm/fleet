@@ -1,15 +1,25 @@
-@use "styles/var/colors" as colors;
-@use "styles/var/global" as global;
+// index.scss glob-imports every component _styles.scss into one global scope,
+// so tokens (`$pad-medium`, `$x-small`, `$core-fleet-white`, ...) and
+// functions (`px-to-rem`) from styles/var/**/*.scss + styles/helpers.scss are
+// already in scope. Using `@use` would shadow them under module namespaces and
+// re-declare conflicting vars.
 
 @keyframes fleet-table-fetching-bar {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(100%); }
 }
 
+// Most table chrome (card border, thead background, th/td padding, row hover,
+// column border-left separators, w400/w250/w150 widths, selection/actions
+// cell rules, link-cell/text-cell ellipsis, horizontal scroll shadow) comes
+// from the legacy .data-table-block / .data-table / <colId>__cell / __header
+// selectors in frontend/components/TableContainer/DataTable/_styles.scss. We
+// opt in by emitting those class names in Table.tsx alongside .fleet-table.
+// Only rules unique to this component live below.
 .fleet-table {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: $gap-page-component-inner;
   position: relative;
 
   &--fetching::before {
@@ -23,7 +33,7 @@
     background: linear-gradient(
       90deg,
       transparent 0%,
-      colors.$core-vibrant-blue 50%,
+      $core-vibrant-blue 50%,
       transparent 100%
     );
     animation: fleet-table-fetching-bar 1.2s linear infinite;
@@ -32,7 +42,7 @@
 
   &__header-row {
     display: flex;
-    gap: 12px;
+    gap: $gap-table-elements;
     align-items: center;
     justify-content: space-between;
 
@@ -42,96 +52,102 @@
     }
   }
 
+  // Count sits on the left of the header row; controls + search are grouped
+  // on the right side. margin-left:auto on this group pushes it to the end
+  // when count is absent.
+  &__header-right {
+    display: flex;
+    gap: $gap-table-elements;
+    align-items: center;
+    margin-left: auto;
+  }
+
   &__header-controls {
     display: flex;
-    gap: 8px;
+    gap: $gap-table-elements;
     align-items: center;
-    flex: 1;
+  }
+
+  // Internal spacing for prefix / value / suffix (e.g. name + "Inherited"
+  // badge). Matches the Fleet "icon + text" convention so a cell that renders
+  // multiple inline pieces gets breathing room between them.
+  &__link-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: $gap-icon-text;
+  }
+
+  &__count {
+    display: flex;
+    align-items: center;
+    font-size: $x-small;
+    font-weight: $bold;
+    color: $core-fleet-black;
+    height: 36px;
   }
 
   &__search {
-    margin-left: auto;
-
-    input[type="search"] {
-      padding: 8px 12px;
-      border-radius: 4px;
-      border: 1px solid colors.$ui-fleet-black-25;
-      min-width: 240px;
-    }
+    min-width: 250px;
   }
 
-  &__table {
+  // Reset native <button> chrome so the header still reads as a header cell
+  // and not a form button. Keep keyboard focus visible via a 1px Fleet-black
+  // outline (matches sortable-header focus treatment elsewhere in Fleet).
+  &__sort-button {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    text-align: left;
     width: 100%;
-    border-collapse: collapse;
 
-    th,
-    td {
-      padding: 10px 14px;
-      text-align: left;
-      border-bottom: 1px solid colors.$ui-fleet-black-10;
-    }
-
-    th.is-sortable {
-      cursor: pointer;
-      user-select: none;
-    }
-
-    tr.fleet-table__row--link {
-      cursor: pointer;
-
-      &:hover {
-        background: colors.$ui-off-white;
-
-        .fleet-table__link-cell {
-          color: colors.$core-vibrant-blue;
-          text-decoration: underline;
-        }
-      }
-
-      &:focus-visible {
-        outline: 2px solid colors.$core-vibrant-blue;
-        outline-offset: -2px;
-      }
+    &:focus-visible {
+      outline: 1px solid $core-fleet-black;
+      outline-offset: 2px;
+      border-radius: $border-radius;
     }
   }
 
-  &__link-cell {
-    color: colors.$core-fleet-black;
-  }
-
-  &__loading,
-  &__empty {
-    padding: 48px 16px;
+  &__loading {
+    padding: $pad-xxlarge $pad-medium;
     display: flex;
     justify-content: center;
     align-items: center;
   }
 
-  &__footer {
+  &__empty {
     display: flex;
-    justify-content: space-between;
+    justify-content: center;
     align-items: center;
   }
 
-  &__pager {
+  // Match legacy .data-table-block__footer height so the footer reserves
+  // consistent height even when the pager is hidden.
+  &__footer {
     display: flex;
-    gap: 4px;
+    justify-content: flex-end;
     align-items: center;
+    min-height: 50px;
   }
 
   &__bulk-actions {
     display: flex;
-    gap: 12px;
+    gap: $gap-table-elements;
     align-items: center;
     flex: 1;
   }
 
   &__selected-count {
-    font-weight: 600;
+    font-weight: $bold;
+    font-size: $x-small;
   }
 
   &__help {
-    font-size: 12px;
-    color: colors.$ui-fleet-black-75;
+    font-size: $x-small;
+    color: $ui-fleet-black-75;
   }
 }
