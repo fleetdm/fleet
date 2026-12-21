@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "12.41.7",
+      "version": "12.42.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Postman x64 %' AND publisher = 'Postman';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Postman x64 %' AND publisher = 'Postman' AND version_compare(version, '12.41.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Postman x64 %' AND publisher = 'Postman' AND version_compare(version, '12.42.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'postman.exe');"
       },
-      "installer_url": "https://dl.pstmn.io/download/version/12.41.7/windows_64",
+      "installer_url": "https://dl.pstmn.io/download/version/12.42.1/windows_64",
       "install_script_ref": "7115b8ff",
       "uninstall_script_ref": "2bd90a56",
-      "sha256": "feffa4738a014055e3667bac054cd8c8dce07edda3600dc5361640380b6ece11",
+      "sha256": "751e9636151887e2c74743f5417d362c89bdd7a4f11207e20db9a22bc028f256",
       "default_categories": [
         "Developer tools"
       ]
