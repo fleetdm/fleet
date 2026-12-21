@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/config"
@@ -23,6 +24,35 @@ import (
 ////////////////////////////////////////////////////////////////////////////////
 
 var reVersion = regexp.MustCompile(`\{fleetversion:\(\?:([^\}\)]+)\)\}`)
+
+// The results stream is on the no-auth routes and authenticates the token itself,
+// so the API-only endpoint check middleware never runs for it; this handler must
+// enforce the allowlist.
+//
+// It's deliberately not in the endpoint catalog. A live report takes two calls:
+// POST /reports/run or POST /reports/run_by_identifiers creates a campaign and returns
+// its ID, then the client connects to GET /results/websocket and sends that ID to
+// receive the campaign's results. The stream is only useful together with one of
+// those two endpoints.
+// A separate grant could only disagree with them (run without stream is useless, stream without
+// run has nothing to read), so a restricted token may open it only if it was granted
+// one of those endpoints.
+var liveReportResultsGrants = []string{
+	fleet.NewAPIEndpointFromTpl(http.MethodPost, "/api/_version_/fleet/reports/run").Fingerprint(),
+	fleet.NewAPIEndpointFromTpl(http.MethodPost, "/api/_version_/fleet/reports/run_by_identifiers").Fingerprint(),
+}
+
+func liveReportResultsAllowed(u *fleet.User) bool {
+	if !u.APIOnly || len(u.APIEndpoints) == 0 {
+		return true
+	}
+	for _, ep := range u.APIEndpoints {
+		if slices.Contains(liveReportResultsGrants, fleet.NewAPIEndpointFromTpl(ep.Method, ep.Path).Fingerprint()) {
+			return true
+		}
+	}
+	return false
+}
 
 func makeStreamDistributedQueryCampaignResultsHandler(config config.ServerConfig, svc fleet.Service, logger *slog.Logger) func(string) http.Handler {
 	opt := sockjs.DefaultOptions
@@ -83,6 +113,13 @@ func makeStreamDistributedQueryCampaignResultsHandler(config config.ServerConfig
 			}
 
 			ctx := viewer.NewContext(context.Background(), *vc)
+
+			if !liveReportResultsAllowed(vc.User) {
+				logger.InfoContext(ctx, "live report results not in API-only user's allowed endpoints",
+					"denied_by", "api_only_endpoint_restriction", "user", vc.Email())
+				conn.WriteJSONError(auth.EndpointRestrictionDeniedMessage) //nolint:errcheck
+				return
+			}
 
 			msg, err := conn.ReadJSONMessage()
 			if err != nil {

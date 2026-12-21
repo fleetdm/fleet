@@ -130,21 +130,21 @@
       <p class="mb-0">Here’s what Fleet can manage on your computer:</p>
       <div purpose="accordion-body" class="mx-auto">
         <div purpose="accordion-item">
-          <p purpose="accordion-header" id="accordion__header1" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body1" aria-controls="accordion__body1">
-            On/off status
-            <span class="fa fa-angle-down"></span>
-          </p>
-          <p id="accordion__body1" class="collapse" aria-labelledby="accordion__header1">
-            Fleet knows when your device is on or off. This is shown via the online/offline status in Fleet Desktop. This is useful for understanding the state of your device and for troubleshooting should a problem ever arise.
-          </p>
-        </div>
-        <div purpose="accordion-item">
           <p purpose="accordion-header" id="accordion__header2" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body2" aria-controls="accordion__body2">
             Browser history
             <span class="fa fa-angle-down"></span>
           </p>
           <p id="accordion__body2" class="collapse" aria-labelledby="accordion__header2">
             By default, Fleet doesn’t collect your browser history. (See <a href="/tables" target="_blank">what Fleet can see</a>) Your IT admin can choose to add it, to protect you in the rare event that bad actors gain access to your device and personal information.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header1" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body1" aria-controls="accordion__body1">
+            On/off status
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body1" class="collapse" aria-labelledby="accordion__header1">
+            Fleet knows when your device is on or off. This is shown via the online/offline status in Fleet Desktop. This is useful for understanding the state of your device and for troubleshooting should a problem ever arise.
           </p>
         </div>
         <div purpose="accordion-item">
@@ -157,6 +157,24 @@
           </p>
         </div>
         <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header5" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body5" aria-controls="accordion__body5">
+            Remote actions
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body5" class="collapse" aria-labelledby="accordion__header5">
+            Device actions are helpful for IT teams to troubleshoot your device remotely if you run into any issues. Your IT team can restart, lock, or wipe your computer remotely. If you enrolled your own Mac as a personal device, your IT team can’t lock or wipe it.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header-admin-account" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body-admin-account" aria-controls="accordion__body-admin-account">
+            IT admin account
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body-admin-account" class="collapse" aria-labelledby="accordion__header-admin-account">
+            On company-owned Macs and on Windows computers, Fleet can create an admin account for your IT team and store its password, so they can help you if you’re ever locked out. On Macs with Apple silicon, Fleet can also set a Recovery Lock password, which stops anyone else from using macOS Recovery to get around your device’s security.
+          </p>
+        </div>
+        <div purpose="accordion-item">
           <p purpose="accordion-header" id="accordion__header4" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body4" aria-controls="accordion__body4">
             Wi-Fi settings
             <span class="fa fa-angle-down"></span>
@@ -166,12 +184,39 @@
           </p>
         </div>
         <div purpose="accordion-item">
-          <p purpose="accordion-header" id="accordion__header5" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body5" aria-controls="accordion__body5">
-            Remote actions
+          <p purpose="accordion-header" id="accordion__header-certificates" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body-certificates" aria-controls="accordion__body-certificates">
+            Certificates
             <span class="fa fa-angle-down"></span>
           </p>
-          <p id="accordion__body5" class="collapse" aria-labelledby="accordion__header5">
-            Device actions are helpful for IT teams to troubleshoot your device remotely if you run into any issues. If your IT team uses Fleet's device management (MDM) features, your computer can be restarted remotely by your administrator. For company-owned devices, your administrator can also lock, wipe, and take other actions your device. For personal (BYOD) devices, your organization can disable remote wipe and lock.
+          <p id="accordion__body-certificates" class="collapse" aria-labelledby="accordion__header-certificates">
+            Fleet can see the certificates installed on your Mac or Windows computer and can install new ones. Certificates let your device connect to your company’s Wi-Fi, VPN, and other internal tools without a password.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header13" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body13" aria-controls="accordion__body13">
+            Device location
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body13" class="collapse" aria-labelledby="accordion__header13">
+            Fleet uses IP geolocation to provide an approximate location of your device. Accuracy of IP geolocation services varies depending on where you are, but can typically be pinpointed within the nearest state or city. Organizations typically use this feature to track stolen or misplaced devices, and in some cases to ensure the safety of employees.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header-calendar" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body-calendar" aria-controls="accordion__body-calendar">
+            Work calendar
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body-calendar" class="collapse" aria-labelledby="accordion__header-calendar">
+            If your organization connects Fleet to Google Calendar, Fleet can see when you’re busy on your work calendar. When your device needs a fix, Fleet uses this to book a time that doesn’t clash with your meetings. Fleet only uses your calendar to see when you’re busy. It doesn’t use your event titles or descriptions.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header-ai-sessions" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body-ai-sessions" aria-controls="accordion__body-ai-sessions">
+            AI sessions
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body-ai-sessions" class="collapse" aria-labelledby="accordion__header-ai-sessions">
+            Fleet can see sessions from AI coding agents on your device, such as Claude Code, Codex, and Cursor, from the last 30 days. This includes the account the agent is signed in with, the project it worked in, and the commands it ran, files it read or wrote, and tools it called, with their arguments. Fleet counts your prompts but doesn't collect what you typed or the agent's replies. Your IT and security teams can use this to investigate suspicious activity on your device.
           </p>
         </div>
         <div purpose="accordion-item">
@@ -181,6 +226,16 @@
           </p>
           <p id="accordion__body6" class="collapse" aria-labelledby="accordion__header6">
             Fleet can run any shell script on your device remotely. This is useful for IT teams to help you troubleshoot remotely if you run into any issues with your device.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="accordion__header14" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body14" aria-controls="accordion__body14">
+            File contents
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="accordion__body14" class="collapse" aria-labelledby="accordion__header14">
+            In the case of a cyber attack, it is possible with Fleet to gain read access to files on your system. This is not a feature designed for privacy invasion, but rather a means for security teams to locate files on your device that may have been created or affected by a malicious virus.<br /><br />
+            Additionally, Fleet can be configured to store disk encryption keys that can be used to recover encrypted data from a macOS device.
           </p>
         </div>
         <div purpose="accordion-item">
@@ -195,12 +250,12 @@
           </p>
         </div>
         <div purpose="accordion-item">
-          <p purpose="accordion-header" id="accordion__header8" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body8" aria-controls="accordion__body8">
-            Device health & performance
+          <p purpose="accordion-header" id="accordion__header-identity" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body-identity" aria-controls="accordion__body-identity">
+            Identity information
             <span class="fa fa-angle-down"></span>
           </p>
-          <p id="accordion__body8" class="collapse" aria-labelledby="accordion__header8">
-            Fleet can see details about your device’s hardware. E.g., what processor is used, how much memory is installed, storage capacity, battery health, etc. This allows IT teams to preemptively address device health problems, which can mitigate data loss and reduce disruption to your workflow caused by IT related issues.
+          <p id="accordion__body-identity" class="collapse" aria-labelledby="accordion__header-identity">
+            If your organization connects Fleet to its identity provider (like Okta or Microsoft Entra ID), Fleet can see your name, email, groups, and department. Fleet can also see which Google Chrome profiles are signed in on your device. This helps IT teams know who each device belongs to and apply the right settings.
           </p>
         </div>
         <div purpose="accordion-item">
@@ -222,15 +277,6 @@
           </p>
         </div>
         <div purpose="accordion-item">
-          <p purpose="accordion-header" id="accordion__header11" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body11" aria-controls="accordion__body11">
-            Security configurations
-            <span class="fa fa-angle-down"></span>
-          </p>
-          <p id="accordion__body11" class="collapse" aria-labelledby="accordion__header11">
-            Fleet can see information about the status of firewalls and other security software installed on your device.
-          </p>
-        </div>
-        <div purpose="accordion-item">
           <p purpose="accordion-header" id="accordion__header12" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body12" aria-controls="accordion__body12">
             Connected hardware devices
             <span class="fa fa-angle-down"></span>
@@ -240,22 +286,21 @@
           </p>
         </div>
         <div purpose="accordion-item">
-          <p purpose="accordion-header" id="accordion__header13" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body13" aria-controls="accordion__body13">
-            Device location
+          <p purpose="accordion-header" id="accordion__header8" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body8" aria-controls="accordion__body8">
+            Device health & performance
             <span class="fa fa-angle-down"></span>
           </p>
-          <p id="accordion__body13" class="collapse" aria-labelledby="accordion__header13">
-            Fleet uses IP geolocation to provide an approximate location of your device. Accuracy of IP geolocation services vary depending on where you are, but can typically be pinpointed within the nearest state or city. Organizations typically use this feature to track stolen or misplaced devices, and in some cases to ensure the safety of employees.
+          <p id="accordion__body8" class="collapse" aria-labelledby="accordion__header8">
+            Fleet can see details about your device’s hardware. E.g., what processor is used, how much memory is installed, storage capacity, battery health, etc. This allows IT teams to preemptively address device health problems, which can mitigate data loss and reduce disruption to your workflow caused by IT related issues.
           </p>
         </div>
         <div purpose="accordion-item">
-          <p purpose="accordion-header" id="accordion__header14" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body14" aria-controls="accordion__body14">
-            File contents
+          <p purpose="accordion-header" id="accordion__header11" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body11" aria-controls="accordion__body11">
+            Security configurations
             <span class="fa fa-angle-down"></span>
           </p>
-          <p id="accordion__body14" class="collapse" aria-labelledby="accordion__header14">
-            In the case of a cyber attack, it is possible with Fleet to gain read access to files on your system. This is not a feature designed for privacy invasion, but rather a means for security teams to locate files on your device that may have been created or affected by a malicious virus.<br /><br />
-            Additionally, Fleet can be configured to store disk encryption keys that can be used to recover encrypted data from a macOS device.
+          <p id="accordion__body11" class="collapse" aria-labelledby="accordion__header11">
+            Fleet can see information about the status of firewalls and other security software installed on your device.
           </p>
         </div>
       </div>
@@ -299,7 +344,7 @@
             <span class="fa fa-angle-down"></span>
           </p>
           <p id="mobile__accordion__body4" class="collapse" aria-labelledby="mobile__accordion__header4">
-            Device actions are helpful for IT teams to troubleshoot your device remotely if you run into any issues. If your IT team uses Fleet's device management (MDM) features, your computer can be restarted remotely by your administrator. For company-owned devices, your administrator can also lock, wipe, and take other actions your device. For personal (BYOD) devices, your organization can disable remote wipe and lock.
+            On company-owned devices, your IT team can lock or erase your device if it’s lost or stolen, and restart it remotely. On personal devices, your IT team can only remove your work apps and data. On personal Android devices, they can also lock your work profile. Your personal data is never erased.
           </p>
         </div>
         <div purpose="accordion-item">
@@ -308,7 +353,7 @@
             <span class="fa fa-angle-down"></span>
           </p>
           <p id="mobile__accordion__body5" class="collapse" aria-labelledby="mobile__accordion__header5">
-            Fleet can see details about your device’s hardware. E.g., what processor is used, how much memory is installed, storage capacity, battery health, etc. This allows IT teams to preemptively address device health problems, which can mitigate data loss and reduce disruption to your workflow caused by IT related issues.
+            Fleet can see details about your device’s hardware, like its model, storage space, and operating system version. This helps IT teams spot problems early and keep your device running smoothly.
           </p>
         </div>
         <div purpose="accordion-item">
@@ -320,11 +365,35 @@
             Fleet can add apps and update software. This enables IT teams to better manage software update schedules, and reduce disruption to your workflow.
           </p>
         </div>
+        <div purpose="accordion-item" v-if="guessedPlatformName === 'iPhone' || guessedPlatformName === 'iPad'">
+          <p purpose="accordion-header" id="mobile__accordion__header-location" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#mobile__accordion__body-location" aria-controls="mobile__accordion__body-location">
+            Device location
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="mobile__accordion__body-location" class="collapse" aria-labelledby="mobile__accordion__header-location">
+            If your iPhone or iPad is lost or stolen, your IT team can turn on Lost Mode. This locks the device and shows its location on a map. Lost Mode is only available on company-owned devices.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="mobile__accordion__header-passcode" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#mobile__accordion__body-passcode" aria-controls="mobile__accordion__body-passcode">
+            Passcode
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="mobile__accordion__body-passcode" class="collapse" aria-labelledby="mobile__accordion__header-passcode">
+            Your IT team can clear your device’s passcode if you forget it, so you can set a new one. On personal Android devices, this only clears your work profile passcode. This isn’t available on personal iPhones and iPads.
+          </p>
+        </div>
+        <div purpose="accordion-item">
+          <p purpose="accordion-header" id="mobile__accordion__header-personal" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#mobile__accordion__body-personal" aria-controls="mobile__accordion__body-personal">
+            Personal devices
+            <span class="fa fa-angle-down"></span>
+          </p>
+          <p id="mobile__accordion__body-personal" class="collapse" aria-labelledby="mobile__accordion__header-personal">
+            If you enrolled your own phone, Fleet only manages your work apps and data. On Android, that’s your work profile. On iPhone and iPad, that’s what you added with your work account (Managed Apple Account). Fleet can’t see your personal apps, photos, or messages, and your IT team can’t wipe your personal data.
+          </p>
+        </div>
       </div>
     </div>
-
-
-
     </div>
   </div>
   <div purpose="bottom-gradient">

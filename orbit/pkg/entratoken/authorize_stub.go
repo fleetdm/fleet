@@ -1,4 +1,4 @@
-//go:build !darwin || !cgo
+//go:build !windows && (!darwin || !cgo)
 
 package entratoken
 
@@ -8,5 +8,5 @@ import (
 )
 
 func authorize(context.Context, string) (*authorizeResponse, error) {
-	return nil, errors.New("Entra device token is only supported on macOS")
+	return nil, errors.New("Entra device token is only supported on macOS and Windows")
 }

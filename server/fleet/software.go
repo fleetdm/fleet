@@ -80,6 +80,14 @@ func marshalLastOpenedAt(source string, lastOpenedAt *time.Time) any {
 	return lastOpenedAt
 }
 
+func marshalLastInstalledAt(lastInstalledAt *time.Time) any {
+	if lastInstalledAt == nil {
+		return ""
+	}
+	return lastInstalledAt
+}
+
+// unmarshalLastOpenedAt also reads last_installed_at, which uses the same "" for an unknown time.
 func unmarshalLastOpenedAt(data json.RawMessage) (*time.Time, error) {
 	if len(data) == 0 || string(data) == "null" || string(data) == `""` {
 		return nil, nil
@@ -142,6 +150,9 @@ type Software struct {
 	// corresponding host. Only filled when the software list is requested for
 	// a specific host (host_id is provided).
 	LastOpenedAt *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
+	// LastInstalledAt is only returned by host endpoints: software outside a host's
+	// inventory has no install time.
+	LastInstalledAt *time.Time `json:"-" db:"last_installed_at"`
 
 	// TitleID is the ID of the associated software title, representing a unique combination of name
 	// and source.
@@ -628,6 +639,7 @@ var softwareTypeFilterSources = map[string][]string{
 	"safari_extensions":   nil,
 	"sh_packages":         nil,
 	"tgz_packages":        nil,
+	"tvos_apps":           nil,
 	"chrome_extensions":   {"chrome", "chromium", "brave", "edge", "edge_beta", "opera", "yandex"},
 	"firefox_addons":      {"firefox"},
 	"vscode_extensions":   {"vscode", "vscode_insiders", "vscodium", "vscodium_insiders", "cursor", "windsurf", "trae"},
@@ -790,12 +802,14 @@ func (hse *HostSoftwareEntry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&struct {
 		*Alias
 		LastOpenedAt             any                        `json:"last_opened_at,omitempty"`
+		LastInstalledAt          any                        `json:"last_installed_at"`
 		ExtensionID              string                     `json:"extension_id,omitempty"`
 		InstalledPaths           []string                   `json:"installed_paths"`
 		PathSignatureInformation []PathSignatureInformation `json:"signature_information"`
 	}{
 		Alias:                    (*Alias)(&hse.Software),
 		LastOpenedAt:             marshalLastOpenedAt(hse.Source, hse.LastOpenedAt),
+		LastInstalledAt:          marshalLastInstalledAt(hse.LastInstalledAt),
 		ExtensionID:              marshalExtensionID(hse.Source, hse.ExtensionID),
 		InstalledPaths:           hse.InstalledPaths,
 		PathSignatureInformation: hse.PathSignatureInformation,
@@ -811,6 +825,7 @@ func (hse *HostSoftwareEntry) UnmarshalJSON(b []byte) error {
 		InstalledPaths           []string                   `json:"installed_paths"`
 		PathSignatureInformation []PathSignatureInformation `json:"signature_information"`
 		LastOpenedAt             json.RawMessage            `json:"last_opened_at"`
+		LastInstalledAt          json.RawMessage            `json:"last_installed_at"`
 	}{}
 	if err := json.Unmarshal(b, &aux); err != nil {
 		return err
@@ -820,7 +835,10 @@ func (hse *HostSoftwareEntry) UnmarshalJSON(b []byte) error {
 	hse.PathSignatureInformation = aux.PathSignatureInformation
 
 	var err error
-	hse.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt)
+	if hse.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
+		return err
+	}
+	hse.LastInstalledAt, err = unmarshalLastOpenedAt(aux.LastInstalledAt)
 	return err
 }
 
@@ -1076,6 +1094,11 @@ type VPPBatchPayload struct {
 	AutoUpdateEnabled   *bool                     `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string                   `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                   `json:"auto_update_window_end,omitempty"`
+	// Microsoft Store apps only. Nil or empty install and uninstall scripts use the defaults.
+	InstallScript     *string `json:"install_script,omitempty"`
+	UninstallScript   *string `json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script,omitempty"`
 }
 
 type VPPBatchPayloadWithPlatform struct {
@@ -1095,6 +1118,10 @@ type VPPBatchPayloadWithPlatform struct {
 	AutoUpdateEnabled   *bool           `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string         `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string         `json:"auto_update_window_end,omitempty"`
+	InstallScript       *string         `json:"install_script,omitempty"`
+	UninstallScript     *string         `json:"uninstall_script,omitempty"`
+	PreInstallQuery     *string         `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string         `json:"post_install_script,omitempty"`
 }
 
 type SoftwareCategory struct {

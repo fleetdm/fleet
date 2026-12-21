@@ -177,6 +177,8 @@ type TeamPayloadMDM struct {
 	IOSUpdates *AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates *AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates *AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates *WindowsUpdates `json:"windows_updates"`
 
@@ -190,6 +192,19 @@ type TeamPayloadMDM struct {
 	// on the team PATCH endpoint; configuration profiles are managed through their own endpoints.
 	WindowsSettings *TeamPayloadWindowsSettings `json:"windows_settings"`
 	LinuxSettings   *TeamPayloadLinuxSettings   `json:"linux_settings"`
+}
+
+// AppleOSUpdatesConfigured reports whether the payload configures OS updates for any Apple platform.
+func (m *TeamPayloadMDM) AppleOSUpdatesConfigured() bool {
+	if m == nil {
+		return false
+	}
+	for _, s := range []*AppleOSUpdateSettings{m.MacOSUpdates, m.IOSUpdates, m.IPadOSUpdates, m.TvOSUpdates} {
+		if s != nil && s.Configured() {
+			return true
+		}
+	}
+	return false
 }
 
 // TeamPayloadMacOSSetup is setup_experience on the team PATCH endpoint. EnableEndUserAuthentication shadows the plain
@@ -532,6 +547,11 @@ type TeamSpecAppStoreApp struct {
 	AutoUpdateStartTime *string                      `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                      `json:"auto_update_window_end,omitempty"`
 	Versions            []TeamSpecAppStoreAppVersion `json:"versions,omitempty"`
+	// Microsoft Store apps only. Apply to the single version when Versions is empty.
+	InstallScript     TeamSpecSoftwareAsset `json:"install_script,omitzero"`
+	UninstallScript   TeamSpecSoftwareAsset `json:"uninstall_script,omitzero"`
+	PreInstallQuery   TeamSpecSoftwareAsset `json:"pre_install_query,omitzero"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
 type TeamSpecAppStoreAppVersion struct {
@@ -545,11 +565,20 @@ type TeamSpecAppStoreAppVersion struct {
 	AutoUpdateEnabled   *bool                 `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string               `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string               `json:"auto_update_window_end,omitempty"`
+	// Microsoft Store apps only.
+	InstallScript     TeamSpecSoftwareAsset `json:"install_script,omitzero"`
+	UninstallScript   TeamSpecSoftwareAsset `json:"uninstall_script,omitzero"`
+	PreInstallQuery   TeamSpecSoftwareAsset `json:"pre_install_query,omitzero"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
 func (spec TeamSpecAppStoreApp) ResolvePaths(baseDir string) TeamSpecAppStoreApp {
 	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
 	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
+	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
+	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
+	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
+	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
 
 	// Copy the versions so resolving their paths doesn't change the spec they came from
 	if spec.Versions != nil {
@@ -557,6 +586,10 @@ func (spec TeamSpecAppStoreApp) ResolvePaths(baseDir string) TeamSpecAppStoreApp
 		copy(versions, spec.Versions)
 		for i := range versions {
 			versions[i].Configuration.Path = resolveApplyRelativePath(baseDir, versions[i].Configuration.Path)
+			versions[i].InstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].InstallScript.Path)
+			versions[i].UninstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].UninstallScript.Path)
+			versions[i].PreInstallQuery.Path = resolveApplyRelativePath(baseDir, versions[i].PreInstallQuery.Path)
+			versions[i].PostInstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].PostInstallScript.Path)
 		}
 		spec.Versions = versions
 	}
@@ -580,6 +613,10 @@ func (spec TeamSpecAppStoreApp) ListVersions() []TeamSpecAppStoreAppVersion {
 		AutoUpdateEnabled:   spec.AutoUpdateEnabled,
 		AutoUpdateStartTime: spec.AutoUpdateStartTime,
 		AutoUpdateEndTime:   spec.AutoUpdateEndTime,
+		InstallScript:       spec.InstallScript,
+		UninstallScript:     spec.UninstallScript,
+		PreInstallQuery:     spec.PreInstallQuery,
+		PostInstallScript:   spec.PostInstallScript,
 	}}
 }
 
@@ -590,6 +627,7 @@ type TeamMDM struct {
 	MacOSUpdates               AppleOSUpdateSettings `json:"macos_updates"`
 	IOSUpdates                 AppleOSUpdateSettings `json:"ios_updates"`
 	IPadOSUpdates              AppleOSUpdateSettings `json:"ipados_updates"`
+	TvOSUpdates                AppleOSUpdateSettings `json:"tvos_updates"`
 	WindowsUpdates             WindowsUpdates        `json:"windows_updates"`
 	MacOSSettings              MacOSSettings         `json:"apple_settings" removedkey:"macos_settings" renamescope:"mdm"`
 	MacOSSetup                 MacOSSetup            `json:"setup_experience" removedkey:"macos_setup" renamescope:"mdm"`
@@ -729,6 +767,8 @@ type TeamSpecMDM struct {
 	IOSUpdates AppleOSUpdateSettings `json:"ios_updates"`
 	// IPadOSUpdates defines the OS update settings for iPadOS devices.
 	IPadOSUpdates AppleOSUpdateSettings `json:"ipados_updates"`
+	// TvOSUpdates defines the OS update settings for tvOS devices.
+	TvOSUpdates AppleOSUpdateSettings `json:"tvos_updates"`
 	// WindowsUpdates defines the OS update settings for Windows devices.
 	WindowsUpdates WindowsUpdates `json:"windows_updates"`
 

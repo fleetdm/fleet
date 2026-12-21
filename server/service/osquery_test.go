@@ -40,6 +40,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/live_query/live_query_mock"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	mockresult "github.com/fleetdm/fleet/v4/server/mock/mockresult"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/pubsub"
 	"github.com/fleetdm/fleet/v4/server/service/async"
@@ -480,7 +481,7 @@ func TestAgentOptionsForHost(t *testing.T) {
 var allDetailQueries = osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{Vulnerabilities: config.VulnerabilitiesConfig{DisableWinOSVulnerabilities: true}}, nil, &fleet.Features{
 	EnableHostUsers:         true,
 	EnableSoftwareInventory: true,
-}, osquery_utils.Integrations{}, nil)
+}, nil)
 
 func expectedDetailQueriesForPlatform(platform string) map[string]osquery_utils.DetailQuery {
 	queries := make(map[string]osquery_utils.DetailQuery)
@@ -558,6 +559,77 @@ func TestEnrollOsquery(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []string{"derived-uuid"}, certLookupNames)
+}
+
+func TestEnrollOsqueryEndUserAuthStrictMode(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		allowBypass bool
+		globalEUA   bool
+		teamEUA     bool
+		teamSecret  bool
+		wantRequire bool
+	}{
+		{name: "bypass allowed, fleet requires end user auth", allowBypass: true, teamEUA: true, teamSecret: true},
+		{name: "strict, fleet requires end user auth", teamEUA: true, teamSecret: true, wantRequire: true},
+		{name: "strict, fleet doesn't require end user auth", globalEUA: true, teamSecret: true},
+		{name: "strict, global secret, end user auth required globally", globalEUA: true, wantRequire: true},
+		{name: "strict, global secret, end user auth not required"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.VerifyEnrollSecretFunc = func(ctx context.Context, secret string) (*fleet.EnrollSecret, error) {
+				if tc.teamSecret {
+					return &fleet.EnrollSecret{Secret: secret, TeamID: new(uint(3))}, nil
+				}
+				return &fleet.EnrollSecret{Secret: secret}, nil
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.MDM.MacOSSetup.EnableEndUserAuthentication = tc.globalEUA
+				return cfg, nil
+			}
+			ds.TeamLiteFunc = func(ctx context.Context, tid uint) (*fleet.TeamLite, error) {
+				require.EqualValues(t, 3, tid)
+				team := &fleet.TeamLite{ID: tid}
+				team.Config.MDM.MacOSSetup.EnableEndUserAuthentication = tc.teamEUA
+				return team, nil
+			}
+			ds.GetHostIdentityCertByNameFunc = func(ctx context.Context, name string) (*types.HostIdentityCertificate, error) {
+				return nil, newNotFoundError()
+			}
+			var required bool
+			ds.EnrollOsqueryFunc = func(ctx context.Context, opts ...fleet.DatastoreEnrollOsqueryOption) (*fleet.Host, error) {
+				enrollConfig := &fleet.DatastoreEnrollOsqueryConfig{}
+				for _, opt := range opts {
+					opt(enrollConfig)
+				}
+				required = enrollConfig.RequireOrbitEnrolledHost
+				if required {
+					return nil, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost
+				}
+				return &fleet.Host{OsqueryHostID: &enrollConfig.OsqueryHostID, NodeKey: &enrollConfig.NodeKey}, nil
+			}
+
+			cfg := config.TestConfig()
+			cfg.MDM.AllowOrbitEndUserAuthBypass = tc.allowBypass
+			svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
+
+			nodeKey, err := svc.EnrollOsquery(ctx, "secret", "host123", nil)
+			require.Equal(t, tc.wantRequire, required)
+			if tc.wantRequire {
+				var osqueryErr *OsqueryError
+				require.ErrorAs(t, err, &osqueryErr)
+				require.True(t, osqueryErr.NodeInvalid())
+				require.Contains(t, err.Error(), "end user authentication required")
+				require.Empty(t, nodeKey)
+				return
+			}
+			require.NoError(t, err)
+			require.NotEmpty(t, nodeKey)
+			require.Equal(t, tc.teamSecret && !tc.allowBypass, ds.TeamLiteFuncInvoked)
+		})
+	}
 }
 
 func TestEnrollOsqueryCertLoadError(t *testing.T) {
@@ -1045,6 +1117,24 @@ func TestSubmitDistributedQueryResultsDecodeBodyDeadlineExceeded(t *testing.T) {
 	require.True(t, errors.As(err, &osqueryErr), "expected OsqueryError wrapping deadline exceeded")
 	require.True(t, osqueryErr.IsClientError(), "deadline exceeded during body read should be a client error")
 	require.Equal(t, http.StatusRequestTimeout, osqueryErr.StatusCode)
+	require.NotContains(t, osqueryErr.Error(), "i/o timeout")
+
+	var logs bytes.Buffer
+	handler := &endpointer.ErrorHandler{Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	handler.Handle(t.Context(), err)
+	require.Contains(t, logs.String(), `internal="request body read error: `+deadlineErr.Error()+`"`)
+	require.Contains(t, logs.String(), `err="request body read timed out"`)
+}
+
+func TestOsqueryErrorRequestLogKeepsMessage(t *testing.T) {
+	logCtx := &fleetLogging.LoggingContext{}
+	ctx := fleetLogging.NewContext(t.Context(), logCtx)
+	fleetLogging.WithErr(ctx, NewOsqueryError("invalid node key: abc", true))
+
+	var logs bytes.Buffer
+	logCtx.Log(ctx, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	require.Contains(t, logs.String(), `err="invalid node key: abc"`)
+	require.NotContains(t, logs.String(), "internal=")
 }
 
 // errorReader is an io.Reader that returns the given error on Read.
@@ -6780,9 +6870,9 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	installed := fleet.SoftwareInstalled
 	failedInstall := fleet.SoftwareInstallFailed
 
-	setLastInstall := func(status *fleet.SoftwareInstallerStatus, updatedAt time.Time) {
+	setLastInstall := func(status *fleet.SoftwareInstallerStatus, installedAt time.Time) {
 		ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
-			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, UpdatedAt: updatedAt}, nil
+			return &fleet.HostLastInstallData{ExecutionID: "prev-exec", Status: status, ExecutionStatus: status, CreatedAt: installedAt, UpdatedAt: installedAt}, nil
 		}
 	}
 
@@ -6824,6 +6914,23 @@ func TestProcessSoftwareForNewlyFailingPoliciesContinuousCooldown(t *testing.T) 
 	}
 	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
 	require.True(t, insertCalled, "install should fire when there is no prior install")
+
+	// Continuous re-fire with a recent successful install that was later marked removed => throttled.
+	insertCalled = false
+	ds.GetHostLastInstallDataFunc = func(ctx context.Context, hostID, installerID uint) (*fleet.HostLastInstallData, error) {
+		return &fleet.HostLastInstallData{ExecutionID: "prev-exec", ExecutionStatus: &installed, CreatedAt: now.Add(-10 * time.Minute), UpdatedAt: now.Add(-1 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.False(t, insertCalled, "continuous install should be throttled when the recent install was marked removed")
+
+	// Continuous re-fire with a recent successful install of a package that was replaced after it => fires.
+	insertCalled = false
+	setLastInstall(&installed, now.Add(-10*time.Minute))
+	ds.GetSoftwareInstallerMetadataByIDFunc = func(ctx context.Context, id uint) (*fleet.SoftwareInstaller, error) {
+		return &fleet.SoftwareInstaller{InstallerID: installerID, TitleID: &titleID, Platform: "darwin", UploadedAt: now.Add(-5 * time.Minute)}, nil
+	}
+	require.NoError(t, svcImpl.processSoftwareForNewlyFailingPolicies(ctx, hostID, nil, "darwin", &orbitKey, "", failing, noNewlyFailing))
+	require.True(t, insertCalled, "continuous install should fire when the package was replaced after the recent install")
 }
 
 // TestProcessVPPForNewlyFailingPoliciesContinuousCooldown is the VPP analog of
@@ -8084,4 +8191,58 @@ func TestWebhookAndTicketPolicyResults(t *testing.T) {
 	got = svc.webhookAndTicketPolicyResults(ctx, globalOn, results, []uint{1}, nil)
 	require.Equal(t, map[uint]*bool{1: new(false)}, got)
 	require.Zero(t, teamLoads)
+}
+
+func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
+	const (
+		policyID = uint(1)
+		scriptID = uint(7)
+		hostID   = uint(42)
+	)
+
+	tests := []struct {
+		name       string
+		scriptName string
+		platform   string
+		wantRun    bool
+	}{
+		{"lowercase sh skipped on windows", "run.sh", "windows", false},
+		{"uppercase sh skipped on windows", "RUN.SH", "windows", false},
+		{"lowercase ps1 skipped on darwin", "win.ps1", "darwin", false},
+		{"uppercase ps1 skipped on darwin", "WIN.PS1", "darwin", false},
+		{"uppercase ps1 runs on windows", "WIN.PS1", "windows", true},
+		{"lowercase sh runs on darwin", "run.sh", "darwin", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{SkipCreateTestUsers: true})
+			svcImpl := svc.(validationMiddleware).Service.(*Service)
+
+			ds.GetPoliciesWithAssociatedScriptFunc = func(ctx context.Context, teamID uint, policyIDs []uint) ([]fleet.PolicyScriptData, error) {
+				return []fleet.PolicyScriptData{{ID: policyID, ScriptID: scriptID}}, nil
+			}
+			ds.ScriptFunc = func(ctx context.Context, id uint) (*fleet.Script, error) {
+				return &fleet.Script{ID: scriptID, Name: tt.scriptName}, nil
+			}
+			ds.ListPendingHostScriptExecutionsFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostScriptResult, error) {
+				return nil, nil
+			}
+			ds.IsExecutionPendingForHostFunc = func(ctx context.Context, hostID, scriptID uint) (bool, error) {
+				return false, nil
+			}
+			ds.GetScriptContentsFunc = func(ctx context.Context, id uint) ([]byte, error) {
+				return []byte("echo hi"), nil
+			}
+			ds.NewHostScriptExecutionRequestFunc = func(ctx context.Context, request *fleet.HostScriptRequestPayload) (*fleet.HostScriptResult, error) {
+				return &fleet.HostScriptResult{HostID: request.HostID, ExecutionID: "exec-id"}, nil
+			}
+
+			failing := map[uint]*bool{policyID: new(false)}
+			newlyFailing := map[uint]struct{}{policyID: {}}
+			require.NoError(t, svcImpl.processScriptsForNewlyFailingPolicies(ctx, hostID, nil, tt.platform, new("orbit-key"), nil, failing, newlyFailing))
+			require.Equal(t, tt.wantRun, ds.NewHostScriptExecutionRequestFuncInvoked)
+		})
+	}
 }

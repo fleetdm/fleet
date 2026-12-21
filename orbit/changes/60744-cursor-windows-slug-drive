@@ -1,0 +1,1 @@
+- Fixed project_path of Cursor desktop-app sessions on Windows, which included the drive letter as an extra folder.

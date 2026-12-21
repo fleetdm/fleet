@@ -32,17 +32,21 @@ const (
 	// base64 inflation, so 256 KiB leaves generous headroom for large
 	// enterprise IdP responses while keeping pre-auth attacks surface small.
 	MaxSSOCallbackSize int64 = 256 * units.KiB
+	// MaxOsqueryEnrollSize bounds the body of /api/osquery/enroll. osquery's
+	// host_details covers four small tables (a few KiB), and anyone holding an
+	// enroll secret, which ships in every fleetd package, can send this much.
+	MaxOsqueryEnrollSize int64 = 64 * units.KiB
+	// MaxOrbitEnrollSize bounds the body of /api/fleet/orbit/enroll. fleetd
+	// sends a few short host identifiers and an optional EUA token (about 1 KiB).
+	MaxOrbitEnrollSize int64 = 64 * units.KiB
 	// MaxAppleMDMRequestBodySize bounds Apple MDM check-in and command-result
 	// request bodies. Results are stored in a MEDIUMTEXT column (max 16,777,215
 	// bytes), so the limit must not exceed that boundary.
 	MaxAppleMDMRequestBodySize int64 = (16 * units.MiB) - 1
 
 	// DefaultMaxOsqueryLogWriteSize is the default request body size limit
-	// applied to /api/osquery/log when osquery.allow_body_auth_fallback is
-	// true (legacy body-auth mode). Operators can override via the
-	// osquery.max_log_write_body_size config. In header-auth mode
-	// (allow_body_auth_fallback=false) this limit does not apply; the
-	// route inherits the global request body size limit.
+	// applied to /api/osquery/log. Operators can override it via the
+	// osquery.max_log_write_body_size config.
 	DefaultMaxOsqueryLogWriteSize int64 = 10 * units.MiB
 	// DefaultMaxOsqueryDistributedWriteSize is the same as
 	// DefaultMaxOsqueryLogWriteSize but for /api/osquery/distributed/write.
