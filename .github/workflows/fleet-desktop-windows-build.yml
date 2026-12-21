@@ -2,7 +2,8 @@ name: Build Fleet Desktop (Windows)
 
 # Builds the native Windows Fleet Desktop app (apps/fleet-desktop-windows/),
 # code signs it with Fleet's DigiCert KeyLocker certificate via
-# code-sign-windows.yml, and uploads the signed MSI as a workflow artifact. No
+# code-sign-windows.yml, and uploads the signed x64 and arm64 MSIs as workflow
+# artifacts (fleet-desktop-windows-msi-x64, fleet-desktop-windows-msi-arm64). No
 # GitHub Release is created. Also callable as a reusable workflow
 # (workflow_call), which is how release-fleet-desktop-windows.yml produces the
 # MSI it publishes to download.fleetdm.com.
@@ -10,6 +11,10 @@ name: Build Fleet Desktop (Windows)
 # The EXE is signed before it's packaged, so both the MSI and the installed
 # FleetDesktop.exe carry Fleet's signature:
 #   build-exe -> sign-exe -> build-msi (packages the signed EXE) -> sign-msi
+# Each job runs once per architecture. The installer packages the whole publish
+# directory (the EXE plus the native DLLs it loads), so build-exe hands that
+# directory to build-msi and only FleetDesktop.exe is replaced by its signed copy.
+# The other DLLs come from Microsoft packages and are already Microsoft-signed.
 #
 # This workflow always signs. If the signing secrets are unavailable (e.g. a
 # fork PR that can't read secrets), it fails rather than producing an unsigned
@@ -55,13 +60,17 @@ permissions:
 
 jobs:
   build-exe:
-    name: Build FleetDesktop.exe
+    name: Build FleetDesktop.exe (${{ matrix.arch }})
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     outputs:
       version: ${{ steps.build.outputs.VERSION }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -77,19 +86,36 @@ jobs:
 
       - name: Publish EXE
         id: build
-        run: .\build.ps1 -Configuration Release -SkipMsi
+        run: .\build.ps1 -Configuration Release -Runtime win-${{ matrix.arch }} -SkipMsi
+
+      # The ARM64 binary can't run on the x64 runner.
+      - name: Smoke-test the notify exit-code contract
+        if: matrix.arch == 'x64'
+        run: .\dev-notify-smoke.ps1 -Runtime win-x64
+
+      - name: Upload publish directory
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fleet-desktop-publish-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.PUBLISH_DIR }}
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Upload unsigned EXE
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: unsigned-fleet-desktop-exe
+          name: unsigned-fleet-desktop-exe-${{ matrix.arch }}
           path: ${{ steps.build.outputs.EXE_PATH }}
           if-no-files-found: error
           retention-days: 1
 
   sign-exe:
-    name: Sign FleetDesktop.exe
+    name: Sign FleetDesktop.exe (${{ matrix.arch }})
     needs: build-exe
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     uses: ./.github/workflows/code-sign-windows.yml
     permissions:
       contents: read
@@ -97,8 +123,8 @@ jobs:
       attestations: write # required for attestations
     with:
       filename: FleetDesktop.exe
-      download_name: unsigned-fleet-desktop-exe
-      upload_name: signed-fleet-desktop-exe
+      download_name: unsigned-fleet-desktop-exe-${{ matrix.arch }}
+      upload_name: signed-fleet-desktop-exe-${{ matrix.arch }}
     secrets:
       DIGICERT_KEYLOCKER_CERTIFICATE: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE }}
       DIGICERT_KEYLOCKER_PASSWORD: ${{ secrets.DIGICERT_KEYLOCKER_PASSWORD }}
@@ -107,12 +133,18 @@ jobs:
       DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT }}
 
   build-msi:
-    name: Build MSI
+    name: Build MSI (${{ matrix.arch }})
     needs: sign-exe
     runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      PUBLISH_DIR: apps/fleet-desktop-windows/FleetDesktop/bin/Release/net8.0-windows/win-${{ matrix.arch }}/publish
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -127,34 +159,44 @@ jobs:
           dotnet-version: '8.0.x'
 
       # build.ps1 -MsiOnly packages whatever is in the publish dir, so the
-      # signed EXE must land exactly there.
-      - name: Download signed EXE into publish dir
+      # publish output and then the signed EXE must land exactly there.
+      - name: Download publish directory
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: signed-fleet-desktop-exe
-          path: apps/fleet-desktop-windows/FleetDesktop/bin/Release/net8.0-windows/win-x64/publish
+          name: fleet-desktop-publish-${{ matrix.arch }}
+          path: ${{ env.PUBLISH_DIR }}
+
+      - name: Replace EXE with the signed copy
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: signed-fleet-desktop-exe-${{ matrix.arch }}
+          path: ${{ env.PUBLISH_DIR }}
 
       - name: Verify EXE is signed
         run: |
-          $sig = Get-AuthenticodeSignature FleetDesktop\bin\Release\net8.0-windows\win-x64\publish\FleetDesktop.exe
+          $sig = Get-AuthenticodeSignature FleetDesktop\bin\Release\net8.0-windows\win-${{ matrix.arch }}\publish\FleetDesktop.exe
           if ($sig.Status -ne 'Valid') { throw "FleetDesktop.exe signature status is $($sig.Status)" }
           Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
 
       - name: Build MSI
         id: build
-        run: .\build.ps1 -Configuration Release -MsiOnly
+        run: .\build.ps1 -Configuration Release -Runtime win-${{ matrix.arch }} -MsiOnly
 
       - name: Upload unsigned MSI
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: unsigned-fleet-desktop-msi
+          name: unsigned-fleet-desktop-msi-${{ matrix.arch }}
           path: ${{ steps.build.outputs.MSI_PATH }}
           if-no-files-found: error
           retention-days: 1
 
   sign-msi:
-    name: Sign MSI
+    name: Sign MSI (${{ matrix.arch }})
     needs: [build-exe, build-msi]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     uses: ./.github/workflows/code-sign-windows.yml
     permissions:
       contents: read
@@ -162,9 +204,9 @@ jobs:
       attestations: write # required for attestations
     with:
       attest: true
-      filename: fleet_desktop-v${{ needs.build-exe.outputs.version }}.msi
-      download_name: unsigned-fleet-desktop-msi
-      upload_name: fleet-desktop-windows-msi
+      filename: fleet_desktop-v${{ needs.build-exe.outputs.version }}-${{ matrix.arch }}.msi
+      download_name: unsigned-fleet-desktop-msi-${{ matrix.arch }}
+      upload_name: fleet-desktop-windows-msi-${{ matrix.arch }}
     secrets:
       DIGICERT_KEYLOCKER_CERTIFICATE: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE }}
       DIGICERT_KEYLOCKER_PASSWORD: ${{ secrets.DIGICERT_KEYLOCKER_PASSWORD }}

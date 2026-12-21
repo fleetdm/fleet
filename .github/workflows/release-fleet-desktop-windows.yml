@@ -11,10 +11,12 @@ name: Release Fleet Desktop (Windows)
 #    (releases are immutable).
 # 2. Builds and signs the EXE and MSI via fleet-desktop-windows-build.yml.
 # 3. Uploads to R2:
-#    - fleet-desktop-windows/v<version>/fleet_desktop-v<version>.msi
-#    - fleet-desktop-windows/v<version>/meta.json (version, fleet_desktop_msi_sha256, fleet_desktop_msi_url)
-# 4. Downloads the MSI back from the public URL and verifies its SHA256
-#    matches the built artifact, then writes the checksum to the run summary.
+#    - fleet-desktop-windows/v<version>/fleet_desktop-v<version>-x64.msi
+#    - fleet-desktop-windows/v<version>/fleet_desktop-v<version>-arm64.msi
+#    - fleet-desktop-windows/v<version>/meta.json (version, and per architecture
+#      fleet_desktop_msi_<arch>_url and fleet_desktop_msi_<arch>_sha256)
+# 4. Downloads each MSI back from the public URL and verifies its SHA256
+#    matches the built artifact, then writes the checksums to the run summary.
 #
 # No GitHub Release is created; the git tag is the release marker.
 
@@ -57,7 +59,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -145,16 +147,17 @@ jobs:
       DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT }}
 
   upload:
-    name: Upload MSI to R2
+    name: Upload MSIs to R2
     needs: [checks, build]
     runs-on: ubuntu-latest
     outputs:
-      msi_sha256: ${{ steps.prepare.outputs.msi_sha256 }}
+      msi_x64_sha256: ${{ steps.prepare.outputs.msi_x64_sha256 }}
+      msi_arm64_sha256: ${{ steps.prepare.outputs.msi_arm64_sha256 }}
     env:
       VERSION: ${{ needs.checks.outputs.version }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
@@ -167,85 +170,90 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Download built MSI artifact
+      - name: Download built MSI artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: fleet-desktop-windows-msi
+          pattern: fleet-desktop-windows-msi-*
+          merge-multiple: true
 
       - name: Prepare files for R2 upload
         id: prepare
         run: |
-          MSI_NAME="fleet_desktop-v${VERSION}.msi"
-          if [ ! -f "$MSI_NAME" ]; then
-            echo "::error::Build artifact does not contain $MSI_NAME; the built app version disagrees with the tag."
-            ls -la
-            exit 1
-          fi
-          msi_sha256=$(shasum -a 256 "$MSI_NAME" | cut -d ' ' -f 1)
           RELEASE_DIR="${RELEASE_PREFIX}/v${VERSION}"
           mkdir -p "$RELEASE_DIR"
-          mv "$MSI_NAME" "$RELEASE_DIR/"
-          echo "{
-            \"fleet_desktop_msi_url\": \"${BASE_URL}/${RELEASE_DIR}/${MSI_NAME}\",
-            \"fleet_desktop_msi_sha256\": \"${msi_sha256}\",
-            \"version\": \"${VERSION}\"
-          }" > "$RELEASE_DIR/meta.json"
+          upload_filenames=""
+          meta=$(jq -n --arg version "$VERSION" '{version: $version}')
+          for arch in x64 arm64; do
+            MSI_NAME="fleet_desktop-v${VERSION}-${arch}.msi"
+            if [ ! -f "$MSI_NAME" ]; then
+              echo "::error::Build artifacts do not contain $MSI_NAME; the built app version disagrees with the tag."
+              ls -la
+              exit 1
+            fi
+            sha256=$(shasum -a 256 "$MSI_NAME" | cut -d ' ' -f 1)
+            mv "$MSI_NAME" "$RELEASE_DIR/"
+            meta=$(jq --arg arch "$arch" --arg url "${BASE_URL}/${RELEASE_DIR}/${MSI_NAME}" --arg sha "$sha256" \
+              '. + {("fleet_desktop_msi_" + $arch + "_url"): $url, ("fleet_desktop_msi_" + $arch + "_sha256"): $sha}' <<< "$meta")
+            echo "msi_${arch}_sha256=$sha256" >> "$GITHUB_OUTPUT"
+            upload_filenames="${upload_filenames}${RELEASE_DIR}/${MSI_NAME},"
+          done
+          echo "$meta" > "$RELEASE_DIR/meta.json"
           : # Check that meta.json is valid
           jq -e . "$RELEASE_DIR/meta.json" > /dev/null
-          echo "msi_sha256=$msi_sha256" >> "$GITHUB_OUTPUT"
-          echo "upload_filenames=${RELEASE_DIR}/${MSI_NAME},${RELEASE_DIR}/meta.json" >> "$GITHUB_OUTPUT"
+          echo "upload_filenames=${upload_filenames}${RELEASE_DIR}/meta.json" >> "$GITHUB_OUTPUT"
 
-      - name: Upload MSI
+      - name: Upload MSIs
         uses: ./.github/actions/r2-upload
         with:
           filenames: ${{ steps.prepare.outputs.upload_filenames }}
 
   verify:
-    name: Verify uploaded MSI
+    name: Verify uploaded MSIs
     needs: [checks, upload]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.checks.outputs.version }}
-      EXPECTED_SHA256: ${{ needs.upload.outputs.msi_sha256 }}
+      EXPECTED_X64_SHA256: ${{ needs.upload.outputs.msi_x64_sha256 }}
+      EXPECTED_ARM64_SHA256: ${{ needs.upload.outputs.msi_arm64_sha256 }}
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@9af89fc71515a100421586dfdb3dc9c984fbf411 # v2.19.4
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit
 
-      - name: Download release and verify checksum
+      - name: Download release and verify checksums
         run: |
           RELEASE_DIR="${RELEASE_PREFIX}/v${VERSION}"
-          MSI_URL="${BASE_URL}/${RELEASE_DIR}/fleet_desktop-v${VERSION}.msi"
+          curl_retry() {
+            : # Retry to ride out CDN/object propagation right after upload.
+            for attempt in $(seq 1 10); do
+              if curl -fsSL -o "$2" "$1"; then
+                return 0
+              fi
+              echo "Attempt $attempt: $1 not available yet, retrying in 30s..."
+              sleep 30
+            done
+            echo "::error::Could not download $1 after 10 attempts."
+            return 1
+          }
 
-          : # Retry to ride out CDN/object propagation right after upload.
-          downloaded=false
-          for attempt in $(seq 1 10); do
-            if curl -fsSL -o downloaded.msi "$MSI_URL"; then
-              downloaded=true
-              break
+          curl_retry "${BASE_URL}/${RELEASE_DIR}/meta.json" meta.json
+          for arch in x64 arm64; do
+            if [ "$arch" = x64 ]; then expected="$EXPECTED_X64_SHA256"; else expected="$EXPECTED_ARM64_SHA256"; fi
+            MSI_URL="${BASE_URL}/${RELEASE_DIR}/fleet_desktop-v${VERSION}-${arch}.msi"
+            curl_retry "$MSI_URL" "downloaded-${arch}.msi"
+            actual=$(shasum -a 256 "downloaded-${arch}.msi" | cut -d ' ' -f 1)
+            echo "${arch} expected SHA256: $expected"
+            echo "${arch} actual SHA256:   $actual"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::Checksum mismatch for $MSI_URL."
+              exit 1
             fi
-            echo "Attempt $attempt: $MSI_URL not available yet, retrying in 30s..."
-            sleep 30
+            if [ "$(jq -r --arg k "fleet_desktop_msi_${arch}_sha256" '.[$k]' meta.json)" != "$expected" ]; then
+              echo "::error::meta.json ${arch} sha256 does not match the built MSI."
+              exit 1
+            fi
           done
-          if [ "$downloaded" != "true" ]; then
-            echo "::error::Could not download $MSI_URL after 10 attempts."
-            exit 1
-          fi
-
-          actual_sha256=$(shasum -a 256 downloaded.msi | cut -d ' ' -f 1)
-          echo "Expected SHA256: $EXPECTED_SHA256"
-          echo "Actual SHA256:   $actual_sha256"
-          if [ "$actual_sha256" != "$EXPECTED_SHA256" ]; then
-            echo "::error::Checksum mismatch for $MSI_URL."
-            exit 1
-          fi
-
-          curl -fsS -o meta.json "${BASE_URL}/${RELEASE_DIR}/meta.json"
-          if [ "$(jq -r '.fleet_desktop_msi_sha256' meta.json)" != "$EXPECTED_SHA256" ]; then
-            echo "::error::meta.json sha256 does not match the built MSI."
-            exit 1
-          fi
 
       - name: Write release summary
         run: |
@@ -253,7 +261,9 @@ jobs:
           {
             echo "## Fleet Desktop (Windows) v${VERSION} released"
             echo ""
-            echo "- MSI: ${BASE_URL}/${RELEASE_DIR}/fleet_desktop-v${VERSION}.msi"
+            echo "- x64 MSI: ${BASE_URL}/${RELEASE_DIR}/fleet_desktop-v${VERSION}-x64.msi"
+            echo "  - SHA256: \`${EXPECTED_X64_SHA256}\`"
+            echo "- arm64 MSI: ${BASE_URL}/${RELEASE_DIR}/fleet_desktop-v${VERSION}-arm64.msi"
+            echo "  - SHA256: \`${EXPECTED_ARM64_SHA256}\`"
             echo "- meta.json: ${BASE_URL}/${RELEASE_DIR}/meta.json"
-            echo "- SHA256: \`${EXPECTED_SHA256}\`"
           } >> "$GITHUB_STEP_SUMMARY"
