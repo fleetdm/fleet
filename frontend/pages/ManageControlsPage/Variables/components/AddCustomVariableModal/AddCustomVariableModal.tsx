@@ -1,17 +1,13 @@
 import React, { useState } from "react";
 
 import Button from "components/buttons/Button";
-import CustomLink from "components/CustomLink";
 import InputField from "components/forms/fields/InputField";
 import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
-import { hasStatusKey, getErrorReason } from "interfaces/errors";
+import { hasStatusKey } from "interfaces/errors";
 import { IVariableFormData } from "interfaces/variables";
 import variablesAPI from "services/entities/variables";
-import {
-  LEARN_MORE_ABOUT_BASE_LINK,
-  MAX_ENTITY_CHAR_LENGTH,
-} from "utilities/constants";
+import { MAX_ENTITY_CHAR_LENGTH } from "utilities/constants";
 
 import { validateFormData, IAddCustomVariableFormValidation } from "./helpers";
 
@@ -77,21 +73,6 @@ const AddCustomVariableModal = ({
           notify.error("A variable with this name already exists.", {
             response: error,
           });
-        } else if (
-          getErrorReason(error).includes("Missing required private key")
-        ) {
-          notify.error(
-            <>
-              Couldn&apos;t save. Please configure a private key.{" "}
-              <CustomLink
-                url={`${LEARN_MORE_ABOUT_BASE_LINK}/fleet-server-private-key`}
-                text="Learn how"
-                newTab
-                variant="flash-message-link"
-              />
-            </>,
-            { response: error }
-          );
         } else {
           notify.error(
             "An error occurred while saving the variable. Please try again.",

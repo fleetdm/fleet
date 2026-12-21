@@ -1,0 +1,1 @@
+- Fleet now checks the enroll secret before decoding the rest of an orbit enroll request (`/api/fleet/orbit/enroll`), and rejects requests that don't send `enroll_secret` as the first JSON field (fleetd always does). The request body limit for this endpoint is now 64 KiB; use `server.endpoint_request_size_overrides` to raise it.

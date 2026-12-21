@@ -7,21 +7,20 @@
   autoIssue:
     labels: [":help-finance"]
     repo: "confidential"
+- task: "Check Stripe for new disputes and submit evidence"
+  startedOn: "2026-12-21"
+  frequency: "Weekly"
+  description: "Check the Disputes page in the Stripe dashboard (and any Stripe dispute emails) for new or open disputes. Note each evidence due date, and respond well before it because Stripe deadlines are short (roughly 7 to 21 days, depending on the card network) and evidence can generally be submitted only once. Always respond to the dispute with evidence instead of accepting it: gather the customer's order form or contract, invoice, proof that the service was delivered or the license was activated, customer communication, receipts, and our refund policy, and submit them in Stripe. For a dispute claiming an unauthorized purchase, also email the customer at the same time, using the contact email on the Stripe payment. Say we're surprised by the dispute and happy to refund them if they needed to cancel their subscription. If they cancel and want a refund, refund them per the normal process. Record each dispute and its outcome so the amount charged back can be tracked."
+  dri: "bigaapl"
+  autoIssue:
+    labels: [":help-finance"]
+    repo: "confidential"
 - task: "AP invoice monitoring"
   startedOn: "2024-04-01"
   frequency: "Weekly"
   description: "Look for new accounts payable invoices and make sure that Fleet's suppliers are paid."
   moreInfoUrl: "https://fleetdm.com/handbook/finance#process-a-new-vendor-invoice"
   dri: "rfoo2015"
-- task: "Complete Finance KPI inputs"
-  startedOn: "2024-02-16"
-  frequency: "Weekly"
-  description: "Create the weekly team KPI issue, complete the finance update."
-  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-weekly-kpis"
-  dri: "rfoo2015"
-  autoIssue:
-    labels: [":help-finance"]
-    repo: "confidential"
 - task: "Key review prep"
   startedOn: "2024-02-14"
   frequency: "Triweekly"
@@ -136,47 +135,8 @@
   autoIssue:
     labels: [":help-finance"]
     repo: "confidential"
-- task: "Complete GTM KPIs"
-  startedOn: "2024-08-30"
-  frequency: "Weekly"
-  description: "Complete GTM KPIs for this week"
-  moreInfoUrl:
-  dri: "sampfluger88"
-  autoIssue:
-    labels: [":help-gtm-ops"]
-    repo: "fleet"
-- task: "Measure intent signals"
-  startedOn: "2024-08-09"
-  frequency: "Daily"
-  description: "Using the instructions in the [🦄⚡️🌐 Go-To-Market strategy doc](https://github.com/fleetdm/confidential/blob/main/go-to-market-strategy.md#daily), measure intent signals."
-  moreInfoUrl: "https://fleetdm.com/handbook/marketing#measure-intent-signals"
-  dri: "Sampfluger88"
-- task: "Manage duplicates in CRM"
-  startedOn: "2025-08-08"
-  frequency: "Daily"
-  description: "Daily, clean up any duplicate accounts."
-  moreInfoUrl: "https://fleetdm.com/handbook/marketing#manage-duplicates-in-crm"
-  dri: "Sampfluger88"
 - task: "Prepare board deck"
   startedOn: "2023-09-25"
   frequency: "Quarterly"
   description: "Prepare slide deck for the next board meeting."
   dri: "rfoo2015"
-- task: "Update Salesforce placards"
-  startedOn: "2026-07-15"
-  frequency: "Quarterly"
-  description: "Sam Pfluger and Tina Ong meet to update the Salesforce placards and thermometer guidelines using numbers from the operating model, ensuring all reps, CSMs, and fleeties see accurate data before the new quarter begins."
-  moreInfoUrl: "https://fleetdm.com/handbook/finance#update-salesforce-placards"
-  dri: "sampfluger88"
-  autoIssue:
-    labels: [":help-gtm-ops"]
-    repo: "confidential"
-- task: "Check Talk to us Calendly links"
-  startedOn: "2026-06-12"
-  frequency: "Weekly"
-  description: "Sam Pfluger checks all Talk to us Calendly links to ensure demos can be booked."
-  moreInfoUrl:
-  dri: "sampfluger88"
-  autoIssue:
-    labels: [":help-gtm-ops"]
-    repo: "confidential"

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.6.287",
+      "version": "5.6.288",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name = 'GDevelop' OR name LIKE 'GDevelop 5 %') AND publisher = 'GDevelop Team';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'GDevelop' OR name LIKE 'GDevelop 5 %') AND publisher = 'GDevelop Team') AND version_compare(version, '5.6.287') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'GDevelop' OR name LIKE 'GDevelop 5 %') AND publisher = 'GDevelop Team') AND version_compare(version, '5.6.288') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'gdevelop.exe');"
       },
-      "installer_url": "https://github.com/4ian/GDevelop/releases/download/v5.6.287/GDevelop-5-Setup-5.6.287.exe",
+      "installer_url": "https://github.com/4ian/GDevelop/releases/download/v5.6.288/GDevelop-5-Setup-5.6.288.exe",
       "install_script_ref": "01cf10cc",
       "uninstall_script_ref": "7ab32cde",
-      "sha256": "163b9d81e5e905820f6f96b7611647f3e57325eb7363de4f3ad560c8328ecdaa",
+      "sha256": "80695549b977b3e9b1611f14f8c1d508c17d5c4e3354d638be4acda34050e739",
       "default_categories": [
         "Productivity"
       ]

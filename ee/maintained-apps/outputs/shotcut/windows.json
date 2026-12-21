@@ -10,7 +10,7 @@
       "installer_url": "https://github.com/mltframework/shotcut/releases/download/v26.11.15/shotcut-win64-26.11.15.exe",
       "install_script_ref": "91a06bef",
       "uninstall_script_ref": "664e5a3e",
-      "sha256": "f440b9b9aa9e92040683d43094502f6dcfa8ff4800fb80299f9402d1ac0df624",
+      "sha256": "52bfec1d9486e7e18e61898a5baddd8cb96476ab8ec95f7342506e1ddf58df4c",
       "default_categories": [
         "Developer tools"
       ]

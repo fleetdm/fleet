@@ -128,6 +128,12 @@ than anything else, and a value that does not fit its node's Format makes the co
         isAtomic = true;
       }
       let locUri = command.locURI.trim();
+      // Like its format, a user-only Policy node's scope comes from the reference: under ./Device it enforces
+      // nothing, and Fleet rejects it.  A device-only node under ./User is left for Fleet to reject, since moving
+      // it would apply it to every user without saying so.
+      if(node && node.csp === 'Policy' && _.isEqual(node.scopes, ['User'])) {
+        locUri = locUri.replace(/^\.\/(?:(?:Device|User)\/)?Vendor\//i, './User/Vendor/');
+      }
       let hasData = command.data !== undefined && command.data !== null;
       let format;
       if(node) {
@@ -156,14 +162,27 @@ than anything else, and a value that does not fit its node's Format makes the co
       }
     }
 
-    let renderedCommands = _.map(items, (item)=>{
+    // Microsoft's DeviceLock reference: setting DevicePasswordEnabled to 0 resets MinDevicePasswordLength and
+    // MinDevicePasswordComplexCharacters, and setting AlphanumericDevicePasswordRequired resets them again, so a value
+    // written ahead of either one is lost.  Those two go first, in that order, and every other command keeps its place.
+    const DEVICE_LOCK_NODES_THAT_RESET_OTHERS = ['devicepasswordenabled', 'alphanumericdevicepasswordrequired'];
+    let orderedItems = _.sortBy(items, (item)=>{
+      let deviceLockNode = /\/Policy\/Config\/DeviceLock\/([^/]+)$/i.exec(item.locUri);
+      let rank = deviceLockNode ? _.indexOf(DEVICE_LOCK_NODES_THAT_RESET_OTHERS, deviceLockNode[1].toLowerCase()) : -1;
+      return rank === -1 ? DEVICE_LOCK_NODES_THAT_RESET_OTHERS.length : rank;
+    });
+
+    let renderedCommands = _.map(orderedItems, (item)=>{
       let lines = [`<${item.verb}>`, '  <Item>'];
       if(item.format !== 'null') {
         lines.push('    <Meta>', `      <Format xmlns="syncml:metinf">${item.format}</Format>`, '    </Meta>');
       }
       lines.push('    <Target>', `      <LocURI>${escapeXml(item.locUri)}</LocURI>`, '    </Target>');
       if(item.data !== undefined && item.data !== null) {
-        lines.push(`    <Data>${dataFor(item.data, item.format)}</Data>`);
+        // UserRights values are flat lists of accounts, never XML, and their &#xF000; separator only reaches Windows as a
+        // character reference, which CDATA would keep as literal text.
+        let isUserRights = /\/Policy\/Config\/UserRights\/[^/]+$/i.test(item.locUri);
+        lines.push(`    <Data>${isUserRights ? escapeXml(String(item.data).replace(/^\s*<!\[CDATA\[([\s\S]*)\]\]>\s*$/, '$1')).replace(/&amp;#xF000;/gi, '&#xF000;') : dataFor(item.data, item.format)}</Data>`);
       }
       return lines.concat('  </Item>', `</${item.verb}>`).join('\n');
     });

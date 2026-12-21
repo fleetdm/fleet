@@ -37,8 +37,14 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 	t := s.T()
 	ctx := context.Background()
 
+	// N1's LocURI comes from a custom variable whose value is "L1", which is what the device receives.
+	const n1LocURI = "$FLEET_SECRET_RETRIES_L1"
+	s.DoJSON("PUT", "/api/latest/fleet/spec/secret_variables", fleet.CreateSecretVariablesRequest{
+		SecretVariables: []fleet.SecretVariable{{Name: "FLEET_SECRET_RETRIES_L1", Value: "L1"}},
+	}, http.StatusOK, &fleet.CreateSecretVariablesResponse{})
+
 	testProfiles := []fleet.MDMProfileBatchPayload{
-		{Name: "N1", Contents: syncml.ForTestWithData([]syncml.TestCommand{{Verb: "Replace", LocURI: "L1", Data: "D1"}})},
+		{Name: "N1", Contents: syncml.ForTestWithData([]syncml.TestCommand{{Verb: "Replace", LocURI: n1LocURI, Data: "D1"}})},
 		{Name: "N2", Contents: syncml.ForTestWithData([]syncml.TestCommand{{Verb: "Replace", LocURI: "L2", Data: "D2"}, {Verb: "Add", LocURI: "L3", Data: "D3"}})},
 	}
 
@@ -90,8 +96,8 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 	requireNoDetailWhileRetrying := func(t *testing.T, name string) {
 		require.Empty(t, profileDetail(t, name), "profile %s is waiting on a retry and must not surface an error", name)
 	}
-	requireDetailOnceFailed := func(t *testing.T, name string) {
-		require.NotEmpty(t, profileDetail(t, name), "profile %s ran out of retries and must surface the device error", name)
+	requireDetailOnceFailed := func(t *testing.T, name, want string) {
+		require.Equal(t, want, profileDetail(t, name), "profile %s ran out of retries and must surface the device error", name)
 	}
 
 	// A real Windows device acks every command nested inside the <Atomic>, not just the wrapper, and Fleet builds
@@ -307,7 +313,7 @@ func (s *integrationMDMTestSuite) TestWindowsProfileRetries() {
 		checkProfilesStatus(t)
 		expectedRetryCounts["N1"] = servermdm.MaxWindowsProfileRetries
 		checkRetryCounts(t)
-		requireDetailOnceFailed(t, "N1")
+		requireDetailOnceFailed(t, "N1", n1LocURI+": status "+syncml.CmdStatusAtomicFailed)
 	})
 
 	// N1 is failed with its retries used up by the subtest above.

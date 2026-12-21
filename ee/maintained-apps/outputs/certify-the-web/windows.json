@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.5.0",
+      "version": "7.5.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Certify Certificate Manager %' AND publisher = 'Webprofusion Pty Ltd';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Certify Certificate Manager %' AND publisher = 'Webprofusion Pty Ltd' AND version_compare(version, '7.5.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Certify Certificate Manager %' AND publisher = 'Webprofusion Pty Ltd' AND version_compare(version, '7.5.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'certify.ui.desktop.exe');"
       },
-      "installer_url": "https://downloads.certifytheweb.com/release/7.5.0.0/certify-ccm-windows-x64-7.5.0.0.exe",
+      "installer_url": "https://downloads.certifytheweb.com/release/7.5.3.0/certify-ccm-windows-x64-7.5.3.0.exe",
       "install_script_ref": "c69520fb",
       "uninstall_script_ref": "16388671",
-      "sha256": "2f26bba4421b27cf1b876c5db6a67dbc4ff2b965eda5c6fc09f9dca83c19b97c",
+      "sha256": "45f8ae3bae76d940b5b6215c9ea91533baa07739f731c220b0344349b38935d4",
       "default_categories": [
         "Developer tools"
       ]

@@ -64,6 +64,9 @@ func TestEnrollOrbitWindowsOneTimeSecretLink(t *testing.T) {
 		ds.MDMWindowsClaimEnrolledActivityFunc = func(ctx context.Context, mdmHardwareID string, claimedAt time.Time) (bool, error) {
 			return true, nil
 		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, newNotFoundError()
+		}
 		return svc, ds
 	}
 
@@ -77,7 +80,7 @@ func TestEnrollOrbitWindowsOneTimeSecretLink(t *testing.T) {
 				svc, ds := newSvc(t, secret)
 				var linkedHostUUID, linkedDeviceID string
 				ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-				ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID string, id string) (bool, error) {
+				ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID string, id string) (bool, error) {
 					linkedHostUUID, linkedDeviceID = hostUUID, id
 					return true, nil
 				}
@@ -117,7 +120,7 @@ func TestEnrollOrbitWindowsOneTimeSecretLink(t *testing.T) {
 				return &fleet.Host{ID: 42, UUID: "host-uuid-1", Platform: "windows"}, nil
 			}
 			ds.MDMWindowsClearDeletedHostTeamFunc = func(ctx context.Context, mdmDeviceID string) error { return nil }
-			ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, hostUUID string, id string) (bool, error) {
+			ds.UpdateMDMWindowsEnrollmentsHostUUIDFunc = func(ctx context.Context, _ uint, hostUUID string, id string) (bool, error) {
 				return true, nil
 			}
 

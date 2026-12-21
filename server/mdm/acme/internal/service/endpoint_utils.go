@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 
+	"github.com/docker/go-units"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/api"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
 	eu "github.com/fleetdm/fleet/v4/server/platform/endpointer"
@@ -18,6 +19,11 @@ import (
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	"github.com/go-kit/kit/endpoint"
 	kithttp "github.com/go-kit/kit/transport/http"
+)
+
+const (
+	// Legitimate ones observed at around 2-3KiB
+	MaxJWSRequestContainerSize = 64 * units.KiB
 )
 
 // encodeResponse encodes the response as JSON.
@@ -139,5 +145,19 @@ func newEndpointerWithNoAuth(svc api.Service, authMiddleware endpoint.Middleware
 		AuthMiddleware: authMiddleware,
 		Router:         r,
 		Versions:       versions,
+	}
+}
+
+func acmeIdentifierPreAuth(svc api.Service) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			identifier := r.PathValue("identifier")
+			if err := svc.AuthenticateEnrollment(r.Context(), identifier); err != nil {
+				acmeErrorEncoder(r.Context(), err, w)
+				return
+			}
+
+			next.ServeHTTP(w, r)
+		})
 	}
 }

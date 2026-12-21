@@ -1,0 +1,1 @@
+- Fixed a bug where Fleet could match a Windows host that reported an empty hardware UUID to another device's Windows MDM enrollment.
