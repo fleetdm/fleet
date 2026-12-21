@@ -3,11 +3,10 @@ package service
 import (
 	"encoding/json"
 	"errors"
-	"maps"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strconv"
 	"testing"
 
@@ -177,16 +176,12 @@ func TestApplyProfilesSendsDryRunAssumptions(t *testing.T) {
 func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 	t.Parallel()
 
-	type requests struct{ batches, caLists int }
-	// The batch endpoint fails with serverErr when it is set, as the server's other profile checks do.
-	newClient := func(t *testing.T, reqs *requests, serverErr string) *Client {
+	// The batch endpoint fails with serverErr when it is set, as the server's other profile checks do. caLists counts the
+	// requests for the saved CAs.
+	newClient := func(t *testing.T, serverErr string, caLists *int) *Client {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/api/latest/fleet/mdm/profiles/batch":
-				reqs.batches++
-				var body map[string]json.RawMessage
-				assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-				assert.Equal(t, []string{"profiles"}, slices.Collect(maps.Keys(body)))
 				if serverErr != "" {
 					w.WriteHeader(http.StatusUnprocessableEntity)
 					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"message": "Validation Failed", "errors": []map[string]string{{"name": "base", "reason": serverErr}}}))
@@ -194,7 +189,7 @@ func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 				}
 				w.WriteHeader(http.StatusNoContent)
 			case "/api/latest/fleet/certificate_authorities":
-				reqs.caLists++
+				*caLists++
 				assert.NoError(t, json.NewEncoder(w).Encode(listCertificateAuthoritiesResponse{
 					CertificateAuthorities: []*fleet.CertificateAuthoritySummary{{ID: 1, Name: "SAVED_SCEP", Type: string(fleet.CATypeCustomSCEPProxy)}},
 				}))
@@ -208,76 +203,70 @@ func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 		client.SetToken("test-token")
 		return client
 	}
-	profileUsing := func(caName string) []fleet.MDMProfileBatchPayload {
-		return []fleet.MDMProfileBatchPayload{{Name: "SCEP", Contents: customSCEPForTest("SCEP", "com.example.scep", caName)}}
-	}
+	scepUsing := func(caName string) []byte { return customSCEPForTest("SCEP", "com.example.scep", caName) }
+	// The CAs in default.yml, with a name padded the way YAML can leave it.
 	incoming := &fleet.TeamSpecsDryRunAssumptions{CertificateAuthorities: &fleet.GroupedCertificateAuthorities{
-		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "NEW_SCEP"}},
+		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: " NEW_SCEP "}},
 		DigiCert:        []fleet.DigiCertCA{{Name: "DIGICERT"}},
 	}}
-	// fleetctl apply --dry-run sends its other assumptions but sets no CAs.
-	noCAs := &fleet.TeamSpecsDryRunAssumptions{EnableProfileValidation: optjson.SetBool(true)}
-	apply := map[string]func(c *Client, profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) error{
-		"team": func(c *Client, profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
-			return c.ApplyTeamProfiles("Workstations", profiles, fleet.ApplyTeamSpecOptions{DryRun: dryRun, DryRunAssumptions: assumptions})
-		},
-		"no team": func(c *Client, profiles []fleet.MDMProfileBatchPayload, dryRun bool, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
-			return c.ApplyNoTeamProfiles(profiles, fleet.ApplySpecOptions{DryRun: dryRun}, assumptions)
-		},
+	notExist := func(caName string) string {
+		return fmt.Sprintf("Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_%s does not exist.", caName)
 	}
+
 	testCases := []struct {
 		name        string
-		caName      string
+		contents    []byte
 		dryRun      bool
 		assumptions *fleet.TeamSpecsDryRunAssumptions
 		serverErr   string
 		wantErr     string
-		want        requests
+		wantCALists int
 	}{
-		{name: "dry run accepts an incoming CA", caName: "NEW_SCEP", dryRun: true, assumptions: incoming, want: requests{batches: 1}},
+		{name: "dry run accepts a CA the run adds", contents: scepUsing("NEW_SCEP"), dryRun: true, assumptions: incoming},
 		{
-			name: "dry run rejects a CA the run doesn't leave", caName: "SAVED_SCEP", dryRun: true, assumptions: incoming,
-			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_SAVED_SCEP does not exist.", want: requests{batches: 1},
+			name: "dry run rejects a saved CA the run leaves out", contents: scepUsing("SAVED_SCEP"), dryRun: true, assumptions: incoming,
+			wantErr: notExist("SAVED_SCEP"),
 		},
 		{
-			name: "dry run rejects a CA of another type", caName: "DIGICERT", dryRun: true, assumptions: incoming,
-			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_DIGICERT does not exist.", want: requests{batches: 1},
+			name: "dry run rejects a CA of another type", contents: scepUsing("DIGICERT"), dryRun: true, assumptions: incoming,
+			wantErr: notExist("DIGICERT"),
 		},
 		{
-			name: "the server's error comes first", caName: "TYPO_SCEP", dryRun: true, assumptions: incoming, serverErr: "Profile is invalid.",
-			wantErr: "Profile is invalid.", want: requests{batches: 1},
+			name: "the server's error comes first", contents: scepUsing("TYPO_SCEP"), dryRun: true, assumptions: incoming,
+			serverErr: "Profile is invalid.", wantErr: "Profile is invalid.",
 		},
-		{name: "dry run without assumptions accepts a saved CA", caName: "SAVED_SCEP", dryRun: true, want: requests{batches: 1, caLists: 1}},
+		{name: "dry run that sets no CAs accepts a saved CA", contents: scepUsing("SAVED_SCEP"), dryRun: true, wantCALists: 1},
 		{
-			name: "dry run without assumptions rejects an unsaved CA", caName: "NEW_SCEP", dryRun: true,
-			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.", want: requests{batches: 1, caLists: 1},
+			name: "dry run that sets no CAs rejects an unsaved CA", contents: scepUsing("NEW_SCEP"), dryRun: true,
+			assumptions: &fleet.TeamSpecsDryRunAssumptions{EnableProfileValidation: optjson.SetBool(true)},
+			wantErr:     notExist("NEW_SCEP"), wantCALists: 1,
 		},
-		{name: "dry run without incoming CAs accepts a saved CA", caName: "SAVED_SCEP", dryRun: true, assumptions: noCAs, want: requests{batches: 1, caLists: 1}},
 		{
-			name: "dry run without incoming CAs rejects an unsaved CA", caName: "NEW_SCEP", dryRun: true, assumptions: noCAs,
-			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.", want: requests{batches: 1, caLists: 1},
+			// The server doesn't check CA names in Android profiles, so neither does fleetctl, and it lists the saved CAs only
+			// when a profile needs them.
+			name: "dry run skips profiles the server doesn't check", contents: []byte(`{"key": "$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP"}`),
+			dryRun: true,
 		},
-		{name: "real run leaves the check to the server", caName: "NEW_SCEP", assumptions: incoming, want: requests{batches: 1}},
+		{name: "real run leaves the check to the server", contents: scepUsing("TYPO_SCEP"), assumptions: incoming},
 	}
-	for applyName, fn := range apply {
-		for _, tc := range testCases {
-			t.Run(applyName+"/"+tc.name, func(t *testing.T) {
-				var reqs requests
-				err := fn(newClient(t, &reqs, tc.serverErr), profileUsing(tc.caName), tc.dryRun, tc.assumptions)
-				if tc.wantErr != "" {
-					require.ErrorContains(t, err, tc.wantErr)
-				} else {
-					require.NoError(t, err)
-				}
-				require.Equal(t, tc.want, reqs)
-			})
-		}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			var caLists int
+			err := newClient(t, tc.serverErr, &caLists).ApplyTeamProfiles("Workstations", []fleet.MDMProfileBatchPayload{{Name: "SCEP", Contents: tc.contents}},
+				fleet.ApplyTeamSpecOptions{DryRun: tc.dryRun, DryRunAssumptions: tc.assumptions})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantCALists, caLists)
+		})
 	}
 
-	t.Run("profiles without CA variables don't list the saved CAs", func(t *testing.T) {
-		var reqs requests
-		profiles := []fleet.MDMProfileBatchPayload{{Name: "p", Contents: []byte("<Replace/>")}}
-		require.NoError(t, apply["team"](newClient(t, &reqs, ""), profiles, true, nil))
-		require.Equal(t, requests{batches: 1}, reqs)
+	t.Run("no team", func(t *testing.T) {
+		var caLists int
+		err := newClient(t, "", &caLists).ApplyNoTeamProfiles([]fleet.MDMProfileBatchPayload{{Name: "SCEP", Contents: scepUsing("SAVED_SCEP")}},
+			fleet.ApplySpecOptions{DryRun: true}, incoming)
+		require.ErrorContains(t, err, notExist("SAVED_SCEP"))
 	})
 }

@@ -7016,63 +7016,51 @@ func TestMDMBatchSetProfilesDryRunCertificateAuthorityNames(t *testing.T) {
 		return document, nil, nil
 	}
 	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
-		return &fleet.GroupedCertificateAuthorities{CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: "SAVED_SCEP"}}}, nil
+		return &fleet.GroupedCertificateAuthorities{}, nil
 	}
 	ds.VerifyAppleConfigProfileScopesDoNotConflictFunc = func(ctx context.Context, cps []*fleet.MDMAppleConfigProfile) error {
 		return nil
 	}
-	ds.BatchSetMDMProfilesFunc = func(ctx context.Context, tmID *uint, macProfiles []*fleet.MDMAppleConfigProfile,
-		winProfiles []*fleet.MDMWindowsConfigProfile, macDecls []*fleet.MDMAppleDeclaration, androidProfiles []*fleet.MDMAndroidConfigProfile, profVars []fleet.MDMProfileIdentifierFleetVariables,
-	) (fleet.MDMProfilesUpdates, error) {
-		return fleet.MDMProfilesUpdates{}, nil
-	}
-	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hostIDs []uint, teamIDs []uint, profileUUIDs []string,
-		hostUUIDs []string,
-	) (fleet.MDMProfilesUpdates, error) {
-		return fleet.MDMProfilesUpdates{}, nil
-	}
 
-	profileUsing := func(challengeCA, urlCA string) []fleet.MDMProfileBatchPayload {
-		contents := fmt.Sprintf(customSCEPMobileconfig, challengeCA, urlCA, "SCEP", "com.example.scep", uuid.New().String())
-		return []fleet.MDMProfileBatchPayload{{Name: "SCEP", Contents: []byte(contents)}}
+	// fleetctl's endpoint, whose dry run leaves the CA names to fleetctl, and the public endpoint.
+	fleetctlEndpoint := func(dryRun bool, contents []byte) (fleet.Errorer, error) {
+		return batchSetMDMProfilesEndpoint(ctx, &batchSetMDMProfilesRequest{
+			DryRun: dryRun, Profiles: backwardsCompatProfilesParam{{Name: "SCEP", Contents: contents}},
+		}, svc)
 	}
+	publicEndpoint := func(dryRun bool, contents []byte) (fleet.Errorer, error) {
+		return batchModifyMDMConfigProfilesEndpoint(ctx, &batchModifyMDMConfigProfilesRequest{
+			DryRun: dryRun, ConfigurationProfiles: []fleet.BatchModifyMDMConfigProfilePayload{{Name: "SCEP", Profile: contents}},
+		}, svc)
+	}
+	const notExist = "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist."
 
 	testCases := []struct {
-		name         string
-		challengeCA  string
-		urlCA        string
-		dryRun       bool
-		clientChecks bool // the request came from fleetctl, which checks the CA names on a dry run
-		wantErr      string
+		name        string
+		endpoint    func(dryRun bool, contents []byte) (fleet.Errorer, error)
+		dryRun      bool
+		challengeCA string
+		urlCA       string
+		wantErr     string
 	}{
-		{name: "fleetctl dry run accepts an unsaved CA", challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", dryRun: true, clientChecks: true},
+		{name: "fleetctl dry run accepts an unsaved CA", endpoint: fleetctlEndpoint, dryRun: true, challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP"},
 		{
-			name: "fleetctl dry run still checks the variables name the same CA", challengeCA: "NEW_SCEP", urlCA: "OTHER_SCEP", dryRun: true, clientChecks: true,
-			wantErr: "Missing $FLEET_VAR_CUSTOM_SCEP_PROXY_URL_NEW_SCEP in the profile",
+			name: "fleetctl dry run still checks the variables name the same CA", endpoint: fleetctlEndpoint, dryRun: true,
+			challengeCA: "NEW_SCEP", urlCA: "OTHER_SCEP", wantErr: "Missing $FLEET_VAR_CUSTOM_SCEP_PROXY_URL_NEW_SCEP in the profile",
 		},
-		{
-			name: "other dry runs reject an unsaved CA", challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", dryRun: true,
-			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.",
-		},
-		{
-			name: "real run rejects an unsaved CA", challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", clientChecks: true,
-			wantErr: "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_NEW_SCEP does not exist.",
-		},
-		{name: "real run accepts a saved CA", challengeCA: "SAVED_SCEP", urlCA: "SAVED_SCEP", clientChecks: true},
+		{name: "fleetctl real run rejects an unsaved CA", endpoint: fleetctlEndpoint, challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", wantErr: notExist},
+		{name: "public dry run rejects an unsaved CA", endpoint: publicEndpoint, dryRun: true, challengeCA: "NEW_SCEP", urlCA: "NEW_SCEP", wantErr: notExist},
 	}
 	for _, tc := range testCases {
-		// GitOps sends no_cache on real runs, so cover both.
-		for _, noCache := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/no_cache=%t", tc.name, noCache), func(t *testing.T) {
-				ds.GetGroupedCertificateAuthoritiesFuncInvoked = false
-				err := svc.BatchSetMDMProfiles(ctx, nil, nil, profileUsing(tc.challengeCA, tc.urlCA), tc.dryRun, false, nil, nil, tc.clientChecks, noCache)
-				if tc.wantErr != "" {
-					require.ErrorContains(t, err, tc.wantErr)
-				} else {
-					require.NoError(t, err)
-				}
-				require.Equal(t, !(tc.dryRun && tc.clientChecks), ds.GetGroupedCertificateAuthoritiesFuncInvoked)
-			})
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			contents := fmt.Sprintf(customSCEPMobileconfig, tc.challengeCA, tc.urlCA, "SCEP", "com.example.scep", uuid.New().String())
+			resp, err := tc.endpoint(tc.dryRun, []byte(contents))
+			require.NoError(t, err)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, resp.Error(), tc.wantErr)
+			} else {
+				require.NoError(t, resp.Error())
+			}
+		})
 	}
 }

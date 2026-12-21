@@ -198,18 +198,19 @@ func (c *Client) checkDryRunProfileCANames(profiles []fleet.MDMProfileBatchPaylo
 func (c *Client) dryRunCANames(assumptions *fleet.TeamSpecsDryRunAssumptions) (map[namedCA]struct{}, error) {
 	names := make(map[namedCA]struct{})
 	if assumptions != nil && assumptions.CertificateAuthorities != nil {
+		// Trimmed and normalized the way the server stores CA names.
 		cas := assumptions.CertificateAuthorities
 		for _, ca := range cas.DigiCert {
-			names[namedCA{caType: fleet.CATypeDigiCert, name: ca.Name}] = struct{}{}
+			names[namedCA{caType: fleet.CATypeDigiCert, name: fleet.Preprocess(ca.Name)}] = struct{}{}
 		}
 		for _, ca := range cas.EJBCA {
-			names[namedCA{caType: fleet.CATypeEJBCA, name: ca.Name}] = struct{}{}
+			names[namedCA{caType: fleet.CATypeEJBCA, name: fleet.Preprocess(ca.Name)}] = struct{}{}
 		}
 		for _, ca := range cas.CustomScepProxy {
-			names[namedCA{caType: fleet.CATypeCustomSCEPProxy, name: ca.Name}] = struct{}{}
+			names[namedCA{caType: fleet.CATypeCustomSCEPProxy, name: fleet.Preprocess(ca.Name)}] = struct{}{}
 		}
 		for _, ca := range cas.Smallstep {
-			names[namedCA{caType: fleet.CATypeSmallstep, name: ca.Name}] = struct{}{}
+			names[namedCA{caType: fleet.CATypeSmallstep, name: fleet.Preprocess(ca.Name)}] = struct{}{}
 		}
 		return names, nil
 	}
