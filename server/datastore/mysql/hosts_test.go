@@ -17439,40 +17439,69 @@ func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *
 		require.NoError(t, ds.writer(ctx).Get(&n, `SELECT COUNT(*) FROM host_mdm_profile_opt_ins WHERE host_uuid = ?`, hostUUID))
 		return n > 0
 	}
-	newHost := func(t *testing.T, hostUUID string) *fleet.Host {
+	newHost := func(t *testing.T, hostUUID, platform string) *fleet.Host {
 		name := "dup-" + uuid.NewString()
-		return test.NewHost(t, ds, name, "10.0.0.1", name, hostUUID, time.Now())
+		return test.NewHost(t, ds, name, "10.0.0.1", name, hostUUID, time.Now(), test.WithPlatform(platform))
 	}
 	setMDM := func(t *testing.T, h *fleet.Host, enrolled bool, name string) {
 		require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, enrolled, "https://"+name+".example.com", false, name, "", ""))
 	}
+	appleConnected := func(t *testing.T, h *fleet.Host) {
+		nanoEnroll(t, ds, h, false)
+		setMDM(t, h, true, fleet.WellKnownMDMFleet)
+	}
 
 	cases := []struct {
-		name          string
-		survivorUUID  func(string) string
-		setupSurvivor func(t *testing.T, h *fleet.Host)
-		deleteBoth    bool
-		wantKept      bool
+		name             string
+		platform         string
+		deletedUUID      func(string) string
+		survivorUUID     func(string) string
+		setupSurvivor    func(t *testing.T, h *fleet.Host)
+		deleteBoth, kept bool
 	}{
-		{"survivor enrolled in Fleet's MDM", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMFleet) }, false, true},
-		{"survivor UUID differs in case", strings.ToUpper, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMFleet) }, false, true},
-		{"survivor without host_mdm", nil, func(t *testing.T, h *fleet.Host) {}, false, false},
-		{"survivor not enrolled", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, false, fleet.WellKnownMDMFleet) }, false, false},
-		{"survivor enrolled in another MDM", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMJamf) }, false, false},
-		{"survivor enrolled with no MDM solution", nil, func(t *testing.T, h *fleet.Host) {
-			require.NoError(t, ds.SetOrUpdateMDMData(ctx, h.ID, false, true, "", false, "", "", ""))
-		}, false, false},
-		{"both deleted together", nil, func(t *testing.T, h *fleet.Host) { setMDM(t, h, true, fleet.WellKnownMDMFleet) }, true, false},
+		{name: "apple survivor connected to Fleet", platform: "darwin", setupSurvivor: appleConnected, kept: true},
+		{name: "ios survivor connected to Fleet", platform: "ios", setupSurvivor: appleConnected, kept: true},
+		{name: "survivor UUID differs in case", platform: "darwin", survivorUUID: strings.ToUpper, setupSurvivor: appleConnected, kept: true},
+		{name: "deleted UUID has a trailing space", platform: "darwin", deletedUUID: func(u string) string { return u + " " }, setupSurvivor: appleConnected, kept: true},
+		{name: "apple survivor connected with a stale MDM solution", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			nanoEnroll(t, ds, h, false)
+			setMDM(t, h, true, fleet.WellKnownMDMJamf)
+		}, kept: true},
+		{name: "android survivor enrolled", platform: "android", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			setMDM(t, h, true, fleet.WellKnownMDMFleet)
+		}, kept: true},
+		{name: "apple survivor enrolled without a nano enrollment", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			setMDM(t, h, true, fleet.WellKnownMDMFleet)
+		}},
+		{name: "apple survivor with a disabled nano enrollment", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			appleConnected(t, h)
+			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE nano_enrollments SET enabled = 0 WHERE id = ?`, h.UUID)
+				return err
+			})
+		}},
+		{name: "apple survivor not enrolled", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			nanoEnroll(t, ds, h, false)
+			setMDM(t, h, false, fleet.WellKnownMDMFleet)
+		}},
+		{name: "survivor without host_mdm", platform: "android", setupSurvivor: func(t *testing.T, h *fleet.Host) {}},
+		{name: "windows survivor enrolled in Fleet", platform: "windows", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			setMDM(t, h, true, fleet.WellKnownMDMFleet)
+		}},
+		{name: "both deleted together", platform: "darwin", setupSurvivor: appleConnected, deleteBoth: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			sharedUUID := uuid.NewString()
-			deleted := newHost(t, sharedUUID)
-			survivorUUID := sharedUUID
+			deletedUUID, survivorUUID := sharedUUID, sharedUUID
+			if c.deletedUUID != nil {
+				deletedUUID = c.deletedUUID(sharedUUID)
+			}
 			if c.survivorUUID != nil {
 				survivorUUID = c.survivorUUID(sharedUUID)
 			}
-			survivor := newHost(t, survivorUUID)
+			deleted := newHost(t, deletedUUID, "darwin")
+			survivor := newHost(t, survivorUUID, c.platform)
 			c.setupSurvivor(t, survivor)
 			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
 				_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid) VALUES (?, 'a1')`, sharedUUID)
@@ -17484,7 +17513,7 @@ func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *
 				ids = append(ids, survivor.ID)
 			}
 			require.NoError(t, ds.DeleteHosts(ctx, ids))
-			assert.Equal(t, c.wantKept, optInKept(t, sharedUUID))
+			assert.Equal(t, c.kept, optInKept(t, sharedUUID))
 		})
 	}
 
@@ -17493,8 +17522,17 @@ func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *
 			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_profile_opt_ins (host_uuid, profile_uuid) VALUES ('', 'a1')`)
 			return err
 		})
-		blank := newHost(t, " ")
+		blank := newHost(t, " ", "darwin")
 		require.NoError(t, ds.DeleteHosts(ctx, []uint{blank.ID}))
 		assert.True(t, optInKept(t, ""))
+	})
+
+	t.Run("remaining hosts match as the UUID collation does", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		newHost(t, hostUUID, "ios")
+		other := uuid.NewString()
+		gone, err := hostUUIDsWithoutHostsDB(ctx, ds.writer(ctx), []string{hostUUID + " ", strings.ToUpper(hostUUID), other, " "})
+		require.NoError(t, err)
+		assert.Equal(t, []string{other}, gone)
 	})
 }

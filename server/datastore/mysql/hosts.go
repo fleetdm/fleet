@@ -524,23 +524,34 @@ func (ds *Datastore) DeleteHost(ctx context.Context, hid uint) error {
 	})
 }
 
-// hostUUIDsWithoutHostsDB returns the UUIDs that no host row has, compared
-// case-insensitively as the column's collation does. With onlyFleetMDMHosts, only
-// hosts enrolled in Fleet's MDM count. Blank UUIDs are dropped.
-func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []string, onlyFleetMDMHosts bool) ([]string, error) {
+// hostUUIDsWithoutHostsDB returns the UUIDs that no host row has. Blank UUIDs are dropped.
+func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
+	return hostUUIDsNotSelectedDB(ctx, tx, uuids, `SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`)
+}
+
+// hostUUIDsWithoutFleetMDMHostDB returns the UUIDs that no Apple or Android host connected to Fleet's MDM has, as
+// connected_to_fleet in GetHostMDM defines it. The MDM solution name isn't checked: Apple check-in doesn't update it.
+// Blank UUIDs are dropped.
+func hostUUIDsWithoutFleetMDMHostDB(ctx context.Context, tx sqlx.ExtContext, uuids []string) ([]string, error) {
+	return hostUUIDsNotSelectedDB(ctx, tx, uuids, `
+		SELECT DISTINCT h.uuid FROM hosts h
+		JOIN host_mdm hm ON hm.host_id = h.id AND hm.enrolled = 1
+		WHERE h.uuid IN (?) AND (
+			h.platform = 'android' OR
+			(h.platform IN ('ios', 'ipados', 'tvos', 'darwin') AND EXISTS (
+				SELECT 1 FROM nano_enrollments ne
+				WHERE ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')
+			))
+		)`)
+}
+
+// hostUUIDsNotSelectedDB returns the non-blank uuids that query, given them for its one placeholder, doesn't select.
+func hostUUIDsNotSelectedDB(ctx context.Context, tx sqlx.ExtContext, uuids []string, query string) ([]string, error) {
 	uuids = slices.DeleteFunc(slices.Clone(uuids), isBlankHostUUID)
 	if len(uuids) == 0 {
 		return nil, nil
 	}
-	query, queryArgs := `SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`, []any{uuids}
-	if onlyFleetMDMHosts {
-		query = `SELECT DISTINCT h.uuid FROM hosts h
-			JOIN host_mdm hm ON hm.host_id = h.id AND hm.enrolled = 1
-			JOIN mobile_device_management_solutions mdms ON mdms.id = hm.mdm_id AND mdms.name = ?
-			WHERE h.uuid IN (?)`
-		queryArgs = []any{fleet.WellKnownMDMFleet, uuids}
-	}
-	stmt, args, err := sqlx.In(query, queryArgs...)
+	stmt, args, err := sqlx.In(query, uuids)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "building select of remaining host uuids")
 	}
@@ -548,12 +559,14 @@ func hostUUIDsWithoutHostsDB(ctx context.Context, tx sqlx.ExtContext, uuids []st
 	if err := sqlx.SelectContext(ctx, tx, &remaining, stmt, args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "selecting remaining host uuids")
 	}
+	// Match as the UUID columns' case-insensitive PAD SPACE collation does, or a UUID the query matched would still be returned.
+	key := func(u string) string { return strings.ToLower(strings.TrimRight(u, " ")) }
 	kept := make(map[string]struct{}, len(remaining))
 	for _, u := range remaining {
-		kept[strings.ToLower(u)] = struct{}{}
+		kept[key(u)] = struct{}{}
 	}
 	return slices.DeleteFunc(uuids, func(u string) bool {
-		_, ok := kept[strings.ToLower(u)]
+		_, ok := kept[key(u)]
 		return ok
 	}), nil
 }
@@ -655,7 +668,7 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 			mobileUUIDs = append(mobileUUIDs, info.UUID)
 		}
 	}
-	gone, err := hostUUIDsWithoutHostsDB(ctx, tx, mobileUUIDs, false)
+	gone, err := hostUUIDsWithoutHostsDB(ctx, tx, mobileUUIDs)
 	if err != nil {
 		return err
 	}
@@ -664,9 +677,9 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 	}
 
 	// Apple and Android record no MDM owner of a UUID as Windows does in host_mdm_uuid_owners, and picking one (say, the first
-	// host to enroll) would hand a squatted UUID to the squatter. So their state stays while any host with the UUID is still
-	// enrolled in Fleet's MDM.
-	hostUUIDs, err = hostUUIDsWithoutHostsDB(ctx, tx, hostUUIDs, true)
+	// host to enroll) would hand a squatted UUID to the squatter. So their state stays while an Apple or Android host with the
+	// UUID is still connected to Fleet's MDM.
+	hostUUIDs, err = hostUUIDsWithoutFleetMDMHostDB(ctx, tx, hostUUIDs)
 	if err != nil {
 		return err
 	}
