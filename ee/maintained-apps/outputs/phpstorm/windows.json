@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'PhpStorm %' AND publisher = 'JetBrains s.r.o.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'PhpStorm %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.8311.189') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'PhpStorm %' AND publisher = 'JetBrains s.r.o.' AND version_compare(version, '263.9005.83') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('phpstorm.exe','phpstorm64.exe'));"
       },
-      "installer_url": "https://download.jetbrains.com/webide/PhpStorm-2026.3.1.exe",
+      "installer_url": "https://download.jetbrains.com/webide/PhpStorm-2026.3.2.exe",
       "install_script_ref": "683ebebe",
       "uninstall_script_ref": "909d4772",
-      "sha256": "ca9d1aa135c391b7a7959b4b2fd189c52a5048f01d7da94c920d5bfdea0a5a65",
+      "sha256": "fadf03d9ad1899e9b923b9a2fba8ad632856aef9c1342a7ba3d7b1ffd473cd9c",
       "default_categories": [
         "Developer tools"
       ]

@@ -127,7 +127,7 @@ fi
 APP_NAME=$(basename "$NEW_APP")
 
 rm -rf "$TMPDIR/$APP_NAME.bkp" "$APPDIR/.$APP_NAME.fleet-new" || exit 1
-if ! cp -R "$NEW_APP" "$APPDIR/.$APP_NAME.fleet-new"; then
+if ! mkdir "$APPDIR/.$APP_NAME.fleet-new" || ! cp -R "$NEW_APP" "$APPDIR/.$APP_NAME.fleet-new/$APP_NAME"; then
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   exit 1
 fi
@@ -138,13 +138,16 @@ if [[ -d "$APPDIR/$APP_NAME" ]] && ! mv "$APPDIR/$APP_NAME" "$TMPDIR/$APP_NAME.b
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
   exit 1
 fi
-if ! mv "$APPDIR/.$APP_NAME.fleet-new" "$APPDIR/$APP_NAME"; then
+if ! mv "$APPDIR/.$APP_NAME.fleet-new/$APP_NAME" "$APPDIR"; then
   rm -rf "$APPDIR/.$APP_NAME.fleet-new"
-  if [[ -d "$TMPDIR/$APP_NAME.bkp" ]]; then
+  if [[ -e "$APPDIR/$APP_NAME" ]]; then
+    echo "$APP_NAME was put back while it was being replaced, likely by its own updater. Leaving it in place."
+  elif [[ -d "$TMPDIR/$APP_NAME.bkp" ]]; then
     mv "$TMPDIR/$APP_NAME.bkp" "$APPDIR/$APP_NAME"
   fi
   exit 1
 fi
+rmdir "$APPDIR/.$APP_NAME.fleet-new"
 rm -rf "$TMPDIR/$APP_NAME.bkp"
 
 for app in "$APPDIR"/QGIS-final-*.app; do

@@ -216,7 +216,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new" || exit 1
-if ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR/.T3 Code (Beta).app.fleet-new"; then
+if ! sudo mkdir "$APPDIR/.T3 Code (Beta).app.fleet-new" || ! sudo cp -R "$TMPDIR/T3 Code (Beta).app" "$APPDIR/.T3 Code (Beta).app.fleet-new/T3 Code (Beta).app"; then
 	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
 	exit 1
 fi
@@ -225,13 +225,16 @@ if [ -d "$APPDIR/T3 Code (Beta).app" ] && ! sudo mv "$APPDIR/T3 Code (Beta).app"
 	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
 	exit 1
 fi
-if ! sudo mv "$APPDIR/.T3 Code (Beta).app.fleet-new" "$APPDIR/T3 Code (Beta).app"; then
+if ! sudo mv "$APPDIR/.T3 Code (Beta).app.fleet-new/T3 Code (Beta).app" "$APPDIR"; then
 	sudo rm -rf "$APPDIR/.T3 Code (Beta).app.fleet-new"
-	if [ -d "$TMPDIR/T3 Code (Beta).app.bkp" ]; then
+	if [ -e "$APPDIR/T3 Code (Beta).app" ]; then
+		echo "T3 Code (Beta).app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/T3 Code (Beta).app.bkp" ]; then
 		sudo mv "$TMPDIR/T3 Code (Beta).app.bkp" "$APPDIR/T3 Code (Beta).app"
 	fi
 	exit 1
 fi
+sudo rmdir "$APPDIR/.T3 Code (Beta).app.fleet-new"
 # Versions before 0.1.0 installed as "T3 Code (Alpha).app" with the same bundle
 # ID. Remove it so the host doesn't keep reporting the old version.
 sudo rm -rf "$APPDIR/T3 Code (Alpha).app"
