@@ -81,7 +81,7 @@ func linuxEntraIDToken(
 	defer cancel()
 	token, err := getToken(ctx, r)
 	switch {
-	case errors.Is(err, entratoken.ErrNoBroker):
+	case errors.Is(err, entratoken.ErrNoHimmelblau):
 		return "", fleetclient.ErrEntraTokenUnavailable
 	case errors.Is(err, entratoken.ErrNoUserLoggedIn):
 		return "", fleetclient.ErrEntraTokenNoUser

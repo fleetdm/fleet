@@ -26,13 +26,13 @@ var loggedInGuiUser = user.LoggedInGuiUser
 
 // GetIDTokenAsLoggedInUser runs this executable's entra-device-token command as the user logged in
 // at the desktop, because Himmelblau only serves the Entra user it signed in. It returns
-// ErrNoBroker if Himmelblau isn't configured on the host.
+// ErrNoHimmelblau if Himmelblau isn't configured on the host.
 func GetIDTokenAsLoggedInUser(_ context.Context, r Request) (string, error) {
 	if err := r.Validate(); err != nil {
 		return "", err
 	}
 	if _, err := os.Stat(himmelblauConfigFile); err != nil {
-		return "", ErrNoBroker
+		return "", ErrNoHimmelblau
 	}
 	loggedIn, err := loggedInGuiUser()
 	if errors.Is(err, user.ErrNoUserSession) {

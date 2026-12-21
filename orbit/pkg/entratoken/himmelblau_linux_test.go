@@ -249,7 +249,7 @@ func TestGetIDTokenAsLoggedInUserNoHimmelblau(t *testing.T) {
 		RedirectURI: DefaultRedirectURI,
 		Nonce:       "host.mac",
 	})
-	require.ErrorIs(t, err, ErrNoBroker)
+	require.ErrorIs(t, err, ErrNoHimmelblau)
 }
 
 func TestGetIDTokenAsLoggedInUserNoUser(t *testing.T) {

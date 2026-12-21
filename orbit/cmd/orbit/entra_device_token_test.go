@@ -35,7 +35,7 @@ func TestLinuxEntraIDToken(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "h.p.s", token)
 
-	_, err = linuxEntraIDToken(req, hardwareUUID, returns("", entratoken.ErrNoBroker))
+	_, err = linuxEntraIDToken(req, hardwareUUID, returns("", entratoken.ErrNoHimmelblau))
 	require.ErrorIs(t, err, fleetclient.ErrEntraTokenUnavailable)
 	_, err = linuxEntraIDToken(req, hardwareUUID, returns("", entratoken.ErrNoUserLoggedIn))
 	require.ErrorIs(t, err, fleetclient.ErrEntraTokenNoUser)
