@@ -217,7 +217,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR/.Elgato Wave Link.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Elgato Wave Link.app.fleet-new" || ! cp -R "$TMPDIR/Elgato Wave Link.app" "$APPDIR/.Elgato Wave Link.app.fleet-new/Elgato Wave Link.app"; then
 	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
 	exit 1
 fi
@@ -229,13 +229,16 @@ if [ -d "$APPDIR/Elgato Wave Link.app" ] && ! mv "$APPDIR/Elgato Wave Link.app" 
 	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Elgato Wave Link.app.fleet-new" "$APPDIR/Elgato Wave Link.app"; then
+if ! mv "$APPDIR/.Elgato Wave Link.app.fleet-new/Elgato Wave Link.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Elgato Wave Link.app.fleet-new"
-	if [ -d "$TMPDIR/Elgato Wave Link.app.bkp" ]; then
+	if [ -e "$APPDIR/Elgato Wave Link.app" ]; then
+		echo "Elgato Wave Link.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Elgato Wave Link.app.bkp" ]; then
 		mv "$TMPDIR/Elgato Wave Link.app.bkp" "$APPDIR/Elgato Wave Link.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Elgato Wave Link.app.fleet-new"
 # If Wave Link 2 was running, open Wave Link 3 in its place. Register it with the
 # user's LaunchServices first, or opening it by bundle ID fails.
 if [[ "$APP_WAS_RUNNING_com_elgato_WaveLink" == "1" ]]; then

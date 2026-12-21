@@ -1939,6 +1939,14 @@ Following is the vulnerability report of Fleet and its dependencies.
 - **Justification:** `vulnerable_code_not_in_execute_path`
 - **Timestamp:** 2026-08-03 09:32:48
 
+### [CVE-2026-150246](https://nvd.nist.gov/vuln/detail/CVE-2026-150246)
+- **Author:** @lucasmrod
+- **Status:** `not_affected`
+- **Status notes:** fleetctl does not run shadow-utils user management tools (useradd, usermod, passwd, etc.) and the image has no AccountsService when using fleetdm/wix to generate MSI packages.
+- **Products:** `wix`,`pkg:deb/debian/login.defs`,`pkg:deb/debian/passwd`
+- **Justification:** `vulnerable_code_not_in_execute_path`
+- **Timestamp:** 2026-12-17 11:34:59
+
 ### [CVE-2026-145314](https://nvd.nist.gov/vuln/detail/CVE-2026-145314)
 - **Author:** @lucasmrod
 - **Status:** `not_affected`

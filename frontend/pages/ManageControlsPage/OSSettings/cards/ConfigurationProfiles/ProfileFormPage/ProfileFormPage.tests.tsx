@@ -388,8 +388,12 @@ describe("ProfileFormPage", () => {
       makeRenderer({ isGlobalAdmin: false, isGlobalTechnician: true })
     );
     expect(
-      screen.getByText("You don't have permission to edit profiles.")
+      screen.getByText("You don't have permission to edit this profile.")
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Something's gone wrong/)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
@@ -767,6 +771,7 @@ describe("ProfileFormPage", () => {
     expect(
       await screen.findByText("You don't have permission to edit this profile.")
     ).toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
@@ -882,12 +887,51 @@ describe("ProfileFormPage", () => {
     // a 4xx, as the API client rejects with, so the query doesn't retry
     jest
       .spyOn(configProfileAPI, "getConfigProfile")
-      .mockRejectedValue({ status: 404 });
+      .mockRejectedValue({ status: 400 });
     renderPage(existingProfile.profile_uuid);
 
     expect(
       await screen.findByText("Couldn't load the profile.")
     ).toBeInTheDocument();
+    expect(screen.getByText("file an issue")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("says the user can't edit a profile the API refuses to load", async () => {
+    // an admin of another fleet: the API won't return the profile at all
+    jest
+      .spyOn(configProfileAPI, "getConfigProfile")
+      .mockRejectedValue({ status: 403 });
+    renderPage(existingProfile.profile_uuid);
+
+    expect(
+      await screen.findByText("You don't have permission to edit this profile.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Something's gone wrong/)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("says a deleted or unknown profile wasn't found", async () => {
+    jest
+      .spyOn(configProfileAPI, "getConfigProfile")
+      .mockRejectedValue({ status: 404 });
+    renderPage(existingProfile.profile_uuid);
+
+    expect(await screen.findByText("Profile not found.")).toBeInTheDocument();
+    expect(screen.getByText("It may have been deleted.")).toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("says the profile wasn't found when only its contents are gone", async () => {
+    jest.spyOn(mdmAPI, "downloadProfile").mockRejectedValue({ status: 404 });
+    renderPage(existingProfile.profile_uuid);
+
+    expect(await screen.findByText("Profile not found.")).toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 

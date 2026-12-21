@@ -194,6 +194,17 @@ This approach also produces better error messages. Most of our users encounter v
 Keeping validation in code also makes the behavior easier to understand and change. Engineers can see exactly when validation runs and what conditions are checked, and each validation can return a tailored message that teaches the user how to fix the configuration.
 
 
+## Why not deduplicate code the first time you repeat yourself?
+
+When the same code shows up in two places, it's tempting to combine it right away. At Fleet, we wait. A little repetition is cheaper than [the wrong abstraction](https://sandimetz.com/blog/2016/1/20/the-wrong-abstraction).
+
+- **Two uses don't show the pattern yet.** Code that looks the same today often needs to change in different ways later. An abstraction built too early is a guess about those changes, and the guess is often wrong.
+- **The wrong abstraction is expensive to undo.** Once several callers depend on shared code, every new case has to fit its shape. Contributors add options, fallbacks, and special cases until the shared code is harder to change than the repeated code ever was.
+- **Build on top of the simple version, don't replace it.** For example, a UI component that shows an avatar, a name, and a job title can accept each value separately. If most callers pass a user record, add a wrapper component that accepts the user and passes the values through. Callers with data that doesn't look like a user record can still use the simple component directly. A fleetie once watched a team replace a component like this with one that only accepted a user record, and then spend months fixing bugs every time the data didn't match.
+
+Repeat yourself first. Deduplicate once the pattern is clear.
+
+
 ## Why group Slack channels?
 
 Groups (`g-*`) are organized around goals. Connecting people with the same goals helps them produce better results by fostering freer communication. Some groups align with teams in the org chart.  Other groups, such as [product groups](https://fleetdm.com/handbook/company/development-groups), are cross-functional, with some group members who do not report to the same manager.
@@ -301,7 +312,7 @@ At Fleet, we detect and fix bugs as quickly as possible.
 
 Breaking loudly means we can fix the break sooner and improve how fast and certain we are about making future changes.  Especially in an all-remote environment, this provides contributors with discipline around quality and stability of the main branch.  This is ["good annoying"](https://agilehope.blogspot.com/2014/12/diy-build-light-indicator.html).
 
-When contributing to Fleet, for every PR, the person submitting the PR tests it by hand before it is merged, regardless who else tested it, or who else reviewed the code.  Thanks to this, we should normally never end up in a situation where a merged PR causes a broken contributor experience, because the person submitting it would have experienced that broken contributor experience when testing.
+When contributing to Fleet, for every PR, the person submitting the PR tests it by hand before it is merged, regardless of who else tested it, or who else reviewed the code.  Thanks to this, we should normally never end up in a situation where a merged PR causes a broken contributor experience, because the person submitting it would have experienced that broken contributor experience when testing.
 
 If that happens by mistake, the first priority is merging a fix, then notifying the contributor who made the mistake so they're aware for future changes.  (This is not about blame; it's about clarity.)  We always prioritize fixing bugs, because bugs are the best early sign of misunderstandings, stale assumptions, and impactful coding mistakes that can fundamentally damage Fleet's long-term development speed, contributor experience, and code base complexity.
 

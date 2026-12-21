@@ -44,17 +44,20 @@ const (
 type MDMWindowsConfigProfile struct {
 	// ProfileUUID is the unique identifier of the configuration profile in
 	// Fleet. For Windows profiles, it is the letter "w" followed by a uuid.
-	ProfileUUID      string                      `db:"profile_uuid" json:"profile_uuid"`
-	TeamID           *uint                       `db:"team_id" json:"fleet_id"`
-	Name             string                      `db:"name" json:"name"`
-	Description      string                      `db:"description" json:"description"`
-	SyncML           []byte                      `db:"syncml" json:"-"`
-	Hidden           bool                        `db:"hidden" json:"hidden"`
-	LabelsIncludeAll []ConfigurationProfileLabel `db:"-" json:"labels_include_all,omitempty"`
-	LabelsIncludeAny []ConfigurationProfileLabel `db:"-" json:"labels_include_any,omitempty"`
-	LabelsExcludeAny []ConfigurationProfileLabel `db:"-" json:"labels_exclude_any,omitempty"`
-	CreatedAt        time.Time                   `db:"created_at" json:"created_at"`
-	UploadedAt       time.Time                   `db:"uploaded_at" json:"updated_at"` // NOTE: JSON field is still `updated_at` for historical reasons, would be an API breaking change
+	ProfileUUID string `db:"profile_uuid" json:"profile_uuid"`
+	TeamID      *uint  `db:"team_id" json:"fleet_id"`
+	Name        string `db:"name" json:"name"`
+	Description string `db:"description" json:"description"`
+	SyncML      []byte `db:"syncml" json:"-"`
+	Hidden      bool   `db:"hidden" json:"hidden"`
+	// TargetsBitLockerCSP is whether any Add/Replace targets the BitLocker CSP, not whether it conflicts with Fleet's
+	// disk encryption: that's decided by the allowlist when a check runs.
+	TargetsBitLockerCSP bool                        `db:"targets_bitlocker_csp" json:"-"`
+	LabelsIncludeAll    []ConfigurationProfileLabel `db:"-" json:"labels_include_all,omitempty"`
+	LabelsIncludeAny    []ConfigurationProfileLabel `db:"-" json:"labels_include_any,omitempty"`
+	LabelsExcludeAny    []ConfigurationProfileLabel `db:"-" json:"labels_exclude_any,omitempty"`
+	CreatedAt           time.Time                   `db:"created_at" json:"created_at"`
+	UploadedAt          time.Time                   `db:"uploaded_at" json:"updated_at"` // NOTE: JSON field is still `updated_at` for historical reasons, would be an API breaking change
 }
 
 type windowsProfileValidator struct {
@@ -113,7 +116,8 @@ var validTopLevelElements = map[string]struct{}{
 //
 // Note that we only need to check for well-formedness, but validation is not required.
 //
-// Returns an error if these conditions are not met.
+// Returns an error if these conditions are not met. On success it also sets TargetsBitLockerCSP, so every user path that
+// validates a profile stores it.
 //
 // [1]: http://www.w3.org/TR/2006/REC-xml-20060816
 // [2]: https://winprotocoldoc.blob.core.windows.net/productionwindowsarchives/MS-MDM/%5bMS-MDM%5d.pdf
@@ -137,7 +141,87 @@ func (m *MDMWindowsConfigProfile) ValidateUserProvided(isPremium bool) error {
 	// also flip this flag, but the only consequence is skipping the top-level element check on that upload, which is
 	// acceptable.
 	validator.containsServerSecret = bytes.Contains(m.SyncML, []byte(ServerSecretPrefix))
-	return validator.validate()
+	if err := validator.validate(); err != nil {
+		return err
+	}
+	m.TargetsBitLockerCSP = SyncMLTargetsBitLockerCSP(m.SyncML)
+	return nil
+}
+
+// SyncMLTargetsBitLockerCSP reports whether any <Target><LocURI> in the profile targets the BitLocker CSP. It reads every
+// item and command, joins CDATA- and comment-split text, and ignores LocURIs elsewhere (e.g. in <Data> or <Source>). It
+// applies none of the validator's rules, so stored profiles that predate a rule are still classified. Malformed XML is
+// classified by the LocURIs read before the error.
+func SyncMLTargetsBitLockerCSP(syncML []byte) bool {
+	return len(syncMLBitLockerTargets(syncML)) > 0
+}
+
+// bitLockerAllowedSettings are the BitLocker CSP settings a profile may set while Fleet enforces BitLocker: they cover
+// removable and fixed data drives, never the OS drive Fleet encrypts.
+var bitLockerAllowedSettings = map[string]struct{}{
+	"RemovableDrivesRequireEncryption":      {},
+	"RemovableDrivesConfigureBDE":           {},
+	"RemovableDrivesEncryptionType":         {},
+	"RemovableDrivesExcludedFromEncryption": {},
+	"FixedDrivesRequireEncryption":          {},
+	"FixedDrivesRecoveryOptions":            {},
+	"FixedDrivesEncryptionType":             {},
+}
+
+// SyncMLConflictsWithDiskEncryption reports whether a (secret-expanded) profile can't be added alongside the Windows
+// disk encryption settings in cfg: with enforcement on, any BitLocker target other than an allowed setting, matched
+// exactly (no sub-nodes, CSP root or ./User scope) so settings Microsoft adds later stay blocked.
+func SyncMLConflictsWithDiskEncryption(syncML []byte, cfg DiskEncryptionConfig) bool {
+	if !cfg.WindowsEnabled {
+		return false
+	}
+	for _, locURI := range syncMLBitLockerTargets(syncML) {
+		setting, ok := strings.CutPrefix(CanonicalLocURI(locURI), strings.TrimPrefix(syncml.FleetBitLockerTargetLocURI, "/")+"/")
+		if _, allowed := bitLockerAllowedSettings[setting]; !ok || !allowed {
+			return true
+		}
+	}
+	return false
+}
+
+// syncMLBitLockerTargets returns the BitLocker CSP LocURIs read as described on SyncMLTargetsBitLockerCSP.
+func syncMLBitLockerTargets(syncML []byte) []string {
+	dec := xml.NewDecoder(bytes.NewReader(syncML))
+	dec.Strict = true
+	var targets []string
+	var path []string // open elements
+	var inLocURI bool
+	var locURI strings.Builder
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return targets
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			path = append(path, t.Name.Local)
+			// Only an Item's own Target counts: raw XML inside <Data> is a value, not a target.
+			n := len(path)
+			if t.Name.Local == "LocURI" && n >= 3 && path[n-2] == "Target" && path[n-3] == "Item" && !slices.Contains(path, "Data") {
+				inLocURI = true
+				locURI.Reset()
+			}
+		case xml.CharData:
+			if inLocURI {
+				locURI.Write(t)
+			}
+		case xml.EndElement:
+			if len(path) > 0 {
+				path = path[:len(path)-1]
+			}
+			if t.Name.Local == "LocURI" && inLocURI {
+				inLocURI = false
+				if LocURITargetsReservedNode(locURI.String(), syncml.FleetBitLockerTargetLocURI) {
+					targets = append(targets, locURI.String())
+				}
+			}
+		}
+	}
 }
 
 func newWindowsProfileValidator(syncML []byte, isPremium bool) *windowsProfileValidator {

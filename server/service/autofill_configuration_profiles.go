@@ -188,7 +188,7 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 	case generated.ProfileType == "mobileconfig" && platform == fleet.AutofillConfigProfilePlatformApple:
 		result.Type = fleet.AutofillConfigProfileTypeMobileconfig
 		var cp *fleet.MDMAppleConfigProfile
-		cp, _, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, "", data, nil, fleet.LabelsIncludeAll, nil, strict)
+		cp, _, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, "", data, nil, fleet.LabelsIncludeAll, nil, strict, true)
 		if err == nil {
 			result.Name = &cp.Name
 		}
@@ -197,7 +197,7 @@ func (svc *Service) AutofillConfigProfileContent(ctx context.Context, instructio
 		_, _, _, err = svc.parseAndValidateAppleDeclaration(ctx, teamID, "", data, nil, fleet.LabelsIncludeAll, nil, strict)
 	case generated.ProfileType == "csp" && platform == fleet.AutofillConfigProfilePlatformWindows:
 		result.Type = fleet.AutofillConfigProfileTypeWindows
-		_, _, _, err = svc.parseAndValidateWindowsConfigProfile(ctx, teamID, autofillWindowsProfileCheckName, data, nil, fleet.LabelsIncludeAll, nil, "Couldn't add. ", strict)
+		_, _, _, err = svc.parseAndValidateWindowsConfigProfile(ctx, teamID, autofillWindowsProfileCheckName, data, nil, fleet.LabelsIncludeAll, nil, "Couldn't add. ", strict, true)
 	default:
 		return nil, autofillUnreadableError(ctx, fleet.AutofillConfigProfileContentErrorMessage,
 			errors.New("unexpected profile type "+generated.ProfileType+" for platform "+platform))
@@ -408,19 +408,6 @@ func (svc *Service) profileGeneratorCredential(ctx context.Context, errMessage s
 		if licInfo, ok := lic.(*fleet.LicenseInfo); ok && licInfo.IsPremium() && !licInfo.IsExpired() && svc.config.License.Key != "" {
 			return profileGeneratorCredential{licenseKey: svc.config.License.Key}, nil
 		}
-	}
-
-	// The secret is stored encrypted with the server private key.
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-	if privateKey == "" {
-		return profileGeneratorCredential{}, ctxerr.Wrap(ctx, &fleet.AutofillConfigProfileError{
-			Message: errMessage,
-			Field:   "base",
-			Reason:  fleet.AutofillConfigProfileMissingPrivateKeyReason,
-		}, "no server private key to store the profile generator secret")
 	}
 
 	secret, err := svc.storedProfileGeneratorSecret(ctx)
@@ -646,6 +633,8 @@ func rejectsRequestedSetting(cause error, reason string) bool {
 	return errors.Is(cause, fleet.ErrMissingLicense) ||
 		errors.Is(cause, fleet.ErrDDMAssetNotFound) ||
 		reason == fleet.OSUpdatesAlreadyConfiguredErrorMessage ||
+		reason == fleet.DiskEncryptionAlreadyEnforcedErrorMessage ||
+		reason == fleet.DiskEncryptionEscrowAlreadyOnErrorMessage ||
 		strings.HasSuffix(reason, fleet.MDMAppleDeclarationForbiddenTypeErrMsgSuffix) ||
 		reason == fleet.MDMAppleDeclarationStatusSubscriptionErrMsg ||
 		reason == fleet.MDMAppleDeclarationSoftwareManagementErrMsg

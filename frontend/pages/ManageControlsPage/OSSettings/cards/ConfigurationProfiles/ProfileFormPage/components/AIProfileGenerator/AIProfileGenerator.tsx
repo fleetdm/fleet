@@ -19,6 +19,7 @@ import { AppContext } from "context/app";
 import { IMdmConfig } from "interfaces/config";
 import PATHS from "router/paths";
 import { AutofillConfigProfilePlatform } from "services/entities/autofill";
+import { getAIProviderErrorMessage } from "utilities/ai_provider_errors";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { pluralize } from "utilities/strings/stringUtils";
 import { getPathWithQueryParams, QueryParams } from "utilities/url";
@@ -123,13 +124,18 @@ const ErrorBanner = ({ error }: { error: IGenerationError }) => (
       )}
       {error.kind === "decline" && (
         <>
-          Your request could not be processed.{" "}
-          {getDiskEncryptionSettingsMessage(error.reason) ?? error.reason}{" "}
+          Your request could not be processed. {error.reason}{" "}
           <CustomLink
             url={OS_SETTINGS_LEARN_MORE_URL}
             text="Learn more about OS settings"
             newTab
           />
+        </>
+      )}
+      {error.kind === "provider" && (
+        <>
+          Couldn&apos;t generate profile.{" "}
+          {getAIProviderErrorMessage(error.reason)}
         </>
       )}
       {error.kind === "failure" && (

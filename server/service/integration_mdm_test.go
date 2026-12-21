@@ -262,7 +262,7 @@ func (s *integrationMDMTestSuite) SetupSuite() {
 		return nil
 	}
 	androidMockClient.InitDeviceLookupMocks()
-	androidSvc, err := android_service.NewServiceWithClient(wlog, s.ds, androidMockClient, "test-private-key", s.ds,
+	androidSvc, err := android_service.NewServiceWithClient(wlog, s.ds, androidMockClient, s.ds,
 		func(ctx context.Context, user *fleet.User, activity fleet.ActivityDetails) error {
 			return s.fleetSvc.NewActivity(ctx, user, activity)
 		}, config.AndroidAgentConfig{

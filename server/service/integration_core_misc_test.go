@@ -25,6 +25,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/guregu/null.v3"
@@ -528,6 +529,16 @@ func (s *integrationTestSuite) TestMDMNotConfiguredEndpoints() {
 	h := createHostAndDeviceToken(t, s.ds, tkn)
 	orbitKey := setOrbitEnrollment(t, h, s.ds)
 	h.OrbitNodeKey = &orbitKey
+
+	// The Windows MDM protocol routes take no sign-in, so they must turn a request away before reading any of its body. The loop
+	// below checks the error they return.
+	for _, path := range []string{
+		microsoft_mdm.MDE2DiscoveryPath, microsoft_mdm.MDE2PolicyPath, microsoft_mdm.MDE2EnrollPath, microsoft_mdm.MDE2ManagementPath,
+	} {
+		body := &uploadPreAuthBody{Reader: bytes.NewReader([]byte(`<SyncML/>`))}
+		s.server.Config.Handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, body))
+		assert.Zero(t, body.bytesRead, path)
+	}
 
 	windowsOnly := windowsMDMConfigurationRequiredEndpoints()
 	androidOnly := androidMDMConfigurationRequiredEndpoints()
