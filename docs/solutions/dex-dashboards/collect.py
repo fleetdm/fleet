@@ -13,6 +13,8 @@ Endpoints used (API-only user allowlist):
   GET /api/v1/fleet/fleets           List fleets
   GET /api/v1/fleet/reports          List reports
   GET /api/v1/fleet/reports/:id/report  Get report data
+  GET /api/v1/fleet/logo             Get organization logo (no token; read when Fleet hosts the logo)
+  GET /api/v1/fleet/config           Get configuration (optional: a logo set by URL; a 403 is fine)
 
 DEX_WORKERS (default 8) sets how many requests run at once: host details use
 all of them, host pages and reports half each.
@@ -36,6 +38,7 @@ computer waits about computers / DEX_DETAIL_MAX runs instead: 10 at 100,000.
 Smaller fleets fetch them for every computer on every run.
 """
 import argparse
+import base64
 import concurrent.futures
 import gzip
 import datetime as dt
@@ -103,6 +106,46 @@ REPORT_KEYS = [*REPORT_NAMES, "ai_tools"]
 def die(msg):
     print(f"FATAL: {msg}", file=sys.stderr)
     sys.exit(2)
+
+
+# Fleet's own limit for an uploaded logo.
+LOGO_MAX = 100 * 1024
+LOGO_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
+
+
+def fetch_logo(url):
+    """The image at url as a data: URI, or None. Sends no token, and never stops the run."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "image/*"}), timeout=20) as r:
+            kind = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            body = r.read(LOGO_MAX + 1)
+    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        return None
+    if kind not in LOGO_TYPES or not body or len(body) > LOGO_MAX:
+        return None
+    return f"data:{kind};base64,{base64.b64encode(body).decode()}"
+
+
+def org_logos(fleet):
+    """{"light": data URI, "dark": data URI} for the logos Fleet's top nav shows; a missing
+    mode falls back to Fleet's mark on the page. The pages keep the image itself, because an
+    artifact can't load remote images."""
+    # An uploaded logo is served without a token, so the API-only user needs no extra endpoint.
+    logos = {m: fetch_logo(f"{fleet.url}/api/v1/fleet/logo?mode={m}") for m in ("light", "dark")}
+    if not all(logos.values()):
+        # A logo set by URL is only in the config, which a user limited to the five endpoints can't read.
+        req = urllib.request.Request(fleet.url + "/api/v1/fleet/config",
+                                     headers={"Authorization": f"Bearer {fleet.token}", "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                info = json.loads(r.read()).get("org_info") or {}
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+            info = {}
+        for m in logos:
+            url = info.get(f"org_logo_url_{m}_mode") or ""
+            if not logos[m] and url:
+                logos[m] = fetch_logo(fleet.url + url if url.startswith("/") else url)
+    return {m: v for m, v in logos.items() if v}
 
 
 class OutOfTime(Exception):
@@ -654,6 +697,7 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
         "schema": 1,
         "generated_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fleet_url": fleet.url,
+        "org_logo": org_logos(fleet),
         "fleets": [{"id": f["id"], "name": f["name"], "windows_updates": (f.get("mdm") or {}).get("windows_updates")}
                    for f in fleets],
         "hosts": hosts,

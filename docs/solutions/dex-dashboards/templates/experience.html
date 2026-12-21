@@ -22,8 +22,8 @@ a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-
 /* The rows share one set of columns (subgrid), so every bar starts and ends in the same place. */
 /* Paper TableRow / Cell: Signal, Weight, Average, Costs, Reporting, Status. */
 .sig-list { display: grid; grid-template-columns: minmax(200px, 1fr) repeat(4, max-content) minmax(130px, max-content); column-gap: 24px; font-size: 14px; }
-.sig-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 52px;
-  padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.sig-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 40px;
+  padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .sig-row:last-child { border-bottom: 0; }
 .sig-row.head { min-height: 40px; padding: 0; font-size: 12px; font-weight: 500; color: var(--ink-3); }
 .sig-row > .num, .sig-row.head > :nth-child(n+2):nth-child(-n+5) { text-align: right; }

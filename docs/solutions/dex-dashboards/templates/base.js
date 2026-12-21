@@ -122,16 +122,18 @@ function pageLink(href, attrs, ...kids) {
   return h("a", { href, ...(/^https?:/i.test(href || "") ? { target: "_top" } : {}), ...attrs }, ...kids);
 }
 // [page, tab label, page title when the label is shorter]. Short labels keep all ten tabs on one row from about 900px.
-// Order from the Paper NavBar.
-const NAV = [["overview", "Overview"], ["experience", "Experience", "Experience score"], ["lifecycle", "Hardware", "Hardware lifecycle"],
-  ["patch", "Patching", "Patch velocity"], ["software", "Software", "Software usage"], ["ai", "AI", "AI governance"],
-  ["connectivity", "Connectivity"], ["sustainability", "Sustainability"], ["policies", "Policies"], ["analytics", "Analytics"]];
-// The six-dot DEX mark in Fleet colours, linking to the overview.
+// Overview and Experience score first, the rest by label, and Analytics last, like the overview's cards.
+const NAV = [["overview", "Overview"], ["experience", "Experience", "Experience score"], ["ai", "AI", "AI governance"],
+  ["connectivity", "Connectivity"], ["lifecycle", "Hardware", "Hardware lifecycle"], ["patch", "Patching", "Patch velocity"],
+  ["policies", "Policies"], ["software", "Software", "Software usage"], ["sustainability", "Sustainability"], ["analytics", "Analytics"]];
+// The organization's logo from Fleet, light and dark, as Fleet's top nav shows it; Fleet's mark
+// when a mode has none. CSS shows the one for the current theme.
+const FLEET_MARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAACXBIWXMAABYlAAAWJQFJUiTwAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAPXSURBVHgB7ZnPaxtHFMe/b1ZaO8EFCfIHrKHHQqpblUC9+x+0l9AfFDY55VK8pVDannJqS6F09xJ8ihdCfpB/QutAkG/2IceA9w8ISKfEUbwzebOy5Riy4zEMsRz0AWNJ7/m77zHjN/oyhEPinbAj9rFOQIjpD0DYVRWye9eLHJZ8s7nXWVnBOt7XUdiVqLKHNz7PbXV2kqTjH1zmeig80lFQu0oi++LuX/lRHtXFD8NAAAN+E3xITAGlBKK8X5Smh373aC/wPNahBh2FsqoQPf5+tYSx+N+DpUoMoCjAh4XKN5WMehv/lEK/NxWv0TGdo1cJBkzF1zoc0zkxr5JJx1j8VChY8sRAr5K49SyMTcXP/kY38QpJU/yHJy9iU/HHz0ZwcFk26jz/+c/YWPyxUMBbLBHk1fvVChJYa4qxkLUOhGjWUWRfD2hN8Ab/EvaEhti56AhccHQDhXU2j0NDtIA9znQEj8gt22xFyBqD0l6HVLMOz3prHSlVJuQyUn5dWuSX9/rNB1rLR8oTpsQp6Jz7N1bzpvik5aew0OFOS32gibxXjNt8SMHcRHmY00j+7eqYZ3xkakLHdI5Jp5feGZPXjoxNcPFUtWsdev/zW8Mw5l8Jf3i1zlPYEoRihVcp5UZhyU9P9mLeCglXfHX6QN4WREWrhVQ3aqujzwRSNKuHhbYURDFptVLdKBYsWLDg3JmN0Z07o87kM6zz6Ax5Xof1h9pJySrr/3YlhyVqM+lM/P31qQbNdCqo7NKPGzkcUzcw/HsUCB8DNPuCUk4Q9f/oliax15u3A2+JGnVqZ/dGRZdubpRwxNSRmYvX1A3u/D8yOzJD8ZraFHGOXiU4Qgz/fRnDwpHpnP2DZic1eXA7hqWz4y2WwBHCE/ZOyvOanRTbNXsnRbQGR7CDs3dA+h/cEHXlyM7ExXdkPO4K62z6KI7sTIiqkvYOyOSklL2TqpTK4Aix3BJ2Dohz+r9286awP1m2cnb6LHB5oIneL92xJJgdEMfqHAN0Mx1XpIzOrj7IpjnOOOHIhv+NYqGdFGjmgPh14QukulFYMj0TiB3ZkZPCllKsM/FT3SgWLFiw4JNhNkbD0aCzD5/vpFRIx1+2dmUls+0rX+eYU+oGvhoN+AqpbXRSCm+j7W5UYs44vCNrn+qkiHP0KmHOENdePo1h66Rky5mTcoWAZ++klHDnpFyht5C1kyKHTsoVF9+RqXNyUq4QJM9wJwVy5qRcIXxxwE6KytMSFedsd6/nmDNE0Y3GEiIyNaGLV3XO/HHCkV0bPeM7KZmoE3dbKHyspEW3N5dO6h0s4Wvf9LgeAAAAAABJRU5ErkJggg==";
 function brand() {
-  const dots = [1, 2, 3, 4, 5, 6].map(() => h("i"));
-  const kids = [h("span", { class: "brand-mark", "aria-hidden": "true" }, dots), h("span", { class: "brand-name" }, "DEX")];
+  const logo = DATA.logo || {};
+  const kids = ["light", "dark"].map((m) => h("img", { class: `brand-logo ${m}${logo[m] ? "" : " fleet"}`, src: logo[m] || FLEET_MARK, alt: "" }));
   const home = (DATA.links || {}).overview;
-  return DATA.page !== "overview" && home ? pageLink(home, { class: "brand", "aria-label": "DEX overview" }, ...kids) : h("span", { class: "brand" }, ...kids);
+  return DATA.page !== "overview" && home ? pageLink(home, { class: "brand", "aria-label": "Overview" }, ...kids) : h("span", { class: "brand" }, ...kids);
 }
 function dashNav() {
   const links = DATA.links || {};
@@ -172,7 +174,8 @@ let FLEET = "";
 // A select-only combobox in the style of Fleet's DropdownWrapper. A native <select> opens the
 // OS menu (on macOS, a pop-up over the control), not a list below it.
 let ddCount = 0;
-function dropdown(label, options, value, onChange) {
+// options: [[value, text, disabledReason|null, count|null]]. variant "fleet" is Fleet's heading-size fleet picker.
+function dropdown(label, options, value, onChange, variant) {
   const id = `dd-${++ddCount}`;
   let active = Math.max(0, options.findIndex(([v]) => v === value));
   const text = h("span", { class: "dd-value" }, options[active][1]);
@@ -180,13 +183,14 @@ function dropdown(label, options, value, onChange) {
     svg("path", { d: "M12 6l-4 4-4-4", fill: "none", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" }));
   const control = h("button", { type: "button", class: "dd-control", role: "combobox", "aria-label": label,
     "aria-haspopup": "listbox", "aria-expanded": "false", "aria-controls": `${id}-list` }, text, chevron);
-  const items = options.map(([v, t, off], i) => h("li", { id: `${id}-${i}`, role: "option", class: "dd-option",
+  const items = options.map(([v, t, off, n], i) => h("li", { id: `${id}-${i}`, role: "option", class: "dd-option",
     "aria-selected": v === value ? "true" : "false", "aria-disabled": off ? "true" : null, title: off || null,
-    onmousemove: () => setActive(i), onmousedown: (e) => e.preventDefault(), onclick: () => choose(i) }, t));
+    onmousemove: () => setActive(i), onmousedown: (e) => e.preventDefault(), onclick: () => choose(i) },
+    h("span", {}, t), n == null ? null : h("b", { class: "num" }, fmt.n(n))));
   const menu = h("ul", { id: `${id}-list`, role: "listbox", class: "dd-menu", "aria-label": label, hidden: true }, items);
   // Like a native select, size the control to the longest option so it doesn't jump on change.
-  control.style.minWidth = `min(220px, calc(${Math.max(...options.map(([, t]) => [...t].length))}ch + 40px))`;
-  const wrap = h("div", { class: "dd" }, control, menu);
+  if (!variant) control.style.minWidth = `min(220px, calc(${Math.max(...options.map(([, t]) => [...t].length))}ch + 40px))`;
+  const wrap = h("div", { class: variant ? `dd dd-${variant}` : "dd" }, control, menu);
   const isOpen = () => !menu.hidden;
   function setActive(i) {
     active = Math.min(options.length - 1, Math.max(0, i));
@@ -251,50 +255,31 @@ function dropdown(label, options, value, onChange) {
 }
 
 let PLATFORM = "";
-// Paper's Scope pill: one control for fleet and platform. A disclosure with a radio group per
-// filter, so it works with the keyboard and screen readers without a custom listbox.
-// groups: [{label, items: [[value, text, count|null, disabledReason|null]], get, set}]
-function scopeMenu(groups, onChange) {
-  const summary = h("summary", { class: "scope-pill" });
-  const panel = h("div", { class: "scope-panel" });
-  const el = h("details", { class: "scope" }, summary, panel);
-  const text = () => groups.map((g) => (g.items.find(([v]) => v === g.get()) || g.items[0])[1]).join(" · ");
-  // Only the summary is redrawn, so the focused option survives a change.
-  const draw = () => summary.replaceChildren(h("span", {}, text()), svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true" },
-    svg("path", { d: "M3 4.5l3 3 3-3", fill: "none", "stroke-width": "1.6", "stroke-linecap": "round", "stroke-linejoin": "round" })));
-  // Native radios: arrow keys move and select, and each group is one tab stop.
-  panel.replaceChildren(...groups.map((g) => h("div", { class: "scope-group", role: "radiogroup", "aria-label": g.label },
-    h("div", { class: "scope-label", "aria-hidden": "true" }, g.label),
-    g.items.map(([v, t, n, off]) => h("label", { class: "dd-option", title: off || null },
-      h("input", { type: "radio", name: `scope-${g.label}`, value: v, checked: v === g.get(), disabled: Boolean(off),
-        onchange: () => { g.set(v); draw(); onChange(); } }),
-      h("span", {}, t), n == null ? "" : h("b", { class: "num" }, fmt.n(n)))))));
-  draw();
-  document.addEventListener("click", (e) => { if (el.open && !el.contains(e.target)) el.open = false; });
-  el.addEventListener("keydown", (e) => { if (e.key === "Escape" && el.open) { el.open = false; summary.focus(); } });
-  return el;
-}
 // counts: {macos: n, ...}. unsupported: {linux: "why"} greys a platform out.
+// Laid out like Fleet: the fleet picker on the left, the platform filter on the right before the theme.
 function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
   const saved = store.get("dex-fleet");
   FLEET = fleets.includes(saved) ? saved : "";
   const savedP = store.get("dex-platform") || "";
   PLATFORM = savedP && counts[savedP] && !unsupported[savedP] ? savedP : "";
   const total = Object.entries(counts).filter(([pk]) => !unsupported[pk]).reduce((a, [, c]) => a + c, 0);
-  const platforms = [["", "All platforms", total], ...PLATFORMS.map(([k, label]) => [k, label, counts[k] || 0, unsupported[k]])];
-  const scope = scopeMenu([
-    { label: "Fleet", items: [["", "All fleets"], ...fleets.map((f) => [f, f])], get: () => FLEET,
-      set: (v) => { FLEET = v; store.set("dex-fleet", v); } },
-    { label: "Platform", items: platforms.map(([k, label, n, why]) => [k, label, why ? null : n, why || (k && !n ? `No ${label} hosts` : null)]),
-      get: () => PLATFORM, set: (v) => { PLATFORM = v; store.set("dex-platform", v); } },
-  ], onChange);
+  const fleetPick = dropdown("Fleet", [["", "All fleets"], ...fleets.map((f) => [f, f])], FLEET, (v) => {
+    FLEET = v; store.set("dex-fleet", v); onChange();
+  }, "fleet");
+  const platformPick = dropdown("Platform", [["", "All platforms", null, total], ...PLATFORMS.map(([k, label]) => {
+    const n = counts[k] || 0;
+    return [k, label, unsupported[k] || (n ? null : `No ${label} hosts`), unsupported[k] ? null : n];
+  })], PLATFORM, (v) => { PLATFORM = v; store.set("dex-platform", v); onChange(); });
   const host = DATA.fleet_url.replace(/^https?:\/\//, "");
-  mount("top",
-    h("div", { class: "nav-row" }, brand(), dashNav()),
-    scope,
-    h("div", { class: "meta" },
-      h("span", {}, `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host)),
-      themeToggle()));
+  // The nav spans the window above the page column, like Fleet's.
+  const wrap = document.getElementById("top").closest(".wrap");
+  document.querySelector(".site-nav")?.remove();
+  wrap.before(h("div", { class: "site-nav" }, brand(), dashNav()));
+  mount("top", h("div", { class: "top-row" }, fleetPick, h("div", { class: "controls" }, platformPick, themeToggle())));
+  // Freshness and the Fleet link close the page, centered under everything else.
+  document.querySelector(".page-meta")?.remove();
+  wrap.append(h("p", { class: "page-meta" },
+    `Updated ${fmt.date(DATA.generated_at)}, ${DATA.generated_at.slice(11, 16)} UTC · `, h("a", { href: DATA.fleet_url, target: "_blank", rel: "noopener" }, host)));
 }
 const inPlatform = (p) => !PLATFORM || p === PLATFORM;
 

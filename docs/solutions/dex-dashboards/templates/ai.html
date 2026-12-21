@@ -7,15 +7,15 @@
 <style>
 /*__BASE_CSS__*/
 .title-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.notice { border-radius: 24px; padding: 16px 24px; background: var(--panel-2); color: var(--ink-2); display: flex; gap: 12px; align-items: baseline; }
+.notice { border-radius: var(--radius-inner); padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); display: flex; gap: 12px; align-items: baseline; }
 .notice b { color: var(--ink); }
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .new { font-size: 12px; font-weight: 600; color: var(--accent-ink); background: var(--off-tint); border-radius: 999px; padding: 1px 8px; margin-left: 6px; white-space: nowrap; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px 32px; margin-top: 16px; }
 .detail-grid h4, .policy h4 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--ink); }
-.mini-stats { display: flex; flex-wrap: wrap; gap: 16px; }
+.mini-stats { display: flex; flex-wrap: wrap; gap: 12px; }
 .mini-stats > * { flex: 1 1 150px; min-width: 0; box-sizing: border-box; }
-.mini-stats .stat { background: var(--panel); border-left: 0; border-radius: 24px; padding: 20px 24px; }
+.mini-stats .stat { background: var(--panel); border: 1px solid var(--card-line); border-radius: var(--radius-tile); padding: 12px 16px; }
 .host-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 8px 24px; margin-top: 16px; font-size: 13px; }
 .host-list > div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding-bottom: 4px; min-width: 0; }
 .host-list a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
