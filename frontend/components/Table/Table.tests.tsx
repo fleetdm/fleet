@@ -345,7 +345,9 @@ describe("Table", () => {
     it("search change does NOT reset page when either bundle is controlled (consumer owns the coordination, e.g. useUrlSyncedTableState)", () => {
       // Guards against Table resetting page when a URL that arrives
       // carrying BOTH a new search and a non-zero page would otherwise be
-      // clobbered by an eager internal reset.
+      // clobbered by an eager internal reset. pageSize=1 so pageIndex=2 is a
+      // legitimately valid page of the 3-row set (invalid-page recovery
+      // wouldn't snap it to 0 on its own).
       const onPageChange = jest.fn();
       const { rerender } = renderWithSetup(
         <Table<IRow>
@@ -355,7 +357,7 @@ describe("Table", () => {
           ariaLabel="Test"
           emptyContent={<div>empty</div>}
           pagination={{
-            value: { pageIndex: 2, pageSize: 10 },
+            value: { pageIndex: 2, pageSize: 1 },
             onChange: onPageChange,
           }}
           search={{ value: "", onChange: jest.fn() }}
@@ -369,7 +371,7 @@ describe("Table", () => {
           ariaLabel="Test"
           emptyContent={<div>empty</div>}
           pagination={{
-            value: { pageIndex: 2, pageSize: 10 },
+            value: { pageIndex: 2, pageSize: 1 },
             onChange: onPageChange,
           }}
           search={{ value: "foo", onChange: jest.fn() }}

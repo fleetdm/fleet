@@ -45,13 +45,17 @@ const warnDev = (cond: boolean, msg: string): void => {
   console.warn(`[Table] ${msg}`);
 };
 
-// In-row links, buttons, labels, inputs, and [role="button"] win over row-wide
-// navigation. Check Element, not HTMLElement: an SVG child of an icon button
-// is an Element but not an HTMLElement, so the check has to walk up from it.
-// [role="link"] is excluded; the row itself has that role.
+// In-row links, buttons, labels, inputs, [role="button"], and react-select
+// controls (used by ActionsDropdown) win over row-wide navigation. Check
+// Element, not HTMLElement: an SVG child of an icon button is an Element
+// but not an HTMLElement. [role="link"] is excluded; the row itself has that
+// role. Don't bail on the react-select menu portal itself: it's attached to
+// document.body, so the row's click never reaches it.
 const isInteractiveTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) return false;
-  return !!target.closest('a, button, input, label, [role="button"]');
+  return !!target.closest(
+    'a, button, input, label, [role="button"], [role="combobox"], [role="listbox"], .react-select__control'
+  );
 };
 
 // Reads selection via a thunk so the column def stays stable across renders.
@@ -198,6 +202,18 @@ export const Table = <TData extends RowData>(
         search?.value === undefined && pagination?.value === undefined;
       if (isUncontrolled && internalPage.pageIndex !== 0) {
         setInternalPage({ ...internalPage, pageIndex: 0 });
+      }
+      // Clear selection + the all-pages flag when a manual-search change
+      // swaps the result set out from under the user. "Select all 50 results
+      // for search A" must not survive a switch to search B; a bulk destructive
+      // would otherwise hit the new result set.
+      if (search?.manual) {
+        if (selection?.allPages?.isSelected) {
+          selection.allPages.onToggle(false);
+        }
+        if (Object.keys(effectiveSelection as Record<string, unknown>).length) {
+          handleSelectionChange({});
+        }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -363,26 +379,41 @@ export const Table = <TData extends RowData>(
 
   const isSearching = (effectiveSearch ?? "").length > 0;
 
-  // Invalid-page recovery (manual pagination only): after a refetch reports
-  // a totalCount small enough that the current pageIndex is out of range
-  // (e.g., user deleted the only row on the last page, or landed on a stale
-  // bookmarked ?page=99), snap back to the last valid page instead of
-  // showing an empty table. Doesn't contradict the autoResetPageIndex=false
-  // contract: refetches that return the SAME range still stay on page N.
+  // Invalid-page recovery: after data shrinks enough that the current
+  // pageIndex is out of range (deleted the only row on the last page, stale
+  // ?page=99 bookmark, client-side filter removed enough rows), snap back to
+  // the last valid page instead of showing an empty table. Doesn't contradict
+  // autoResetPageIndex=false: refetches that return the same range stay on
+  // page N. Both modes checked: manual uses the consumer's `totalCount`,
+  // client uses v9's own `table.getPageCount()`.
   useEffect(() => {
-    if (!pagination?.manual || pagination.totalCount === undefined) return;
+    if (!pagination) return;
     if (isLoading) return;
+    // Only run recovery when Table owns pagination state. If the consumer
+    // controls it (pagination.value), they coordinate page vs. data shape
+    // themselves (e.g., through useUrlSyncedTableState) and an eager snap
+    // here would clobber intentional state restoration.
+    const consumerControlsPage = pagination.value !== undefined;
+    if (consumerControlsPage && !pagination.manual) return;
     const { pageSize, pageIndex } = v9Pagination;
     if (pageSize <= 0) return;
-    const maxPageIndex = Math.max(
-      0,
-      Math.ceil(pagination.totalCount / pageSize) - 1
-    );
-    if (pageIndex > maxPageIndex) {
+    const getMaxPageIndex = (): number => {
+      if (!pagination.manual) return Math.max(0, table.getPageCount() - 1);
+      if (pagination.totalCount === undefined) return -1;
+      return Math.max(0, Math.ceil(pagination.totalCount / pageSize) - 1);
+    };
+    const maxPageIndex = getMaxPageIndex();
+    if (maxPageIndex >= 0 && pageIndex > maxPageIndex) {
       handlePageChange({ pageIndex: maxPageIndex, pageSize });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagination?.totalCount, v9Pagination.pageSize, isLoading]);
+  }, [
+    pagination?.totalCount,
+    v9Pagination.pageSize,
+    isLoading,
+    pagination?.manual ? null : data.length,
+    pagination?.manual ? null : effectiveSearch,
+  ]);
 
   const navigateRow = useCallback(
     (row: TData): void => {
@@ -675,7 +706,15 @@ export const Table = <TData extends RowData>(
         )}
         {search && (
           <div className={`${baseClass}__search`}>
+            {/* SearchField reads `defaultValue` only on mount and holds its
+                own debounce internally; without the key, an external URL
+                change wouldn't update the visible text and a queued debounce
+                could overwrite the restored query. Keying on the controlled
+                value remounts SearchField whenever the external search
+                changes, cancelling the pending debounce and seeding fresh
+                default value. No-op in uncontrolled mode (key is stable). */}
             <SearchField
+              key={search.value ?? "__uncontrolled__"}
               placeholder={search.placeholder ?? "Search"}
               defaultValue={effectiveSearch}
               onChange={handleSearchChange}

@@ -91,7 +91,15 @@ export const useUrlSyncedTableState = <
       const extrasChanged =
         "extras" in patch &&
         extraKeys.some((k) => patch.extras?.[k] !== state.extras[k]);
-      if (searchChanged || extrasChanged) next.page = 0;
+      const sortChanged =
+        "sort" in patch &&
+        (patch.sort?.id !== state.sort?.id ||
+          patch.sort?.desc !== state.sort?.desc);
+      // Sorting re-orders the whole result set, so page N of the old order
+      // is meaningless on the new order; reset to page 0. Same reasoning as
+      // search + filters: changing what rows appear should land the user at
+      // the top of the new view.
+      if (searchChanged || extrasChanged || sortChanged) next.page = 0;
 
       // location.query values can technically be arrays; getNextLocationPath
       // handles undefined/null filtering, so a string-only narrowing is safe
