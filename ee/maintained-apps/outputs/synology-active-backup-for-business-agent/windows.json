@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.2.5557",
+      "version": "3.2.5568",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Synology Active Backup for Business Agent' AND publisher = 'Synology Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Synology Active Backup for Business Agent' AND publisher = 'Synology Inc.' AND version_compare(version, '3.2.5557') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Synology Active Backup for Business Agent' AND publisher = 'Synology Inc.' AND version_compare(version, '3.2.5568') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'synology active backup for business agent.exe');"
       },
-      "installer_url": "https://global.synologydownload.com/download/Utility/ActiveBackupBusinessAgent/3.2.3-5557/Windows/x86_64/Synology%20Active%20Backup%20for%20Business%20Agent-3.2.3-5557-x64.msi",
+      "installer_url": "https://global.synologydownload.com/download/Utility/ActiveBackupBusinessAgent/3.2.4-5568/Windows/x86_64/Synology%20Active%20Backup%20for%20Business%20Agent-3.2.4-5568-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "2d68a4de",
-      "sha256": "3d8af3460a7fc9336eb55289e8b8693873c951187c2560cf245b47ade44ac171",
+      "sha256": "5fad10ac35f775393604dfd9348f0c0786de94fcd95ebf0f9437fd7054437ddb",
       "default_categories": [
         "Utilities"
       ],
