@@ -1391,7 +1391,7 @@ org_settings:
 
 ### integrations
 
-The `integrations` section lets you configure your Google Calendar, Conditional access (enabling/disabling for hosts in "Unassigned"), Jira, Zendesk, and the identity checks applied to the [Request certificate](https://fleetdm.com/docs/rest-api/rest-api#request-certificate) API. After configuration, you can enable [automations](https://fleetdm.com/docs/using-fleet/automations) like calendar event and ticket creation for failing policies. To create tickets for failing policies, set `enable_failing_policies` to `true` on one Jira or Zendesk integration, then set [`webhooks_and_tickets_enabled`](#webhook-or-ticket) to `true` on each policy. Only one of the failing policies webhook, Jira, or Zendesk can be on at a time.
+The `integrations` section lets you configure your Google Calendar, Conditional access (enabling/disabling for hosts in "Unassigned"), Jira, Zendesk, ServiceNow, and the identity checks applied to the [Request certificate](https://fleetdm.com/docs/rest-api/rest-api#request-certificate) API. After configuration, you can enable [automations](https://fleetdm.com/docs/using-fleet/automations) like calendar event and ticket creation for failing policies. To create tickets for failing policies, set `enable_failing_policies` to `true` on one Jira or Zendesk integration, then set [`webhooks_and_tickets_enabled`](#webhook-or-ticket) to `true` on each policy. Only one of the failing policies webhook, Jira, or Zendesk can be on at a time.
 
 This section also lets you connect Google Workspace to sync identity provider (IdP) host vitals directly from your directory.
 
@@ -1416,6 +1416,9 @@ org_settings:
       customer_id: C01234abc
       admin_email: fleet-admin@example.com
       api_key_json: $GOOGLE_CONDITIONAL_ACCESS_API_KEY_JSON
+    servicenow:
+      url: https://example.service-now.com
+      api_key: $SERVICENOW_API_KEY
     jira:
       - url: https://example.atlassian.net
         username: user1
@@ -1487,6 +1490,21 @@ If the connection fails, the run fails with the reason. What later runs with the
 - **fleetdm.com refused the connection for another reason:** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 
 To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
+
+Can be configured for "All fleets" (`org_settings`).
+
+#### servicenow
+
+_Available in Fleet Premium._
+
+Connecting ServiceNow syncs hosts and their software to ServiceNow every hour.
+
+- `url` is the URL of your ServiceNow instance (for example, `https://example.service-now.com`). It must start with `https://` (default: `""`).
+- `api_key` is the API key of your ServiceNow integration user (default: `""`).
+
+Fleet tests the connection when `url` or `api_key` changes. A dry run (`fleetctl gitops --dry-run`) doesn't test it.
+
+To disconnect ServiceNow, remove `servicenow`. Records already in ServiceNow aren't deleted.
 
 Can be configured for "All fleets" (`org_settings`).
 

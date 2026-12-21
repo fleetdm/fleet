@@ -2875,6 +2875,10 @@ This activity contains the following fields:
 - [added_microsoft_graph_credential](#added-microsoft-graph-credential)
 - [edited_microsoft_graph_credential](#edited-microsoft-graph-credential)
 - [deleted_microsoft_graph_credential](#deleted-microsoft-graph-credential)
+- [added_servicenow_integration](#added-servicenow-integration)
+- [edited_servicenow_integration](#edited-servicenow-integration)
+- [deleted_servicenow_integration](#deleted-servicenow-integration)
+- [failed_servicenow_sync](#failed-servicenow-sync)
 
 ### enabled_vpp
 
@@ -2990,6 +2994,66 @@ This activity contains the following fields:
 ```json
 {
   "tenant_id": "5b1fc5b6-9502-4cf9-90cf-d0b656eaf7a4"
+}
+```
+
+### added_servicenow_integration
+
+Generated when Fleet is connected to ServiceNow.
+
+This activity contains the following fields:
+- "url": URL of the ServiceNow instance.
+
+#### Example
+
+```json
+{
+  "url": "https://example.service-now.com"
+}
+```
+
+### edited_servicenow_integration
+
+Generated when the URL or the API key of the ServiceNow connection is changed.
+
+This activity contains the following fields:
+- "url": URL of the ServiceNow instance after the change.
+
+#### Example
+
+```json
+{
+  "url": "https://example.service-now.com"
+}
+```
+
+### deleted_servicenow_integration
+
+Generated when the ServiceNow connection is removed. Records already in ServiceNow aren't deleted.
+
+This activity contains the following fields:
+- "url": URL of the ServiceNow instance that was connected.
+
+#### Example
+
+```json
+{
+  "url": "https://example.service-now.com"
+}
+```
+
+### failed_servicenow_sync
+
+Generated when Fleet's sync to ServiceNow fails. It's generated once when syncs start failing, not on every failed sync. After a sync succeeds, the next failure generates it again.
+
+This activity contains the following fields:
+- "error": The error ServiceNow returned, or the reason Fleet couldn't reach ServiceNow.
+
+#### Example
+
+```json
+{
+  "error": "ServiceNow rejected the API key. Check the key, and that the Table API has an access policy that allows API keys"
 }
 ```
 
