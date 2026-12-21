@@ -248,9 +248,18 @@ const ConditionalAccess = () => {
   // HOOKS
   const { isPremiumTier, setConfig, config } = useContext(AppContext);
 
-  const [entraPhase, setEntraPhase] = useState<EntraPhase>(
-    EntraPhase.NotConfigured
-  );
+  const [entraPhase, setEntraPhase] = useState<EntraPhase>(() => {
+    // Start from the config the page already loaded so remounting this card
+    // (e.g. when switching tabs) doesn't flash the unconfigured "Connect"
+    // state for a paint before the effect below settles the real phase.
+    const { conditional_access: conditionalAccess } = config || {};
+    if (!conditionalAccess?.microsoft_entra_tenant_id) {
+      return EntraPhase.NotConfigured;
+    }
+    return conditionalAccess.microsoft_entra_connection_configured
+      ? EntraPhase.Configured
+      : EntraPhase.ConfirmingConfigured;
+  });
 
   // Modal states
   const [showEntraModal, setShowEntraModal] = useState(false);
