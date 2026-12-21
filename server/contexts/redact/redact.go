@@ -94,24 +94,32 @@ func forms(v string) []string {
 	return []string{v, unquoted(strconv.Quote(v)), unquoted(strconv.QuoteToASCII(v))}
 }
 
-// ScrubJSON replaces recorded secrets in an encoded JSON document. Each of the
-// value's forms is matched raw and JSON-encoded (as written by encoding/json,
-// including HTML escaping).
+// patterns returns each value's forms both raw and JSON-encoded (as written by
+// encoding/json, including HTML escaping).
+func patterns(vals []string) []string {
+	var out []string
+	for _, v := range vals {
+		if v == "" {
+			continue
+		}
+		for _, form := range forms(v) {
+			if enc, err := json.Marshal(form); err == nil {
+				out = append(out, unquoted(string(enc)))
+			}
+			out = append(out, form)
+		}
+	}
+	return out
+}
+
+// ScrubJSON replaces recorded secrets in an encoded JSON document, matching
+// every form from patterns.
 func ScrubJSON(ctx context.Context, doc []byte) []byte {
 	vals := values(ctx)
 	if len(vals) == 0 {
 		return doc
 	}
-	var patterns []string
-	for _, v := range vals {
-		for _, form := range forms(v) {
-			if enc, err := json.Marshal(form); err == nil {
-				patterns = append(patterns, unquoted(string(enc)))
-			}
-			patterns = append(patterns, form)
-		}
-	}
-	r := newReplacer(patterns)
+	r := newReplacer(patterns(vals))
 	if r == nil {
 		return doc
 	}
@@ -139,17 +147,10 @@ func (jw jsonWriter) Write(p []byte) (int, error) {
 }
 
 // Writer wraps w so that each Write has every non-empty value in vals (in any
-// of its forms) replaced with Placeholder. Like JSONWriter, it relies on each
-// message being written in a single Write.
+// of its forms, raw or JSON-encoded) replaced with Placeholder. Like
+// JSONWriter, it relies on each message being written in a single Write.
 func Writer(w io.Writer, vals []string) io.Writer {
-	var patterns []string
-	for _, v := range vals {
-		if v == "" {
-			continue
-		}
-		patterns = append(patterns, forms(v)...)
-	}
-	return scrubWriter{w: w, replacer: newReplacer(patterns)}
+	return scrubWriter{w: w, replacer: newReplacer(patterns(vals))}
 }
 
 type scrubWriter struct {
