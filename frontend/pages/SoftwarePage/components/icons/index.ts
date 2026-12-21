@@ -264,6 +264,7 @@ import CpuZ from "./png/CpuZ.png";
 import CrashPlan from "./png/CrashPlan.png";
 import CreativeForceKelvin from "./png/CreativeForceKelvin.png";
 import CreativeForceTriad from "./png/CreativeForceTriad.png";
+import Crest from "./png/Crest.png";
 import CrestronAirmedia from "./png/CrestronAirmedia.png";
 import CrestronAirmediaPeripherals from "./png/CrestronAirmediaPeripherals.png";
 import CriblEdge from "./png/CriblEdge.png";
@@ -1588,6 +1589,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   crashplan: CrashPlan,
   "creative force kelvin": CreativeForceKelvin,
   "creative force triad": CreativeForceTriad,
+  crest: Crest,
   "crestron airmedia": CrestronAirmedia,
   "crestron airmedia peripherals": CrestronAirmediaPeripherals,
   "cribl edge": CriblEdge,
