@@ -29,22 +29,15 @@
     max-width: 300px;
   }
 
-  // Policy name reads as a link within a clickable row: bold weight for
-  // scannability, row-level hover underline to signal the row navigates.
-  // Scope the bold to the visible cell text (not the tooltip portal content,
-  // which inherits weight through font: inherit otherwise).
+  // Policy name reads as a link: bold weight for scannability. Hover
+  // underline comes from the <a> inside LinkCell itself, not the row.
+  // Scope the bold to the visible cell text (not the tooltip portal
+  // content, which inherits weight through font: inherit otherwise).
   .data-table tbody .name__cell .tooltip-truncated-cell {
     .data-table__tooltip-truncated-text {
       font-weight: $bold;
       color: $ui-fleet-black-75;
     }
-  }
-  .data-table tbody tr:hover
-    .name__cell
-    .tooltip-truncated-cell
-    .data-table__tooltip-truncated-text {
-    color: $core-fleet-black;
-    text-decoration: underline;
   }
 
   &__action-button-container {
