@@ -175,8 +175,12 @@ func (c *Client) GetAppleMDMEnrollmentProfile(teamID uint) (*fleet.MDMAppleSetup
 func (c *Client) checkDryRunProfileCANames(profiles []fleet.MDMProfileBatchPayload, assumptions *fleet.TeamSpecsDryRunAssumptions) error {
 	var cas map[namedCA]struct{}
 	for _, p := range profiles {
-		// The server checks CA names in .mobileconfig and Windows profiles only.
+		// The server checks CA names in .mobileconfig and Windows profiles only, and leaves profiles with secrets out of a
+		// dry run, since a secret, which only the server expands, can be part of a CA's name.
 		if !isMobileconfigContents(p.Contents) && mdm.GetRawProfilePlatform(p.Contents) != "windows" {
+			continue
+		}
+		if len(fleet.ContainsPrefixVars(string(p.Contents), fleet.ServerSecretPrefix)) > 0 {
 			continue
 		}
 		for _, v := range findCANameVariables(string(p.Contents)) {

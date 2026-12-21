@@ -247,6 +247,10 @@ func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 			name: "dry run skips profiles the server doesn't check", contents: []byte(`{"key": "$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP"}`),
 			dryRun: true,
 		},
+		{
+			// A CA name can come from a secret, which only the server expands, so the dry run skips the profile as the server does.
+			name: "dry run skips profiles with secrets", contents: scepUsing("${FLEET_SECRET_CA_NAME}"), dryRun: true, assumptions: incoming,
+		},
 		{name: "real run leaves the check to the server", contents: scepUsing("TYPO_SCEP"), assumptions: incoming},
 	}
 	for _, tc := range testCases {
