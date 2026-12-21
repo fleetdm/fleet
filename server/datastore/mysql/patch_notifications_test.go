@@ -445,6 +445,19 @@ func testPatchNotificationInstallAt(t *testing.T, ds *Datastore) {
 	require.NotNil(t, read)
 	require.NotNil(t, read.InstallAt)
 	require.WithinDuration(t, deadline, *read.InstallAt, time.Second)
+	require.Nil(t, read.NextAttemptAt)
+
+	// next_attempt_at is when the notification was last sent, which decides whether a late reminder is still the reminder
+	sentAt := deadline.Add(-4 * time.Minute)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET next_attempt_at = ? WHERE uuid = ?`, sentAt, notificationUUID)
+		return err
+	})
+	read, err = ds.GetPatchNotification(ctx, notificationUUID)
+	require.NoError(t, err)
+	require.NotNil(t, read)
+	require.NotNil(t, read.NextAttemptAt)
+	require.WithinDuration(t, sentAt, *read.NextAttemptAt, time.Millisecond)
 
 	// a uuid with no patch_notifications row reads as nothing rather than an error
 	read, err = ds.GetPatchNotification(ctx, "no-such-notification")

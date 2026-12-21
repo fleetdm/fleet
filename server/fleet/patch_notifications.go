@@ -14,6 +14,8 @@ const (
 type PatchNotification struct {
 	NotificationUUID string     `db:"notification_uuid"`
 	InstallAt        *time.Time `db:"install_at"`
+	// the notification's next_attempt_at: when Fleet last scheduled it to be sent
+	NextAttemptAt *time.Time `db:"next_attempt_at"`
 }
 
 type PatchNotificationApp struct {
