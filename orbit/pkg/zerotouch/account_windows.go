@@ -4,13 +4,12 @@
 package zerotouch
 
 import (
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -25,6 +24,8 @@ var (
 	procLsaOpenPolicy           = modadvapi32.NewProc("LsaOpenPolicy")
 	procLsaAddAccountRights     = modadvapi32.NewProc("LsaAddAccountRights")
 	procLsaClose                = modadvapi32.NewProc("LsaClose")
+	procLsaQueryInformation     = modadvapi32.NewProc("LsaQueryInformationPolicy")
+	procLsaFreeMemory           = modadvapi32.NewProc("LsaFreeMemory")
 	procNetUserAdd              = modnetapi32.NewProc("NetUserAdd")
 	procNetUserSetInfo          = modnetapi32.NewProc("NetUserSetInfo")
 	procNetUserDel              = modnetapi32.NewProc("NetUserDel")
@@ -45,14 +46,11 @@ const (
 	nerrUserExists   = 2224
 	errMemberInAlias = 1378
 
-	logon32LogonBatch   = 4
-	logon32ProviderDflt = 0
-	piNoUI              = 1
-	userPrivUser        = 1
-	specialAccountsKey  = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
-	// viewAccountComment marks the view account as fleetd's: an existing account with the same name and another comment
-	// isn't touched.
-	viewAccountComment   = "Fleet: shows the sign-in page at the Windows sign-in screen during setup"
+	logon32LogonBatch    = 4
+	logon32ProviderDflt  = 0
+	piNoUI               = 1
+	userPrivUser         = 1
+	specialAccountsKey   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
 	profileListKeyPrefix = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`
 )
 
@@ -72,16 +70,6 @@ func utf16Ptr(s string) *uint16 {
 		panic(err)
 	}
 	return p
-}
-
-// newRandomPassword returns a random password that meets Windows' complexity rules. Nobody stores it: the view account
-// gets a new one at every logon, and the setup account's is never used again.
-func newRandomPassword() (string, error) {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b) + "aA1!", nil
 }
 
 // localAccountExists reports whether a local account exists.
@@ -117,6 +105,90 @@ func setPassword(name, password string) error {
 	return nil
 }
 
+// machineSID returns the SID of the device's local accounts' domain, from the LSA.
+func machineSID() (string, error) {
+	var attrs [48]byte // LSA_OBJECT_ATTRIBUTES, zeroed except its length
+	*(*uint32)(unsafe.Pointer(&attrs[0])) = uint32(len(attrs))
+	var policy uintptr
+	const policyViewLocalInformation = 0x1
+	st, _, _ := procLsaOpenPolicy.Call(0, uintptr(unsafe.Pointer(&attrs)), policyViewLocalInformation, uintptr(unsafe.Pointer(&policy)))
+	if st != 0 {
+		return "", fmt.Errorf("LsaOpenPolicy: 0x%x", st)
+	}
+	defer procLsaClose.Call(policy) //nolint:errcheck
+	const policyAccountDomainInformation = 5
+	var info *struct {
+		name lsaUnicodeString
+		sid  *windows.SID
+	}
+	if st, _, _ := procLsaQueryInformation.Call(policy, policyAccountDomainInformation, uintptr(unsafe.Pointer(&info))); st != 0 {
+		return "", fmt.Errorf("LsaQueryInformationPolicy: 0x%x", st)
+	}
+	defer procLsaFreeMemory.Call(uintptr(unsafe.Pointer(info))) //nolint:errcheck
+	if info == nil || info.sid == nil {
+		return "", errors.New("no account domain SID")
+	}
+	return info.sid.String(), nil
+}
+
+// keptUser reports whether a profile on the device belongs to an account someone can sign in with (see keptProfile). With
+// logAll it logs the counts even when nothing was kept.
+func keptUser(logAll bool) (bool, error) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`,
+		registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false, fmt.Errorf("open the profile list: %w", err)
+	}
+	defer k.Close()
+	sids, err := k.ReadSubKeyNames(-1)
+	if err != nil {
+		return false, fmt.Errorf("read the profile list: %w", err)
+	}
+	machine, err := machineSID()
+	if err != nil {
+		return false, fmt.Errorf("get the machine SID: %w", err)
+	}
+	var kept, skipped int
+	for _, sid := range sids {
+		// SIDs identify the device, so they're logged at debug level only.
+		k, err := keptProfile(sid, machine, localAccountBySID)
+		if err != nil {
+			skipped++
+			log.Debug().Err(err).Str("sid", sid).Msg("windows zero-touch: user profile check failed, skipping it")
+			continue
+		}
+		if k {
+			kept++
+		}
+		log.Debug().Str("sid", sid).Str("machine_sid", machine).Bool("kept", k).Msg("windows zero-touch: user profile")
+	}
+	switch {
+	case skipped > 0:
+		log.Warn().Int("profiles", len(sids)).Int("kept", kept).Int("skipped", skipped).
+			Msg("windows zero-touch: checked user profiles, some couldn't be checked")
+	case logAll || kept > 0:
+		log.Info().Int("profiles", len(sids)).Int("kept", kept).Msg("windows zero-touch: checked user profiles")
+	}
+	return kept > 0, nil
+}
+
+// localAccountBySID returns a local account's name, "" if it's gone, and whether it's enabled.
+func localAccountBySID(s string) (string, bool, error) {
+	sid, err := windows.StringToSid(s)
+	if err != nil {
+		return "", false, fmt.Errorf("parse %s: %w", s, err)
+	}
+	name, _, _, err := sid.LookupAccount("")
+	if errors.Is(err, windows.ERROR_NONE_MAPPED) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("look up %s: %w", s, err)
+	}
+	enabled, err := localAccountEnabled(name)
+	return name, enabled, err
+}
+
 // localAccountEnabled reports whether a local account exists and is enabled.
 func localAccountEnabled(name string) (bool, error) {
 	var buf *byte
@@ -136,13 +208,13 @@ func ensureViewAccount(password string) error {
 	flags := uint32(ufScript | ufPasswdCantChange | ufDontExpirePasswd)
 	info := userInfo1{
 		name: utf16Ptr(ViewAccountName), password: utf16Ptr(password), priv: userPrivUser,
-		comment: utf16Ptr(viewAccountComment), flags: flags,
+		comment: utf16Ptr(constant.WindowsSignInViewAccountComment), flags: flags,
 	}
 	switch r, _, _ := procNetUserAdd.Call(0, 1, uintptr(unsafe.Pointer(&info)), 0); r {
 	case nerrSuccess:
 		log.Info().Msg("windows zero-touch: view account created")
 	case nerrUserExists:
-		ours, err := isOwnAccount(ViewAccountName, viewAccountComment)
+		ours, err := isOwnAccount(ViewAccountName, constant.WindowsSignInViewAccountComment)
 		if err != nil {
 			return err
 		}
@@ -277,7 +349,7 @@ func prepareViewAccount() error {
 
 // deleteViewAccount deletes the view's account, its profile and its hiding entry.
 func deleteViewAccount() error {
-	return deleteOwnAccount(ViewAccountName, viewAccountComment)
+	return deleteOwnAccount(ViewAccountName, constant.WindowsSignInViewAccountComment)
 }
 
 // changeSetupAccountPassword sets a random password on the account from unattend.xml that nobody knows. It reports false

@@ -2439,15 +2439,15 @@ func sendSetRecoveryLockCommands(
 			return nil
 		}
 
-		// Check if this is an APNs delivery error (command was persisted but push failed).
+		// Check if only the push failed (the command was persisted).
 		// In this case, the command is already queued and will be delivered when the device
 		// checks in, so we should NOT clear the pending status (which would cause duplicates).
-		if apnsErr, ok := errors.AsType[*APNSDeliveryError](err); ok {
+		if notifErr, ok := errors.AsType[*NotificationFailedError](err); ok {
 			logger.WarnContext(
 				ctx, "SetRecoveryLock commands enqueued but APNs push failed",
 				"host_count", len(hostUUIDs),
 				"command_uuid", cmdUUID,
-				"error", apnsErr,
+				"error", notifErr,
 			)
 			return nil
 		}
@@ -2504,8 +2504,7 @@ func sendClearRecoveryLockCommands(
 	// Enqueue clear command. The CurrentPassword placeholder will be expanded at
 	// delivery time by ExpandHostSecrets (which looks up by host UUID).
 	if err := commander.ClearRecoveryLock(ctx, hosts, cmdUUID); err != nil {
-		var apnsErr *APNSDeliveryError
-		if errors.As(err, &apnsErr) {
+		if _, pushFailed := errors.AsType[*NotificationFailedError](err); pushFailed {
 			// Command was persisted but push notification failed - log warning but don't fail.
 			logger.WarnContext(
 				ctx, "ClearRecoveryLock commands enqueued but APNs push failed",
@@ -2593,7 +2592,7 @@ func sendAutoRotationCommands(
 
 		// Enqueue RotateRecoveryLock command
 		if err := commander.RotateRecoveryLock(ctx, []string{host.HostUUID}, setCmdUUID); err != nil {
-			if apnsErr, ok := errors.AsType[*APNSDeliveryError](err); ok {
+			if notifErr, ok := errors.AsType[*NotificationFailedError](err); ok {
 				// Command was persisted but push notification failed - log activity and continue.
 				// The command will be retried when the device checks in.
 				logAutoRotationActivity(ctx, logger, newActivityFn, host)
@@ -2601,7 +2600,7 @@ func sendAutoRotationCommands(
 					ctx, "auto-rotation command enqueued but APNs push failed",
 					"host_uuid", host.HostUUID,
 					"command_uuid", setCmdUUID,
-					"error", apnsErr,
+					"error", notifErr,
 				)
 				continue
 			}
@@ -2683,7 +2682,7 @@ type ManagedLocalAccountRotationStore interface {
 //
 // Outcomes:
 //   - err == nil: command persisted in nano AND APNs push succeeded.
-//   - errors.As(err, &APNSDeliveryError{}): command persisted, APNs push failed.
+//   - err is a *NotificationFailedError: command persisted, APNs push failed.
 //     Pending state is preserved; caller should still log the rotation activity.
 //   - any other err: pending state has been (or never was) unwound so the caller
 //     can retry cleanly. If the rollback itself failed, rollbackErr is non-nil.
@@ -2707,8 +2706,9 @@ func EnqueueManagedLocalAccountRotation(
 	}
 
 	if sendErr := commander.SetAutoAdminPassword(ctx, hostUUID, accountUUID, hashPlist, cmdUUID); sendErr != nil {
-		var apnsErr *APNSDeliveryError
-		if errors.As(sendErr, &apnsErr) {
+		// The new password's hash is in the queued command, so rolling back here would
+		// leave Fleet holding a password the device no longer has.
+		if _, pushFailed := errors.AsType[*NotificationFailedError](sendErr); pushFailed {
 			return cmdUUID, sendErr, nil
 		}
 		if clearErr := ds.ClearManagedLocalAccountRotation(ctx, hostUUID); clearErr != nil {
@@ -2770,8 +2770,7 @@ func sendManagedLocalAccountRotationCommandsWithCommander(
 					"host_uuid", host.HostUUID, "err", sendErr)
 				continue
 			}
-			var apnsErr *APNSDeliveryError
-			if errors.As(sendErr, &apnsErr) {
+			if _, pushFailed := errors.AsType[*NotificationFailedError](sendErr); pushFailed {
 				// Command persisted but push failed — pending state is preserved
 				// so the device picks it up on next checkin. Still log activity
 				// if the row was view-driven.

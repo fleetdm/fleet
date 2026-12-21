@@ -381,7 +381,20 @@ func (svc *Service) GetDeviceSetupExperienceStatus(ctx context.Context) (*fleet.
 		return nil, ctxerr.New(ctx, "internal error: missing host from request context")
 	}
 
-	return svc.getHostSetupExperienceStatus(ctx, host)
+	status, err := svc.getHostSetupExperienceStatus(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if fleet.IsWindowsPlatform(host.Platform) {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt != nil {
+			status.ZeroTouchStatus = zt.Status
+		}
+	}
+	return status, nil
 }
 
 func (svc *Service) getHostSetupExperienceStatus(ctx context.Context, host *fleet.Host) (*fleet.DeviceSetupExperienceStatusPayload, error) {

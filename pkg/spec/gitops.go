@@ -1622,6 +1622,9 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	if err := validateOSUpdatesProfileConflict(result.Controls); err != nil {
 		multiError = multierror.Append(multiError, err)
 	}
+	if err := validateDiskEncryptionProfileConflict(result.Controls); err != nil {
+		multiError = multierror.Append(multiError, err)
+	}
 
 	return multiError
 }
@@ -1679,6 +1682,87 @@ func validateOSUpdatesProfileConflict(controls GitOpsControls) error {
 	}
 
 	return nil
+}
+
+// validateDiskEncryptionProfileConflict rejects a file whose disk encryption settings and custom profiles conflict, using
+// the server's classifiers on secret-expanded content. GitOps saves settings before profiles and a dry run saves
+// neither, so only a client-side check catches the conflict before anything is applied. Unlike the server, it checks
+// the end state, not settings turning on.
+func validateDiskEncryptionProfileConflict(controls GitOpsControls) error {
+	cfg := yamlDiskEncryptionConfig(controls)
+	if cfg.MacOSEnabled || cfg.MacOSEscrowEnabled {
+		macOSSettings, _ := controls.MacOSSettings.(fleet.GitOpsMacOSSettings)
+		for _, profile := range macOSSettings.CustomSettings {
+			if ext := strings.ToLower(filepath.Ext(profile.Path)); ext != ".mobileconfig" && ext != ".xml" {
+				continue
+			}
+			contents, ok := readExpandedProfile(profile.Path)
+			if !ok {
+				continue
+			}
+			// Unparseable profiles are left to the upload's own validation.
+			fileVault, escrow, err := mobileconfig.Mobileconfig(contents).DiskEncryptionPayloads()
+			if err != nil {
+				continue
+			}
+			cp := fleet.MDMAppleConfigProfile{HasFileVaultPayload: fileVault, HasFDERecoveryKeyEscrowPayload: escrow}
+			if reason := cp.DiskEncryptionConflictReason(cfg); reason != "" {
+				return fmt.Errorf("controls.apple_settings.configuration_profiles[]: %q: Couldn't add profile. %s", profileDisplayName(profile), reason)
+			}
+		}
+	}
+
+	if cfg.WindowsEnabled {
+		windowsSettings, _ := controls.WindowsSettings.(fleet.GitOpsWindowsSettings)
+		for _, profile := range windowsSettings.CustomSettings.Value {
+			if strings.ToLower(filepath.Ext(profile.Path)) != ".xml" {
+				continue
+			}
+			contents, ok := readExpandedProfile(profile.Path)
+			if ok && fleet.SyncMLConflictsWithDiskEncryption(contents, cfg) {
+				return fmt.Errorf("controls.windows_settings.configuration_profiles[]: %q: %s", profileDisplayName(profile), fleet.DiskEncryptionAlreadyEnforcedErrorMessage)
+			}
+		}
+	}
+	return nil
+}
+
+// yamlDiskEncryptionConfig returns the disk encryption settings the file declares; an omitted key is off. The
+// deprecated controls.enable_disk_encryption turns on every platform.
+func yamlDiskEncryptionConfig(controls GitOpsControls) fleet.DiskEncryptionConfig {
+	var cfg fleet.DiskEncryptionConfig
+	if on, _ := controls.EnableDiskEncryption.(bool); on {
+		cfg.MacOSEnabled, cfg.MacOSEscrowEnabled, cfg.WindowsEnabled = true, true, true
+	}
+	if s, ok := controls.MacOSSettings.(fleet.GitOpsMacOSSettings); ok {
+		cfg.MacOSEnabled = cfg.MacOSEnabled || s.EnableDiskEncryption.Value
+		cfg.MacOSEscrowEnabled = cfg.MacOSEscrowEnabled || s.EnableEscrowDiskEncryptionKey.Value
+	}
+	if s, ok := controls.WindowsSettings.(fleet.GitOpsWindowsSettings); ok {
+		cfg.WindowsEnabled = cfg.WindowsEnabled || s.EnableDiskEncryption.Value
+	}
+	return cfg
+}
+
+// readExpandedProfile reads a profile with env and $FLEET_SECRET_ variables expanded as the server will see it. Files
+// that can't be read or expanded are skipped here; the upload reports them.
+func readExpandedProfile(path string) ([]byte, bool) {
+	if path == "" {
+		return nil, false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	b, err = ExpandEnvBytesIncludingSecrets(b)
+	return b, err == nil
+}
+
+func profileDisplayName(profile fleet.MDMProfileSpec) string {
+	if profile.Name != "" {
+		return profile.Name
+	}
+	return filepath.Base(profile.Path)
 }
 
 // osUpdatesSettings is implemented by the OS update settings types that report
@@ -2743,7 +2827,6 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 		for _, app := range appStoreApps {
 			if app.AppStoreID == policy.InstallSoftware.Other.AppStoreID ||
 				(app.Platform == string(fleet.WindowsPlatform) && strings.EqualFold(app.AppStoreID, policy.InstallSoftware.Other.AppStoreID)) {
-				// Store IDs are uppercased while parsing, so the client's lookup by ID matches.
 				policy.InstallSoftware.Other.AppStoreID = app.AppStoreID
 				appOnTeamFound = true
 				break
@@ -2871,10 +2954,6 @@ func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fle
 	if item.Platform == "" && msstore.LooksLikeStoreID(item.AppStoreID) {
 		return item, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID, "platform is required for Microsoft Store apps."))
 	}
-	// The Microsoft Store returns uppercase IDs, so match its stored form.
-	if item.Platform == string(fleet.WindowsPlatform) {
-		item.AppStoreID = strings.ToUpper(item.AppStoreID)
-	}
 
 	if len(item.Versions) > 0 {
 		if item.SelfService || len(item.LabelsIncludeAny) > 0 || len(item.LabelsExcludeAny) > 0 || len(item.LabelsIncludeAll) > 0 ||
@@ -2963,9 +3042,9 @@ func validateAppStoreAppScripts(result *GitOps, item fleet.TeamSpecAppStoreApp) 
 			if asset.path == "" {
 				continue
 			}
-			switch platform {
-			case fleet.WindowsPlatform:
-			case fleet.MacOSPlatform, fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.AndroidPlatform:
+			switch {
+			case platform == fleet.WindowsPlatform:
+			case platform.SupportsAppStoreApps():
 				errs = append(errs, errors.New(fleet.GitOpsAppStoreAppError(item.AppStoreID,
 					fleet.AppStoreAppScriptFieldUnsupportedMessage(asset.field, platform, true))))
 				continue

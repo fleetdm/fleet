@@ -21,6 +21,7 @@ import { TufTab } from "./components/tabs/TufTab";
 import { InstallersTab } from "./components/tabs/InstallersTab";
 import {
   api,
+  settingsSync,
   type BranchStatus,
   type ComposeTarget,
   type LogLine,
@@ -36,6 +37,7 @@ import {
 } from "./lib/useSystemHealth";
 import { useApplyTheme } from "./lib/useTheme";
 import { startAll, stopAll } from "./lib/orchestration";
+import { useSlotUsage } from "./lib/useSlotUsage";
 
 const SERVE_DOWN: ServeStatus = { up: false, upSinceMs: null };
 const DOCKER_DOWN: DockerHealth = { up: false, upSinceMs: null, containers: [] };
@@ -73,7 +75,19 @@ export default function App() {
   );
 
   useEffect(() => {
-    api.getSettings().then(setSettings);
+    settingsSync.setApply(setSettings);
+    settingsSync.reload();
+    let off: (() => void) | undefined;
+    let gone = false;
+    listen("settings:changed", () => settingsSync.reload()).then((u) => {
+      if (gone) u();
+      else off = u;
+    });
+    return () => {
+      gone = true;
+      off?.();
+      settingsSync.setApply(null);
+    };
   }, []);
 
   useApplyTheme(settings?.theme);
@@ -246,10 +260,12 @@ export default function App() {
         (s) => healthMap[s.id]?.serve.up || healthMap[s.id]?.docker.up,
       )
     : false;
+  const slotUsage = useSlotUsage();
+  const agentBusy = Object.values(slotUsage).some((u) => u.job);
   // Shutdown stops every managed process (osquery-perf, SCEP servers, package
   // builds, ...), so any of them running means asking first.
   const anyProcRunning = procs.some((p) => p.state === "running" || p.state === "stopping");
-  const anyRunning = anyServerUp || ngrokRunning || pythonRunning || anyProcRunning;
+  const anyRunning = anyServerUp || ngrokRunning || pythonRunning || anyProcRunning || agentBusy;
   const shutdownTargets: ComposeTarget[] = settings
     ? settings.servers
         .filter((s) => s.worktree_path)
@@ -479,9 +495,9 @@ function QuitModal({
               className="dim"
               style={{ fontSize: "var(--fs-x-small)", lineHeight: 1.5 }}
             >
-              This will stop everything Hangar is running (every server's
-              fleet serve, ngrok, the python server, SCEP servers, osquery-perf,
-              package builds) and run{" "}
+              This will cancel running agent actions, stop everything Hangar
+              is running (every server's fleet serve, ngrok, the python server,
+              SCEP servers, osquery-perf, package builds) and run{" "}
               <span className="mono">docker compose down</span> for each server
               before closing the app.
             </div>

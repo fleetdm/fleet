@@ -31,6 +31,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 
+	fleetplist "github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
@@ -121,7 +122,7 @@ func (svc *Service) NewMDMAppleConfigProfile(ctx context.Context, teamID uint, d
 	if err != nil {
 		return nil, err
 	}
-	cp, varNames, teamName, err := svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation)
+	cp, varNames, teamName, err := svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation, true)
 	if err != nil {
 		return nil, profileValidationUserError(err, false)
 	}
@@ -170,7 +171,8 @@ func (svc *Service) NewMDMAppleConfigProfile(ctx context.Context, teamID uint, d
 // and the original unexpanded Mobileconfig set), the Fleet variable names it
 // uses, and the team's name (empty string for no team). An empty name means
 // the profile is named after its PayloadDisplayName.
-func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, teamID uint, name string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, validation *profilevalidation.Mode) (*fleet.MDMAppleConfigProfile, []fleet.FleetVarName, string, error) {
+// contentChanged is false when an edit resends the stored file, which skips the disk encryption conflict check.
+func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, teamID uint, name string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, validation *profilevalidation.Mode, contentChanged bool) (*fleet.MDMAppleConfigProfile, []fleet.FleetVarName, string, error) {
 	// check that Apple MDM is enabled - the middleware of that endpoint checks
 	// only that any MDM is enabled, maybe it's just Windows
 	if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
@@ -247,9 +249,9 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 
 	// Screens the PayloadDisplayName too, so a reserved payload can't be
 	// smuggled in under a custom name.
-	if err := cp.ValidateUserProvided(svc.config.MDM.IsCustomDiskEncryptionEnabled()); err != nil {
-		if strings.Contains(err.Error(), mobileconfig.DiskEncryptionProfileRestrictionErrMsg) {
-			return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: err.Error() + ` To control these settings use disk encryption endpoint.`})
+	if err := cp.ValidateUserProvided(license.IsPremium(ctx)); err != nil {
+		if errors.Is(err, fleet.ErrMissingLicense) {
+			return nil, nil, "", ctxerr.Wrap(ctx, err)
 		}
 		return nil, nil, "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: err.Error()})
 	}
@@ -281,6 +283,12 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 		cp.LabelsIncludeAny = includeLabels
 	}
 	cp.LabelsExcludeAny = excludeLabels
+
+	if contentChanged {
+		if err := svc.checkAppleProfileDiskEncryption(ctx, cp, teamID); err != nil {
+			return nil, nil, "", err
+		}
+	}
 
 	// Convert profile variable names to FleetVarName type
 	varNames := make([]fleet.FleetVarName, 0, len(profileVars))
@@ -1395,6 +1403,22 @@ func (svc *Service) handleDeclarationSoftwareUpdate(
 	return nil
 }
 
+// checkAppleProfileDiskEncryption rejects a profile that conflicts with its fleet's saved macOS disk encryption
+// settings. Free is left to the license check in ValidateUserProvided.
+func (svc *Service) checkAppleProfileDiskEncryption(ctx context.Context, cp *fleet.MDMAppleConfigProfile, teamID uint) error {
+	if !cp.HasFileVaultPayload || !license.IsPremium(ctx) {
+		return nil
+	}
+	cfg, err := svc.ds.GetConfigEnableDiskEncryption(ctx, &teamID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting disk encryption settings")
+	}
+	if reason := cp.DiskEncryptionConflictReason(cfg); reason != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "Couldn't add profile. " + reason})
+	}
+	return nil
+}
+
 func isAppleOSUpdatesConfigured(ctx context.Context, teamID uint, svc *Service) (bool, error) {
 	// Get the relevant team-config, to check for OS updates being configured
 	var appleOSUpdates []fleet.AppleOSUpdateSettings
@@ -1826,12 +1850,13 @@ func (svc *Service) updateMDMAppleConfigProfile(ctx context.Context, profileUUID
 	var varNames []fleet.FleetVarName
 	if len(profile) > 0 {
 		var validation *profilevalidation.Mode
-		if !bytes.Equal(profile, existing.Mobileconfig) {
+		changed := !bytes.Equal(profile, existing.Mobileconfig)
+		if changed {
 			if validation, err = svc.lenientProfileValidationMode(ctx); err != nil {
 				return err
 			}
 		}
-		cp, varNames, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation)
+		cp, varNames, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation, changed)
 		if err != nil {
 			return profileValidationUserError(err, true)
 		}
@@ -2280,7 +2305,7 @@ func (mdmAppleAccountEnrollRequest) DecodeRequest(ctx context.Context, r *http.R
 
 	deviceInfo := fleet.MDMAppleAccountDrivenUserEnrollDeviceInfo{}
 
-	err = plist.Unmarshal(p7.Content, &deviceInfo)
+	err = fleetplist.Unmarshal(p7.Content, &deviceInfo, apple_mdm.DeviceInfoPlistLimits)
 	if err != nil {
 		return nil, &fleet.BadRequestError{
 			Message:     "invalid request body",
@@ -3132,7 +3157,8 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 		return err
 	}
 
-	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
+	oldDiskEncryption := ac.MDM.DiskEncryptionConfig()
+	oldWindowsDiskEncryption := oldDiskEncryption.WindowsEnabled
 
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
@@ -3162,6 +3188,11 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	// the BitLocker PIN requires the Windows disk encryption setting
 	if field, msg := fleet.BitLockerPINRequirementError(oldWindowsDiskEncryption, ac.MDM.DiskEncryptionConfig()); msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if _, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, 0, oldDiskEncryption, ac.MDM.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: msg})
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent
@@ -8157,15 +8188,6 @@ func (svc *Service) GenerateABMKeyPair(ctx context.Context) (*fleet.MDMAppleDEPK
 		return nil, err
 	}
 
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't download public key. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
-
 	var publicKeyPEM, privateKeyPEM []byte
 	assets, err := svc.ds.GetAllMDMConfigAssetsByName(ctx, []fleet.MDMAssetName{
 		fleet.MDMAssetABMCert,
@@ -8674,7 +8696,7 @@ func (mdmAppleOTARequest) DecodeRequest(ctx context.Context, r *http.Request) (i
 	}
 
 	var request mdmAppleOTARequest
-	err = plist.Unmarshal(p7.Content, &request.DeviceInfo)
+	err = fleetplist.Unmarshal(p7.Content, &request.DeviceInfo, apple_mdm.DeviceInfoPlistLimits)
 	if err != nil {
 		return nil, &fleet.BadRequestError{
 			Message:     "invalid request body",

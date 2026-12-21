@@ -2,7 +2,7 @@ import { AxiosError } from "axios";
 
 import { getErrorReason } from "interfaces/errors";
 import { IHostIssues } from "interfaces/host";
-import { ISetupStep } from "interfaces/setup";
+import { IDeviceSetupStatus, ISetupStep } from "interfaces/setup";
 import { SCRIPT_PACKAGE_SOURCES } from "interfaces/software";
 
 const DEFAULT_ERROR_MESSAGE = "refetch error.";
@@ -22,6 +22,15 @@ export const hasRemainingSetupSteps = (
 
   return statuses.some((s) => ["pending", "running"].includes(s.status));
 };
+
+// On the Windows sign-in screen, keep checking until zero-touch setup ends,
+// since it can fail with no failed step.
+export const shouldPollSetupStatus = (
+  status: IDeviceSetupStatus | undefined,
+  onSignInScreen: boolean
+) =>
+  hasRemainingSetupSteps(status?.steps) ||
+  (onSignInScreen && status?.zeroTouchStatus === "setting_up");
 
 export const getFailedSoftwareInstall = (
   statuses: ISetupStep[] | null | undefined

@@ -63,6 +63,8 @@ type AuthenticateOrbitHostFunc func(ctx context.Context, nodeKey string) (host *
 
 type EnrollOrbitFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
 
+type PreAuthOrbitEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
+
 type GetOrbitConfigFunc func(ctx context.Context) (fleet.OrbitConfig, error)
 
 type SetHostEntraDeviceTokenFunc func(ctx context.Context, idToken string) error
@@ -416,6 +418,8 @@ type SetConfigETagStoreFunc func(store fleet.ConfigETagStore)
 type SetACMEServiceFunc func(acmeSvc fleet.ACMEWriteService)
 
 type SetAgentCheckInNotifierFunc func(notifier fleet.AgentCheckInNotifier)
+
+type SetAIProfileGeneratorFunc func(newGenerator fleet.NewAIProfileGeneratorFunc)
 
 type NewACMEEnrollmentFunc func(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error)
 
@@ -1079,6 +1083,9 @@ type Service struct {
 	EnrollOrbitFunc        EnrollOrbitFunc
 	EnrollOrbitFuncInvoked bool
 
+	PreAuthOrbitEnrollFunc        PreAuthOrbitEnrollFunc
+	PreAuthOrbitEnrollFuncInvoked bool
+
 	GetOrbitConfigFunc        GetOrbitConfigFunc
 	GetOrbitConfigFuncInvoked bool
 
@@ -1609,6 +1616,9 @@ type Service struct {
 
 	SetAgentCheckInNotifierFunc        SetAgentCheckInNotifierFunc
 	SetAgentCheckInNotifierFuncInvoked bool
+
+	SetAIProfileGeneratorFunc        SetAIProfileGeneratorFunc
+	SetAIProfileGeneratorFuncInvoked bool
 
 	NewACMEEnrollmentFunc        NewACMEEnrollmentFunc
 	NewACMEEnrollmentFuncInvoked bool
@@ -2655,6 +2665,13 @@ func (s *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInfo,
 	s.EnrollOrbitFuncInvoked = true
 	s.mu.Unlock()
 	return s.EnrollOrbitFunc(ctx, hostInfo, enrollSecret, euaToken)
+}
+
+func (s *Service) PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOrbitEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOrbitEnrollFunc(ctx, enrollSecret)
 }
 
 func (s *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, error) {
@@ -3894,6 +3911,13 @@ func (s *Service) SetAgentCheckInNotifier(notifier fleet.AgentCheckInNotifier) {
 	s.SetAgentCheckInNotifierFuncInvoked = true
 	s.mu.Unlock()
 	s.SetAgentCheckInNotifierFunc(notifier)
+}
+
+func (s *Service) SetAIProfileGenerator(newGenerator fleet.NewAIProfileGeneratorFunc) {
+	s.mu.Lock()
+	s.SetAIProfileGeneratorFuncInvoked = true
+	s.mu.Unlock()
+	s.SetAIProfileGeneratorFunc(newGenerator)
 }
 
 func (s *Service) NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error) {
