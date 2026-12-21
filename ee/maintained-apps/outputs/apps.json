@@ -2249,6 +2249,13 @@
       "description": "Creative Force Triad enables direct printing from the Creative Force platform to Zebra label printers."
     },
     {
+      "name": "Crest",
+      "slug": "crest-browser/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.pauldavis.crest",
+      "description": "Crest is an open-source web browser that keeps each Space's tabs, cookies, history, and passwords separate."
+    },
+    {
       "name": "Crestron AirMedia Peripherals",
       "slug": "crestron-airmedia-peripherals/windows",
       "platform": "windows",
