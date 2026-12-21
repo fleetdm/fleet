@@ -24,16 +24,16 @@ On the **Hosts** page, select the fleet, select **Add hosts**, then select the *
 fleetctl package --type=msi --zero-touch --enable-scripts --fleet-desktop --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
 ```
 
-`fleetctl` writes a folder to the current directory. It's named like the MSI would be, without `.msi`, for example `fleet-windows-amd64`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, the name includes the fleet's name, like `fleet-windows-amd64-workstations`. To choose the name, add `--outfile=<folder name>` to the command.
+`fleetctl` writes a folder to the current directory, for example `fleet-windows-amd64`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, the name includes the fleet's name, like `fleet-windows-amd64-workstations`. To choose the name, add `--outfile=<folder name>` to the command.
 
 > **Note:** For Arm-based Windows devices, add `--arch=arm64` and build a separate folder for them.
 
-The folder has these files:
+The folder contains these files:
 
 - `fleet-zero-touch.ppkg`: a bundle with the zero-touch fleetd MSI.
 - `Unattend.xml`: creates a temporary local account that zero-touch requires, and skips some setup pages.
 > **Note:** Keep the `_fleetsetup` account and don't change its password. Early in setup, fleetd replaces the placeholder password with a random one, and it deletes the account automatically when setup ends.
-- `easy-install.cmd`: copies the files where they need to go and powers off the device.
+- `easy-install.cmd`: copies the files where they need to go.
 
 
 ## Copy the files to the device
@@ -55,33 +55,33 @@ Follow these steps before the device boots into Windows for the first time.
 
 1. Create a bootable Windows PE (WinPE) drive by following Microsoft's [WinPE: Create USB bootable drive](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-create-usb-bootable-drive).
 2. Copy the zero-touch folder onto that drive.
-3. Boot to WinPE.
+3. Boot the zero-touch device into WinPE.
 4. Find the drive letter of the USB drive that has the folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts.
 
 
 ### Easy mode
 
-1. Switch to the drive that has the folder, and `cd` to it. For example, if the drive is `D:` and the folder is `fleet-windows-amd64`, run:
+1. Switch to the drive that has the zero-touch folder, and `cd` to it. For example, if the drive is `D:` and the folder is `fleet-windows-amd64`, run:
 
 ```
 D:
 cd fleet-windows-amd64
 ```
 
-2. Run `easy-install.cmd` to copy the files where they need to go and power off the device.
+2. Run `easy-install.cmd`.
 
 
 ### Manual mode
 
 1. Find the drive letter of the drive that has the `Windows` folder. [WinPE changes drive letters](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/winpe-identify-drive-letters) each time it starts, so the Windows drive isn't always `C:`. Use this in place of `%WINDIR%` below.
 2. Copy `fleet-zero-touch.ppkg` to `%WINDIR%\ProgramData\Microsoft\Provisioning\`.
-3. Copy `Unattend.xml` to `%WINDIR%\Windows\Panther\Unattend\`.
+3. Copy `Unattend.xml` to `%WINDIR%\Panther\Unattend\`.
 4. Shut down the device by running `wpeutil shutdown`.
 
 
 ## Ship the device
 
-After the device is powered off, don't turn it back on yourself. The device is ready to ship. When the end user powers it on, they sign in with your identity provider (IdP), and Fleet sets up the device before they reach the desktop. Learn more in the [Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
+After the device is powered off, don't turn it back on yourself. When the end user powers it on, they sign in with your identity provider (IdP), and Fleet sets up the device before they reach the desktop. Learn more in the [Windows zero touch guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
 
 > **Note:** The device enrolls on its own. As soon as the end user connects it to Wi-Fi, fleetd checks in and completes enrollment, and anything you've set to install or configure automatically starts then.
 
