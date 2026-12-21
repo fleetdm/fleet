@@ -13,7 +13,7 @@ This guide is for devices that don't join Microsoft Entra ID during setup. If yo
 - A USB drive.
 - Target devices running Windows 10 or 11 Pro or Enterprise, before their first boot.
 
-> **Warning:** The fleetd MSI contains your enroll secret, and so does any package built from it. Encrypt the package (covered below), keep the USB drive with IT, and rotate the enroll secret if the package leaves your control.
+> **Warning:** The fleetd MSI contains your enroll secret, and so does any package built from it. Keep them and the USB drive with IT, and rotate the enroll secret if either leaves your control.
 
 ## Build fleetd
 
@@ -50,12 +50,11 @@ fleetctl package --type=msi --zero-touch --enable-scripts --fleet-desktop --flee
 
 1. Select **Export > Provisioning package**.
 2. Change **Owner** from **OEM** to **IT Admin** and select **Next**.
-3. Select **Encrypt package** and enter a password in **Encryption password**. Save it somewhere secure, since you'll type it on every device. Select **Next**.
-4. Choose where to save the package and select **Next**. By default, it's saved in the project folder.
-5. Select **Build**. When you see **All done!**, select **Finish**.
-6. Keep the `.ppkg` file where you can reach it. You copy it to each device in the next section.
+3. Choose where to save the package and select **Next**. By default, it's saved in the project folder.
+4. Select **Build**. When you see **All done!**, select **Finish**.
+5. Keep the `.ppkg` file where you can reach it. You copy it to each device in the next section.
 
-> **Note:** Only the `.ppkg` file is encrypted. The MSI stays in the folder you copied it to, and the project folder records its path. Delete the MSI and the project folder after you build, or store them somewhere secure.
+> **Note:** The MSI stays in the folder you copied it to, and the project folder records its path. Delete the MSI and the project folder after you build, or store them somewhere secure.
 
 ## Apply the package and ship the device
 
