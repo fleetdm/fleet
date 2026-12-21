@@ -252,8 +252,9 @@ func (svc *Service) newCertificateIssuer(ca *fleet.CertificateAuthority) (certif
 }
 
 // issueESTCertificate serves Hydrant and custom EST CAs. The CA receives the CSR's DER as the client signed it, base64
-// encoded, so nothing else in the request payload reaches it, and parseCSR has checked the DER holds nothing Go didn't
-// parse. It is wrapped because EST bodies use MIME base64 (RFC 7030 via RFC 2045), which limits lines to 76 characters.
+// encoded, so nothing else in the request payload reaches it, and parseCSR has refused the parts of the DER that Go
+// skips and a CA could take certificate contents from. It is wrapped because EST bodies use MIME base64 (RFC 7030 via
+// RFC 2045), which limits lines to 76 characters.
 func issueESTCertificate(ctx context.Context, estService fleet.ESTService, ca fleet.ESTProxyCA, csr *x509.CertificateRequest) ([]byte, error) {
 	certificate, err := estService.GetCertificate(ctx, ca, string(wrapBase64(csr.Raw))) //nolint (staticheck bug)
 	if err != nil {
@@ -453,7 +454,9 @@ func (svc *Service) parseCSR(ctx context.Context, csr string) (*x509.Certificate
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to parse CSR")
 	}
-	if err := req.CheckSignature(); err != nil {
+	// Go can't verify every signature a CA can, such as Ed448 or RSA-PSS with a salt longer than the hash. Those are left
+	// to the CA.
+	if err := req.CheckSignature(); err != nil && !errors.Is(err, x509.ErrUnsupportedAlgorithm) {
 		return nil, ctxerr.Wrap(ctx, err, "checking CSR signature")
 	}
 	if err := checkCSRAttributes(req); err != nil {
@@ -471,12 +474,16 @@ var (
 	// Microsoft CAs also take requested extensions, and SANs, from these attributes.
 	oidMicrosoftCertExtensions      = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 2, 1, 14}
 	oidMicrosoftEnrollmentNameValue = asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 13, 2, 1}
+	// An EST client can ask the CA for another subject and SAN with this attribute (RFC 7030 section 4.2.1).
+	oidCMCChangeSubjectName = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 7, 36}
 )
 
-// checkCSRAttributes requires the CSR to hold no attribute that Go didn't parse. The CA receives the CSR as the client
-// signed it, while the identity checks read what Go parsed, and Go skips an attribute it can't decode as DER, data after
-// the fields it knows, every value of an extension request but the first, and attributes it doesn't know. A CA that
-// reads any of those could issue a certificate for an identity that was never checked.
+// checkCSRAttributes refuses the attribute data that Go skips and a CA could take certificate contents from. The CA
+// receives the CSR as the client signed it, while the identity checks read what Go parsed, and Go skips an attribute it
+// can't decode as DER, data after the fields it knows, every value of an extension request but the first, and attributes
+// it doesn't know. A CA that reads any of those could issue a certificate for an identity that was never checked. Of the
+// attributes Go doesn't know, only the ones that ask for certificate contents are refused. The rest, such as a challenge
+// password, must be DER and pass.
 func checkCSRAttributes(req *x509.CertificateRequest) error {
 	tbs, err := unmarshalExactDER[struct {
 		Version    int
@@ -511,8 +518,9 @@ func checkCSRAttributes(req *x509.CertificateRequest) error {
 			if canonical, err := asn1.Marshal(req.Extensions); err != nil || !bytes.Equal(canonical, attr.Values[0].FullBytes) {
 				return errors.New("CSR extension request is not DER, or holds data Go doesn't read")
 			}
-		case attr.Type.Equal(oidMicrosoftCertExtensions), attr.Type.Equal(oidMicrosoftEnrollmentNameValue):
-			return fmt.Errorf("CSR has a Microsoft attribute (%s) that can request certificate contents, use the extension request", attr.Type)
+		case attr.Type.Equal(oidMicrosoftCertExtensions), attr.Type.Equal(oidMicrosoftEnrollmentNameValue),
+			attr.Type.Equal(oidCMCChangeSubjectName):
+			return fmt.Errorf("CSR has an attribute (%s) that can request certificate contents, use the extension request", attr.Type)
 		}
 	}
 	return nil

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -1371,6 +1372,8 @@ func TestRequestCertificate(t *testing.T) {
 				"Microsoft name-value pair": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 311, 13, 2, 1},
 						sequence(bmpString("SAN"), bmpString("upn=other.user@example.com")))),
+				"change subject name attribute for another user": rawTestCSR(t, nil, subject, fleetieRequest,
+					attribute(asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 7, 36}, sequence(subject, sequence(otherSANNames)))),
 				"second attributes block": signTestCSR(t, func(spki []byte) []byte {
 					return sequence([]byte{0x02, 0x01, 0x00}, subject, spki, der(asn1.ClassContextSpecific, 0, true, fleetieRequest),
 						der(asn1.ClassContextSpecific, 0, true, otherRequest))
@@ -1412,6 +1415,7 @@ func TestRequestCertificate(t *testing.T) {
 			for name, tc := range map[string]struct {
 				ca         *fleet.CertificateAuthority
 				attributes [][]byte
+				csr        string // overrides attributes
 			}{
 				"extension request, Hydrant": {ca: hydrantCA, attributes: [][]byte{fleetieRequest}},
 				"SAN with DNS, URI, IP and directory names, Hydrant": {ca: hydrantCA, attributes: [][]byte{attribute(extensionRequestOID,
@@ -1432,10 +1436,14 @@ func TestRequestCertificate(t *testing.T) {
 						der(asn1.ClassUniversal, asn1.TagUTF8String, false, []byte(ndesChallenge))),
 					fleetieRequest,
 				}},
+				"signature Go can't verify, custom EST": {ca: customESTCA, csr: pssLongestSaltTestCSR(t, subject, fleetieRequest)},
 			} {
 				t.Run(name, func(t *testing.T) {
 					svc, _, ctx := fleetieHost(t)
-					csr := rawTestCSR(t, nil, subject, tc.attributes...)
+					csr := tc.csr
+					if csr == "" {
+						csr = rawTestCSR(t, nil, subject, tc.attributes...)
+					}
 					cert, err := svc.RequestCertificate(ctx, fleet.RequestCertificatePayload{ID: tc.ca.ID, CSR: csr})
 					require.NoError(t, err)
 					require.NotNil(t, cert)
@@ -1872,6 +1880,38 @@ func signTestCSR(t *testing.T, buildTBS func(spki []byte) []byte) string {
 	require.NoError(t, err)
 	csr := der(asn1.ClassUniversal, asn1.TagSequence, true, tbs, der(asn1.ClassUniversal, asn1.TagSequence, true, algorithm),
 		der(asn1.ClassUniversal, asn1.TagBitString, false, append([]byte{0}, signature...)))
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))
+}
+
+// pssLongestSaltTestCSR signs a CSR with RSA-PSS and the longest salt the key allows, as `openssl req -sigopt
+// rsa_pss_saltlen:max` does. Go parses it, but only verifies PSS with a salt as long as the hash.
+func pssLongestSaltTestCSR(t *testing.T, subject []byte, attributes ...[]byte) string {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	require.NoError(t, err)
+	sequence := func(content ...[]byte) []byte {
+		return testDER(t, asn1.ClassUniversal, asn1.TagSequence, true, content...)
+	}
+	explicit := func(tag int, content ...[]byte) []byte {
+		return testDER(t, asn1.ClassContextSpecific, tag, true, content...)
+	}
+	marshal := func(value any) []byte {
+		b, err := asn1.Marshal(value)
+		require.NoError(t, err)
+		return b
+	}
+	tbs := sequence([]byte{0x02, 0x01, 0x00}, subject, spki, explicit(0, attributes...))
+	digest := sha256.Sum256(tbs)
+	signature, err := rsa.SignPSS(rand.Reader, key, crypto.SHA256, digest[:], &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthAuto})
+	require.NoError(t, err)
+	sha256Algorithm := sequence(marshal(asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}))
+	algorithm := sequence(marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 10}), sequence(
+		explicit(0, sha256Algorithm),
+		explicit(1, sequence(marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 8}), sha256Algorithm)),
+		explicit(2, marshal(key.Size()-sha256.Size-2))))
+	csr := sequence(tbs, algorithm, testDER(t, asn1.ClassUniversal, asn1.TagBitString, false, append([]byte{0}, signature...)))
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))
 }
 
