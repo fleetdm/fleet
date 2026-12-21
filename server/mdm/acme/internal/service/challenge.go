@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
@@ -11,6 +12,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/mdm/acme/internal/types"
 	"github.com/fxamacker/cbor/v2"
@@ -36,11 +38,18 @@ var (
 	OIDAppleNonce        = asn1.ObjectIdentifier{1, 2, 840, 113635, 100, 8, 11, 1}
 )
 
+const (
+	maxAttestationCertificates = 10
+	maxAttestationRSAKeyBits   = 8192
+	maxAttestationClockSkew    = 5 * time.Minute
+)
+
 func (s *Service) ValidateChallenge(ctx context.Context, enrollment *types.Enrollment, account *types.Account, challengeID uint, payload string) (*types.ChallengeResponse, error) {
 	ctx, span := tracer.Start(ctx, "acme.service.ValidateChallenge")
 	defer span.End()
 
-	challenge, err := s.store.GetChallengeByID(ctx, account.ID, challengeID)
+	// The status check below needs the challenge's current state, which a replica may not have yet.
+	challenge, err := s.store.GetChallengeByID(ctxdb.RequirePrimary(ctx, true), account.ID, challengeID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "getting challenge by ID")
 	}
@@ -143,10 +152,16 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 	if len(attStmt.X5C) < 1 {
 		return types.BadAttestationStatementError("Apple device attestation statement must contain at least one certificate in x5c field")
 	}
+	if len(attStmt.X5C) > maxAttestationCertificates {
+		return types.BadAttestationStatementError(fmt.Sprintf("Apple device attestation statement must contain at most %d certificates in x5c field", maxAttestationCertificates))
+	}
 
 	leaf, err := x509.ParseCertificate(attStmt.X5C[0])
 	if err != nil {
 		return types.BadAttestationStatementError(fmt.Sprintf("Failed to parse leaf certificate in Apple device attestation statement: %s", err.Error()))
+	}
+	if err := checkAttestationCertKeySize(leaf); err != nil {
+		return err
 	}
 
 	intermediates := x509.NewCertPool()
@@ -155,15 +170,21 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 		if err != nil {
 			return types.BadAttestationStatementError(fmt.Sprintf("Failed to parse intermediate certificate in Apple device attestation statement: %s", err.Error()))
 		}
+		if err := checkAttestationCertKeySize(cert); err != nil {
+			return err
+		}
 		intermediates.AddCert(cert)
 	}
 
 	if _, err := leaf.Verify(x509.VerifyOptions{
 		Roots:         roots,
 		Intermediates: intermediates,
-		CurrentTime:   time.Now().Truncate(time.Second),
-		KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+		// Apple sets the leaf's NotBefore to the moment it issues it, so allow for this server's clock
+		// running behind Apple's.
+		CurrentTime: time.Now().Add(maxAttestationClockSkew),
+		KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 	}); err != nil {
+		challenge.MarkInvalid()
 		return types.BadAttestationStatementError(fmt.Sprintf("Failed to verify Apple Root CA is part of certificate chain: %s", err.Error()))
 	}
 
@@ -205,5 +226,12 @@ func (s *Service) validateAppleDeviceAttestationStatement(ctx context.Context, e
 	// issued certificate is bound to the attested hardware key.
 	challenge.AttestedPublicKey = leaf.RawSubjectPublicKeyInfo
 	challenge.MarkValid()
+	return nil
+}
+
+func checkAttestationCertKeySize(cert *x509.Certificate) error {
+	if key, ok := cert.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > maxAttestationRSAKeyBits {
+		return types.BadAttestationStatementError(fmt.Sprintf("Certificate in Apple device attestation statement has an RSA public key larger than %d bits", maxAttestationRSAKeyBits))
+	}
 	return nil
 }

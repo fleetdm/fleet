@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"net"
 	"net/http"
 	"net/url"
@@ -2088,6 +2090,159 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		require.Contains(t, acmeErr.Type, "badAttestationStatement")
 		require.Contains(t, acmeErr.Detail, "Failed to verify Apple Root CA is part of certificate chain")
+
+		validLeaf, err := testhelpers.BuildAttestationLeafCert(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken)
+		require.NoError(t, err)
+		payload, err = testhelpers.BuildAppleDeviceAttestationPayload(validLeaf, s.attestCA)
+		require.NoError(t, err)
+		jwsBody = buildJWS(t, privateKey, resp.Header.Get("Replay-Nonce"), accountURL, challengeURL, payload)
+		_, acmeErr, resp = s.doChallenge(t, challengeURL, jwsBody)
+
+		require.NotNil(t, acmeErr)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		require.Contains(t, acmeErr.Type, "invalidChallengeStatus")
+	})
+
+	t.Run("x5c certificate count limit", func(t *testing.T) {
+		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
+		s.InsertACMEEnrollment(t, enroll)
+		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+		leafCert, err := testhelpers.BuildAttestationLeafCert(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken)
+		require.NoError(t, err)
+
+		certs := []*x509.Certificate{leafCert}
+		for range 10 {
+			certs = append(certs, s.attestCA)
+		}
+		payload, err := testhelpers.BuildAppleDeviceAttestationPayload(certs...)
+		require.NoError(t, err)
+		jwsBody := buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
+		_, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+		require.NotNil(t, acmeErr)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		require.Contains(t, acmeErr.Type, "badAttestationStatement")
+		require.Contains(t, acmeErr.Detail, "must contain at most 10 certificates")
+
+		payload, err = testhelpers.BuildAppleDeviceAttestationPayload(certs[:10]...)
+		require.NoError(t, err)
+		jwsBody = buildJWS(t, privateKey, resp.Header.Get("Replay-Nonce"), accountURL, challengeURL, payload)
+		challengeResp, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+		require.Nil(t, acmeErr)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, types.ChallengeStatusValid, challengeResp.Status)
+	})
+
+	t.Run("RSA key size limit", func(t *testing.T) {
+		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
+		s.InsertACMEEnrollment(t, enroll)
+		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+		leafCert, err := testhelpers.BuildAttestationLeafCert(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken)
+		require.NoError(t, err)
+		overLimitCert := s.buildCertWithRSAKeyBits(t, 8193)
+
+		for _, certs := range [][]*x509.Certificate{
+			{overLimitCert, s.attestCA},
+			{leafCert, overLimitCert},
+		} {
+			payload, err := testhelpers.BuildAppleDeviceAttestationPayload(certs...)
+			require.NoError(t, err)
+			jwsBody := buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
+			_, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+			require.NotNil(t, acmeErr)
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			require.Contains(t, acmeErr.Type, "badAttestationStatement")
+			require.Contains(t, acmeErr.Detail, "RSA public key larger than 8192 bits")
+			nonce = resp.Header.Get("Replay-Nonce")
+		}
+
+		payload, err := testhelpers.BuildAppleDeviceAttestationPayload(leafCert, s.attestCA, s.buildCertWithRSAKeyBits(t, 8192))
+		require.NoError(t, err)
+		jwsBody := buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
+		challengeResp, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+		require.Nil(t, acmeErr)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, types.ChallengeStatusValid, challengeResp.Status)
+	})
+
+	t.Run("RSA intermediate", func(t *testing.T) {
+		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
+		s.InsertACMEEnrollment(t, enroll)
+		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+
+		rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+		require.NoError(t, err)
+		intermediateDER, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+			Subject:               pkix.Name{CommonName: "Test RSA Attestation Intermediate"},
+			KeyUsage:              x509.KeyUsageCertSign,
+			IsCA:                  true,
+			BasicConstraintsValid: true,
+			NotBefore:             time.Now().Add(-time.Hour),
+			NotAfter:              time.Now().Add(time.Hour),
+		}, s.attestCA, &rsaKey.PublicKey, s.attestCAKey)
+		require.NoError(t, err)
+		intermediate, err := x509.ParseCertificate(intermediateDER)
+		require.NoError(t, err)
+		leafCert, err := testhelpers.BuildAttestationLeafCert(intermediate, rsaKey, enroll.HostIdentifier, challengeToken)
+		require.NoError(t, err)
+
+		payload, err := testhelpers.BuildAppleDeviceAttestationPayload(leafCert, intermediate)
+		require.NoError(t, err)
+		jwsBody := buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
+		challengeResp, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+		require.Nil(t, acmeErr)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, types.ChallengeStatusValid, challengeResp.Status)
+	})
+
+	t.Run("leaf not yet valid within clock skew allowance", func(t *testing.T) {
+		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
+		s.InsertACMEEnrollment(t, enroll)
+		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+
+		leafCert, err := testhelpers.BuildAttestationLeafCertValidFrom(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken, time.Now().Add(2*time.Minute))
+		require.NoError(t, err)
+		payload, err := testhelpers.BuildAppleDeviceAttestationPayload(leafCert, s.attestCA)
+		require.NoError(t, err)
+		jwsBody := buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
+		challengeResp, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+		require.Nil(t, acmeErr)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, types.ChallengeStatusValid, challengeResp.Status)
+	})
+
+	t.Run("leaf not yet valid beyond clock skew allowance", func(t *testing.T) {
+		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
+		s.InsertACMEEnrollment(t, enroll)
+		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+
+		leafCert, err := testhelpers.BuildAttestationLeafCertValidFrom(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken, time.Now().Add(10*time.Minute))
+		require.NoError(t, err)
+		payload, err := testhelpers.BuildAppleDeviceAttestationPayload(leafCert, s.attestCA)
+		require.NoError(t, err)
+		jwsBody := buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
+		_, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
+
+		require.NotNil(t, acmeErr)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		require.Contains(t, acmeErr.Type, "badAttestationStatement")
+		require.Contains(t, acmeErr.Detail, "Failed to verify Apple Root CA is part of certificate chain")
+
+		validLeaf, err := testhelpers.BuildAttestationLeafCert(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken)
+		require.NoError(t, err)
+		payload, err = testhelpers.BuildAppleDeviceAttestationPayload(validLeaf, s.attestCA)
+		require.NoError(t, err)
+		jwsBody = buildJWS(t, privateKey, resp.Header.Get("Replay-Nonce"), accountURL, challengeURL, payload)
+		_, acmeErr, resp = s.doChallenge(t, challengeURL, jwsBody)
+
+		require.NotNil(t, acmeErr)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		require.Contains(t, acmeErr.Type, "invalidChallengeStatus")
 	})
 
 	t.Run("freshness nonce mismatch", func(t *testing.T) {
@@ -2183,4 +2338,21 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 		require.Contains(t, acmeErr.Type, "badAttestationStatement")
 		require.Contains(t, acmeErr.Detail, "Serial number in certificate does not match enrollment's host identifier")
 	})
+}
+
+// buildCertWithRSAKeyBits returns a certificate issued by the test attestation CA for an RSA public
+// key with the given modulus size. The modulus is not a real key, so the certificate can't sign.
+func (s *integrationTestSuite) buildCertWithRSAKeyBits(t *testing.T, bits int) *x509.Certificate {
+	t.Helper()
+	modulus := new(big.Int).Lsh(big.NewInt(1), uint(bits-1))
+	modulus.SetBit(modulus, 0, 1)
+	certDER, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		Subject:   pkix.Name{CommonName: fmt.Sprintf("Test RSA %d", bits)},
+		NotBefore: time.Now().Add(-time.Hour),
+		NotAfter:  time.Now().Add(time.Hour),
+	}, s.attestCA, &rsa.PublicKey{N: modulus, E: 65537}, s.attestCAKey)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(certDER)
+	require.NoError(t, err)
+	return cert
 }
