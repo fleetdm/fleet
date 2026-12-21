@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.0",
+      "version": "4.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'cools.wins.main';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'cools.wins.main' AND version_compare(bundle_short_version, '4.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'cools.wins.main' AND version_compare(bundle_short_version, '4.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'cools.wins.main' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://winswebsite.s3.us-east-005.backblazeb2.com/Wins-4.0.zip",
+      "installer_url": "https://winswebsite.s3.us-east-005.backblazeb2.com/Wins-4.1.zip",
       "install_script_ref": "31af3533",
       "uninstall_script_ref": "9e697dca",
-      "sha256": "2f51b23ce65b9c0858dce5160a83b68f24580a6857649eccf067daebe3f77bd6",
+      "sha256": "6788233ecbf6d1688e0702b14c3304b4ffe56c3e15ce9626b102574a82ce6f20",
       "default_categories": [
         "Utilities"
       ]
