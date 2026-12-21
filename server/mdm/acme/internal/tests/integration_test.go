@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -2106,7 +2107,7 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 	t.Run("x5c certificate count limit", func(t *testing.T) {
 		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
 		s.InsertACMEEnrollment(t, enroll)
-		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+		privateKey, accountURL, orderResp, challengeURL, challengeToken, nonce := s.createOrderAndChallenge(t, enroll)
 		leafCert, err := testhelpers.BuildAttestationLeafCert(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken)
 		require.NoError(t, err)
 
@@ -2123,10 +2124,11 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 		require.Contains(t, acmeErr.Type, "badAttestationStatement")
 		require.Contains(t, acmeErr.Detail, "must contain at most 10 certificates")
+		nonce = s.requireAuthorizationStatus(t, privateKey, accountURL, orderResp.Authorizations[0], resp.Header.Get("Replay-Nonce"), types.AuthorizationStatusPending)
 
 		payload, err = testhelpers.BuildAppleDeviceAttestationPayload(certs[:10]...)
 		require.NoError(t, err)
-		jwsBody = buildJWS(t, privateKey, resp.Header.Get("Replay-Nonce"), accountURL, challengeURL, payload)
+		jwsBody = buildJWS(t, privateKey, nonce, accountURL, challengeURL, payload)
 		challengeResp, acmeErr, resp := s.doChallenge(t, challengeURL, jwsBody)
 
 		require.Nil(t, acmeErr)
@@ -2137,7 +2139,7 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 	t.Run("RSA key size limit", func(t *testing.T) {
 		enroll := &types.Enrollment{NotValidAfter: new(time.Now().Add(24 * time.Hour)), HostIdentifier: "valid-serial"}
 		s.InsertACMEEnrollment(t, enroll)
-		privateKey, accountURL, challengeURL, challengeToken, nonce := s.createOrderForChallenge(t, enroll)
+		privateKey, accountURL, orderResp, challengeURL, challengeToken, nonce := s.createOrderAndChallenge(t, enroll)
 		leafCert, err := testhelpers.BuildAttestationLeafCert(s.attestCA, s.attestCAKey, enroll.HostIdentifier, challengeToken)
 		require.NoError(t, err)
 		overLimitCert := s.buildCertWithRSAKeyBits(t, 8193)
@@ -2155,7 +2157,7 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 			require.Contains(t, acmeErr.Type, "badAttestationStatement")
 			require.Contains(t, acmeErr.Detail, "RSA public key larger than 8192 bits")
-			nonce = resp.Header.Get("Replay-Nonce")
+			nonce = s.requireAuthorizationStatus(t, privateKey, accountURL, orderResp.Authorizations[0], resp.Header.Get("Replay-Nonce"), types.AuthorizationStatusPending)
 		}
 
 		payload, err := testhelpers.BuildAppleDeviceAttestationPayload(leafCert, s.attestCA, s.buildCertWithRSAKeyBits(t, 8192))
@@ -2338,6 +2340,16 @@ func testDoChallengeDeviceAttestation(t *testing.T, s *integrationTestSuite) {
 		require.Contains(t, acmeErr.Type, "badAttestationStatement")
 		require.Contains(t, acmeErr.Detail, "Serial number in certificate does not match enrollment's host identifier")
 	})
+}
+
+// requireAuthorizationStatus fetches the authorization, checks its status and returns the next nonce.
+func (s *integrationTestSuite) requireAuthorizationStatus(t *testing.T, privateKey *ecdsa.PrivateKey, accountURL, authURL, nonce, wantStatus string) string {
+	t.Helper()
+	authResp, acmeErr, resp := s.getAuthorization(t, authURL, buildJWS(t, privateKey, nonce, accountURL, authURL, nil))
+	require.Nil(t, acmeErr)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, wantStatus, authResp.Status)
+	return resp.Header.Get("Replay-Nonce")
 }
 
 // buildCertWithRSAKeyBits returns a certificate issued by the test attestation CA for an RSA public

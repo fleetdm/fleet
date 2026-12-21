@@ -67,12 +67,12 @@ func (s *Service) ValidateChallenge(ctx context.Context, enrollment *types.Enrol
 		return nil, types.InternalServerError(fmt.Sprintf("unsupported challenge type %s", challenge.ChallengeType))
 	}
 
-	if validationErr != nil && updatedChallenge == nil {
+	// A rejection that leaves the challenge pending changes nothing, so there is nothing to persist.
+	if validationErr != nil && (updatedChallenge == nil || updatedChallenge.Status == types.ChallengeStatusPending) {
 		return nil, validationErr
 	}
 
-	// We always call UpdateChallenge here since we update it's validity by reference
-	// this internally updates challenge status, authorization status and order status, which we can
+	// UpdateChallenge also updates the authorization status and order status, which we can
 	// confidently do with only one authorization and one challenge per order, if we add more we need to re-work this.
 	if updatedChallenge, err = s.store.UpdateChallenge(ctx, updatedChallenge); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "updating challenge status")
