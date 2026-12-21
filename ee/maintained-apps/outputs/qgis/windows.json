@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.2.3",
+      "version": "4.4.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'QGIS %' AND publisher = 'QGIS.org' AND version NOT LIKE '3.44.%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'QGIS %' AND publisher = 'QGIS.org' AND version NOT LIKE '3.44.%' AND version_compare(version, '4.2.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'QGIS %' AND publisher = 'QGIS.org' AND version NOT LIKE '3.44.%' AND version_compare(version, '4.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'qgis-bin.exe');"
       },
-      "installer_url": "https://qgis.org/downloads/QGIS-OSGeo4W-4.2.3-2.msi",
+      "installer_url": "https://qgis.org/downloads/QGIS-OSGeo4W-4.4.0-1.msi",
       "install_script_ref": "b661d065",
       "uninstall_script_ref": "37b1cac3",
-      "sha256": "c9b4b837350d00eecb77ae5c965219b3f74776e1921f7460b3859c898f38b1cf",
+      "sha256": "9b7bc196b1f67f82af27c6ec2592c3d71306f7fd4e2091a1642c26f01e13b8c5",
       "default_categories": [
         "Productivity"
       ]
