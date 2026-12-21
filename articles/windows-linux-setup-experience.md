@@ -69,7 +69,7 @@ Requirements:
 - The host runs fleetd 1.67.0 or higher. <!-- TODO: confirm the fleetd version with the release DRI before merging. -->
 - The end user is signed in to Entra at the host's desktop. Hosts without a desktop session, like servers you only reach over SSH, aren't supported.
 
-On hosts that use Himmelblau, Fleet never opens the authentication window in the browser. If fleetd can't get a token, or Fleet can't verify it, fleetd tries again every 30 seconds until it works. For example, a host stays unenrolled while the user at the desktop is a local user instead of an Entra user. Hosts that don't use Himmelblau get the authentication window in the browser as usual.
+On hosts that use Himmelblau, Fleet never opens the authentication window in the browser. If fleetd can't get a token, or Fleet can't verify it, fleetd keeps trying until it works. It waits 30 seconds after the first failure and longer after each one that follows, up to 5 minutes. For example, a host stays unenrolled while the user at the desktop is a local user instead of an Entra user. Hosts that don't use Himmelblau get the authentication window in the browser as usual.
 
 Fleet accepts any account in the connected Entra tenant that can sign in to a host joined with Himmelblau, including guest accounts. This is true even if end user authentication in Fleet uses a different IdP, or only some users are assigned to it. To limit which accounts Entra issues tokens for, turn on **Assignment required** for Fleet's enterprise application in Entra and assign only the users or groups you want.
 
