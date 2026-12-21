@@ -51,7 +51,11 @@ func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, st
 	// orbit enrolls again over an empty node key file, so only a saved node key skips the wait.
 	nodeKey, err := os.ReadFile(filepath.Join(rootDir, constant.OrbitNodeKeyFileName))
 	if err == nil && len(bytes.TrimSpace(nodeKey)) > 0 {
-		return EnrollKey(rootDir, true)
+		key, err := EnrollKey(rootDir, true)
+		if stopped(stop) {
+			return "", ErrStopped
+		}
+		return key, err
 	}
 	waitEnded := time.After(maxWait)
 	for failures := 0; ; failures++ {
@@ -60,10 +64,8 @@ func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, st
 			if failures > 0 {
 				log.Info().Int("failed_attempts", failures).Msg("windows zero-touch: enroll key saved after failed attempts")
 			}
-			select {
-			case <-stop:
+			if stopped(stop) {
 				return "", ErrStopped
-			default:
 			}
 			return key, nil
 		}
@@ -78,6 +80,15 @@ func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, st
 			return "", err
 		case <-time.After(retryInterval):
 		}
+	}
+}
+
+func stopped(stop <-chan struct{}) bool {
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
 	}
 }
 
