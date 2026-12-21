@@ -48,7 +48,9 @@ func EnrollKey(rootDir string, create bool) (string, error) {
 // install that hasn't enrolled yet waits. After maxWait it returns the last error, so a failure that doesn't clear still lets the
 // device enroll. It returns ErrStopped once stop is closed.
 func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, stop <-chan struct{}) (string, error) {
-	if _, err := os.Stat(filepath.Join(rootDir, constant.OrbitNodeKeyFileName)); err == nil {
+	// orbit enrolls again over an empty node key file, so only a saved node key skips the wait.
+	nodeKey, err := os.ReadFile(filepath.Join(rootDir, constant.OrbitNodeKeyFileName))
+	if err == nil && len(bytes.TrimSpace(nodeKey)) > 0 {
 		return EnrollKey(rootDir, true)
 	}
 	waitEnded := time.After(maxWait)
@@ -57,6 +59,11 @@ func EnrollKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, st
 		if err == nil {
 			if failures > 0 {
 				log.Info().Int("failed_attempts", failures).Msg("windows zero-touch: enroll key saved after failed attempts")
+			}
+			select {
+			case <-stop:
+				return "", ErrStopped
+			default:
 			}
 			return key, nil
 		}

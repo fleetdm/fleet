@@ -78,7 +78,8 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 		}
 	}
 	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
-		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, e.Plane); err != nil {
+		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, e.Plane,
+			e.WindowsZeroTouchEnrollKey); err != nil {
 			return err
 		}
 	}

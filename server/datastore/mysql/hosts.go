@@ -2893,10 +2893,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
+			// Until osquery enrolls, node_key is a copy of the orbit node key (see the insert below), so it follows a new one.
 			sqlUpdate := `
       UPDATE
         hosts
       SET
+        node_key = IF(node_key = orbit_node_key, ?, node_key),
         orbit_node_key = ?,
         uuid = COALESCE(NULLIF(uuid, ''), ?),
         osquery_host_id = COALESCE(NULLIF(osquery_host_id, ''), ?),
@@ -2906,6 +2908,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
         refetch_requested = ?
       WHERE id = ?`
 			args := []any{
+				orbitNodeKey,
 				orbitNodeKey,
 				hostInfo.HardwareUUID,
 				osqueryIdentifier,
