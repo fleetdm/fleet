@@ -29,7 +29,7 @@
 .dash.wide .rail-row b { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; }
 /* Two tiles that split the first row: Experience takes two thirds, Policies one. */
 .dash-pair { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; }
-.dash.exp { grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 40px; }
+.dash.exp { grid-row: span 3; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 40px; }
 .dash.exp .exp-l { display: flex; flex-direction: column; gap: 20px; }
 .spark { margin-top: 12px; }
 .spark-axis { display: none; }
