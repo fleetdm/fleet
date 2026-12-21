@@ -1005,8 +1005,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is for OAUTH2 token based auth
 	// ne.POST(apple_mdm.EnrollPath+"/token", mdmAppleAccountEnrollTokenEndpoint, mdmAppleAccountEnrollTokenRequest{})
 
-	// These endpoint are used by Microsoft devices during MDM device enrollment phase
-	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM())
+	// These endpoint are used by Microsoft devices during MDM device enrollment phase. Windows MDM is checked before the body is
+	// read, and again after, since reading it can take a while.
+	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM()).WithHTTPPreAuth(windowsMDMPreAuth(svc, logger))
 
 	// Microsoft MS-MDE2 Endpoints
 	// This endpoint is unauthenticated and is used by Microsoft devices to discover the MDM server endpoints
@@ -1625,6 +1626,22 @@ func uploadPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) ht
 			}
 			if err := http.NewResponseController(w).SetReadDeadline(time.Time{}); err != nil {
 				logger.ErrorContext(ctx, "failed to remove read deadline for package upload", "err", err)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// windowsMDMPreAuth rejects a request to the Windows MDM protocol routes before its body is read when Windows MDM is off.
+// These routes take no sign-in, so they can't wait for the decoded body to check.
+func windowsMDMPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
+				logger.InfoContext(ctx, "request error", "path", r.URL.Path, "err", err)
+				encodeError(ctx, err, w)
+				return
 			}
 			next.ServeHTTP(w, r)
 		})
