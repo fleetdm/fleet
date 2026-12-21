@@ -2954,7 +2954,7 @@ func TestMDMBatchSetProfilesDiskEncryptionFree(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			profiles := []fleet.MDMProfileBatchPayload{{Name: "N1", Contents: mobileconfigForTest("N1", "I1")}, c.profile}
-			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false)
+			err := svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, true, false, nil, nil, false, false)
 			require.ErrorIs(t, err, fleet.ErrMissingLicense)
 			require.ErrorContains(t, err, fmt.Sprintf("Profile %q requires Fleet Premium license", c.profile.Name))
 		})
@@ -3011,7 +3011,7 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 		{Name: "Disk W", Contents: syncMLForTest("./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")},
 		{Name: "Other W", Contents: syncMLForTest("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera")},
 	}
-	require.NoError(t, svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false))
+	require.NoError(t, svc.BatchSetMDMProfiles(ctx, nil, nil, profiles, false, false, nil, nil, false, false))
 	require.Equal(t, map[string]bool{
 		"N1": false, "N1 escrow": false,
 		"Disk A": true, "Disk A escrow": true,
@@ -3025,7 +3025,7 @@ func TestMDMBatchSetProfilesDiskEncryptionFlags(t *testing.T) {
 	dontAllowFDEEnable := strings.Replace(string(mobileconfigForTestWithContent("MCX", "I5", "II5", mobileconfig.FleetCustomSettingsPayloadType, "")),
 		"<key>ShowRecoveryKey</key>", "<key>dontAllowFDEEnable</key><true/><key>ShowRecoveryKey</key>", 1)
 	require.NoError(t, freeSvc.BatchSetMDMProfiles(freeCtx, nil, nil, []fleet.MDMProfileBatchPayload{{Name: "MCX", Contents: []byte(dontAllowFDEEnable)}},
-		false, false, nil, nil, false))
+		false, false, nil, nil, false, false))
 	require.True(t, stored["MCX"])
 }
 
