@@ -3170,18 +3170,22 @@ func (ds *Datastore) ListHostMDMAndroidVPPAppsFromSetupExperience(
 			hvsi.created_at >= h.last_enrolled_at AND
 			hvsi.verification_failed_at IS NULL
 	`
-	query, args, err := sqlx.In(stmt, hostIDs)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "build android setup experience apps query")
-	}
-	var installs []*fleet.HostAndroidVPPSoftwareInstall
-	err = sqlx.SelectContext(ctx, ds.reader(ctx), &installs, query, args...)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "list android setup experience apps")
-	}
 	installsByHostID := make(map[uint][]*fleet.HostAndroidVPPSoftwareInstall)
-	for _, install := range installs {
-		installsByHostID[install.HostID] = append(installsByHostID[install.HostID], install)
+	if err := common_mysql.BatchProcessSimple(hostIDs, hostIDsFanoutBatchSize, func(batch []uint) error {
+		query, args, err := sqlx.In(stmt, batch)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build android setup experience apps query")
+		}
+		var installs []*fleet.HostAndroidVPPSoftwareInstall
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &installs, query, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "list android setup experience apps")
+		}
+		for _, install := range installs {
+			installsByHostID[install.HostID] = append(installsByHostID[install.HostID], install)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return installsByHostID, nil
 }
@@ -3211,21 +3215,25 @@ func (ds *Datastore) ListHostAndroidSoftwareInstalls(
 		WHERE
 			host_id IN (?)
 	`
-	query, args, err := sqlx.In(stmt, hostIDs)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "build list host android software installs query")
-	}
-	var installs []*fleet.HostAndroidSoftwareInstall
-	err = sqlx.SelectContext(ctx, ds.reader(ctx), &installs, query, args...)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "list host android software installs")
-	}
 	installsByHostID := make(map[uint]map[string]*fleet.HostAndroidSoftwareInstall)
-	for _, install := range installs {
-		if installsByHostID[install.HostID] == nil {
-			installsByHostID[install.HostID] = make(map[string]*fleet.HostAndroidSoftwareInstall)
+	if err := common_mysql.BatchProcessSimple(hostIDs, hostIDsFanoutBatchSize, func(batch []uint) error {
+		query, args, err := sqlx.In(stmt, batch)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build list host android software installs query")
 		}
-		installsByHostID[install.HostID][install.AdamID] = install
+		var installs []*fleet.HostAndroidSoftwareInstall
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &installs, query, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "list host android software installs")
+		}
+		for _, install := range installs {
+			if installsByHostID[install.HostID] == nil {
+				installsByHostID[install.HostID] = make(map[string]*fleet.HostAndroidSoftwareInstall)
+			}
+			installsByHostID[install.HostID][install.AdamID] = install
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	return installsByHostID, nil
 }
