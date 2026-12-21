@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.22.1",
+      "version": "0.22.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'sh.paseo.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'sh.paseo.desktop' AND version_compare(bundle_short_version, '0.22.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'sh.paseo.desktop' AND version_compare(bundle_short_version, '0.22.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'sh.paseo.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/getpaseo/paseo/releases/download/v0.22.1/Paseo-0.22.1-arm64.dmg",
+      "installer_url": "https://github.com/getpaseo/paseo/releases/download/v0.22.2/Paseo-0.22.2-arm64.dmg",
       "install_script_ref": "a90fbf12",
       "uninstall_script_ref": "b0244616",
-      "sha256": "5ac6587d6429ec5283b3fa29fab54715af3bc1c40c5ce3e30dd48749b81a1a18",
+      "sha256": "bfbf95785403b6af7691d09de471091f7c60ea80f2d9bb9e220b9a8859098499",
       "default_categories": [
         "Developer tools"
       ]
