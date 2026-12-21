@@ -281,6 +281,38 @@ SWIFT_DIALOG_PATH=/path/to/swiftDialog.app.tar.gz \
 ACTION=release-to-production ./tools/tuf/releaser.sh
 ``` 
 
+#### Releasing `windows-sign-in` to `stable`
+
+> Windows only component: the sign-in screen components for Windows zero-touch setup (`orbit/windows-sign-in`).
+
+1. Check out the release branch in `GIT_REPOSITORY_DIRECTORY`: usually `main`, or for a fix to an earlier release, a branch from its `windows-sign-in-v*` tag. In that checkout's `orbit/windows-sign-in/Cargo.toml`, set `version` under `[workspace.package]` to the version you're releasing. Run `cargo update --workspace` in `orbit/windows-sign-in` so `Cargo.lock` matches (CI builds with `--locked`). Commit both files before running the releaser. The script tags the checked-out commit, not uncommitted changes, so the TUF version, the tag, and the crates' version must all match.
+2. Push to staging. The script pushes a `windows-sign-in-v1.0.0` tag, which runs https://github.com/fleetdm/fleet/actions/workflows/build-windows-sign-in.yml to build and sign both binaries for each architecture. It then waits for that run, downloads both `windows-sign-in.tar.gz` archives and checks each one's architecture:
+```sh
+TUF_DIRECTORY=/Users/foobar/updates-staging.fleetdm.com \
+ACTION=release-windows-sign-in-to-stable \
+VERSION=1.0.0 \
+KEYS_SOURCE_DIRECTORY=/Volumes/FLEET-UPD/keys \
+TARGETS_PASSPHRASE_1PASSWORD_PATH="Private/UPDATES TARGETS/password" \
+SNAPSHOT_PASSPHRASE_1PASSWORD_PATH="Private/UPDATES SNAPSHOT/password" \
+TIMESTAMP_PASSPHRASE_1PASSWORD_PATH="Private/UPDATES TIMESTAMP/password" \
+GITHUB_USERNAME=foobar \
+GITHUB_TOKEN_1PASSWORD_PATH="Private/Github Token/password" \
+./tools/tuf/releaser.sh
+```
+3. Check that staging serves the new version for both architectures:
+```sh
+curl -s https://updates-staging.fleetdm.com/targets.json | jq '.signed.targets | with_entries(select(.key | test("^windows-sign-in/.*/stable/"))) | map_values(.custom.version)'
+```
+It should list `windows-sign-in/windows/stable/windows-sign-in.tar.gz` and `windows-sign-in/windows-arm64/stable/windows-sign-in.tar.gz`, both at `1.0.0`.
+4. Test on staging. These components run on the Windows sign-in screen, so a broken release can keep end users from signing in. Build a zero-touch package that gets them from staging, and run a full zero-touch setup with it on a new Windows device or VM: Fleet's sign-in page, the setup progress page, the password step, and Ctrl+Shift+X back to the normal sign-in screen. Test arm64 too if anything architecture-specific changed.
+```sh
+fleetctl package --type msi --zero-touch --update-url https://updates-staging.fleetdm.com --fleet-url <your Fleet URL> --enroll-secret <enroll secret>
+```
+5. Push to production:
+```sh
+ACTION=release-to-production ./tools/tuf/releaser.sh
+```
+
 #### Releasing `Escrow Buddy` to `stable`
 
 > `releaser.sh` doesn't support `Escrow Buddy` yet.
@@ -346,7 +378,7 @@ git clone git@github.com:fleetdm/fleet.git <SOME_DIRECTORY>
 GIT_REPOSITORY_DIRECTORY=<SOME_DIRECTORY>
 ```
 
-- If the PR and orbit tag were already generated but you need to run the script again you can set `SKIP_PR_AND_TAG_PUSH=1` to skip that part.
+- If the PR and orbit (or windows-sign-in) tag were already generated but you need to run the script again you can set `SKIP_PR_AND_TAG_PUSH=1` to skip that part.
 
 ## TODOs to improve releaser.sh
 

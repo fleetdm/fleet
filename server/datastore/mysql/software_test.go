@@ -57,6 +57,7 @@ func TestSoftware(t *testing.T) {
 		{"HostsByCVE", testHostsByCVE},
 		{"HostVulnSummariesBySoftwareIDs", testHostVulnSummariesBySoftwareIDs},
 		{"UpdateHostSoftware", testUpdateHostSoftware},
+		{"HostSoftwareLastInstalledAt", testHostSoftwareLastInstalledAt},
 		{"GoBinaries", testSoftwareGoBinaries},
 		{"AITool", testSoftwareAITool},
 		{"UpdateHostSoftwarePreserveSources", testUpdateHostSoftwarePreserveSources},
@@ -75,7 +76,6 @@ func TestSoftware(t *testing.T) {
 		{"ListSoftwareVulnerabilitiesByHostIDsSource", testListSoftwareVulnerabilitiesByHostIDsSource},
 		{"InsertSoftwareVulnerability", testInsertSoftwareVulnerability},
 		{"InsertSoftwareVulnerabilities", testInsertSoftwareVulnerabilities},
-		{"ListCVEs", testListCVEs},
 		{"ListSoftwareForVulnDetection", testListSoftwareForVulnDetection},
 		{"ListSoftwareForVulnDetectionByOSVersion", testListSoftwareForVulnDetectionByOSVersion},
 		{"UpdateHostSoftwareMetadata", testUpdateHostSoftwareMetadata},
@@ -215,6 +215,8 @@ func testSoftwareSaveHost(t *testing.T, ds *Datastore) {
 	soft1ByID, err := ds.SoftwareByID(context.Background(), host1.HostSoftware.Software[0].ID, nil, false, nil)
 	require.NoError(t, err)
 	require.NotNil(t, soft1ByID)
+	// SoftwareByID isn't scoped to a host, so it has no install time.
+	host1Software[0].LastInstalledAt = nil
 	assert.Equal(t, host1Software[0], *soft1ByID)
 
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host2, false))
@@ -349,6 +351,12 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 		_, err = ds.InsertSoftwareVulnerability(context.Background(), v, fleet.NVDSource)
 		require.NoError(t, err)
 	}
+	// Only CVE-2022-0001 is published by NVD, so only it links to NVD.
+	published := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, ds.InsertCVEMeta(context.Background(), []fleet.CVEMeta{
+		{CVE: "CVE-2022-0001", Published: &published},
+		{CVE: "CVE-2022-0002"},
+	}))
 	require.NoError(t, ds.LoadHostSoftware(context.Background(), host, false))
 
 	softByID, err := ds.SoftwareByID(context.Background(), host.HostSoftware.Software[0].ID, nil, false, nil)
@@ -356,6 +364,14 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 	require.NotNil(t, softByID)
 	require.Len(t, softByID.Vulnerabilities, 2)
 	assert.GreaterOrEqual(t, softByID.Vulnerabilities[0].CreatedAt, time.Now().Add(-time.Minute))
+	softByIDLinks := map[string]string{}
+	for _, v := range softByID.Vulnerabilities {
+		softByIDLinks[v.CVE] = v.DetailsLink
+	}
+	assert.Equal(t, map[string]string{
+		"CVE-2022-0001": "https://nvd.nist.gov/vuln/detail/CVE-2022-0001",
+		"CVE-2022-0002": "",
+	}, softByIDLinks)
 
 	assert.Equal(t, "somecpe", host.Software[0].GenerateCPE)
 	require.Len(t, host.Software[0].Vulnerabilities, 2)
@@ -368,8 +384,7 @@ func testSoftwareLoadVulnerabilities(t *testing.T, ds *Datastore) {
 	assert.Equal(t,
 		"https://nvd.nist.gov/vuln/detail/CVE-2022-0001", host.Software[0].Vulnerabilities[0].DetailsLink)
 	assert.Equal(t, "CVE-2022-0002", host.Software[0].Vulnerabilities[1].CVE)
-	assert.Equal(t,
-		"https://nvd.nist.gov/vuln/detail/CVE-2022-0002", host.Software[0].Vulnerabilities[1].DetailsLink)
+	assert.Empty(t, host.Software[0].Vulnerabilities[1].DetailsLink)
 	assert.Equal(t, "someothercpewithoutvulns", host.Software[1].GenerateCPE)
 	require.Len(t, host.Software[1].Vulnerabilities, 0)
 }
@@ -545,11 +560,13 @@ func generateCVEMeta(n int) fleet.CVEMeta {
 	cvssScore := ptr.Float64(rand.Float64() * 10)
 	epssProbability := ptr.Float64(rand.Float64())
 	cisaKnownExploit := ptr.Bool(rand.Intn(2) == 1)
+	published := time.Now().UTC().Truncate(time.Second)
 	return fleet.CVEMeta{
 		CVE:              CVEID,
 		CVSSScore:        cvssScore,
 		EPSSProbability:  epssProbability,
 		CISAKnownExploit: cisaKnownExploit,
+		Published:        &published,
 	}
 }
 
@@ -2339,6 +2356,132 @@ func testSoftwareGoBinaries(t *testing.T, ds *Datastore) {
 	require.Equal(t, []string{"30.el7"}, releasesByTitle["openssl"])
 }
 
+func testHostSoftwareLastInstalledAt(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	host := test.NewHost(t, ds, "installed-at", "", "lastinstalledatkey", "lastinstalledatuuid", time.Now())
+
+	lastInstalledAts := func() map[string]*time.Time {
+		require.NoError(t, ds.LoadHostSoftware(ctx, host, false))
+		m := make(map[string]*time.Time, len(host.Software))
+		for _, s := range host.Software {
+			m[s.Name+" "+s.Version] = s.LastInstalledAt
+		}
+		return m
+	}
+
+	foo := fleet.Software{Name: "foo", Version: "1.0", Source: "deb_packages"}
+	bar := fleet.Software{Name: "bar", Version: "1.0", Source: "deb_packages"}
+
+	before := time.Now().Add(-time.Minute)
+	_, err := ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar})
+	require.NoError(t, err)
+	seen := lastInstalledAts()
+	require.Len(t, seen, 2)
+	for name, ts := range seen {
+		require.NotNil(t, ts, name)
+		require.WithinRange(t, *ts, before, time.Now().Add(time.Minute), name)
+	}
+
+	longAgo := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	setLastInstalledAt := func(ts *time.Time) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE host_software SET last_installed_at = ? WHERE host_id = ?`, ts, host.ID)
+			return err
+		})
+	}
+	setLastInstalledAt(&longAgo)
+	requireSeenLongAgo := func(got *time.Time) {
+		require.NotNil(t, got)
+		require.True(t, longAgo.Equal(*got), got)
+	}
+	requireSeenAnew := func(got *time.Time) {
+		require.NotNil(t, got)
+		require.True(t, got.After(longAgo), got)
+	}
+
+	// Later reports keep the time, also when something else about the software changes.
+	foo.LastOpenedAt = new(time.Now())
+	baz := fleet.Software{Name: "baz", Version: "1.0", Source: "deb_packages"}
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, baz})
+	require.NoError(t, err)
+	seen = lastInstalledAts()
+	requireSeenLongAgo(seen["foo 1.0"])
+	requireSeenLongAgo(seen["bar 1.0"])
+	requireSeenAnew(seen["baz 1.0"])
+
+	// Software that is uninstalled and installed again, or updated, is seen anew.
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, baz})
+	require.NoError(t, err)
+	barV2 := fleet.Software{Name: "bar", Version: "2.0", Source: "deb_packages"}
+	foo.Version = "2.0"
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, baz})
+	require.NoError(t, err)
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, barV2, baz})
+	require.NoError(t, err)
+	seen = lastInstalledAts()
+	require.NotContains(t, seen, "foo 1.0")
+	requireSeenAnew(seen["foo 2.0"])
+	requireSeenAnew(seen["bar 1.0"])
+	requireSeenAnew(seen["bar 2.0"])
+
+	// Software inventoried before Fleet recorded install times stays unknown.
+	setLastInstalledAt(nil)
+	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{foo, bar, barV2, baz})
+	require.NoError(t, err)
+	for name, ts := range lastInstalledAts() {
+		require.Nil(t, ts, name)
+	}
+
+	// A report can unlink the host from a software row and link it back in one go, when the row's
+	// stored epoch isn't the reported one (see correctStoredEpochsDB). It's the same software, so
+	// it keeps its time, known or not.
+	rpmHost := test.NewHost(t, ds, "installed-at-rpm", "", "lastinstalledatrpmkey", "lastinstalledatrpmuuid", time.Now())
+	modSSL := fleet.Software{
+		Name: "mod_ssl", Version: "2.4.62", Release: "13.el9_8.6", Arch: "x86_64", Source: "rpm_packages",
+		Epoch: new(uint32(1)),
+	}
+	httpd := fleet.Software{
+		Name: "httpd", Version: "2.4.62", Release: "13.el9_8.6", Arch: "x86_64", Source: "rpm_packages",
+		Epoch: new(uint32(2)),
+	}
+	_, err = ds.UpdateHostSoftware(ctx, rpmHost.ID, []fleet.Software{modSSL, httpd})
+	require.NoError(t, err)
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		if _, err := q.ExecContext(ctx, `
+			UPDATE host_software hs JOIN software s ON s.id = hs.software_id
+			SET hs.last_installed_at = IF(s.name = 'mod_ssl', ?, NULL) WHERE hs.host_id = ?`, longAgo, rpmHost.ID); err != nil {
+			return err
+		}
+		_, err := q.ExecContext(ctx, `
+			UPDATE software_metadata sm JOIN host_software hs ON hs.software_id = sm.software_id
+			SET sm.epoch = 99 WHERE hs.host_id = ?`, rpmHost.ID)
+		return err
+	})
+	result, err := ds.UpdateHostSoftware(ctx, rpmHost.ID, []fleet.Software{modSSL, httpd})
+	require.NoError(t, err)
+	require.Len(t, result.Deleted, 2)
+	require.Len(t, result.Inserted, 2)
+	host = rpmHost
+	seen = lastInstalledAts()
+	requireSeenLongAgo(seen["mod_ssl 2.4.62"])
+	require.Nil(t, seen["httpd 2.4.62"])
+
+	// The host software list returns the time for each installed version.
+	titles, _, err := ds.ListHostSoftware(ctx, rpmHost, fleet.HostSoftwareTitleListOptions{
+		ListOptions: fleet.ListOptions{PerPage: 10},
+	})
+	require.NoError(t, err)
+	versionsSeen := make(map[string]*time.Time)
+	for _, title := range titles {
+		for _, v := range title.InstalledVersions {
+			versionsSeen[title.Name+" "+v.Version] = v.LastInstalledAt
+		}
+	}
+	require.Len(t, versionsSeen, 2)
+	requireSeenLongAgo(versionsSeen["mod_ssl 2.4.62"])
+	require.Nil(t, versionsSeen["httpd 2.4.62"])
+}
+
 func testUpdateHostSoftware(t *testing.T, ds *Datastore) {
 	ctx := context.Background()
 	softwareInsertBatchSizeOrig := softwareInsertBatchSize
@@ -3239,36 +3382,6 @@ func testInsertSoftwareVulnerabilities(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 		assert.True(t, afterTS.After(pastTime), "updated_at should be refreshed on upsert")
 	})
-}
-
-func testListCVEs(t *testing.T, ds *Datastore) {
-	ctx := context.Background()
-
-	now := time.Now().UTC()
-	threeDaysAgo := now.Add(-3 * 24 * time.Hour)
-	twoWeeksAgo := now.Add(-14 * 24 * time.Hour)
-	twoMonthsAgo := now.Add(-60 * 24 * time.Hour)
-
-	testCases := []fleet.CVEMeta{
-		{CVE: "cve-1", Published: &threeDaysAgo, Description: "cve-1 description"},
-		{CVE: "cve-2", Published: &twoWeeksAgo, Description: "cve-2 description"},
-		{CVE: "cve-3", Published: &twoMonthsAgo}, // past maxAge
-		{CVE: "cve-4"},                           // no published date
-	}
-
-	err := ds.InsertCVEMeta(ctx, testCases)
-	require.NoError(t, err)
-
-	result, err := ds.ListCVEs(ctx, 30*24*time.Hour)
-	require.NoError(t, err)
-
-	expected := []string{"cve-1", "cve-1 description", "cve-2", "cve-2 description"}
-	var actual []string
-	for _, r := range result {
-		actual = append(actual, r.CVE)
-		actual = append(actual, r.Description)
-	}
-	require.ElementsMatch(t, expected, actual)
 }
 
 func testListSoftwareForVulnDetection(t *testing.T, ds *Datastore) {

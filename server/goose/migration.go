@@ -28,22 +28,16 @@ type Migration struct {
 	Previous int64               // previous version, -1 if none
 	Source   string              // path to .sql script
 	UpFn     func(*sql.Tx) error // Up go migration function
-	DownFn   func(*sql.Tx) error // Down go migration function
 }
-
-const (
-	migrateUp   = true
-	migrateDown = !migrateUp
-)
 
 func (m *Migration) String() string {
 	return fmt.Sprint(m.Source)
 }
 
-func (c *Client) runMigration(db *sql.DB, m *Migration, direction bool) error {
+func (c *Client) runMigration(db *sql.DB, m *Migration) error {
 	switch filepath.Ext(m.Source) {
 	case ".sql":
-		if err := c.runSQLMigration(db, m.Source, m.Version, direction); err != nil {
+		if err := c.runSQLMigration(db, m.Source, m.Version); err != nil {
 			return fmt.Errorf("failed to run migration: %w", err)
 		}
 
@@ -55,19 +49,15 @@ func (c *Client) runMigration(db *sql.DB, m *Migration, direction bool) error {
 			log.Fatal("db.Begin: ", err)
 		}
 
-		fn := m.UpFn
-		if !direction {
-			fn = m.DownFn
-		}
-		if fn != nil {
-			if err := fn(tx); err != nil {
+		if m.UpFn != nil {
+			if err := m.UpFn(tx); err != nil {
 				tx.Rollback() //nolint:errcheck
 				log.Fatalf("FAIL %s: %v", filepath.Base(m.Source), err)
 				return err
 			}
 		}
 
-		if err = c.FinalizeMigration(tx, direction, m.Version); err != nil {
+		if err = c.FinalizeMigration(tx, m.Version); err != nil {
 			log.Fatalf("error finalizing migration %s, quitting. (%v)", filepath.Base(m.Source), err)
 		}
 	}
@@ -190,10 +180,10 @@ func CreateMigration(name, title, migrationType, dir string, t time.Time) ([]str
 
 // Update the version table for the given migration,
 // and finalize the transaction.
-func (c *Client) FinalizeMigration(tx *sql.Tx, direction bool, v int64) error {
+func (c *Client) FinalizeMigration(tx *sql.Tx, v int64) error {
 	// XXX: drop goose_db_version table on some minimum version number?
 	stmt := c.Dialect.insertVersionSql(c.TableName)
-	if _, err := tx.Exec(stmt, v, direction); err != nil {
+	if _, err := tx.Exec(stmt, v, true); err != nil {
 		tx.Rollback() //nolint:errcheck
 		return err
 	}
@@ -210,10 +200,6 @@ var sqlMigrationTemplate = template.Must(template.New("goose.sql-migration").Par
 -- +goose Up
 -- SQL in section 'Up' is executed when this migration is applied
 
-
--- +goose Down
--- SQL section 'Down' is executed when this migration is rolled back
-
 `))
 
 var goSqlMigrationTemplate = template.Must(template.New("goose.go-migration").Parse(`
@@ -224,14 +210,10 @@ import (
 )
 
 func init() {
-    MigrationClient.AddMigration({{printf "%q" .Title}}, Up_{{.Timestamp}}, Down_{{.Timestamp}})
+    MigrationClient.AddMigration({{printf "%q" .Title}}, Up_{{.Timestamp}})
 }
 
 func Up_{{.Timestamp}}(tx *sql.Tx) error {
-    return nil
-}
-
-func Down_{{.Timestamp}}(tx *sql.Tx) error {
     return nil
 }
 `))

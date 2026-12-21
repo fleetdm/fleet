@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.2.3.0",
+      "version": "7.3.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Okta Verify' AND publisher = 'Okta, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Okta Verify' AND publisher = 'Okta, Inc.' AND version_compare(version, '7.2.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Okta Verify' AND publisher = 'Okta, Inc.' AND version_compare(version, '7.3.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'oktaverify.exe');"
       },
-      "installer_url": "https://ok1static2.oktacdn.com/artifacts/WINDOWS_OKTA_VERIFY/7.2.3.0/OktaVerifySetup-7.2.3.0-aa7535c.exe",
+      "installer_url": "https://ok1static2.oktacdn.com/artifacts/WINDOWS_OKTA_VERIFY/7.3.1.0/OktaVerifySetup-7.3.1.0-4e21051.exe",
       "install_script_ref": "94c62de6",
       "uninstall_script_ref": "16a477c9",
-      "sha256": "d51c4da80880ff77dd0876e72b23ba9d1f60efe293bd1fccf2643d89e1c1fced",
+      "sha256": "228a3c7a62b0b98fc3267027c6a62c74c44eda5256b5d62458b0a19ae88cfd33",
       "default_categories": [
         "Productivity"
       ]

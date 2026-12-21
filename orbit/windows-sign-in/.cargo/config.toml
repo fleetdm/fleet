@@ -1,0 +1,7 @@
+# The C runtime is linked in: a fresh Windows install has no Visual C++ redistributable, and LogonUI silently skips a
+# credential provider DLL that fails to load.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

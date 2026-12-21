@@ -28,6 +28,7 @@ import iPadOS from "./iPadOS";
 import LinuxOS from "./LinuxOS";
 import MacOS from "./MacOS";
 import { TMatchedIcon } from "./MatchedIcon";
+import MicrosoftStore from "./MicrosoftStore";
 import OnePassword from "./OnePassword";
 import Package from "./Package";
 import ZeroOneZeroEditor from "./png/010Editor.png";
@@ -89,6 +90,8 @@ import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
 import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
+import Anki from "./png/Anki.png";
+import AnomalyHex from "./png/AnomalyHex.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
 import AntigravityIde from "./png/AntigravityIde.png";
@@ -261,6 +264,7 @@ import CpuZ from "./png/CpuZ.png";
 import CrashPlan from "./png/CrashPlan.png";
 import CreativeForceKelvin from "./png/CreativeForceKelvin.png";
 import CreativeForceTriad from "./png/CreativeForceTriad.png";
+import Crest from "./png/Crest.png";
 import CrestronAirmedia from "./png/CrestronAirmedia.png";
 import CrestronAirmediaPeripherals from "./png/CrestronAirmediaPeripherals.png";
 import CriblEdge from "./png/CriblEdge.png";
@@ -303,6 +307,7 @@ import DefaultFolderX from "./png/DefaultFolderX.png";
 import DelineaConnectionManager from "./png/DelineaConnectionManager.png";
 import DellCommandUpdate from "./png/DellCommandUpdate.png";
 import DellDisplayAndPeripheralManager from "./png/DellDisplayAndPeripheralManager.png";
+import DellOptimizer from "./png/DellOptimizer.png";
 import Descript from "./png/Descript.png";
 import Deskflow from "./png/Deskflow.png";
 import Deskpad from "./png/Deskpad.png";
@@ -1398,6 +1403,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   androidPlayStore: AndroidPlayStore,
   "angry ip scanner": AngryIpScanner,
   anka: Anka,
+  anki: Anki,
+  "anomaly hex": AnomalyHex,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
   "antigravity ide": AntigravityIde,
@@ -1582,6 +1589,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   crashplan: CrashPlan,
   "creative force kelvin": CreativeForceKelvin,
   "creative force triad": CreativeForceTriad,
+  crest: Crest,
   "crestron airmedia": CrestronAirmedia,
   "crestron airmedia peripherals": CrestronAirmediaPeripherals,
   "cribl edge": CriblEdge,
@@ -1628,6 +1636,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "delinea connection manager": DelineaConnectionManager,
   "dell command update": DellCommandUpdate,
   "dell display and peripheral manager": DellDisplayAndPeripheralManager,
+  "dell optimizer": DellOptimizer,
   descript: Descript,
   deskflow: Deskflow,
   deskpad: Deskpad,
@@ -1855,6 +1864,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
+  hex: AnomalyHex,
   "hex fiend": HexFiend,
   hey: HeyDesktop,
   "hidden bar": Hiddenbar,
@@ -2039,6 +2049,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "menubar stats": MenubarStats,
   menubarx: Menubarx,
   "merlin project": MerlinProject,
+  microsoftStore: MicrosoftStore,
   "microsoft .net desktop runtime": MicrosoftDotnetRuntime,
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,

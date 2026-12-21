@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,6 +53,17 @@ func TestNewRunner(t *testing.T) {
 	didUpdate, err := r.UpdateAction()
 	require.NoError(t, err)
 	require.True(t, didUpdate)
+
+	// Until fleetd restarts, another check reports the update again without installing it twice.
+	didUpdate, err = r.UpdateAction()
+	require.NoError(t, err)
+	require.True(t, didUpdate)
+
+	// A target whose local hash is stored again after its install, as swiftDialog and extensions do, needs no restart.
+	require.NoError(t, r.StoreLocalHash(constant.OsqueryTUFTargetName))
+	didUpdate, err = r.UpdateAction()
+	require.NoError(t, err)
+	require.False(t, didUpdate)
 
 	// ExecutableLocalPath should now succeed.
 	execPath, err = u.ExecutableLocalPath(constant.OsqueryTUFTargetName)
@@ -303,4 +315,73 @@ func TestTargetNeedsUpdate(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestExecuteUpdateDuringHold(t *testing.T) {
+	nettest.Run(t)
+
+	updateOpts := DefaultOptions
+	updateOpts.RootDirectory = t.TempDir()
+	u, err := NewUpdater(updateOpts)
+	require.NoError(t, err)
+	require.NoError(t, u.UpdateMetadata())
+	r, err := NewRunner(u, RunnerOptions{CheckInterval: 10 * time.Millisecond, Targets: []string{constant.OsqueryTUFTargetName}})
+	require.NoError(t, err)
+
+	// The hold starts while the first check downloads osqueryd.
+	var holdChecks atomic.Int32
+	var released atomic.Bool
+	r.SetHold(func() bool { return holdChecks.Add(1) > 1 && !released.Load() })
+	done := make(chan error, 1)
+	go func() { done <- r.Execute() }()
+	require.Eventually(t, r.restartIsPending, 5*time.Minute, 10*time.Millisecond)
+	select {
+	case <-done:
+		require.Fail(t, "exited for an update while updates are held")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	released.Store(true)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "didn't exit for the installed update after the hold")
+	}
+}
+
+func TestExecuteSkipsHeldUpdates(t *testing.T) {
+	var holdChecks atomic.Int32
+	// Without an updater, a check that isn't skipped panics.
+	r := &Runner{opt: RunnerOptions{CheckInterval: time.Millisecond}, cancel: make(chan struct{}, 1)}
+	r.SetHold(func() bool {
+		holdChecks.Add(1)
+		return true
+	})
+	done := make(chan error, 1)
+	go func() { done <- r.Execute() }()
+	require.Eventually(t, func() bool { return holdChecks.Load() >= 3 }, 5*time.Second, time.Millisecond)
+	r.Interrupt(nil)
+	require.NoError(t, <-done)
+
+	t.Run("exits after the hold for an update installed during it", func(t *testing.T) {
+		var held atomic.Bool
+		held.Store(true)
+		r := &Runner{opt: RunnerOptions{CheckInterval: time.Millisecond}, cancel: make(chan struct{}, 1), restartPending: true}
+		r.SetHold(held.Load)
+		done := make(chan error, 1)
+		go func() { done <- r.Execute() }()
+		select {
+		case <-done:
+			require.Fail(t, "exited while updates are held")
+		case <-time.After(50 * time.Millisecond):
+		}
+		held.Store(false)
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			require.Fail(t, "didn't exit for the installed update")
+		}
+	})
 }
