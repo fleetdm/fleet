@@ -27,14 +27,16 @@ describe("ArrowLink", () => {
     "leaves a click with %s to the browser",
     (key) => {
       const { router, link } = renderLink();
-      fireEvent.click(link, { [key]: true });
+      // true: the default action, opening the href, isn't prevented
+      expect(fireEvent.click(link, { [key]: true })).toBe(true);
       expect(router.push).not.toHaveBeenCalled();
     }
   );
 
-  it("doesn't navigate while disabled", () => {
+  it("doesn't navigate while disabled, even from a new tab", () => {
     const { router, link } = renderLink(true);
     expect(link).toHaveAttribute("aria-disabled", "true");
+    expect(link).not.toHaveAttribute("href");
     expect(fireEvent.click(link)).toBe(false);
     expect(router.push).not.toHaveBeenCalled();
   });

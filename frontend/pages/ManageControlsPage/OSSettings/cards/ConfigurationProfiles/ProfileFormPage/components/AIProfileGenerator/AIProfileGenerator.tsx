@@ -24,7 +24,6 @@ import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
 import { pluralize } from "utilities/strings/stringUtils";
 import { getPathWithQueryParams, QueryParams } from "utilities/url";
 
-import { getDiskEncryptionSettingsMessage } from "../../../components/ProfileUploader/helpers";
 import ArrowLink from "../ArrowLink";
 import EditTargetsModal, { IProfileTargets } from "../EditTargetsModal";
 import GeneratedProfileSummary from "../GeneratedProfileSummary";

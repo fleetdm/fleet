@@ -40,7 +40,10 @@ const ArrowLink = ({
 
   return (
     <a
-      href={path}
+      // Middle-click and "Open in new tab" skip onClick, so a disabled link
+      // has no href; the role keeps it announced as a link without one.
+      href={disabled ? undefined : path}
+      role={disabled ? "link" : undefined}
       className={classnames(
         "button",
         "button--subdued",
