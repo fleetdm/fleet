@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -18,6 +19,10 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/fleetmcp"
 	"github.com/fleetdm/fleet/v4/server/mock"
+	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
+	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
+	"github.com/fleetdm/fleet/v4/server/service/middleware/auth"
+	"github.com/fleetdm/fleet/v4/server/service/middleware/auth/externalauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -136,4 +141,118 @@ func TestGrantedMCPRoutes(t *testing.T) {
 	assert.True(t, granted(fleetmcp.Route{Method: "GET", Path: "/api/v1/fleet/hosts/:host_id"}), "placeholder names don't matter")
 	assert.False(t, granted(fleetmcp.Route{Method: "POST", Path: "/api/v1/fleet/hosts/:id"}))
 	assert.False(t, granted(fleetmcp.Route{Method: "GET", Path: "/api/v1/fleet/hosts"}))
+}
+
+type externalAuthFunc func(ctx context.Context, token, clientIP string) (*viewer.Viewer, error)
+
+func (f externalAuthFunc) AuthViewer(ctx context.Context, token, clientIP string) (*viewer.Viewer, error) {
+	return f(ctx, token, clientIP)
+}
+
+func TestMCPHandlerExternalJWT(t *testing.T) {
+	const (
+		jwt        = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJib3QifQ.c2ln" //nolint:gosec // G101: fake JWT-shaped test fixture
+		sessionKey = "c2Vzc2lvbi1rZXk+Lw=="
+		clientIP   = "192.0.2.1"
+	)
+	newSvc := func() *svcmock.Service {
+		svc := &svcmock.Service{}
+		svc.VerifyMCPAvailableFunc = func(context.Context) error { return nil }
+		svc.AppConfigObfuscatedFunc = func(context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}, nil
+		}
+		svc.GetSessionByKeyFunc = func(_ context.Context, key string) (*fleet.Session, error) {
+			if key != sessionKey {
+				return nil, &notFoundError{}
+			}
+			return &fleet.Session{ID: 1, UserID: 3, Key: key}, nil
+		}
+		svc.UserUnauthorizedFunc = func(_ context.Context, id uint) (*fleet.User, error) {
+			return &fleet.User{ID: id, Email: "session-bot@example.com", APIOnly: true}, nil
+		}
+		return svc
+	}
+	type spy struct {
+		calls int
+		ip    string
+	}
+	external := func(s *spy, u *fleet.User, err error) auth.RequestContextOption {
+		return auth.WithExternalAuth(externalAuthFunc(func(_ context.Context, _, ip string) (*viewer.Viewer, error) {
+			s.calls++
+			s.ip = ip
+			if err != nil {
+				return nil, err
+			}
+			return &viewer.Viewer{User: u}, nil
+		}), func(*http.Request) string { return clientIP })
+	}
+	serve := func(t *testing.T, svc fleet.Service, token string, opts ...auth.RequestContextOption) *httptest.ResponseRecorder {
+		t.Helper()
+		h, err := newMCPHandler(svc, slog.New(slog.DiscardHandler), NewMCPConn(), "", opts...)
+		require.NoError(t, err)
+		router := endpointer.NewRouter()
+		router.Handle(endpointer.Route{
+			Methods:  []string{http.MethodPost},
+			Path:     "/api/_version_/fleet/mcp",
+			Versions: []string{"v1", "latest"},
+		}, h)
+		req := httptest.NewRequest(http.MethodPost, mcpPath, bytes.NewReader(mcpInitializeBody))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	apiOnly := func(endpoints ...fleet.APIEndpointRef) *fleet.User {
+		return &fleet.User{ID: 9, Email: "jwt-bot@example.com", APIOnly: true, GlobalRole: new(fleet.RoleObserver), APIEndpoints: endpoints}
+	}
+
+	t.Run("a bound API-only user's JWT goes to the external authenticator", func(t *testing.T) {
+		svc, s := newSvc(), &spy{}
+		w := serve(t, svc, jwt, external(s, apiOnly(), nil))
+		assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, 1, s.calls)
+		assert.Equal(t, clientIP, s.ip)
+		assert.False(t, svc.GetSessionByKeyFuncInvoked)
+	})
+
+	t.Run("the endpoint allowlist applies to JWT users", func(t *testing.T) {
+		w := serve(t, newSvc(), jwt, external(&spy{}, apiOnly(fleet.APIEndpointRef{Method: "GET", Path: "/api/v1/fleet/hosts"}), nil))
+		assert.Equal(t, http.StatusForbidden, w.Code)
+		assert.Contains(t, w.Body.String(), auth.EndpointRestrictionDeniedMessage)
+
+		w = serve(t, newSvc(), jwt, external(&spy{}, apiOnly(fleet.APIEndpointRef{Method: "POST", Path: "/api/v1/fleet/mcp"}), nil))
+		assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	})
+
+	t.Run("a JWT for a user that isn't API-only is forbidden", func(t *testing.T) {
+		w := serve(t, newSvc(), jwt, external(&spy{}, &fleet.User{ID: 9, GlobalRole: new(fleet.RoleAdmin)}, nil))
+		assert.Equal(t, http.StatusForbidden, w.Code)
+	})
+
+	t.Run("a rejected JWT is a 401", func(t *testing.T) {
+		w := serve(t, newSvc(), jwt, external(&spy{}, nil, fleet.NewAuthRequiredError("invalid token")))
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+	})
+
+	t.Run("a rate-limited JWT is a 429 with Retry-After", func(t *testing.T) {
+		w := serve(t, newSvc(), jwt, external(&spy{}, nil, &externalauth.RateLimitedError{RetryAfterSeconds: 7}))
+		assert.Equal(t, http.StatusTooManyRequests, w.Code)
+		assert.Equal(t, "7", w.Header().Get("Retry-After"))
+	})
+
+	t.Run("a JWT without external auth configured is a 401 and never a session lookup", func(t *testing.T) {
+		svc := newSvc()
+		w := serve(t, svc, jwt)
+		assert.Equal(t, http.StatusUnauthorized, w.Code)
+		assert.False(t, svc.GetSessionByKeyFuncInvoked)
+	})
+
+	t.Run("session keys still authenticate", func(t *testing.T) {
+		svc, s := newSvc(), &spy{}
+		w := serve(t, svc, sessionKey, external(s, apiOnly(), nil))
+		assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Zero(t, s.calls)
+		assert.True(t, svc.GetSessionByKeyFuncInvoked)
+	})
 }

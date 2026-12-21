@@ -1,12 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -22,6 +24,7 @@ type integrationExternalAuthTestSuite struct {
 	withServer
 	suite.Suite
 	issuer *externalauthtest.Issuer
+	cfg    config.FleetConfig
 }
 
 func TestIntegrationsExternalAuth(t *testing.T) {
@@ -38,6 +41,7 @@ func (s *integrationExternalAuthTestSuite) SetupSuite() {
 		Name: "github", Issuer: s.issuer.URL(), Audience: "fleet",
 		SubjectClaim: "sub", AllowedAlgorithms: []string{"RS256"}, MaxTokenLifetime: 15 * time.Minute,
 	}}
+	s.cfg = cfg
 	users, server := RunServerForTestsWithDS(s.T(), s.ds, &TestServerOpts{
 		FleetConfig: &cfg,
 		Pool:        redistest.SetupRedis(s.T(), "integration_external_auth", false, false, false),
@@ -217,4 +221,35 @@ func (s *integrationExternalAuthTestSuite) createAPIOnlyUser(name, role string) 
 	s.DoJSON("POST", "/api/latest/fleet/users/api_only", map[string]any{"name": name, "global_role": role}, http.StatusOK, &resp)
 	s.Require().NotZero(resp.User.ID)
 	return resp.User, resp.Token
+}
+
+// The embedded MCP needs Premium, so this runs a second, Premium server on the suite's database.
+func (s *integrationExternalAuthTestSuite) TestEmbeddedMCPWithExternalJWT() {
+	t := s.T()
+	reader, _ := s.createAPIOnlyObserver("mcp-reader")
+	s.Do("PUT", fmt.Sprintf("/api/latest/fleet/users/api_only/%d/external_identities", reader.ID),
+		map[string]any{"external_identities": []any{map[string]string{"issuer": "github", "subject": "mcp-reader-sub"}}}, http.StatusOK)
+
+	cfg := s.cfg
+	_, server := RunServerForTestsWithDS(t, s.ds, &TestServerOpts{
+		FleetConfig:         &cfg,
+		License:             &fleet.LicenseInfo{Tier: fleet.TierPremium},
+		Pool:                redistest.SetupRedis(t, "integration_external_auth_mcp", false, false, false),
+		DBConns:             s.dbConns,
+		SkipCreateTestUsers: true,
+	})
+	premium := &withServer{server: server}
+
+	// The tool calls the API over the embedded MCP's internal connection with the same JWT.
+	c := premium.newMCPClient(t, bearer(s.issuer.Token(t, "mcp-reader-sub", "fleet", 5*time.Minute)))
+	require.Contains(t, callMCPTool(t, c, "get_total_system_count", nil), "Total Enrolled Systems:")
+
+	// An unbound subject is rejected before the MCP server runs.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+mcpPath, bytes.NewReader(mcpInitializeBody))
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+s.issuer.Token(t, "not-bound", "fleet", 5*time.Minute))
+	resp, err := fleethttp.NewClient().Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 }

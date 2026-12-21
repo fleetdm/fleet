@@ -209,7 +209,7 @@ func (svc *Service) VerifyMCPAvailable(ctx context.Context) error {
 	return err
 }
 
-func newMCPHandler(svc fleet.Service, logger *slog.Logger, conn *MCPConn, urlPrefix string) (http.Handler, error) {
+func newMCPHandler(svc fleet.Service, logger *slog.Logger, conn *MCPConn, urlPrefix string, authOpts ...auth.RequestContextOption) (http.Handler, error) {
 	toolLogger := slog.New(mcpUserLogHandler{logger.Handler()})
 	fleetClient, err := newEmbeddedFleetClient(conn, urlPrefix, toolLogger)
 	if err != nil {
@@ -241,7 +241,7 @@ func newMCPHandler(svc fleet.Service, logger *slog.Logger, conn *MCPConn, urlPre
 			reject(slog.LevelDebug, "no auth token", fleet.NewAuthHeaderRequiredError("no auth token"))
 			return
 		}
-		v, err := auth.AuthViewer(ctx, string(bearer), svc)
+		vctx, v, err := auth.ViewerForBearer(ctx, r, string(bearer), svc, authOpts...)
 		if err != nil {
 			reject(slog.LevelDebug, "invalid auth token", err)
 			return
@@ -251,7 +251,7 @@ func newMCPHandler(svc fleet.Service, logger *slog.Logger, conn *MCPConn, urlPre
 			reject(slog.LevelInfo, "not an API-only user", fleet.NewPermissionError("Fleet's MCP server is only available to API-only users"), user...)
 			return
 		}
-		ctx = viewer.NewContext(ctx, *v)
+		ctx = viewer.NewContext(vctx, *v)
 		ctx = logging.WithUserEmailer(ctx, v)
 		// Raw handlers skip the API-only endpoint allowlist, so run it here for
 		// this route, together with the checks that follow authentication.

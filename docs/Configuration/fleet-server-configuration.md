@@ -1102,7 +1102,7 @@ For Microsoft Entra ID, set `requestedAccessTokenVersion` to `2` in the manifest
 
 Fleet fetches each issuer's keys at startup and every hour, and keeps serving cached keys if the issuer is unreachable. A token without a `kid` header is accepted only when its issuer publishes exactly one signing key. Key fetches follow the [`server_allow_private_network_integrations`](#server-allow-private-network-integrations) setting, so an issuer on a private network needs that setting enabled.
 
-JWTs are accepted by the REST API, including software and bootstrap package uploads. They aren't accepted by the live query websocket, the MCP server, SCIM, or the debug endpoints. Logging out isn't supported, since there's no session: a token stays valid until it expires.
+JWTs are accepted by the REST API, including software and bootstrap package uploads, and by Fleet's MCP server. They aren't accepted by the live query websocket, SCIM, or the debug endpoints. Logging out isn't supported, since there's no session: a token stays valid until it expires.
 
 - Default value: None
 - Environment variable: `FLEET_AUTH_JWT_ISSUERS`

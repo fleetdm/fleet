@@ -205,7 +205,7 @@ func MakeHandler(
 	if eopts.mcpConn == nil {
 		eopts.mcpConn = NewMCPConn()
 	}
-	eopts.mcpHandler, err = newMCPHandler(svc, logger.With("component", "mcp"), eopts.mcpConn, config.Server.URLPrefix)
+	eopts.mcpHandler, err = newMCPHandler(svc, logger.With("component", "mcp"), eopts.mcpConn, config.Server.URLPrefix, eopts.requestContextOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("initializing the embedded MCP: %w", err)
 	}
