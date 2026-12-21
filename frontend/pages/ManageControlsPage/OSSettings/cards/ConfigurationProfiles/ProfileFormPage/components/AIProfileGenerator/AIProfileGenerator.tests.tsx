@@ -507,29 +507,22 @@ describe("AIProfileGenerator", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
-  it.each(["BitLocker", "FileVault"])(
-    "points a decline for %s settings to Disk encryption",
-    async (setting) => {
-      renderGenerator();
-      typeInstructions(`Require ${setting}`);
-      clickGenerate();
-      await act(async () =>
-        content.reject(
-          apiError(
-            "natural_language_instructions",
-            `The configuration profile can't include ${setting} settings. To control these settings use disk encryption endpoint.`
-          )
-        )
-      );
-      const banner = screen.getByRole("alert");
-      expect(banner).toHaveTextContent(
-        `Your request could not be processed. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption. Learn more about OS settings`
-      );
-      expect(banner).not.toHaveTextContent("endpoint");
-      expect(banner).not.toHaveTextContent("Couldn't add");
-      expect(screen.getByText("Disk encryption").tagName).toBe("B");
-    }
-  );
+  it.each([
+    "Disk encryption is already enforced. Turn off disk encryption enforcement first.",
+    "Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    // Fleet Free, for a FileVault or BitLocker profile
+    "Requires Fleet Premium license",
+  ])("shows the server's disk encryption decline: %s", async (reason) => {
+    renderGenerator();
+    typeInstructions("Require FileVault");
+    clickGenerate();
+    await act(async () =>
+      content.reject(apiError("natural_language_instructions", reason))
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `Your request could not be processed. ${reason} Learn more about OS settings`
+    );
+  });
 
   it("shows a decline with its reason and a link, and keeps the instructions", async () => {
     renderGenerator();
