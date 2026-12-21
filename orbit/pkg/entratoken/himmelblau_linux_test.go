@@ -114,12 +114,15 @@ func TestHimmelblauAuthorize(t *testing.T) {
 					Username string `json:"username"`
 				} `json:"account"`
 			}
-			if !assert.NoError(t, json.Unmarshal([]byte(req.params), &params)) {
+			// The handler runs outside the test goroutine, where require can't stop the test.
+			if err := json.Unmarshal([]byte(req.params), &params); err != nil {
+				t.Errorf("unmarshal acquirePrtSsoCookie params: %v", err)
 				return []byte(`{}`)
 			}
 			assert.Equal(t, upn, params.Account.Username)
 			u, err := url.Parse(params.SSOURL)
-			if !assert.NoError(t, err) {
+			if err != nil {
+				t.Errorf("parse ssoUrl: %v", err)
 				return []byte(`{}`)
 			}
 			// Like Himmelblau, bind the cookie to the URL's sso_nonce.
