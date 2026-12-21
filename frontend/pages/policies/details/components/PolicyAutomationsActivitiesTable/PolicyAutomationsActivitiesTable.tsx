@@ -118,7 +118,8 @@ const PolicyAutomationsActivitiesTable = ({
         perPage: DEFAULT_PAGE_SIZE,
         orderKey: sortHeader,
         orderDirection: sortDirection,
-        query: searchQuery,
+        // The search only labels the host here; its name may have changed since.
+        query: hostId === undefined ? searchQuery : undefined,
         status: statusFilter,
         hostId,
       }),
@@ -193,7 +194,8 @@ const PolicyAutomationsActivitiesTable = ({
     setShowResetModal(true);
   }, [selectedActivity]);
 
-  const isFiltered = searchQuery !== "" || statusFilter !== "";
+  const isFiltered =
+    searchQuery !== "" || statusFilter !== "" || hostId !== undefined;
 
   const renderEmptyState = useCallback(() => {
     if (isFiltered) {

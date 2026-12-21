@@ -224,7 +224,9 @@ const PolicyDetailsPage = ({
   const searchQuery =
     location.query.query ?? (hasAutomation ? hostSearch : undefined);
   // Host names aren't unique and the search matches by prefix, so the host's
-  // own runs are filtered by id; the search only shows which host it is.
+  // own runs are filtered by id; the search only shows which host it is. The
+  // captured id covers the render before the URL catches up, so the runs don't
+  // refetch unfiltered.
   const hostId =
     Number(location.query.host_id) || (hasAutomation ? stateHostId : undefined);
 
@@ -245,16 +247,6 @@ const PolicyDetailsPage = ({
     [router, location.pathname, location.query]
   );
 
-  // Kept until the search is edited, so the runs never refetch unfiltered
-  // while the URL catches up with the host id.
-  const onSearchQueryChange = useCallback(
-    (query: string) => {
-      setStateHostId(undefined);
-      replaceSearchQuery(query);
-    },
-    [replaceSearchQuery]
-  );
-
   // Once the policy is known, moves the host from navigation state into
   // the URL (or drops it), so a reload doesn't depend on the state.
   useEffect(() => {
@@ -263,6 +255,9 @@ const PolicyDetailsPage = ({
       replaceSearchQuery(searchQuery, hostId);
       // Applied once, so clearing the search doesn't bring the host back.
       setHostSearch(undefined);
+      if (!searchQuery || !hostId) {
+        setStateHostId(undefined);
+      }
     }
   }, [
     isRouteOk,
@@ -272,6 +267,14 @@ const PolicyDetailsPage = ({
     hostId,
     replaceSearchQuery,
   ]);
+
+  // The page stays mounted when another policy is opened, so the captured id
+  // is dropped once the URL holds it.
+  useEffect(() => {
+    if (location.query.host_id !== undefined) {
+      setStateHostId(undefined);
+    }
+  }, [location.query.host_id]);
 
   const backToPoliciesPath = getPathWithQueryParams(PATHS.MANAGE_POLICIES, {
     fleet_id: teamIdForApi,
@@ -542,7 +545,7 @@ const PolicyDetailsPage = ({
         <PolicyAutomationsActivitiesTable
           policy={storedPolicy}
           initialSearchQuery={searchQuery}
-          onSearchQueryChange={onSearchQueryChange}
+          onSearchQueryChange={replaceSearchQuery}
           hostId={hostId}
           otherAutomationType={otherAutomationType}
           canResetPolicy={canEditPolicy}

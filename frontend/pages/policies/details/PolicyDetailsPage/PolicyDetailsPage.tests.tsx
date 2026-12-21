@@ -538,6 +538,23 @@ describe("PolicyDetailsPage - host search", () => {
     expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/);
   });
 
+  it("doesn't carry the host to another policy opened on the page", async () => {
+    const { router, setLocation } = renderPage({
+      automationType: "script",
+      state: { hostSearch: "Workstation 1", hostId: 42 },
+    });
+    await screen.findByTestId("activities-table");
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    setLocation({
+      query: { fleet_id: "2", query: "Workstation 1", host_id: "42" },
+    });
+
+    // The command palette opens a policy without a host in its URL.
+    setLocation({ query: { fleet_id: "2" } });
+
+    expect(screen.getByTestId("activities-host-id")).toHaveTextContent(/^$/);
+  });
+
   it("keeps the URL in sync with the search", async () => {
     const { user, router } = renderPage({
       automationType: "script",
