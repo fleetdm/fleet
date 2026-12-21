@@ -190,27 +190,28 @@ relaunch_application() {
 ditto -x -k "$INSTALLER_PATH" "$TMPDIR" || exit 1
 # copy to the applications folder
 sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new" || exit 1
-quit_and_track_application 'com.todesktop.230313mzl4w4u92' || exit 1
-if ! sudo cp -R "$TMPDIR/Grok Build.app" "$APPDIR/.Grok Build.app.fleet-new"; then
+if ! sudo mkdir "$APPDIR/.Grok Build.app.fleet-new" || ! sudo cp -R "$TMPDIR/Grok Build.app" "$APPDIR/.Grok Build.app.fleet-new/Grok Build.app"; then
 	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.todesktop.230313mzl4w4u92' || { sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Grok Build.app" ] && ! sudo mv "$APPDIR/Grok Build.app" "$TMPDIR/Grok Build.app.bkp"; then
 	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
 	exit 1
 fi
-if ! sudo mv "$APPDIR/.Grok Build.app.fleet-new" "$APPDIR/Grok Build.app"; then
+if ! sudo mv "$APPDIR/.Grok Build.app.fleet-new/Grok Build.app" "$APPDIR"; then
 	sudo rm -rf "$APPDIR/.Grok Build.app.fleet-new"
-	if [ -d "$TMPDIR/Grok Build.app.bkp" ]; then
+	if [ -e "$APPDIR/Grok Build.app" ]; then
+		echo "Grok Build.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Grok Build.app.bkp" ]; then
 		sudo mv "$TMPDIR/Grok Build.app.bkp" "$APPDIR/Grok Build.app"
 	fi
 	exit 1
 fi
+sudo rmdir "$APPDIR/.Grok Build.app.fleet-new"
 # Versions before 3.32.24 installed as "Cursor.app" with the same bundle ID.
 # Remove it so the host doesn't keep reporting the old version.
 sudo rm -rf "$APPDIR/Cursor.app"
 legacy_status=$?
 relaunch_application 'com.todesktop.230313mzl4w4u92' "$APPDIR/Grok Build.app"
-mkdir -p .
-/bin/ln -h -f -s -- "$APPDIR/Grok Build.app/Contents/Resources/app/bin/code" "cursor" || exit $?
 exit "$legacy_status"

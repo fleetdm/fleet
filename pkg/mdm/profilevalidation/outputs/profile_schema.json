@@ -2,8 +2,8 @@
   "format_version": 1,
   "version": {
     "apple": {
-      "release": "Release-v27.2",
-      "commit": "9e7fdbe23990b2551c4b29b39bc8b0de956805eb"
+      "release": "Release-v27.3",
+      "commit": "4247d8083a5d86f9e10df303ba5f60d7e5f48f3c"
     },
     "windows": {
       "release": "DDFv2Feb2026",
@@ -14,7 +14,7 @@
       "sha256": "12753078f7354de6b9873fe728f6d74290c87861ca90e8dcc85976a537b4de83",
       "generated_at": "2026-12-04T21:21:29.013Z"
     },
-    "generated_at": "2026-12-04T21:42:26Z"
+    "generated_at": "2026-12-21T06:07:41Z"
   },
   "apple_envelope": {
     "TopLevel": {
@@ -20331,7 +20331,8 @@
             "required": true,
             "rangelist": [
               "EAS",
-              "EWS"
+              "EWS",
+              "Graph"
             ]
           }
         },
@@ -21475,6 +21476,35 @@
               "type": "boolean"
             }
           }
+        }
+      }
+    },
+    "com.apple.configuration.battery.settings": {
+      "platforms": {
+        "iOS": {
+          "introduced": "27.3"
+        },
+        "macOS": {
+          "introduced": "n/a"
+        },
+        "tvOS": {
+          "introduced": "n/a"
+        },
+        "visionOS": {
+          "introduced": "n/a"
+        },
+        "watchOS": {
+          "introduced": "n/a"
+        }
+      },
+      "source": "apple",
+      "keys": {
+        "ShipMode": {
+          "type": "string",
+          "rangelist": [
+            "normal",
+            "shippable"
+          ]
         }
       }
     },
@@ -25269,6 +25299,46 @@
       },
       "source": "apple",
       "keys": {
+        "AllowAutomaticNotes": {
+          "type": "boolean",
+          "platforms": {
+            "iOS": {
+              "introduced": "27.3"
+            },
+            "macOS": {
+              "introduced": "n/a"
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "n/a"
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
+        },
+        "AllowLiveRewind": {
+          "type": "boolean",
+          "platforms": {
+            "iOS": {
+              "introduced": "27.3"
+            },
+            "macOS": {
+              "introduced": "n/a"
+            },
+            "tvOS": {
+              "introduced": "n/a"
+            },
+            "visionOS": {
+              "introduced": "n/a"
+            },
+            "watchOS": {
+              "introduced": "n/a"
+            }
+          }
+        },
         "AllowSiriAI": {
           "type": "boolean",
           "platforms": {

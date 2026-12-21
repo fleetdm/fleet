@@ -65,8 +65,8 @@ Cloudflare WARP is a secure VPN-like service that encrypts internet traffic and 
 4. Install WARP on hosts
    a. In the Fleet admin console, navigate to **Hosts**
    b. Select the host that requires the WARP client
-   c. Go to **Software** and search for **Cloudflare WARP**
-   d. Select **Actions** > **Install**
+   c. Go to **Software > Library** and search for **Cloudflare WARP**
+   d. Select **Install**
    
 > Learn more about ways to deploy software via the UI, API or GitOps from this [article.](https://fleetdm.com/guides/deploy-software-packages)
 

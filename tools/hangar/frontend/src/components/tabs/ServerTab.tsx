@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSlotUsage } from "../../lib/useSlotUsage";
+import { SlotBadges } from "../SlotBadges";
 import {
   api,
   type ApnsMockStatus,
@@ -25,6 +27,7 @@ import {
   stopAll as orchestrationStopAll,
   waitForExit,
 } from "../../lib/orchestration";
+import { WarningBanner } from "../WarningBanner";
 import {
   apnsMockEnvConflict,
   apnsMockLiveUrl,
@@ -96,6 +99,7 @@ function runChainFor(server: ServerProfile): ChainStep[] {
       label: "fleet prepare db --dev",
       program: "./build/fleet",
       args: prepareDbArgsFor(server),
+      env: serveEnvFor(server),
     },
     {
       id: procId(server.id, "fleet-serve"),
@@ -133,6 +137,7 @@ export function ServerTab({
   goToLogs: () => void;
   goToSettings: (section: SettingsSection) => void;
 }) {
+  const slotUsage = useSlotUsage();
   const repoPath = server.worktree_path;
   const buildChain: ChainStep[] = buildChainFor(server);
   const [now, setNow] = useState(Date.now());
@@ -239,6 +244,7 @@ export function ServerTab({
             <div style={{ display: "flex", gap: 6 }}>
               <HealthChip label="serve" up={serve.up} />
               <HealthChip label="docker" up={docker.up} />
+              <SlotBadges usage={slotUsage[server.id]} />
             </div>
           }
           fleetServePreview={
@@ -747,7 +753,7 @@ function ChainCard({
               step={s}
               proc={procs.find((p) => p.id === s.id)}
               onRun={() => runStep(s)}
-              onStop={() => api.stopProcess(s.id)}
+              onStop={() => api.stopProcess(s.id).catch((e) => setError(String(e)))}
               now={now}
               externalRunning={externalRunningByStepId?.[s.id] ?? false}
               treatAsIdle={isStepStale(s.id)}
@@ -1922,41 +1928,6 @@ function PythonCell({
 function isRunning(procs: ProcInfo[], id: string): boolean {
   return procs.some(
     (p) => p.id === id && (p.state === "running" || p.state === "stopping"),
-  );
-}
-
-function WarningBanner({
-  children,
-  action,
-}: {
-  children: React.ReactNode;
-  action?: { label: string; disabled: boolean; onClick: () => void };
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "var(--pad-medium)",
-        padding: "8px 10px",
-        background: "var(--tint-warning-soft)",
-        border: "1px solid var(--ui-warning)",
-        borderRadius: "var(--radius-md)",
-        fontSize: "var(--fs-xx-small)",
-        color: "var(--app-text)",
-      }}
-    >
-      <span style={{ flex: 1 }}>{children}</span>
-      {action && (
-        <button
-          onClick={action.onClick}
-          disabled={action.disabled}
-          style={{ padding: "4px 12px", fontSize: "var(--fs-xx-small)", flexShrink: 0 }}
-        >
-          {action.label}
-        </button>
-      )}
-    </div>
   );
 }
 

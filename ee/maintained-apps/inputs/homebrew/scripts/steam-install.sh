@@ -194,21 +194,24 @@ if [ -z "$TARBALL" ]; then
 fi
 tar -xzf "$TARBALL" -C "$TMPDIR" || exit 1
 # copy to the applications folder
-quit_and_track_application 'com.valvesoftware.steam' || exit 1
 rm -rf "$APPDIR/.Steam.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Steam.app" "$APPDIR/.Steam.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Steam.app.fleet-new" || ! cp -R "$TMPDIR/Steam.app" "$APPDIR/.Steam.app.fleet-new/Steam.app"; then
 	rm -rf "$APPDIR/.Steam.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.valvesoftware.steam' || { rm -rf "$APPDIR/.Steam.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Steam.app" ] && ! mv "$APPDIR/Steam.app" "$TMPDIR/Steam.app.bkp"; then
 	rm -rf "$APPDIR/.Steam.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Steam.app.fleet-new" "$APPDIR/Steam.app"; then
+if ! mv "$APPDIR/.Steam.app.fleet-new/Steam.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Steam.app.fleet-new"
-	if [ -d "$TMPDIR/Steam.app.bkp" ]; then
+	if [ -e "$APPDIR/Steam.app" ]; then
+		echo "Steam.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Steam.app.bkp" ]; then
 		mv "$TMPDIR/Steam.app.bkp" "$APPDIR/Steam.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Steam.app.fleet-new"
 relaunch_application 'com.valvesoftware.steam' "$APPDIR/Steam.app"

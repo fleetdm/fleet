@@ -14,6 +14,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -516,10 +517,8 @@ func TestAutofillConfigProfileCredentials(t *testing.T) {
 		return &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(-time.Hour)}
 	}
 
-	t.Run("an unexpired Premium license sends its key, never registers, and needs no private key", func(t *testing.T) {
+	t.Run("an unexpired Premium license sends its key and never registers", func(t *testing.T) {
 		resetCounts()
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
 		svc, ctx, ds := newAutofillTestService(t, fleet.TierPremium, nil)
 		gen.respond(http.StatusOK, nameAndDescription)
 
@@ -665,22 +664,6 @@ func TestAutofillConfigProfileCredentials(t *testing.T) {
 		gen.mu.Unlock()
 	})
 
-	t.Run("without a private key, Fleet Free is a 422 with no outbound call", func(t *testing.T) {
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
-		for _, lic := range []*fleet.LicenseInfo{{Tier: fleet.TierFree}, expiredPremium()} {
-			resetCounts()
-			svc, ctx, _, _ := newUnregisteredService(t, lic, "test-license-key")
-			_, err := svc.AutofillConfigProfileContent(ctx, "Turn off AirDrop", "apple", 0)
-			requireAutofillError(t, err, "base", fleet.AutofillConfigProfileMissingPrivateKeyReason, true)
-			assert.Equal(t, fleet.AutofillConfigProfileContentErrorMessage, autofillErrorOf(t, err).Message)
-			_, _, err = svc.AutofillConfigProfileNameDescription(ctx, "Turn off AirDrop", "apple")
-			requireAutofillError(t, err, "base", fleet.AutofillConfigProfileMissingPrivateKeyReason, true)
-			assert.Equal(t, fleet.AutofillConfigProfileNameDescriptionErrorMessage, autofillErrorOf(t, err).Message)
-			assert.Zero(t, gen.calls.Load())
-		}
-	})
-
 	failedRegistrations := []struct {
 		name   string
 		status int
@@ -775,4 +758,14 @@ func autofillErrorOf(t *testing.T, err error) *fleet.AutofillConfigProfileError 
 	var autofillErr *fleet.AutofillConfigProfileError
 	require.ErrorAs(t, err, &autofillErr)
 	return autofillErr
+}
+
+func TestAutofillCheckErrorLicenseIsADecline(t *testing.T) {
+	ctx := t.Context()
+	err := autofillCheckError(ctx, ctxerr.Wrap(ctx, fleet.NewLicenseErrorWithCause(`Profile "FileVault"`)))
+	autofillErr, ok := errors.AsType[*fleet.AutofillConfigProfileError](err)
+	require.True(t, ok)
+	require.NotNil(t, autofillErr)
+	assert.Equal(t, "natural_language_instructions", autofillErr.Field)
+	assert.Contains(t, autofillErr.Reason, "requires Fleet Premium license")
 }

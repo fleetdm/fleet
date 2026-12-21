@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.0.2",
+      "version": "17.0.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE '010 Editor %' AND publisher = 'SweetScape Software';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE '010 Editor %' AND publisher = 'SweetScape Software' AND version_compare(version, '17.0.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE '010 Editor %' AND publisher = 'SweetScape Software' AND version_compare(version, '17.0.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = '010editor.exe');"
       },
-      "installer_url": "https://download.sweetscape.com/010EditorWin64Installer17.0.2.exe",
+      "installer_url": "https://download.sweetscape.com/010EditorWin64Installer17.0.3.exe",
       "install_script_ref": "7df1e679",
       "uninstall_script_ref": "07227ac7",
-      "sha256": "b3ac33bc44fdf5d207473df8e966a82b1cba89168da024aca80737bcf61d47ee",
+      "sha256": "1415ab778cc88a1709f8c6857fb991d3d8c8a5668ecde5b7fedec6e22ad7fe08",
       "default_categories": [
         "Developer tools"
       ]

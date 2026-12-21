@@ -17,7 +17,57 @@ function Get-LenovoSystemUpdateEntry {
         Select-Object -First 1
 }
 
+$pf32 = if (${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} } else { $env:ProgramFiles }
+$installDirs = @(Join-Path $pf32 'Lenovo\System Update')
+
+function Test-UnderInstallDir {
+    param([string]$Path)
+    if (-not $Path) { return $false }
+    $Path = $Path.TrimStart('"')
+    foreach ($dir in $installDirs) {
+        if ($Path.StartsWith($dir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+# Setup can't replace files held by SUService, Tvsukernel.exe, or UACSdk.exe and
+# exits 5. Older uninstalls left those processes running with no app registered.
+function Stop-SystemUpdate {
+    Get-CimInstance Win32_Service -ErrorAction SilentlyContinue |
+        Where-Object { Test-UnderInstallDir $_.PathName } |
+        ForEach-Object {
+            $name = $_.Name
+            Write-Host "Stopping service $name."
+            # Stop-Service can wait forever on a hung stop; the process kill below covers that.
+            try {
+                $svc = Get-Service -Name $name -ErrorAction Stop
+                if ($svc.Status -ne 'Stopped') {
+                    $svc.Stop()
+                    $svc.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+                }
+            } catch { Write-Host "Service $name did not stop cleanly: $($_.Exception.Message)" }
+        }
+    for ($i = 0; $i -lt 10; $i++) {
+        $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { Test-UnderInstallDir $_.ExecutablePath })
+        if ($procs.Count -eq 0) { return }
+        foreach ($p in $procs) {
+            Write-Host "Stopping $($p.Name) (PID $($p.ProcessId))."
+            Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+        }
+        Start-Sleep -Seconds 2
+    }
+}
+
 try {
+
+$existing = Get-LenovoSystemUpdateEntry
+if ($existing -and $existing.InstallLocation) {
+    $registeredDir = $existing.InstallLocation.Trim('"').TrimEnd('\')
+    # Never widen the process match beyond this app's own folder.
+    if ((Split-Path $registeredDir -Leaf) -eq 'System Update') { $installDirs += $registeredDir }
+}
+Stop-SystemUpdate
 
 # -Wait also waits on descendants, so wait on the installer process alone.
 $process = Start-Process -FilePath "$exeFilePath" `

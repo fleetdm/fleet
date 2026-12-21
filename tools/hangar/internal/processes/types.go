@@ -77,7 +77,10 @@ type StartArgs struct {
 	Args       []string
 	LogChannel string // "" = no structured logging
 	Env        []EnvPair
-	Meta       map[string]string // copied to ProcInfo.Meta; never secrets
+	// Owner is the agent job or assign this spawn runs for; a held slot
+	// refuses spawns that don't carry its holder. Never set from the frontend.
+	Owner string
+	Meta  map[string]string // copied to ProcInfo.Meta; never secrets
 }
 
 // ContainerState is one docker compose service's state.

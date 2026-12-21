@@ -125,20 +125,23 @@ if [ -z "$SRC" ]; then
 	exit 1
 fi
 rm -rf "$APPDIR/.WezTerm.app.fleet-new" || exit 1
-quit_and_track_wezterm || exit 1
-if ! cp -R "$SRC" "$APPDIR/.WezTerm.app.fleet-new"; then
+if ! mkdir "$APPDIR/.WezTerm.app.fleet-new" || ! cp -R "$SRC" "$APPDIR/.WezTerm.app.fleet-new/WezTerm.app"; then
 	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
 	exit 1
 fi
+quit_and_track_wezterm || { rm -rf "$APPDIR/.WezTerm.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/WezTerm.app" ] && ! mv "$APPDIR/WezTerm.app" "$TMPDIR/WezTerm.app.bkp"; then
 	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.WezTerm.app.fleet-new" "$APPDIR/WezTerm.app"; then
+if ! mv "$APPDIR/.WezTerm.app.fleet-new/WezTerm.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.WezTerm.app.fleet-new"
-	if [ -d "$TMPDIR/WezTerm.app.bkp" ]; then
+	if [ -e "$APPDIR/WezTerm.app" ]; then
+		echo "WezTerm.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/WezTerm.app.bkp" ]; then
 		mv "$TMPDIR/WezTerm.app.bkp" "$APPDIR/WezTerm.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.WezTerm.app.fleet-new"
 relaunch_application 'com.github.wez.wezterm' "$APPDIR/WezTerm.app"

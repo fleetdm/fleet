@@ -121,8 +121,22 @@ func syntaxError(err error) error {
 	if i := strings.LastIndex(msg, "jsontext: "); i >= 0 {
 		msg = msg[i+len("jsontext: "):]
 	}
-	return errors.New(msg)
+	// Keep the cause reachable: a read failure mid-value (e.g. *http.MaxBytesError) must stay
+	// matchable so callers can answer 413 instead of 400.
+	var cause error
+	if serr, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		cause = serr.Err
+	}
+	return &rewordedError{msg: msg, cause: cause}
 }
+
+type rewordedError struct {
+	msg   string
+	cause error
+}
+
+func (e *rewordedError) Error() string { return e.msg }
+func (e *rewordedError) Unwrap() error { return e.cause }
 
 // isNumberOverflow reports whether serr is v2 failing to fit a JSON number into a Go numeric type.
 func isNumberOverflow(serr *jsonv2.SemanticError) bool {

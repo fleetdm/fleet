@@ -268,7 +268,6 @@ const Certificates = ({
             renderChildren={(disableChildren) => (
               <Button
                 variant="secondary"
-                size="small"
                 onClick={() => setShowAddCertModal(true)}
                 disabled={disableChildren}
                 icon="plus"

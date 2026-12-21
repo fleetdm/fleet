@@ -164,7 +164,7 @@ When merging a pull request from a community contributor:
 - Verify that all necessary reviews have been approved.
 - Merge the PR.
 - Thank and congratulate the contributor.
-- Share the merged PR with the team in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
+- Share the merged PR with the team in the [#help-product-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
 
 
 #### Close a stale community issue
@@ -313,13 +313,7 @@ Sometimes automated tests fail intermittently, causing PRs to become blocked and
 - Implementing an attempted fix to the test (or the related code, if there's an actual bug).
 - Running the test multiple times to try and verify that the test no longer fails.
 
-To aid in this process, we have the Stress Test Go Test action (aka the RandoKiller™).  This is a Github Actions workflow that can be used to run one or more Go tests repeatedly until they fail (or until they pass a certain number of times).  To use the RandoKiller:
-
-- Create a branch whose name ends with `-randokiller` (for example `sgress454/enqueue-mdm-command-randokiller`).
-- Modify the [.github/workflows/config/randokiller.json](https://github.com/fleetdm/fleet/blob/main/.github/workflows/config/randokiller.json) file to your specifications (choosing the packages and tests to run, the mysql matrix, and the number of runs to do).
-- Push up the branch with whatever logs/changes you need to help diagnose or fix the flaky test.
-- Monitor the [Stress Test Go Test](https://github.com/fleetdm/fleet/actions/workflows/randokiller-go.yml) workflow for your branch.
-- Repeat until the stress test passes!  Every push to your branch will trigger a new run of the workflow.
+To run a test repeatedly, use `go test`'s `-count` flag (for example, `go test -run '^TestName$' -count=50 ./server/service/`).
 
 
 #### Create and use Architectural Decision Records (ADRs)
@@ -431,6 +425,30 @@ Steps to renew the certificate:
 11. Adjust calendar event to be between 2-4 weeks before the next expiration.
 
 
+### Respond to changes in cryptographic standards
+
+Cryptographic standards change. Standards bodies retire algorithms, platform vendors raise their requirements, and customers bring new compliance needs. Fleet responds the same way each time, so that a new standard becomes a configuration choice instead of a rewrite. The CTO is the DRI for this process.
+
+A run starts when any of these changes a cryptographic requirement that applies to Fleet or its customers:
+
+- A standards body publishes or updates a standard or advisory (for example, NIST or the NSA's CNSA suite).
+- Apple, Microsoft, Google, or another platform vendor changes the algorithms its protocols require or accept.
+- A customer or prospect brings a cryptographic requirement Fleet doesn't meet.
+
+Each run is one story with a sub-issue for each piece of work. The [first run](https://github.com/fleetdm/confidential/issues/18739) is the example to copy.
+
+When a run starts, follow these steps:
+
+1. **Open a tracking story.** Create a story in the [confidential repo](https://github.com/fleetdm/confidential) with the same sections as the example: goal, context, exposure, work, and definition of done. In the context, name the standard, the dates it sets, and who it applies to. The inventory lists unfixed gaps, so it stays out of the public repo.
+2. **Update the cryptographic inventory.** Keep it as a table in the story's exposure section, with one row for every place Fleet uses cryptography: the product, fleetd, Fleet's managed cloud, and the release pipeline. Each row records the algorithm in use today, what the new standard requires, and who controls the choice.
+3. **Classify each item.** An item is Fleet-controlled, vendor-controlled (a platform vendor, identity provider, or cloud provider dictates it), or customer-configured.
+4. **Offer the approved option.** For Fleet-controlled items, ship a way to opt in to the new standard first. Don't change a default in the same release. File each change as a sub-issue.
+5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
+6. **Write the mitigation plan.** File it as a sub-issue. Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
+7. **Publish.** Update the cryptographic readiness document in our vendor collateral drive and share with the customer or prospect.
+8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Book calendar reminders to check open mitigation plan rows on their check-again dates.
+
+
 ### Hiring
 
 #### Interview a developer candidate
@@ -476,9 +494,9 @@ Step-by-step guides for handling specific situations engineers encounter. Add ne
 
 The following stubs are included only to make links backward compatible.
 
-##### Provide same-day support for major version macOS releases
+##### Provide same-day support for major OS releases
 
-Please see [Fleet supports Apple’s latest operating systems: macOS Tahoe 26, iOS 26, and iPadOS 26](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)
+Please see [Validate support for major OS releases](https://fleetdm.com/handbook/engineering/releases#validate-support-for-major-os-releases).
 
 ##### Draft an engineering-initiated story
 

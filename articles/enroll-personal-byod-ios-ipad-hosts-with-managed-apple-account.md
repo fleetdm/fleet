@@ -8,11 +8,11 @@ In Fleet, you can allow your end users to enroll their personal iPhones and iPad
 
 With Account-driven User Enrollment, end users can separate work and personal data using their [Managed Apple Account](https://support.apple.com/en-gb/guide/apple-business-manager/axm78b477c81/web). End users retain privacy over their personal information, while IT admins manage work-related OS settings and applications.
 
-- [Step 1: Connect Apple Business (AB) to Fleet](#step-1-connect-apple-business-manager-abm-to-fleet)
-- [Step 2: Add and verify your domain in Apple Business (AB)](#step-2-add-and-verify-your-domain-in-apple-business-manager-abm)
-- [Step 3: Connect (federate) your identity provider (IdP) with Apple Business (AB)](#step-3-connect-federate-your-identity-provider-idp-with-apple-business-manager-abm)
+- [Step 1: Connect Apple Business (AB) to Fleet](#step-1-connect-apple-business-ab-to-fleet)
+- [Step 2: Add and verify your domain in Apple Business (AB)](#step-2-add-and-verify-your-domain-in-apple-business-ab)
+- [Step 3: Connect (federate) your identity provider (IdP) with Apple Business (AB)](#step-3-connect-federate-your-identity-provider-idp-with-apple-business-ab)
 - [Step 4: Create a fleet for personal hosts](#step-4-create-a-fleet-for-personal-hosts)
-- [Step 5: Instructions for end users](#step-6-instructions-for-end-users)
+- [Step 5: Instructions for end users](#step-5-instructions-for-end-users)
 
 > Account-driven User Enrollment is completely disabled when **Allow only Apple Business enrollments** is on. Personal devices can't enroll.
 
@@ -40,7 +40,7 @@ Follow the [Apple documentation](https://support.apple.com/en-gb/guide/business/
 
 Fleet's [best practice](https://fleetdm.com/guides/fleet#best-practice) is to create a fleet, for personal hosts that have access to company resources.
 
-You must enable end user authentication for this fleet. Go to **Controls > Setup experience > End user authentication** and enable it. If it's not enabled, end users can't enroll.
+You must enable end user authentication for this fleet. Go to **Controls > Setup experience > Users** and, under **End user authentication**, check **Require IdP authentication**. If it's not enabled, end users can't enroll.
 
 In this fleet you can add custom OS settings that are compatible with hosts enrolled with Account-driven User Enrollment. To find out which payloads are compatible with User Enrollment, visit the [Apple documentation](https://support.apple.com/en-gb/guide/deployment/dep6ae3f1d5a/1/web/1.0).
 

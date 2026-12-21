@@ -4,5 +4,8 @@
   "token": "pritunl",
   "installer_format": "zip",
   "slug": "pritunl/darwin",
+  "post_uninstall_scripts": [
+    "rm -rf '/Library/PrivilegedHelperTools/pritunl-client'"
+  ],
   "default_categories": ["Productivity"]
 }
