@@ -192,7 +192,6 @@ const PoliciesTable = ({
     <>
       {additionalHeaderControls}
       <TableFilterDropdown
-        label="Platform"
         value={platform}
         options={PLATFORM_OPTIONS}
         onChange={onPlatformChange}

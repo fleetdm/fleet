@@ -263,7 +263,11 @@ export const generatePoliciesColumns = ({
           </>
         );
         return (
-          <StylingLinkCell className="w250" value={value} suffix={suffix} />
+          <TooltipTruncatedTextCell
+            className="w250"
+            value={value}
+            suffix={suffix}
+          />
         );
       },
       // Name column keeps the default "textCaseSensitive" sortFn + tie-breaker.

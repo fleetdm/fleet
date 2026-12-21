@@ -1,16 +1,17 @@
 import React from "react";
+import { Link } from "react-router";
 
 import ActionsDropdown from "components/ActionsDropdown";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import {
   createFleetColumnHelper,
-  LinkCell,
   TextCell,
   TooltipTruncatedTextCell,
 } from "components/Table";
 import type { FleetColumnDef } from "components/Table";
 import { IDropdownOption } from "interfaces/dropdownOption";
 import { ITeam as IFleet } from "interfaces/team";
+import PATHS from "router/paths";
 
 export interface IFleetTableData extends IFleet {
   actions: IDropdownOption[];
@@ -25,11 +26,15 @@ export const generateFleetsColumns = (
     helper.accessor("name", {
       header: "Name",
       enableSorting: false,
-      cell: ({ getValue }) => (
-        <LinkCell
-          className="w400"
-          value={<TooltipTruncatedTextCell value={getValue()} />}
-        />
+      // Cell-level link (not row-wide nav): the fleet's name is the only
+      // clickable surface; the Actions dropdown lives in its own column.
+      cell: ({ getValue, row }) => (
+        <Link
+          to={PATHS.FLEET_DETAILS_USERS(row.original.id)}
+          className="fleet-table__link-cell w400"
+        >
+          <TooltipTruncatedTextCell value={getValue()} />
+        </Link>
       ),
     }),
     helper.accessor("host_count", {

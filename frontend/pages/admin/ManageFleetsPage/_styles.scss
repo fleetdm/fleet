@@ -1,8 +1,30 @@
 .manage-fleets {
   @include vertical-page-layout;
 
+  // PageDescription left, primary "Add fleet" button right.
+  &__page-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: $gap-table-elements;
+  }
+
+  // Fleets table uses cell-level nav (only the name links). Suppress the
+  // inherited row-hover background so the row doesn't signal clickability
+  // to the user. Underline the name on its own hover instead.
   .data-table-block {
     .data-table__table {
+      tbody tr:hover {
+        background-color: transparent;
+      }
+
+      tbody .name__cell .fleet-table__link-cell:hover {
+        .data-table__tooltip-truncated-text,
+        .tooltip-truncated-cell {
+          text-decoration: underline;
+        }
+      }
+
       thead {
         .name__header {
           width: auto;
