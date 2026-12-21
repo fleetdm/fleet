@@ -3,6 +3,7 @@
   "slug": "cmake-app/windows",
   "package_identifier": "Kitware.CMake",
   "unique_identifier": "CMake",
+  "open_process_names": ["cmake.exe", "cmake-gui.exe"],
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

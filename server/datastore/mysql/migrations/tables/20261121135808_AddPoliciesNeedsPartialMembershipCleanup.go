@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261121135808, Down_20261121135808)
+	MigrationClient.AddMigration("Add policy columns for partial membership cleanup", Up_20261121135808)
 }
 
 func Up_20261121135808(tx *sql.Tx) error {
@@ -29,9 +29,5 @@ func Up_20261121135808(tx *sql.Tx) error {
 			return fmt.Errorf("add membership_cleanup_generation to policies: %w", err)
 		}
 	}
-	return nil
-}
-
-func Down_20261121135808(tx *sql.Tx) error {
 	return nil
 }

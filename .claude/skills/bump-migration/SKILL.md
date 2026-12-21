@@ -36,7 +36,7 @@ go run tools/bump-migration/main.go --source-migration YYYYMMDDHHMMSS_MigrationN
 This will:
 - Rename the migration file with a new current timestamp
 - Rename the test file (if it exists)
-- Update all function names inside both files (`Up_OLDTS` → `Up_NEWTS`, `Down_OLDTS` → `Down_NEWTS`, `TestUp_OLDTS` → `TestUp_NEWTS`)
+- Update all function names inside both files (`Up_OLDTS` → `Up_NEWTS`, `TestUp_OLDTS` → `TestUp_NEWTS`)
 
 ### 3. Optionally regenerate the schema
 

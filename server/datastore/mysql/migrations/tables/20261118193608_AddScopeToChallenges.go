@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261118193608, Down_20261118193608)
+	MigrationClient.AddMigration("Add host, profile, and CA scope to challenges", Up_20261118193608)
 }
 
 func Up_20261118193608(tx *sql.Tx) error {
@@ -25,9 +25,5 @@ func Up_20261118193608(tx *sql.Tx) error {
 			return fmt.Errorf("adding %s to challenges: %w", column.name, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261118193608(tx *sql.Tx) error {
 	return nil
 }

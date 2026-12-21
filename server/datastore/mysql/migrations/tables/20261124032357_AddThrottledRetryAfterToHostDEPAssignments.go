@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261124032357, Down_20261124032357)
+	MigrationClient.AddMigration("Add the throttled retry time to host DEP assignments", Up_20261124032357)
 }
 
 // Up_20261124032357 adds when a throttled profile assignment may be retried, as asked by Apple. Rows
@@ -20,9 +20,5 @@ func Up_20261124032357(tx *sql.Tx) error {
 		ADD COLUMN throttled_retry_after TIMESTAMP NULL DEFAULT NULL AFTER response_updated_at`); err != nil {
 		return fmt.Errorf("adding throttled_retry_after to host_dep_assignments: %w", err)
 	}
-	return nil
-}
-
-func Down_20261124032357(tx *sql.Tx) error {
 	return nil
 }

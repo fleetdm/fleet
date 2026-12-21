@@ -150,7 +150,7 @@ func registerCleanupAndMaintenanceCrons(ctx context.Context, deps cronSchedulesD
 	})
 
 	deps.register(fmt.Sprintf("failed to register %s schedule", fleet.CronPolicyMembershipCleanup), func() (fleet.CronSchedule, error) {
-		return newPolicyMembershipCleanupSchedule(ctx, deps.instanceID, deps.ds, deps.logger)
+		return newPolicyCleanupSchedule(ctx, deps.instanceID, deps.ds, deps.logger)
 	})
 
 	deps.register("failed to register query_results_cleanup schedule", func() (fleet.CronSchedule, error) {

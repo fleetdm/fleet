@@ -1,0 +1,1 @@
+- Fixed Fleet retrying the Microsoft Entra conditional access compliance update on every policy evaluation when the host's user no longer exists in Entra; it now retries only when the host's compliance or MDM status changes, or when the host reports a different user.

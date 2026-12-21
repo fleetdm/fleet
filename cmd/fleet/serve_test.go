@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"database/sql/driver"
@@ -12,6 +15,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -130,6 +134,7 @@ func TestMaybeSendStatistics(t *testing.T) {
 			StoredErrors:                  []byte(`[]`),
 			Organization:                  "Fleet",
 			AIFeaturesDisabled:            true,
+			AIProviderName:                "openai",
 			MaintenanceWindowsEnabled:     true,
 			MaintenanceWindowsConfigured:  true,
 			NumHostsFleetDesktopEnabled:   1984,
@@ -181,7 +186,7 @@ func TestMaybeSendStatistics(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, recorded)
 	require.True(t, cleanedup)
-	assert.JSONEq(t, `{"anonymousIdentifier":"ident","fleetVersion":"1.2.3","licenseTier":"premium","organization":"Fleet","numHostsEnrolled":999,"numHostsABMPending":888,"numUsers":99,"numSoftwareVersions":100,"numHostSoftwares":101,"numSoftwareTitles":102,"numHostSoftwareInstalledPaths":103,"numSoftwareCPEs":104,"numSoftwareCVEs":105,"numTeams":9,"numPolicies":0,"numPoliciesAutomationEnabledSoftware":7,"numQueries":200,"numLabels":3,"softwareInventoryEnabled":true,"vulnDetectionEnabled":true,"systemUsersEnabled":true,"hostsStatusWebHookEnabled":true,"mdmMacOsEnabled":false,"hostExpiryEnabled":false,"mdmWindowsEnabled":false,"mdmAndroidEnabled":false,"mdmRecoveryLockPasswordEnabled":false,"liveQueryDisabled":false,"numWeeklyActiveUsers":111,"numWeeklyPolicyViolationDaysActual":0,"numWeeklyPolicyViolationDaysPossible":0,"hostsEnrolledByOperatingSystem":{"linux":[{"version":"1.2.3","numEnrolled":22}]},"hostsEnrolledByOrbitVersion":[],"hostsEnrolledByOsqueryVersion":[],"storedErrors":[],"numHostsNotResponding":0,"aiFeaturesDisabled":true,"maintenanceWindowsEnabled":true,"maintenanceWindowsConfigured":true,"idpGoogleWorkspaceConfigured":true,"numHostsFleetDesktopEnabled":1984,"fleetDesktopSSOEnabled":true,"fleetMaintainedAppsMacOS":[{"name":"1password/darwin","patchPolicy":true,"softwareAutomation":false}],"fleetMaintainedAppsWindows":[{"name":"google-chrome/windows","patchPolicy":true,"softwareAutomation":true}],"conditionalAccessEnabled":false,"oktaConditionalAccessConfigured":true,"conditionalAccessBypassDisabled":false,"entraConditionalAccessConfigured":true,"googleConditionalAccessConfigured":true,"gitOpsModeEnabled":true,"gitOpsModeExceptions":["labels","software","secrets"],"numHostsFleetMDMEnrolledMacOS":12,"numHostsFleetMDMEnrolledWindows":34,"numHostsFleetMDMEnrolledIOS":56,"numHostsFleetMDMEnrolledIpadOS":78,"numMDMAppleProfiles":0,"numMDMWindowsProfiles":0,"numMDMAppleDeclarations":0,"numMDMAndroidProfiles":0,"numAppleAiGeneratedProfiles":0,"numWindowsAiGeneratedProfiles":0,"numAndroidAiGeneratedProfiles":0,"resultLogDestination":"firehose","statusLogDestination":"filesystem","auditLogDestination":"kinesis","anyVulnerabilitiesWebhookEnabled":true,"anyFailingPoliciesWebhookEnabled":true,"anyHostActivitiesWebhookEnabled":true,"globalActivityWebhookEnabled":true,"ticketDestinationConfigured":true,"ssoConfiguredFleetUsers":true,"ssoConfiguredEndUsers":true,"accountProvisioningConfigured":true,"idpSCIMConfigured":true,"certificateAuthorityConfigured":true}`, requestBody)
+	assert.JSONEq(t, `{"anonymousIdentifier":"ident","fleetVersion":"1.2.3","licenseTier":"premium","organization":"Fleet","numHostsEnrolled":999,"numHostsABMPending":888,"numUsers":99,"numSoftwareVersions":100,"numHostSoftwares":101,"numSoftwareTitles":102,"numHostSoftwareInstalledPaths":103,"numSoftwareCPEs":104,"numSoftwareCVEs":105,"numTeams":9,"numPolicies":0,"numPoliciesAutomationEnabledSoftware":7,"numQueries":200,"numLabels":3,"softwareInventoryEnabled":true,"vulnDetectionEnabled":true,"systemUsersEnabled":true,"hostsStatusWebHookEnabled":true,"mdmMacOsEnabled":false,"hostExpiryEnabled":false,"mdmWindowsEnabled":false,"mdmAndroidEnabled":false,"mdmRecoveryLockPasswordEnabled":false,"liveQueryDisabled":false,"numWeeklyActiveUsers":111,"numWeeklyPolicyViolationDaysActual":0,"numWeeklyPolicyViolationDaysPossible":0,"hostsEnrolledByOperatingSystem":{"linux":[{"version":"1.2.3","numEnrolled":22}]},"hostsEnrolledByOrbitVersion":[],"hostsEnrolledByOsqueryVersion":[],"storedErrors":[],"numHostsNotResponding":0,"aiFeaturesDisabled":true,"maintenanceWindowsEnabled":true,"maintenanceWindowsConfigured":true,"idpGoogleWorkspaceConfigured":true,"numHostsFleetDesktopEnabled":1984,"fleetDesktopSSOEnabled":true,"fleetMaintainedAppsMacOS":[{"name":"1password/darwin","patchPolicy":true,"softwareAutomation":false}],"fleetMaintainedAppsWindows":[{"name":"google-chrome/windows","patchPolicy":true,"softwareAutomation":true}],"conditionalAccessEnabled":false,"oktaConditionalAccessConfigured":true,"conditionalAccessBypassDisabled":false,"entraConditionalAccessConfigured":true,"googleConditionalAccessConfigured":true,"gitOpsModeEnabled":true,"gitOpsModeExceptions":["labels","software","secrets"],"numHostsFleetMDMEnrolledMacOS":12,"numHostsFleetMDMEnrolledWindows":34,"numHostsFleetMDMEnrolledIOS":56,"numHostsFleetMDMEnrolledIpadOS":78,"numMDMAppleProfiles":0,"numMDMWindowsProfiles":0,"numMDMAppleDeclarations":0,"numMDMAndroidProfiles":0,"numAppleAiGeneratedProfiles":0,"numWindowsAiGeneratedProfiles":0,"numAndroidAiGeneratedProfiles":0,"aiProviderName":"openai","resultLogDestination":"firehose","statusLogDestination":"filesystem","auditLogDestination":"kinesis","anyVulnerabilitiesWebhookEnabled":true,"anyFailingPoliciesWebhookEnabled":true,"anyHostActivitiesWebhookEnabled":true,"globalActivityWebhookEnabled":true,"ticketDestinationConfigured":true,"ssoConfiguredFleetUsers":true,"ssoConfiguredEndUsers":true,"accountProvisioningConfigured":true,"idpSCIMConfigured":true,"certificateAuthorityConfigured":true}`, requestBody)
 }
 
 func TestMaybeSendStatisticsSkipsSendingIfNotNeeded(t *testing.T) {
@@ -673,8 +678,10 @@ func TestScanVulnerabilitiesFreeTier(t *testing.T) {
 		require.NotContains(t, vuln, "cisa_known_exploit")
 		require.NotContains(t, vuln, "cve_published")
 		require.Contains(t, vuln, "cve")
-		require.Contains(t, vuln, "details_link")
 		require.Contains(t, vuln, "hosts_affected")
+		var link string
+		assert.NoError(t, json.Unmarshal(vuln["details_link"], &link))
+		assert.NotEmpty(t, link)
 
 		var cve string
 		require.NoError(t, json.Unmarshal(vuln["cve"], &cve))
@@ -796,6 +803,21 @@ func TestScanVulnerabilitiesFreeTier(t *testing.T) {
 		t.Error("ListCVEs should not be called on free tier")
 		return nil, nil
 	}
+	// Every CVE but one is published by NVD; the unpublished one must not be sent.
+	var unpublishedCVE string
+	ds.ListPublishedCVEsFunc = func(ctx context.Context, cves []string) ([]fleet.CVEMeta, error) {
+		now := time.Now()
+		var meta []fleet.CVEMeta
+		for _, cve := range cves {
+			if unpublishedCVE == "" {
+				unpublishedCVE = cve
+			}
+			if cve != unpublishedCVE {
+				meta = append(meta, fleet.CVEMeta{CVE: cve, Published: &now})
+			}
+		}
+		return meta, nil
+	}
 	ds.HostVulnSummariesBySoftwareIDsFunc = func(ctx context.Context, softwareIDs []uint) ([]fleet.HostVulnerabilitySummary, error) {
 		return []fleet.HostVulnerabilitySummary{
 			{
@@ -825,6 +847,8 @@ func TestScanVulnerabilitiesFreeTier(t *testing.T) {
 	require.False(t, ds.DeleteSoftwareVulnerabilitiesFuncInvoked)
 
 	require.NotEmpty(t, webhookCVEs)
+	require.NotEmpty(t, unpublishedCVE)
+	require.NotContains(t, webhookCVEs, unpublishedCVE)
 }
 
 // A Go toolchain install's CVEs move from NVD to govulndb. The govulndb phase has to refresh
@@ -1562,9 +1586,61 @@ func TestUseS3DevConfig(t *testing.T) {
 	})
 }
 
+func TestGetTLSConfigNegotiatesHybridPQ(t *testing.T) {
+	t.Parallel()
+	for _, profile := range []string{config.TLSProfileModern, config.TLSProfileIntermediate} {
+		t.Run(profile, func(t *testing.T) {
+			// Clients that offer the hybrid group get it.
+			require.Equal(t, tls.X25519MLKEM768, negotiatedCurve(t, getTLSConfig(profile), nil))
+			// CNSA 2.0 clients get SecP384r1MLKEM1024.
+			require.Equal(t, tls.SecP384r1MLKEM1024, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.SecP384r1MLKEM1024}))
+			// Classical-only clients still connect.
+			require.Equal(t, tls.X25519, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.X25519}))
+			require.Equal(t, tls.CurveP256, negotiatedCurve(t, getTLSConfig(profile), []tls.CurveID{tls.CurveP256}))
+		})
+	}
+}
+
+// negotiatedCurve runs a TLS handshake against serverCfg over loopback and
+// returns the key exchange group the two sides agreed on.
+func negotiatedCurve(t *testing.T, serverCfg *tls.Config, clientCurves []tls.CurveID) tls.CurveID {
+	t.Helper()
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		DNSNames:     []string{"localhost"},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &priv.PublicKey, priv)
+	require.NoError(t, err)
+	serverCfg.Certificates = []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: priv}}
+
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", serverCfg)
+	require.NoError(t, err)
+	defer ln.Close()
+	go func() {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_ = c.(*tls.Conn).Handshake()
+	}()
+
+	conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{
+		InsecureSkipVerify: true, //nolint:gosec // self-signed test certificate
+		CurvePreferences:   clientCurves,
+	})
+	require.NoError(t, err)
+	defer conn.Close()
+	return conn.ConnectionState().CurveID
+}
+
 func TestGetTLSConfig(t *testing.T) {
 	t.Parallel()
-	expectedCurves := []tls.CurveID{tls.X25519, tls.CurveP256, tls.CurveP384}
+	expectedCurves := []tls.CurveID{tls.X25519MLKEM768, tls.SecP384r1MLKEM1024, tls.X25519, tls.CurveP256, tls.CurveP384}
 
 	t.Run("modern", func(t *testing.T) {
 		cfg := getTLSConfig(config.TLSProfileModern)

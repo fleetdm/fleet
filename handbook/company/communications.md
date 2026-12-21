@@ -35,9 +35,9 @@ All team members should attend the "All hands" every month.  "All hands" meeting
 
 ### E-group 
 
-Every week, the "Executive" or "E-group", including the CEO, CTO, CFO, CMO, SVP Global Sales, SVP Customer Success, Head of Strategic Growth, Head of Product Design, Head of People, and Head of IT and Solutions Consulting, will hold a 2-hour E-group meeting to discuss the company's immediate needs, address any blockers, and review progress toward strategic short and long-term company goals.
+Every week, the "Executive" or "E-group", including the CEO, CTO, CFO, CMO, SVP Global Sales, SVP Customer Success, Head of Product Design, Head of People, and Head of IT and Solutions Consulting, will hold a 2-hour E-group meeting to discuss the company's immediate needs, address any blockers, and review progress toward strategic short and long-term company goals.
 
-Many relevant notes and transcripts from these meetings are available via search for in Google Drive for all team members to access.
+Many relevant notes and transcripts from these meetings are available via search in Google Drive for all team members to access.
 
 If one of the department heads cannot attend this meeting, the Executive Assistant will reschedule the meeting as close to the original time as possible, while verifying that all E-group members can attend.
 
@@ -54,16 +54,16 @@ Everyone can contribute at Fleet.  But to get something done, work directly with
 | Pricing                              | <sup><sub>_See [🛠️ CEO responsibilities](https://fleetdm.com/handbook/company/leadership#ceo-responsibilities)_</sup></sub>
 | Brand design & illustrations         | <sup><sub>_See [🦢 Head of Design](https://fleetdm.com/handbook/product-design#team)_</sup></sub>
 | Website                              | <sup><sub>_See [🕸️ First impressions group](https://fleetdm.com/handbook/company/product-groups#first-impressions)_
-| Product marketing (PMM)              | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Product marketing (PMM)              | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
 | Brand strategy                       | <sup><sub>_See [🛠️ CEO responsibilities](https://fleetdm.com/handbook/company/leadership#ceo-responsibilities)_</sup></sub>
-| Public relations                     | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Public relations                     | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
 | Revenue pipeline                     | <sup><sub>_See [🫧 Chief Marketing Officer](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
-| Ads                                  | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
-| Video                                | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
-| Social media                         | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
-| Events                               | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
-| Swag                                 | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
-| Guides                               | <sup><sub>_See [🫧 Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Ads                                  | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Video                                | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Social media                         | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Events                               | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Swag                                 | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
+| Guides                               | <sup><sub>_See [🫧 Product Marketing team](https://fleetdm.com/handbook/marketing#team)_</sup></sub>
 | Release article                      | <sup><sub>_See [🦢 Head of Product Design](https://fleetdm.com/handbook/product-design#team)_</sup></sub>
 | Onboarding and training              | <sup><sub>_See [🧑‍🚀 Head of People](https://fleetdm.com/handbook/people#team)_</sup></sub>
 | Payroll and benefits                 | <sup><sub>_See [🧑‍🚀 Head of People](https://fleetdm.com/handbook/people#team)_</sup></sub>
@@ -107,7 +107,7 @@ Fleet is successful because of our customers and community, and those relationsh
 > Community members can request compliance documentation (e.g. Fleet's SOC2 Type 2 report) at https://fleetdm.com/trust. In its current form, our SOC 2 report is intended to be shared only with parties who have signed a non-disclosure agreement (NDA) with Fleet. Internal stakeholders can [download approved documents](https://fleetdm.com/handbook/company/go-to-market-operations#fleets-vendor-collateral) from Google Drive.
 
 > **Export control**
-> Fleet conforms to the export-control restrictions applicable to ECCN 5D992.c classification. Accordingly, Fleet does not currently do business in Cuba, Iran, Syria, North Korea, Russia, or Belarus, or in the Crimea, Donetsk, and Luhansk regions of Ukraine.
+> Fleet conforms to the export-control restrictions applicable to ECCN 5D992.c classification. Accordingly, Fleet does not currently do business in Cuba, Iran, North Korea, Russia, or Belarus, or in the Crimea, Donetsk, and Luhansk regions of Ukraine.
 
 
 ## Meetings
@@ -223,7 +223,7 @@ All managers at Fleet have [1:1 meetings](https://handbook.gitlab.com/handbook/l
 
 ### Skip-level 1:1 meetings 
 
-Fleet uses skip-level 1:1 meetings as a recurring pulse check to encourage [valuable personal and departmental feedback](https://fleetdm.com/handbook/company/communications#feedback) across the org. This helps the leadership at Fleet run an effective company with a great team, good alignment, and quick decisions. To schedule a skip-Level 1:1:
+Fleet uses skip-level 1:1 meetings as a recurring pulse check to encourage [valuable personal and departmental feedback](https://fleetdm.com/handbook/company/communications#feedback) across the org. This helps the leadership at Fleet run an effective company with a great team, good alignment, and quick decisions. To schedule a skip-level 1:1:
 1. Create a copy of the ["Skip-level 1:1 agenda template"](https://docs.google.com/document/d/191wiy-_a9XBMndLlM97iOwUF6a-0PtkbboQ2FCUIy6w/copy) and rename the document "🧑‍🚀 YOUR_GITHUB_USER_NAME : SUPERVISOR_GITHUB_USER_NAME".
 2. [Schedule a meeting](https://fleetdm.com/handbook/company/communications#internal-meeting-scheduling) with your manager's supervisor and title the calendar event by copying your skip-level agenda title and appending "[no shadows]" to the end (this tells other team members that this is a private conversation).
 3. Link the skip-level agenda in the calendar event description before saving.
@@ -264,6 +264,55 @@ Fleet uses these levels to standardize a commitment to minimal esotericism acros
 ### Sharing Google Docs externally
 
 When sharing access to a Google Doc outside of the company, first prefix the name of the Google Doc with `[shared externally to the company] `. This makes it easier for others to notice when a doc is shared externally as they open it up, and easier to notice when something is shared externally which no longer should be (for example, after a consultant is no longer working with the company and should no longer have access).
+
+
+### Collaborating on Keynote presentations
+
+Keynote collaboration works in real time, like Google Slides. Everyone in the presentation sees changes as they happen, and each person's selection shows in a different color. Every Fleetie has a Managed Apple Account (formerly called a managed Apple ID) for work. Your Fleet-issued Mac should be signed in to iCloud with your Managed Apple Account, and a policy in Fleet Desktop tells you if it isn't. Fleet installs Keynote on your Mac and keeps it up to date.
+
+#### Sign in to your Managed Apple Account
+
+1. Open **System Settings**. If you're signed in with a personal Apple Account, click your name at the top of the sidebar, then click **Sign Out**. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
+2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
+3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
+4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.
+5. To keep your personal iCloud mail, contacts, and calendars, open **System Settings** > **Internet Accounts** and add your personal Apple Account.
+6. Messages and FaceTime can stay signed in with your personal Apple Account. If either one signs you out, open **Messages** > **Settings** > **iMessage** or **FaceTime** > **Settings** and sign in with your personal Apple Account.
+
+After you switch, a few things change on your Mac:
+
+- Apple Pay and Wallet cards, including Brex, aren't available, because a Managed Apple Account can't add payment cards. Apple Pay on your iPhone and Apple Watch isn't affected. To pay with Brex on your Mac, save your Brex card in 1Password and let 1Password fill it in at checkout.
+- Payment cards saved to your personal iCloud Keychain no longer autofill in Safari.
+- Find My doesn't work on your Mac, and personal iCloud data like Photos and Family Sharing stops syncing to it. Older messages stored in iCloud might not sync to this Mac, but new messages still arrive. When you sign out, you can keep a local copy.
+
+#### Collaborate from an iPhone or iPad
+
+On a Fleet-issued iPhone or iPad, Keynote is installed for you and uses your Managed Apple Account. If it's missing, install it from **Self service** on your Home Screen.
+
+On a personal iPhone or iPad (iOS or iPadOS 17 or later), sign in to your Managed Apple Account at work. This keeps Fleet's apps and data separate from your personal apps and data, and Fleet can't see or erase your personal content.
+
+1. If Keynote is already installed, delete it. Keynote has to be installed by Fleet to use your Managed Apple Account.
+2. Open **Settings** > **General** > **VPN & Device Management** and tap **Sign In to Work or School Account**.
+3. Enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account. Follow the prompts to finish.
+4. Open **Self service** on your Home Screen and install Keynote.
+5. Open the presentation from the invitation link.
+
+#### Collaborate from a Windows or Linux computer
+
+Keynote isn't available as a Windows or Linux app, so you collaborate in the browser. Open [Keynote for iCloud](https://www.icloud.com/keynote), sign in with your Managed Apple Account, and open the presentation from the invitation link. You get the same real-time editing as on a Mac. Apple doesn't officially support Linux, but Keynote for iCloud works in Chrome or Firefox.
+
+Keynote isn't available on Android, and Keynote for iCloud needs a computer, so use a computer to edit presentations.
+
+#### Invite people to a Keynote presentation
+
+1. Open the presentation in Keynote and click **Share** in the toolbar. If the presentation isn't in iCloud Drive yet, Keynote asks you to move it there.
+2. Make sure **Collaborate** is selected in the pop-up menu.
+3. Under the access settings, choose who can open the presentation (**Only invited people** or **Anyone with the link**) and whether they **Can make changes** or can only view.
+4. Choose how to send the invitation (for example, **Messages**, **Mail**, or **Copy Link**) and add each person's Fleet email address.
+
+Invitees open the link and sign in with their Managed Apple Account. They can work in Keynote on a Mac, iPhone, or iPad, or in Keynote for iCloud in a browser. To see who has access, change permissions, or stop sharing, click **Share** in the toolbar and choose **Manage Shared File**.
+
+A shared presentation lives in the owner's managed iCloud Drive, so only invited people can see it. When the presentation is final, save a copy to Google Drive so the rest of Fleet can find it. For decks shown to customers, prospects, or other audiences outside Fleet, follow the [slide deck process](https://fleetdm.com/handbook/company/go-to-market-operations#slide-decks).
 
 
 ## The archives
@@ -425,7 +474,7 @@ Any change to fleetdm.com follows the same process as [making changes](https://f
 
 Before committing anything to code, we create wireframes (referred to as ["drafting"](https://fleetdm.com/handbook/company/product-groups#making-changes)) to illustrate all changes that affect the layout and structure of the user interface, design, or APIs of fleetdm.com. See [Why do we use a wireframe first approach](https://fleetdm.com/handbook/company/why-this-way#why-do-we-use-a-wireframe-first-approach) for more information. 
 
-The [Product Design](https://fleetdm.com/handbook/product-design#team) holds regular design review sessions to evaluate, revise, and approve wireframes before moving into production. Design review sessions are hosted by the [Head of Design](https://calendar.google.com/calendar/u/0?cid=bXRob21hc0BmbGVldGRtLmNvbQ) and typically take place daily, late afternoon (CT). Anyone is welcome to join.
+The [Product Designer](https://fleetdm.com/handbook/product-design#team) holds regular design review sessions to evaluate, revise, and approve wireframes before moving into production. Design review sessions are hosted by the [Head of Design](https://calendar.google.com/calendar/u/0?cid=bXRob21hc0BmbGVldGRtLmNvbQ) and typically take place daily, late afternoon (CT). Anyone is welcome to join.
 
 > Temporary landing pages follow a different process. See [temporary landing pages](https://fleetdm.com/handbook/company/writing#temporary-landing-pages).
 
@@ -513,7 +562,7 @@ To process intake team members will:
 
 ### Propose an event
 
-Fleet's Marketing team is responsible for deciding/signing off on the events Fleet will participate in. This includes any event that Fleet pays to attend or sponsor, and even events where Fleet's only involvement is that a Fleetie will give a talk or otherwise represent the brand.
+Fleet's Product Marketing team is responsible for deciding/signing off on the events Fleet will participate in. This includes any event that Fleet pays to attend or sponsor, and even events where Fleet's only involvement is that a Fleetie will give a talk or otherwise represent the brand.
 
 To propose an event, complete the steps in the [Propose event issue](https://github.com/fleetdm/confidential/issues/new?template=prepare-event.md). Once the request has been submitted with all necessary information, the marketing team will process your request within 72 business hours.
 
@@ -593,7 +642,7 @@ For more developed thoughts about __spending guidelines and limits__, please rea
 
 If you have accidentally incurred a charge on your Brex card that was not intended and/or approved, you can initiate a "Repay" process in Brex that would allow you to pay back the company. 
 
-1. Login to [brex.com](http://brex.com/) with your Fleet email and navigate to the "[Wallet](https://dashboard.brex.com/wallet)".
+1. Log in to [brex.com](http://brex.com/) with your Fleet email and navigate to the "[Wallet](https://dashboard.brex.com/wallet)".
 2. Select the transaction you'd like to repay.
 
 > If you need to split the transaction amount:
@@ -677,7 +726,7 @@ Finance will review and process your request within 5 business days.
 
 ### Attending conferences
 
-The Marketing department is responsible for executing and organizing all [marketing-related events](https://fleetdm.com/handbook/marketing#settle-event-strategy). When attending a conference for Fleet, treat it [like other travel for the company](https://fleetdm.com/handbook/company/communications#travel). The relevant department head should approve and organize all other event types (trainings, developer conferences, meetups, etc.).
+The Product Marketing department is responsible for executing and organizing all [marketing-related events](https://fleetdm.com/handbook/marketing#settle-event-strategy). When attending a conference for Fleet, treat it [like other travel for the company](https://fleetdm.com/handbook/company/communications#travel). The relevant department head should approve and organize all other event types (trainings, developer conferences, meetups, etc.).
 
 <img width="384" alt="image" src="https://github.com/fleetdm/fleet/assets/618009/8c3eeeb4-f322-44cf-8405-4f94f10fde6d">
 
