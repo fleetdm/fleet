@@ -1,10 +1,12 @@
 import {
   createMockHostSoftware,
   createMockHostSoftwarePackage,
+  DEFAULT_INSTALLED_VERSION,
 } from "__mocks__/hostMock";
 
 import {
   compareVersions,
+  getStatusInstalledVersions,
   getUiStatus,
   getSoftwareSubheader,
   getHostSoftwareLocationPath,
@@ -676,6 +678,43 @@ describe("getUiStatus", () => {
         )
       ).toBe("update_available");
     });
+  });
+});
+
+describe("getStatusInstalledVersions", () => {
+  const withPaths = (installed_paths: string[]) => ({
+    ...DEFAULT_INSTALLED_VERSION,
+    installed_paths,
+  });
+
+  it("keeps null and empty inventory as is", () => {
+    expect(
+      getStatusInstalledVersions(
+        createMockHostSoftware({ installed_versions: null })
+      )
+    ).toBeNull();
+    expect(
+      getStatusInstalledVersions(
+        createMockHostSoftware({ installed_versions: [] })
+      )
+    ).toEqual([]);
+  });
+
+  it("drops only versions whose paths are all under /opt/orbit/", () => {
+    const fleetdOnly = withPaths(["/opt/orbit/bin/app/App.app"]);
+    const mixed = withPaths([
+      "/opt/orbit/bin/app/App.app",
+      "/Applications/App.app",
+    ]);
+    const sibling = withPaths(["/opt/orbit-other/App.app"]);
+    const noPaths = withPaths([]);
+    expect(
+      getStatusInstalledVersions(
+        createMockHostSoftware({
+          installed_versions: [fleetdOnly, mixed, sibling, noPaths],
+        })
+      )
+    ).toEqual([mixed, sibling, noPaths]);
   });
 });
 

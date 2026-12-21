@@ -771,6 +771,8 @@ describe("SoftwareInstallDetailsModal", () => {
 
       expect(await screen.findByText(/is installed\./i)).toBeInTheDocument();
       expect(screen.queryByText(/failed to install/)).not.toBeInTheDocument();
+      // The versions list still shows fleetd's copy.
+      expect(screen.getByText("1.0.0")).toBeInTheDocument();
     });
 
     it("renders the patch-skipped message even when the host reports the app as installed (skip beats the installed-override)", async () => {

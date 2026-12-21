@@ -457,7 +457,6 @@ export const VppInstallDetailsModal = ({
   );
 
   // Reconcile "installed" state from inventory vs command results.
-
   // Same versions getUiStatus uses, so the modal agrees with the row's status.
   const statusInstalledVersions = hostSoftware
     ? getStatusInstalledVersions(hostSoftware)
