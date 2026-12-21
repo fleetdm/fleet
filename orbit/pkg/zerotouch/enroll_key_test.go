@@ -70,9 +70,11 @@ func TestEnrollKeyWhenSaved(t *testing.T) {
 
 	stop := make(chan struct{})
 	close(stop)
-	for _, dir := range []string{missing, t.TempDir()} {
+	enrolled := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(enrolled, constant.OrbitNodeKeyFileName), []byte("node key"), 0o600))
+	for _, dir := range []string{missing, t.TempDir(), enrolled} {
 		_, err = EnrollKeyWhenSaved(dir, time.Minute, time.Hour, stop)
-		require.ErrorIs(t, err, ErrStopped, "a stopped service doesn't enroll, even with the key saved")
+		require.ErrorIs(t, err, ErrStopped, "a stopped service doesn't go on, even with its keys saved: %s", dir)
 	}
 
 	// An install that has enrolled doesn't wait: it needs the key only if it has to enroll again. orbit enrolls again over an empty
