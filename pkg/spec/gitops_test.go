@@ -14,6 +14,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/pkg/removednames"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/ghodss/yaml"
 	"github.com/hashicorp/go-multierror"
@@ -7959,6 +7960,233 @@ policies:
 				want = append(want, strings.ReplaceAll(e, "{dir}", dir))
 			}
 			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// diskEncryptionMobileconfig builds a profile with one payload per type; a type may carry extra plist keys after a "|".
+func diskEncryptionMobileconfig(payloadTypes ...string) string {
+	var payloads string
+	for i, pt := range payloadTypes {
+		pt, extra, _ := strings.Cut(pt, "|")
+		payloads += fmt.Sprintf(`<dict><key>PayloadType</key><string>%s</string><key>PayloadIdentifier</key><string>p%d</string><key>PayloadUUID</key><string>u%d</string><key>PayloadVersion</key><integer>1</integer>%s</dict>`, pt, i, i, extra)
+	}
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>PayloadContent</key><array>` + payloads + `</array>
+<key>PayloadDisplayName</key><string>DE</string>
+<key>PayloadIdentifier</key><string>com.example.de</string>
+<key>PayloadType</key><string>Configuration</string>
+<key>PayloadUUID</key><string>top</string>
+<key>PayloadVersion</key><integer>1</integer>
+</dict></plist>`
+}
+
+func TestGitOpsDiskEncryptionProfileConflict(t *testing.T) {
+	t.Parallel()
+
+	const (
+		blocked   = `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication</LocURI></Target></Item></Replace>`
+		allowed   = `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/FixedDrivesRequireEncryption</LocURI></Target></Item></Replace>`
+		enforced  = "controls.%s_settings.configuration_profiles[]: %q: " + fleet.DiskEncryptionAlreadyEnforcedErrorMessage
+		escrowMsg = "controls.apple_settings.configuration_profiles[]: %q: " + fleet.DiskEncryptionEscrowAlreadyOnErrorMessage
+	)
+	files := map[string]string{
+		"fv.mobileconfig":            diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType),
+		"fv.xml":                     diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType),
+		"escrow.mobileconfig":        diskEncryptionMobileconfig(mobileconfig.FleetRecoveryKeyEscrowPayloadType),
+		"other.mobileconfig":         diskEncryptionMobileconfig("com.apple.security.scep"),
+		"broken.mobileconfig":        "not a plist",
+		"decl.json":                  `{"Type":"com.apple.configuration.passcode.settings","Identifier":"x","Payload":{}}`,
+		"blocked.xml":                blocked,
+		"allowed.xml":                allowed,
+		"mcx-destroy.mobileconfig":   diskEncryptionMobileconfig(mobileconfig.FleetCustomSettingsPayloadType + "|<key>DestroyFVKeyOnStandby</key><false/>"),
+		"mcx-dontallow.mobileconfig": diskEncryptionMobileconfig(mobileconfig.FleetCustomSettingsPayloadType + "|<key>dontAllowFDEEnable</key><true/>"),
+		"mcx-other.mobileconfig":     diskEncryptionMobileconfig(mobileconfig.FleetCustomSettingsPayloadType + "|<key>dontAllowFDEDisable</key><true/>"),
+		"unset-env.mobileconfig":     strings.Replace(diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType), "<string>DE</string>", "<string>$GITOPS_TEST_UNSET_VAR</string>", 1),
+	}
+
+	cases := []struct {
+		name     string
+		file     string // gitops.yml (global = Unassigned), fleet.yml, or unassigned.yml
+		controls string
+		// controlsFile moves the controls into a separate file referenced by controls.path.
+		controlsFile bool
+		wantErr      string
+	}{
+		{
+			name:     "macOS enforcement with FileVault profile",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with FileVault profile with .xml extension",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.xml"),
+		},
+		{
+			name:     "custom profile name is used",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n        name: My FileVault\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "My FileVault"),
+		},
+		{
+			name:     "macOS escrow with escrow profile",
+			controls: "apple_settings:\n    enable_escrow_disk_encryption_key: true\n    configuration_profiles:\n      - path: escrow.mobileconfig\n",
+			wantErr:  fmt.Sprintf(escrowMsg, "escrow.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with escrow profile reports enforcement",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    enable_escrow_disk_encryption_key: true\n    configuration_profiles:\n      - path: escrow.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "escrow.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with MCX DestroyFVKeyOnStandby",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: mcx-destroy.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "mcx-destroy.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with MCX dontAllowFDEEnable",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: mcx-dontallow.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "mcx-dontallow.mobileconfig"),
+		},
+		{
+			name:     "macOS enforcement with MCX dontAllowFDEDisable only",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: mcx-other.mobileconfig\n",
+		},
+		{
+			name:     "macOS enforcement with profile from a glob",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - paths: escrow*.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "escrow.mobileconfig"),
+		},
+		{
+			name:         "controls in a separate file",
+			controlsFile: true,
+			controls:     "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:      fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "profile with an unset env var is left to the upload",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: unset-env.mobileconfig\n",
+		},
+		{
+			name:     "macOS escrow alone with FileVault-only profile",
+			controls: "apple_settings:\n    enable_escrow_disk_encryption_key: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "macOS enforcement with unrelated, unparseable and declaration profiles",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: other.mobileconfig\n      - path: broken.mobileconfig\n      - path: decl.json\n",
+		},
+		{
+			name:     "macOS off with FileVault profile",
+			controls: "apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "Windows enforcement with blocked BitLocker profile",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: allowed.xml\n      - path: blocked.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "windows", "blocked.xml"),
+		},
+		{
+			name:     "Windows enforcement with allowlisted profile",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: allowed.xml\n",
+		},
+		{
+			name:     "Windows enforcement doesn't check Apple profiles",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n  apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "deprecated key with FileVault profile",
+			controls: "enable_disk_encryption: true\n  apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "deprecated key with blocked BitLocker profile",
+			controls: "enable_disk_encryption: true\n  windows_settings:\n    configuration_profiles:\n      - path: blocked.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "windows", "blocked.xml"),
+		},
+		{
+			name:     "deprecated key off with FileVault profile",
+			controls: "enable_disk_encryption: false\n  apple_settings:\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+		},
+		{
+			name:     "fleet file",
+			file:     "fleet.yml",
+			controls: "apple_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: fv.mobileconfig\n",
+			wantErr:  fmt.Sprintf(enforced, "apple", "fv.mobileconfig"),
+		},
+		{
+			name:     "unassigned.yml",
+			file:     "unassigned.yml",
+			controls: "windows_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: blocked.xml\n",
+			wantErr:  fmt.Sprintf(enforced, "windows", "blocked.xml"),
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for name, contents := range files {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(contents), 0o644))
+			}
+			var config string
+			switch tc.file {
+			case "", "gitops.yml":
+				tc.file = "gitops.yml"
+				config = getGlobalConfig([]string{"controls"})
+			case "fleet.yml":
+				config = getTeamConfig([]string{"controls"})
+			case "unassigned.yml":
+				config = getTeamConfig([]string{"controls", "name", "settings"}) + "name: Unassigned\n"
+			}
+			if tc.controlsFile {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "controls.yml"), []byte(strings.ReplaceAll("  "+tc.controls, "\n  ", "\n")[2:]), 0o644))
+				config += "controls:\n  path: ./controls.yml\n"
+			} else {
+				config += "controls:\n  " + tc.controls
+			}
+			yamlPath := filepath.Join(dir, tc.file)
+			require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
+
+			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+// Not parallel: t.Setenv.
+func TestGitOpsDiskEncryptionProfileConflictSecret(t *testing.T) {
+	t.Setenv("FLEET_SECRET_BL_NODE", "./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication")
+	// Escaped like the server does, so the XML stays valid and the target after it is still read.
+	t.Setenv("FLEET_SECRET_AMP", "a&b<c")
+	t.Setenv("FLEET_SECRET_WHOLE_PROFILE", diskEncryptionMobileconfig(mobileconfig.FleetFileVaultPayloadType))
+
+	cases := []struct {
+		name, file, contents, platform string
+	}{
+		{"secret LocURI", "bl.xml", `<Replace><Item><Target><LocURI>$FLEET_SECRET_BL_NODE</LocURI></Target></Item></Replace>`, "windows"},
+		{
+			"secret needing XML escaping", "amp.xml",
+			`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/X</LocURI></Target><Data>$FLEET_SECRET_AMP</Data></Item></Replace>` +
+				`<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/BitLocker/SystemDrivesRequireStartupAuthentication</LocURI></Target></Item></Replace>`,
+			"windows",
+		},
+		{"whole-profile secret", "whole.mobileconfig", "$FLEET_SECRET_WHOLE_PROFILE", "apple"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.contents), 0o644))
+			config := getGlobalConfig([]string{"controls"}) + fmt.Sprintf(
+				"controls:\n  %s_settings:\n    enable_disk_encryption: true\n    configuration_profiles:\n      - path: %s\n", tc.platform, tc.file)
+			yamlPath := filepath.Join(dir, "gitops.yml")
+			require.NoError(t, os.WriteFile(yamlPath, []byte(config), 0o644))
+
+			_, err := GitOpsFromFile(yamlPath, dir, nil, nopLogf)
+			require.ErrorContains(t, err, fmt.Sprintf("controls.%s_settings.configuration_profiles[]: %q: %s", tc.platform, tc.file, fleet.DiskEncryptionAlreadyEnforcedErrorMessage))
 		})
 	}
 }
