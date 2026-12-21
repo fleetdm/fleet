@@ -505,3 +505,22 @@ func TestHostSoftwareInstallOptionsIsFleetInitiated(t *testing.T) {
 		})
 	}
 }
+
+func TestHostSoftwareInstalledVersionIsFleetdOwned(t *testing.T) {
+	cases := []struct {
+		desc  string
+		paths []string
+		want  bool
+	}{
+		{"no paths", nil, false},
+		{"only under /opt/orbit", []string{"/opt/orbit/bin/swiftDialog/macos/stable/Dialog.app"}, true},
+		{"also outside /opt/orbit", []string{"/opt/orbit/bin/swiftDialog/macos/stable/Dialog.app", "/Library/Application Support/Dialog/Dialog.app"}, false},
+		{"outside /opt/orbit", []string{"/Applications/Dialog.app"}, false},
+		{"sibling of /opt/orbit", []string{"/opt/orbit-other/Dialog.app"}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.desc, func(t *testing.T) {
+			require.Equal(t, c.want, (&HostSoftwareInstalledVersion{InstalledPaths: c.paths}).IsFleetdOwned())
+		})
+	}
+}

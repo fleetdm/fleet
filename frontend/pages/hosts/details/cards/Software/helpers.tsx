@@ -277,6 +277,12 @@ const isFleetdOwnedVersion = (version: ISoftwareInstallVersion) =>
   !!version.installed_paths?.length &&
   version.installed_paths.every((path) => path.startsWith(FLEETD_INSTALL_ROOT));
 
+/** Installed versions that count toward install and update status. Lists of
+ * inventoried versions should keep using `installed_versions`. */
+export const getStatusInstalledVersions = (software: IHostSoftware) =>
+  software.installed_versions?.filter((iv) => !isFleetdOwnedVersion(iv)) ??
+  null;
+
 export const getUiStatus = (
   software: IHostSoftware,
   isHostOnline: boolean,
@@ -289,9 +295,7 @@ export const getUiStatus = (
   suppressSkippedInstall = false
 ): IHostSoftwareUiStatus => {
   const { status, source } = software;
-  const installed_versions =
-    software.installed_versions?.filter((iv) => !isFleetdOwnedVersion(iv)) ??
-    null;
+  const installed_versions = getStatusInstalledVersions(software);
 
   const lastInstallDate = getLastInstall(software)?.installed_at;
   const lastUninstallDate = getLastUninstall(software)?.uninstalled_at;

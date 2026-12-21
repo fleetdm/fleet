@@ -5333,8 +5333,10 @@ func (ds *Datastore) GetSoftwareTitlesForInstallAll(ctx context.Context, host *f
 			}
 		}
 
-		// already installed
-		if len(s.InstalledVersions) > 0 {
+		// already installed; fleetd's own copies don't count, so self-service shows "Install" for them
+		if slices.ContainsFunc(s.InstalledVersions, func(v *fleet.HostSoftwareInstalledVersion) bool {
+			return !v.IsFleetdOwned()
+		}) {
 			continue
 		}
 
