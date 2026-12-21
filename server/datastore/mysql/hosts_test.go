@@ -17454,6 +17454,7 @@ func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *
 	cases := []struct {
 		name             string
 		platform         string
+		deletedPlatform  string
 		deletedUUID      func(string) string
 		survivorUUID     func(string) string
 		setupSurvivor    func(t *testing.T, h *fleet.Host)
@@ -17461,13 +17462,16 @@ func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *
 	}{
 		{name: "apple survivor connected to Fleet", platform: "darwin", setupSurvivor: appleConnected, kept: true},
 		{name: "ios survivor connected to Fleet", platform: "ios", setupSurvivor: appleConnected, kept: true},
+		{name: "ios survivor with an account-driven enrollment", platform: "ios", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+			nanoEnrollUserDeviceAndSetHostMDMData(t, ds, h)
+		}, kept: true},
 		{name: "survivor UUID differs in case", platform: "darwin", survivorUUID: strings.ToUpper, setupSurvivor: appleConnected, kept: true},
 		{name: "deleted UUID has a trailing space", platform: "darwin", deletedUUID: func(u string) string { return u + " " }, setupSurvivor: appleConnected, kept: true},
 		{name: "apple survivor connected with a stale MDM solution", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
 			nanoEnroll(t, ds, h, false)
 			setMDM(t, h, true, fleet.WellKnownMDMJamf)
 		}, kept: true},
-		{name: "android survivor enrolled", platform: "android", setupSurvivor: func(t *testing.T, h *fleet.Host) {
+		{name: "android survivor enrolled", platform: "android", deletedPlatform: "android", setupSurvivor: func(t *testing.T, h *fleet.Host) {
 			setMDM(t, h, true, fleet.WellKnownMDMFleet)
 		}, kept: true},
 		{name: "apple survivor enrolled without a nano enrollment", platform: "darwin", setupSurvivor: func(t *testing.T, h *fleet.Host) {
@@ -17500,7 +17504,11 @@ func testHostsDeleteHostsKeepsUUIDMDMStateOfFleetMDMDuplicate(t *testing.T, ds *
 			if c.survivorUUID != nil {
 				survivorUUID = c.survivorUUID(sharedUUID)
 			}
-			deleted := newHost(t, deletedUUID, "darwin")
+			deletedPlatform := c.deletedPlatform
+			if deletedPlatform == "" {
+				deletedPlatform = "darwin"
+			}
+			deleted := newHost(t, deletedUUID, deletedPlatform)
 			survivor := newHost(t, survivorUUID, c.platform)
 			c.setupSurvivor(t, survivor)
 			ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
