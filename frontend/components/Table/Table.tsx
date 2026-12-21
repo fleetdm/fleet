@@ -406,6 +406,7 @@ export const Table = <TData extends RowData>(
     // Can't live on the outer .fleet-table because its display: inline-block
     // would kill the flex-column gap between header row, table, and footer.
     <div className="data-table-block">
+      {showBulkOverlay && renderBulkActionBar()}
       <div
         className={`${baseClass}__table-wrapper data-table data-table__wrapper`}
       >
@@ -542,97 +543,106 @@ export const Table = <TData extends RowData>(
       totalCount !== undefined &&
       selectedCount < totalCount;
 
+    const clearSelection = (): void => {
+      if (allPagesSelected) {
+        selection.allPages?.onToggle(false);
+      }
+      handleSelectionChange({});
+    };
+
+    // Markup mirrors the legacy host-table bulk bar
+    // (.active-selection / .active-selection__inner / __inner-left / __inner-right)
+    // so the inherited DataTable SCSS positions this as an overlay on the thead
+    // and the `<span>` inside the <p> renders bold while "selected" stays regular.
     return (
-      <div className={`${baseClass}__bulk-actions`}>
-        <span className={`${baseClass}__selected-count`}>
-          {allPagesSelected
-            ? `All ${totalCount ?? ""} results selected.`
-            : `${selectedCount} selected.`}
-        </span>
-        {showMarkAllLink && (
-          <Button
-            variant="link"
-            onClick={() => selection.allPages!.onToggle(true)}
-          >
-            {`Select all ${totalCount} results`}
-          </Button>
-        )}
-        {allPagesSelected && (
-          <Button
-            variant="link"
-            onClick={() => selection.allPages!.onToggle(false)}
-          >
-            Clear selection
-          </Button>
-        )}
-        {selection.primaryAction && (
-          <Button
-            variant={
-              selection.primaryAction.variant === "destructive"
-                ? "alert"
-                : "default"
-            }
-            icon={selection.primaryAction.icon}
-            onClick={() => runBulkAction(selection.primaryAction!)}
-          >
-            {selection.primaryAction.label}
-          </Button>
-        )}
-        {selection.secondaryActions?.map((action) => (
-          <Button
-            key={action.label}
-            variant="subdued"
-            icon={action.icon}
-            onClick={() => runBulkAction(action)}
-          >
-            {action.label}
-          </Button>
-        ))}
+      <div className="active-selection active-selection__container">
+        <div className="active-selection__inner">
+          <p>
+            <span>{allPagesSelected ? totalCount ?? selectedCount : selectedCount}</span>{" "}
+            selected
+          </p>
+          {!!selection.secondaryActions?.length && (
+            <div className="active-selection__inner-left">
+              {selection.secondaryActions.map((action) => (
+                <Button
+                  key={action.label}
+                  variant="secondary"
+                  icon={action.icon}
+                  iconPosition="right"
+                  size="small"
+                  onClick={() => runBulkAction(action)}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
+          )}
+          <div className="active-selection__inner-right">
+            {selection.primaryAction && (
+              <Button
+                variant="secondary"
+                icon={selection.primaryAction.icon}
+                iconPosition="right"
+                size="small"
+                onClick={() => runBulkAction(selection.primaryAction!)}
+              >
+                {selection.primaryAction.label}
+              </Button>
+            )}
+            {showMarkAllLink && (
+              <Button
+                variant="link"
+                onClick={() => selection.allPages!.onToggle(true)}
+              >
+                {`Select all ${totalCount} results`}
+              </Button>
+            )}
+            <Button variant="link" onClick={clearSelection}>
+              Clear selection
+            </Button>
+          </div>
+        </div>
       </div>
     );
   };
 
-  const renderHeaderRow = (): JSX.Element => {
-    // Don't replace the search/header controls with an empty bulk bar: without
-    // any bulk action configured, renderBulkActionBar returns null and the user
-    // would lose their filters the moment they clicked a row.
-    const hasBulkBar =
-      !!selection?.primaryAction || !!selection?.secondaryActions?.length;
-    const showBulk = (hasSelection || allPagesSelected) && hasBulkBar;
-    return (
-      <div
-        className={classnames(`${baseClass}__header-row`, {
-          [`${baseClass}__header-row--stacked`]: stackHeaderControls,
-        })}
-      >
-        {showBulk ? (
-          renderBulkActionBar()
-        ) : (
-          <>
-            {countContent && (
-              <div className={`${baseClass}__count`}>{countContent}</div>
-            )}
-            <div className={`${baseClass}__header-right`}>
-              {headerControls && (
-                <div className={`${baseClass}__header-controls`}>
-                  {headerControls}
-                </div>
-              )}
-              {search && (
-                <div className={`${baseClass}__search`}>
-                  <SearchField
-                    placeholder={search.placeholder ?? "Search"}
-                    defaultValue={effectiveSearch}
-                    onChange={handleSearchChange}
-                  />
-                </div>
-              )}
-            </div>
-          </>
+  // The bulk bar is rendered separately as an overlay inside the card; see
+  // the __bulk-actions--overlay sibling below. The top header row keeps search
+  // and filter controls visible even while rows are selected.
+  const renderHeaderRow = (): JSX.Element => (
+    <div
+      className={classnames(`${baseClass}__header-row`, {
+        [`${baseClass}__header-row--stacked`]: stackHeaderControls,
+      })}
+    >
+      {countContent && (
+        <div className={`${baseClass}__count`}>{countContent}</div>
+      )}
+      <div className={`${baseClass}__header-right`}>
+        {headerControls && (
+          <div className={`${baseClass}__header-controls`}>
+            {headerControls}
+          </div>
+        )}
+        {search && (
+          <div className={`${baseClass}__search`}>
+            <SearchField
+              placeholder={search.placeholder ?? "Search"}
+              defaultValue={effectiveSearch}
+              onChange={handleSearchChange}
+            />
+          </div>
         )}
       </div>
-    );
-  };
+    </div>
+  );
+
+  // Bulk bar lives inside the card's data-table-block so it can absolutely
+  // position over the thead row, mirroring legacy DataTable behavior. Only
+  // rendered when selection has actionable rows.
+  const hasBulkBar =
+    !!selection?.primaryAction || !!selection?.secondaryActions?.length;
+  const showBulkOverlay = (hasSelection || allPagesSelected) && hasBulkBar;
 
   // Spinner path handles empty+loading (first load); this is the mid-refetch
   // affordance when data is already on screen.

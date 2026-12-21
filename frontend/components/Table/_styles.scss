@@ -90,6 +90,42 @@
     min-width: 250px;
   }
 
+  // Narrow viewports: stack the header row so search gets the full width
+  // above the filters, and filters still sit inline below. Matches the
+  // legacy TableContainer responsive behavior at the same breakpoint.
+  // Order (top to bottom): search → filters → count → table. Keeps the count
+  // closest to the data it describes.
+  @media (max-width: $break-sm) {
+    &__header-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    &__header-right {
+      flex-direction: column-reverse;
+      align-items: stretch;
+      margin-left: 0;
+      order: 0;
+    }
+
+    &__count {
+      order: 1;
+    }
+
+    &__search {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  // Lock filter dropdown width so the selected-value chip can grow/shrink
+  // without reflowing surrounding controls (prevents "All platforms" ->
+  // "macOS" from collapsing the dropdown and jumping the search left).
+  &__filter-dropdown {
+    width: 200px;
+    flex-shrink: 0;
+  }
+
   // Reset native <button> chrome so the header still reads as a header cell
   // and not a form button. Keep keyboard focus visible via a 1px Fleet-black
   // outline (matches sortable-header focus treatment elsewhere in Fleet).
@@ -134,20 +170,65 @@
     min-height: 50px;
   }
 
-  &__bulk-actions {
-    display: flex;
-    gap: $gap-table-elements;
-    align-items: center;
-    flex: 1;
-  }
-
-  &__selected-count {
-    font-weight: $bold;
-    font-size: $x-small;
-  }
-
   &__help {
     font-size: $x-small;
     color: $ui-fleet-black-75;
   }
+
+  // Bulk-action overlay. Mirrors the legacy host-table look (same classes,
+  // same paddings, same inner flex), but the legacy rules live under
+  // `.data-table-block .data-table .active-selection` (inside <table>); ours
+  // sits as a sibling of `.data-table__wrapper`, so we re-declare the look
+  // at this nesting level.
+  //
+  // Left offset = `.selection__cell` width (0) + its horizontal padding
+  // (2 * $pad-medium = 32px). Leaving that slot uncovered keeps the real
+  // thead's select-all checkbox visible on top of the bar.
+  .data-table-block > .active-selection {
+    position: absolute;
+    top: 1px; // sit under the card's 1px border so edges line up cleanly
+    left: 48px;
+    right: 1px;
+    height: 39px; // thead 40px minus the 1px top offset above
+    background-color: $ui-off-white;
+    border: 0;
+    border-top-right-radius: $border-radius-large;
+    padding: 0 $table-cell-padding;
+    z-index: 1;
+
+    .active-selection__inner {
+      display: flex;
+      align-items: center;
+      gap: $gap-table-elements;
+      height: 100%;
+
+      p {
+        margin: 0;
+        font-weight: $regular;
+        font-size: $x-small;
+
+        span {
+          font-weight: $bold;
+        }
+      }
+    }
+
+    .active-selection__inner-left,
+    .active-selection__inner-right {
+      display: flex;
+      align-items: center;
+      gap: $gap-table-elements;
+    }
+  }
+}
+
+// Tooltip-truncated text portals the floating popover to document.body and
+// inherits `font-weight: inherit` from the trigger. When the trigger is an
+// <a> (bolded globally via `a { @include link }`), the floating tooltip ends
+// up bold and hard to read. Force body weight on the portaled text.
+// `text-wrap: balance` also keeps multi-line tooltips from leaving dead space
+// on the first line when the content falls short of the 280px max-width.
+.tooltip-truncated-cell-portal .truncated-tooltip {
+  font-weight: $regular;
+  text-wrap: balance;
 }

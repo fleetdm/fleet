@@ -27,19 +27,23 @@ const TableFilterDropdown = ({
   icon = "filter",
 }: ITableFilterDropdownProps): JSX.Element => {
   const slug = (label ?? icon).toLowerCase().replace(/\s+/g, "-");
+  // Fixed min-width so the dropdown doesn't jump when the selected option
+  // label changes (e.g. "All platforms" vs "macOS").
   return (
-    <DropdownWrapper
-      name={slug}
-      label={label}
-      value={value}
-      options={options}
-      onChange={(opt) => {
-        if (opt) onChange(opt.value);
-      }}
-      variant="table-filter"
-      iconName={icon}
-      isDisabled={isDisabled}
-    />
+    <div className="fleet-table__filter-dropdown">
+      <DropdownWrapper
+        name={slug}
+        label={label}
+        value={value}
+        options={options}
+        onChange={(opt) => {
+          if (opt) onChange(opt.value);
+        }}
+        variant="table-filter"
+        iconName={icon}
+        isDisabled={isDisabled}
+      />
+    </div>
   );
 };
 
