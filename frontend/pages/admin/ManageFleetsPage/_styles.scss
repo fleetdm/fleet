@@ -18,13 +18,6 @@
         background-color: transparent;
       }
 
-      tbody .name__cell .fleet-table__link-cell:hover {
-        .data-table__tooltip-truncated-text,
-        .tooltip-truncated-cell {
-          text-decoration: underline;
-        }
-      }
-
       thead {
         .name__header {
           width: auto;
