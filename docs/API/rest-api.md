@@ -8845,6 +8845,7 @@ Only API-only users can use this endpoint. If the user is limited to specific AP
 - [Create Apple asset declaration](#create-apple-asset-declaration)
 - [List Apple asset declarations](#list-apple-asset-declarations)
 - [Get or download Apple asset declaration](#get-or-download-apple-asset-declaration)
+- [Update Apple asset declaration](#update-apple-asset-declaration)
 - [Delete Apple asset declaration](#delete-apple-asset-declaration)
 - [Update disk encryption](#update-disk-encryption)
 - [Get disk encryption status](#get-disk-encryption-status)
@@ -9610,7 +9611,7 @@ Add an Apple asset declaration to reference in a configuration profile.
 
 > You need to send a request of type `multipart/form-data`.
 
-> This endpoint accepts a maximum request body size of 1.5MiB.
+> The asset and data files can each be up to 1.5MiB.
 
 `POST /api/v1/fleet/assets`
 
@@ -9618,8 +9619,10 @@ Add an Apple asset declaration to reference in a configuration profile.
 
 | Name                      | Type     | In   | Description                                                                                                   |
 | ------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------- |
-| asset                   | file     | body | **Required.** The JSON asset declaration. The "Type" must be a valid Apple asset declaration type (e.g., "com.apple.asset.data"), and an "Identifier" must be defined. See [Apple's documentation](https://developer.apple.com/documentation/devicemanagement) for type-specific payload requirements. |
-| fleet_id                   | string   | body | _Available in Fleet Premium_. The fleet ID for the asset. If specified, the asset is available to only the configuration profile(s) that are assigned to the specified fleet. If not specified, the profile is applied to only hosts that are "Unassigned". |
+| asset                     | file     | body | **Required.** The JSON asset declaration. The "Type" must be a valid Apple asset declaration type (e.g., "com.apple.asset.data"), and an "Identifier" must be defined. See [Apple's documentation](https://developer.apple.com/documentation/devicemanagement) for type-specific payload requirements. |
+| name                      | string   | body | The display name for the asset. If omitted, the name is the asset file name without `.json`. The name can't include `/` or `\`, and it must be unique in the fleet. |
+| data                      | file     | body | The JSON data the asset references. Required if the asset's `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL`, and not allowed otherwise. Fleet hosts the data, and only enrolled hosts can download it, using MDM authentication. If the asset sets `Reference.Hash-SHA-256` (hex) or `Reference.Size`, they must match the data. Supported for `com.apple.asset.data`, `com.apple.asset.credential.acme`, and `com.apple.asset.credential.scep` assets. |
+| fleet_id                  | string   | body | _Available in Fleet Premium_. The fleet ID for the asset. If specified, the asset is available to only the configuration profile(s) that are assigned to the specified fleet. If not specified, the profile is applied to only hosts that are "Unassigned". |
 
 #### Example
 
@@ -9642,9 +9645,6 @@ asset="my-asset.json"
         "Reference": {
             "DataURL": "https://example.com/asset-data/data/test.txt",
             "ContentType": "text/plain"
-        },
-        "Authentication": {
-            "Type": "MDM"
         }
     }
 }
@@ -9656,7 +9656,8 @@ asset="my-asset.json"
 
 ```json
 {
-  "asset_uuid": "954ec5ea-a334-4825-87b3-937e7e381f24"
+  "asset_uuid": "954ec5ea-a334-4825-87b3-937e7e381f24",
+  "has_data": false
 }
 ```
 
@@ -9674,7 +9675,7 @@ For Fleet Premium, the list can optionally be filtered by fleet ID. If no fleet 
 
 | Name                      | Type   | In    | Description                                                               |
 | ------------------------- | ------ | ----- | ------------------------------------------------------------------------- |
-| fleet_id                  | string | query | _Available in Fleet Premium_. The fleet id to filter profiles.            |
+| fleet_id                  | string | query | _Available in Fleet Premium_. The fleet id to filter assets.              |
 
 #### Example
 
@@ -9691,19 +9692,21 @@ List all assets available for the "Unassigned" fleet.
   "assets": [
     {
       "asset_uuid": "39f6cbbc-fe7b-4adc-b7a9-542d1af89c63",
-      "asset": "my-asset.json",
+      "name": "my-asset",
       "identifier": "com.example.asset1",
       "created_at": "2023-03-31T00:00:00Z",
-      "updated_at": "2023-03-31T00:00:00Z",
-      "checksum": "dGVzdAo="
+      "uploaded_at": "2023-03-31T00:00:00Z",
+      "checksum": "dGVzdAo=",
+      "has_data": false
     },
     {
       "asset_uuid": "39f6cbbc-fe7b-4adc-b7a9-542d1af89c63",
-      "asset": "my-asset2.json",
+      "name": "my-asset2",
       "identifier": "com.example.asset2",
       "created_at": "2023-03-31T00:00:00Z",
-      "updated_at": "2023-03-31T00:00:00Z",
-      "checksum": "dGVzdAo="
+      "uploaded_at": "2023-03-31T00:00:00Z",
+      "checksum": "dGVzdAo=",
+      "has_data": true
     }
   ]
 }
@@ -9713,7 +9716,7 @@ List all assets available for the "Unassigned" fleet.
 
 ((Admin)) ((Maintainer)) ((GitOps)) ((Technician))
 
-Get or download the original Apple asset declaration file that was uploaded to Fleet.
+Get or download the original Apple asset declaration file that was uploaded to Fleet. If the asset has Fleet-hosted data, the download is a .zip file with the asset declaration and its data.
 
 `GET /api/v1/fleet/assets/:asset_uuid`
 
@@ -9722,7 +9725,8 @@ Get or download the original Apple asset declaration file that was uploaded to F
 | Name                      | Type    | In    | Description                                             |
 | ------------------------- | ------- | ----- | ------------------------------------------------------- |
 | asset_uuid                | string  | url   | **Required** The UUID of the asset to get.  |
-| alt                       | string  | query | If specified and set to "media", downloads the asset. |
+| alt                       | string  | query | If specified and set to "media", downloads the asset. If the asset has Fleet-hosted data, the download is a .zip file with `<name>.json` and `<name>-data.json`. Otherwise, it's a .json file. |
+| file                      | string  | query | If `alt=media` is set, `asset` downloads only the asset declaration and `data` downloads only its Fleet-hosted data, both as JSON. Returns 404 if `data` is requested and the asset has no Fleet-hosted data. |
 
 #### Example (get asset metadata)
 
@@ -9735,12 +9739,12 @@ Get or download the original Apple asset declaration file that was uploaded to F
 ```json
 {
   "asset_uuid": "954ec5ea-a334-4825-87b3-937e7e381f24",
-  "fleet_id": 0,
-  "asset": "my-asset.json",
+  "name": "my-asset",
   "identifier": "com.example.asset1",
   "created_at": "2023-03-31T00:00:00Z",
-  "updated_at": "2023-03-31T00:00:00Z",
-  "checksum": "dGVzdAo="
+  "uploaded_at": "2023-03-31T00:00:00Z",
+  "checksum": "dGVzdAo=",
+  "has_data": true
 }
 ```
 
@@ -9758,8 +9762,8 @@ Get or download the original Apple asset declaration file that was uploaded to F
 
 ```http
 Content-Length: 542
-Content-Type: application/octet-stream
-Content-Disposition: attachment;filename="2023-03-31 my-asset.json"
+Content-Type: application/json
+Content-Disposition: attachment;filename="my-asset.json"
 ```
 
 ###### Example response body
@@ -9769,6 +9773,89 @@ Content-Disposition: attachment;filename="2023-03-31 my-asset.json"
   "Type": "com.apple.asset.data",
   "Identifier": "com.example.asset1",
   "ServerURL": "https://example.com/assets/my-asset.json"
+}
+```
+
+#### Example (download an asset with Fleet-hosted data)
+
+`GET /api/v1/fleet/assets/954ec5ea-a334-4825-87b3-937e7e381f24?alt=media`
+
+##### Default response
+
+`Status: 200`
+
+##### Example response headers
+
+```http
+Content-Length: 1024
+Content-Type: application/zip
+Content-Disposition: attachment;filename="my-asset.zip"
+```
+
+#### Example (download only the Fleet-hosted data)
+
+`GET /api/v1/fleet/assets/954ec5ea-a334-4825-87b3-937e7e381f24?alt=media&file=data`
+
+##### Default response
+
+`Status: 200`
+
+##### Example response headers
+
+```http
+Content-Length: 256
+Content-Type: application/json
+Content-Disposition: attachment;filename="my-asset-data.json"
+```
+
+### Update Apple asset declaration
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+Update an existing Apple asset declaration. Use this endpoint to rename an asset, or to upload a new asset declaration file, a new data file, or both.
+
+> You need to send a request of type `multipart/form-data`.
+
+> The asset and data files can each be up to 1.5MiB.
+
+`PATCH /api/v1/fleet/assets/:asset_uuid`
+
+#### Parameters
+
+| Name                      | Type     | In   | Description                                                                                                   |
+| ------------------------- | -------- | ---- | ------------------------------------------------------------------------------------------------------------- |
+| asset_uuid                | string   | url  | **Required.** The UUID of the asset to update. |
+| name                      | string   | body | The display name for the asset. If omitted, the current name is kept, even if you upload a new asset declaration file. |
+| asset                     | file     | body | A replacement JSON asset declaration. It must have the same `Identifier` and `Type` as the existing asset. If omitted, the current asset declaration is kept. |
+| data                      | file     | body | A replacement JSON data file. If omitted, the current data is kept. Only allowed if the asset's `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL`. Supported for `com.apple.asset.data`, `com.apple.asset.credential.acme`, and `com.apple.asset.credential.scep` assets. |
+
+At least one of `asset`, `data`, or `name` must be included.
+
+If a new asset declaration's `Reference.DataURL` is `$FLEET_VAR_ASSET_DATA_URL`, the asset needs data. Include `data` unless the asset already has Fleet-hosted data. If the new `Reference.DataURL` is anything else, Fleet removes the stored data, and including `data` returns an error.
+
+Uploading a new asset declaration file doesn't rename the asset. To rename it, use `name`. Renaming an asset doesn't change its `asset_uuid` and doesn't resend it to hosts. Changing the asset declaration or its data resends the asset to hosts with configuration profiles that reference it. If another asset in the same fleet already uses the new name, the request is rejected with a `409` status.
+
+#### Example
+
+Upload a new data file for an asset with Fleet-hosted data.
+
+`PATCH /api/v1/fleet/assets/954ec5ea-a334-4825-87b3-937e7e381f24`
+
+##### Request body
+
+```
+data="my-asset-data.json"
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "asset_uuid": "954ec5ea-a334-4825-87b3-937e7e381f24"
 }
 ```
 
