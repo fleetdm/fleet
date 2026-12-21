@@ -3262,15 +3262,16 @@ func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *
 	appleProfiles map[int]*fleet.MDMAppleConfigProfile, windowsProfiles map[int]*fleet.MDMWindowsConfigProfile,
 	appleDecls map[int]*fleet.MDMAppleDeclaration, androidProfiles map[int]*fleet.MDMAndroidConfigProfile,
 ) (map[string][]string, error) {
-	groupedCAs := &fleet.GroupedCertificateAuthorities{}
+	var groupedCAs *fleet.GroupedCertificateAuthorities
+	casFor := func(string) *fleet.GroupedCertificateAuthorities { return groupedCAs }
 	if assumeNamedCAsExist {
 		// A GitOps dry run can't see the CAs that the same run adds, so every CA a profile names counts as existing,
-		// the way labels aren't checked on a dry run. fleetctl checks the names against the CAs the run leaves.
-		for _, p := range appleProfiles {
-			addCAsNamedIn(groupedCAs, string(p.Mobileconfig))
-		}
-		for _, p := range windowsProfiles {
-			addCAsNamedIn(groupedCAs, string(p.SyncML))
+		// the way labels aren't checked on a dry run. fleetctl checks the names against the CAs the run leaves. Each
+		// profile gets only its own names, so the CAs a request names don't add to the work of checking its other profiles.
+		casFor = func(contents string) *fleet.GroupedCertificateAuthorities {
+			cas := &fleet.GroupedCertificateAuthorities{}
+			addCAsNamedIn(cas, contents)
+			return cas
 		}
 	} else {
 		var err error
@@ -3282,14 +3283,14 @@ func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *
 
 	profileVarsByProfIdentifier := make(map[string][]string)
 	for _, p := range appleProfiles {
-		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, groupedCAs)
+		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, casFor(string(p.Mobileconfig)))
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating config profile Fleet variables")
 		}
 		profileVarsByProfIdentifier[fleet.MDMAppleProfileUUIDPrefix+p.Identifier] = profileVars
 	}
 	for _, p := range windowsProfiles {
-		windowsVars, err := validateWindowsProfileFleetVariables(string(p.SyncML), lic, groupedCAs)
+		windowsVars, err := validateWindowsProfileFleetVariables(string(p.SyncML), lic, casFor(string(p.SyncML)))
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating Windows profile Fleet variables")
 		}

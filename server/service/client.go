@@ -1234,6 +1234,10 @@ func (c *Client) ApplyGroup(
 				teamID, ok := teamIDsByName[currentTeamName]
 				if opts.DryRun && (teamID == 0 || !ok) {
 					logfn("[+] would've applied MDM profiles for new fleet %s\n", tmName)
+					// The server can't check the profiles of a fleet that doesn't exist yet, but fleetctl can check their CA names.
+					if err := c.checkDryRunProfileCANames(profs, teamProfilesOpts.DryRunAssumptions); err != nil {
+						return nil, nil, nil, nil, fmt.Errorf("applying custom settings for fleet %q: %w", tmName, err)
+					}
 				} else {
 					if opts.DryRun {
 						logfn("[+] would've applied MDM profiles for new fleet %s\n", tmName)

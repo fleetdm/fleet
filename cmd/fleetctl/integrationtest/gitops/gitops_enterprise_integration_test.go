@@ -1193,11 +1193,17 @@ software:
 		return out.String(), err
 	}
 
-	// A dry run only checks the profiles of a fleet that already exists.
-	_, err := gitops(false, "", "")
+	notExist := "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist."
+	globalProfile := scepProfile("GlobalSCEP", "NEW_SCEP")
+	// Before the fleet exists, only fleetctl checks its profiles.
+	_, err := gitops(true, globalProfile, scepProfile("NewFleetSCEP", "NEW_SCEP"), "--dry-run")
+	require.NoError(t, err)
+	_, err = gitops(true, globalProfile, scepProfile("NewFleetTypo", "TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, notExist)
+
+	_, err = gitops(false, "", "")
 	require.NoError(t, err)
 
-	globalProfile := scepProfile("GlobalSCEP", "NEW_SCEP")
 	out, err := gitops(true, globalProfile, scepProfile("FleetSCEP", "NEW_SCEP"), "--dry-run")
 	require.NoError(t, err)
 	s.assertDryRunOutput(t, out)
@@ -1207,7 +1213,7 @@ software:
 	require.Empty(t, groupedCAs.CustomScepProxy)
 
 	_, err = gitops(true, globalProfile, scepProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
-	require.ErrorContains(t, err, "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist.")
+	require.ErrorContains(t, err, notExist)
 }
 
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
