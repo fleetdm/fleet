@@ -1,11 +1,11 @@
 # How we built nine DEX dashboards without a server, a database, or a BI tool
 
-*A Claude Code routine, 15 Fleet reports, and a read-only API token. Here's how it works, and how to run it on your fleet.*
+*15 Fleet reports, a read-only API token, and a daily run in Claude Code or GitHub Actions. Here's how it works, and how to run it on your fleet.*
 
 ## Key takeaways
 
-- **Nothing new runs on your computers.** The dashboards use data Fleet already collects, plus 15 reports you add once.
-- **A routine, not a platform.** Once a day, a Claude Code routine runs Fleet's open scripts and publishes each dashboard as a private Claude artifact.
+- **Nothing new to install.** The dashboards use data Fleet already collects, plus 15 reports you add once.
+- **A routine, not a platform.** Once a day, a Claude Code routine runs Fleet's open scripts and publishes each dashboard as a private Claude artifact. A GitHub Actions workflow can run the same scripts instead.
 - **Scripts compute every number.** Claude runs the scripts and publishes the pages, and it doesn't calculate, summarize, or write anything you see on a dashboard.
 - **Read-only by design.** The routine uses an API-only user limited to five read endpoints, in a cloud environment that can reach only your Fleet server and three public release feeds.
 - **Honest tradeoffs.** It's a daily snapshot, Fleet data passes through Claude, and you maintain it yourself, so weigh those before you set it up.
@@ -25,11 +25,13 @@ Fleet already collects hardware details, software inventory, and policy results 
 
 Once a day, a [Claude Code routine](https://code.claude.com/docs/en/routines) runs a set of Python scripts from Fleet's repository. They read your computers, their software, and the DEX reports through the Fleet API, then build the nine dashboards and the overview. Each dashboard keeps a small history file next to its page and adds a day on every run, which is how the trend charts and patch timing work even though Fleet's API returns only current state.
 
+If you'd rather not use Claude, the same scripts run in a [GitHub Actions workflow](/guides/build-dex-dashboards-with-github-actions). It keeps the histories on a branch in your repository and publishes the pages with GitHub Pages. To keep them private, you need GitHub Enterprise Cloud, and the AI policy decisions on the AI governance dashboard don't save there.
+
 ## What Claude does, and doesn't
 
 The scripts compute every number. Claude reads the saved settings, checks the code's hash, runs the scripts, and publishes the pages. It doesn't calculate, summarize, or write anything that appears on a dashboard, and the hash check means it runs only the code you approved.
 
-That split is deliberate. Claude is good at running a process reliably and reporting when something fails. Plain code is better at arithmetic you need to trust. Bart Reardon, tech lead for macOS and Linux at CSIRO, described how much easier this kind of work has become:
+That split is deliberate. Claude is good at running a process reliably and reporting when something fails. Plain code is better at arithmetic you need to trust. Bart Reardon, creator of swiftDialog, described how much easier this kind of work has become:
 
 <div purpose="attribution-quote">
 
@@ -37,7 +39,7 @@ That split is deliberate. Claude is good at running a process reliably and repor
 
 **Bart Reardon**
 
-CSIRO
+Creator of swiftDialog
 </div>
 
 ## Locked down by default
@@ -49,7 +51,7 @@ The routine's access is narrow on purpose. It uses an API-only user that can cal
 These dashboards replace a business intelligence tool with a scheduled Claude session and a few scripts. That's a good trade for many teams, but it is a trade:
 
 - **It's a snapshot, not live.** Each dashboard is only as fresh as its last run, and trends start the day you set it up.
-- **Fleet data passes through Claude.** The routine handles every page and history file, host names included. Check that fits your data-handling commitments.
+- **Fleet data passes through what runs it.** With Claude, the routine handles every page and history file, host names included. With GitHub Actions, the histories live in your repository. Check that either fits your data-handling commitments.
 - **Viewers see every fleet.** Anyone who can open a dashboard sees all the computers the API-only user can read.
 - **It has a size limit.** The scripts are tested with a simulated fleet of 10,000 computers. Past that, use a data pipeline instead.
 - **You maintain it.** The dashboards aren't part of Fleet. When the scripts change, you review the update and change the routine's hash yourself.
@@ -69,16 +71,17 @@ Brock Walters, platform architect at Treeline, explained why that openness matte
 Platform Architect, Treeline
 </div>
 
-<!-- TODO: include only if Faire approves. -->
-Some teams are already taking the reports in their own direction. Faire told us they're "using them to collect data from our Canary devices and already have a proof of concept dashboard in Datadog."
-
 ## What you need
 
 - Fleet Premium 4.85.0 or later, and 4.93.0 or later above 1,000 computers.
-- A Claude account that can use Claude Code routines, cloud environments, and artifacts, plus Claude Code on your computer for the one-time setup.
+- A Claude account that can use Claude Code routines, cloud environments, and artifacts, plus Claude Code on your computer for the one-time setup. Or, for the GitHub Actions version, a private repository in a GitHub Enterprise Cloud organization.
 - fleetd 1.59.0 or later for AI governance, and 1.64.0 or later for agent usage.
 
 Add the reports, create the API-only user and the cloud environment, then create the routine. The reports need a few hours to collect data before the first run, and the trend charts fill in from there.
+
+## Dashboards for leadership, live answers for admins
+
+The dashboards are a daily snapshot for leadership and support teams. Admins working a problem need the answer now, in the tools they already use. Fleet's MCP server lets an AI tool query Fleet directly, so you can ask "Which Macs haven't checked in for a week?" in Teams or Slack and get an answer from live data. Start with [Set up Claude in Slack and Microsoft Teams](/guides/claude-in-slack-and-teams), or [connect your own AI tool](/guides/connect-your-ai-tool-to-fleet).
 
 ## Twelve days, one pattern
 
@@ -86,7 +89,7 @@ Every dashboard in this series answered a question IT leaders get asked about th
 
 ## See it live
 
-- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through every step.
+- **Build your own:** [Build DEX dashboards with Fleet and Claude](/guides/build-dex-dashboards-with-fleet-and-claude) walks through every step. [Build DEX dashboards with GitHub Actions](/guides/build-dex-dashboards-with-github-actions) runs the same scripts in a workflow instead.
 - **Read the code:** the reports and scripts are in [`docs/solutions/dex-dashboards`](https://github.com/fleetdm/fleet/tree/main/docs/solutions/dex-dashboards) in Fleet's repository.
 - **Get a demo:** [Talk to us](/contact) about what Fleet can show you about your own computers.
 
