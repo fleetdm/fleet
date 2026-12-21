@@ -220,15 +220,19 @@ const PolicyDetailsPage = ({
   // of a policy with an automation; a policy without one has none.
   const [hostSearch, setHostSearch] = useState(location.state?.hostSearch);
   const [stateHostId, setStateHostId] = useState(location.state?.hostId);
-  const hasAutomation = !!storedPolicy?.automation_type;
+  // The page stays mounted when another policy is opened, so the host only
+  // applies to the policy it was opened for.
+  const [hostPolicyId] = useState(policyId);
+  const appliesHost =
+    !!storedPolicy?.automation_type && policyId === hostPolicyId;
   const searchQuery =
-    location.query.query ?? (hasAutomation ? hostSearch : undefined);
+    location.query.query ?? (appliesHost ? hostSearch : undefined);
   // Host names aren't unique and the search matches by prefix, so the host's
   // own runs are filtered by id; the search only shows which host it is. The
   // captured id covers the render before the URL catches up, so the runs don't
   // refetch unfiltered.
   const hostId =
-    Number(location.query.host_id) || (hasAutomation ? stateHostId : undefined);
+    Number(location.query.host_id) || (appliesHost ? stateHostId : undefined);
 
   // The URL's query always matches the runs search, so the page can be shared
   // or reloaded with the same filter.
@@ -240,7 +244,7 @@ const PolicyDetailsPage = ({
         query: {
           ...rest,
           ...(query && { query }),
-          ...(query && searchHostId && { host_id: String(searchHostId) }),
+          ...(searchHostId && { host_id: String(searchHostId) }),
         },
       });
     },
@@ -250,12 +254,18 @@ const PolicyDetailsPage = ({
   // Once the policy is known, moves the host from navigation state into
   // the URL (or drops it), so a reload doesn't depend on the state.
   useEffect(() => {
+    if (hostSearch === undefined) return;
+    if (policyId !== hostPolicyId) {
+      setHostSearch(undefined);
+      setStateHostId(undefined);
+      return;
+    }
     // isRouteOk: a cached policy can be present before a fleet redirect lands.
-    if (isRouteOk && storedPolicy && hostSearch !== undefined) {
+    if (isRouteOk && storedPolicy) {
       replaceSearchQuery(searchQuery, hostId);
       // Applied once, so clearing the search doesn't bring the host back.
       setHostSearch(undefined);
-      if (!searchQuery || !hostId) {
+      if (!hostId) {
         setStateHostId(undefined);
       }
     }
@@ -263,13 +273,14 @@ const PolicyDetailsPage = ({
     isRouteOk,
     storedPolicy,
     hostSearch,
+    policyId,
+    hostPolicyId,
     searchQuery,
     hostId,
     replaceSearchQuery,
   ]);
 
-  // The page stays mounted when another policy is opened, so the captured id
-  // is dropped once the URL holds it.
+  // Dropped once the URL holds it, so it can't outlive the URL's filter.
   useEffect(() => {
     if (location.query.host_id !== undefined) {
       setStateHostId(undefined);
