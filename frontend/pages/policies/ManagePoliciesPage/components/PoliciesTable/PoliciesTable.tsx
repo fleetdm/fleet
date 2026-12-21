@@ -46,7 +46,7 @@ interface IPoliciesTableProps {
   currentTeam: ITeamSummary | undefined;
   isPremiumTier?: boolean;
   searchQuery: string;
-  sortHeader?: "name" | "failing_host_count";
+  sortHeader?: "name" | "failing_host_count" | "passing_host_count";
   sortDirection?: "asc" | "desc";
   page: number;
   count: number;

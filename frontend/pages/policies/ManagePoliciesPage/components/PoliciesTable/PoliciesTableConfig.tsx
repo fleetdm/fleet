@@ -9,6 +9,7 @@ import HiddenPolicyBadge from "components/HiddenPolicyBadge";
 import Icon from "components/Icon";
 import { PATCH_TOOLTIP_CONTENT } from "components/SoftwareInstallPolicyBadges/SoftwareInstallPolicyBadges";
 import {
+  baseClass as tableBaseClass,
   createFleetColumnHelper,
   HeaderCell,
   TooltipTruncatedTextCell,
@@ -273,7 +274,10 @@ export const generatePoliciesColumns = ({
           }
         );
         return (
-          <Link to={detailsPath} className="fleet-table__link-cell w250">
+          <Link
+            to={detailsPath}
+            className={`${tableBaseClass}__link-cell w250`}
+          >
             <TooltipTruncatedTextCell
               value={value}
               suffix={suffix}
@@ -314,7 +318,6 @@ export const generatePoliciesColumns = ({
           isSortedDesc={column.getIsSorted() === "desc"}
         />
       ),
-      enableSorting: false,
       cell: ({ getValue, row }) => {
         const { has_run, id, next_update_ms } = row.original;
         const value = getValue();

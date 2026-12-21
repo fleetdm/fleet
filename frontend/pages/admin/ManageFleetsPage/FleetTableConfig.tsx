@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import ActionsDropdown from "components/ActionsDropdown";
 import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import {
+  baseClass as tableBaseClass,
   createFleetColumnHelper,
   TextCell,
   TooltipTruncatedTextCell,
@@ -31,7 +32,7 @@ export const generateFleetsColumns = (
       cell: ({ getValue, row }) => (
         <Link
           to={PATHS.FLEET_DETAILS_USERS(row.original.id)}
-          className="fleet-table__link-cell w400"
+          className={`${tableBaseClass}__link-cell w400`}
         >
           <TooltipTruncatedTextCell value={getValue()} isInsideLink />
         </Link>
