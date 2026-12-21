@@ -505,7 +505,7 @@ function trendChart({ rows, series, kind = "line", yFmt = fmt.n, yMax, label }) 
         svg("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, yFmt(v))]),
       xTicks.filter((t) => x(last.date) - x(new Date(t).toISOString().slice(0, 10)) > 48)
         .map((t) => svg("text", { x: x(new Date(t).toISOString().slice(0, 10)), y: H - 6, "text-anchor": "middle" }, shortDate(t))),
-      svg("text", { x: x(last.date), y: H - 6, "text-anchor": "end" }, last.date === String(DATA.generated_at || "").slice(0, 10) ? "Today" : shortDate(last.date)),
+      svg("text", { x: x(last.date), y: H - 6, "text-anchor": "end" }, last.date === new Date().toISOString().slice(0, 10) ? "Today" : shortDate(last.date)),
       marks, cross, dots, hit);
     el.replaceChildren(...[series.length > 1 ? legend(series.map((s) => [s.label, s.color])) : null, g].filter(Boolean));
     el._drawn = true;

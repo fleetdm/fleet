@@ -106,7 +106,7 @@
 }
 
 /* Same-site page changes cross-fade instead of blanking (Chrome, Safari 18.2+; others just switch). */
-@view-transition { navigation: auto; }
+@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
 body { background: var(--bg); color: var(--ink-2); font: 400 15px/1.5 var(--font-ui); -webkit-font-smoothing: antialiased; }
 a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--ink-3); }
 a:hover { color: var(--ink); text-decoration-color: var(--ink); }
