@@ -12,6 +12,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mail"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
@@ -64,6 +65,37 @@ func TestInviteNewUserMock(t *testing.T) {
 	ms.UserByEmailFunc = mock.UserByEmailWithUser(new(fleet.User))
 	_, err = svc.InviteNewUser(test.UserContext(context.Background(), test.UserAdmin), payload)
 	require.NotNil(t, err, "should err if the user we're inviting already exists")
+}
+
+func TestInviteNewUserStoresEmailedToken(t *testing.T) {
+	ds := new(mock.Store)
+	ds.UserByEmailFunc = mock.UserWithEmailNotFound()
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://acme.co"}}, nil
+	}
+	var storedToken string
+	ds.NewInviteFunc = func(ctx context.Context, i *fleet.Invite) (*fleet.Invite, error) {
+		storedToken = i.Token
+		return i, nil
+	}
+	var emailedToken string
+	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+		emailedToken = e.Mailer.(*mail.InviteMailer).Token
+		return nil
+	}}
+	svc := &Service{
+		ds:          ds,
+		config:      config.TestConfig(),
+		mailService: mailer,
+		clock:       clock.NewMockClock(),
+		authz:       authz.Must(),
+		logger:      discardLogger(),
+	}
+
+	_, err := svc.InviteNewUser(test.UserContext(t.Context(), test.UserAdmin), fleet.InvitePayload{Email: new("user@acme.co")})
+	require.NoError(t, err)
+	require.NotEmpty(t, emailedToken)
+	assert.Equal(t, emailedToken, storedToken)
 }
 
 func TestUpdateInvite(t *testing.T) {
