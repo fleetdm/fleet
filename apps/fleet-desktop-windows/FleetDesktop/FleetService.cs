@@ -134,24 +134,32 @@ internal sealed class FleetService : IDisposable
                 return new OrbitServiceConfig(null, null, $"the {serviceName} (not installed)");
             }
 
+            string? url = null, root = null;
             if (key.GetValue("Environment") is string[] environment)
             {
-                var url = EnvironmentValue(environment, "ORBIT_FLEET_URL");
-                var root = EnvironmentValue(environment, "ORBIT_ROOT_DIR");
-                if (!string.IsNullOrWhiteSpace(url) || !string.IsNullOrWhiteSpace(root))
-                {
-                    return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
-                }
+                url = NullIfBlank(EnvironmentValue(environment, "ORBIT_FLEET_URL"));
+                root = NullIfBlank(EnvironmentValue(environment, "ORBIT_ROOT_DIR"));
+            }
+            if (url != null && root != null)
+            {
+                return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
             }
 
             // GetValue with DoNotExpandEnvironmentNames preserves any %VAR% tokens; the
             // ImagePath for fleetd is typically a plain string but be safe.
             if (key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string imagePath)
             {
+                var source = url != null
+                    ? $"ORBIT_FLEET_URL in the {serviceName}'s Environment value"
+                    : $"the --fleet-url argument in the {serviceName}'s ImagePath";
                 return new OrbitServiceConfig(
-                    ExtractArg(imagePath, "fleet-url"),
-                    ExtractArg(imagePath, "root-dir"),
-                    $"the --fleet-url argument in the {serviceName}'s ImagePath");
+                    url ?? ExtractArg(imagePath, "fleet-url"),
+                    root ?? ExtractArg(imagePath, "root-dir"),
+                    source);
+            }
+            if (url != null || root != null)
+            {
+                return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
             }
             return new OrbitServiceConfig(null, null, $"the {serviceName} (no configuration found)");
         }
@@ -160,6 +168,8 @@ internal sealed class FleetService : IDisposable
             return new OrbitServiceConfig(null, null, $"the {serviceName} (could not be read)");
         }
     }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     /// <summary>Looks up <c>NAME=value</c> in a REG_MULTI_SZ environment block.</summary>
     private static string? EnvironmentValue(string[] environment, string name)
@@ -844,7 +854,7 @@ internal sealed class FleetService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
         var trimmed = value.Trim();
-        return trimmed.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? trimmed : "https://" + trimmed;
+        return trimmed.Contains("://", StringComparison.Ordinal) ? trimmed : "https://" + trimmed;
     }
 
     /// <summary>

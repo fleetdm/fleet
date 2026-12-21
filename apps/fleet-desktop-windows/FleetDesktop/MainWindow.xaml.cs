@@ -591,7 +591,8 @@ public partial class MainWindow : Window
     /// </summary>
     private bool IsTransparencyEndpoint(Uri uri)
     {
-        if (!IsFleetHost(uri.Host)) return false;
+        // The request carries the device token, so it must go to the Fleet origin over HTTPS.
+        if (!IsFleetOrigin(uri)) return false;
         var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < 6) return false;
         var tail = parts[^6..];

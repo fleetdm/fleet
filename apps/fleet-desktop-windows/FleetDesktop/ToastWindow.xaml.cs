@@ -627,6 +627,13 @@ public partial class ToastWindow : Window
             // A cancelled load is what our own policy decisions produce, so it isn't a
             // failure in itself.
             if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+            // WebView2 also reports HTTP error responses as unsuccessful.
+            var failedStatus = TryGetHttpStatus(e) ?? status;
+            if (failedStatus is >= 400)
+            {
+                Finish(new ToastOutcome.HttpError(failedStatus.Value));
+                return;
+            }
             NotifyLog.Debug($"navigation failed: {e.WebErrorStatus}");
             Finish(new ToastOutcome.LoadFailed(e.WebErrorStatus.ToString()));
             return;
