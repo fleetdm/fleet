@@ -567,7 +567,7 @@ const ConditionalAccess = () => {
 
     return (
       <SectionCard
-        header={oktaConfigured ? undefined : renderCardHeader("okta")}
+        header={renderCardHeader("okta")}
         iconName={oktaConfigured ? "success" : undefined}
         cta={oktaCta}
       >
@@ -669,11 +669,7 @@ const ConditionalAccess = () => {
 
     return (
       <SectionCard
-        header={
-          entraIsConfigured || entraIsAwaitingOAuth
-            ? undefined
-            : renderCardHeader("microsoft-entra")
-        }
+        header={renderCardHeader("microsoft-entra")}
         iconName={entraIconName}
         cta={entraCta}
       >
@@ -723,7 +719,7 @@ const ConditionalAccess = () => {
 
     if (googleConnected) {
       return (
-        <SectionCard iconName="success" cta={googleCta}>
+        <SectionCard header={header} iconName="success" cta={googleCta}>
           <span>
             <TooltipWrapper
               tipContent={
