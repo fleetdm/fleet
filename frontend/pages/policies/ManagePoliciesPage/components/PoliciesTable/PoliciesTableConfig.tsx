@@ -1,6 +1,7 @@
 import classnames from "classnames";
 import { millisecondsToHours, millisecondsToMinutes } from "date-fns";
 import React from "react";
+import { Link } from "react-router";
 
 import CriticalPolicyBadge from "components/CriticalPolicyBadge";
 import Graphic from "components/Graphic";
@@ -10,7 +11,6 @@ import { PATCH_TOOLTIP_CONTENT } from "components/SoftwareInstallPolicyBadges/So
 import {
   createFleetColumnHelper,
   HeaderCell,
-  LinkCell as StylingLinkCell,
   TooltipTruncatedTextCell,
 } from "components/Table";
 import type { FleetColumnDef } from "components/Table";
@@ -262,12 +262,24 @@ export const generatePoliciesColumns = ({
             )}
           </>
         );
+        // Cell-level link (not row-wide nav): name is the only clickable
+        // surface; the Automations column has its own interactive content.
+        const detailsPath = getPathWithQueryParams(
+          PATHS.POLICY_DETAILS(row.original.id),
+          {
+            fleet_id:
+              fleet_id ??
+              (selectedTeamId !== -1 ? selectedTeamId : null),
+          }
+        );
         return (
-          <TooltipTruncatedTextCell
-            className="w250"
-            value={value}
-            suffix={suffix}
-          />
+          <Link to={detailsPath} className="fleet-table__link-cell w250">
+            <TooltipTruncatedTextCell
+              value={value}
+              suffix={suffix}
+              isInsideLink
+            />
+          </Link>
         );
       },
       // Name column keeps the default "textCaseSensitive" sortFn + tie-breaker.

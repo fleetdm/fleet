@@ -206,16 +206,7 @@ const PoliciesTable = ({
         columns={columns}
         data={data}
         getRowId={(row) => String(row.id)}
-        router={router}
-        rowLinkTo={(row) =>
-          getPathWithQueryParams(PATHS.POLICY_DETAILS(row.id), {
-            fleet_id:
-              row.fleet_id ??
-              (selectedTeamId !== APP_CONTEXT_ALL_TEAMS_ID
-                ? selectedTeamId
-                : null),
-          })
-        }
+        // Name cell carries its own <Link>; no row-wide nav.
         isLoading={isLoading}
         sort={{
           value: sortHeader
@@ -242,7 +233,11 @@ const PoliciesTable = ({
                 mode: "multi",
                 value: selection,
                 onChange: onSelectionChange,
-                canSelectRow: (p) => isPrimoMode || p.fleet_id !== null,
+                // Only inherited-into-a-team rows should lose their checkbox.
+                // On All fleets view inheritance doesn't apply, so shared
+                // policies (fleet_id === null) are still selectable.
+                canSelectRow: (p) =>
+                  isPrimoMode || !viewingTeamPolicies || p.fleet_id !== null,
                 primaryAction: {
                   label: "Delete",
                   icon: "trash",
