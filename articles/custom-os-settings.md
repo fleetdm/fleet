@@ -185,6 +185,8 @@ If a macOS host is automatically enrolled (via [ADE](https://support.apple.com/e
 
 On Windows, Fleet delivers user-scoped profiles to every end user who signs in to the host after the profile is created. User-scoped settings are only applied to a user who's signed in, so a user who hasn't signed in since the profile was created doesn't have the profile yet.
 
+> On hosts enrolled by installing fleetd, deleting the account and profile of the user that MDM was turned on for removes the host from MDM. Windows deletes the enrollment, stops enforcing the settings Fleet applied, and removes the certificates Fleet installed. Fleet still shows MDM as "On" for the host.
+
 How to deliver user-scoped configuration profiles:
 
 #### macOS
