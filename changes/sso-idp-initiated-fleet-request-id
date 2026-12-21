@@ -1,0 +1,1 @@
+- Fixed IdP-initiated SSO login accepting a SAML response that answered a login started from Fleet when the SSO session cookie was missing.

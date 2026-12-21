@@ -989,6 +989,8 @@ type Datastore interface {
 	HostsByCVE(ctx context.Context, cve string) ([]HostVulnerabilitySummary, error)
 	InsertCVEMeta(ctx context.Context, cveMeta []CVEMeta) error
 	ListCVEs(ctx context.Context, maxAge time.Duration) ([]CVEMeta, error)
+	// ListPublishedCVEs returns the CVE and published date of each of cves that NVD has published.
+	ListPublishedCVEs(ctx context.Context, cves []string) ([]CVEMeta, error)
 
 	ListHostSoftware(ctx context.Context, host *Host, opts HostSoftwareTitleListOptions) ([]*HostSoftwareWithInstaller, *PaginationMetadata, error)
 
@@ -1730,6 +1732,13 @@ type Datastore interface {
 	// HostPreviouslyOrbitEnrolled reports whether a host matching the given orbit enrollment identifiers already exists in
 	// Fleet and was previously orbit-enrolled (i.e. it has an orbit node key).
 	HostPreviouslyOrbitEnrolled(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled bool) (bool, error)
+
+	// WindowsZeroTouchHoldAllowed reports whether an orbit enrollment that asks for Windows zero-touch setup may be held: the
+	// matching host is a Windows host that Autopilot didn't register, and is still in zero-touch setup, or no other host has its
+	// UUID and it's back from a reset (which the caller decides) or new or never reported osquery with no work started. If not,
+	// refusal is one of the WindowsZeroTouchRefused reasons.
+	WindowsZeroTouchHoldAllowed(ctx context.Context, hostInfo OrbitHostInfo, isMDMEnabled, afterReset bool) (allowed bool, refusal string,
+		err error)
 
 	// HostAgentEnrolled reports whether orbit or osquery has enrolled as the host, which then holds a node key on either plane.
 	// Security checks must pass a ctxdb.RequirePrimary context, since a replica can lag an enrollment.
@@ -2769,6 +2778,26 @@ type Datastore interface {
 
 	// SetMDMWindowsEnrollmentLoginStatus records the com.microsoft/MDM/LoginStatus value the device reported for this enrollment.
 	SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enrollmentID uint, status *WindowsMDMLoginStatus) error
+
+	// SetMDMWindowsEnrollmentAccountSID records the account that fleetd moved a Windows MDM enrollment to. A later enrollment starts
+	// without one. It returns a not found error if the enrollment is gone or its enrolled user changed.
+	SetMDMWindowsEnrollmentAccountSID(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error
+
+	// GetWindowsZeroTouchHost returns the host's Windows zero-touch setup, or a not found error.
+	GetWindowsZeroTouchHost(ctx context.Context, hostID uint) (*WindowsZeroTouchHost, error)
+
+	// GetWindowsZeroTouchHostByHostUUID is GetWindowsZeroTouchHost for a host UUID. When hosts share the UUID, a held one decides.
+	GetWindowsZeroTouchHostByHostUUID(ctx context.Context, hostUUID string) (*WindowsZeroTouchHost, error)
+
+	// SetWindowsZeroTouchHostStatus moves a zero-touch host to completed or failed if WindowsZeroTouchTransitionFrom allows it,
+	// starts the host's queued work and tells fleetd. It reports whether the status changed.
+	SetWindowsZeroTouchHostStatus(ctx context.Context, hostID uint, status WindowsZeroTouchStatus) (bool, error)
+
+	// SignInWindowsZeroTouchHost ends the hold after the end user's IdP sign-in, if signInToken is the held host's token: it records
+	// the IdP account as the host's end user, starts the host's queued work and tells fleetd, in one transaction. It reports whether
+	// the hold ended, and the account the host was linked to before, empty if none.
+	SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (signedIn bool, previousAcctUUID string,
+		err error)
 
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
@@ -4420,6 +4449,9 @@ type Datastore interface {
 	// message if it still has the registration whose secret is given and is in one of
 	// fromStates, and reports whether it did.
 	SetGoogleConditionalAccessIntegrationState(ctx context.Context, secret string, fromStates []ConditionalAccessGoogleState, toState ConditionalAccessGoogleState, errorMessage *string) (bool, error)
+	// ClearGoogleConditionalAccessIntegrationSecret is SetGoogleConditionalAccessIntegrationState
+	// for a secret fleetdm.com no longer holds: the same update clears the secret.
+	ClearGoogleConditionalAccessIntegrationSecret(ctx context.Context, secret string, fromStates []ConditionalAccessGoogleState, toState ConditionalAccessGoogleState, errorMessage *string) (bool, error)
 	// GetGoogleConditionalAccessDevice returns the host's registration row for the
 	// customer with its DeviceUsers, or a NotFoundError.
 	GetGoogleConditionalAccessDevice(ctx context.Context, hostUUID, customerID string) (*GoogleConditionalAccessDevice, error)
@@ -4696,6 +4728,10 @@ type Datastore interface {
 
 	// HasWindowsUpdateConfigProfileConfigured checks if a profile for the team already exists in the update_settings table.
 	HasWindowsUpdateConfigProfileConfigured(ctx context.Context, teamID uint) (bool, error)
+
+	// GetCustomDiskEncryptionProfiles returns the disk encryption flags of the user profiles of a fleet, or Unassigned
+	// (fleetID 0), with the SyncML of its Windows profiles that target the BitLocker CSP.
+	GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*CustomDiskEncryptionProfiles, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// TraceSamplerStore

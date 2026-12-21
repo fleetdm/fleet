@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -503,6 +504,55 @@ func ResolveBitLockerPINAlias(deprecated, canonical optjson.Bool) (optjson.Bool,
 		return canonical, nil
 	}
 	return deprecated, nil
+}
+
+// CustomDiskEncryptionProfiles summarizes a fleet's user profiles with disk encryption settings.
+type CustomDiskEncryptionProfiles struct {
+	AppleFileVault bool // some profile has has_filevault_payload
+	AppleEscrow    bool // some profile has has_fde_recovery_key_escrow_payload
+	// WindowsBitLocker holds the unexpanded SyncML of profiles with targets_bitlocker_csp; whether one conflicts
+	// depends on the allowlist, applied at check time.
+	WindowsBitLocker [][]byte
+}
+
+// DiskEncryptionSettingsConflict reports a setting that turns on, from old to cfg, while the fleet, or Unassigned
+// (teamID 0), has a custom profile that conflicts with it. It returns the offending field and message, or empty
+// strings. Settings that stay on aren't checked, so fleets that had both before custom profiles were allowed keep
+// both.
+func DiskEncryptionSettingsConflict(ctx context.Context, ds Datastore, teamID uint, old, cfg DiskEncryptionConfig) (field, msg string, err error) {
+	macOS := cfg.MacOSEnabled && !old.MacOSEnabled
+	escrowOnly := cfg.MacOSEscrowEnabled && !cfg.MacOSEnabled && !old.MacOSEscrowEnabled
+	windows := cfg.WindowsEnabled && !old.WindowsEnabled
+	if !macOS && !escrowOnly && !windows {
+		return "", "", nil
+	}
+	profs, err := ds.GetCustomDiskEncryptionProfiles(ctx, teamID)
+	if err != nil {
+		return "", "", err
+	}
+	switch {
+	case macOS && profs.AppleFileVault:
+		return "mdm.apple_settings.enable_disk_encryption", DiskEncryptionProfileExistsErrorMessage, nil
+	case escrowOnly && profs.AppleEscrow:
+		return "mdm.apple_settings.enable_escrow_disk_encryption_key", DiskEncryptionProfileExistsErrorMessage, nil
+	}
+	if !windows {
+		return "", "", nil
+	}
+	const windowsField = "mdm.windows_settings.enable_disk_encryption"
+	for _, syncML := range profs.WindowsBitLocker {
+		expanded, err := ds.ExpandEmbeddedSecrets(ctx, string(syncML))
+		if err != nil {
+			if IsMissingSecretsError(err) {
+				return windowsField, err.Error(), nil
+			}
+			return "", "", err
+		}
+		if SyncMLConflictsWithDiskEncryption([]byte(expanded), cfg) {
+			return windowsField, DiskEncryptionProfileExistsErrorMessage, nil
+		}
+	}
+	return "", "", nil
 }
 
 // BitLockerPINRequirementError reports requiring a BitLocker PIN while Windows
@@ -1142,6 +1192,9 @@ type AppConfig struct {
 	// Note: In API responses, this is combined with Microsoft Entra settings from the database.
 	ConditionalAccess *ConditionalAccessSettings `json:"conditional_access,omitempty"`
 
+	// AIProvider is the customer's own AI provider for Fleet's generative AI features.
+	AIProvider AIProviderSettings `json:"ai_provider"`
+
 	// when true, strictDecoding causes the UnmarshalJSON method to return an
 	// error if there are unknown fields in the raw JSON.
 	strictDecoding bool
@@ -1183,6 +1236,10 @@ func (c *AppConfig) Obfuscate() {
 	// secret), so the API never leaks it but still signals it's set.
 	if c.MDM.AppleAccountProvisioning.Configured() || c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret.Value != "" {
 		c.MDM.AppleAccountProvisioning.OAuthIdPClientSecret = optjson.SetString(MaskedPassword)
+	}
+	// The AI provider's API key lives in mdm_config_assets too, and a provider is only saved with a key.
+	if c.AIProvider.Configured() {
+		c.AIProvider.APIKey = MaskedPassword
 	}
 	// // TODO(hca): confirm that we're properly masking credentials in the new endpoints
 	// if c.Integrations.NDESSCEPProxy.Valid {
@@ -2400,6 +2457,7 @@ type DeviceGlobalConfig struct {
 type DeviceGlobalMDMConfig struct {
 	EnabledAndConfigured             bool `json:"enabled_and_configured"`
 	RequireAllSoftware               bool `json:"macos_require_all_software"`
+	RequireAllSoftwareWindows        bool `json:"windows_require_all_software"`
 	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
 }
 

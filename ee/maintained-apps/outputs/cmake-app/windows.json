@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.4.4",
+      "version": "4.5.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'CMake' AND publisher = 'Kitware';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'CMake' AND publisher = 'Kitware' AND version_compare(version, '4.4.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'CMake' AND publisher = 'Kitware' AND version_compare(version, '4.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('cmake.exe','cmake-gui.exe'));"
       },
-      "installer_url": "https://github.com/Kitware/CMake/releases/download/v4.4.4/cmake-4.4.4-windows-x86_64.msi",
+      "installer_url": "https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-windows-x86_64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "2f3d5120",
-      "sha256": "f7aac962e8eea82c0a1c603bb11ee3514806a43a35147d5b1e9d69926ffd7d7e",
+      "sha256": "87e40df3f28ab18e12f01e5baa9e76664a6ad2ac0d3d8aa5fd8ec4534676d69e",
       "default_categories": [
         "Productivity"
       ],

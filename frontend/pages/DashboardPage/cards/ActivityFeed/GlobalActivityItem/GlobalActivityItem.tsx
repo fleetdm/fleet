@@ -201,6 +201,12 @@ const makeVersionSuffix = (
   return "";
 };
 
+const AI_PROVIDER_ACTIVITY_NAMES: Record<string, string> = {
+  fleet: "Fleet's built-in AI",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+};
+
 const TAGGED_TEMPLATES = {
   liveQueryActivityTemplate: (activity: IActivity) => {
     const { targets_count: count, report_name: queryName, stats } =
@@ -349,7 +355,7 @@ const TAGGED_TEMPLATES = {
               <>
                 The host expiry window configured in{" "}
                 <strong>
-                  Settings &gt; Organization settings &gt; Advanced options
+                  Settings &gt; Organization settings &gt; Advanced
                 </strong>
               </>
             }
@@ -2552,6 +2558,16 @@ const TAGGED_TEMPLATES = {
       </>
     );
   },
+  changedAIProvider: (activity: IActivity) => {
+    const { provider } = activity.details || {};
+    return (
+      <>
+        changed the AI provider to{" "}
+        {AI_PROVIDER_ACTIVITY_NAMES[provider ?? ""] ?? provider}.
+      </>
+    );
+  },
+  editedCustomAIProvider: () => <>edited custom AI settings.</>,
   deletedCustomHostVital: (activity: IActivity) => {
     const { custom_host_vital_name } = activity.details || {};
     return (
@@ -3386,6 +3402,12 @@ const getDetail = (activity: IActivity, isPremiumTier: boolean) => {
     }
     case ActivityType.DeletedCustomHostVital: {
       return TAGGED_TEMPLATES.deletedCustomHostVital(activity);
+    }
+    case ActivityType.ChangedAIProvider: {
+      return TAGGED_TEMPLATES.changedAIProvider(activity);
+    }
+    case ActivityType.EditedCustomAIProvider: {
+      return TAGGED_TEMPLATES.editedCustomAIProvider();
     }
     case ActivityType.EditedSetupExperienceSoftware: {
       return TAGGED_TEMPLATES.editedSetupExperienceSoftware(activity);

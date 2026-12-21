@@ -190,7 +190,7 @@ unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 rm -rf "$APPDIR/.Screen Studio.app.fleet-new" || exit 1
 # The vendor zip stores one of the app's model files with owner-only
 # permissions, so make the app readable by non-root users after copying it.
-if ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR/.Screen Studio.app.fleet-new" || ! chmod -R go+rX "$APPDIR/.Screen Studio.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Screen Studio.app.fleet-new" || ! cp -R "$TMPDIR/Screen Studio.app" "$APPDIR/.Screen Studio.app.fleet-new/Screen Studio.app" || ! chmod -R go+rX "$APPDIR/.Screen Studio.app.fleet-new"; then
 	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
 	exit 1
 fi
@@ -199,11 +199,14 @@ if [ -d "$APPDIR/Screen Studio.app" ] && ! mv "$APPDIR/Screen Studio.app" "$TMPD
 	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Screen Studio.app.fleet-new" "$APPDIR/Screen Studio.app"; then
+if ! mv "$APPDIR/.Screen Studio.app.fleet-new/Screen Studio.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Screen Studio.app.fleet-new"
-	if [ -d "$TMPDIR/Screen Studio.app.bkp" ]; then
+	if [ -e "$APPDIR/Screen Studio.app" ]; then
+		echo "Screen Studio.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Screen Studio.app.bkp" ]; then
 		mv "$TMPDIR/Screen Studio.app.bkp" "$APPDIR/Screen Studio.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Screen Studio.app.fleet-new"
 relaunch_application 'com.timpler.screenstudio' "$APPDIR/Screen Studio.app"
