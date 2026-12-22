@@ -56,10 +56,12 @@ software:
 
 If the printer doesn't support IPP, or you need the features of the manufacturer's own driver, install that driver first, then reference it by name instead of the Microsoft IPP Class Driver. This driver package is a regular [software package](https://fleetdm.com/guides/deploy-software-packages), not a script-only one, since it needs to carry the actual driver files.
 
-1. Get the driver package from the manufacturer. You need the raw driver files (a folder containing an `.inf` file), not a self-extracting setup executable. Compress the folder into a `.tar.gz` archive.
+1. Get the driver package from the manufacturer. You need the raw driver files (a folder containing an `.inf` file), not a self-extracting setup executable. Compress the folder into a `.zip` archive.
 2. Go to **Software**, choose a fleet, and select **Add software > Custom package**.
-3. Choose the `.tar.gz` archive.
-4. Under **Advanced options**, set the install script to the script below, then select **Add software**.
+3. Choose the `.zip` archive and select **Windows** as the platform.
+4. Under **Advanced options**, set the install and uninstall scripts to the scripts below, then select **Add software**.
+
+Install script:
 
 ```powershell
 $infPath = Get-ChildItem -Path "$env:INSTALLER_PATH" -Filter "*.inf" -Recurse | Select-Object -First 1 -ExpandProperty FullName
@@ -71,6 +73,19 @@ if (-not $infPath) {
 
 pnputil /add-driver "$infPath" /install
 Exit $LASTEXITCODE
+```
+
+Uninstall script. Replace `printer-driver.inf` with the name of your driver's `.inf` file:
+
+```powershell
+$infName = "printer-driver.inf"
+
+$drivers = Get-WindowsDriver -Online | Where-Object { (Split-Path $_.OriginalFileName -Leaf) -eq $infName }
+foreach ($driver in $drivers) {
+  pnputil /delete-driver $driver.Driver /uninstall
+  if ($LASTEXITCODE -ne 0) { Exit $LASTEXITCODE }
+}
+Exit 0
 ```
 
 This uses [`pnputil /add-driver`](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-examples) to stage the driver into the Windows driver store.
@@ -112,9 +127,12 @@ software:
 `lib/software/floor2-printer-driver.package.yml`:
 
 ```yaml
-- url: https://example.com/drivers/floor2-printer-driver.tar.gz
+- url: https://example.com/drivers/floor2-printer-driver.zip
+  platform: windows
   install_script:
     path: ../scripts/install-printer-driver.ps1
+  uninstall_script:
+    path: ../scripts/uninstall-printer-driver.ps1
 ```
 
 > **Note:** Fleet downloads packages defined with `url:` rather than reading them from the repo. Host the driver archive somewhere Fleet can reach it, or upload it once via the UI and reference it by `hash_sha256` instead.

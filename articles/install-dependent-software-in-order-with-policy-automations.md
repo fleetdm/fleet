@@ -136,9 +136,9 @@ Replace the dependent app's install script with one that installs the prerequisi
 
 Before you write the script:
 
-- Custom install scripts are supported for Fleet-maintained apps (macOS and Windows) and custom packages (`.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, and `.tar.gz`). They aren't supported for App Store apps or script-only packages (`.sh`, `.py`, and `.ps1`).
+- Custom install scripts are supported for Fleet-maintained apps (macOS and Windows) and custom packages (`.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, and `.zip`). They aren't supported for App Store apps or script-only packages (`.sh`, `.py`, and `.ps1`).
 - The script replaces Fleet's install script for the app, so it must install the app too. Start from the app's default script: Fleet's [default scripts](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for custom packages, or the app's [metadata on GitHub](https://github.com/fleetdm/fleet/tree/main/ee/maintained-apps/outputs) for Fleet-maintained apps. Copy the whole default script, not only its install command. Default scripts often stop the app's running processes, pass installer-specific flags, or retry on certain exit codes.
-- `.tar.gz` packages have no default install script, so you write the app's install steps yourself. For `.exe` packages, the default script needs the installer's silent flag, which varies by installer.
+- `.tar.gz` and `.zip` packages have no default install script, so you write the app's install steps yourself. For `.exe` packages, the default script needs the installer's silent flag, which varies by installer.
 - Fleet only sends the app's installer to the host, at `$INSTALLER_PATH`. The script has to download the prerequisite itself, so the host needs network access to the prerequisite's URL.
 
 > **Warning:** The prerequisite isn't a Fleet-tracked install. Fleet doesn't report its install status, and it can't be uninstalled or patched from Fleet as part of the app. You maintain the script when either installer changes.

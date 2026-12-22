@@ -8,11 +8,11 @@ Each software type below lists its `source`, and browser and IDE extensions also
 
 | Type | Name | Version | Vendor | Identifier | Install path | File hashes | Last opened | Vulnerabilities | Caveats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| macOS app (`source`: `apps`) | ✅ | ✅ | ✅ Apple Developer Team ID | ✅ Bundle ID | ✅ | ✅ cdhash and executable SHA-256 | ✅ | ✅ | — |
-| Windows app (`source`: `programs`) | ✅ | ✅ | ✅ | ✅ Upgrade code | ✅ | ❌ | ✅ | ✅ | Includes Microsoft Store (MSIX/Appx) apps on recent versions of Fleet's agent. Older Microsoft Office versions (like Office 2013) appear in inventory, but Fleet doesn't detect their vulnerabilities. Learn more in [vulnerability processing](https://fleetdm.com/guides/vulnerability-processing#limitations). |
+| App (macOS) (`source`: `apps`) | ✅ | ✅ | ✅ Apple Developer Team ID | ✅ Bundle ID | ✅ | ✅ cdhash and executable SHA-256 | ✅ | ✅ | — |
+| App (Windows) (`source`: `programs`) | ✅ | ✅ | ✅ | ✅ Upgrade code | ✅ | ❌ | ✅ | ✅ | Includes Microsoft Store (MSIX/Appx) apps on recent versions of Fleet's agent. Older Microsoft Office versions (like Office 2013) appear in inventory, but Fleet doesn't detect their vulnerabilities. Learn more in [vulnerability processing](https://fleetdm.com/guides/vulnerability-processing#limitations). |
 | Linux apps (`source`: `deb_packages`, `rpm_packages`) | ✅ | ✅ | ✅ rpm only | ❌ | ❌ | ❌ | ✅ deb and rpm | ✅ | Apps install as [packages](#packages) on Linux. |
-| Android app (`source`: `android_apps`) | ✅ | ✅ | ❌ | ✅ Application ID | ❌ | ❌ | ❌ | ❌ | BYOD hosts report work profile apps only. Fully-managed hosts report all apps. |
-| iOS app (`source`: `ios_apps`) and iPadOS app (`source`: `ipados_apps`) | ✅ | ✅ | ❌ | ✅ Bundle ID | ❌ | ❌ | ❌ | ❌ | BYOD hosts report only the apps Fleet installed. |
+| App (Android) (`source`: `android_apps`) | ✅ | ✅ | ❌ | ✅ Application ID | ❌ | ❌ | ❌ | ❌ | BYOD hosts report work profile apps only. Fully-managed hosts report all apps. |
+| App (iOS) (`source`: `ios_apps`) and App (iPadOS) (`source`: `ipados_apps`) | ✅ | ✅ | ❌ | ✅ Bundle ID | ❌ | ❌ | ❌ | ❌ | BYOD hosts report only the apps Fleet installed. |
 | ChromeOS: browser extensions (`source`: `chrome_extensions`, `extension_for`: `chrome`) | ✅ | ✅ | ❌ | ✅ Extension ID | ❌ | ❌ | ❌ | ✅ | Collected under [browser extensions](#browser-extensions). |
 | ChromeOS: progressive web apps (PWAs) and Isolated Web Apps (IWAs) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | No extension API returns installed web apps. |
 | ChromeOS: Android apps | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Android apps run in a container the browser can't see. Distinct from the Android apps row above, which covers Android hosts. |
@@ -149,16 +149,16 @@ Fleet treats Linux as a first-class platform, not an afterthought. It's open sou
 
 | Type | Collected on | Name | Version | Vendor | Install path | Last opened | Vulnerabilities | Caveats |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Homebrew package (`source`: `homebrew_packages`) | macOS | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | Formulae, plus casks that don't install a `.app` bundle. Those appear under Apps. Collecting Homebrew packages on Linux is [coming soon](https://github.com/fleetdm/fleet/issues/61812). |
-| Chocolatey package (`source`: `chocolatey_packages`) | Windows | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | — |
-| deb package (`source`: `deb_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ Ubuntu. Debian covers the kernel only. | — |
-| RPM package (`source`: `rpm_packages`) | Linux | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ RHEL, CentOS, Fedora, and Amazon Linux. | Also reports architecture and release. |
-| pacman package (`source`: `pacman_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ Matched against the NVD by version, which can produce false positives. | Needs Fleet's agent. Also reports architecture. |
-| Portage package (`source`: `portage_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ When the NVD has a matching entry. | — |
-| Nix package (`source`: `nix_packages`) | Linux (NixOS only) | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ When the NVD has a matching entry. A CVE that nixpkgs patched without changing the package version may still be reported. | Includes packages in the NixOS system profile and users' Nix and Home Manager profiles, plus their runtime dependencies. The install path is the Nix store path. A package with several outputs (for example, `openssl-3.0.14` and `openssl-3.0.14-bin`) is one software item with several install paths. Nix installed on another distribution isn't collected, because that distribution's packages are already reported. |
-| Python package (`source`: `python_packages`) | macOS, Windows, Linux | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | System and per-user site-packages, plus pipx, uv tools, conda, pipenv, pyenv, and mise. Project-level `.venv` directories aren't collected. |
-| npm package (`source`: `npm_packages`) | macOS, Linux | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | Global packages only, including nvm, fnm, asdf, mise, and Volta locations. Windows isn't queried yet. Project-level `node_modules` directories aren't collected. |
-| macOS package (.pkg) (`source`: `pkg_packages`), Tarball (.tar.gz) (`source`: `tgz_packages`), Script-only package (.sh) (`source`: `sh_packages`), Script-only package (.py) (`source`: `py_packages`), and Script-only package (.ps1) (`source`: `ps1_packages`) | ❌ Not collected from hosts | N/A | N/A | N/A | N/A | N/A | N/A | Fleet sets these types for custom packages added to the software library, not for software it finds on hosts. A `.pkg` that installs an app appears as a macOS app instead. |
+| Homebrew package (macOS) (`source`: `homebrew_packages`) | macOS | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | Formulae, plus casks that don't install a `.app` bundle. Those appear under Apps. Collecting Homebrew packages on Linux is [coming soon](https://github.com/fleetdm/fleet/issues/61812). |
+| Chocolatey package (Windows) (`source`: `chocolatey_packages`) | Windows | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | — |
+| DEB package (Linux) (`source`: `deb_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ✅ | ✅ Ubuntu. Debian covers the kernel only. | — |
+| RPM package (Linux) (`source`: `rpm_packages`) | Linux | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ RHEL, CentOS, Fedora, and Amazon Linux. | Also reports architecture and release. |
+| pacman package (Linux) (`source`: `pacman_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ Matched against the NVD by version, which can produce false positives. | Needs Fleet's agent. Also reports architecture. |
+| Portage package (Linux) (`source`: `portage_packages`) | Linux | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ When the NVD has a matching entry. | — |
+| Nix package (Linux) (`source`: `nix_packages`) | Linux (NixOS only) | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ When the NVD has a matching entry. A CVE that nixpkgs patched without changing the package version may still be reported. | Includes packages in the NixOS system profile and users' Nix and Home Manager profiles, plus their runtime dependencies. The install path is the Nix store path. A package with several outputs (for example, `openssl-3.0.14` and `openssl-3.0.14-bin`) is one software item with several install paths. Nix installed on another distribution isn't collected, because that distribution's packages are already reported. |
+| Python package (macOS/Windows/Linux) (`source`: `python_packages`) | macOS, Windows, Linux | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | System and per-user site-packages, plus pipx, uv tools, conda, pipenv, pyenv, and mise. Project-level `.venv` directories aren't collected. |
+| npm package (macOS/Linux) (`source`: `npm_packages`) | macOS, Linux | ✅ | ✅ | ❌ | ✅ | ❌ | ✅ | Global packages only, including nvm, fnm, asdf, mise, and Volta locations. Windows isn't queried yet. Project-level `node_modules` directories aren't collected. |
+| PKG package (macOS) (`source`: `pkg_packages`), Tarball package (Linux) (`source`: `tgz_packages`), Script-only package (macOS/Linux) (`source`: `sh_packages` for .sh, `py_packages` for .py), and Script-only package (Windows) (`source`: `ps1_packages`) | ❌ Not collected from hosts | N/A | N/A | N/A | N/A | N/A | N/A | Fleet sets these types for custom packages added to the software library, not for software it finds on hosts. A `.pkg` that installs an app appears as App (macOS) instead. |
 | Scoop, winget portable packages, snap, Flatpak, AppImage, Nix on distributions other than NixOS, pnpm, Yarn, Bun, RubyGems, cargo, and Nim | ❌ Not collected | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Fleet doesn't read them. |
 | Atom | ❌ Not collected | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Removed from inventory in December 2023 after the editor was sunset. |
 
