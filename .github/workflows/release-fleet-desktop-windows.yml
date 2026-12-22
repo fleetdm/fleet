@@ -15,6 +15,9 @@ name: Release Fleet Desktop (Windows)
 #    - fleet-desktop-windows/v<version>/fleet_desktop-v<version>-arm64.msi
 #    - fleet-desktop-windows/v<version>/meta.json (version, and per architecture
 #      fleet_desktop_msi_<arch>_url and fleet_desktop_msi_<arch>_sha256)
+#    - fleet-desktop-windows/latest/meta.json, a copy of the above, only when this
+#      version is newer than the one it lists. The Fleet-maintained app catalog
+#      reads it. It's the only mutable object, and it's uploaded last.
 # 4. Downloads each MSI back from the public URL and verifies its SHA256
 #    matches the built artifact, then writes the checksums to the run summary.
 #
@@ -153,6 +156,7 @@ jobs:
     outputs:
       msi_x64_sha256: ${{ steps.prepare.outputs.msi_x64_sha256 }}
       msi_arm64_sha256: ${{ steps.prepare.outputs.msi_arm64_sha256 }}
+      update_latest: ${{ steps.latest.outputs.update_latest }}
     env:
       VERSION: ${{ needs.checks.outputs.version }}
     steps:
@@ -170,14 +174,55 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Download built MSI artifacts
+      # By exact name: only the signed artifacts may be published.
+      - name: Download signed x64 MSI
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: fleet-desktop-windows-msi-*
-          merge-multiple: true
+          name: fleet-desktop-windows-msi-x64
+
+      - name: Download signed arm64 MSI
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: fleet-desktop-windows-msi-arm64
+
+      - name: Decide whether to update latest/meta.json
+        id: latest
+        env:
+          RCLONE_CONFIG_R2_TYPE: s3
+          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+          RCLONE_CONFIG_R2_REGION: auto
+          RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ env.R2_ACCESS_KEY_ID }}
+          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ env.R2_ACCESS_KEY_SECRET }}
+          RCLONE_CONFIG_R2_ENDPOINT: ${{ env.R2_ENDPOINT }}
+        run: |
+          : # Decided here, right before the upload, so a retried older run can't move
+          : # latest back over a newer release. A patch for an older line doesn't move it either.
+          sudo .github/scripts/rclone-install.sh
+          rc=0
+          listing=$(rclone lsf "r2:${R2_BUCKET}/${RELEASE_PREFIX}/latest/" 2>rclone-stderr.log) || rc=$?
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
+            cat rclone-stderr.log >&2
+            echo "::error::Could not read ${RELEASE_PREFIX}/latest/ (rclone exit code $rc)."
+            exit 1
+          fi
+          latest_version=""
+          if grep -qx "meta.json" <<< "$listing"; then
+            latest_version=$(rclone cat "r2:${R2_BUCKET}/${RELEASE_PREFIX}/latest/meta.json" | jq -r '.version')
+          fi
+          newest=$(printf '%s\n%s\n' "$latest_version" "$VERSION" | sort -V | tail -n 1)
+          if [ -z "$latest_version" ] || { [ "$newest" = "$VERSION" ] && [ "$latest_version" != "$VERSION" ]; }; then
+            echo "update_latest=true" >> "$GITHUB_OUTPUT"
+            echo "latest/meta.json will move from '${latest_version:-none}' to ${VERSION}."
+          else
+            echo "update_latest=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::latest/meta.json stays at ${latest_version}, which is newer than ${VERSION}."
+          fi
 
       - name: Prepare files for R2 upload
         id: prepare
+        env:
+          UPDATE_LATEST: ${{ steps.latest.outputs.update_latest }}
         run: |
           RELEASE_DIR="${RELEASE_PREFIX}/v${VERSION}"
           mkdir -p "$RELEASE_DIR"
@@ -200,7 +245,14 @@ jobs:
           echo "$meta" > "$RELEASE_DIR/meta.json"
           : # Check that meta.json is valid
           jq -e . "$RELEASE_DIR/meta.json" > /dev/null
-          echo "upload_filenames=${upload_filenames}${RELEASE_DIR}/meta.json" >> "$GITHUB_OUTPUT"
+          upload_filenames="${upload_filenames}${RELEASE_DIR}/meta.json"
+          : # Uploaded last, so it never points at objects that aren't there yet.
+          if [ "$UPDATE_LATEST" = "true" ]; then
+            mkdir -p "${RELEASE_PREFIX}/latest"
+            cp "$RELEASE_DIR/meta.json" "${RELEASE_PREFIX}/latest/meta.json"
+            upload_filenames="${upload_filenames},${RELEASE_PREFIX}/latest/meta.json"
+          fi
+          echo "upload_filenames=${upload_filenames}" >> "$GITHUB_OUTPUT"
 
       - name: Upload MSIs
         uses: ./.github/actions/r2-upload
@@ -213,6 +265,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.checks.outputs.version }}
+      UPDATE_LATEST: ${{ needs.upload.outputs.update_latest }}
       EXPECTED_X64_SHA256: ${{ needs.upload.outputs.msi_x64_sha256 }}
       EXPECTED_ARM64_SHA256: ${{ needs.upload.outputs.msi_arm64_sha256 }}
     steps:
@@ -255,6 +308,23 @@ jobs:
             fi
           done
 
+          if [ "$UPDATE_LATEST" = "true" ]; then
+            : # The CDN can keep serving the previous latest/meta.json for a while.
+            for attempt in $(seq 1 10); do
+              if curl -fsSL -H "Cache-Control: no-cache" -o latest.json "${BASE_URL}/${RELEASE_PREFIX}/latest/meta.json" &&
+                cmp -s latest.json meta.json; then
+                echo "latest/meta.json matches v${VERSION}."
+                break
+              fi
+              if [ "$attempt" -eq 10 ]; then
+                echo "::error::${BASE_URL}/${RELEASE_PREFIX}/latest/meta.json does not match v${VERSION}/meta.json."
+                exit 1
+              fi
+              echo "Attempt $attempt: latest/meta.json not updated yet, retrying in 30s..."
+              sleep 30
+            done
+          fi
+
       - name: Write release summary
         run: |
           RELEASE_DIR="${RELEASE_PREFIX}/v${VERSION}"
@@ -266,4 +336,9 @@ jobs:
             echo "- arm64 MSI: ${BASE_URL}/${RELEASE_DIR}/fleet_desktop-v${VERSION}-arm64.msi"
             echo "  - SHA256: \`${EXPECTED_ARM64_SHA256}\`"
             echo "- meta.json: ${BASE_URL}/${RELEASE_DIR}/meta.json"
+            if [ "$UPDATE_LATEST" = "true" ]; then
+              echo "- latest/meta.json updated: ${BASE_URL}/${RELEASE_PREFIX}/latest/meta.json"
+            else
+              echo "- latest/meta.json not changed (it lists a newer version)"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

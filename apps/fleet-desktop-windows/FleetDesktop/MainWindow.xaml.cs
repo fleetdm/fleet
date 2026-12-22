@@ -18,11 +18,10 @@ namespace FleetDesktop;
 ///
 /// Lifecycle:
 ///   var w = new MainWindow();
-///   w.Preload(uri);   // starts loading without showing the window
+///   w.Preload(uri);   // starts loading before the window is shown
 ///   w.Show();         // brings the window forward (loading overlay shown until page loads)
 ///
-/// The WebView is kept alive between Show()/Hide() calls so reopening is instant;
-/// while hidden it is suspended so an idle Fleet Desktop costs no CPU and little memory.
+/// Closing the window exits the app, like quitting it on macOS.
 /// </summary>
 public partial class MainWindow : Window
 {
@@ -57,14 +56,10 @@ public partial class MainWindow : Window
         Timeout = TimeSpan.FromSeconds(30),
     };
 
-    /// <summary>How long after the window is hidden the WebView is put to sleep. Long
-    /// enough that a close-and-reopen doesn't pay a resume.</summary>
-    private static readonly TimeSpan SuspendDelay = TimeSpan.FromSeconds(5);
-
     /// <summary>Raised when a navigation error occurs (network or expired-token error page).</summary>
     public event Action? NavigationError;
 
-    /// <summary>Raised each time the window is shown (used to kick a token refresh).</summary>
+    /// <summary>Raised each time the window is brought forward (used to kick a token refresh).</summary>
     public event Action? WindowShown;
 
     private string? _fleetHost;
@@ -72,7 +67,7 @@ public partial class MainWindow : Window
     private bool _coreReady;
     private int? _pendingStatusCode;
     private string? _pendingNavigationUri;
-    private readonly DispatcherTimer _suspendTimer;
+    private string? _failedNavigationUri;
 
     /// <summary>JavaScript to run the next time a Fleet-host page finishes loading. Consumed once.
     /// Used by fleet://update_all and fleet://install_all to click in-page buttons.</summary>
@@ -116,10 +111,7 @@ public partial class MainWindow : Window
     /// <summary>Whether the URI is on the configured Fleet origin: HTTPS, same host and port.
     /// A host match alone would let an http:// link carry the device token unencrypted.</summary>
     private bool IsFleetOrigin(Uri uri) =>
-        _homeUrl != null &&
-        string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase) &&
-        IsFleetHost(uri.Host) &&
-        uri.Port == _homeUrl.Port;
+        _homeUrl != null && FleetUrls.IsFleetOrigin(_homeUrl, uri);
 
     /// <summary>Case-insensitive check against the pinned SSO/IdP host.</summary>
     private bool IsCurrentSsoHost(string? host) =>
@@ -133,13 +125,6 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(NavigationCommands.Refresh, Key.F5, ModifierKeys.None));
         InputBindings.Add(new KeyBinding(NavigationCommands.Refresh, Key.R, ModifierKeys.Control));
 
-        _suspendTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = SuspendDelay };
-        _suspendTimer.Tick += (_, _) =>
-        {
-            _suspendTimer.Stop();
-            _ = SuspendIfHiddenAsync();
-        };
-
         WindowPlacement.Restore(this);
         ApplyTheme(WindowsTheme.IsDarkMode());
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
@@ -151,8 +136,7 @@ public partial class MainWindow : Window
         _fleetHost = url.Host;
         _homeUrl = url;
         // WebView2 needs a parent HWND before it can initialize. Creating the handle
-        // now (without showing the window) is what lets a hidden launch preload the
-        // page, so the first Show is instant.
+        // now lets the page start loading before the window is shown.
         new WindowInteropHelper(this).EnsureHandle();
         _ = InitializeWebViewAsync();
     }
@@ -162,7 +146,6 @@ public partial class MainWindow : Window
     {
         if (_coreReady)
         {
-            EnsureResumed();
             WebView.CoreWebView2.Reload();
         }
     }
@@ -174,7 +157,6 @@ public partial class MainWindow : Window
         _homeUrl = url;
         if (_coreReady)
         {
-            EnsureResumed();
             WebView.CoreWebView2.Navigate(url.AbsoluteUri);
         }
         // else: InitializeWebViewAsync navigates to the latest _homeUrl once the
@@ -245,7 +227,8 @@ public partial class MainWindow : Window
             core.Settings.IsZoomControlEnabled = true;
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.IsScriptEnabled = true;
-            core.Settings.IsBuiltInErrorPageEnabled = true;
+            // A failed load shows ErrorOverlay instead of WebView2's Edge-branded page.
+            core.Settings.IsBuiltInErrorPageEnabled = false;
             // Nothing listens for web messages in this window; close the channel.
             core.Settings.IsWebMessageEnabled = false;
             // The profile is throwaway — never offer to save passwords or autofill data.
@@ -270,10 +253,15 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Debug.WriteLine($"Fleet Desktop: WebView2 init failed: {ex}");
+            // The installer adds the runtime when it's missing, but it can't when the device was
+            // offline during install, and the runtime can be removed later.
+            var message = ex is WebView2RuntimeNotFoundException
+                ? "Fleet Desktop needs the Microsoft Edge WebView2 Runtime, which isn't installed on this computer.\n\n" +
+                  "Download it from https://go.microsoft.com/fwlink/p/?LinkId=2124703, or ask your IT admin to install it, " +
+                  "then open Fleet Desktop again."
+                : $"Fleet Desktop couldn't start its browser component.\n\n{ex.Message}";
             MessageBox.Show(
-                "Fleet Desktop requires the Microsoft Edge WebView2 Runtime to be installed.\n\n" +
-                "If this Windows install is older than Windows 11, please install the WebView2 Evergreen Runtime " +
-                "from https://developer.microsoft.com/microsoft-edge/webview2/ and try again.",
+                message,
                 WindowTitle,
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -354,8 +342,10 @@ public partial class MainWindow : Window
         // flow there. Requiring the committed document to be the Fleet page
         // mirrors the macOS sourceFrame check: without it, a page left behind by
         // an expired flow could restart the flow forever, making the 10-minute
-        // cap meaningless.
-        if (scheme == "https" && (e.IsRedirected || !e.IsUserInitiated) &&
+        // cap meaningless. Fleet's "Sign in again" button sets location.href right after
+        // a click, which WebView2 reports as user-initiated, so a SAML request URL also
+        // starts the flow.
+        if (scheme == "https" && (e.IsRedirected || !e.IsUserInitiated || FleetUrls.IsSamlRequest(uri)) &&
             IsFleetHost(GetCurrentHost()))
         {
             _ssoHost = uri.Host.ToLowerInvariant();
@@ -399,13 +389,17 @@ public partial class MainWindow : Window
             // schemes), not failures.
             if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
             ResetSsoFlow();
+            ShowErrorOverlay();
             NavigationError?.Invoke();
             return;
         }
 
+        HideErrorOverlay();
+
         if (status is 401 or 403)
         {
             ResetSsoFlow();
+            if (ErrorOverlay.Visibility == Visibility.Visible) ShowErrorOverlay();
             NavigationError?.Invoke();
             return;
         }
@@ -592,11 +586,7 @@ public partial class MainWindow : Window
     private bool IsTransparencyEndpoint(Uri uri)
     {
         // The request carries the device token, so it must go to the Fleet origin over HTTPS.
-        if (!IsFleetOrigin(uri)) return false;
-        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 6) return false;
-        var tail = parts[^6..];
-        return tail[0] == "api" && tail[2] == "fleet" && tail[3] == "device" && tail[5] == "transparency";
+        return IsFleetOrigin(uri) && FleetUrls.IsTransparencyPath(uri);
     }
 
     /// <summary>
@@ -691,85 +681,93 @@ public partial class MainWindow : Window
             : SystemColors.WindowBrush;
         RootGrid.Background = background;
         LoadingOverlay.Background = background;
+        ErrorOverlay.Background = background;
+        var text = dark ? Brushes.White : SystemColors.WindowTextBrush;
+        ErrorTitle.Foreground = text;
+        ErrorBody.Foreground = text;
         WindowsTheme.ApplyTitleBar(new WindowInteropHelper(this).Handle, dark);
+    }
+
+    // The WebView2 control is a child HWND that WPF can't draw over, so the WebView is
+    // hidden while the overlay is up, including during a retry, until a load succeeds.
+    private void ShowErrorOverlay()
+    {
+        _failedNavigationUri = _pendingNavigationUri;
+        LoadingOverlay.Visibility = Visibility.Collapsed;
+        WebView.Visibility = Visibility.Hidden;
+        ErrorRetryButton.IsEnabled = true;
+        ErrorRetryButton.Content = "Try again";
+        ErrorOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void HideErrorOverlay()
+    {
+        if (ErrorOverlay.Visibility != Visibility.Visible) return;
+        ErrorOverlay.Visibility = Visibility.Collapsed;
+        WebView.Visibility = Visibility.Visible;
+    }
+
+    private void OnErrorRetryClick(object sender, RoutedEventArgs e)
+    {
+        if (!_coreReady) return;
+        var target = _failedNavigationUri ?? _homeUrl?.AbsoluteUri;
+        if (target == null) return;
+        ErrorRetryButton.IsEnabled = false;
+        ErrorRetryButton.Content = "Connecting...";
+        WebView.CoreWebView2.Navigate(target);
     }
 
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (e.Category != UserPreferenceCategory.General) return;
-        Dispatcher.BeginInvoke(() => ApplyTheme(WindowsTheme.IsDarkMode()));
+        Dispatcher.BeginInvoke(() =>
+        {
+            ApplyTheme(WindowsTheme.IsDarkMode());
+            // DWM keeps the old caption colors on a window that is already drawn until its
+            // activation changes; flip the non-client active state to repaint it now.
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero || !IsVisible) return;
+            NativeMethods.SendMessageW(handle, NativeMethods.WM_NCACTIVATE, IsActive ? IntPtr.Zero : new IntPtr(1), IntPtr.Zero);
+            NativeMethods.SendMessageW(handle, NativeMethods.WM_NCACTIVATE, IsActive ? new IntPtr(1) : IntPtr.Zero, IntPtr.Zero);
+        });
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        WindowsTheme.ApplyTitleBar(new WindowInteropHelper(this).Handle, WindowsTheme.IsDarkMode());
+        var handle = new WindowInteropHelper(this).Handle;
+        WindowsTheme.ApplyTitleBar(handle, WindowsTheme.IsDarkMode());
+        HwndSource.FromHwnd(handle)?.AddHook(WndProc);
     }
 
-    // ---- Suspend while hidden ---------------------------------------------------
+    private const int WmEndSession = 0x0016;
 
-    /// <summary>
-    /// Freezes the renderer while the window is hidden, so a Fleet Desktop that was
-    /// closed hours ago isn't still running page timers. WebView2 resumes on its own
-    /// when the view becomes visible; navigations and scripts call
-    /// <see cref="EnsureResumed"/> first.
-    /// </summary>
-    private async Task SuspendIfHiddenAsync()
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (!_coreReady || IsVisible) return;
-        try
-        {
-            if (!WebView.CoreWebView2.IsSuspended)
-            {
-                await WebView.CoreWebView2.TrySuspendAsync();
-            }
-        }
-        catch
-        {
-            // Not suspendable right now (e.g. a navigation in flight); try next time.
-        }
-    }
-
-    private void EnsureResumed()
-    {
-        _suspendTimer.Stop();
-        try
-        {
-            if (WebView.CoreWebView2.IsSuspended)
-            {
-                WebView.CoreWebView2.Resume();
-            }
-        }
-        catch
-        {
-            // Resume is best-effort; a navigation resumes the view regardless.
-        }
+        // Sign-out, shutdown, or an update closing the app: exit now. Windows ends the
+        // process soon after WM_ENDSESSION returns, so window placement is saved here.
+        if (msg == WmEndSession && wParam != IntPtr.Zero) Application.Current.Shutdown(0);
+        return IntPtr.Zero;
     }
 
     // ---- Show/Close hooks ----------------------------------------------------
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        // Hide instead of close so the WebView stays alive and reopening is instant.
-        e.Cancel = true;
         SavePlacement();
-        ResetSsoFlow();
-        _pendingPostLoadJs = null;
-        Hide();
-        _suspendTimer.Stop();
-        _suspendTimer.Start();
+        base.OnClosing(e);
     }
 
     protected override void OnClosed(EventArgs e)
     {
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         base.OnClosed(e);
+        // ShutdownMode is OnExplicitShutdown. Ignored if a shutdown is already under way.
+        Application.Current.Shutdown(0);
     }
 
     public new void Show()
     {
-        _suspendTimer.Stop();
-        if (_coreReady) EnsureResumed();
         if (Visibility != Visibility.Visible)
         {
             base.Show();
@@ -777,7 +775,7 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         // Brief Topmost flicker forces the window to the foreground — common WPF pattern
-        // for bringing a hidden window forward without leaving it pinned on top.
+        // for bringing a window forward without leaving it pinned on top.
         Topmost = true;
         Topmost = false;
         Focus();

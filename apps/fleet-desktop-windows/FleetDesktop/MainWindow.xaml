@@ -29,5 +29,35 @@
                              IsIndeterminate="True" />
             </StackPanel>
         </Grid>
+        <Grid x:Name="ErrorOverlay"
+              Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}"
+              Visibility="Collapsed">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420">
+                <Image Width="64"
+                       Height="64"
+                       Source="pack://application:,,,/Assets/fleet-logo.png"
+                       Stretch="Uniform" />
+                <TextBlock x:Name="ErrorTitle"
+                           Margin="0,20,0,0"
+                           HorizontalAlignment="Center"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           Text="Can't connect to Fleet" />
+                <TextBlock x:Name="ErrorBody"
+                           Margin="0,8,0,0"
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           FontSize="14"
+                           Text="Check your internet connection, then try again. If the problem continues, contact your IT admin." />
+                <Button x:Name="ErrorRetryButton"
+                        Margin="0,20,0,0"
+                        Padding="20,6"
+                        HorizontalAlignment="Center"
+                        FontSize="14"
+                        Content="Try again"
+                        Click="OnErrorRetryClick" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

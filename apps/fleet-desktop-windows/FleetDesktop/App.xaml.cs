@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Windows;
 
 namespace FleetDesktop;
@@ -13,13 +14,6 @@ public partial class App : Application
 {
     private SingleInstance? _singleInstance;
     private FleetService? _fleetService;
-
-    /// <summary>
-    /// Whether the app was launched with a "hidden" flag (e.g. autostart on login).
-    /// Equivalent to the macOS "open -j" / hidden login item case: window stays closed
-    /// until the user explicitly foregrounds the app or a fleet:// URL arrives.
-    /// </summary>
-    public bool LaunchedHidden { get; private set; }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -47,21 +41,29 @@ public partial class App : Application
                 return;
 
             case Cli.Route.RunGui gui:
-                StartGui(gui.FleetUrl, gui.Hidden);
+                StartGui(gui.FleetUrl);
                 return;
         }
     }
 
-    private void StartGui(string? initialUrl, bool hidden)
+    private void StartGui(string? initialUrl)
     {
-        LaunchedHidden = hidden;
+        // Session 0 has no visible desktop (a Fleet script runs there as SYSTEM). A window
+        // nobody can see would never be closed, and an error dialog would block forever.
+        if (Process.GetCurrentProcess().SessionId == 0)
+        {
+            Cli.Emit("Fleet Desktop can't open a window in session 0. Run it as the signed-in user, " +
+                     "or use the notify subcommand.", toStderr: true);
+            Shutdown(1);
+            return;
+        }
 
         // v2: the pipe name gained a per-user SID suffix and the protocol gained
         // the "reopen" message. Versioning the channel name keeps a leftover
         // pre-upgrade instance from owning the mutex while newer binaries forward
         // messages to a pipe nobody is listening on.
         _singleInstance = new SingleInstance("FleetDesktop.Singleton.v2");
-        if (!_singleInstance.AcquireOrForward(initialUrl, requestReopenIfNoUrl: !hidden))
+        if (!_singleInstance.AcquireOrForward(initialUrl))
         {
             // Another instance is running; we've forwarded the URL (or a reopen
             // request) to it. Exit quietly.
@@ -87,7 +89,7 @@ public partial class App : Application
         };
 
         _fleetService = new FleetService();
-        _fleetService.Run(initialUrl, hidden);
+        _fleetService.Run(initialUrl);
     }
 
     protected override void OnExit(ExitEventArgs e)

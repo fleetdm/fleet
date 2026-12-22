@@ -3,10 +3,8 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -23,10 +21,6 @@ namespace FleetDesktop;
 internal sealed class FleetService : IDisposable
 {
     public const string WindowTitle = "Fleet Desktop";
-
-    /// <summary>Pages accessible via fleet:// URLs.</summary>
-    private static readonly HashSet<string> ValidPages =
-        new(StringComparer.OrdinalIgnoreCase) { "self-service", "policies", "software" };
 
     private static readonly TimeSpan TokenRefreshInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenRetryDelay = TimeSpan.FromSeconds(5);
@@ -60,20 +54,6 @@ internal sealed class FleetService : IDisposable
     private bool _pendingUpdateAll;
     private bool _pendingInstallAll;
     private string? _pendingInstallAllCategoryId;
-    private bool _userRequestedFleetUi;
-
-    /// <summary>Most recent badge count from the desktop API. Guarded by _stateLock.</summary>
-    private int? _lastBadgeCount;
-
-    /// <summary>
-    /// The badge count reflected by the currently loaded web page. Compared to
-    /// <see cref="_lastBadgeCount"/> when the window is shown to detect a stale Policies tab
-    /// (e.g. the count dropped to 0 while the window was closed). Guarded by _stateLock.
-    /// </summary>
-    private int? _pageBadgeCount;
-
-    // Main-thread-only.
-    private bool _hidden;
 
     public FleetService()
     {
@@ -108,10 +88,6 @@ internal sealed class FleetService : IDisposable
         return Path.Combine(programFiles, "Orbit");
     }
 
-    /// <summary>Orbit's settings as attached to its Windows service, plus where they
-    /// came from (for error messages).</summary>
-    private sealed record OrbitServiceConfig(string? FleetUrl, string? RootDir, string Source);
-
     /// <summary>
     /// Reads orbit's configuration from the "Fleet osquery" service registration —
     /// the same place orbit itself starts from, so the app needs no configuration of
@@ -125,7 +101,7 @@ internal sealed class FleetService : IDisposable
     /// </summary>
     private static OrbitServiceConfig ReadOrbitServiceConfig()
     {
-        const string serviceName = "\"Fleet osquery\" service";
+        const string serviceName = OrbitServiceConfig.ServiceName;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(OrbitServiceKey);
@@ -133,35 +109,11 @@ internal sealed class FleetService : IDisposable
             {
                 return new OrbitServiceConfig(null, null, $"the {serviceName} (not installed)");
             }
-
-            string? url = null, root = null;
-            if (key.GetValue("Environment") is string[] environment)
-            {
-                url = NullIfBlank(EnvironmentValue(environment, "ORBIT_FLEET_URL"));
-                root = NullIfBlank(EnvironmentValue(environment, "ORBIT_ROOT_DIR"));
-            }
-            if (url != null && root != null)
-            {
-                return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
-            }
-
             // GetValue with DoNotExpandEnvironmentNames preserves any %VAR% tokens; the
             // ImagePath for fleetd is typically a plain string but be safe.
-            if (key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string imagePath)
-            {
-                var source = url != null
-                    ? $"ORBIT_FLEET_URL in the {serviceName}'s Environment value"
-                    : $"the --fleet-url argument in the {serviceName}'s ImagePath";
-                return new OrbitServiceConfig(
-                    url ?? ExtractArg(imagePath, "fleet-url"),
-                    root ?? ExtractArg(imagePath, "root-dir"),
-                    source);
-            }
-            if (url != null || root != null)
-            {
-                return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
-            }
-            return new OrbitServiceConfig(null, null, $"the {serviceName} (no configuration found)");
+            return OrbitServiceConfig.Resolve(
+                key.GetValue("Environment") as string[],
+                key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
         }
         catch
         {
@@ -169,48 +121,13 @@ internal sealed class FleetService : IDisposable
         }
     }
 
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
-    /// <summary>Looks up <c>NAME=value</c> in a REG_MULTI_SZ environment block.</summary>
-    private static string? EnvironmentValue(string[] environment, string name)
-    {
-        foreach (var entry in environment)
-        {
-            var separator = entry.IndexOf('=');
-            if (separator <= 0) continue;
-            if (string.Equals(entry[..separator].Trim(), name, StringComparison.OrdinalIgnoreCase))
-            {
-                return entry[(separator + 1)..].Trim();
-            }
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Extracts a "--name" argument value from a command-line string. Supports both
-    /// quoted (--name "value with spaces") and unquoted (--name value, --name=value) forms.
-    /// </summary>
-    private static string? ExtractArg(string commandLine, string name)
-    {
-        var escaped = Regex.Escape(name);
-        // --name "value with spaces"
-        var quoted = Regex.Match(commandLine, $@"--{escaped}[=\s]+""([^""]+)""");
-        if (quoted.Success) return quoted.Groups[1].Value;
-        // --name value-without-spaces  or  --name=value
-        var bare = Regex.Match(commandLine, $@"--{escaped}[=\s]+(\S+)");
-        return bare.Success ? bare.Groups[1].Value : null;
-    }
-
     // ---- Public entry points -------------------------------------------------
 
     /// <summary>
-    /// Initial run. Resolves config, creates the browser window, and either shows
-    /// or defers presentation depending on <paramref name="hidden"/>. UI thread only.
+    /// Initial run. Resolves config, then creates and shows the browser window. UI thread only.
     /// </summary>
-    public void Run(string? initialUrl, bool hidden)
+    public void Run(string? initialUrl)
     {
-        _hidden = hidden;
-
         // A fleet:// launch goes through the same dispatch as a forwarded URL —
         // one host-matching table for both cold start and running-app delivery.
         // It queues the requested action and kicks setup via ShowWindow.
@@ -226,8 +143,7 @@ internal sealed class FleetService : IDisposable
         }
 
         // Plain launch — resolve config off the UI thread, then bounce back to
-        // create the window. Doesn't mark the UI as user-requested, so a
-        // --hidden launch stays hidden.
+        // create the window.
         bool shouldKick;
         lock (_stateLock)
         {
@@ -254,7 +170,6 @@ internal sealed class FleetService : IDisposable
 
         if (!browserReady)
         {
-            lock (_stateLock) { _userRequestedFleetUi = true; }
         }
 
         if (host == "refetch")
@@ -297,7 +212,7 @@ internal sealed class FleetService : IDisposable
         // scoped to it, matching Fleet's own UI behavior.
         if (host is "install_all" or "install-all")
         {
-            var categoryId = ExtractCategoryId(url);
+            var categoryId = FleetUrls.ExtractCategoryId(url);
             if (browserReady)
             {
                 TriggerInstallAll(categoryId);
@@ -314,13 +229,12 @@ internal sealed class FleetService : IDisposable
             return;
         }
 
-        var page = ValidPages.Contains(host) ? host : null;
+        var page = FleetUrls.IsValidPage(host) ? host : null;
 
         if (browserReady && _browserWindow != null)
         {
             if (page != null && TryBuildDeviceUrl(page, out var target))
             {
-                lock (_stateLock) { _pageBadgeCount = _lastBadgeCount; }
                 _browserWindow.Reload(target!);
             }
             _browserWindow.Show();
@@ -347,7 +261,6 @@ internal sealed class FleetService : IDisposable
         {
             shouldKick = !_isSettingUp;
             if (shouldKick) _isSettingUp = true;
-            _userRequestedFleetUi = true;
         }
         if (shouldKick)
         {
@@ -369,10 +282,6 @@ internal sealed class FleetService : IDisposable
     private void TriggerUpdateAll()
     {
         if (_browserWindow == null || !TryBuildDeviceUrl("self-service", out var target)) return;
-        // Sync the page-state count: the navigation below brings the page current,
-        // and a stale count would make ReloadIfPoliciesStale (fired by Show) issue
-        // a competing reload that cancels this navigation.
-        lock (_stateLock) { _pageBadgeCount = _lastBadgeCount; }
         _browserWindow.RunOnNextLoad(UpdateAllJs);
         _browserWindow.Reload(target!);
         _browserWindow.Show();
@@ -387,8 +296,6 @@ internal sealed class FleetService : IDisposable
     private void TriggerInstallAll(string? categoryId)
     {
         if (_browserWindow == null || !TryBuildDeviceUrl("self-service", categoryId, out var target)) return;
-        // See TriggerUpdateAll for why the page-state count is synced first.
-        lock (_stateLock) { _pageBadgeCount = _lastBadgeCount; }
         _browserWindow.RunOnNextLoad(InstallAllJs);
         _browserWindow.Reload(target!);
         _browserWindow.Show();
@@ -452,19 +359,6 @@ internal sealed class FleetService : IDisposable
             tryClick();
         })();
         """;
-
-    /// <summary>
-    /// Extracts and validates the category_id query parameter from a fleet:// URL.
-    /// Returns the numeric string when present and well-formed, otherwise null.
-    /// First value wins, matching the macOS implementation. Validation keeps
-    /// anything unexpected out of the URL we build (the Fleet UI parses
-    /// category_id as an integer).
-    /// </summary>
-    private static string? ExtractCategoryId(Uri url)
-    {
-        var value = HttpUtility.ParseQueryString(url.Query).GetValues("category_id")?.FirstOrDefault();
-        return !string.IsNullOrEmpty(value) && value.All(char.IsAsciiDigit) ? value : null;
-    }
 
     public void Dispose()
     {
@@ -549,21 +443,7 @@ internal sealed class FleetService : IDisposable
             // forwarded via the named pipe is already in pending state.
             Application.Current.Dispatcher.BeginInvoke(() =>
             {
-                bool userWants;
-                lock (_stateLock)
-                {
-                    userWants = _userRequestedFleetUi;
-                    _userRequestedFleetUi = false;
-                }
-
-                // Hidden launch with no user request: leave the window unshown.
-                // The user gets it back via a fleet:// URL or a plain relaunch
-                // (the second instance forwards a reopen request to us).
-                if (!_hidden || userWants)
-                {
-                    window.Show();
-                }
-
+                window.Show();
                 lock (_stateLock) { _isSettingUp = false; }
             }, DispatcherPriority.Background);
         });
@@ -654,7 +534,6 @@ internal sealed class FleetService : IDisposable
 
         if (TryBuildDeviceUrl("self-service", out var url))
         {
-            lock (_stateLock) { _pageBadgeCount = _lastBadgeCount; }
             _browserWindow.Reload(url!);
         }
     }
@@ -708,25 +587,6 @@ internal sealed class FleetService : IDisposable
     private void OnWindowShown()
     {
         RefreshTokenIfNeeded();
-        ReloadIfPoliciesStale();
-    }
-
-    /// <summary>
-    /// Reloads the web view when the badge count differs from what the currently
-    /// loaded page is showing — e.g. the user closed the window with 1 failing
-    /// policy, the badge later dropped to 0, and they're reopening to see the change.
-    /// </summary>
-    private void ReloadIfPoliciesStale()
-    {
-        int? current, rendered;
-        lock (_stateLock)
-        {
-            current = _lastBadgeCount;
-            rendered = _pageBadgeCount;
-        }
-        if (current == null || rendered == null || current == rendered || _browserWindow == null) return;
-        lock (_stateLock) { _pageBadgeCount = current; }
-        _browserWindow.ReloadCurrent();
     }
 
     private async Task PerformRefetchAsync()
@@ -771,14 +631,6 @@ internal sealed class FleetService : IDisposable
             // the unhidden count; fall back to the total to keep the old behavior.
             var count = data.FailingUnhiddenPoliciesCount ?? data.FailingPoliciesCount;
 
-            lock (_stateLock)
-            {
-                _lastBadgeCount = count;
-                // On the first successful poll, seed the page-state count too —
-                // the loaded web page reflects Fleet state at this same moment.
-                _pageBadgeCount ??= count;
-            }
-
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
                 _browserWindow?.SetBadge(count);
@@ -806,29 +658,18 @@ internal sealed class FleetService : IDisposable
 
     private bool TryBuildDeviceUrl(string page, string? categoryId, out Uri? result)
     {
-        result = null;
         string? baseUrl, token;
         lock (_stateLock) { baseUrl = _baseUrl; token = _currentToken; }
-        if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(token)) return false;
-        var encodedToken = Uri.EscapeDataString(token);
-        var encodedPage = Uri.EscapeDataString(page);
-        var url = $"{baseUrl}/device/{encodedToken}/{encodedPage}";
-        if (!string.IsNullOrEmpty(categoryId))
-        {
-            // Validated as numeric upstream; encoded anyway for defense in depth.
-            url += $"?category_id={Uri.EscapeDataString(categoryId)}";
-        }
-        return Uri.TryCreate(url, UriKind.Absolute, out result);
+        result = FleetUrls.BuildDeviceUrl(baseUrl, token, page, categoryId);
+        return result != null;
     }
 
     private bool TryBuildApiUrl(string suffix, out Uri? result)
     {
-        result = null;
         string? baseUrl, token;
         lock (_stateLock) { baseUrl = _baseUrl; token = _currentToken; }
-        if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(token)) return false;
-        var encodedToken = Uri.EscapeDataString(token);
-        return Uri.TryCreate($"{baseUrl}/api/latest/fleet/device/{encodedToken}/{suffix}", UriKind.Absolute, out result);
+        result = FleetUrls.BuildApiUrl(baseUrl, token, suffix);
+        return result != null;
     }
 
     // ---- Config / file reading ----------------------------------------------
@@ -843,31 +684,15 @@ internal sealed class FleetService : IDisposable
     {
 #if DEBUG
         var fromEnv = Environment.GetEnvironmentVariable("FLEET_URL");
-        if (!string.IsNullOrWhiteSpace(fromEnv)) return NormalizeFleetUrl(fromEnv);
+        if (!string.IsNullOrWhiteSpace(fromEnv)) return FleetUrls.NormalizeFleetUrl(fromEnv);
 #endif
-        return NormalizeFleetUrl(_serviceConfig.FleetUrl);
+        return FleetUrls.NormalizeFleetUrl(_serviceConfig.FleetUrl);
     }
-
-    /// <summary>Trims the value and, like orbit, treats a scheme-less value such as
-    /// <c>fleet.example.com:8080</c> as HTTPS.</summary>
-    private static string? NormalizeFleetUrl(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        var trimmed = value.Trim();
-        return trimmed.Contains("://", StringComparison.Ordinal) ? trimmed : "https://" + trimmed;
-    }
-
-    /// <summary>
-    /// Allowed device-token shape: ASCII alphanumerics plus - and _. Rejecting anything
-    /// else keeps path separators and other URL metacharacters out of the device
-    /// URLs built from the token.
-    /// </summary>
-    private static readonly Regex TokenPattern = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
 
     private string? ReadToken()
     {
         var token = ReadFileTrimmed(_tokenFile);
-        return token != null && TokenPattern.IsMatch(token) ? token : null;
+        return FleetUrls.IsValidToken(token) ? token : null;
     }
 
     private static string? ReadFileTrimmed(string path)

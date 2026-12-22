@@ -37,7 +37,7 @@ internal sealed record NotifyOptions(Uri Url, bool IsDetachedChild, string? Hand
 
 /// <summary>
 /// Command-line routing. Port of cli.swift from the macOS app, plus the Windows-only
-/// GUI arguments (<c>--hidden</c> and a <c>fleet://</c> URL handed over by the shell).
+/// GUI argument: a <c>fleet://</c> URL handed over by the shell.
 /// </summary>
 internal static class Cli
 {
@@ -45,8 +45,8 @@ internal static class Cli
 
     internal abstract record Route
     {
-        /// <summary>Normal GUI launch, optionally hidden or with a fleet:// deep link.</summary>
-        public sealed record RunGui(string? FleetUrl, bool Hidden) : Route;
+        /// <summary>Normal GUI launch, optionally with a fleet:// deep link.</summary>
+        public sealed record RunGui(string? FleetUrl) : Route;
 
         public sealed record Notify(NotifyOptions Options) : Route;
 
@@ -57,8 +57,8 @@ internal static class Cli
     /// <summary>
     /// Decides what this invocation means, given the arguments after the executable.
     ///
-    /// Dash-prefixed flags fall through to the GUI on purpose (<c>--hidden</c> is one of
-    /// them, and launchers may inject arguments the app never asked for). A
+    /// Dash-prefixed flags fall through to the GUI on purpose (launchers may inject
+    /// arguments the app never asked for). A
     /// <c>fleet://</c> URL is what the shell passes when handling the URL scheme. Only a
     /// bare non-dash word is a subcommand.
     /// </summary>
@@ -66,7 +66,7 @@ internal static class Cli
     {
         if (args.Count == 0)
         {
-            return new Route.RunGui(null, false);
+            return new Route.RunGui(null);
         }
 
         var first = args[0].Trim();
@@ -81,18 +81,11 @@ internal static class Cli
         }
 
         string? url = null;
-        var hidden = false;
         foreach (var raw in args)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
             var arg = raw.Trim();
-            if (arg.Equals("--hidden", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--minimized", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("/hidden", StringComparison.OrdinalIgnoreCase))
-            {
-                hidden = true;
-            }
-            else if (arg.StartsWith("fleet://", StringComparison.OrdinalIgnoreCase))
+            if (arg.StartsWith("fleet://", StringComparison.OrdinalIgnoreCase))
             {
                 url ??= arg;
             }
@@ -105,7 +98,7 @@ internal static class Cli
                 return new Route.Usage($"Unknown subcommand '{arg}'.\n{UsageLine}", (int)ExitCode.Usage);
             }
         }
-        return new Route.RunGui(url, hidden);
+        return new Route.RunGui(url);
     }
 
     private static Route ParseNotify(IReadOnlyList<string> args, int start)

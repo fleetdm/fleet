@@ -86,13 +86,29 @@ if ($SkipMsi) {
     exit 0
 }
 
-# 2) Build the MSI for the matching platform.
+# 2) Fetch Microsoft's WebView2 Evergreen bootstrapper, which the MSI runs when the
+#    runtime is missing. Always downloaded fresh (Microsoft updates it) and refused
+#    unless Microsoft signed it.
+$Bootstrapper = Join-Path $RepoRoot "Installer\obj\webview2\MicrosoftEdgeWebview2Setup.exe"
+New-Item -ItemType Directory -Force -Path (Split-Path $Bootstrapper) | Out-Null
+Write-Host "==> Downloading the WebView2 bootstrapper..." -ForegroundColor Cyan
+$ProgressPreference = "SilentlyContinue"
+Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $Bootstrapper -UseBasicParsing
+$sig = Get-AuthenticodeSignature $Bootstrapper
+if ($sig.Status -ne "Valid") { throw "WebView2 bootstrapper signature status is $($sig.Status)" }
+if ($sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
+    throw "WebView2 bootstrapper is not signed by Microsoft: $($sig.SignerCertificate.Subject)"
+}
+Write-Host "    Signed by: $($sig.SignerCertificate.Subject)" -ForegroundColor Green
+
+# 3) Build the MSI for the matching platform.
 Write-Host "==> Building MSI ($Platform)..." -ForegroundColor Cyan
 dotnet build $WixProj `
     -c $Configuration `
     -p:Platform=$Platform `
     -p:Version=$Version `
-    -p:PublishDir=$PublishDir
+    -p:PublishDir=$PublishDir `
+    -p:WebView2Bootstrapper=$Bootstrapper
 if ($LASTEXITCODE -ne 0) { throw "MSI build failed" }
 
 $MsiName = "fleet_desktop-v$Version-$Platform.msi"

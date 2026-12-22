@@ -46,11 +46,10 @@ internal sealed class SingleInstance : IDisposable
     /// <summary>
     /// Returns true if this is the first instance (we own the mutex and the pipe server is running).
     /// Returns false if another instance is running; in that case <paramref name="urlToForward"/>
-    /// has been sent to the running instance — or, when it is null and
-    /// <paramref name="requestReopenIfNoUrl"/> is set, a reopen request so the primary
-    /// shows its window. A hidden launch (autostart) passes false so it never pops UI.
+    /// has been sent to the running instance — or, when it is null, a reopen request so the
+    /// primary brings its window forward.
     /// </summary>
-    public bool AcquireOrForward(string? urlToForward, bool requestReopenIfNoUrl)
+    public bool AcquireOrForward(string? urlToForward)
     {
         _mutex = new Mutex(initiallyOwned: false, name: $"Local\\{_name}.mutex");
         try
@@ -65,14 +64,7 @@ internal sealed class SingleInstance : IDisposable
 
         if (!_mutexOwned)
         {
-            if (!string.IsNullOrEmpty(urlToForward))
-            {
-                TryForwardMessage(urlToForward);
-            }
-            else if (requestReopenIfNoUrl)
-            {
-                TryForwardMessage(ReopenMessage);
-            }
+            TryForwardMessage(string.IsNullOrEmpty(urlToForward) ? ReopenMessage : urlToForward);
             return false;
         }
 
@@ -154,6 +146,13 @@ internal sealed class SingleInstance : IDisposable
             using var client = new NamedPipeClientStream(
                 ".", PipeName(_name), PipeDirection.Out, PipeOptions.CurrentUserOnly);
             client.Connect(2000);
+            // The process that launched us (Explorer, a browser) gave us the right to take
+            // the foreground; pass it on so the running instance can bring its window up
+            // instead of only flashing its taskbar button.
+            if (NativeMethods.GetNamedPipeServerProcessId(client.SafePipeHandle, out var serverPid))
+            {
+                NativeMethods.AllowSetForegroundWindow(serverPid);
+            }
             using var writer = new StreamWriter(client, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
             writer.Write(message);
             writer.Flush();

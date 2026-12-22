@@ -1,0 +1,10 @@
+* Closing the window quits Fleet Desktop, and `--hidden` is no longer supported. Nothing needs to stay running for notifications: `notify` works with the app closed.
+* Sign-out, shutdown and upgrades close Fleet Desktop right away instead of waiting to force it closed.
+* When Fleet can't be reached, the app shows a "Can't connect to Fleet" page with a Try again button instead of the browser's error page.
+* The installer installs the Microsoft Edge WebView2 Runtime when it's missing (Windows Server, some Windows 10 LTSC images). If that fails, for example on an offline device, the app explains at launch that the runtime is missing.
+* Fixed repair and uninstall of the Start Menu shortcut when Fleet installed the app as SYSTEM.
+* "Sign in again" on an expired SSO session stays in the app instead of opening the default browser.
+* Opening a `fleet://` link from a browser brings the window to the front instead of only flashing its taskbar button.
+* The title bar follows a theme change while the window is open.
+* Starting the app as SYSTEM (for example from a Fleet script) exits with a message instead of leaving an invisible process running.
+* The taskbar badge is sharp at any display scaling, uses the Windows 11 red, and drops its black border.

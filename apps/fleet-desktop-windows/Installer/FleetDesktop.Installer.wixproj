@@ -8,7 +8,8 @@
     <InstallerPlatform>$(Platform)</InstallerPlatform>
     <OutputName>fleet_desktop-v$(Version)-$(Platform)</OutputName>
     <OutputType>Package</OutputType>
-    <SuppressIces>ICE61</SuppressIces>
+    <!-- ICE38/ICE43/ICE57: the per-machine Start Menu shortcut has an HKLM keypath (see Product.wxs). -->
+    <SuppressIces>ICE61;ICE38;ICE43;ICE57</SuppressIces>
 
     <!--
       PublishDir is set by the build script and points at FleetDesktop's
@@ -21,7 +22,11 @@
     <!-- Version is plumbed in by CI from FleetDesktop.csproj. -->
     <Version Condition="'$(Version)' == ''">1.0.0</Version>
 
-    <DefineConstants>$(DefineConstants);PublishDir=$(PublishDir);ProductVersion=$(Version)</DefineConstants>
+    <!-- Microsoft's WebView2 Evergreen bootstrapper. build.ps1 downloads it and checks
+         Microsoft's signature; nothing binary is committed. -->
+    <WebView2Bootstrapper Condition="'$(WebView2Bootstrapper)' == ''">obj\webview2\MicrosoftEdgeWebview2Setup.exe</WebView2Bootstrapper>
+
+    <DefineConstants>$(DefineConstants);PublishDir=$(PublishDir);ProductVersion=$(Version);WebView2Bootstrapper=$(WebView2Bootstrapper)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
