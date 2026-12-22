@@ -495,7 +495,7 @@ module.exports.custom = {
     'ymail.com',
   ],
 
-  // For contact form submissions.
+  // For contact form submissions and newsletter signups.
   // Note: We're using a separate list for the contact form because we previously allowed signups/license dispenser purchases with a personal email address.
   bannedEmailDomainsForContactFormSubmissions: [
     'email.tst',
