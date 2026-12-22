@@ -2,7 +2,7 @@ package mysql
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"database/sql"
 	"errors"
@@ -34,12 +34,12 @@ func windowsZeroTouchEnrollKeyOf(hostInfo fleet.OrbitHostInfo) string {
 	return hostInfo.WindowsZeroTouchEnrollKey
 }
 
-// windowsZeroTouchEnrollKeyHash is the SHA-256 of a zero-touch fleetd install's enroll key, or nil without one.
+// windowsZeroTouchEnrollKeyHash is the SHA-384 of a zero-touch fleetd install's enroll key, or nil without one.
 func windowsZeroTouchEnrollKeyHash(enrollKey string) []byte {
 	if enrollKey == "" {
 		return nil
 	}
-	sum := sha256.Sum256([]byte(enrollKey))
+	sum := sha512.Sum384([]byte(enrollKey))
 	return sum[:]
 }
 
@@ -85,7 +85,7 @@ func windowsZeroTouchHeldInstallDB(ctx context.Context, tx sqlx.QueryerContext, 
 		return false, false, ctxerr.Wrap(ctx, err, "check windows zero-touch hold for enrollment")
 	}
 	presented := windowsZeroTouchEnrollKeyHash(enrollKey)
-	return true, presented != nil && len(keyHash) == sha256.Size && subtle.ConstantTimeCompare(presented, keyHash) == 1, nil
+	return true, presented != nil && len(keyHash) == sha512.Size384 && subtle.ConstantTimeCompare(presented, keyHash) == 1, nil
 }
 
 // holdWindowsZeroTouchHostDB holds a host that asked for zero-touch at its orbit enrollment. A host that enrolls again during setup
