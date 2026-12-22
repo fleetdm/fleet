@@ -29,7 +29,7 @@ jobs:
     # Only run from main: a manual dispatch from a feature branch would check
     # out that branch and open a PR against main from stale/unrelated content.
     if: github.repository == 'fleetdm/fleet' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read # The PAT below pushes the branch and opens the PR, not GITHUB_TOKEN
       issues: write # to create the tracking issues
