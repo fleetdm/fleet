@@ -162,6 +162,9 @@ func (p *Proxy) SetComplianceStatus(
 // MessageStatusCompleted is the value returned when a "compliance set" operation has been successfully applied.
 const MessageStatusCompleted = "Completed"
 
+// MessageStatusFailed is the value returned when Microsoft rejected a "compliance set" operation. It's final.
+const MessageStatusFailed = "Failed"
+
 // GetMessageStatusResponse returns the status of a "compliance set" operation.
 type GetMessageStatusResponse struct {
 	// MessageID is the ID of the operation.
