@@ -337,22 +337,19 @@ const ManageFleetsPage = ({
 
   return (
     <div className={baseClass}>
-      <div className={`${baseClass}__page-header`}>
-        <PageDescription
-          content={
-            <>
-              Use fleets to group hosts together with their own controls,
-              reports, and policies.{" "}
-              <CustomLink
-                text="Learn more"
-                url={`${LEARN_MORE_ABOUT_BASE_LINK}/fleets`}
-                newTab
-              />
-            </>
-          }
-        />
-        {addFleetButton}
-      </div>
+      <PageDescription
+        content={
+          <>
+            Use fleets to group hosts together with their own controls, reports,
+            and policies.{" "}
+            <CustomLink
+              text="Learn more"
+              url={`${LEARN_MORE_ABOUT_BASE_LINK}/fleets`}
+              newTab
+            />
+          </>
+        }
+      />
       {loadingFleetsError && <TableDataError />}
       {!loadingFleetsError && (
         <Table<IFleetTableData>
@@ -366,6 +363,7 @@ const ManageFleetsPage = ({
           // own <Link>, so no row-wide nav.
           pagination={{ defaultValue: { pageIndex: 0, pageSize: 20 } }}
           countContent={renderFleetCount()}
+          actionButton={addFleetButton}
           emptyContent={
             <EmptyState
               header="No fleets yet"

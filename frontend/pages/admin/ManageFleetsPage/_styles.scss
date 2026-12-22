@@ -1,14 +1,6 @@
 .manage-fleets {
   @include vertical-page-layout;
 
-  // PageDescription left, primary "Add fleet" button right.
-  &__page-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: $gap-table-elements;
-  }
-
   // Fleets table uses cell-level nav (only the name links). Suppress the
   // inherited row-hover background so the row doesn't signal clickability
   // to the user. Underline the name on its own hover instead.
