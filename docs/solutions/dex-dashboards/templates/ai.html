@@ -328,7 +328,7 @@ function render() {
     h("div", {}, h("div", { class: "eyebrow" }, "Computers with AI tools"),
       h("div", { class: "big" }, h("b", {}, fmt.n(c.withAI.size)), h("span", {}, `of ${noun(c.hostsInView.length)}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "Agents with permission checks off"), h("b", { class: bypassHosts.size ? "hl-bad" : null }, fmt.n(bypassHosts.size))),
       h("div", { class: "rail-row" }, h("span", {}, "MCP servers in use"), h("b", {}, fmt.n(c.mcp.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Products not reviewed"), h("b", {}, fmt.n(unreviewed.length))),

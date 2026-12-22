@@ -42,6 +42,7 @@ import base64
 import concurrent.futures
 import gzip
 import datetime as dt
+import http.client
 import json
 import os
 import sys
@@ -110,16 +111,30 @@ def die(msg):
 
 # Fleet's own limit for an uploaded logo.
 LOGO_MAX = 100 * 1024
+# Seconds for all the logo reads together.
+LOGO_SECONDS = 20
 LOGO_TYPES = {"image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml"}
 
 
-def fetch_logo(url):
-    """The image at url as a data: URI, or None. Sends no token, and never stops the run."""
+def fetch_logo(url, stop):
+    """The image at url as a data: URI, or None. Sends no token, gives up at stop (a
+    time.monotonic() value), and never stops the run."""
+    left = stop - time.monotonic()
+    if left <= 0:
+        return None
+    body = b""
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "image/*"}), timeout=20) as r:
+        # The URL can come from Fleet's settings, and urlopen() also reads file:, ftp:, and data: URLs.
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            return None
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "image/*"}), timeout=left) as r:
             kind = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            body = r.read(LOGO_MAX + 1)
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+            # The timeout only covers each wait for data, so a slow host is also timed here.
+            while len(body) <= LOGO_MAX and (chunk := r.read1(LOGO_MAX)):
+                if time.monotonic() > stop:
+                    return None
+                body += chunk
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ValueError, OSError):
         return None
     if kind not in LOGO_TYPES or not body or len(body) > LOGO_MAX:
         return None
@@ -130,21 +145,23 @@ def org_logos(fleet):
     """{"light": data URI, "dark": data URI} for the logos Fleet's top nav shows; a missing
     mode falls back to Fleet's mark on the page. The pages keep the image itself, because an
     artifact can't load remote images."""
+    stop = time.monotonic() + LOGO_SECONDS
     # An uploaded logo is served without a token, so the API-only user needs no extra endpoint.
-    logos = {m: fetch_logo(f"{fleet.url}/api/v1/fleet/logo?mode={m}") for m in ("light", "dark")}
-    if not all(logos.values()):
+    logos = {m: fetch_logo(f"{fleet.url}/api/v1/fleet/logo?mode={m}", stop) for m in ("light", "dark")}
+    left = stop - time.monotonic()
+    if not all(logos.values()) and left > 0:
         # A logo set by URL is only in the config, which a user limited to the five endpoints can't read.
         req = urllib.request.Request(fleet.url + "/api/v1/fleet/config",
                                      headers={"Authorization": f"Bearer {fleet.token}", "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as r:
+            with urllib.request.urlopen(req, timeout=left) as r:
                 info = json.loads(r.read()).get("org_info") or {}
-        except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ValueError, OSError):
             info = {}
         for m in logos:
             url = info.get(f"org_logo_url_{m}_mode") or ""
             if not logos[m] and url:
-                logos[m] = fetch_logo(fleet.url + url if url.startswith("/") else url)
+                logos[m] = fetch_logo(fleet.url + url if url.startswith("/") else url, stop)
     return {m: v for m, v in logos.items() if v}
 
 
@@ -584,6 +601,8 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
                 with open(path) as f:
                     got_reports[key] = json.load(f)
     report_pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers // 2))
+    # Read while the hosts load, so slow logo hosts don't use up time after collection.
+    logos = report_pool.submit(org_logos, fleet)
     report_futures = {key: report_pool.submit(fetch_report, fleet, fleets, key, deadline)
                       for key in REPORT_KEYS if key not in got_reports}
 
@@ -697,7 +716,7 @@ def collect(fleet, keep=None, workers=None, per_page=None, checkpoint=None, dead
         "schema": 1,
         "generated_at": started.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "fleet_url": fleet.url,
-        "org_logo": org_logos(fleet),
+        "org_logo": logos.result(),
         "fleets": [{"id": f["id"], "name": f["name"], "windows_updates": (f.get("mdm") or {}).get("windows_updates")}
                    for f in fleets],
         "hosts": hosts,

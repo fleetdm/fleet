@@ -31,9 +31,11 @@
   --info: #6a67fe;
   --good: #3db67b;
   --neutral: #c5c7d1;
+  /* The -ink colors are for text, at 4.5:1 or more on a card (WCAG 1.4.3); the plain ones are for fills and marks. */
   --good-ink: #1e7b4e; --good-tint: #e4f5ec;
   --bad-ink: #b02a44; --bad-tint: #fce9ed;
   --warn-ink: #8a5a00; --warn-tint: #fff3d9;
+  --info-ink: #4b48d6;
   --off-ink: #515774; --off-tint: #f0f1f5;
   --selected: #192147; --selected-ink: #ffffff;
   --tab-active: #ffffff; --tab-active-ink: #192147;
@@ -69,6 +71,7 @@
     --good-ink: #6fd8a3; --good-tint: #17342a;
     --bad-ink: #ff8fa3; --bad-tint: #3a1e26;
     --warn-ink: #f5c469; --warn-tint: #3a2e14;
+    --info-ink: #a9a7ff;
     --off-ink: #a8acbc; --off-tint: #2a2d35;
     --selected: #e8eaf1; --selected-ink: #14161a;
     --tab-active: #3b404b; --tab-active-ink: #e8eaf1;
@@ -87,6 +90,7 @@
   --good-ink: #6fd8a3; --good-tint: #17342a;
   --bad-ink: #ff8fa3; --bad-tint: #3a1e26;
   --warn-ink: #f5c469; --warn-tint: #3a2e14;
+  --info-ink: #a9a7ff;
   --off-ink: #a8acbc; --off-tint: #2a2d35;
   --selected: #e8eaf1; --selected-ink: #14161a;
   --tab-active: #3b404b; --tab-active-ink: #e8eaf1;
@@ -254,13 +258,13 @@ h1 { margin: 0; font-size: 17px; line-height: 1.3; font-weight: 500; color: var(
 .lede .soft { color: var(--ink-3); }
 .hero-mid .support { font-size: 15px; line-height: 1.5; color: var(--ink-2); margin: 0; max-width: 56ch; }
 .rail { display: flex; flex-direction: column; }
-.rail > .eyebrow { display: none; }
+.rail > .eyebrow { padding-bottom: 6px; }
 .rail-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
 .rail-row:first-of-type { border-top: 0; }
+.hero > .rail > .rail-row { border-top: 1px solid var(--line); }
 .rail-row b { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; white-space: nowrap; }
-.rail-row b.hl-bad { color: var(--bad); }
-.hl-bad { color: var(--bad); }
-.hl-good { color: var(--good); }
+.rail-row b.hl-bad, .hl-bad { color: var(--bad-ink); }
+.hl-good { color: var(--good-ink); }
 
 /* Stat strip: one white tile, each stat divided from the one before by a hairline. */
 .stats { display: flex; flex-wrap: wrap; gap: 0; background: var(--panel); border: 1px solid var(--card-line); border-radius: var(--radius-tile); padding: 14px 0; }

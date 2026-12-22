@@ -16,8 +16,8 @@ a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-
 .grade.lg { min-width: 36px; height: 36px; font-size: 20px; border-radius: 6px; }
 .big .grade { align-self: center; color: var(--on-accent); }
 .delta { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.delta.up { color: var(--core-fleet-green); }
-.delta.down { color: var(--bad); }
+.delta.up { color: var(--good-ink); }
+.delta.down { color: var(--bad-ink); }
 .delta.none { color: var(--ink-2); }
 /* The rows share one set of columns (subgrid), so every bar starts and ends in the same place. */
 /* Paper TableRow / Cell: Signal, Weight, Average, Costs, Reporting, Status. */
@@ -27,7 +27,6 @@ a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-
 .sig-row:last-child { border-bottom: 0; }
 .sig-row.head { min-height: 40px; padding: 0; font-size: 12px; font-weight: 500; color: var(--ink-3); }
 .sig-row > .num, .sig-row.head > :nth-child(n+2):nth-child(-n+5) { text-align: right; }
-.sig-row .hl-bad { color: var(--bad); }
 .sig-row .track { height: 4px; margin-top: 8px; max-width: 280px; }
 .sig-name b { display: block; font-weight: 600; color: var(--ink); }
 @media (max-width: 760px) { .sig-list { display: block; } .sig-row { display: flex; flex-wrap: wrap; gap: 8px 16px; } .sig-row.head { display: none; } .sig-name { flex-basis: 100%; }
@@ -42,8 +41,8 @@ a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-
 .pick { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; }
 .pick label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
 .pick input.search { width: 280px; }
-.cmp td.better { color: var(--core-fleet-green); font-weight: 600; }
-.cmp td.worse { color: var(--bad); }
+.cmp td.better { color: var(--good-ink); font-weight: 600; }
+.cmp td.worse { color: var(--bad-ink); }
 .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .log li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .log li:last-child { border-bottom: 0; }
@@ -74,7 +73,7 @@ input.num.letter { width: 48px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 textarea.json { width: 100%; min-height: 160px; box-sizing: border-box; font-family: var(--font-mono); font-size: 12px; color: var(--ink);
   background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
-.err { color: var(--bad); }
+.err { color: var(--bad-ink); }
 @media (max-width: 700px) {
   .sig-list { grid-template-columns: minmax(0, 1fr); }
   .sig-num { text-align: left; white-space: normal; }
@@ -780,7 +779,7 @@ function renderHost(x) {
       h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), support ? h("p", { class: "support" }, support) : null),
       h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "By category"), PLAN.map((c) => h("div", { class: "rail-row" },
         h("span", {}, catLabel(c.cid), c.cw > 0 ? "" : h("span", { class: "cell-sub" }, " (not scored)")),
-        h("b", { style: Number.isFinite(catScore(x, c.ci)) ? `color:var(--${toneOf(catScore(x, c.ci))})` : null }, scoreFmt(catScore(x, c.ci))))))),
+        h("b", { style: Number.isFinite(catScore(x, c.ci)) ? `color:var(--${toneOf(catScore(x, c.ci))}-ink)` : null }, scoreFmt(catScore(x, c.ci))))))),
     h("section", { class: "sec" }, h("div", { class: "sec-head" }, h("h2", {}, "Score over time")),
       h("div", { class: "panel" }, rows.length >= 2 ? trendChart({ rows, series: chartSeries, yFmt: scoreFmt, yMax: 100, label: `${x.name} score over time` })
         : empty("Not enough history yet", "A chart appears once two days are recorded."))),

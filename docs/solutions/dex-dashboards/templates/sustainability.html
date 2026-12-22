@@ -211,7 +211,7 @@ function render() {
   mount("hero",
     h("div", {}, h("div", { class: "eyebrow" }, eyebrow), h("div", { class: "big" }, h("b", {}, big), h("span", {}, unit))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       plat === "windows" ? h("div", { class: "rail-row" }, h("span", {}, "Laptops with readings"), h("b", {}, `${fmt.n(spotWin.length)} of ${fmt.n(wins.filter((r) => r.kind === "laptop").length)}`))
         : plat === "linux" ? h("div", { class: "rail-row" }, h("span", {}, "Computers with a power sensor"), h("b", {}, `${fmt.n(spotLin.length)} of ${fmt.n(lins.length)}`))
         : h("div", { class: "rail-row" }, h("span", {}, `Carbon, ${windowLabel(30)}`), h("b", {}, kgFmt(co2_30))),

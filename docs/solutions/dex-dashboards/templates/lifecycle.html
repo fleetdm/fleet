@@ -258,7 +258,7 @@ function render() {
     } },
     { key: "warranty", label: "Warranty", num: true, value: (m) => m.warranty_days, cell: (m) => {
       const w = warrantyText(m);
-      return [h("div", {}, w.main), h("div", { class: "cell-sub", style: w.tone ? `color:var(--${w.tone})` : null }, w.sub)];
+      return [h("div", {}, w.main), h("div", { class: "cell-sub", style: w.tone ? `color:var(--${w.tone}-ink)` : null }, w.sub)];
     } },
     { key: "seen", label: "Last seen", num: true, value: (m) => m.seen_days, cell: (m) => fmt.ago(m.seen_days) },
   ];

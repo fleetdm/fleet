@@ -169,7 +169,7 @@ function render() {
         diskKnown.length ? `Disk encryption is off on ${noun(diskOff.length)}.` : null,
         DATA.newest.orbit ? `${noun(behind.length)} ${behind.length === 1 ? "runs" : "run"} a fleetd older than ${DATA.newest.orbit}.` : null,
       ].filter(Boolean).join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "Disk encryption off"), h("b", { class: diskOff.length ? "hl-bad" : null }, fmt.n(diskOff.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Out-of-date fleetd"), h("b", {}, fmt.n(behind.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Failing a policy"), h("b", {}, fmt.n(failing.length))),

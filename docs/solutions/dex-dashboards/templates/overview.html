@@ -133,7 +133,7 @@ const CARDS = [
     about: "One score from 0 to 100 for each computer, from the other dashboards, weighted the way your admins choose.",
     label: () => "Average experience score", spark: (r) => (r.scored ? r.score10 / r.scored / 10 : NaN), yMax: 100,
     keyFmt: (x) => (Number.isFinite(x) ? String(Math.round(x)) : "---"),
-    unit: (r) => { const g = expGrade(r.scored ? r.score10 / r.scored / 10 : NaN); return `${g ? `grade ${g}, ` : ""}${fmt.plural(r.scored, "computer")} scored`; },
+    unit: (r) => `${fmt.plural(r.scored, "computer")} scored`,
     rows: (r) => { const low = expLowest(r); const below = r.scored - (r.good || 0); return [[`Computers scoring ${expPage.target} or more`, fmt.pct(pct(r.good || 0, r.scored))],
       [`Computers scoring under ${expPage.target}`, fmt.n(below), below], ["Weakest category, average score", low ? `${low[0]}, ${Math.round(low[1])}` : "---"]]; } },
   { page: "ai", title: "AI governance", about: "Which AI tools run where, and the settings that put data at risk.", pair: true,
@@ -237,7 +237,7 @@ function render() {
     h("div", {}, h("div", { class: "eyebrow" }, "Computers"),
       h("div", { class: "big" }, h("b", {}, fmt.n(total)), h("span", {}, FLEET ? `in ${FLEET}` : `in ${fmt.plural(nFleets, "fleet")}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       railRow("Need hardware action", action, "lifecycle"),
       railRow("Not checking in", silent, "connectivity"),
       railRow("High-risk AI findings", high, "ai"),
@@ -267,12 +267,11 @@ function render() {
     };
     const head = h("div", {}, h("h3", {}, link), h("p", { class: "about" }, c.about));
     if (c.page === "experience") {
-      // The score as a ring: 260px, a 20px round-cap stroke, the number in the middle.
       // ringGauge shows "---" for a missing or NaN score (no scored computers in this scope).
-      const m = last && c.unit(last).match(/^grade (\w+), (.*)$/);
+      const grade = expGrade(key);
       // Same tones as gradeTone on Experience: A good, B info, C warn, lower bad.
-      const tone = m ? ["good", "info", "warn"][expPage.grades.findIndex(([l]) => l === m[1])] || "bad" : null;
-      const ring = ringGauge(key, m ? m[1] : null, m ? m[2] : last ? c.unit(last) : "no data yet", tone);
+      const tone = grade ? ["good", "info", "warn"][expPage.grades.findIndex(([l]) => l === grade)] || "bad" : null;
+      const ring = ringGauge(key, grade, last ? c.unit(last) : "no data yet", tone);
       return h("div", { class: "panel dash exp", onclick: open }, h("div", { class: "exp-l" }, head, details), ring);
     }
     return h("div", { class: `panel dash${c.wide ? " wide" : ""}`, onclick: open }, head, main, details);
