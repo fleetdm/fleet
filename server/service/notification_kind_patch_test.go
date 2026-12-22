@@ -1,11 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,16 +38,33 @@ func (w *capturingActivityWriter) NewActivity(_ context.Context, _ *fleet.User, 
 
 // stubNotificationService stands in for the notifications context. acts is what ActOnNotification reports, so a test can say another press got there first.
 type stubNotificationService struct {
-	acts         bool
-	actInvoked   bool
-	setStatus    string
-	failedReason string
-	delayInvoked bool
-	delayPayload json.RawMessage
+	acts              bool
+	actInvoked        bool
+	actNotification   func() (bool, error)
+	setStatus         string
+	failedReason      string
+	delayInvoked      bool
+	delayPayload      json.RawMessage
+	getNotification   func(context.Context, string) (*notifications_api.EndUserNotification, error)
+	listNotifications func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error)
+}
+
+func (s *stubNotificationService) GetNotification(ctx context.Context, uuid string) (*notifications_api.EndUserNotification, error) {
+	return s.getNotification(ctx, uuid)
+}
+
+func (s *stubNotificationService) ListHostNotifications(ctx context.Context, hostID uint, kind string) ([]*notifications_api.EndUserNotification, error) {
+	if s.listNotifications == nil {
+		return nil, nil
+	}
+	return s.listNotifications(ctx, hostID, kind)
 }
 
 func (s *stubNotificationService) ActOnNotification(_ context.Context, _ string) (bool, error) {
 	s.actInvoked = true
+	if s.actNotification != nil {
+		return s.actNotification()
+	}
 	return s.acts, nil
 }
 
@@ -157,8 +177,12 @@ func TestCreatePatchNotificationForEndUser(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 			notificationsSvc := &mock.MockNotificationsService{}
 			svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: notificationsSvc}
+			notificationsSvc.GetNotificationFunc = func(context.Context, string) (*notifications_api.EndUserNotification, error) {
+				return &notifications_api.EndUserNotification{Kind: fleet.PatchNotificationKind}, nil
+			}
 
 			ds.PatchNotificationExistsForAppFunc = func(_ context.Context, _ uint, _ uint) (bool, error) {
 				return c.exists, nil
@@ -281,6 +305,7 @@ func TestCreatePatchNotificationForSkipFromAnotherFleet(t *testing.T) {
 		for _, deadline := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, deadline %t", c.name, deadline), func(t *testing.T) {
 				ds := new(mock.Store)
+				ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 				notificationsSvc := &mock.MockNotificationsService{}
 				svc := &Service{ds: ds, notificationsSvc: notificationsSvc, logger: slog.New(slog.DiscardHandler)}
 
@@ -403,6 +428,7 @@ func TestPatchNotificationUpdateNow(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 			notificationSvc := &stubNotificationService{acts: !c.alreadyActed}
 			kind := &patchNotificationKind{
 				ds: ds, notificationSvc: notificationSvc, logger: slog.New(slog.DiscardHandler),
@@ -517,6 +543,7 @@ func TestPatchNotificationUpdateNowResumesAfterFailure(t *testing.T) {
 	)
 
 	ds := new(mock.Store)
+	ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 	notificationSvc := &stubNotificationService{acts: true}
 	kind := &patchNotificationKind{
 		ds: ds, notificationSvc: notificationSvc, logger: slog.New(slog.DiscardHandler),
@@ -684,6 +711,7 @@ func TestPatchNotificationRenderInstallStatuses(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 			kind := &patchNotificationKind{
 				ds: ds, notificationSvc: &stubNotificationService{acts: true}, logger: slog.New(slog.DiscardHandler),
 			}
@@ -728,6 +756,7 @@ func TestPatchNotificationRenderInstallStatuses(t *testing.T) {
 
 func TestPatchNotificationRenderUpdatedInInventory(t *testing.T) {
 	ds := new(mock.Store)
+	ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 	kind := &patchNotificationKind{
 		ds: ds, notificationSvc: &stubNotificationService{acts: true}, logger: slog.New(slog.DiscardHandler),
 	}
@@ -762,6 +791,7 @@ func TestPatchNotificationRenderUpdatedInInventory(t *testing.T) {
 // A notification whose apps are gone, after an admin deletes the title, fails rather than retrying.
 func TestPatchNotificationRenderWithNoApps(t *testing.T) {
 	ds := new(mock.Store)
+	ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 	notificationSvc := &stubNotificationService{acts: true}
 	kind := &patchNotificationKind{
 		ds: ds, notificationSvc: notificationSvc, logger: slog.New(slog.DiscardHandler),
@@ -946,6 +976,7 @@ func TestPatchNotificationOnOutcome(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 			ds.ListPatchNotificationAppsFunc = func(_ context.Context, _ string) ([]fleet.PatchNotificationAppDetail, error) {
 				return c.apps, nil
 			}
@@ -988,7 +1019,7 @@ func TestPatchNotificationOnOutcome(t *testing.T) {
 			require.Equal(t, "Test Host", activity.HostDisplayName)
 			require.Equal(t, notification.UUID, activity.PatchNotificationUUID)
 			require.Equal(t, c.wantStatus, activity.Status)
-			require.Equal(t, c.wantTimeBefore, activity.TimeBefore)
+			require.Equal(t, new(c.wantTimeBefore), activity.TimeBefore)
 
 			// Only a displayed outcome sets install_at, and it is set from the lead time of the
 			// notification that was displayed, so a reminder sets it 5 minutes out, not an hour.
@@ -1271,6 +1302,7 @@ func TestRemindAndInstallDuePatches(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			ds := new(mock.Store)
+			ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 			notificationSvc := &stubNotificationService{acts: !c.alreadyActed}
 			kind := &patchNotificationKind{
 				ds: ds, notificationSvc: notificationSvc, logger: slog.New(slog.DiscardHandler),
@@ -1560,6 +1592,9 @@ func TestCreatePatchDeadlineNotificationForEndUser(t *testing.T) {
 	newFixture := func(t *testing.T, settings *fleet.PatchDeadlineSettings) *fixture {
 		f := &fixture{ds: new(mock.Store), notificationsSvc: &mock.MockNotificationsService{}}
 		f.svc = &Service{ds: f.ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: f.notificationsSvc}
+		f.ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
+		f.ds.ListPatchNotificationAppsFunc = func(context.Context, string) ([]fleet.PatchNotificationAppDetail, error) { return nil, nil }
+		f.notificationsSvc.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) { return nil, nil }
 
 		f.ds.GetPatchDeadlineSettingsFunc = func(_ context.Context, teamID uint) (*fleet.PatchDeadlineSettings, error) {
 			f.settingsTeamID = &teamID
@@ -1684,15 +1719,38 @@ func TestCreatePatchDeadlineNotificationForEndUser(t *testing.T) {
 		require.Equal(t, uint(0), *f.settingsTeamID)
 	})
 
-	t.Run("a skip inside the final hour schedules the following deadline", func(t *testing.T) {
-		// the deadline is 30 minutes away every day, so today's notice has passed
+	t.Run("a skip inside the final hour creates an early notice for the following week", func(t *testing.T) {
 		deadline := time.Now().UTC().Add(30 * time.Minute).Truncate(time.Minute)
-		f := newFixture(t, &fleet.PatchDeadlineSettings{Days: allWeekdays, Time: deadline.Format("15:04")})
+		f := newFixture(t, &fleet.PatchDeadlineSettings{
+			Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04"),
+		})
+		var target *notifications_api.EndUserNotification
+		f.notificationsSvc.NotificationAwaitingDisplayFunc = func(context.Context, uint, string) (*notifications_api.EndUserNotification, error) {
+			return target, nil
+		}
+		f.notificationsSvc.CreateNotificationFunc = func(_ context.Context, n *notifications_api.EndUserNotification) (*notifications_api.EndUserNotification, error) {
+			f.created = n
+			if n.Kind == fleet.PatchDeadlineNotificationKind {
+				n.UUID = createdUUID
+				target = n
+			}
+			return &notifications_api.EndUserNotification{UUID: createdUUID}, nil
+		}
+		f.ds.ListPatchNotificationAppsFunc = func(_ context.Context, id string) ([]fleet.PatchNotificationAppDetail, error) {
+			require.Equal(t, createdUUID, id)
+			return []fleet.PatchNotificationAppDetail{{SoftwareTitleID: titleID}}, nil
+		}
 		require.NoError(t, skip(f, &fleet.Host{ID: hostID, TimeZone: new("UTC")}, true))
 
-		want := deadline.Add(24*time.Hour - time.Hour)
+		want := deadline.Add(7 * 24 * time.Hour)
+		require.NotNil(t, target)
+		require.True(t, want.Add(-time.Hour).Equal(*target.NextAttemptAt))
 		require.NotNil(t, f.created)
-		require.True(t, want.Equal(*f.created.NextAttemptAt), "want %s, got %s", want, *f.created.NextAttemptAt)
+		require.Equal(t, fleet.PatchDeadlineEarlyNotificationKind, f.created.Kind)
+		var payload patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(f.created.Payload, &payload))
+		require.Equal(t, createdUUID, payload.TargetUUID)
+		require.True(t, want.Equal(payload.Deadline), "want %s, got %s", want, payload.Deadline)
 	})
 
 	t.Run("the reschedule runs before the early return for an app already on a notification", func(t *testing.T) {
@@ -1740,7 +1798,11 @@ func TestCreatePatchDeadlineNotificationForEndUser(t *testing.T) {
 					t.Skip("the run crossed the notice time")
 				}
 
-				require.Equal(t, []string{fleet.PatchDeadlineNotificationKind}, askedKinds)
+				wantKinds := []string{fleet.PatchDeadlineNotificationKind}
+				if notice.Add(time.Hour).Sub(time.Now().UTC()) >= 2*time.Hour {
+					wantKinds = append(wantKinds, fleet.PatchDeadlineNotificationKind)
+				}
+				require.Equal(t, wantKinds, askedKinds)
 				require.Equal(t, !c.wantJoin, f.notificationsSvc.CreateNotificationFuncInvoked)
 				if c.wantJoin {
 					require.Equal(t, awaitingID, f.addedTo)
@@ -1749,6 +1811,31 @@ func TestCreatePatchDeadlineNotificationForEndUser(t *testing.T) {
 				}
 			})
 		}
+	})
+
+	t.Run("an existing app replaces an expired unseen early notice on re-skip", func(t *testing.T) {
+		deadline := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
+		settings := &fleet.PatchDeadlineSettings{Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04")}
+		f := newFixture(t, settings)
+		f.ds.PatchNotificationExistsForAppFunc = func(context.Context, uint, uint) (bool, error) { return true, nil }
+		target := &notifications_api.EndUserNotification{UUID: awaitingID, NextAttemptAt: new(deadline.Add(-time.Hour))}
+		f.notificationsSvc.NotificationAwaitingDisplayFunc = func(context.Context, uint, string) (*notifications_api.EndUserNotification, error) {
+			return target, nil
+		}
+		f.ds.ListPatchNotificationAppsFunc = func(context.Context, string) ([]fleet.PatchNotificationAppDetail, error) {
+			return []fleet.PatchNotificationAppDetail{{SoftwareTitleID: titleID}}, nil
+		}
+		payload, err := json.Marshal(patchDeadlineEarlyPayload{TargetUUID: awaitingID, Deadline: deadline})
+		require.NoError(t, err)
+		f.notificationsSvc.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) {
+			return []*notifications_api.EndUserNotification{{Payload: payload, Status: notifications_api.EndUserNotificationExpired, ExpiresAt: new(time.Now().Add(-time.Minute))}}, nil
+		}
+		require.NoError(t, skip(f, &fleet.Host{ID: hostID, TimeZone: new("UTC")}, true))
+		require.NotNil(t, f.created)
+		require.Equal(t, fleet.PatchDeadlineEarlyNotificationKind, f.created.Kind)
+		require.True(t, f.ds.WithHostLockFuncInvoked)
+		require.False(t, f.ds.NewPatchNotificationFuncInvoked)
+		require.False(t, f.ds.AddPatchNotificationAppFuncInvoked)
 	})
 
 	t.Run("a notify skip looks only at notify notifications and a deadline skip only at deadline ones", func(t *testing.T) {
@@ -1798,8 +1885,12 @@ func TestSetPatchNotificationPayloadForDisplayPrunesUpdatedApps(t *testing.T) {
 
 	newService := func(patchNotification *fleet.PatchNotification) (*Service, *mock.Store, *mock.MockNotificationsService, *[]uint, *json.RawMessage) {
 		ds := new(mock.Store)
+		ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 		notificationsSvc := &mock.MockNotificationsService{}
 		svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: notificationsSvc}
+		notificationsSvc.GetNotificationFunc = func(context.Context, string) (*notifications_api.EndUserNotification, error) {
+			return &notifications_api.EndUserNotification{Kind: fleet.PatchNotificationKind}, nil
+		}
 
 		var deleted []uint
 		var payload json.RawMessage
@@ -1931,8 +2022,12 @@ func TestGetHostScriptPatchNotificationWithNothingToShow(t *testing.T) {
 
 	newService := func(t *testing.T) (*Service, *mock.Store, *mock.MockNotificationsService) {
 		ds := new(mock.Store)
+		ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
 		notificationsSvc := &mock.MockNotificationsService{}
 		svc := &Service{ds: ds, authz: authz.Must(), logger: slog.New(slog.DiscardHandler), notificationsSvc: notificationsSvc}
+		notificationsSvc.GetNotificationFunc = func(context.Context, string) (*notifications_api.EndUserNotification, error) {
+			return &notifications_api.EndUserNotification{Kind: fleet.PatchNotificationKind}, nil
+		}
 
 		ds.GetHostScriptExecutionResultFunc = func(_ context.Context, execID string) (*fleet.HostScriptResult, error) {
 			return &fleet.HostScriptResult{HostID: host.ID, ExecutionID: execID, IsInternal: true,
@@ -1986,4 +2081,547 @@ func TestGetHostScriptPatchNotificationWithNothingToShow(t *testing.T) {
 		require.ErrorContains(t, err, "record outcome failed")
 		require.False(t, ds.FailPatchNotificationWithNoAppsFuncInvoked)
 	})
+	t.Run("a suppressed early notice closes even when recording its stand-in result fails", func(t *testing.T) {
+		svc, ds, notificationsSvc := newService(t)
+		row := &notifications_api.EndUserNotification{UUID: notificationUUID, HostID: host.ID,
+			Kind: fleet.PatchDeadlineEarlyNotificationKind, Payload: json.RawMessage(`{"target_uuid":"missing"}`)}
+		notificationsSvc.GetNotificationFunc = func(_ context.Context, id string) (*notifications_api.EndUserNotification, error) {
+			if id == row.UUID {
+				return row, nil
+			}
+			return nil, &earlyPatchTargetNotFoundError{}
+		}
+		notificationsSvc.SetNotificationPayloadFunc = func(_ context.Context, _ string, payload json.RawMessage) error {
+			row.Payload = payload
+			return nil
+		}
+		notificationsSvc.RecordOutcomeFunc = func(context.Context, string, int64, string) error {
+			var payload patchDeadlineEarlyPayload
+			require.NoError(t, json.Unmarshal(row.Payload, &payload))
+			require.True(t, payload.Suppressed)
+			return errors.New("stop after suppressed outcome")
+		}
+		_, err := svc.GetHostScript(test.HostContext(t.Context(), host), "early-exec")
+		require.ErrorContains(t, err, "stop after suppressed outcome")
+		require.True(t, ds.FailPatchNotificationWithNoAppsFuncInvoked)
+		require.False(t, ds.GetPatchNotificationFuncInvoked)
+	})
+}
+
+func TestCreatePatchDeadlineEarlyNotice(t *testing.T) {
+	for _, hours := range []time.Duration{time.Hour, 8 * time.Hour, 72 * time.Hour} {
+		t.Run(hours.String(), func(t *testing.T) {
+			now := time.Now().UTC()
+			deadline := now.Add(hours)
+			target := &notifications_api.EndUserNotification{UUID: "target", NextAttemptAt: new(deadline.Add(-time.Hour))}
+			ds := new(mock.Store)
+			ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
+			ns := new(mock.MockNotificationsService)
+			svc := &Service{ds: ds, notificationsSvc: ns}
+			apps := []fleet.PatchNotificationAppDetail{{SoftwareTitleID: 1}, {SoftwareTitleID: 2}, {SoftwareTitleID: 3}}
+			var rows []*notifications_api.EndUserNotification
+			ns.NotificationAwaitingDisplayFunc = func(_ context.Context, id uint, kind string) (*notifications_api.EndUserNotification, error) {
+				require.Equal(t, uint(1), id)
+				require.Equal(t, fleet.PatchDeadlineNotificationKind, kind)
+				return target, nil
+			}
+			ds.ListPatchNotificationAppsFunc = func(_ context.Context, id string) ([]fleet.PatchNotificationAppDetail, error) {
+				require.Equal(t, target.UUID, id)
+				return apps, nil
+			}
+			ns.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) {
+				return rows, nil
+			}
+			ns.CreateNotificationFunc = func(_ context.Context, row *notifications_api.EndUserNotification) (*notifications_api.EndUserNotification, error) {
+				row.Status = notifications_api.EndUserNotificationPending
+				rows = append(rows, row)
+				return row, nil
+			}
+			for range 3 {
+				require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
+			}
+			if hours < 2*time.Hour {
+				require.Empty(t, rows)
+				return
+			}
+			require.Len(t, rows, 1)
+			require.Equal(t, fleet.PatchDeadlineEarlyNotificationKind, rows[0].Kind)
+			var payload patchDeadlineEarlyPayload
+			require.NoError(t, json.Unmarshal(rows[0].Payload, &payload))
+			require.Equal(t, target.UUID, payload.TargetUUID)
+			require.True(t, deadline.Equal(payload.Deadline))
+			expires := now.Add(24 * time.Hour)
+			if hours < 26*time.Hour {
+				expires = deadline.Add(-2 * time.Hour)
+			}
+			require.True(t, expires.Equal(*rows[0].ExpiresAt))
+			require.False(t, ds.NewPatchNotificationFuncInvoked)
+			require.False(t, ds.AddPatchNotificationAppFuncInvoked)
+
+			// Expired, unseen notices can be replaced on the next skip.
+			rows[0].Status = notifications_api.EndUserNotificationExpired
+			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
+			require.Len(t, rows, 2)
+			payload.TitleIDs = []uint{1, 2, 3}
+			rows[1].Payload, _ = json.Marshal(payload)
+			rows[1].DisplayedAt = &now
+			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
+			require.Len(t, rows, 2)
+			apps = append(apps, fleet.PatchNotificationAppDetail{SoftwareTitleID: 4})
+			require.NoError(t, svc.ensureEarlyNotice(t.Context(), 1, deadline, now))
+			require.Len(t, rows, 3)
+		})
+	}
+}
+
+type earlyPatchFixture struct {
+	ds         *mock.Store
+	ns         *mock.MockNotificationsService
+	svc        *Service
+	k          *patchNotificationKind
+	row        *notifications_api.EndUserNotification
+	target     *notifications_api.EndUserNotification
+	apps       []fleet.PatchNotificationAppDetail
+	activities *capturingActivityWriter
+	actions    *stubNotificationService
+}
+
+func newEarlyPatchFixture(t *testing.T) *earlyPatchFixture {
+	t.Helper()
+	now := time.Now().UTC()
+	f := &earlyPatchFixture{ds: new(mock.Store), ns: new(mock.MockNotificationsService), activities: new(capturingActivityWriter)}
+	f.target = &notifications_api.EndUserNotification{UUID: "target", HostID: 1, Kind: fleet.PatchDeadlineNotificationKind,
+		Status: notifications_api.EndUserNotificationPending, NextAttemptAt: new(now.Add(7 * time.Hour)), ExpiresAt: new(now.Add(31 * time.Hour))}
+	payload, err := json.Marshal(patchDeadlineEarlyPayload{TargetUUID: f.target.UUID, Deadline: now.Add(8 * time.Hour)})
+	require.NoError(t, err)
+	f.row = &notifications_api.EndUserNotification{UUID: "early", HostID: 1, Kind: fleet.PatchDeadlineEarlyNotificationKind,
+		Status: notifications_api.EndUserNotificationDispatched, Payload: payload}
+	f.apps = []fleet.PatchNotificationAppDetail{
+		{SoftwareTitleID: 10, SoftwareInstallerID: new(uint(20)), PolicyID: new(uint(30)), Name: "App", InstallerVersion: "2", CreatedAt: now.Add(-time.Hour)},
+		{SoftwareTitleID: 11, SoftwareInstallerID: new(uint(21)), PolicyID: new(uint(31)), Name: "Other app", InstallerVersion: "2", CreatedAt: now.Add(-time.Hour)},
+	}
+	f.ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error { return fn(ctx) }
+	f.ds.ListPatchNotificationAppsFunc = func(_ context.Context, id string) ([]fleet.PatchNotificationAppDetail, error) {
+		require.Equal(t, f.target.UUID, id)
+		return f.apps, nil
+	}
+	f.ds.ListPatchNotificationAppsForNotificationsFunc = func(context.Context, []string) (map[string][]fleet.PatchNotificationAppDetail, error) {
+		return map[string][]fleet.PatchNotificationAppDetail{f.target.UUID: f.apps}, nil
+	}
+	f.ds.DeletePatchNotificationAppsFunc = func(_ context.Context, _ string, ids []uint) error {
+		var remaining []fleet.PatchNotificationAppDetail
+		for _, app := range f.apps {
+			if !slices.Contains(ids, app.SoftwareTitleID) {
+				remaining = append(remaining, app)
+			}
+		}
+		f.apps = remaining
+		return nil
+	}
+	f.ds.ListSoftwareTitleVersionsForHostsFunc = func(context.Context, []uint, []uint) ([]fleet.HostSoftwareTitleVersion, error) { return nil, nil }
+	f.ds.ListLastTitleInstallDataForHostsFunc = func(context.Context, []uint, []uint) (map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData, error) {
+		return nil, nil
+	}
+	f.ds.HostLiteByIDFunc = func(context.Context, uint) (*fleet.HostLite, error) {
+		return &fleet.HostLite{ID: 1, Hostname: "Mac"}, nil
+	}
+	f.ds.ListPatchNotificationAppInstallStatusesFunc = func(context.Context, string) (map[uint]fleet.SoftwareInstallerStatus, error) { return nil, nil }
+	f.ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) { return &fleet.AppConfig{}, nil }
+	f.ds.GetDeviceAuthTokenIfFreshFunc = func(context.Context, uint, time.Duration) (string, error) { return "token", nil }
+	f.ns.GetNotificationFunc = func(_ context.Context, id string) (*notifications_api.EndUserNotification, error) {
+		if id == f.row.UUID {
+			return f.row, nil
+		}
+		return f.target, nil
+	}
+	f.ns.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) { return nil, nil }
+	f.ns.SetNotificationPayloadFunc = func(_ context.Context, _ string, payload json.RawMessage) error { f.row.Payload = payload; return nil }
+	f.ns.SetNotificationStatusFunc = func(context.Context, string, string, *string, []string) error { return nil }
+	f.svc = &Service{ds: f.ds, notificationsSvc: f.ns, logger: slog.New(slog.DiscardHandler)}
+	f.actions = &stubNotificationService{getNotification: f.ns.GetNotification}
+	f.k = &patchNotificationKind{name: fleet.PatchDeadlineEarlyNotificationKind, ds: f.ds, notificationSvc: f.actions, activities: f.activities, logger: slog.New(slog.DiscardHandler)}
+	return f
+}
+
+func TestSetEarlyPatchNotificationPayloadForDisplay(t *testing.T) {
+	for _, reason := range []string{"host", "kind", "status", "expired", "policy", "cutoff", "updated"} {
+		t.Run(reason, func(t *testing.T) {
+			f := newEarlyPatchFixture(t)
+			switch reason {
+			case "host":
+				f.target.HostID++
+			case "kind":
+				f.target.Kind = fleet.PatchNotificationKind
+			case "status":
+				f.target.Status = notifications_api.EndUserNotificationActed
+			case "expired":
+				f.target.ExpiresAt = new(time.Now().Add(-time.Minute))
+			case "policy":
+				for i := range f.apps {
+					f.apps[i].PolicyOptionChanged = true
+				}
+			case "cutoff":
+				f.target.NextAttemptAt = new(time.Now().Add(30 * time.Minute))
+			case "updated":
+				f.ds.ListSoftwareTitleVersionsForHostsFunc = func(context.Context, []uint, []uint) ([]fleet.HostSoftwareTitleVersion, error) {
+					return []fleet.HostSoftwareTitleVersion{{HostID: 1, SoftwareTitleID: 10, Version: "2"}, {HostID: 1, SoftwareTitleID: 11, Version: "2"}}, nil
+				}
+			}
+			message, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+			require.NotEmpty(t, message)
+			require.True(t, dropped)
+			var payload patchDeadlineEarlyPayload
+			require.NoError(t, json.Unmarshal(f.row.Payload, &payload))
+			require.True(t, payload.Suppressed)
+			require.NoError(t, f.k.OnOutcome(t.Context(), f.row, notifications_api.NotificationOutcome{ExitCode: 50}))
+			require.False(t, f.activities.invoked)
+		})
+	}
+	t.Run("fetch moves the deadline and refreshes undisplayed apps across retries", func(t *testing.T) {
+		f := newEarlyPatchFixture(t)
+		f.target.NextAttemptAt = new(time.Now().UTC().Add(48 * time.Hour))
+		message, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+		require.Empty(t, message)
+		require.False(t, dropped)
+		var payload patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(f.row.Payload, &payload))
+		require.True(t, payload.Deadline.Equal(f.target.NextAttemptAt.Add(time.Hour)))
+		require.Equal(t, []uint{10, 11}, payload.TitleIDs)
+		f.apps = append(f.apps, fleet.PatchNotificationAppDetail{SoftwareTitleID: 12})
+		message, dropped = f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+		require.Empty(t, message)
+		require.False(t, dropped)
+		require.NoError(t, json.Unmarshal(f.row.Payload, &payload))
+		require.Equal(t, []uint{10, 11, 12}, payload.TitleIDs)
+	})
+	t.Run("a joining app makes the new notice list every app on the deadline", func(t *testing.T) {
+		f := newEarlyPatchFixture(t)
+		var shown patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(f.row.Payload, &shown))
+		shown.TitleIDs = []uint{10}
+		encoded, err := json.Marshal(shown)
+		require.NoError(t, err)
+		f.ns.ListHostNotificationsFunc = func(context.Context, uint, string) ([]*notifications_api.EndUserNotification, error) {
+			return []*notifications_api.EndUserNotification{{Payload: encoded, DisplayedAt: new(time.Now())}}, nil
+		}
+		message, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+		require.Empty(t, message)
+		require.False(t, dropped)
+		var payload patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(f.row.Payload, &payload))
+		require.Equal(t, []uint{10, 11}, payload.TitleIDs)
+	})
+}
+
+func TestSuccessfulPolicyInstallAfterEarlyNoticeSuppressesOneHourNotice(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	f.apps = f.apps[:1]
+	message, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.Empty(t, message)
+	require.False(t, dropped)
+	view, err := f.k.Render(t.Context(), f.row)
+	require.NoError(t, err)
+	require.Len(t, view.Items, 1)
+	f.row.DisplayedAt = new(time.Now().UTC())
+	require.NoError(t, f.k.OnOutcome(t.Context(), f.row, notifications_api.NotificationOutcome{Displayed: true}))
+	require.True(t, f.activities.invoked)
+
+	f.ds.ListLastTitleInstallDataForHostsFunc = func(context.Context, []uint, []uint) (map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData, error) {
+		return map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData{
+			{HostID: 1, SoftwareTitleID: 10}: {{Status: new(fleet.SoftwareInstalled), UpdatedAt: time.Now().UTC()}},
+		}, nil
+	}
+	f.svc.authz = authz.Must()
+	f.ds.GetPatchNotificationFunc = func(context.Context, string) (*fleet.PatchNotification, error) {
+		return &fleet.PatchNotification{}, nil
+	}
+	f.ds.GetHostScriptExecutionResultFunc = func(_ context.Context, executionID string) (*fleet.HostScriptResult, error) {
+		return &fleet.HostScriptResult{HostID: 1, ExecutionID: executionID, IsInternal: true,
+			ScriptContents: `open "$FLEET_VAR_PATCH_NOTIFICATION_URL"`}, nil
+	}
+	f.ds.ExpandEmbeddedSecretsFunc = func(_ context.Context, document string) (string, error) { return document, nil }
+	f.ns.NotificationUUIDForExecutionFunc = func(context.Context, string) (string, error) { return f.target.UUID, nil }
+	f.ds.SetHostScriptExecutionResultFunc = func(_ context.Context, result *fleet.HostScriptResultPayload, _ *int) (*fleet.HostScriptResult, string, error) {
+		return &fleet.HostScriptResult{HostID: result.HostID, ExecutionID: result.ExecutionID, IsInternal: true,
+			ScriptContents: `open "$FLEET_VAR_PATCH_NOTIFICATION_URL"`, ExitCode: new(int64(result.ExitCode))}, "", nil
+	}
+	f.ds.MaybeUpdateSetupExperienceScriptStatusFunc = func(context.Context, string, string, fleet.SetupExperienceStatusResultStatus) (bool, error) {
+		return false, nil
+	}
+	f.ns.RecordOutcomeFunc = func(context.Context, string, int64, string) error { return nil }
+	f.ds.FailPatchNotificationWithNoAppsFunc = func(_ context.Context, id string) error {
+		require.Equal(t, f.target.UUID, id)
+		require.Empty(t, f.apps)
+		return nil
+	}
+
+	script, err := f.svc.GetHostScript(test.HostContext(t.Context(), &fleet.Host{ID: 1, Platform: "darwin"}), "deadline-script")
+	require.NoError(t, err)
+	require.NotNil(t, script.ExitCode)
+	require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *script.ExitCode)
+	require.Contains(t, script.Output, "Every app in the notification is already updated")
+	require.True(t, f.ds.FailPatchNotificationWithNoAppsFuncInvoked)
+	require.False(t, f.ds.SetPatchNotificationInstallAtFuncInvoked)
+	require.False(t, f.ds.InsertSoftwareInstallRequestFuncInvoked)
+}
+
+func TestEarlyPatchNotificationRender(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.False(t, dropped)
+	before := slices.Clone(f.row.Payload)
+	f.ns.SetNotificationPayloadFuncInvoked = false
+	view, err := f.k.Render(t.Context(), f.row)
+	require.NoError(t, err)
+	require.Equal(t, "Save your work", view.Title)
+	require.Empty(t, view.Description)
+	require.True(t, view.InstallAt.Equal(f.target.NextAttemptAt.Add(time.Hour)))
+	require.Len(t, view.Items, 2)
+	require.Equal(t, []notifications_api.NotificationAction{{ID: "remind", Label: "Remind me later"}, {ID: "update_now", Label: "Update now"}}, view.Actions)
+	require.Equal(t, before, f.row.Payload)
+	require.False(t, f.ns.SetNotificationPayloadFuncInvoked)
+	f.target.HostID++
+	_, err = f.k.Render(t.Context(), f.row)
+	require.True(t, fleet.IsNotFound(err))
+	view, err = f.k.OnAction(t.Context(), f.row, "remind")
+	require.NoError(t, err)
+	require.NotNil(t, view)
+	f.target.HostID--
+	f.apps = f.apps[:1]
+	f.ds.ListSoftwareTitleVersionsForHostsFunc = func(context.Context, []uint, []uint) ([]fleet.HostSoftwareTitleVersion, error) {
+		return []fleet.HostSoftwareTitleVersion{{HostID: 1, SoftwareTitleID: 10, Version: "2"}}, nil
+	}
+	_, err = f.k.Render(t.Context(), f.row)
+	require.Error(t, err)
+	require.NotEmpty(t, f.actions.setStatus)
+}
+
+func TestEarlyPatchNotificationUpdateNow(t *testing.T) {
+	for _, queueFails := range []bool{false, true} {
+		t.Run(fmt.Sprint(queueFails), func(t *testing.T) {
+			f := newEarlyPatchFixture(t)
+			_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+			require.False(t, dropped)
+			claimed := false
+			f.actions.actNotification = func() (bool, error) {
+				if claimed {
+					return false, nil
+				}
+				claimed = true
+				return true, nil
+			}
+			locked := false
+			f.ds.WithHostLockFunc = func(ctx context.Context, _ uint, fn func(context.Context) error) error {
+				locked = true
+				defer func() { locked = false }()
+				return fn(ctx)
+			}
+			var installs []uint
+			f.ds.InsertSoftwareInstallRequestFunc = func(_ context.Context, _ uint, installerID uint, opts fleet.HostSoftwareInstallOptions) (string, error) {
+				require.True(t, locked)
+				require.False(t, opts.OverridePreInstallQuery)
+				if queueFails {
+					return "", errors.New("queue failed")
+				}
+				installs = append(installs, installerID)
+				return "install", nil
+			}
+			_, err := f.k.OnAction(t.Context(), f.row, "update_now")
+			if queueFails {
+				require.ErrorContains(t, err, "queue failed")
+				require.NotEmpty(t, f.actions.setStatus)
+			} else {
+				require.NoError(t, err)
+				require.ElementsMatch(t, []uint{20, 21}, installs)
+				_, err = f.k.OnAction(t.Context(), f.row, "update_now")
+				require.NoError(t, err)
+				require.Len(t, installs, 2)
+			}
+			require.False(t, f.ds.SetPatchNotificationAppsQueuedFuncInvoked)
+			require.False(t, f.ds.SetPatchNotificationInstallAtFuncInvoked)
+		})
+	}
+}
+
+func TestEarlyPatchNotificationOnOutcome(t *testing.T) {
+	for _, exit := range []int64{0, 41, 40, 50} {
+		t.Run(fmt.Sprint(exit), func(t *testing.T) {
+			f := newEarlyPatchFixture(t)
+			outcome := notifications_api.NotificationOutcome{Displayed: exit == 0, ExitCode: exit}
+			if outcome.Displayed {
+				_, dropped := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+				require.False(t, dropped)
+			}
+			require.NoError(t, f.k.OnOutcome(t.Context(), f.row, outcome))
+			require.True(t, f.activities.invoked)
+			activity := f.activities.activity.(fleet.ActivityTypeNotifiedEndUserBeforePatching)
+			require.Equal(t, f.target.UUID, activity.PatchNotificationUUID)
+			require.Equal(t, []string{"App", "Other app"}, activity.SoftwareTitles)
+			require.Nil(t, activity.TimeBefore)
+			encoded, err := json.Marshal(activity)
+			require.NoError(t, err)
+			require.Contains(t, string(encoded), `"time_before":null`)
+			if outcome.Displayed {
+				require.Equal(t, "success", activity.Status)
+				require.True(t, activity.InstallAt.Equal(f.target.NextAttemptAt.Add(time.Hour)))
+			} else {
+				require.Equal(t, "failed", activity.Status)
+				f.activities.invoked = false
+				f.row.LastExitCode = &exit
+				require.NoError(t, f.k.OnOutcome(t.Context(), f.row, outcome))
+				require.False(t, f.activities.invoked)
+			}
+			require.False(t, f.ds.SetPatchNotificationInstallAtFuncInvoked)
+		})
+	}
+	t.Run("invalid target writes no activity", func(t *testing.T) {
+		f := newEarlyPatchFixture(t)
+		f.target.HostID++
+		require.NoError(t, f.k.OnOutcome(t.Context(), f.row, notifications_api.NotificationOutcome{Displayed: true}))
+		require.False(t, f.activities.invoked)
+	})
+}
+
+type writeOnlyPatchNotificationService struct {
+	fleet.NotificationsWriteService
+}
+
+func TestPatchNotificationReaderMissing(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	f.svc.notificationsSvc = &writeOnlyPatchNotificationService{f.ns}
+	var logs bytes.Buffer
+	f.svc.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	message, suppressed := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.NotEmpty(t, message)
+	require.False(t, suppressed)
+	require.Contains(t, logs.String(), "does not support reading notifications")
+	f.ns.NotificationAwaitingDisplayFunc = func(context.Context, uint, string) (*notifications_api.EndUserNotification, error) {
+		return f.target, nil
+	}
+	err := f.svc.ensureEarlyNotice(t.Context(), 1, f.target.NextAttemptAt.Add(time.Hour), time.Now())
+	require.ErrorContains(t, err, "get early patch notice reader")
+	f.svc.notificationsSvc = f.ns
+	f.ns.GetNotificationFunc = func(context.Context, string) (*notifications_api.EndUserNotification, error) {
+		return nil, errors.New("read failed")
+	}
+	message, suppressed = f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.NotEmpty(t, message)
+	require.False(t, suppressed)
+	require.Contains(t, logs.String(), "read failed")
+}
+
+func TestEarlyPatchNotificationUpdateNowErrors(t *testing.T) {
+	for _, failure := range []string{"target", "payload", "apps", "lock", "history", "render", "status"} {
+		t.Run(failure, func(t *testing.T) {
+			f := newEarlyPatchFixture(t)
+			_, suppressed := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+			require.False(t, suppressed)
+			f.actions.acts = true
+			injected := errors.New("injected failure")
+			f.ds.InsertSoftwareInstallRequestFunc = func(context.Context, uint, uint, fleet.HostSoftwareInstallOptions) (string, error) {
+				return "install", nil
+			}
+			beforeClaim := false
+			switch failure {
+			case "target":
+				f.target.HostID++
+				beforeClaim = true
+			case "payload":
+				f.row.Payload = json.RawMessage(`{`)
+				beforeClaim = true
+			case "apps":
+				f.ds.ListPatchNotificationAppsFunc = func(context.Context, string) ([]fleet.PatchNotificationAppDetail, error) { return nil, injected }
+				beforeClaim = true
+			case "lock":
+				f.ds.WithHostLockFunc = func(context.Context, uint, func(context.Context) error) error { return injected }
+			case "history":
+				f.ds.ListLastTitleInstallDataForHostsFunc = func(context.Context, []uint, []uint) (map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData, error) {
+					return nil, injected
+				}
+			case "render":
+				f.ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) { return nil, injected }
+			case "status":
+				f.ds.ListPatchNotificationAppInstallStatusesFunc = func(context.Context, string) (map[uint]fleet.SoftwareInstallerStatus, error) { return nil, injected }
+			}
+			_, err := f.k.OnAction(t.Context(), f.row, "update_now")
+			require.Error(t, err)
+			if beforeClaim {
+				require.False(t, f.actions.actInvoked)
+			} else {
+				require.True(t, f.actions.actInvoked)
+				require.Equal(t, f.row.Status, f.actions.setStatus)
+			}
+		})
+	}
+	t.Run("terminal notifications are not claimed", func(t *testing.T) {
+		f := newEarlyPatchFixture(t)
+		f.row.Status = notifications_api.EndUserNotificationFailed
+		_, err := f.k.OnAction(t.Context(), f.row, "update_now")
+		require.NoError(t, err)
+		require.False(t, f.actions.actInvoked)
+		require.False(t, f.ns.GetNotificationFuncInvoked)
+	})
+}
+
+func TestEarlyPatchNotificationClosingActions(t *testing.T) {
+	for _, action := range []string{"remind", "dismiss", "delay"} {
+		t.Run(action, func(t *testing.T) {
+			f := newEarlyPatchFixture(t)
+			f.target.HostID++
+			var view *notifications_api.NotificationView
+			var err error
+			if action == "delay" {
+				view, err = f.k.OnDelay(t.Context(), f.row)
+			} else {
+				view, err = f.k.OnAction(t.Context(), f.row, action)
+			}
+			require.NoError(t, err)
+			require.NotNil(t, view)
+			require.Equal(t, f.row.UUID, view.UUID)
+			require.False(t, f.ns.GetNotificationFuncInvoked)
+			require.False(t, f.actions.actInvoked)
+			require.False(t, f.actions.delayInvoked)
+		})
+	}
+}
+
+func TestEarlyPatchNotificationRenderStatus(t *testing.T) {
+	for _, status := range []fleet.SoftwareInstallerStatus{fleet.SoftwareInstallPending, fleet.SoftwareInstalled, fleet.SoftwareInstallFailed, "canceled_install"} {
+		t.Run(string(status), func(t *testing.T) {
+			f := newEarlyPatchFixture(t)
+			_, suppressed := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+			require.False(t, suppressed)
+			f.ds.ListPatchNotificationAppInstallStatusesFunc = func(ctx context.Context, id string) (map[uint]fleet.SoftwareInstallerStatus, error) {
+				require.True(t, ctxdb.IsPrimaryRequired(ctx))
+				require.Equal(t, f.target.UUID, id)
+				return map[uint]fleet.SoftwareInstallerStatus{10: status, 11: status}, nil
+			}
+			f.apps[1].UpdatedInInventory = true
+			f.row.Status = notifications_api.EndUserNotificationActed
+			view, err := f.k.Render(t.Context(), f.row)
+			require.NoError(t, err)
+			require.True(t, f.ds.ListPatchNotificationAppInstallStatusesFuncInvoked)
+			if status == "canceled_install" {
+				require.Empty(t, view.Items[0].InstallStatus)
+				require.Empty(t, view.Items[0].Status)
+			} else {
+				require.Equal(t, string(status), view.Items[0].InstallStatus)
+			}
+			require.Equal(t, string(fleet.SoftwareInstalled), view.Items[1].InstallStatus)
+			require.Equal(t, "Updated", view.Items[1].Status)
+		})
+	}
+}
+
+func TestEarlyPatchNotificationDisplayedAppsStayFrozen(t *testing.T) {
+	f := newEarlyPatchFixture(t)
+	_, suppressed := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
+	require.False(t, suppressed)
+	f.row.DisplayedAt = new(time.Now())
+	f.apps = append(f.apps, fleet.PatchNotificationAppDetail{SoftwareTitleID: 12, Name: "New app"})
+	before := slices.Clone(f.row.Payload)
+	view, err := f.k.Render(t.Context(), f.row)
+	require.NoError(t, err)
+	require.Len(t, view.Items, 2)
+	require.Equal(t, before, f.row.Payload)
 }

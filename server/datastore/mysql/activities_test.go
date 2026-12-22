@@ -3799,6 +3799,34 @@ func testListPolicyAutomationActivitiesNotifyBeforePatching(t *testing.T, ds *Da
 		require.Len(t, displayed, 1)
 		require.Contains(t, string(*displayed[0].Details), bothPolicies)
 	})
+
+	t.Run("early deadline notification appears in the policy feed", func(t *testing.T) {
+		policy := newPatchPolicy(t, "early-deadline-policy")
+		setPolicyPatchDeadline(t, ds, policy.ID, true)
+		notificationUUID := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationDispatched, 1)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET kind = ? WHERE uuid = ?`, fleet.PatchDeadlineNotificationKind, notificationUUID)
+			return err
+		})
+		require.NoError(t, ds.AddPatchNotificationApp(ctx, notificationUUID, fleet.PatchNotificationApp{
+			PolicyID:        new(policy.ID),
+			SoftwareTitleID: newTestSoftwareTitle(t, ds, uuid.NewString()),
+		}))
+		require.NoError(t, activitySvc.NewActivity(ctx, nil, dummyActivity{
+			name: "notified_end_user_before_patching",
+			details: map[string]any{
+				"patch_notification_uuid": notificationUUID,
+				"status":                  "success",
+				"time_before":             nil,
+			},
+			hostIDs: []uint{host.ID},
+		}))
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts, "")
+		require.NoError(t, err)
+		require.Len(t, activities, 1)
+		require.Equal(t, "notified_end_user_before_patching", activities[0].Type)
+		require.JSONEq(t, fmt.Sprintf(`{"patch_notification_uuid":%q,"status":"success","time_before":null}`, notificationUUID), string(*activities[0].Details))
+	})
 }
 
 func testPolicyAutomationRunCounts(t *testing.T, ds *Datastore) {
