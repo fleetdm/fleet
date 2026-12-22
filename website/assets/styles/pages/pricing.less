@@ -70,11 +70,12 @@
     [purpose='tier-features-more'] {
       display: inline-block;
       margin-top: 8px;
-      padding-left: 24px;
+      margin-left: 24px;
       font-size: 14px;
       line-height: 20px;
-      color: @core-vibrant-green;
-      text-decoration: none;
+      color: @core-fleet-black-75;
+      text-decoration: underline;
+      text-underline-offset: 4px;
     }
   }
   [purpose='pricing-card'] {
@@ -598,20 +599,6 @@
     [purpose='pricing-tier-title'] {
       min-height: 136px;
     }
-    // Custom has no price, so its description is centered in the space the price takes on the other cards.
-    [purpose='custom-tier-card'] [purpose='pricing-tier-title'] {
-      display: flex;
-      flex-direction: column;
-      > div, > div > div {
-        display: flex;
-        flex-direction: column;
-        flex-grow: 1;
-      }
-      h3 {
-        margin-top: auto;
-        margin-bottom: auto;
-      }
-    }
   }
 
   @media (min-width: 992px) and (max-width: 1059px) {
@@ -732,7 +719,7 @@
         width: auto;
         display: flex;
         gap: 16px;
-        padding-bottom: 32px;
+        padding-bottom: 48px;
         &:nth-child(n) {
           left: auto;
           top: auto;
