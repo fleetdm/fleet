@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
 import React from "react";
 
 import {
@@ -14,7 +15,8 @@ import {
   settledDeviceNotificationHandler,
 } from "test/handlers/device-notifications-handlers";
 import mockServer from "test/mock-server";
-import { createCustomRenderer } from "test/test-utils";
+import { baseUrl, createCustomRenderer } from "test/test-utils";
+import * as helpers from "utilities/helpers";
 
 import DeviceNotificationPage from "./DeviceNotificationPage";
 
@@ -43,11 +45,206 @@ describe("DeviceNotificationPage", () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     delete window.webkit;
     localStorage.removeItem("fleet-theme");
     // A polling test that fails mid-way would otherwise leave fake timers on
     // and take every test after it down with it.
     jest.useRealTimers();
+  });
+
+  const earlyView = () =>
+    createMockNotificationView({
+      type: "patch_deadline_early",
+      title: "Save your work",
+      description: "",
+      install_at: "2026-12-04T22:00:00Z",
+      actions: [
+        { id: "remind", label: "Remind me later" },
+        { id: "update_now", label: "Update now" },
+      ],
+    });
+
+  it.each([
+    ["en-US", "America/New_York", "Friday, December 4", "5pm"],
+    ["en-GB", "Europe/London", "Friday 4 December", "22:00"],
+  ])("renders the early notice in %s", async (locale, zone, date, time) => {
+    jest.spyOn(window.navigator, "language", "get").mockReturnValue(locale);
+    const format = helpers.formatEarlyNotificationDeadline;
+    jest
+      .spyOn(helpers, "formatEarlyNotificationDeadline")
+      .mockImplementation((iso) => format(iso, zone));
+    mockServer.use(customDeviceNotificationHandler(earlyView()));
+    const { container } = renderPage();
+    expect(await screen.findByText("Save your work")).toBeInTheDocument();
+    expect(
+      container.querySelector(`.${baseClass}__description`)
+    ).toHaveTextContent(
+      `These apps will close and update on ${date} at ${time}.`
+    );
+    expect(
+      Array.from(container.querySelectorAll("strong")).map(
+        (el) => el.textContent
+      )
+    ).toEqual([date, time]);
+    expect(
+      screen.getByRole("button", { name: "Remind me later" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Update now" })
+    ).toBeInTheDocument();
+  });
+
+  it("formats the early deadline using the browser timezone", async () => {
+    const formatter = jest.spyOn(helpers, "formatEarlyNotificationDeadline");
+    const view = earlyView();
+    mockServer.use(customDeviceNotificationHandler(view));
+    renderPage();
+    await screen.findByText("Save your work");
+    expect(formatter).toHaveBeenCalledWith(view.install_at);
+    expect(formatter.mock.calls.every((args) => args.length === 1)).toBe(true);
+  });
+
+  it.each([
+    [undefined, "2026-12-04T22:00:00Z", "1 hour"],
+    ["patch", "2026-12-04T22:00:00Z", "1 hour"],
+    ["patch_deadline", "2026-12-04T22:00:00Z", "5 minutes"],
+    ["patch_deadline_early", "invalid", "fallback"],
+    ["patch_deadline_early", null, "fallback"],
+  ])("preserves server copy for %s with %s", async (type, installAt, text) => {
+    mockServer.use(
+      customDeviceNotificationHandler({
+        ...earlyView(),
+        type,
+        install_at: installAt,
+        title: `Apps will close in **${text}**`,
+        description: "Save your **work**.",
+      })
+    );
+    const { container } = renderPage();
+    expect(await screen.findByText(text)).toHaveProperty("tagName", "STRONG");
+    expect(
+      container.querySelector(`.${baseClass}__description`)
+    ).toHaveTextContent("Save your work.");
+    expect(screen.getByText("work")).toHaveProperty("tagName", "STRONG");
+  });
+
+  it("uses singular copy for one app", async () => {
+    const view = earlyView();
+    mockServer.use(
+      customDeviceNotificationHandler({
+        ...view,
+        items: view.items.slice(0, 1),
+      })
+    );
+    renderPage();
+    expect(
+      await screen.findByText(/This app will close and update on/)
+    ).toBeInTheDocument();
+  });
+
+  it("keeps an idle early notice unpolled and dismisses after remind", async () => {
+    jest.useFakeTimers();
+    let count = 0;
+    const actions: string[] = [];
+    mockServer.use(
+      http.get(baseUrl("/device/:token/notifications/:uuid"), () => {
+        count += 1;
+        return HttpResponse.json(earlyView());
+      }),
+      http.post(
+        baseUrl("/device/:token/notifications/:uuid/actions"),
+        async ({ request }) => {
+          actions.push(((await request.json()) as { action: string }).action);
+          return HttpResponse.json({
+            uuid: "test-uuid",
+            type: "patch_deadline_early",
+            org_logo_url_light_mode: "",
+            org_logo_url_dark_mode: "",
+            title: "",
+            description: "",
+            items: null,
+            actions: null,
+            install_at: null,
+          });
+        }
+      )
+    );
+    const { user } = renderPage();
+    const remind = await screen.findByRole("button", {
+      name: "Remind me later",
+    });
+    jest.advanceTimersByTime(120000);
+    expect(count).toBe(1);
+    jest.useRealTimers();
+    await user.click(remind);
+    await waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "dismiss" })
+      )
+    );
+    expect(actions).toEqual(["remind"]);
+  });
+
+  it("updates early apps, polls pending installs, and stops after results", async () => {
+    jest.useFakeTimers();
+    let updated = false;
+    let count = 0;
+    const view = earlyView();
+    mockServer.use(
+      http.get(baseUrl("/device/:token/notifications/:uuid"), () => {
+        count += 1;
+        return HttpResponse.json(
+          updated
+            ? {
+                ...view,
+                actions: [{ id: "dismiss", label: "Hide" }],
+                items: view.items.map((item) => ({
+                  ...item,
+                  status: "Updated",
+                  install_status: "installed",
+                })),
+              }
+            : view
+        );
+      }),
+      http.post(
+        baseUrl("/device/:token/notifications/:uuid/actions"),
+        async ({ request }) => {
+          expect(await request.json()).toEqual({ action: "update_now" });
+          updated = true;
+          return HttpResponse.json({
+            ...view,
+            actions: [{ id: "dismiss", label: "Hide" }],
+            items: view.items.map((item) => ({
+              ...item,
+              status: "Installing...",
+              install_status: "pending_install",
+            })),
+          });
+        }
+      )
+    );
+    renderPage();
+    const update = await screen.findByRole("button", { name: "Update now" });
+    fireEvent.click(update);
+    expect(await screen.findAllByText("Installing...")).toHaveLength(
+      view.items.length
+    );
+    expect(
+      postMessage.mock.calls.filter(([msg]) =>
+        ["primary", "dismiss"].includes(msg.action)
+      )
+    ).toHaveLength(0);
+    jest.advanceTimersByTime(4999);
+    expect(count).toBe(1);
+    jest.advanceTimersByTime(1);
+    expect(await screen.findAllByText("Updated")).toHaveLength(
+      view.items.length
+    );
+    const settledCount = count;
+    jest.advanceTimersByTime(15000);
+    expect(count).toBe(settledCount);
   });
 
   it("renders the fetched notification and posts `ready` once", async () => {

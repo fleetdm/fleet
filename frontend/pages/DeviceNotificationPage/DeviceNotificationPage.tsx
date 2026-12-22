@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 
 import {
   INotificationAction,
+  INotificationActionResponse,
   INotificationView,
   isNotificationItemInstalling,
 } from "interfaces/device_notification";
@@ -95,7 +96,7 @@ const DeviceNotificationPage = ({
     isError: isPostError,
     isLoading: isPosting,
   } = useMutation<
-    INotificationView,
+    INotificationActionResponse,
     Error,
     { action: INotificationAction; isPrimary: boolean }
   >(
@@ -107,9 +108,10 @@ const DeviceNotificationPage = ({
       }),
     {
       onSuccess: (updatedView, { action, isPrimary }) => {
-        // Server returns the post-action view; write it back so we re-render
-        // without a follow-up GET.
-        queryClient.setQueryData(queryKey, updatedView);
+        // Closing actions can return null items and actions.
+        if (updatedView.items && updatedView.actions) {
+          queryClient.setQueryData(queryKey, updatedView);
+        }
         // Swift's `case "primary"` fades the toast out, so ANY close-intent
         // action posts `dismiss`. `update_now` (primary, non-dismiss id) stays
         // open — ResizeObserver posts `resize` when the Installing view lands.
