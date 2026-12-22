@@ -150,7 +150,7 @@ type ConditionalAccessMicrosoftProxy interface {
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)

@@ -113,9 +113,16 @@ type setComplianceStatusRequest struct {
 	DeviceName            string `json:"deviceName"`
 	OS                    string `json:"os"`
 	OSVersion             string `json:"osVersion"`
+	DeviceType            string `json:"deviceType,omitempty"`
 	Compliant             bool   `json:"compliant"`
 	LastCheckInTime       int    `json:"lastCheckInTime"`
 }
+
+// Device types the proxy requires for iOS and iPadOS hosts, which are both reported as "iOS".
+const (
+	DeviceTypeIPhone = "iPhone"
+	DeviceTypeIPad   = "iPad"
+)
 
 // SetComplianceStatusResponse holds the MessageID to query the status of the "compliance set" operation.
 type SetComplianceStatusResponse struct {
@@ -125,13 +132,14 @@ type SetComplianceStatusResponse struct {
 
 // SetComplianceStatus sets the inventory and compliance status of a host.
 // Returns the message ID to query the status of the operation (MS has an asynchronous API).
+// deviceType is DeviceTypeIPhone or DeviceTypeIPad for iOS and iPadOS hosts, and empty for other platforms.
 func (p *Proxy) SetComplianceStatus(
 	ctx context.Context,
 	tenantID string, secret string,
 	deviceID string,
 	userPrincipalName string,
 	mdmEnrolled bool,
-	deviceName, osName, osVersion string,
+	deviceName, osName, osVersion, deviceType string,
 	compliant bool,
 	lastCheckInTime time.Time,
 ) (*SetComplianceStatusResponse, error) {
@@ -149,6 +157,7 @@ func (p *Proxy) SetComplianceStatus(
 			DeviceName:            deviceName,
 			OS:                    osName,
 			OSVersion:             osVersion,
+			DeviceType:            deviceType,
 			Compliant:             compliant,
 			LastCheckInTime:       int(lastCheckInTime.Unix()),
 		},

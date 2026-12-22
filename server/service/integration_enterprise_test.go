@@ -500,7 +500,7 @@ type mockedConditionalAccessMicrosoftProxy struct {
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)
@@ -534,11 +534,11 @@ func (m *mockedConditionalAccessMicrosoftProxy) SetComplianceStatus(
 	deviceID string,
 	userPrincipalName string,
 	mdmEnrolled bool,
-	deviceName, osName, osVersion string,
+	deviceName, osName, osVersion, deviceType string,
 	compliant bool,
 	lastCheckInTime time.Time,
 ) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
-	return m.setComplianceStatusFunc(ctx, tenantID, secret, deviceID, userPrincipalName, mdmEnrolled, deviceName, osName, osVersion, compliant, lastCheckInTime)
+	return m.setComplianceStatusFunc(ctx, tenantID, secret, deviceID, userPrincipalName, mdmEnrolled, deviceName, osName, osVersion, deviceType, compliant, lastCheckInTime)
 }
 
 func (m *mockedConditionalAccessMicrosoftProxy) GetMessageStatus(

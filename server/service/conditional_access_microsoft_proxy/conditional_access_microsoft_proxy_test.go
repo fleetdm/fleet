@@ -23,7 +23,7 @@ func TestProxyStatusErrorCapturesBody(t *testing.T) {
 		p, err := New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
 		require.NoError(t, err)
 
-		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", false, time.Now())
+		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", "", false, time.Now())
 		require.Error(t, err)
 
 		se, ok := errors.AsType[interface {
@@ -52,7 +52,7 @@ func TestProxyStatusErrorCapturesBody(t *testing.T) {
 		p, err := New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
 		require.NoError(t, err)
 
-		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", false, time.Now())
+		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", "", false, time.Now())
 		require.Error(t, err)
 
 		be, ok := errors.AsType[interface {

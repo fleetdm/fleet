@@ -615,7 +615,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPolicies() {
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
@@ -1035,7 +1035,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessPoliciesEntraUserN
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
@@ -2187,7 +2187,7 @@ func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftEntraDevi
 	var sentDeviceIDs []string
 	mockedConditionalAccessMicrosoftProxyInstance.setComplianceStatusFunc = func(
 		ctx context.Context, tenantID, secret, deviceID, userPrincipalName string, mdmEnrolled bool,
-		deviceName, osName, osVersion string, compliant bool, lastCheckInTime time.Time,
+		deviceName, osName, osVersion, deviceType string, compliant bool, lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
 		sentMu.Lock()
 		defer sentMu.Unlock()

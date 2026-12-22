@@ -130,6 +130,7 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 					var body map[string]any
 					assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 					assert.Equal(t, "iOS", body["os"])
+					assert.Equal(t, map[string]string{"ios": "iPhone", "ipados": "iPad"}[tc.platform], body["deviceType"])
 					assert.Equal(t, "18.2", body["osVersion"])
 					assert.Equal(t, h.DeviceID, body["deviceId"])
 					assert.Equal(t, h.UserPrincipalName, body["userPrincipalName"])
@@ -251,6 +252,11 @@ func TestSetHostConditionalAccessMessageStatus(t *testing.T) {
 				var polls atomic.Int32
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 					if req.Method == http.MethodPost {
+						var report map[string]any
+						assert.NoError(t, json.NewDecoder(req.Body).Decode(&report))
+						if platform == "darwin" {
+							assert.NotContains(t, report, "deviceType")
+						}
 						_ = json.NewEncoder(w).Encode(map[string]string{"message_id": "receipt"})
 						return
 					}

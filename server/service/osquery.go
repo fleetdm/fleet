@@ -3985,7 +3985,7 @@ func (svc *Service) setHostConditionalAccess(
 	logger.DebugContext(ctx, "set compliance status")
 
 	osVersion := hostConditionalAccessStatus.OSVersion
-	var osName string
+	var osName, deviceType string
 	switch hostPlatform {
 	case "darwin":
 		osName = "macOS"
@@ -3994,6 +3994,10 @@ func (svc *Service) setHostConditionalAccess(
 	case "ios", "ipados":
 		osName = "iOS" // Intune groups iOS and iPadOS under one platform.
 		osVersion = appleMobileOSVersion(osVersion)
+		deviceType = conditional_access_microsoft_proxy.DeviceTypeIPhone
+		if hostPlatform == "ipados" {
+			deviceType = conditional_access_microsoft_proxy.DeviceTypeIPad
+		}
 	default:
 		return ctxerr.Errorf(ctx, "unsupported Microsoft conditional access platform %q", hostPlatform)
 	}
@@ -4010,6 +4014,7 @@ func (svc *Service) setHostConditionalAccess(
 		hostConditionalAccessStatus.DisplayName,
 		osName,
 		osVersion,
+		deviceType,
 		compliant,
 		lastCheckInTime,
 	)
