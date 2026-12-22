@@ -64,7 +64,7 @@ var debugLogSensitiveWords = map[string]struct{}{
 var debugLogSensitiveKeys = map[string]struct{}{
 	"orbit_node_key": {}, "orbot_node_key": {}, "node_key": {}, "encryption_key": {}, "private_key": {},
 	"api_key": {}, "recovery_key": {}, "filevault_key": {}, "hex_line": {},
-	"enroll_url": {}, "sign_in_url": {}, "installer_url": {}, "session_id": {}, "windows_zero_touch_enroll_key": {},
+	"enroll_url": {}, "sign_in_url": {}, "installer_url": {}, "session_id": {}, "windows_zero_touch_install_key": {},
 	"script_contents": {}, "install_script": {}, "post_install_script": {}, "uninstall_script": {},
 }
 

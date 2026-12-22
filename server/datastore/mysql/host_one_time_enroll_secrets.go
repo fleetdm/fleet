@@ -773,9 +773,9 @@ func rejectSharedSecretForMDMManagedAppleSerial(ctx context.Context, tx sqlx.Ext
 // signal: an unenroll alert or a re-enrollment of the device deletes it. A wipe or reset that the host acknowledged lets orbit in,
 // since the device comes back without fleetd or its MDM enrollment, as from a provisioning package with a shared secret. osquery
 // waits for orbit, whose enrollment clears that status. The fleetd install that enrolled a host held for zero-touch sign-in proves
-// itself with its enroll key. A host that would be inserted instead is checked by rejectSharedSecretForMDMLinkedWindowsUUID.
+// itself with its install key. A host that would be inserted instead is checked by rejectSharedSecretForMDMLinkedWindowsUUID.
 func rejectSharedSecretForMDMManagedWindowsHost(
-	ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string, plane fleet.EnrollmentPlane, zeroTouchEnrollKey string,
+	ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string, plane fleet.EnrollmentPlane, zeroTouchInstallKey string,
 ) error {
 	if platform != "windows" {
 		return nil
@@ -808,8 +808,8 @@ func rejectSharedSecretForMDMManagedWindowsHost(
 	}
 	// The fleetd install that enrolled a host held for its end user's zero-touch sign-in enrolls again when it never got Fleet's
 	// response, which can be after a reset, while the host is still linked to the device's earlier MDM enrollment.
-	if !s.Autopilot && plane == fleet.EnrollmentPlaneOrbit && zeroTouchEnrollKey != "" {
-		_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, hostID, zeroTouchEnrollKey)
+	if !s.Autopilot && plane == fleet.EnrollmentPlaneOrbit && zeroTouchInstallKey != "" {
+		_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, hostID, zeroTouchInstallKey)
 		if err != nil || sameInstall {
 			return err
 		}

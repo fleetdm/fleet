@@ -207,8 +207,8 @@ type OrbitHostInfo struct {
 	AutopilotDeviceID string
 	// WindowsZeroTouch is set when fleetd asks to be held for Windows zero-touch setup (see EnrollOrbitRequest).
 	WindowsZeroTouch bool
-	// WindowsZeroTouchEnrollKey is the zero-touch install's enroll key (see EnrollOrbitRequest). It's a secret: never log it.
-	WindowsZeroTouchEnrollKey string
+	// WindowsZeroTouchInstallKey is the zero-touch install's install key (see EnrollOrbitRequest). It's a secret: never log it.
+	WindowsZeroTouchInstallKey string
 }
 
 // DatastoreEnrollOrbitConfig holds the configuration for datastore Orbit enrollment

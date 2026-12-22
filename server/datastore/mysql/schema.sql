@@ -4199,7 +4199,7 @@ CREATE TABLE `windows_zero_touch_hosts` (
   `host_id` int unsigned NOT NULL,
   `status` enum('awaiting_sign_in','setting_up','completed','failed') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `sign_in_token` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `enroll_key_hash` binary(48) DEFAULT NULL,
+  `install_key_hash` binary(48) DEFAULT NULL,
   `hold_ended_at` datetime(6) DEFAULT NULL,
   `created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
