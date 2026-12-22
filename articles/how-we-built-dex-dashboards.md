@@ -102,7 +102,7 @@ Each article opens one dashboard.
 - **Day 9, Dec 17:** [Your policy pass rate on any past day, not just today](/articles/policy-pass-rate-on-any-day)
 - **Day 10, Dec 18:** [Before you trust a dashboard, check the data behind it](/articles/check-the-data-behind-your-dashboards)
 - **Day 11, Dec 21:** [From a number on a dashboard to a fix in Fleet](/articles/from-dashboard-to-fix-in-fleet)
-- **Day 12, Dec 22:** This article
+- **Day 12, Dec 22:** How we built nine DEX dashboards without a server, a database, or a BI tool (this article)
 
 ## See it live
 

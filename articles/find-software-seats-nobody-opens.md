@@ -93,7 +93,7 @@ Software spend rarely gets cut in one big decision. It gets trimmed one renewal 
 Each article opens one dashboard.
 
 - **Day 1, Dec 7:** [One page that shows how every computer is doing](/articles/dex-overview-one-page-for-every-computer)
-- **Day 2, Dec 8:** This article
+- **Day 2, Dec 8:** Find the software seats nobody opens before your next renewal (this article)
 - **Day 3, Dec 9:** [Replace, repair, or leave it alone: refresh laptops by evidence, not age](/articles/replace-repair-or-leave-it-alone)
 - **Day 4, Dec 10:** [How many days does an update take to reach every computer?](/articles/how-long-patches-take-to-land)
 - **Day 5, Dec 11:** [Every AI tool, MCP server, and risky setting on your computers](/articles/ai-tools-mcp-servers-and-risky-settings)
