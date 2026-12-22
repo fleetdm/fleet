@@ -948,6 +948,17 @@ If your server doesn't support ETags reliably, you can disable this behavior wit
     path: ../scripts/acme-vpn-uninstall.ps1
 ```
 
+If you don't want to host the `.zip`, add it to Fleet first. Then, use its `hash_sha256` instead of `url`:
+
+```yaml
+- hash_sha256: fd22528a87f3cfdb81aca981953aa5c8d7084581b9209bb69abf69c09a0afaaf
+  platform: windows
+  install_script:
+    path: ../scripts/acme-vpn-install.ps1
+  uninstall_script:
+    path: ../scripts/acme-vpn-uninstall.ps1
+```
+
 To deploy the same `.zip` to more than one platform, add it once per platform, each in its own package YAML file. Fleet adds a separate software title for each platform. The same `.zip` can't be added twice for the same platform.
 
 ##### Script-only
