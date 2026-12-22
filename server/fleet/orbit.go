@@ -209,6 +209,9 @@ type OrbitHostInfo struct {
 	WindowsZeroTouch bool
 	// WindowsZeroTouchInstallKey is the zero-touch install's install key (see EnrollOrbitRequest). It's a secret: never log it.
 	WindowsZeroTouchInstallKey string
+	// EntraIDToken is the enroll request's Entra ID token (see EnrollOrbitRequest). It isn't a host fact and
+	// never reaches the datastore.
+	EntraIDToken string
 }
 
 // DatastoreEnrollOrbitConfig holds the configuration for datastore Orbit enrollment
