@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "159.1.101.63",
+      "version": "159.1.101.67",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Brave' AND publisher = 'Brave Software Inc';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Brave' AND publisher = 'Brave Software Inc' AND version_compare(version, '159.1.101.63') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Brave' AND publisher = 'Brave Software Inc' AND version_compare(version, '159.1.101.67') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'brave.exe');"
       },
-      "installer_url": "https://github.com/brave/brave-browser/releases/download/v1.101.63/BraveBrowserStandaloneSilentSetup.exe",
+      "installer_url": "https://github.com/brave/brave-browser/releases/download/v1.101.67/BraveBrowserStandaloneSilentSetup.exe",
       "install_script_ref": "ee744ca8",
       "uninstall_script_ref": "d3e69f40",
-      "sha256": "0772f2e73e41dfee649652a9303233667be59c5b77bb4b4ab248cc8fba2bb503",
+      "sha256": "6544386e14d53d54b4c029c4ce80d8c2f1eb74095df029fea5c8a1880ae6af21",
       "default_categories": [
         "Browsers"
       ]

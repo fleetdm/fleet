@@ -3,22 +3,38 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/rs/zerolog/log"
 )
 
-// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device. Errors are logged: without the
-// decision fleetd behaves as a regular install.
-func decideWindowsZeroTouch(rootDir string, requested bool) bool {
-	active, err := zerotouch.Decide(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir})
-	if err != nil {
+const (
+	setupCheckRetryInterval = 5 * time.Second
+	// Long past the early-boot failures seen in practice, which clear at the reboot that ends the specialize pass.
+	setupCheckMaxWait = 5 * time.Minute
+)
+
+// decideWindowsZeroTouch reports whether Windows zero-touch setup runs on this device, waiting until Windows can tell
+// whether its setup is in progress. Other errors are logged: without the decision fleetd behaves as a regular install.
+func decideWindowsZeroTouch(rootDir string, requested bool, serviceStop <-chan struct{}) bool {
+	active, err := zerotouch.DecideWhenKnown(rootDir, requested, &zerotouch.WindowsSystem{RootDir: rootDir}, setupCheckRetryInterval,
+		setupCheckMaxWait, serviceStop)
+	switch {
+	case errors.Is(err, zerotouch.ErrStopped):
+		// Expected only when Windows restarts during its setup while fleetd still waits. The service starts again at the next
+		// boot and decides then. Going on would enroll as a regular install, and the service handler can't end the process:
+		// it waits for fleetd's subsystems, which never ran.
+		log.Info().Msg("windows service stopped before windows zero-touch was decided, exiting")
+		os.Exit(0)
+	case err != nil:
 		log.Error().Err(err).Msg("decide windows zero-touch")
 		return false
 	}
@@ -27,7 +43,7 @@ func decideWindowsZeroTouch(rootDir string, requested bool) bool {
 
 // startWindowsZeroTouch starts zero-touch setup and registers it for the orbit config. The sign-in screen components come
 // from their TUF target, which zero-touch packages also bundle, so they're there before the device is online.
-func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, updateRunner *update.Runner,
+func startWindowsZeroTouch(rootDir, fleetURL string, requested bool, client zerotouch.Client, updateRunner *update.Runner,
 	registerReceiver func(*zerotouch.Runner), setupPageURL func() (string, error), restart func(reason string),
 	disableSetupExperience bool,
 ) error {
@@ -54,6 +70,11 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 		// The view loads Fleet's frontend once during Windows setup, so it's cached at the sign-in screen.
 		PrewarmURL: fleetURL + "/login",
 	}
+	var checkForUpdates func() (bool, error)
+	var restartAfterHold func()
+	if updateRunner != nil {
+		checkForUpdates, restartAfterHold = updateRunner.UpdateAction, updateRunner.RestartAfterHold
+	}
 	r, err := zerotouch.NewRunner(zerotouch.Options{
 		RootDir:       rootDir,
 		FleetURL:      fleetURL,
@@ -62,6 +83,8 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 		Restart:       restart,
 
 		DisableSetupExperience: disableSetupExperience,
+		CheckForUpdates:        checkForUpdates,
+		RestartAfterHold:       restartAfterHold,
 		RemoveDownloadedComponents: func() error {
 			if updateRunner != nil {
 				updateRunner.RemoveRunnerOptTarget(update.WindowsSignInTargetName)
@@ -74,6 +97,12 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 			return os.RemoveAll(dir)
 		},
 	}, client, sys)
+	// Also once setup is over, so a reset device goes through zero-touch again. Copying the MSI mustn't delay the sign-in screen.
+	go func() {
+		if err := zerotouch.ArmReset(rootDir, requested, sys); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: keep the files for a reset")
+		}
+	}()
 	if err != nil {
 		return err
 	}
@@ -87,6 +116,9 @@ func startWindowsZeroTouch(rootDir, fleetURL string, client zerotouch.Client, up
 		if err := updateRunner.StoreLocalHash(update.WindowsSignInTargetName); err != nil {
 			log.Info().Err(err).Msg("windows zero-touch: sign-in components not downloaded yet")
 		}
+	}
+	if updateRunner != nil {
+		updateRunner.SetHold(r.HoldsUpdates)
 	}
 	registerReceiver(r)
 	r.Start()

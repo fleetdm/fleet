@@ -154,6 +154,10 @@ Use the following steps to update the [💸Finance department KPIs](https://docs
 - Copy the amount from the [numbers spreadsheet](https://docs.google.com/spreadsheets/d/1X-brkmUK7_Rgp7aq42drNcUg8ZipzEiS153uKZSabWc/edit#gid=1308221870&range=B3) and input in the cell for this week.
 
 
+**Amount charged back**: 
+- Log the total amount of Stripe disputes lost during the month, using the records from the weekly "Check Stripe for new disputes and submit evidence" ritual.
+
+
 ### Create an invoice
 
 To create a new invoice for a Fleet customer, follow these steps:
@@ -368,7 +372,7 @@ Follow these steps to perform quarterly reporting for Fleet's investors:
       **- Fleet does not "upsell" anything; we deliver more value and customers enroll more hosts), downgrade ARR and churn ARR (if any) for the previous quarter.**
     - Ending ARR for the previous quarter.
     - Starting number of customers, churned customers, and the number of new customers Fleet gained during the previous quarter.
-    - Total amount of Fleet customers at the end of the previous quarter.
+    - Total number of Fleet customers at the end of the previous quarter.
     - Gross margin % 
     - Net dollar retention rate
     - Cash burn

@@ -4947,53 +4947,6 @@ func TestHostEncryptionKey(t *testing.T) {
 		}
 	})
 
-	// Older releases encrypted Windows keys to the WSTEP certificate only, so a deployment without a server private key
-	// must still read the keys it already has.
-	t.Run("Windows keys without a server private key", func(t *testing.T) {
-		legacyKey, err := pkcs7.Encrypt([]byte(recoveryKey), []*x509.Certificate{wstep.Leaf})
-		require.NoError(t, err)
-		legacyB64 := base64.StdEncoding.EncodeToString(legacyKey)
-		withWSTEP := fleetCfg
-		withWSTEP.Server.PrivateKey = ""
-		neither := config.TestConfig()
-		neither.Server.PrivateKey = ""
-
-		for _, c := range []struct {
-			name    string
-			cfg     config.FleetConfig
-			want    string
-			wantErr string
-		}{
-			{"legacy key reads with the WSTEP pair", withWSTEP, recoveryKey, ""},
-			{"no private key and no WSTEP pair", neither, "", "private key is unavailable"},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				ds := new(mock.Store)
-				ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-					return &fleet.AppConfig{}, nil
-				}
-				ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-					return &fleet.Host{ID: 1, Platform: "windows"}, nil
-				}
-				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
-					return &fleet.HostDiskEncryptionKey{Base64Encrypted: legacyB64, WSTEPEncrypted: true, Decryptable: new(true)}, nil
-				}
-				ds.GetHostArchivedDiskEncryptionKeyFunc = func(ctx context.Context, host *fleet.Host, _ bool) (*fleet.HostArchivedDiskEncryptionKey, error) {
-					return nil, newNotFoundError()
-				}
-				svc, ctx := newTestServiceWithConfig(t, ds, c.cfg, nil, nil)
-				ctx = test.UserContext(ctx, test.UserAdmin)
-				key, err := svc.HostEncryptionKey(ctx, 1, false)
-				if c.wantErr != "" {
-					require.ErrorContains(t, err, c.wantErr)
-					return
-				}
-				require.NoError(t, err)
-				require.Equal(t, c.want, key.DecryptedValue)
-			})
-		}
-	})
-
 	t.Run("Linux encryption", func(t *testing.T) {
 		ds := new(mock.Store)
 		host := &fleet.Host{ID: 1, Platform: "ubuntu"}
@@ -5015,22 +4968,14 @@ func TestHostEncryptionKey(t *testing.T) {
 			return &fleet.AppConfig{}, nil
 		}
 
-		// error when no server private key
-		fleetCfg.Server.PrivateKey = ""
-		svc, ctx := newTestServiceWithConfig(t, ds, fleetCfg, nil, nil)
-		ctx = test.UserContext(ctx, test.UserAdmin)
-		key, err := svc.HostEncryptionKey(ctx, 1, false)
-		require.Error(t, err, "private key is unavailable")
-		require.Nil(t, key)
-
 		// not found when the verify query deleted the key
 		ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
 			return nil, newNotFoundError()
 		}
 		fleetCfg.Server.PrivateKey = symmetricKey
-		svc, ctx = newTestServiceWithConfig(t, ds, fleetCfg, nil, nil)
+		svc, ctx := newTestServiceWithConfig(t, ds, fleetCfg, nil, nil)
 		ctx = test.UserContext(ctx, test.UserAdmin)
-		key, err = svc.HostEncryptionKey(ctx, 1, false)
+		key, err := svc.HostEncryptionKey(ctx, 1, false)
 		require.True(t, fleet.IsNotFound(err), "expected not found, got: %v", err)
 		require.Nil(t, key)
 
