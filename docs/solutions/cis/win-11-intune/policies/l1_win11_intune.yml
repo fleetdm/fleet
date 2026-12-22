@@ -6022,7 +6022,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Access From Network' is set to 'Administrators, Remote Desktop Users'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/AccessFromNetwork</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%Administrators%' AND mdm_command_output LIKE '%Remote Desktop Users%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/AccessFromNetwork</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Remote Desktop Users' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-555' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.2
   description: 'This policy setting allows other users on the network to connect to the computer and is required by various network protocols that include Server Message Block (SMB)-based protocols, NetBIOS, Common Internet File System (CIFS), and Component Object Model Plus (COM+). The recommended state for this setting is: *S-1-5-32-544 and *S-1-5-32-555 (Administrators, Remote Desktop Users). Note: If your organization is using Microsoft Defender for Identity (formerly Azure Advanced Threat Protection (Azure ATP)), the (organization-named) Defender for Identity Directory Service Account (DSA), will also need to be granted the same Access from network User Right Assignment. For more information on adding the service account please see Make sure the DSA is allowed to access computers from the network in Microsoft Defender for Identity | Microsoft Docs https://learn.microsoft.com/en-us/defender-for-identity/deploy/remote-calls-sam#make-sure-the-dsa-is-allowed-to-access-computers-from-the-network-optional.'
@@ -6068,7 +6068,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Allow Local Log On' is set to 'Administrators, Users'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/AllowLocalLogOn</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%Administrators%' AND mdm_command_output LIKE '%Users%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/AllowLocalLogOn</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Users' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-545' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.4
   description: 'This policy setting determines which users can interactively log on to computers in your
@@ -6105,7 +6105,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Backup Files And Directories' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/BackupFilesAndDirectories</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/BackupFilesAndDirectories</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.5
   description: 'This policy setting allows users to circumvent file and directory permissions to back up
@@ -6134,7 +6134,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Change System Time' is set to 'Administrators, LOCAL SERVICE'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ChangeSystemTime</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%Administrators%' AND mdm_command_output LIKE '%LOCAL SERVICE%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ChangeSystemTime</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'LOCAL SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-19' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.6
   description: 'This policy setting determines which users and groups can change the time and date on
@@ -6177,7 +6177,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Create Global Objects' is set to 'Administrators, LOCAL SERVICE, NETWORK SERVICE, SERVICE'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/CreateGlobalObjects</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%Administrators%' AND mdm_command_output LIKE '%LOCAL SERVICE%' AND mdm_command_output LIKE '%NETWORK SERVICE%' AND mdm_command_output LIKE '%SERVICE%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/CreateGlobalObjects</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'LOCAL SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-19' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'NETWORK SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-20' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-6' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 3;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.7
   description: 'This policy setting determines whether users can create global objects that are available
@@ -6210,7 +6210,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Create Page File' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/CreatePageFile</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/CreatePageFile</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.8
   description: 'This policy setting allows users to change the size of the pagefile. By making the
@@ -6260,7 +6260,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Create Symbolic Links' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/CreateSymbolicLinks</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/CreateSymbolicLinks</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.10
   description: 'This policy setting determines which users can create symbolic links. In Windows Vista,
@@ -6334,7 +6334,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Debug Programs' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/DebugPrograms</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/DebugPrograms</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.12
   description: 'This policy setting determines which user accounts will have the right to attach a
@@ -6561,7 +6561,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Generate Security Audits' is set to 'LOCAL SERVICE, NETWORK SERVICE, RESTRICTED SERVICES\\PrintSpoolerService'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/GenerateSecurityAudits</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%LOCAL SERVICE%' OR mdm_command_output LIKE '%S-1-5-19%') AND (mdm_command_output LIKE '%NETWORK SERVICE%' OR mdm_command_output LIKE '%S-1-5-20%') AND (mdm_command_output LIKE '%PrintSpoolerService%' OR mdm_command_output LIKE '%S-1-5-99%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/GenerateSecurityAudits</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'LOCAL SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-19' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'NETWORK SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-20' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'RESTRICTED SERVICES\PrintSpoolerService' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 2;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.19
   description: 'This policy setting determines which users or processes can generate audit records in the Security log. The recommended state for this setting is: *S-1-5-19, *S-1-5-20, and *S-1-5-99 (LOCAL SERVICE, NETWORK SERVICE, RESTRICTED SERVICES\PrintSpoolerService). Note: This user right is considered a ''sensitive privilege'' for the purposes of auditing.'
@@ -6569,7 +6569,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Impersonate Client' is set to 'Administrators, LOCAL SERVICE, NETWORK SERVICE, SERVICE, RESTRICTED SERVICES\\PrintSpoolerService'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ImpersonateClient</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%Administrators%' OR mdm_command_output LIKE '%S-1-5-32-544%') AND (mdm_command_output LIKE '%LOCAL SERVICE%' OR mdm_command_output LIKE '%S-1-5-19%') AND (mdm_command_output LIKE '%NETWORK SERVICE%' OR mdm_command_output LIKE '%S-1-5-20%') AND (mdm_command_output LIKE '%PrintSpoolerService%' OR mdm_command_output LIKE '%S-1-5-99%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ImpersonateClient</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'LOCAL SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-19' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'NETWORK SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-20' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-6' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'RESTRICTED SERVICES\PrintSpoolerService' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-99-216390572-1995538116-3857911515-2404958512-2623887229' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 4;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.20
   description: 'The policy setting allows programs that run on behalf of a user to impersonate that user (or another specified account) so that they can act on behalf of the user. If this user right is required for this kind of impersonation, an unauthorized user will not be able to convince a client to connect-for example, by remote procedure call (RPC) or named pipes-to a service that they have created to impersonate that client, which could elevate the unauthorized user''s permissions to administrative or system levels. Services that are started by the Service Control Manager have the built-in Service group added by default to their access tokens. COM servers that are started by the COM infrastructure and configured to run under a specific account also have the Service group added to their access tokens. As a result, these processes are assigned this user right when they are started. Also, a user can impersonate an access token if any of the following conditions exist: - The access token that is being impersonated is for this user. - The user, in this logon session, logged on to the network with explicit credentials to create the access token. - The requested level is less than Impersonate, such as Anonymous or Identify. An attacker with the Impersonate a client after authentication user right could create a service, trick a client to make them connect to the service, and then impersonate that client to elevate the attacker''s level of access to that of the client. The recommended state for this setting is: *S-1-5-32-544, *S-1-5-19, *S-1-5-20, *S-1-5-6, and *S-1-5-99 (Administrators, LOCAL SERVICE, NETWORK SERVICE, SERVICE, SERVICES\PrintSpoolerService). Note: This user right is considered a ''sensitive privilege'' for the purposes of auditing.'
@@ -6577,7 +6577,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Increase Scheduling Priority' is set to 'Administrators, Window Manager\\Window Manager Group'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/IncreaseSchedulingPriority</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/IncreaseSchedulingPriority</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Window Manager\Window Manager Group' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-90-0' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.21
   description: 'This policy setting determines whether users can increase the base priority class of a
@@ -6606,7 +6606,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Load Unload Device Drivers' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/LoadUnloadDeviceDrivers</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/LoadUnloadDeviceDrivers</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.22
   description: 'This policy setting allows users to dynamically load a new device driver on a system. An
@@ -6660,7 +6660,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Manage auditing and security log' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ManageAuditingAndSecurityLog</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ManageAuditingAndSecurityLog</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.25
   description: 'This policy setting determines which users can change the auditing options for files and
@@ -6683,7 +6683,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Manage Volume' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ManageVolume</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ManageVolume</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.26
   description: 'This policy setting allows users to manage the system''s volume or disk configuration,
@@ -6712,7 +6712,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Modify Firmware Environment' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ModifyFirmwareEnvironment</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ModifyFirmwareEnvironment</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.27
   description: 'This policy setting allows users to configure the system-wide environment variables that
@@ -6768,7 +6768,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Profile Single Process' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ProfileSingleProcess</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ProfileSingleProcess</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.29
   description: 'This policy setting determines which users can use tools to monitor the performance of
@@ -6799,7 +6799,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Profile System Performance' is set to 'Administrators, NT SERVICE\\WdiServiceHost'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ProfileSystemPerformance</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ProfileSystemPerformance</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'NT SERVICE\WdiServiceHost' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-80-3139157870-2983391045-3678747466-658725712-1809340420' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.30
   description: 'This policy setting allows users to use tools to view the performance of different system
@@ -6821,7 +6821,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Remote Shutdown' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/RemoteShutdown</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/RemoteShutdown</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.31
   description: 'This policy setting allows users to shut down Windows Vista-based or newer computers
@@ -6848,7 +6848,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Replace Process Level Token' is set to 'LOCAL SERVICE, NETWORK SERVICE'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ReplaceProcessLevelToken</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%LOCAL SERVICE%' AND mdm_command_output LIKE '%NETWORK SERVICE%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ReplaceProcessLevelToken</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'LOCAL SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-19' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'NETWORK SERVICE' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-20' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.32
   description: 'This policy setting allows one process or service to start another service or process with
@@ -6872,7 +6872,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Restore Files And Directories' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/RestoreFilesAndDirectories</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/RestoreFilesAndDirectories</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.33
   description: 'This policy setting determines which users can bypass file, directory, registry, and other
@@ -6901,7 +6901,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Shut Down The System' is set to 'Administrators, Users'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ShutDownTheSystem</LocURI></Target></Item></Get></SyncBody>' AND (mdm_command_output LIKE '%Administrators%' AND mdm_command_output LIKE '%Users%');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/ShutDownTheSystem</LocURI></Target></Item></Get></SyncBody>' AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Administrators' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-544' || char(61440)) > 0) AND (INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || 'Users' || char(61440)) > 0 OR INSTR(char(61440) || mdm_command_output || char(61440), char(61440) || '*S-1-5-32-545' || char(61440)) > 0) AND LENGTH(mdm_command_output) - LENGTH(REPLACE(mdm_command_output, char(61440), '')) = 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.34
   description: 'This policy setting determines which users who are logged on locally to the computers
@@ -6921,7 +6921,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Take Ownership' is set to 'Administrators'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/TakeOwnership</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%Administrators%';
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/UserRights/TakeOwnership</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output IN ('Administrators', '*S-1-5-32-544');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS90.35
   description: 'This policy setting allows users to take ownership of files, folders, registry keys,
