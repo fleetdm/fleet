@@ -561,6 +561,14 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			beaverNotesLegacyBundleID, out.UniqueIdentifier, out.Version,
 		)
 	}
+	if input.Token == "loom" {
+		// Loom 0.x reports com.loom.desktop from the same path, and installing replaces
+		// it in place. Flag it only on macOS 15+, which Loom 2 requires.
+		out.Queries.Patched = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = '%s' AND path = '/Applications/Loom.app' AND (SELECT major FROM os_version) >= 15) OR (bundle_identifier = '%s' AND version_compare(bundle_short_version, '%s') < 0));",
+			loomLegacyBundleID, out.UniqueIdentifier, out.Version,
+		)
+	}
 	if input.Token == "firefox@developer-edition" {
 		// The bundle reports only the base version ("153.0") for cask version
 		// "153.0b13", so compare CFBundleVersion (encodes the build date, resolved
@@ -632,6 +640,11 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
 			out.UniqueIdentifier, beaverNotesLegacyBundleID,
 		)
+	case "loom":
+		out.Queries.Open = fmt.Sprintf(
+			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('%s', '%s') AND a.bundle_executable != '');",
+			out.UniqueIdentifier, loomLegacyBundleID,
+		)
 	case "karabiner-elements":
 		// The pkg's postinstall kills the bundled EventViewer app too.
 		out.Queries.Open = fmt.Sprintf(
@@ -667,6 +680,9 @@ const roboformLegacyBundleID = "com.SiberSystems.RoboForm"
 
 // beaverNotesLegacyBundleID is the bundle identifier Beaver Notes used before 5.0.
 const beaverNotesLegacyBundleID = "com.danielerolli.beaver-notes"
+
+// loomLegacyBundleID is the bundle identifier Loom used before 2.0.
+const loomLegacyBundleID = "com.loom.desktop"
 
 const karabinerEventViewerBundleID = "org.pqrs.Karabiner-EventViewer"
 

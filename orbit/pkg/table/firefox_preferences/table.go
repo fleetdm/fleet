@@ -3,8 +3,8 @@ package firefox_preferences
 
 import (
 	"bufio"
+	"bytes"
 	"context"
-	"os"
 	"regexp"
 	"strings"
 
@@ -63,14 +63,14 @@ func (t *Table) generate(ctx context.Context, queryContext table.QueryContext) (
 				dataflatten.WithQuery(strings.Split(dataQuery, "/")),
 			}
 
-			file, err := os.Open(filePath)
+			data, err := dataflatten.ReadFileLimited(filePath, dataflatten.MaxFileSize)
 			if err != nil {
-				t.logger.Info().Err(err).Str("path", filePath).Msg("failed to open file")
+				t.logger.Info().Err(err).Str("path", filePath).Msg("failed to read file")
 				continue
 			}
 
 			rawKeyVals := make(map[string]interface{})
-			scanner := bufio.NewScanner(file)
+			scanner := bufio.NewScanner(bytes.NewReader(data))
 			for scanner.Scan() {
 				line := scanner.Text()
 

@@ -9899,7 +9899,7 @@ func testTeamPatchPolicy(t *testing.T, ds *Datastore) {
 	require.NoError(t, ds.DeleteSoftwareInstaller(ctx, installerID))
 
 	payload.FleetMaintainedAppID = &maintainedApp.ID
-	_, titleID, err = ds.MatchOrCreateSoftwareInstaller(context.Background(), payload)
+	installerID, titleID, err = ds.MatchOrCreateSoftwareInstaller(context.Background(), payload)
 	require.NoError(t, err)
 
 	p1, err := ds.NewTeamPolicy(ctx, team1.ID, &user1.ID, fleet.PolicyPayload{
@@ -9959,6 +9959,15 @@ func testTeamPatchPolicy(t *testing.T, ds *Datastore) {
 	require.Equal(t, p4.ID, data.ID)
 	require.Equal(t, p4.Name, data.Name)
 	require.False(t, data.NotifyBeforePatching)
+	require.False(t, data.ForcePatch)
+
+	// set the patch policy to install the Fleet-maintained app with no other patch option, force_patch should be set
+	p4.SoftwareInstallerID = &installerID
+	require.NoError(t, ds.SavePolicy(ctx, p4, false, false))
+
+	data, err = ds.GetPatchPolicy(ctx, &team1.ID, titleID)
+	require.NoError(t, err)
+	require.True(t, data.ForcePatch)
 
 	// notify_before_patching round-trips through SavePolicy and both read paths.
 	p4.NotifyBeforePatching = true
@@ -9972,6 +9981,7 @@ func testTeamPatchPolicy(t *testing.T, ds *Datastore) {
 	data, err = ds.GetPatchPolicy(ctx, &team1.ID, titleID)
 	require.NoError(t, err)
 	require.True(t, data.NotifyBeforePatching)
+	require.False(t, data.ForcePatch)
 
 	payload2 := &fleet.UploadSoftwareInstallerPayload{
 		Filename:        "bar",
