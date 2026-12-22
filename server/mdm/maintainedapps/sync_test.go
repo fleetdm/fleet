@@ -11,6 +11,7 @@ import (
 	ma "github.com/fleetdm/fleet/v4/ee/maintained-apps"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -395,4 +396,78 @@ func TestFetchAppsListFallbackOverrideViaEnvVar(t *testing.T) {
 	require.Len(t, apps.Apps, 1)
 	assert.Equal(t, "test-app", apps.Apps[0].Slug)
 	assert.True(t, fallbackWasCalled.Load())
+}
+
+func TestUpsertMaintainedAppsDarwinIdentifierOverride(t *testing.T) {
+	ds := new(mock.Store)
+	got := make(map[string]string)
+	ds.UpsertMaintainedAppFunc = func(_ context.Context, app *fleet.MaintainedApp) (*fleet.MaintainedApp, error) {
+		got[app.Slug] = app.UniqueIdentifier
+		return app, nil
+	}
+	ds.ClearRemovedFleetMaintainedAppsFunc = func(context.Context, []string) error { return nil }
+
+	err := upsertMaintainedApps(t.Context(), &AppsList{Version: 2, Apps: []appListing{
+		{Name: "ChatGPT Desktop", Slug: "chatgpt/darwin", Platform: "darwin", UniqueIdentifier: "com.openai.chat"},
+		{Name: "ChatGPT Desktop", Slug: "chatgpt/windows", Platform: "windows", UniqueIdentifier: "ChatGPT"},
+		{Name: "Mozilla Firefox", Slug: "firefox/darwin", Platform: "darwin", UniqueIdentifier: "org.mozilla.firefox"},
+	}}, ds)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{
+		"chatgpt/darwin":  "com.openai.codex",
+		"chatgpt/windows": "ChatGPT",
+		"firefox/darwin":  "org.mozilla.firefox",
+	}, got)
+}
+
+func TestInstallerBundleIdentifier(t *testing.T) {
+	chatgpt := &fleet.MaintainedApp{Slug: "chatgpt/darwin", Platform: "darwin", UniqueIdentifier: "com.openai.codex"}
+	firefox := &fleet.MaintainedApp{Slug: "firefox/darwin", Platform: "darwin", UniqueIdentifier: "org.mozilla.firefox"}
+
+	codexAdded := func() (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{Slug: "codex-app/darwin", TitleID: new(uint(7))}, nil
+	}
+	codexNotAdded := func() (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{Slug: "codex-app/darwin"}, nil
+	}
+	codexNotInCatalog := func() (*fleet.MaintainedApp, error) { return nil, fmaNotFoundErr{} }
+
+	cases := []struct {
+		name       string
+		app        *fleet.MaintainedApp
+		teamID     *uint
+		batchSlugs []string
+		// codex is what the datastore returns for Codex in the fleet; nil means it must not be asked.
+		codex func() (*fleet.MaintainedApp, error)
+		want  string
+	}{
+		{"app without an override", firefox, new(uint(3)), []string{"codex-app/darwin"}, nil, "org.mozilla.firefox"},
+		{"fleet without Codex", chatgpt, new(uint(3)), []string{"chatgpt/darwin"}, codexNotAdded, "com.openai.codex"},
+		{"fleet with Codex", chatgpt, new(uint(3)), []string{"chatgpt/darwin"}, codexAdded, "com.openai.chat"},
+		{"no team with Codex", chatgpt, nil, nil, codexAdded, "com.openai.chat"},
+		{"Codex applied in the same GitOps run", chatgpt, new(uint(3)), []string{"chatgpt/darwin", "codex-app/darwin"}, nil, "com.openai.chat"},
+		{"Codex no longer in the catalog", chatgpt, new(uint(3)), nil, codexNotInCatalog, "com.openai.codex"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetMaintainedAppBySlugFunc = func(_ context.Context, slug string, teamID *uint) (*fleet.MaintainedApp, error) {
+				require.NotNil(t, c.codex, "datastore must not be asked")
+				require.Equal(t, "codex-app/darwin", slug)
+				// Whether an app is added is only resolved for a fleet, and no team is fleet 0.
+				require.NotNil(t, teamID)
+				if c.teamID == nil {
+					require.Zero(t, *teamID)
+				} else {
+					require.Equal(t, *c.teamID, *teamID)
+				}
+				return c.codex()
+			}
+
+			got, err := InstallerBundleIdentifier(t.Context(), ds, c.app, c.teamID, c.batchSlugs)
+			require.NoError(t, err)
+			require.Equal(t, c.want, got)
+			require.Equal(t, c.codex != nil, ds.GetMaintainedAppBySlugFuncInvoked)
+		})
+	}
 }

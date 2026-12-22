@@ -4,7 +4,7 @@ This directory contains guides for CLI development in Fleet.
 
 ## CLI Development
 
-- [Fleetctl Apply](cli/fleetctl-apply.md) - Guide for using fleetctl apply
+- [Fleetctl Apply](fleetctl-apply.md) - Guide for using fleetctl apply
 
 ## Related Resources
 

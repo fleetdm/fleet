@@ -1,6 +1,6 @@
 module github.com/fleetdm/fleet/v4/tools/mdm/migration/micromdm/touchless
 
-go 1.27.4
+go 1.27.5
 
 // Kept as its own module so the MicroMDM platform packages it reads (and their gorilla/mux, buford and boltdb
 // dependencies) stay out of the main fleet module. The parent module is pinned to the local checkout for the SCEP depot.
@@ -24,11 +24,11 @@ require (
 	github.com/gorilla/mux v1.8.1 // indirect
 	github.com/groob/plist v0.0.0-20220217120414-63fa881b19a5 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
-	github.com/smallstep/pkcs7 v0.2.3 // indirect
-	github.com/smallstep/scep v0.0.0-20241223071629-a37a330173bc // indirect
+	github.com/smallstep/pkcs7 v0.3.0 // indirect
+	github.com/smallstep/scep v0.2.0 // indirect
 	go.mozilla.org/pkcs7 v0.9.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )

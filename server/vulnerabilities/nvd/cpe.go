@@ -23,7 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/oval"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -38,7 +38,10 @@ var cpeDBRegex = regexp.MustCompile(`^cpe-.*\.sqlite\.gz$`)
 // GetGithubNVDAsset looks at the last 10 releases and returns the first (release, asset) pair that
 // matches pred
 func GetGithubNVDAsset(pred func(rel *github.ReleaseAsset) bool) (*github.RepositoryRelease, *github.ReleaseAsset, error) {
-	ghClient := github.NewClient(fleethttp.NewGithubClient())
+	ghClient, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		return nil, nil, err
+	}
 
 	releases, _, err := ghClient.Repositories.ListReleases(
 		context.Background(),
@@ -195,9 +198,22 @@ func cpeVendorMatchesSoftware(item *IndexedCPEItem, software *fleet.Software) bo
 	return matched
 }
 
-// cpeTargetSWMatchesSoftware returns a score (0-3) indicating how well the CPE's vendor
+// cpeTargetSWMatchesSoftware returns a score (-1 to 3) indicating how well the CPE's vendor
 // and target_sw fields match the expected ecosystem for the software's source.
 func cpeTargetSWMatchesSoftware(item *IndexedCPEItem, software *fleet.Software) int {
+	// pacman packages have no vendor and get target_sw "*", so the dictionary's own target_sw is
+	// the only hint that a same-named candidate is another project.
+	if software.Source == "pacman_packages" {
+		switch item.TargetSW {
+		case "", "-", "linux":
+		default:
+			// Built for another platform, e.g. mesa_project:mesa (python) for Arch's mesa. Ranked
+			// last rather than rejected: Arch ships apps such as uv whose only CPE is
+			// python-targeted.
+			return -1
+		}
+	}
+
 	expectedTargetSW := targetSW(software)
 
 	if expectedTargetSW != "*" {
@@ -317,6 +333,7 @@ func resolveDeprecatedCPE(db *sqlx.DB, items []IndexedCPEItem, software *fleet.S
 // raw version strings.
 var (
 	macOSMSTeamsVersion  = regexp.MustCompile(`(\d).00.(\d)(\d+)`)
+	prusaSlicerVersion   = regexp.MustCompile(`^(?:PrusaSlicer )?PrusaSlicer-(\d+\.\d+\.\d+)$`)
 	citrixName           = regexp.MustCompile(`Citrix Workspace [0-9]+`)
 	minioAltDate         = regexp.MustCompile(`^\d{14}$`)
 	softwareTransformers = []struct {
@@ -524,6 +541,17 @@ var (
 
 				s.Name = "powershell"
 				s.Version = newVersion
+			},
+		},
+		{
+			// Both macOS bundle version fields can include the product name, which sorts before numeric NVD versions.
+			matches: func(s *fleet.Software) bool {
+				return s.Source == "apps" && s.BundleIdentifier == "com.prusa3d.slic3r/"
+			},
+			mutate: func(ctx context.Context, s *fleet.Software, logger *slog.Logger) {
+				if matches := prusaSlicerVersion.FindStringSubmatch(s.Version); len(matches) > 0 {
+					s.Version = matches[1]
+				}
 			},
 		},
 		{

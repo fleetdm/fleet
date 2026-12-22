@@ -1,0 +1,12 @@
+{
+  "name": "Langflow",
+  "slug": "langflow/windows",
+  "package_identifier": "Langflow.Langflow",
+  "unique_identifier": "Langflow",
+  "open_process_names": ["langflow .exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "exists_query": "SELECT 1 FROM programs WHERE TRIM(name) = 'Langflow' AND publisher = 'LangflowDesktop';",
+  "default_categories": ["Developer tools"]
+}

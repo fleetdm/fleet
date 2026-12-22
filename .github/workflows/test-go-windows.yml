@@ -62,7 +62,9 @@ jobs:
           $packages = @(
             "./client/..."
             "./orbit/pkg/bitlocker/..."
+            "./orbit/pkg/entratoken/..."
             "./orbit/pkg/keystore/..."
+            "./orbit/pkg/packaging/..."
             "./orbit/pkg/platform/..."
             "./orbit/pkg/profiles/..."
             "./orbit/pkg/table/ai_tools/..."
@@ -70,6 +72,7 @@ jobs:
             "./orbit/pkg/table/bitlocker_key_protectors/..."
             "./orbit/pkg/table/cis_audit/..."
             "./orbit/pkg/table/windowsupdatetable/..."
+            "./orbit/pkg/zerotouch/..."
           )
           Write-Host "Running Windows-specific Go tests for packages:"
           $packages | ForEach-Object { Write-Host "  $_" }

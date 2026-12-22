@@ -1,0 +1,12 @@
+{
+  "name": "NETworkManager",
+  "slug": "networkmanager/windows",
+  "package_identifier": "BornToBeRoot.NETworkManager",
+  "unique_identifier": "NETworkManager",
+  "fuzzy_match_name": true,
+  "use_display_version_for_patch": true,
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

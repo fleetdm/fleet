@@ -233,18 +233,25 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'Cisco-Systems.Spark' || exit 1
-if [ -d "$APPDIR/Webex.app" ]; then
-	mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp" || exit $?
+rm -rf "$APPDIR/.Webex.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.Webex.app.fleet-new" || ! cp -R "$TMPDIR/Webex.app" "$APPDIR/.Webex.app.fleet-new/Webex.app"; then
+	rm -rf "$APPDIR/.Webex.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Webex.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Webex.app"
-	if [ -d "$TMPDIR/Webex.app.bkp" ]; then
+quit_and_track_application 'Cisco-Systems.Spark' || { rm -rf "$APPDIR/.Webex.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Webex.app" ] && ! mv "$APPDIR/Webex.app" "$TMPDIR/Webex.app.bkp"; then
+	rm -rf "$APPDIR/.Webex.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Webex.app.fleet-new/Webex.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.Webex.app.fleet-new"
+	if [ -e "$APPDIR/Webex.app" ]; then
+		echo "Webex.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Webex.app.bkp" ]; then
 		mv "$TMPDIR/Webex.app.bkp" "$APPDIR/Webex.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Webex.app.fleet-new"
 remove_stale_upgrade_bundles
 relaunch_application 'Cisco-Systems.Spark' "$APPDIR/Webex.app"

@@ -12,8 +12,12 @@ Fleet only collects software inventory for apps installed through Fleet. Built-i
 ## Profile-based enrollment
 
 1. In Fleet, head to **Hosts** and select the [fleet](https://fleetdm.com/guides/fleets) for these hosts.
+
 2. Select **Add hosts**, then the **iOS & iPadOS** tab. Select **Personal (BYOD)** and copy the enrollment link.
+
 3. Share the link with your end users. It walks them through downloading and installing Fleet's enrollment profile.
+
+> When end users install the profile, iOS and iPadOS show an **Unverified Profile** warning that the profile's authenticity can't be verified. This is expected. Fleet signs the profile with your Fleet instance's own certificate, which personal devices don't trust. End users tap **Install** again to continue.
 
 > To enroll company-owned iPhones and iPads that aren't in Apple Business, select **Company-owned (fully-managed)** instead. These hosts show as **On (manual)**, and IT can wipe them and enforce all MDM restrictions.
 

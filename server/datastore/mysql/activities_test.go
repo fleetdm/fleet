@@ -3887,9 +3887,10 @@ func testPolicyAutomationRunCounts(t *testing.T, ds *Datastore) {
 	require.NotNil(t, meta)
 	require.Equal(t, uint(3), meta.TotalResults)
 
-	// delete the policy, its count rows should be deleted with it
+	// delete the policy, its count rows are deleted by the cleanup that removes it
 	_, err = ds.DeleteGlobalPolicies(ctx, []uint{policy.ID})
 	require.NoError(t, err)
+	require.NoError(t, ds.CleanupPendingPolicyMembership(ctx))
 	var remainingRows int
 	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &remainingRows, `SELECT COUNT(*) FROM host_policy_automation_run_counts`))
 	require.Zero(t, remainingRows)

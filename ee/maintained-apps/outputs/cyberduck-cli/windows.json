@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.6.0.46406",
+      "version": "9.7.0.46636",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Cyberduck CLI' AND publisher = 'iterate GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cyberduck CLI' AND publisher = 'iterate GmbH' AND version_compare(version, '9.6.0.46406') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cyberduck CLI' AND publisher = 'iterate GmbH' AND version_compare(version, '9.7.0.46636') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cyberduck cli.exe');"
       },
-      "installer_url": "https://github.com/iterate-ch/cyberduck/releases/download/release-9-6-0/duck-9.6.0.46406-x64.msi",
+      "installer_url": "https://github.com/iterate-ch/cyberduck/releases/download/release-9-7-0/duck-9.7.0.46636-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "242e92cc",
-      "sha256": "02e08d0a172158db6ce947c02ca178e2a9fe54eee6e4a862784bae2a88ffd17d",
+      "sha256": "7a279cf7fe03b3458a2f761ada7e89e69593bc8ba1bf2d83622ea14f4ab4ad74",
       "default_categories": [
         "Developer tools"
       ],

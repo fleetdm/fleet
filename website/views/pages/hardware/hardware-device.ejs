@@ -1,0 +1,122 @@
+<div id="hardware-device" v-cloak>
+
+  <div purpose="hero">
+    <div purpose="hero-content">
+      <p purpose="breadcrumbs"><a href="/hardware">Hardware</a><span purpose="breadcrumb-divider">/</span><% if (maker.url && maker.url.split('/').length === 3) { %><a href="<%= maker.url %>"><%= maker.name %></a><% } else { %><%= maker.name %><% } %><span purpose="breadcrumb-divider">/</span><%= productLine.name %></p>
+      <div purpose="hero-row">
+        <div purpose="hero-text">
+          <div purpose="title-and-pills">
+            <h1><%= productLine.displayName %></h1>
+            <div purpose="pills">
+              <% if (formFactor.url) { %><a purpose="pill" href="<%= formFactor.url %>"><%= formFactor.name %></a><% } else { %><span purpose="pill"><%= formFactor.name %></span><% } %>
+              <% if (productLine.status === 'legacy') { %><span purpose="pill" class="legacy">No longer sold</span><% } %>
+            </div>
+          </div>
+          <p purpose="hero-intro"><%= productLine.usedFor %></p>
+          <div purpose="stats">
+            <div purpose="stat"><p purpose="stat-label">Usual cost</p><p purpose="stat-value"><%= productLine.priceUsd ? '$' + productLine.priceUsd[0].toLocaleString() + (productLine.priceUsd[1] && productLine.priceUsd[1] !== productLine.priceUsd[0] ? '–$' + productLine.priceUsd[1].toLocaleString() : '') : '—' %></p></div>
+            <div purpose="stat"><p purpose="stat-label">In use</p><p purpose="stat-value"><%= productLine.unitsMillions >= 1 ? '~' + (Math.round(productLine.unitsMillions * 10) / 10) + ' million' : productLine.unitsMillions < 0.001 ? 'Fewer than 1,000' : '~' + (Math.round(productLine.unitsMillions * 1000) * 1000).toLocaleString() %></p></div>
+            <div purpose="stat"><p purpose="stat-label">What it runs</p><p purpose="stat-value" class="wraps"><%= productLine.operatingSystems.join(', ') %></p></div>
+          </div>
+        </div>
+        <div purpose="drawing-card">
+          <% if (productLine.drawingUrl) { %><img purpose="hero-drawing" src="<%= productLine.drawingUrl %>" alt="<%= productLine.displayName %>"><% } %>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div purpose="page-container">
+    <div purpose="page-content">
+
+      <div purpose="section-group">
+      <div purpose="section">
+        <div purpose="section-heading">
+          <h2><%= productLine.isPlural ? 'What are ' : 'What is ' %><%= productLine.nameInSentence %>?</h2>
+          <p><%= productLine.imagine %> <%= productLine.looksLike %></p>
+        </div>
+        <% if (productLine.models.length) { %>
+        <div purpose="models-block">
+          <p purpose="models-label"><%= productLine.models.length === 1 ? 'Model' : 'Models (' + productLine.models.length + ')' %></p>
+          <ul purpose="models" class="columns-<%= numberOfModelColumns %>">
+            <% for (let modelName of productLine.models) { %><li><%= modelName %></li><% } %>
+          </ul>
+        </div>
+        <% } %>
+      </div>
+
+      <% if (productLine.facts.length) { %>
+      <div purpose="callout">
+        <p purpose="callout-title"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5C8.96 3.5 6.5 5.96 6.5 9c0 1.95 1.02 3.66 2.55 4.64.55.36.95.96.95 1.62v1.24h4v-1.24c0-.66.4-1.26.95-1.62A5.49 5.49 0 0 0 17.5 9c0-3.04-2.46-5.5-5.5-5.5zM10 19h4M10.75 21.25h2.5"/></svg>Did you know?</p>
+        <ul><% for (let fact of productLine.facts) { %><li><%= fact %></li><% } %></ul>
+      </div>
+      <% } %>
+      </div>
+
+      <% if (productLine.subSegments.length) { %>
+      <div purpose="section">
+        <div purpose="section-heading">
+          <h2>Where you’ll find them</h2>
+        </div>
+        <div purpose="places">
+          <% for (let subSegment of productLine.subSegments) { %>
+          <div purpose="place">
+            <div purpose="place-names"><p purpose="place-segment"><%= subSegment.segmentName %></p><h3 purpose="place-name"><%= subSegment.name %></h3></div>
+            <% if (subSegment.plain) { %><p purpose="place-description"><%= subSegment.plain %></p><% } %>
+            <% if (subSegment.situation) { %><p purpose="place-example"><%= subSegment.situation %></p><% } %>
+          </div>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
+
+      <div purpose="section">
+        <div purpose="section-heading">
+          <h2>How <%= productLine.nameInSentence %> <%= productLine.isPlural ? 'are' : 'is' %> managed</h2>
+          <% if (productLine.enrollment) { %><p><%= productLine.enrollment %></p><% } %>
+        </div>
+        <div purpose="tiles-group">
+          <%- partial('../../partials/hardware-tools.partial.ejs', { managementTools, makerTools: productLine.makerTools }) %>
+          <% if (productLine.makerLocked) { %><div purpose="management-note"><strong>Locked by the maker:</strong> <%= productLine.makerLocked %></div><% } %>
+          <% if (productLine.licenseNote) { %><div purpose="management-note"><strong>License:</strong> <%= productLine.licenseNote %></div><% } %>
+        </div>
+      </div>
+
+      <% if (frequentlyAskedQuestions.length) { %>
+      <div purpose="section">
+        <h2>Frequently asked questions</h2>
+        <div purpose="accordion-list">
+          <% for (let question of frequentlyAskedQuestions) { %>
+          <details purpose="faq">
+            <summary><span purpose="faq-question"><%= question.q %></span><svg purpose="chevron" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M9.665 13.855 4.14 8.125a.513.513 0 0 1 0-.704L5.376 6.145a.46.46 0 0 1 .67 0L10 10.251l3.954-4.106a.46.46 0 0 1 .67 0l1.236 1.276a.513.513 0 0 1 0 .704l-5.525 5.73a.46.46 0 0 1-.67 0z"/></svg></summary>
+            <div purpose="accordion-body"><p><%= question.a %></p></div>
+          </details>
+          <% } %>
+        </div>
+      </div>
+      <% } %>
+
+      <% if (relatedProductLines.length) { %>
+      <div purpose="section">
+        <h3>Other <%= formFactor.nameInSentence %></h3>
+        <div purpose="related">
+          <% for (let relatedProductLine of relatedProductLines) { %><a purpose="related-link" href="<%= relatedProductLine.url %>"><%= relatedProductLine.name %></a><% } %>
+        </div>
+      </div>
+      <% } %>
+
+      <% if (!productLine.makerLocked) { %>
+      <div purpose="bottom-cta">
+        <div purpose="section-heading">
+          <h2>Manage <%= productLine.displayName %> with Fleet</h2>
+          <p>Fleet is open-source device management for macOS, Windows, Linux, ChromeOS, iOS, iPadOS, and Android.</p>
+        </div>
+        <a class="btn btn-primary" href="/contact?talkToUs">Get a demo</a>
+      </div>
+      <% } %>
+
+    </div>
+  </div>
+  <cloud-city></cloud-city>
+</div>
+<%- /* Expose server-rendered data as window.SAILS_LOCALS :: */ exposeLocalsToBrowser() %>

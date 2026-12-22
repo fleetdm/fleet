@@ -3069,7 +3069,7 @@ spec:
     Retrieves Model Context Protocol (MCP) client configurations from supported AI applications.
     Only global (not project-specific) configurations are returned.
     
-    Supported applications: Cursor (macOS/Linux/Windows), Claude Desktop (macOS/Windows), Claude Code (macOS/Linux), VSCode (macOS/Linux/Windows), Windsurf (macOS), Gemini CLI (macOS/Linux/Windows), LMStudio (macOS/Linux/Windows)
+    Supported applications: Grok Build (macOS/Linux/Windows), Claude Desktop (macOS/Windows), Claude Code (macOS/Linux), VSCode (macOS/Linux/Windows), Windsurf (macOS), Gemini CLI (macOS/Linux/Windows), LMStudio (macOS/Linux/Windows)
   query: |
     /* ----------------------------------------------------------
       1️⃣  Get MCP client configurations from your endpoints.
@@ -3077,7 +3077,7 @@ spec:
       ---------------------------------------------------------- */
     WITH path_suffixes(path) AS (
       VALUES 
-        -- Cursor
+        -- Grok Build (formerly Cursor)
         ('/.cursor/mcp.json'),
 
         -- Claude Desktop (macOS)

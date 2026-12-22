@@ -67,6 +67,8 @@ A `--fleet-url` (Fleet instance URL) and `--enroll-secret` (Fleet enroll secret)
 
 To generate fleetd for an Arm Linux or Windows host, use the `--arch=arm64` flag.
 
+`fleetctl` names the package after the platform and architecture, like `fleet-macos.pkg`, `fleet-windows-amd64.msi`, or `fleet-linux-arm64.deb`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, `fleetctl` adds the fleet's name, like `fleet-macos-workstations.pkg`. To choose the file name yourself, use the `--outfile` flag.
+
 #### Example
 
 Generate fleetd on macOS (.pkg)
@@ -84,7 +86,7 @@ You can use your tool of choice, like [Munki](https://www.munki.org/munki/) on m
 ### Enroll hosts to a fleet
 `Applies only to Fleet Premium`
 
-With hosts segmented into fleets, you can apply unique queries and give users access to only the hosts in specific fleet. [Learn more about fleet](https://fleetdm.com/docs/using-fleet/segment-hosts).
+With hosts segmented into fleets, you can apply unique reports and policies, and give users access to only the hosts in specific fleet. [Learn more about fleet](https://fleetdm.com/docs/using-fleet/segment-hosts).
 
 To enroll to a specific fleet: from the **Hosts** page, select the desired fleet from the menu at the top of the screen, then follow the instructions above for generating Fleet's agent (fleetd). The fleet's enroll secret will be included in the generated command or on the enrollment page for iOS, iPadOS, and Android hosts.
 
@@ -167,14 +169,9 @@ In the Google Admin console:
 
 ## Unenroll
 
-Unenroll a host when Fleet should stop managing it, for example when you give it to an employee through a buyback program.
+To repurpose a company-owned host, go to the **Host details** page and select **Actions > Wipe**.
 
-To unenroll a company-owned host, wipe it to remove all company data and disconnect it from Fleet:
-
-1. If the host automatically enrolls, remove it from Apple Business (AB) or Windows Autopilot:
-  - For AB hosts, [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) or reassign the device in AB.
-  - For Autopilot hosts, de-register the device from Windows Autopilot.
-2. On the **Host details** page, select **Actions > Wipe**.
+To retire or gift it (for example, through a buyback program), wipe it, then [release](https://fleetdm.com/guides/apple-mdm-setup#release-a-host-from-apple-business) it from Apple Business. For Windows hosts, make sure to deregister it from Windows Autopilot (if applicable) and remove the BIOS password after the wipe so the new owner can change firmware settings.
 
 To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host details** page and select **Actions > Unenroll** instead of wiping it.
 
@@ -201,7 +198,7 @@ Deleting a host doesn't unenroll it, so most hosts come back:
 
 If [Windows one-time enroll secrets](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-one-time-enroll-secrets) are enabled, a deleted Windows host that has MDM turned on re-enrolls at its next MDM check-in, in the fleet it was in. If that fleet was deleted, it goes to the [default fleet](https://fleetdm.com/guides/windows-mdm-setup#set-a-default-fleet-for-new-hosts), or "Unassigned" if none is set.
 
-With one-time enroll secrets enabled, a re-imaged Windows device, or one disconnected from MDM, can't enroll with a fleetd package built with a global or fleet-level enroll secret, even after you delete its host. To re-enroll it, turn on MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Or delete its host, wait for `mdm.windows_enrollment_retention` (30 days by default), and then install the package.
+With one-time enroll secrets enabled, a re-imaged Windows device, or one disconnected from MDM, can't enroll with a fleetd package built with a global or fleet-level enroll secret, even after you delete its host. To re-enroll it, turn on MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Or delete its host, wait for `mdm.windows_enrollment_retention` (30 days by default), and then install the package. This includes a Windows host that was [reset](https://fleetdm.com/guides/lock-wipe-hosts#reset-a-host) and comes back only through its provisioning package.
 
 If [macOS one-time enroll secrets](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) are enabled, deleting a macOS host that has MDM turned on also deletes its one-time enroll secret. What happens next depends on how the host was enrolled:
 
@@ -347,18 +344,18 @@ To enroll an rpm-ostree host:
 
 2. Download the script to the same folder and make it executable (`chmod +x repackage-fleetd-for-rpm-ostree.sh`).
 
-3. Run the script in a Fedora container. Replace the file name with the RPM from step 1.
+3. Run the script in a Fedora container. Replace the file name with the RPM from step 1. Its name can include the fleet name, for example `fleet-linux-amd64-workstations.rpm`.
 
    With Docker:
 
    ```sh
-   docker run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-osquery-1.63.0.x86_64.rpm'
+   docker run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-linux-amd64.rpm'
    ```
 
    With Apple's container tool, run `container system start` once, then:
 
    ```sh
-   container run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-osquery-1.63.0.x86_64.rpm'
+   container run --rm -v "$PWD:/work" -w /work registry.fedoraproject.org/fedora:43 sh -c 'dnf -y -q install rpm-build cpio && ./repackage-fleetd-for-rpm-ostree.sh fleet-linux-amd64.rpm'
    ```
 
    The script writes a new RPM with `ostree` in its name, for example `fleet-osquery-1.63.0-1.ostree.x86_64.rpm`.

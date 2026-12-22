@@ -9,7 +9,7 @@ When communicating with future or current customers, hand-offs [between departme
 
 
 > Use this "🚂 Go-To-Market operations" page to write down philosophies and show how the different pieces of the GTM process fit together.
-> Use the dedicated departmental handbook pages for [🫧 Marketing](https://fleetdm.com/handbook/marketing), 💻 [IT](https://fleetdm.com/handbook/it), [🐋 Sales](https://fleetdm.com/handbook/sales), [🌦️ Customer Success](https://fleetdm.com/handbook/customer-success), and [💸 Finance](https://fleetdm.com/handbook/finance) to keep track of specific responsibilities and recurring rituals designed to be read and used within those departments.
+> Use the dedicated departmental handbook pages for [🫧 Product Marketing](https://fleetdm.com/handbook/marketing), 💻 [IT](https://fleetdm.com/handbook/it), [🐋 Sales](https://fleetdm.com/handbook/sales), [🌦️ Customer Success](https://fleetdm.com/handbook/customer-success), and [💸 Finance](https://fleetdm.com/handbook/finance) to keep track of specific responsibilities and recurring rituals designed to be read and used within those departments.
 
 
 ## Current GTM motions
@@ -47,7 +47,7 @@ For current territory assignments, see the ["GTM territory assignments" spreadsh
 
 Go-To-Market tools at Fleet will be vetted by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions), onboarded by IT, and made available to all necessary stakeholders.
 
-Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
+Any GTM tool, automation, or functionality that someone wants to explore using in Sales, Product Marketing, or Customer Success, including any tool we want to integrate with Salesforce or use its data in Salesforce, must first be evaluated and approved by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions) before being used by anyone at the company. This includes demos of GTM tools — any demo of a tool used in Sales, Product Marketing, Customer Success, or that integrates with/uses data from Salesforce must be kicked off by the [First impressions product group](https://fleetdm.com/handbook/company/product-groups#first-impressions).
 
 To request approval for a new GTM tool/functionality, [create a GitHub issue](https://github.com/fleetdm/confidential/issues/new?assignees=&template=1-custom-request.md&labels=%23g-first-impressions) and include a user story describing the goal of the added tool/automation.
 
@@ -113,7 +113,7 @@ Here are some topics for social media posts:
 
 > **Is there a post that you would like to see on the company page?**
 >
-> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Marketing team will request permission to use the post in a promoted post.   
+> Original posts on LinkedIn by Fleet employees [can be promoted using the Fleet company page](https://fleetdm.com/handbook/marketing#promote-a-workshop-on-linkedin). If you think your post would make sense in front of a bigger audience, reach out in the [#help-product-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) linking the team to your personal LinkedIn post (only original posts please, re-posts and quotes of other posts can not be promoted). Include any context in the Slack message and keep an eye on your inbox. The Product Marketing team will request permission to use the post in a promoted post.   
 
 
 ##### Fleet on LinkedIn
@@ -178,7 +178,7 @@ Bulk SWAG (Stuff-We-All-Get) orders of any kind are reviewed and placed by the [
 ##### Request swag
 
 There are many times in which community members, customers, and contributors are in need of some cool Fleet swag. To request swag:
-1. [Create an issue](https://github.com/orgs/fleetdm/projects/65) on the :help-marketing board.
+1. [Create an issue](https://github.com/orgs/fleetdm/projects/65) on the :help-product-marketing board.
 2. Provide order details (e.g. expected shirt size, name, and shipping details).
 3. Decide if you'd like to include a personalized message and attach it to the issue.
 
@@ -441,7 +441,18 @@ Occasionally, prospective customers will ask us to complete a questionnaire. In 
 
 Use the following steps to send Fleet's vendor collateral to a prospect or customer:
 1. Be sure that there's a signed NDA between Fleet and the requesting organization [saved in Google Drive](https://drive.google.com/drive/folders/1ee6E2wwhUL8F5qTRGUleJ9HeWjSRj5xm?usp=drive_link). If not, [send an NDA](https://fleetdm.com/handbook/sales#send-an-nda).
-2. Navigate to the ["🗃️ Vendor collateral" folder (confidential)](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive and to download the necessary documents.
+2. Navigate to the ["🗃️ Vendor collateral" folder (confidential)](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive and download the necessary documents.
+
+The "🗃️ Vendor collateral" folder includes:
+- **Cloud security of Fleet's SaaS offering**: A white paper that covers authentication, network, compute, data, and application security for Fleet's managed cloud.
+- **[Compliance & security policies](https://drive.google.com/drive/folders/1g52zBEDl8q_XZZvnkj0qld8m4oTX7GY0?usp=drive_link)** (confidential): A folder of supporting documents, organized by topic:
+  - **Certifications**: Fleet's SOC 2 Type 2 report and certificates.
+  - **Penetration testing**: Attestation and remediation letters from Fleet's most recent penetration test.
+  - **Architecture & network**: Data flow architecture and network diagrams for Fleet's managed cloud.
+  - **Application security & vulnerability management**: How Fleet finds, triages, and fixes vulnerabilities, and how Fleet tests its code for security issues.
+  - **Security policies & handbook references**: Short documents that point to Fleet's public [security policies](https://fleetdm.com/handbook/it/security#security-policies). Use these when a vendor portal requires a file upload and won't accept a link.
+  - **Privacy & GDPR**: Fleet's GDPR compliance statement, sub-processors, and privacy policy.
+  - **AI**: Fleet's answers to common questions about the use of AI in Fleet.
 
 > 🧑‍🚀 Attention Fleeties:
 >
@@ -466,7 +477,7 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
 ### PDFs to send
 - [Leave behind (PDF)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-every-os.pdf)
 - [Fleet Fast Track (PDF)](https://fleetdm.com/pdfs/fleet-fast-track.pdf)
-- [Fleet for partners (PDF)](https://docs.google.com/presentation/d/1iNvn5EYnkklKxguYzrOh6ZNvZee53OqAlF3rc_Da_Us/edit?slide=id.g3871afd58d8_0_0#slide=id.g3871afd58d8_0_0)
+- [Fleet for partners (PDF)](https://drive.google.com/file/d/1Uou10kLcQOyorCGCdqrt5cHtBbSlP69u/view?usp=drive_link)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)
 
 ### Update a PDF

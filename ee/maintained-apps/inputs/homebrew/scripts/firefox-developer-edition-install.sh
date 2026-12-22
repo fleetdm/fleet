@@ -244,19 +244,28 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefoxdeveloperedition')
-quit_and_track_application 'org.mozilla.firefoxdeveloperedition' || exit 1
-restore_firefox_session_once 'org.mozilla.firefoxdeveloperedition' "$FIREFOX_PROFILES"
-if [ -d "$APPDIR/Firefox Developer Edition.app" ]; then
-	mv "$APPDIR/Firefox Developer Edition.app" "$TMPDIR/Firefox Developer Edition.app.bkp" || exit $?
+rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.Firefox Developer Edition.app.fleet-new" || ! cp -R "$TMPDIR/Firefox Developer Edition.app" "$APPDIR/.Firefox Developer Edition.app.fleet-new/Firefox Developer Edition.app"; then
+	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Firefox Developer Edition.app" "$APPDIR"; then
-	rm -rf "$APPDIR/Firefox Developer Edition.app"
-	if [ -d "$TMPDIR/Firefox Developer Edition.app.bkp" ]; then
+FIREFOX_PROFILES=$(firefox_profiles_in_use 'org.mozilla.firefoxdeveloperedition')
+quit_and_track_application 'org.mozilla.firefoxdeveloperedition' || { rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"; exit 1; }
+restore_firefox_session_once 'org.mozilla.firefoxdeveloperedition' "$FIREFOX_PROFILES"
+if [ -d "$APPDIR/Firefox Developer Edition.app" ] && ! mv "$APPDIR/Firefox Developer Edition.app" "$TMPDIR/Firefox Developer Edition.app.bkp"; then
+	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Firefox Developer Edition.app.fleet-new/Firefox Developer Edition.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
+	if [ -e "$APPDIR/Firefox Developer Edition.app" ]; then
+		echo "Firefox Developer Edition.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Firefox Developer Edition.app.bkp" ]; then
 		mv "$TMPDIR/Firefox Developer Edition.app.bkp" "$APPDIR/Firefox Developer Edition.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Firefox Developer Edition.app.fleet-new"
 if ! chown -R root:admin "$APPDIR/Firefox Developer Edition.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox Developer Edition.app"; then
 	echo "Failed to set ownership and permissions on Firefox Developer Edition.app; Firefox will prompt for its helper tool before it can update."
 fi
