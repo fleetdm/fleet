@@ -103,7 +103,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     needs: check-changes
     if: needs.check-changes.outputs.scannable == 'true'
-    runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
+    runs-on: ${{ (matrix.language == 'swift' && 'macos-26') || 'ubuntu-26.04' }}
     permissions:
       contents: read
       security-events: write
@@ -138,7 +138,7 @@ jobs:
     name: Analyze (actions, nothing to scan)
     needs: check-changes
     if: needs.check-changes.outputs.scannable == 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       security-events: write
