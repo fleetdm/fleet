@@ -51,7 +51,7 @@ By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Or
 | Product group | Change | Q1 2027 goal |
 |:--------------|:-------|:-------------|
 | [Apple @ Work](https://fleetdm.com/handbook/company/product-groups#apple-work-group) | Stays | Apple devices enrolled with MDM turned on (target TBD). |
-| [Auto Patching](https://fleetdm.com/handbook/company/product-groups#auto-patching-group) | Stays | Internal customers fully off their old patching (target TBD). |
+| [Auto Patching](https://fleetdm.com/handbook/company/product-groups#auto-patching-group) | Stays | Customers fully off their old patching (target TBD). |
 | [BYOD](https://fleetdm.com/handbook/company/product-groups#byod-group) | Stays | Android devices enrolled (target TBD). |
 | [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Stays | Customers in production on Fleet Factory Direct for Windows and Linux (target TBD). |
 | [Supply Chain](https://fleetdm.com/handbook/company/product-groups#supply-chain-group) | Stays | Number of software types supported (target TBD). |
