@@ -1102,9 +1102,12 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	require.NotEmpty(t, manifestTokBefore)
 	r, err := device.DeclarativeManagement(fmt.Sprintf("declaration/asset/%s", assetIdentifier))
 	require.NoError(t, err)
-	var servedAsset map[string]any
+	var servedAsset struct {
+		fleet.RawDDMAsset
+		ServerToken string `json:"ServerToken"`
+	}
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&servedAsset))
-	require.Equal(t, manifestTokBefore, servedAsset["ServerToken"])
+	require.Equal(t, manifestTokBefore, servedAsset.ServerToken)
 
 	// A rename and an identical upload both log edits, but neither should
 	// cause a host sync or a change to either token.
@@ -1148,13 +1151,9 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	r, err = device.DeclarativeManagement(fmt.Sprintf("declaration/asset/%s", assetIdentifier))
 	require.NoError(t, err)
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&servedAsset))
-	require.Equal(t, manifestTokAfter, servedAsset["ServerToken"])
+	require.Equal(t, manifestTokAfter, servedAsset.ServerToken)
 
-	var delivered fleet.RawDDMAsset
-	servedJSON, err := json.Marshal(servedAsset)
-	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(servedJSON, &delivered))
-	dataURL := delivered.Payload.Reference.DataURL
+	dataURL := servedAsset.Payload.Reference.DataURL
 	require.True(t, strings.HasPrefix(dataURL, s.server.URL+appleAssetDataPath+assetUUID+"/"))
 	signature, err := device.AssetDataSignature()
 	require.NoError(t, err)

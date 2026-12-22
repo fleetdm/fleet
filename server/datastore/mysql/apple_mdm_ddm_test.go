@@ -664,6 +664,20 @@ func testBatchSetAppleDDMAssets(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Len(t, assets, 1)
 
+	// Applying a self-hosted declaration over a hosted one retires the data.
+	stored, err := ds.GetAppleDDMAssetForDownload(ctx, assets[0].AssetUUID)
+	require.NoError(t, err)
+	hosted := assetData("com.apple.asset.data", "id.a", "$FLEET_VAR_ASSET_DATA_URL")
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, stored, stored.Name, hosted, []byte("{}"), nil))
+	changes, err = ds.BatchSetAppleDDMAssets(ctx, nil, []*fleet.MDMAppleDDMAssetToSet{
+		{Name: "a", Identifier: "id.a", Type: "com.apple.asset.data", Data: stored.Data},
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"a"}, changes.Edited)
+	reloaded, err := ds.GetAppleDDMAssetForDownload(ctx, stored.AssetUUID)
+	require.NoError(t, err)
+	require.Nil(t, reloaded.ReferenceData)
+
 	// Changing an existing asset's type (same identifier) is rejected.
 	_, err = ds.BatchSetAppleDDMAssets(ctx, nil, []*fleet.MDMAppleDDMAssetToSet{
 		{Name: "a", Identifier: "id.a", Type: "com.apple.asset.other", Data: assetData("com.apple.asset.other", "id.a", "https://example.com/a-edited")},
@@ -892,6 +906,47 @@ func testGetAppleDDMAssetForDelivery(t *testing.T, ds *Datastore) {
 	t.Run("missing identifier is an error", func(t *testing.T) {
 		_, err := ds.GetAppleDDMAssetForDelivery(ctx, "", globalHost.UUID)
 		require.Error(t, err)
+	})
+
+	t.Run("hosted data requires a current enrollment, fleet, reference and host key", func(t *testing.T) {
+		asset, err := ds.GetAppleDDMAssetForDownload(ctx, globalAssetUUID)
+		require.NoError(t, err)
+		data := []byte(`{"value":1}`)
+		require.NoError(t, ds.UpdateAppleDDMAsset(ctx, asset, asset.Name, asset.Data, data, nil))
+		delivered, err := ds.GetAppleDDMAssetForDelivery(ctx, identifier, globalHost.UUID)
+		require.NoError(t, err)
+		require.NotEmpty(t, delivered.HostKey)
+		require.Nil(t, delivered.ReferenceData)
+
+		exec := func(stmt string, args ...any) {
+			t.Helper()
+			_, err := ds.writer(ctx).ExecContext(ctx, stmt, args...)
+			require.NoError(t, err)
+		}
+		for _, h := range []*fleet.Host{globalHost, teamHost} {
+			setupMDMDeviceAndEnrollment(t, ds, ctx, h.UUID, h.HardwareSerial)
+			exec("INSERT INTO nano_cert_auth_associations (id, sha256) VALUES (?, ?)", h.UUID, h.UUID+"-cert")
+		}
+		check := func(host *fleet.Host, key string, allowed bool) {
+			t.Helper()
+			got, err := ds.GetAppleDDMAssetData(ctx, globalAssetUUID, key, host.UUID+"-cert")
+			if allowed {
+				require.NoError(t, err)
+				require.Equal(t, data, got)
+			} else {
+				require.True(t, fleet.IsNotFound(err))
+				require.Nil(t, got)
+			}
+		}
+		check(globalHost, delivered.HostKey, true)
+		check(teamHost, delivered.HostKey, false)
+		insertHostDeclaration(t, ds, ctx, teamHost.UUID, globalDecl.DeclarationUUID, "stale", "verified", "install", globalDecl.Identifier)
+		check(teamHost, ds.appleAssetHostKey(teamHost.UUID, globalAssetUUID), false)
+		exec("UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", globalHost.UUID)
+		check(globalHost, delivered.HostKey, false)
+		exec("UPDATE nano_enrollments SET enabled = 1 WHERE id = ?", globalHost.UUID)
+		exec("UPDATE host_mdm_apple_declarations SET operation_type = 'remove' WHERE host_uuid = ?", globalHost.UUID)
+		check(globalHost, delivered.HostKey, false)
 	})
 }
 

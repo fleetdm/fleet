@@ -9495,10 +9495,12 @@ func (ds *Datastore) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, a
 		// assignment is evaluated first (left to right) so it sees the pre-update
 		// column values. It is also our single source of truth for whether an asset
 		// was edited: a bumped uploaded_at means the row changed (see below).
+		// Batch currently accepts only self-hosted URLs. Replacing a hosted
+		// declaration must also retire its previous download.
 		const updateStmt = `
 			UPDATE mdm_apple_declaration_assets
-			SET uploaded_at = IF(raw_json = ? AND name = ? AND IFNULL(secrets_updated_at = ?, TRUE), uploaded_at, NOW(6)),
-			    name = ?, raw_json = ?, secrets_updated_at = ?
+			SET uploaded_at = IF(data IS NULL AND raw_json = ? AND name = ? AND IFNULL(secrets_updated_at = ?, TRUE), uploaded_at, NOW(6)),
+			    name = ?, raw_json = ?, data = NULL, secrets_updated_at = ?
 			WHERE asset_uuid = ?`
 		const insertStmt = `
 			INSERT INTO mdm_apple_declaration_assets
