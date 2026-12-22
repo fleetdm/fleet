@@ -74,6 +74,9 @@ export interface TableProps<TData extends RowData> {
 
   headerControls?: ReactNode;
   stackHeaderControls?: boolean;
+  /** Primary page CTA (e.g. "Add fleet"). Renders in the header row to the
+   *  left of search, matching the legacy TableContainer `actionButton` slot. */
+  actionButton?: ReactNode;
   emptyContent: ReactNode;
   emptyOnSearchContent?: ReactNode;
   countContent?: ReactNode;

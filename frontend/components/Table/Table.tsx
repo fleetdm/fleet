@@ -126,6 +126,7 @@ export const Table = <TData extends RowData>(
     router,
     headerControls,
     stackHeaderControls,
+    actionButton,
     emptyContent,
     emptyOnSearchContent,
     countContent,
@@ -699,6 +700,9 @@ export const Table = <TData extends RowData>(
         <div className={`${baseClass}__count`}>{countContent}</div>
       )}
       <div className={`${baseClass}__header-right`}>
+        {actionButton && (
+          <div className={`${baseClass}__action-button`}>{actionButton}</div>
+        )}
         {headerControls && (
           <div className={`${baseClass}__header-controls`}>
             {headerControls}
