@@ -1,6 +1,7 @@
 package testhelpers
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -48,24 +49,34 @@ func GenerateTestAttestationCA() (*x509.Certificate, *ecdsa.PrivateKey, error) {
 }
 
 // BuildAttestationLeafCert builds an attestation leaf for a freshly generated device key.
-func BuildAttestationLeafCert(ca *x509.Certificate, caKey *ecdsa.PrivateKey, serial, token string) (*x509.Certificate, error) {
+func BuildAttestationLeafCert(ca *x509.Certificate, caKey crypto.Signer, serial, token string) (*x509.Certificate, error) {
+	return BuildAttestationLeafCertValidFrom(ca, caKey, serial, token, time.Now().Add(-time.Hour))
+}
+
+// BuildAttestationLeafCertValidFrom builds an attestation leaf for a freshly generated device key that
+// is not valid before notBefore.
+func BuildAttestationLeafCertValidFrom(ca *x509.Certificate, caKey crypto.Signer, serial, token string, notBefore time.Time) (*x509.Certificate, error) {
 	key, err := GenerateTestKey()
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate key for attestation leaf cert: %w", err)
 	}
-	return BuildAttestationLeafCertForKey(ca, caKey, &key.PublicKey, serial, token)
+	return buildAttestationLeafCert(ca, caKey, &key.PublicKey, serial, token, notBefore)
 }
 
 // BuildAttestationLeafCertForKey builds an attestation leaf vouching for the given device key, which
 // the device must then use for its CSR.
-func BuildAttestationLeafCertForKey(ca *x509.Certificate, caKey *ecdsa.PrivateKey, deviceKey *ecdsa.PublicKey, serial, token string) (*x509.Certificate, error) {
+func BuildAttestationLeafCertForKey(ca *x509.Certificate, caKey crypto.Signer, deviceKey *ecdsa.PublicKey, serial, token string) (*x509.Certificate, error) {
+	return buildAttestationLeafCert(ca, caKey, deviceKey, serial, token, time.Now().Add(-time.Hour))
+}
+
+func buildAttestationLeafCert(ca *x509.Certificate, caKey crypto.Signer, deviceKey *ecdsa.PublicKey, serial, token string, notBefore time.Time) (*x509.Certificate, error) {
 	template := &x509.Certificate{
 		Subject:               pkix.Name{CommonName: "Test Attestation Leaf"},
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
 		BasicConstraintsValid: true,
-		NotBefore:             time.Now().Add(-time.Hour),
-		NotAfter:              time.Now().Add(time.Hour),
+		NotBefore:             notBefore,
+		NotAfter:              notBefore.Add(2 * time.Hour),
 	}
 
 	hashedNonce := sha256.Sum256([]byte(token))
