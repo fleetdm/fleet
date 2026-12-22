@@ -4,9 +4,26 @@
     <div purpose="homepage-hero">
       <div purpose="hero-heading-and-cta">
         <h1>Deliver entire IT projects in minutes, not weeks</h1>
+        <div purpose="hero-question" ref="heroQuestion" :data-hero-wording="heroWording">
+          <span purpose="hero-question-lead" ref="heroQuestionLead">{{heroWordings[heroWording]}}</span>
+          <label purpose="tool-picker">
+            <span purpose="tool-name" aria-hidden="true">
+              <transition name="tool-name">
+                <span :key="heroToolName">{{heroToolName}}</span>
+              </transition>
+            </span>
+            <span purpose="question-mark" aria-hidden="true">?</span>
+            <svg width="13" height="13" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <select aria-label="The tool you use now" v-model="heroTool" @change="changeHeroTool" @keydown="handleHeroToolKeydown" @keyup="browsingHeroTools = false" @blur="browsingHeroTools = false" @pointerdown="browsingHeroTools = false">
+              <option value="" hidden>Choose a tool</option>
+              <option v-for="tool in comparisonTools" :key="tool" :value="tool">{{comparisonModeFriendlyNames[tool]}}</option>
+              <option value="other">Something else</option>
+            </select>
+          </label>
+        </div>
         <ajax-form purpose="hero-email-form" action="deliverTalkToUsFormSubmission" :form-data="heroFormData" :form-rules="heroFormRules" :form-errors.sync="heroFormErrors" :syncing.sync="syncing" :cloud-error.sync="heroCloudError" @submitted="submittedHeroEmailForm">
           <div purpose="hero-email-input">
-            <input class="form-control" type="email" aria-label="Work email" placeholder="Your work email here" autocomplete="email" data-1p-ignore :class="[heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain' ? 'is-invalid' : '']" v-model.trim="heroFormData.emailAddress">
+            <input class="form-control" type="email" ref="heroEmail" @focus="heroEmailFocused = true" @blur="heroEmailFocused = false" aria-label="Work email" placeholder="Your work email here" autocomplete="email" data-1p-ignore :class="[heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain' ? 'is-invalid' : '']" v-model.trim="heroFormData.emailAddress">
             <div class="invalid-feedback" v-if="heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain'">Please enter a valid work email address.</div>
             <cloud-error class="p-0 mt-1 mb-0 bg-transparent" v-if="heroCloudError && heroCloudError !== 'invalidEmailDomain'"></cloud-error>
           </div>
@@ -37,8 +54,13 @@
 
       <%/* Comparison table */%>
       <div purpose="comparison-section">
-        <h2 id="compare-features">Stop doing everything twice</h2>
-        <p>Use Fleet to standardize how you manage devices without giving up native features.</p>
+        <div purpose="comparison-demo" id="compare-features" ref="comparisonDemo" tabindex="-1">
+          <div>
+            <h2>See Fleet in action</h2>
+            <p>Tell us how you manage devices today. We&rsquo;ll show you where Fleet fits.</p>
+          </div>
+          <a purpose="demo-link" href="/contact?talkToUs" no-icon>Get a demo <span aria-hidden="true">&rarr;</span></a>
+        </div>
         <% /*
           ╦╔╦╗  ╔═╗╔═╗╔╦╗╔═╗╔═╗╦═╗╦╔═╗╔═╗╔╗╔  ╔╦╗╔═╗╔╗ ╦  ╔═╗
           ║ ║   ║  ║ ║║║║╠═╝╠═╣╠╦╝║╚═╗║ ║║║║   ║ ╠═╣╠╩╗║  ║╣
@@ -46,11 +68,11 @@
           */ %>
         <div purpose="desktop-comparison-table" class="d-none d-sm-block">
           <div purpose="comparison-table-tabs">
-            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'intune' ? 'active' : '']" data-compare-with="intune" @click="clickSwitchComparisonTableColumn('intune')"><strong>Intune</strong></div>
-            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'jamf' ? 'active' : '']" data-compare-with="jamf" @click="clickSwitchComparisonTableColumn('jamf')"><strong>Jamf Pro</strong></div>
-            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'omnissa' ? 'active' : '']" data-compare-with="omnissa" @click="clickSwitchComparisonTableColumn('omnissa')"><strong>Workspace ONE</strong></div>
-            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'ivanti' ? 'active' : '']" data-compare-with="ivanti" @click="clickSwitchComparisonTableColumn('ivanti')"><strong>Ivanti</strong></div>
-            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'patchmypc' ? 'active' : '']" data-compare-with="patchmypc" @click="clickSwitchComparisonTableColumn('patchmypc')"><strong>PatchMyPC</strong></div>
+            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'intune' ? 'active' : '']" data-compare-with="intune" role="button" tabindex="0" :aria-pressed="String(comparisonModeForIt === 'intune')" @click="clickSwitchComparisonTableColumn('intune')" @keydown.enter.space.prevent="clickSwitchComparisonTableColumn('intune')"><strong>Intune</strong></div>
+            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'jamf' ? 'active' : '']" data-compare-with="jamf" role="button" tabindex="0" :aria-pressed="String(comparisonModeForIt === 'jamf')" @click="clickSwitchComparisonTableColumn('jamf')" @keydown.enter.space.prevent="clickSwitchComparisonTableColumn('jamf')"><strong>Jamf Pro</strong></div>
+            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'omnissa' ? 'active' : '']" data-compare-with="omnissa" role="button" tabindex="0" :aria-pressed="String(comparisonModeForIt === 'omnissa')" @click="clickSwitchComparisonTableColumn('omnissa')" @keydown.enter.space.prevent="clickSwitchComparisonTableColumn('omnissa')"><strong>Workspace ONE</strong></div>
+            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'ivanti' ? 'active' : '']" data-compare-with="ivanti" role="button" tabindex="0" :aria-pressed="String(comparisonModeForIt === 'ivanti')" @click="clickSwitchComparisonTableColumn('ivanti')" @keydown.enter.space.prevent="clickSwitchComparisonTableColumn('ivanti')"><strong>Ivanti</strong></div>
+            <div purpose="comparison-tab" :class="[comparisonModeForIt === 'patchmypc' ? 'active' : '']" data-compare-with="patchmypc" role="button" tabindex="0" :aria-pressed="String(comparisonModeForIt === 'patchmypc')" @click="clickSwitchComparisonTableColumn('patchmypc')" @keydown.enter.space.prevent="clickSwitchComparisonTableColumn('patchmypc')"><strong>PatchMyPC</strong></div>
             <a purpose="comparison-more-tab" href="/articles/leaving-e3-entirely" aria-label="More comparisons"><img alt="" src="/images/icon-plus-16x16.svg"></a>
           </div>
           <div purpose="comparison-table-header" class="d-sm-flex d-none flex-row justify-content-end">
@@ -215,15 +237,15 @@
         <div purpose="mobile-comparison-table" class="d-block d-sm-none">
           <p class="mt-5 mb-2 font-weight-bold">Compare with:</p>
           <div purpose="mobile-comparison-selector" class="d-flex flex-row justify-content-between align-items-center"
-            id="mobileDropdownMenuSelectPurpose" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+            id="mobileDropdownMenuSelectPurpose" role="button" tabindex="0" @keydown.enter.prevent="$event.currentTarget.click()" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
             {{comparisonModeFriendlyNames[comparisonModeForIt]}}<img class="d-flex" style="width: 16px; height: 16px;" src="/images/chevron-down-16x16@2x.png" alt="a small shevron pointing downwards">
           </div>
           <div purpose="comparison-selector-dropwdown" class="dropdown-menu" aria-labelledby="mobileDropdownMenuSelectPurpose">
-            <div class="dropdown-item" data-compare-with="intune" @click="clickSwitchComparisonTableColumn('intune')">Intune</div>
-            <div class="dropdown-item" data-compare-with="jamf" @click="clickSwitchComparisonTableColumn('jamf')">Jamf Pro</div>
-            <div class="dropdown-item" data-compare-with="omnissa" @click="clickSwitchComparisonTableColumn('omnissa')">Omnissa (WS1)</div>
-            <div class="dropdown-item" data-compare-with="ivanti" @click="clickSwitchComparisonTableColumn('ivanti')">Ivanti</div>
-            <div class="dropdown-item" data-compare-with="patchmypc" @click="clickSwitchComparisonTableColumn('patchmypc')">PatchMyPC</div>
+            <div class="dropdown-item" data-compare-with="intune" role="button" tabindex="0" @click="clickSwitchComparisonTableColumn('intune')" @keydown.enter.space.stop.prevent="$event.target.click()">Intune</div>
+            <div class="dropdown-item" data-compare-with="jamf" role="button" tabindex="0" @click="clickSwitchComparisonTableColumn('jamf')" @keydown.enter.space.stop.prevent="$event.target.click()">Jamf Pro</div>
+            <div class="dropdown-item" data-compare-with="omnissa" role="button" tabindex="0" @click="clickSwitchComparisonTableColumn('omnissa')" @keydown.enter.space.stop.prevent="$event.target.click()">Omnissa (WS1)</div>
+            <div class="dropdown-item" data-compare-with="ivanti" role="button" tabindex="0" @click="clickSwitchComparisonTableColumn('ivanti')" @keydown.enter.space.stop.prevent="$event.target.click()">Ivanti</div>
+            <div class="dropdown-item" data-compare-with="patchmypc" role="button" tabindex="0" @click="clickSwitchComparisonTableColumn('patchmypc')" @keydown.enter.space.stop.prevent="$event.target.click()">PatchMyPC</div>
             <a class="dropdown-item" purpose="comparison-more-item" href="/articles/leaving-e3-entirely" aria-label="More comparisons"><img alt="" src="/images/icon-plus-16x16.svg"></a>
           </div>
 
@@ -434,6 +456,14 @@
         <div purpose="button-row">
           <animated-arrow-button href="/pricing">Compare all features</animated-arrow-button>
         </div>
+
+        <figure purpose="comparison-quote" v-if="comparisonQuotes[comparisonModeForIt]" :key="'quote-'+comparisonModeForIt">
+          <img alt="" width="72" height="72" :src="'/images/'+comparisonQuotes[comparisonModeForIt].image">
+          <div>
+            <blockquote>&ldquo;{{comparisonQuotes[comparisonModeForIt].quote}}&rdquo;</blockquote>
+            <figcaption><strong>{{comparisonQuotes[comparisonModeForIt].name}}</strong> <span>{{comparisonQuotes[comparisonModeForIt].title}}</span></figcaption>
+          </div>
+        </figure>
       </div>
 
       <%/* Everything you need, nothing you don't */%>
@@ -626,7 +656,7 @@
       </div>
 
       <%/* Bottom CTA */%>
-      <div purpose="bottom-cta">
+      <div purpose="bottom-cta" ref="closingCta">
         <h1>
           One agent for<br>
           <div purpose="ticker-container" class="d-flex align-items-center flex-row">
@@ -679,6 +709,25 @@
         </div>
       </div>
 
+    </div>
+  </div>
+  <div purpose="pinned-demo" :class="{visible: showPinnedDemo, 'has-reminder': hasUnfinishedRequest}" :aria-hidden="!showPinnedDemo">
+    <div purpose="pinned-content">
+      <img alt="" src="/images/logo-brandmark-32x32@2x.png" width="32" height="32">
+      <div v-if="hasUnfinishedRequest">
+        <strong>Finish your demo request</strong>
+        <p class="d-none d-md-block">Your work email is filled in. Review it before sending.</p>
+      </div>
+      <div v-else>
+        <strong>See Fleet in action</strong>
+        <p v-if="selectedTools.length">{{selectedToolsMessage}}</p>
+        <p class="d-none d-sm-block" v-else>Ask how other teams manage Macs, PCs, and mobile devices.</p>
+      </div>
+      <button purpose="demo-link" type="button" key="continue" :tabindex="showPinnedDemo ? 0 : -1" @click="returnToHeroForm" v-if="hasUnfinishedRequest">Continue <span aria-hidden="true">&rarr;</span></button>
+      <a purpose="demo-link" key="demo" ref="pinnedDemoLink" href="/contact?talkToUs" :tabindex="showPinnedDemo ? 0 : -1" no-icon v-else>Get a demo <span aria-hidden="true">&rarr;</span></a>
+      <button purpose="dismiss-reminder" type="button" aria-label="Dismiss reminder" :tabindex="showPinnedDemo ? 0 : -1" @click="dismissReminder" v-if="hasUnfinishedRequest">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3L15 15M15 3L3 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
     </div>
   </div>
   <%/* Cloud city banner */%>

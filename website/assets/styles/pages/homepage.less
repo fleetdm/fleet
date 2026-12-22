@@ -40,19 +40,21 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: @section-64;
+    gap: 40px;
     padding: @section-padding @page-padding;
     text-align: center;
     h1 {
-      max-width: 624px;
+      max-width: 760px;
     }
   }
   [purpose='hero-heading-and-cta'] {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: @section-gap;
     width: 100%;
+    h1 {
+      margin-bottom: 28px;
+    }
   }
   [parasails-component='ai-tool-graphic'] {
     width: 100%;
@@ -79,6 +81,7 @@
         border: 1px solid @core-fleet-black-10;
         background-color: #FFF;
         color: @core-fleet-black;
+        caret-color: @core-vibrant-green;
         &::placeholder {
           color: @core-fleet-black-50;
         }
@@ -103,6 +106,92 @@
       }
     }
   }
+  [purpose='hero-question'] {
+    margin-bottom: 16px;
+    color: #000;
+    font-size: 20px;
+    font-weight: @bold;
+    line-height: 150%;
+    white-space: nowrap;
+  }
+  [purpose='tool-picker'] {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    color: #4055CD;
+    svg {
+      flex: none;
+      margin-left: 6px;
+      transition: transform 200ms ease-out;
+    }
+    &:hover svg {
+      transform: translateY(2px);
+    }
+    [purpose='tool-name'] {
+      position: relative;
+      span {
+        display: block;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+    }
+    [purpose='question-mark'] {
+      color: #000;
+    }
+    // The real select sits on top, invisible, so the browser's own menu opens.
+    select {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      transform: translateY(-50%);
+      height: 44px;
+      width: 100%;
+      font-size: 16px;
+      cursor: pointer;
+      opacity: 0;
+    }
+    &:has(select:focus-visible) [purpose='tool-name'] span {
+      text-decoration-thickness: 3px;
+    }
+    .tool-name-leave-active {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transition: opacity 170ms ease-in, transform 170ms ease-in;
+    }
+    .tool-name-enter-active {
+      transition: opacity 240ms cubic-bezier(0.16, 1, 0.3, 1) 140ms, transform 240ms cubic-bezier(0.16, 1, 0.3, 1) 140ms;
+    }
+    .tool-name-leave-to {
+      opacity: 0;
+      transform: translateY(-7px);
+    }
+    .tool-name-enter {
+      opacity: 0;
+      transform: translateY(7px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      svg, .tool-name-enter-active, .tool-name-leave-active {
+        transition: none;
+      }
+    }
+  }
+  @media (max-width: 640px) {
+    [purpose='hero-question'] {
+      margin-bottom: 14px;
+      font-size: 18px;
+    }
+    [purpose='hero-question-lead'] {
+      display: block;
+    }
+  }
+  @media (max-width: 374px) {
+    [purpose='hero-question'] {
+      font-size: 16px;
+    }
+  }
+
   // Rotating ticker ("One agent for ..."). Sized in ems so it scales with the heading at every breakpoint.
   [purpose='ticker-container'] {
     display: block;
@@ -209,12 +298,210 @@
   }
 
   // Comparison table
-  [purpose='comparison-section'] {
-    h2 {
-      margin-bottom: 16px;
+  [purpose='comparison-demo'], [purpose='pinned-demo'] {
+    background-color: @core-fleet-black;
+    color: #FFF;
+    p {
+      margin: 6px 0 0;
+      color: @core-fleet-black-10;
+      font-size: 15px;
+      text-wrap: balance;
     }
-    > p {
-      margin-bottom: @section-gap;
+    [purpose='demo-link'] {
+      .primary-button(large);
+      display: inline-flex;
+      flex-shrink: 0;
+      gap: 10px;
+      white-space: nowrap;
+      &:focus-visible {
+        outline-color: #FFF;
+      }
+    }
+  }
+  [purpose='comparison-demo'], [purpose='pinned-content'] {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    text-align: left;
+    [purpose='demo-link'] {
+      margin-left: auto;
+    }
+  }
+  [purpose='comparison-demo'] {
+    // Clears the sticky header when linked to as /#compare-features.
+    scroll-margin-top: 104px;
+    padding: 28px 32px;
+    margin-bottom: 16px;
+    border-radius: 16px;
+    outline: none;
+    h2 {
+      color: #FFF;
+      font-size: 30px;
+      margin-bottom: 0;
+    }
+  }
+  [purpose='pinned-demo'] {
+    position: fixed;
+    z-index: 1020;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 16px 24px;
+    padding-bottom: ~'calc(16px + env(safe-area-inset-bottom))';
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(100%);
+    transition: transform 210ms ease-in, opacity 210ms ease-in, visibility 0s 210ms;
+    pointer-events: none;
+    &.visible {
+      visibility: visible;
+      pointer-events: auto;
+      opacity: 1;
+      transform: translateY(0);
+      transition: transform 320ms cubic-bezier(0.22, 0.7, 0.3, 1), opacity 250ms ease-out;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      &, &.visible {
+        transform: none;
+        transition: opacity 120ms linear, visibility 120ms;
+      }
+    }
+    strong {
+      color: inherit;
+      font-size: 21px;
+    }
+    p {
+      margin-top: 2px;
+    }
+  }
+  [purpose='pinned-content'] {
+    max-width: 1000px;
+    margin: 0 auto;
+    [purpose='dismiss-reminder'] {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #FFF;
+      &:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+      &:focus-visible {
+        outline: 2px solid #FFF;
+      }
+    }
+  }
+  @media (max-width: 767px) {
+    [purpose='comparison-demo'] {
+      padding: 20px;
+      h2 {
+        font-size: 24px;
+      }
+    }
+    [purpose='pinned-content'] {
+      gap: 10px;
+      img {
+        display: none;
+      }
+    }
+    [purpose='pinned-demo'] {
+      padding: 12px 16px;
+      padding-bottom: ~'calc(12px + env(safe-area-inset-bottom))';
+      strong {
+        font-size: 16px;
+      }
+      p {
+        font-size: 12px;
+      }
+      [purpose='demo-link'] {
+        padding: 10px 14px;
+        font-size: 15px;
+        gap: 6px;
+        min-height: 44px;
+      }
+      &.has-reminder {
+        [purpose='pinned-content'] {
+          gap: 6px;
+        }
+        strong {
+          display: block;
+          font-size: 15px;
+          line-height: 130%;
+        }
+      }
+    }
+  }
+  @media (max-width: 650px) {
+    [purpose='comparison-demo'] {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 16px;
+      [purpose='demo-link'] {
+        margin: 0;
+      }
+    }
+  }
+
+  // The customer quote under the comparison table
+  [purpose='comparison-quote'] {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    max-width: 720px;
+    margin: 56px auto 0;
+    @media (prefers-reduced-motion: no-preference) {
+      animation: comparison-quote-in 220ms ease-out;
+    }
+    img {
+      flex: none;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+    blockquote {
+      margin: 0 0 10px;
+      color: @core-fleet-black;
+      font-size: 18px;
+      font-style: italic;
+      line-height: 150%;
+      text-wrap: pretty;
+    }
+    figcaption {
+      color: @core-fleet-black-75;
+      font-size: 14px;
+      line-height: 150%;
+    }
+    strong {
+      margin-right: 4px;
+      color: @core-fleet-black;
+    }
+    @media (max-width: 575px) {
+      align-items: flex-start;
+      gap: 16px;
+      margin-top: 40px;
+      img {
+        width: 48px;
+        height: 48px;
+      }
+      blockquote {
+        font-size: 16px;
+      }
+      strong {
+        display: block;
+        margin: 0;
+      }
+    }
+  }
+  @keyframes comparison-quote-in {
+    from {
+      opacity: 0;
     }
   }
 
@@ -701,6 +988,10 @@
       align-items: center;
       cursor: pointer;
       display: flex;
+      &:focus-visible {
+        outline: 2px solid #3949B8;
+        outline-offset: -3px;
+      }
       img {
         height: 20px;
       }
@@ -915,10 +1206,22 @@
       &:nth-of-type(even) {
         background-color: #F9FAFC;
       }
+      // Two-line answers fit inside the standard row, so switching tools never changes the table's height.
+      [purpose='comparison-column'] {
+        padding: 0 8px;
+        p {
+          line-height: 16px;
+          text-wrap: balance;
+        }
+      }
     }
   }
   // Mobile features comparison table styles
   [purpose='mobile-comparison-selector'] {
+    &:focus-visible {
+      outline: 3px solid #3949B8;
+      outline-offset: 2px;
+    }
     height: 48px;
     display: flex;
     width: 100%;
@@ -990,10 +1293,15 @@
       }
     }
     [purpose='feature-table-row'] {
-      padding: 12px 16px;
+      padding: 0 16px;
       display: flex;
       flex-direction: row;
-      height: 36px;
+      gap: 10px;
+      min-height: 36px;
+      > div:first-child {
+        flex: none;
+        white-space: nowrap;
+      }
       align-items: center;
       justify-content: space-between;
       border-bottom: 1px solid #E2E4EA;
@@ -1008,14 +1316,16 @@
       display: flex;
       flex-direction: row;
       justify-content: center;
+      line-height: 15px;
       [purpose='red-x'] {
         height: 12px;
         width: 12px;
       }
       p {
-        white-space: nowrap;
         font-size: 12px;
+        line-height: 15px;
         margin-bottom: 0px;
+        text-align: right;
       }
       img {
         height: 16px;
@@ -1106,9 +1416,6 @@
   //  ╚══════╝ ╚═════╝
   //
   @media (max-width: 1199px) {
-    [purpose='homepage-hero'] {
-      gap: @section-64-lg;
-    }
     [purpose='page-container'] {
       padding-top: @section-160-lg;
     }
@@ -1153,7 +1460,6 @@
   //
   @media (max-width: 991px) {
     [purpose='homepage-hero'] {
-      gap: @section-64-md;
       padding: @section-padding-sm @page-padding-tablet;
     }
     [purpose='page-container'] {
@@ -1288,9 +1594,6 @@
   //  ╚══════╝╚═╝     ╚═╝
   //
   @media (max-width: 767px) {
-    [purpose='homepage-hero'] {
-      gap: @section-64-sm;
-    }
     [purpose='newsletter-container'] {
       padding: @section-gap-sm @page-padding-mobile;
     }
@@ -1381,7 +1684,7 @@
   //
   @media (max-width: 575px) {
     [purpose='homepage-hero'] {
-      gap: @section-64-xs;
+      gap: @section-gap;
       padding: @page-padding-sm @page-padding-mobile;
     }
     [purpose='hero-email-form'] {
