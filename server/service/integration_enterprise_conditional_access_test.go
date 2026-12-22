@@ -310,6 +310,13 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false}}}`), http.StatusOK)
 	require.Zero(t, getSettings())
 	s.lastActivityOfTypeMatches(activity, `{"enable_ios_ipados":false,"require_additional_checks":false}`, 0)
+
+	s.DoRaw("PATCH", configURL, payload, http.StatusOK)
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(ctx))
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":false}}}`), http.StatusUnprocessableEntity)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false,"require_additional_checks":false}}}`), http.StatusOK)
+	require.Zero(t, getSettings())
+	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
 }
 
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessBasicSetup() {

@@ -391,7 +391,10 @@ func modifyAppConfigEndpoint(ctx context.Context, request interface{}, svc fleet
 func (svc *Service) validateConditionalAccessIntegrations(
 	ctx context.Context, cfg *fleet.AppConfig, enabled optjson.Bool, oldEnabled bool, oldEntra fleet.EntraConditionalAccessSettings,
 ) (bool, error) {
-	if oldEntra != cfg.Integrations.EntraConditionalAccess {
+	// Turning the settings off needs no integration, so they can still be
+	// cleared after the Microsoft integration is deleted.
+	newEntra := cfg.Integrations.EntraConditionalAccess
+	if oldEntra != newEntra && newEntra != (fleet.EntraConditionalAccessSettings{}) {
 		if !license.IsPremium(ctx) {
 			return false, fleet.ErrMissingLicense
 		}
