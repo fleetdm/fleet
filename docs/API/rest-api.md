@@ -2331,10 +2331,11 @@ None.
       "macos_manual_agent_install": false
       "macos_managed_local_account_enabled": false,
       "macos_end_user_local_account_type": "admin",
-      "windows_managed_local_account_enabled": false
+      "windows_managed_local_account_enabled": false,
+      "windows_end_user_local_account_type": "standard"
     },
     "client_url": "https://instance.fleet.com",
-    "apple_account_provisioning": {
+    "account_provisioning": {
       "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
       "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
       "oauth_idp_client_secret": "********"
@@ -2539,7 +2540,7 @@ Modifies the Fleet's configuration with the supplied information.
 | yara_rules               | array   | body  | A list of YARA rule files to add.                                                                                                    |
 | force                    | boolean | query | Whether to force-apply the agent options even if there are validation errors.                                                        |
 | dry_run                  | boolean | query | Whether to validate the configuration and return any validation errors **without** applying changes.                                 |
-| overwrite                | boolean | query | Whether to replace, instead of merge, `features`, `sso_settings`, `mdm.end_user_authentication`, `mdm.apple_account_provisioning`, and `fleet_desktop.sso_enabled`. If `true`, settings in these objects that are missing from the request are reset to their defaults, and `mdm.enable_profile_validation` is set to `true` if it's missing. If SSO is enabled, `sso_settings` must also include `entity_id`, `idp_name`, and `metadata` or `metadata_url`, even if they're already saved. `fleetctl gitops` sets this to `true`. (Default: `false`) |
+| overwrite                | boolean | query | Whether to replace, instead of merge, `features`, `sso_settings`, `mdm.end_user_authentication`, `mdm.account_provisioning`, and `fleet_desktop.sso_enabled`. If `true`, settings in these objects that are missing from the request are reset to their defaults, and `mdm.enable_profile_validation` is set to `true` if it's missing. If SSO is enabled, `sso_settings` must also include `entity_id`, `idp_name`, and `metadata` or `metadata_url`, even if they're already saved. `fleetctl gitops` sets this to `true`. (Default: `false`) |
 
 
 #### Example
@@ -2703,7 +2704,8 @@ Modifies the Fleet's configuration with the supplied information.
       "lock_end_user_info": true,
       "macos_managed_local_account_enabled": false,
       "macos_end_user_local_account_type": "admin",
-      "windows_managed_local_account_enabled": false
+      "windows_managed_local_account_enabled": false,
+      "windows_end_user_local_account_type": "standard"
     },
     "windows_automatic_enrollment": {
       "default_fleet": "Workstations"
@@ -3328,6 +3330,8 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 | linux_settings           | object  | See [`mdm.linux_settings`](#mdm-linux-settings). |
 | apple_server_url         | string  | Update this URL if you're self-hosting Fleet and you want your hosts to talk to this URL for MDM features. (If not configured, hosts will use the base URL of the Fleet instance.)  |
 | windows_automatic_enrollment         | object  | See [`mdm.windows_automatic_enrollment`](#mdm-windows-enrollment). |
+| account_provisioning     | object  | See [`mdm.account_provisioning`](#mdm-account-provisioning). |
+| apple_account_provisioning | object | _Deprecated._ Use `account_provisioning` instead. Will be removed in Fleet 6. |
 
 > Note: If `apple_server_url` changes and Apple (macOS, iOS, iPadOS) hosts already have MDM turned on, the end users will have to turn MDM off and back on to use MDM features.
 
@@ -3423,6 +3427,7 @@ _Available in Fleet Premium._
 | macos_managed_local_account_enabled   | boolean | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
 | windows_managed_local_account_enabled | boolean | If set to `true`, a hidden managed local admin account is created on Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on. (Default: `false`) |
+| windows_end_user_local_account_type   | string  | The end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`mdm.account_provisioning`](#mdm-account-provisioning) to be configured. For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). (Default: `"standard"`) |
 
 <br/>
 
@@ -3478,6 +3483,20 @@ _Available in Fleet Premium._
 | idp_name                | string  | **Required.** A human friendly name for the identity provider that will provide single sign-on authentication. |
 | metadata_url            | string  | A URL that references the identity provider metadata. If available from the identity provider, this is the preferred means of providing metadata. Must be either https or http. |
 | metadata                | string  | Metadata provided by the identity provider. Either `metadata` or a `metadata_url` must be provided.|
+
+<br/>
+
+##### mdm.account_provisioning
+
+_Available in Fleet Premium._
+
+`mdm.account_provisioning` creates local accounts on macOS and Windows hosts using the end user's IdP credentials. It's an object with the following structure:
+
+| Name                    | Type    | Description   |
+| ---------------------   | ------- | ------------- |
+| oauth_idp_token_url     | string  | The token URL for your IdP's OAuth Resource Owner Password Grant (ROPG) application. For Okta, it's normally of the form `https://your-okta-domain.okta.com/oauth2/v1/token`. |
+| oauth_idp_client_id     | string  | The client ID of your IdP's OAuth ROPG application. In Okta, you can find it under the application's Client Credentials. |
+| oauth_idp_client_secret | string  | The client secret of your IdP's OAuth ROPG application. Fleet masks it in API responses. |
 
 <br/>
 
@@ -10644,6 +10663,7 @@ _Available in Fleet Premium_
 | macos_managed_local_account_enabled   | boolean | body  | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | body  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
 | windows_managed_local_account_enabled | boolean | body  | If set to `true`, a hidden managed local admin account is created on Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on. (Default: `false`) |
+| windows_end_user_local_account_type   | string  | body  | The end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`mdm.account_provisioning`](#mdm-account-provisioning) to be configured. For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). (Default: `"standard"`) |
 
 #### Example
 
@@ -17517,7 +17537,8 @@ _Available in Fleet Premium_
         "macos_manual_agent_install": false
         "macos_managed_local_account_enabled": false,
         "macos_end_user_local_account_type": "admin",
-        "windows_managed_local_account_enabled": false
+        "windows_managed_local_account_enabled": false,
+        "windows_end_user_local_account_type": "standard"
       }
     }
   }
@@ -18005,6 +18026,7 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | macos_managed_local_account_enabled   | boolean | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
 | windows_managed_local_account_enabled | boolean | If set to `true`, a hidden managed local admin account is created on Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on. (Default: `false`) |
+| windows_end_user_local_account_type   | string  | The end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`mdm.account_provisioning`](#mdm-account-provisioning) to be configured. For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). (Default: `"standard"`) |
 
 ##### Example request body
 
