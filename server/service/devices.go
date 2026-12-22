@@ -928,6 +928,7 @@ func (svc *Service) LogFleetdError(ctx context.Context, fleetdError fleet.Fleetd
 		"error", err,
 		"source", fleetdError.ErrorSource,
 		"source_version", fleetdError.ErrorSourceVersion,
+		"additional_info", fleetdError.ErrorAdditionalInfo,
 	)
 	// Send to Redis/telemetry (if enabled)
 	ctxerr.Handle(ctx, err)
