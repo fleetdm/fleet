@@ -198,8 +198,10 @@ jobs:
           SKIP_UPLOAD: ${{ inputs.test_mode && 'true' || 'false' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_REF: ${{ steps.extract_version.outputs.upload_ref }}
         run: |
+          # The runner forces the default GITHUB_REF into every step, so a step-level
+          # env override is silently ignored — export it in the shell instead.
+          export GITHUB_REF="${{ steps.extract_version.outputs.upload_ref }}"
           chmod +x tools/build-fleetctl-msi/main.sh
           ./tools/build-fleetctl-msi/main.sh \
             fleetctl.exe \
