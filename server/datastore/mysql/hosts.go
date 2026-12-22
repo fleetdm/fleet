@@ -2893,10 +2893,13 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
+			// Until osquery enrolls, node_key is a copy of the orbit node key (see the insert below), so it follows a new one.
+			// It's assigned first, so it's compared with the old orbit node key.
 			sqlUpdate := `
       UPDATE
         hosts
       SET
+        node_key = IF(node_key = orbit_node_key, ?, node_key),
         orbit_node_key = ?,
         uuid = COALESCE(NULLIF(uuid, ''), ?),
         osquery_host_id = COALESCE(NULLIF(osquery_host_id, ''), ?),
@@ -2906,6 +2909,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
         refetch_requested = ?
       WHERE id = ?`
 			args := []any{
+				orbitNodeKey,
 				orbitNodeKey,
 				hostInfo.HardwareUUID,
 				osqueryIdentifier,
@@ -2928,8 +2932,19 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again keeps a
+			// reset or wipe the device hasn't answered: its acknowledgment is what lets the device's next install in.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if installKey := windowsZeroTouchInstallKeyOf(hostInfo); installKey != "" {
+				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, installKey)
+				if err != nil {
+					return err
+				}
+				if sameInstall {
+					clearActions += ` AND (wipe_ref IS NULL OR ` + windowsWipeRefAcknowledged + `)`
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm_actions")
 			}
 
@@ -3034,6 +3049,12 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 
 		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone {
 			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
+				return err
+			}
+		}
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone ||
+			(enrolledHostInfo != nil && enrolledHostInfo.Platform == "windows") {
+			if err := saveWindowsZeroTouchInstallKeyDB(ctx, tx, host.ID, windowsZeroTouchInstallKeyOf(hostInfo)); err != nil {
 				return err
 			}
 		}
@@ -3242,8 +3263,19 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.Wrap(ctx, err, "cleanup policy membership on re-enroll")
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a reset or wipe the device
+			// hasn't answered: its orbit enrollment already cleared older actions.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if enrolledHostInfo.Platform == "windows" {
+				held, _, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, "")
+				if err != nil {
+					return err
+				}
+				if held {
+					clearActions += ` AND (wipe_ref IS NULL OR ` + windowsWipeRefAcknowledged + `)`
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "error clearing host_mdm_actions")
 			}
 
