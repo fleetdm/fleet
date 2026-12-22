@@ -1,12 +1,14 @@
-import { render as renderPlain, waitFor } from "@testing-library/react";
+import { act, render as renderPlain, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import React, { useState } from "react";
+import { InjectedRouter } from "react-router";
 
 import createMockUser from "__mocks__/userMock";
 import { notify } from "components/ToastNotification";
 import { AppContext, initialState } from "context/app";
 import { IUser } from "interfaces/user";
 import paths from "router/paths";
+import usersAPI from "services/entities/users";
 import mockServer from "test/mock-server";
 import {
   baseUrl,
@@ -71,21 +73,13 @@ describe("EmailTokenRedirect", () => {
     );
   });
 
-  it("confirms the change only once when the current user updates", async () => {
-    let requests = 0;
-    mockServer.use(
-      http.get(baseUrl(`/email/change/${TOKEN}`), () => {
-        requests += 1;
-        return requests === 1
-          ? HttpResponse.json({ new_email: "new@example.com" })
-          : HttpResponse.json({ message: "Not Found" }, { status: 404 });
-      })
-    );
-    const router = createMockRouter();
-    let shownEmail = "";
-    const Wrapper = () => {
+  describe("with a stateful current user", () => {
+    let currentUserState: IUser;
+    let updateUser: (user: IUser) => void;
+    const Wrapper = ({ router }: { router: InjectedRouter }) => {
       const [currentUser, setCurrentUser] = useState<IUser>(createMockUser());
-      shownEmail = currentUser.email;
+      currentUserState = currentUser;
+      updateUser = setCurrentUser;
       return (
         <AppContext.Provider
           value={{ ...initialState, currentUser, setCurrentUser }}
@@ -94,16 +88,57 @@ describe("EmailTokenRedirect", () => {
         </AppContext.Provider>
       );
     };
-    renderPlain(<Wrapper />);
 
-    await waitFor(() => {
-      expect(shownEmail).toBe("new@example.com");
+    afterEach(() => {
+      jest.restoreAllMocks();
     });
-    await waitFor(() => {
-      expect(router.push).toHaveBeenCalledWith(paths.ACCOUNT);
+
+    it("confirms the change only once when the current user updates", async () => {
+      const confirm = jest
+        .spyOn(usersAPI, "confirmEmailChange")
+        .mockImplementation(async (user) => ({
+          ...user,
+          email: "new@example.com",
+        }));
+      const router = createMockRouter();
+      renderPlain(<Wrapper router={router} />);
+
+      // The effect calls confirmEmailChange synchronously, so once the
+      // re-render with the new email has committed, a second call would
+      // already have been made.
+      await waitFor(() => {
+        expect(currentUserState.email).toBe("new@example.com");
+      });
+      await waitFor(() => {
+        expect(router.push).toHaveBeenCalledWith(paths.ACCOUNT);
+      });
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(notify.error).not.toHaveBeenCalled();
     });
-    expect(requests).toBe(1);
-    expect(notify.error).not.toHaveBeenCalled();
+
+    it("keeps user changes made while the confirmation is pending", async () => {
+      let finish: (user: IUser) => void = () => undefined;
+      jest.spyOn(usersAPI, "confirmEmailChange").mockImplementation(
+        (user) =>
+          new Promise<IUser>((resolve) => {
+            finish = () => resolve({ ...user, email: "new@example.com" });
+          })
+      );
+      const router = createMockRouter();
+      renderPlain(<Wrapper router={router} />);
+
+      act(() => {
+        updateUser({ ...currentUserState, name: "Renamed" });
+      });
+      await act(async () => {
+        finish(currentUserState);
+      });
+
+      await waitFor(() => {
+        expect(currentUserState.email).toBe("new@example.com");
+      });
+      expect(currentUserState.name).toBe("Renamed");
+    });
   });
 
   it("explains an expired or replaced link on the account page", async () => {

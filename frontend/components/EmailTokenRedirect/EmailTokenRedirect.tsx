@@ -22,17 +22,25 @@ const EmailTokenRedirect = ({
   // The token works once. Updating currentUser below reruns this effect, so
   // make sure each token is only confirmed once.
   const confirmedToken = useRef<string>();
+  // The user as of the latest render, so a /me refresh that lands while the
+  // confirmation is pending isn't overwritten with the older copy (and a
+  // different signed-in user isn't given this email).
+  const latestUser = useRef(currentUser);
+  latestUser.current = currentUser;
 
   useDeepEffect(() => {
     const confirmEmailChange = async () => {
       if (currentUser && token && confirmedToken.current !== token) {
         confirmedToken.current = token;
         try {
-          const updatedUser = await usersAPI.confirmEmailChange(
+          const { email } = await usersAPI.confirmEmailChange(
             currentUser,
             token
           );
-          setCurrentUser(updatedUser);
+          const latest = latestUser.current;
+          if (latest && latest.id === currentUser.id) {
+            setCurrentUser({ ...latest, email });
+          }
           notify.success("Email updated successfully.");
           router.push(PATHS.ACCOUNT);
         } catch (error) {
