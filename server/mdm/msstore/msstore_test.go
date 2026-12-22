@@ -555,3 +555,15 @@ func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
 	assert.NotContains(t, DefaultUninstallScript, "SessionId", "uninstall closes background processes too")
 	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
 }
+
+func TestDefaultInstallScriptClearsFailedQueueItemBeforeInstall(t *testing.T) {
+	cancelIdx := strings.Index(DefaultInstallScript, "$manager.Cancel($storeId)")
+	startIdx := strings.Index(DefaultInstallScript, "StartProductInstallAsync")
+	require.NotEqual(t, -1, cancelIdx)
+	require.NotEqual(t, -1, startIdx)
+	assert.Less(t, cancelIdx, startIdx)
+	// Only the item for this app, and only in a failed state; an install in progress must be left alone.
+	assert.Contains(t, DefaultInstallScript, "$manager.AppInstallItems | Where-Object { $_.ProductId -eq $storeId }")
+	assert.Contains(t, DefaultInstallScript, "InstallState -in @('Error', 'Canceled')")
+	assert.NotContains(t, DefaultInstallScript[:startIdx], "'Paused")
+}
