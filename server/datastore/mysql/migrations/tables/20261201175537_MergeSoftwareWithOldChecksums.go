@@ -5,9 +5,14 @@ import (
 	"crypto/md5" //nolint:gosec // software checksums are a lookup key, not a security control
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/VividCortex/mysqlerr"
+	"github.com/go-sql-driver/mysql"
 )
 
 func init() {
@@ -22,6 +27,12 @@ var (
 	oldChecksumUpdateBatchSize20261201175537 = 1000
 )
 
+const (
+	// A vulnerabilities run of a server that is still running locks software_cve for minutes at a time.
+	lockWait20261201175537        = time.Hour
+	deadlockMessage20261201175537 = "Deadlock with another connection, starting over"
+)
+
 // Up_20261201175537 repairs the software rows that still have the checksum of releases that
 // hashed the name first. Hosts report the same software with the current checksum, so those rows
 // are never matched again: a second row is inserted and the hosts are split between the two.
@@ -30,6 +41,28 @@ var (
 // Comparing with the current checksum instead would also catch rows renamed after ingestion, whose
 // checksum rightly stays that of the name hosts report.
 func Up_20261201175537(tx *sql.Tx) error {
+	// MySQL only waits 50 seconds for a lock by default.
+	if _, err := tx.Exec("SET SESSION innodb_lock_wait_timeout = ?", int(lockWait20261201175537.Seconds())); err != nil {
+		return fmt.Errorf("set lock wait timeout: %w", err)
+	}
+	defer tx.Exec("SET SESSION innodb_lock_wait_timeout = DEFAULT") //nolint:errcheck // the connection goes back to the pool
+
+	deadline := time.Now().Add(lockWait20261201175537)
+	for {
+		err := repairOldChecksums20261201175537(tx)
+		var mysqlErr *mysql.MySQLError
+		if !errors.As(err, &mysqlErr) || mysqlErr.Number != mysqlerr.ER_LOCK_DEADLOCK || time.Now().After(deadline) {
+			return err
+		}
+		// MySQL ended the deadlock by rolling back the whole transaction, so the migration starts over in a new one.
+		logger.Info.Println(deadlockMessage20261201175537)
+		if _, err := tx.Exec("START TRANSACTION"); err != nil {
+			return fmt.Errorf("start transaction after deadlock: %w", err)
+		}
+	}
+}
+
+func repairOldChecksums20261201175537(tx *sql.Tx) error {
 	oldRows, err := selectSoftwareWithOldChecksum20261201175537(tx)
 	if err != nil {
 		return err

@@ -1,6 +1,7 @@
 package tables
 
 import (
+	"bytes"
 	"crypto/md5" //nolint:gosec // software checksums are a lookup key, not a security control
 	"encoding/hex"
 	"fmt"
@@ -235,6 +236,16 @@ func TestUp_20261201175537(t *testing.T) {
 	require.Equal(t, 2, count(`SELECT COUNT(*) FROM host_software_installed_paths WHERE software_id = ?`, curlOld))
 }
 
+// openServerDB20261201175537 returns the connections of a server that is still running.
+func openServerDB20261201175537(t *testing.T, db *sqlx.DB) *sqlx.DB {
+	var dbName string
+	require.NoError(t, db.Get(&dbName, `SELECT DATABASE()`))
+	server, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testUsername, testPassword, testAddress, dbName))
+	require.NoError(t, err)
+	t.Cleanup(func() { server.Close() })
+	return server
+}
+
 // A server that is still running can insert software with the checksum an old row is about to
 // get, after the migration looked for duplicates.
 func TestUp_20261201175537_SoftwareInsertedMeanwhile(t *testing.T) {
@@ -246,11 +257,7 @@ func TestUp_20261201175537_SoftwareInsertedMeanwhile(t *testing.T) {
 	jqOld := execNoErrLastID(t, db, insert, jq.Name, jq.Version, jq.Source, oldSoftwareChecksum20261201175537(jq))
 	wgetOld := execNoErrLastID(t, db, insert, wget.Name, wget.Version, wget.Source, oldSoftwareChecksum20261201175537(wget))
 
-	var dbName string
-	require.NoError(t, db.Get(&dbName, `SELECT DATABASE()`))
-	server, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testUsername, testPassword, testAddress, dbName))
-	require.NoError(t, err)
-	t.Cleanup(func() { server.Close() })
+	server := openServerDB20261201175537(t, db)
 
 	tx, err := db.Begin()
 	require.NoError(t, err)
@@ -273,4 +280,81 @@ func TestUp_20261201175537_SoftwareInsertedMeanwhile(t *testing.T) {
 	require.Equal(t, oldSoftwareChecksum20261201175537(jq), storedChecksum(jqOld))
 	require.Equal(t, currentSoftwareChecksum20261201175537(t, jq), storedChecksum(jqNew))
 	require.Equal(t, currentSoftwareChecksum20261201175537(t, wget), storedChecksum(wgetOld))
+}
+
+// A server that is still running can be in a vulnerabilities run, which reads software_cve under shared locks it holds for minutes.
+func TestUp_20261201175537_VulnerabilitiesRunMeanwhile(t *testing.T) {
+	db := applyUpToPrev(t)
+
+	// Two duplicated kernels, with the same vulnerabilities on every row.
+	const (
+		insert     = `INSERT INTO software (name, version, source, checksum) VALUES (?, ?, ?, ?)`
+		insertCVEs = `INSERT INTO software_cve (software_id, cve)
+			WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) SELECT ?, CONCAT('CVE-2025-', i) FROM n`
+	)
+	var kept [2]int64
+	for i, version := range []string{"6.8.0-45.45", "6.8.0-48.48"} {
+		kernel := fleet.Software{Name: "linux-image-generic", Version: version, Source: "deb_packages"}
+		kept[i] = execNoErrLastID(t, db, insert, kernel.Name, kernel.Version, kernel.Source, oldSoftwareChecksum20261201175537(kernel))
+		currentChecksum := currentSoftwareChecksum20261201175537(t, kernel)
+		duplicate := execNoErrLastID(t, db, insert, kernel.Name, kernel.Version, kernel.Source, currentChecksum)
+		execNoErr(t, db, insertCVEs, kept[i])
+		execNoErr(t, db, insertCVEs, duplicate)
+	}
+
+	server := openServerDB20261201175537(t, db)
+
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = tx.Rollback() })
+	// One second stands in for the 50 that MySQL waits for a lock by default.
+	_, err = tx.Exec(`SET SESSION innodb_lock_wait_timeout = 1`)
+	require.NoError(t, err)
+
+	// What the run does with each kernel. It has done the second one.
+	const refresh = `INSERT INTO operating_system_version_vulnerabilities (os_version_id, cve, team_id)
+		SELECT software_id, cve, 0 FROM software_cve WHERE software_id = ?`
+	vulnerabilitiesRun, err := server.Begin()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = vulnerabilitiesRun.Rollback() })
+	_, err = vulnerabilitiesRun.Exec(refresh, kept[1])
+	require.NoError(t, err)
+
+	var migrationLog bytes.Buffer
+	originalLog := logger.Info.Writer()
+	logger.Info.SetOutput(&migrationLog)
+	t.Cleanup(func() { logger.Info.SetOutput(originalLog) })
+	migrated := make(chan error, 1)
+	go func() { migrated <- Up_20261201175537(tx) }()
+
+	// The migration has locked the first kernel and waits for the second, so the run reading the first is a deadlock.
+	// MySQL ends it by rolling back the migration, which has changed fewer rows.
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := server.Get(&waiting,
+			`SELECT COUNT(*) FROM performance_schema.data_locks WHERE object_schema = DATABASE() AND lock_status = 'WAITING'`)
+		return err == nil && waiting == 1
+	}, 10*time.Second, 10*time.Millisecond)
+	_, err = vulnerabilitiesRun.Exec(refresh, kept[0])
+	require.NoError(t, err)
+
+	// The migration starts over, and waits until the run is done.
+	time.Sleep(2 * time.Second)
+	require.NoError(t, vulnerabilitiesRun.Commit())
+	require.NoError(t, <-migrated)
+	require.Contains(t, migrationLog.String(), deadlockMessage20261201175537)
+
+	count := func(query string) int {
+		var n int
+		require.NoError(t, server.Get(&n, query))
+		return n
+	}
+	var lockWaitRestored bool
+	require.NoError(t, tx.QueryRow(`SELECT @@SESSION.innodb_lock_wait_timeout = @@GLOBAL.innodb_lock_wait_timeout`).Scan(&lockWaitRestored))
+	require.True(t, lockWaitRestored)
+	// It started over in a transaction, which is still open.
+	require.Equal(t, 4, count(`SELECT COUNT(*) FROM software`))
+	require.NoError(t, tx.Commit())
+	require.Equal(t, 2, count(`SELECT COUNT(*) FROM software`))
+	require.Equal(t, 100, count(`SELECT COUNT(*) FROM software_cve`))
 }
