@@ -46,6 +46,7 @@ go.mod @fleetdm/go
 /ee/maintained-apps/ingesters/
 /cmd/maintained-apps/validate/
 /orbit/ @sharon-fdm @lucasmrod @lukeheath
+/tools/tuf/ @sharon-fdm @lucasmrod @lukeheath @getvictor
 /pkg/mdm/profilevalidation/outputs/ @fleetdm/go
 /pkg/profilegenerator/ @fleetdm/go
 
