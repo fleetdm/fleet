@@ -44,6 +44,19 @@ module.exports = {
       example: '/windows'
     },
 
+    // Note: These are type "ref" so that an unexpected value is ignored below, instead of causing the whole demo request to be rejected.
+    timeOnPage: {
+      type: 'ref',
+      description: 'How long the page was visible before the form was submitted, in whole seconds. Only sent by the homepage.',
+      example: 84
+    },
+
+    maxScrollPositionOnPage: {
+      type: 'ref',
+      description: 'The deepest point the visitor reached, as a whole percentage of the page\'s height. Only sent by the homepage.',
+      example: 63
+    },
+
   },
 
 
@@ -64,7 +77,7 @@ module.exports = {
   },
 
 
-  fn: async function ({emailAddress, firstName, lastName, organization, numberOfHosts, submittedFromPage}) {
+  fn: async function ({emailAddress, firstName, lastName, organization, numberOfHosts, submittedFromPage, timeOnPage, maxScrollPositionOnPage}) {
 
     let emailDomain = emailAddress.split('@')[1];
     if(_.includes(sails.config.custom.bannedEmailDomainsForWebsiteSubmissions, emailDomain.toLowerCase())){
@@ -82,6 +95,31 @@ module.exports = {
       marketingAttributionCookie: attributionCookieOrUndefined
     };
 
+    // If this form was submitted on the homepage, include the visitor's buying situation and how they used the page.
+    let homepageAttributionText = '';
+    if(submittedFromPage === '/') {
+      // The buying situation comes from the session (See the custom hook), so there is no need to trust the browser for it.
+      let crmBuyingSituationsByCodename = {
+        'security-misc': 'Endpoint operations - Security',
+        'security-vm': 'Vulnerability management',
+        'it-major-mdm': 'Device management (MDM)',
+        'it-gap-filler-mdm': 'IT - Gap-filler MDM',
+        'it-misc': 'Endpoint operations - IT',
+      };
+      let primaryBuyingSituation = this.req.session.primaryBuyingSituation;
+      if(_.has(crmBuyingSituationsByCodename, primaryBuyingSituation)) {
+        contactInformation.primaryBuyingSituation = crmBuyingSituationsByCodename[primaryBuyingSituation];
+        homepageAttributionText += ` Primary buying situation: ${primaryBuyingSituation}.`;
+      }
+      // These two come from the browser, so leave out anything that isn't a whole number in the expected range.
+      const ONE_DAY_IN_SECONDS = 60 * 60 * 24;
+      if(Number.isInteger(timeOnPage) && timeOnPage >= 0 && timeOnPage <= ONE_DAY_IN_SECONDS) {
+        homepageAttributionText += ` Time on page: ${timeOnPage} seconds.`;
+      }
+      if(Number.isInteger(maxScrollPositionOnPage) && maxScrollPositionOnPage >= 0 && maxScrollPositionOnPage <= 100) {
+        homepageAttributionText += ` Max scroll position: ${maxScrollPositionOnPage}%.`;
+      }
+    }//ﬁ
 
 
     // Simultaneously run the enrichment helper and send a prompt to an LLM to try to guess the company's headquarters location (city/country/state) from the email domain.
@@ -125,6 +163,7 @@ Only include a key when you are confident of its value. Omit any key you are uns
     // Only use names the visitor typed. Enriched names stay server-side, or this endpoint would reveal anyone's name from their email.
     let nameForBookingLink = _.trim((firstName || '') + ' ' + (lastName || ''));
     let providedDetailsText = organization ? `Provided organization name: ${organization}, Number of employees: ${numberOfHosts}` : 'Only a work email was provided.';
+    providedDetailsText += homepageAttributionText;
 
     // If we got a employer.numberOfEmployees value from the getEnriched helper, or the user entered 500 or more employees, get the SF user who owns the territory that this user's company is in, and send them to a "Talk to us" calendly event.
     if(numberOfHosts >= 500 || (employeeCountFromEnrichmentHelper && employeeCountFromEnrichmentHelper >= 500)) {

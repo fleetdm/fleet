@@ -4,7 +4,7 @@
     <div purpose="homepage-hero">
       <div purpose="hero-heading-and-cta">
         <h1>Deliver entire IT projects in minutes, not weeks</h1>
-        <ajax-form purpose="hero-email-form" action="deliverTalkToUsFormSubmission" :form-data="heroFormData" :form-rules="heroFormRules" :form-errors.sync="heroFormErrors" :syncing.sync="syncing" :cloud-error.sync="heroCloudError" @submitted="submittedHeroEmailForm">
+        <ajax-form purpose="hero-email-form" :handle-submitting="handleSubmittingHeroEmailForm" :form-data="heroFormData" :form-rules="heroFormRules" :form-errors.sync="heroFormErrors" :syncing.sync="syncing" :cloud-error.sync="heroCloudError" @submitted="submittedHeroEmailForm">
           <div purpose="hero-email-input">
             <input class="form-control" type="email" aria-label="Work email" placeholder="Your work email here" autocomplete="email" data-1p-ignore :class="[heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain' ? 'is-invalid' : '']" v-model.trim="heroFormData.emailAddress">
             <div class="invalid-feedback" v-if="heroFormErrors.emailAddress || heroCloudError === 'invalidEmailDomain'">Please enter a valid work email address.</div>
