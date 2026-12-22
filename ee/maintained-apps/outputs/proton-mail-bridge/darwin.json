@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.27.2",
+      "version": "3.27.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.protonmail.bridge';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.protonmail.bridge' AND version_compare(bundle_short_version, '3.27.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.protonmail.bridge' AND version_compare(bundle_short_version, '3.27.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.protonmail.bridge' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/ProtonMail/proton-bridge/releases/download/v3.27.2/Bridge-Installer.dmg",
+      "installer_url": "https://github.com/ProtonMail/proton-bridge/releases/download/v3.27.3/Bridge-Installer.dmg",
       "install_script_ref": "156e773f",
       "uninstall_script_ref": "39f6b15e",
-      "sha256": "e9d9a0edf7fc9cd6cd42d518bfebafa5c2b5657f39b54637d1f4cd85b0a45c61",
+      "sha256": "5c33718a260c9f1ace35e8a885275a3eb3641ff8ba9bd3aea499d1023e7dc1bd",
       "default_categories": [
         "Communication"
       ]

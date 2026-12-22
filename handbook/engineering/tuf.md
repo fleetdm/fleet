@@ -18,7 +18,7 @@ This handbook page outlines the processes required to create and maintain a TUF 
 
 6. Next, generate four passwords, one for each role's key. Click "Add more", select "Password", then "Generate a new password". 
 
-7. Click the "Password" label in the input field and change it to "root passphrase". Repeat this two two more times for "root2 passphrase" and "root3 passphrase" as backups. 
+7. Click the "Password" label in the input field and change it to "root passphrase". Repeat this two more times for "root2 passphrase" and "root3 passphrase" as backups. 
 
 8. Repeat three more times for "targets passphrase", "snapshot passphrase", and "timestamp passphrase". Backups are not necessary for these keys because root keys can generate new ones. 
 

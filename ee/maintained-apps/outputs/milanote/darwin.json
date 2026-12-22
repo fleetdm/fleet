@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.18.158",
+      "version": "3.18.160",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.milanote.app';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.milanote.app' AND version_compare(bundle_short_version, '3.18.158') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.milanote.app' AND version_compare(bundle_short_version, '3.18.160') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.milanote.app' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://milanote-app-releases.s3.amazonaws.com/Milanote-3.18.158.dmg",
+      "installer_url": "https://milanote-app-releases.s3.amazonaws.com/Milanote-3.18.160.dmg",
       "install_script_ref": "be8cdf19",
       "uninstall_script_ref": "21e947d8",
-      "sha256": "7f82d7516cf3c3dddd2be9c921a021236d290b06f351d21cb991994a42b4a521",
+      "sha256": "8ad480bc5320f2e6fcb16d8701b20f06fdc670db1724daa60d37823081e420dc",
       "default_categories": [
         "Developer tools"
       ]

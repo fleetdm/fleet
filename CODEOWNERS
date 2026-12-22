@@ -46,6 +46,7 @@ go.mod @fleetdm/go
 /ee/maintained-apps/ingesters/
 /cmd/maintained-apps/validate/
 /orbit/ @sharon-fdm @lucasmrod @lukeheath
+/tools/tuf/ @sharon-fdm @lucasmrod @lukeheath @getvictor
 /pkg/mdm/profilevalidation/outputs/ @fleetdm/go
 /pkg/profilegenerator/ @fleetdm/go
 
@@ -118,6 +119,8 @@ go.mod @fleetdm/go
 #   noahtalerman (interim API design DRI) is auto-requested for review via githubRepoDRIByPath in website/config/custom.js.
 /docs/Configuration
 /docs/Contributing                                      @lukeheath @georgekarrv @sharon-fdm # « Contributing docs are owned by the EMs only — don't add per-path individual owners here (see https://github.com/fleetdm/fleet/issues/46731)
+# « Exception to the EMs-only rule above: this doc is generated from the detail queries in Go, so the tech leads can also approve changes to it.
+/docs/Contributing/host-vitals/understanding-host-vitals.md @lukeheath @georgekarrv @sharon-fdm @lucasmrod @JordanMontgomery @cdcme @juan-fdz-hawa @getvictor
 /docs/API/rest-api.md
 # « Contributor API and config reference docs: same as above. These empty entries override /docs/Contributing,
 #   so the EMs aren't required reviewers (the last matching line wins, and a line with no owners means no required reviewer).
