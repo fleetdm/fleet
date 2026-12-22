@@ -178,6 +178,7 @@ module.exports = {
           LastUpdateTime: lastUpdateTime,
           Os: os,
           OsVersion: osVersion,
+          DeviceType: os === 'iOS' ? 'phone' : undefined,// Required for iOS. TODO: Verify the accepted values with Microsoft's partner API docs.
           EasIds: [],// This field is required but can be sent as an empty array.
           State: 0,
         },
