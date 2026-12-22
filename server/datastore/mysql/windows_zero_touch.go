@@ -23,6 +23,9 @@ func windowsZeroTouchNotHeld(hostIDColumn string) string {
 
 const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_at, created_at, updated_at`
 
+// windowsWipeRefAnswered is a SQL condition on host_mdm_actions that's true once the device answered the reset or wipe in wipe_ref.
+const windowsWipeRefAnswered = `EXISTS (SELECT 1 FROM windows_mdm_command_results wmcr WHERE wmcr.command_uuid = host_mdm_actions.wipe_ref)`
+
 // windowsZeroTouchEnrollKeyOf is the enroll key an orbit enrollment proves itself with. Only a Windows enrollment can use the key.
 func windowsZeroTouchEnrollKeyOf(hostInfo fleet.OrbitHostInfo) string {
 	if hostInfo.Platform != "windows" {
