@@ -21,6 +21,10 @@ on:
         description: "Test mode - will skip release upload if enabled (recommended: true)"
         type: boolean
         default: true
+      release_tag:
+        description: "Existing fleet-* release tag to version the MSI as and upload to (e.g. fleet-v5.0.1). Lets a branch run repair a published release without moving its tag. Requires test_mode: false to upload."
+        type: string
+        default: ""
 
 # This allows a subsequently queued workflow run to interrupt previous runs
 concurrency:
@@ -59,15 +63,27 @@ jobs:
         id: extract_version
         run: |
           REF_NAME="${{ github.ref_name }}"
+          RELEASE_TAG="${{ github.event.inputs.release_tag }}"
 
-          # Check if running from a tag
-          if [[ "${{ github.ref }}" == refs/tags/* ]] && [[ "$REF_NAME" == fleet-* ]]; then
+          # An explicit release_tag wins, then a fleet-* tag ref, else a test build
+          if [[ -n "$RELEASE_TAG" ]]; then
+            if [[ "$RELEASE_TAG" != fleet-* ]]; then
+              echo "Error: release_tag must look like fleet-vX.Y.Z (got '$RELEASE_TAG')"
+              exit 1
+            fi
+            VERSION="${RELEASE_TAG#fleet-}"
+            VERSION="${VERSION#v}"
+            TAG_NAME="$RELEASE_TAG"
+            UPLOAD_REF="refs/tags/$RELEASE_TAG"
+          elif [[ "${{ github.ref }}" == refs/tags/* ]] && [[ "$REF_NAME" == fleet-* ]]; then
             VERSION="${REF_NAME#fleet-}"
             VERSION="${VERSION#v}"
             TAG_NAME="$REF_NAME"
+            UPLOAD_REF="${{ github.ref }}"
           else
             VERSION="test-$(date +%Y%m%d-%H%M%S)"
             TAG_NAME="fleet-${VERSION}"
+            UPLOAD_REF="${{ github.ref }}"
           fi
 
           # For MSI, we need a numeric version (X.Y.Z). Use 0.0.0 for test builds.
@@ -87,6 +103,7 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "msi_version=$MSI_VERSION" >> $GITHUB_OUTPUT
           echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "upload_ref=$UPLOAD_REF" >> $GITHUB_OUTPUT
           echo "is_test_mode=$IS_TEST_MODE" >> $GITHUB_OUTPUT
           echo "Fleet version: $VERSION (MSI version: $MSI_VERSION)"
           if [ "$IS_TEST_MODE" = "true" ]; then
@@ -181,7 +198,7 @@ jobs:
           SKIP_UPLOAD: ${{ inputs.test_mode && 'true' || 'false' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF: ${{ steps.extract_version.outputs.upload_ref }}
         run: |
           chmod +x tools/build-fleetctl-msi/main.sh
           ./tools/build-fleetctl-msi/main.sh \
