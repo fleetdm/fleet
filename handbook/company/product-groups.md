@@ -40,7 +40,7 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 | [Apple @ Work](#apple-work-group)         | Empower Apple users to fully leverage Fleet as an MDM. Measured by Apple devices enrolled with MDM turned on.                                                     |
 | [Auto Patching](#auto-patching-group)      | Reduce the amount of time before software is patched after vulnerabilities are discovered. Measured by number of policies with software automations enabled. |
 | [Power to the PC](#power-to-the-pc-group)  | Empower Windows users to fully leverage Fleet as an MDM. Measured by Windows devices enrolled with MDM turned on. |
-| [BYOD](#byod-group)                        | The goal of BYOD product group is to increase enrollment of Android devices in Fleet. Measured by Android devices enrolled. |
+| [BYOD](#byod-group)                        | Increase trust between team members and IT by providing better and better transparency, privacy, audit-notice, and change-notice. Measured by the percentage of Fleet employees enrolled in Fleet via their personal smartphones. The goal is not 100%, it is to get as high as possible, starting with the CEO. |
 | [First impressions](#first-impressions) | Improve first impressions of Fleet and increase and exceed Fleet's product maturity goals for fleetdm.com. Measured by new ICP logo opportunities created. |
 
 
