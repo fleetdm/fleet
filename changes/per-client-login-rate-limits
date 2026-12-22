@@ -1,0 +1,1 @@
+- Login, MFA, forgot password, and SSO rate limits now apply per client IP address, and login and forgot password requests are also limited per email address, so one client's requests no longer count against other users.

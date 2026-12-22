@@ -348,3 +348,20 @@ func TestClientIPStrategy_IPRanges(t *testing.T) {
 		})
 	}
 }
+
+func TestRateLimitIPStrategy(t *testing.T) {
+	headers := makeHeaders("True-Client-IP", "1.1.1.1", "X-Forwarded-For", "3.3.3.3")
+	for _, tc := range []struct {
+		trustedProxies string
+		wantIP         string
+	}{
+		{"", "9.9.9.9"},
+		{"none", "9.9.9.9"},
+		{"header:True-Client-IP", "1.1.1.1"},
+		{"1", "3.3.3.3"},
+	} {
+		strategy, err := NewClientIPStrategy(tc.trustedProxies)
+		require.NoError(t, err)
+		assert.Equal(t, tc.wantIP, RateLimitIPStrategy(strategy).ClientIP(headers, "9.9.9.9:12345"), "trusted_proxies=%q", tc.trustedProxies)
+	}
+}
