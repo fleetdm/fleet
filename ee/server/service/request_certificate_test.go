@@ -40,6 +40,7 @@ import (
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	scepx509util "github.com/fleetdm/fleet/v4/server/mdm/scep/x509util"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	googlecas_mock "github.com/fleetdm/fleet/v4/server/mock/googlecas"
@@ -1324,6 +1325,9 @@ func TestRequestCertificate(t *testing.T) {
 		}
 		subject, err := asn1.Marshal(pkix.Name{CommonName: "Test"}.ToRDNSequence())
 		require.NoError(t, err)
+		oversizedRSAKey, err := x509.MarshalPKIXPublicKey(
+			&rsa.PublicKey{N: new(big.Int).SetBit(big.NewInt(1), cryptoutil.MaxRSAKeyBits, 1), E: 65537})
+		require.NoError(t, err)
 		withBadSignature := func(csr string) string {
 			block, _ := pem.Decode([]byte(csr))
 			block.Bytes[len(block.Bytes)-1] ^= 0xff
@@ -1362,6 +1366,10 @@ func TestRequestCertificate(t *testing.T) {
 						der(asn1.ClassContextSpecific, 0, true, otherRequest))
 				}),
 				"signature that doesn't verify": withBadSignature(rawTestCSR(t, nil, subject, fleetieRequest)),
+				// Go can't verify this signature algorithm, so only the key size refuses the CSR.
+				"RSA key over the size limit": signTestCSR(t, ecdsaWithSHA3OID, sha3.Sum256, func([]byte) []byte {
+					return sequence([]byte{0x02, 0x01, 0x00}, subject, oversizedRSAKey, der(asn1.ClassContextSpecific, 0, true, fleetieRequest))
+				}),
 				"indefinite length inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
 					attribute(privateAttributeOID, sequence([]byte{0x30, 0x80, 0x0c, 0x01, 'a', 0x00, 0x00}))),
 				"constructed string inside an attribute Go doesn't know": rawTestCSR(t, nil, subject, fleetieRequest,
@@ -1414,9 +1422,8 @@ func TestRequestCertificate(t *testing.T) {
 					subject, fleetieRequest, attribute(privateAttributeOID, []byte{0x28, 0x05, 0xa0, 0x03, 0x02, 0x01, 0x01}))},
 				"challenge password and extension request, NDES": {ca: ndesCA, csr: rawTestCSR(t, nil, subject,
 					attribute(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 7}, utf8String(ndesChallenge)), fleetieRequest)},
-				// OpenSSL writes and verifies ECDSA with SHA3-256. Go parses the CSR but has no such signature algorithm.
-				"signature Go can't verify, custom EST": {ca: customESTCA, csr: signTestCSR(t,
-					asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 10}, sha3.Sum256, func(spki []byte) []byte {
+				"signature Go can't verify, custom EST": {ca: customESTCA, csr: signTestCSR(t, ecdsaWithSHA3OID, sha3.Sum256,
+					func(spki []byte) []byte {
 						return sequence([]byte{0x02, 0x01, 0x00}, subject, spki, der(asn1.ClassContextSpecific, 0, true, fleetieRequest))
 					})},
 			} {
@@ -1840,7 +1847,11 @@ func testDER(t *testing.T, class, tag int, compound bool, content ...[]byte) []b
 	return b
 }
 
-var ecdsaWithSHA256OID = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+var (
+	ecdsaWithSHA256OID = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	// OpenSSL writes and verifies ECDSA with SHA3-256. Go parses the CSR but has no such signature algorithm.
+	ecdsaWithSHA3OID = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 3, 10}
+)
 
 // signTestCSR signs the request body that buildTBS returns given the signing key's public key info, with the ECDSA
 // signature algorithm that uses hash.

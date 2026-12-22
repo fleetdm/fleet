@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
@@ -22,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/smallstep/pkcs7"
 )
 
@@ -453,6 +455,10 @@ func (svc *Service) parseCSR(ctx context.Context, csr string) (*x509.Certificate
 	req, err := x509.ParseCertificateRequest(block.Bytes)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "failed to parse CSR")
+	}
+	// Signature verification cost grows with RSA key size.
+	if key, ok := req.PublicKey.(*rsa.PublicKey); ok && key.N.BitLen() > cryptoutil.MaxRSAKeyBits {
+		return nil, ctxerr.Errorf(ctx, "CSR RSA public key size is larger than supported: %d", key.N.BitLen())
 	}
 	// Go can't verify every signature a CA can, such as Ed448 or RSA-PSS with a salt longer than the hash. Those are left
 	// to the CA.
