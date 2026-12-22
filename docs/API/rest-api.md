@@ -2654,6 +2654,7 @@ Modifies the Fleet's configuration with the supplied information.
     "only_allow_apple_business_enrollment": false,
     "enable_profile_validation": true,
     "macos_recovery_lock_password_enabled": true,
+    "windows_bios_password_enabled": true,
     "macos_updates": {
       "minimum_version": "12.3.1",
       "deadline": "2022-01-01",
@@ -3316,6 +3317,7 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 | only_allow_apple_business_enrollment | boolean | _Available in Fleet Premium._ Specifies whether or not to allow only Apple hosts that are assigned to Fleet in Apple Business (AB) to turn on MDM, through Automated Device Enrollment (ADE). When enabled, manual enrollment, over-the-air (OTA) enrollment, and account-driven user enrollment (BYOD) are blocked. Fleet also stops renewing MDM certificates for enrolled hosts that aren't in AB, so those hosts lose MDM when their certificate expires. If `apple_require_hardware_attestation` is also enabled, only hosts with supported hardware can enroll (SCEP isn't used as a fallback), and enrolled hosts without supported hardware also stop renewing. |
 | enable_profile_validation          | boolean | Specifies whether or not to check that recognized settings in Apple and Windows configuration profiles have values of the expected type when profiles are added or edited. Settings and payload types Fleet doesn't recognize are always allowed. Default is `true`. Set to `false` to skip this check. |
 | macos_recovery_lock_password_enabled | boolean | _Available in Fleet Premium._ Unassigned hosts will have Recovery Lock password enabled if set to true. |
+| windows_bios_password_enabled | boolean | _Available in Fleet Premium._ Unassigned Windows hosts will have a BIOS password enabled if set to true. Supported on Dell, HP, and Lenovo hosts. |
 | name_template                     | string  | _Available in Fleet Premium._ Naming convention applied to "Unassigned" macOS, iOS, and iPadOS hosts. Supports the built-in host identity and IdP end-user variables, custom (`$FLEET_SECRET_*`) variables, and [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`); certificate authority variables aren't supported. See the [Update host name template](#update-host-name-template) endpoint for the full list. An empty string clears the template. To set the template for a fleet, use that endpoint. |
 | macos_updates            | object  | See [`mdm.macos_updates`](#mdm-macos-updates). |
 | ios_updates              | object  | See [`mdm.ios_updates`](#mdm-ios-updates). |
@@ -3492,6 +3494,7 @@ _Available in Fleet Premium._
     "apple_require_hardware_attestation": false,
     "only_allow_apple_business_enrollment": false,
     "macos_recovery_lock_password_enabled": true,
+    "windows_bios_password_enabled": true,
     "macos_updates": {
       "minimum_version": "12.3.1",
       "deadline": "2022-01-01",
@@ -3917,6 +3920,8 @@ None.
 - [Get host's disk encryption key](#get-hosts-disk-encryption-key)
 - [Rotate host's disk encryption key](#rotate-hosts-disk-encryption-key)
 - [Get host's Recovery Lock password](#get-hosts-recovery-lock-password)
+- [Get host's BIOS password](#get-hosts-bios-password)
+- [Rotate host's BIOS password](#rotate-hosts-bios-password)
 - [Get host's certificates](#get-hosts-certificates)
 - [Lock host](#lock-host)
 - [Unlock host](#unlock-host)
@@ -7211,6 +7216,67 @@ Rotates the Recovery Lock password for a host.
 
 `Status: 200`
 
+### Get host's BIOS password
+
+((Admin)) ((Maintainer)) ((Technician)) ((Observer+)) ((Observer))
+
+_Available in Fleet Premium_
+
+Retrieves the BIOS password for a Windows host. Supported on Dell, HP, and Lenovo hosts.
+
+The host will return a password after its BIOS password status is "Verified." While a rotation is in progress, or after a failed rotation, the last password the host accepted is returned.
+
+`GET /api/v1/fleet/hosts/:id/bios_password`
+
+#### Parameters
+
+| Name | Type    | In   | Description                                                            |
+| ---- | ------- | ---- | ---------------------------------------------------------------------- |
+| id | integer or string | path | **Required**. The host's `id`, `hardware_serial`, `uuid`, or `hostname`. See [Get host](#get-host) for how Fleet matches the value. |
+
+
+#### Example
+
+`GET /api/v1/fleet/hosts/8/bios_password`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "host_id": 8,
+  "bios_password": {
+    "password": "test-123",
+    "updated_at": "2027-02-01T05:31:43Z"
+  }
+}
+```
+
+### Rotate host's BIOS password
+
+((Admin)) ((Maintainer))
+
+_Available in Fleet Premium_
+
+Rotates the BIOS password for a Windows host. Fleet asks fleetd to set a new BIOS password, so the rotation completes on the host's next check-in.
+
+`POST /api/v1/fleet/hosts/:id/bios_password/rotate`
+
+#### Parameters
+
+| Name                          | Type    | In    | Description                                                                                        |
+| ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
+| id                            | integer | path  | **Required**. The host ID to rotate the BIOS password for.                                         |
+
+#### Example
+
+`POST /api/v1/fleet/hosts/123/bios_password/rotate`
+
+##### Default response
+
+`Status: 200`
+
 ### Get host's certificates
 
 ((Admin)) ((Maintainer)) ((Technician)) ((Observer+)) ((Observer))
@@ -10078,7 +10144,7 @@ If the host has no host name template enforced, the response is `404`. If the ho
 
 > [Get macOS settings statistics](https://github.com/fleetdm/fleet/blob/fleet-v4.40.0/docs/REST%20API/rest-api.md#get-macos-settings-statistics) (`GET /api/v1/fleet/mdm/apple/profiles/summary`) API endpoint is deprecated as of Fleet 4.41. It is maintained for backwards compatibility. Please use the below API endpoint instead.
 
-Get aggregate status counts of all OS settings (configuration profiles, Recovery Lock passwords, and disk encryption) enforced on hosts.
+Get aggregate status counts of all OS settings (configuration profiles, Recovery Lock passwords, BIOS passwords, and disk encryption) enforced on hosts.
 
 For Fleet Premium users, the counts can
 optionally be filtered by `fleet_id`. If no `fleet_id` is specified, fleet profiles are excluded from the results (i.e., only profiles that are associated with "Unassigned" are listed).
