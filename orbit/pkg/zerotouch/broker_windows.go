@@ -14,6 +14,8 @@ import (
 
 	"github.com/rs/zerolog/log"
 	"golang.org/x/sys/windows"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 )
 
 var (
@@ -149,7 +151,7 @@ func runView(dir string, opts BrokerOptions, hotkey <-chan error) error {
 		return fmt.Errorf("get session: %w", err)
 	}
 
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	if err != nil {
 		return err
 	}

@@ -2,19 +2,16 @@ package zerotouch
 
 import (
 	"bytes"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strings"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 	"github.com/rs/zerolog/log"
 )
 
@@ -232,7 +229,7 @@ func createTemp(path string) (string, *os.File, error) {
 // fleetd start writes a new one: Windows keeps the copy of the answer file a reset used where every user can read it. fleetd
 // changes the account's password as soon as it starts after the reset, and deletes the account once Windows setup ended.
 func writeResetAnswerFile(dir string, sys ResetSystem) error {
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	if err != nil {
 		return err
 	}
@@ -354,35 +351,13 @@ func writeIfChanged(path string, data []byte, sys ResetSystem) error {
 	return nil
 }
 
-var (
-	resetPasswordCharacters = regexp.MustCompile(`^[A-Za-z0-9_!-]+$`)
-)
-
-// newRandomPassword returns a random password that meets Windows' complexity rules whatever the random part holds.
-func newRandomPassword() (string, error) {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b) + "aA1!", nil
-}
-
 // resetAnswerFile returns the answer file for a device of this architecture. It's fixed, apart from the password: the guide's
 // answer file without IT's changes, plus specialize commands that make an encrypted C: boot after a reset and install fleetd.
 func resetAnswerFile(arch, password string) ([]byte, error) {
-	if arch != "amd64" && arch != "arm64" {
-		return nil, fmt.Errorf("no answer file for architecture %q", arch)
-	}
-	if !resetPasswordCharacters.MatchString(password) {
-		return nil, errors.New("the setup account's password may hold only letters, digits, -, _ and !")
-	}
-	return []byte(strings.NewReplacer("{{arch}}", arch, "{{password}}", password).Replace(resetAnswerFileTemplate)), nil
+	return unattend.File{Arch: arch, Password: password, Group: "Administrators", Comment: resetMarker, Specialize: resetSpecialize}.Bytes()
 }
 
-const resetAnswerFileTemplate = `<?xml version="1.0" encoding="utf-8"?>
-` + resetMarker + `
-<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-  <settings pass="specialize">
+const resetSpecialize = `  <settings pass="specialize">
     <component name="Microsoft-Windows-Deployment" processorArchitecture="{{arch}}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <RunSynchronous>
         <RunSynchronousCommand wcm:action="add">
@@ -404,23 +379,6 @@ const resetAnswerFileTemplate = `<?xml version="1.0" encoding="utf-8"?>
       </RunSynchronous>
     </component>
   </settings>
-  <settings pass="oobeSystem">
-    <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="{{arch}}" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
-      <OOBE>
-        <HideEULAPage>true</HideEULAPage>
-        <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
-        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-        <HideLocalAccountScreen>true</HideLocalAccountScreen>
-        <ProtectYourPC>3</ProtectYourPC>
-      </OOBE>
-      <UserAccounts>
-        <LocalAccounts>
-          <LocalAccount wcm:action="add"><Name>` + SetupAccountName + `</Name><Description>` + SetupAccountDescription + `</Description><Group>Administrators</Group><Password><Value>{{password}}</Value><PlainText>true</PlainText></Password></LocalAccount>
-        </LocalAccounts>
-      </UserAccounts>
-    </component>
-  </settings>
-</unattend>
 `
 
 // resetScript runs in specialize and makes the next boot install fleetd. Only "sc create" has worked there: the Task Scheduler

@@ -9,6 +9,8 @@ import (
 	"unsafe"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 )
 
 // It creates and deletes a real local account, so it runs only on CI, which runs it as an administrator.
@@ -21,7 +23,7 @@ func TestSetupAccountWithAnotherDescription(t *testing.T) {
 	if exists {
 		t.Skipf("%s already exists on this machine", SetupAccountName)
 	}
-	password, err := newRandomPassword()
+	password, err := unattend.NewPassword()
 	require.NoError(t, err)
 	info := userInfo1{
 		name: utf16Ptr(SetupAccountName), password: utf16Ptr(password), priv: userPrivUser,
