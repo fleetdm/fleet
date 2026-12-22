@@ -59,7 +59,7 @@ Other notes:
 - **Windows Hello for Business (98.x).** The CSP path includes your Microsoft Entra tenant ID, so you need your own profile.
 - **Windows Pro.** On Windows 11 Pro 26H2, the CSP refused the settings for 23.2, 33.2, 33.3, 33.4, 55.4 and 55.5. Group Policy works.
 - **Display language.** The user rights queries (90.x) match English account names. They may fail on hosts that use another display language.
-- **Config Refresh (15.2).** The query reads the value that Fleet's MDM sets. It doesn't read the value on a host enrolled in Intune.
+- **Config Refresh (15.2).** The query reads the refresh time of any MDM enrollment on the host. It was tested on a host enrolled in Fleet, not in Intune.
 
 ### How these policies work
 
