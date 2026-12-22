@@ -58,7 +58,7 @@ Use a `.zip` package to deploy software that needs more than one file, such as a
 
 To deploy the same `.zip` to another platform, upload it again and select the other platform. Fleet adds it as separate software. You can't add the same `.zip` twice for the same platform.
 
-Fleet can't create a policy that installs a `.zip` package automatically. Instead, add your own policy and turn on the [install software automation](https://fleetdm.com/guides/automatic-software-install-in-fleet).
+To install a `.zip` package automatically, add your own policy and turn on the [install software automation](https://fleetdm.com/guides/automatic-software-install-in-fleet).
 
 > **Note:** A `.zip` created on Windows doesn't store macOS and Linux file permissions. If your install script runs a file from the `.zip`, make it executable first: `chmod +x "$INSTALLER_PATH/install.sh"`.
 
@@ -131,7 +131,7 @@ After selecting a file, a default install script will be pre-filled for most ins
 > 
 > In this case, don't reference the symlink at `Postman/Postman`, but the original file at `Postman/app/Postman`.
 
-> For .zip packages, fleetd extracts the .zip before it runs your install script. `$INSTALLER_PATH` is the folder with the extracted files, and fleetd deletes it after the install script finishes.
+> For .zip packages, fleetd extracts the .zip before it runs your install script. `$INSTALLER_PATH` is the folder with the extracted files, and fleetd deletes it after the install finishes.
 
 ### Post-install script
 
