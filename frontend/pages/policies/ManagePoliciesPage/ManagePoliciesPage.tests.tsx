@@ -423,7 +423,11 @@ describe("ManagePoliciesPage - fleet's own policies", () => {
       expect(screen.queryByText("Unassigned one")).not.toBeInTheDocument()
     );
     expect(screen.queryAllByText("Inherited one")).toHaveLength(0);
-    expect(deleteRequests).toEqual([[10, 30]]);
+    // v9 returns getSelectedRowModel().rows in data order, not click-insertion
+    // order, so the ID order inside the delete call may differ from legacy.
+    // The semantic is "both IDs in one call"; assert that, not the ordering.
+    expect(deleteRequests).toHaveLength(1);
+    expect([...deleteRequests[0]].sort()).toEqual([10, 30]);
   });
 
   it("refreshes and clears the selection when a delete fails partway", async () => {
