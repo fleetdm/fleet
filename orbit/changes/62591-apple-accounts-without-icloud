@@ -1,0 +1,1 @@
+* Added an `icloud` column to the `apple_accounts` table on macOS. Use `WHERE icloud = 0` to list Apple Accounts that are signed in without iCloud. Existing queries return the same rows as before.

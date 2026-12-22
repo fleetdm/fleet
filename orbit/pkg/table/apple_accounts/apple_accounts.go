@@ -48,7 +48,7 @@ const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type 
   AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTTYPE') WHERE hidden <> 0)
   AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('ZACCOUNTPROPERTY') WHERE hidden <> 0) AS ordinary;`
 
-// appleAccountQuery selects the Apple Account rows. Other account types live
+// appleAccountQuery selects the iCloud account rows. Other account types live
 // in the same table: Google, Exchange, and Apple's own helper accounts
 // (com.apple.account.AppleIDAuthentication, IdentityServices, ...), which
 // repeat the Apple Account's username and would produce duplicate rows. It has
@@ -56,7 +56,7 @@ const schemaCheckQuery = `SELECT (SELECT count(*) FROM sqlite_schema WHERE type 
 // is a scan of ZACCOUNT in rowid order with a primary key lookup. The LIMIT
 // lets Generate detect a crafted table with more rows than maxAccounts.
 //
-// A user can be signed in to more than one Apple Account: the one in System
+// A user can be signed in to more than one iCloud account: the one in System
 // Settings and others added in Internet Accounts. The primaryAccount and
 // isManagedAppleID properties tell them apart. Their values are archived
 // plists, returned as hex so binary data survives the CSV output. Only BLOBs
@@ -71,6 +71,21 @@ FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK
 WHERE t.ZIDENTIFIER = 'com.apple.account.AppleAccount' AND a.ZUSERNAME IS NOT NULL
 LIMIT %[1]d;`, maxAccounts+1, maxPropertyBytes)
 
+// signInOnlyQuery selects the Apple Accounts signed in without iCloud. macOS
+// records an idms account for the sign-in itself, and an AppleAccount account
+// with the same username only if iCloud is on. An idms account has no
+// isManagedAppleID property, but a Managed Apple Account's names its
+// organization. Unlike appleAccountQuery, its subquery can use a temporary
+// index, which queryTimeout bounds.
+var signInOnlyQuery = fmt.Sprintf(`SELECT a.ZUSERNAME AS apple_account, a.ZACTIVE AS active, a.ZAUTHENTICATED AS authenticated,
+  (SELECT hex(p.ZVALUE) FROM ZACCOUNTPROPERTY p WHERE p.ZOWNER = a.Z_PK AND p.ZKEY = 'managedOrganizationName'
+    AND typeof(p.ZVALUE) = 'blob' AND length(p.ZVALUE) <= %[2]d LIMIT 1) AS organization
+FROM ZACCOUNT a JOIN ZACCOUNTTYPE t ON a.ZACCOUNTTYPE = t.Z_PK
+WHERE t.ZIDENTIFIER = 'com.apple.account.idms' AND a.ZUSERNAME IS NOT NULL
+  AND a.ZUSERNAME COLLATE NOCASE NOT IN (SELECT i.ZUSERNAME FROM ZACCOUNT i JOIN ZACCOUNTTYPE it ON i.ZACCOUNTTYPE = it.Z_PK
+    WHERE it.ZIDENTIFIER = 'com.apple.account.AppleAccount' AND i.ZUSERNAME IS NOT NULL)
+LIMIT %[1]d;`, maxAccounts+1, maxPropertyBytes)
+
 const (
 	queryTimeout     = 5 * time.Second
 	snapshotAttempts = 3
@@ -80,7 +95,7 @@ const (
 	// near-empty rows are a few bytes each, so the output cap alone would still
 	// allow hundreds of thousands of them.
 	maxAccounts      = 100
-	maxPropertyBytes = 256
+	maxPropertyBytes = 512
 	maxFileBytes     = 64 << 20
 	maxStderrBytes   = 4 << 10
 
@@ -152,6 +167,7 @@ func Columns() []table.ColumnDefinition {
 		table.IntegerColumn("authenticated"),
 		table.IntegerColumn("is_primary"),
 		table.IntegerColumn("is_managed"),
+		table.IntegerColumn("icloud"),
 		table.TextColumn("path"),
 	}
 }
@@ -162,13 +178,14 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 	if err != nil {
 		return nil, err
 	}
+	icloud := wantsICloud(queryContext)
 	results := []map[string]string{}
 	for _, u := range users {
 		if !matchesConstraints(u, queryContext) {
 			continue
 		}
 		path := filepath.Join(u.HomeDir, accountsDB)
-		accounts, err := readUser(ctx, u)
+		accounts, err := readUser(ctx, u, icloud)
 		if errors.Is(err, errNoDatabase) {
 			// The user has never used anything backed by the Accounts
 			// framework, so there is nobody signed in.
@@ -193,6 +210,7 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 				"authenticated": a.Authenticated,
 				"is_primary":    a.IsPrimary,
 				"is_managed":    a.IsManaged,
+				"icloud":        boolColumn(icloud),
 				"path":          path,
 			})
 		}
@@ -242,6 +260,22 @@ func shared(ctx context.Context, key string, fn func(context.Context) (any, erro
 	}
 }
 
+// wantsICloud reports whether to return iCloud accounts, or, if the query asks
+// for icloud = 0, the accounts signed in without iCloud. Those are left out by
+// default because policies treat any row as an iCloud account.
+func wantsICloud(queryContext table.QueryContext) bool {
+	return !slices.ContainsFunc(queryContext.Constraints["icloud"].Constraints, func(c table.Constraint) bool {
+		return c.Operator == table.OperatorEquals && c.Expression == "0"
+	})
+}
+
+func boolColumn(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
 // matchesConstraints reports whether u can satisfy the query's equality
 // constraints on uid and username. osquery calls Generate once per joined row
 // (for example `users JOIN apple_accounts USING (uid)`) with that row's uid,
@@ -268,9 +302,9 @@ func matchesConstraints(u localUser, queryContext table.QueryContext) bool {
 
 // readUser runs readAccounts for u, shared with concurrent queries and
 // bounded by readTimeout.
-func readUser(ctx context.Context, u localUser) ([]appleAccount, error) {
-	v, err := shared(ctx, "read\x00"+u.UID+"\x00"+u.HomeDir, func(ctx context.Context) (any, error) {
-		return readAccounts(ctx, u)
+func readUser(ctx context.Context, u localUser, icloud bool) ([]appleAccount, error) {
+	v, err := shared(ctx, "read\x00"+boolColumn(icloud)+"\x00"+u.UID+"\x00"+u.HomeDir, func(ctx context.Context) (any, error) {
+		return readAccounts(ctx, u, icloud)
 	})
 	accounts, _ := v.([]appleAccount)
 	return accounts, err
@@ -339,9 +373,11 @@ func resolveHomes(candidates []localUser) ([]localUser, error) {
 	return users, nil
 }
 
-// readAppleAccounts returns the Apple Accounts recorded in the accounts
-// database under u's home directory, or errNoDatabase if there is none.
-func readAppleAccounts(ctx context.Context, u localUser) ([]appleAccount, error) {
+// readAppleAccounts returns the iCloud accounts recorded in the accounts
+// database under u's home directory, or, if icloud is false, the Apple
+// Accounts signed in without iCloud. It returns errNoDatabase if there is no
+// database.
+func readAppleAccounts(ctx context.Context, u localUser, icloud bool) ([]appleAccount, error) {
 	path, err := resolveInHome(u.HomeDir, filepath.Join(u.HomeDir, accountsDB))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNoDatabase
@@ -373,7 +409,11 @@ func readAppleAccounts(ctx context.Context, u localUser) ([]appleAccount, error)
 		return nil, errors.New("ZACCOUNT and ZACCOUNTTYPE are not ordinary tables")
 	}
 
-	records, err = runSQLite(ctx, snapshot, appleAccountQuery, owner)
+	query := appleAccountQuery
+	if !icloud {
+		query = signInOnlyQuery
+	}
+	records, err = runSQLite(ctx, snapshot, query, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -602,8 +642,8 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 func (b *limitedBuffer) Bytes() []byte  { return b.buf.Bytes() }
 func (b *limitedBuffer) String() string { return b.buf.String() }
 
-// parseAccounts maps appleAccountQuery's records, which start with a header
-// row unless the query matched nothing, to accounts.
+// parseAccounts maps the records of appleAccountQuery or signInOnlyQuery,
+// which start with a header row unless the query matched nothing, to accounts.
 func parseAccounts(records [][]string) []appleAccount {
 	if len(records) == 0 {
 		return nil
@@ -622,56 +662,28 @@ func parseAccounts(records [][]string) []appleAccount {
 
 	accounts := make([]appleAccount, 0, len(records)-1)
 	for _, record := range records[1:] {
+		managed := boolProperty(field(record, "managed"))
+		if isNonEmptyStringProperty(field(record, "organization")) {
+			managed = "1"
+		}
 		accounts = append(accounts, appleAccount{
 			AppleAccount:  field(record, "apple_account"),
 			Active:        field(record, "active"),
 			Authenticated: field(record, "authenticated"),
 			IsPrimary:     boolProperty(field(record, "primary_account")),
-			IsManaged:     boolProperty(field(record, "managed")),
+			IsManaged:     managed,
 		})
 	}
 	return accounts
 }
 
-// boolProperty decodes a hex-encoded account property holding a boolean,
-// either archived with NSKeyedArchiver (as accountsd stores it) or as a plain
-// binary plist. It returns "1" or "0", or "" if the property is missing or
-// isn't a boolean, so a policy checking for 1 fails rather than guessing.
-//
-// The value comes from a user-controlled database and fleetd runs as root, so
-// rather than a general plist decoder, which expands shared references and
-// can turn a few hundred bytes into hundreds of megabytes, this follows only
-// the handful of references that lead to the boolean.
+// boolProperty decodes a hex-encoded account property holding a boolean. It
+// returns "1" or "0", or "" if the property is missing or isn't a boolean, so
+// a policy checking for 1 fails rather than guessing.
 func boolProperty(hexValue string) string {
-	data, err := hex.DecodeString(hexValue)
-	if err != nil {
-		return ""
-	}
-	bp, ok := parseBinaryPlist(data)
+	bp, obj, ok := propertyValue(hexValue)
 	if !ok {
 		return ""
-	}
-	obj := bp.top
-	if marker, ok := bp.marker(obj); ok && marker>>4 == 0xD {
-		top, ok := bp.dictValue(obj, "$top")
-		if !ok {
-			return ""
-		}
-		rootRef, ok := bp.dictValue(top, "root")
-		if !ok {
-			return ""
-		}
-		root, ok := bp.uid(rootRef)
-		if !ok {
-			return ""
-		}
-		objects, ok := bp.dictValue(obj, "$objects")
-		if !ok {
-			return ""
-		}
-		if obj, ok = bp.arrayElement(objects, root); !ok {
-			return ""
-		}
 	}
 	switch marker, _ := bp.marker(obj); marker {
 	case 0x09:
@@ -681,6 +693,63 @@ func boolProperty(hexValue string) string {
 	default:
 		return ""
 	}
+}
+
+// isNonEmptyStringProperty reports whether a hex-encoded account property
+// holds a string other than "", in either of a binary plist's encodings
+// (ASCII or UTF-16).
+func isNonEmptyStringProperty(hexValue string) bool {
+	bp, obj, ok := propertyValue(hexValue)
+	if !ok {
+		return false
+	}
+	for _, kind := range []byte{0x5, 0x6} {
+		if count, _, ok := bp.container(obj, kind); ok && count > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// propertyValue finds the value of a hex-encoded account property, either
+// archived with NSKeyedArchiver (as accountsd stores it) or as a plain binary
+// plist. It returns the plist and the index of the value's object.
+//
+// The value comes from a user-controlled database and fleetd runs as root, so
+// rather than a general plist decoder, which expands shared references and
+// can turn a few hundred bytes into hundreds of megabytes, this follows only
+// the handful of references that lead to the value.
+func propertyValue(hexValue string) (bp binaryPlist, obj uint64, ok bool) {
+	data, err := hex.DecodeString(hexValue)
+	if err != nil {
+		return binaryPlist{}, 0, false
+	}
+	bp, ok = parseBinaryPlist(data)
+	if !ok {
+		return binaryPlist{}, 0, false
+	}
+	if marker, ok := bp.marker(bp.top); !ok || marker>>4 != 0xD {
+		return bp, bp.top, ok
+	}
+	top, ok := bp.dictValue(bp.top, "$top")
+	if !ok {
+		return binaryPlist{}, 0, false
+	}
+	rootRef, ok := bp.dictValue(top, "root")
+	if !ok {
+		return binaryPlist{}, 0, false
+	}
+	root, ok := bp.uid(rootRef)
+	if !ok {
+		return binaryPlist{}, 0, false
+	}
+	objects, ok := bp.dictValue(bp.top, "$objects")
+	if !ok {
+		return binaryPlist{}, 0, false
+	}
+	obj, ok = bp.arrayElement(objects, root)
+	// An archived nil is a reference to the first object, the string "$null".
+	return bp, obj, ok && root != 0
 }
 
 // binaryPlist gives bounds-checked access to the objects of a binary plist
