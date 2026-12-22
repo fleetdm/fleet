@@ -321,14 +321,14 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 
 	t.Run("the fleetd install that enrolled can enroll again", func(t *testing.T) {
 		req := newDevice("retry", euaSecret, true)
-		req.WindowsZeroTouchEnrollKey = "install-1"
+		req.WindowsZeroTouchInstallKey = "install-1"
 		host, nodeKey := enrollHeld(req)
 		token := signInToken(nodeKey)
 
 		again, againKey := enrollHeld(req)
 		require.Equal(t, host.ID, again.ID)
 		require.Equal(t, token, signInToken(againKey), "it keeps the hold")
-		req.WindowsZeroTouchEnrollKey = "install-2"
+		req.WindowsZeroTouchInstallKey = "install-2"
 		orbitEnroll(req, http.StatusUnauthorized)
 	})
 

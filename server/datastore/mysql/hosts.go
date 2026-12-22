@@ -2932,16 +2932,16 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
-			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again keeps a
-			// pending lock.
+			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again
+			// keeps a pending lock, and a reset or wipe the device hasn't answered: its answer lets the next install in.
 			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
-			if enrollKey := windowsZeroTouchEnrollKeyOf(hostInfo); enrollKey != "" {
-				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, enrollKey)
+			if installKey := windowsZeroTouchInstallKeyOf(hostInfo); installKey != "" {
+				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, installKey)
 				if err != nil {
 					return err
 				}
 				if sameInstall {
-					clearActions = `UPDATE host_mdm_actions SET wipe_ref = NULL WHERE host_id = ?`
+					clearActions = clearAnsweredWindowsWipeStmt
 				}
 			}
 			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
@@ -3052,8 +3052,9 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return err
 			}
 		}
-		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone || enrolledHostInfo != nil {
-			if err := saveWindowsZeroTouchEnrollKeyDB(ctx, tx, host.ID, windowsZeroTouchEnrollKeyOf(hostInfo)); err != nil {
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone ||
+			(enrolledHostInfo != nil && enrolledHostInfo.Platform == "windows") {
+			if err := saveWindowsZeroTouchInstallKeyDB(ctx, tx, host.ID, windowsZeroTouchInstallKeyOf(hostInfo)); err != nil {
 				return err
 			}
 		}
@@ -3262,8 +3263,8 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.Wrap(ctx, err, "cleanup policy membership on re-enroll")
 			}
 
-			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a pending lock: its orbit
-			// enrollment already cleared older actions.
+			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a pending lock, and a
+			// reset or wipe the device hasn't answered: its orbit enrollment already cleared older actions.
 			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
 			if enrolledHostInfo.Platform == "windows" {
 				held, _, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, "")
@@ -3271,7 +3272,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 					return err
 				}
 				if held {
-					clearActions = `UPDATE host_mdm_actions SET wipe_ref = NULL WHERE host_id = ?`
+					clearActions = clearAnsweredWindowsWipeStmt
 				}
 			}
 			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
