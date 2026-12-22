@@ -9297,7 +9297,7 @@ func (ds *Datastore) ListAppleDDMAssets(ctx context.Context, teamID *uint) ([]*f
 	}
 
 	assets := []*fleet.DDMAsset{}
-	err := sqlx.SelectContext(ctx, ds.reader(ctx), &assets, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at
+	err := sqlx.SelectContext(ctx, ds.reader(ctx), &assets, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, data IS NOT NULL AS has_data
 		FROM mdm_apple_declaration_assets WHERE team_id = ?`, teamID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "listing apple ddm assets")
@@ -9311,7 +9311,7 @@ func (ds *Datastore) GetAppleDDMAsset(ctx context.Context, assetUUID string) (*f
 	}
 
 	var asset fleet.DDMAsset
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, data IS NOT NULL AS has_data
 		FROM mdm_apple_declaration_assets WHERE asset_uuid = ?`, assetUUID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -9328,7 +9328,7 @@ func (ds *Datastore) GetAppleDDMAssetForDownload(ctx context.Context, assetUUID 
 	}
 
 	var asset fleet.DownloadableDDMAsset
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, raw_json
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, raw_json, data, data IS NOT NULL AS has_data
 		FROM mdm_apple_declaration_assets WHERE asset_uuid = ?`, assetUUID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

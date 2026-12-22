@@ -1983,8 +1983,9 @@ type MDMAppleDEPEnrollmentChallenge struct {
 	UsedAt         *time.Time `db:"used_at"`
 }
 
-// DDMAsset is the JSON representation of an asset, only excluding the raw json.
+// DDMAsset describes an asset without exposing its declaration or reference data.
 type DDMAsset struct {
+	HasData    bool       `db:"has_data" json:"has_data"`
 	AssetUUID  string     `db:"asset_uuid" json:"asset_uuid"`
 	Name       string     `db:"name" json:"name"`
 	Identifier string     `db:"identifier" json:"identifier"`
@@ -2000,7 +2001,8 @@ var ErrDDMAssetNotFound = errors.New("declaration references an asset that doesn
 // DownloadableDDMAsset is a service struct that contains the DDMAsset for logic checks, and the raw JSON for serving back to the caller.
 type DownloadableDDMAsset struct {
 	DDMAsset
-	Data []byte `db:"raw_json" json:"-"`
+	Data          []byte `db:"raw_json" json:"-"`
+	ReferenceData []byte `db:"data" json:"-"`
 }
 
 // MDMAppleDDMAssetBatchPayload is a single asset in a batch-set assets request,
