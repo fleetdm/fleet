@@ -406,6 +406,10 @@ func (s *integrationTestSuite) TestPremiumEndpointsWithoutLicense() {
 		s.DoRawWithHeaders("PATCH", path, body.Bytes(), http.StatusPaymentRequired, headers)
 	}
 
+	// per-package download URLs require premium license
+	s.Do("GET", "/api/latest/fleet/software/titles/123/packages/1", nil, http.StatusPaymentRequired, "fleet_id", "0", "alt", "media")
+	s.Do("POST", "/api/latest/fleet/software/titles/123/packages/1/token", nil, http.StatusPaymentRequired, "fleet_id", "0", "alt", "media")
+
 	// get and edit patch deadline settings
 	s.Do("GET", "/api/latest/fleet/software/patch_deadline_settings", nil, http.StatusPaymentRequired, "fleet_id", "0")
 	s.Do("PATCH", "/api/latest/fleet/software/patch_deadline_settings",

@@ -1,4 +1,5 @@
 <title>Experience score</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,31 +13,24 @@
 .title-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-decoration: none; }
 .back { font-size: 14px; }
-.grade { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box;
-  border-radius: 4px; font: 700 14px/1 var(--font-ui); color: #fff; background: var(--tone, var(--neutral)); }
 .grade.lg { min-width: 36px; height: 36px; font-size: 20px; border-radius: 6px; }
-.big .grade { align-self: center; color: #fff; }
+.score-line { display: flex; align-items: center; gap: 12px; }
 .delta { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.delta.up { color: var(--core-fleet-green); }
-.delta.down { color: var(--bad); }
+.delta.up { color: var(--good-ink); }
+.delta.down { color: var(--bad-ink); }
 .delta.none { color: var(--ink-2); }
-.cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px; }
-.cat { text-align: left; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px;
-  display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
-.cat:hover { border-color: var(--line-2); }
-.cat[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-.cat h3 { margin: 0; }
-.cat .s { font-size: 12px; color: var(--ink-2); }
-.cat .big b { font-size: 20px; }
 /* The rows share one set of columns (subgrid), so every bar starts and ends in the same place. */
-.sig-list { display: grid; grid-template-columns: fit-content(280px) minmax(120px, 1fr) max-content; column-gap: 24px; }
-.sig-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: 8px; align-items: center;
-  padding: 12px 0; border-bottom: 1px solid var(--line); }
+/* Paper TableRow / Cell: Signal, Weight, Average, Costs, Reporting, Status. */
+.sig-list { display: grid; grid-template-columns: minmax(200px, 1fr) repeat(4, max-content) minmax(130px, max-content); column-gap: 24px; font-size: 14px; }
+.sig-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 40px;
+  padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .sig-row:last-child { border-bottom: 0; }
-.sig-row .track { height: 14px; }
-.sig-name b { display: block; font-weight: 600; }
-.sig-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sig-num .cell-sub { display: block; }
+.sig-row.head { min-height: 40px; padding: 0; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.sig-row > .num, .sig-row.head > :nth-child(n+2):nth-child(-n+5) { text-align: right; }
+.sig-row .track { height: 4px; margin-top: 8px; max-width: 280px; }
+.sig-name b { display: block; font-weight: 600; color: var(--ink); }
+@media (max-width: 760px) { .sig-list { display: block; } .sig-row { display: flex; flex-wrap: wrap; gap: 8px 16px; } .sig-row.head { display: none; } .sig-name { flex-basis: 100%; }
+  .sig-row > [data-label]::before { content: attr(data-label) " "; color: var(--ink-3); font-weight: 400; } }
 .sig-row.off { opacity: 0.6; }
 .drivers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .drivers li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -47,8 +41,8 @@ a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-
 .pick { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; }
 .pick label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
 .pick input.search { width: 280px; }
-.cmp td.better { color: var(--core-fleet-green); font-weight: 600; }
-.cmp td.worse { color: var(--bad); }
+.cmp td.better { color: var(--good-ink); font-weight: 600; }
+.cmp td.worse { color: var(--bad-ink); }
 .log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .log li { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--ink-2); }
 .log li:last-child { border-bottom: 0; }
@@ -79,7 +73,7 @@ input.num.letter { width: 48px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 textarea.json { width: 100%; min-height: 160px; box-sizing: border-box; font-family: var(--font-mono); font-size: 12px; color: var(--ink);
   background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
-.err { color: var(--bad); }
+.err { color: var(--bad-ink); }
 @media (max-width: 700px) {
   .sig-list { grid-template-columns: minmax(0, 1fr); }
   .sig-num { text-align: left; white-space: normal; }
@@ -462,16 +456,16 @@ function renderFleet() {
   if (worstCat && sc.length) support.push(`${catLabel(worstCat.cid)} costs the most: ${r1(perHost(lostCat, worstCat.cid))} points on the average computer.`);
   if (Number.isFinite(delta)) support.push(Math.abs(delta) < 0.5 ? "About the same as a week ago." : `${delta > 0 ? "Up" : "Down"} ${r1(Math.abs(delta))} points from a week ago, for the same computers.`);
   if (stale) support.push(`${pluralComputers(stale)} that haven't checked in for more than ${fmt.plural(cfg.stale_days, "day")} aren't scored.`);
+  const soft = worstCat && sc.length && perHost(lostCat, worstCat.cid) > 0 ? ` ${catLabel(worstCat.cid)} pulls the score down.` : "";
+  const avgGrade = gradeOf(avg);
   mount("view",
-    h("section", { class: "hero", "aria-label": "Summary" },
-      h("div", {}, h("div", { class: "eyebrow" }, "Average score"),
-        h("div", { class: "big" }, h("b", {}, scoreFmt(avg)), gradeBadge(avg, true), h("span", {}, `of 100 · ${pluralComputers(sc.length)}`))),
-      h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-      h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
-        h("div", { class: "rail-row" }, h("span", {}, `Good experience (${cfg.target}+)`), h("b", {}, fmt.n(good))),
-        h("div", { class: "rail-row" }, h("span", {}, "Below target"), h("b", { class: sc.length - good ? "hl-bad" : null }, fmt.n(sc.length - good))),
-        h("div", { class: "rail-row" }, h("span", {}, lastGrade ? `Grade ${lastGrade} or F` : "Grade F"), h("b", { class: low ? "hl-bad" : null }, fmt.n(low))),
-        h("div", { class: "rail-row" }, h("span", {}, "Not scored"), h("b", {}, fmt.n(now.length - sc.length))))),
+    h("section", { class: "hero-ring", "aria-label": "Summary" },
+      h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede, soft ? h("span", { class: "soft" }, soft) : null), h("p", { class: "support" }, support.join(" "))),
+      h("aside", {}, ringGauge(avg, avgGrade, `${pluralComputers(sc.length)} scored`, gradeTone(avgGrade)),
+      rail(railRow(`Computers scoring ${cfg.target} or more`, fmt.n(good)),
+        railRow(`Computers scoring under ${cfg.target}`, fmt.n(sc.length - good), sc.length - good ? "bad" : null),
+        railRow(lastGrade ? `Grade ${lastGrade} or F` : "Grade F", fmt.n(low), low ? "bad" : null),
+        railRow("Not scored", fmt.n(now.length - sc.length))))),
     trendSection(cfg),
     categorySection(cfg, sc, bds, lostCat, lostSig, perHost),
     cohortSection(cfg, sc),
@@ -479,8 +473,9 @@ function renderFleet() {
     cfg.host_views ? hostsSection(cfg, now) : h("div", { class: "notice" }, h("span", {}, h("b", {}, "Per-computer views are off. "), "An admin turned them off in the scoring settings, so this page shows groups only.")),
     methodSection(cfg));
   renderTrend(["scored", "score", "good", ...CATS.flatMap((c) => [`c_${c.id}`, `n_${c.id}`])], [
-    { title: "Average score", series: [{ label: "Score", color: "var(--info)", value: (r) => (r.scored ? r.score / r.scored : NaN) }], yFmt: scoreFmt, yMax: 100 },
-    { title: "Good experience", series: [{ label: `Scoring ${cfg.target}+`, color: "var(--good)", value: (r) => pct(r.good || 0, r.scored) ?? NaN }], yFmt: fmt.pct, yMax: 100 },
+    { title: "Score over time", series: [
+      { label: "Average score", color: "var(--accent)", value: (r) => (r.scored ? r.score / r.scored : NaN) },
+      { label: `Scoring ${cfg.target} or more, %`, color: "var(--info)", value: (r) => pct(r.good || 0, r.scored) ?? NaN }], yFmt: scoreFmt, yMax: 100 },
     { title: "By category", series: PLAN.filter((c) => c.cw > 0).map((c) => ({ label: catLabel(c.cid), color: CAT_COLORS[c.cid] || "var(--info)",
       value: (r) => (r[`n_${c.cid}`] ? r[`c_${c.cid}`] / r[`n_${c.cid}`] : NaN) })), yFmt: scoreFmt, yMax: 100 },
   ]);
@@ -489,7 +484,7 @@ function renderFleet() {
 
 function trendSection(cfg) {
   return h("section", { class: "sec", "aria-labelledby": "trend-h" },
-    h("div", { class: "sec-head" }, h("h2", { id: "trend-h" }, "Over time"), h("div", { class: "trend-tools", id: "trend-tools" })),
+    h("div", { class: "sec-head" }, h("h2", { id: "trend-h" }, "Score over time"), h("div", { class: "trend-tools", id: "trend-tools" })),
     h("p", { class: "hint", style: "margin:-8px 0 0" }, `Every day is scored with today's settings, so a change applies to the past too. Scores go back ${fmt.plural(DAYS, "day")}.`),
     h("div", { class: "grid", id: "trend" }));
 }
@@ -505,12 +500,12 @@ function categorySection(cfg, sc, bds, lostCat, lostSig, perHost) {
     const a = mean(vals);
     const pv = prev.map(([x, d]) => [catScore(x, c.ci), catScore(x, c.ci, d)]).filter(([u, v]) => Number.isFinite(u) && Number.isFinite(v));
     const dv = pv.length ? mean(pv.map(([u]) => u)) - mean(pv.map(([, v]) => v)) : NaN;
-    return h("button", { type: "button", class: "cat", "aria-pressed": CAT_SEL === c.cid ? "true" : "false",
-      onclick: () => { CAT_SEL = c.cid; store.set("dex-exp-cat", c.cid); render(); } },
-      h("h3", {}, catLabel(c.cid)),
-      h("span", { class: "s" }, c.cw > 0 ? `${fmt.pct(pct(c.cw, totalW))} of the score` : "Shown, not scored"),
-      h("div", { class: "big" }, h("b", {}, scoreFmt(a)), gradeBadge(a)),
-      h("span", { class: "s" }, deltaEl(dv, " in 7 days", "No score from a week ago"), c.cw > 0 && sc.length ? ` · costs ${r1(perHost(lostCat, c.cid))} points` : ""));
+    const g = gradeOf(a);
+    return categoryCard({ name: catLabel(c.cid), score: scoreFmt(a), pressed: CAT_SEL === c.cid, title: g ? `Grade ${g}` : null,
+      onclick: () => { CAT_SEL = c.cid; store.set("dex-exp-cat", c.cid); render(); },
+      lines: [c.cw > 0 ? `${fmt.pct(pct(c.cw, totalW))} of the score` : "Shown, not scored",
+        [`${fmt.plural(Object.keys(active().categories[c.cid].signals).length, "signal")}`,
+          c.cw > 0 && sc.length ? ` · costs ${r1(perHost(lostCat, c.cid))}` : "", " · ", deltaEl(dv, " in 7 days", "no week-ago score")]] });
   });
   const sel = PLAN.find((c) => c.cid === CAT_SEL);
   const cat = active().categories[sel.cid];
@@ -530,24 +525,37 @@ function categorySection(cfg, sc, bds, lostCat, lostSig, perHost) {
     });
     const pts = reporting.map((x) => { const g = PLAN.flatMap((c) => c.sigs).find((y) => y.sid === sid); const v = code(x, TODAY, sid); return g ? g.pts[Math.min(g.pts.length - 1, v)] : sig.kind === "levels" ? scf.points[sig.levels[v][0]] : bandPoints(sig, scf.bands, v * sig.step); });
     const off = !(scf.weight > 0);
-    return h("div", { class: `sig-row${off ? " off" : ""}` },
-      h("div", { class: "sig-name" }, h("b", {}, sig.label),
-        h("span", { class: "cell-sub" }, `${off ? "Shown, not scored" : `${fmt.pct(pct(scf.weight, sw))} of ${catLabel(sel.cid)}`} · ${platTags(sig)}`)),
-      reporting.length ? h("div", { class: "track", role: "img", "aria-label": `${sig.label}: ${segs.map((s) => s.tip).join("; ")}` },
-        segs.filter((s) => s.value > 0).map((s) => tip(h("div", { class: "seg", style: `flex:${s.value} 1 0;background:${s.color}` }), s.tip)))
-        : h("span", { class: "cell-sub" }, applies.length ? "No computer here reports it" : "Doesn't apply to these computers"),
-      h("div", { class: "sig-num" }, reporting.length ? `${scoreFmt(mean(pts))} points avg` : "---",
-        h("span", { class: "cell-sub" }, off || !sc.length ? `${fmt.n(reporting.length)} of ${fmt.n(applies.length)} report it` : `costs ${r1(perHost(lostSig, sid))} · ${fmt.n(reporting.length)} of ${fmt.n(applies.length)} report it`)));
+    const avgPts = reporting.length ? mean(pts) : NaN;
+    const tone = Number.isFinite(avgPts) ? toneOf(avgPts) : null;
+    const status = !tone ? ["No data", "neutral"] : tone === "good" ? ["Good", "good"] : tone === "bad" ? ["Needs attention", "bad"] : ["Watch", "warn"];
+    return h("div", { class: `sig-row${off ? " off" : ""}`, role: "row" },
+      h("div", { class: "sig-name", role: "cell" }, h("b", {}, sig.label),
+        h("span", { class: "cell-sub" }, platTags(sig)),
+        reporting.length ? h("div", { class: "track", role: "img", "aria-label": `${sig.label}: ${segs.map((s) => s.tip).join("; ")}` },
+          segs.filter((s) => s.value > 0).map((s) => tip(h("div", { class: "seg", style: `flex:${s.value} 1 0;background:${s.color}` }), s.tip)))
+          : h("span", { class: "cell-sub" }, applies.length ? "No computer here reports it" : "Doesn't apply to these computers")),
+      h("span", { class: "num", role: "cell", "data-label": "Weight" }, off ? "Not scored" : fmt.pct(pct(scf.weight, sw))),
+      h("span", { class: `num${tone === "bad" ? " hl-bad" : ""}`, role: "cell", "data-label": "Average" }, reporting.length ? scoreFmt(avgPts) : "---"),
+      h("span", { class: "num", role: "cell", "data-label": "Costs" }, off || !sc.length ? "---" : r1(perHost(lostSig, sid))),
+      h("span", { class: "num", role: "cell", "data-label": "Reporting" }, `${fmt.n(reporting.length)} of ${fmt.n(applies.length)}`),
+      h("span", { role: "cell" }, pill(status[0], status[1] || "neutral", true)));
   });
   return h("section", { class: "sec", "aria-labelledby": "cats-h" },
-    h("div", { class: "sec-head" }, h("h2", { id: "cats-h" }, "Where the points go"),
-      h("span", { class: "hint" }, "Average of each category. Pick one to see its signals.")),
+    h("div", { class: "sec-head" }, h("h2", { id: "cats-h" }, "Categories"),
+      h("span", { class: "hint" }, "Weights are set by your admins. Pick one to see its signals.")),
     h("div", { class: "cats" }, cards),
-    h("div", { class: "panel" }, h("h3", {}, `${catLabel(sel.cid)} signals`),
-      h("p", { class: "panel-note", style: "margin:-4px 0 8px" }, (CATS[CIDX[sel.cid]] || {}).about || ""),
-      h("div", { class: "sig-list" }, rows),
+    h("div", { class: "sec-head" }, h("h2", { id: "sig-h" }, `${catLabel(sel.cid)} signals`),
+      h("span", { class: "hint" }, "What goes into this category, worst first.")),
+    h("div", { class: "panel" },
+      h("p", { class: "panel-note", style: "margin:0 0 8px" }, (CATS[CIDX[sel.cid]] || {}).about || ""),
+      h("div", { class: "sig-list", role: "table", "aria-labelledby": "sig-h" },
+        h("div", { class: "sig-row head", role: "row" }, ["Signal", "Weight", "Average", "Costs", "Reporting", "Status"].map((t) => h("span", { role: "columnheader" }, t))),
+        rows.sort((a, b) => avgOf(a) - avgOf(b))),
       h("div", {}, legend(pointsLegend(cfg)))));
 }
+
+// The Average cell as a number; a missing average sorts last, a real 0 first.
+const avgOf = (row) => { const v = parseFloat(row.children[2].textContent); return Number.isFinite(v) ? v : 999; };
 
 // One legend entry per color: grades that share a color merge into "under N".
 function pointsLegend(cfg) {
@@ -767,11 +775,11 @@ function renderHost(x) {
   mount("view",
     h("section", { class: "hero", "aria-label": "Summary" },
       h("div", {}, h("div", { class: "eyebrow" }, "Score"),
-        h("div", { class: "big" }, h("b", {}, st ? "---" : scoreFmt(s)), st ? null : gradeBadge(s, true), h("span", {}, "of 100"))),
+        h("div", { class: "big" }, h("div", { class: "score-line" }, h("b", {}, st ? "---" : scoreFmt(s)), st ? null : gradeBadge(s, true)), h("span", {}, "of 100"))),
       h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), support ? h("p", { class: "support" }, support) : null),
       h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "By category"), PLAN.map((c) => h("div", { class: "rail-row" },
         h("span", {}, catLabel(c.cid), c.cw > 0 ? "" : h("span", { class: "cell-sub" }, " (not scored)")),
-        h("b", { style: Number.isFinite(catScore(x, c.ci)) ? `color:var(--${toneOf(catScore(x, c.ci))})` : null }, scoreFmt(catScore(x, c.ci))))))),
+        h("b", { style: Number.isFinite(catScore(x, c.ci)) ? `color:var(--${toneOf(catScore(x, c.ci))}-ink)` : null }, scoreFmt(catScore(x, c.ci))))))),
     h("section", { class: "sec" }, h("div", { class: "sec-head" }, h("h2", {}, "Score over time")),
       h("div", { class: "panel" }, rows.length >= 2 ? trendChart({ rows, series: chartSeries, yFmt: scoreFmt, yMax: 100, label: `${x.name} score over time` })
         : empty("Not enough history yet", "A chart appears once two days are recorded."))),
@@ -1115,7 +1123,6 @@ function renderImpact() {
   }
   const avg0 = mean(both.map((x) => before.get(x))), avg1 = mean(both.map((x) => after.get(x)));
   const good0 = both.filter((x) => before.get(x) >= SAVED.target).length, good1 = both.filter((x) => after.get(x) >= next.target).length;
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   moves.sort((p, q) => Math.abs(q[1]) - Math.abs(p[1]));
   el.replaceChildren(h("div", { class: "impact" },
     stat("Average score", `${scoreFmt(avg0)} → ${scoreFmt(avg1)}`, Number.isFinite(avg1 - avg0) ? `${avg1 - avg0 >= 0 ? "+" : "−"}${r1(Math.abs(avg1 - avg0))} points` : ""),
