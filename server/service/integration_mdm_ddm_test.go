@@ -947,6 +947,81 @@ func (s *integrationMDMTestSuite) TestAppleDDMReconciliation() {
 	checkDDMSync(deviceThree)
 }
 
+func (s *integrationMDMTestSuite) TestAppleDDMAssetEditValidation() {
+	t := s.T()
+	ctx := t.Context()
+	const original = `{"Type":"com.apple.asset.data","Identifier":"id","Payload":{"Reference":{"DataURL":"https://example.com/a"}}}`
+	hosted := strings.Replace(original, "https://example.com/a", "$FLEET_VAR_ASSET_DATA_URL", 1)
+	id, err := s.ds.CreateAppleDDMAsset(ctx, "original", "id", []byte(original), nil)
+	require.NoError(t, err)
+	_, err = s.ds.CreateAppleDDMAsset(ctx, "taken", "other", []byte(strings.Replace(original, `"id"`, `"other"`, 1)), nil)
+	require.NoError(t, err)
+	path := "/api/v1/fleet/assets/" + id
+	before, err := s.ds.GetAppleDDMAssetForDownload(ctx, id)
+	require.NoError(t, err)
+
+	patch := func(path string, name *string, asset, data []byte, status int) *http.Response {
+		t.Helper()
+		fields := make(map[string][]string)
+		if name != nil {
+			fields["name"] = []string{*name}
+		}
+		files := make(map[string]multipartFile)
+		if asset != nil {
+			files["asset"] = multipartFile{fileName: "replacement.json", content: asset}
+		}
+		if data != nil {
+			files["data"] = multipartFile{fileName: "ignored", content: data}
+		}
+		body, headers := generateMultipartRequestWithFiles(t, "", "", nil, s.token, fields, files)
+		return s.DoRawWithHeaders("PATCH", path, body.Bytes(), status, headers)
+	}
+
+	patch("/api/v1/fleet/assets/missing", new("name"), nil, nil, http.StatusNotFound)
+	patch(path, new("taken"), []byte(hosted), []byte("{}"), http.StatusConflict)
+	for _, tc := range []struct {
+		name        *string
+		asset, data []byte
+		reason      string
+	}{
+		{nil, nil, nil, "at least one"},
+		{new(""), nil, nil, "Asset name"},
+		{new("bad/name"), nil, nil, "Asset name"},
+		{nil, []byte{}, nil, "valid JSON"},
+		{nil, []byte(strings.Replace(original, `"id"`, `"new"`, 1)), nil, "The new asset's Identifier must match the existing asset's."},
+		{nil, []byte(strings.Replace(original, "asset.data", "asset.credential.acme", 1)), nil, "The new asset's Type must match the existing asset's."},
+		{nil, nil, []byte("{}"), "only supported when"},
+		{new("invalid"), []byte(hosted), nil, "reference data file is required"},
+		{new("invalid"), []byte(hosted), []byte{}, "valid JSON"},
+		{new("invalid"), []byte(hosted), []byte("invalid"), "valid JSON"},
+		{nil, make([]byte, fleet.MaxMDMAssetSize+1), nil, "1.5 MiB"},
+		{nil, nil, make([]byte, fleet.MaxMDMAssetSize+1), "1.5 MiB"},
+	} {
+		res := patch(path, tc.name, tc.asset, tc.data, http.StatusBadRequest)
+		message := extractServerErrorText(res.Body)
+		require.Contains(t, message, "Couldn't update asset.")
+		require.Contains(t, message, tc.reason)
+	}
+	after, err := s.ds.GetAppleDDMAssetForDownload(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+
+	// The request limit includes both files and the multipart framing.
+	padded := func(value string) []byte {
+		return []byte(value + strings.Repeat(" ", int(fleet.MaxMDMAssetSize)-len(value)))
+	}
+	patch(path, new("large"), padded(hosted), padded("{}"), http.StatusOK)
+	saved, err := s.ds.GetAppleDDMAssetForDownload(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "large", saved.Name)
+	require.Equal(t, padded(hosted), saved.Data)
+	require.Equal(t, padded("{}"), saved.ReferenceData)
+	patch(path, new("invalid"), []byte(original), []byte("{}"), http.StatusBadRequest)
+	after, err = s.ds.GetAppleDDMAssetForDownload(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, saved, after)
+}
+
 // TestAppleDDMAssetReconciliation asserts that editing a DDM asset referenced by
 // a declaration re-syncs the host even when the declaration's own content is
 // unchanged, and that the per-host declarations token changes accordingly. This
@@ -995,7 +1070,8 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 
 	// Create a DDM asset (global team) that a declaration will reference.
 	const assetIdentifier = "com.fleet.asset.reconcile"
-	_, err := s.ds.CreateAppleDDMAsset(ctx, "reconcile-asset", assetIdentifier, []byte(`{"Type":"com.apple.asset.data","Identifier":"com.fleet.asset.reconcile","Payload":{"Reference":{"DataURL":"https://example.com/a"}}}`), nil)
+	original := []byte(`{"Type":"com.apple.asset.data","Identifier":"com.fleet.asset.reconcile","Payload":{"Reference":{"DataURL":"https://example.com/a"}}}`)
+	assetUUID, err := s.ds.CreateAppleDDMAsset(ctx, "reconcile-asset", assetIdentifier, original, nil)
 	require.NoError(t, err)
 
 	// Upload a declaration that references the asset. This links the reference via
@@ -1030,22 +1106,34 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&servedAsset))
 	require.Equal(t, manifestTokBefore, servedAsset["ServerToken"])
 
-	// Simulate an asset edit: change its content and bump uploaded_at (as a future
-	// GitOps/asset-edit path would). The token column is generated from raw_json,
-	// so this also changes the asset's own token.
-	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(ctx, `
-			UPDATE mdm_apple_declaration_assets
-			SET raw_json = ?, uploaded_at = DATE_ADD(uploaded_at, INTERVAL 1 HOUR)
-			WHERE identifier = ? AND team_id = 0`,
-			`{"Type":"com.apple.asset.data","Identifier":"com.fleet.asset.reconcile","Payload":{"Reference":{"DataURL":"https://example.com/CHANGED"}}}`,
-			assetIdentifier)
-		return err
+	// A rename and an identical upload both log edits, but neither should
+	// cause a host sync or a change to either token.
+	path := "/api/v1/fleet/assets/" + assetUUID
+	patch := func(fields map[string][]string, files map[string]multipartFile) {
+		t.Helper()
+		body, headers := generateMultipartRequestWithFiles(t, "", "", nil, s.token, fields, files)
+		res := s.DoRawWithHeaders("PATCH", path, body.Bytes(), http.StatusOK, headers)
+		var response createAppleDDMAssetResponse
+		require.NoError(t, json.NewDecoder(res.Body).Decode(&response))
+		require.Equal(t, assetUUID, response.AssetUUID)
+		require.NoError(t, ReconcileAppleDeclarationsBatched(ctx, s.ds, s.mdmCommander, s.logger))
+	}
+	const details = `{"asset_name":"renamed","fleet_id":null,"fleet_name":null}`
+	patch(map[string][]string{"name": {"renamed"}}, nil)
+	checkNoCommands(device)
+	renameActivity := s.lastActivityMatches("edited_apple_asset_declaration", details, 0)
+	patch(nil, map[string]multipartFile{"asset": {fileName: "different.json", content: original}})
+	checkNoCommands(device)
+	require.Greater(t, s.lastActivityMatches("edited_apple_asset_declaration", details, 0), renameActivity)
+	require.Equal(t, tokenBefore, currentToken(device))
+	require.Equal(t, manifestTokBefore, assetServerToken(device, assetIdentifier))
+
+	hosted := bytes.Replace(original, []byte("https://example.com/a"), []byte("$FLEET_VAR_ASSET_DATA_URL"), 1)
+	patch(nil, map[string]multipartFile{
+		"asset": {fileName: "asset.json", content: hosted},
+		"data":  {fileName: "reference.json", content: []byte(`{"value":1}`)},
 	})
 
-	// Reconcile: even though the declaration itself is unchanged, the referenced
-	// asset moved forward, so the host must be poked.
-	require.NoError(t, ReconcileAppleDeclarationsBatched(ctx, s.ds, s.mdmCommander, s.logger))
 	checkDDMSync(device)
 
 	// The declarations token changed because assets_updated_at advanced.
@@ -1061,6 +1149,45 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	require.NoError(t, err)
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&servedAsset))
 	require.Equal(t, manifestTokAfter, servedAsset["ServerToken"])
+
+	// A data-only edit must also invalidate both tokens, but re-uploading
+	// those same bytes leaves the host alone.
+	replacement := map[string]multipartFile{"data": {fileName: "ignored", content: []byte(`{"value":2}`)}}
+	patch(nil, replacement)
+	checkDDMSync(device)
+	require.NotEqual(t, tokenAfter, currentToken(device))
+	require.NotEqual(t, manifestTokAfter, assetServerToken(device, assetIdentifier))
+	stored, err := s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
+	require.NoError(t, err)
+	require.Equal(t, hosted, stored.Data)
+	require.Equal(t, replacement["data"].content, stored.ReferenceData)
+	require.True(t, stored.HasData)
+	var metadata fleet.DDMAsset
+	s.DoJSON("GET", path, nil, http.StatusOK, &metadata)
+	require.True(t, metadata.HasData)
+	patch(nil, replacement)
+	checkNoCommands(device)
+
+	// A declaration-only edit can reuse the data or return to self-hosting.
+	patch(nil, map[string]multipartFile{"asset": {fileName: "asset.json", content: append(hosted, '\n')}})
+	checkDDMSync(device)
+	stored, err = s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
+	require.NoError(t, err)
+	require.Equal(t, replacement["data"].content, stored.ReferenceData)
+	patch(nil, map[string]multipartFile{"asset": {fileName: "asset.json", content: original}})
+	checkDDMSync(device)
+	stored, err = s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
+	require.NoError(t, err)
+	require.Nil(t, stored.ReferenceData)
+	require.False(t, stored.HasData)
+	s.DoJSON("GET", path, nil, http.StatusOK, &metadata)
+	require.False(t, metadata.HasData)
+	res = s.Do("GET", path, nil, http.StatusOK, "alt", "media")
+	require.Equal(t, "application/json", res.Header.Get("Content-Type"))
+	require.Contains(t, res.Header.Get("Content-Disposition"), "renamed.json")
+	download, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Equal(t, original, download)
 
 	// A final reconcile is idempotent again.
 	require.NoError(t, ReconcileAppleDeclarationsBatched(ctx, s.ds, s.mdmCommander, s.logger))

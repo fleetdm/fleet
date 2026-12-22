@@ -4771,6 +4771,8 @@ type Datastore interface {
 	GetAppleDDMAssetForDelivery(ctx context.Context, identifier string, hostUUID string) (*DownloadableDDMAsset, error)
 	GetAppleDDMAssetForDownload(ctx context.Context, assetUUID string) (*DownloadableDDMAsset, error)
 	CreateAppleDDMAsset(ctx context.Context, name, identifier string, data []byte, teamID *uint) (string, error)
+	// UpdateAppleDDMAsset saves a validated edit if the asset has not changed since it was read.
+	UpdateAppleDDMAsset(ctx context.Context, current *DownloadableDDMAsset, name string, declaration, data []byte, secretsUpdatedAt *time.Time) error
 	DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error
 	GetAppleDDMAssetsReferencedByDeclarations(ctx context.Context, declarationUUIDs []string) ([]*DDMAsset, error)
 	// BatchSetAppleDDMAssets sets the complete desired set of Apple DDM assets

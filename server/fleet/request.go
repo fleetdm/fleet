@@ -19,7 +19,8 @@ const (
 	// so it counts characters, not bytes.
 	MaxProfileNameLength             = 255
 	MaxProfileNameLengthErrMsg       = "maximum configuration profile name length is 255 characters"
-	MaxMDMAssetSize            int64 = 1.5 * units.MiB // 1.5 to allow for roughly 1MB content, and B64 encoding
+	MaxMDMAssetSize            int64 = 1.5 * units.MiB
+	MaxMDMAssetRequestSize           = 2*MaxMDMAssetSize + 64*units.KiB // declaration, reference data and multipart overhead
 	MaxEULASize                int64 = 25 * units.MiB
 	MaxSoftwareBatchSize       int64 = 25 * units.MiB // Takes multiple installers, with scripts and queries
 	MaxMDMCommandSize          int64 = 2 * units.MiB

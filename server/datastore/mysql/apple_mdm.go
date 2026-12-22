@@ -9382,6 +9382,44 @@ func (ds *Datastore) CreateAppleDDMAsset(ctx context.Context, name, identifier s
 	return assetUUID, nil
 }
 
+func (ds *Datastore) UpdateAppleDDMAsset(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration, data []byte, secretsUpdatedAt *time.Time) error {
+	// Compare bytes, since raw_json's collation ignores case. Names are not
+	// delivered to hosts, so a rename alone must not move uploaded_at.
+	sameContent := bytes.Equal(current.Data, declaration) && bytes.Equal(current.ReferenceData, data)
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// Validation happens outside the transaction (it may look up secrets).
+		// Check the snapshot under lock so a concurrent edit cannot be lost
+		// when this request omitted a field.
+		var saved struct {
+			Name  string `db:"name"`
+			Token []byte `db:"token"`
+		}
+		err := sqlx.GetContext(ctx, tx, &saved, `
+			SELECT name, token FROM mdm_apple_declaration_assets
+			WHERE asset_uuid = ? AND team_id = ? FOR UPDATE`, current.AssetUUID, current.TeamID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("Asset").WithName(current.AssetUUID)
+		}
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "locking Apple DDM asset")
+		}
+		if saved.Name != current.Name || !bytes.Equal(saved.Token, current.Checksum) {
+			return &fleet.ConflictError{Message: "The asset changed while it was being edited. Please try again."}
+		}
+
+		_, err = tx.ExecContext(ctx, `
+			UPDATE mdm_apple_declaration_assets
+			SET uploaded_at = IF(? AND (secrets_updated_at <=> ?), uploaded_at, NOW(6)),
+			    name = ?, raw_json = ?, data = ?, secrets_updated_at = ?
+			WHERE asset_uuid = ?`,
+			sameContent, secretsUpdatedAt, name, declaration, data, secretsUpdatedAt, current.AssetUUID)
+		if IsDuplicate(err) {
+			return &fleet.ConflictError{Message: fmt.Sprintf("An asset with the name %q already exists for this fleet", name)}
+		}
+		return ctxerr.Wrap(ctx, err, "updating Apple DDM asset")
+	})
+}
+
 func (ds *Datastore) DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error {
 	if assetUUID == "" {
 		return ctxerr.New(ctx, "asset UUID is required")

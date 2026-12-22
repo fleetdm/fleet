@@ -1747,6 +1747,8 @@ type Service interface {
 	DownloadAppleDDMAsset(ctx context.Context, assetUUID string) (filename string, data []byte, err error)
 	// CreateAppleDDMAsset creates a new asset used for Apple DDM. It returns the UUID of the created asset.
 	CreateAppleDDMAsset(ctx context.Context, teamID *uint, name string, data []byte) (string, error)
+	// UpdateAppleDDMAsset replaces only the supplied fields. Nil means omitted.
+	UpdateAppleDDMAsset(ctx context.Context, assetUUID string, name *string, asset, data []byte) error
 	// DeleteAppleDDMAsset deletes the asset with the given UUID.
 	DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error
 	// BatchSetAppleDDMAssets sets the complete desired set of Apple DDM assets

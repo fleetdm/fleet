@@ -1,0 +1,1 @@
+- Added `PATCH /api/v1/fleet/assets/:asset_uuid` to rename an Apple asset or replace its declaration or reference data. Fleet resends linked configuration profiles only when the content delivered to hosts changes.

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -540,6 +541,106 @@ func TestCreateAppleDDMAsset(t *testing.T) {
 		require.True(t, ds.ExpandEmbeddedSecretsAndUpdatedAtFuncInvoked)
 		require.False(t, ds.CreateAppleDDMAssetFuncInvoked)
 	})
+}
+
+func TestUpdateAppleDDMAsset(t *testing.T) {
+	ds := new(mock.Store)
+	svc, mockSvc := newTestServiceWithMock(t, ds)
+	current := &fleet.DownloadableDDMAsset{
+		DDMAsset:      fleet.DDMAsset{AssetUUID: "uuid", Name: "original", Identifier: "id", TeamID: new(uint(1))},
+		Data:          []byte(`{"Type":"com.apple.asset.data","Identifier":"id","Payload":{"Reference":{"DataURL":"${FLEET_VAR_ASSET_DATA_URL}"}}}`),
+		ReferenceData: []byte(`{"value":1}`),
+	}
+	ds.GetAppleDDMAssetForDownloadFunc = func(ctx context.Context, id string) (*fleet.DownloadableDDMAsset, error) {
+		return current, nil
+	}
+	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
+		return document, nil, nil
+	}
+
+	for _, tc := range []struct {
+		name string
+		user *fleet.User
+	}{
+		{"observer", &fleet.User{GlobalRole: new(fleet.RoleObserver)}},
+		{"technician", &fleet.User{GlobalRole: new(fleet.RoleTechnician)}},
+		{"other fleet", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}}},
+		{"fleet technician", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleTechnician}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: tc.user})
+			err := svc.UpdateAppleDDMAsset(ctx, current.AssetUUID, new("rename"), nil, nil)
+			require.True(t, fleet.IsNotFound(err))
+			require.False(t, ds.ExpandEmbeddedSecretsAndUpdatedAtFuncInvoked)
+			require.False(t, ds.UpdateAppleDDMAssetFuncInvoked)
+			require.False(t, mockSvc.NewActivityFuncInvoked)
+		})
+	}
+
+	admin := &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}}
+	ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: admin})
+	ds.TeamLiteFunc = func(_ context.Context, id uint) (*fleet.TeamLite, error) {
+		return &fleet.TeamLite{ID: id, Name: "engineering"}, nil
+	}
+	ds.UpdateAppleDDMAssetFunc = func(_ context.Context, old *fleet.DownloadableDDMAsset, name string, asset, data []byte, updatedAt *time.Time) error {
+		require.Equal(t, current, old)
+		require.Equal(t, "renamed", name)
+		require.Equal(t, current.Data, asset)
+		require.Equal(t, current.ReferenceData, data)
+		return nil
+	}
+	mockSvc.NewActivityFunc = func(_ context.Context, user *fleet.User, details fleet.ActivityDetails) error {
+		require.Equal(t, admin, user)
+		require.Equal(t, fleet.ActivityTypeEditedDeclarationAsset{
+			AssetName: "renamed", TeamID: current.TeamID, TeamName: new("engineering"),
+		}, details)
+		return nil
+	}
+	require.NoError(t, svc.UpdateAppleDDMAsset(ctx, current.AssetUUID, new("renamed"), nil, nil))
+	require.True(t, ds.UpdateAppleDDMAssetFuncInvoked)
+	require.True(t, mockSvc.NewActivityFuncInvoked)
+}
+
+func TestValidateAppleDDMAssetReferenceData(t *testing.T) {
+	ds := new(mock.Store)
+	svc := newTestService(t, ds)
+	ds.ExpandEmbeddedSecretsAndUpdatedAtFunc = func(ctx context.Context, document string) (string, *time.Time, error) {
+		return document, nil, nil
+	}
+	const hosted = `{"Type":"com.apple.asset.data","Identifier":"id","Payload":{"Reference":{"DataURL":"$FLEET_VAR_ASSET_DATA_URL"}}}`
+	withRef := func(field string) string {
+		return strings.Replace(hosted, `"DataURL"`, field+`,"DataURL"`, 1)
+	}
+	withType := func(typ string) string {
+		return strings.Replace(hosted, "asset.data", "asset."+typ, 1)
+	}
+	for _, tc := range []struct {
+		name, declaration, data, reason string
+	}{
+		{"JSON array", hosted, "[1]", ""},
+		{"credential object", withType("credential.scep"), "{}", ""},
+		{"ACME array", withType("credential.acme"), "[]", "JSON object"},
+		{"SCEP null", withType("credential.scep"), "null", "JSON object"},
+		{"unsupported type", withType("credential.identity"), "{}", "not supported in"},
+		{"wrong location", withRef(`"Extra":"$FLEET_VAR_ASSET_DATA_URL"`), "{}", "only supported in Reference.DataURL"},
+		{"partial URL", strings.Replace(hosted, "$FLEET", "https://example.com/$FLEET", 1), "{}", "only supported in Reference.DataURL"},
+		{"variable", hosted, `{"key":"$FLEET_VAR_HOST_UUID"}`, "variables and secrets"},
+		{"escaped secret", hosted, `{"key":"\u0024{FLEET_SECRET_TOKEN}"}`, "variables and secrets"},
+		{"wrong content type", withRef(`"ContentType":"text/plain"`), "{}", "ContentType"},
+		{"zero size", withRef(`"Size":0`), "{}", "Size"},
+		{"wrong hash", withRef(`"Hash-SHA-256":"YQ=="`), "{}", "Hash-SHA-256"},
+		{"matching metadata", withRef(fmt.Sprintf(`"Size":2,"ContentType":"application/json","Hash-SHA-256":"%X"`, sha256.Sum256([]byte("{}")))), "{}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asset, err := svc.validateAppleDDMAsset(t.Context(), []byte(tc.declaration), []byte(tc.data), nil)
+			if tc.reason != "" {
+				require.ErrorContains(t, err, tc.reason)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []byte(tc.data), asset.ReferenceData)
+		})
+	}
 }
 
 func TestBatchSetAppleDDMAssets(t *testing.T) {

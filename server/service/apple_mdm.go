@@ -3992,8 +3992,8 @@ func (r getAppleDDMAssetRequest) ValidateRequest() error {
 }
 
 type getAppleDDMAssetResponse struct {
-	Asset *fleet.DDMAsset `json:",omitempty"`
-	Err   error           `json:"error,omitempty"`
+	*fleet.DDMAsset
+	Err error `json:"error,omitempty"`
 }
 
 func (r getAppleDDMAssetResponse) Error() error { return r.Err }
@@ -4030,7 +4030,7 @@ func getAppleDDMAssetEndpoint(ctx context.Context, request any, svc fleet.Servic
 	if err != nil {
 		return getAppleDDMAssetResponse{Err: err}, nil
 	}
-	return getAppleDDMAssetResponse{Asset: asset}, nil
+	return getAppleDDMAssetResponse{DDMAsset: asset}, nil
 }
 
 func (svc *Service) GetAppleDDMAsset(ctx context.Context, assetUUID string) (*fleet.DDMAsset, error) {
@@ -4122,6 +4122,78 @@ func (svc *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name 
 	svc.authz.SkipAuthorization(ctx)
 
 	return "", fleet.ErrMissingLicense
+}
+
+type updateAppleDDMAssetRequest struct {
+	AssetUUID string
+	Name      *string
+	Asset     []byte
+	Data      []byte
+}
+
+func (updateAppleDDMAssetRequest) DecodeRequest(ctx context.Context, r *http.Request) (any, error) {
+	id, ok := platform_http.PathVar(r, "asset_uuid")
+	if !ok || id == "" {
+		return nil, &fleet.BadRequestError{Message: "asset_uuid is required"}
+	}
+	if err := parseMultipartForm(r); err != nil {
+		return nil, &fleet.BadRequestError{Message: "Couldn't update asset. Expected a multipart form.", InternalErr: err}
+	}
+
+	req := &updateAppleDDMAssetRequest{AssetUUID: id}
+	form := r.MultipartForm
+	if len(form.File["name"]) > 0 || len(form.Value["name"]) > 1 {
+		return nil, &fleet.BadRequestError{Message: "Couldn't update asset. Supply a single name."}
+	}
+	if values := form.Value["name"]; len(values) == 1 {
+		req.Name = &values[0]
+	}
+	var err error
+	req.Asset, err = readDDMAssetFile(form, "asset")
+	if err != nil {
+		return nil, err
+	}
+	req.Data, err = readDDMAssetFile(form, "data")
+	if err != nil {
+		return nil, err
+	}
+	return req, nil
+}
+
+func readDDMAssetFile(form *multipart.Form, field string) ([]byte, error) {
+	files := form.File[field]
+	if len(files) > 1 || len(form.Value[field]) != 0 {
+		return nil, &fleet.BadRequestError{Message: "Couldn't update asset. Supply a single file for " + field + "."}
+	}
+	if len(files) == 0 {
+		return nil, nil
+	}
+	if field == "asset" && !strings.HasSuffix(files[0].Filename, ".json") {
+		return nil, &fleet.BadRequestError{Message: "Couldn't update asset. Only .json files are allowed for the asset declaration."}
+	}
+	if files[0].Size > fleet.MaxMDMAssetSize {
+		return nil, &fleet.BadRequestError{Message: "Couldn't update asset. Each file must be at most 1.5 MiB."}
+	}
+	f, err := files[0].Open()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+func updateAppleDDMAssetEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+	req := request.(*updateAppleDDMAssetRequest)
+	if err := svc.UpdateAppleDDMAsset(ctx, req.AssetUUID, req.Name, req.Asset, req.Data); err != nil {
+		return createAppleDDMAssetResponse{Err: err}, nil
+	}
+	return createAppleDDMAssetResponse{AssetUUID: req.AssetUUID}, nil
+}
+
+func (svc *Service) UpdateAppleDDMAsset(ctx context.Context, assetUUID string, name *string, asset, data []byte) error {
+	// skipauth: The free implementation only returns the license error.
+	svc.authz.SkipAuthorization(ctx)
+	return fleet.ErrMissingLicense
 }
 
 type deleteAppleDDMAssetRequest struct {

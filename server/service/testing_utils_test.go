@@ -1060,6 +1060,7 @@ func mdmConfigurationRequiredEndpoints() []struct {
 		{"GET", "/api/latest/fleet/assets/1", false, true},
 		// TODO: multipart/form data parsing issue, see comment above
 		// {"POST", "/api/latest/fleet/assets", false, true},
+		{"PATCH", "/api/latest/fleet/assets/1", false, true},
 		{"DELETE", "/api/latest/fleet/assets/1", false, true},
 		{"POST", "/api/latest/fleet/assets/batch", false, true},
 	}

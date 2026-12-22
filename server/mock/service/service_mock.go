@@ -997,6 +997,8 @@ type DownloadAppleDDMAssetFunc func(ctx context.Context, assetUUID string) (file
 
 type CreateAppleDDMAssetFunc func(ctx context.Context, teamID *uint, name string, data []byte) (string, error)
 
+type UpdateAppleDDMAssetFunc func(ctx context.Context, assetUUID string, name *string, asset []byte, data []byte) error
+
 type DeleteAppleDDMAssetFunc func(ctx context.Context, assetUUID string) error
 
 type BatchSetAppleDDMAssetsFunc func(ctx context.Context, teamID *uint, teamName string, assets []fleet.MDMAppleDDMAssetBatchPayload, dryRun bool) error
@@ -2483,6 +2485,9 @@ type Service struct {
 
 	CreateAppleDDMAssetFunc        CreateAppleDDMAssetFunc
 	CreateAppleDDMAssetFuncInvoked bool
+
+	UpdateAppleDDMAssetFunc        UpdateAppleDDMAssetFunc
+	UpdateAppleDDMAssetFuncInvoked bool
 
 	DeleteAppleDDMAssetFunc        DeleteAppleDDMAssetFunc
 	DeleteAppleDDMAssetFuncInvoked bool
@@ -5934,6 +5939,13 @@ func (s *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name st
 	s.CreateAppleDDMAssetFuncInvoked = true
 	s.mu.Unlock()
 	return s.CreateAppleDDMAssetFunc(ctx, teamID, name, data)
+}
+
+func (s *Service) UpdateAppleDDMAsset(ctx context.Context, assetUUID string, name *string, asset []byte, data []byte) error {
+	s.mu.Lock()
+	s.UpdateAppleDDMAssetFuncInvoked = true
+	s.mu.Unlock()
+	return s.UpdateAppleDDMAssetFunc(ctx, assetUUID, name, asset, data)
 }
 
 func (s *Service) DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error {

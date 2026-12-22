@@ -1457,6 +1457,9 @@ func (s *integrationEnterpriseTestSuite) TestMDMNotConfiguredEndpoints() {
 				"url":   {"https://example.com"},
 			})
 
+		case route.method == "PATCH" && route.path == "/api/latest/fleet/assets/1":
+			multipartBody, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{"name": {"renamed"}})
+
 		case route.method == "PATCH" && route.path == "/api/latest/fleet/setup_experience":
 			// These routes don't require MDM if you're only changing end-user auth, so we'll set something else to check.
 			params = fleet.MDMAppleSetupPayload{EnableReleaseDeviceManually: new(true)}

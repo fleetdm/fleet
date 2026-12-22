@@ -270,6 +270,9 @@ func (s *integrationTestSuite) TestPremiumEndpointsWithoutLicense() {
 		require.NoError(t, err)
 	}()
 
+	assetBody, assetHeaders := generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{"name": {"renamed"}})
+	s.DoRawWithHeaders("PATCH", "/api/latest/fleet/assets/1", assetBody.Bytes(), http.StatusPaymentRequired, assetHeaders)
+
 	// device migrate mdm endpoint returns an error if not premium
 	createHostAndDeviceToken(t, s.ds, "some-token")
 	s.Do("POST", fmt.Sprintf("/api/v1/fleet/device/%s/migrate_mdm", "some-token"), nil, http.StatusPaymentRequired)
@@ -579,6 +582,9 @@ func (s *integrationTestSuite) TestMDMNotConfiguredEndpoints() {
 				"title": {"Test App"},
 				"url":   {"https://example.com"},
 			})
+
+		case route.method == "PATCH" && route.path == "/api/latest/fleet/assets/1":
+			multipartBody, headers = generateMultipartRequest(t, "", "", nil, s.token, map[string][]string{"name": {"renamed"}})
 
 		case route.method == "PATCH" && route.path == "/api/latest/fleet/setup_experience":
 			// These routes don't require MDM because they can be used to change end-user auth, but they do require a license.

@@ -1,18 +1,26 @@
 package service
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/url"
 	"slices"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
 	ctx_authz "github.com/fleetdm/fleet/v4/server/contexts/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
@@ -159,13 +167,14 @@ func (svc *Service) CreateAppleDDMAsset(ctx context.Context, teamID *uint, name 
 	}
 
 	if err := validateAppleDDMAssetName(name); err != nil {
-		return "", err
+		return "", assetWriteError("Couldn't add asset.", err)
 	}
 
-	identifier, _, err := svc.validateAppleDDMAsset(ctx, data)
+	asset, err := svc.validateAppleDDMAsset(ctx, data, nil, nil)
 	if err != nil {
-		return "", ctxerr.Wrap(ctx, err, "validating Apple DDM asset")
+		return "", assetWriteError("Couldn't add asset.", err)
 	}
+	identifier := asset.Identifier
 
 	assetUUID, err := svc.ds.CreateAppleDDMAsset(ctx, name, identifier, data, teamID)
 	if err != nil {
@@ -209,54 +218,215 @@ func (svc *Service) assetActivityTeam(ctx context.Context, teamID *uint) (*uint,
 }
 
 func validateAppleDDMAssetName(name string) error {
+	if strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 255 {
+		return &fleet.BadRequestError{Message: "Asset name must be between 1 and 255 characters."}
+	}
 	if strings.ContainsAny(name, `/\`) {
 		return &fleet.BadRequestError{Message: `Asset name must not contain "/" or "\".`}
 	}
 	return nil
 }
 
-func (svc *Service) validateAppleDDMAsset(ctx context.Context, data []byte) (identifier, assetType string, err error) {
-	var rawAsset fleet.RawDDMAsset
-	if err := json.Unmarshal(data, &rawAsset); err != nil {
-		return "", "", ctxerr.Wrap(ctx, err, "unmarshaling asset data")
+type validatedDDMAsset struct {
+	Identifier       string
+	Type             string
+	ReferenceData    []byte
+	SecretsUpdatedAt *time.Time
+}
+
+func assetWriteError(prefix string, err error) error {
+	if badRequest, ok := errors.AsType[*fleet.BadRequestError](err); ok {
+		return &fleet.BadRequestError{Message: prefix + " " + badRequest.Message}
+	}
+	if fleet.IsMissingSecretsError(err) {
+		return &fleet.BadRequestError{Message: prefix + " A referenced secret is missing."}
+	}
+	return err
+}
+
+func (svc *Service) validateAppleDDMAsset(ctx context.Context, declaration, data []byte, current *fleet.DownloadableDDMAsset) (*validatedDDMAsset, error) {
+	if int64(len(declaration)) > fleet.MaxMDMAssetSize || int64(len(data)) > fleet.MaxMDMAssetSize {
+		return nil, &fleet.BadRequestError{Message: "Each file must be at most 1.5 MiB."}
+	}
+	var raw fleet.RawDDMAsset
+	if err := json.Unmarshal(declaration, &raw); err != nil {
+		return nil, &fleet.BadRequestError{Message: "The asset declaration must be valid JSON."}
+	}
+	if current != nil {
+		if raw.Identifier != current.Identifier {
+			return nil, &fleet.BadRequestError{Message: "The new asset's Identifier must match the existing asset's."}
+		}
+		var previous fleet.RawDDMAsset
+		if err := json.Unmarshal(current.Data, &previous); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "reading stored Apple DDM asset")
+		}
+		if raw.Type != previous.Type {
+			return nil, &fleet.BadRequestError{Message: "The new asset's Type must match the existing asset's."}
+		}
+	}
+	if raw.Identifier == "" {
+		return nil, &fleet.BadRequestError{Message: "Asset must contain a non-empty identifier"}
+	}
+	if !strings.HasPrefix(raw.Type, "com.apple.asset.") || strings.Contains(raw.Type, "FLEET_SECRET") {
+		return nil, &fleet.BadRequestError{Message: "Asset type must be a valid Apple asset type beginning with 'com.apple.asset.'"}
+	}
+	if strings.Contains(raw.Identifier, "FLEET_SECRET") {
+		return nil, &fleet.BadRequestError{Message: "Asset identifier must not contain a $FLEET_SECRET"}
 	}
 
-	if rawAsset.Identifier == "" {
-		return "", "", &fleet.BadRequestError{Message: "Asset must contain a non-empty identifier"}
-	}
-
-	if !strings.HasPrefix(rawAsset.Type, "com.apple.asset.") {
-		return "", "", &fleet.BadRequestError{Message: "Asset type must be a valid Apple asset type beginning with 'com.apple.asset.'"}
-	}
-
-	// Check if Identifier uses a FLEET_SECRET, fail if so.
-	if strings.Contains(rawAsset.Identifier, "FLEET_SECRET") {
-		return "", "", &fleet.BadRequestError{Message: "Asset identifier must not contain a $FLEET_SECRET"}
-	}
-
-	expanded, _, err := svc.ds.ExpandEmbeddedSecretsAndUpdatedAt(ctx, string(data))
+	expanded, updatedAt, err := svc.ds.ExpandEmbeddedSecretsAndUpdatedAt(ctx, string(declaration))
 	if err != nil {
-		return "", "", ctxerr.Wrap(ctx, err, "expanding embedded secrets and updated_at")
+		return nil, ctxerr.Wrap(ctx, err, "expanding embedded secrets and updated_at")
 	}
 
-	if err := json.Unmarshal([]byte(expanded), &rawAsset); err != nil {
-		return "", "", ctxerr.Wrap(ctx, err, "unmarshaling asset data")
+	var asset fleet.RawDDMAsset
+	if err := json.Unmarshal([]byte(expanded), &asset); err != nil {
+		return nil, &fleet.BadRequestError{Message: "The asset declaration must be valid JSON after expanding secrets."}
+	}
+	if asset.Payload.Authentication != nil {
+		return nil, &fleet.BadRequestError{Message: "Asset payload must not contain an authentication key. Fleet enforces 'MDM' authentication."}
 	}
 
-	// We disallow authentication, as we force MDM auth when serving the assets.
-	if rawAsset.Payload.Authentication != nil {
-		return "", "", &fleet.BadRequestError{Message: "Asset payload must not contain an authentication key. Fleet enforces 'MDM' authentication."}
+	ref := asset.Payload.Reference
+	if ref.DataURL == "" {
+		return nil, &fleet.BadRequestError{Message: "Asset payload must contain a non-empty reference data URL"}
+	}
+	if err := validateAssetVariables([]byte(expanded), false); err != nil {
+		return nil, err
+	}
+	result := &validatedDDMAsset{Identifier: raw.Identifier, Type: raw.Type, SecretsUpdatedAt: updatedAt}
+	if !isAssetDataURL(raw.Payload.Reference.DataURL) {
+		if data != nil {
+			return nil, &fleet.BadRequestError{Message: "Reference data is only supported when Reference.DataURL is $FLEET_VAR_ASSET_DATA_URL."}
+		}
+		if _, err := url.ParseRequestURI(ref.DataURL); err != nil {
+			return nil, &fleet.BadRequestError{Message: "Invalid payload data URL."}
+		}
+		// Switching to a self-hosted URL drops any previously stored data.
+		return result, nil
 	}
 
-	if rawAsset.Payload.Reference.DataURL == "" {
-		return "", "", &fleet.BadRequestError{Message: "Asset payload must contain a non-empty reference data URL"}
+	// Reuse stored data only when the new declaration still references it.
+	if data == nil && current != nil {
+		data = current.ReferenceData
+	}
+	if err := validateAssetReferenceData(raw.Type, ref, data); err != nil {
+		return nil, err
+	}
+	result.ReferenceData = data
+	return result, nil
+}
+
+func isAssetDataURL(value string) bool {
+	return value == "$FLEET_VAR_ASSET_DATA_URL" || value == "${FLEET_VAR_ASSET_DATA_URL}"
+}
+
+// Inspect decoded strings, including object keys and JSON escapes. Never
+// include the uploaded data or expanded secret values in validation errors.
+func validateAssetVariables(document []byte, referenceData bool) error {
+	dec := jsontext.NewDecoder(bytes.NewReader(document))
+	for {
+		token, err := dec.ReadToken()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return &fleet.BadRequestError{Message: "Invalid JSON."}
+		}
+		if token.Kind() != '"' {
+			continue
+		}
+		value := token.String()
+		if referenceData {
+			if strings.Contains(value, "$FLEET_VAR_") || strings.Contains(value, "${FLEET_VAR_") ||
+				strings.Contains(value, "$FLEET_SECRET_") || strings.Contains(value, "${FLEET_SECRET_") {
+				return &fleet.BadRequestError{Message: "Fleet variables and secrets are not supported in reference data."}
+			}
+		} else if strings.Contains(value, "$FLEET_VAR_ASSET_DATA_URL") || strings.Contains(value, "${FLEET_VAR_ASSET_DATA_URL}") {
+			if !isAssetDataURL(value) || dec.StackPointer() != "/Payload/Reference/DataURL" {
+				return &fleet.BadRequestError{Message: "Fleet variable $FLEET_VAR_ASSET_DATA_URL is only supported in Reference.DataURL."}
+			}
+		}
+	}
+}
+
+func validateAssetReferenceData(assetType string, ref fleet.RawDDMAssetPayloadReference, data []byte) error {
+	switch assetType {
+	case "com.apple.asset.data", "com.apple.asset.credential.scep", "com.apple.asset.credential.acme":
+	default:
+		return &fleet.BadRequestError{Message: fmt.Sprintf("Fleet variable $FLEET_VAR_ASSET_DATA_URL is not supported in %s assets.", assetType)}
+	}
+	if data == nil {
+		return &fleet.BadRequestError{Message: "Reference.DataURL is set to $FLEET_VAR_ASSET_DATA_URL, so a reference data file is required. Please upload the referenced data file and try again."}
+	}
+	if !json.Valid(data) {
+		return &fleet.BadRequestError{Message: "Reference data must be valid JSON."}
+	}
+	if assetType != "com.apple.asset.data" && bytes.TrimSpace(data)[0] != '{' {
+		return &fleet.BadRequestError{Message: "Reference data for credential assets must be a JSON object."}
+	}
+	if err := validateAssetVariables(data, true); err != nil {
+		return err
+	}
+	if ref.ContentType != nil && *ref.ContentType != "application/json" {
+		return &fleet.BadRequestError{Message: "Reference.ContentType must be application/json."}
+	}
+	if ref.Size != nil && *ref.Size != int64(len(data)) {
+		return &fleet.BadRequestError{Message: "Reference.Size must match the reference data file size."}
+	}
+	if ref.HashSHA256 != nil {
+		sum := sha256.Sum256(data)
+		if !strings.EqualFold(*ref.HashSHA256, hex.EncodeToString(sum[:])) {
+			return &fleet.BadRequestError{Message: "Reference.Hash-SHA-256 must match the reference data file's SHA-256 hash in hexadecimal."}
+		}
+	}
+	return nil
+}
+
+func (svc *Service) UpdateAppleDDMAsset(ctx context.Context, assetUUID string, name *string, declaration, data []byte) error {
+	if err := svc.authz.Authorize(ctx, &fleet.Team{}, fleet.ActionRead); err != nil {
+		return err
+	}
+	ctx = ctxdb.RequirePrimary(ctx, true)
+	current, err := svc.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting Apple DDM asset")
+	}
+	if err := svc.authz.Authorize(ctx, &fleet.DDMAssetAuthz{TeamID: current.TeamID}, fleet.ActionWrite); err != nil {
+		return common_mysql.NotFound("Asset").WithName(assetUUID)
 	}
 
-	if _, err := url.ParseRequestURI(rawAsset.Payload.Reference.DataURL); err != nil {
-		return "", "", &fleet.BadRequestError{Message: fmt.Sprintf("Invalid payload data URL: %v", err)}
+	const prefix = "Couldn't update asset."
+	if name == nil && declaration == nil && data == nil {
+		return &fleet.BadRequestError{Message: prefix + " Include at least one of name, asset, or data."}
+	}
+	newName := current.Name
+	if name != nil {
+		if err := validateAppleDDMAssetName(*name); err != nil {
+			return assetWriteError(prefix, err)
+		}
+		newName = *name
+	}
+	if declaration == nil {
+		declaration = current.Data
+	}
+	validated, err := svc.validateAppleDDMAsset(ctx, declaration, data, current)
+	if err != nil {
+		return assetWriteError(prefix, err)
 	}
 
-	return rawAsset.Identifier, rawAsset.Type, nil
+	teamID, teamName, err := svc.assetActivityTeam(ctx, current.TeamID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "resolving team for asset activity")
+	}
+	if err := svc.ds.UpdateAppleDDMAsset(ctx, current, newName, declaration, validated.ReferenceData, validated.SecretsUpdatedAt); err != nil {
+		return ctxerr.Wrap(ctx, err, "updating Apple DDM asset")
+	}
+	return svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeEditedDeclarationAsset{
+		AssetName: newName,
+		TeamID:    teamID,
+		TeamName:  teamName,
+	})
 }
 
 func (svc *Service) DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error {
@@ -359,10 +529,11 @@ func (svc *Service) BatchSetAppleDDMAssets(ctx context.Context, teamID *uint, te
 	seenNames := make(map[string]struct{}, len(assets))
 	seenIdentifiers := make(map[string]struct{}, len(assets))
 	for _, a := range assets {
-		identifier, assetType, err := svc.validateAppleDDMAsset(ctx, a.Contents)
+		asset, err := svc.validateAppleDDMAsset(ctx, a.Contents, nil, nil)
 		if err != nil {
 			return ctxerr.Wrapf(ctx, err, "validating asset %q", a.Name)
 		}
+		identifier, assetType := asset.Identifier, asset.Type
 		if _, ok := seenNames[a.Name]; ok {
 			return &fleet.BadRequestError{Message: fmt.Sprintf("Couldn't apply. The asset name %q is used more than once.", a.Name)}
 		}

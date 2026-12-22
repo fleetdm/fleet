@@ -2046,10 +2046,10 @@ type RawDDMAssetPayload struct {
 // Struct describing the AssetData reference payload structure
 // https://developer.apple.com/documentation/devicemanagement/assetdatareferenceobject (asset data is used as an example here)
 type RawDDMAssetPayloadReference struct {
-	ContentType string `json:"ContentType,omitempty"`
-	DataURL     string `json:"DataURL"`
-	HashSHA256  string `json:"Hash-SHA-256,omitempty"`
-	Size        int64  `json:"Size,omitempty"`
+	ContentType *string `json:"ContentType,omitempty"`
+	DataURL     string  `json:"DataURL"`
+	HashSHA256  *string `json:"Hash-SHA-256,omitempty"`
+	Size        *int64  `json:"Size,omitempty"`
 }
 
 // DDMAssetAuthz is used to check user authorization to read/write an

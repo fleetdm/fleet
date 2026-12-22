@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"testing"
@@ -25,6 +26,7 @@ func TestMDMDDMApple(t *testing.T) {
 		{"GetAppleDDMAsset", testGetAppleDDMAsset},
 		{"GetAppleDDMAssetForDownload", testGetAppleDDMAssetForDownload},
 		{"CreateAppleDDMAsset", testCreateAppleDDMAsset},
+		{"UpdateAppleDDMAsset", testUpdateAppleDDMAsset},
 		{"DeleteAppleDDMAsset", testDeleteAppleDDMAsset},
 		{"BatchSetAppleDDMAssets", testBatchSetAppleDDMAssets},
 		{"StoreDDMStatusReportSkipsRemoveRows", testStoreDDMStatusReportSkipsRemoveRows},
@@ -503,6 +505,48 @@ func testGetAppleDDMAssetForDownload(t *testing.T, ds *Datastore) {
 		require.Contains(t, err.Error(), "asset UUID is required")
 		require.Nil(t, asset)
 	})
+}
+
+func testUpdateAppleDDMAsset(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	raw := []byte(`{"Type":"com.apple.asset.data","Identifier":"a","Payload":{"Reference":{"DataURL":"https://example.com/A"}}}`)
+	id, err := ds.CreateAppleDDMAsset(ctx, "initial", "a", raw, nil)
+	require.NoError(t, err)
+	load := func() *fleet.DownloadableDDMAsset {
+		t.Helper()
+		asset, err := ds.GetAppleDDMAssetForDownload(ctx, id)
+		require.NoError(t, err)
+		return asset
+	}
+
+	initial := load()
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, initial, "new", raw, nil, nil))
+	renamed := load()
+	require.Equal(t, initial.UploadedAt, renamed.UploadedAt)
+	require.Equal(t, initial.Checksum, renamed.Checksum)
+	require.Equal(t, "new", renamed.Name)
+
+	// An omitted field from an older snapshot must not undo a concurrent edit.
+	var conflict *fleet.ConflictError
+	require.ErrorAs(t, ds.UpdateAppleDDMAsset(ctx, initial, initial.Name, raw, nil, nil), &conflict)
+	require.Equal(t, renamed, load())
+
+	// Case is significant in URLs, even though the database collation is not.
+	changed := bytes.Replace(raw, []byte("/A"), []byte("/a"), 1)
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, renamed, renamed.Name, changed, nil, nil))
+	replaced := load()
+	require.True(t, replaced.UploadedAt.After(*renamed.UploadedAt))
+	require.NotEqual(t, renamed.Checksum, replaced.Checksum)
+	require.ErrorAs(t, ds.UpdateAppleDDMAsset(ctx, renamed, "stale", raw, nil, nil), &conflict)
+
+	// Even with identical bytes, a change to a referenced secret must sync.
+	updated := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, replaced, replaced.Name, changed, nil, &updated))
+	rotated := load()
+	require.True(t, rotated.UploadedAt.After(*replaced.UploadedAt))
+	require.NotEqual(t, replaced.Checksum, rotated.Checksum)
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, rotated, rotated.Name, changed, nil, &updated))
+	require.Equal(t, rotated, load())
 }
 
 func testDeleteAppleDDMAsset(t *testing.T, ds *Datastore) {
