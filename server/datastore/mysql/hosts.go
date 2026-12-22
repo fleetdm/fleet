@@ -2932,8 +2932,8 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				}
 			}
 
-			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again keeps a
-			// reset or wipe the device hasn't answered: its acknowledgment is what lets the device's next install in.
+			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again
+			// keeps a pending lock, and a reset or wipe the device hasn't answered: its answer lets the next install in.
 			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
 			if installKey := windowsZeroTouchInstallKeyOf(hostInfo); installKey != "" {
 				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, installKey)
@@ -2941,7 +2941,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 					return err
 				}
 				if sameInstall {
-					clearActions += ` AND (wipe_ref IS NULL OR ` + windowsWipeRefAcknowledged + `)`
+					clearActions = clearAcknowledgedWindowsWipeStmt
 				}
 			}
 			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
@@ -3263,8 +3263,8 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.Wrap(ctx, err, "cleanup policy membership on re-enroll")
 			}
 
-			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a reset or wipe the device
-			// hasn't answered: its orbit enrollment already cleared older actions.
+			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a pending lock, and a
+			// reset or wipe the device hasn't answered: its orbit enrollment already cleared older actions.
 			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
 			if enrolledHostInfo.Platform == "windows" {
 				held, _, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, "")
@@ -3272,7 +3272,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 					return err
 				}
 				if held {
-					clearActions += ` AND (wipe_ref IS NULL OR ` + windowsWipeRefAcknowledged + `)`
+					clearActions = clearAcknowledgedWindowsWipeStmt
 				}
 			}
 			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {

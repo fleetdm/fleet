@@ -31,6 +31,9 @@ const windowsWipeRefAcknowledged = `EXISTS (
 	JOIN hosts h ON h.uuid = mwe.host_uuid
 	WHERE wmcr.command_uuid = host_mdm_actions.wipe_ref AND h.id = host_mdm_actions.host_id AND wmcr.status_code LIKE '2%')`
 
+// clearAcknowledgedWindowsWipeStmt forgets a reset or wipe the host already acknowledged, and keeps its other MDM actions.
+const clearAcknowledgedWindowsWipeStmt = `UPDATE host_mdm_actions SET wipe_ref = NULL WHERE host_id = ? AND ` + windowsWipeRefAcknowledged
+
 // windowsZeroTouchInstallKeyOf is the install key an orbit enrollment proves itself with. Only a Windows enrollment can use the key.
 func windowsZeroTouchInstallKeyOf(hostInfo fleet.OrbitHostInfo) string {
 	if hostInfo.Platform != "windows" {
