@@ -77,6 +77,10 @@ func InstallKeyWhenSaved(rootDir string, retryInterval, maxWait time.Duration, s
 		case <-stop:
 			return "", ErrStopped
 		case <-waitEnded:
+			// select picks either case when both are ready.
+			if stopped(stop) {
+				return "", ErrStopped
+			}
 			return "", err
 		case <-time.After(retryInterval):
 		}
