@@ -814,16 +814,23 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 	t.Run("an install without a key can't enroll again", func(t *testing.T) {
 		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
 		require.NoError(t, err)
-		cmdUUID := uuid.NewString()
-		require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
-			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
-			TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
-		}))
-		_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
-		require.NoError(t, err)
-		// A fleetd that doesn't ask for the hold, here without a key.
-		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNone, "")
-		for _, enrollKey := range []string{"", "after " + fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected)} {
+		// An install with a key comes in behind an acknowledged reset, then one without a key behind the next.
+		for _, enrollKey := range []string{"install-with-key", ""} {
+			cmdUUID := uuid.NewString()
+			require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+				CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+				TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+			}))
+			_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
+			require.NoError(t, err)
+			// A fleetd without a key doesn't ask for the hold.
+			hold := fleet.WindowsZeroTouchEnrollHoldAfterReset
+			if enrollKey == "" {
+				hold = fleet.WindowsZeroTouchEnrollHoldNone
+			}
+			requireEnrolled(t, hold, enrollKey)
+		}
+		for _, enrollKey := range []string{"", "install-with-key"} {
 			_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, enrollKey)
 			requireRefused(t, err)
 		}
