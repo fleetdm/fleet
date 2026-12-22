@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -330,6 +331,30 @@ func DeviceAuthMiddleware(
 			}
 			return next(ctx, request)
 		})
+	}
+}
+
+// hostIDRateLimitKey returns the ID of the authenticated host, or "" if there is none.
+func hostIDRateLimitKey(ctx context.Context) string {
+	host, ok := hostctx.FromContext(ctx)
+	if !ok {
+		return ""
+	}
+	return strconv.FormatUint(uint64(host.ID), 10)
+}
+
+// requireDeviceTokenAuth refuses requests authenticated by an iOS/iPadOS host UUID instead of a device token. The service
+// checks this too, but too late: this runs before the rate limits that follow it, so those requests use no quota.
+func requireDeviceTokenAuth(next endpoint.Endpoint) endpoint.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		ac, ok := authz_ctx.FromContext(ctx)
+		if !ok || ac.AuthnMethod() != authz_ctx.AuthnDeviceToken {
+			if ok {
+				ac.SetChecked()
+			}
+			return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: only device-authenticated hosts can access this endpoint"))
+		}
+		return next(ctx, req)
 	}
 }
 
