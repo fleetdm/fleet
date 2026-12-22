@@ -163,10 +163,7 @@ parasails.registerPage('homepage', {
     this.demoObserver = new window.ResizeObserver(this.updatePinnedDemo);
     this.demoObserver.observe(this.$el);
     this.updatePinnedDemo();
-    $('[data-toggle="tooltip"]').tooltip({
-      container: '#homepage',
-      trigger: 'hover focus',
-    });
+    this.enableTooltips();
     // If every testimonial already fits, skip the veil and the "Show more" button.
     let masonry = this.$el.querySelector('[purpose="testimonials-masonry"]');
     if(masonry && masonry.scrollHeight <= this.testimonialsVisibleHeight) {
@@ -200,6 +197,13 @@ parasails.registerPage('homepage', {
       }
       let next = this.comparisonTools.indexOf(this.comparisonModeForIt) + 1;
       this.comparisonModeForIt = this.comparisonTools[next % this.comparisonTools.length];
+      this.$nextTick(this.enableTooltips);
+    },
+    enableTooltips: function() {
+      $('[data-toggle="tooltip"]').tooltip({
+        container: '#homepage',
+        trigger: 'hover focus',
+      });
     },
     changeHeroTool: function() {
       if(this.heroTool === 'other') {
@@ -325,12 +329,7 @@ parasails.registerPage('homepage', {
       this.comparisonModeForIt = option;
       this.heroTool = option;
       this.selectedTools = _.union(this.selectedTools, [option]);
-      await setTimeout(()=>{
-        $('[data-toggle="tooltip"]').tooltip({
-          container: '#homepage',
-          trigger: 'hover focus',
-        });
-      }, 250);
+      await setTimeout(this.enableTooltips, 250);
     },
     closeModal: function() {
       this.modal = undefined;
