@@ -73,6 +73,7 @@ func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Ser
 		AutopilotDeviceID:          req.AutopilotDeviceID,
 		WindowsZeroTouch:           req.WindowsZeroTouch,
 		WindowsZeroTouchInstallKey: req.WindowsZeroTouchInstallKey,
+		EntraIDToken:               req.EntraIDToken,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
@@ -332,6 +333,10 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 		euaToken = ""
 	}
 
+	// hostInfo goes to the datastore, which has no use for the token.
+	entraIDToken := hostInfo.EntraIDToken
+	hostInfo.EntraIDToken = ""
+
 	var endUserAuthChecked bool
 	defer func() { svc.recordPendingEndUserAuth(ctx, hostInfo.HardwareUUID, err, endUserAuthChecked) }()
 
@@ -578,6 +583,12 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 				}
 				euaIdpAcctUUID = idpAcctUUID
 				// Continue enrollment — do not return END_USER_AUTH_REQUIRED.
+			case platform == "linux" && entraIDToken != "":
+				idpAcctUUID, err := svc.processLinuxEntraIDToken(ctx, hostInfo.HardwareUUID, entraIDToken)
+				if err != nil {
+					return "", err
+				}
+				euaIdpAcctUUID = idpAcctUUID
 			case svc.config.MDM.AllowOrbitEndUserAuthBypass && !clientSupportsEUA:
 				svc.logger.WarnContext(ctx, "allowing enrollment without end-user authentication: end-user auth bypass is enabled and the client does not support end-user auth",
 					"host_uuid", hostInfo.HardwareUUID,
@@ -606,7 +617,9 @@ func (svc *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInf
 						"platform", platform,
 						"fleet_id", teamID,
 					)
-					return "", fleet.NewOrbitIDPAuthRequiredError()
+					authErr := fleet.NewOrbitIDPAuthRequiredError()
+					authErr.EntraTokenRequest = svc.entraEUATokenRequest(ctx, platform, hostInfo.HardwareUUID)
+					return "", authErr
 				}
 				svc.logger.InfoContext(ctx, "allowing re-enrollment without end-user authentication: host previously orbit-enrolled",
 					"host_uuid", hostInfo.HardwareUUID)

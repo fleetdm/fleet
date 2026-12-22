@@ -247,6 +247,10 @@ _*All other agreements*_
 - Email to deal desk and cc CFO
 - Nate or Tina will either ok it for signature or send to outside counsel if necessary.
 
+- ### Complete customer contact forms
+
+- When needing to provide information to customers for billing, legal, business and data privacy contacts, reference the contact information in the [Contacts for Customer Forms](https://docs.google.com/document/d/1n1OXXRnobc4q8WT8UzXf6HFdY_9LQkAehSIZAbsPFEo/edit?usp=sharing) file in Google Drive.  
+
 ## Rituals
 
 <rituals :rituals="rituals['handbook/sales/sales.rituals.yml']"></rituals>
