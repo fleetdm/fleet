@@ -63,22 +63,22 @@ func knownApps() []knownApp {
 
 // Scan returns all detected AI apps with running state filled in.
 func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
-	out := scanApps(homesList) // platform-specific (build-tagged)
+	out := scanApps(homesList, snap) // platform-specific (build-tagged)
 	for i := range out {
 		// Some discoveries carry no display name (e.g. a bare service binary);
 		// fall back to the known-app key rather than reporting a nameless row.
 		if out[i].DisplayName == "" {
 			out[i].DisplayName = out[i].Name
 		}
+		// Platform-specific discoveries may already have precise running state.
 		k, ok := knownByName(out[i].Name)
-		if !ok {
-			continue
-		}
-		if k.apiPort > 0 {
+		if ok && k.apiPort > 0 {
 			out[i].ServesLocalAPI = 1
 			out[i].APIPort = k.apiPort
 		}
-		markRunning(&out[i], k, snap)
+		if ok {
+			markRunning(&out[i], k, snap)
+		}
 		// Hash the primary executable (best-effort): per-platform execPath first,
 		// falling back to Path when it points directly at a file.
 		if h := fsutil.SHA256(out[i].execPath); h != "" {
