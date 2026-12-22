@@ -39,6 +39,9 @@ type EnrollOrbitRequest struct {
 	// WindowsZeroTouch asks Fleet to hold the host until its end user signs in with the IdP at the Windows sign-in screen. Only
 	// fleetd from the Windows zero-touch package sets it, when Windows setup was running at its first start.
 	WindowsZeroTouch bool `json:"windows_zero_touch,omitempty"`
+	// WindowsZeroTouchInstallKey is a random key the zero-touch fleetd install saved before it first enrolled. While its host waits for
+	// the sign-in, only the install that enrolled last may enroll again, for example after it lost Fleet's response.
+	WindowsZeroTouchInstallKey string `json:"windows_zero_touch_install_key,omitempty"`
 }
 
 // SetOrbitNodeKeyer is the interface implemented by orbit request types that
