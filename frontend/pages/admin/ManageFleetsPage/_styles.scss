@@ -1,15 +1,8 @@
 .manage-fleets {
   @include vertical-page-layout;
 
-  // Fleets table uses cell-level nav (only the name links). Suppress the
-  // inherited row-hover background so the row doesn't signal clickability
-  // to the user. Underline the name on its own hover instead.
   .data-table-block {
     .data-table__table {
-      tbody tr:hover {
-        background-color: transparent;
-      }
-
       thead {
         .name__header {
           width: auto;
