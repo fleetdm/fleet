@@ -7220,3 +7220,66 @@ func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, *want, byName["7-Zip"])
 }
+
+// TestSoftwareMacOSHashingSkipsWriteProtectedApps runs the codesign and executable hash override
+// queries against sqlite, which osquery embeds. Apps on the sealed system volume (and its
+// cryptexes, where Safari lives) or SIP-protected /Library/Apple can't be modified, so they aren't
+// signed-checked or hashed; apps on the writable volume still are.
+func TestSoftwareMacOSHashingSkipsWriteProtectedApps(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+
+	paths := []string{
+		"/System/Applications/Music.app",
+		"/System/Library/CoreServices/PassViewer.app",
+		"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+		"/Library/Apple/System/Library/CoreServices/XProtect.app",
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+	wantKept := []string{
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+
+	for _, tableName := range []string{"apps", "codesign", "executable_hashes"} {
+		_, err = db.Exec(`CREATE TABLE ` + tableName + ` (path TEXT)`)
+		require.NoError(t, err)
+		for _, p := range paths {
+			_, err = db.Exec(`INSERT INTO `+tableName+` VALUES (?)`, p)
+			require.NoError(t, err)
+		}
+	}
+
+	for _, name := range []string{"macos_codesign", "macos_executable_sha256"} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := db.Query(SoftwareOverrideQueries[name].Query)
+			require.NoError(t, err)
+			defer rows.Close()
+			cols, err := rows.Columns()
+			require.NoError(t, err)
+			pathIdx := slices.Index(cols, "path")
+			require.NotEqual(t, -1, pathIdx)
+
+			var got []string
+			for rows.Next() {
+				vals := make([]any, len(cols))
+				ptrs := make([]any, len(cols))
+				for i := range vals {
+					ptrs[i] = &vals[i]
+				}
+				require.NoError(t, rows.Scan(ptrs...))
+				got = append(got, vals[pathIdx].(string))
+			}
+			require.NoError(t, rows.Err())
+			require.ElementsMatch(t, wantKept, got)
+		})
+	}
+}
