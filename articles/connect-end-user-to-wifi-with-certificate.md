@@ -1275,6 +1275,9 @@ Fleet automatically retries each failed macOS, iOS, iPadOS, Windows, and Android
 >
 > Please confirm your CA keeps the OU value in the certificate it issues. If it doesn't (for example, Okta), put the variable in the CN instead. Fleet only reads the first 255 characters of the CN, so keep the text before the variable short.
 >
+> 
+> For SCEP and ACME credential assets with data hosted by Fleet, put `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` in the `OU` of the asset data's `Subject`. Fleet renews these certificates on the same schedule as configuration profiles.
+> 
 > On Windows, put the certificate (SCEP) settings in their own profile. Fleet resends the whole profile when it renews a certificate, so other settings in the same profile, like Wi-Fi or VPN, are resent too and can cause the renewal to fail.
 >
 > Fleet ignores vendor-specific renewal keys in a profile (e.g. `RedeployProfileBeforeCertificateExpiresInDays`) and always uses the renewal timing described above.
@@ -1348,6 +1351,67 @@ For macOS hosts, user-scoped certificates only work if the `login` keychain is u
 
 For Windows hosts, user-scoped profiles require the device to have an Azure AD (Entra ID) user association. Devices with device-only MDM enrollment do not have a user context and will reject all `./User/` CSP commands. Azure AD-joined devices with user enrollment support user-scope profiles.
 
+### Deliver certificates with declarations (DDM)
+
+Some declarations, like passkey attestation (`com.apple.configuration.security.passkey.attestation`), must reference a certificate delivered as an asset. To deliver one from your NDES, Smallstep, or custom SCEP certificate authority (CA), upload a SCEP credential asset and have Fleet host its data. This is supported on macOS 14+, iOS 17+, and iPadOS 17+.
+
+1. Follow the instructions above to connect Fleet to your CA.
+
+2. Create the asset data (`.json`). For `URL` and `Challenge`, use your CA's variables. Add `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` to the `OU` so Fleet can [renew](#renewal) the certificate.
+
+3. Create a SCEP credential asset (`com.apple.asset.credential.scep`) and set `Reference.DataURL` to `$FLEET_VAR_ASSET_DATA_URL`.
+
+4. Create a declaration that references the asset's `Identifier`.
+
+5. In Fleet, head to **Controls > OS settings > Configuration profiles**. Select **Advanced** to add the asset and its data, then add the declaration.
+
+#### Example asset data
+
+```json
+{
+  "URL": "$FLEET_VAR_CUSTOM_SCEP_PROXY_URL_WIFI_AUTHENTICATION",
+  "Challenge": "$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_WIFI_AUTHENTICATION",
+  "Subject": [
+    [["CN", "$FLEET_VAR_HOST_HARDWARE_SERIAL"]],
+    [["OU", "$FLEET_VAR_CERTIFICATE_RENEWAL_ID"]]
+  ],
+  "Keysize": 2048,
+  "Key Type": "RSA",
+  "Key Usage": 5
+}
+```
+
+#### Example asset
+
+```json
+{
+  "Type": "com.apple.asset.credential.scep",
+  "Identifier": "com.example.scep-certificate",
+  "Payload": {
+    "Reference": {
+      "DataURL": "$FLEET_VAR_ASSET_DATA_URL",
+      "ContentType": "application/json"
+    }
+  }
+}
+```
+
+#### Example declaration
+
+```json
+{
+  "Type": "com.apple.configuration.security.certificate",
+  "Identifier": "com.example.scep-certificate-config",
+  "Payload": {
+    "CredentialAssetReference": "com.example.scep-certificate"
+  }
+}
+```
+
+On macOS, passkey attestation is only supported on supervised hosts and must be user-scoped. Set `PayloadScope` to `User` in the declaration, and Fleet delivers the asset to the user channel.
+
+To deliver an ACME certificate, upload an ACME credential asset (`com.apple.asset.credential.acme`) the same way. ACME asset data supports `$FLEET_VAR_HOST_*` variables (for example, `ClientIdentifier` set to `$FLEET_VAR_HOST_HARDWARE_SERIAL`), but not CA variables. Add `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` to the `OU` in `Subject` for automatic renewal.
+
 ### Editing certificate configuration profiles on Apple (macOS, iOS, iPadOS) hosts
 
 When you edit a certificate configuration profile for Apple hosts, via GitOps, a new certificate will be added to each hosts' Keychain and the old certificate will be removed. It takes a couple minutes for the old certificate to be removed.
@@ -1366,7 +1430,7 @@ The [`request-est-certificate-http-signatures.sh`](https://github.com/fleetdm/fl
 
 ### Assumptions and limitations
 
-* NDES SCEP proxy is currently supported for macOS and Windows devices. Support for DDM (Declarative Device Management) is coming soon, as is support for iOS, iPadOS, and Linux.
+* NDES SCEP proxy is currently supported for macOS, iOS, iPadOS, and Windows devices.
 * Fleet server assumes a one-time challenge password expiration time of 60 minutes.
 * On **Windows**, SCEP challenge strings should NOT include `base64` encoding or special characters such as `! @ # $ % ^ & * _`, and Common Names (CN) should NOT include `+` characters.
 * The Windows SCEP client adds ⁠/pkiclient.exe to the SCEP server URL. When using Fleet's SCEP proxy to deploy certificates, Fleet removes it, allowing you to use non-NDES SCEP servers.
