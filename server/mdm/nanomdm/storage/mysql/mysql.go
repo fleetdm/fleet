@@ -147,16 +147,10 @@ func nullEmptyString(s string) sql.NullString {
 	}
 }
 
-// nullBlankString returns a NULL string if s is empty or only whitespace.
-// MySQL compares strings with PAD SPACE collations, so a value such as " "
-// equals the empty string and would violate the non-empty check constraints
-// on the nano_users name columns.
-func nullBlankString(s string) sql.NullString {
-	return sql.NullString{
-		String: s,
-		Valid:  strings.TrimSpace(s) != "",
-	}
-}
+// nullableUserName is the placeholder for the nano_users name columns. It compares with the columns'
+// collation because their check constraints do, and that collation treats more than "" as empty:
+// spaces and zero-width characters, for example.
+const nullableUserName = `NULLIF(?, _utf8mb4'' COLLATE utf8mb4_unicode_ci)`
 
 func (s *MySQLStorage) StoreAuthenticate(r *mdm.Request, msg *mdm.Authenticate) error {
 	var pemCert []byte
@@ -218,7 +212,7 @@ func (s *MySQLStorage) storeUserTokenUpdate(r *mdm.Request, msg *mdm.TokenUpdate
 INSERT INTO nano_users
     (id, device_id, user_short_name, user_long_name, token_update, token_update_at)
 VALUES
-    (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    (?, ?, `+nullableUserName+`, `+nullableUserName+`, ?, CURRENT_TIMESTAMP)
 ON DUPLICATE KEY
 UPDATE
     device_id = VALUES(device_id),
@@ -228,8 +222,8 @@ UPDATE
     token_update_at = CURRENT_TIMESTAMP;`,
 		r.ID,
 		r.ParentID,
-		nullBlankString(msg.UserShortName),
-		nullBlankString(msg.UserLongName),
+		msg.UserShortName,
+		msg.UserLongName,
 		msg.Raw,
 	)
 	return err
@@ -326,7 +320,7 @@ func (s *MySQLStorage) StoreUserAuthenticate(r *mdm.Request, msg *mdm.UserAuthen
 INSERT INTO nano_users
     (id, device_id, user_short_name, user_long_name, `+colName+`, `+colAtName+`)
 VALUES
-    (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    (?, ?, `+nullableUserName+`, `+nullableUserName+`, ?, CURRENT_TIMESTAMP)
 ON DUPLICATE KEY
 UPDATE
     device_id = VALUES(device_id),
@@ -336,8 +330,8 @@ UPDATE
     `+colAtName+` = VALUES(`+colAtName+`);`,
 		r.ID,
 		r.ParentID,
-		nullBlankString(msg.UserShortName),
-		nullBlankString(msg.UserLongName),
+		msg.UserShortName,
+		msg.UserLongName,
 		msg.Raw,
 	)
 	if err != nil {
