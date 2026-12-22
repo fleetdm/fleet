@@ -447,6 +447,7 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 			alreadyAssigned bool
 			insertErr       error
 			lookupErr       error
+			releaseInfoErr  error
 			waiting         bool
 			failed          bool
 			otherInstall    bool
@@ -458,6 +459,7 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 			{name: "waiting", waiting: true},
 			{name: "sent"},
 			{name: "lookup error", lookupErr: errors.New("lookup failed")},
+			{name: "failed when activated, release info error", failed: true, releaseInfoErr: errors.New("lookup failed")},
 			{name: "failed when activated, license reserved before", alreadyAssigned: true, failed: true},
 			{name: "insert error, license reserved before", alreadyAssigned: true, insertErr: insertErr},
 		}
@@ -510,6 +512,9 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 					require.True(t, ctxdb.IsPrimaryRequired(ctx))
 					require.Equal(t, hostID, gotHostID)
 					require.Equal(t, insertedUUID, executionID)
+					if c.releaseInfoErr != nil {
+						return nil, c.releaseInfoErr
+					}
 					return &fleet.VPPInstallReleaseInfo{AdamID: adamID, HasOtherActiveInstall: c.otherInstall}, nil
 				}
 				svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler)}

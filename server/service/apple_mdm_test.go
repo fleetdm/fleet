@@ -5196,7 +5196,7 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		// Another report's handler ended the install after this one read it.
 		failed = false
 		ds.SetVPPInstallAsFailedFuncInvoked = false
-		retryErr = &notFoundError{}
+		retryErr = ctxerr.Wrap(ctx, &notFoundError{}, "retrying vpp install")
 		_, err = svc.CommandAndReportResults(&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}}, result())
 		require.NoError(t, err)
 		require.False(t, ds.SetVPPInstallAsFailedFuncInvoked)

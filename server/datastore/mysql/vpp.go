@@ -1885,8 +1885,9 @@ VALUES
 	return user, act, nil
 }
 
-// GetVPPInstallReleaseInfoForCancel reports whether the cancel path should
-// release the reserved VPP license seat. Handles two cases:
+// GetVPPInstallReleaseInfoForCancel reports whether the cancel path, or a
+// request whose install failed, should release the reserved VPP license seat.
+// Handles two cases:
 //
 //  1. Activated install — host_vpp_software_installs has a row keyed by
 //     command_uuid. Cancel marks it canceled but doesn't delete it, so the

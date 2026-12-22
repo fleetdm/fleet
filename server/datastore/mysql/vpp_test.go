@@ -69,6 +69,7 @@ func TestVPP(t *testing.T) {
 		{"GetHostVPPInstallByCommandUUID", testGetHostVPPInstallByCommandUUID},
 		{"RetryVPPInstallForHost", testRetryVPPAppInstallForHost},
 		{"RetryVPPInstallMovesSetupExperienceStep", testRetryVPPInstallMovesSetupExperienceStep},
+		{"FailedVPPInstallReleaseInfo", testFailedVPPInstallReleaseInfo},
 		{"VPPClientUsers", testVPPClientUsers},
 		{"BackfillVPPAppCountriesLowestIDWins", testBackfillVPPAppCountriesLowestIDWins},
 		{"GetVPPTokenOwningAppInCountrySkipsExpired", testGetVPPTokenOwningAppInCountrySkipsExpired},
@@ -5148,6 +5149,40 @@ func testVPPInstallLinksAppStoreAppInstance(t *testing.T, ds *Datastore) {
 	})
 	require.NotNil(t, linkedAppTeamID)
 	require.Equal(t, teamApp.AppTeamID, *linkedAppTeamID)
+}
+
+func testFailedVPPInstallReleaseInfo(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+	setupTestVPPApp(t, ds, "55550001", fleet.IOSPlatform)
+	setupTestVPPApp(t, ds, "55550002", fleet.IOSPlatform)
+	host := test.NewHost(t, ds, "release-info", "", "release-info", "release-info", time.Now(), test.WithPlatform("ios"))
+	nanoEnroll(t, ds, host, false)
+
+	request := func(adamID, cmdUUID string) {
+		appID := fleet.VPPAppID{AdamID: adamID, Platform: fleet.IOSPlatform}
+		require.NoError(t, ds.InsertHostVPPSoftwareInstall(ctx, host.ID, appID, cmdUUID, "evt", fleet.HostSoftwareInstallOptions{}))
+	}
+	requireOtherInstall := func(want bool) {
+		info, err := ds.GetVPPInstallReleaseInfoForCancel(ctx, host.ID, "failed")
+		require.NoError(t, err)
+		require.Equal(t, want, info.HasOtherActiveInstall)
+	}
+
+	request("55550001", "failed")
+	request("55550002", "other-app")
+	require.NoError(t, ds.SetVPPInstallAsFailed(ctx, host.ID, "failed", ""))
+	requireOtherInstall(false)
+
+	request("55550001", "same-app")
+	requireOtherInstall(true) // waiting
+	require.NoError(t, ds.SetVPPInstallAsVerified(ctx, host.ID, "other-app", "verify-1"))
+	requireOtherInstall(true) // sent
+	require.NoError(t, ds.SetVPPInstallAsVerified(ctx, host.ID, "same-app", "verify-2"))
+	requireOtherInstall(true) // installed
+
+	require.NoError(t, ds.SetVPPInstallAsFailed(ctx, host.ID, "same-app", ""))
+	requireOtherInstall(false)
 }
 
 func testVPPInstallRecordsToken(t *testing.T, ds *Datastore) {
