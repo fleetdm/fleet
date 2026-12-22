@@ -40,6 +40,11 @@ module.exports = {
       type: 'string',
       required: true,
     },
+    deviceType: {
+      type: 'string',
+      description: 'The type of iOS/iPadOS device. Required if os is "iOS".',
+      isIn: ['iPhone', 'iPad'],
+    },
     userPrincipalName: {
       type: 'string',
     },
@@ -58,6 +63,7 @@ module.exports = {
   exits: {
     success: { description: 'A devices compliance status was successfully sent to an entra tenants instance'},
     missingUserPrincipalName: { description: 'A request to update a macOS device\'s complaince status was missing a userPrincipalName value.', responseType: 'badRequest'},
+    missingDeviceType: { description: 'A request to update an iOS or iPadOS device\'s compliance status was missing a deviceType value.', responseType: 'badRequest'},
     unauthorized: { description: 'A request contained an invalid entraTenantId/fleetServerSecret combination.', responseType: 'unauthorized'},
     userNotFound: {description: 'No user matching the provided userPrincipalName was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
     deviceNotFound: {description: 'No device matching the provided deviceId was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
@@ -67,7 +73,7 @@ module.exports = {
   },
 
 
-  fn: async function ({entraTenantId, fleetServerSecret, deviceId, deviceManagementState, deviceName, os, osVersion, userPrincipalName, compliant, lastCheckInTime}) {
+  fn: async function ({entraTenantId, fleetServerSecret, deviceId, deviceManagementState, deviceName, os, osVersion, deviceType, userPrincipalName, compliant, lastCheckInTime}) {
 
     // Records are matched on the exact tenant ID string, so normalize its case.
     entraTenantId = entraTenantId.toLowerCase();
@@ -137,6 +143,11 @@ module.exports = {
         throw 'missingUserPrincipalName';
       }
 
+      // Microsoft rejects reports for iOS and iPadOS devices that don't have a device type.
+      if(os === 'iOS' && !deviceType){
+        throw 'missingDeviceType';
+      }
+
       // [?]: https://learn.microsoft.com/en-us/graph/api/resources/users
       // Get the GUID for this user using the UserPrincipalName
       let informationAboutThisUser = await sails.helpers.http.get.with({
@@ -178,7 +189,7 @@ module.exports = {
           LastUpdateTime: lastUpdateTime,
           Os: os,
           OsVersion: osVersion,
-          DeviceType: os === 'iOS' ? 'phone' : undefined,// Required for iOS. TODO: Verify the accepted values with Microsoft's partner API docs.
+          DeviceType: os === 'iOS' ? deviceType : undefined,// Only applies to iOS and iPadOS devices.
           EasIds: [],// This field is required but can be sent as an empty array.
           State: 0,
         },
