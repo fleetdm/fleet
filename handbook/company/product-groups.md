@@ -63,20 +63,79 @@ By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Or
 
 #### Areas of expertise
 
-Use this table to route work to the right product group. Each group starts Q1 2027 with the areas below. Areas for the new groups, and any areas that move between groups, are still being decided.
+Use these lists to route work to the right product group. Each group starts Q1 2027 with the areas below. Areas for the new groups, and any areas that move between groups, are still being decided.
 
-| Product group | Areas of expertise |
-|:--------------|:-------------------|
-| Apple @ Work | Apple MDM protocol & configuration<br>Apple configuration profiles<br>Apple device onboarding (ADE/DEP)<br>Apple setup experience<br>macOS, iOS, and iPadOS configuration & updates |
-| Auto Patching | Software install / uninstall / patch<br>Fleet-maintained apps (FMAs)<br>Apple Volume Purchasing Program (VPP) apps<br>Google Play apps<br>In-house apps (IPAs)<br>End user self-service<br>Scripts |
-| BYOD | Android MDM (Android Management API) & configuration<br>Android configuration profiles<br>Android device onboarding (zero-touch)<br>Android setup experience<br>Personal (BYOD) enrollment (work profile)<br>Android agent (app)<br>Android OS updates |
-| Power to the PC | Windows MDM protocol & configuration<br>Windows device onboarding (Autopilot)<br>Windows & Linux setup experience<br>Certificate Authorities (CAs)<br>Certificate delivery & renewal (except Apple)<br>Windows configuration profiles |
-| Supply Chain | Software inventory ingestion<br>CVE/CPE ingestion & matching<br>Vulnerability reporting<br>Conditional access<br>Host disk encryption<br>CIS benchmarks |
-| First Impressions | Fleet website (fleetdm.com)<br>Landing pages<br>Marketing operations<br>Go-To-Market (GTM) systems |
-| DEX | Fleetd<br>Authn / authz<br>Host data ingestion<br>Foreign vitals / IdP vitals<br>Automations<br>Policies<br>Reports<br>Labels<br>GitOps engine |
-| AI Native | MCP server<br>Slackbot<br>Configuration profile generator<br>AI-assisted policy descriptions and resolutions |
-| Remote Control | TBD |
-| Ultra Rugged | Rugged Android devices (Zebra and similar)<br>Point of sale systems<br>Frontline devices, like those used by emergency responders |
+**Apple @ Work**
+- Apple MDM protocol & configuration
+- Apple configuration profiles
+- Apple device onboarding (ADE/DEP)
+- Apple setup experience
+- macOS, iOS, and iPadOS configuration & updates
+
+**Auto Patching**
+- Software install / uninstall / patch
+- Fleet-maintained apps (FMAs)
+- Apple Volume Purchasing Program (VPP) apps
+- Google Play apps
+- In-house apps (IPAs)
+- End user self-service
+- Scripts
+
+**BYOD**
+- Android MDM (Android Management API) & configuration
+- Android configuration profiles
+- Android device onboarding (zero-touch)
+- Android setup experience
+- Personal (BYOD) enrollment (work profile)
+- Android agent (app)
+- Android OS updates
+
+**Power to the PC**
+- Windows MDM protocol & configuration
+- Windows device onboarding (Autopilot)
+- Windows & Linux setup experience
+- Certificate Authorities (CAs)
+- Certificate delivery & renewal (except Apple)
+- Windows configuration profiles
+
+**Supply Chain**
+- Software inventory ingestion
+- CVE/CPE ingestion & matching
+- Vulnerability reporting
+- Conditional access
+- Host disk encryption
+- CIS benchmarks
+
+**First Impressions**
+- Fleet website (fleetdm.com)
+- Landing pages
+- Marketing operations
+- Go-To-Market (GTM) systems
+
+**DEX**
+- Fleetd
+- Authn / authz
+- Host data ingestion
+- Foreign vitals / IdP vitals
+- Automations
+- Policies
+- Reports
+- Labels
+- GitOps engine
+
+**AI Native**
+- MCP server
+- Slackbot
+- Configuration profile generator
+- AI-assisted policy descriptions and resolutions
+
+**Remote Control**
+- TBD
+
+**Ultra Rugged**
+- Rugged Android devices (Zebra and similar)
+- Point of sale systems
+- Frontline devices, like those used by emergency responders
 
 #### Open positions
 
