@@ -220,7 +220,7 @@
   </Item>
 </Replace>
 <Replace>
-  <!-- 2.2.25: Increase scheduling priority = Administrators -->
+  <!-- 2.2.25: Increase scheduling priority = Administrators, Window Manager\Window Manager Group -->
   <Item>
     <Meta>
       <Format xmlns="syncml:metinf">chr</Format>
@@ -228,7 +228,7 @@
     <Target>
       <LocURI>./Device/Vendor/MSFT/Policy/Config/UserRights/IncreaseSchedulingPriority</LocURI>
     </Target>
-    <Data>*S-1-5-32-544</Data>
+    <Data>*S-1-5-32-544&#xF000;*S-1-5-90-0</Data>
   </Item>
 </Replace>
 <Replace>
