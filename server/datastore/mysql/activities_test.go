@@ -11,11 +11,14 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/scripts"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	nanomdm_mysql "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/storage/mysql"
 	notifications_api "github.com/fleetdm/fleet/v4/server/notifications/api"
+	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/google/uuid"
@@ -45,6 +48,9 @@ func TestActivity(t *testing.T) {
 		{"UnblockHostsUpcomingActivityQueue", testUnblockHostsUpcomingActivityQueue},
 		{"ReleaseFleetInitiatedUpcomingActivities", testReleaseFleetInitiatedUpcomingActivities},
 		{"ReapStuckActivatedMDMInstalls", testReapStuckActivatedMDMInstalls},
+		{"ActivateInstallsWithUnresolvableConfiguration", testActivateInstallsWithUnresolvableConfiguration},
+		{"ActivateInstallWithDatabaseErrorKeepsItQueued", testActivateInstallWithDatabaseErrorKeepsItQueued},
+		{"ActivateInstallReadsHostValuesInTransaction", testActivateInstallReadsHostValuesInTransaction},
 		{"ActivateScriptPackageInstallWithCorruptPayload", testActivateScriptPackageInstallWithCorruptPayload},
 		{"ActivateRegularPackageInstall", testActivateRegularPackageInstall},
 		{"ActivateDeletedInstallerShowsPlaceholder", testActivateDeletedInstallerShowsPlaceholder},
@@ -3979,4 +3985,311 @@ func testPolicyAutomationRunCountsFailedPendingVPPInstalls(t *testing.T, ds *Dat
 		{PolicyID: policy.ID, ActivityType: "installed_app_store_app", HostID: stuckHost.ID, FailCount: 1},
 	}
 	require.Equal(t, expectedCounts, counts)
+}
+
+// vitalAppConfiguration is a managed app configuration that needs the host's value of a custom host vital.
+func vitalAppConfiguration(vitalID uint) []byte {
+	return fmt.Appendf(nil, `<dict><key>AssetTag</key><string>$%s%d</string></dict>`, fleet.CustomHostVitalPrefix, vitalID)
+}
+
+var idpUsernameAppConfiguration = []byte(`<dict><key>User</key><string>$FLEET_VAR_HOST_END_USER_IDP_USERNAME</string></dict>`)
+
+func createIOSAppStoreApp(t *testing.T, ds *Datastore, adamID string, configuration []byte) fleet.VPPAppID {
+	appID := fleet.VPPAppID{AdamID: adamID, Platform: fleet.IOSPlatform}
+	_, err := ds.InsertVPPAppWithTeam(t.Context(), &fleet.VPPApp{
+		Name:             "App " + adamID,
+		BundleIdentifier: "com.example.app" + adamID,
+		VPPAppID:         appID,
+		Configuration:    configuration,
+	}, nil, nil)
+	require.NoError(t, err)
+	return appID
+}
+
+func testActivateInstallsWithUnresolvableConfiguration(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+	u := test.NewUser(t, ds, "user1", "user1@example.com", false)
+	vitalID := createCustomHostVital(t, ds, "Asset tag")
+	policy, err := ds.NewGlobalPolicy(ctx, &u.ID, fleet.PolicyPayload{Name: "policy1", Query: "SELECT 1"})
+	require.NoError(t, err)
+
+	plainApp := createIOSAppStoreApp(t, ds, "1001", nil)
+	vitalApp := createIOSAppStoreApp(t, ds, "1002", vitalAppConfiguration(vitalID))
+	idpApp := createIOSAppStoreApp(t, ds, "1003", idpUsernameAppConfiguration)
+	var ipaTitleIDs, ipaIDs [2]uint
+	for i, configuration := range [][]byte{nil, vitalAppConfiguration(vitalID)} {
+		ipaIDs[i], ipaTitleIDs[i], err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+			Filename:         fmt.Sprintf("ipa%d.ipa", i),
+			Title:            fmt.Sprintf("ipa%d", i),
+			StorageID:        fmt.Sprintf("ipa%d", i),
+			Source:           "ios_apps",
+			Extension:        "ipa",
+			BundleIdentifier: fmt.Sprintf("com.example.ipa%d", i),
+			UserID:           u.ID,
+			ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+			Configuration:    configuration,
+		})
+		require.NoError(t, err)
+	}
+
+	type install struct {
+		InHouse  bool   `db:"in_house"`
+		ExecID   string `db:"command_uuid"`
+		Failed   bool   `db:"failed"`
+		Commands int    `db:"commands"`
+	}
+	installs := func(hostID uint) map[string]install {
+		var rows []install
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rows, `
+			SELECT i.*, (SELECT COUNT(*) FROM nano_enrollment_queue neq WHERE neq.command_uuid = i.command_uuid) AS commands
+			FROM (
+				SELECT 0 AS in_house, command_uuid, verification_failed_at IS NOT NULL AS failed
+				FROM host_vpp_software_installs WHERE host_id = ?
+				UNION ALL
+				SELECT 1, command_uuid, verification_failed_at IS NOT NULL
+				FROM host_in_house_software_installs WHERE host_id = ?
+			) i`, hostID, hostID))
+		byExecID := make(map[string]install, len(rows))
+		for _, row := range rows {
+			byExecID[row.ExecID] = row
+		}
+		return byExecID
+	}
+	queued := func(hostID uint) []string {
+		acts, _, err := ds.ListHostUpcomingActivities(ctx, hostID, fleet.ListOptions{})
+		require.NoError(t, err)
+		execIDs := make([]string, 0, len(acts))
+		for _, act := range acts {
+			execIDs = append(execIDs, act.UUID)
+		}
+		return execIDs
+	}
+	vitalReason := fmt.Sprintf("Couldn't populate the custom host vital Asset tag ($%s%d) because there's no value set for this host.",
+		fleet.CustomHostVitalPrefix, vitalID)
+	// requireFailureJobs checks the queued jobs that record a failed install, and completes them.
+	requireFailureJobs := func(expected ...fleet.FailedAppInstallJobArgs) {
+		jobs, err := ds.GetFilteredQueuedJobs(ctx, 100, time.Now().Add(time.Minute), []string{fleet.FailedAppInstallJobName})
+		require.NoError(t, err)
+		got := make([]fleet.FailedAppInstallJobArgs, len(jobs))
+		for i, job := range jobs {
+			require.NoError(t, json.Unmarshal(*job.Args, &got[i]))
+			require.Equal(t, got[i].FromSetupExperience, job.NotBefore.After(time.Now()))
+			job.State = fleet.JobStateSuccess
+			_, err = ds.UpdateJob(ctx, job.ID, job)
+			require.NoError(t, err)
+		}
+		require.ElementsMatch(t, expected, got)
+	}
+
+	reap := func(host *fleet.Host, execID string, _ bool) error {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			twoDaysAgo := time.Now().Add(-48 * time.Hour)
+			if _, err := q.ExecContext(ctx, `UPDATE upcoming_activities SET activated_at = ? WHERE execution_id = ?`,
+				twoDaysAgo, execID); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO nano_command_results (id, command_uuid, status, result, updated_at)
+				VALUES (?, ?, 'Acknowledged', '<?xml version="1.0" encoding="UTF-8"?>', ?)`, host.UUID, execID, twoDaysAgo)
+			return err
+		})
+		reaped, err := ds.ReapStuckActivatedMDMInstalls(ctx, 24*time.Hour, 10)
+		if err == nil {
+			require.Len(t, reaped, 1)
+		}
+		return err
+	}
+	cases := []struct {
+		name   string
+		finish func(host *fleet.Host, execID string, inHouse bool) error
+	}{
+		{"verified", func(host *fleet.Host, execID string, inHouse bool) error {
+			if inHouse {
+				return ds.SetInHouseAppInstallAsVerified(ctx, host.ID, execID, uuid.NewString())
+			}
+			return ds.SetVPPInstallAsVerified(ctx, host.ID, execID, uuid.NewString())
+		}},
+		{"failed", func(host *fleet.Host, execID string, inHouse bool) error {
+			if inHouse {
+				return ds.SetInHouseAppInstallAsFailed(ctx, host.ID, execID, uuid.NewString())
+			}
+			return ds.SetVPPInstallAsFailed(ctx, host.ID, execID, uuid.NewString())
+		}},
+		{"canceled", func(host *fleet.Host, execID string, _ bool) error {
+			_, err := ds.CancelHostUpcomingActivity(ctx, host.ID, execID)
+			return err
+		}},
+		{"reaped", reap},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			host := test.NewHost(t, ds, fmt.Sprintf("host%d", i), "", fmt.Sprintf("key%d", i), uuid.NewString(), time.Now(),
+				test.WithPlatform("ios"))
+			nanoEnroll(t, ds, host, false)
+			require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, host.ID, vitalID, "tag"))
+
+			installApp := func(appID fleet.VPPAppID, opts fleet.HostSoftwareInstallOptions) string {
+				execID := uuid.NewString()
+				require.NoError(t, ds.InsertHostVPPSoftwareInstall(ctx, host.ID, appID, execID, "event", opts))
+				return execID
+			}
+			first := createInHouseAppInstallRequest(t, ds, host.ID, ipaIDs[0], ipaTitleIDs[0], u)
+			vitalAppExec := installApp(vitalApp, fleet.HostSoftwareInstallOptions{})
+			idpAppExec := installApp(idpApp, fleet.HostSoftwareInstallOptions{})
+			plainAppExec := installApp(plainApp, fleet.HostSoftwareInstallOptions{})
+			vitalIPAExec := createInHouseAppInstallRequest(t, ds, host.ID, ipaIDs[1], ipaTitleIDs[1], u)
+			setupExec := installApp(vitalApp, fleet.HostSoftwareInstallOptions{ForSetupExperience: true})
+			script := test.CreateHostScriptUpcomingActivity(t, ds, host)
+			policyExec := installApp(vitalApp, fleet.HostSoftwareInstallOptions{PolicyID: &policy.ID})
+			autoUpdateExec := installApp(vitalApp, fleet.HostSoftwareInstallOptions{ForScheduledUpdates: true})
+			resendExec := installApp(vitalApp, fleet.HostSoftwareInstallOptions{ForConfigurationResend: true})
+			byFleet := []string{policyExec, autoUpdateExec, resendExec}
+			require.Equal(t, append([]string{first, setupExec, vitalAppExec, idpAppExec, plainAppExec, vitalIPAExec, script}, byFleet...), queued(host.ID))
+
+			require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, host.ID, vitalID, ""))
+
+			// The App Store apps the host has no value for fail, and the other one they would have been activated with starts.
+			require.NoError(t, c.finish(host, first, true))
+			require.Equal(t, append([]string{plainAppExec, vitalIPAExec, script}, byFleet...), queued(host.ID))
+			got := installs(host.ID)
+			require.Equal(t, install{ExecID: setupExec, Failed: true}, got[setupExec])
+			require.Equal(t, install{ExecID: vitalAppExec, Failed: true}, got[vitalAppExec])
+			require.Equal(t, install{ExecID: idpAppExec, Failed: true}, got[idpAppExec])
+			require.Equal(t, install{ExecID: plainAppExec, Commands: 1}, got[plainAppExec])
+			require.NotContains(t, got, vitalIPAExec)
+			requireFailureJobs(
+				fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: setupExec, FailureReason: vitalReason, FromSetupExperience: true},
+				fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: vitalAppExec, FailureReason: vitalReason},
+				fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: idpAppExec, FailureReason: "There is no IdP username for this host. " +
+					"Fleet couldn't populate $FLEET_VAR_HOST_END_USER_IDP_USERNAME."},
+			)
+
+			// The in-house app that needs the value is alone in its activation, so the script after it starts.
+			require.NoError(t, c.finish(host, plainAppExec, false))
+			require.Equal(t, append([]string{script}, byFleet...), queued(host.ID))
+			require.Equal(t, install{InHouse: true, ExecID: vitalIPAExec, Failed: true}, installs(host.ID)[vitalIPAExec])
+			scripts, err := ds.ListReadyToExecuteScriptsForHost(ctx, host.ID)
+			require.NoError(t, err)
+			require.Len(t, scripts, 1)
+			require.Equal(t, script, scripts[0].ExecutionID)
+			requireFailureJobs(fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: vitalIPAExec, InHouse: true, FailureReason: vitalReason})
+
+			// Nothing is left to start after the installs Fleet requested. The policy's one also counts as a failed run of the policy.
+			test.SetHostScriptResult(t, ds, host, script, 0)
+			require.NoError(t, ds.ActivateNextUpcomingActivityForHost(ctx, host.ID, script))
+			require.Empty(t, queued(host.ID))
+			got = installs(host.ID)
+			for _, execID := range byFleet {
+				require.Equal(t, install{ExecID: execID, Failed: true}, got[execID])
+			}
+			requireFailureJobs(
+				fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: policyExec, FailureReason: vitalReason},
+				fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: autoUpdateExec, FailureReason: vitalReason, FromAutoUpdate: true},
+				fleet.FailedAppInstallJobArgs{HostUUID: host.UUID, CommandUUID: resendExec, FailureReason: vitalReason, FromConfigurationResend: true},
+			)
+			var failCount int
+			require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &failCount,
+				`SELECT fail_count FROM host_policy_automation_run_counts WHERE policy_id = ? AND host_id = ?`, policy.ID, host.ID))
+			require.Equal(t, 1, failCount)
+		})
+	}
+}
+
+func testActivateInstallWithDatabaseErrorKeepsItQueued(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+	vitalID := createCustomHostVital(t, ds, "Asset tag")
+	app := createIOSAppStoreApp(t, ds, "1002", vitalAppConfiguration(vitalID))
+
+	renameTable := func(from, to string) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, fmt.Sprintf("RENAME TABLE `%s` TO `%s`", from, to))
+			return err
+		})
+	}
+	// Activation reads the first table before it writes anything, and writes to the second one after it added the command.
+	for i, table := range []string{"host_custom_host_vitals", "nano_enrollment_queue"} {
+		t.Run(table, func(t *testing.T) {
+			host := test.NewHost(t, ds, fmt.Sprintf("host%d", i), "", fmt.Sprintf("key%d", i), uuid.NewString(), time.Now(),
+				test.WithPlatform("ios"))
+			nanoEnroll(t, ds, host, false)
+			require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, host.ID, vitalID, "tag"))
+			execID := uuid.NewString()
+			require.NoError(t, ds.InsertHostVPPSoftwareInstall(ctx, host.ID, app, execID, "event",
+				fleet.HostSoftwareInstallOptions{DeferActivation: true}))
+
+			renameTable(table, table+"_moved")
+			err := ds.ActivateNextUpcomingActivityForHost(ctx, host.ID, "")
+			renameTable(table+"_moved", table)
+			require.Error(t, err)
+			require.NotErrorIs(t, err, apple_mdm.ErrUnresolvableAppConfigVar)
+
+			// The cron that unblocks queues activates the install, so the failed attempt left nothing behind.
+			unblocked, err := ds.UnblockHostsUpcomingActivityQueue(ctx, 10, false)
+			require.NoError(t, err)
+			require.Equal(t, 1, unblocked)
+			var commands int
+			require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &commands,
+				`SELECT COUNT(*) FROM nano_enrollment_queue WHERE command_uuid = ?`, execID))
+			require.Equal(t, 1, commands)
+		})
+	}
+}
+
+func testActivateInstallReadsHostValuesInTransaction(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	test.CreateInsertGlobalVPPToken(t, ds)
+	u := test.NewUser(t, ds, "user1", "user1@example.com", false)
+	vitalID := createCustomHostVital(t, ds, "Asset tag")
+	configuration := fmt.Appendf(nil, `<dict><key>User</key><string>$FLEET_VAR_HOST_END_USER_IDP_USERNAME</string>
+		<key>AssetTag</key><string>$%s%d</string></dict>`, fleet.CustomHostVitalPrefix, vitalID)
+	app := createIOSAppStoreApp(t, ds, "1002", configuration)
+	ipaID, ipaTitleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		Filename:         "ipa.ipa",
+		Title:            "ipa",
+		StorageID:        "ipa",
+		Source:           "ios_apps",
+		Extension:        "ipa",
+		BundleIdentifier: "com.example.ipa",
+		UserID:           u.ID,
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+		Configuration:    configuration,
+	})
+	require.NoError(t, err)
+
+	host := test.NewHost(t, ds, "host1", "", "key1", uuid.NewString(), time.Now(), test.WithPlatform("ios"))
+	nanoEnroll(t, ds, host, false)
+	require.NoError(t, ds.SetHostCustomHostVitalValue(ctx, host.ID, vitalID, "tag"))
+	require.NoError(t, ds.ReplaceHostDeviceMapping(ctx, host.ID, []*fleet.HostDeviceMapping{
+		{HostID: host.ID, Email: "alice@example.com", Source: fleet.DeviceMappingMDMIdpAccounts},
+	}, fleet.DeviceMappingMDMIdpAccounts))
+	appExec := uuid.NewString()
+	require.NoError(t, ds.InsertHostVPPSoftwareInstall(ctx, host.ID, app, appExec, "event", fleet.HostSoftwareInstallOptions{}))
+	ipaExec := createInHouseAppInstallRequest(t, ds, host.ID, ipaID, ipaTitleID, u)
+	install, err := ds.GetHostVPPInstallByCommandUUID(ctx, appExec)
+	require.NoError(t, err)
+
+	// A read outside the transaction would wait for this one connection forever. The context of a device's report requires the
+	// primary.
+	ds.primary.SetMaxOpenConns(1)
+	defer func() {
+		pool := testing_utils.MysqlTestConfig("")
+		ds.primary.SetMaxOpenConns(pool.MaxOpenConns)
+		ds.primary.SetMaxIdleConns(pool.MaxIdleConns)
+	}()
+	ctx, cancel := context.WithTimeout(ctxdb.RequirePrimary(ctx, true), 30*time.Second)
+	defer cancel()
+	require.NoError(t, ds.RetryVPPInstall(ctx, install))
+	acts, _, err := ds.ListHostUpcomingActivities(ctx, host.ID, fleet.ListOptions{})
+	require.NoError(t, err)
+	require.Len(t, acts, 2)
+	require.NoError(t, ds.SetVPPInstallAsVerified(ctx, host.ID, acts[0].UUID, uuid.NewString()))
+
+	for _, execID := range []string{acts[0].UUID, ipaExec} {
+		var command string
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &command, `SELECT command FROM nano_commands WHERE command_uuid = ?`, execID))
+		require.Contains(t, command, "<string>alice@example.com</string>")
+		require.Contains(t, command, "<string>tag</string>")
+	}
 }

@@ -3472,7 +3472,8 @@ func (ds *Datastore) GetHostVPPInstallByCommandUUID(ctx context.Context, command
 	SELECT
 	command_uuid,
 	host_id,
-	retry_count
+	retry_count,
+	verification_failed_at IS NOT NULL AS failed
 	FROM host_vpp_software_installs
 	WHERE command_uuid = ?`
 	var vppSoftwareInstalls []fleet.HostVPPSoftwareInstallLite
@@ -3536,6 +3537,9 @@ func (ds *Datastore) RetryVPPInstall(ctx context.Context, vppInstall *fleet.Host
 // every send path inherits the latest stored config — including the case
 // where the app was installed without config and config is added later
 // (next activation picks up the change).
+//
+// If the host can't get one of the configurations, it writes nothing and returns
+// an *unresolvableInstallsError that names every such install.
 func (ds *Datastore) nanoEnqueueVPPInstall(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
 	// sanity-check that there's something to activate
 	if len(execIDs) == 0 {
@@ -3640,6 +3644,7 @@ WHERE
 		HardwareSerial: hostData.HardwareSerial,
 		Platform:       hostData.Platform,
 	}
+	var unresolvable []unresolvableInstall
 	insValues := make([]string, 0, len(pending))
 	insArgs := make([]any, 0, len(pending)*4)
 	for _, p := range pending {
@@ -3647,25 +3652,24 @@ WHERE
 		if p.VPPAppTeamID != nil {
 			cfg = configsByVPPAppTeamID[*p.VPPAppTeamID]
 		}
-		if len(cfg) > 0 {
-			substituted, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, ds, cfg, subHost)
-			if err != nil {
-				return ctxerr.Wrap(ctx, err, "substitute fleet variables in vpp app configuration")
-			}
-			cfg = substituted
-		}
-		cmdBytes, err := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		cmdBytes, err := ds.buildInstallApplicationCommandDB(ctx, tx, apple_mdm.InstallApplicationParams{
 			CommandUUID:      p.ExecutionID,
-			HostPlatform:     hostData.Platform,
 			ITunesStoreID:    p.AdamID,
 			Configuration:    cfg,
 			IsUserEnrollment: hostData.IsUserEnrollment,
-		})
-		if err != nil {
+		}, subHost)
+		switch {
+		case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
+			unresolvable = append(unresolvable, unresolvableInstall{ExecutionID: p.ExecutionID, Err: err})
+			continue
+		case err != nil:
 			return ctxerr.Wrap(ctx, err, "build InstallApplication command for vpp app")
 		}
 		insValues = append(insValues, "(?, 'InstallApplication', ?, ?)")
 		insArgs = append(insArgs, p.ExecutionID, string(cmdBytes), mdm.CommandSubtypeNone)
+	}
+	if len(unresolvable) > 0 {
+		return &unresolvableInstallsError{Installs: unresolvable}
 	}
 	insCmdStmt := `INSERT INTO nano_commands (command_uuid, request_type, command, subtype) VALUES ` +
 		strings.Join(insValues, ", ")

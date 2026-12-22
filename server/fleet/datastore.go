@@ -4676,6 +4676,7 @@ type Datastore interface {
 
 	// RetryVPPInstall retries a single VPP install that failed for the host.
 	// It makes sure to queue a new nano command and update the command_uuid in the host_vpp_software_installs table, as well as the execution ID for the activity.
+	// It changes nothing and returns an error that matches apple_mdm.ErrUnresolvableAppConfigVar if the host has no value for something in the app's configuration or its values make the configuration invalid.
 	RetryVPPInstall(ctx context.Context, vppInstall *HostVPPSoftwareInstallLite) error
 
 	// MDMWindowsUpdateEnrolledDeviceCredentials updates the credentials hash for the enrolled Windows device.

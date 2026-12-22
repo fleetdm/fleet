@@ -4030,6 +4030,13 @@ func testGetHostVPPInstallByCommandUUID(t *testing.T, ds *Datastore) {
 	require.NotNil(t, install)
 	require.Equal(t, host.ID, install.HostID)
 	require.Equal(t, firstCmd, install.InstallCommandUUID)
+	require.False(t, install.Failed)
+
+	require.NoError(t, ds.SetVPPInstallAsFailed(ctx, host.ID, firstCmd, ""))
+	install, err = ds.GetHostVPPInstallByCommandUUID(ctx, firstCmd)
+	require.NoError(t, err)
+	require.NotNil(t, install)
+	require.True(t, install.Failed)
 }
 
 func testRetryVPPAppInstallForHost(t *testing.T, ds *Datastore) {

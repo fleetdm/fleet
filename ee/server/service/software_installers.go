@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -1940,7 +1939,7 @@ func (svc *Service) InstallSoftwareTitle(ctx context.Context, hostID uint, softw
 			}
 			switch err := svc.precheckAppConfigResolvable(ctx, host, cfg); {
 			case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
-				_, err := svc.recordFailedInHouseInstall(ctx, host.ID, iha.InstallerID, opts, unresolvableAppConfigFailureReason(err))
+				_, err := svc.recordFailedInHouseInstall(ctx, host.ID, iha.InstallerID, opts, apple_mdm.UnresolvableAppConfigFailureReason(err))
 				return err
 			case err != nil:
 				return ctxerr.Wrap(ctx, err, "pre-flight substitute fleet variables in in-house app configuration")
@@ -2115,33 +2114,6 @@ func (svc *Service) CheckCanInstallVPPApps(ctx context.Context, appleDevice bool
 	return nil
 }
 
-// fleetVarInErrRe matches the $FLEET_VAR_* token embedded in the error
-// returned by apple_mdm.SubstituteFleetVarsInAppConfig, so we can name the
-// offending variable in the failure reason shown to the admin.
-var fleetVarInErrRe = regexp.MustCompile(`\$FLEET_VAR_[A-Z_]+`)
-
-// unresolvableAppConfigFailureReason builds the user-facing reason surfaced in
-// the activity feed and Install Details modal when a managed app configuration
-// references a Fleet variable that can't be resolved for the host. Prefers the
-// typed per-variable detail (same wording configuration-profile delivery uses)
-// and falls back to a generic sentence that names the variable.
-func unresolvableAppConfigFailureReason(err error) string {
-	// All current call sites gate on errors.Is(err, …ErrUnresolvableAppConfigVar)
-	// before invoking, so err is non-nil in practice. Defensive nil-guard so
-	// nilaway can prove this and to keep the helper safe if reused.
-	if err == nil {
-		return ""
-	}
-	var typed *apple_mdm.UnresolvableAppConfigVarError
-	if errors.As(err, &typed) && typed.Detail != "" {
-		return typed.Detail
-	}
-	if v := fleetVarInErrRe.FindString(err.Error()); v != "" {
-		return fmt.Sprintf("The app's managed configuration references %s, which Fleet couldn't populate for this host.", v)
-	}
-	return "The app's managed configuration references a Fleet variable that can't be resolved for this host."
-}
-
 // precheckAppConfigResolvable resolves the managed app configuration's Fleet
 // variables and checks that it is valid for the host without mutating anything.
 // It returns the substitution error unchanged, and an invalid configuration as an
@@ -2151,26 +2123,16 @@ func (svc *Service) precheckAppConfigResolvable(ctx context.Context, host *fleet
 	if len(cfg) == 0 {
 		return nil
 	}
-	substituted, err := apple_mdm.SubstituteFleetVarsInAppConfig(ctx, svc.ds, cfg, apple_mdm.AppConfigSubstitutionHost{
+	// Activating the install builds the command again, with the values the host has then.
+	_, err := apple_mdm.BuildInstallApplicationCommandForHost(ctx, svc.ds, apple_mdm.InstallApplicationParams{
+		Configuration: cfg,
+	}, apple_mdm.AppConfigSubstitutionHost{
 		HostID:         host.ID,
 		UUID:           host.UUID,
 		HardwareSerial: host.HardwareSerial,
 		Platform:       host.Platform,
 	})
-	if err != nil {
-		return err
-	}
-
-	// We actually call BuildInstallApplicationCommand again when activating the install,
-	// but we check here because otherwise this activity wouldn't fail properly.
-	_, err = apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
-		HostPlatform:  host.Platform,
-		Configuration: substituted,
-	})
-	if err != nil {
-		return &apple_mdm.UnresolvableAppConfigVarError{Detail: fmt.Sprintf("The app's configuration isn't valid: %s", err)}
-	}
-	return nil
+	return err
 }
 
 // recordFailedVPPInstall records a pre-flight-failed VPP install (no license
@@ -2240,7 +2202,7 @@ func (svc *Service) InstallInHouseAppForSetupExperience(ctx context.Context, hos
 	}
 	switch err := svc.precheckAppConfigResolvable(ctx, host, cfg); {
 	case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
-		return svc.recordFailedInHouseInstall(ctx, host.ID, inHouseAppID, opts, unresolvableAppConfigFailureReason(err))
+		return svc.recordFailedInHouseInstall(ctx, host.ID, inHouseAppID, opts, apple_mdm.UnresolvableAppConfigFailureReason(err))
 	case err != nil:
 		return "", ctxerr.Wrap(ctx, err, "pre-flight substitute fleet variables in in-house app configuration")
 	}
@@ -2279,7 +2241,7 @@ func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet
 		}
 		switch err := svc.precheckAppConfigResolvable(ctx, host, cfg); {
 		case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
-			return svc.recordFailedVPPInstall(ctx, host, vppApp, opts, unresolvableAppConfigFailureReason(err))
+			return svc.recordFailedVPPInstall(ctx, host, vppApp, opts, apple_mdm.UnresolvableAppConfigFailureReason(err))
 		case err != nil:
 			return "", ctxerr.Wrap(ctx, err, "pre-flight substitute fleet variables in vpp app configuration")
 		}
@@ -5044,7 +5006,7 @@ func (svc *Service) selfServiceInstallInHouseApp(ctx context.Context, host *flee
 	}
 	switch err := svc.precheckAppConfigResolvable(ctx, host, cfg); {
 	case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
-		_, err := svc.recordFailedInHouseInstall(ctx, host.ID, iha.InstallerID, opts, unresolvableAppConfigFailureReason(err))
+		_, err := svc.recordFailedInHouseInstall(ctx, host.ID, iha.InstallerID, opts, apple_mdm.UnresolvableAppConfigFailureReason(err))
 		return err
 	case err != nil:
 		return ctxerr.Wrap(ctx, err, "pre-flight substitute fleet variables in in-house app configuration")
