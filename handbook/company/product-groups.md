@@ -76,7 +76,7 @@ Use this table to route work to the right product group. Each group starts Q1 20
 | DEX | Fleetd<br>Authn / authz<br>Host data ingestion<br>Foreign vitals / IdP vitals<br>Automations<br>Policies<br>Reports<br>Labels<br>GitOps engine<br>MCP server |
 | AI Native | TBD |
 | Remote Control | TBD |
-| Ultra Rugged | Rugged Android devices (Zebra and similar)<br>Point of sale systems<br>Frontline devices, like those used by paramedics |
+| Ultra Rugged | Rugged Android devices (Zebra and similar)<br>Point of sale systems<br>Frontline devices, like those used by emergency responders |
 
 #### Open positions
 
