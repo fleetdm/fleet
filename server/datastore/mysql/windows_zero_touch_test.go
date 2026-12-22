@@ -918,13 +918,21 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 				clearActions()
 				lock := &fleet.HostScriptRequestPayload{HostID: other.ID, ScriptContents: "lock"}
 				require.NoError(t, ds.LockHostViaScript(ctx, lock, "windows"))
+				reenroll()
+				status, err := ds.GetHostLockWipeStatus(ctx, other)
+				require.NoError(t, err)
+				require.Equal(t, held, status.IsPendingLock())
+
+				clearActions()
+				lock = &fleet.HostScriptRequestPayload{HostID: other.ID, ScriptContents: "lock"}
+				require.NoError(t, ds.LockHostViaScript(ctx, lock, "windows"))
 				cmdUUID := uuid.NewString()
 				require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, other, &fleet.MDMWindowsCommand{
 					CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
 					TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
 				}))
 				reenroll()
-				status, err := ds.GetHostLockWipeStatus(ctx, other)
+				status, err = ds.GetHostLockWipeStatus(ctx, other)
 				require.NoError(t, err)
 				require.Equal(t, held, status.IsPendingLock())
 				require.Equal(t, held, status.IsPendingWipe())
