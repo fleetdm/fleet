@@ -117,7 +117,9 @@ Each host has one of these Recovery Lock password statuses:
 ### Across hosts
 
 1. Go to **Controls > OS settings > Passwords** and select a fleet.
-2. The status table shows the number of hosts with each status. Statuses with no hosts are hidden.
+
+2. The status table shows the number of hosts with each status.
+
 3. Select a status to open the **Hosts** page, filtered to hosts with that status.
 
 To find Macs at risk of a lockout, select **Failed**. You can also filter the **Hosts** page by Recovery Lock password status directly.
