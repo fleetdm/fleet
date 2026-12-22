@@ -1,3 +1,4 @@
+* Moved Fleet Desktop for Windows from allenhouchins/fleet-desktop-win to the fleetdm/fleet repo. This is the first release Fleet publishes: signed x64 and ARM64 MSIs on download.fleetdm.com.
 * Closing the window quits Fleet Desktop, and `--hidden` is no longer supported. Nothing needs to stay running for notifications: `notify` works with the app closed.
 * Sign-out, shutdown and upgrades close Fleet Desktop right away instead of waiting to force it closed.
 * When Fleet can't be reached, the app shows a "Can't connect to Fleet" page with a Try again button instead of the browser's error page.

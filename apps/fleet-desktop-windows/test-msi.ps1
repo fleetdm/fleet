@@ -4,7 +4,7 @@
 # afterwards.
 #
 # Usage:
-#   .\test-msi.ps1 -MsiPath .\Installer\bin\x64\Release\fleet_desktop-v1.2.0-x64.msi
+#   .\test-msi.ps1 -MsiPath .\Installer\bin\x64\Release\fleet_desktop-v1.3.0-x64.msi
 
 [CmdletBinding()]
 param(
