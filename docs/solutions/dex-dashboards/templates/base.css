@@ -111,7 +111,9 @@
   --line-2: var(--hairline);
 }
 
-/* Same-site page changes cross-fade instead of blanking (Chrome, Safari 18.2+; others just switch). */
+/* Links between pages swap the content in place (goTo in base.js); it dims if that takes a moment. When a
+   link loads in full instead, pages cross-fade rather than blanking (Chrome, Safari 18.2+; others just switch). */
+.wrap[aria-busy="true"] { opacity: 0.5; transition: opacity 150ms ease-out 200ms; }
 @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
 /* The fade starts under the 51px nav bar, as in Fleet. */
 body { margin: 0; background: linear-gradient(180deg, var(--fade) 51px, var(--bg) 201px) no-repeat, var(--bg); color: var(--ink-2); font: 400 15px/1.5 var(--font-ui); -webkit-font-smoothing: antialiased; }
