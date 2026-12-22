@@ -56,7 +56,7 @@ By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Or
 | [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Customers in production on Fleet Factory Direct for Windows and Linux (target TBD). |
 | [Supply Chain](https://fleetdm.com/handbook/company/product-groups#supply-chain-group) | Number of software types supported (target TBD). |
 | [First Impressions](https://fleetdm.com/handbook/company/product-groups#first-impressions) | 16 new logo opportunities per week, on average, by the end of the quarter. |
-| AI Native | TBD |
+| AI Native | Make IT admins AI-native engineers (measure TBD). |
 | Remote Control | TBD |
 | DEX | TBD |
 | Ultra Rugged | TBD |
@@ -73,8 +73,8 @@ Use this table to route work to the right product group. Each group starts Q1 20
 | Power to the PC | Windows MDM protocol & configuration<br>Windows device onboarding (Autopilot)<br>Windows & Linux setup experience<br>Certificate Authorities (CAs)<br>Certificate delivery & renewal (except Apple)<br>Windows configuration profiles |
 | Supply Chain | Software inventory ingestion<br>CVE/CPE ingestion & matching<br>Vulnerability reporting<br>Conditional access<br>Host disk encryption<br>CIS benchmarks |
 | First Impressions | Fleet website (fleetdm.com)<br>Landing pages<br>Marketing operations<br>Go-To-Market (GTM) systems |
-| DEX | Fleetd<br>Authn / authz<br>Host data ingestion<br>Foreign vitals / IdP vitals<br>Automations<br>Policies<br>Reports<br>Labels<br>GitOps engine<br>MCP server |
-| AI Native | TBD |
+| DEX | Fleetd<br>Authn / authz<br>Host data ingestion<br>Foreign vitals / IdP vitals<br>Automations<br>Policies<br>Reports<br>Labels<br>GitOps engine |
+| AI Native | All AI-enabled features<br>MCP server |
 | Remote Control | TBD |
 | Ultra Rugged | Rugged Android devices (Zebra and similar)<br>Point of sale systems<br>Frontline devices, like those used by emergency responders |
 
