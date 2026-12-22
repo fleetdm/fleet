@@ -86,13 +86,13 @@ Each operating system assigns a default account type when a user account is crea
 
 #### Controlling account type with Fleet
 
-Fleet's `macos_end_user_local_account_type` setting lets you enforce either `admin`, `standard`, or `none` as the account type for the end user's local account on macOS hosts that automatically enroll via Apple Business (AB). Learn how to enforce standard accounts on Windows hosts in the [Windows MDM guide](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account).
+Fleet's `macos_end_user_local_account_type` setting lets you enforce either `admin`, `standard`, or `none` as the account type for the end user's local account on macOS hosts that automatically enroll via Apple Business (AB). The `windows_end_user_local_account_type` setting lets you choose `admin` or `standard` on Windows hosts set up with [zero touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot).
 
 How to enforce account types on macOS hosts:
 
 1. Head to **Controls > Setup experience > Users** under the **macOS** tab.
 
-2. Under the **End user account**, choose **Admin**, **Standard**, or **Skip (no account)** for the end user account type.
+2. Under **End user**, choose **Admin**, **Standard**, or **Skip (no account)** for the end user account type.
 
 To configure via GitOps, set `macos_end_user_local_account_type` under `controls.setup_experience`. It requires `macos_managed_local_account_enabled` to be `true`:
 
@@ -105,7 +105,25 @@ controls:
 
 Valid values are `"admin"`, `"standard"`, and `"none"`. When set to `"standard"`, Fleet creates the end user's local account as a standard (non-admin) account during macOS setup, regardless of the OS default. When set to `"none"`, Fleet skips creating the end user's local account during macOS setup, leaving the device with only the managed local admin account provisioned by Fleet.
 
-> This setting applies to macOS hosts that automatically enroll via Apple Business (AB). For Windows and Linux, account type is controlled by the operating system during setup.
+> This setting applies to macOS hosts that automatically enroll via Apple Business (AB).
+
+How to choose the account type on Windows hosts set up with zero touch:
+
+1. Set up [account provisioning](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet). Until you do, end users get a standard account.
+
+2. Head to **Controls > Setup experience > Users** and select the **Windows** tab.
+
+3. Under **End user**, choose **Admin** or **Standard** (default).
+
+To configure via GitOps, set `windows_end_user_local_account_type` under `controls.setup_experience`:
+
+```yaml
+controls:
+  setup_experience:
+    windows_end_user_local_account_type: "admin"
+```
+
+> For Windows hosts that enroll with Autopilot, [set the account type in the Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). For Linux, the operating system controls the account type during setup.
 
 > System-scoped profiles apply device-wide, including to any Fleet-managed local admin account. Admins are responsible for ensuring profile scope (`PayloadScope`) aligns with their intended targets.
 
@@ -131,7 +149,7 @@ To sign in as the managed account, and for how Fleet generates and rotates its p
 
 Fleet supports configuring Platform SSO (PSSO) for macOS hosts with the option to create a local user account during enrollment. For setup instructions, see the guide for your IdP: [Okta](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet), [Microsoft Entra ID](https://fleetdm.com/guides/deploying-entra-platform-sso-with-fleet), or [Keycloak](https://fleetdm.com/guides/set-up-platform-sso-with-keycloak). PSSO can be used with or without [end user authentication](#end-user-authentication) enabled.
 
-Fleet also supports using the Fleet Desktop app's built-in PSSO extension to achieve initial account provisioning during setup and password sync with any OAuth ROPG IdP for use cases where a native IdP PSSO integration is unavailable or is not configured. See [Deploying Apple Account Provisioning with Fleet](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet).
+Fleet also supports using the Fleet Desktop app's built-in PSSO extension to achieve initial account provisioning during setup and password sync with any OAuth ROPG IdP for use cases where a native IdP PSSO integration is unavailable or is not configured. See [Deploying account provisioning with Fleet](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet).
 
 ## Bootstrap package
 

@@ -1360,6 +1360,7 @@ module.exports.routes = {
   'GET /visibility-and-reporting': '/endpoint-governance',
   'GET /guides/software-inventory': '/guides/software-inventory-reference',
   'GET /guides/sysadmin-diaries-restoring-fleetd': '/guides/reinstall-fleetd-on-hosts-that-stop-reporting',
+  'GET /guides/deploying-apple-account-provisioning-with-fleet': '/guides/deploying-account-provisioning-with-fleet',
   //  ╔╦╗╦╔═╗╔═╗  ╦═╗╔═╗╔╦╗╦╦═╗╔═╗╔═╗╔╦╗╔═╗   ┬   ╔╦╗╔═╗╦ ╦╔╗╔╦  ╔═╗╔═╗╔╦╗╔═╗
   //  ║║║║╚═╗║    ╠╦╝║╣  ║║║╠╦╝║╣ ║   ║ ╚═╗  ┌┼─   ║║║ ║║║║║║║║  ║ ║╠═╣ ║║╚═╗
   //  ╩ ╩╩╚═╝╚═╝  ╩╚═╚═╝═╩╝╩╩╚═╚═╝╚═╝ ╩ ╚═╝  └┘   ═╩╝╚═╝╚╩╝╝╚╝╩═╝╚═╝╩ ╩═╩╝╚═╝
@@ -1626,7 +1627,7 @@ module.exports.routes = {
   'GET /learn-more-about/mdm-enrollment': '/guides/windows-mdm-setup#manual-enrollment',
   'GET /learn-more-about/windows-default-fleet': '/guides/windows-mdm-setup#set-a-default-fleet-for-new-hosts',
   'GET /learn-more-about/device-and-user-scope': '/guides/custom-os-settings#device-and-user-scope',
-  'GET /learn-more-about/idp-account-sync': '/guides/deploying-apple-account-provisioning-with-fleet',
+  'GET /learn-more-about/idp-account-sync': '/guides/deploying-account-provisioning-with-fleet',
   'GET /learn-more-about/security-posture': 'https://developers.google.com/android/management/reference/rest/v1/enterprises.devices#DevicePosture',
   'GET /learn-more-about/software-update-status': 'https://developers.google.com/android/management/reference/rest/v1/enterprises.devices#SystemUpdateInfo',
   'GET /learn-more-about/ddm-activations': '/guides/custom-os-settings#apple-declarations-ddm',

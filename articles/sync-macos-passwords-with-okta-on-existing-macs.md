@@ -1,6 +1,6 @@
 # Sync macOS passwords with Okta on Macs that are already set up
 
-When a Mac's local password drifts from the user's Okta password, the user ends up calling the help desk. Fleet's [Apple account provisioning](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet) keeps the local password in sync with your identity provider (IdP). That guide covers new Macs that create their account during Setup Assistant. This guide covers Macs that are already enrolled and in use: you install Fleet Desktop, deploy one configuration profile, and each user links their existing local account to Okta. No wipe or reinstall is needed.
+When a Mac's local password drifts from the user's Okta password, the user ends up calling the help desk. Fleet's [account provisioning](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet) keeps the local password in sync with your identity provider (IdP). That guide covers new Macs that create their account during Setup Assistant. This guide covers Macs that are already enrolled and in use: you install Fleet Desktop, deploy one configuration profile, and each user links their existing local account to Okta. No wipe or reinstall is needed.
 
 ## Password sync vs. Platform SSO
 
@@ -26,7 +26,7 @@ The Macs don't need to have enrolled through ADE.
 
 ## Step 1: Create a password sync app in Okta
 
-Follow [step 1 of the account provisioning guide](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#step-1-create-an-oauth-ropg-app-in-okta) to create a **Native Application** with the **Resource Owner Password** grant and client secret authentication.
+Follow [step 1 of the account provisioning guide](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet#step-1-create-an-oauth-ropg-app-in-okta) to create a **Native Application** with the **Resource Owner Password** grant and client secret authentication.
 
 The app's authentication policy must allow **Password** as a single factor, or ROPG requests fail. This doesn't mean turning off MFA across your org:
 
@@ -40,11 +40,11 @@ The `default` authorization server also needs an access policy that allows the R
 2. Add a policy and assign it to the password sync app.
 3. Add a rule to that policy with **Resource Owner Password** checked under grant types.
 
-You can skip step 2 of that guide (short name and full name mapping). `TokenToUserMapping` sets the account name and full name when macOS creates a new account. On these Macs the account already exists.
+You can skip that guide's [short name and full name mapping](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet#map-short-name-and-full-name-optional). `TokenToUserMapping` sets the account name and full name when macOS creates a new account. On these Macs the account already exists.
 
 ## Step 2: Connect Fleet to Okta
 
-Follow [step 3 of the account provisioning guide](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#step-3-connect-fleet-to-your-idp) to enter the token URL, client ID, and client secret in **Settings > Integrations > Account provisioning**. To use GitOps, add them under `controls.account_provisioning` in `default.yml`.
+Follow [step 2 of the account provisioning guide](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet#step-2-connect-fleet-to-your-idp) to enter the token URL, client ID, and client secret in **Settings > Integrations > Account provisioning**. To use GitOps, add them under `controls.account_provisioning` in `default.yml`.
 
 > **Note:** These settings apply to "All fleets" and can't be set per fleet. Saving them doesn't change anything on your Macs. Nothing happens on a host until it has Fleet Desktop and the configuration profile from step 4. That's how you limit the rollout to test Macs.
 
@@ -67,7 +67,7 @@ software:
 
 ## Step 4: Deploy the configuration profile
 
-1. Start from the [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig) and replace every `fleet.example.com` with your Fleet server's domain. [Step 5 of the account provisioning guide](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#step-5-create-and-upload-the-configuration-profile) explains each key.
+1. Start from the [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig) and replace every `fleet.example.com` with your Fleet server's domain. [The account provisioning guide](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet#create-and-upload-the-configuration-profile) explains each key.
 2. If you skipped the custom claim in Okta, remove the `TokenToUserMapping` dictionary. Leave `EnableRegistrationDuringSetup` and `UseSharedDeviceKeys` set to `true`. Fleet rejects the profile if `UseSharedDeviceKeys` isn't `true`.
 3. Upload the profile under **Controls > OS settings > Configuration profiles** for the fleet that holds your test Macs. Scope it with a label if that fleet also has other Macs.
 
@@ -95,7 +95,7 @@ controls:
 
 If the user selects **Cancel**, nothing is saved and macOS asks again later.
 
-After registration, password sync works the same way it does on new Macs. When the user changes their Okta password, they should lock and unlock their Mac with the new password to sync right away. Learn more in [the account provisioning guide](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#end-user-experience).
+After registration, password sync works the same way it does on new Macs. When the user changes their Okta password, they should lock and unlock their Mac with the new password to sync right away. Learn more in [the account provisioning guide](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet#end-user-experience-on-macos).
 
 ## Verify
 
@@ -138,7 +138,7 @@ This is expected for up to 4 hours. macOS checks the password with Okta when its
 
 ## Further reading
 
-- [Deploying Apple account provisioning with Fleet](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet)
+- [Deploying account provisioning with Fleet](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet)
 - [Deploying Platform SSO with Okta Device Access](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet)
 - [Apple's Extensible Single Sign-On profile reference](https://developer.apple.com/documentation/devicemanagement/extensiblesinglesignon)
 

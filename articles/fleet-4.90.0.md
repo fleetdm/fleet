@@ -54,7 +54,7 @@ GitHub issue: [#38806](https://github.com/fleetdm/fleet/issues/38806)
 
 ### macOS local account creation and password sync with any IdP
 
-During automated (ADE) enrollment, Fleet can now create the end user's macOS local account and keep its password in sync with any identity provider that supports OAuth Resource Owner Password Grant (ROPG) (e.g. Okta). End users get one password, meeting your organization's requirements, to unlock their Mac, their keychain, and third-party tools. [Learn more](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet).
+During automated (ADE) enrollment, Fleet can now create the end user's macOS local account and keep its password in sync with any identity provider that supports OAuth Resource Owner Password Grant (ROPG) (e.g. Okta). End users get one password, meeting your organization's requirements, to unlock their Mac, their keychain, and third-party tools. [Learn more](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet).
 
 The [Fleet Desktop app](https://fleetdm.com/software-catalog/fleet-desktop-darwin) is required for local account creation and password sync. Add the app from the Fleet-maintained catalog and configure it to install during new Mac setup. [Learn how](https://fleetdm.com/guides/setup-experience#install-software).
 

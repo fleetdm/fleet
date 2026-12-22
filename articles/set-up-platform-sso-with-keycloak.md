@@ -16,7 +16,7 @@ This guide shows how to set up Apple's Platform SSO with [Keycloak](https://www.
 
 Keycloak doesn't speak Platform SSO out of the box. The University of Oslo's [Keycloak Platform SSO extension](https://github.com/unioslo/keycloak-psso-extension) adds it, and their [Weblogin SSO](https://github.com/unioslo/weblogin-mac-sso-extension) app is the macOS side.
 
-Fleet already has guides for Platform SSO with [Okta](/guides/deploying-okta-platform-sso-with-fleet) and [Microsoft Entra ID](/guides/deploying-entra-platform-sso-with-fleet), and for [Apple account provisioning](/guides/deploying-apple-account-provisioning-with-fleet) with Fleet's own Platform SSO extension. This guide follows the same pattern for Keycloak. Like the Entra ID setup, it uses the Secure Enclave key method rather than password sync.
+Fleet already has guides for Platform SSO with [Okta](/guides/deploying-okta-platform-sso-with-fleet) and [Microsoft Entra ID](/guides/deploying-entra-platform-sso-with-fleet), and for [account provisioning](/guides/deploying-account-provisioning-with-fleet) with Fleet's own Platform SSO extension. This guide follows the same pattern for Keycloak. Like the Entra ID setup, it uses the Secure Enclave key method rather than password sync.
 
 ## How it works
 
@@ -212,7 +212,7 @@ log show --last 30m --style compact --predicate 'subsystem BEGINSWITH "com.apple
 
 - [Deploying Platform SSO with Okta and Fleet](/guides/deploying-okta-platform-sso-with-fleet)
 - [Deploying Entra ID Platform SSO with Fleet](/guides/deploying-entra-platform-sso-with-fleet)
-- [Deploying Apple account provisioning with Fleet](/guides/deploying-apple-account-provisioning-with-fleet)
+- [Deploying account provisioning with Fleet](/guides/deploying-account-provisioning-with-fleet)
 - [Setup experience: end user authentication](/guides/setup-experience#end-user-authentication)
 - [GitOps reference](/docs/configuration/yaml-files)
 - [Single sign-on (SSO) in Fleet](/docs/deploy/single-sign-on-sso)
