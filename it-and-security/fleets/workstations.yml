@@ -402,6 +402,12 @@ software:
         - Macs with Brave Browser installed
       categories:
         - Browsers
+    - slug: zen/darwin # Zen Browser for macOS
+      self_service: true
+      labels_include_any:
+        - Macs with Zen Browser installed
+      categories:
+        - Browsers
     - slug: docker-desktop/darwin # Docker for macOS (ARM)
       self_service: true
       labels_include_any:

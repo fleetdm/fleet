@@ -25,6 +25,16 @@
   patch_when_closed: true
   labels_include_any:
     - Macs with Brave Browser installed
+- name: Zen Browser up to date
+  description: The host may have an outdated version of Zen Browser, potentially risking security vulnerabilities or compatibility issues.
+  resolution: "Download the latest version from Self-service or check for updates using Zen Browser's built-in update functionality. You can also delete Zen Browser if you are no longer using it."
+  type: patch
+  fleet_maintained_app_slug: zen/darwin
+  install_software: true
+  patch_when_closed: true
+  calendar_events_enabled: false
+  labels_include_any:
+    - Macs with Zen Browser installed
 - name: Docker Desktop up to date
   description: The host may have an outdated version of Docker Desktop, potentially risking security vulnerabilities or compatibility issues.
   resolution: "Download the latest version from Self-service or check for updates using Docker Desktop's built-in update functionality. You can also delete Docker Desktop if you are no longer using it."

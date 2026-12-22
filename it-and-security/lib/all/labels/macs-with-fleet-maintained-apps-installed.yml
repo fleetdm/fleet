@@ -173,3 +173,8 @@
   query: SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.rdc.macos';
   label_membership_type: dynamic
   platform: darwin
+- name: Macs with Zen Browser installed
+  description: macOS hosts with Zen Browser installed
+  query: SELECT 1 FROM apps WHERE bundle_identifier = 'app.zen-browser.zen';
+  label_membership_type: dynamic
+  platform: darwin
