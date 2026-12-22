@@ -189,9 +189,7 @@ go.mod @fleetdm/go
 # 🌐 GitHub workflows
 ##############################################################################################
 /.github/workflows/markdown-link-check-config.json @eashaw
-/.github/workflows/deploy-vulnerability-dashboard.yml @eashaw
 /.github/workflows/test-website.yml @eashaw
-/.github/workflows/test-vulnerability-dashboard-changes.yml @eashaw
 /.github/workflows/docs.yml @eashaw
 /.github/workflows/deploy-fleet-website.yml @eashaw
 
