@@ -130,7 +130,7 @@ Use these lists to route work to the right product group. Each group starts Q1 2
 - AI-assisted policy descriptions and resolutions
 
 **Remote Control**
-- TBD
+- Remote desktop
 
 **Ultra Rugged**
 - Rugged Android devices (Zebra and similar)
