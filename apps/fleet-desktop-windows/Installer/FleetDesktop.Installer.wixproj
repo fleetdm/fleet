@@ -1,7 +1,7 @@
 <Project Sdk="WixToolset.Sdk/5.0.2">
 
   <PropertyGroup>
-    <!-- One MSI per architecture: fleet_desktop-v1.2.0-x64.msi, fleet_desktop-v1.2.0-arm64.msi.
+    <!-- One MSI per architecture: fleet_desktop-v1.3.0-x64.msi, fleet_desktop-v1.3.0-arm64.msi.
          build.ps1 sets Platform from the runtime it published. -->
     <Platforms>x64;arm64</Platforms>
     <Platform Condition="'$(Platform)' == ''">x64</Platform>

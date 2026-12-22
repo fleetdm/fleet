@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Windows;
 
 namespace FleetDesktop;
@@ -10,6 +11,7 @@ namespace FleetDesktop;
 /// - Enforces a single GUI instance (mutex + named pipe to forward fleet:// URLs).
 /// - Starts <see cref="FleetService"/>, which owns config, token rotation, and the browser window.
 /// </summary>
+[SuppressMessage("Design", "CA1001", Justification = "WPF owns the Application's lifetime; OnExit disposes both fields.")]
 public partial class App : Application
 {
     private SingleInstance? _singleInstance;

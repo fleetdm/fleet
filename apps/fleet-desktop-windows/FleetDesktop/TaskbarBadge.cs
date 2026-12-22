@@ -29,7 +29,7 @@ internal static class TaskbarBadge
 
     // A vector image, not a 16x16 bitmap: Windows scales the overlay to the display's
     // DPI, and a bitmap goes blurry above 100%.
-    private static ImageSource Render(int count)
+    private static DrawingImage Render(int count)
     {
         const double size = 16;
         var text = count > 99 ? "99+" : count.ToString(CultureInfo.InvariantCulture);

@@ -163,7 +163,7 @@ internal static class Cli
         return new Route.Notify(new NotifyOptions(url, isDetachedChild, handshakeHandle));
     }
 
-    private static Route UsageError(string message) =>
+    private static Route.Usage UsageError(string message) =>
         new Route.Usage(message + "\n" + UsageLine, (int)ExitCode.Usage);
 
     // ---- Output --------------------------------------------------------------
@@ -198,5 +198,6 @@ internal static class Cli
     private const int AttachParentProcess = -1;
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern bool AttachConsole(int processId);
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -288,6 +289,7 @@ internal static class NotifyCommand
 
     /// <summary>Owns the toast for the lifetime of the child process. Port of the macOS
     /// ChildDelegate.</summary>
+    [SuppressMessage("Design", "CA1001", Justification = "Every exit path ends the process; ExitChild disposes the watchdog first.")]
     private sealed class ChildController
     {
         private readonly Uri _url;
@@ -540,8 +542,9 @@ internal static class DetachedProcess
     private static bool Launch(IntPtr token, string executable, StringBuilder commandLine, uint flags, IntPtr environment,
         ref STARTUPINFOEX startup, out int error)
     {
-        // CreateProcess may modify the command line buffer, so hand it a copy.
-        var buffer = new StringBuilder(commandLine.ToString());
+        // CreateProcess may modify the command line buffer, so hand it a writable,
+        // null-terminated copy.
+        var buffer = (commandLine.ToString() + '\0').ToCharArray();
         PROCESS_INFORMATION info;
         bool ok = token == IntPtr.Zero
             ? CreateProcessW(executable, buffer, IntPtr.Zero, IntPtr.Zero, true, flags, environment, null, ref startup, out info)

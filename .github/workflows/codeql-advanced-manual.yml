@@ -35,7 +35,7 @@ jobs:
         BASE_SHA: ${{ github.event.before }}
         EVENT_NAME: ${{ github.event_name }}
       run: |
-        changed=(false false false false false false false)
+        changed=(false false false false false false false false)
         if [[ "$EVENT_NAME" == pull_request ]]; then
           parent_lines=$(git cat-file -p HEAD | sed -n '1,/^$/s/^parent //p' | tr '\n' ' ')
           read -r -a parents <<< "$parent_lines"
@@ -55,7 +55,7 @@ jobs:
         if [[ "$EVENT_NAME" == schedule || ! "$BASE_SHA" =~ ^[0-9a-f]{40}$ || "$BASE_SHA" =~ ^0+$ ]] ||
            ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
           echo "::notice::Scheduled scan or base commit unavailable; analyzing all languages."
-          changed=(true true true true true true true)
+          changed=(true true true true true true true true)
         else
           git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/codeql-changed-files"
           while IFS= read -r -d '' file; do
@@ -70,11 +70,12 @@ jobs:
               *.py|*.pyi) changed[4]=true ;;
               *.rb|*.erb|*.gemspec|*.rake|Gemfile|*/Gemfile) changed[5]=true ;;
               *.swift) changed[6]=true ;;
+              *.cs) changed[7]=true ;;
             esac
           done < "$RUNNER_TEMP/codeql-changed-files"
         fi
 
-        languages=(actions go java-kotlin javascript-typescript python ruby swift)
+        languages=(actions go java-kotlin javascript-typescript python ruby swift csharp)
         matrix=""
         for i in "${!languages[@]}"; do
           if [[ "${changed[$i]}" == true ]]; then
@@ -104,6 +105,14 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+
+    # C# is analyzed without a build, but CodeQL still restores packages to resolve
+    # references, which needs the SDK that global.json pins.
+    - name: Setup .NET
+      if: matrix.language == 'csharp'
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+      with:
+        global-json-file: apps/fleet-desktop-windows/global.json
 
     # Initializes the CodeQL tools for scanning.
     - name: Initialize CodeQL

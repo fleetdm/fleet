@@ -1,7 +1,8 @@
 name: Build Fleet Desktop (Windows)
 
 # Builds and tests the native Windows Fleet Desktop app (apps/fleet-desktop-windows/).
-# Every run: unit tests, the notify exit-code smoke test, an unsigned MSI per
+# Every run: formatting and PowerShell lint, the C# analyzers (warnings fail the
+# build), unit tests, the notify exit-code smoke test, an unsigned MSI per
 # architecture (artifact fleet-desktop-windows-unsigned-msi-<arch>) and an
 # install/repair/uninstall test of the x64 MSI.
 #
@@ -63,6 +64,45 @@ permissions:
   contents: read
 
 jobs:
+  # Formatting and PowerShell lint. The C# analyzers run in build-exe, where CI turns
+  # warnings into errors (Directory.Build.props).
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    env:
+      # Loads the WPF project on Linux; nothing is built for Windows here.
+      EnableWindowsTargeting: 'true'
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: apps/fleet-desktop-windows/global.json
+
+      - name: Check C# formatting
+        run: |
+          dotnet format FleetDesktop/FleetDesktop.csproj --verify-no-changes
+          if ($LASTEXITCODE -ne 0) { throw "Run 'dotnet format FleetDesktop/FleetDesktop.csproj' and commit the result." }
+          dotnet format FleetDesktop.Tests/FleetDesktop.Tests.csproj --verify-no-changes
+          if ($LASTEXITCODE -ne 0) { throw "Run 'dotnet format FleetDesktop.Tests/FleetDesktop.Tests.csproj' and commit the result." }
+
+      - name: Lint PowerShell scripts
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -ErrorAction Stop
+          $findings = @(Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1)
+          $findings | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($findings.Count -gt 0) { throw "PSScriptAnalyzer reported $($findings.Count) finding(s)." }
+
   build-exe:
     name: Build FleetDesktop.exe (${{ matrix.arch }})
     runs-on: windows-2022
@@ -84,10 +124,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup .NET 10
+      - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: apps/fleet-desktop-windows/global.json
 
       - name: Decide whether to sign
         id: mode
@@ -195,10 +235,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup .NET 10
+      - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: apps/fleet-desktop-windows/global.json
 
       # build.ps1 -MsiOnly packages whatever is in the publish dir, so the
       # publish output and then the signed EXE must land exactly there.

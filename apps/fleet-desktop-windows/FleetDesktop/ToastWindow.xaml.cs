@@ -411,7 +411,7 @@ public partial class ToastWindow : Window
         timer.Start();
     }
 
-    private DispatcherTimer After(TimeSpan delay, Action action)
+    private static DispatcherTimer After(TimeSpan delay, Action action)
     {
         var timer = new DispatcherTimer { Interval = delay };
         timer.Tick += (_, _) =>

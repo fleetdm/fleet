@@ -48,7 +48,7 @@ function Assert-True {
     Write-Host "ok: $Message"
 }
 
-function Test-LogContains {
+function Test-LogHasText {
     param([string]$Log, [string]$Text)
     return [bool](Select-String -Path $Log -SimpleMatch -Pattern $Text -Quiet)
 }
@@ -61,7 +61,7 @@ try {
     # 1) Without fleetd the launch condition refuses the install.
     $result = Invoke-Msiexec -Arguments @("/i", "`"$MsiPath`"") -Name "install-without-orbit"
     Assert-True ($result.ExitCode -eq 1603) "install without orbit fails with 1603 (got $($result.ExitCode))" $result.Log
-    Assert-True (Test-LogContains $result.Log "requires Fleet's orbit agent") "install without orbit logs the fleetd message" $result.Log
+    Assert-True (Test-LogHasText $result.Log "requires Fleet's orbit agent") "install without orbit logs the fleetd message" $result.Log
     Assert-True (-not (Test-Path $Exe)) "nothing is installed without orbit"
 
     # 2) With a stub orbit.exe the install succeeds. The runtime is read first: a successful
@@ -85,10 +85,10 @@ try {
 
     # The bootstrapper only runs when the WebView2 runtime was missing.
     if ($webView2Version -and $webView2Version -ne "0.0.0.0") {
-        Assert-True (Test-LogContains $result.Log "Skipping action: InstallWebView2Runtime (condition is false)") `
+        Assert-True (Test-LogHasText $result.Log "Skipping action: InstallWebView2Runtime (condition is false)") `
             "WebView2 bootstrapper is skipped when the runtime ($webView2Version) is present" $result.Log
     } else {
-        Assert-True (Test-LogContains $result.Log "Doing action: InstallWebView2Runtime") `
+        Assert-True (Test-LogHasText $result.Log "Doing action: InstallWebView2Runtime") `
             "WebView2 bootstrapper runs when the runtime is missing" $result.Log
     }
 

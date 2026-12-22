@@ -130,6 +130,7 @@ apps/fleet-desktop-windows/
 ├── FleetDesktop/
 │   ├── FleetDesktop.csproj      # .NET 10 WPF project
 │   ├── App.xaml / App.xaml.cs   # Application entry: CLI routing, single-instance
+│   ├── AssemblyInfo.cs          # P/Invoke DLL search path (System32 only)
 │   ├── Cli.cs                   # Argument parsing, exit codes
 │   ├── MainWindow.xaml(.cs)     # WebView2 host, loading and error overlays, downloads, SSO policy
 │   ├── FleetService.cs          # Config, token mgmt, badge polling, fleet:// handling
@@ -155,6 +156,10 @@ apps/fleet-desktop-windows/
 │   ├── Product.wxs              # MSI definition
 │   └── License.rtf
 ├── changes/                     # Changelog entries for the next release
+├── .editorconfig                # Formatting and analyzer settings
+├── Directory.Build.props        # Analysis level, warnings as errors in CI, NuGet lock files
+├── global.json                  # Pinned .NET SDK
+├── PSScriptAnalyzerSettings.psd1  # PowerShell lint settings
 ├── CHANGELOG.md                 # Release notes
 ├── build.ps1                    # Build script (-Runtime win-x64|win-arm64, publish EXE, build MSI)
 ├── dev-notify.ps1               # Show a toast for a URL, print the exit code
@@ -167,7 +172,7 @@ apps/fleet-desktop-windows/
 You need:
 
 - Windows 10/11 (64-bit)
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- The [.NET 10 SDK](https://dotnet.microsoft.com/download) version pinned in `global.json`
 - The build automatically restores the WiX toolset via NuGet — no separate install needed
 
 ```powershell
@@ -211,6 +216,18 @@ $env:ORBIT_ROOT_DIR = "C:\dev\fake-orbit"
 # create fake-orbit\identifier with any non-empty string
 dotnet run --project FleetDesktop\FleetDesktop.csproj
 ```
+
+### Checks
+
+The build runs the .NET analyzers at `AnalysisLevel` `10.0-recommended`, plus CA5392, which requires every P/Invoke to load its DLL from System32 only (see `Directory.Build.props` and `.editorconfig`). CI treats their warnings as errors, and also checks:
+
+```powershell
+dotnet format FleetDesktop/FleetDesktop.csproj --verify-no-changes
+dotnet format FleetDesktop.Tests/FleetDesktop.Tests.csproj --verify-no-changes
+Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+```
+
+Drop `--verify-no-changes` to apply the formatting. NuGet restores are locked to the committed `packages.lock.json` files in CI. After changing a package reference or the SDK in `global.json`, run `dotnet restore --force-evaluate` on each project (with `-p:EnableWindowsTargeting=true` on macOS or Linux) and commit the updated lock files. The SDK is pinned exactly because the app bundles the runtime that comes with it, and the lock files record SDK-supplied packages.
 
 ### Environment variables
 
@@ -268,10 +285,13 @@ Start-Process "fleet://refetch"
 
 [`.github/workflows/fleet-desktop-windows-build.yml`](../../.github/workflows/fleet-desktop-windows-build.yml) runs on pull requests touching `apps/fleet-desktop-windows/**`, on push to `main`, and via manual dispatch. Every run:
 
-1. Runs the unit tests (`dotnet test FleetDesktop.Tests`)
-2. For each architecture (x64 and ARM64), builds the app and an unsigned MSI (`build.ps1`), uploaded as `fleet-desktop-windows-unsigned-msi-<x64|arm64>`
-3. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
-4. Runs `test-msi.ps1` against the x64 MSI
+1. Checks formatting (`dotnet format`) and lints the PowerShell scripts (PSScriptAnalyzer)
+2. Runs the unit tests (`dotnet test FleetDesktop.Tests`)
+3. For each architecture (x64 and ARM64), builds the app and an unsigned MSI (`build.ps1`), uploaded as `fleet-desktop-windows-unsigned-msi-<x64|arm64>`
+4. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
+5. Runs `test-msi.ps1` against the x64 MSI
+
+C# is also scanned by CodeQL on pull requests that change `.cs` files, and Dependabot opens security updates for the NuGet packages.
 
 Pushes to `main`, manual runs on `main`, and the release workflow also sign. Pull requests never reach the signing secrets. For each architecture:
 
@@ -285,7 +305,7 @@ The EXE is signed before packaging so the installed `FleetDesktop.exe` is signed
 
 [`.github/workflows/release-fleet-desktop-windows.yml`](../../.github/workflows/release-fleet-desktop-windows.yml) publishes a tagged, signed build to `https://download.fleetdm.com/fleet-desktop-windows/v<version>/`. Releases are immutable — a version that already exists on download.fleetdm.com cannot be overwritten. No GitHub Release is created; the git tag is the release marker.
 
-1. Bump `<Version>` (and `<FileVersion>` / `<AssemblyVersion>`) in `FleetDesktop/FleetDesktop.csproj` and `assemblyIdentity` in `FleetDesktop/app.manifest`, move the entries in `changes/` into `CHANGELOG.md`, and merge to `main`.
+1. Bump `<Version>` (and `<FileVersion>` / `<AssemblyVersion>`) in `FleetDesktop/FleetDesktop.csproj` and `assemblyIdentity` in `FleetDesktop/app.manifest`, move the entries in `changes/` into `CHANGELOG.md`, and merge to `main`. Before a release, update `global.json` to the [latest .NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) and refresh the lock files (see [Checks](#checks)): the MSI ships that SDK's runtime, so this is how runtime security fixes reach users.
 2. Tag the commit and push the tag:
    ```bash
    git tag fleet-desktop-windows-v<version>
