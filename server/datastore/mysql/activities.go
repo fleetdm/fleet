@@ -2129,11 +2129,6 @@ WHERE
 			Args:  (*json.RawMessage)(&args),
 			State: fleet.JobStateQueued,
 		}
-		if queued.FromSetupExperience {
-			// The job finds the setup experience step by its command UUID. If the install fails while it is being requested, the
-			// step gets that only after the request returns.
-			job.NotBefore = time.Now().UTC().Add(10 * time.Second)
-		}
 		if _, err := insertJobDB(ctx, tx, job); err != nil {
 			return ctxerr.Wrap(ctx, err, "queue failed app install job")
 		}

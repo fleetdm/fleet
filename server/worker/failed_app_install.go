@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
@@ -14,9 +13,9 @@ import (
 // FailedAppInstall records the outcome of an App Store or in-house app install that Fleet failed when the host's queue reached
 // it. The datastore that fails the install can't create activities.
 type FailedAppInstall struct {
-	Datastore      fleet.Datastore
-	Log            *slog.Logger
-	NewActivitySvc activity_api.NewActivityService
+	Datastore     fleet.Datastore
+	Log           *slog.Logger
+	NewActivityFn fleet.NewActivityFunc
 }
 
 func (f *FailedAppInstall) Name() string {
@@ -44,11 +43,7 @@ func (f *FailedAppInstall) Run(ctx context.Context, argsJSON json.RawMessage) er
 	case err != nil:
 		return ctxerr.Wrap(ctx, err, "get activity data of failed app install")
 	}
-	var actUser *activity_api.User
-	if user != nil {
-		actUser = &activity_api.User{ID: user.ID, Name: user.Name, Email: user.Email, Deleted: user.Deleted}
-	}
-	if err := f.NewActivitySvc.NewActivity(ctx, actUser, act); err != nil {
+	if err := f.NewActivityFn(ctx, user, act); err != nil {
 		return ctxerr.Wrap(ctx, err, "create activity for failed app install")
 	}
 	f.Log.InfoContext(ctx, "recorded app install that failed before it was sent to the host",

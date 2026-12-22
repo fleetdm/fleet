@@ -2392,16 +2392,28 @@ func (svc *Service) InstallVPPAppPostValidation(ctx context.Context, host *fleet
 	// enqueue the VPP app command to install
 	cmdUUID := uuid.NewString()
 	err = svc.ds.InsertHostVPPSoftwareInstall(ctx, host.ID, vppApp.VPPAppID, cmdUUID, eventID, opts)
-	if err != nil {
-		// The install didn't persist, so if we reserved a license seat above we
+	if assocReq != nil {
+		// The insert can also activate the install, and that fails it if its configuration can't be resolved anymore.
+		installFailed := err != nil
+		if err == nil {
+			install, lookupErr := svc.ds.GetHostVPPInstallByCommandUUID(ctxdb.RequirePrimary(ctx, true), cmdUUID)
+			if lookupErr != nil {
+				svc.logger.ErrorContext(ctx, "failed to check if the VPP install needs its reserved license",
+					"err", lookupErr, "host_id", host.ID, "adam_id", vppApp.AdamID)
+			}
+			installFailed = install != nil && install.Failed
+		}
+		// If we reserved a license seat above for an install that won't happen, we
 		// must release it — otherwise the seat leaks (no install will ever use
-		// it). Best-effort: log and continue returning the original error.
-		if assocReq != nil {
+		// it). Best-effort: log and continue.
+		if installFailed {
 			if _, dErr := vpp.DisassociateAssets(token, assocReq); dErr != nil {
-				svc.logger.ErrorContext(ctx, "failed to release reserved VPP license after install insert failure",
+				svc.logger.ErrorContext(ctx, "failed to release reserved VPP license after install failure",
 					"err", dErr, "host_id", host.ID, "adam_id", vppApp.AdamID)
 			}
 		}
+	}
+	if err != nil {
 		return "", ctxerr.Wrapf(ctx, err, "inserting host vpp software install for host with serial %s and app with adamID %s", host.HardwareSerial, vppApp.AdamID)
 	}
 

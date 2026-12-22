@@ -1249,12 +1249,7 @@ func newWorkerIntegrationsSchedule(
 		ChartService: chartSvc,
 		Log:          logger,
 	}
-	failedAppInstall := &worker.FailedAppInstall{
-		Datastore:      ds,
-		Log:            logger,
-		NewActivitySvc: newActivitySvc,
-	}
-	w.Register(jira, zendesk, macosSetupAsst, dbMigrate, vppVerify, softwareWorker, chartScrubGlobal, chartScrubFleet, failedAppInstall)
+	w.Register(jira, zendesk, macosSetupAsst, dbMigrate, vppVerify, softwareWorker, chartScrubGlobal, chartScrubFleet)
 
 	// Read app config a first time before starting, to clear up any failer client
 	// configuration if we're not on a fleet-owned server. Technically, the ServerURL
@@ -1386,7 +1381,15 @@ func newAppleMDMWorkerSchedule(
 		NewActivityFn:         newActivityFn,
 	}
 
-	w.Register(appleMDM)
+	// This has to be in the same worker as appleMDM, which runs one job at a time. When a setup experience install fails while
+	// appleMDM requests it, its step gets the command UUID that this job looks for only after the request returns.
+	failedAppInstall := &worker.FailedAppInstall{
+		Datastore:     ds,
+		Log:           logger,
+		NewActivityFn: newActivityFn,
+	}
+
+	w.Register(appleMDM, failedAppInstall)
 
 	s := schedule.New(
 		ctx, name, instanceID, scheduleInterval, ds, ds,

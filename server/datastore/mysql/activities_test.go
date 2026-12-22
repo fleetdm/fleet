@@ -4074,7 +4074,6 @@ func testActivateInstallsWithUnresolvableConfiguration(t *testing.T, ds *Datasto
 		got := make([]fleet.FailedAppInstallJobArgs, len(jobs))
 		for i, job := range jobs {
 			require.NoError(t, json.Unmarshal(*job.Args, &got[i]))
-			require.Equal(t, got[i].FromSetupExperience, job.NotBefore.After(time.Now()))
 			job.State = fleet.JobStateSuccess
 			_, err = ds.UpdateJob(ctx, job.ID, job)
 			require.NoError(t, err)

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"testing"
 
-	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -41,10 +40,10 @@ func TestFailedAppInstall(t *testing.T) {
 		args     fleet.FailedAppInstallJobArgs
 		stepErr  error
 		dataErr  error
-		expected []activity_api.ActivityDetails
+		expected []fleet.ActivityDetails
 	}{
-		{name: "App Store app", args: appStoreArgs, expected: []activity_api.ActivityDetails{&recordedAppStoreActivity}},
-		{name: "in-house app", args: inHouseArgs, expected: []activity_api.ActivityDetails{&recordedInHouseActivity}},
+		{name: "App Store app", args: appStoreArgs, expected: []fleet.ActivityDetails{&recordedAppStoreActivity}},
+		{name: "in-house app", args: inHouseArgs, expected: []fleet.ActivityDetails{&recordedInHouseActivity}},
 		{name: "deleted install", args: args, dataErr: platform_mysql.NotFound("HostVPPSoftwareInstall")},
 		{name: "setup experience error", args: args, stepErr: errors.New("db error")},
 	}
@@ -74,16 +73,14 @@ func TestFailedAppInstall(t *testing.T) {
 				return user, &act, nil
 			}
 
-			var recorded []activity_api.ActivityDetails
+			var recorded []fleet.ActivityDetails
 			job := &FailedAppInstall{
 				Datastore: ds,
 				Log:       slog.New(slog.DiscardHandler),
-				NewActivitySvc: &mock.MockActivityService{
-					NewActivityFunc: func(_ context.Context, actor *activity_api.User, act activity_api.ActivityDetails) error {
-						require.Equal(t, &activity_api.User{ID: 1, Name: "Alice", Email: "alice@example.com"}, actor)
-						recorded = append(recorded, act)
-						return nil
-					},
+				NewActivityFn: func(_ context.Context, actor *fleet.User, act fleet.ActivityDetails) error {
+					require.Equal(t, user, actor)
+					recorded = append(recorded, act)
+					return nil
 				},
 			}
 			argsJSON, err := json.Marshal(c.args)
