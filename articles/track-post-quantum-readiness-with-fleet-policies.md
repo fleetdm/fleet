@@ -46,30 +46,30 @@ Windows 11 supports hybrid post-quantum key exchange in TLS 1.3, but it's off by
 1. Add a policy with this query, for Windows:
 
    ```sql
-   SELECT 1 WHERE ',' || COALESCE(
+   SELECT 1 WHERE COALESCE(
      (SELECT data FROM registry
       WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002\EccCurves'
         AND data != ''),
      (SELECT data FROM registry
       WHERE path = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Cryptography\Configuration\Local\SSL\00010002\EccCurves'),
      ''
-   ) || ',' LIKE '%,X25519_MLKEM768,%';
+   ) || ',' LIKE 'X25519\_MLKEM768,%' ESCAPE '\';
    ```
 
-   The query reads the host's TLS group list from the registry. The first path is the list that Group Policy sets, which replaces the local list. The second path is the local list.
+   The query reads the host's TLS group list from the registry and passes when `X25519_MLKEM768` is first on it. Windows offers its groups in list order, and some servers pick the first one they support. The first path is the list that Group Policy sets, which replaces the local list. The second path is the local list.
 
    > **Note:** Windows 10 hosts, and Windows 11 hosts that are behind on updates, keep failing this policy. Windows 10 doesn't support post-quantum key exchange in TLS.
 
 2. Download [`enable-post-quantum-tls-key-exchange.ps1`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/scripts/enable-post-quantum-tls-key-exchange.ps1) and add it to the fleet's scripts. It needs no changes unless you need ML-KEM-1024.
 3. Open the policy, add a **Run script** automation, and choose the script.
 
-The script adds `X25519_MLKEM768` to the front of the host's TLS group list and keeps the groups already on the list after it. Connections to servers that don't support the group work as before. Apps use the new list the next time they start.
+The script puts `X25519_MLKEM768` at the front of the host's TLS group list and keeps the other groups on the list after it. Connections to servers that don't support the group work as before. Apps use the new list the next time they start.
 
-If you need ML-KEM-1024, for example to meet CNSA 2.0, change `$HybridGroups` at the top of the script to `@('SecP384r1_MLKEM1024', 'X25519_MLKEM768')`. Then change the group name in the policy query to `SecP384r1_MLKEM1024`.
+If you need ML-KEM-1024, for example to meet CNSA 2.0, change `$HybridGroups` at the top of the script to `@('SecP384r1_MLKEM1024', 'X25519_MLKEM768')`. Then change the group name in the policy query to `SecP384r1\_MLKEM1024`. Keep the backslash, which makes the query match the underscore exactly.
 
-> **Warning:** Try the automation on a small set of hosts first. Assign the policy to a test fleet, or limit it with `labels_include_any`, before you apply it everywhere. Windows sends a key share for every group on its list, so each group you add makes the first message of every TLS 1.3 connection larger. On Windows 11 25H2, that message grew from about 450 bytes to about 1,570 bytes with `X25519_MLKEM768`, and to about 3,170 bytes with both groups. Network devices that inspect TLS can mishandle a first message that spans several packets.
+> **Warning:** Try the automation on a small set of hosts first. Assign the policy to a test fleet, or limit it with `labels_include_any`, before you apply it everywhere. Windows sends a key share for the groups at the front of its list, so each group you add makes the first message of every TLS 1.3 connection larger. On Windows 11 25H2, that message grew from about 450 bytes to about 1,570 bytes with `X25519_MLKEM768`, and to about 3,170 bytes with both groups. Network devices that inspect TLS can mishandle a first message that spans several packets.
 
-> **Note:** If Group Policy sets **ECC Curve Order**, the script doesn't change the host. It exits with an error that shows the policy's list. Add the group to the Group Policy setting instead.
+> **Note:** If Group Policy sets **ECC Curve Order**, the script doesn't change the host. It exits with an error that shows the policy's list. Put the group at the front of the Group Policy setting instead.
 
 ## Require post-quantum key exchange on Linux SSH servers
 
@@ -152,9 +152,9 @@ Leave this policy without an automation at first. To fix a failing host, shorten
 
    ```yaml
    - name: Windows - TLS offers post-quantum key exchange
-     description: Checks that Windows offers hybrid post-quantum key exchange (X25519_MLKEM768) in TLS 1.3.
+     description: Checks that hybrid post-quantum key exchange (X25519_MLKEM768) is first on the Windows TLS group list.
      resolution: Fleet runs a script that turns on post-quantum key exchange in TLS. If it keeps failing, install the latest Windows update, then check the script output in the host's activity.
-     query: SELECT 1 WHERE ',' || COALESCE((SELECT data FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002\EccCurves' AND data != ''), (SELECT data FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Cryptography\Configuration\Local\SSL\00010002\EccCurves'), '') || ',' LIKE '%,X25519_MLKEM768,%';
+     query: SELECT 1 WHERE COALESCE((SELECT data FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Cryptography\Configuration\SSL\00010002\EccCurves' AND data != ''), (SELECT data FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Cryptography\Configuration\Local\SSL\00010002\EccCurves'), '') || ',' LIKE 'X25519\_MLKEM768,%' ESCAPE '\';
      platform: windows
      critical: false
      run_script:
@@ -234,7 +234,11 @@ Windows 11 24H2 and 25H2 need build 26100.8524 or 26200.8524 or later. Windows 1
 
 **A Windows host lists a post-quantum group, but connections don't use it**
 
-Windows accepts a group name it doesn't recognize without an error, and then never offers it. Run `Get-TlsEccCurve` on the host and check the spelling. Windows spells the group `X25519_MLKEM768`, with an underscore. OpenSSL and most other tools spell it `X25519MLKEM768`. The policy in this guide only passes hosts with the Windows spelling.
+Run `Get-TlsEccCurve` on the host, then check the spelling and the order.
+
+Windows accepts a group name it doesn't recognize without an error, and then never offers it. Windows spells the group `X25519_MLKEM768`, with an underscore. OpenSSL and most other tools spell it `X25519MLKEM768`.
+
+`Enable-TlsEccCurve` adds a group to the end of the list unless you pass `-Position 0`. A server that follows the client's order then picks a classical group. The policy in this guide only passes hosts with the Windows spelling first on the list.
 
 ## Further reading
 
