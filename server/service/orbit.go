@@ -55,16 +55,17 @@ func (r enrollOrbitResponse) HijackRender(ctx context.Context, w http.ResponseWr
 func enrollOrbitEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*fleet.EnrollOrbitRequest)
 	nodeKey, err := svc.EnrollOrbit(ctx, fleet.OrbitHostInfo{
-		HardwareUUID:      req.HardwareUUID,
-		HardwareSerial:    req.HardwareSerial,
-		Hostname:          req.Hostname,
-		Platform:          req.Platform,
-		PlatformLike:      req.PlatformLike,
-		OsqueryIdentifier: req.OsqueryIdentifier,
-		ComputerName:      req.ComputerName,
-		HardwareModel:     req.HardwareModel,
-		AutopilotDeviceID: req.AutopilotDeviceID,
-		WindowsZeroTouch:  req.WindowsZeroTouch,
+		HardwareUUID:               req.HardwareUUID,
+		HardwareSerial:             req.HardwareSerial,
+		Hostname:                   req.Hostname,
+		Platform:                   req.Platform,
+		PlatformLike:               req.PlatformLike,
+		OsqueryIdentifier:          req.OsqueryIdentifier,
+		ComputerName:               req.ComputerName,
+		HardwareModel:              req.HardwareModel,
+		AutopilotDeviceID:          req.AutopilotDeviceID,
+		WindowsZeroTouch:           req.WindowsZeroTouch,
+		WindowsZeroTouchInstallKey: req.WindowsZeroTouchInstallKey,
 	}, req.EnrollSecret, req.EUAToken)
 	if err != nil {
 		return enrollOrbitResponse{fleet.EnrollOrbitResponse{Err: err}}, nil
