@@ -74,7 +74,7 @@ Use this table to route work to the right product group. Each group starts Q1 20
 | Supply Chain | Software inventory ingestion<br>CVE/CPE ingestion & matching<br>Vulnerability reporting<br>Conditional access<br>Host disk encryption<br>CIS benchmarks |
 | First Impressions | Fleet website (fleetdm.com)<br>Landing pages<br>Marketing operations<br>Go-To-Market (GTM) systems |
 | DEX | Fleetd<br>Authn / authz<br>Host data ingestion<br>Foreign vitals / IdP vitals<br>Automations<br>Policies<br>Reports<br>Labels<br>GitOps engine |
-| AI Native | All AI-enabled features<br>MCP server<br>Slackbot<br>Configuration profile generator |
+| AI Native | MCP server<br>Slackbot<br>Configuration profile generator |
 | Remote Control | TBD |
 | Ultra Rugged | Rugged Android devices (Zebra and similar)<br>Point of sale systems<br>Frontline devices, like those used by emergency responders |
 
