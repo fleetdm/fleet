@@ -440,7 +440,7 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 		require.ErrorContains(t, err, "No available VPP Token")
 	})
 
-	t.Run("releases the license only if this request reserved it and the install failed", func(t *testing.T) {
+	t.Run("releases the license only if this request reserved it, the install failed and no other needs it", func(t *testing.T) {
 		insertErr := errors.New("insert failed")
 		cases := []struct {
 			name            string
@@ -449,10 +449,12 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 			lookupErr       error
 			waiting         bool
 			failed          bool
+			otherInstall    bool
 			releases        bool
 		}{
 			{name: "insert error", insertErr: insertErr, releases: true},
 			{name: "failed when activated", failed: true, releases: true},
+			{name: "failed when activated, another install uses the license", failed: true, otherInstall: true},
 			{name: "waiting", waiting: true},
 			{name: "sent"},
 			{name: "lookup error", lookupErr: errors.New("lookup failed")},
@@ -503,6 +505,12 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 						return nil, nil
 					}
 					return &fleet.HostVPPSoftwareInstallLite{InstallCommandUUID: commandUUID, HostID: hostID, Failed: c.failed}, nil
+				}
+				ds.GetVPPInstallReleaseInfoForCancelFunc = func(ctx context.Context, gotHostID uint, executionID string) (*fleet.VPPInstallReleaseInfo, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx))
+					require.Equal(t, hostID, gotHostID)
+					require.Equal(t, insertedUUID, executionID)
+					return &fleet.VPPInstallReleaseInfo{AdamID: adamID, HasOtherActiveInstall: c.otherInstall}, nil
 				}
 				svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler)}
 

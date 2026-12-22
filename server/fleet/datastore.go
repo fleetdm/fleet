@@ -3901,7 +3901,7 @@ type Datastore interface {
 	// RecordFailedInHouseAppInstall is the in-house (.ipa) counterpart of
 	// RecordFailedVPPAppInstall.
 	RecordFailedInHouseAppInstall(ctx context.Context, hostID, inHouseAppID uint, commandUUID, failureReason string, opts HostSoftwareInstallOptions) (*User, *ActivityTypeInstalledSoftware, error)
-	// GetVPPInstallReleaseInfoForCancel looks up the canceled VPP install row
+	// GetVPPInstallReleaseInfoForCancel looks up the canceled or failed VPP install row
 	// to decide whether (and how) to release a reserved VPP license seat.
 	// Returns NotFound if no matching row exists.
 	GetVPPInstallReleaseInfoForCancel(ctx context.Context, hostID uint, executionID string) (*VPPInstallReleaseInfo, error)
