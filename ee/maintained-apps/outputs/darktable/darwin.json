@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.6.2",
+      "version": "5.8.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.darktable';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.darktable' AND version_compare(bundle_short_version, '5.6.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.darktable' AND version_compare(bundle_short_version, '5.8.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.darktable' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/darktable-org/darktable/releases/download/release-5.6.2/darktable-5.6.2-arm64.dmg",
+      "installer_url": "https://github.com/darktable-org/darktable/releases/download/release-5.8.0/darktable-5.8.0-arm64.dmg",
       "install_script_ref": "e81f5197",
       "uninstall_script_ref": "a1c92815",
-      "sha256": "6ff88e58a2a59cb07b0a1502fea7205e68cd783380a33a3ce7bda68ec29def0c",
+      "sha256": "2f00950dfbd24a56048d642c4b1fa1c7a97c0209d28d9483f2a4c40332dd1cf6",
       "default_categories": [
         "Productivity"
       ]
