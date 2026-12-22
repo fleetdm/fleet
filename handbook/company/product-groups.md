@@ -61,6 +61,25 @@ By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Or
 | DEX | TBD |
 | Ultra Rugged | TBD |
 
+#### Areas of expertise
+
+Use this table to route work to the right product group. Each group starts Q1 2027 with the areas below. Areas for the new groups, and any areas that move between groups, are still being decided.
+
+| Product group | Areas of expertise |
+|:--------------|:-------------------|
+| Apple @ Work | Apple MDM protocol & configuration<br>Apple configuration profiles<br>Apple device onboarding (ADE/DEP)<br>Apple setup experience<br>macOS, iOS, and iPadOS configuration & updates |
+| Auto Patching | Software install / uninstall / patch<br>Fleet-maintained apps (FMAs)<br>Apple Volume Purchasing Program (VPP) apps<br>Google Play apps<br>In-house apps (IPAs)<br>End user self-service<br>Scripts |
+| BYOD | Android MDM (Android Management API) & configuration<br>Android configuration profiles<br>Android device onboarding (zero-touch)<br>Android setup experience<br>Personal (BYOD) enrollment (work profile)<br>Android agent (app)<br>Android OS updates |
+| Power to the PC | Windows MDM protocol & configuration<br>Windows device onboarding (Autopilot)<br>Windows & Linux setup experience<br>Certificate Authorities (CAs)<br>Certificate delivery & renewal (except Apple)<br>Windows configuration profiles |
+| Supply Chain | Software inventory ingestion<br>CVE/CPE ingestion & matching<br>Vulnerability reporting<br>Conditional access<br>Host disk encryption<br>CIS benchmarks |
+| First Impressions | Fleet website (fleetdm.com)<br>Landing pages<br>Marketing operations<br>Go-To-Market (GTM) systems |
+| DEX | Fleetd<br>Authn / authz<br>Host data ingestion<br>Foreign vitals / IdP vitals<br>Automations<br>Policies<br>Reports<br>Labels<br>GitOps engine<br>MCP server |
+| AI Native | TBD |
+| Remote Control | TBD |
+| Ultra Rugged | TBD |
+
+#### Open positions
+
 AI Native, Remote Control, and Ultra Rugged will each be staffed with the standard [product group roles](https://fleetdm.com/handbook/company/product-groups#product-group-roles):
 
 | Responsibility      | Open position |
