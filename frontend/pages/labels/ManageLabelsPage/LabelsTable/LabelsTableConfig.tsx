@@ -131,6 +131,7 @@ const generateTableHeaders = (
       ),
       accessor: "name",
       disableSortBy: false,
+      sortType: "caseInsensitive",
       Cell: (cellProps: ICellProps) => (
         <TooltipTruncatedTextCell value={cellProps.cell.value} />
       ),
