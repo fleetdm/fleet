@@ -215,6 +215,40 @@ installer -pkg "$TMPDIR/dotnet-sdk-11.0.101-osx-arm64.pkg" -target / || exit $?
 		out.Queries.Open)
 }
 
+// TestIngestCLIPkgReceiptVersion covers a pkg whose receipt writes the build
+// number differently from the cask.
+func TestIngestCLIPkgReceiptVersion(t *testing.T) {
+	i := newCLITestIngester(t, map[string]string{"cask/desktoppr.json": `{
+  "token": "desktoppr",
+  "name": ["desktoppr"],
+  "url": "https://example.com/desktoppr-0.5-218.pkg",
+  "version": "0.5,218",
+  "sha256": "1cfb67d7023bc6bc7b1e3c8ccf5c891a1bad22876df77f3fbc77d27877cc7b9d",
+  "artifacts": [
+    {"uninstall": [{"pkgutil": "com.scriptingosx.desktoppr"}]},
+    {"pkg": ["desktoppr-0.5-218.pkg"]},
+    {"zap": []}
+  ]
+}`})
+
+	out, err := i.ingestOne(t.Context(), inputApp{
+		Name:             "desktoppr",
+		UniqueIdentifier: "com.scriptingosx.desktoppr",
+		Token:            "desktoppr",
+		InstallerFormat:  "pkg",
+		Slug:             "desktoppr/darwin",
+		ReceiptID:        "com.scriptingosx.desktoppr",
+		OpenProcessPaths: []string{"/usr/local/bin/desktoppr"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "0.5-218", out.Version)
+	require.Equal(t, "SELECT 1 FROM package_receipts WHERE package_id = 'com.scriptingosx.desktoppr';", out.Queries.Exists)
+	require.Equal(t,
+		"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM package_receipts WHERE package_id = 'com.scriptingosx.desktoppr' AND version_compare(version, '0.5-218') < 0);",
+		out.Queries.Patched)
+	require.Contains(t, out.UninstallScript, "remove_pkg_files 'com.scriptingosx.desktoppr'\nforget_pkg 'com.scriptingosx.desktoppr'\n")
+}
+
 func TestIngestCLIFormula(t *testing.T) {
 	const skipsRelocation = ":any_skip_relocation"
 

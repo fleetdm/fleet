@@ -60,7 +60,7 @@
 
 Fleet detects a macOS app through osquery's `apps` table, which only lists `.app` bundles. A command-line tool has none, so Fleet detects it by its package receipt (osquery's `package_receipts` table) instead. There are three kinds:
 
-- **A pkg that installs no app** (e.g., [Microsoft .NET SDK](inputs/homebrew/microsoft-dotnet-sdk.json)). Set `installer_format` to `pkg`, `receipt_id` to the receipt the pkg writes, and `open_process_paths`. Read the receipt identifiers and versions from the pkg itself (`pkgutil --expand`, then each `PackageInfo`), not from the cask's `pkgutil` entries. Use a stable string for `unique_identifier`; it doesn't have to be a receipt identifier.
+- **A pkg that installs no app** (e.g., [desktoppr](inputs/homebrew/desktoppr.json), or [Microsoft .NET SDK](inputs/homebrew/microsoft-dotnet-sdk.json), which leaves a receipt for each version). Set `installer_format` to `pkg`, `receipt_id` to the receipt the pkg writes, and `open_process_paths`. Read the receipt identifiers and versions from the pkg itself (`pkgutil --expand`, then each `PackageInfo`), not from the cask's `pkgutil` entries. Use a stable string for `unique_identifier`; it doesn't have to be a receipt identifier.
 - **A download that is the executable itself** (e.g., [Claude Code](inputs/homebrew/claude-code.json)). Set `installer_format` to `binary` and `binaries` to the command's name.
 - **A Homebrew formula** (e.g., GitHub CLI's `gh`). Set `formula` instead of `token`, and `binaries` to the executables to install from the bottle's `bin` folder. The ingester uses the formula's oldest arm64 macOS bottle that is `:any_skip_relocation`, and stops if the formula has `dependencies` or no such bottle: those bottles only run inside Homebrew.
 

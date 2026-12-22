@@ -2697,6 +2697,13 @@
       "description": "DeskTime is a time tracker with additional workforce management features."
     },
     {
+      "name": "desktoppr",
+      "slug": "desktoppr/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.scriptingosx.desktoppr",
+      "description": "desktoppr is a command-line tool that sets the desktop picture (wallpaper)."
+    },
+    {
       "name": "Devin Desktop",
       "slug": "devin-desktop/darwin",
       "platform": "darwin",

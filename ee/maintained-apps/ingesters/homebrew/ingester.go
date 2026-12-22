@@ -173,6 +173,10 @@ func (i *brewIngester) ingestOne(ctx context.Context, input inputApp) (*maintain
 		// App reports "0.4.26+4"; the cask says "0.4.26,4".
 		out.Version = strings.ReplaceAll(cask.Version, ",", "+")
 	}
+	if input.Token == "desktoppr" {
+		// The pkg's receipt says "0.5-218"; the cask says "0.5,218".
+		out.Version = strings.ReplaceAll(cask.Version, ",", "-")
+	}
 	out.InstallerURL = cask.URL
 	out.UniqueIdentifier = input.UniqueIdentifier
 	out.SHA256 = cask.SHA256
