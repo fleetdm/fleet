@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>W5W395V82Y</key>
+				<array>
+					<string>EndpointSecurityExtension</string>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>W5W395V82Y</key>
+				<array>
+					<string>com.nordvpn.macos.Shield</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>NordVPN system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.nordvpn.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>93ADB4E5-F09B-58DA-930E-E3EC2339F3B7</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>W5W395V82Y</key>
+				<array>
+					<string>com.nordvpn.macos.Shield</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that NordVPN ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>NordVPN - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.nordvpn.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>74625C38-9E2C-5735-847E-57BAB2D1E43F</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

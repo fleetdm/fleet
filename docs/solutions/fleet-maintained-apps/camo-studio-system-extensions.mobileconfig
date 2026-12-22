@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>Q248YREB53</key>
+				<array>
+					<string>com.reincubate.macos.cam.avextension</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Camo Studio system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.camo-studio.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>C687FBC3-62B3-56B0-A61E-BBCCC7CF9184</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>Q248YREB53</key>
+				<array>
+					<string>com.reincubate.macos.cam.avextension</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Camo Studio ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Camo Studio - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.camo-studio.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>CBB281BA-0633-5EBE-847E-01572D84DB48</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

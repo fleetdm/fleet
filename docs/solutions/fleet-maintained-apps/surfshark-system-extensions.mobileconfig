@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>YHUG37CKN8</key>
+				<array>
+					<string>EndpointSecurityExtension</string>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>YHUG37CKN8</key>
+				<array>
+					<string>com.surfshark.vpnclient.macos.direct.Antivirus</string>
+					<string>com.surfshark.vpnclient.macos.direct.PacketTunnel-DNSProxy</string>
+					<string>com.surfshark.vpnclient.macos.direct.PacketTunnel-Dausos</string>
+					<string>com.surfshark.vpnclient.macos.direct.PacketTunnel-WireGuard</string>
+					<string>com.surfshark.vpnclient.macos.direct.TransparentProxy</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>Surfshark system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.surfshark.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>0386F624-8626-5AF3-87BD-32A495F60DAD</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>YHUG37CKN8</key>
+				<array>
+					<string>com.surfshark.vpnclient.macos.direct.Antivirus</string>
+					<string>com.surfshark.vpnclient.macos.direct.PacketTunnel-DNSProxy</string>
+					<string>com.surfshark.vpnclient.macos.direct.PacketTunnel-Dausos</string>
+					<string>com.surfshark.vpnclient.macos.direct.PacketTunnel-WireGuard</string>
+					<string>com.surfshark.vpnclient.macos.direct.TransparentProxy</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that Surfshark ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>Surfshark - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.surfshark.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>42849BB0-A731-5C59-8444-53001649EDFB</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>

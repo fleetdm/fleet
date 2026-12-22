@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>AllowUserOverrides</key>
+			<true/>
+			<key>AllowedSystemExtensionTypes</key>
+			<dict>
+				<key>W5W395V82Y</key>
+				<array>
+					<string>EndpointSecurityExtension</string>
+					<string>NetworkExtension</string>
+				</array>
+			</dict>
+			<key>AllowedSystemExtensions</key>
+			<dict>
+				<key>W5W395V82Y</key>
+				<array>
+					<string>com.nordlayer.macos.sideload.nordLynxTunnelProvider</string>
+					<string>com.nordvpn.macos.teams.nordguardian</string>
+				</array>
+			</dict>
+			<key>PayloadDisplayName</key>
+			<string>NordLayer system extensions</string>
+			<key>PayloadIdentifier</key>
+			<string>com.fleetdm.fleet-maintained-apps.nordlayer.system-extensions.policy</string>
+			<key>PayloadType</key>
+			<string>com.apple.system-extension-policy</string>
+			<key>PayloadUUID</key>
+			<string>83266913-2480-5EEA-95B4-D468649C9747</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+			<key>RemovableSystemExtensions</key>
+			<dict>
+				<key>W5W395V82Y</key>
+				<array>
+					<string>com.nordlayer.macos.sideload.nordLynxTunnelProvider</string>
+					<string>com.nordvpn.macos.teams.nordguardian</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Allows the system extensions that NordLayer ships to load without asking the end user.</string>
+	<key>PayloadDisplayName</key>
+	<string>NordLayer - Allow system extensions</string>
+	<key>PayloadIdentifier</key>
+	<string>com.fleetdm.fleet-maintained-apps.nordlayer.system-extensions</string>
+	<key>PayloadScope</key>
+	<string>System</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>76826641-4D11-5369-8E47-F1BFCC830575</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
