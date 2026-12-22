@@ -40,7 +40,7 @@ custom_host_vitals:
 
 Custom host vitals removed from `default.yml` are deleted on the next GitOps run.
 
-> **Warning:** A custom host vital can't be deleted while it's referenced by a script, software install script, setup experience script, configuration profile, Android managed app configuration, or Host vitals label. Edit or delete the reference first, then delete the vital (or remove it from `default.yml`).
+> **Warning:** A custom host vital can't be deleted while it's referenced by a script, software install script, setup experience script, configuration profile, Android managed app configuration, host name template, or Host vitals label. Edit or delete the reference first, then delete the vital (or remove it from `default.yml`).
 
 ## Set a host's value
 
@@ -92,7 +92,7 @@ On Android, you can also reference a custom host vital in an app's [managed conf
 
 > **Caveats:**
 > - Custom host vital values are **not** masked in the Fleet UI, API, or script results. Use [custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) (`$FLEET_SECRET_*`) for sensitive values.
-> - A custom host vital **can't be deleted while it's referenced** by a script, software install script, setup experience script, configuration profile, Android managed app configuration, or host name template. Edit or delete the reference first, then delete the vital.
+> - A custom host vital **can't be deleted while it's referenced** by a script, software install script, setup experience script, configuration profile, Android managed app configuration, host name template, or Host vitals label. Edit or delete the reference first, then delete the vital.
 > - Referencing a `$FLEET_HOST_VITAL_<id>` that doesn't exist (for example, a typo like `$FLEET_HOST_VITAL_asset_tag`) is rejected when the script, profile, or host name template is saved.
 > - Custom host vitals can't be used in certificate authority (SCEP/ACME/DigiCert) payloads; those fields accept [built-in variables](https://fleetdm.com/guides/fleet-variables) only.
 

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.gateway';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.gateway' AND version_compare(bundle_short_version, '2026.3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.gateway' AND version_compare(bundle_short_version, '2026.3.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.gateway' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/idea/gateway/JetBrainsGateway-2026.3.1-aarch64.dmg",
+      "installer_url": "https://download.jetbrains.com/idea/gateway/JetBrainsGateway-2026.3.2-aarch64.dmg",
       "install_script_ref": "595ae374",
       "uninstall_script_ref": "1278ae38",
-      "sha256": "4e303d98accf374ade6a29dd86bde1bd0773882ecc097a0ca6c1a3c8a115d762",
+      "sha256": "686e1920fa4d3850afe1519f199931620623a26d86e1aed416547cc4e70d8b20",
       "default_categories": [
         "Developer tools"
       ]

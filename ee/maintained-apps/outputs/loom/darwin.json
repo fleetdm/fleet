@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.78",
+      "version": "2.0.88",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.loom.desktop.native';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = 'com.loom.desktop' AND path = '/Applications/Loom.app' AND (SELECT major FROM os_version) >= 15) OR (bundle_identifier = 'com.loom.desktop.native' AND version_compare(bundle_short_version, '2.0.78') < 0));",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE (bundle_identifier = 'com.loom.desktop' AND path = '/Applications/Loom.app' AND (SELECT major FROM os_version) >= 15) OR (bundle_identifier = 'com.loom.desktop.native' AND version_compare(bundle_short_version, '2.0.88') < 0));",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier IN ('com.loom.desktop.native', 'com.loom.desktop') AND a.bundle_executable != '');"
       },
-      "installer_url": "https://packages.loom.com/mac/Loom-2.0.78.zip",
+      "installer_url": "https://packages.loom.com/mac/Loom-2.0.88.zip",
       "install_script_ref": "f8c4f3b7",
       "uninstall_script_ref": "d0af2be9",
-      "sha256": "1939dc2fabfbec10584c1d962ee11176d362ecb1686f45aec19a0e9892698257",
+      "sha256": "a3cedb92858ae784c6a7cda72079a94b108c420ae6f445be7aa0e2db7b8c8919",
       "default_categories": [
         "Productivity"
       ]
