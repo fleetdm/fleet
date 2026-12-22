@@ -91,3 +91,31 @@ func TestMarkRunningWordBoundary(t *testing.T) {
 		t.Errorf("dia should match process \"Dia\": Running=%d PID=%d", match.Running, match.PID)
 	}
 }
+
+func TestChatGPTProcessIdentity(t *testing.T) {
+	k, ok := knownByName("chatgpt")
+	if !ok {
+		t.Fatal("missing ChatGPT entry")
+	}
+	const executable = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"
+	for _, tc := range []struct {
+		name, exe string
+		running   int
+	}{
+		{"ChatGPT", executable, 1},
+		{"ChatGPT Dot", "/Applications/ChatGPT.app/Contents/Resources/Spot.app/Contents/MacOS/ChatGPT Dot", 0},
+		{"ChatGPT", "/unrelated/ChatGPT", 0},
+	} {
+		a := App{Name: "chatgpt", execPath: executable}
+		markRunning(&a, k, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: tc.name, Exe: tc.exe}}})
+		if a.Running != tc.running || a.PID != 7*tc.running {
+			t.Errorf("%s: got running=%d pid=%d", tc.name, a.Running, a.PID)
+		}
+	}
+	// Platforms without a resolved bundle executable retain name matching.
+	a := App{Name: "chatgpt"}
+	markRunning(&a, k, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: "ChatGPT"}}})
+	if a.Running != 1 || a.PID != 7 {
+		t.Fatalf("name fallback changed: %+v", a)
+	}
+}

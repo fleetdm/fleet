@@ -1,1 +1,1 @@
-* Added ChatGPT Skydive detection on macOS to the fleetd `ai_tools` table.
+* Added ChatGPT Skydive detection on macOS to the fleetd `ai_tools` table and prevented ChatGPT Dot from supplying the ChatGPT app running state.

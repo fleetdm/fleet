@@ -157,6 +157,11 @@ func markRunning(a *App, k knownApp, snap *proc.Snapshot) {
 		}
 		for _, want := range k.processNames {
 			if pn == want || containsWordBoundary(pn, want) {
+				// ChatGPT Dot is a separate companion whose name also matches
+				// "chatgpt". When the bundle executable is known, require it.
+				if a.Name == "chatgpt" && a.execPath != "" && p.ExePath() != a.execPath {
+					continue
+				}
 				a.Running, a.PID = 1, pid
 				return
 			}
