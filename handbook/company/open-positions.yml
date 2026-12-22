@@ -276,6 +276,34 @@
 #  - 🛠️ You are outgoing, enjoy being customer facing, and have a passion for problem solving while assisting external stakeholders.
 #  - ➕ Bonus: Familiarity with osquery, SQLite, GitOps workflows, Terraform, Tines and open source projects. Experience working with IT, SRE, CPE, or SecOps teams.
 
+- jobTitle: 🚀 Quality Assurance Engineer
+  department: Engineering
+  hiringManagerName: Luke Heath
+  hiringManagerGithubUsername: lukeheath
+  hiringManagerLinkedInUrl: https://www.linkedin.com/in/lukeheath/
+  onTargetEarnings: "$80,000 - $160,000"
+  responsibilities: |
+    - 🤝 Work as the embedded quality assurance engineer in a [product group](https://fleetdm.com/handbook/company/product-groups#current-product-groups), alongside a product designer, engineering manager, tech lead, and software engineers.
+    - 🧪 Develop and execute testing plans based on feature specifications, outlining step-by-step actions for each user role to confirm that features function as intended.
+    - 🚀 Perform manual testing of newly developed features on all supported devices, platforms, and browsers.
+    - 🐞 Identify, document, and report any bugs or unusual behavior, creating and assigning bug tickets to the appropriate engineering manager for resolution.
+    - 🔧 Verify that bugs have been resolved after engineers have addressed them, repeating the testing process as needed.
+    - 💨 Conduct smoke testing before each release.
+    - 🌟 Contribute to the overall success of your product group by ensuring users receive valuable new features that work as intended.
+  experience: |
+    - 💭 3-5 years of experience in a product quality, QA, or testing role.
+    - 💖 Proficient in creating comprehensive testing plans.
+    - 🎯 Strong attention to detail and ability to identify inconsistencies or deviations from specifications.
+    - 🌐 Experience in manual testing across various devices, platforms, and browsers.
+    - 💡 Excellent communication and collaboration skills, with the ability to work closely with engineering and product teams.
+    - 🏃‍♂️ Familiarity with agile, continuous-flow development processes.
+    - 🤖 You use AI tools (Claude, Copilot, etc.) in your daily workflow to move faster and produce better work.
+    - 👥 A customer-centric mindset, focusing on delivering value and a positive user experience.
+    - 🤝 Collaboration: You work best in a participatory, team-based environment.
+    - 🛠️ Technical: You understand the software development processes.
+    - 🟣 Openness: You are flexible and open to new ideas and ways of working.
+    - ➕ Bonus: Cybersecurity or IT background.
+
 - jobTitle: 🚀 Software Engineer
   department: Engineering
   hiringManagerName: Luke Heath

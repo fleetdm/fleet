@@ -44,6 +44,34 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 | [First impressions](#first-impressions) | Improve first impressions of Fleet and increase and exceed Fleet's product maturity goals for fleetdm.com. Measured by new ICP logo opportunities created. |
 
 
+### Q1 2027
+
+By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Orchestration becomes DEX (Digital Employee Experience), and three are new: AI Native, Remote Control, and Ultra Rugged.
+
+| Product group | Change | Q1 2027 goal |
+|:--------------|:-------|:-------------|
+| [Apple @ Work](https://fleetdm.com/handbook/company/product-groups#apple-work-group) | Stays | Apple devices enrolled with MDM turned on (target TBD). |
+| [Auto Patching](https://fleetdm.com/handbook/company/product-groups#auto-patching-group) | Stays | Internal customers fully off their old patching (target TBD). |
+| [BYOD](https://fleetdm.com/handbook/company/product-groups#byod-group) | Stays | Android devices enrolled (target TBD). |
+| [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Stays | Customers in production on Fleet Factory Direct for Windows and Linux (target TBD). |
+| [Supply Chain](https://fleetdm.com/handbook/company/product-groups#supply-chain-group) | Stays | Number of software types supported (target TBD). |
+| [First Impressions](https://fleetdm.com/handbook/company/product-groups#first-impressions) | Stays | 16 new logo opportunities per week, on average, by the end of the quarter. |
+| AI Native | New | Auto-approve pull requests for certain individuals at certain paths out of the box, and provide "maintainers" functionality (which one person gets requested for review when you edit a path) as an alternative to CODEOWNERS. |
+| Remote Control | New | TBD |
+| DEX | Replaces [Orchestration](https://fleetdm.com/handbook/company/product-groups#orchestration-group) | TBD |
+| Ultra Rugged | New | TBD |
+
+AI Native, Remote Control, and Ultra Rugged will each be staffed with the standard [product group roles](https://fleetdm.com/handbook/company/product-groups#product-group-roles):
+
+| Responsibility      | Open position |
+|:--------------------|:--------------|
+| Product Designer    | [Product Designer](https://fleetdm.com/handbook/company/open-positions/product-designer) |
+| Engineering Manager | [Engineering Manager](https://fleetdm.com/handbook/company/open-positions/engineering-manager) |
+| Tech Lead           | [Open positions](https://fleetdm.com/jobs) |
+| Quality Assurance   | [Quality Assurance Engineer](https://fleetdm.com/handbook/company/open-positions/quality-assurance-engineer) |
+| Software Engineer   | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
+
+
 ### Orchestration group
 
 | Responsibility                    | Human(s)                  |
