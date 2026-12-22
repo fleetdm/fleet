@@ -23,10 +23,15 @@ func windowsZeroTouchNotHeld(hostIDColumn string) string {
 
 const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_at, created_at, updated_at`
 
-// windowsWipeRefAnswered is a SQL condition on host_mdm_actions that's true once the device answered the reset or wipe in wipe_ref.
-const windowsWipeRefAnswered = `EXISTS (SELECT 1 FROM windows_mdm_command_results wmcr WHERE wmcr.command_uuid = host_mdm_actions.wipe_ref)`
+// windowsWipeRefAnswered is a SQL condition on host_mdm_actions that's true once the host's own MDM enrollment acknowledged the reset
+// or wipe in wipe_ref, as windowsResetAckDB counts it.
+const windowsWipeRefAnswered = `EXISTS (
+	SELECT 1 FROM windows_mdm_command_results wmcr
+	JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id
+	JOIN hosts h ON h.uuid = mwe.host_uuid
+	WHERE wmcr.command_uuid = host_mdm_actions.wipe_ref AND h.id = host_mdm_actions.host_id AND wmcr.status_code LIKE '2%')`
 
-// clearAnsweredWindowsWipeStmt forgets a reset or wipe the host's device already answered, and keeps its other MDM actions.
+// clearAnsweredWindowsWipeStmt forgets a reset or wipe the host already acknowledged, and keeps its other MDM actions.
 const clearAnsweredWindowsWipeStmt = `UPDATE host_mdm_actions SET wipe_ref = NULL WHERE host_id = ? AND ` + windowsWipeRefAnswered
 
 // windowsZeroTouchInstallKeyOf is the install key an orbit enrollment proves itself with. Only a Windows enrollment can use the key.
