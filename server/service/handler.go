@@ -825,7 +825,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	deviceErrorReportTotalLimiter := limiter.Limit("device_error_report_total",
 		throttled.RateQuota{MaxRate: throttled.PerMin(10), MaxBurst: 29})
 	deNoSSO.WithCustomMiddleware(errorLimiter).
-		AppendCustomMiddlewareAfterAuth(deviceErrorReportLimiter, deviceErrorReportTotalLimiter). // needs the authenticated host
+		AppendCustomMiddlewareAfterAuth(requireDeviceTokenAuth, deviceErrorReportLimiter, deviceErrorReportTotalLimiter). // need the authenticated host
 		WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).
 		WithHTTPPreAuth(deviceTokenPreAuth(svc)).
 		POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})

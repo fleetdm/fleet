@@ -343,6 +343,21 @@ func hostIDRateLimitKey(ctx context.Context) string {
 	return strconv.FormatUint(uint64(host.ID), 10)
 }
 
+// requireDeviceTokenAuth refuses requests authenticated by an iOS/iPadOS host UUID instead of a device token. The service
+// checks this too, but too late: this runs before the rate limits that follow it, so those requests use no quota.
+func requireDeviceTokenAuth(next endpoint.Endpoint) endpoint.Endpoint {
+	return func(ctx context.Context, req any) (any, error) {
+		ac, ok := authz_ctx.FromContext(ctx)
+		if !ok || ac.AuthnMethod() != authz_ctx.AuthnDeviceToken {
+			if ok {
+				ac.SetChecked()
+			}
+			return nil, ctxerr.Wrap(ctx, fleet.NewPermissionError("forbidden: only device-authenticated hosts can access this endpoint"))
+		}
+		return next(ctx, req)
+	}
+}
+
 // requireDeviceSSOSession enforces the Fleet Desktop SSO gate. It runs after
 // authenticatedDevice, so it applies however the host was identified: token or
 // device UUID in the URL.

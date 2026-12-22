@@ -287,6 +287,15 @@ func clearRedisKey(t *testing.T, redisPool fleet.RedisPool, key string) {
 	require.NoError(t, err)
 }
 
+func redisKeyExists(t *testing.T, redisPool fleet.RedisPool, key string) bool {
+	conn := redis.ConfigureDoer(redisPool, redisPool.Get())
+	defer conn.Close()
+
+	exists, err := redigo.Bool(conn.Do("EXISTS", key))
+	require.NoError(t, err)
+	return exists
+}
+
 func (s *integrationTestSuite) TestRateLimitOfEndpoints() {
 	headers := map[string]string{
 		"X-Forwarded-For": "1.2.3.4",
@@ -445,16 +454,8 @@ func (s *integrationTestSuite) TestErrorReportingTotalLimit() {
 	}
 
 	// the two quotas are kept under separate keys
-	conn := redis.ConfigureDoer(s.redisPool, s.redisPool.Get())
-	defer conn.Close()
-	for _, key := range []string{
-		fmt.Sprintf("ratelimit::device_error_report:%d", hosts[0].ID),
-		"ratelimit::device_error_report_total",
-	} {
-		exists, err := redigo.Bool(conn.Do("EXISTS", key))
-		require.NoError(t, err)
-		require.True(t, exists, key)
-	}
+	require.True(t, redisKeyExists(t, s.redisPool, fmt.Sprintf("ratelimit::device_error_report:%d", hosts[0].ID)))
+	require.True(t, redisKeyExists(t, s.redisPool, "ratelimit::device_error_report_total"))
 }
 
 func (s *integrationTestSuite) TestErrorReporting() {

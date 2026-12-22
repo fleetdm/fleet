@@ -647,6 +647,9 @@ func (s *integrationEnterpriseTestSuite) TestDeviceAuthenticationMethods() {
 		res := s.DoRawWithHeaders("POST", fmt.Sprintf("/api/latest/fleet/device/%s/debug/errors", iosHost.UUID),
 			jsonMustMarshal(t, fleet.FleetdError{ErrorSource: "test", ErrorMessage: "test"}), http.StatusForbidden, headers)
 		res.Body.Close()
+		// refused before the error report limits, so it uses no quota
+		require.False(t, redisKeyExists(t, s.redisPool, fmt.Sprintf("ratelimit::device_error_report:%d", iosHost.ID)))
+		require.False(t, redisKeyExists(t, s.redisPool, "ratelimit::device_error_report_total"))
 
 		res = s.DoRawWithHeaders("POST", fmt.Sprintf("/api/latest/fleet/device/%s/bypass_conditional_access", iosHost.UUID),
 			nil, http.StatusForbidden, headers)
