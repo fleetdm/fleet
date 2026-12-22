@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 import { InjectedRouter } from "react-router";
 import { Params } from "react-router/lib/Router";
 
@@ -18,13 +18,21 @@ const EmailTokenRedirect = ({
   router,
   params: { token },
 }: IEmailTokenRedirectProps) => {
-  const { currentUser } = useContext(AppContext);
+  const { currentUser, setCurrentUser } = useContext(AppContext);
+  // The token works once. Updating currentUser below reruns this effect, so
+  // make sure each token is only confirmed once.
+  const confirmedToken = useRef<string>();
 
   useDeepEffect(() => {
     const confirmEmailChange = async () => {
-      if (currentUser && token) {
+      if (currentUser && token && confirmedToken.current !== token) {
+        confirmedToken.current = token;
         try {
-          await usersAPI.confirmEmailChange(currentUser, token);
+          const updatedUser = await usersAPI.confirmEmailChange(
+            currentUser,
+            token
+          );
+          setCurrentUser(updatedUser);
           notify.success("Email updated successfully.");
           router.push(PATHS.ACCOUNT);
         } catch (error) {
