@@ -91,6 +91,15 @@ $options.AllowForcedAppRestart = $true
 $options.InstallInProgressToastNotificationMode = 'NoToast'
 $options.CompletedInstallToastNotificationMode = 'NoToast'
 
+# A failed item stays in the Store's queue and makes every retry fail at once. Clear it for a fresh attempt.
+foreach ($stale in @($manager.AppInstallItems | Where-Object { $_.ProductId -eq $storeId })) {
+    if ([string]$stale.GetCurrentStatus().InstallState -in @('Error', 'Canceled')) {
+        $manager.Cancel($storeId)
+        Write-Output "Cleared a failed install from the Microsoft Store queue."
+        break
+    }
+}
+
 $itemListType = [System.Collections.Generic.IReadOnlyList[Windows.ApplicationModel.Store.Preview.InstallControl.AppInstallItem]]
 try {
     $items = @(Await ($manager.StartProductInstallAsync($storeId, '', 'Fleet', '', $options)) $itemListType)

@@ -556,6 +556,18 @@ func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
 	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
 }
 
+func TestDefaultInstallScriptClearsFailedQueueItemBeforeInstall(t *testing.T) {
+	cancelIdx := strings.Index(DefaultInstallScript, "$manager.Cancel($storeId)")
+	startIdx := strings.Index(DefaultInstallScript, "StartProductInstallAsync")
+	require.NotEqual(t, -1, cancelIdx)
+	require.NotEqual(t, -1, startIdx)
+	assert.Less(t, cancelIdx, startIdx)
+	// Only the item for this app, and only in a failed state; an install in progress must be left alone.
+	assert.Contains(t, DefaultInstallScript, "$manager.AppInstallItems | Where-Object { $_.ProductId -eq $storeId }")
+	assert.Contains(t, DefaultInstallScript, "InstallState -in @('Error', 'Canceled')")
+	assert.NotContains(t, DefaultInstallScript[:startIdx], "'Paused")
+}
+
 func TestDefaultInstallScriptExplainsMissingStoreApp(t *testing.T) {
 	// 0x803FB01A as a signed int32.
 	assert.Contains(t, DefaultInstallScript, "$STORE_APP_MISSING    = -2143309798 ")
