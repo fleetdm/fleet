@@ -676,6 +676,35 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
 	})
 
+	t.Run("a hold committed after the enrollment's snapshot keeps the enrolling install's key", func(t *testing.T) {
+		other, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: uuid.NewString(), Platform: "windows"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+
+		// Fix the REPEATABLE READ snapshot before another enrollment holds the host.
+		var count int
+		require.NoError(t, sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM windows_zero_touch_hosts`))
+		require.NoError(t, ds.withTx(ctx, func(otherTx sqlx.ExtContext) error {
+			if err := holdWindowsZeroTouchHostDB(ctx, otherTx, other.ID, fleet.WindowsZeroTouchEnrollHoldNew); err != nil {
+				return err
+			}
+			return saveWindowsZeroTouchInstallKeyDB(ctx, otherTx, other.ID, "install-a", true)
+		}))
+
+		require.NoError(t, holdWindowsZeroTouchHostDB(ctx, tx, other.ID, fleet.WindowsZeroTouchEnrollHoldNew))
+		require.NoError(t, saveWindowsZeroTouchInstallKeyDB(ctx, tx, other.ID, "install-b", true))
+		require.NoError(t, tx.Commit())
+		held, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, ds.writer(ctx), other.ID, "install-b")
+		require.NoError(t, err)
+		require.True(t, held)
+		require.True(t, sameInstall)
+	})
+
 	t.Run("the install that enrolled enrolls again", func(t *testing.T) {
 		// It never got Fleet's response, for example because Windows restarted during setup. That's before Windows MDM is on, so
 		// one-time enroll secrets don't refuse the shared secret.
