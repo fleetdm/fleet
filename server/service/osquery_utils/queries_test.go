@@ -7249,11 +7249,18 @@ func TestSoftwareMacOSHashingSkipsWriteProtectedApps(t *testing.T) {
 		"/Library/Applications/Other.app",
 	}
 
-	for _, tableName := range []string{"apps", "codesign", "executable_hashes"} {
-		_, err = db.Exec(`CREATE TABLE ` + tableName + ` (path TEXT)`)
-		require.NoError(t, err)
-		for _, p := range paths {
-			_, err = db.Exec(`INSERT INTO `+tableName+` VALUES (?)`, p)
+	_, err = db.Exec(`
+		CREATE TABLE apps (path TEXT);
+		CREATE TABLE codesign (path TEXT);
+		CREATE TABLE executable_hashes (path TEXT);`)
+	require.NoError(t, err)
+	for _, p := range paths {
+		for _, insert := range []string{
+			`INSERT INTO apps VALUES (?)`,
+			`INSERT INTO codesign VALUES (?)`,
+			`INSERT INTO executable_hashes VALUES (?)`,
+		} {
+			_, err = db.Exec(insert, p)
 			require.NoError(t, err)
 		}
 	}
