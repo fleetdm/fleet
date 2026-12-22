@@ -41,9 +41,11 @@ On the **Hosts** page, select the fleet, select **Add hosts**, then select the *
 fleetctl package --type=msi --zero-touch --enable-scripts --fleet-desktop --fleet-url=https://fleet.example.com --enroll-secret=YOUR_ENROLL_SECRET
 ```
 
-`fleetctl` writes a folder to the current directory, for example `fleet-windows-amd64`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, the name includes the fleet's name, like `fleet-windows-amd64-workstations`. To choose the name, add `--outfile=<folder name>` to the command.
+`fleetctl` writes a folder to the current directory, for example `fleet-windows-amd64`. If you're logged in to `fleetctl` and the enroll secret belongs to a fleet, the name includes the fleet's name, like `fleet-windows-amd64-workstations`. To choose the name, add `--outfile=<folder name>` to the command. The name can't end in `.msi`.
 
 > **Note:** For Arm-based Windows devices, add `--arch=arm64` and build a separate folder for them.
+
+> **Note:** Fleet's sign-in screen requires WebView2. Windows 11 includes it, but Windows 10 and older Windows 11 installation media can include a version that won't work. Add `--include-webview` to the command to include the WebView2 installer in the package.
 
 The folder contains these files:
 
