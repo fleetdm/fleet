@@ -64,28 +64,44 @@ To install a `.zip` package automatically, add your own policy and turn on the [
 
 #### Example: PSAppDeployToolkit
 
-To deploy a [PSAppDeployToolkit](https://psappdeploytoolkit.com) (v4.1 or later) package to Windows hosts, compress the contents of the toolkit folder, so that `Invoke-AppDeployToolkit.exe` is at the top level of the `.zip`.
+This example uses [PSAppDeployToolkit](https://psappdeploytoolkit.com) (v4.1 or later) to install [Tableau Desktop](https://www.tableau.com/downloads/desktop/pc64) and the [Amazon Redshift ODBC driver](https://docs.aws.amazon.com/redshift/latest/mgmt/odbc20-install-win.html) on Windows hosts. It installs the software silently: end users don't see prompts and can't defer the install.
 
-This example installs the software silently. End users don't see prompts and can't defer the install. If the package lists apps to close, the toolkit closes them without asking.
-
-Fleet doesn't send the `.zip` to the host again when it uninstalls software. The install script below keeps a copy of the toolkit on the host, so that the uninstall script can use it.
-
-Install script:
+1. Copy both installers to the toolkit's `Files` folder.
+2. In `Invoke-AppDeployToolkit.ps1`, set `AppName` to `Tableau Desktop`. If it's empty, the toolkit installs the `.msi` file it finds in the `Files` folder on its own.
+3. In the same file, add these commands to the `Install-ADTDeployment` function, under `<Perform Installation tasks here>`. Replace the file names with the names of your installers:
 
 ```powershell
-$toolkit = "$env:ProgramFiles\Acme VPN toolkit"
+Start-ADTMsiProcess -Action Install -FilePath 'AmazonRedshiftODBC64-2.3.2.0.msi'
+Start-ADTProcess -FilePath 'TableauDesktop-64bit-2026-3-3.exe' -ArgumentList '/quiet /norestart ACCEPTEULA=1 SKIPAPPLICATIONLAUNCH=1'
+```
 
-New-Item -ItemType Directory -Path $toolkit -Force | Out-Null
-Copy-Item -Path "$env:INSTALLER_PATH\*" -Destination $toolkit -Recurse -Force
+4. Add these commands to the `Uninstall-ADTDeployment` function, under `<Perform Uninstallation tasks here>`:
 
-$process = Start-Process -FilePath "$toolkit\Invoke-AppDeployToolkit.exe" -ArgumentList "-DeploymentType Install -DeployMode Silent -SuppressRebootPassThru" -Wait -PassThru
+```powershell
+Uninstall-ADTApplication -Name 'Tableau 20*' -NameMatch Wildcard -ApplicationType EXE -ArgumentList '/uninstall /quiet /norestart'
+Uninstall-ADTApplication -Name 'Amazon Redshift ODBC' -ApplicationType MSI
+```
+
+5. Compress the contents of the toolkit folder, so that `Invoke-AppDeployToolkit.exe` is at the top level of the `.zip`.
+6. Add the `.zip` to Fleet, select **Windows** as the platform, and add the scripts below.
+
+Install script. Fleet doesn't send the `.zip` to the host again when it uninstalls software, so this script keeps a copy of the toolkit, without the installers, for the uninstall script:
+
+```powershell
+$toolkit = "$env:ProgramFiles\Tableau Desktop toolkit"
+
+$process = Start-Process -FilePath "$env:INSTALLER_PATH\Invoke-AppDeployToolkit.exe" -ArgumentList "-DeploymentType Install -DeployMode Silent -SuppressRebootPassThru" -Wait -PassThru
+if ($process.ExitCode -eq 0) {
+  New-Item -ItemType Directory -Path $toolkit -Force | Out-Null
+  Copy-Item -Path "$env:INSTALLER_PATH\*" -Destination $toolkit -Exclude "Files" -Recurse -Force
+}
 Exit $process.ExitCode
 ```
 
 Uninstall script:
 
 ```powershell
-$toolkit = "$env:ProgramFiles\Acme VPN toolkit"
+$toolkit = "$env:ProgramFiles\Tableau Desktop toolkit"
 
 $process = Start-Process -FilePath "$toolkit\Invoke-AppDeployToolkit.exe" -ArgumentList "-DeploymentType Uninstall -DeployMode Silent -SuppressRebootPassThru" -Wait -PassThru
 if ($process.ExitCode -eq 0) {
