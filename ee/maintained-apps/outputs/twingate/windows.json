@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "20.26.302.9964",
+      "version": "20.26.351.4676",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Twingate %' AND publisher = 'Twingate Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Twingate %' AND publisher = 'Twingate Inc.' AND version_compare(version, '20.26.302.9964') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Twingate %' AND publisher = 'Twingate Inc.' AND version_compare(version, '20.26.351.4676') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'twingate.exe');"
       },
-      "installer_url": "https://binaries.twingate.com/client/windows/versions/2026.302.9964/TwingateWindowsInstaller.msi",
+      "installer_url": "https://binaries.twingate.com/client/windows/versions/2026.351.4676/TwingateWindowsInstaller.msi",
       "install_script_ref": "94559427",
       "uninstall_script_ref": "3a7eb2ad",
-      "sha256": "9282f17c077c909ff493ba4e66462de8ce6bbb2ffb177d69ec404dc2dc6ae800",
+      "sha256": "432c5a00ece56081e24ad80a0cf2480e554cadc0f1cda89124b73ebe2a3ac67a",
       "default_categories": [
         "Productivity"
       ],

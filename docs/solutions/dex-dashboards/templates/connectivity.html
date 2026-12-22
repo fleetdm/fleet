@@ -1,4 +1,5 @@
 <title>Connectivity</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -130,7 +131,7 @@ function render() {
     h("div", {}, h("div", { class: "eyebrow" }, "Reporting in the last 24 hours"),
       h("div", { class: "big" }, h("b", {}, fmt.n(in24)), h("span", {}, `of ${noun(rows.length)}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "Reporting within an hour"), h("b", {}, fmt.n(in1h))),
       h("div", { class: "rail-row" }, h("span", {}, "Not seen for 7+ days"), h("b", { class: silent.length ? "hl-bad" : null }, fmt.n(silent.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Weak Wi-Fi now"), h("b", {}, fmt.n(weak.length))),

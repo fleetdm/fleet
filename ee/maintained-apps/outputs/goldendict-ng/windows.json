@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.11.2",
+      "version": "26.11.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'goldendict-ng%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'goldendict-ng%' AND version_compare(version, '26.11.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'goldendict-ng%' AND version_compare(version, '26.11.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'goldendict.exe');"
       },
-      "installer_url": "https://github.com/xiaoyifang/goldendict-ng/releases/download/v26.11.2/GoldenDict-ng-26.11.2-Qt6.12.0-Windows-installer.exe",
+      "installer_url": "https://github.com/xiaoyifang/goldendict-ng/releases/download/v26.11.3/GoldenDict-ng-26.11.3-Qt6.12.0-Windows-installer.exe",
       "install_script_ref": "9d79ff67",
       "uninstall_script_ref": "ae5457ec",
-      "sha256": "21f81aa7238bdfd9217926b5cbeb373c10784871eeef66734e959cf86649326c",
+      "sha256": "de2c7e639278449a9f0db469eaa1dae4f9cac00956721140bcf8ea4b8c7abdcd",
       "default_categories": [
         "Productivity"
       ]

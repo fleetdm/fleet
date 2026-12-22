@@ -2896,7 +2896,7 @@ def main():
     else:
         hist = load_history(args.history)[0] if args.history else {}
         data = BUILDERS[args.page](snap, hist)
-    data["page"], data["links"] = args.page, nav_links(args.page)
+    data["page"], data["links"], data["logo"] = args.page, nav_links(args.page), snap.get("org_logo")
     html_text, parts = render(args.templates, args.page, data)
     written = write_page(args.out, html_text, parts)
     if args.page != "overview":
