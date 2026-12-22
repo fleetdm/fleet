@@ -3,6 +3,7 @@ package tables
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 
 	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/jmoiron/sqlx"
@@ -13,7 +14,8 @@ func init() {
 	MigrationClient.AddMigration("Store Apple SCEP challenges as a SHA-256 hash and an encrypted copy", Up_20261210082846)
 }
 
-const scepChallengeBackfillBatchSize20261210082846 = 1000
+// A var so tests can lower it to exercise the batching.
+var scepChallengeBackfillBatchSize20261210082846 = 1000
 
 // Up_20261210082846 replaces mdm_apple_scep_challenges' cleartext challenges with lookup hashes, and
 // keeps each challenge encrypted with the server private key so an unconsumed one can be handed out
@@ -70,26 +72,42 @@ func backfillSCEPChallenges20261210082846(tx *sql.Tx, key string, increment incr
 		Challenge string `db:"challenge"`
 	}
 	txx := sqlx.Tx{Tx: tx, Mapper: reflectx.NewMapperFunc("db", sqlx.NameMapper)}
+	var lastID uint64
 	for {
-		// Select reads the whole batch before the updates run: the transaction can't run statements while rows are open.
+		// Starting after the last challenge keeps each batch from scanning all the rows already hashed.
 		var batch []row
 		if err := txx.Select(&batch, `SELECT id, challenge FROM mdm_apple_scep_challenges
-			WHERE challenge_hash IS NULL ORDER BY id LIMIT ?`, scepChallengeBackfillBatchSize20261210082846); err != nil {
+			WHERE id > ? AND challenge_hash IS NULL ORDER BY id LIMIT ?`,
+			lastID, scepChallengeBackfillBatchSize20261210082846); err != nil {
 			return fmt.Errorf("selecting Apple SCEP challenges: %w", err)
 		}
 		if len(batch) == 0 {
 			return nil
 		}
+		lastID = batch[len(batch)-1].ID
 
+		caseArgs := make([]any, 0, len(batch)*3)
+		ids := make([]any, 0, len(batch))
 		for _, r := range batch {
 			encrypted, err := fleetcrypto.Encrypt([]byte(r.Challenge), key)
 			if err != nil {
 				return fmt.Errorf("encrypting Apple SCEP challenge %d: %w", r.ID, err)
 			}
-			if _, err := tx.Exec(`UPDATE mdm_apple_scep_challenges SET challenge_hash = ?, challenge_encrypted = ? WHERE id = ?`,
-				fleetcrypto.HashToken(r.Challenge), encrypted, r.ID); err != nil {
-				return fmt.Errorf("updating Apple SCEP challenge %d: %w", r.ID, err)
-			}
+			caseArgs = append(caseArgs, r.ID, encrypted)
+			ids = append(ids, r.ID)
+		}
+
+		// One statement per batch, because each is its own commit once an ALTER TABLE has ended the
+		// transaction. MySQL can compute the hash but has no AES-GCM.
+		//nolint:gosec // only placeholders are formatted in, no input
+		stmt := `UPDATE mdm_apple_scep_challenges SET
+			challenge_hash = UNHEX(SHA2(challenge, 256)),
+			challenge_encrypted = CASE id` + strings.Repeat(" WHEN ? THEN ?", len(batch)) + ` END
+			WHERE id IN (` + strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",") + `)`
+		if _, err := tx.Exec(stmt, append(caseArgs, ids...)...); err != nil {
+			return fmt.Errorf("updating Apple SCEP challenges %d to %d: %w", batch[0].ID, lastID, err)
+		}
+		for range batch {
 			increment()
 		}
 	}

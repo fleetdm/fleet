@@ -15,7 +15,7 @@
   // Applies personalization for who people come from ads, so that the website makes more sense for them:
   var primaryBuyingSituation;
   var showSearchInMobileMenu;// Shows the Algolia DocSearch input in the mobile navigation menu.
-  var defaultMetaDescription = `Manage, update, and secure all your devices like it's 2026`;
+  var defaultMetaDescription = `Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.`;
   var corporationDisplayName = 'Fleet' + (['it-major-mdm', 'it-gap-filler-mdm'].includes(primaryBuyingSituation) ? ' Device Management' : '') + ' Inc.'; // « Fleet has a DBA as "Fleet", with an official Delaware corporation name of "Fleet Device Management Inc".  -mikermcneil, 2024-03-01
 %><!DOCTYPE html>
 <html>
@@ -106,6 +106,52 @@
       window.uetq.push('consent', 'default', {'ad_storage': 'denied'});
     </script>
 
+    <% /* Snap, Quora, and TikTok pixels. These are only loaded once the visitor has consented to advertising cookies. */ %>
+    <script>
+      (function(){
+        var hasLoadedAdvertisingTags = false;
+        var loadAdvertisingTags = function(){
+          if(hasLoadedAdvertisingTags) {
+            return;
+          }
+          hasLoadedAdvertisingTags = true;
+          // Snap Pixel
+          (function(e,t,n){if(e.snaptr)return;var a=e.snaptr=function()
+          {a.handleRequest?a.handleRequest.apply(a,arguments):a.queue.push(arguments)};
+          a.queue=[];var s='script';var r=t.createElement(s);r.async=!0;
+          r.src=n;var u=t.getElementsByTagName(s)[0];
+          u.parentNode.insertBefore(r,u);})(window,document,
+          'https://sc-static.net/scevent.min.js');
+          snaptr('init', 'e6cb7fd8-01c9-4d5c-94c1-e0c0c8fdf9c2');
+          snaptr('track', 'PAGE_VIEW');
+          // Quora Pixel
+          !function(q,e,v,n,t,s){if(q.qp) return; n=q.qp=function(){n.qp?n.qp.apply(n,arguments):n.queue.push(arguments);}; n.queue=[];t=document.createElement(e);t.async=!0;t.src=v; s=document.getElementsByTagName(e)[0]; s.parentNode.insertBefore(t,s);}(window, 'script', 'https://a.quora.com/qevents.js');
+          qp('init', '37f183a2ef8b4c2d95577b562cb8c9a0');
+          qp('track', 'ViewContent');
+          // TikTok Pixel
+          !function (w, d, t) {
+            w.TiktokAnalyticsObject=t;var ttq=w[t]=w[t]||[];ttq.methods=["page","track","identify","instances","debug","on","off","once","ready","alias","group","enableCookie","disableCookie","holdConsent","revokeConsent","grantConsent"],ttq.setAndDefer=function(t,e){t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}};for(var i=0;i<ttq.methods.length;i++)ttq.setAndDefer(ttq,ttq.methods[i]);ttq.instance=function(t){for(
+            var e=ttq._i[t]||[],n=0;n<ttq.methods.length;n++)ttq.setAndDefer(e,ttq.methods[n]);return e},ttq.load=function(e,n){var r="https://analytics.tiktok.com/i18n/pixel/events.js",o=n&&n.partner;ttq._i=ttq._i||{},ttq._i[e]=[],ttq._i[e]._u=r,ttq._t=ttq._t||{},ttq._t[e]=+new Date,ttq._o=ttq._o||{},ttq._o[e]=n||{};n=document.createElement("script")
+            ;n.type="text/javascript",n.async=!0,n.src=r+"?sdkid="+e+"&lib="+t;e=document.getElementsByTagName("script")[0];e.parentNode.insertBefore(n,e)};
+            ttq.load('DCKOM8BC77UB1FHRCP9G');
+            ttq.page();
+          }(window, document, 'ttq');
+        };
+        // These listeners are added before the CookieYes script below, so its events can't be missed.
+        document.addEventListener('cookieyes_banner_load', function(event){
+          if(event.detail && event.detail.categories && event.detail.categories.advertisement) {
+            loadAdvertisingTags();
+          }
+        });
+        // Tags that are already loaded are left in place if consent is withdrawn.
+        document.addEventListener('cookieyes_consent_update', function(event){
+          if(event.detail && Array.isArray(event.detail.accepted) && event.detail.accepted.includes('advertisement')) {
+            loadAdvertisingTags();
+          }
+        });
+      })();
+    </script>
+
     <% /* Cookie consent banner */ %>
     <script id="cookieyes" type="text/javascript" src="https://cdn-cookieyes.com/client_data/71bcdd51b166ceeb18bd0d28/script.js"></script>
     <% } %>
@@ -163,11 +209,11 @@
     t.src=v;s=b.getElementsByTagName(e)[0];
     s.parentNode.insertBefore(t,s)}(window, document,'script',
     'https://connect.facebook.net/en_US/fbevents.js');
-    fbq('init', '932068693177308');
+    fbq('init', '1705252257981772');
     fbq('track', 'PageView');
     </script>
     <noscript>
-      <img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=932068693177308&ev=PageView&noscript=1" />
+      <img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=1705252257981772&ev=PageView&noscript=1" />
     </noscript>
     <% /* Snitcher */ %>
     <script>
@@ -181,6 +227,13 @@
     <% /* Reddit */ %>
     <script>
     !function(w,d){if(!w.rdt){var p=w.rdt=function(){p.sendEvent?p.sendEvent.apply(p,arguments):p.callQueue.push(arguments)};p.callQueue=[];var t=d.createElement("script");t.src="https://www.redditstatic.com/ads/pixel.js?pixel_id=a2_j930ircnvcyb",t.async=!0;var s=d.getElementsByTagName("script")[0];s.parentNode.insertBefore(t,s)}}(window,document);rdt('init','a2_j930ircnvcyb');rdt('track', 'PageVisit');
+    </script>
+    <% /* X (Twitter) */ %>
+    <script>
+    !function(e,t,n,s,u,a){e.twq||(s=e.twq=function(){s.exe?s.exe.apply(s,arguments):s.queue.push(arguments);
+    },s.version='1.1',s.queue=[],u=t.createElement(n),u.async=!0,u.src='https://static.ads-twitter.com/uwt.js',
+    a=t.getElementsByTagName(n)[0],a.parentNode.insertBefore(u,a))}(window,document,'script');
+    twq('config','oaucz');
     </script>
     <% /* Qualified */ %>
     <% if(!disableChatbotAndIndexing) {%>

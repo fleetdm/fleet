@@ -4,7 +4,7 @@ Scripts that build nine dashboards from the Fleet API for macOS, Windows, and Li
 
 | File | What it does |
 |:--|:--|
-| `collect.py` | Reads hosts, software, and the DEX reports from the Fleet API, several requests at a time. It only sends `GET` requests, and keeps only the software rows a page reads. Leaves out devices assigned to Fleet in Apple Business that haven't enrolled yet. |
+| `collect.py` | Reads hosts, software, and the DEX reports from the Fleet API, several requests at a time. It only sends `GET` requests, and keeps only the software rows a page reads. Leaves out devices assigned to Fleet in Apple Business that haven't enrolled yet. Also reads your organization's light and dark logos for the page header from Fleet's logo endpoint, which needs no token. A logo set by URL instead is read from the config when the API user may read it and its host can be reached; otherwise the pages show Fleet's mark. |
 | `vendor.py` | Reads the latest releases from outside Fleet: macOS from SOFA (`sofafeed.macadmins.io`), Windows builds from Microsoft's Security Update Guide (`api.msrc.microsoft.com`), and fleetd, osquery, and Fleet Desktop from Fleet's update server (`updates.fleetdm.com`). It only sends `GET` requests. When a source can't be reached, the pages that use it fall back to the newest version the fleet runs and say so. |
 | `build.py` | Builds each dashboard page and updates its history, or builds the overview from the dashboards' histories. Writes each page's data and history as compressed files, split into parts when they're too big for one artifact file. |
 | `run.py` | Collects, reads the latest releases, then builds all nine pages and the overview in one process, and prints the publish calls for the artifact: one call, or several of up to 60 MB each on a large fleet. The routine calls this. |
@@ -21,7 +21,7 @@ The scripts need Python 3.9 or later and no third-party packages. To try them lo
 python3 run.py --work ./work --first-run --site ./site
 ```
 
-That writes the artifact's files under `work/out`: `index.html` is the overview, and each dashboard is `<page>/index.html` with its `data/` folder (its data files and `history.gz.txt`, and more parts on a large fleet). `--site` also writes a copy for your own web server, the same tree without histories. Pages link to each other by relative path and open in the same tab, and `#<tab name>` on the overview's address (for example `#patching`) opens that dashboard. Serve the folder over HTTP, because pages fetch their data files. On later runs, copy `work/out` somewhere else, for example to `last`, and pass it with `--in last` so each page picks up its history.
+That writes the artifact's files under `work/out`: `index.html` is the overview, and each dashboard is `<page>/index.html` with its `data/` folder (its data files and `history.gz.txt`, and more parts on a large fleet). `--site` also writes a copy for your own web server, the same tree without histories. Pages link to each other by relative path. A click swaps the content under the top nav without reloading the page, and `#<tab name>` on the overview's address (for example `#patching`) opens that dashboard. Serve the folder over HTTP, because pages fetch their data files. On later runs, copy `work/out` somewhere else, for example to `last`, and pass it with `--in last` so each page picks up its history.
 
 ## Large fleets
 

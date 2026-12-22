@@ -14,6 +14,9 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// ErrNoUserSession is returned when loginctl lists no logged-in users.
+var ErrNoUserSession = errors.New("no user session found")
+
 type User struct {
 	Name string
 	ID   int64
@@ -102,7 +105,7 @@ func parseLoginctlUsersOutput(s string) ([]User, error) {
 		})
 	}
 	if len(users) == 0 {
-		return nil, errors.New("no user session found")
+		return nil, ErrNoUserSession
 	}
 	return users, nil
 }
