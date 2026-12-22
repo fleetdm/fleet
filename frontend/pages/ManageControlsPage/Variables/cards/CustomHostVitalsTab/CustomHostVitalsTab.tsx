@@ -7,7 +7,8 @@ import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import PageDescription from "components/PageDescription";
 import SectionHeader from "components/SectionHeader";
 import Spinner from "components/Spinner";
-import { entityChrome, Table } from "components/Table";
+import { Table } from "components/Table";
+import TableCount from "components/TableContainer/TableCount";
 import { AppContext } from "context/app";
 import useUrlSyncedTableState from "hooks/useUrlSyncedTableState";
 import { ICustomHostVital } from "interfaces/custom_host_vitals";
@@ -149,11 +150,9 @@ const CustomHostVitalsTab: React.FC<IVariablesCardProps> = ({
 
     return (
       <Table<ICustomHostVital>
-        {...entityChrome({
-          singular: "vital",
-          plural: "vitals",
-          count,
-        })}
+        ariaLabel="Vitals"
+        countContent={<TableCount name="vitals" count={count} />}
+        emptyContent={<EmptyState header="No vitals" />}
         columns={columns}
         data={vitals}
         getRowId={(v) => String(v.id)}
