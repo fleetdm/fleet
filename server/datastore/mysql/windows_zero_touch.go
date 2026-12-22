@@ -23,9 +23,9 @@ func windowsZeroTouchNotHeld(hostIDColumn string) string {
 
 const windowsZeroTouchHostColumns = `host_id, status, sign_in_token, hold_ended_at, created_at, updated_at`
 
-// windowsWipeRefAnswered is a SQL condition on host_mdm_actions that's true once the host's own MDM enrollment acknowledged the reset
+// windowsWipeRefAcknowledged is a SQL condition on host_mdm_actions that's true once the host's own MDM enrollment acknowledged the reset
 // or wipe in wipe_ref, as windowsResetAckDB counts it.
-const windowsWipeRefAnswered = `EXISTS (
+const windowsWipeRefAcknowledged = `EXISTS (
 	SELECT 1 FROM windows_mdm_command_results wmcr
 	JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id
 	JOIN hosts h ON h.uuid = mwe.host_uuid
