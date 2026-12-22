@@ -180,11 +180,15 @@ export const Table = <TData extends RowData>(
   const isLocalSearchCommitRef = useRef(false);
   const handleSearchChange = useCallback(
     (next: string) => {
+      // A no-op commit (type + erase back to the same value within the debounce
+      // window) leaves the flag set but never fires the effect, so a later
+      // external restoration would be misclassified as local.
+      if (next === effectiveSearch) return;
       isLocalSearchCommitRef.current = true;
       if (search?.onChange) search.onChange(next);
       else setInternalSearch(next);
     },
-    [search]
+    [search, effectiveSearch]
   );
   const handleSelectionChange = useCallback(
     (next: RowSelectionState) => {
