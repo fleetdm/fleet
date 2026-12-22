@@ -1,0 +1,1 @@
+- Fixed false-positive Siemens NX vulnerabilities, such as CVE-2024-41908, being reported for the Nx build system installed through Homebrew.
