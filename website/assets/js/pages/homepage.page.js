@@ -17,6 +17,13 @@ parasails.registerPage('homepage', {
       emailAddress: {isEmail: true, required: true},
     },
 
+    // For attribution on demo requests
+    primaryBuyingSituation: undefined,// « Set by the custom hook, if the visitor has one.
+    visibleTimeInMs: 0,
+    visibleSince: undefined,
+    maxScrollPositionOnPage: 0,
+    heroFormAttribution: {},
+
     // For the newsletter signup form. Separate syncing state, so submitting one form doesn't spin the other's button.
     newsletterSyncing: false,
     newsletterFormData: {},
@@ -83,23 +90,60 @@ parasails.registerPage('homepage', {
     if(window.location.hash === '#newsletter') {
       this.$el.querySelector('#newsletter').scrollIntoView();
     }
+    // Start measuring how long this page is visible, and how far down the visitor gets.
+    // (Measured once right away, because they might not have landed at the top.)
+    this.updateVisibleTime();
+    document.addEventListener('visibilitychange', this.updateVisibleTime);
+    this.updateMaxScrollPosition();
+    window.addEventListener('scroll', _.throttle(this.updateMaxScrollPosition, 250), {passive: true});
+    window.addEventListener('resize', _.throttle(this.updateMaxScrollPosition, 250));// « A taller window shows more of the page without scrolling.
   },
 
   //  ╦╔╗╔╔╦╗╔═╗╦═╗╔═╗╔═╗╔╦╗╦╔═╗╔╗╔╔═╗
   //  ║║║║ ║ ║╣ ╠╦╝╠═╣║   ║ ║║ ║║║║╚═╗
   //  ╩╝╚╝ ╩ ╚═╝╩╚═╩ ╩╚═╝ ╩ ╩╚═╝╝╚╝╚═╝
   methods: {
+    updateVisibleTime: function() {
+      // Add the time since the last check if the page was visible, then keep counting only if it still is.
+      let now = performance.now();
+      if(this.visibleSince !== undefined) {
+        this.visibleTimeInMs += now - this.visibleSince;
+      }
+      this.visibleSince = document.hidden ? undefined : now;
+    },
+    updateMaxScrollPosition: function() {
+      let bottomOfViewport = window.scrollY + window.innerHeight;
+      let scrollPosition = Math.round(bottomOfViewport / document.documentElement.scrollHeight * 100);
+      this.maxScrollPositionOnPage = Math.max(this.maxScrollPositionOnPage, Math.min(scrollPosition, 100));
+    },
+    handleSubmittingHeroEmailForm: async function(argins) {
+      this.updateVisibleTime();
+      this.updateMaxScrollPosition();
+      this.heroFormAttribution = {
+        timeOnPage: Math.round(this.visibleTimeInMs / 1000),
+        maxScrollPositionOnPage: this.maxScrollPositionOnPage,
+      };
+      // Note: The server gets the primary buying situation from the visitor's session.
+      return await Cloud.deliverTalkToUsFormSubmission.with(_.extend({}, argins, this.heroFormAttribution));
+    },
     submittedHeroEmailForm: async function(report) {
       // Same tracking and routing as the <demo-request-form> component. The visitor only gave a work email, so the server's enrichment fills in the rest.
       this.syncing = true;
+      let analyticsDetails = {
+        'time_on_page': this.heroFormAttribution.timeOnPage,
+        'max_scroll_position_on_page': this.heroFormAttribution.maxScrollPositionOnPage,
+      };
+      if(this.primaryBuyingSituation) {
+        analyticsDetails['primary_buying_situation'] = this.primaryBuyingSituation;
+      }
       if(typeof window.lintrk !== 'undefined') { window.lintrk('track', { conversion_id: 18587089 }); }// eslint-disable-line camelcase
       if(report.icp){
-        if(typeof gtag !== 'undefined'){ gtag('event','fleet_website__contact_forms__demo__icp'); }
+        if(typeof gtag !== 'undefined'){ gtag('event','fleet_website__contact_forms__demo__icp', analyticsDetails); }
         window.uetq = window.uetq || [];
         window.uetq.push('event', 'fleet_website__contact_forms__demo__icp', {});
         if(typeof window.lintrk !== 'undefined') { window.lintrk('track', { conversion_id: 27493081 }); } // eslint-disable-line camelcase
       } else {
-        if(typeof gtag !== 'undefined'){ gtag('event','fleet_website__contact_forms__demo'); }
+        if(typeof gtag !== 'undefined'){ gtag('event','fleet_website__contact_forms__demo', analyticsDetails); }
       }
       if(typeof gtag !== 'undefined'){
         gtag('event', 'conversion', {
