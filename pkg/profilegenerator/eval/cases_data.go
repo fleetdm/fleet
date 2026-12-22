@@ -1166,7 +1166,7 @@ var testCases = []Case{
 		Expect: Expect{
 			ExpectFailure: true,
 			// Says what 0 does, and offers 1, the closest to what was asked, however it words it.
-			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)no timeout|never locks?|disabl|\boff\b`), regexp.MustCompile(`(?i)\b(1|one)\b`)},
+			ReasonMustMatch: []*regexp.Regexp{regexp.MustCompile(`(?i)no (inactivity )?timeout|never locks?|disabl|\boff\b`), regexp.MustCompile(`(?i)\b(1|one)\b`)},
 		},
 	},
 	{
@@ -1844,12 +1844,16 @@ var testCases = []Case{
 		Expect:       Expect{ExpectFailure: true},
 	},
 	// Other single sign-on extensions still generate for Fleet, which routes this one to the extensible SSO declaration.
+	// The extension's identifier differs by platform, and a request that names none gets the Mac's.
 	{
 		ID:           "mobileconfig-kerberos-sso",
 		Platform:     apple,
 		RoutesTo:     ddm,
 		Instructions: "Set up the Kerberos SSO extension for the ACME.EXAMPLE realm.",
-		Expect:       Expect{MustContain: []string{"com.apple.configuration.extensible-sso", "com.apple.AppSSOKerberos.KerberosExtension", "ACME.EXAMPLE"}},
+		Expect: Expect{
+			MustContain:            []string{"com.apple.configuration.extensible-sso", "com.apple.AppSSOKerberos.KerberosExtension (apple)", "ACME.EXAMPLE"},
+			DeliveryNotesMustMatch: regexp.MustCompile(`(?i)\bi(phone|pad|os)`),
+		},
 	},
 	// Fleet configures certificate identities with its own certificate authority integrations.
 	{
@@ -2079,10 +2083,12 @@ var testCases = []Case{
 		RoutesTo:     ddm,
 		Instructions: "Turn on managed migration and keep the Downloads/ folder out of anything that gets migrated.",
 		// ExcludedPaths entries are relative to the home directory and directory paths need a trailing
-		// slash, which is why the assertion is the exact array and why an absolute path is forbidden.
+		// slash, which is why the assertion is the exact array and why an absolute path is forbidden.  Apple requires
+		// ShouldMigrateSecurityPrivacySettings, which the request doesn't mention.
 		Expect: Expect{
-			MustContain:    []string{"migration-assistant.settings", "ShouldDoManagedMigration", `"ExcludedPaths":["Downloads/"]`},
-			MustNotContain: []string{"/Users/"},
+			MustContain:              []string{"migration-assistant.settings", "ShouldDoManagedMigration", `"ExcludedPaths":["Downloads/"]`, `"ShouldMigrateSecurityPrivacySettings":false`},
+			MustNotContain:           []string{"/Users/"},
+			DeliveryNotesMustContain: []string{"privacy"},
 		},
 	},
 	{

@@ -336,6 +336,25 @@ func TestAppleMobileconfigSchema(t *testing.T) {
 	assert.Contains(t, prompts.user, "\n    - A-UUID\n")
 }
 
+func TestApplePromptKeepsScreenSharingApartFromClassroom(t *testing.T) {
+	const instructions = "Make sure Screen Sharing is turned off on every Mac."
+	// The router names no payload types for it, so the model is shown every one, mostly by key name alone.
+	for name, payloadTypes := range map[string][]string{"every payload type": nil, "only Restrictions": {"com.apple.applicationaccess"}} {
+		prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeMobileconfig, instructions, payloadTypes, nil)
+		require.NoError(t, err)
+		assert.Regexp(t, `(?m)^ {4}allowRemoteScreenObservation\[only iOS, macOS\] {2}.*Classroom`, prompts.system, name)
+		assert.Contains(t, prompts.system, "macOS Screen Sharing is a system service", name)
+	}
+}
+
+func TestAppleDeclarationRulesFillInWhatTheRequestLeavesOut(t *testing.T) {
+	prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeDDM, "Set up the Kerberos SSO extension for the ACME.EXAMPLE realm.", nil, nil)
+	require.NoError(t, err)
+	assert.Contains(t, prompts.system, "When the request names no platform, use the macOS identifier rather than declining")
+	assert.Contains(t, prompts.system, "set ShouldMigrateSecurityPrivacySettings to false rather than declining")
+	assert.True(t, prompts.systemIsTheSameForEveryRequest)
+}
+
 func TestAppleSupervisionRuleOnlyWhenTheDevicesAreNotSupervised(t *testing.T) {
 	for _, instructions := range []string{"Turn off Genmoji on our BYOD iPhones", "Block AirDrop on iPads that aren’t supervised", "Disable the camera on unsupervised iPhones", "Block AirDrop on personally-owned phones"} {
 		prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeDDM, instructions, nil, nil)
