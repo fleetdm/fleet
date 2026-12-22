@@ -3052,7 +3052,8 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 				return err
 			}
 		}
-		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone || enrolledHostInfo != nil {
+		if enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone ||
+			(enrolledHostInfo != nil && enrolledHostInfo.Platform == "windows") {
 			if err := saveWindowsZeroTouchEnrollKeyDB(ctx, tx, host.ID, windowsZeroTouchEnrollKeyOf(hostInfo)); err != nil {
 				return err
 			}
