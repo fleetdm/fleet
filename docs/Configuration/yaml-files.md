@@ -546,6 +546,7 @@ controls:
     macos_managed_local_account_enabled: true
     macos_end_user_local_account_type: "admin"
     windows_managed_local_account_enabled: true
+    windows_end_user_local_account_type: "standard"
   macos_migration:
     enable: true
     mode: voluntary
@@ -675,8 +676,9 @@ The `setup_experience` section lets you control the out-of-the-box [setup experi
 - `apple_setup_assistant` is a path to a custom [automatic enrollment (ADE) profile](https://support.apple.com/guide/deployment/automated-device-enrollment-management-dep73069dd57/web) (.json). Applies to macOS and iOS/iPadOS hosts.
 - `macos_script` is the path to a custom setup script to run after the host is first set up. Applies to macOS only.
 - `macos_managed_local_account_enabled` specifies whether to create a hidden managed local admin account (`_fleetadmin`) on macOS hosts during automatic enrollment (ADE). Applies to macOS only (default: `false`).
-- `macos_end_user_local_account_type` specifies the end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. Applies to macOS only (default: `"admin"`). To force a standard user account on Windows, use the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account).
+- `macos_end_user_local_account_type` specifies the end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. Applies to macOS only (default: `"admin"`).
 - `windows_managed_local_account_enabled` specifies whether to create a hidden managed local admin account (`_fleetadmin`) on Windows hosts. Applies to all Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on (default: `false`).
+- `windows_end_user_local_account_type` specifies the end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`account_provisioning`](#account-provisioning) to be configured. Applies to Windows only (default: `"standard"`). For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account).
 
 > To run a script during macOS setup, add a script-only package (.sh file) to `software.packages` with `setup_experience_platform: darwin`. With `setup_experience: true`, a .sh package runs during Linux setup instead. See [software](https://fleetdm.com/docs/configuration/yaml-files#software).
 

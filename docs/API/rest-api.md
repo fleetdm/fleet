@@ -2331,7 +2331,8 @@ None.
       "macos_manual_agent_install": false
       "macos_managed_local_account_enabled": false,
       "macos_end_user_local_account_type": "admin",
-      "windows_managed_local_account_enabled": false
+      "windows_managed_local_account_enabled": false,
+      "windows_end_user_local_account_type": "standard"
     },
     "client_url": "https://instance.fleet.com",
     "account_provisioning": {
@@ -2703,7 +2704,8 @@ Modifies the Fleet's configuration with the supplied information.
       "lock_end_user_info": true,
       "macos_managed_local_account_enabled": false,
       "macos_end_user_local_account_type": "admin",
-      "windows_managed_local_account_enabled": false
+      "windows_managed_local_account_enabled": false,
+      "windows_end_user_local_account_type": "standard"
     },
     "windows_automatic_enrollment": {
       "default_fleet": "Workstations"
@@ -3425,6 +3427,7 @@ _Available in Fleet Premium._
 | macos_managed_local_account_enabled   | boolean | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
 | windows_managed_local_account_enabled | boolean | If set to `true`, a hidden managed local admin account is created on Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on. (Default: `false`) |
+| windows_end_user_local_account_type   | string  | The end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`mdm.account_provisioning`](#mdm-account-provisioning) to be configured. For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). (Default: `"standard"`) |
 
 <br/>
 
@@ -10660,6 +10663,7 @@ _Available in Fleet Premium_
 | macos_managed_local_account_enabled   | boolean | body  | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | body  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
 | windows_managed_local_account_enabled | boolean | body  | If set to `true`, a hidden managed local admin account is created on Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on. (Default: `false`) |
+| windows_end_user_local_account_type   | string  | body  | The end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`mdm.account_provisioning`](#mdm-account-provisioning) to be configured. For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). (Default: `"standard"`) |
 
 #### Example
 
@@ -17533,7 +17537,8 @@ _Available in Fleet Premium_
         "macos_manual_agent_install": false
         "macos_managed_local_account_enabled": false,
         "macos_end_user_local_account_type": "admin",
-        "windows_managed_local_account_enabled": false
+        "windows_managed_local_account_enabled": false,
+        "windows_end_user_local_account_type": "standard"
       }
     }
   }
@@ -18021,6 +18026,7 @@ Omitting `host_activities_webhook` from a `webhook_settings` update leaves the s
 | macos_managed_local_account_enabled   | boolean | If set to `true`, a hidden managed local admin account is created on macOS hosts during automatic enrollment (ADE). (Default: `false`) |
 | macos_end_user_local_account_type     | string  | The end user's local account type on macOS hosts. Options: `"admin"`, `"standard"`, or `"none"`. `"standard"` and `"none"` require `macos_managed_local_account_enabled` to be `true`. (Default: `"admin"`) |
 | windows_managed_local_account_enabled | boolean | If set to `true`, a hidden managed local admin account is created on Windows hosts with MDM turned on, including hosts enrolled before the setting was turned on. (Default: `false`) |
+| windows_end_user_local_account_type   | string  | The end user's local account type on Windows hosts set up with [zero-touch](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot). Options: `"admin"` or `"standard"`. `"admin"` requires [`mdm.account_provisioning`](#mdm-account-provisioning) to be configured. For Autopilot, set the account type in the [Autopilot profile](https://fleetdm.com/guides/windows-mdm-setup#force-a-standard-user-account). (Default: `"standard"`) |
 
 ##### Example request body
 
