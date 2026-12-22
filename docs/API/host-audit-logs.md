@@ -76,8 +76,10 @@ This activity contains the following fields:
 - [mdm_unenrolled](#mdm-unenrolled)
 - [read_host_disk_encryption_key](#read-host-disk-encryption-key)
 - [read_host_recovery_lock_password](#read-host-recovery-lock-password)
+- [read_host_bios_password](#read-host-bios-password)
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [set_host_recovery_lock_password](#set-host-recovery-lock-password)
+- [set_host_bios_password](#set-host-bios-password)
 - [created_managed_local_account](#created-managed-local-account)
 - [created_disk_encryption_pin](#created-disk-encryption-pin)
 - [read_managed_local_account](#read-managed-local-account)
@@ -87,6 +89,7 @@ This activity contains the following fields:
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
 - [rotated_host_recovery_lock_password](#rotated-host-recovery-lock-password)
+- [rotated_host_bios_password](#rotated-host-bios-password)
 - [rotated_disk_encryption_key](#rotated-disk-encryption-key)
 - [failed_to_rotate_disk_encryption_key](#failed-to-rotate-disk-encryption-key)
 - [rotated_managed_local_account_password](#rotated-managed-local-account-password)
@@ -208,6 +211,23 @@ This activity contains the following fields:
 }
 ```
 
+### read_host_bios_password
+
+Generated when a user views the BIOS password for a host.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's ThinkPad"
+}
+```
+
 ### retrieved_host_my_device_url
 
 Generated when a global admin retrieves a host's "My device" page URL (a credential-bearing link that opens the end user's device page). Fleet logs this for every retrieval, including reuse of an existing token.
@@ -239,6 +259,23 @@ This activity contains the following fields:
 {
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro"
+}
+```
+
+### set_host_bios_password
+
+Generated when Fleet sets the BIOS password on a host.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's ThinkPad"
 }
 ```
 
@@ -402,6 +439,23 @@ This activity contains the following fields:
 {
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro"
+}
+```
+
+### rotated_host_bios_password
+
+Generated when the BIOS password for a host is rotated, either by a user or automatically by Fleet after the password is viewed.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's ThinkPad"
 }
 ```
 

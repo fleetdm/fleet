@@ -1051,6 +1051,9 @@ This activity contains the following field:
 - [read_host_recovery_lock_password](#read-host-recovery-lock-password)
 - [set_host_recovery_lock_password](#set-host-recovery-lock-password)
 - [rotated_host_recovery_lock_password](#rotated-host-recovery-lock-password)
+- [read_host_bios_password](#read-host-bios-password)
+- [set_host_bios_password](#set-host-bios-password)
+- [rotated_host_bios_password](#rotated-host-bios-password)
 - [rotated_managed_local_account_password](#rotated-managed-local-account-password)
 - [failed_to_rotate_managed_local_account_password](#failed-to-rotate-managed-local-account-password)
 - [read_managed_local_account](#read-managed-local-account)
@@ -1616,6 +1619,57 @@ This activity contains the following fields:
 }
 ```
 
+### read_host_bios_password
+
+Generated when a user views the BIOS password for a host.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's ThinkPad"
+}
+```
+
+### set_host_bios_password
+
+Generated when Fleet sets the BIOS password on a host.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 123,
+  "host_display_name": "Anna's ThinkPad"
+}
+```
+
+### rotated_host_bios_password
+
+Generated when the BIOS password for a host is rotated, either by a user or automatically by Fleet after the password is viewed.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 123,
+  "host_display_name": "Anna's ThinkPad"
+}
+```
+
 ### rotated_managed_local_account_password
 
 Generated when a managed local account password is rotated.
@@ -1896,6 +1950,8 @@ This activity contains the following fields:
 - [uninstalled_opt_in_configuration_profile](#uninstalled-opt-in-configuration-profile)
 - [enabled_recovery_lock_passwords](#enabled-recovery-lock-passwords)
 - [disabled_recovery_lock_passwords](#disabled-recovery-lock-passwords)
+- [enabled_bios_passwords](#enabled-bios-passwords)
+- [disabled_bios_passwords](#disabled-bios-passwords)
 - [edited_host_name_template](#edited-host-name-template)
 - [created_apple_asset_declaration](#created-apple-asset-declaration)
 - [edited_disk_encryption_settings](#edited-disk-encryption-settings)
@@ -2391,6 +2447,40 @@ Generated when a user turns off Recovery Lock password for a fleet (or no fleet)
 This activity contains the following fields:
 - "fleet_id": The ID of the fleet that Recovery Lock password applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
 - "fleet_name": The name of the fleet that Recovery Lock password applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+
+#### Example
+
+```json
+{
+  "fleet_id": 123,
+  "fleet_name": "Workstations"
+}
+```
+
+### enabled_bios_passwords
+
+Generated when a user turns on BIOS password for a fleet (or no fleet).
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that BIOS password applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that BIOS password applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+
+#### Example
+
+```json
+{
+  "fleet_id": 123,
+  "fleet_name": "Workstations"
+}
+```
+
+### disabled_bios_passwords
+
+Generated when a user turns off BIOS password for a fleet (or no fleet).
+
+This activity contains the following fields:
+- "fleet_id": The ID of the fleet that BIOS password applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
+- "fleet_name": The name of the fleet that BIOS password applies to, `null` if it applies to devices that are not in a fleet ("Unassigned").
 
 #### Example
 
