@@ -2941,7 +2941,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 					return err
 				}
 				if sameInstall {
-					clearActions = clearAnsweredWindowsWipeStmt
+					clearActions = clearAcknowledgedWindowsWipeStmt
 				}
 			}
 			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
@@ -3272,7 +3272,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 					return err
 				}
 				if held {
-					clearActions = clearAnsweredWindowsWipeStmt
+					clearActions = clearAcknowledgedWindowsWipeStmt
 				}
 			}
 			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {

@@ -1,4 +1,5 @@
 <title>Patch velocity</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -18,7 +19,7 @@
 .lever .x { grid-column: 2; grid-row: 1 / span 2; text-align: right; align-self: center; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
 .lever .x span { display: block; font-weight: 400; color: var(--ink-3); font-size: 12px; }
 .ver { font-family: var(--font-mono); font-size: 12px; }
-.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 6px 24px; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 6px 24px; }
 .split h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--ink); }
 .app-line { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .notice { border: 1px solid var(--line-2); border-radius: 8px; padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); }
@@ -283,7 +284,7 @@ function render() {
         h("p", { class: "support" }, `Patch velocity compares versions across computers, so a title needs ${DATA.min_installs} installs in the selected fleet and platform to count.${PLATFORM === "linux" ? " On Linux, that's the OS point release and apps whose vendors ship their own packages." : ""}`)));
   } else mount("hero", left,
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support)),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       h("div", { class: "rail-row" }, h("span", {}, "App installs on newest"), h("b", {}, fmt.pct(pCur))),
       osTs.slice(0, 2).map((t) => [h("div", { class: "rail-row" }, h("span", {}, t.per_release ? `${t.name} patched` : `On ${t.p === "linux" ? `newest ${t.name}` : `${t.name} ${verLabel(t, t.newest)}`}+`), h("b", {}, fmt.pct(t.pct))),
         // Each Mac against the latest update for its major version, like 26.7.3 on macOS 26.
@@ -293,7 +294,6 @@ function render() {
 
   const byHost = timing.byHost;
   const hostMeans = Object.values(byHost).map(([cnt, total]) => total / cnt);
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   mount("stats",
     stat("Updates timed", fmt.n(timing.n), `last ${timedDays} days`),
     stat(`${Noun(true)} patched`, fmt.n(Object.keys(byHost).length), "at least one timed update"),

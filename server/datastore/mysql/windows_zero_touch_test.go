@@ -803,7 +803,8 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 		// Neither osquery enrolling next nor another host's enrollment answering the command ends it.
 		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(host, nil)...)
 		require.NoError(t, err)
-		other, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, newZeroTouchTestHost(t, ds, "zt-other-answer")))
+		otherDeviceID := windowsEnroll(t, ds, newZeroTouchTestHost(t, ds, "zt-other-answer"))
+		other, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, otherDeviceID)
 		require.NoError(t, err)
 		_, err = ds.MDMWindowsSaveResponse(ctx, other, buildWipeResponse(t, other, pending, "200"), []string{})
 		require.NoError(t, err)
