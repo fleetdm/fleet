@@ -9,8 +9,7 @@ param([int]$AdminMinutes = 20)
 $ErrorActionPreference = 'Stop'
 $GrantsKey = 'HKLM:\SOFTWARE\TempAdmin\Grants'
 
-# explorer.exe runs once per interactive session, console or RDP. GetOwnerSid works for
-# local, Active Directory and Entra ID accounts.
+# explorer.exe runs once per interactive session, console or RDP.
 $sids = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" |
     ForEach-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid } |
     Where-Object { $_ } | Sort-Object -Unique)
@@ -19,7 +18,7 @@ $sid = $sids[0]
 if ($sid -like '*-500') { Write-Output 'The built-in Administrator account is already an admin.'; exit 1 }
 $name = try { ([Security.Principal.SecurityIdentifier]$sid).Translate([Security.Principal.NTAccount]).Value } catch { $sid }
 
-# ADSI, not Get-LocalGroupMember: that cmdlet fails on groups with Entra ID members.
+# ADSI, not Get-LocalGroupMember: that cmdlet fails if it can't resolve one of the members.
 $adminsName = ([Security.Principal.SecurityIdentifier]'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
 $admins = [ADSI]"WinNT://./$adminsName,group"
 $isAdmin = @($admins.Invoke('Members') | ForEach-Object {
