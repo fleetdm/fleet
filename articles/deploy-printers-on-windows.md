@@ -72,6 +72,9 @@ if (-not $infPath) {
 }
 
 pnputil /add-driver "$infPath" /install
+
+# 259: no connected device uses this driver. 3010: restart required.
+if ($LASTEXITCODE -in 0, 259, 3010) { Exit 0 }
 Exit $LASTEXITCODE
 ```
 
@@ -83,7 +86,7 @@ $infName = "printer-driver.inf"
 $drivers = Get-WindowsDriver -Online | Where-Object { (Split-Path $_.OriginalFileName -Leaf) -eq $infName }
 foreach ($driver in $drivers) {
   pnputil /delete-driver $driver.Driver /uninstall
-  if ($LASTEXITCODE -ne 0) { Exit $LASTEXITCODE }
+  if ($LASTEXITCODE -notin 0, 3010) { Exit $LASTEXITCODE }
 }
 Exit 0
 ```

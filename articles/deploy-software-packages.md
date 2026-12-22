@@ -66,6 +66,8 @@ To install a `.zip` package automatically, add your own policy and turn on the [
 
 To deploy a [PSAppDeployToolkit](https://psappdeploytoolkit.com) (v4.1 or later) package to Windows hosts, compress the contents of the toolkit folder, so that `Invoke-AppDeployToolkit.exe` is at the top level of the `.zip`.
 
+This example installs the software silently. End users don't see prompts and can't defer the install. If the package lists apps to close, the toolkit closes them without asking.
+
 Fleet doesn't send the `.zip` to the host again when it uninstalls software. The install script below keeps a copy of the toolkit on the host, so that the uninstall script can use it.
 
 Install script:
@@ -92,7 +94,7 @@ if ($process.ExitCode -eq 0) {
 Exit $process.ExitCode
 ```
 
-> **Note:** Fleet marks an install as failed when the script returns any exit code other than 0. `-SuppressRebootPassThru` stops the toolkit from returning 3010 (restart required) after a successful install.
+> **Note:** Fleet marks an install as failed when the script returns any exit code other than 0. With `-SuppressRebootPassThru`, the toolkit returns 0 instead of 1641 or 3010 (restart required) after a successful install.
 
 ### Script-only packages
 
