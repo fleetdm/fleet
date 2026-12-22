@@ -5193,6 +5193,15 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		require.False(t, ds.RetryVPPInstallFuncInvoked)
 		require.Len(t, emitted, 1)
 
+		// Another report's handler ended the install after this one read it.
+		failed = false
+		ds.SetVPPInstallAsFailedFuncInvoked = false
+		retryErr = &notFoundError{}
+		_, err = svc.CommandAndReportResults(&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}}, result())
+		require.NoError(t, err)
+		require.False(t, ds.SetVPPInstallAsFailedFuncInvoked)
+		require.Len(t, emitted, 1)
+
 		// Any other error leaves the install as it is.
 		failed = false
 		ds.SetVPPInstallAsFailedFuncInvoked = false

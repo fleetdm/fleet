@@ -3497,17 +3497,23 @@ func (ds *Datastore) RetryVPPInstall(ctx context.Context, vppInstall *fleet.Host
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		newCommandUUID := uuid.New().String()
 
-		if _, err := tx.ExecContext(ctx, `UPDATE host_vpp_software_installs
-			SET command_uuid = ?, retry_count = retry_count + 1, verification_at = NULL, verification_failed_at = NULL
-			WHERE command_uuid = ? AND host_id = ?`, newCommandUUID, vppInstall.InstallCommandUUID, vppInstall.HostID); err != nil {
+		// The install may have failed for good since the caller read it, and then it has left the host's queue.
+		res, err := tx.ExecContext(ctx, `UPDATE host_vpp_software_installs
+			SET command_uuid = ?, retry_count = retry_count + 1, verification_at = NULL
+			WHERE command_uuid = ? AND host_id = ? AND verification_failed_at IS NULL`,
+			newCommandUUID, vppInstall.InstallCommandUUID, vppInstall.HostID)
+		if err != nil {
 			return ctxerr.Wrap(ctx, err, "updating vpp install with new command uuid")
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ctxerr.Wrap(ctx, notFound("HostVPPSoftwareInstall").WithName(vppInstall.InstallCommandUUID), "retrying vpp install")
 		}
 
 		if _, err := tx.ExecContext(ctx, `UPDATE upcoming_activities SET execution_id = ? WHERE execution_id = ? AND host_id = ?`, newCommandUUID, vppInstall.InstallCommandUUID, vppInstall.HostID); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating upcoming activities with new execution id")
 		}
 
-		_, err := tx.ExecContext(ctx, `UPDATE setup_experience_status_results
+		_, err = tx.ExecContext(ctx, `UPDATE setup_experience_status_results
 			SET nano_command_uuid = ?
 			WHERE nano_command_uuid = ? AND host_uuid = (SELECT uuid FROM hosts WHERE id = ?)
 			AND status NOT IN (?, ?, ?)`,

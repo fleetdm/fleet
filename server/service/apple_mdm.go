@@ -5255,6 +5255,9 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 						"host_id", vppInstall.HostID, "command_uuid", cmdResult.CommandUUID,
 						"retry_count", vppInstall.RetryCount+1, "error_status", cmdResult.Status)
 					return nil, nil
+				case fleet.IsNotFound(err):
+					// It failed for good, or was retried, since it was read above.
+					return nil, nil
 				case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
 					// The host can't get the app's configuration anymore, so this failure is final.
 					retryFailureReason = apple_mdm.UnresolvableAppConfigFailureReason(err)

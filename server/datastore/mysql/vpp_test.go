@@ -4129,6 +4129,15 @@ func testRetryVPPAppInstallForHost(t *testing.T, ds *Datastore) {
 		require.Equal(t, 1, queueCommandCount)
 		return nil
 	})
+
+	// A retry that comes after the install failed for good doesn't make it pending again.
+	require.NoError(t, ds.SetVPPInstallAsFailed(ctx, host.ID, newCmdUUID, ""))
+	require.True(t, fleet.IsNotFound(ds.RetryVPPInstall(ctx, install)))
+	install, err = ds.GetHostVPPInstallByCommandUUID(ctx, newCmdUUID)
+	require.NoError(t, err)
+	require.NotNil(t, install)
+	require.True(t, install.Failed)
+	require.Equal(t, 1, install.RetryCount)
 }
 
 // testVPPInstallPushesAfterCommit pins the ordering between the best-effort
