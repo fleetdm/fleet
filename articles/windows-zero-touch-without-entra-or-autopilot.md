@@ -45,8 +45,6 @@ fleetctl package --type=msi --zero-touch --enable-scripts --fleet-desktop --flee
 
 > **Note:** For Arm-based Windows devices, add `--arch=arm64` and build a separate folder for them.
 
-> **Note:** Fleet's sign-in screen requires WebView2. Windows 11 includes it, but Windows 10 and older Windows 11 installation media can include a version that won't work. Add `--include-webview` to the command to include the WebView2 installer in the package.
-
 The folder contains these files:
 
 - `fleet-zero-touch.ppkg`: a bundle with the zero-touch fleetd MSI.
