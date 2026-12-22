@@ -16792,8 +16792,11 @@ Each object in the `software` array has the following fields:
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | slug | string | The slug of a Fleet-maintained app. |
+| fleet_maintained_app_version | string | Pins a Fleet-maintained app to a specific version (e.g. `"129.0.2"`) or a major version (e.g. `"^129"`). If not specified, Fleet uses the latest version. |
 | url | string | The URL of the package. Each object must have a `url`, `sha256`, or `slug`. |
 | sha256 | string | The SHA-256 hash of the package. If specified with `url`, the request fails if the downloaded package doesn't match the hash. If specified without `url`, the package must already be added to Fleet. |
+| always_download | boolean | If `true`, Fleet downloads the package from `url` every time, even if it hasn't changed. Can't be used with `sha256`. Default is `false`. |
+| display_name | string | Override for the software title's default name. If not specified, the default name is used, and any existing override is removed. |
 | platform | string | The platform to install the package on. Options are `"darwin"`, `"windows"`, and `"linux"`. Required for `.zip` packages. Not supported for other package types. |
 | install_script | string | Script that Fleet runs to install software. |
 | uninstall_script | string | Script that Fleet runs to uninstall software. |
@@ -16801,10 +16804,12 @@ Each object in the `software` array has the following fields:
 | post_install_script | string | Script that runs after software install. |
 | self_service | boolean | Specifies whether end users can install the software from self service. |
 | install_during_setup | boolean | Specifies whether the software is installed during setup experience. |
+| setup_experience_platforms | array | Platforms to install the software on during setup experience. If specified, `install_during_setup` is ignored. Options are `"darwin"` and `"linux"` for `.sh` and `.py`, and `"ios"`, `"ipados"`, and `"tvos"` for `.ipa`. `"tvos"` is only supported for tvOS apps, and is their only option. Not supported for other package types. |
 | categories | array | Self-service categories, specified by name. |
 | labels_include_all | array | Target hosts that have all labels, specified by label name, in the array. |
 | labels_include_any | array | Target hosts that have any label, specified by label name, in the array. |
 | labels_exclude_any | array | Target hosts that don't have any label, specified by label name, in the array. |
+| configuration | string | Base64-encoded managed app configuration, as an XML plist. Only supported for `.ipa` packages. |
 
 Only one of `labels_include_all`, `labels_include_any`, or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
 
