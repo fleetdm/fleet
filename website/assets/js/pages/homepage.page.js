@@ -96,6 +96,7 @@ parasails.registerPage('homepage', {
     document.addEventListener('visibilitychange', this.updateVisibleTime);
     this.updateMaxScrollPosition();
     window.addEventListener('scroll', _.throttle(this.updateMaxScrollPosition, 250), {passive: true});
+    window.addEventListener('resize', _.throttle(this.updateMaxScrollPosition, 250));// « A taller window shows more of the page without scrolling.
   },
 
   //  ╦╔╗╔╔╦╗╔═╗╦═╗╔═╗╔═╗╔╦╗╦╔═╗╔╗╔╔═╗
