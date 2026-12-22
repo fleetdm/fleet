@@ -56,7 +56,7 @@ By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Or
 | [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Customers in production on Fleet Factory Direct for Windows and Linux (target TBD). |
 | [Supply Chain](https://fleetdm.com/handbook/company/product-groups#supply-chain-group) | Number of software types supported (target TBD). |
 | [First Impressions](https://fleetdm.com/handbook/company/product-groups#first-impressions) | 16 new logo opportunities per week, on average, by the end of the quarter. |
-| AI Native | Auto-approve pull requests for certain individuals at certain paths out of the box, and provide "maintainers" functionality (which one person gets requested for review when you edit a path) as an alternative to CODEOWNERS. |
+| AI Native | TBD |
 | Remote Control | TBD |
 | DEX | TBD |
 | Ultra Rugged | TBD |
