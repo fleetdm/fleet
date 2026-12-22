@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Rename Windows MDM settings", Up_20261105133221, Down_20261105133221)
+	MigrationClient.AddMigration("Rename Windows MDM settings", Up_20261105133221)
 }
 
 // windowsMDMConfigKeyRenames are the Windows MDM settings renamed to start with the platform and include "mdm".
@@ -30,9 +30,5 @@ func Up_20261105133221(tx *sql.Tx) error {
 			return fmt.Errorf("rename %s in app_config_json: %w", oldPath, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261105133221(tx *sql.Tx) error {
 	return nil
 }

@@ -425,6 +425,30 @@ Steps to renew the certificate:
 11. Adjust calendar event to be between 2-4 weeks before the next expiration.
 
 
+### Respond to changes in cryptographic standards
+
+Cryptographic standards change. Standards bodies retire algorithms, platform vendors raise their requirements, and customers bring new compliance needs. Fleet responds the same way each time, so that a new standard becomes a configuration choice instead of a rewrite. The CTO is the DRI for this process.
+
+A run starts when any of these changes a cryptographic requirement that applies to Fleet or its customers:
+
+- A standards body publishes or updates a standard or advisory (for example, NIST or the NSA's CNSA suite).
+- Apple, Microsoft, Google, or another platform vendor changes the algorithms its protocols require or accept.
+- A customer or prospect brings a cryptographic requirement Fleet doesn't meet.
+
+Each run is one story with a sub-issue for each piece of work. The [first run](https://github.com/fleetdm/confidential/issues/18739) is the example to copy.
+
+When a run starts, follow these steps:
+
+1. **Open a tracking story.** Create a story in the [confidential repo](https://github.com/fleetdm/confidential) with the same sections as the example: goal, context, exposure, work, and definition of done. In the context, name the standard, the dates it sets, and who it applies to. The inventory lists unfixed gaps, so it stays out of the public repo.
+2. **Update the cryptographic inventory.** Keep it as a table in the story's exposure section, with one row for every place Fleet uses cryptography: the product, fleetd, Fleet's managed cloud, and the release pipeline. Each row records the algorithm in use today, what the new standard requires, and who controls the choice.
+3. **Classify each item.** An item is Fleet-controlled, vendor-controlled (a platform vendor, identity provider, or cloud provider dictates it), or customer-configured.
+4. **Offer the approved option.** For Fleet-controlled items, ship a way to opt in to the new standard first. Don't change a default in the same release. File each change as a sub-issue.
+5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
+6. **Write the mitigation plan.** File it as a sub-issue. Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
+7. **Publish.** Update the cryptographic readiness document in our vendor collateral drive and share with the customer or prospect.
+8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Book calendar reminders to check open mitigation plan rows on their check-again dates.
+
+
 ### Hiring
 
 #### Interview a developer candidate

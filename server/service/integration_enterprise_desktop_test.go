@@ -204,6 +204,7 @@ func (s *integrationEnterpriseTestSuite) TestListDevicePolicies() {
 	require.NotNil(t, getDeviceHostResp.Host.HostIssues.HiddenPoliciesCount)
 	require.Equal(t, uint64(1), *getDeviceHostResp.Host.HostIssues.HiddenPoliciesCount)
 	require.False(t, getDeviceHostResp.GlobalConfig.Features.EnableSoftwareInventory)
+	require.False(t, getDeviceHostResp.GlobalConfig.MDM.RequireAllSoftwareWindows)
 	// the host's policies must not leak the policy author's identity nor the
 	// raw SQL query
 	var rawHostResp struct {
@@ -247,8 +248,10 @@ func (s *integrationEnterpriseTestSuite) TestListDevicePolicies() {
 	require.Equal(t, uint(1), *getDesktopResp.FailingUnhiddenPolicies)
 	require.False(t, getDesktopResp.Notifications.NeedsMDMMigration)
 
-	// update the team to enable software inventory
+	// update the team to enable software inventory and require all Windows software,
+	// which is off globally
 	team.Config.Features.EnableSoftwareInventory = true
+	team.Config.MDM.MacOSSetup.RequireAllSoftwareWindows = true
 	_, err = s.ds.SaveTeam(ctx, team)
 	require.NoError(t, err)
 
@@ -257,6 +260,7 @@ func (s *integrationEnterpriseTestSuite) TestListDevicePolicies() {
 	err = json.NewDecoder(res.Body).Decode(&getDeviceHostResp)
 	require.NoError(t, err)
 	require.True(t, getDeviceHostResp.GlobalConfig.Features.EnableSoftwareInventory)
+	require.True(t, getDeviceHostResp.GlobalConfig.MDM.RequireAllSoftwareWindows)
 
 	// Transferring the host drops the old team's hidden failure from both device
 	// endpoints right away; only the global failure remains.

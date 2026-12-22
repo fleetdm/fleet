@@ -1,0 +1,90 @@
+name: terraform_providers
+notes: |-
+  This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).
+
+  - Finds Terraform projects through the lists of recently opened projects kept by VS Code (and its forks, like Cursor and Windsurf), JetBrains IDEs, Claude Code, and Codex, then reads `.terraform.lock.hcl` at each project's root. It doesn't search the filesystem, so projects only opened from a terminal, or with the lock file in a subdirectory (like one stack in a monorepo), aren't listed unless you name them with `WHERE project_path = '...'`.
+
+  - A row reports what the lock file states, not what a plan or apply ran. Confirm findings with `terraform providers` in the project.
+
+  - Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed lock file, a file reached through a symbolic link, or a project in a cloud-synced folder (which isn't read, so files aren't downloaded). Use `WHERE scan_complete = 1` to return only fully read projects.
+
+  - See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/terraform_providers/README.md) for details.
+description: Terraform providers pinned in the `.terraform.lock.hcl` of the Terraform projects that users opened in their editors or coding agents. One row per provider.
+platforms:
+  - darwin
+  - windows
+  - linux
+evented: false
+examples: |-
+  Find projects that pin a vulnerable version of a provider.
+
+  ```
+  SELECT user, project_path, provider_source, version FROM terraform_providers WHERE provider_source = 'registry.terraform.io/hashicorp/aws' AND version IN ('5.31.0', '5.31.1');
+  ```
+
+  List providers that don't come from the public Terraform registry.
+
+  ```
+  SELECT DISTINCT registry, namespace, provider_name FROM terraform_providers WHERE registry != '' AND registry != 'registry.terraform.io';
+  ```
+columns:
+  - name: provider_source
+    description: The provider's fully qualified address, like `registry.terraform.io/hashicorp/aws`.
+    required: false
+    type: text
+  - name: registry
+    description: The registry host in the provider's address, including the port if it has one.
+    required: false
+    type: text
+  - name: namespace
+    description: The namespace in the provider's address, like `hashicorp`.
+    required: false
+    type: text
+  - name: provider_name
+    description: The provider type in the provider's address, like `aws`.
+    required: false
+    type: text
+  - name: version
+    description: The provider version the lock file selected.
+    required: false
+    type: text
+  - name: constraints
+    description: The version constraints the lock file records, like `~> 5.0`. Empty if it records none.
+    required: false
+    type: text
+  - name: hashes_recorded
+    description: "`1` if the lock file records any hashes for the provider."
+    required: false
+    type: integer
+  - name: hash_count
+    description: The number of `zh:` and `h1:` hashes the lock file records for the provider.
+    required: false
+    type: integer
+  - name: hashes
+    description: The recorded `zh:` and `h1:` hashes, comma-separated, in file order.
+    required: false
+    type: text
+  - name: project_path
+    description: Absolute path of the project directory. Empty on a diagnostic row about the user rather than a project. Use `WHERE project_path = '...'` to read only that project.
+    required: false
+    type: text
+  - name: user
+    description: The username of the account whose project list led to the row. Use `WHERE user = '...'` to read only one account.
+    required: false
+    type: text
+  - name: uid
+    description: The account's `uid`, to join with the `users` table. On Windows, this is the last part of the SID, which two accounts can share.
+    required: false
+    type: bigint
+  - name: user_id
+    description: The account's uid on macOS and Linux, or its full SID on Windows.
+    required: false
+    type: text
+  - name: scan_complete
+    description: "`1` if the project's lock file was read in full, `0` otherwise and on diagnostic rows."
+    required: false
+    type: integer
+  - name: warning
+    description: Empty on a provider row. On a diagnostic row, what wasn't read and why. Problems in the lock file are prefixed with `.terraform.lock.hcl:`.
+    required: false
+    type: text

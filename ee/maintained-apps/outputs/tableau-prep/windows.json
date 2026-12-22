@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.3.47160",
+      "version": "26.3.47305",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Tableau Prep Builder 20%' AND publisher IN ('Salesforce, Inc', 'Tableau Software, LLC');",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Tableau Prep Builder 20%' AND publisher IN ('Salesforce, Inc', 'Tableau Software, LLC') AND version_compare(version, '26.3.47160') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Tableau Prep Builder 20%' AND publisher IN ('Salesforce, Inc', 'Tableau Software, LLC') AND version_compare(version, '26.3.47305') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'tableau prep builder.exe');"
       },
-      "installer_url": "https://downloads.tableau.com/tssoftware/TableauPrep-2026-3-2.exe",
+      "installer_url": "https://downloads.tableau.com/tssoftware/TableauPrep-2026-3-3.exe",
       "install_script_ref": "f4e35c75",
       "uninstall_script_ref": "8d6294d8",
-      "sha256": "869be9fdf3dba829bf20b615daee82f13184d4c5af6925773a796f6c02226ac4",
+      "sha256": "8c2010d18ec56981e6da0f6fb1e255f97b8f4a42d72a9aff23d73b45a1f7a12c",
       "default_categories": [
         "Productivity"
       ]
