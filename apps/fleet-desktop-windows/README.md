@@ -197,7 +197,7 @@ The MSI build downloads Microsoft's WebView2 bootstrapper and refuses it unless 
 Run the unit tests (they target plain `net10.0`, so they also run on macOS and Linux):
 
 ```powershell
-dotnet test FleetDesktop.Tests
+dotnet test --project FleetDesktop.Tests
 ```
 
 `test-msi.ps1 -MsiPath <msi>` installs, repairs and uninstalls an MSI and checks the result. It creates a stub `orbit.exe`, so run it elevated on a disposable machine.
@@ -286,7 +286,7 @@ Start-Process "fleet://refetch"
 [`.github/workflows/fleet-desktop-windows-build.yml`](../../.github/workflows/fleet-desktop-windows-build.yml) runs on pull requests touching `apps/fleet-desktop-windows/**`, on push to `main`, and via manual dispatch. Every run:
 
 1. Checks formatting (`dotnet format`) and lints the PowerShell scripts (PSScriptAnalyzer)
-2. Runs the unit tests (`dotnet test FleetDesktop.Tests`)
+2. Runs the unit tests (`dotnet test --project FleetDesktop.Tests`)
 3. For each architecture (x64 and ARM64), builds the app and an unsigned MSI (`build.ps1`), uploaded as `fleet-desktop-windows-unsigned-msi-<x64|arm64>`
 4. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
 5. Runs `test-msi.ps1` against the x64 MSI
