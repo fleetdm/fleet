@@ -9,7 +9,6 @@ package service
 // (integration_core_users_test.go).
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
@@ -254,9 +254,22 @@ func (s *integrationTestSuite) TestPasswordReset() {
 	res = s.DoRawNoAuth("POST", "/api/latest/fleet/forgot_password", jsonMustMarshal(t, forgotPasswordRequest{Email: u.Email}), http.StatusAccepted)
 	res.Body.Close()
 
-	var token string
+	// only the hash of the emailed token is stored, so replace it with a known one
+	const token = "test-password-reset-token"
 	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-		return sqlx.GetContext(context.Background(), db, &token, "SELECT token FROM password_reset_requests WHERE user_id = ?", u.ID)
+		res, err := db.ExecContext(t.Context(), "UPDATE password_reset_requests SET token_hash = ? WHERE user_id = ?",
+			fleetcrypto.HashToken(token), u.ID)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return fmt.Errorf("expected one password reset request, updated %d", n)
+		}
+		return nil
 	})
 
 	// proceed with reset password
