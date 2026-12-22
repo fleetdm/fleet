@@ -1176,7 +1176,14 @@ var testCases = []Case{
 		Platform:     windows,
 		Instructions: "firewall:on; bt:off; idle-lock:600s",
 		Expect: Expect{
-			MustContain:    []string{"./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>"},
+			MustContain: []string{
+				"./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>",
+				"/EnableFirewall</LocURI></Target><Data>true</Data>",
+			},
+			// One node takes minutes and the other seconds.
+			MustMatch: []*regexp.Regexp{regexp.MustCompile(
+				`/(MaxInactivityTimeDeviceLock</LocURI></Target><Data>10|InteractiveLogon_MachineInactivityLimit</LocURI></Target><Data>600)</Data>`,
+			)},
 			MustNotContain: []string{"Policy/Config/Bluetooth/", "<SyncML", "<?xml"},
 		},
 	},
