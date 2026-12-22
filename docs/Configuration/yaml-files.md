@@ -848,7 +848,7 @@ If `patch_deadline_settings` is omitted, Fleet uses the default: Tuesday at `"17
 
 - `url` specifies the URL at which the software is located. Fleet will download the software and upload it to S3 (up to 3 attempts). If you don't want to host the package, add it to Fleet first and then copy the `hash_sha256`.
 - `hash_sha256` specifies the SHA256 hash of the package file. If provided, and a package with that hash was already added to Fleet, the download will be skipped. This speeds up GitOps runs. If a package with that hash doesn't exist in Fleet, Fleet will download the package from the `url` and add the package if the hash matches. Fleet will error if the hash doesn't match. You can specify `hash_sha256` without `url` if the package was already added to Fleet via the UI or the API.
-- `platform` is the platform to install the package on. Options are `darwin`, `windows`, and `linux`. Required for `.zip` packages. Not supported for other package types.
+- `platform` is the platform to install the package on. Options are `darwin`, `windows`, and `linux`. Required for `.zip` packages. Not supported for other package types. To deploy the same `.zip` to more than one platform, add it once per platform, each in its own package YAML file. Fleet adds a separate software title for each platform.
 - `always_download` disables conditional HTTP downloads using ETag headers. By default (`false`), Fleet stores the ETag from the download response and sends it as `If-None-Match` on subsequent GitOps runs. If the server returns 304 Not Modified, the download is skipped entirely. Set to `true` to force Fleet to re-download the package on every GitOps run. Cannot be used together with `hash_sha256` (hash-pinned packages are already cached by hash). Not all servers support ETags correctly; if your download URL returns unreliable ETags, set `always_download: true`.
 - `pre_install_query.path` is the SQL query Fleet runs before installing the software. Software will be installed only if the [query returns results](https://fleetdm.com/tables).
 - `install_script.path` specifies the command Fleet will run on hosts to install software. The [default script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) is dependent on the software type (i.e. .pkg). Required for `.zip` packages (no default script). Not supported for `.sh`, `.py`, and `.ps1` files.
@@ -932,34 +932,6 @@ If your server doesn't support ETags reliably, you can disable this behavior wit
 ```
 
 > Note: Conditional download is currently unsupported for .ipa files.
-
-##### .zip
-
-`.zip` packages require a `platform`, an install script, and an uninstall script.
-
-`lib/windows/software/acme-vpn.package.yml`:
-
-```yaml
-- url: https://example.com/software/acme-vpn.zip
-  platform: windows
-  install_script:
-    path: ../scripts/acme-vpn-install.ps1
-  uninstall_script:
-    path: ../scripts/acme-vpn-uninstall.ps1
-```
-
-If you don't want to host the `.zip`, add it to Fleet first. Then, use its `hash_sha256` instead of `url`:
-
-```yaml
-- hash_sha256: fd22528a87f3cfdb81aca981953aa5c8d7084581b9209bb69abf69c09a0afaaf
-  platform: windows
-  install_script:
-    path: ../scripts/acme-vpn-install.ps1
-  uninstall_script:
-    path: ../scripts/acme-vpn-uninstall.ps1
-```
-
-To deploy the same `.zip` to more than one platform, add it once per platform, each in its own package YAML file. Fleet adds a separate software title for each platform. The same `.zip` can't be added twice for the same platform.
 
 ##### Script-only
 
