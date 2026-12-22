@@ -14,9 +14,10 @@ import {
   TooltipTruncatedTextCell,
 } from "components/Table";
 import type { FleetColumnDef } from "components/Table";
-// Today's LinkCell (still a real <a>) is used for the pass/fail counts — those
-// link to a DIFFERENT destination than rowLinkTo, so they stay as real anchors.
-import TodayLinkCell from "components/TableContainer/DataTable/LinkCell/LinkCell";
+// Pass/fail count cells link to hosts-filtered-by-policy, which is a different
+// destination than the Name cell's policy details link; kept as the legacy
+// LinkCell to isolate them from the new Table's cell-level link pattern.
+import LegacyLinkCell from "components/TableContainer/DataTable/LinkCell/LinkCell";
 import PlatformCell from "components/TableContainer/DataTable/PlatformCell";
 import Tag from "components/Tag";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -333,7 +334,7 @@ export const generatePoliciesColumns = ({
           );
         }
         return (
-          <TodayLinkCell
+          <LegacyLinkCell
             value={`${value} host${value.toString() === "1" ? "" : "s"}`}
             path={getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
               policy_id: id,
@@ -371,7 +372,7 @@ export const generatePoliciesColumns = ({
           );
         }
         return (
-          <TodayLinkCell
+          <LegacyLinkCell
             value={`${value} host${value.toString() === "1" ? "" : "s"}`}
             path={getPathWithQueryParams(PATHS.MANAGE_HOSTS, {
               policy_id: id,

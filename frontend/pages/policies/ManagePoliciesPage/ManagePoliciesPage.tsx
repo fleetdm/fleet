@@ -178,9 +178,10 @@ const ManagePolicyPage = ({
   const [isUpdatingPolicies, setIsUpdatingPolicies] = useState(false);
 
   const [selectedPolicyIds, setSelectedPolicyIds] = useState<number[]>([]);
-  // New Table's selection state (RowSelectionState shape).
-  // selectedPolicyIds is still used by the delete flow; keeping both lets the
-  // modal confirm path stay unchanged while the Table owns display selection.
+  // Display-time selection in the Table's `RowSelectionState` shape.
+  // `selectedPolicyIds` still drives the delete flow; the two coexist so the
+  // modal confirm path stays unchanged while the Table owns what the checkbox
+  // column visually reflects.
   const [tableSelection, setTableSelection] = useState<
     import("components/Table").RowSelectionState
   >({});
@@ -597,7 +598,9 @@ const ManagePolicyPage = ({
     setSelectedPolicyIds(selectedTableIds);
   };
 
-  // New Table URL-sync handlers (replace the old all-in-one onQueryChange).
+  // URL-sync handlers wired through useUrlSyncedTableState's `update`. One
+  // per Table capability (sort / page / search) instead of a single omnibus
+  // onQueryChange.
   const onTableSortChange = (
     next: import("components/Table").SortState | null
   ) => {
