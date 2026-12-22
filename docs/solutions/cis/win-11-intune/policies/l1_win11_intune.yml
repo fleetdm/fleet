@@ -7354,7 +7354,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Backup Directory' is set to 'Backup the password to Azure AD only'"
-  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config\BackupDirectory' AND data = '1';
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Policies\LAPS\BackupDirectory' AND data = '1') OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS\BackupDirectory' AND data = '1');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:backup-directory-is-backup-the-password-to-azure-ad-only, cis_safeguard_ids:CIS107.1
   description: 'This policy setting configures which directory Windows LAPS will use to back up the
@@ -7416,7 +7416,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Password Age Days' is set to 'Configured: 30 or fewer'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/ADMX_AdmPwd/POL_AdmPwd</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%<enabled%' AND CAST(SUBSTR(mdm_command_output, INSTR(mdm_command_output, 'ELM_AdmPwd_PasswordAgeDays" value="') + 35, 2) AS INTEGER) BETWEEN 1 AND 30;
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Policies\LAPS\PasswordAgeDays' AND CAST(data AS INTEGER) BETWEEN 1 AND 30) OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS\PasswordAgeDays' AND CAST(data AS INTEGER) BETWEEN 1 AND 30);
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:password-age-days-is-configured-30-or-fewer, cis_safeguard_ids:CIS107.2
   description: 'This policy setting configures the Windows LAPS Password Settings policy for
@@ -7458,7 +7458,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Password Length' is set to 'Configured: 15 or more'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/ADMX_AdmPwd/POL_AdmPwd</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%<enabled%' AND CAST(SUBSTR(mdm_command_output, INSTR(mdm_command_output, 'ELM_AdmPwd_PasswordLength" value="') + 34, 2) AS INTEGER) >= 15;
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Policies\LAPS\PasswordLength' AND CAST(data AS INTEGER) >= 15) OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS\PasswordLength' AND CAST(data AS INTEGER) >= 15);
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:password-length-is-configured-15-or-more, cis_safeguard_ids:CIS107.4
   description: 'This policy setting configures the Windows LAPS Password Settings policy for
@@ -7514,7 +7514,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Post-authentication actions' is set to 'Reset the password and logoff the managed account' or higher"
-  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config\PostAuthenticationActions' AND data IN ('3', '5');
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Policies\LAPS\PostAuthenticationActions' AND data IN ('3', '5')) OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS\PostAuthenticationActions' AND data IN ('3', '5'));
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS107.5
   description: 'This policy settings configures post-authentication actions which will be executed after detecting an authentication by the LAPS managed account. The Action refers to actions to take upon expiry of the grace period before executing the specified post-authentication actions. Post-authentication actions: - Reset password : upon expiry of the grace period, the managed account password will be reset. - (Default) Reset the password and logoff the managed account : upon expiry of the grace period, the managed account password will be reset and any interactive logon sessions using the managed account will be terminated. - Reset the password and reboot : upon expiry of the grace period, the managed account password will be reset and the managed device will be immediately rebooted. - Reset the password, logoff the managed account, and terminate any remaining processes : upon expiration of the grace period, the managed account password is reset, any interactive logon sessions using the managed account are logged off, and any remaining processes are terminated. The recommended state for this setting is: Enabled: Reset the password and logoff the managed account . Configuring this setting to Reset the password and reboot the device or Reset the password, logoff the managed account, and terminate any remaining processes also conforms to the benchmark. Warning: After an interactive logon session is terminated, other authenticated sessions using the Windows LAPS managed account may still be active. The only way to ensure that the previous password is no longer in use is to reboot the OS. Note: Organizations that utilize third-party commercial software to manage unique & complex local Administrator passwords on domain members may opt to disregard these LAPS recommendations. Note #2: Windows LAPS does not support standalone computers - they must be joined to an Active Directory domain or Entra ID (formerly Azure Active Directory).'
@@ -7536,7 +7536,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Post Authentication Reset Delay' is set to 'Configured: 8 or fewer hours, but not 0'"
-  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\LAPS\Config\PostAuthenticationResetDelay' AND CAST(data AS INTEGER) BETWEEN 1 AND 8;
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Policies\LAPS\PostAuthenticationResetDelay' AND CAST(data AS INTEGER) BETWEEN 1 AND 8) OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS\PostAuthenticationResetDelay' AND CAST(data AS INTEGER) BETWEEN 1 AND 8);
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS107.6
   description: 'This policy settings configures post-authentication actions which will be executed after
