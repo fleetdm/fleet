@@ -15,6 +15,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	eu "github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	platformhttp "github.com/fleetdm/fleet/v4/server/platform/http"
+	platform_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	kithttp "github.com/go-kit/kit/transport/http"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -38,17 +39,27 @@ func (s *Service) NewActivity(ctx context.Context, user *api.User, activity api.
 	}
 	timestamp := time.Now()
 
-	// Fire webhook if enabled
-	webhookConfig, err := s.providers.GetActivitiesWebhookConfig(ctx)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get activities webhook config")
+	notify := func() error {
+		webhookConfig, err := s.providers.GetActivitiesWebhookConfig(ctx)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "get activities webhook config")
+		}
+		if webhookConfig != nil && webhookConfig.Enable {
+			s.fireActivityWebhook(ctx, user, activity, detailsBytes, timestamp, webhookConfig.DestinationURL)
+		}
+		s.fireHostActivitiesWebhooks(ctx, user, []api.ActivityDetails{activity}, [][]byte{detailsBytes}, timestamp)
+		return nil
 	}
-
-	if webhookConfig != nil && webhookConfig.Enable {
-		s.fireActivityWebhook(ctx, user, activity, detailsBytes, timestamp, webhookConfig.DestinationURL)
+	if tx := platform_mysql.TxFromContext(ctx); tx != nil {
+		// Do not notify on a rollback or on an attempt that will be retried.
+		tx.AddOnCommitHook(func() {
+			if err := notify(); err != nil {
+				s.logger.ErrorContext(ctx, "notifying activity webhooks after commit", "err", err)
+			}
+		})
+	} else if err := notify(); err != nil {
+		return err
 	}
-
-	s.fireHostActivitiesWebhooks(ctx, user, []api.ActivityDetails{activity}, [][]byte{detailsBytes}, timestamp)
 
 	// Activate the next upcoming activity if requested by the activity type.
 	// This is done before storing to avoid holding a DB transaction open during

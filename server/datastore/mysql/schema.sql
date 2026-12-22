@@ -2306,7 +2306,7 @@ CREATE TABLE `mdm_apple_declaration_assets` (
   PRIMARY KEY (`asset_uuid`),
   UNIQUE KEY `idx_mdm_apple_decl_asset_team_identifier` (`team_id`,`identifier`),
   UNIQUE KEY `idx_mdm_apple_decl_asset_team_name` (`team_id`,`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

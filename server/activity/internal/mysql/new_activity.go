@@ -30,7 +30,7 @@ func (ds *Datastore) NewActivity(
 		)
 	}
 
-	return platform_mysql.WithRetryTxx(ctx, ds.primary, func(tx sqlx.ExtContext) error {
+	insert := func(tx sqlx.ExtContext) error {
 		actID, err := insertActivityRow(ctx, tx, user, activity, details, createdAt)
 		if err != nil {
 			return err
@@ -41,7 +41,11 @@ func (ds *Datastore) NewActivity(
 			return insertActivityHosts(ctx, tx, []activityHostLink{{activityID: actID, hostIDs: ah.HostIDs()}})
 		}
 		return nil
-	}, ds.logger)
+	}
+	if tx := platform_mysql.TxFromContext(ctx); tx != nil {
+		return insert(tx)
+	}
+	return platform_mysql.WithRetryTxx(ctx, ds.primary, insert, ds.logger)
 }
 
 // newActivitiesChunkSize bounds the activities written per transaction by NewActivities.

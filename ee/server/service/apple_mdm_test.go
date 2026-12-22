@@ -547,7 +547,7 @@ func TestUpdateAppleDDMAsset(t *testing.T) {
 	ds := new(mock.Store)
 	svc, mockSvc := newTestServiceWithMock(t, ds)
 	current := &fleet.DownloadableDDMAsset{
-		DDMAsset:      fleet.DDMAsset{AssetUUID: "uuid", Name: "original", Identifier: "id", TeamID: new(uint(1))},
+		AssetUUID: "uuid", Name: "original", Identifier: "id", TeamID: new(uint(1)),
 		Data:          []byte(`{"Type":"com.apple.asset.data","Identifier":"id","Payload":{"Reference":{"DataURL":"${FLEET_VAR_ASSET_DATA_URL}"}}}`),
 		ReferenceData: []byte(`{"value":1}`),
 	}
@@ -564,8 +564,8 @@ func TestUpdateAppleDDMAsset(t *testing.T) {
 	}{
 		{"observer", &fleet.User{GlobalRole: new(fleet.RoleObserver)}},
 		{"technician", &fleet.User{GlobalRole: new(fleet.RoleTechnician)}},
-		{"other fleet", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 2}, Role: fleet.RoleAdmin}}}},
-		{"fleet technician", &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleTechnician}}}},
+		{"other fleet", &fleet.User{Teams: []fleet.UserTeam{{ID: 2, Role: fleet.RoleAdmin}}}},
+		{"fleet technician", &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleTechnician}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: tc.user})
@@ -577,17 +577,17 @@ func TestUpdateAppleDDMAsset(t *testing.T) {
 		})
 	}
 
-	admin := &fleet.User{Teams: []fleet.UserTeam{{Team: fleet.Team{ID: 1}, Role: fleet.RoleAdmin}}}
+	admin := &fleet.User{Teams: []fleet.UserTeam{{ID: 1, Role: fleet.RoleAdmin}}}
 	ctx := viewer.NewContext(t.Context(), viewer.Viewer{User: admin})
 	ds.TeamLiteFunc = func(_ context.Context, id uint) (*fleet.TeamLite, error) {
 		return &fleet.TeamLite{ID: id, Name: "engineering"}, nil
 	}
-	ds.UpdateAppleDDMAssetFunc = func(_ context.Context, old *fleet.DownloadableDDMAsset, name string, asset, data []byte, updatedAt *time.Time) error {
+	ds.UpdateAppleDDMAssetFunc = func(ctx context.Context, old *fleet.DownloadableDDMAsset, name string, asset, data []byte, updatedAt *time.Time, recordActivity func(context.Context) error) error {
 		require.Equal(t, current, old)
 		require.Equal(t, "renamed", name)
 		require.Equal(t, current.Data, asset)
 		require.Equal(t, current.ReferenceData, data)
-		return nil
+		return recordActivity(ctx)
 	}
 	mockSvc.NewActivityFunc = func(_ context.Context, user *fleet.User, details fleet.ActivityDetails) error {
 		require.Equal(t, admin, user)

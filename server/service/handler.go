@@ -1496,8 +1496,11 @@ func appleAssetDataHandler(ds fleet.Datastore, verifier httpmdm.CertVerifier, ba
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
-		success := false
+		success, record := false, true
 		defer func() {
+			if !record {
+				return
+			}
 			if err := banner.RunRequest(ip, success); err != nil {
 				logger.WarnContext(ctx, "recording Apple asset download rate limit", "err", err)
 			}
@@ -1520,6 +1523,7 @@ func appleAssetDataHandler(ds fleet.Datastore, verifier httpmdm.CertVerifier, ba
 		data, err := ds.GetAppleDDMAssetData(ctx, r.PathValue("asset_uuid"), r.PathValue("host_key"), certauth.HashCert(cert))
 		if err != nil {
 			if !fleet.IsNotFound(err) {
+				record = false // A storage outage is not a device authentication failure.
 				logger.ErrorContext(ctx, "getting Apple asset reference data", "err", err)
 			}
 			w.WriteHeader(http.StatusNotFound)
@@ -1527,7 +1531,7 @@ func appleAssetDataHandler(ds fleet.Datastore, verifier httpmdm.CertVerifier, ba
 		}
 		success = true
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(data)
+		_, _ = w.Write(data) //nolint:gosec // G705: validated JSON with nosniff, preserve exact bytes for the device checksum.
 	}
 }
 

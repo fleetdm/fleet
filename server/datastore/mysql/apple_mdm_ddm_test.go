@@ -507,6 +507,8 @@ func testGetAppleDDMAssetForDownload(t *testing.T, ds *Datastore) {
 	})
 }
 
+func skipAssetActivity(context.Context) error { return nil }
+
 func testUpdateAppleDDMAsset(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	raw := []byte(`{"Type":"com.apple.asset.data","Identifier":"a","Payload":{"Reference":{"DataURL":"https://example.com/A"}}}`)
@@ -520,7 +522,7 @@ func testUpdateAppleDDMAsset(t *testing.T, ds *Datastore) {
 	}
 
 	initial := load()
-	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, initial, "new", raw, nil, nil))
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, initial, "new", raw, nil, nil, skipAssetActivity))
 	renamed := load()
 	require.Equal(t, initial.UploadedAt, renamed.UploadedAt)
 	require.Equal(t, initial.Checksum, renamed.Checksum)
@@ -528,24 +530,24 @@ func testUpdateAppleDDMAsset(t *testing.T, ds *Datastore) {
 
 	// An omitted field from an older snapshot must not undo a concurrent edit.
 	var conflict *fleet.ConflictError
-	require.ErrorAs(t, ds.UpdateAppleDDMAsset(ctx, initial, initial.Name, raw, nil, nil), &conflict)
+	require.ErrorAs(t, ds.UpdateAppleDDMAsset(ctx, initial, initial.Name, raw, nil, nil, skipAssetActivity), &conflict)
 	require.Equal(t, renamed, load())
 
 	// Case is significant in URLs, even though the database collation is not.
 	changed := bytes.Replace(raw, []byte("/A"), []byte("/a"), 1)
-	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, renamed, renamed.Name, changed, nil, nil))
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, renamed, renamed.Name, changed, nil, nil, skipAssetActivity))
 	replaced := load()
 	require.True(t, replaced.UploadedAt.After(*renamed.UploadedAt))
 	require.NotEqual(t, renamed.Checksum, replaced.Checksum)
-	require.ErrorAs(t, ds.UpdateAppleDDMAsset(ctx, renamed, "stale", raw, nil, nil), &conflict)
+	require.ErrorAs(t, ds.UpdateAppleDDMAsset(ctx, renamed, "stale", raw, nil, nil, skipAssetActivity), &conflict)
 
 	// Even with identical bytes, a change to a referenced secret must sync.
 	updated := time.Now().UTC().Truncate(time.Microsecond)
-	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, replaced, replaced.Name, changed, nil, &updated))
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, replaced, replaced.Name, changed, nil, &updated, skipAssetActivity))
 	rotated := load()
 	require.True(t, rotated.UploadedAt.After(*replaced.UploadedAt))
 	require.NotEqual(t, replaced.Checksum, rotated.Checksum)
-	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, rotated, rotated.Name, changed, nil, &updated))
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, rotated, rotated.Name, changed, nil, &updated, skipAssetActivity))
 	require.Equal(t, rotated, load())
 }
 
@@ -668,7 +670,7 @@ func testBatchSetAppleDDMAssets(t *testing.T, ds *Datastore) {
 	stored, err := ds.GetAppleDDMAssetForDownload(ctx, assets[0].AssetUUID)
 	require.NoError(t, err)
 	hosted := assetData("com.apple.asset.data", "id.a", "$FLEET_VAR_ASSET_DATA_URL")
-	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, stored, stored.Name, hosted, []byte("{}"), nil))
+	require.NoError(t, ds.UpdateAppleDDMAsset(ctx, stored, stored.Name, hosted, []byte("{}"), nil, skipAssetActivity))
 	changes, err = ds.BatchSetAppleDDMAssets(ctx, nil, []*fleet.MDMAppleDDMAssetToSet{
 		{Name: "a", Identifier: "id.a", Type: "com.apple.asset.data", Data: stored.Data},
 	})
@@ -912,7 +914,8 @@ func testGetAppleDDMAssetForDelivery(t *testing.T, ds *Datastore) {
 		asset, err := ds.GetAppleDDMAssetForDownload(ctx, globalAssetUUID)
 		require.NoError(t, err)
 		data := []byte(`{"value":1}`)
-		require.NoError(t, ds.UpdateAppleDDMAsset(ctx, asset, asset.Name, asset.Data, data, nil))
+		hosted := []byte(fmt.Sprintf(`{"Type":"com.apple.asset.data","Identifier":%q,"Payload":{"Reference":{"DataURL":"$FLEET_VAR_ASSET_DATA_URL"}}}`, identifier))
+		require.NoError(t, ds.UpdateAppleDDMAsset(ctx, asset, asset.Name, hosted, data, nil, skipAssetActivity))
 		delivered, err := ds.GetAppleDDMAssetForDelivery(ctx, identifier, globalHost.UUID)
 		require.NoError(t, err)
 		require.NotEmpty(t, delivered.HostKey)
@@ -938,15 +941,43 @@ func testGetAppleDDMAssetForDelivery(t *testing.T, ds *Datastore) {
 				require.Nil(t, got)
 			}
 		}
+		// A configured but unavailable replica must not affect authorization.
+		replica, err := sqlx.Open("mysql", "")
+		require.NoError(t, err)
+		require.NoError(t, replica.Close())
+		primaryOnly := &Datastore{primary: ds.primary, replica: replica, serverPrivateKey: ds.serverPrivateKey}
+		got, err := primaryOnly.GetAppleDDMAssetData(ctx, globalAssetUUID, delivered.HostKey, globalHost.UUID+"-cert")
+		require.NoError(t, err)
+		require.Equal(t, data, got)
+
 		check(globalHost, delivered.HostKey, true)
 		check(teamHost, delivered.HostKey, false)
 		insertHostDeclaration(t, ds, ctx, teamHost.UUID, globalDecl.DeclarationUUID, "stale", "verified", "install", globalDecl.Identifier)
-		check(teamHost, ds.appleAssetHostKey(teamHost.UUID, globalAssetUUID), false)
+		check(teamHost, ds.appleAssetHostKey(teamHost.UUID, globalAssetUUID, delivered.Checksum), false)
 		exec("UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", globalHost.UUID)
 		check(globalHost, delivered.HostKey, false)
 		exec("UPDATE nano_enrollments SET enabled = 1 WHERE id = ?", globalHost.UUID)
 		exec("UPDATE host_mdm_apple_declarations SET operation_type = 'remove' WHERE host_uuid = ?", globalHost.UUID)
 		check(globalHost, delivered.HostKey, false)
+		exec("UPDATE host_mdm_apple_declarations SET operation_type = 'install' WHERE host_uuid = ?", globalHost.UUID)
+
+		// A pre-migration batch writer replaces raw_json without touching data.
+		external := bytes.Replace(hosted, []byte("$FLEET_VAR_ASSET_DATA_URL"), []byte("https://example.com/asset"), 1)
+		exec("UPDATE mdm_apple_declaration_assets SET raw_json = ?, uploaded_at = NOW(6) WHERE asset_uuid = ?", external, globalAssetUUID)
+		current, err := ds.GetAppleDDMAssetForDelivery(ctx, identifier, globalHost.UUID)
+		require.NoError(t, err)
+		require.Equal(t, external, current.Data)
+		require.False(t, current.HasData)
+		require.Empty(t, current.HostKey)
+		check(globalHost, delivered.HostKey, false)
+		check(globalHost, ds.appleAssetHostKey(globalHost.UUID, globalAssetUUID, current.Checksum), false)
+		stored, err := ds.GetAppleDDMAssetForDownload(ctx, globalAssetUUID)
+		require.NoError(t, err)
+		require.False(t, stored.HasData)
+		require.Nil(t, stored.ReferenceData)
+		metadata, err := ds.GetAppleDDMAsset(ctx, globalAssetUUID)
+		require.NoError(t, err)
+		require.False(t, metadata.HasData)
 	})
 }
 

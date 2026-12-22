@@ -2674,7 +2674,7 @@ type GetAppleDDMAssetForDownloadFunc func(ctx context.Context, assetUUID string)
 
 type CreateAppleDDMAssetFunc func(ctx context.Context, name string, identifier string, data []byte, teamID *uint) (string, error)
 
-type UpdateAppleDDMAssetFunc func(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration []byte, data []byte, secretsUpdatedAt *time.Time) error
+type UpdateAppleDDMAssetFunc func(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration []byte, data []byte, secretsUpdatedAt *time.Time, recordActivity func(context.Context) error) error
 
 type DeleteAppleDDMAssetFunc func(ctx context.Context, assetUUID string) error
 
@@ -16058,11 +16058,11 @@ func (s *DataStore) CreateAppleDDMAsset(ctx context.Context, name string, identi
 	return s.CreateAppleDDMAssetFunc(ctx, name, identifier, data, teamID)
 }
 
-func (s *DataStore) UpdateAppleDDMAsset(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration []byte, data []byte, secretsUpdatedAt *time.Time) error {
+func (s *DataStore) UpdateAppleDDMAsset(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration []byte, data []byte, secretsUpdatedAt *time.Time, recordActivity func(context.Context) error) error {
 	s.mu.Lock()
 	s.UpdateAppleDDMAssetFuncInvoked = true
 	s.mu.Unlock()
-	return s.UpdateAppleDDMAssetFunc(ctx, current, name, declaration, data, secretsUpdatedAt)
+	return s.UpdateAppleDDMAssetFunc(ctx, current, name, declaration, data, secretsUpdatedAt, recordActivity)
 }
 
 func (s *DataStore) DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error {

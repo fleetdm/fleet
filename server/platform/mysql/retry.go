@@ -66,6 +66,19 @@ type WrappedExtContext interface {
 	AddOnCommitHook(hook func())
 }
 
+type txContextKey struct{}
+
+// ContextWithTx shares a transaction with a synchronous callback. Its lifetime
+// ends when the callback returns. Only explicit TxFromContext users join it.
+func ContextWithTx(ctx context.Context, tx WrappedExtContext) context.Context {
+	return context.WithValue(ctx, txContextKey{}, tx)
+}
+
+func TxFromContext(ctx context.Context) WrappedExtContext {
+	tx, _ := ctx.Value(txContextKey{}).(WrappedExtContext)
+	return tx
+}
+
 type TxFn func(tx sqlx.ExtContext) error
 
 // ReadTxFn is the read-only variant of TxFn, with tx only exposing the read methods

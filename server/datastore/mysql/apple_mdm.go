@@ -9293,14 +9293,19 @@ func (ds *Datastore) GetABMTokenOrgNamesAssociatedByDefaultTeams(ctx context.Con
 	return orgNames, nil
 }
 
+// Older servers can replace a declaration without clearing its stored data.
+// Only an exact placeholder in the current declaration authorizes those bytes.
+const appleAssetHasData = `(a.data IS NOT NULL AND COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(a.raw_json, '$.Payload.Reference.DataURL')) AS BINARY)
+	IN ('$FLEET_VAR_ASSET_DATA_URL', '${FLEET_VAR_ASSET_DATA_URL}'), FALSE))`
+
 func (ds *Datastore) ListAppleDDMAssets(ctx context.Context, teamID *uint) ([]*fleet.DDMAsset, error) {
 	if teamID == nil {
 		teamID = new(uint(0))
 	}
 
 	assets := []*fleet.DDMAsset{}
-	err := sqlx.SelectContext(ctx, ds.reader(ctx), &assets, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, data IS NOT NULL AS has_data
-		FROM mdm_apple_declaration_assets WHERE team_id = ?`, teamID)
+	err := sqlx.SelectContext(ctx, ds.reader(ctx), &assets, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, `+appleAssetHasData+` AS has_data
+		FROM mdm_apple_declaration_assets a WHERE team_id = ?`, teamID)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "listing apple ddm assets")
 	}
@@ -9313,8 +9318,8 @@ func (ds *Datastore) GetAppleDDMAsset(ctx context.Context, assetUUID string) (*f
 	}
 
 	var asset fleet.DDMAsset
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, data IS NOT NULL AS has_data
-		FROM mdm_apple_declaration_assets WHERE asset_uuid = ?`, assetUUID)
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, `+appleAssetHasData+` AS has_data
+		FROM mdm_apple_declaration_assets a WHERE asset_uuid = ?`, assetUUID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound("Asset").WithName(assetUUID)
@@ -9330,13 +9335,16 @@ func (ds *Datastore) GetAppleDDMAssetForDownload(ctx context.Context, assetUUID 
 	}
 
 	var asset fleet.DownloadableDDMAsset
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, raw_json, data, data IS NOT NULL AS has_data
-		FROM mdm_apple_declaration_assets WHERE asset_uuid = ?`, assetUUID)
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT asset_uuid, team_id, identifier, name, token, created_at, uploaded_at, raw_json, data, `+appleAssetHasData+` AS has_data
+		FROM mdm_apple_declaration_assets a WHERE asset_uuid = ?`, assetUUID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound("Asset").WithName(assetUUID)
 		}
 		return nil, ctxerr.Wrap(ctx, err, "getting apple ddm asset")
+	}
+	if !asset.HasData {
+		asset.ReferenceData = nil
 	}
 	return &asset, nil
 }
@@ -9384,7 +9392,7 @@ func (ds *Datastore) CreateAppleDDMAsset(ctx context.Context, name, identifier s
 	return assetUUID, nil
 }
 
-func (ds *Datastore) UpdateAppleDDMAsset(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration, data []byte, secretsUpdatedAt *time.Time) error {
+func (ds *Datastore) UpdateAppleDDMAsset(ctx context.Context, current *fleet.DownloadableDDMAsset, name string, declaration, data []byte, secretsUpdatedAt *time.Time, recordActivity func(context.Context) error) error {
 	// Compare bytes, since raw_json's collation ignores case. Names are not
 	// delivered to hosts, so a rename alone must not move uploaded_at.
 	sameContent := bytes.Equal(current.Data, declaration) && bytes.Equal(current.ReferenceData, data)
@@ -9418,7 +9426,10 @@ func (ds *Datastore) UpdateAppleDDMAsset(ctx context.Context, current *fleet.Dow
 		if IsDuplicate(err) {
 			return &fleet.ConflictError{Message: fmt.Sprintf("An asset with the name %q already exists for this fleet", name)}
 		}
-		return ctxerr.Wrap(ctx, err, "updating Apple DDM asset")
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "updating Apple DDM asset")
+		}
+		return recordActivity(common_mysql.ContextWithTx(ctx, tx.(common_mysql.WrappedExtContext)))
 	})
 }
 
@@ -9660,7 +9671,7 @@ func (ds *Datastore) GetAppleDDMAssetForDelivery(ctx context.Context, identifier
 		fleet.DownloadableDDMAsset
 		HostUUID string `db:"host_uuid"`
 	}
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT a.asset_uuid, a.team_id, a.identifier, a.name, a.token, a.created_at, a.uploaded_at, a.raw_json, a.data IS NOT NULL AS has_data, h.uuid AS host_uuid
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT a.asset_uuid, a.team_id, a.identifier, a.name, a.token, a.created_at, a.uploaded_at, a.raw_json, `+appleAssetHasData+` AS has_data, h.uuid AS host_uuid
 		FROM
 			hosts h
 			JOIN host_mdm_apple_declarations hmad ON hmad.host_uuid = h.uuid
@@ -9680,16 +9691,16 @@ func (ds *Datastore) GetAppleDDMAssetForDelivery(ctx context.Context, identifier
 		if ds.serverPrivateKey == "" {
 			return nil, ctxerr.New(ctx, "server private key required for Apple asset data")
 		}
-		asset.HostKey = ds.appleAssetHostKey(asset.HostUUID, asset.AssetUUID)
+		asset.HostKey = ds.appleAssetHostKey(asset.HostUUID, asset.AssetUUID, asset.Checksum)
 	}
 	return &asset.DownloadableDDMAsset, nil
 }
 
 // A signature over an empty GET body is reusable. Bind the URL to the host
-// and asset as well, so a signature alone cannot authorize a download.
-func (ds *Datastore) appleAssetHostKey(hostUUID, assetUUID string) string {
+// and asset revision so a stale URL cannot return different bytes.
+func (ds *Datastore) appleAssetHostKey(hostUUID, assetUUID string, token []byte) string {
 	mac := hmac.New(sha256.New, []byte(ds.serverPrivateKey))
-	fmt.Fprintf(mac, "apple-asset-data\x00%s\x00%s", hostUUID, assetUUID)
+	fmt.Fprintf(mac, "apple-asset-data\x00%s\x00%s\x00%s", hostUUID, assetUUID, token)
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
@@ -9699,16 +9710,19 @@ func (ds *Datastore) GetAppleDDMAssetData(ctx context.Context, assetUUID, hostKe
 	var result struct {
 		HostUUID string `db:"host_uuid"`
 		Data     []byte `db:"data"`
+		Token    []byte `db:"token"`
 	}
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &result, `
-		SELECT h.uuid AS host_uuid, a.data
+	// Authorization and data must come from the same current snapshot. A
+	// replica could still allow a revoked enrollment or removed reference.
+	err := sqlx.GetContext(ctx, ds.primary, &result, `
+		SELECT h.uuid AS host_uuid, a.data, a.token
 		FROM nano_cert_auth_associations c
 		JOIN nano_enrollments e ON e.id = c.id AND e.enabled = 1
 		JOIN hosts h ON h.uuid = e.device_id
 		JOIN host_mdm_apple_declarations d ON d.host_uuid = h.uuid AND d.operation_type = 'install'
 		JOIN mdm_apple_declaration_asset_references r ON r.declaration_uuid = d.declaration_uuid
 		JOIN mdm_apple_declaration_assets a ON a.asset_uuid = r.asset_uuid AND a.team_id = COALESCE(h.team_id, 0)
-		WHERE c.sha256 = ? AND a.asset_uuid = ? AND a.data IS NOT NULL
+		WHERE c.sha256 = ? AND a.asset_uuid = ? AND `+appleAssetHasData+`
 		LIMIT 1`, certHash, assetUUID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -9716,7 +9730,7 @@ func (ds *Datastore) GetAppleDDMAssetData(ctx context.Context, assetUUID, hostKe
 		}
 		return nil, ctxerr.Wrap(ctx, err, "getting Apple DDM asset data")
 	}
-	if ds.serverPrivateKey == "" || !hmac.Equal([]byte(hostKey), []byte(ds.appleAssetHostKey(result.HostUUID, assetUUID))) {
+	if ds.serverPrivateKey == "" || !hmac.Equal([]byte(hostKey), []byte(ds.appleAssetHostKey(result.HostUUID, assetUUID, result.Token))) {
 		return nil, notFound("Asset")
 	}
 	return result.Data, nil

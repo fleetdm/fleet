@@ -325,6 +325,7 @@ func isAssetDataURL(value string) bool {
 // include the uploaded data or expanded secret values in validation errors.
 func validateAssetVariables(document []byte, referenceData bool) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(document))
+	seenDataURL := false
 	for {
 		token, err := dec.ReadToken()
 		if err == io.EOF {
@@ -337,6 +338,17 @@ func validateAssetVariables(document []byte, referenceData bool) error {
 			continue
 		}
 		value := token.String()
+		// encoding/json matches struct fields case-insensitively. Count keys
+		// only, including aliases that would overwrite a hosted DataURL.
+		if !referenceData && strings.EqualFold(value, "DataURL") &&
+			strings.EqualFold(string(dec.StackPointer()), "/Payload/Reference/DataURL") {
+			if kind, n := dec.StackIndex(dec.StackDepth()); kind == '{' && n%2 == 1 {
+				if seenDataURL {
+					return &fleet.BadRequestError{Message: "Duplicate DataURL in Payload.Reference."}
+				}
+				seenDataURL = true
+			}
+		}
 		if referenceData {
 			if strings.Contains(value, "$FLEET_VAR_") || strings.Contains(value, "${FLEET_VAR_") ||
 				strings.Contains(value, "$FLEET_SECRET_") || strings.Contains(value, "${FLEET_SECRET_") {
@@ -419,14 +431,14 @@ func (svc *Service) UpdateAppleDDMAsset(ctx context.Context, assetUUID string, n
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "resolving team for asset activity")
 	}
-	if err := svc.ds.UpdateAppleDDMAsset(ctx, current, newName, declaration, validated.ReferenceData, validated.SecretsUpdatedAt); err != nil {
-		return ctxerr.Wrap(ctx, err, "updating Apple DDM asset")
+	recordActivity := func(ctx context.Context) error {
+		return svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeEditedDeclarationAsset{
+			AssetName: newName,
+			TeamID:    teamID,
+			TeamName:  teamName,
+		})
 	}
-	return svc.NewActivity(ctx, authz.UserFromContext(ctx), fleet.ActivityTypeEditedDeclarationAsset{
-		AssetName: newName,
-		TeamID:    teamID,
-		TeamName:  teamName,
-	})
+	return svc.ds.UpdateAppleDDMAsset(ctx, current, newName, declaration, validated.ReferenceData, validated.SecretsUpdatedAt, recordActivity)
 }
 
 func (svc *Service) DeleteAppleDDMAsset(ctx context.Context, assetUUID string) error {

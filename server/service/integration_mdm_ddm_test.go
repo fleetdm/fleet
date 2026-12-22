@@ -6,10 +6,12 @@ import (
 	"crypto/md5" // nolint:gosec // used only for tests
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,7 @@ import (
 	common_mdm "github.com/fleetdm/fleet/v4/server/mdm"
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -1017,9 +1020,33 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetEditValidation() {
 	require.Equal(t, padded(hosted), saved.Data)
 	require.Equal(t, padded("{}"), saved.ReferenceData)
 	patch(path, new("invalid"), []byte(original), []byte("{}"), http.StatusBadRequest)
+	ambiguous := strings.Replace(hosted, `"DataURL":"$FLEET_VAR_ASSET_DATA_URL"`, `"DataURL":"$FLEET_VAR_ASSET_DATA_URL","dataurl":"https://example.com/b"`, 1)
+	res := patch(path, nil, []byte(ambiguous), nil, http.StatusBadRequest)
+	require.Contains(t, extractServerErrorText(res.Body), "Duplicate DataURL")
+
+	// Fail the activity insert after the asset update and verify both roll back.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `CREATE TRIGGER fail_asset_activity BEFORE INSERT ON activity_past
+			FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'activity unavailable'`)
+		return err
+	})
+	defer mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, "DROP TRIGGER fail_asset_activity")
+		return err
+	})
+	patch(path, new("unaudited"), nil, []byte("{}"), http.StatusUnprocessableEntity)
 	after, err = s.ds.GetAppleDDMAssetForDownload(ctx, id)
 	require.NoError(t, err)
 	require.Equal(t, saved, after)
+}
+
+type assetDownloadBanner struct{ results []bool }
+
+func (*assetDownloadBanner) CheckBanned(string) (bool, error) { return false, nil }
+
+func (b *assetDownloadBanner) RunRequest(_ string, success bool) error {
+	b.results = append(b.results, success)
+	return nil
 }
 
 // TestAppleDDMAssetReconciliation asserts that editing a DDM asset referenced by
@@ -1172,6 +1199,24 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 		require.Equal(t, "nosniff", res.Header.Get("X-Content-Type-Options"))
 		require.Equal(t, want, got)
 	}
+	// A database outage must not count against devices sharing an IP.
+	banner := new(assetDownloadBanner)
+	store := new(mock.Store)
+	store.GetAppleDDMAssetDataFunc = func(context.Context, string, string, string) ([]byte, error) {
+		return nil, errors.New("database unavailable")
+	}
+	handler := appleAssetDataHandler(store, nil, banner, s.logger)
+	req := httptest.NewRequest(http.MethodGet, dataURL, nil)
+	req.Header.Set("Mdm-Signature", signature)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+	require.True(t, store.GetAppleDDMAssetDataFuncInvoked)
+	require.Equal(t, http.StatusNotFound, rec.Code)
+	require.Empty(t, banner.results)
+	req.Header.Del("Mdm-Signature")
+	handler(httptest.NewRecorder(), req)
+	require.Equal(t, []bool{false}, banner.results)
+
 	fetch(dataURL, "", http.StatusBadRequest, nil)
 	fetch(dataURL, "invalid", http.StatusBadRequest, nil)
 	fetch(dataURL+"wrong", signature, http.StatusNotFound, nil)
@@ -1184,7 +1229,18 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	checkDDMSync(device)
 	require.NotEqual(t, tokenAfter, currentToken(device))
 	require.NotEqual(t, manifestTokAfter, assetServerToken(device, assetIdentifier))
-	fetch(dataURL, signature, http.StatusOK, replacement["data"].content)
+	refreshURL := func() {
+		t.Helper()
+		fetch(dataURL, signature, http.StatusNotFound, nil)
+		r, err := device.DeclarativeManagement(fmt.Sprintf("declaration/asset/%s", assetIdentifier))
+		require.NoError(t, err)
+		defer r.Body.Close()
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&servedAsset))
+		require.NotEqual(t, dataURL, servedAsset.Payload.Reference.DataURL)
+		dataURL = servedAsset.Payload.Reference.DataURL
+		fetch(dataURL, signature, http.StatusOK, replacement["data"].content)
+	}
+	refreshURL()
 	stored, err := s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
 	require.NoError(t, err)
 	require.Equal(t, hosted, stored.Data)
@@ -1195,10 +1251,12 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	require.True(t, metadata.HasData)
 	patch(nil, replacement)
 	checkNoCommands(device)
+	fetch(dataURL, signature, http.StatusOK, replacement["data"].content)
 
 	// A declaration-only edit can reuse the data or return to self-hosting.
 	patch(nil, map[string]multipartFile{"asset": {fileName: "asset.json", content: append(hosted, '\n')}})
 	checkDDMSync(device)
+	refreshURL()
 	stored, err = s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
 	require.NoError(t, err)
 	require.Equal(t, replacement["data"].content, stored.ReferenceData)

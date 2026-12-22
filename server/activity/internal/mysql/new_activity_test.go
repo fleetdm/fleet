@@ -3,6 +3,7 @@ package mysql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/activity/internal/testutils"
 	"github.com/fleetdm/fleet/v4/server/activity/internal/types"
+	platform_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
+	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -24,6 +27,7 @@ func TestNewActivity(t *testing.T) {
 		fn   func(t *testing.T, env *testEnv)
 	}{
 		{"WebhookContextKeyRequired", testNewActivityWebhookContextKeyRequired},
+		{"CallerRollback", testNewActivityCallerRollback},
 		{"BasicWithUser", testNewActivityBasicWithUser},
 		{"NilUser", testNewActivityNilUser},
 		{"AutomationActivity", testNewActivityAutomation},
@@ -85,6 +89,22 @@ func (h hostOnlyActivity) HostOnly() bool {
 // webhookCtx returns a context with the webhook key set, as required by NewActivity.
 func webhookCtx(t *testing.T) context.Context {
 	return context.WithValue(t.Context(), types.ActivityWebhookContextKey, true)
+}
+
+func testNewActivityCallerRollback(t *testing.T, env *testEnv) {
+	ctx := webhookCtx(t)
+	rollback := errors.New("cancel edit")
+	err := platform_mysql.WithRetryTxx(ctx, env.DB, func(tx sqlx.ExtContext) error {
+		ctx := platform_mysql.ContextWithTx(ctx, tx.(platform_mysql.WrappedExtContext))
+		if err := env.ds.NewActivity(ctx, nil, dummyActivity{name: "test"}, []byte("{}"), time.Now()); err != nil {
+			return err
+		}
+		return rollback
+	}, env.Logger)
+	require.ErrorIs(t, err, rollback)
+	var count int
+	require.NoError(t, env.DB.GetContext(ctx, &count, "SELECT COUNT(*) FROM activity_past"))
+	require.Zero(t, count)
 }
 
 func testNewActivityWebhookContextKeyRequired(t *testing.T, env *testEnv) {
