@@ -10,7 +10,7 @@ Check these before you start:
 
 - A Smallstep team with Pro features enabled.
 - macOS hosts enrolled in Fleet's MDM.
-- Devices that can reach `smallstep.com`, `api.smallstep.com`, `gateway.smallstep.com`, `control.infra.smallstep.com`, `*.<team-name>.ca.smallstep.com`, `auth.smallstep.com`, `att.smallstep.com`, and `tel.smallstep.com`.
+- Devices that can reach `smallstep.com`, `api.smallstep.com`, `gateway.smallstep.com`, `control.infra.smallstep.com`, `*.<team-slug>.ca.smallstep.com`, `auth.smallstep.com`, `att.smallstep.com`, and `tel.smallstep.com`.
 - A Fleet API token for an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user). The default **Observer** role is enough for Smallstep's device sync.
 
 ## Create a Smallstep enrollment report in Fleet
@@ -35,9 +35,8 @@ Smallstep reads this report during device sync to pull in device identity detail
 2. Under **Available Providers**, find **Fleet** and select **Connect**.
 3. Fill in **API Base URL** (your Fleet server address), **API Token** (from Prerequisites), and **Enrollment Query ID** (the report ID from the previous step). Add a **Name/Alias** if you want one.
 4. Select **Connect MDM**.
-5. Under **Authority Certificates**, download the Root CA certificate.
 
-Within a few minutes, your Fleet hosts appear in Smallstep's **Devices** tab. Smallstep syncs device inventory from Fleet approximately every eight hours.
+Within a few minutes, your Fleet hosts appear in Smallstep's **Devices** tab. Smallstep syncs device inventory from Fleet periodically.
 
 ## Download and upload the configuration profile
 
@@ -61,16 +60,6 @@ The agent picks up the configuration from the profile Fleet already deployed and
 
 > **Note:** You can deploy the agent with a different software management tool, such as Munki, instead of Fleet's software feature. See Smallstep's [manual installation guide](https://smallstep.com/docs/platform/smallstep-agent/#macos-installation).
 
-## Optional: deploy the osquery extension
-
-Smallstep's osquery extension registers additional device identity information directly in Fleet, giving enrollment a richer set of inventory data to match against.
-
-1. Download the `step-agent-osquery` package for macOS from [Smallstep's releases](https://releases.smallstep.com).
-2. In Fleet, go to **Software**, select **Add software > Custom package**, and upload the package.
-3. Enable **Deploy**, then select **Add software**.
-
-Fleet creates a policy that automatically triggers installation on hosts that don't have the package yet. See [deploying custom osquery extensions in Fleet](https://fleetdm.com/guides/deploying-custom-osquery-extensions-in-fleet-a-step-by-step-guide) for more detail and troubleshooting.
-
 ## Verify
 
 1. In Fleet, go to **Hosts**, select a macOS host that received the profile, and check its **OS settings** status.
@@ -80,6 +69,8 @@ Fleet creates a policy that automatically triggers installation on hosts that do
    ```bash
    /Applications/SmallstepAgent.app/Contents/MacOS/SmallstepAgent status
    ```
+
+   Look for **Connected** in the output. The command exits with `0` even when its checks fail, so don't rely on the exit code.
 
 ## Troubleshoot
 
@@ -95,10 +86,11 @@ Confirm the Fleet API token used in the connection hasn't expired or been revoke
 
 - [Connect Fleet DM to Smallstep](https://smallstep.com/docs/tutorials/connect-fleet-dm-to-smallstep/): Smallstep's own tutorial, covering Windows and Linux in addition to macOS.
 - [Deploy the Smallstep agent on Windows with Fleet](https://fleetdm.com/guides/deploy-smallstep-agent-on-windows-with-fleet)
+- [Deploy the Smallstep agent on Linux with Fleet](https://fleetdm.com/guides/deploy-smallstep-agent-on-linux-with-fleet)
 - [Connect Smallstep as a certificate authority for Wi-Fi](https://fleetdm.com/guides/connect-end-user-to-wifi-with-certificate#smallstep)
 
 <meta name="articleTitle" value="Deploy the Smallstep agent on macOS with Fleet">
-<meta name="authorFullName" value="kitzy">
+<meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
 <meta name="publishedOn" value="YYYY-MM-DD">
 <meta name="category" value="guides">
