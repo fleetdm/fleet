@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.4.5",
+      "version": "2.4.6",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Clockify' AND publisher = 'CAKE.com Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Clockify' AND publisher = 'CAKE.com Inc.' AND version_compare(version, '2.4.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Clockify' AND publisher = 'CAKE.com Inc.' AND version_compare(version, '2.4.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'clockifywindows.exe');"
       },
       "installer_url": "https://clockify.me/downloads/clockify-setup.msi",
       "install_script_ref": "23d8156d",
       "uninstall_script_ref": "d506eecc",
-      "sha256": "a056a3105accad8aca4d05188e7a645a5dfcfe72fdce23bc91330882ae194499",
+      "sha256": "754e4b256d6dcaed2737d5d40c37bd2508f5549bb8fd15d245b277ec16b45c6c",
       "default_categories": [
         "Productivity"
       ],
