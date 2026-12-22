@@ -5978,7 +5978,7 @@ If a host is registered with [Google conditional access](https://fleetdm.com/gui
 
 ((Admin)) ((Maintainer))
 
-Renews the MDM identity certificate on the selected macOS, iOS, and iPadOS hosts, before Fleet's automatic renewal (every 180 days).
+Renews the MDM identity certificate on the selected macOS, iOS, iPadOS, and tvOS hosts, before Fleet's automatic renewal (every 180 days).
 
 Fleet only renews hosts it renews automatically: Apple hosts with MDM turned on in Fleet. Other hosts are skipped. If `only_allow_apple_business_enrollment` is enabled, hosts that aren't in Apple Business (AB) are also skipped.
 
@@ -6044,7 +6044,7 @@ If more than one filter is specified, only hosts that match all of them are rene
 ```
 
 Possible `error` values for skipped hosts:
-- "Host isn't a macOS, iOS, or iPadOS host."
+- "Host isn't a macOS, iOS, iPadOS, or tvOS host."
 - "Host doesn't have MDM turned on."
 - "Host isn't in Apple Business." Only when `only_allow_apple_business_enrollment` is enabled.
 
