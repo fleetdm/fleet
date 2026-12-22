@@ -351,6 +351,28 @@ The Table wraps its content in `TableLayoutContext.Provider` so in-row `ActionsD
 - `LinkCell` is dual-shape: with `path`, a real `<Link>`; without `path`, a styling-only `<span>` for use inside `rowLinkTo` rows.
 - `TableFilterDropdown` wraps Fleet's `DropdownWrapper` with a fixed 200px width so a shorter selected option (e.g. "macOS" vs "All platforms") doesn't shift surrounding controls.
 
+#### Filter dropdowns with URL-synced state
+
+`useUrlSyncedTableState` round-trips any string-valued query param (filter dropdowns, segmented toggles, tabs) via `extraKeys` + `state.extras`. Setting an extra to `undefined` strips it from the URL (clean default state); changing any extra auto-resets `state.page` to 0, same as a search change.
+
+```ts
+const [state, update] = useUrlSyncedTableState<{ platform?: string }>({
+  router, location, pathPrefix: PATHS.MANAGE_POLICIES,
+  defaults: { sort: { id: "name", desc: false } },
+  extraKeys: ["platform"] as const,
+});
+
+<TableFilterDropdown
+  value={state.extras.platform ?? "all"}
+  options={PLATFORM_OPTIONS}
+  onChange={(next) =>
+    update({ extras: { platform: next === "all" ? undefined : next } })
+  }
+/>
+```
+
+`extraKeys` must be a stable reference (declared outside render or memoized); the hook uses it in effect deps.
+
 #### Gotchas
 
 - `useUrlSyncedTableState` parses `order_key` and `order_direction` independently, so sorting the default column in the non-default direction still round-trips through the URL.
