@@ -3,12 +3,7 @@ import { InjectedRouter } from "react-router";
 
 import Button from "components/buttons/Button";
 import EmptyState from "components/EmptyState";
-import {
-  entityChrome,
-  RowSelectionState,
-  SortState,
-  Table,
-} from "components/Table";
+import { RowSelectionState, SortState, Table } from "components/Table";
 import TableFilterDropdown from "components/Table/controls/TableFilterDropdown";
 import TableCount from "components/TableContainer/TableCount";
 import { AppContext } from "context/app";
@@ -202,7 +197,8 @@ const PoliciesTable = ({
   return (
     <div className={baseClass}>
       <Table<IPolicyStats>
-        {...entityChrome({ singular: "policy", plural: "policies", count })}
+        ariaLabel="Policies"
+        countContent={<TableCount name="policies" count={count} />}
         columns={columns}
         data={data}
         getRowId={(row) => String(row.id)}
@@ -252,7 +248,6 @@ const PoliciesTable = ({
           isSearchingOrFiltered ? emptyOnSearchContent : emptyContent
         }
         emptyOnSearchContent={emptyOnSearchContent}
-        countContent={<TableCount name="policies" count={count} />}
       />
     </div>
   );
