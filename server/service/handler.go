@@ -1250,11 +1250,12 @@ func RegisterAppleMDMProtocolServices(
 	fleetConfig config.FleetConfig,
 	svc fleet.Service,
 	ds fleet.Datastore,
+	redisPool fleet.RedisPool,
 ) error {
 	if err := registerAppleMDMSCEP(mux, scepConfig, scepStorage, ds, logger, fleetConfig, ds); err != nil {
 		return fmt.Errorf("scep: %w", err)
 	}
-	if err := registerMDM(mux, mdmStorage, checkinAndCommandService, ddmService, profileService, getTokenService, logger, fleetConfig, ds); err != nil {
+	if err := registerMDM(mux, mdmStorage, checkinAndCommandService, ddmService, profileService, getTokenService, logger, fleetConfig, ds, redisPool); err != nil {
 		return fmt.Errorf("mdm: %w", err)
 	}
 	if err := registerMDMServiceDiscovery(mux, logger, serverURLPrefix, fleetConfig, ds); err != nil {
@@ -1422,8 +1423,9 @@ func registerMDM(
 	logger *slog.Logger,
 	fleetConfig config.FleetConfig,
 	ds fleet.Datastore,
+	redisPool fleet.RedisPool,
 ) error {
-	certVerifier := mdmcrypto.NewSCEPVerifier(mdmStorage)
+	var certVerifier httpmdm.CertVerifier = mdmcrypto.NewSCEPVerifier(mdmStorage)
 	mdmLogger := NewNanoMDMLogger(logger.With("component", "http-mdm-apple-mdm"))
 
 	// As usual, handlers are applied from bottom to top:
@@ -1455,6 +1457,7 @@ func registerMDM(
 	var mdmHandler http.Handler = httpmdm.CheckinAndCommandHandler(mdmService, mdmLogger.With("handler", "checkin-command"))
 	verifyDisable, exists := os.LookupEnv("FLEET_MDM_APPLE_SCEP_VERIFY_DISABLE")
 	if exists && (strings.EqualFold(verifyDisable, "true") || verifyDisable == "1") {
+		certVerifier = nil
 		logger.InfoContext(context.TODO(),
 			"disabling verification of macOS SCEP certificates as FLEET_MDM_APPLE_SCEP_VERIFY_DISABLE is set to true")
 	} else {
@@ -1471,7 +1474,61 @@ func registerMDM(
 	// The MDM route is mounted on the root mux, outside the API router's middleware.
 	mdmHandler = publicIPMiddleware(ipStrategy, mdmHandler)
 	mux.Handle(apple_mdm.MDMPath, otel.WrapHandler(mdmHandler, apple_mdm.MDMPath, fleetConfig))
+
+	banner := redis.NewIPBanner(redisPool, "apple_asset_data::", DeviceIPAllowedConsecutiveFailingRequestsCount,
+		DeviceIPAllowedConsecutiveFailingRequestsTimeWindow, DeviceIPBanTime)
+	assetHandler := appleAssetDataHandler(ds, certVerifier, banner, logger)
+	mux.Handle("GET "+appleAssetDataPath+"{asset_uuid}/{host_key}", publicIPMiddleware(ipStrategy, assetHandler))
 	return nil
+}
+
+const appleAssetDataPath = "/api/mdm/apple/asset_data/"
+
+// Apple downloads reference data using a detached signature over an empty
+// body. Never return 401 to an MDM client or expose which identity check failed.
+func appleAssetDataHandler(ds fleet.Datastore, verifier httpmdm.CertVerifier, banner ratelimit.IPBanner, logger *slog.Logger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		ip := publicip.FromContext(ctx)
+		if banned, err := banner.CheckBanned(ip); banned || err != nil {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		success := false
+		defer func() {
+			if err := banner.RunRequest(ip, success); err != nil {
+				logger.WarnContext(ctx, "recording Apple asset download rate limit", "err", err)
+			}
+		}()
+
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		cert, err := cryptoutil.VerifyMdmSignature(r.Header.Get("Mdm-Signature"), nil)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		now := time.Now()
+		if now.Before(cert.NotBefore) || now.After(cert.NotAfter) || (verifier != nil && verifier.Verify(ctx, cert) != nil) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		data, err := ds.GetAppleDDMAssetData(ctx, r.PathValue("asset_uuid"), r.PathValue("host_key"), certauth.HashCert(cert))
+		if err != nil {
+			if !fleet.IsNotFound(err) {
+				logger.ErrorContext(ctx, "getting Apple asset reference data", "err", err)
+			}
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		success = true
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(data)
+	}
 }
 
 func WithMDMSSOCallbackRedirect(svc fleet.Service, logger *slog.Logger, next http.Handler) http.HandlerFunc {

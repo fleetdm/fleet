@@ -7941,9 +7941,25 @@ func (svc *MDMAppleDDMService) handleDeclarationAsset(ctx context.Context, parts
 		return nil, ctxerr.Wrap(ctx, err, "unmarshaling stored declaration")
 	}
 
-	// asset.Checksum is the generated token column, MD5(raw_json + secrets_updated_at),
-	// so it already reflects secret updates. Serve it hex-encoded to match how the
-	// manifest advertises this asset's ServerToken (see handleDeclarationItems).
+	if asset.HasData {
+		urls, err := svc.ds.AppConfigUrls(ctx)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "loading Apple MDM server URL")
+		}
+		dataURL, err := url.JoinPath(urls.MDMUrl(), appleAssetDataPath, asset.AssetUUID, asset.HostKey)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "building Apple asset data URL")
+		}
+		payload, _ := tempd["Payload"].(map[string]any)
+		ref, _ := payload["Reference"].(map[string]any)
+		if ref == nil {
+			return nil, ctxerr.New(ctx, "missing Apple asset reference")
+		}
+		ref["DataURL"] = dataURL
+	}
+
+	// The generated token includes declaration, secrets and reference data.
+	// Serve it hex-encoded to match the manifest (handleDeclarationItems).
 	tempd["ServerToken"] = hex.EncodeToString(asset.Checksum)
 
 	b, err := json.Marshal(tempd)

@@ -4769,6 +4769,8 @@ type Datastore interface {
 	ListAppleDDMAssets(ctx context.Context, teamID *uint) ([]*DDMAsset, error)
 	GetAppleDDMAsset(ctx context.Context, assetUUID string) (*DDMAsset, error)
 	GetAppleDDMAssetForDelivery(ctx context.Context, identifier string, hostUUID string) (*DownloadableDDMAsset, error)
+	// GetAppleDDMAssetData restricts the download to the enrolled host that received the asset URL.
+	GetAppleDDMAssetData(ctx context.Context, assetUUID, hostKey, certHash string) ([]byte, error)
 	GetAppleDDMAssetForDownload(ctx context.Context, assetUUID string) (*DownloadableDDMAsset, error)
 	CreateAppleDDMAsset(ctx context.Context, name, identifier string, data []byte, teamID *uint) (string, error)
 	// UpdateAppleDDMAsset saves a validated edit if the asset has not changed since it was read.

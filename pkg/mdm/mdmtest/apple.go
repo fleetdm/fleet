@@ -1795,6 +1795,28 @@ func (c *TestAppleMDMClient) getSignerCertAndKey() (*x509.Certificate, crypto.Pr
 	return nil, nil, errors.New("no signer certificate and key available")
 }
 
+// AssetDataSignature signs the empty body of an asset download request
+// with the device's enrolled identity.
+func (c *TestAppleMDMClient) AssetDataSignature() (string, error) {
+	cert, key, err := c.getSignerCertAndKey()
+	if err != nil {
+		return "", err
+	}
+	signed, err := pkcs7.NewSignedData(nil)
+	if err != nil {
+		return "", err
+	}
+	if err := signed.AddSigner(cert, key, pkcs7.SignerInfoConfig{}); err != nil {
+		return "", err
+	}
+	signed.Detach()
+	sig, err := signed.Finish()
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(sig), nil
+}
+
 func (c *TestAppleMDMClient) request(contentType string, payload map[string]any) (*http.Response, error) {
 	body, err := plist.Marshal(payload)
 	if err != nil {

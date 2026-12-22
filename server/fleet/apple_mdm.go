@@ -2003,6 +2003,7 @@ type DownloadableDDMAsset struct {
 	DDMAsset
 	Data          []byte `db:"raw_json" json:"-"`
 	ReferenceData []byte `db:"data" json:"-"`
+	HostKey       string `db:"-" json:"-"` // Only populated for delivery of a Fleet-hosted asset.
 }
 
 // MDMAppleDDMAssetBatchPayload is a single asset in a batch-set assets request,

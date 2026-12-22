@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/md5" // nolint:gosec // used only to hash for efficient comparisons
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -9652,8 +9654,11 @@ func (ds *Datastore) GetAppleDDMAssetForDelivery(ctx context.Context, identifier
 		return nil, ctxerr.New(ctx, "asset identifier is required")
 	}
 
-	var asset fleet.DownloadableDDMAsset
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT a.asset_uuid, a.team_id, a.identifier, a.name, a.token, a.created_at, a.uploaded_at, a.raw_json
+	var asset struct {
+		fleet.DownloadableDDMAsset
+		HostUUID string `db:"host_uuid"`
+	}
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &asset, `SELECT a.asset_uuid, a.team_id, a.identifier, a.name, a.token, a.created_at, a.uploaded_at, a.raw_json, a.data IS NOT NULL AS has_data, h.uuid AS host_uuid
 		FROM
 			hosts h
 			JOIN host_mdm_apple_declarations hmad ON hmad.host_uuid = h.uuid
@@ -9669,7 +9674,50 @@ func (ds *Datastore) GetAppleDDMAssetForDelivery(ctx context.Context, identifier
 		}
 		return nil, ctxerr.Wrap(ctx, err, "getting apple ddm asset by identifier")
 	}
-	return &asset, nil
+	if asset.HasData {
+		if ds.serverPrivateKey == "" {
+			return nil, ctxerr.New(ctx, "server private key required for Apple asset data")
+		}
+		asset.HostKey = ds.appleAssetHostKey(asset.HostUUID, asset.AssetUUID)
+	}
+	return &asset.DownloadableDDMAsset, nil
+}
+
+// A signature over an empty GET body is reusable. Bind the URL to the host
+// and asset as well, so a signature alone cannot authorize a download.
+func (ds *Datastore) appleAssetHostKey(hostUUID, assetUUID string) string {
+	mac := hmac.New(sha256.New, []byte(ds.serverPrivateKey))
+	fmt.Fprintf(mac, "apple-asset-data\x00%s\x00%s", hostUUID, assetUUID)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (ds *Datastore) GetAppleDDMAssetData(ctx context.Context, assetUUID, hostKey, certHash string) ([]byte, error) {
+	// Cert associations outlive enrollment. Check the enabled device and
+	// current fleet, and allow either channel's installed declarations.
+	var result struct {
+		HostUUID string `db:"host_uuid"`
+		Data     []byte `db:"data"`
+	}
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &result, `
+		SELECT h.uuid AS host_uuid, a.data
+		FROM nano_cert_auth_associations c
+		JOIN nano_enrollments e ON e.id = c.id AND e.enabled = 1
+		JOIN hosts h ON h.uuid = e.device_id
+		JOIN host_mdm_apple_declarations d ON d.host_uuid = h.uuid AND d.operation_type = 'install'
+		JOIN mdm_apple_declaration_asset_references r ON r.declaration_uuid = d.declaration_uuid
+		JOIN mdm_apple_declaration_assets a ON a.asset_uuid = r.asset_uuid AND a.team_id = COALESCE(h.team_id, 0)
+		WHERE c.sha256 = ? AND a.asset_uuid = ? AND a.data IS NOT NULL
+		LIMIT 1`, certHash, assetUUID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, notFound("Asset")
+		}
+		return nil, ctxerr.Wrap(ctx, err, "getting Apple DDM asset data")
+	}
+	if ds.serverPrivateKey == "" || !hmac.Equal([]byte(hostKey), []byte(ds.appleAssetHostKey(result.HostUUID, assetUUID))) {
+		return nil, notFound("Asset")
+	}
+	return result.Data, nil
 }
 
 func (ds *Datastore) GetHostDEPAssignmentsByHostIDs(ctx context.Context, hostIDs []uint) ([]*fleet.HostDEPAssignment, error) {

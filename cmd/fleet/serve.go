@@ -1053,6 +1053,7 @@ func runServeCmd(cmd *cobra.Command, configManager configpkg.Manager, debug, dev
 		config,
 		svc,
 		ds,
+		redisPool,
 	); err != nil {
 		initFatal(err, "setup mdm apple services")
 	}

@@ -1150,6 +1150,34 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	require.NoError(t, json.NewDecoder(r.Body).Decode(&servedAsset))
 	require.Equal(t, manifestTokAfter, servedAsset["ServerToken"])
 
+	var delivered fleet.RawDDMAsset
+	servedJSON, err := json.Marshal(servedAsset)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(servedJSON, &delivered))
+	dataURL := delivered.Payload.Reference.DataURL
+	require.True(t, strings.HasPrefix(dataURL, s.server.URL+appleAssetDataPath+assetUUID+"/"))
+	signature, err := device.AssetDataSignature()
+	require.NoError(t, err)
+	fetch := func(url, sig string, status int, want []byte) {
+		t.Helper()
+		res := s.DoRawWithHeaders("GET", strings.TrimPrefix(url, s.server.URL), nil, status, map[string]string{"Mdm-Signature": sig})
+		defer res.Body.Close()
+		got, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+		if status != http.StatusOK {
+			require.Empty(t, got)
+			return
+		}
+		require.Equal(t, "application/json", res.Header.Get("Content-Type"))
+		require.Equal(t, "nosniff", res.Header.Get("X-Content-Type-Options"))
+		require.Equal(t, want, got)
+	}
+	fetch(dataURL, "", http.StatusBadRequest, nil)
+	fetch(dataURL, "invalid", http.StatusBadRequest, nil)
+	fetch(dataURL+"wrong", signature, http.StatusNotFound, nil)
+	fetch(dataURL, signature, http.StatusOK, []byte(`{"value":1}`))
+
 	// A data-only edit must also invalidate both tokens, but re-uploading
 	// those same bytes leaves the host alone.
 	replacement := map[string]multipartFile{"data": {fileName: "ignored", content: []byte(`{"value":2}`)}}
@@ -1157,6 +1185,7 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	checkDDMSync(device)
 	require.NotEqual(t, tokenAfter, currentToken(device))
 	require.NotEqual(t, manifestTokAfter, assetServerToken(device, assetIdentifier))
+	fetch(dataURL, signature, http.StatusOK, replacement["data"].content)
 	stored, err := s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
 	require.NoError(t, err)
 	require.Equal(t, hosted, stored.Data)
@@ -1178,6 +1207,7 @@ func (s *integrationMDMTestSuite) TestAppleDDMAssetReconciliation() {
 	checkDDMSync(device)
 	stored, err = s.ds.GetAppleDDMAssetForDownload(ctx, assetUUID)
 	require.NoError(t, err)
+	fetch(dataURL, signature, http.StatusNotFound, nil)
 	require.Nil(t, stored.ReferenceData)
 	require.False(t, stored.HasData)
 	s.DoJSON("GET", path, nil, http.StatusOK, &metadata)

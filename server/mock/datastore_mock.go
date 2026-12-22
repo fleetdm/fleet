@@ -2668,6 +2668,8 @@ type GetAppleDDMAssetFunc func(ctx context.Context, assetUUID string) (*fleet.DD
 
 type GetAppleDDMAssetForDeliveryFunc func(ctx context.Context, identifier string, hostUUID string) (*fleet.DownloadableDDMAsset, error)
 
+type GetAppleDDMAssetDataFunc func(ctx context.Context, assetUUID string, hostKey string, certHash string) ([]byte, error)
+
 type GetAppleDDMAssetForDownloadFunc func(ctx context.Context, assetUUID string) (*fleet.DownloadableDDMAsset, error)
 
 type CreateAppleDDMAssetFunc func(ctx context.Context, name string, identifier string, data []byte, teamID *uint) (string, error)
@@ -6690,6 +6692,9 @@ type DataStore struct {
 
 	GetAppleDDMAssetForDeliveryFunc        GetAppleDDMAssetForDeliveryFunc
 	GetAppleDDMAssetForDeliveryFuncInvoked bool
+
+	GetAppleDDMAssetDataFunc        GetAppleDDMAssetDataFunc
+	GetAppleDDMAssetDataFuncInvoked bool
 
 	GetAppleDDMAssetForDownloadFunc        GetAppleDDMAssetForDownloadFunc
 	GetAppleDDMAssetForDownloadFuncInvoked bool
@@ -16030,6 +16035,13 @@ func (s *DataStore) GetAppleDDMAssetForDelivery(ctx context.Context, identifier 
 	s.GetAppleDDMAssetForDeliveryFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetAppleDDMAssetForDeliveryFunc(ctx, identifier, hostUUID)
+}
+
+func (s *DataStore) GetAppleDDMAssetData(ctx context.Context, assetUUID string, hostKey string, certHash string) ([]byte, error) {
+	s.mu.Lock()
+	s.GetAppleDDMAssetDataFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetAppleDDMAssetDataFunc(ctx, assetUUID, hostKey, certHash)
 }
 
 func (s *DataStore) GetAppleDDMAssetForDownload(ctx context.Context, assetUUID string) (*fleet.DownloadableDDMAsset, error) {

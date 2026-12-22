@@ -205,6 +205,7 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 				cfg,
 				svc,
 				ds,
+				redisPool,
 			)
 			require.NoError(t, err)
 		}
