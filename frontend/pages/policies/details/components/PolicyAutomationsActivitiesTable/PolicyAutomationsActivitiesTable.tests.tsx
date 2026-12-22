@@ -2,6 +2,8 @@ import { screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import {
+  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
+  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
   PRE_INSTALL_QUERY_FAIL_OUTPUT,
   SKIPPED_INSTALL_DETAILS,
 } from "components/ActivityDetails/InstallDetails/constants";
@@ -941,5 +943,33 @@ describe("PolicyAutomationsActivitiesTable", () => {
     );
     expect(await screen.findByText("host-51")).toBeInTheDocument();
     expect(screen.queryByTestId("spinner")).not.toBeInTheDocument();
+  });
+
+  it("renders early notice output", () => {
+    expect(
+      getDetailOutputText(
+        mockActivity({
+          type: ActivityType.NotifiedEndUserBeforePatching,
+          status: "success",
+          details: {
+            policy_id: 123,
+            software_title: "Slack",
+            time_before: null,
+          },
+        })
+      )
+    ).toBe("End user was notified about the patch deadline.");
+  });
+  it("maps deadline API output in the Details column", () => {
+    expect(
+      getDetailOutputText(
+        mockActivity({
+          type: ActivityType.InstalledSoftware,
+          status: "error",
+          details: { skipped_install: true, patch_deadline: true },
+          pre_install_output: SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
+        })
+      )
+    ).toBe(SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE);
   });
 });

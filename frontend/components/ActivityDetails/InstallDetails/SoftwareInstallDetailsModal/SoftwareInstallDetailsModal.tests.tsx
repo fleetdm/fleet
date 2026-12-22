@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { noop } from "lodash";
+import { http, HttpResponse } from "msw";
 import React from "react";
 
 import {
@@ -23,7 +24,16 @@ import {
   getSoftwareInstallResultHandlerPremiumRequired,
 } from "test/handlers/software-handlers";
 import mockServer from "test/mock-server";
-import { renderWithSetup, createCustomRenderer } from "test/test-utils";
+import {
+  baseUrl,
+  renderWithSetup,
+  createCustomRenderer,
+} from "test/test-utils";
+
+import {
+  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
+  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
+} from "../constants";
 
 import SoftwareInstallDetailsModal, {
   StatusMessage,
@@ -213,7 +223,7 @@ describe("SoftwareInstallDetailsModal", () => {
           installResult={createMockSoftwareInstallResult({
             status: "failed_install",
             pre_install_query_output:
-              "Query didn't return result or failed\nThe app was open. Fleet notifies the end user 1 hour before the patch deadline.",
+              "Query didn't return result or failed\nThe app was open. Fleet will notify the end user about the patch deadline.",
           })}
           isMyDevicePage={false}
           skippedInstall
@@ -223,7 +233,7 @@ describe("SoftwareInstallDetailsModal", () => {
       expect(screen.getByText(/Fleet skipped install of/)).toBeInTheDocument();
       expect(
         screen.getByText(
-          /Fleet will notify the end user 1 hour before the patch deadline\./
+          /Fleet will notify the end user about the patch deadline\./
         )
       ).toBeInTheDocument();
       // Notify-forced copy mentions "patch is forced"; deadline mustn't leak
@@ -495,6 +505,45 @@ describe("SoftwareInstallDetailsModal", () => {
         screen.getByText("Post-install script output:")
       ).toBeInTheDocument();
       expect(screen.getByText("Post-install success")).toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
+        SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
+      ],
+      [
+        "User query output mentioning patch deadline",
+        "User query output mentioning patch deadline",
+      ],
+    ])("displays pre-install output %s", async (output, expected) => {
+      mockServer.use(
+        http.get(
+          baseUrl("/software/install/:install_uuid/results"),
+          ({ params }) =>
+            HttpResponse.json({
+              results: createMockSoftwareInstallResult({
+                install_uuid: params.install_uuid as string,
+                status: "failed_install",
+                output: "",
+                post_install_script_output: "",
+                pre_install_query_output: output,
+              }),
+            })
+        )
+      );
+      const renderWithServer = createCustomRenderer({ withBackendMock: true });
+      const { user } = renderWithServer(
+        <SoftwareInstallDetailsModal
+          details={baseDetails}
+          hostSoftware={baseHostSoftware}
+          onCancel={noop}
+        />
+      );
+      await user.click(await screen.findByRole("button", { name: /Details/i }));
+      expect(
+        screen.getByText(expected, { exact: true, normalizer: (text) => text })
+      ).toBeInTheDocument();
     });
 
     it("renders only pre-install output if that's the only script output present", async () => {

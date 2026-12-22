@@ -396,4 +396,20 @@ describe("NotifyBeforePatchingDetailsModal", () => {
       await screen.findByText("Close this modal and try again.")
     ).toBeInTheDocument();
   });
+
+  it.each(["success", "failed"])(
+    "renders early notice %s without a duration",
+    async (status) => {
+      useScriptResultHandler({ exit_code: status === "failed" ? 41 : 0 });
+      renderModal({ status, time_before: null });
+      expect(
+        await screen.findByText(/end user about the patch deadline for/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/1 hour/)).not.toBeInTheDocument();
+      if (status === "success")
+        expect(
+          screen.getByText("End user was notified about the patch deadline.")
+        ).toBeInTheDocument();
+    }
+  );
 });

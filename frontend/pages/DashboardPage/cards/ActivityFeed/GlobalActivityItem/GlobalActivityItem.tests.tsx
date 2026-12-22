@@ -4079,4 +4079,26 @@ describe("viewed_host_unlock_pin activity", () => {
       "Test User viewed the unlock PIN for Test Samsung."
     );
   });
+
+  it.each(["success", "failed"])("renders early notice %s", (status) => {
+    const activity = createMockActivity({
+      type: ActivityType.NotifiedEndUserBeforePatching,
+      fleet_initiated: true,
+      details: {
+        host_display_name: "Mac",
+        software_titles: ["Slack"],
+        status,
+        time_before: null,
+      },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+    expect(container.textContent).toContain(
+      `${
+        status === "failed" ? "failed to notify" : "notified"
+      } end user about the patch deadline for Slack on Mac.`
+    );
+    expect(container.textContent).not.toContain("1 hour");
+  });
 });

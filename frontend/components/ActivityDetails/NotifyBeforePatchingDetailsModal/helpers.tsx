@@ -53,11 +53,15 @@ export const COPY_BY_EXIT_CODE: Record<number, string> = {
   101: "The Fleet Desktop app v1.5.0 is required to notify end users. Add the app from the Fleet-maintained catalog and deploy to all your hosts.",
 };
 
+export const EARLY_NOTICE_NOTIFIED_MESSAGE =
+  "End user was notified about the patch deadline.";
+
 // Covers both success (exit 0 caveat) and failure sentences.
 export const getCaveatMessage = (
   status: INotifyActivityStatus,
   scriptExecutionId?: string,
-  exitCode?: number | null
+  exitCode?: number | null,
+  timeBefore?: number | null
 ): string | null => {
   const isFailure = status === "failed";
   // Absence of script_execution_id signals a server-side deferral, which the
@@ -67,6 +71,8 @@ export const getCaveatMessage = (
   if (exitCode === null || exitCode === undefined) return null;
   // Mirror guard: exit 0 is the success caveat; don't show it next to a red icon.
   if (isFailure && exitCode === 0) return null;
+  if (!isFailure && exitCode === 0 && timeBefore === null)
+    return EARLY_NOTICE_NOTIFIED_MESSAGE;
   if (COPY_BY_EXIT_CODE[exitCode]) return COPY_BY_EXIT_CODE[exitCode];
   // Mirror the server's unexpected-failure default so a non-zero exit code the
   // frontend doesn't recognize still gets a reason line instead of "---".
@@ -84,16 +90,20 @@ export const formatNotifyTimeLabel = (timeBefore?: number): string =>
   timeBefore === 300 ? "5 minutes" : "1 hour";
 
 // Longer-form success caveat; intentionally different from COPY_BY_EXIT_CODE[0].
-export const getAutomationNotifiedMessage = (timeBefore?: number): string =>
-  `End user was notified. Patch will be forced in ${formatNotifyTimeLabel(
-    timeBefore
-  )}. If the host is offline when a patch should be forced, Fleet notifies the end user again when it comes back online and patches it after 1 hour.`;
+export const getAutomationNotifiedMessage = (
+  timeBefore?: number | null
+): string =>
+  timeBefore === null
+    ? EARLY_NOTICE_NOTIFIED_MESSAGE
+    : `End user was notified. Patch will be forced in ${formatNotifyTimeLabel(
+        timeBefore
+      )}. If the host is offline when a patch should be forced, Fleet notifies the end user again when it comes back online and patches it after 1 hour.`;
 
 export const SKIPPED_INSTALL_NOTIFY_EXPLANATION =
   "The app was open. The end user will be notified before the patch is forced.";
 
 export const SKIPPED_INSTALL_DEADLINE_EXPLANATION =
-  "The app was open. Fleet will notify the end user 1 hour before the patch deadline.";
+  "The app was open. Fleet will notify the end user about the patch deadline.";
 
 // Shared with the "End user experience" dropdown — keep in sync.
 export const PATCHING_END_USER_EXPERIENCE_URL =
@@ -107,9 +117,8 @@ export const EXIT_CODES_NEEDING_EUE_LINK: ReadonlySet<number> = new Set([
 
 // Single-install-result path only (SoftwareInstallDetailsModal). That endpoint
 // runs EnhanceOutputDetails before serializing, so pre_install_query_output
-// carries the full "The app was open..." copy. Both deadline and notify
-// variants include "Fleet notifies the end user"; the deadline marker is
-// strictly more specific, so check it first.
+// carries the full "The app was open..." copy. The deadline marker matches
+// both current and legacy server copy.
 //
 // Activity-feed consumers must NOT use these — the automation activities
 // endpoint returns raw pre_install_output (empty on skips). Use the dedicated

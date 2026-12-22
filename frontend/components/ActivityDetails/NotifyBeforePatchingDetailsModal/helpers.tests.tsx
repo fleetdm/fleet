@@ -4,6 +4,8 @@ import React from "react";
 import {
   isNotifyBeforePatchingSkip,
   isPatchDeadlineSkip,
+  getAutomationNotifiedMessage,
+  getCaveatMessage,
   renderNotifyTitleList,
 } from "./helpers";
 
@@ -91,5 +93,25 @@ describe("skip discriminators", () => {
     expect(isNotifyBeforePatchingSkip(deadlineOutput)).toBe(false);
     expect(isNotifyBeforePatchingSkip(closedOutput)).toBe(false);
     expect(isNotifyBeforePatchingSkip(undefined)).toBe(false);
+  });
+});
+
+describe("early notice", () => {
+  it.each([
+    "The app was open. Fleet will notify the end user about the patch deadline.",
+    "The app was open. Fleet notifies the end user 1 hour before the patch deadline.",
+  ])("classifies deadline copy %s", (output) => {
+    expect(isPatchDeadlineSkip(output)).toBe(true);
+    expect(isNotifyBeforePatchingSkip(output)).toBe(false);
+  });
+  it("uses deadline copy only for null", () => {
+    expect(getAutomationNotifiedMessage(null)).toBe(
+      "End user was notified about the patch deadline."
+    );
+    expect(getCaveatMessage("success", "exec", 0, null)).not.toContain(
+      "1 hour"
+    );
+    expect(getAutomationNotifiedMessage(undefined)).toContain("1 hour");
+    expect(getAutomationNotifiedMessage(300)).toContain("5 minutes");
   });
 });

@@ -36,7 +36,15 @@ export const SKIPPED_PRE_INSTALL_OUTPUT =
 export const SKIPPED_PRE_INSTALL_OUTPUT_NOTIFY =
   "Query didn't return result or failed\nThe app was open. Fleet notifies the end user 1 hour before the patch is forced.";
 export const SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE =
-  "Query didn't return result or failed\nThe app was open. Fleet notifies the end user 1 hour before the patch deadline.";
+  "Query didn't return result or failed\nThe app was open. Fleet will notify the end user about the patch deadline.";
+export const SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API =
+  "The app was open\nInstall stopped\nFleet notifies the end user 1 hour before the patch deadline.";
+
+export const formatPreInstallQueryOutput = (output: string): string =>
+  output === SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API
+    ? SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE
+    : output;
+
 export const PRE_INSTALL_QUERY_FAIL_OUTPUT =
   "Query didn't return result or failed\nInstall stopped";
 

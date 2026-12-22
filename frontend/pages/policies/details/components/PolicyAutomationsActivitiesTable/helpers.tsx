@@ -1,5 +1,6 @@
 import {
   PRE_INSTALL_QUERY_FAIL_OUTPUT,
+  formatPreInstallQueryOutput,
   SKIPPED_INSTALL_DETAILS,
 } from "components/ActivityDetails/InstallDetails/constants";
 import {
@@ -169,6 +170,11 @@ export const getDetailOutputText = (
     );
     if (reason) return reason;
   }
+  const preInstallOutput = formatPreInstallQueryOutput(
+    activity.pre_install_output ?? ""
+  );
+  if (preInstallOutput !== (activity.pre_install_output ?? ""))
+    return preInstallOutput;
   if (activity.details?.skipped_install) {
     if (isDeadlineSkip(activity)) return SKIPPED_INSTALL_DEADLINE_EXPLANATION;
     if (isNotifySkip(activity)) return SKIPPED_INSTALL_NOTIFY_EXPLANATION;
@@ -188,9 +194,6 @@ export const getDetailOutputText = (
   }
   // Fall back through the install stages so the failing stage's output shows.
   return (
-    activity.output ||
-    activity.post_install_output ||
-    activity.pre_install_output ||
-    ""
+    activity.output || activity.post_install_output || preInstallOutput || ""
   );
 };
