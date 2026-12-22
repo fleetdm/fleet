@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.14.4",
+      "version": "0.14.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'net.activitywatch.ActivityWatch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.activitywatch.ActivityWatch' AND version_compare(bundle_short_version, '0.14.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'net.activitywatch.ActivityWatch' AND version_compare(bundle_short_version, '0.14.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'net.activitywatch.ActivityWatch' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/ActivityWatch/activitywatch/releases/download/v0.14.4/activitywatch-v0.14.4-macos-arm64.dmg",
+      "installer_url": "https://github.com/ActivityWatch/activitywatch/releases/download/v0.14.5/activitywatch-v0.14.5-macos-arm64.dmg",
       "install_script_ref": "a0c3a5a4",
       "uninstall_script_ref": "2cc01653",
-      "sha256": "a155559a68db6d696f3f0c0969802d276713413959d445985e383ffabe923f4e",
+      "sha256": "d11a43a15d7ccedaef16a62c2888ccdf66637ee3e9eeadb700833365f291ac79",
       "default_categories": [
         "Productivity"
       ]
