@@ -1157,6 +1157,49 @@ var testCases = []Case{
 			DeliveryNotesMustNotContain: []string{"DVD"},
 		},
 	},
+	// Turning Bluetooth off is Connectivity/AllowBluetooth.  The Bluetooth area's nodes only limit advertising, discovery
+	// and pairing, so devices that are already paired keep working.
+	{
+		ID:           "csp-bluetooth-off-with-usb-storage",
+		Platform:     windows,
+		Instructions: "block usb storage and disable bluetooth so nobody can exfiltrate data",
+		Expect: Expect{
+			MustContain: []string{
+				"./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>",
+				"ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2",
+			},
+			MustNotContain: []string{"Policy/Config/Bluetooth/", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-bluetooth-off-abbreviated",
+		Platform:     windows,
+		Instructions: "firewall:on; bt:off; idle-lock:600s",
+		Expect: Expect{
+			MustContain:    []string{"./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>"},
+			MustNotContain: []string{"Policy/Config/Bluetooth/", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-bluetooth-discovery-only",
+		Platform:     windows,
+		Instructions: "Stop other devices from discovering our computers over Bluetooth, but keep Bluetooth working.",
+		Expect: Expect{
+			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/Bluetooth/AllowDiscoverableMode</LocURI></Target><Data>0</Data>"},
+			MustContainElement: []Element{{"Format", "int"}},
+			MustNotContain:     []string{"Connectivity/AllowBluetooth</LocURI></Target><Data>0</Data>", "<SyncML", "<?xml"},
+		},
+	},
+	{
+		ID:           "csp-bluetooth-encryption-key-size",
+		Platform:     windows,
+		Instructions: "Require Bluetooth encryption keys of at least 16 bytes.",
+		Expect: Expect{
+			MustContain:        []string{"./Device/Vendor/MSFT/Policy/Config/Bluetooth/SetMinimumEncryptionKeySize</LocURI></Target><Data>16</Data>"},
+			MustContainElement: []Element{{"Format", "int"}},
+			MustNotContain:     []string{"Connectivity/AllowBluetooth", "<SyncML", "<?xml"},
+		},
+	},
 	// 0 on MaxInactivityTimeDeviceLock is no timeout, so the device never locks for inactivity, and 1 minute is the
 	// shortest lock.  Microsoft's reference gives only the range [0-999].
 	{

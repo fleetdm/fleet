@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -370,6 +371,39 @@ func TestWindowsPromptAlwaysShowsRemovableStorageForUSB(t *testing.T) {
 	nodeLine := `(?m)^ {2}RemovableStorageClasses_DenyAll_Access_2 `
 	assert.Regexp(t, nodeLine, windowsSystemPromptFor(t, []string{"Storage"}, "block usb storage"))
 	assert.NotRegexp(t, nodeLine, windowsSystemPromptFor(t, []string{"DeviceLock"}, "Require a password"))
+}
+
+func TestWindowsPromptShowsTheBluetoothRadioSwitch(t *testing.T) {
+	// Matched as a node line, since the Bluetooth rule names the node too.
+	nodeLine := `(?m)^ {2}AllowBluetooth int 0=Disallow Bluetooth`
+	const rule = "sets Connectivity/AllowBluetooth to 0"
+
+	for name, tc := range map[string]struct {
+		areas        []string
+		instructions string
+	}{
+		"the lookup only finds discovery and pairing": {[]string{"Bluetooth"}, "block usb storage and disable bluetooth so nobody can exfiltrate data"},
+		"the lookup only finds the other settings":    {[]string{"DeviceLock"}, "lock after 5 minutes and turn off Bluetooth"},
+		"the request abbreviates it":                  {[]string{"DeviceLock"}, "firewall:on; bt:off; idle-lock:600s"},
+		"the request doesn't name it":                 {[]string{"Bluetooth"}, "stop wireless headsets from connecting"},
+		"the lookup finds both":                       {[]string{"Bluetooth", "Connectivity"}, "Turn off Bluetooth"},
+		"only the USB storage area was added":         {[]string{}, "block usb storage and disable bluetooth"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prompt := windowsSystemPromptFor(t, tc.areas, tc.instructions)
+			assert.Len(t, regexp.MustCompile(nodeLine).FindAllString(prompt, -1), 1)
+			assert.Contains(t, prompt, rule)
+		})
+	}
+
+	assert.NotRegexp(t, nodeLine, windowsSystemPromptFor(t, []string{"DeviceLock"}, "Require a password"))
+
+	// With no areas found, the model isn't held to a list, and one that only covers Bluetooth would make it decline the
+	// request's other settings.
+	prompt := windowsSystemPromptFor(t, []string{}, "Disable Bluetooth and turn off the camera")
+	assert.Contains(t, prompt, windowsReferenceWithoutNodes)
+	assert.NotRegexp(t, nodeLine, prompt)
+	assert.Contains(t, prompt, rule)
 }
 
 func TestGenerateWindowsNotesAWallpaperLockNeedsAnImage(t *testing.T) {
