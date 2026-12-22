@@ -15860,6 +15860,73 @@ func testMaybeAssociateHostWithScimUser(t *testing.T, ds *Datastore) {
 		err := ds.MaybeAssociateHostWithScimUser(ctx, host.ID)
 		require.NoError(t, err)
 	})
+
+	scimUserIDOfHost := func(hostID uint) uint {
+		var scimUserID uint
+		err := sqlx.GetContext(ctx, ds.reader(ctx), &scimUserID, `SELECT scim_user_id FROM host_scim_user WHERE host_id = ?`, hostID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0
+		}
+		require.NoError(t, err)
+		return scimUserID
+	}
+	newHostWithSameUUID := func(t *testing.T) *fleet.Host {
+		dup, err := ds.NewHost(ctx, &fleet.Host{UUID: host.UUID, Platform: "ubuntu"})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ds.DeleteHost(ctx, dup.ID) })
+		return dup
+	}
+
+	t.Run("later host row with the same uuid is not linked on enroll", func(t *testing.T) {
+		defer cleanup()
+		createIdPRecords()
+		createScimUserRecord()
+		require.NoError(t, ds.MaybeAssociateHostWithScimUser(ctx, host.ID))
+		require.NotZero(t, scimUserIDOfHost(host.ID))
+
+		dup := newHostWithSameUUID(t)
+		require.NoError(t, ds.MaybeAssociateHostWithScimUser(ctx, dup.ID))
+		require.Zero(t, scimUserIDOfHost(dup.ID))
+		require.NotZero(t, scimUserIDOfHost(host.ID))
+	})
+
+	t.Run("later host row with the same uuid is not linked when the scim user is created", func(t *testing.T) {
+		defer cleanup()
+		createIdPRecords()
+		dup := newHostWithSameUUID(t)
+		require.NoError(t, ds.MaybeAssociateHostWithScimUser(ctx, dup.ID))
+		require.Zero(t, scimUserIDOfHost(dup.ID))
+
+		scimUserID, err := ds.CreateScimUser(ctx, &fleet.ScimUser{UserName: "testuser"})
+		require.NoError(t, err)
+		require.Equal(t, scimUserID, scimUserIDOfHost(host.ID))
+		require.Zero(t, scimUserIDOfHost(dup.ID))
+	})
+
+	t.Run("host row with the same uuid is not linked after the earlier row is deleted", func(t *testing.T) {
+		defer cleanup()
+		otherHost, err := ds.NewHost(ctx, &fleet.Host{UUID: uuid.NewString(), Platform: "ubuntu"})
+		require.NoError(t, err)
+		dup, err := ds.NewHost(ctx, &fleet.Host{UUID: otherHost.UUID, Platform: "ubuntu"})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ds.DeleteHost(ctx, dup.ID) })
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO mdm_idp_accounts (uuid, username, fullname, email) VALUES (?,?,?,?)`, "mdm_account_uuid", "testuser", "Test User", "testuser@example.com")
+			return err
+		})
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_idp_accounts (host_uuid, account_uuid) VALUES (?,?)`, otherHost.UUID, "mdm_account_uuid")
+			return err
+		})
+		createScimUserRecord()
+
+		require.NoError(t, ds.MaybeAssociateHostWithScimUser(ctx, dup.ID))
+		require.Zero(t, scimUserIDOfHost(dup.ID))
+
+		require.NoError(t, ds.DeleteHost(ctx, otherHost.ID))
+		require.NoError(t, ds.MaybeAssociateHostWithScimUser(ctx, dup.ID))
+		require.Zero(t, scimUserIDOfHost(dup.ID))
+	})
 }
 
 func testScimUserAssociationViaHostEmails(t *testing.T, ds *Datastore) {
@@ -16851,6 +16918,58 @@ func testHostsDeleteHostsIdPAccounts(t *testing.T, ds *Datastore) {
 		err = ds.writer(ctx).GetContext(ctx, &count, `SELECT COUNT(*) FROM host_mdm_idp_accounts WHERE host_uuid = ?`, dualBootUUID)
 		require.NoError(t, err)
 		require.Equal(t, 0, count, "IdP account should be deleted when Windows host is the last one deleted")
+	})
+
+	newLinuxHost := func(t *testing.T, uuid, name string) *fleet.Host {
+		h, err := ds.NewHost(t.Context(), &fleet.Host{
+			DetailUpdatedAt: time.Now(),
+			LabelUpdatedAt:  time.Now(),
+			PolicyUpdatedAt: time.Now(),
+			SeenTime:        time.Now(),
+			NodeKey:         new(name + "-node-key"),
+			OsqueryHostID:   new(name + "-osquery-id"),
+			UUID:            uuid,
+			Hostname:        name + ".local",
+			Platform:        "ubuntu",
+		})
+		require.NoError(t, err)
+		return h
+	}
+	linkUUID := func(t *testing.T, uuid, acctUUID string) {
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			if _, err := q.ExecContext(t.Context(), `INSERT INTO mdm_idp_accounts (uuid, username, fullname, email) VALUES (?, ?, 'Linked User', ?)`,
+				acctUUID, acctUUID, acctUUID+"@example.com"); err != nil {
+				return err
+			}
+			_, err := q.ExecContext(t.Context(), `INSERT INTO host_mdm_idp_accounts (host_uuid, account_uuid) VALUES (?, ?)`, uuid, acctUUID)
+			return err
+		})
+	}
+	linkCount := func(t *testing.T, uuid string) int {
+		var count int
+		require.NoError(t, ds.writer(t.Context()).GetContext(t.Context(), &count, `SELECT COUNT(*) FROM host_mdm_idp_accounts WHERE host_uuid = ?`, uuid))
+		return count
+	}
+
+	t.Run("deleting a later host with the same uuid keeps the link", func(t *testing.T) {
+		uuid := "same-uuid-delete-later"
+		newLinuxHost(t, uuid, "same-uuid-delete-later-a")
+		later := newLinuxHost(t, uuid, "same-uuid-delete-later-b")
+		linkUUID(t, uuid, "idp-same-uuid-delete-later")
+
+		require.NoError(t, ds.DeleteHost(t.Context(), later.ID))
+		require.Equal(t, 1, linkCount(t, uuid))
+	})
+
+	t.Run("deleting the first host together with a later one drops the link", func(t *testing.T) {
+		uuid := "same-uuid-delete-batch"
+		first := newLinuxHost(t, uuid, "same-uuid-delete-batch-a")
+		newLinuxHost(t, uuid, "same-uuid-delete-batch-b")
+		last := newLinuxHost(t, uuid, "same-uuid-delete-batch-c")
+		linkUUID(t, uuid, "idp-same-uuid-delete-batch")
+
+		require.NoError(t, ds.DeleteHosts(t.Context(), []uint{last.ID, first.ID}))
+		require.Equal(t, 0, linkCount(t, uuid))
 	})
 }
 

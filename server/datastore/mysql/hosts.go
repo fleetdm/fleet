@@ -675,35 +675,41 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 
 	// Delete IdP accounts for Windows/Linux hosts only. macOS hosts are excluded
 	// because they have different re-enrollment behavior.
-	// Additionally, for dual-boot scenarios where a machine has the same UUID across
-	// multiple OS installations, we only delete the IdP account if there's no other
-	// host with the same UUID (e.g., a macOS installation on the same hardware).
-	var windowsLinuxUUIDs []string
+	// Only the first host row with a UUID gets the IdP link (see MaybeAssociateHostWithScimUser), so deleting that row drops the
+	// link rather than handing it to the next row, which reported the UUID itself.
+	oldestDeletedID := make(map[string]uint)
 	for _, info := range hostInfos {
-		if info.Platform == "windows" || fleet.IsLinux(info.Platform) {
-			windowsLinuxUUIDs = append(windowsLinuxUUIDs, info.UUID)
+		if info.UUID == "" || (info.Platform != "windows" && !fleet.IsLinux(info.Platform)) {
+			continue
+		}
+		key := strings.ToLower(info.UUID)
+		if id, ok := oldestDeletedID[key]; !ok || info.ID < id {
+			oldestDeletedID[key] = info.ID
 		}
 	}
-	if len(windowsLinuxUUIDs) > 0 {
-		// Check if any of these UUIDs have other hosts (e.g., dual-boot macOS)
-		// that should retain the IdP account association.
-		var uuidsWithOtherHosts []string
-		stmt, args, err = sqlx.In(`SELECT DISTINCT uuid FROM hosts WHERE uuid IN (?)`, windowsLinuxUUIDs)
+	if len(oldestDeletedID) > 0 {
+		windowsLinuxUUIDs := slices.Collect(maps.Keys(oldestDeletedID))
+		var remainingHosts []hostInfo
+		stmt, args, err = sqlx.In(`SELECT id, uuid FROM hosts WHERE uuid IN (?)`, windowsLinuxUUIDs)
 		if err != nil {
 			return ctxerr.Wrapf(ctx, err, "building select statement for remaining hosts with same uuid")
 		}
-		if err := sqlx.SelectContext(ctx, tx, &uuidsWithOtherHosts, stmt, args...); err != nil {
+		if err := sqlx.SelectContext(ctx, tx, &remainingHosts, stmt, args...); err != nil {
 			return ctxerr.Wrapf(ctx, err, "selecting remaining hosts with same uuid")
 		}
 
-		// Filter out UUIDs that still have other hosts
-		uuidsToDelete := make([]string, 0, len(windowsLinuxUUIDs))
-		uuidsWithOtherHostsSet := make(map[string]struct{}, len(uuidsWithOtherHosts))
-		for _, uuid := range uuidsWithOtherHosts {
-			uuidsWithOtherHostsSet[uuid] = struct{}{}
+		keepLink := make(map[string]struct{}, len(remainingHosts))
+		for _, h := range remainingHosts {
+			// A remaining row older than every deleted one is the row that holds the link.
+			key := strings.ToLower(h.UUID)
+			if h.ID < oldestDeletedID[key] {
+				keepLink[key] = struct{}{}
+			}
 		}
+
+		uuidsToDelete := make([]string, 0, len(windowsLinuxUUIDs))
 		for _, uuid := range windowsLinuxUUIDs {
-			if _, exists := uuidsWithOtherHostsSet[uuid]; !exists {
+			if _, keep := keepLink[uuid]; !keep {
 				uuidsToDelete = append(uuidsToDelete, uuid)
 			}
 		}
@@ -5825,13 +5831,15 @@ func maybeAssociateScimUserWithHostMDMIdP(
 	// - mia.email = scim_user.username
 	// - mia.email = scim_user.primary_email (this last one we don't actually productize -- we don't tell customers to sync the email fields of their users)
 
+	// The IdP link is keyed on host UUID, which an enrolling host reports itself, so it only proves the identity of the
+	// first host row with that UUID. Later rows that report the same UUID don't inherit it.
 	var hostIDs []uint
 	selectFmt := `
 SELECT h.id
 FROM hosts h
 JOIN host_mdm_idp_accounts hmia ON h.uuid = hmia.host_uuid
 JOIN mdm_idp_accounts mia ON hmia.account_uuid = mia.uuid
-WHERE %s`
+WHERE NOT EXISTS (SELECT 1 FROM hosts older WHERE older.uuid = h.uuid AND older.id < h.id) AND %s`
 
 	// First, try to match by SCIM username.
 	if user.UserName != "" {
@@ -5935,8 +5943,10 @@ JOIN host_mdm_idp_accounts ON
 JOIN hosts ON
 	hosts.uuid = host_mdm_idp_accounts.host_uuid
 WHERE
-	hosts.id = ?`
+	hosts.id = ? AND
+	NOT EXISTS (SELECT 1 FROM hosts older WHERE older.uuid = hosts.uuid AND older.id < hosts.id)`
 
+	// Only the first host row with the UUID gets the link, as in maybeAssociateScimUserWithHostMDMIdP.
 	var idpAccount fleet.MDMIdPAccount
 	// Use writer since the host may have just been created.
 	err = sqlx.GetContext(ctx, ds.writer(ctx), &idpAccount, getMDMIDPSQL, hostID)
