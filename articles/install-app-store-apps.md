@@ -501,7 +501,7 @@ If the **Microsoft Store** app was removed from a host, reinstall it before you 
 wsreset.exe -i
 ```
 
-2. Wait a few minutes for the download to finish. Then, while the end user is signed in, run the script below. Fleet runs scripts as the system, so the script uses a scheduled task to set up the Microsoft Store app for the signed-in user.
+2. Wait a few minutes for the download to finish. Then, while the end user is signed in to the host directly (not over Remote Desktop), run the script below. Fleet runs scripts as the system, so the script uses a scheduled task to set up the Microsoft Store app for the signed-in user.
 
 ```powershell
 $user = (Get-CimInstance -ClassName Win32_ComputerSystem).UserName
@@ -514,17 +514,18 @@ $taskName = "Fleet - Set up Microsoft Store"
 $command = "Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.WindowsStore_8wekyb3d8bbwe"
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -Command $command"
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive
-Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Force | Out-Null
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$task = New-ScheduledTask -Action $action -Principal $principal -Settings $settings
+Register-ScheduledTask -TaskName $taskName -InputObject $task -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
 
-# Wait up to 5 minutes for the task to finish
-$deadline = (Get-Date).AddMinutes(5)
+# Wait up to 3 minutes for the task to finish. Fleet stops scripts after 5 minutes.
+$deadline = (Get-Date).AddMinutes(3)
 do {
     Start-Sleep -Seconds 5
-    $state = (Get-ScheduledTask -TaskName $taskName).State
-} while ($state -eq "Running" -and (Get-Date) -lt $deadline)
-
-$result = (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult
+    $result = (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult
+    # 267009: the task is running. 267011: the task hasn't started yet.
+} while ($result -in 267009, 267011 -and (Get-Date) -lt $deadline)
 Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
 
 if ($result -ne 0) {
