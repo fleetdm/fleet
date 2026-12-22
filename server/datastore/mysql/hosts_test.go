@@ -105,6 +105,7 @@ func TestHosts(t *testing.T) {
 		{"AggregatedMDMStatusPersonalByTeamAndPlatform", testAggregatedMDMStatusPersonalByTeamAndPlatform},
 		{"ListMunkiIssueID", testHostsListMunkiIssueID},
 		{"Enroll", testHostsEnroll},
+		{"EnrollOsqueryRequireOrbitEnrolledHost", testHostsEnrollOsqueryRequireOrbitEnrolledHost},
 		{"LoadHostByNodeKey", testHostsLoadHostByNodeKey},
 		{"LoadHostByNodeKeyCaseSensitive", testHostsLoadHostByNodeKeyCaseSensitive},
 		{"Search", testHostsSearch},
@@ -2375,6 +2376,64 @@ func testHostsListMunkiIssueID(t *testing.T, ds *Datastore) {
 	require.Len(t, issues, 2)
 	names = []string{issues[0].Name, issues[1].Name}
 	require.ElementsMatch(t, []string{strings.Repeat("A", maxMunkiIssueNameLen), strings.Repeat("☺", maxMunkiIssueNameLen)}, names)
+}
+
+func testHostsEnrollOsqueryRequireOrbitEnrolledHost(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	enrollOsquery := func(osqueryID, hardwareUUID string, requireOrbit bool) (*fleet.Host, error) {
+		return ds.EnrollOsquery(ctx,
+			fleet.WithEnrollOsqueryHostID(osqueryID),
+			fleet.WithEnrollOsqueryHardwareUUID(hardwareUUID),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()),
+			fleet.WithEnrollOsqueryRequireOrbitEnrolledHost(requireOrbit),
+		)
+	}
+	countHosts := func() int {
+		var n int
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, `SELECT COUNT(*) FROM hosts`))
+		return n
+	}
+
+	t.Run("no matching host: refused and no host created", func(t *testing.T) {
+		before := countHosts()
+		hostUUID := uuid.NewString()
+		_, err := enrollOsquery(hostUUID, hostUUID, true)
+		require.ErrorIs(t, err, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost)
+		require.Equal(t, before, countHosts())
+	})
+
+	t.Run("host enrolled by osquery only: refused and node key unchanged", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		h, err := enrollOsquery(hostUUID, hostUUID, false)
+		require.NoError(t, err)
+
+		_, err = enrollOsquery(hostUUID, hostUUID, true)
+		require.ErrorIs(t, err, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost)
+		loaded, err := ds.LoadHostByNodeKey(ctx, *h.NodeKey)
+		require.NoError(t, err)
+		require.Equal(t, h.ID, loaded.ID)
+	})
+
+	t.Run("host enrolled by orbit: allowed on that host", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		orbitHost, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hostUUID, Platform: "ubuntu"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+
+		before := countHosts()
+		h, err := enrollOsquery(hostUUID, hostUUID, true)
+		require.NoError(t, err)
+		require.Equal(t, orbitHost.ID, h.ID)
+		require.Equal(t, before, countHosts())
+
+		// Re-enrolling osquery, for example after losing its node key, lands on the same host.
+		h, err = enrollOsquery(hostUUID, hostUUID, true)
+		require.NoError(t, err)
+		require.Equal(t, orbitHost.ID, h.ID)
+	})
 }
 
 func testHostsEnroll(t *testing.T, ds *Datastore) {
@@ -10989,6 +11048,10 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 
 	// Insert into host_mdm_uuid_owners table (no host FK, cleaned up via hostRefs).
 	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, windowsMDMOwnerClaimedByLink))
+
+	// Insert into windows_zero_touch_hosts table (no host FK, cleaned up via hostRefs).
+	err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, fleet.WindowsZeroTouchEnrollHoldNew)
+	require.NoError(t, err)
 
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {

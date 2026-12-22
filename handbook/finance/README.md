@@ -141,17 +141,16 @@ Use the following steps to update the [💸Finance department KPIs](https://docs
 - Open the ["Time-to-invoice" tab](https://docs.google.com/spreadsheets/d/1lp3OugxfPfMjAgQWRi_rbyL_3opILq-duHmlng_pwyo/edit#gid=1835263594) in the [💸 Finance  metrics spreadsheet](https://docs.google.com/spreadsheets/d/1lp3OugxfPfMjAgQWRi_rbyL_3opILq-duHmlng_pwyo/edit#gid=0). Enter the year and month + customer name in column A, then the # of days between the close date and the invoice date in column B. After entering new entries you will probably have to adjust the formula in column D to include the new cells in the average and make sure the formula includes no further back than the last three months of invoices.
 
 
-**Commission payroll**: 
-- Make sure commission payroll was run on time by logging into [Gusto](https://www.gusto.com) and [Plane](https://plane.com/) to check for off-cycle payrolls in line with expected commission calculated in the [Commission calculator spreadsheet](https://docs.google.com/spreadsheets/d/1PuqUbfPGos87TfcHWgUd05TRJgQLlBmhyz1euj79m2A/edit?usp=sharing).
-- Log the date the commission was paid out in the "Commission payroll" column of the KPI spreadsheet.
-
-
 **Monthly accounting**: 
 - This will be the date that the monthly accounting issue for the prior month closes. If it has not yet closed, enter N/A.
 
 
 **Non-personnel monthly burn**: 
-- Copy the amount from the [numbers spreadsheet](https://docs.google.com/spreadsheets/d/1X-brkmUK7_Rgp7aq42drNcUg8ZipzEiS153uKZSabWc/edit#gid=1308221870&range=B3) and input in the cell for this week.
+- Finance keeps track of non-headcount spend by department, and actual monthly BVA files are shared with department leads. 
+
+
+**Amount charged back**: 
+- Log the total amount of Stripe disputes lost during the month, using the records from the weekly "Check Stripe for new disputes and submit evidence" ritual.
 
 
 ### Create an invoice
@@ -249,7 +248,7 @@ Thanks,
 
 6. Click "continue to offer details." This should bring you to "Step 1: Provide offer information."
 
-7. For offer name use the naming convention [YYYY] [Customer name] [initial term or renewal]. Example, "2025 Horus renewal."
+7. For offer name use the naming convention [YYYY] [Customer name] [initial term or renewal]. For example, "2025 Horus renewal."
 
 8. You can leave the offer description blank.
 
@@ -368,7 +367,7 @@ Follow these steps to perform quarterly reporting for Fleet's investors:
       **- Fleet does not "upsell" anything; we deliver more value and customers enroll more hosts), downgrade ARR and churn ARR (if any) for the previous quarter.**
     - Ending ARR for the previous quarter.
     - Starting number of customers, churned customers, and the number of new customers Fleet gained during the previous quarter.
-    - Total amount of Fleet customers at the end of the previous quarter.
+    - Total number of Fleet customers at the end of the previous quarter.
     - Gross margin % 
     - Net dollar retention rate
     - Cash burn

@@ -175,7 +175,7 @@ describe("EndUserMigrationSection", () => {
     );
 
     expect(updateSpy).not.toHaveBeenCalled();
-    expect(screen.getByText("Must be a valid URL.")).toBeInTheDocument();
+    expect(screen.getByText("Enter a valid webhook URL")).toBeInTheDocument();
   });
 
   it("toggles form elements disabled state when slider is clicked", async () => {

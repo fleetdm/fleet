@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Remove the deprecated org logo URL settings", Up_20261113155615, Down_20261113155615)
+	MigrationClient.AddMigration("Remove the deprecated org logo URL settings", Up_20261113155615)
 }
 
 // orgLogoURLKeyRemovals are the deprecated org_info logo URL keys and the mode-aware keys that replace them.
@@ -34,9 +34,5 @@ func Up_20261113155615(tx *sql.Tx) error {
 			return fmt.Errorf("remove %s from app_config_json: %w", oldPath, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261113155615(tx *sql.Tx) error {
 	return nil
 }

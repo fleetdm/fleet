@@ -194,6 +194,18 @@ remove_from_user_home() { # remove_from_user_home <home directory> <parent dir u
 }
 
 
+# Docker's updater moves a Docker.app.back it can't delete to
+# Docker.app.back.orphaned-<ns>. These old copies share Docker's bundle
+# identifier, so remove them along with Docker.app.back.
+remove_stale_backups() {
+  local stale
+  for stale in "$APPDIR"Docker.app.back "$APPDIR"Docker.app.back.orphaned-*; do
+    [[ -e "$stale" || -L "$stale" ]] || continue
+    sudo rm -rf "$stale"
+  done
+}
+
+
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
 if ! attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT"; then
@@ -218,15 +230,16 @@ while pgrep -f 'com\.docker\.install' >/dev/null 2>&1 && (( SECONDS < 30 )); do
 done
 # Remove stale self-updater leftovers; osquery's apps table picks them up by
 # bundle_identifier and patch policies report Docker as out of date.
-sudo rm -rf "$APPDIR/Docker.app.back"
+remove_stale_backups
 # Swap bundles with renames, not a copy: the Dock unpins an app that's missing
 # for more than a few seconds, and copying the 2 GB Docker.app takes longer.
 if [ -d "$APPDIR/Docker.app" ]; then
 	sudo mv "$APPDIR/Docker.app" "$TMPDIR/Docker.app.bkp"
 fi
-if ! sudo mv "$TMPDIR/Docker.app" "$APPDIR/Docker.app"; then
-	sudo rm -rf "$APPDIR/Docker.app"
-	if [ -d "$TMPDIR/Docker.app.bkp" ]; then
+if ! sudo mv "$TMPDIR/Docker.app" "$APPDIR"; then
+	if [ -e "$APPDIR/Docker.app" ]; then
+		echo "Docker.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Docker.app.bkp" ]; then
 		sudo mv "$TMPDIR/Docker.app.bkp" "$APPDIR/Docker.app"
 	fi
 	exit 1
@@ -255,7 +268,7 @@ for name in docker docker-credential-desktop docker-credential-ecr-login docker-
 done
 relaunch_application 'com.electron.dockerdesktop' "$APPDIR/Docker.app"
 # Remove stale copies recreated during the quit/relaunch window, if any.
-sudo rm -rf "$APPDIR/Docker.app.back"
+remove_stale_backups
 for home in /Users/*; do
   remove_from_user_home "$home" "Library/Application Support/com.docker.install/in_progress" "Docker.app"
 done

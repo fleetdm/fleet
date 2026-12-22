@@ -1,14 +1,15 @@
 //! Fleet's web view on the Windows sign-in screen, for Windows zero-touch setup.
 //!
-//! fleetd's broker runs it as a hidden low-privilege account on the sign-in desktop. It shows one full-screen page from
-//! the configuration file fleetd writes (Fleet's sign-in page, then the setup page) and nothing else: navigation is
-//! limited to Fleet's and the IdP's origins, and there are no new windows, downloads, file pickers, dialogs, context
-//! menus, developer tools or browser shortcuts.
+//! fleetd's broker runs it as a hidden low-privilege account on the sign-in desktop. It shows one page from the
+//! configuration file fleetd writes (Fleet's sign-in page, then the setup page), centered over a background that covers
+//! every display, and nothing else: navigation is limited to Fleet's and the IdP's origins, and there are no new windows,
+//! downloads, file pickers, dialogs, context menus, PDF save or print buttons, developer tools or browser shortcuts.
 //!
 //!   fleet-sign-in-view --config <view.json>   show the configured page until the configuration says to close
 //!   fleet-sign-in-view --prewarm <url>        start WebView2 once and load url, then exit (during Windows setup)
 #![windows_subsystem = "windows"]
 
+mod layout;
 mod sign_in_page;
 
 use sign_in_page::{canonical_url, next_page};
@@ -21,10 +22,16 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
-use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, DIB_RGB_COLORS, EndPaint, GetMonitorInfoW, HALFTONE, HDC, InvalidateRect,
+    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, PAINTSTRUCT, SRCCOPY, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
+};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetProcessDpiAwarenessContext,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, SetFocus, VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_MENU, VK_RMENU, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{HSTRING, Interface, PCWSTR, w};
@@ -39,10 +46,24 @@ const EXIT_PREWARM_PAGE_FAILED: i32 = 6;
 /// view loads it again. The end user has no reload key.
 const RETRY_DELAY: Duration = Duration::from_secs(10);
 
-/// Runs before any page script in every frame: no print dialog and no file pickers, either of which opens a file dialog,
-/// a way out of the sign-in screen. It also runs in about:blank frames; the contentWindow getters stay for runtimes that
-/// skip them. Shadow roots are made open, so the click listener sees a file input inside one that a page asked to be
-/// closed. Printing is also silent (--kiosk-printing), so there's no print dialog even if a page gets past this.
+/// The PDF viewer toolbar items the sign-in view hides. Save, Save As and Print are the ones that matter; the menus, search
+/// and full screen serve no sign-in page. Zoom, rotate, fit page and the page selector stay: they only change how it shows.
+const PDF_TOOLBAR_HIDDEN: COREWEBVIEW2_PDF_TOOLBAR_ITEMS = COREWEBVIEW2_PDF_TOOLBAR_ITEMS(
+    COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_BOOKMARKS.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PAGE_LAYOUT.0
+        | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SEARCH.0,
+);
+
+/// Runs before any page script in every frame: no print dialog, no file pickers and no Windows share sheet, each of which
+/// opens a dialog or app that is a way out of the sign-in screen. It also runs in about:blank frames; the contentWindow
+/// getters stay for runtimes that skip them. Shadow roots are made open, so the click listener sees a file input inside
+/// one that a page asked to be closed. Printing is also silent (--kiosk-printing), so there's no print dialog even if a
+/// page gets past this.
 const GUARD_SCRIPT: &str = r#"(() => {
   const nothing = () => undefined;
   const guard = (w) => {
@@ -52,6 +73,9 @@ const GUARD_SCRIPT: &str = r#"(() => {
       w.print = nothing;
       for (const f of ['showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker']) {
         try { Object.defineProperty(w, f, { value: undefined }); } catch (e) {}
+      }
+      for (const f of ['share', 'canShare']) {
+        try { Object.defineProperty(w.Navigator.prototype, f, { value: undefined }); } catch (e) {}
       }
       w.HTMLInputElement.prototype.showPicker = nothing;
       const attachShadow = w.Element.prototype.attachShadow;
@@ -90,6 +114,14 @@ background:#fff;color:#192147"><div style="max-width:32em;text-align:center"><p 
 ready</p><p>Connecting to your organization. Make sure this computer is connected to the internet. If this takes more than
 a few minutes, contact your IT team.</p></div></body></html>"#;
 
+/// Shown in place of the waiting page while fleetd checks for its own update before the sign-in page: an update restarts
+/// fleetd, which mustn't happen once the end user is signing in.
+const UPDATING_PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><title>Fleet</title></head>
+<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:16px 'Segoe UI',sans-serif;
+background:#fff;color:#192147"><div style="max-width:32em;text-align:center"><p style="font-size:24px">Checking for
+updates</p><p>Getting the latest setup software for this computer. Keep this computer on and connected to the
+internet.</p></div></body></html>"#;
+
 /// fleetd's view configuration (orbit/pkg/zerotouch ViewConfig).
 #[derive(Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default)]
@@ -101,6 +133,8 @@ struct ViewConfig {
     close: bool,
     /// Show the waiting page, also after another page: Fleet doesn't hold the host, so no sign-in page can work.
     waiting: bool,
+    /// While no page is configured, show the updating page rather than the waiting page.
+    updating: bool,
 }
 
 enum Mode {
@@ -131,12 +165,24 @@ struct View {
     /// Whether the next retry loads the configured page again, rather than reloading the page shown.
     renavigate: bool,
     waiting: bool,
+    /// Whether the local page shown is the updating page.
+    updating: bool,
     started: Instant,
     failed_at: Option<Instant>,
 }
 
 thread_local! {
     static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
+    static LAYOUT: RefCell<Option<Layout>> = const { RefCell::new(None) };
+}
+
+/// The page's place in the window and the background around it, for the current displays.
+struct Layout {
+    page: RECT,
+    scale: f64,
+    background_width: i32,
+    background_height: i32,
+    background: Vec<u32>,
 }
 
 fn log(msg: &str) {
@@ -286,8 +332,8 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             }),
             Box::new(move |error, environment| {
                 error?;
-                tx.send(environment.ok_or_else(|| windows_core::Error::from(E_POINTER)))
-                    .expect("send environment");
+                // The receiver waits below; a send fails only if it's gone, and then nobody needs the result.
+                let _ = tx.send(environment.ok_or_else(|| windows_core::Error::from(E_POINTER)));
                 Ok(())
             }),
         )?;
@@ -303,26 +349,21 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             }),
             Box::new(move |error, controller| {
                 error?;
-                tx.send(controller.ok_or_else(|| windows_core::Error::from(E_POINTER)))
-                    .expect("send controller");
+                let _ = tx.send(controller.ok_or_else(|| windows_core::Error::from(E_POINTER)));
                 Ok(())
             }),
         )?;
         rx.recv().map_err(|_| webview2_com::Error::SendError)??
     };
 
-    unsafe {
-        let mut rect = RECT::default();
-        GetClientRect(hwnd, &mut rect)?;
-        controller.SetBounds(rect)?;
-        controller.SetIsVisible(true)?;
-    }
+    place_page(&controller)?;
+    unsafe { controller.SetIsVisible(true)? };
     let webview = unsafe { controller.CoreWebView2()? };
     lock_down(&webview, &controller)?;
 
-    let allowed = match &mode {
-        Mode::Prewarm(url) => vec![origin_of(url)],
-        Mode::Config(_) => Vec::new(),
+    let (allowed, prewarm_url) = match &mode {
+        Mode::Prewarm(url) => (vec![origin_of(url)], Some(url.clone())),
+        Mode::Config(_) => (Vec::new(), None),
     };
     VIEW.with(|v| {
         *v.borrow_mut() = Some(View {
@@ -339,15 +380,17 @@ fn run(mode: Mode) -> webview2_com::Result<i32> {
             blocked: None,
             renavigate: false,
             waiting: false,
+            updating: false,
             started: Instant::now(),
             failed_at: None,
         })
     });
-    if let Some(url) = VIEW.with(|v| match &v.borrow().as_ref().unwrap().mode {
-        Mode::Prewarm(url) => Some(url.clone()),
-        Mode::Config(_) => None,
-    }) {
-        VIEW.with(|v| v.borrow_mut().as_mut().unwrap().own_start = true);
+    if let Some(url) = prewarm_url {
+        VIEW.with(|v| {
+            if let Some(view) = v.borrow_mut().as_mut() {
+                view.own_start = true;
+            }
+        });
         unsafe { webview.Navigate(&HSTRING::from(url))? };
     } else {
         poll();
@@ -425,6 +468,14 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
         }
         if let Ok(s6) = settings.cast::<ICoreWebView2Settings6>() {
             s6.SetIsSwipeNavigationEnabled(false)?;
+        }
+        // Any https page can be a PDF, and the PDF viewer's Save button opens a native Save As dialog that the guard script
+        // can't reach: a file browser on the sign-in desktop. Its Print button would print without asking.
+        if let Ok(s7) = settings.cast::<ICoreWebView2Settings7>() {
+            s7.SetHiddenPdfToolbarItems(PDF_TOOLBAR_HIDDEN)?;
+        } else {
+            log("the PDF viewer's save and print buttons can't be hidden: WebView2 runtime too old");
+            return Err(webview2_com::Error::WindowsError(windows_core::Error::from(E_POINTER)));
         }
 
         let mut token = 0i64;
@@ -712,7 +763,7 @@ fn lock_down(webview: &ICoreWebView2, controller: &ICoreWebView2Controller) -> w
         }),
         Box::new(move |error, _| {
             error?;
-            tx.send(()).expect("send guard registration");
+            let _ = tx.send(());
             Ok(())
         }),
     )?;
@@ -734,6 +785,7 @@ enum Action {
     Reload,
     Navigate(String),
     ShowWaiting,
+    ShowUpdating,
 }
 
 /// Follows fleetd's configuration: navigates when the page changes, and closes when asked. WebView2 is called after the
@@ -768,11 +820,13 @@ fn poll() {
                     let (url, latest_url) = (canonical_url(&config.url), canonical_url(&config.latest_url));
                     let next = next_page(&url, &latest_url, &view.current, &view.page, view.navigation.is_some());
                     if config.waiting || (config.url.is_empty() && view.current.is_empty()) {
-                        if !view.waiting {
+                        let updating = config.updating && !config.waiting;
+                        if !view.waiting || view.updating != updating {
                             view.waiting = true;
+                            view.updating = updating;
                             view.current.clear();
                             view.failed_at = None;
-                            Action::ShowWaiting
+                            if updating { Action::ShowUpdating } else { Action::ShowWaiting }
                         } else {
                             Action::None
                         }
@@ -817,6 +871,7 @@ fn poll() {
             Action::Reload => webview.Reload(),
             Action::Navigate(url) => webview.Navigate(&HSTRING::from(url.as_str())),
             Action::ShowWaiting => webview.NavigateToString(&HSTRING::from(WAITING_PAGE)),
+            Action::ShowUpdating => webview.NavigateToString(&HSTRING::from(UPDATING_PAGE)),
         }
     };
     if let Err(e) = result {
@@ -847,22 +902,32 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
             poll();
             LRESULT(0)
         }
-        // A display driver installed during setup, or a monitor plugged in: the view keeps covering the whole screen.
+        // A display driver installed during setup, or a monitor plugged in: the view keeps covering every display.
         WM_DISPLAYCHANGE | WM_DPICHANGED => {
-            unsafe {
-                let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, w, h, SWP_NOACTIVATE);
-            }
+            lay_out(hwnd);
             LRESULT(0)
         }
         WM_SIZE => {
             if let Some(controller) = controller() {
-                let mut rect = RECT::default();
-                unsafe {
-                    if GetClientRect(hwnd, &mut rect).is_ok() {
-                        let _ = controller.SetBounds(rect);
-                    }
-                }
+                let _ = place_page(&controller);
+            }
+            LRESULT(0)
+        }
+        // WebView2 places its popups (select lists, IME) in screen coordinates; a display left of or above the main one moves
+        // the window.
+        WM_MOVE => {
+            if let Some(controller) = controller() {
+                let _ = unsafe { controller.NotifyParentWindowPositionChanged() };
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            unsafe {
+                let mut paint = PAINTSTRUCT::default();
+                let hdc = BeginPaint(hwnd, &mut paint);
+                paint_background(hwnd, hdc);
+                let _ = EndPaint(hwnd, &paint);
             }
             LRESULT(0)
         }
@@ -888,6 +953,123 @@ fn controller() -> Option<ICoreWebView2Controller> {
         .flatten()
 }
 
+/// Sizes the window to cover every display, places the page on the main display, and draws the background around it.
+fn lay_out(hwnd: HWND) {
+    unsafe {
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let (width, height) = (GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN));
+        let screen = RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        };
+        let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let display = if GetMonitorInfoW(main, &mut info).as_bool() {
+            info.rcMonitor
+        } else {
+            screen
+        };
+        let (mut dpi_x, mut dpi_y) = (0, 0);
+        let scale = match GetDpiForMonitor(main, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) {
+            Ok(()) if dpi_x > 0 => f64::from(dpi_x) / 96.0,
+            _ => 1.0,
+        };
+        // In the window's coordinates, which start at the screen's top left corner.
+        let display = RECT {
+            left: display.left - left,
+            top: display.top - top,
+            right: display.right - left,
+            bottom: display.bottom - top,
+        };
+        let page = layout::page_rect(display, scale);
+        let (background_width, background_height, background) = layout::background(width, height, display, page, scale);
+        let _ = LAYOUT.try_with(|l| {
+            if let Ok(mut l) = l.try_borrow_mut() {
+                *l = Some(Layout {
+                    page,
+                    scale,
+                    background_width,
+                    background_height,
+                    background,
+                });
+            }
+        });
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), left, top, width, height, SWP_NOACTIVATE);
+        if let Some(controller) = controller() {
+            let _ = place_page(&controller);
+        }
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
+/// Puts the page where the layout says, rendered at the main display's scaling: the window spans every display, so
+/// WebView2 would otherwise pick the scaling of whichever display holds most of it.
+fn place_page(controller: &ICoreWebView2Controller) -> windows_core::Result<()> {
+    let Some((page, scale)) = LAYOUT
+        .try_with(|l| l.try_borrow().ok()?.as_ref().map(|l| (l.page, l.scale)))
+        .ok()
+        .flatten()
+    else {
+        return Ok(());
+    };
+    unsafe {
+        if let Ok(scaled) = controller.cast::<ICoreWebView2Controller3>() {
+            let _ = scaled.SetShouldDetectMonitorScaleChanges(false);
+            let _ = scaled.SetRasterizationScale(scale);
+        }
+        controller.SetBounds(page)
+    }
+}
+
+fn paint_background(hwnd: HWND, hdc: HDC) {
+    let _ = LAYOUT.try_with(|l| {
+        let Ok(l) = l.try_borrow() else { return };
+        let Some(l) = l.as_ref() else { return };
+        let mut client = RECT::default();
+        unsafe {
+            if GetClientRect(hwnd, &mut client).is_err() {
+                return;
+            }
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: l.background_width,
+                    // Negative: rows from the top.
+                    biHeight: -l.background_height,
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            SetStretchBltMode(hdc, HALFTONE);
+            let _ = SetBrushOrgEx(hdc, 0, 0, None);
+            StretchDIBits(
+                hdc,
+                0,
+                0,
+                client.right,
+                client.bottom,
+                0,
+                0,
+                l.background_width,
+                l.background_height,
+                Some(l.background.as_ptr().cast()),
+                &info,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            );
+        }
+    });
+}
+
 fn create_window() -> windows_core::Result<HWND> {
     unsafe {
         let instance = GetModuleHandleW(None)?;
@@ -903,21 +1085,22 @@ fn create_window() -> windows_core::Result<HWND> {
         if RegisterClassExW(&wc) == 0 {
             return Err(windows_core::Error::from_thread());
         }
-        let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST,
             class,
             w!("Fleet"),
-            WS_POPUP | WS_VISIBLE,
+            WS_POPUP | WS_CLIPCHILDREN,
             0,
             0,
-            w,
-            h,
+            0,
+            0,
             None,
             None,
             Some(instance.into()),
             None,
         )?;
+        lay_out(hwnd);
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
         Ok(hwnd)
@@ -927,6 +1110,17 @@ fn create_window() -> windows_core::Result<HWND> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pdf_viewer_cannot_save_or_print() {
+        for item in [
+            COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE,
+            COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS,
+            COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT,
+        ] {
+            assert!(PDF_TOOLBAR_HIDDEN.contains(item), "{item:?}");
+        }
+    }
 
     #[test]
     fn allowed_navigation() {

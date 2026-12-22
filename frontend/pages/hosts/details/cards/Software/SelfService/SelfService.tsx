@@ -535,7 +535,10 @@ const SoftwareSelfService = ({
     (hostSW: IDeviceSoftwareWithUiStatus) => {
       selectedSoftwareForUninstall.current = {
         softwareId: hostSW.id,
-        softwareName: hostSW.name,
+        softwareName: getDisplayedSoftwareName(
+          hostSW.name,
+          hostSW.display_name
+        ),
         softwareInstallerType: getExtensionFromFileName(
           hostSW.package?.name || ""
         ),
@@ -611,7 +614,10 @@ const SoftwareSelfService = ({
       notify.batch(
         failedUpdates.map(({ software, reason }) => ({
           variant: "error" as const,
-          message: `Couldn't update ${software.name}. Please try again.`,
+          message: `Couldn't update ${getDisplayedSoftwareName(
+            software.name,
+            software.display_name
+          )}. Please try again.`,
           options: { response: reason },
         }))
       );

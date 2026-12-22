@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	fleetclient "github.com/fleetdm/fleet/v4/client"
@@ -63,6 +64,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/update/filestore"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/user"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/wstransport"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch"
 	"github.com/fleetdm/fleet/v4/pkg/certificate"
 	"github.com/fleetdm/fleet/v4/pkg/file"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttpsig"
@@ -97,6 +99,7 @@ func main() {
 		versionCommand,
 		shellCommand,
 		entraDeviceTokenCommand,
+		windowsSignInBrokerCommand,
 	}
 	app.Flags = []cli.Flag{
 		&cli.StringFlag{
@@ -281,6 +284,11 @@ func main() {
 			Name:    "bypass-end-user-auth",
 			Usage:   "Bypasses end-user authentication during fleetd enrollment on Linux and Windows",
 			EnvVars: []string{"ORBIT_BYPASS_END_USER_AUTH"},
+		},
+		&cli.BoolFlag{
+			Name:    "windows-zero-touch",
+			Usage:   "Sets up a new Windows device at the Windows sign-in screen, when installed before or during Windows setup",
+			EnvVars: []string{"ORBIT_WINDOWS_ZERO_TOUCH"},
 		},
 	}
 	app.Before = func(c *cli.Context) error {
@@ -843,6 +851,10 @@ func orbitAction(c *cli.Context) error {
 		desktopPath  string
 		g            run.Group
 		appDoneCh    chan struct{} // closed when runner run.group.Run() returns
+		// gate holds back host management while Windows zero-touch waits for Fleet to hold the host.
+		gate hostManagementGate
+		// serviceStop is closed when the Windows service is told to stop.
+		serviceStop <-chan struct{}
 	)
 
 	// Setting up the system service management early on the process lifetime
@@ -851,7 +863,8 @@ func orbitAction(c *cli.Context) error {
 	// Initializing windows service runner and system service manager.
 	if runtime.GOOS == "windows" {
 		systemChecker := newSystemChecker()
-		addSubsystem(&g, "system checker", systemChecker)
+		serviceStop = systemChecker.svcInterruptCh
+		addSubsystem(&g, &gate, "system checker", systemChecker, agentSelfManagement)
 		go osservice.SetupServiceManagement(constant.SystemServiceName, systemChecker.svcInterruptCh, appDoneCh)
 	}
 
@@ -961,7 +974,7 @@ func orbitAction(c *cli.Context) error {
 			return nil
 		}
 
-		addSubsystem(&g, "update runner", updateRunner)
+		addSubsystem(&g, &gate, "update runner", updateRunner, agentSelfManagement)
 
 		restrictWindowsEnrollSecretFile()
 		restrictUpdateTLSClientFiles(updateClientCrtPath, updateClientKeyPath)
@@ -1073,6 +1086,10 @@ func orbitAction(c *cli.Context) error {
 		ComputerName:   osqueryHostInfo.ComputerName,
 		HardwareModel:  osqueryHostInfo.HardwareModel,
 	}
+	// A zero-touch device asks Fleet to hold it until its end user signs in at the Windows sign-in screen.
+	windowsZeroTouch := runtime.GOOS == "windows" && decideWindowsZeroTouch(c.String("root-dir"), c.Bool("windows-zero-touch"), serviceStop)
+	orbitHostInfo.WindowsZeroTouch = windowsZeroTouch
+	orbitHostInfo.WindowsZeroTouchInstallKey = windowsZeroTouchInstallKey(c.String("root-dir"), windowsZeroTouch, serviceStop)
 	// Lets Fleet match the device to its pending Autopilot host exactly, which the serial cannot do reliably.
 	if autopilotDeviceID, err := autopilot.RegistrationID(); err != nil {
 		log.Debug().Err(err).Msg("read autopilot device id")
@@ -1202,7 +1219,7 @@ func orbitAction(c *cli.Context) error {
 			return fmt.Errorf("create TLS proxy: %w", err)
 		}
 
-		addSubsystem(&g, "insecure proxy", &wrapSubsystem{
+		addSubsystem(&g, &gate, "insecure proxy", &wrapSubsystem{
 			execute: func() error {
 				log.Info().
 					Str("addr", fmt.Sprintf("localhost:%d", proxy.Port)).
@@ -1216,7 +1233,7 @@ func orbitAction(c *cli.Context) error {
 					log.Error().Err(err).Msg("close proxy")
 				}
 			},
-		})
+		}, agentSelfManagement)
 
 		// Directory to store proxy related assets
 		proxyDirectory := filepath.Join(c.String("root-dir"), "proxy")
@@ -1408,7 +1425,7 @@ func orbitAction(c *cli.Context) error {
 			return fmt.Errorf("create TLS proxy: %w", err)
 		}
 
-		addSubsystem(&g, "httpsig localhost proxy", &wrapSubsystem{
+		addSubsystem(&g, &gate, "httpsig localhost proxy", &wrapSubsystem{
 			execute: func() error {
 				log.Info().
 					Str("addr", proxy.ParsedURL.String()).
@@ -1421,7 +1438,7 @@ func orbitAction(c *cli.Context) error {
 					log.Error().Err(err).Msg("close httpsig proxy")
 				}
 			},
-		})
+		}, agentSelfManagement)
 
 		signerWrapper = func(client *http.Client) *http.Client {
 			return httpsig.NewHTTPClient(client, httpSigner, nil)
@@ -1473,15 +1490,31 @@ func orbitAction(c *cli.Context) error {
 		return fmt.Errorf("error new orbit client: %w", err)
 	}
 
+	// Registered further down, before anything enrolls the client.
+	var zeroTouchRunner atomic.Pointer[zerotouch.Runner]
+
 	// Set the function that will be called to open the SSO window if an enroll
 	// request returns an "end user authentication required" error.
 	orbitClient.SetOpenSSOWindowFunc(func() error {
-		err = openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" + orbitHostInfo.HardwareUUID)
-		if err != nil {
+		if windowsZeroTouch {
+			var released func() bool
+			if r := zeroTouchRunner.Load(); r != nil {
+				released = r.SignInScreenReleased
+			}
+			// The end user signs in on the sign-in screen instead, and a browser would open over Windows setup.
+			if zeroTouchHoldsSignInScreen(windowsZeroTouch, released) {
+				log.Debug().Msg("windows zero-touch holds the sign-in screen, not opening a browser for end user authentication")
+				return fleetclient.ErrSSOWindowNotOpened
+			}
+		}
+		if err := openBrowserWindow(fleetURL + "/mdm/sso?initiator=" + fleet.SSOInitiatorOrbitSetupExperience + "&host_uuid=" +
+			orbitHostInfo.HardwareUUID); err != nil {
 			return fmt.Errorf("opening browser: %w", err)
 		}
 		return nil
 	})
+
+	setLinuxEntraIDTokenFunc(orbitClient, orbitHostInfo.HardwareUUID, bypassEndUserAuth)
 
 	// Set the EUA token from the MSI installer (Windows MDM enrollment).
 	// Must be set before any authenticated request triggers enrollment.
@@ -1493,29 +1526,6 @@ func orbitAction(c *cli.Context) error {
 	// after startup.
 	orbitClient.SetEnrollSecretRefresher(mdmEnrollSecretRefresher(enrollSecretPath, disableKeystore))
 	orbitClient.SetOnEnrollRejected(newMDMSync())
-
-	// If the server can't be reached, we want to fail quickly on any blocking network calls
-	// so that desktop can be launched as soon as possible.
-	serverIsReachable := orbitClient.Ping() == nil
-
-	// create the notifications middleware that wraps the orbit client
-	// (must be shared by all runners that use a ConfigFetcher).
-	const (
-		renewEnrollmentProfileCommandFrequency = 3 * time.Minute
-		windowsMDMEnrollmentCommandFrequency   = time.Hour
-		windowsMDMBitlockerCommandFrequency    = time.Hour
-		// windowsMDMSyncCommandFrequency throttles on-demand OMA-DM syncs: while a command stays queued the server keeps setting
-		// WindowsMDMSyncRequest on each config poll, and this bounds how often we act on it.
-		windowsMDMSyncCommandFrequency = time.Minute
-		// windowsManagedAccountRetryFrequency paces retries when the managed local account cannot be
-		// provisioned, for instance because the host's password policy rejects the generated password.
-		windowsManagedAccountRetryFrequency = time.Hour
-	)
-
-	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
-		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
-	)
-	orbitClient.RegisterConfigReceiver(scriptConfigReceiver)
 
 	var trw *token.ReadWriter
 	var deviceClient *fleetclient.DeviceClient
@@ -1548,6 +1558,32 @@ func orbitAction(c *cli.Context) error {
 		},
 	)
 
+	startZeroTouch(c, fleetURL, orbitClient, updateRunner, trw, deviceClient, &zeroTouchRunner, &gate)
+	gate.ready = zeroTouchGateReady(windowsZeroTouch, zeroTouchRunner.Load())
+
+	// If the server can't be reached, we want to fail quickly on any blocking network calls
+	// so that desktop can be launched as soon as possible.
+	serverIsReachable := orbitClient.Ping() == nil
+
+	// create the notifications middleware that wraps the orbit client
+	// (must be shared by all runners that use a ConfigFetcher).
+	const (
+		renewEnrollmentProfileCommandFrequency = 3 * time.Minute
+		windowsMDMEnrollmentCommandFrequency   = time.Hour
+		windowsMDMBitlockerCommandFrequency    = time.Hour
+		// windowsMDMSyncCommandFrequency throttles on-demand OMA-DM syncs: while a command stays queued the server keeps setting
+		// WindowsMDMSyncRequest on each config poll, and this bounds how often we act on it.
+		windowsMDMSyncCommandFrequency = time.Minute
+		// windowsManagedAccountRetryFrequency paces retries when the managed local account cannot be
+		// provisioned, for instance because the host's password policy rejects the generated password.
+		windowsManagedAccountRetryFrequency = time.Hour
+	)
+
+	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
+		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
+	)
+	registerConfigReceiver(orbitClient, &gate, "scripts receiver", scriptConfigReceiver, hostManagement)
+
 	// Check if the token is not expired and still good.
 	// If not, rotate the token iff the server is reachable.
 	if serverIsReachable {
@@ -1570,50 +1606,61 @@ func orbitAction(c *cli.Context) error {
 
 	switch runtime.GOOS {
 	case "darwin":
-		orbitClient.RegisterConfigReceiver(update.ApplyRenewEnrollmentProfileConfigFetcherMiddleware(
-			orbitClient, renewEnrollmentProfileCommandFrequency, fleetURL))
+		registerConfigReceiver(orbitClient, &gate, "renew enrollment profile receiver",
+			update.ApplyRenewEnrollmentProfileConfigFetcherMiddleware(orbitClient, renewEnrollmentProfileCommandFrequency, fleetURL),
+			hostManagement)
 		setupExperiencer := setupexperience.NewSetupExperiencer(orbitClient, deviceClient, c.String("root-dir"), trw)
 		// Use the legacy UI if the server indicates so via capabilities.
 		setupExperiencer.UseLegacyUI = !orbitClient.GetServerCapabilities().Has(fleet.CapabilityMacOSWebSetupExperience)
-		orbitClient.RegisterConfigReceiver(setupExperiencer)
-		orbitClient.RegisterConfigReceiver(update.ApplySwiftDialogDownloaderMiddleware(updateRunner))
-		orbitClient.RegisterConfigReceiver(entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID))
+		registerConfigReceiver(orbitClient, &gate, "setup experience receiver", setupExperiencer, agentSelfManagement)
+		registerConfigReceiver(orbitClient, &gate, "swift dialog downloader",
+			update.ApplySwiftDialogDownloaderMiddleware(updateRunner), agentSelfManagement)
+		registerConfigReceiver(orbitClient, &gate, "entra token receiver",
+			entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID), agentSelfManagement)
 
 	case "windows":
-		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMEnrollmentFetcherMiddleware(windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient))
-		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency))
-		orbitClient.RegisterConfigReceiver(entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID))
+		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(
+			windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient)
+		registerConfigReceiver(orbitClient, &gate, "windows mdm enrollment receiver", mdmEnrollment, hostManagement)
+		registerConfigReceiver(orbitClient, &gate, "windows mdm sync receiver",
+			update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency), hostManagement)
+		registerConfigReceiver(orbitClient, &gate, "entra token receiver",
+			entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID), agentSelfManagement)
 		comWorker, err := bitlocker.NewCOMWorker()
 		if err != nil {
 			return fmt.Errorf("create BitLocker COM worker: %w", err)
 		}
 		defer comWorker.Close()
-		orbitClient.RegisterConfigReceiver(update.ApplyWindowsMDMBitlockerFetcherMiddleware(
-			windowsMDMBitlockerCommandFrequency, orbitClient, comWorker))
+		bitlockerReceiver := update.ApplyWindowsMDMBitlockerFetcherMiddleware(
+			windowsMDMBitlockerCommandFrequency, orbitClient, comWorker)
+		registerConfigReceiver(orbitClient, &gate, "bitlocker receiver", bitlockerReceiver, hostManagement)
 		if c.Bool("fleet-desktop") {
 			registerFleetDesktopAppID(c.String("root-dir"))
 		}
-		orbitClient.RegisterConfigReceiver(managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency))
+		registerConfigReceiver(orbitClient, &gate, "managed local account receiver",
+			managedaccount.New(orbitClient, windowsManagedAccountRetryFrequency), hostManagement)
 	case "linux":
-		orbitClient.RegisterConfigReceiver(luks.New(orbitClient))
+		registerConfigReceiver(orbitClient, &gate, "luks receiver", luks.New(orbitClient), hostManagement)
 	}
 
 	flagUpdateReceiver := update.NewFlagReceiver(orbitClient.TriggerOrbitRestart, update.FlagUpdateOptions{
 		RootDir: c.String("root-dir"),
 	})
-	orbitClient.RegisterConfigReceiver(flagUpdateReceiver)
+	registerConfigReceiver(orbitClient, &gate, "flag update receiver", flagUpdateReceiver, agentSelfManagement)
 
 	// Watch the orbit config for the server's WebSocket transport directive; a
 	// toggle persists the new state and restarts orbit (see
 	// wstransport.ToggleReceiver).
-	orbitClient.RegisterConfigReceiver(wstransport.NewToggleReceiver(c.String("root-dir"), orbitClient.TriggerOrbitRestart))
+	registerConfigReceiver(orbitClient, &gate, "websocket transport toggle receiver",
+		wstransport.NewToggleReceiver(c.String("root-dir"), orbitClient.TriggerOrbitRestart), agentSelfManagement)
 
 	// Floor for server-driven debug toggling: --debug at startup pins debug on.
 	startedInDebug := c.Bool("debug")
-	orbitClient.RegisterConfigReceiver(update.NewDebugLogReceiver(startedInDebug))
+	registerConfigReceiver(orbitClient, &gate, "debug log receiver", update.NewDebugLogReceiver(startedInDebug), agentSelfManagement)
 
 	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
-		orbitClient.RegisterConfigReceiver(update.NewAgentNamesReceiver(c.String("root-dir"), orbitClient.GetServerCapabilities))
+		registerConfigReceiver(orbitClient, &gate, "agent names receiver",
+			update.NewAgentNamesReceiver(c.String("root-dir"), orbitClient.GetServerCapabilities), agentSelfManagement)
 	}
 
 	if !c.Bool("disable-updates") {
@@ -1627,7 +1674,7 @@ func orbitAction(c *cli.Context) error {
 			orbitClient.TriggerOrbitRestart,
 		)
 
-		orbitClient.RegisterConfigReceiver(serverOverridesReceiver)
+		registerConfigReceiver(orbitClient, &gate, "server overrides receiver", serverOverridesReceiver, agentSelfManagement)
 	}
 
 	// only setup extensions autoupdate if we have enabled updates
@@ -1667,7 +1714,7 @@ func orbitAction(c *cli.Context) error {
 			logging.LogErrIfEnvNotSet(constant.SilenceEnrollLogErrorEnvVar, err, "error with extensions.load file at "+extensionAutoLoadFile)
 		}
 
-		orbitClient.RegisterConfigReceiver(extRunner)
+		registerConfigReceiver(orbitClient, &gate, "extension update receiver", extRunner, agentSelfManagement)
 	}
 
 	// Run an early check of fleetd configuration (iff server can be reached)
@@ -1686,10 +1733,10 @@ func orbitAction(c *cli.Context) error {
 		}
 	}
 
-	addSubsystem(&g, "config receivers", &wrapSubsystem{
+	addSubsystem(&g, &gate, "config receivers", &wrapSubsystem{
 		execute:   orbitClient.ExecuteConfigReceivers,
 		interrupt: orbitClient.InterruptConfigReceivers,
-	})
+	}, agentSelfManagement)
 
 	// The WebSocket transport toggle is read once per process lifetime, after
 	// the early config fetch above had a chance to persist a server-directed
@@ -1778,7 +1825,10 @@ func orbitAction(c *cli.Context) error {
 	if err != nil {
 		return fmt.Errorf("create osquery runner: %w", err)
 	}
-	addSubsystem(&g, "osqueryd runner", r)
+	// During Windows zero-touch, osquery and its extension wait until Fleet holds the host: osquery enrolling first marks the host
+	// as already set up, so Fleet wouldn't hold it. A network that comes up during Windows setup lets both race, and a host Fleet
+	// doesn't hold yet enrolls again once IT deletes it there.
+	addSubsystem(&g, &gate, "osqueryd runner", r, hostManagement)
 
 	checkerClient, err := fleetclient.NewOrbitClient(
 		c.String("root-dir"),
@@ -1806,7 +1856,7 @@ func orbitAction(c *cli.Context) error {
 	capabilitiesChecker := newCapabilitiesChecker(checkerClient)
 	// We populate the known capabilities so that the capability checker does not need to do the initial check on startup.
 	checkerClient.GetServerCapabilities().Copy(orbitClient.GetServerCapabilities())
-	addSubsystem(&g, "capabilities checker", capabilitiesChecker)
+	addSubsystem(&g, &gate, "capabilities checker", capabilitiesChecker, agentSelfManagement)
 
 	var desktopVersion string
 	if c.Bool("fleet-desktop") {
@@ -1867,33 +1917,35 @@ func orbitAction(c *cli.Context) error {
 			managerOpts.OnDesktop = desktopState.Nudge
 			onConnect = append(onConnect, func() { desktopState.SetConnected(true) })
 			onDisconnect = append(onDisconnect, func() { desktopState.SetConnected(false) })
-			orbitClient.RegisterConfigReceiver(fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
-				var pollInterval int
-				if ws := cfg.WebSocketTransport; ws != nil && ws.DesktopPollInterval != nil {
-					pollInterval = *ws.DesktopPollInterval
-				}
-				desktopState.SetPollInterval(pollInterval)
-				return nil
-			}))
+			registerConfigReceiver(orbitClient, &gate, "desktop poll interval receiver",
+				fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+					var pollInterval int
+					if ws := cfg.WebSocketTransport; ws != nil && ws.DesktopPollInterval != nil {
+						pollInterval = *ws.DesktopPollInterval
+					}
+					desktopState.SetPollInterval(pollInterval)
+					return nil
+				}), agentSelfManagement)
 			ctx, cancel := context.WithCancel(context.Background())
-			addSubsystem(&g, "desktop state", &wrapSubsystem{
+			addSubsystem(&g, &gate, "desktop state", &wrapSubsystem{
 				execute: func() error {
 					desktopState.Run(ctx)
 					return nil
 				},
 				interrupt: func(err error) { cancel() },
-			})
+			}, agentSelfManagement)
 		}
 		if serveOsqueryConfig {
 			configFetcher := wstransport.NewConfigFetcher(orbitClient, connected, wstransport.ServerConfigRefresh(wsUserFlags))
 			managerOpts.OnOsqueryConfig = configFetcher.Nudge
 			onDisconnect = append(onDisconnect, configFetcher.Disconnected)
-			orbitClient.RegisterConfigReceiver(fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
-				if ws := cfg.WebSocketTransport; ws != nil && ws.OsqueryConfigPollInterval != nil {
-					configFetcher.SetPollInterval(time.Duration(*ws.OsqueryConfigPollInterval) * time.Second)
-				}
-				return nil
-			}))
+			registerConfigReceiver(orbitClient, &gate, "websocket config poll interval receiver",
+				fleet.OrbitConfigReceiverFunc(func(cfg *fleet.OrbitConfig) error {
+					if ws := cfg.WebSocketTransport; ws != nil && ws.OsqueryConfigPollInterval != nil {
+						configFetcher.SetPollInterval(time.Duration(*ws.OsqueryConfigPollInterval) * time.Second)
+					}
+					return nil
+				}), agentSelfManagement)
 			extensionOpts = append(extensionOpts, table.WithPlugin(wstransport.NewConfigPlugin(configFetcher)))
 		}
 		managerOpts.OnConnect = func() {
@@ -1908,25 +1960,25 @@ func orbitAction(c *cli.Context) error {
 		}
 		wsManager = wstransport.NewManager(managerOpts)
 		orbitClient.SetTransportConnectedFunc(wsManager.Connected)
-		addSubsystem(&g, "websocket transport", wsManager)
+		addSubsystem(&g, &gate, "websocket transport", wsManager, agentSelfManagement)
 		extensionOpts = append(extensionOpts, table.WithPlugin(wstransport.NewDistributedPlugin(wsManager, orbitClient)))
 	}
 
-	registerExtensionRunner(
-		&g,
-		r.ExtensionSocketPath(),
-		extensionOpts...,
-	)
+	addSubsystem(&g, &gate, "osqueryd extension runner", table.NewRunner(r.ExtensionSocketPath(), extensionOpts...), hostManagement)
 
 	if c.Bool("fleet-desktop") {
+		var desktopClientCertPath, desktopClientKeyPath string
+		if fleetClientCrt != nil {
+			desktopClientCertPath, desktopClientKeyPath = fleetClientCertPath, fleetClientKeyPath
+		}
 		desktopRunner := newDesktopRunner(
 			desktopPath,
 			fleetURL,
 			c.String("fleet-certificate"),
 			c.Bool("insecure"),
 			trw,
-			fleetClientCertPath,
-			fleetClientKeyPath,
+			desktopClientCertPath,
+			desktopClientKeyPath,
 			c.String("fleet-desktop-alternative-browser-host"),
 			opt.RootDirectory,
 			c.String("root-dir"),
@@ -1955,7 +2007,7 @@ func orbitAction(c *cli.Context) error {
 				}
 			}
 		}()
-		addSubsystem(&g, "desktop runner", desktopRunner)
+		addSubsystem(&g, &gate, "desktop runner", desktopRunner, agentSelfManagement)
 	}
 
 	// --end-user-email is only supported on Windows and Linux (for macOS it gets the
@@ -1995,18 +2047,19 @@ func orbitAction(c *cli.Context) error {
 	}
 
 	softwareRunner := installer.NewRunner(orbitClient, r.ExtensionSocketPath(), scriptsEnabledFn, c.String("root-dir"))
-	orbitClient.RegisterConfigReceiver(softwareRunner)
+	registerConfigReceiver(orbitClient, &gate, "software installer receiver", softwareRunner, hostManagement)
 
 	if runtime.GOOS == "darwin" {
 		log.Info().Msgf("orbitClient.GetServerCapabilities() %+v", orbitClient.GetServerCapabilities())
 		if orbitClient.GetServerCapabilities().Has(fleet.CapabilityEscrowBuddy) {
-			orbitClient.RegisterConfigReceiver(update.NewEscrowBuddyRunner(updateRunner, 5*time.Minute))
+			registerConfigReceiver(orbitClient, &gate, "escrow buddy receiver", update.NewEscrowBuddyRunner(updateRunner, 5*time.Minute), hostManagement)
 		} else {
-			orbitClient.RegisterConfigReceiver(
+			registerConfigReceiver(orbitClient, &gate, "disk encryption receiver",
 				update.ApplyDiskEncryptionRunnerMiddleware(
 					orbitClient.GetServerCapabilities,
 					orbitClient.TriggerOrbitRestart,
 				),
+				hostManagement,
 			)
 		}
 	}
@@ -2015,16 +2068,17 @@ func orbitAction(c *cli.Context) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signalHandlerExecute, signalHandlerInterrupt := signalHandler(ctx)
-	addSubsystem(&g, "signal handler", &wrapSubsystem{
+	addSubsystem(&g, &gate, "signal handler", &wrapSubsystem{
 		execute:   signalHandlerExecute,
 		interrupt: signalHandlerInterrupt,
-	})
+	}, agentSelfManagement)
 
 	go sigusrListener(c.String("root-dir"))
 
 	setupExperienceOS := runtime.GOOS == "linux" || runtime.GOOS == "windows"
 	setupExperienceNotDisabled := !c.Bool("disable-setup-experience")
-	runSetupExperience := setupExperienceOS && setupExperienceNotDisabled
+	// Windows zero-touch starts the setup experience itself, at the sign-in screen, once the end user signed in.
+	runSetupExperience := setupExperienceOS && setupExperienceNotDisabled && !windowsZeroTouch
 	log.Debug().
 		Bool("setupExperienceOS", setupExperienceOS).
 		Bool("notDisabled", setupExperienceNotDisabled).
@@ -2061,6 +2115,127 @@ func orbitAction(c *cli.Context) error {
 
 	close(appDoneCh) // Signal to indicate runners have just ended
 	return nil
+}
+
+// startZeroTouch starts Windows zero-touch before the calls that wait on Fleet's answers (the update checks give up offline): the
+// sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable. It runs on
+// every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the
+// zero-touch flag since. It does nothing on a device that never ran zero-touch.
+func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.OrbitClient, updateRunner *update.Runner,
+	trw *token.ReadWriter, deviceClient *fleetclient.DeviceClient, runner *atomic.Pointer[zerotouch.Runner], gate *hostManagementGate,
+) {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	setupPageURL := zeroTouchSetupPageURL(trw, deviceClient.CheckToken, deviceClient.BrowserDeviceURL, 10*time.Second, 2*time.Minute)
+	if err := startWindowsZeroTouch(c.String("root-dir"), fleetURL, c.Bool("windows-zero-touch"), orbitClient, updateRunner,
+		func(r *zerotouch.Runner) {
+			runner.Store(r)
+			registerConfigReceiver(orbitClient, gate, "windows zero-touch runner", r, agentSelfManagement)
+			orbitClient.SetOnEndUserAuthRequired(r.FleetWontHold)
+			orbitClient.SetAsksForWindowsZeroTouchHold(r.AsksForHold)
+		}, setupPageURL, orbitClient.TriggerOrbitRestart,
+		c.Bool("disable-setup-experience")); err != nil {
+		log.Error().Err(err).Msg("start windows zero-touch")
+	}
+}
+
+// deviceTokenRotator is the part of the device token read/writer the zero-touch setup page uses.
+type deviceTokenRotator interface {
+	Read() (string, error)
+	Rotate() error
+}
+
+// zeroTouchSetupPageURL returns the function that builds the zero-touch setup page's URL from the device token. Fleet may
+// not know that token yet: fleetd registers it at startup only when Fleet answers, so a device that joined Wi-Fi during
+// Windows setup gets it registered by the periodic check minutes later, and the page would say its URL is invalid until
+// then. So the token is checked until Fleet answers, and a new one is registered if Fleet rejects it. The check runs on
+// its own, and the caller waits at most wait for the run's first check only, so a Fleet that doesn't answer, or keeps
+// refusing the registration, doesn't hold up the zero-touch runner, which calls this from its one loop. The device client
+// has no request timeout, so a check still running after giveUp is left behind and a new one starts. A check left behind
+// before Fleet answered it registers no token; one already registering finishes.
+func zeroTouchSetupPageURL(
+	trw deviceTokenRotator, checkToken func(string) error, browserURL func(string) string, wait, giveUp time.Duration,
+) func() (string, error) {
+	var checked, waited bool
+	// running receives whether Fleet knows the token on disk, once the check that's running ends.
+	var running chan bool
+	var started time.Time
+	var leftBehind *atomic.Bool
+	return func() (string, error) {
+		if !checked && running != nil {
+			select {
+			case checked = <-running:
+				running = nil
+			default:
+				if time.Since(started) > giveUp {
+					log.Debug().Msg("windows zero-touch: the device token check got no answer, starting another")
+					leftBehind.Store(true)
+					running = nil
+				}
+			}
+		}
+		if !checked && running == nil {
+			token, err := trw.Read()
+			if err != nil {
+				return "", fmt.Errorf("read device token: %w", err)
+			}
+			running, started, leftBehind = make(chan bool, 1), time.Now(), new(atomic.Bool)
+			go func(done chan<- bool, leftBehind *atomic.Bool) {
+				done <- registerDeviceToken(trw, checkToken, token, leftBehind)
+			}(running, leftBehind)
+			if !waited {
+				waited = true
+				select {
+				case checked = <-running:
+					running = nil
+				case <-time.After(wait):
+				}
+			}
+		}
+		token, err := trw.Read()
+		if err != nil {
+			return "", fmt.Errorf("read device token: %w", err)
+		}
+		// A read while a new token is being written can find the file empty.
+		if token == "" {
+			return "", errors.New("read device token: empty")
+		}
+		// sign_in_screen hides the page's links, which do nothing in the sign-in screen's view.
+		return browserURL(token) + "?setup_only=1&sign_in_screen=1", nil
+	}
+}
+
+// registerDeviceToken checks token with Fleet and registers a new one if Fleet rejects it, unless the check was left
+// behind meanwhile. It reports whether Fleet knows the token on disk now.
+func registerDeviceToken(trw deviceTokenRotator, checkToken func(string) error, token string, leftBehind *atomic.Bool) bool {
+	// The check's error text holds the token, so it isn't logged.
+	switch err := checkToken(token); {
+	case err == nil:
+		return true
+	case errors.Is(err, fleetclient.ErrUnauthenticated):
+		if leftBehind.Load() {
+			return false
+		}
+		log.Info().Msg("windows zero-touch: Fleet doesn't know the device token, registering a new one")
+		if err := trw.Rotate(); err != nil {
+			log.Info().Err(err).Msg("windows zero-touch: register the device token, trying again on the next update")
+			return false
+		}
+		return true
+	default:
+		log.Debug().Msg("windows zero-touch: couldn't check the device token, checking again on the next update")
+		return false
+	}
+}
+
+// zeroTouchGateReady returns what opens the host management gate on a Windows zero-touch device: Fleet holding the host. It's nil,
+// so nothing waits, when zero-touch isn't active or didn't start.
+func zeroTouchGateReady(windowsZeroTouch bool, zr *zerotouch.Runner) func() bool {
+	if !windowsZeroTouch || zr == nil {
+		return nil
+	}
+	return zr.FleetWorkMayRun
 }
 
 type setupExperienceClient interface {
@@ -2128,7 +2303,7 @@ func processSetupExperience(orbitClient setupExperienceClient, rootDir string, o
 
 		if initSetupExperienceResponse.Enabled {
 			setupExperiencer := setupexperience.NewLinuxSetupExperiencer(orbitClient, rootDir)
-			orbitClient.RegisterConfigReceiver(setupExperiencer)
+			registerConfigReceiver(orbitClient, nil, "setup experience receiver", setupExperiencer, agentSelfManagement)
 		}
 	case !exp.Enabled:
 		// Setup experience was checked, but was disabled at the time, nothing else to do.
@@ -2137,7 +2312,7 @@ func processSetupExperience(orbitClient setupExperienceClient, rootDir string, o
 		// Setup experience started but not finished.
 		log.Debug().Msg("setup experience started but not finished")
 		setupExperiencer := setupexperience.NewLinuxSetupExperiencer(orbitClient, rootDir)
-		orbitClient.RegisterConfigReceiver(setupExperiencer)
+		registerConfigReceiver(orbitClient, nil, "setup experience receiver", setupExperiencer, agentSelfManagement)
 	case exp.TimeFinished != nil:
 		// Setup experience is complete, nothing else to do.
 		log.Debug().Msg("setup experience already completed")
@@ -2417,7 +2592,7 @@ func getFleetdComponentPaths(
 
 func registerExtensionRunner(g *run.Group, extSockPath string, opts ...table.Opt) {
 	ext := table.NewRunner(extSockPath, opts...)
-	addSubsystem(g, "osqueryd extension runner", ext)
+	addSubsystem(g, nil, "osqueryd extension runner", ext, agentSelfManagement)
 }
 
 // desktopRunner runs the Fleet Desktop application.
@@ -3070,21 +3245,6 @@ type subSystem interface {
 	Execute() error
 	// Interrupt partially implements the interface needed for oklog/run.Group.Add.
 	Interrupt(err error)
-}
-
-// addSubsystem adds a new subsystem to the oklog/run.Group.
-func addSubsystem(g *run.Group, name string, s subSystem) {
-	g.Add(
-		func() error {
-			log.Debug().Msgf("start %s", name)
-
-			return s.Execute()
-		}, func(err error) {
-			log.Info().Err(err).Msgf("interrupt %s", name)
-
-			s.Interrupt(err)
-		},
-	)
 }
 
 // wrapSubsystem wraps functions to implement the subSystem interface.

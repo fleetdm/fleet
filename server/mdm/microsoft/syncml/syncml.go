@@ -175,8 +175,6 @@ const (
 	FleetBitLockerTargetLocURI  = "/Vendor/MSFT/BitLocker"
 	FleetOSUpdateTargetLocURI   = "/Vendor/MSFT/Policy/Config/Update"
 	FleetRemoteWipeTargetLocURI = "/Vendor/MSFT/RemoteWipe"
-
-	DiskEncryptionProfileRestrictionErrMsg = "Couldn't add. The configuration profile can't include BitLocker settings."
 )
 
 // MinSupportedEnrollmentVersion is the lowest MS-MDE2 discovery RequestVersion Fleet accepts.

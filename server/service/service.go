@@ -108,6 +108,8 @@ type Service struct {
 
 	// newAIProviderClient makes the client for the customer's AI provider, llm.New unless a test replaces it.
 	newAIProviderClient func(llm.Provider, string) (llm.Client, error)
+	// newAIProfileGenerator makes the generator for the customer's AI provider.  Set by SetAIProfileGenerator.
+	newAIProfileGenerator fleet.NewAIProfileGeneratorFunc
 
 	// notificationsSvc is the notifications bounded context service for write operations.
 	notificationsSvc fleet.NotificationsWriteService
@@ -294,6 +296,11 @@ func (svc *Service) SetActivityService(activitySvc fleet.ActivityWriteService) {
 // This should be called after NewService to inject the notifications service dependency.
 func (svc *Service) SetNotificationsService(notificationsSvc fleet.NotificationsWriteService) {
 	svc.notificationsSvc = notificationsSvc
+}
+
+// SetAIProfileGenerator sets how the service generates with the customer's AI provider.
+func (svc *Service) SetAIProfileGenerator(newGenerator fleet.NewAIProfileGeneratorFunc) {
+	svc.newAIProfileGenerator = newGenerator
 }
 
 // SetACMEService sets the ACME service module service for write operations.
