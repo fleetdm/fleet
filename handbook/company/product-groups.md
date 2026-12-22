@@ -139,15 +139,16 @@ Use these lists to route work to the right product group. Each group starts Q1 2
 
 #### Open positions
 
-AI Native, Remote Control, and Ultra Rugged will each be staffed with the standard [product group roles](https://fleetdm.com/handbook/company/product-groups#product-group-roles):
+AI Native, Remote Control, and Ultra Rugged will each be staffed with the standard [product group roles](https://fleetdm.com/handbook/company/product-groups#product-group-roles). First Impressions is also hiring a GTM Engineer:
 
 | Responsibility      | Open position |
 |:--------------------|:--------------|
 | Product Designer    | [Product Designer](https://fleetdm.com/handbook/company/open-positions/product-designer) |
 | Engineering Manager | [Engineering Manager](https://fleetdm.com/handbook/company/open-positions/engineering-manager) |
-| Tech Lead           | [Open positions](https://fleetdm.com/jobs) |
+| Tech Lead           | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
 | Quality Assurance   | [Quality Assurance Engineer](https://fleetdm.com/handbook/company/open-positions/quality-assurance-engineer) |
 | Software Engineer   | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
+| GTM Engineer        | [GTM Engineer](https://fleetdm.com/handbook/company/open-positions/gtm-engineer) |
 
 
 ### Orchestration group
