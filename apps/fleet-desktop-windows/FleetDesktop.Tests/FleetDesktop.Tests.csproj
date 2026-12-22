@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Unit tests for the app's pure logic. The tested sources are compiled in directly
-       rather than referencing the WPF app, so the tests target plain net8.0 and run
+       rather than referencing the WPF app, so the tests target plain net10.0 and run
        on any OS. Keep the linked files free of WPF and registry access. -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>

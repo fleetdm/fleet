@@ -26,7 +26,7 @@ param(
 )
 
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$Bin = Join-Path $RepoRoot "FleetDesktop\bin\Release\net8.0-windows\$Runtime\publish\FleetDesktop.exe"
+$Bin = Join-Path $RepoRoot "FleetDesktop\bin\Release\net10.0-windows\$Runtime\publish\FleetDesktop.exe"
 if (-not (Test-Path $Bin)) {
     & "$RepoRoot\build.ps1" -Runtime $Runtime -SkipMsi
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -35,7 +35,9 @@ if (-not (Test-Path $Bin)) {
 # Quotes arguments for ProcessStartInfo.Arguments (ArgumentList needs PowerShell 7).
 function ConvertTo-ArgumentString {
     param([string[]]$Arguments)
-    return ($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
+    # Windows rules: backslashes are literal unless they precede a quote, so double the ones
+    # before a quote or the closing quote, then escape the quote.
+    return ($Arguments | ForEach-Object { '"' + (($_ -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"' }) -join ' '
 }
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo

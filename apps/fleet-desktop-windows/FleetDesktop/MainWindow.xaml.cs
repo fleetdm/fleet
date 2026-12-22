@@ -383,6 +383,16 @@ public partial class MainWindow : Window
         var status = TryGetHttpStatus(e) ?? _pendingStatusCode;
         _pendingStatusCode = null;
 
+        // WebView2 reports 4xx as unsuccessful, so check for an expired token first. Like
+        // the macOS app, re-read the token and retry rather than show the error page; an
+        // error overlay that's already up stays up.
+        if (status is 401 or 403)
+        {
+            ResetSsoFlow();
+            NavigationError?.Invoke();
+            return;
+        }
+
         if (!e.IsSuccess)
         {
             // Cancelled loads are our own policy decisions (external links, refused
@@ -395,14 +405,6 @@ public partial class MainWindow : Window
         }
 
         HideErrorOverlay();
-
-        if (status is 401 or 403)
-        {
-            ResetSsoFlow();
-            if (ErrorOverlay.Visibility == Visibility.Visible) ShowErrorOverlay();
-            NavigationError?.Invoke();
-            return;
-        }
 
         Title = WindowTitle;
         if (LoadingOverlay.Visibility == Visibility.Visible)
@@ -744,9 +746,14 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // Sign-out, shutdown, or an update closing the app: exit now. Windows ends the
-        // process soon after WM_ENDSESSION returns, so window placement is saved here.
-        if (msg == WmEndSession && wParam != IntPtr.Zero) Application.Current.Shutdown(0);
+        // Sign-out, shutdown, or an update closing the app. Windows can end the process as
+        // soon as WM_ENDSESSION returns, before the queued Shutdown runs OnClosing, so save
+        // the window placement here.
+        if (msg == WmEndSession && wParam != IntPtr.Zero)
+        {
+            SavePlacement();
+            Application.Current.Shutdown(0);
+        }
         return IntPtr.Zero;
     }
 

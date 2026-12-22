@@ -8,7 +8,7 @@ This is the Windows companion to the [macOS version](../fleet-desktop-macos/) an
 
 ## Features
 
-- **Native Windows app** built with .NET 8 + WPF, for **x64 and ARM64** Windows
+- **Native Windows app** built with .NET 10 + WPF, for **x64 and ARM64** Windows
 - **WebView2** embedded browser (Chromium/Edge-based, modern and secure)
 - **Self-service portal** embedded in a native window
 - **Automatic token refresh** handles hourly token rotation transparently
@@ -128,7 +128,7 @@ The toast logs to `%LOCALAPPDATA%\FleetDesktop\Logs\notify.log` (the SYSTEM prof
 ```
 apps/fleet-desktop-windows/
 ├── FleetDesktop/
-│   ├── FleetDesktop.csproj      # .NET 8 WPF project
+│   ├── FleetDesktop.csproj      # .NET 10 WPF project
 │   ├── App.xaml / App.xaml.cs   # Application entry: CLI routing, single-instance
 │   ├── Cli.cs                   # Argument parsing, exit codes
 │   ├── MainWindow.xaml(.cs)     # WebView2 host, loading and error overlays, downloads, SSO policy
@@ -149,7 +149,7 @@ apps/fleet-desktop-windows/
 │   └── Assets/
 │       ├── app.ico
 │       └── fleet-logo.png
-├── FleetDesktop.Tests/          # xUnit tests (net8.0, compiles the pure sources directly)
+├── FleetDesktop.Tests/          # xUnit tests (net10.0, compiles the pure sources directly)
 ├── Installer/
 │   ├── FleetDesktop.Installer.wixproj   # WiX v5 SDK project
 │   ├── Product.wxs              # MSI definition
@@ -167,7 +167,7 @@ apps/fleet-desktop-windows/
 You need:
 
 - Windows 10/11 (64-bit)
-- [.NET 8 SDK](https://dotnet.microsoft.com/download)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - The build automatically restores the WiX toolset via NuGet — no separate install needed
 
 ```powershell
@@ -189,7 +189,7 @@ You need:
 
 The MSI build downloads Microsoft's WebView2 bootstrapper and refuses it unless Microsoft signed it, so it needs network access. The output MSI lands at `Installer\bin\<x64|arm64>\Release\fleet_desktop-v<version>-<x64|arm64>.msi`. The publish output is a single-file EXE plus the native DLLs it loads (WPF's and `WebView2Loader.dll`); the installer harvests the whole publish directory. Local builds are unsigned; signing happens only in CI.
 
-Run the unit tests (they target plain `net8.0`, so they also run on macOS and Linux):
+Run the unit tests (they target plain `net10.0`, so they also run on macOS and Linux):
 
 ```powershell
 dotnet test FleetDesktop.Tests
@@ -298,6 +298,13 @@ The workflow fails before building if the selected ref isn't a `fleet-desktop-wi
 It also copies that `meta.json` to `https://download.fleetdm.com/fleet-desktop-windows/latest/meta.json`, unless `latest` already lists a newer version. The Fleet-maintained app catalog reads `latest/meta.json`. It's the only object a release overwrites, and it's uploaded after the MSIs.
 
 The `testing` input uploads to `download-testing.fleetdm.com` instead of production — use it for the first run after changing the workflow.
+
+### If a release stops partway
+
+The upload writes the MSIs, then `v<version>/meta.json`, then `latest/meta.json`. If a run fails or is cancelled during the upload, `v<version>/` can be left with only some of those files, and every rerun stops at the "already uploaded" check. What to do depends on how far it got:
+
+- **`latest/meta.json` still lists the previous version:** the catalog never saw the new one. Someone with write access to the `download` R2 bucket deletes `fleet-desktop-windows/v<version>/` (check its contents first with `rclone lsf r2:download/fleet-desktop-windows/v<version>/`), then runs the workflow again. Anyone who downloaded a file by its direct URL in the meantime keeps that copy.
+- **`latest/meta.json` lists the new version:** the upload finished and only the download check after it failed, usually because the CDN was slow. Rerun the failed job from the run page. Don't delete anything, since the catalog may already point at this version.
 
 ## License
 

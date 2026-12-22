@@ -84,10 +84,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup .NET 8
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Decide whether to sign
         id: mode
@@ -183,7 +183,7 @@ jobs:
       matrix:
         arch: [x64, arm64]
     env:
-      PUBLISH_DIR: apps/fleet-desktop-windows/FleetDesktop/bin/Release/net8.0-windows/win-${{ matrix.arch }}/publish
+      PUBLISH_DIR: apps/fleet-desktop-windows/FleetDesktop/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -195,10 +195,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup .NET 8
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       # build.ps1 -MsiOnly packages whatever is in the publish dir, so the
       # publish output and then the signed EXE must land exactly there.
@@ -216,7 +216,7 @@ jobs:
 
       - name: Verify EXE is signed
         run: |
-          $sig = Get-AuthenticodeSignature FleetDesktop\bin\Release\net8.0-windows\win-${{ matrix.arch }}\publish\FleetDesktop.exe
+          $sig = Get-AuthenticodeSignature FleetDesktop\bin\Release\net10.0-windows\win-${{ matrix.arch }}\publish\FleetDesktop.exe
           if ($sig.Status -ne 'Valid') { throw "FleetDesktop.exe signature status is $($sig.Status)" }
           Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
 

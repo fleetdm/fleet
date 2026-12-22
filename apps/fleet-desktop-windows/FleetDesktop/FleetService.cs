@@ -168,9 +168,9 @@ internal sealed class FleetService : IDisposable
         // it exists — deep links arriving mid-startup are not dropped.
         var browserReady = _browserWindow != null;
 
-        if (!browserReady)
-        {
-        }
+        // Pick up a rotated token before building the link's URL. Otherwise showing the
+        // window would reload self-service with the new token, replacing the link's page.
+        UpdateCachedToken();
 
         if (host == "refetch")
         {
@@ -517,24 +517,25 @@ internal sealed class FleetService : IDisposable
 
     private void RefreshTokenIfNeeded()
     {
-        var newToken = ReadToken();
-        if (string.IsNullOrEmpty(newToken) || _browserWindow == null) return;
-
-        bool changed;
-        lock (_stateLock)
-        {
-            changed = newToken != _currentToken;
-            if (changed)
-            {
-                _currentToken = newToken;
-                _retryCount = 0;
-            }
-        }
-        if (!changed) return;
+        if (_browserWindow == null || !UpdateCachedToken()) return;
 
         if (TryBuildDeviceUrl("self-service", out var url))
         {
             _browserWindow.Reload(url!);
+        }
+    }
+
+    /// <summary>Re-reads the token file; returns true when the token changed.</summary>
+    private bool UpdateCachedToken()
+    {
+        var newToken = ReadToken();
+        if (string.IsNullOrEmpty(newToken)) return false;
+        lock (_stateLock)
+        {
+            if (newToken == _currentToken) return false;
+            _currentToken = newToken;
+            _retryCount = 0;
+            return true;
         }
     }
 

@@ -41,7 +41,7 @@ $Version = ($xml.Project.PropertyGroup | Where-Object { $_.Version } | Select-Ob
 if (-not $Version) { throw "Could not read <Version> from $AppProj" }
 Write-Host "==> Fleet Desktop v$Version ($Configuration, $Runtime)" -ForegroundColor Cyan
 
-$PublishDir = Join-Path $RepoRoot "FleetDesktop\bin\$Configuration\net8.0-windows\$Runtime\publish\"
+$PublishDir = Join-Path $RepoRoot "FleetDesktop\bin\$Configuration\net10.0-windows\$Runtime\publish\"
 $ExePath = Join-Path $PublishDir "FleetDesktop.exe"
 
 if ($env:GITHUB_OUTPUT) {
@@ -93,7 +93,7 @@ $Bootstrapper = Join-Path $RepoRoot "Installer\obj\webview2\MicrosoftEdgeWebview
 New-Item -ItemType Directory -Force -Path (Split-Path $Bootstrapper) | Out-Null
 Write-Host "==> Downloading the WebView2 bootstrapper..." -ForegroundColor Cyan
 $ProgressPreference = "SilentlyContinue"
-Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $Bootstrapper -UseBasicParsing
+Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $Bootstrapper -UseBasicParsing -TimeoutSec 300
 $sig = Get-AuthenticodeSignature $Bootstrapper
 if ($sig.Status -ne "Valid") { throw "WebView2 bootstrapper signature status is $($sig.Status)" }
 if ($sig.SignerCertificate.Subject -notmatch '(^|,\s*)O=Microsoft Corporation(,|$)') {
