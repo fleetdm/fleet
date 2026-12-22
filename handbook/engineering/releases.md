@@ -217,7 +217,7 @@ To reschedule a release, the DRI:
 
 1. Updates the target date on the [Fleet releases calendar](https://fleetdm.com/handbook/engineering/releases#update-the-fleet-releases-calendar).
 2. Updates the milestone due date.
-3. Announces the new date and the reason in the release's [#help-releases thread](https://fleetdm.com/handbook/engineering/releases#discuss-release-dates), and @mentions the release updates Slack user group so everyone following the release is notified.
+3. Announces the new date and the reason in the release's [#help-releases thread](https://fleetdm.com/handbook/engineering/releases#discuss-release-dates), and mentions the `@release-updates` Slack user group so everyone following the release is notified.
 
 
 ## Update the Fleet releases calendar
