@@ -1,0 +1,1 @@
+- Updated fleetd on macOS to retry silently when Microsoft Entra returns a token without a device ID.
