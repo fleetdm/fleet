@@ -67,7 +67,7 @@ TLS calls a key exchange algorithm a group, and Windows keeps an ordered list of
 
 The script puts `X25519_MLKEM768` at the front of the host's TLS group list and keeps the other groups on the list after it. Connections to servers that don't support the group work as before. Apps use the new list the next time they start.
 
-If you need ML-KEM-1024, for example to meet CNSA 2.0, change `$HybridGroups` at the top of the script to `@('SecP384r1_MLKEM1024', 'X25519_MLKEM768')`. Then change the group name in the policy query to `SecP384r1\_MLKEM1024`. Keep the backslash, which makes the query match the underscore exactly.
+If a server only accepts ML-KEM-1024, for example one restricted to CNSA 2.0 algorithms, change `$HybridGroups` at the top of the script to `@('SecP384r1_MLKEM1024', 'X25519_MLKEM768')`. Then change the group name in the policy query to `SecP384r1\_MLKEM1024`. Keep the backslash, which makes the query match the underscore exactly.
 
 > **Warning:** Try the automation on a small set of hosts first. Assign the policy to a test fleet, or limit it with `labels_include_any`, before you apply it everywhere. Windows sends a key share for the groups at the front of its list, so each group you add makes the first message of every TLS 1.3 connection larger. On Windows 11 25H2, that message grew from about 450 bytes to about 1,570 bytes with `X25519_MLKEM768`, and to about 3,170 bytes with both groups. Network devices that inspect TLS can mishandle a first message that spans several packets.
 
