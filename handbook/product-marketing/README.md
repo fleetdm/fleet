@@ -126,9 +126,9 @@ To do this:
 Every Friday, as part of the weekly marketing KPIs, the Marketing Coordinator measures the average number of daily active ICP accounts on the `/pricing` and `/contact` pages:
 
 1. Open the [daily ICP accounts spreadsheet](https://docs.google.com/spreadsheets/d/1Z2-Lr0D-bikRxcAwmeWWg9qUfcgdbqoB4ciSPjo4xu0/edit?gid=0#gid=0) (private Google doc).
-2. Find column D, "1-day active ICP accounts on /pricing + /contact pages." Dates are in column B.
-3. In column D, click the cell for Monday of the week you're reporting and drag down to Friday. Don't include the weekend.
-4. Check that all five cells have a number, because the average skips empty cells. To fill in a missing day, use the **Count them up here** link and read the note at the top of column D.
+2. Find the column titled "1-day active ICP accounts on /pricing + /contact pages." The "When?" column has the dates.
+3. In the ICP accounts column, click the cell for Monday of the week you're reporting and drag down to Friday. Don't include the weekend.
+4. Check that all five cells have a number, because the average skips empty cells. To fill in a missing day, use the **Count them up here** link and read the note at the top of the ICP accounts column.
 5. Find **Avg** in the bottom-right corner of the window. That number is the KPI. If you see **Sum** or another label there, click it and choose **Avg**.
 6. Enter the number with the weekly marketing KPIs in the [KPIs spreadsheet](https://docs.google.com/spreadsheets/d/1Hso0LxqwrRVINCyW_n436bNHmoqhoLhC8bcbvLPOs9A/edit?gid=0#gid=0) (confidential).
 
