@@ -28,7 +28,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Prevent enabling lock screen camera' is set to 'Enabled'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/Camera/AllowCamera</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output = '0';
+  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Personalization\NoLockScreenCamera' AND data = '1';
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:prevent-enabling-lock-screen-camera-is-enabled, cis_safeguard_ids:CIS4.1.3.1
   description: 'Disables the lock screen camera toggle switch in PC Settings and prevents a camera
@@ -843,7 +843,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Turn off app notifications on the lock screen' is set to 'Enabled'"
-  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/AboveLock/AllowToasts</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output = '0';
+  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System\DisableLockScreenAppNotifications' AND data = '1';
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:turn-off-app-notifications-on-the-lock-screen-is-enabled, cis_safeguard_ids:CIS4.10.26.5
   description: 'This policy setting allows you to prevent app notifications from appearing on the lock screen. The recommended state for this setting is: Enabled. Warning: If the Self Service Password Reset (SSPR) https://learn.microsoft.com/en-us/entra/identity/authentication/howto-sspr-windows#general-limitations feature is used in Microsoft Entra ID, an exception to this recommendation is needed as it''s known to interfere with SSPR.'
@@ -3359,7 +3359,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Refresh cadence' is set to '90' (or less)"
-  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/Result/ADMX_GroupPolicy/CSE_NOBACKGROUND</LocURI></Target></Item></Get></SyncBody>' AND mdm_command_output LIKE '%90%') OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\System\GroupPolicyRefreshTime' AND data = '90');
+  query: SELECT 1 FROM mdm_bridge WHERE mdm_command_input = '<SyncBody><Get><CmdID>1</CmdID><Item><Target><LocURI>./Device/Vendor/MSFT/DMClient/Provider/Fleet/ConfigRefresh/Cadence</LocURI></Target></Item></Get></SyncBody>' AND CAST(mdm_command_output AS INTEGER) BETWEEN 30 AND 90;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS15.2
   description: 'This policy setting determines how often MDM policies are refreshed on the system.
@@ -3518,7 +3518,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Allow Spotlight Collection (User)' is set to '0'"
-  query: SELECT 1 FROM registry WHERE path LIKE 'HKEY_USERS\S-1-%\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableWindowsSpotlightFeatures' AND data = '1' LIMIT 1;
+  query: SELECT 1 FROM registry WHERE path LIKE 'HKEY_USERS\S-1-%\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableSpotlightCollectionOnDesktop' AND data = '1' LIMIT 1;
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:allow-spotlight-collection-user-is-0, cis_safeguard_ids:CIS33.2
   description: 'This policy setting removes the Spotlight collection setting in Personalization, rendering
@@ -4785,7 +4785,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Block Non Admin User Install' is set to 'Allow'"
-  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Installer\DisableMSI' AND data = '1';
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\device\ApplicationManagement\BlockNonAdminUserInstall' AND data = '1') OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\Appx\BlockNonAdminUserInstall' AND data = '1');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:network, requirement:standard, critical:false, control:block-non-admin-user-install-is-allow, cis_safeguard_ids:CIS55.4
   description: 'This setting manages non-Administrator users'' ability to install Windows app packages. The recommended state for this setting is: Allow. Warning: If the Self Service Password Reset (SSPR) https://learn.microsoft.com/en-us/entra/identity/authentication/howto-sspr-windows#general-limitations feature is used in Microsoft Entra ID, an exception to this recommendation is needed as it''s known to interfere with SSPR.'
@@ -7134,7 +7134,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Allow Clipboard Redirection' is set to 'Not allowed'"
-  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\fDisableClip' AND data = '1';
+  query: SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\device\WindowsSandbox\AllowClipboardRedirection' AND data = '0';
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:allow-clipboard-redirection-is-not-allowed, cis_safeguard_ids:CIS102.1
   description: 'This policy setting enables or disables clipboard sharing with the Windows Sandbox.
