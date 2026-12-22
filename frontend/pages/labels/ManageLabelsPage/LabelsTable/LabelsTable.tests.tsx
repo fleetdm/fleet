@@ -129,8 +129,15 @@ describe("LabelsTable", () => {
     expect(screen.getByText("View all hosts")).toBeInTheDocument();
     expect(screen.queryByText("Actions")).not.toBeInTheDocument();
   });
-  it("Sorts labels by name regardless of letter case", () => {
-    const labels = ["Zebra", "apple", "iPad", "Mango"].map((name, i) =>
+  it("Sorts labels by name regardless of letter case, with numbers in order", () => {
+    const labels = [
+      "Zebra",
+      "apple",
+      "Label 10",
+      "iPad",
+      "label 2",
+      "Mango",
+    ].map((name, i) =>
       createMockLabel({
         id: i + 1,
         name,
@@ -148,7 +155,7 @@ describe("LabelsTable", () => {
       />
     );
 
-    const expected = ["apple", "iPad", "Mango", "Zebra"];
+    const expected = ["apple", "iPad", "label 2", "Label 10", "Mango", "Zebra"];
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(expected.length);
     rows.forEach((row, i) => {

@@ -258,6 +258,12 @@ const DataTable = ({
             id: string
           ) => sort.caseInsensitiveAsc(a.values[id], b.values[id]),
 
+          naturalCaseInsensitive: (
+            a: { values: Record<string, unknown> },
+            b: { values: Record<string, unknown> },
+            id: string
+          ) => sort.naturalCaseInsensitiveAsc(a.values[id], b.values[id]),
+
           dateStrings: (
             a: { values: Record<string, string> },
             b: { values: Record<string, string> },
