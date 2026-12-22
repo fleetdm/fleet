@@ -323,28 +323,41 @@ Fleet is migrating from `TableContainer` (react-table 7, unmaintained) to `Table
 1. Rewrite the column defs with `createFleetColumnHelper<TData>()`. v7's `{Header, accessor, Cell}` becomes v9's `.accessor(key, {header, cell, sortFn})`.
 2. Drop the `TableContainer` wrapper's manual URL plumbing (`onQueryChange`, local `useState` for search/sort/page). Replace with one `useUrlSyncedTableState({router, location, pathPrefix, defaults})` call, and pass its `[state, update]` into `<Table>` via the `sort`, `pagination`, and `search` capability bundles.
 3. If the server handles sort/page/filter, set `sort.manual`, `pagination.manual`, `search.manual` on the matching bundle. Manual pagination also requires `totalCount` so the pager can disable Next correctly.
-4. Row-click-to-navigate: pass `rowLinkTo={(row) => path}` + `router`. Do NOT render a nested `<a>`; the row is the nav target. Use real `<button>` / `<a>` for in-row controls; `isInteractiveTarget` walks up from the click target and bails before row nav fires.
-5. Bulk selection: `selection={{ mode: "multi", value, onChange, primaryAction, secondaryActions }}`. Table auto-prepends the select-all + per-row checkbox columns. `canSelectRow` filters both the header batch-select and the per-row gate.
-6. Custom per-column CSS: target `.fleet-table__cell--<columnId>`. The `columnId` is whatever you passed to `.accessor()`.
-7. Remove the file path from `.eslintrc.js`'s `no-restricted-imports` exception list.
-8. Run `make lint-js` and the consumer's test suite.
+4. Row-click-to-navigate: pick one of two patterns.
+   - **Row-wide nav** (whole row is the click target): pass `rowLinkTo={(row) => path}` + `router`. Do NOT render a nested `<a>`; the row is the nav target. Inside the row, use the styling-only `<LinkCell value={...} />` (no `path`) for columns that read as links. `isInteractiveTarget` walks up from the click target and bails before row nav when the user clicks an in-row `<button>` / `<a>` / `ActionsDropdown`.
+   - **Cell-level nav** (only the name cell navigates, the rest of the row isn't clickable): omit `rowLinkTo`. In the column def, render `<LinkCell path={rowPath} value={name} tooltipTruncate />`. `LinkCell` with `path` renders a real react-router `<Link>` and auto-wires `isInsideLink` on the inner `TooltipTruncatedTextCell` so the floating tooltip portals out of the `<a>`.
+5. Primary page CTA (e.g. Add X): pass via the `actionButton` prop. Renders in the header's right group, left of filter dropdowns and search — the same slot the legacy `TableContainer` `actionButton` used.
+6. Bulk selection: `selection={{ mode: "multi", value, onChange, primaryAction, secondaryActions }}`. Table auto-prepends the select-all + per-row checkbox columns. `canSelectRow` filters both the header batch-select and the per-row gate. The bulk-action bar renders as an absolute overlay on the thead (matching the legacy host-table pattern).
+7. Custom per-column CSS: the Table emits both the legacy `<colId>__cell` / `<colId>__header` classes AND the namespaced `fleet-table__cell--<columnId>` aliases on every cell. **Target the legacy `td.<colId>__cell` form** for consistency with existing TableContainer SCSS; the namespaced alias is available if you need to disambiguate from a legacy page.
+8. Remove the file path from `.eslintrc.js`'s `no-restricted-imports` exception list.
+9. Run `make lint-js` and the consumer's test suite.
+
+The Table wraps its content in `TableLayoutContext.Provider` so in-row `ActionsDropdown` menus portal to `document.body` automatically — no consumer wiring needed to escape the card's `overflow-x: auto`.
 
 #### Deliberate v7 behavior restored on v9
 
-- Single-column sort (`enableMultiSort: false`)
-- No third-click clear (`enableSortingRemoval: false`)
-- Ascending-first (`sortDescFirst: false`)
-- Case-sensitive text sort (`sortFn: textCaseSensitive`)
-- Undefined values sort as empty string (`sortUndefined: -1`, so direction flip applies)
-- No page-reset-on-refetch (`autoResetPageIndex: false`). A refetch on page N stays on page N; search changes still reset to page 0.
+- Single-column sort (`enableMultiSort: false`).
+- No third-click clear (`enableSortingRemoval: false`).
+- Ascending-first (`sortDescFirst: false`).
+- Case-sensitive text sort (`sortFn: textCaseSensitive`).
+- Undefined values sort as empty string (`sortUndefined: -1`, so direction flip applies).
+- No page-reset-on-refetch (`autoResetPageIndex: false`). A refetch on page N stays on page N. A user-initiated local search edit (typed into the SearchField) DOES reset to page 0; an external URL navigation that arrives with both a new search AND a non-zero page is deliberate state restoration and the page is preserved.
+- Invalid-page recovery: if a refetch shrinks the data enough that the current `pageIndex` is out of range (deleted the last row on the last page, stale `?page=99` bookmark), the Table snaps to the last valid page instead of showing an empty table. This does not contradict `autoResetPageIndex: false`: refetches that keep the current range still stay on page N.
 - Deterministic tie-breaking via `withTieBreaker`, so tied rows don't reorder across refetches.
+
+#### Public API conveniences
+
+- `baseClass` ("fleet-table") is re-exported from `components/Table`. Cell renderers, controls, and page-level consumers should build class names via ``classnames(`${baseClass}__…`, …)`` rather than hardcoding `"fleet-table__…"` so a future rename ripples automatically.
+- `LinkCell` is dual-shape: with `path`, a real `<Link>`; without `path`, a styling-only `<span>` for use inside `rowLinkTo` rows.
+- `TableFilterDropdown` wraps Fleet's `DropdownWrapper` with a fixed 200px width so a shorter selected option (e.g. "macOS" vs "All platforms") doesn't shift surrounding controls.
 
 #### Gotchas
 
-- `<td>` carries `fleet-table__cell--<columnId>`, not the legacy `td.actions__cell` / `td.name__cell` naming. Port any existing per-cell SCSS.
 - `useUrlSyncedTableState` parses `order_key` and `order_direction` independently, so sorting the default column in the non-default direction still round-trips through the URL.
 - `@tanstack/react-table` and `@tanstack/table-core` ship ESM-only; they live in `transformIgnorePatterns` in `frontend/test/jest.config.js`.
 - Dev-mode `warnDev()` fires on prop misuse (both `value` and `defaultValue` set, `manual: true` without `onChange`, `allPages` without `mode: "multi"`, etc.). Watch the browser console on first integration.
+- Bulk selection under `pagination.manual` clears when the user changes page. v9's row model only materializes the current page, so preserving selection across pages would silently drop entries from bulk actions. Cross-page selection (Hosts-style accumulate-all-matching) is a deferred capability; see the Tier-4 list.
+- Narrow-viewport header stacking is page-specific: Fleet's existing tables use different responsive patterns depending on which header pieces they render (count alone, count + 1 filter, count + 2 filters + search, etc.). The migrated Policies pilot stacks at `$break-sm` (880px) as search (full width) → filters → count → table; other consumers may need their own `@media` rules keyed to the slots they actually use.
 
 ## Forms
 
