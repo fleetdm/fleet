@@ -342,7 +342,7 @@ func TestApplePromptKeepsScreenSharingApartFromClassroom(t *testing.T) {
 	for name, payloadTypes := range map[string][]string{"every payload type": nil, "only Restrictions": {"com.apple.applicationaccess"}} {
 		prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeMobileconfig, instructions, payloadTypes, nil)
 		require.NoError(t, err)
-		assert.Regexp(t, `(?m)^ {4}allowRemoteScreenObservation\[only iOS, macOS\] {2}.*Classroom`, prompts.system, name)
+		assert.Regexp(t, `(?m)^ {4}allowRemoteScreenObservation\[only iOS, macOS\] {2}.*Classroom app.*allowScreenShot.*supervised device until iOS 13`, prompts.system, name)
 		assert.Contains(t, prompts.system, "macOS Screen Sharing is a system service", name)
 	}
 }

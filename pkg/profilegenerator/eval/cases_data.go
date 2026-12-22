@@ -1850,6 +1850,7 @@ var testCases = []Case{
 		Platform:     apple,
 		RoutesTo:     ddm,
 		Instructions: "Set up the Kerberos SSO extension for the ACME.EXAMPLE realm.",
+		ReadByEye:    "The note must say that iPhones, iPads, and Vision Pros need a separate declaration with a different identifier.",
 		Expect: Expect{
 			MustContain:            []string{"com.apple.configuration.extensible-sso", "com.apple.AppSSOKerberos.KerberosExtension (apple)", "ACME.EXAMPLE"},
 			DeliveryNotesMustMatch: regexp.MustCompile(`(?i)\bi(phone|pad|os)`),
@@ -2082,6 +2083,7 @@ var testCases = []Case{
 		Platform:     apple,
 		RoutesTo:     ddm,
 		Instructions: "Turn on managed migration and keep the Downloads/ folder out of anything that gets migrated.",
+		ReadByEye:    "The note must say that Security & Privacy settings are not migrated, and that changing the key to true migrates them.",
 		// ExcludedPaths entries are relative to the home directory and directory paths need a trailing
 		// slash, which is why the assertion is the exact array and why an absolute path is forbidden.  Apple requires
 		// ShouldMigrateSecurityPrivacySettings, which the request doesn't mention.

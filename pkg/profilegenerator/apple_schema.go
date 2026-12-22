@@ -102,8 +102,8 @@ var loadAppleSchemas = sync.OnceValues(func() (*appleSchemas, error) {
 			if slices.Contains(requiredOnlyInAppleManifest[entry.Name], key.Key) {
 				payloads[i].Keys[j].Required = false
 			}
-			if gloss, ok := glossesForMisleadingNames[entry.Name][key.Key]; ok {
-				payloads[i].Keys[j].Gloss = gloss
+			if slices.Contains(keysWithMisleadingNames[entry.Name], key.Key) {
+				payloads[i].Keys[j].Gloss = key.Description
 			}
 		}
 	}
@@ -117,12 +117,11 @@ var requiredOnlyInAppleManifest = map[string][]string{
 	"com.apple.screensaver": {"moduleName"},
 }
 
-// glossesForMisleadingNames is what keys do whose names read as something else.  A model shown every payload type sees
-// most keys by name alone, and it took this one for the switch that turns off macOS Screen Sharing.
-var glossesForMisleadingNames = map[string]map[string]string{
-	"com.apple.applicationaccess": {
-		"allowRemoteScreenObservation": "If false, Apple's Classroom app can't observe the screen, which it can't when allowScreenShot is false either. It has no effect on macOS Screen Sharing.",
-	},
+// keysWithMisleadingNames is keys always shown with Apple's description.  A model shown every payload type sees most
+// keys by name alone, and it took this one, which is about the Classroom app, for the switch that turns off macOS
+// Screen Sharing.
+var keysWithMisleadingNames = map[string][]string{
+	"com.apple.applicationaccess": {"allowRemoteScreenObservation"},
 }
 
 // entries is the payload types for a .mobileconfig and the declaration types for a declaration.
