@@ -13,7 +13,7 @@ import (
 
 // TestEnrollSendsWindowsZeroTouch checks that fleetd copies the zero-touch flag from the host info into its enroll request. That
 // flag is how Fleet learns to hold a host installed from a zero-touch package. Every other host leaves the field out, and so does a
-// zero-touch host once zero-touch no longer asks for a hold. A zero-touch install always sends its enroll key, which lets it enroll again
+// zero-touch host once zero-touch no longer asks for a hold. A zero-touch install always sends its install key, which lets it enroll again
 // while its host is held.
 func TestEnrollSendsWindowsZeroTouch(t *testing.T) {
 	t.Parallel()
@@ -41,7 +41,7 @@ func TestEnrollSendsWindowsZeroTouch(t *testing.T) {
 			oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
 			oc.hostInfo = fleet.OrbitHostInfo{HardwareUUID: "uuid-1", Platform: "windows", WindowsZeroTouch: tc.zeroTouch}
 			if tc.zeroTouch {
-				oc.hostInfo.WindowsZeroTouchEnrollKey = "key-1"
+				oc.hostInfo.WindowsZeroTouchInstallKey = "key-1"
 			}
 			oc.SetAsksForWindowsZeroTouchHold(tc.asks)
 
@@ -52,7 +52,7 @@ func TestEnrollSendsWindowsZeroTouch(t *testing.T) {
 			if tc.want {
 				require.Equal(t, true, value)
 			}
-			key, sent := got["windows_zero_touch_enroll_key"]
+			key, sent := got["windows_zero_touch_install_key"]
 			require.Equal(t, tc.zeroTouch, sent)
 			if tc.zeroTouch {
 				require.Equal(t, "key-1", key)

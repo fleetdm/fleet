@@ -23,8 +23,8 @@ type agentEnrollment struct {
 	AndroidSecret bool
 	// IdentityCert is the host identity certificate that signed the enrollment request, if one did.
 	IdentityCert *types.HostIdentityCertificate
-	// WindowsZeroTouchEnrollKey is the key a zero-touch install sent, if any.
-	WindowsZeroTouchEnrollKey string
+	// WindowsZeroTouchInstallKey is the key a zero-touch install sent, if any.
+	WindowsZeroTouchInstallKey string
 
 	RejectSharedSecretForAppleMDMHosts   bool
 	RejectSharedSecretForWindowsMDMHosts bool
@@ -59,7 +59,7 @@ func orbitAgentEnrollment(enrollConfig *fleet.DatastoreEnrollOrbitConfig, androi
 		OneTimeEnrollSecretID:                enrollConfig.OneTimeEnrollSecretID,
 		AndroidSecret:                        androidSecret,
 		IdentityCert:                         enrollConfig.IdentityCert,
-		WindowsZeroTouchEnrollKey:            windowsZeroTouchEnrollKeyOf(enrollConfig.HostInfo),
+		WindowsZeroTouchInstallKey:           windowsZeroTouchInstallKeyOf(enrollConfig.HostInfo),
 		RejectSharedSecretForAppleMDMHosts:   enrollConfig.RejectSharedSecretForAppleMDMHosts,
 		RejectSharedSecretForWindowsMDMHosts: enrollConfig.RejectSharedSecretForWindowsMDMHosts,
 		RejectSharedSecretForAndroidMDMHosts: enrollConfig.RejectSharedSecretForAndroidMDMHosts,
@@ -79,7 +79,7 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 	}
 	if e.sharedSecret() && e.RejectSharedSecretForWindowsMDMHosts {
 		if err := rejectSharedSecretForMDMManagedWindowsHost(ctx, tx, matched.ID, matched.Platform, e.Plane,
-			e.WindowsZeroTouchEnrollKey); err != nil {
+			e.WindowsZeroTouchInstallKey); err != nil {
 			return err
 		}
 	}
@@ -90,7 +90,7 @@ func rejectAgentEnrollmentOverHostDB(ctx context.Context, tx sqlx.ExtContext, e 
 	}
 	// Only orbit's config carries a held host's zero-touch sign-in token.
 	if e.Plane == fleet.EnrollmentPlaneOrbit && e.sharedSecret() && matched.OrbitEnrolled {
-		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID, e.WindowsZeroTouchEnrollKey); err != nil {
+		if err := rejectSharedSecretOverWindowsZeroTouchHoldDB(ctx, tx, matched.ID, e.WindowsZeroTouchInstallKey); err != nil {
 			return err
 		}
 	}
