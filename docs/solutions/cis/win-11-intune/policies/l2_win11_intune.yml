@@ -324,7 +324,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L2] CIS - Ensure 'Allow Windows Spotlight (User)' is set to 'Block'"
-  query: SELECT 1 FROM registry WHERE path LIKE 'HKEY_USERS\S-1-%\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableWindowsSpotlightFeatures' AND data = '1' LIMIT 1;
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\S-1-%\Experience\AllowWindowsSpotlight' AND data = '0') OR EXISTS (SELECT 1 FROM registry WHERE path LIKE 'HKEY_USERS\S-1-%\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableWindowsSpotlightFeatures' AND data = '1');
   # purpose: Enforcement
   # tags: framework:CISv8.1, benchmark:win11, level:2, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS33.3
   description: 'This policy setting determines whether the all Windows Spotlight features are turned on/off (together). The recommended state for this setting is: Block. Note: Per Microsoft TechNet https://technet.microsoft.com/en-us/itpro/windows/manage/group-policies-for-enterprise-and-education-editions, this policy setting only applies to Windows 10 Enterprise and Windows 10 Education editions. Note #2: Setting this recommendation to Block also disables the Recommendation Allow Tailored Experiences With Diagnostic Data which was is included in the on-prem Workstation Benchmarks. It was not included in the Intune version since this setting is automatically disabled.'

@@ -3518,7 +3518,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'Allow Spotlight Collection (User)' is set to '0'"
-  query: SELECT 1 FROM registry WHERE path LIKE 'HKEY_USERS\S-1-%\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableSpotlightCollectionOnDesktop' AND data = '1' LIMIT 1;
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\S-1-%\Experience\AllowSpotlightCollection' AND data = '0') OR EXISTS (SELECT 1 FROM registry WHERE path LIKE 'HKEY_USERS\S-1-%\SOFTWARE\Policies\Microsoft\Windows\CloudContent\DisableSpotlightCollectionOnDesktop' AND data = '1');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:configuration, requirement:standard, critical:false, control:allow-spotlight-collection-user-is-0, cis_safeguard_ids:CIS33.2
   description: 'This policy setting removes the Spotlight collection setting in Personalization, rendering
