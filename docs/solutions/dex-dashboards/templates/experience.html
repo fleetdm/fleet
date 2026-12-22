@@ -14,7 +14,7 @@
 a.btn { display: inline-flex; align-items: center; box-sizing: border-box; text-decoration: none; }
 .back { font-size: 14px; }
 .grade.lg { min-width: 36px; height: 36px; font-size: 20px; border-radius: 6px; }
-.big .grade { align-self: center; color: var(--on-accent); }
+.score-line { display: flex; align-items: center; gap: 12px; }
 .delta { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .delta.up { color: var(--good-ink); }
 .delta.down { color: var(--bad-ink); }
@@ -775,7 +775,7 @@ function renderHost(x) {
   mount("view",
     h("section", { class: "hero", "aria-label": "Summary" },
       h("div", {}, h("div", { class: "eyebrow" }, "Score"),
-        h("div", { class: "big" }, h("b", {}, st ? "---" : scoreFmt(s)), st ? null : gradeBadge(s, true), h("span", {}, "of 100"))),
+        h("div", { class: "big" }, h("div", { class: "score-line" }, h("b", {}, st ? "---" : scoreFmt(s)), st ? null : gradeBadge(s, true)), h("span", {}, "of 100"))),
       h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), support ? h("p", { class: "support" }, support) : null),
       h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "By category"), PLAN.map((c) => h("div", { class: "rail-row" },
         h("span", {}, catLabel(c.cid), c.cw > 0 ? "" : h("span", { class: "cell-sub" }, " (not scored)")),

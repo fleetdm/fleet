@@ -20,7 +20,6 @@
   --accent: #009a7d;
   --accent-soft: #e1f3ef;
   --accent-ink: #00785f;
-  --on-accent: #ffffff;
   /* Accent-filled controls: 5.45:1 light, 7.84:1 dark (WCAG 1.4.3). */
   --accent-fill: #00785f; --on-accent-fill: #ffffff;
   --teal: #30b0c7;
@@ -65,7 +64,7 @@
     --ground: #1a1c21; --fade: #202226; --tile: #25272d; --tile-2: #2c2f37; --card-line: #474c58; --nav-bg: #1a1c21; --nav-hover: #1f2228; --nav-line: #00c28b;
     --ink-1: #e8eaf1; --ink-secondary: #a8acbc; --ink-caption: #7c8094;
     --hairline: #2d3139; --grid: #2a2e36; --track: #2e323a;
-    --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --on-accent: #ffffff; --accent-fill: #00c28b; --on-accent-fill: #14161a;
+    --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --accent-fill: #00c28b; --on-accent-fill: #14161a;
     --info: #8b89ff; --teal: #40c8e0; --orange: #f0b13a;
     --bad: #f0627a; --serious: #c58bf0; --warn: #f0b13a; --good: #4cc38a; --neutral: #4a4f5a;
     --good-ink: #6fd8a3; --good-tint: #17342a;
@@ -84,7 +83,7 @@
   --ground: #1a1c21; --fade: #202226; --tile: #25272d; --tile-2: #2c2f37; --card-line: #474c58; --nav-bg: #1a1c21; --nav-hover: #1f2228; --nav-line: #00c28b;
   --ink-1: #e8eaf1; --ink-secondary: #a8acbc; --ink-caption: #7c8094;
   --hairline: #2d3139; --grid: #2a2e36; --track: #2e323a;
-  --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --on-accent: #ffffff; --accent-fill: #00c28b; --on-accent-fill: #14161a;
+  --accent: #00c28b; --accent-soft: #0f3b33; --accent-ink: #4ad9b2; --accent-fill: #00c28b; --on-accent-fill: #14161a;
   --info: #8b89ff; --teal: #40c8e0; --orange: #f0b13a;
   --bad: #f0627a; --serious: #c58bf0; --warn: #f0b13a; --good: #4cc38a; --neutral: #4a4f5a;
   --good-ink: #6fd8a3; --good-tint: #17342a;
@@ -313,13 +312,13 @@ h3 a:hover { text-decoration: underline; }
 .ring-mid b + span { margin-top: 4px; }
 /* The grade chip: A good, B info, C warn, D and F bad (see gradeTone). */
 .grade { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px; box-sizing: border-box;
-  border-radius: 4px; font: 700 14px/1 var(--font-ui); color: var(--on-accent); background: var(--tone, var(--neutral)); }
+  border-radius: 4px; font: 700 14px/1 var(--font-ui); }
+/* The chip is tinted, so the letter reads at 5.4:1 or more for every tone and theme. */
+.grade, .big .grade, .ring-mid .grade { color: color-mix(in srgb, var(--tone) 45%, var(--ink)); background: color-mix(in srgb, var(--tone) 18%, var(--panel)); }
 .ring-mid .ring-grade { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink-2); }
-/* In the ring the chip is tinted, so the letter reads at 5.5:1 or more for every tone and theme. */
 .ring-mid .ring-grade { line-height: 28px; }
 .ring-mid .ring-grade .grade { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 28px; height: 28px;
-  max-width: none; margin: 0; padding: 0 7px; border-radius: 6px; font: 700 16px/1 var(--font-ui);
-  color: color-mix(in srgb, var(--tone) 45%, var(--ink)); background: color-mix(in srgb, var(--tone) 18%, var(--panel)); }
+  max-width: none; margin: 0; padding: 0 7px; border-radius: 6px; font: 700 16px/1 var(--font-ui); }
 .ring-mid b { font-family: var(--font-display); color: var(--ink); }
 .panel-note { margin: 12px 0 0; font-size: 13px; color: var(--ink-3); }
 .empty { padding: 16px; text-align: center; color: var(--ink-2); background: var(--panel-2); border-radius: var(--radius-inner); }
