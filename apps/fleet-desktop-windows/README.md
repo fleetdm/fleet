@@ -25,7 +25,7 @@ This is the Windows companion to the [macOS version](../fleet-desktop-macos/) an
 ## Requirements
 
 - Windows 10 (version 1809 / build 17763) or newer — x64 or ARM64
-- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (pre-installed on Windows 11 and recent Windows 10 builds)
+- [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (pre-installed on Windows 11 and recent Windows 10 builds; when it's missing, the installer downloads and installs it)
 - Fleet's orbit agent (fleetd) installed and enrolled
 - `C:\Program Files\Orbit\bin\orbit\orbit.exe` (created by fleetd's MSI)
 - `C:\Program Files\Orbit\identifier` (created by orbit on enrollment, rotates hourly)
@@ -38,7 +38,9 @@ This is the Windows companion to the [macOS version](../fleet-desktop-macos/) an
 2. Double-click the `.msi` file to run the installer
 3. Follow the installation wizard
 
-The installer requires fleetd to be installed first — it checks for `C:\Program Files\Orbit\bin\orbit\orbit.exe` before proceeding. If that file is missing, the installer aborts with an error. The app is placed in `C:\Program Files\Fleet Desktop\`. On upgrades, the installer gracefully closes Fleet Desktop before installing.
+The installer requires fleetd to be installed first — it checks for `C:\Program Files\Orbit\bin\orbit\orbit.exe` before proceeding. If that file is missing, the installer aborts with an error. The app is placed in `C:\Program Files\Fleet Desktop\`, with a Start Menu shortcut for all users. On upgrades, the installer closes Fleet Desktop before installing; it isn't reopened until the user opens it again.
+
+When the Microsoft Edge WebView2 Runtime is missing (Windows Server, some Windows 10 LTSC images), the installer runs Microsoft's Evergreen bootstrapper, which downloads and installs the self-updating runtime. If that fails, for example on an offline device, Fleet Desktop still installs and explains at launch that the runtime is missing.
 
 ### Via Fleet (Software)
 
@@ -49,6 +51,9 @@ Upload the `.msi` to Fleet as a software installer. Fleet Desktop will appear in
 The MSI can be wrapped as a Win32 app and deployed via Intune. The installer's MDM-equivalent check (orbit must be installed) ensures fleetd is deployed first.
 
 ## How it works
+
+Closing the window (X or Alt+F4) hides it and keeps the app running in the background, with no tray icon, so reopening is instant and an SSO session survives. Reopen it from the Start Menu or any `fleet://` link. The app exits at sign-out, shutdown, an upgrade, or when another process closes it (for example `taskkill` without `/f`). The taskbar badge shows only while the window is open.
+
 
 1. **Reads the Fleet URL** from the `Fleet osquery` Windows service's registry configuration, written by fleetd's MSI (see [Configuration sources](#configuration-sources))
 2. **Reads the device token** from `<root-dir>\identifier` — `<root-dir>` comes from the same service configuration, defaulting to `C:\Program Files\Orbit\`
@@ -129,6 +134,8 @@ apps/fleet-desktop-windows/
 │   ├── Cli.cs                   # Argument parsing, exit codes
 │   ├── MainWindow.xaml(.cs)     # WebView2 host, loading overlay, downloads, SSO policy
 │   ├── FleetService.cs          # Config, token mgmt, badge polling, fleet:// handling
+│   ├── FleetUrls.cs             # URL, token and origin rules (unit tested)
+│   ├── OrbitServiceConfig.cs    # Fleet URL / root dir from the orbit service (unit tested)
 │   ├── NotifyCommand.cs         # `notify`: parent/child handshake, session hop, toast lock
 │   ├── NotifyLog.cs             # notify.log writer
 │   ├── ToastWindow.xaml(.cs)    # Borderless notification toast + JS bridge
@@ -143,6 +150,7 @@ apps/fleet-desktop-windows/
 │   └── Assets/
 │       ├── app.ico
 │       └── fleet-logo.png
+├── FleetDesktop.Tests/          # xUnit tests (net8.0, compiles the pure sources directly)
 ├── Installer/
 │   ├── FleetDesktop.Installer.wixproj   # WiX v5 SDK project
 │   ├── Product.wxs              # MSI definition
@@ -151,7 +159,8 @@ apps/fleet-desktop-windows/
 ├── CHANGELOG.md                 # Release notes
 ├── build.ps1                    # Build script (-Runtime win-x64|win-arm64, publish EXE, build MSI)
 ├── dev-notify.ps1               # Show a toast for a URL, print the exit code
-└── dev-notify-smoke.ps1         # Assert the notify exit-code contract (runs in CI)
+├── dev-notify-smoke.ps1         # Assert the notify exit-code contract (runs in CI)
+└── test-msi.ps1                 # Install/repair/uninstall test of an MSI (runs in CI)
 ```
 
 ### Building locally
@@ -179,7 +188,15 @@ You need:
 .\build.ps1 -Configuration Debug
 ```
 
-The output MSI lands at `Installer\bin\<x64|arm64>\Release\fleet_desktop-v<version>-<x64|arm64>.msi`. The publish output is a single-file EXE plus the native DLLs it loads (WPF's and `WebView2Loader.dll`); the installer harvests the whole publish directory. Local builds are unsigned; signing happens only in CI.
+The MSI build downloads Microsoft's WebView2 bootstrapper and refuses it unless Microsoft signed it, so it needs network access. The output MSI lands at `Installer\bin\<x64|arm64>\Release\fleet_desktop-v<version>-<x64|arm64>.msi`. The publish output is a single-file EXE plus the native DLLs it loads (WPF's and `WebView2Loader.dll`); the installer harvests the whole publish directory. Local builds are unsigned; signing happens only in CI.
+
+Run the unit tests (they target plain `net8.0`, so they also run on macOS and Linux):
+
+```powershell
+dotnet test FleetDesktop.Tests
+```
+
+`test-msi.ps1 -MsiPath <msi>` installs, repairs and uninstalls an MSI and checks the result. It creates a stub `orbit.exe`, so run it elevated on a disposable machine.
 
 To run the app without building an MSI:
 
@@ -251,15 +268,20 @@ Start-Process "fleet://refetch"
 
 ## CI/CD
 
-[`.github/workflows/fleet-desktop-windows-build.yml`](../../.github/workflows/fleet-desktop-windows-build.yml) runs on pull requests touching `apps/fleet-desktop-windows/**`, on push to `main`, and via manual dispatch. For each architecture (x64 and ARM64) it:
+[`.github/workflows/fleet-desktop-windows-build.yml`](../../.github/workflows/fleet-desktop-windows-build.yml) runs on pull requests touching `apps/fleet-desktop-windows/**`, on push to `main`, and via manual dispatch. Every run:
 
-1. Publishes the app (`build.ps1 -SkipMsi`): a self-contained, single-file `FleetDesktop.exe` plus the native DLLs it loads
-2. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
-3. Signs the EXE with Fleet's DigiCert KeyLocker certificate via [`code-sign-windows.yml`](../../.github/workflows/code-sign-windows.yml)
-4. Builds the MSI from the publish directory with the signed EXE in place (`build.ps1 -MsiOnly`)
-5. Signs the MSI the same way, attests its build provenance, and uploads it as the `fleet-desktop-windows-msi-<x64|arm64>` workflow artifact
+1. Runs the unit tests (`dotnet test FleetDesktop.Tests`)
+2. For each architecture (x64 and ARM64), builds the app and an unsigned MSI (`build.ps1`), uploaded as `fleet-desktop-windows-msi-unsigned-<x64|arm64>`
+3. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
+4. Runs `test-msi.ps1` against the x64 MSI
 
-The EXE is signed before packaging so the installed `FleetDesktop.exe` is signed too, not just the MSI. Runs without access to the signing secrets (e.g. fork pull requests) **fail** rather than producing an unsigned artifact.
+Pushes to `main`, manual runs on `main`, and the release workflow also sign. Pull requests never reach the signing secrets. For each architecture:
+
+1. Signs the EXE with Fleet's DigiCert KeyLocker certificate via [`code-sign-windows.yml`](../../.github/workflows/code-sign-windows.yml)
+2. Builds the MSI from the publish directory with the signed EXE in place (`build.ps1 -MsiOnly`)
+3. Signs the MSI the same way, attests its build provenance, and uploads it as the `fleet-desktop-windows-msi-<x64|arm64>` workflow artifact
+
+The EXE is signed before packaging so the installed `FleetDesktop.exe` is signed too, not just the MSI.
 
 ## Releasing
 
@@ -274,6 +296,8 @@ The EXE is signed before packaging so the installed `FleetDesktop.exe` is signed
 3. In the Actions tab, run **Release Fleet Desktop (Windows)**, selecting the tag in the "Use workflow from" dropdown.
 
 The workflow fails before building if the selected ref isn't a `fleet-desktop-windows-v*` tag on `main`, if the tag version doesn't match the csproj `<Version>`, or if that version is already uploaded. It builds via the CI workflow above, uploads both MSIs (`fleet_desktop-v<version>-x64.msi`, `fleet_desktop-v<version>-arm64.msi`) plus a `meta.json` (`version`, and per architecture `fleet_desktop_msi_<arch>_url` and `fleet_desktop_msi_<arch>_sha256`), then downloads each MSI back from the public URL and verifies its SHA256 before succeeding. The checksums and URLs are written to the run summary.
+
+It also copies that `meta.json` to `https://download.fleetdm.com/fleet-desktop-windows/latest/meta.json`, unless `latest` already lists a newer version. The Fleet-maintained app catalog reads `latest/meta.json`. It's the only object a release overwrites, and it's uploaded after the MSIs.
 
 The `testing` input uploads to `download-testing.fleetdm.com` instead of production — use it for the first run after changing the workflow.
 

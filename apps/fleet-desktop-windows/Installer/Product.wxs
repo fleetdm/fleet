@@ -15,6 +15,7 @@
       * Registers the fleet:// URL scheme machine-wide and advertises the
         app's capabilities (e.g. `notify`) under HKLM\Software\FleetDM\FleetDesktop.
       * Drops a Start Menu shortcut.
+      * Installs the Microsoft Edge WebView2 Runtime when it's missing.
       * Gracefully closes the running app before upgrading.
       * Performs a clean MajorUpgrade.
   -->
@@ -63,6 +64,38 @@
     <Launch
         Condition="Installed OR VersionNT64"
         Message="Fleet Desktop requires 64-bit Windows." />
+
+    <!-- ===================================================================
+         WebView2 Runtime.
+         Windows 11 ships it, but Windows Server and some Windows 10 LTSC images
+         don't. When it's missing, Microsoft's Evergreen bootstrapper downloads
+         and installs the self-updating runtime. Return="ignore" so an offline
+         device still gets Fleet Desktop; the app explains what's missing at
+         launch. On 64-bit Windows, EdgeUpdate registers in the 32-bit view.
+         ================================================================== -->
+    <Property Id="WEBVIEW2_VERSION">
+      <RegistrySearch Id="WebView2RuntimeVersion"
+                      Root="HKLM"
+                      Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv"
+                      Type="raw"
+                      Bitness="always32" />
+    </Property>
+
+    <Binary Id="WebView2Bootstrapper" SourceFile="$(var.WebView2Bootstrapper)" />
+
+    <CustomAction Id="InstallWebView2Runtime"
+                  BinaryRef="WebView2Bootstrapper"
+                  ExeCommand="/silent /install"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="InstallWebView2Runtime"
+              Before="InstallFinalize"
+              Condition="NOT REMOVE AND (NOT WEBVIEW2_VERSION OR WEBVIEW2_VERSION = &quot;0.0.0.0&quot;)" />
+    </InstallExecuteSequence>
 
     <!-- ===================================================================
          Gracefully close the running app before upgrading.
@@ -134,20 +167,25 @@
                      Value="1" />
     </Component>
 
-    <!-- Per-user data (Start Menu folder + shortcut) with a per-user (HKCU) keypath.
+    <!-- All-users Start Menu shortcut. The keypath is in HKLM: Fleet installs as SYSTEM,
+         so an HKCU keypath would land in SYSTEM's hive and break repair and uninstall
+         run by anyone else. ICE38/ICE43 expect an HKCU keypath for Start Menu shortcuts
+         because they ignore ALLUSERS, so they're suppressed in the .wixproj.
          The Target uses a literal [INSTALLFOLDER] path rather than [#FileId] to avoid
          creating an ICE69 cross-component reference to FleetDesktopExe. -->
     <Component Id="StartMenuShortcut"
-               Directory="AppShortcutFolder"
-               Guid="6B4D2A8E-91F2-4C0E-9C7A-93F8C4E1B201">
+               Directory="INSTALLFOLDER"
+               Guid="2E7C5B90-4F3A-4D1B-8E62-7A9C1D4F0B35"
+               Bitness="always64">
       <Shortcut Id="StartMenuShortcutEntry"
+                Directory="AppShortcutFolder"
                 Name="Fleet Desktop"
                 Target="[INSTALLFOLDER]FleetDesktop.exe"
                 WorkingDirectory="INSTALLFOLDER"
                 Description="Open the Fleet self-service portal"
                 Advertise="no" />
       <RemoveFolder Id="RemoveAppShortcutFolder" Directory="AppShortcutFolder" On="uninstall" />
-      <RegistryValue Root="HKCU"
+      <RegistryValue Root="HKLM"
                      Key="Software\FleetDM\FleetDesktop"
                      Name="StartMenuShortcut"
                      Type="integer"

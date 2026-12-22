@@ -3,10 +3,8 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web;
 using System.Windows;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -23,10 +21,6 @@ namespace FleetDesktop;
 internal sealed class FleetService : IDisposable
 {
     public const string WindowTitle = "Fleet Desktop";
-
-    /// <summary>Pages accessible via fleet:// URLs.</summary>
-    private static readonly HashSet<string> ValidPages =
-        new(StringComparer.OrdinalIgnoreCase) { "self-service", "policies", "software" };
 
     private static readonly TimeSpan TokenRefreshInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenRetryDelay = TimeSpan.FromSeconds(5);
@@ -108,10 +102,6 @@ internal sealed class FleetService : IDisposable
         return Path.Combine(programFiles, "Orbit");
     }
 
-    /// <summary>Orbit's settings as attached to its Windows service, plus where they
-    /// came from (for error messages).</summary>
-    private sealed record OrbitServiceConfig(string? FleetUrl, string? RootDir, string Source);
-
     /// <summary>
     /// Reads orbit's configuration from the "Fleet osquery" service registration —
     /// the same place orbit itself starts from, so the app needs no configuration of
@@ -125,7 +115,7 @@ internal sealed class FleetService : IDisposable
     /// </summary>
     private static OrbitServiceConfig ReadOrbitServiceConfig()
     {
-        const string serviceName = "\"Fleet osquery\" service";
+        const string serviceName = OrbitServiceConfig.ServiceName;
         try
         {
             using var key = Registry.LocalMachine.OpenSubKey(OrbitServiceKey);
@@ -133,72 +123,16 @@ internal sealed class FleetService : IDisposable
             {
                 return new OrbitServiceConfig(null, null, $"the {serviceName} (not installed)");
             }
-
-            string? url = null, root = null;
-            if (key.GetValue("Environment") is string[] environment)
-            {
-                url = NullIfBlank(EnvironmentValue(environment, "ORBIT_FLEET_URL"));
-                root = NullIfBlank(EnvironmentValue(environment, "ORBIT_ROOT_DIR"));
-            }
-            if (url != null && root != null)
-            {
-                return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
-            }
-
             // GetValue with DoNotExpandEnvironmentNames preserves any %VAR% tokens; the
             // ImagePath for fleetd is typically a plain string but be safe.
-            if (key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string imagePath)
-            {
-                var source = url != null
-                    ? $"ORBIT_FLEET_URL in the {serviceName}'s Environment value"
-                    : $"the --fleet-url argument in the {serviceName}'s ImagePath";
-                return new OrbitServiceConfig(
-                    url ?? ExtractArg(imagePath, "fleet-url"),
-                    root ?? ExtractArg(imagePath, "root-dir"),
-                    source);
-            }
-            if (url != null || root != null)
-            {
-                return new OrbitServiceConfig(url, root, $"ORBIT_FLEET_URL in the {serviceName}'s Environment value");
-            }
-            return new OrbitServiceConfig(null, null, $"the {serviceName} (no configuration found)");
+            return OrbitServiceConfig.Resolve(
+                key.GetValue("Environment") as string[],
+                key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
         }
         catch
         {
             return new OrbitServiceConfig(null, null, $"the {serviceName} (could not be read)");
         }
-    }
-
-    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
-
-    /// <summary>Looks up <c>NAME=value</c> in a REG_MULTI_SZ environment block.</summary>
-    private static string? EnvironmentValue(string[] environment, string name)
-    {
-        foreach (var entry in environment)
-        {
-            var separator = entry.IndexOf('=');
-            if (separator <= 0) continue;
-            if (string.Equals(entry[..separator].Trim(), name, StringComparison.OrdinalIgnoreCase))
-            {
-                return entry[(separator + 1)..].Trim();
-            }
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Extracts a "--name" argument value from a command-line string. Supports both
-    /// quoted (--name "value with spaces") and unquoted (--name value, --name=value) forms.
-    /// </summary>
-    private static string? ExtractArg(string commandLine, string name)
-    {
-        var escaped = Regex.Escape(name);
-        // --name "value with spaces"
-        var quoted = Regex.Match(commandLine, $@"--{escaped}[=\s]+""([^""]+)""");
-        if (quoted.Success) return quoted.Groups[1].Value;
-        // --name value-without-spaces  or  --name=value
-        var bare = Regex.Match(commandLine, $@"--{escaped}[=\s]+(\S+)");
-        return bare.Success ? bare.Groups[1].Value : null;
     }
 
     // ---- Public entry points -------------------------------------------------
@@ -297,7 +231,7 @@ internal sealed class FleetService : IDisposable
         // scoped to it, matching Fleet's own UI behavior.
         if (host is "install_all" or "install-all")
         {
-            var categoryId = ExtractCategoryId(url);
+            var categoryId = FleetUrls.ExtractCategoryId(url);
             if (browserReady)
             {
                 TriggerInstallAll(categoryId);
@@ -314,7 +248,7 @@ internal sealed class FleetService : IDisposable
             return;
         }
 
-        var page = ValidPages.Contains(host) ? host : null;
+        var page = FleetUrls.IsValidPage(host) ? host : null;
 
         if (browserReady && _browserWindow != null)
         {
@@ -452,19 +386,6 @@ internal sealed class FleetService : IDisposable
             tryClick();
         })();
         """;
-
-    /// <summary>
-    /// Extracts and validates the category_id query parameter from a fleet:// URL.
-    /// Returns the numeric string when present and well-formed, otherwise null.
-    /// First value wins, matching the macOS implementation. Validation keeps
-    /// anything unexpected out of the URL we build (the Fleet UI parses
-    /// category_id as an integer).
-    /// </summary>
-    private static string? ExtractCategoryId(Uri url)
-    {
-        var value = HttpUtility.ParseQueryString(url.Query).GetValues("category_id")?.FirstOrDefault();
-        return !string.IsNullOrEmpty(value) && value.All(char.IsAsciiDigit) ? value : null;
-    }
 
     public void Dispose()
     {
@@ -806,29 +727,18 @@ internal sealed class FleetService : IDisposable
 
     private bool TryBuildDeviceUrl(string page, string? categoryId, out Uri? result)
     {
-        result = null;
         string? baseUrl, token;
         lock (_stateLock) { baseUrl = _baseUrl; token = _currentToken; }
-        if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(token)) return false;
-        var encodedToken = Uri.EscapeDataString(token);
-        var encodedPage = Uri.EscapeDataString(page);
-        var url = $"{baseUrl}/device/{encodedToken}/{encodedPage}";
-        if (!string.IsNullOrEmpty(categoryId))
-        {
-            // Validated as numeric upstream; encoded anyway for defense in depth.
-            url += $"?category_id={Uri.EscapeDataString(categoryId)}";
-        }
-        return Uri.TryCreate(url, UriKind.Absolute, out result);
+        result = FleetUrls.BuildDeviceUrl(baseUrl, token, page, categoryId);
+        return result != null;
     }
 
     private bool TryBuildApiUrl(string suffix, out Uri? result)
     {
-        result = null;
         string? baseUrl, token;
         lock (_stateLock) { baseUrl = _baseUrl; token = _currentToken; }
-        if (string.IsNullOrEmpty(baseUrl) || string.IsNullOrEmpty(token)) return false;
-        var encodedToken = Uri.EscapeDataString(token);
-        return Uri.TryCreate($"{baseUrl}/api/latest/fleet/device/{encodedToken}/{suffix}", UriKind.Absolute, out result);
+        result = FleetUrls.BuildApiUrl(baseUrl, token, suffix);
+        return result != null;
     }
 
     // ---- Config / file reading ----------------------------------------------
@@ -843,31 +753,15 @@ internal sealed class FleetService : IDisposable
     {
 #if DEBUG
         var fromEnv = Environment.GetEnvironmentVariable("FLEET_URL");
-        if (!string.IsNullOrWhiteSpace(fromEnv)) return NormalizeFleetUrl(fromEnv);
+        if (!string.IsNullOrWhiteSpace(fromEnv)) return FleetUrls.NormalizeFleetUrl(fromEnv);
 #endif
-        return NormalizeFleetUrl(_serviceConfig.FleetUrl);
+        return FleetUrls.NormalizeFleetUrl(_serviceConfig.FleetUrl);
     }
-
-    /// <summary>Trims the value and, like orbit, treats a scheme-less value such as
-    /// <c>fleet.example.com:8080</c> as HTTPS.</summary>
-    private static string? NormalizeFleetUrl(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        var trimmed = value.Trim();
-        return trimmed.Contains("://", StringComparison.Ordinal) ? trimmed : "https://" + trimmed;
-    }
-
-    /// <summary>
-    /// Allowed device-token shape: ASCII alphanumerics plus - and _. Rejecting anything
-    /// else keeps path separators and other URL metacharacters out of the device
-    /// URLs built from the token.
-    /// </summary>
-    private static readonly Regex TokenPattern = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
 
     private string? ReadToken()
     {
         var token = ReadFileTrimmed(_tokenFile);
-        return token != null && TokenPattern.IsMatch(token) ? token : null;
+        return FleetUrls.IsValidToken(token) ? token : null;
     }
 
     private static string? ReadFileTrimmed(string path)

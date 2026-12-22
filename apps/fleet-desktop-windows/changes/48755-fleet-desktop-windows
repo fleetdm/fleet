@@ -1,0 +1,3 @@
+* Sign-out, shutdown and upgrades close Fleet Desktop right away instead of waiting to force it closed. Closing the window still hides it and keeps the app running in the background.
+* The installer installs the Microsoft Edge WebView2 Runtime when it's missing (Windows Server, some Windows 10 LTSC images). If that fails, for example on an offline device, the app explains at launch that the runtime is missing.
+* Fixed repair and uninstall of the Start Menu shortcut when Fleet installed the app as SYSTEM.

@@ -116,10 +116,7 @@ public partial class MainWindow : Window
     /// <summary>Whether the URI is on the configured Fleet origin: HTTPS, same host and port.
     /// A host match alone would let an http:// link carry the device token unencrypted.</summary>
     private bool IsFleetOrigin(Uri uri) =>
-        _homeUrl != null &&
-        string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase) &&
-        IsFleetHost(uri.Host) &&
-        uri.Port == _homeUrl.Port;
+        _homeUrl != null && FleetUrls.IsFleetOrigin(_homeUrl, uri);
 
     /// <summary>Case-insensitive check against the pinned SSO/IdP host.</summary>
     private bool IsCurrentSsoHost(string? host) =>
@@ -270,10 +267,15 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Debug.WriteLine($"Fleet Desktop: WebView2 init failed: {ex}");
+            // The installer adds the runtime when it's missing, but it can't when the device was
+            // offline during install, and the runtime can be removed later.
+            var message = ex is WebView2RuntimeNotFoundException
+                ? "Fleet Desktop needs the Microsoft Edge WebView2 Runtime, which isn't installed on this computer.\n\n" +
+                  "Download it from https://go.microsoft.com/fwlink/p/?LinkId=2124703, or ask your IT admin to install it, " +
+                  "then open Fleet Desktop again."
+                : $"Fleet Desktop couldn't start its browser component.\n\n{ex.Message}";
             MessageBox.Show(
-                "Fleet Desktop requires the Microsoft Edge WebView2 Runtime to be installed.\n\n" +
-                "If this Windows install is older than Windows 11, please install the WebView2 Evergreen Runtime " +
-                "from https://developer.microsoft.com/microsoft-edge/webview2/ and try again.",
+                message,
                 WindowTitle,
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
@@ -592,11 +594,7 @@ public partial class MainWindow : Window
     private bool IsTransparencyEndpoint(Uri uri)
     {
         // The request carries the device token, so it must go to the Fleet origin over HTTPS.
-        if (!IsFleetOrigin(uri)) return false;
-        var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 6) return false;
-        var tail = parts[^6..];
-        return tail[0] == "api" && tail[2] == "fleet" && tail[3] == "device" && tail[5] == "transparency";
+        return IsFleetOrigin(uri) && FleetUrls.IsTransparencyPath(uri);
     }
 
     /// <summary>
@@ -703,7 +701,35 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        WindowsTheme.ApplyTitleBar(new WindowInteropHelper(this).Handle, WindowsTheme.IsDarkMode());
+        var handle = new WindowInteropHelper(this).Handle;
+        WindowsTheme.ApplyTitleBar(handle, WindowsTheme.IsDarkMode());
+        HwndSource.FromHwnd(handle)?.AddHook(WndProc);
+    }
+
+    private const int WmQueryEndSession = 0x0011;
+    private const int WmEndSession = 0x0016;
+    private const int WmSysCommand = 0x0112;
+    private const int ScClose = 0xF060;
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        switch (msg)
+        {
+            case WmSysCommand when ((int)wParam & 0xFFF0) == ScClose:
+                // The X button, Alt+F4 and the taskbar's "Close window" all arrive here
+                // before WM_CLOSE. A bare WM_CLOSE comes from another process instead.
+                _userCloseRequested = true;
+                break;
+            case WmQueryEndSession:
+                // Sign-out, shutdown, or Restart Manager closing the app for an upgrade.
+                _exiting = true;
+                break;
+            case WmEndSession:
+                if (wParam != IntPtr.Zero) Application.Current.Shutdown(0);
+                else _exiting = false; // Another app cancelled the session end.
+                break;
+        }
+        return IntPtr.Zero;
     }
 
     // ---- Suspend while hidden ---------------------------------------------------
@@ -748,9 +774,29 @@ public partial class MainWindow : Window
 
     // ---- Show/Close hooks ----------------------------------------------------
 
+    /// <summary>Set by WM_SYSCOMMAND SC_CLOSE, consumed by the next <see cref="OnClosing"/>.</summary>
+    private bool _userCloseRequested;
+
+    /// <summary>The session is ending or the app was asked to exit; closing must not be cancelled.</summary>
+    private bool _exiting;
+
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        // Hide instead of close so the WebView stays alive and reopening is instant.
+        var userClose = _userCloseRequested;
+        _userCloseRequested = false;
+        if (_exiting || !userClose)
+        {
+            // Sign-out, shutdown, an installer closing the app (Restart Manager or
+            // WM_CLOSE from the MSI), taskkill, or the app shutting itself down. Hiding
+            // here would leave an upgrade waiting on a process that never exits.
+            _exiting = true;
+            SavePlacement();
+            base.OnClosing(e);
+            return;
+        }
+
+        // The user closed the window: hide instead of close so the WebView stays alive
+        // and reopening is instant.
         e.Cancel = true;
         SavePlacement();
         ResetSsoFlow();
@@ -764,6 +810,8 @@ public partial class MainWindow : Window
     {
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         base.OnClosed(e);
+        // ShutdownMode is OnExplicitShutdown. Ignored if a shutdown is already under way.
+        Application.Current.Shutdown(0);
     }
 
     public new void Show()

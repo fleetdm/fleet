@@ -1,0 +1,104 @@
+using FleetDesktop;
+using Xunit;
+
+namespace FleetDesktop.Tests;
+
+public class FleetUrlsTests
+{
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("   ", null)]
+    [InlineData("fleet.example.com", "https://fleet.example.com")]
+    [InlineData(" fleet.example.com:8080 ", "https://fleet.example.com:8080")]
+    [InlineData("https-fleet.example.com:8443", "https://https-fleet.example.com:8443")]
+    [InlineData("HTTP-FLEET.EXAMPLE.COM", "https://HTTP-FLEET.EXAMPLE.COM")]
+    [InlineData("https://fleet.example.com", "https://fleet.example.com")]
+    [InlineData("HTTPS://fleet.example.com", "HTTPS://fleet.example.com")]
+    // Kept as is so config validation rejects it rather than silently upgrading it.
+    [InlineData("http://fleet.example.com", "http://fleet.example.com")]
+    public void NormalizeFleetUrl(string? value, string? want)
+    {
+        Assert.Equal(want, FleetUrls.NormalizeFleetUrl(value));
+    }
+
+    [Theory]
+    [InlineData("abc-DEF_123", true)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    [InlineData("abc/def", false)]
+    [InlineData("abc def", false)]
+    [InlineData("abc%2F", false)]
+    [InlineData("../x", false)]
+    public void IsValidToken(string? token, bool want)
+    {
+        Assert.Equal(want, FleetUrls.IsValidToken(token));
+    }
+
+    [Theory]
+    [InlineData("self-service", true)]
+    [InlineData("SOFTWARE", true)]
+    [InlineData("policies", true)]
+    [InlineData("transparency", false)]
+    [InlineData("", false)]
+    public void IsValidPage(string page, bool want)
+    {
+        Assert.Equal(want, FleetUrls.IsValidPage(page));
+    }
+
+    [Theory]
+    [InlineData("fleet://install_all?category_id=12", "12")]
+    [InlineData("fleet://install_all?category_id=12&category_id=13", "12")]
+    [InlineData("fleet://install_all?category_id=12abc", null)]
+    [InlineData("fleet://install_all?category_id=-1", null)]
+    [InlineData("fleet://install_all?category_id=%31%32", "12")]
+    [InlineData("fleet://install_all?category_id=1%26x%3D2", null)]
+    [InlineData("fleet://install_all?category_id=", null)]
+    [InlineData("fleet://install_all", null)]
+    public void ExtractCategoryId(string url, string? want)
+    {
+        Assert.Equal(want, FleetUrls.ExtractCategoryId(new Uri(url)));
+    }
+
+    [Fact]
+    public void BuildDeviceUrl()
+    {
+        Assert.Equal("https://fleet.example.com/device/tok/self-service",
+            FleetUrls.BuildDeviceUrl("https://fleet.example.com", "tok", "self-service")?.AbsoluteUri);
+        Assert.Equal("https://fleet.example.com/device/tok/self-service?category_id=7",
+            FleetUrls.BuildDeviceUrl("https://fleet.example.com", "tok", "self-service", "7")?.AbsoluteUri);
+        Assert.Null(FleetUrls.BuildDeviceUrl(null, "tok", "self-service"));
+        Assert.Null(FleetUrls.BuildDeviceUrl("https://fleet.example.com", "", "self-service"));
+    }
+
+    [Fact]
+    public void BuildApiUrl()
+    {
+        Assert.Equal("https://fleet.example.com:8443/api/latest/fleet/device/tok/desktop",
+            FleetUrls.BuildApiUrl("https://fleet.example.com:8443", "tok", "desktop")?.AbsoluteUri);
+        Assert.Null(FleetUrls.BuildApiUrl("https://fleet.example.com", null, "desktop"));
+    }
+
+    [Theory]
+    [InlineData("https://fleet.example.com/device/tok/policies", true)]
+    [InlineData("HTTPS://FLEET.EXAMPLE.COM/x", true)]
+    [InlineData("https://fleet.example.com:443/x", true)]
+    [InlineData("http://fleet.example.com/device/tok", false)]
+    [InlineData("https://fleet.example.com:8443/device/tok", false)]
+    [InlineData("https://other.example.com/device/tok", false)]
+    [InlineData("https://fleet.example.com.evil.com/device/tok", false)]
+    public void IsFleetOrigin(string uri, bool want)
+    {
+        Assert.Equal(want, FleetUrls.IsFleetOrigin(new Uri("https://fleet.example.com/device/tok/self-service"), new Uri(uri)));
+    }
+
+    [Theory]
+    [InlineData("https://fleet.example.com/api/v1/fleet/device/tok/transparency", true)]
+    [InlineData("https://fleet.example.com/api/latest/fleet/device/tok/transparency", true)]
+    [InlineData("https://fleet.example.com/prefix/api/v1/fleet/device/tok/transparency", true)]
+    [InlineData("https://fleet.example.com/api/v1/fleet/device/tok/desktop", false)]
+    [InlineData("https://fleet.example.com/device/tok/transparency", false)]
+    public void IsTransparencyPath(string uri, bool want)
+    {
+        Assert.Equal(want, FleetUrls.IsTransparencyPath(new Uri(uri)));
+    }
+}
