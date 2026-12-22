@@ -173,8 +173,14 @@ export const Table = <TData extends RowData>(
     },
     [pagination]
   );
+  // Ref flipped true inside handleSearchChange so the effect below can tell
+  // "this change came from our own SearchField" (local edit) apart from
+  // "this change came from URL navigation or other external state restoration"
+  // (external edit). Consumed by the effect; do not read elsewhere.
+  const isLocalSearchCommitRef = useRef(false);
   const handleSearchChange = useCallback(
     (next: string) => {
+      isLocalSearchCommitRef.current = true;
       if (search?.onChange) search.onChange(next);
       else setInternalSearch(next);
     },
@@ -188,33 +194,49 @@ export const Table = <TData extends RowData>(
     [selection]
   );
 
-  // autoResetPageIndex is off (intentional for refetches staying on page N);
-  // a search change still needs to jump back to page 0 so results are visible.
-  // Scoped to the fully-uncontrolled case: when the consumer controls either
-  // search or pagination (typically via useUrlSyncedTableState), the hook
-  // already resets page on user search edits and a URL that arrives carrying
-  // both a new search and a non-zero page is deliberate state restoration
-  // that must not be overwritten.
-  const pageOnSearchChangeRef = useRef(effectiveSearch);
+  // Single source of truth for everything that reacts to a search change:
+  //   - local edit  → reset pagination to page 0 (user wants top of new set)
+  //                   AND clear bulk selection for manual-search mode
+  //                   (the result set is swapping out from under them)
+  //   - external edit → bump `externalSearchBump` so the SearchField remounts
+  //                     (cancelling any in-flight debounce, seeding the new
+  //                     defaultValue) AND still clear bulk selection for
+  //                     manual-search mode (same reason)
+  // Not resetting page on external edits is deliberate: a URL arriving with
+  // both a new search and a non-zero page (bookmark, back/forward) is
+  // intentional state restoration we must not clobber.
+  const [externalSearchBump, setExternalSearchBump] = useState(0);
+  const prevSearchRef = useRef(effectiveSearch);
+  const firstSearchEffectRef = useRef(true);
   useEffect(() => {
-    if (effectiveSearch !== pageOnSearchChangeRef.current) {
-      pageOnSearchChangeRef.current = effectiveSearch;
-      const isUncontrolled =
-        search?.value === undefined && pagination?.value === undefined;
-      if (isUncontrolled && internalPage.pageIndex !== 0) {
-        setInternalPage({ ...internalPage, pageIndex: 0 });
+    if (firstSearchEffectRef.current) {
+      firstSearchEffectRef.current = false;
+      prevSearchRef.current = effectiveSearch;
+      return;
+    }
+    if (prevSearchRef.current === effectiveSearch) return;
+    prevSearchRef.current = effectiveSearch;
+    const wasLocal = isLocalSearchCommitRef.current;
+    isLocalSearchCommitRef.current = false;
+
+    if (wasLocal) {
+      if (effectivePage.pageIndex !== 0) {
+        if (pagination?.onChange) {
+          pagination.onChange({ ...effectivePage, pageIndex: 0 });
+        } else {
+          setInternalPage({ ...effectivePage, pageIndex: 0 });
+        }
       }
-      // Clear selection + the all-pages flag when a manual-search change
-      // swaps the result set out from under the user. "Select all 50 results
-      // for search A" must not survive a switch to search B; a bulk destructive
-      // would otherwise hit the new result set.
-      if (search?.manual) {
-        if (selection?.allPages?.isSelected) {
-          selection.allPages.onToggle(false);
-        }
-        if (Object.keys(effectiveSelection as Record<string, unknown>).length) {
-          handleSelectionChange({});
-        }
+    } else {
+      setExternalSearchBump((b) => b + 1);
+    }
+
+    if (search?.manual) {
+      if (selection?.allPages?.isSelected) {
+        selection.allPages.onToggle(false);
+      }
+      if (Object.keys(effectiveSelection as Record<string, unknown>).length) {
+        handleSelectionChange({});
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -711,14 +733,16 @@ export const Table = <TData extends RowData>(
         {search && (
           <div className={`${baseClass}__search`}>
             {/* SearchField reads `defaultValue` only on mount and holds its
-                own debounce internally; without the key, an external URL
-                change wouldn't update the visible text and a queued debounce
-                could overwrite the restored query. Keying on the controlled
-                value remounts SearchField whenever the external search
-                changes, cancelling the pending debounce and seeding fresh
-                default value. No-op in uncontrolled mode (key is stable). */}
+                own debounce internally. Keying on `externalSearchBump` (bumped
+                only when `search.value` changes from a source OTHER than our
+                own handleSearchChange) remounts SearchField on external URL
+                navigation: fresh defaultValue is seeded, in-flight debounce
+                is cancelled via React's unmount cleanup. The user's own
+                typing (which also updates `search.value` via the debounced
+                handleSearchChange) does NOT bump the counter, so the input
+                stays mounted and focus is preserved mid-session. */}
             <SearchField
-              key={search.value ?? "__uncontrolled__"}
+              key={externalSearchBump}
               placeholder={search.placeholder ?? "Search"}
               defaultValue={effectiveSearch}
               onChange={handleSearchChange}

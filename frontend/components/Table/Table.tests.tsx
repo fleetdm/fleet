@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import React from "react";
 
 import { createFleetColumnHelper, Table } from "components/Table";
@@ -394,6 +394,52 @@ describe("Table", () => {
       );
       expect(screen.getByText("No matches.")).toBeInTheDocument();
       expect(screen.queryByText("No results exist.")).not.toBeInTheDocument();
+    });
+
+    it("preserves keyboard focus when the consumer echoes back a local search edit", () => {
+      // Regression: an earlier fix keyed SearchField on `search.value`, which
+      // remounted the input on EVERY value change — including the consumer's
+      // echo of the user's own typing. Debounce fires → onChange → URL
+      // updates → search.value prop changes → remount → focus lost. The
+      // correct behavior is to remount only on EXTERNAL changes (URL nav,
+      // other state restoration), not on echoes of local commits.
+      jest.useFakeTimers();
+      try {
+        const ControlledWrapper = () => {
+          const [v, setV] = React.useState("");
+          return (
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={ROWS}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              search={{ value: v, onChange: setV, manual: true }}
+            />
+          );
+        };
+        renderWithSetup(<ControlledWrapper />);
+        const input = screen.getByPlaceholderText("Search") as HTMLInputElement;
+        input.focus();
+        expect(document.activeElement).toBe(input);
+        // Fire a change event on the input (bypassing userEvent's typing
+        // because SearchField's internal debounce needs a real DOM event +
+        // fake-timer advance). After the debounce flush, the consumer's
+        // onChange runs, setV updates search.value, and Table re-renders
+        // with the new value. The same input node must still be mounted
+        // and focused.
+        fireEvent.change(input, { target: { value: "h" } });
+        act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+        const inputAfter = screen.getByPlaceholderText(
+          "Search"
+        ) as HTMLInputElement;
+        expect(inputAfter).toBe(input);
+        expect(document.activeElement).toBe(input);
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });
