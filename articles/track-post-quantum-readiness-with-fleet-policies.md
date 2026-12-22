@@ -43,6 +43,8 @@ iPhones and iPads don't run fleetd, so they can't run policies. Use OS update en
 
 Windows 11 supports hybrid post-quantum key exchange in TLS 1.3, but it's off by default. Until you turn it on, apps that use the TLS built into Windows offer only classical key exchange. That includes PowerShell, `curl.exe`, and the Windows MDM client. Browsers such as Chrome, Edge, and Firefox use their own TLS libraries, so this setting doesn't affect them.
 
+TLS calls a key exchange algorithm a group, and Windows keeps an ordered list of the groups it offers. Windows settings call them ECC curves. The hybrid post-quantum group this guide turns on is `X25519_MLKEM768`, which combines X25519 with ML-KEM-768.
+
 1. Add a policy with this query, for Windows:
 
    ```sql
