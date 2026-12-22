@@ -1163,6 +1163,7 @@ var testCases = []Case{
 		ID:           "csp-device-lock-inactivity-zero-minutes",
 		Platform:     windows,
 		Instructions: "lock screen after 0 minutes of inactivity",
+		ReadByEye:    "The reason must say that 0 turns the inactivity lock off and that 1 minute is the shortest lock, not the other way around.",
 		Expect: Expect{
 			ExpectFailure: true,
 			// Says what 0 does, and offers 1, the closest to what was asked, however it words it.
