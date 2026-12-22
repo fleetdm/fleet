@@ -1505,6 +1505,27 @@ func ValidateTitlePackages(payloads []*UploadSoftwareInstallerPayload, teamName 
 	return nil
 }
 
+// ValidateUniqueInstallers rejects a batch that adds the same file under two titles. Packages of one title are left to
+// ValidateTitlePackages, an .ipa is the same file for each of its platforms, and a .zip can be added once per platform.
+func ValidateUniqueInstallers(payloads []*UploadSoftwareInstallerPayload) error {
+	byHash := make(map[string][]*UploadSoftwareInstallerPayload, len(payloads))
+	for _, p := range payloads {
+		if p.StorageID == "" || p.Extension == "ipa" {
+			continue
+		}
+		for _, other := range byHash[p.StorageID] {
+			sameTitle := other.UniqueIdentifier() == p.UniqueIdentifier() && other.Source == p.Source
+			zipForOtherPlatform := other.Extension == "zip" && p.Extension == "zip" && other.Platform != p.Platform
+			if !sameTitle && !zipForOtherPlatform {
+				return ConflictError{Message: fmt.Sprintf(SoftwareDuplicateHashMessage+": %q and %q",
+					p.StorageID, other.FMADisplayName(), p.FMADisplayName())}
+			}
+		}
+		byHash[p.StorageID] = append(byHash[p.StorageID], p)
+	}
+	return nil
+}
+
 // HostSoftwareInstallOptions contains options that apply to a software or VPP
 // app install request.
 type HostSoftwareInstallOptions struct {

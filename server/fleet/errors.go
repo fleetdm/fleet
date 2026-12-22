@@ -58,6 +58,9 @@ var (
 	// load balancer cancels the request before the download finishes (context.Canceled).
 	AddMaintainedAppCanceledErrMsg             = "Couldn't add. The request was canceled before the installer finished downloading. This usually means a proxy, gateway, or load balancer in front of Fleet (for example, Envoy, or an AWS/GCP load balancer) closed the connection first. Increase its request and idle timeout above the time it takes to download large installers."
 	SoftwarePackageHashConflictMessage         = "%s package is already added (same SHA-256 hash)."
+	SoftwareIdenticalContentsMessage           = "Couldn't %s software. An installer with identical contents already exists on this fleet."
+	SoftwareDuplicateHashMessage               = "cannot have multiple installers with the same hash %q on one fleet"
+	SoftwareZipPlatformsHashMessage            = "hash_sha256 %q matches a .zip package for more than one platform"
 	SoftwarePackageTitleMismatchMessage        = "Couldn't add. %s doesn't match the software title. To add it, go to Software and add it as new software."
 	SoftwareAlreadyHasVPPAppMessage            = "%s already has an Apple App Store (VPP) on the %s fleet."
 	SoftwareAlreadyHasMicrosoftStoreAppMessage = "%s already has a Microsoft Store app on the %s fleet."

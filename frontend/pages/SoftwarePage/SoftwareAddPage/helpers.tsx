@@ -20,12 +20,17 @@ export const ensurePeriod = (str: string) => {
 
 /**
  * Renders backend "already has ..." conflicts as flash-message JSX, bolding
- * the software title and fleet name per design. Returns null if the reason
- * doesn't match a known pattern so callers can fall back to generic handling.
+ * the software title and fleet name per design. Returns a complete message as
+ * is, and null if the reason doesn't match a known pattern so callers can fall
+ * back to generic handling.
  */
 export const formatAlreadyAvailableInstallMessage = (msg: string) => {
   // Strip the backend's "Couldn't add." or legacy "Couldn't add software." prefix if present.
   const cleaned = msg.replace(/^Couldn't add(?: software)?\.?\s*/, "");
+
+  if (cleaned.startsWith("An installer with identical contents already")) {
+    return ensurePeriod(msg);
+  }
 
   const fmaMatch = cleaned.match(
     /^(.+?) already has a Fleet-maintained app on the (.+?) fleet\./

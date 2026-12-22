@@ -1,0 +1,1 @@
+* Fixed being able to add the same software package (same SHA-256 hash) to a fleet twice under different names. The UI, API, and GitOps now all reject it. Fleets that already have duplicates keep them, but GitOps can fail until one is deleted.
