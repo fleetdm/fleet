@@ -62,55 +62,57 @@ To install a `.zip` package automatically, add your own policy and turn on the [
 
 > **Note:** A `.zip` created on Windows doesn't store macOS and Linux file permissions. If your install script runs a file from the `.zip`, make it executable first: `chmod +x "$INSTALLER_PATH/install.sh"`.
 
-#### Example: PSAppDeployToolkit
+#### Example: Tableau Desktop with a database driver
 
-This example uses [PSAppDeployToolkit](https://psappdeploytoolkit.com) (v4.1 or later) to install [Tableau Desktop](https://www.tableau.com/downloads/desktop/pc64) and the [Amazon Redshift ODBC driver](https://docs.aws.amazon.com/redshift/latest/mgmt/odbc20-install-win.html) on Windows hosts. It installs the software silently: end users don't see prompts and can't defer the install.
+This example installs [Tableau Desktop](https://www.tableau.com/downloads/desktop/pc64) and the [Amazon Redshift ODBC driver](https://docs.aws.amazon.com/redshift/latest/mgmt/odbc20-install-win.html) on Windows hosts. Compress both installers, so that they're at the top level of the `.zip`.
 
-1. Copy both installers to the toolkit's `Files` folder.
-2. In `Invoke-AppDeployToolkit.ps1`, set `AppName` to `Tableau Desktop`. If it's empty, the toolkit installs the `.msi` file it finds in the `Files` folder on its own.
-3. In the same file, add these commands to the `Install-ADTDeployment` function, under `<Perform Installation tasks here>`. Replace the file names with the names of your installers:
+Install script:
 
 ```powershell
-Start-ADTMsiProcess -Action Install -FilePath 'AmazonRedshiftODBC64-2.3.2.0.msi'
-Start-ADTProcess -FilePath 'TableauDesktop-64bit-2026-3-3.exe' -ArgumentList '/quiet /norestart ACCEPTEULA=1 SKIPAPPLICATIONLAUNCH=1'
-```
+# 1641 and 3010: installed, restart required
+$successCodes = @(0, 1641, 3010)
 
-4. Add these commands to the `Uninstall-ADTDeployment` function, under `<Perform Uninstallation tasks here>`:
-
-```powershell
-Uninstall-ADTApplication -Name 'Tableau 20*' -NameMatch Wildcard -ApplicationType EXE -ArgumentList '/uninstall /quiet /norestart'
-Uninstall-ADTApplication -Name 'Amazon Redshift ODBC' -ApplicationType MSI
-```
-
-5. Compress the contents of the toolkit folder, so that `Invoke-AppDeployToolkit.exe` is at the top level of the `.zip`.
-6. Add the `.zip` to Fleet, select **Windows** as the platform, and add the scripts below.
-
-Install script. Fleet doesn't send the `.zip` to the host again when it uninstalls software, so this script keeps a copy of the toolkit, without the installers, for the uninstall script:
-
-```powershell
-$toolkit = "$env:ProgramFiles\Tableau Desktop toolkit"
-
-$process = Start-Process -FilePath "$env:INSTALLER_PATH\Invoke-AppDeployToolkit.exe" -ArgumentList "-DeploymentType Install -DeployMode Silent -SuppressRebootPassThru" -Wait -PassThru
-if ($process.ExitCode -eq 0) {
-  New-Item -ItemType Directory -Path $toolkit -Force | Out-Null
-  Copy-Item -Path "$env:INSTALLER_PATH\*" -Destination $toolkit -Exclude "Files" -Recurse -Force
+$driver = Get-ChildItem "$env:INSTALLER_PATH\AmazonRedshiftODBC64-*.msi" | Select-Object -First 1
+$tableau = Get-ChildItem "$env:INSTALLER_PATH\TableauDesktop-64bit-*.exe" | Select-Object -First 1
+if (-not $driver -or -not $tableau) {
+  Write-Host "Installer not found in the .zip"
+  Exit 1
 }
-Exit $process.ExitCode
+
+$process = Start-Process msiexec.exe -ArgumentList "/i `"$($driver.FullName)`" /qn /norestart" -Wait -PassThru
+if ($process.ExitCode -notin $successCodes) { Exit $process.ExitCode }
+
+$process = Start-Process $tableau.FullName -ArgumentList "/quiet /norestart ACCEPTEULA=1 SKIPAPPLICATIONLAUNCH=1" -Wait -PassThru
+if ($process.ExitCode -notin $successCodes) { Exit $process.ExitCode }
+
+Exit 0
 ```
 
-Uninstall script:
+Uninstall script. Fleet doesn't send the `.zip` to the host again when it uninstalls software, so this script finds both apps in the Windows registry:
 
 ```powershell
-$toolkit = "$env:ProgramFiles\Tableau Desktop toolkit"
+$successCodes = @(0, 1641, 3010)
+$exitCode = 0
+$apps = Get-ItemProperty @(
+  "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+  "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+) -ErrorAction SilentlyContinue
 
-$process = Start-Process -FilePath "$toolkit\Invoke-AppDeployToolkit.exe" -ArgumentList "-DeploymentType Uninstall -DeployMode Silent -SuppressRebootPassThru" -Wait -PassThru
-if ($process.ExitCode -eq 0) {
-  Remove-Item -Path $toolkit -Recurse -Force
+foreach ($app in $apps | Where-Object { $_.DisplayName -like "Tableau 20*" -and $_.BundleCachePath }) {
+  $process = Start-Process $app.BundleCachePath -ArgumentList "/uninstall /quiet /norestart" -Wait -PassThru
+  if ($process.ExitCode -notin $successCodes) { $exitCode = $process.ExitCode }
 }
-Exit $process.ExitCode
+
+foreach ($app in $apps | Where-Object { $_.DisplayName -like "Amazon Redshift ODBC*" -and $_.PSChildName -like "{*}" }) {
+  $process = Start-Process msiexec.exe -ArgumentList "/x $($app.PSChildName) /qn /norestart" -Wait -PassThru
+  # 1605: already uninstalled
+  if ($process.ExitCode -notin ($successCodes + 1605)) { $exitCode = $process.ExitCode }
+}
+
+Exit $exitCode
 ```
 
-> **Note:** Fleet marks an install as failed when the script returns any exit code other than 0. With `-SuppressRebootPassThru`, the toolkit returns 0 instead of 1641 or 3010 (restart required) after a successful install.
+> **Note:** Fleet marks an install as failed when the script returns any exit code other than 0. Some installers return 1641 or 3010 when they succeed but need a restart, so these scripts return 0 for both.
 
 ### Script-only packages
 
