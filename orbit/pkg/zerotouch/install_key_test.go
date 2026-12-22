@@ -76,6 +76,10 @@ func TestInstallKeyWhenSaved(t *testing.T) {
 		_, err = InstallKeyWhenSaved(dir, time.Minute, time.Hour, stop)
 		require.ErrorIs(t, err, ErrStopped, "a stopped service doesn't go on, even with its keys saved: %s", dir)
 	}
+	for range 20 {
+		_, err = InstallKeyWhenSaved(missing, time.Minute, 0, stop)
+		require.ErrorIs(t, err, ErrStopped, "a stopped service doesn't go on when its wait ended at the same time")
+	}
 
 	// An install that has enrolled doesn't wait: it needs the key only if it has to enroll again. orbit enrolls again over an empty
 	// node key file.
