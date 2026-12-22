@@ -3376,7 +3376,7 @@
 
 - platform: windows
   name: "[Win 11 Intune L1] CIS - Ensure 'DO Download Mode' is NOT set to 'HTTP blended with Internet Peering'"
-  query: SELECT 1 FROM registry WHERE (path = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization\\DODownloadMode' AND data = 3);
+  query: SELECT 1 WHERE EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\PolicyManager\current\device\DeliveryOptimization\DODownloadMode' AND data != '3') OR EXISTS (SELECT 1 FROM registry WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization\DODownloadMode' AND data != '3');
   # purpose: Informational
   # tags: framework:CISv8.1, benchmark:win11, level:1, platform:windows, category:unknown, requirement:standard, critical:false, cis_safeguard_ids:CIS22.1
   description: 'This policy setting specifies the download method that Delivery Optimization can use in
