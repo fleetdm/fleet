@@ -5,11 +5,17 @@ parasails.registerPage('homepage', {
   data: {
     modal: undefined,
     quotesWithVideoLinks: [],
-
     // For the hero "Get a demo" email form
     syncing: false,
     heroFormData: {
       submittedFromPage: '/',
+
+      // Calculated attribution metrics
+      attribution: {
+        maxScrollPositionOnPage: 0,
+        timeOnPage: 0,
+        primaryBuyingSituation: ''
+      }
     },
     heroFormErrors: {},
     heroCloudError: '',
@@ -83,6 +89,29 @@ parasails.registerPage('homepage', {
     if(window.location.hash === '#newsletter') {
       this.$el.querySelector('#newsletter').scrollIntoView();
     }
+
+    // Register (throttled) scroll listener to track scroll depth
+    let isScrollTrackingThrottled = false;
+    addEventListener('scroll', () => {
+      if (isScrollTrackingThrottled) {
+        return;
+      }
+      isScrollTrackingThrottled = true;
+      this.recalculateMaxScrollDepth();
+      setTimeout(() => { isScrollTrackingThrottled = false; }, 500);
+    });
+    this.recalculateMaxScrollDepth(); // Calculate initial, in case user lands part-way through the page
+
+    // Track time-on-page
+    let pageTimerId = this.startPageTimer();
+    addEventListener('visibilitychange', () => {
+      clearInterval(pageTimerId);
+      if (!document.hidden) {
+        pageTimerId = this.startPageTimer();
+      }
+    });
+    // Pull primaryBuyingSituation from page attributes
+    this.heroFormData.attribution.primaryBuyingSituation = this.primaryBuyingSituation;
   },
 
   //  ╦╔╗╔╔╦╗╔═╗╦═╗╔═╗╔═╗╔╦╗╦╔═╗╔╗╔╔═╗
@@ -172,5 +201,18 @@ parasails.registerPage('homepage', {
     closeModal: function() {
       this.modal = undefined;
     },
+    recalculateMaxScrollDepth: function() {
+      const currentScrollPx = window.scrollY;
+      const viewportHeightPx = window.innerHeight;
+      const totalHeightPx = document.documentElement.scrollHeight; // The total scroll height of the page, in px
+
+      const scrollPercent = ((currentScrollPx + viewportHeightPx) / totalHeightPx) * 100;
+      this.heroFormData.attribution.maxScrollPositionOnPage = Math.floor(Math.max(scrollPercent, this.heroFormData.attribution.maxScrollPositionOnPage));
+    },
+    startPageTimer: function () {
+      return setInterval(() => {
+        this.heroFormData.attribution.timeOnPage++;
+      }, 1000);
+    }
   }
 });
