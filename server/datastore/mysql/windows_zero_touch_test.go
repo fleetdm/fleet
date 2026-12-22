@@ -800,6 +800,15 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 		pending := reset()
 		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNew, "install-a")
 		require.True(t, pendingReset())
+		// Neither osquery enrolling next nor another host's enrollment answering the command ends it.
+		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(host, nil)...)
+		require.NoError(t, err)
+		other, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, newZeroTouchTestHost(t, ds, "zt-other-answer")))
+		require.NoError(t, err)
+		_, err = ds.MDMWindowsSaveResponse(ctx, other, buildWipeResponse(t, other, pending, "200"), []string{})
+		require.NoError(t, err)
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNew, "install-a")
+		require.True(t, pendingReset())
 		// Once the device acknowledges it, the install that comes after the reset enrolls.
 		ack(pending)
 		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, "install-b")
