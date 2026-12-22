@@ -18,6 +18,15 @@
       opacity: 0;
       pointer-events: none;
     }
+
+    // The routed tab content runs its own 250ms entrance animation, and a
+    // running animation overrides the hold's opacity: 0 — the content showed
+    // early, then went blank when its animation ended before the hold lifted
+    // (#62647). Suppress it while holding so the page appears exactly once.
+    .tab-nav-routed-content,
+    .tab-nav-routed-content__fade {
+      animation: none;
+    }
   }
 
   // Pages with a staggered entrance animate their own blocks instead.
