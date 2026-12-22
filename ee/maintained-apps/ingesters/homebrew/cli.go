@@ -348,23 +348,37 @@ const installCLIPackageFunc = `install_cli_package() {
   local identifier="$1"
   local version="$2"
   local bin_dir="` + cliBinDir + `"
-  local staged name owner mode status
+  local links_dir="$TMPDIR/fleet-cli-links"
+  local staged link name owner mode
+  local status=0
 
-  # A link here was made by another package manager. Remove it, so the
-  # package replaces the link and not the file it points to.
-  for staged in "$PKG_ROOT"/*; do
-    name=$(basename "$staged")
-    if [ -L "$bin_dir/$name" ]; then
-      rm -f "$bin_dir/$name"
-    fi
-  done
-
+  rm -rf "$links_dir"
+  mkdir -p "$links_dir" || return 1
   owner=$(stat -f '%u:%g' "$bin_dir" 2>/dev/null)
   mode=$(stat -f '%Lp' "$bin_dir" 2>/dev/null)
   pkgbuild --quiet --root "$PKG_ROOT" --identifier "$identifier" --version "$version" \
     --install-location "$bin_dir" --ownership recommended "$TMPDIR/fleet-cli.pkg" || return 1
-  installer -pkg "$TMPDIR/fleet-cli.pkg" -target /
-  status=$?
+
+  # A link here was made by another package manager. Move it aside, so the
+  # package replaces the link and not the file it points to.
+  for staged in "$PKG_ROOT"/*; do
+    name=$(basename "$staged")
+    if [ -L "$bin_dir/$name" ]; then
+      mv "$bin_dir/$name" "$links_dir/$name" || status=1
+    fi
+  done
+
+  if [ $status -eq 0 ]; then
+    installer -pkg "$TMPDIR/fleet-cli.pkg" -target /
+    status=$?
+  fi
+  if [ $status -ne 0 ]; then
+    for link in "$links_dir"/*; do
+      if [ -L "$link" ]; then
+        mv -f "$link" "$bin_dir/"
+      fi
+    done
+  fi
   # Installing a package resets the folder's owner and mode; put them back.
   if [ -n "$owner" ]; then
     chown "$owner" "$bin_dir"

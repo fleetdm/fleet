@@ -5,6 +5,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -136,14 +139,12 @@ func TestIngestCLIBinaryCask(t *testing.T) {
 	require.NotContains(t, out.InstallScript, "APPDIR")
 	require.NotContains(t, out.InstallScript, "quit_and_track_application")
 
-	// The package the install script built comes out first, then the cask's zap.
+	// Only the package the install script built is removed. The cask's zap would
+	// trash the user's settings and their own install in ~/.local.
 	statements := out.UninstallScript[strings.LastIndex(out.UninstallScript, "\n}\n")+3:]
 	require.Equal(t, `
 remove_pkg_files 'com.fleetdm.cli.claude-code'
 forget_pkg 'com.fleetdm.cli.claude-code'
-trash "$LOGGED_IN_USER" '~/.cache/claude'
-trash "$LOGGED_IN_USER" '~/.claude.json*'
-remove_empty_dir "$LOGGED_IN_USER" '~/.claude'
 if pkgutil --pkg-info 'com.fleetdm.cli.claude-code' > /dev/null 2>&1; then
 	echo 'com.fleetdm.cli.claude-code'" is still installed."
 	exit 1
@@ -175,7 +176,9 @@ TMPDIR=$(dirname "$(realpath "$INSTALLER_PATH")")
 installer -pkg "$TMPDIR/dotnet-sdk-11.0.101-osx-arm64.pkg" -target / || exit $?
 `, out.InstallScript)
 
-	require.Contains(t, out.UninstallScript, "remove_pkg_files 'com.microsoft.dotnet.*'\nforget_pkg 'com.microsoft.dotnet.*'\n")
+	require.Contains(t, out.UninstallScript, "expand_pkgid_glob_and_map 'com.microsoft.dotnet.*11.0*arm64' remove_receipt_files\n")
+	// The zap's blanket pattern would remove every other .NET version too.
+	require.NotContains(t, out.UninstallScript, "'com.microsoft.dotnet.*'")
 	require.NotContains(t, out.UninstallScript, "quit_application")
 	// Only a package the install script built gets the closing receipt check.
 	require.NotContains(t, out.UninstallScript, "is still installed")
@@ -501,4 +504,69 @@ func TestCLIUninstallScript(t *testing.T) {
 	// The package removal is added to a copy: the caller's cask is left as it was.
 	require.Len(t, cask.Artifacts, 1)
 	require.Equal(t, script, uninstallScriptForApp(app, cask))
+}
+
+// TestInstallCLIPackageRestoresLinks covers a command another package manager
+// linked into /usr/local/bin: a failed install has to leave it working.
+func TestInstallCLIPackageRestoresLinks(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash not found")
+	}
+
+	const writesFiles = `for f in "$PKG_ROOT"/*; do cp "$f" "$BIN_DIR/" || return 1; done`
+	for _, tc := range []struct {
+		name, pkgbuild, installer string
+		wantCode                  int
+		wantInstalled             bool
+	}{
+		{name: "installed", pkgbuild: ":", installer: writesFiles, wantInstalled: true},
+		{name: "pkgbuild fails", pkgbuild: "return 1", installer: writesFiles, wantCode: 1},
+		{name: "installer fails", pkgbuild: ":", installer: "return 3", wantCode: 3},
+		{name: "installer fails after writing files", pkgbuild: ":", installer: writesFiles + "; return 3", wantCode: 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			binDir, pkgRoot, cellar := filepath.Join(dir, "bin"), filepath.Join(dir, "root"), filepath.Join(dir, "cellar")
+			for _, d := range []string{binDir, pkgRoot, cellar} {
+				require.NoError(t, os.Mkdir(d, 0o755))
+			}
+			// "two" isn't linked, so there's nothing to put back for it.
+			for _, name := range []string{"one", "two"} {
+				require.NoError(t, os.WriteFile(filepath.Join(pkgRoot, name), []byte("fleet"), 0o644))
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(cellar, "one"), []byte("brew"), 0o644))
+			link := filepath.Join(binDir, "one")
+			require.NoError(t, os.Symlink("../cellar/one", link))
+
+			script := "TMPDIR=" + shellSingleQuote(dir) + "\nPKG_ROOT=" + shellSingleQuote(pkgRoot) + "\nBIN_DIR=" + shellSingleQuote(binDir) + `
+stat() { echo 0; }
+chown() { :; }
+chmod() { :; }
+pkgbuild() { ` + tc.pkgbuild + `; }
+installer() { ` + tc.installer + `; }
+` + strings.Replace(installCLIPackageFunc, `local bin_dir="`+cliBinDir+`"`, `local bin_dir="$BIN_DIR"`, 1) + `
+install_cli_package com.fleetdm.cli.example 1.0
+`
+			require.NotContains(t, script, cliBinDir)
+			cmd := exec.Command(bash, "-c", script)
+			out, _ := cmd.CombinedOutput()
+			require.Equal(t, tc.wantCode, cmd.ProcessState.ExitCode(), string(out))
+
+			target, err := os.Readlink(link)
+			if tc.wantInstalled {
+				require.Error(t, err, "the package should replace the link")
+				got, err := os.ReadFile(link)
+				require.NoError(t, err)
+				require.Equal(t, "fleet", string(got))
+			} else {
+				require.NoError(t, err, string(out))
+				require.Equal(t, "../cellar/one", target)
+			}
+			// The file the link points to is never written to.
+			got, err := os.ReadFile(filepath.Join(cellar, "one"))
+			require.NoError(t, err)
+			require.Equal(t, "brew", string(got))
+		})
+	}
 }

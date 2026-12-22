@@ -256,7 +256,7 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 			if i == lastUninstall && len(cask.PostUninstallScripts) > 0 {
 				sb.Write(strings.Join(cask.PostUninstallScripts, "\n"))
 			}
-		case len(artifact.Zap) > 0:
+		case len(artifact.Zap) > 0 && !app.isCLI():
 			sortUninstall(artifact.Zap)
 			for _, z := range artifact.Zap {
 				processUninstallArtifact(z, sb, bundleID, nil, appSignaled)
@@ -660,6 +660,14 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 		sb.AddFunction("expand_pkgid_and_map", expandWildcardPkgs)
 		sb.AddFunction("remove_pkg_files", removePkgFiles)
 		sb.AddFunction("forget_pkg", forgetPkgFunc)
+		if pkgIDGlob.MatchString(pkgID) && strings.Contains(strings.TrimSuffix(pkgID, "*"), "*") {
+			// expand_pkgid_and_map only expands a trailing "*" and takes anything
+			// else literally, so a "*" earlier in the ID would match no receipt.
+			sb.AddFunction("expand_pkgid_glob_and_map", expandGlobPkgs)
+			sb.Writef("expand_pkgid_glob_and_map %s remove_receipt_files", shellSingleQuote(pkgID))
+			sb.Writef("expand_pkgid_glob_and_map %s forget_receipt", shellSingleQuote(pkgID))
+			return
+		}
 		sb.Writef("remove_pkg_files %s", shellSingleQuote(pkgID))
 		sb.Writef("forget_pkg %s", shellSingleQuote(pkgID))
 	})
@@ -1627,6 +1635,24 @@ const expandWildcardPkgs = `expand_pkgid_and_map() {
   else
     "$FUNC" "$PKGID"
   fi
+}`
+
+// pkgIDGlob is a receipt ID whose only special character is "*". IDs written as
+// regular expressions (teleport's "(.*).com...") keep the old handling.
+var pkgIDGlob = regexp.MustCompile(`^[A-Za-z0-9._*-]+$`)
+
+const expandGlobPkgs = `expand_pkgid_glob_and_map() {
+  local PKGID="$1"
+  local FUNC="$2"
+  local receipt
+  echo "Expanding wildcard for PKGID: $PKGID"
+  for receipt in $(pkgutil --pkgs); do
+    # The pattern is unquoted so that [[ ]] matches it as a glob.
+    if [[ "$receipt" == $PKGID ]]; then
+      echo "Processing $receipt"
+      "$FUNC" "$receipt"
+    fi
+  done
 }`
 
 const removePkgFiles = `remove_pkg_files() {

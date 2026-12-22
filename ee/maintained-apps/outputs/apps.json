@@ -4126,13 +4126,6 @@
     },
     {
       "name": "GitHub CLI",
-      "slug": "github-cli/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.fleetdm.cli.github-cli",
-      "description": "GitHub CLI is a command-line tool that brings pull requests, issues, and other GitHub features to the terminal."
-    },
-    {
-      "name": "GitHub CLI",
       "slug": "github-cli/windows",
       "platform": "windows",
       "unique_identifier": "GitHub CLI",

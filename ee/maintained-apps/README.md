@@ -62,9 +62,11 @@ Fleet detects a macOS app through osquery's `apps` table, which only lists `.app
 
 - **A pkg that installs no app** (e.g., [Microsoft .NET SDK](inputs/homebrew/microsoft-dotnet-sdk.json)). Set `installer_format` to `pkg`, `receipt_id` to the receipt the pkg writes, and `open_process_paths`. Read the receipt identifiers and versions from the pkg itself (`pkgutil --expand`, then each `PackageInfo`), not from the cask's `pkgutil` entries. Use a stable string for `unique_identifier`; it doesn't have to be a receipt identifier.
 - **A download that is the executable itself** (e.g., [Claude Code](inputs/homebrew/claude-code.json)). Set `installer_format` to `binary` and `binaries` to the command's name.
-- **A Homebrew formula** (e.g., [GitHub CLI](inputs/homebrew/github-cli.json)). Set `formula` instead of `token`, and `binaries` to the executables to install from the bottle's `bin` folder. The ingester uses the formula's oldest arm64 macOS bottle that is `:any_skip_relocation`, and stops if the formula has `dependencies` or no such bottle: those bottles only run inside Homebrew.
+- **A Homebrew formula** (e.g., GitHub CLI's `gh`). Set `formula` instead of `token`, and `binaries` to the executables to install from the bottle's `bin` folder. The ingester uses the formula's oldest arm64 macOS bottle that is `:any_skip_relocation`, and stops if the formula has `dependencies` or no such bottle: those bottles only run inside Homebrew.
 
 Nothing records a file that's copied into place, so for the last two the generated install script builds a package from the executables (`pkgbuild`), installs it to `/usr/local/bin`, and so leaves a receipt. For these apps, set `unique_identifier` to that package's identifier, `com.fleetdm.cli.<app-name>`. The uninstall script removes the package's files and its receipt.
+
+For all three kinds, the uninstall script leaves out the cask's `zap` stanza, which would remove what the user or other versions of the tool still use. Claude Code's moves `~/.claude.json` and the user's own install in `~/.local` to the Trash, and the .NET SDK's removes every installed .NET version, `~/.dotnet`, and `~/.nuget`. A receipt ID with a `*` before its end, like the .NET SDK's `com.microsoft.dotnet.*11.0*arm64`, is matched as a glob.
 
 The generated queries read that receipt:
 
@@ -72,7 +74,7 @@ The generated queries read that receipt:
 - `patched`: no matching receipt is older than the app's version.
 - `open`: no process is running from the installed path. A tool that's a script runs as its interpreter, so `open` never matches it.
 
-Fleet's servers download a formula's bottle from Homebrew's registry, which needs a token that only Fleet versions with [this change](https://github.com/fleetdm/fleet/issues/60080) send. Older versions can't add a formula-based app.
+Fleet's servers download a formula's bottle from Homebrew's registry, which needs a token that only Fleet versions with [this change](https://github.com/fleetdm/fleet/issues/60080) send. Older versions can't add a formula-based app, and every version reads the same catalog, so don't add one until a Fleet release has that change.
 
 ### Ingesting apps from a custom tap
 
