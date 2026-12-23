@@ -1,0 +1,1 @@
+- Reduced CPU and disk use of macOS software inventory by no longer checking code signatures of or hashing Apple's built-in apps, which macOS protects from modification. These apps no longer report a hash.

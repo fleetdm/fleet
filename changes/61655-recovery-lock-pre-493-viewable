@@ -1,0 +1,1 @@
+- Fixed Fleet hiding the Recovery Lock password of Macs whose password was verified before Fleet 4.93 while a rotation is pending and after a failed rotation.

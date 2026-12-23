@@ -28,8 +28,26 @@ func NewMiddleware(store throttled.GCRAStore) *Middleware {
 	return &Middleware{store: store}
 }
 
+type limitKeys struct {
+	contextKey func(context.Context) string
+}
+
+// LimitOption changes how Limit keys its buckets. Without options, every request shares one bucket.
+type LimitOption func(*limitKeys)
+
+// PerContextKey keeps a bucket per value returned by key, which reads it from the request context. Requests with an
+// empty value share one bucket.
+func PerContextKey(key func(context.Context) string) LimitOption {
+	return func(k *limitKeys) { k.contextKey = key }
+}
+
 // Limit returns a new middleware function enforcing the provided quota.
-func (m *Middleware) Limit(keyName string, quota throttled.RateQuota) endpoint.Middleware {
+func (m *Middleware) Limit(keyName string, quota throttled.RateQuota, opts ...LimitOption) endpoint.Middleware {
+	var keys limitKeys
+	for _, opt := range opts {
+		opt(&keys)
+	}
+
 	return func(next endpoint.Endpoint) endpoint.Endpoint {
 		limiter, err := throttled.NewGCRARateLimiter(m.store, quota)
 		if err != nil {
@@ -37,7 +55,14 @@ func (m *Middleware) Limit(keyName string, quota throttled.RateQuota) endpoint.M
 		}
 
 		return func(ctx context.Context, req interface{}) (response interface{}, err error) {
-			limited, result, err := limiter.RateLimit(keyName, 1)
+			key := keyName
+			if keys.contextKey != nil {
+				if v := keys.contextKey(ctx); v != "" {
+					key += ":" + v
+				}
+			}
+
+			limited, result, err := limiter.RateLimit(key, 1)
 			if err != nil {
 				// This can happen if the limit store (e.g. Redis) is unavailable.
 				//

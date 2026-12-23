@@ -449,6 +449,19 @@ When a run starts, follow these steps:
 8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Book calendar reminders to check open mitigation plan rows on their check-again dates.
 
 
+### Edit a LinkedIn ad set
+
+Follow these steps to change an ad set in [LinkedIn Campaign Manager](https://www.linkedin.com/campaignmanager/accounts/509911695/campaigns). If one change applies to many ad sets, check every ad set to see if it needs the change. To add or replace ad creative, see [begin or modify an advertising campaign](https://fleetdm.com/handbook/product-marketing#begin-or-modify-an-advertising-campaign).
+
+1. Open the ad set and check whether it already has the change. If it does, move on to the next ad set.
+2. Note the target audience size.
+3. Under **Saved audiences**, load the ad set's saved audience. A few ad sets, such as some region-specific ones, have no saved audience. For those, skip to step 5.
+4. Confirm that the target audience size didn't change. If it did, the ad set and its saved audience no longer match. Find out why before you edit anything, and ask the CEO if you're not sure.
+5. Make your edit. Keep the [competitor exclusion list](https://fleetdm.com/handbook/product-marketing#review-competitor-exclusion-list) applied.
+6. Save the audience. Skip this step if the ad set has no saved audience.
+7. Save and exit the ad set.
+
+
 ### Hiring
 
 #### Interview a developer candidate
