@@ -72,6 +72,23 @@ describe("PolicyAutomationActivityDetailsModal", () => {
     ).toBeInTheDocument();
   });
 
+  it("omits the pre-install section when a failed install has null pre-install output", () => {
+    render(
+      <PolicyAutomationActivityDetailsModal
+        currentPolicyId={123}
+        activity={failedSoftwareActivity}
+        onCancel={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.queryByText("Pre-install query output")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Query didn't return result or failed/)
+    ).not.toBeInTheDocument();
+  });
+
   it("shows the Reset policy action only when provided and invokes it", async () => {
     const onResetPolicy = jest.fn();
     const { rerender } = render(

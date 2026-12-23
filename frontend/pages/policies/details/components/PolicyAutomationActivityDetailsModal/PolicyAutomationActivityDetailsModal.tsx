@@ -206,9 +206,9 @@ const PolicyAutomationActivityDetailsModal = ({
       );
     }
     if (isSoftwareInstall) {
-      let preInstallOutput = formatPreInstallQueryOutput(
-        activity.pre_install_output ?? ""
-      );
+      let preInstallOutput =
+        activity.pre_install_output &&
+        formatPreInstallQueryOutput(activity.pre_install_output);
       if (isSkippedInstall && !preInstallOutput) {
         preInstallOutput = SKIPPED_PRE_INSTALL_OUTPUT;
       } else if (activity.status === "error" && preInstallOutput === "") {
