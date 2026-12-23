@@ -590,7 +590,7 @@ _Available in Fleet Premium._
 
 ### apple_settings
 
-- `configuration_profiles` is a list of macOS, iOS, and iPadOS configuration profiles (.mobileconfig/.json) or declaration profiles (.json). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
+- `configuration_profiles` is a list of macOS, iOS, and iPadOS configuration profiles (.mobileconfig/.json) or declaration profiles (.json). See notes on [referencing and targeting configuration profiles](#referencing-and-targeting-configuration-profiles).
   - In addition to configuration profiles, you can upload **assets** which are `.json` files containing an Apple asset declaration (`com.apple.asset`). Assets follow the same `path:` / `paths:` syntax as profiles but should be stored in a separate `assets/` folder (e.g. `../lib/macos/assets/my-asset.json`).
   - `name` specifies the display name for the profile. If not specified, the name is derived from the profile file.
   - `description` specifies an optional description for the profile.
@@ -599,7 +599,7 @@ _Available in Fleet Premium._
 
 ### windows_settings
 
-- `configuration_profiles` is a list of Windows configuration profiles (.xml). See notes on [referencing and targeting confguration profiles](#referencing-and-targeting-configuration-profiles).
+- `configuration_profiles` is a list of Windows configuration profiles (.xml). See notes on [referencing and targeting configuration profiles](#referencing-and-targeting-configuration-profiles).
   - `name` specifies the display name for the profile. If not specified, the name is derived from the profile file.
   - `description` specifies an optional description for the profile.
 - `enable_disk_encryption` specifies whether or not to enforce disk encryption on Windows hosts (default: `false`). _Available in Fleet Premium._
@@ -1467,9 +1467,11 @@ Fleet checks the key with Google when it changes, including in a dry run (`fleet
 
 If the connection fails, the run fails with the reason. What later runs with the same settings do depends on the cause:
 
-- **Google refused the key, admin email, or delegation:** Each run fails until you fix it.
-- **fleetdm.com or Google couldn't be reached, or fleetdm.com refused your Fleet server URL:** Each run tries again and passes. Check the **Google** card in Fleet. Failing the run instead is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
-- **fleetdm.com refused the connection for another reason:** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+- **Google refused the key, admin email, or delegation when Fleet checked it:** Each run fails until you fix it.
+- **Fleet couldn't reach Google:** Each run fails until Google is reachable.
+- **Fleet couldn't reach fleetdm.com, fleetdm.com couldn't reach Google, or fleetdm.com refused your Fleet server URL:** Each run tries again and passes. Check the **Google** card in Fleet. Failing the run instead is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
+- **fleetdm.com stopped answering during the connection:** The next run checks once whether it finished. If it didn't, later runs pass but don't try again. Select **Edit** and **Save** on the **Google** card.
+- **fleetdm.com refused the connection for another reason, including "Google didn't accept this service account for the customer ID.":** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 
 To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
 

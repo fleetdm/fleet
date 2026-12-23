@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.11.9",
+      "version": "1.11.10",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Quarto' AND publisher = 'Posit Software, PBC';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Quarto' AND publisher = 'Posit Software, PBC' AND version_compare(version, '1.11.9') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Quarto' AND publisher = 'Posit Software, PBC' AND version_compare(version, '1.11.10') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'quarto.exe');"
       },
-      "installer_url": "https://github.com/quarto-dev/quarto-cli/releases/download/v1.11.9/quarto-1.11.9-win.msi",
+      "installer_url": "https://github.com/quarto-dev/quarto-cli/releases/download/v1.11.10/quarto-1.11.10-win.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "cd78c113",
-      "sha256": "d0c0ac3b1c7072349b874b369ec4d83be41f9e0f84f0acf3becb692d65aa622e",
+      "sha256": "562e6f41a33c56714cf734d05912f87ce48998ee7b3eb4514cca0c0b2a6acfbf",
       "default_categories": [
         "Developer tools"
       ],

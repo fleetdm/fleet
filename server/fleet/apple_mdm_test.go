@@ -1652,3 +1652,35 @@ func TestMDMAppleConfigProfileValidateUserProvidedDiskEncryptionParseErrors(t *t
 		require.False(t, cp.HasFileVaultPayload)
 	})
 }
+
+func TestMDMAppleConfigProfileDiskEncryptionConflictReason(t *testing.T) {
+	fileVault := MDMAppleConfigProfile{HasFileVaultPayload: true}
+	escrow := MDMAppleConfigProfile{HasFileVaultPayload: true, HasFDERecoveryKeyEscrowPayload: true}
+	none := MDMAppleConfigProfile{}
+
+	enforced := DiskEncryptionConfig{MacOSEnabled: true}
+	enforcedWithEscrow := DiskEncryptionConfig{MacOSEnabled: true, MacOSEscrowEnabled: true}
+	escrowOnly := DiskEncryptionConfig{MacOSEscrowEnabled: true}
+	otherPlatforms := DiskEncryptionConfig{WindowsEnabled: true, BitLockerPINRequired: true, LinuxEscrowEnabled: true}
+
+	cases := []struct {
+		name string
+		cp   MDMAppleConfigProfile
+		cfg  DiskEncryptionConfig
+		want string
+	}{
+		{"enforced, FileVault", fileVault, enforced, DiskEncryptionAlreadyEnforcedReason},
+		{"enforced, escrow", escrow, enforced, DiskEncryptionAlreadyEnforcedReason},
+		{"enforced with escrow, escrow", escrow, enforcedWithEscrow, DiskEncryptionAlreadyEnforcedReason},
+		{"enforced, none", none, enforced, ""},
+		{"escrow only, FileVault", fileVault, escrowOnly, ""},
+		{"escrow only, escrow", escrow, escrowOnly, DiskEncryptionEscrowAlreadyOnReason},
+		{"off, escrow", escrow, DiskEncryptionConfig{}, ""},
+		{"other platforms only, escrow", escrow, otherPlatforms, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, c.cp.DiskEncryptionConflictReason(c.cfg))
+		})
+	}
+}

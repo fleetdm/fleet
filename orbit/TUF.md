@@ -12,7 +12,7 @@ Following are the currently deployed versions of fleetd components on the `stabl
 | osqueryd        | 5.24.1 | 5.24.1 | 5.24.1  | 5.24.1        | 5.24.1          |
 | swiftDialog     | 2.5.6  | -      | -       | -             | -               |
 | escrowBuddy     | 1.0.0  | -      | -       | -             | -               |
-| windows-sign-in | -      | -      | -       | -             | -               |
+| windows-sign-in | -      | -      | 1.0.0   | -             | 1.0.0           |
 
 ## `edge`
 

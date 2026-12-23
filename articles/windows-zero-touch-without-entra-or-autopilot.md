@@ -1,11 +1,11 @@
 # Windows zero touch without Entra or Autopilot
 
-Zero touch with Fleet signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. It doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID. Watch a [preview](https://www.youtube.com/watch?v=dhcDhM1-Vbg) of what end users see.
+Zero touch with Fleet signs the end user in with your identity provider (IdP) and installs their software before they reach the Windows desktop. It doesn't use Windows Autopilot, so it doesn't need Microsoft Entra ID. The video below shows what end users see.
 
 You prepare each computer with a [provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) and an `Unattend.xml` file, or a partner does it for you. You can also capture a prepared computer as an image to keep deploying it, or give the image to your OEM to flash computers quickly. A Fleet factory image is [coming soon](https://github.com/fleetdm/fleet/issues/57617).
 
 <div purpose="embedded-content">
-   <iframe src="https://www.youtube.com/embed/QJNpKB2yNmE" allowfullscreen></iframe>
+   <iframe src="https://www.youtube.com/embed/pir9jn_gBxQ" allowfullscreen></iframe>
 </div>
 
 ## What's new
@@ -24,6 +24,8 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 - Your IdP connected in **Settings > Integrations > Authentication (SSO) > End users**. If you haven't connected an IdP, end users see an error during setup.
 - Windows 11 Pro or Enterprise.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
+
+> **Note:** If you use Okta, make sure the [app sign-in policy](https://help.okta.com/oie/en-us/content/topics/identity-engine/policies/about-app-sign-on-policies.htm) on your Fleet SAML app allows an Okta Verify code or push. A policy that only allows phishing-resistant factors can't be completed during setup, because Okta Verify isn't installed on the computer yet, so Okta Verify FastPass isn't available.
 
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
 

@@ -114,6 +114,17 @@ func (e ConflictError) Conflict() bool {
 	return true
 }
 
+// EndUserAuthRequiredError is ErrEndUserAuthRequired with what the server sent along with it.
+type EndUserAuthRequiredError struct {
+	// EntraTokenRequest is the request for an Entra-signed ID token that authenticates the end user
+	// without the browser.
+	EntraTokenRequest *fleet.OrbitEntraDeviceTokenRequest
+}
+
+func (e *EndUserAuthRequiredError) Error() string { return ErrEndUserAuthRequired.Error() }
+
+func (e *EndUserAuthRequiredError) Is(target error) bool { return target == ErrEndUserAuthRequired }
+
 type serverError struct {
 	Message string `json:"message"`
 	Errors  []struct {

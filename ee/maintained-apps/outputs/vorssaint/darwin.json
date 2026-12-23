@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.4.6",
+      "version": "3.4.7",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.vorssaint.utils';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.vorssaint.utils' AND version_compare(bundle_short_version, '3.4.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.vorssaint.utils' AND version_compare(bundle_short_version, '3.4.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.vorssaint.utils' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/vorssaint/vorssaint-utils/releases/download/v3.4.6/Vorssaint-3.4.6.dmg",
+      "installer_url": "https://github.com/vorssaint/vorssaint-utils/releases/download/v3.4.7/Vorssaint-3.4.7.dmg",
       "install_script_ref": "dedcb19b",
       "uninstall_script_ref": "6c5f1f65",
-      "sha256": "38adcdfd768502cf14b926eff73c5be1b8c41b5c008ef9f0ce086204f86169de",
+      "sha256": "dbc8bbc2d9bad40aea49432e87625a22b9d82348b77c3365eaa1e41271990523",
       "default_categories": [
         "Productivity"
       ]
