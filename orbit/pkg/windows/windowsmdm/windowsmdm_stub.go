@@ -25,7 +25,3 @@ func HasActiveFleetEnrollment() bool {
 func BindFleetEnrollmentToSystem() (string, error) {
 	return "", nil
 }
-
-func FleetEnrollmentAccount(string) (enrolled, belongs bool, err error) {
-	return false, false, nil
-}
