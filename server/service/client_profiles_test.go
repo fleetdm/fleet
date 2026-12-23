@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -248,8 +249,10 @@ func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 			dryRun: true,
 		},
 		{
-			// A CA name can come from a secret, which only the server expands, so the dry run skips the profile as the server does.
-			name: "dry run skips profiles with secrets", contents: scepUsing("${FLEET_SECRET_CA_NAME}"), dryRun: true, assumptions: incoming,
+			// The server's dry run leaves profiles with secrets out, but a secret elsewhere in the profile doesn't change its CA names.
+			name: "dry run checks profiles with secrets", dryRun: true, assumptions: incoming, wantErr: notExist("TYPO_SCEP"),
+			contents: bytes.Replace(scepUsing("TYPO_SCEP"), []byte("<key>Key Type</key>"),
+				[]byte("<key>Name</key><string>$FLEET_SECRET_CA_INSTANCE</string><key>Key Type</key>"), 1),
 		},
 		{name: "real run leaves the check to the server", contents: scepUsing("TYPO_SCEP"), assumptions: incoming},
 	}
