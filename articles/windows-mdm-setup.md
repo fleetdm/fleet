@@ -542,10 +542,10 @@ With the setting enabled:
 
 - Fleet delivers each host's secret through the "Fleetd enroll secret" configuration profile. You'll see it in the host's **Host details > OS settings**.
 - If a host has to enroll again, for example after its node key was deleted, select **Resend** on the "Fleetd enroll secret" profile. The host enrolls again as the same host at its next MDM check-in.
-- If you delete a Windows host in Fleet, it enrolls again on its own. [Learn more](https://fleetdm.com/guides/enroll-hosts#delete-a-host).
+- If you delete a Windows host in Fleet, it enrolls again on its own. [Learn more](https://fleetdm.com/guides/delete-and-re-enroll-hosts#if-you-use-one-time-enroll-secrets).
 - fleetd packages built with a global or fleet-level enroll secret can't enroll a host that has MDM turned on or is registered in Windows Autopilot.
 
-Fleet isn't notified when MDM is turned off on a device, for example when it's re-imaged. To re-enroll these hosts, see [Delete a host](https://fleetdm.com/guides/enroll-hosts#delete-a-host).
+Fleet isn't notified when MDM is turned off on a device, for example when it's re-imaged. To re-enroll these hosts, see [Delete a host](https://fleetdm.com/guides/delete-and-re-enroll-hosts#if-you-use-one-time-enroll-secrets).
 
 If you turn the setting off, hosts that enrolled with a one-time enroll secret can't enroll again until you turn it back on or reinstall fleetd with a package built with a global or fleet-level enroll secret.
 

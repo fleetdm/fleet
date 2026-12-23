@@ -56,14 +56,7 @@ Connect Fleet to your AB to allow automatic enrollment for company-owned and [Ac
 
 ### Re-enrolling AB hosts
 
-When an AB host re-enrolls in Fleet (e.g., after a wipe or OS reinstall), Fleet automatically:
-  - Cancels pending MDM commands, script runs, and software installs
-  - Clears completed commands, scripts, and software from the previous enrollment
-  - Resets host labels
-
-This means you **do not need to delete** an AB host from Fleet before re-enrolling it. Fleet handles clearing stale state automatically.
-
-> This automatic state clearing does not apply to hosts undergoing AB MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
+You don't need to delete an AB host from Fleet before it re-enrolls through automatic enrollment (ADE), for example after a wipe. Fleet resets the host automatically. Macs that migrate from another MDM solution aren't reset. Learn what's cleared and what's kept in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts#apple-hosts-that-re-enroll-through-ade).
 
 ### To connect Fleet to AB, you have to add an AB token to Fleet. To add an AB token:
 
@@ -375,19 +368,6 @@ for details.
 
 > **Note:** Releasing a host from Apple Business does not unenroll it from Fleet or wipe it. 
 > Admins must manually unenroll or wipe the host after releasing.
-
-### Re-enrolling Apple Business hosts
-
-When an Apple Business host re-enrolls in Fleet (e.g., after a wipe or OS reinstall), Fleet automatically:
-  - Cancels pending MDM commands, script runs, and software installs
-  - Clears completed commands, scripts, and software from the previous enrollment
-  - Resets host labels
-
-This means you **do not need to delete** an Apple Business host from Fleet before re-enrolling it. Fleet handles clearing stale state automatically.
-
-> This automatic state clearing does not apply to hosts undergoing Apple Business MDM migration. During migration, the host's existing state (labels, pending activity) is preserved to ensure a seamless transition from your previous MDM solution.
-
-> For AB hosts, you do not need to delete the host from Fleet before re-enrolling. Fleet automatically clears pending and completed commands, scripts, software installs, and labels when the host re-enrolls. See [Re-enrolling AB hosts](#re-enrolling-ab-hosts).
 
 ### Re-enrolling after a logic board replacement
 
