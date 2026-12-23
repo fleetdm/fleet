@@ -8371,11 +8371,18 @@ func hostLockConcurrency(maxOpenConns int) int {
 		// Unlimited pools use the same cap as the default 50-connection configuration.
 		maxOpenConns = 50
 	}
+	if maxOpenConns == 1 {
+		// The lock's transaction would hold the only connection fn needs.
+		return 0
+	}
 	return max(1, maxOpenConns/4)
 }
 
 // WithHostLock keeps the host row locked while fn uses separate datastore connections.
 func (ds *Datastore) WithHostLock(ctx context.Context, hostID uint, fn func(context.Context) error) error {
+	if cap(ds.hostLockSlots) == 0 {
+		return ctxerr.New(ctx, "host locks need mysql.max_open_conns of at least 2")
+	}
 	select {
 	case ds.hostLockSlots <- struct{}{}:
 		defer func() { <-ds.hostLockSlots }()

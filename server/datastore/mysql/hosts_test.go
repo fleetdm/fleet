@@ -17482,8 +17482,38 @@ func TestWithHostLockCanceledWait(t *testing.T) {
 	require.False(t, called)
 }
 
+func TestWithHostLockSingleConnection(t *testing.T) {
+	base := CreateMySQLDS(t)
+	host, err := base.NewHost(t.Context(), &fleet.Host{UUID: "host-lock-conns", Hostname: "host-lock-conns", NodeKey: new("host-lock-conns"), Platform: "darwin"})
+	require.NoError(t, err)
+	for _, maxOpen := range []int{1, 2} {
+		t.Run(strconv.Itoa(maxOpen), func(t *testing.T) {
+			cfg := base.config
+			cfg.MaxOpenConns, cfg.MaxIdleConns = maxOpen, maxOpen
+			ds, err := New(cfg, clock.NewMockClock(), LimitAttempts(1))
+			require.NoError(t, err)
+			t.Cleanup(func() { ds.Close() })
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			defer cancel()
+			called := false
+			err = ds.WithHostLock(ctx, host.ID, func(ctx context.Context) error {
+				called = true
+				_, err := ds.ListLastTitleInstallDataForHosts(ctx, []uint{host.ID}, []uint{1})
+				return err
+			})
+			if maxOpen == 1 {
+				require.ErrorContains(t, err, "max_open_conns")
+				require.False(t, called)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, called)
+		})
+	}
+}
+
 func TestHostLockConcurrency(t *testing.T) {
-	for _, tc := range []struct{ maxOpen, want int }{{0, 12}, {-1, 12}, {50, 12}, {100, 25}, {4, 1}, {1, 1}} {
+	for _, tc := range []struct{ maxOpen, want int }{{0, 12}, {-1, 12}, {50, 12}, {100, 25}, {4, 1}, {2, 1}, {1, 0}} {
 		t.Run(strconv.Itoa(tc.maxOpen), func(t *testing.T) {
 			require.Equal(t, tc.want, hostLockConcurrency(tc.maxOpen))
 		})
