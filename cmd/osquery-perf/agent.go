@@ -2352,8 +2352,26 @@ func (a *agent) doWindowsMDMCheckIn(onDemand bool) (newPollInterval time.Duratio
 	return newPollInterval
 }
 
-// Mirrors the capability probe in end_user_notification.sh after URL expansion.
-const endUserNotificationScriptMarker = "FleetDesktopCapabilities.notify"
+// Mirror end_user_notification.sh after URL expansion. Admin scripts can probe
+// the capability, so the expanded device page URL tells the two apart.
+const (
+	endUserNotificationScriptMarker = "FleetDesktopCapabilities.notify"
+	endUserNotificationURLMarker    = "/notifications/"
+)
+
+// endUserNotificationFailExitCode returns a simulated screen locked (41) or
+// notification already open (50) exit code for a queued notification script.
+func (a *agent) endUserNotificationFailExitCode(scriptContents string) (int, bool) {
+	if a.endUserNotificationFailProb <= 0 || !strings.Contains(scriptContents, endUserNotificationScriptMarker) ||
+		!strings.Contains(scriptContents, endUserNotificationURLMarker) ||
+		rand.Float64() >= a.endUserNotificationFailProb { // nolint:gosec // ignore weak randomizer
+		return 0, false
+	}
+	if rand.Intn(2) == 1 { // nolint:gosec // ignore weak randomizer
+		return 50, true
+	}
+	return 41, true
+}
 
 func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClient) {
 	if a.scriptExecRunning.Swap(true) {
@@ -2392,12 +2410,8 @@ func (a *agent) execScripts(execIDs []string, orbitClient *fleetclient.OrbitClie
 		buf := make([]byte, outputLen)
 		n, _ := io.ReadFull(cryptorand.Reader, buf)
 		exitCode := rand.Intn(2)
-		if a.endUserNotificationFailProb > 0 && strings.Contains(script.ScriptContents, endUserNotificationScriptMarker) &&
-			rand.Float64() < a.endUserNotificationFailProb { // nolint:gosec // ignore weak randomizer
-			exitCode = 41
-			if rand.Intn(2) == 1 { // nolint:gosec // ignore weak randomizer
-				exitCode = 50
-			}
+		if code, ok := a.endUserNotificationFailExitCode(script.ScriptContents); ok {
+			exitCode = code
 		}
 		runtime := rand.Intn(5)
 		time.Sleep(time.Duration(runtime) * time.Second)
