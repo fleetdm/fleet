@@ -1504,6 +1504,10 @@ func TestNextPatchDeadline(t *testing.T) {
 			days: []string{"tuesday"}, hour: 17, want: at(2026, 11, 3, 17, 0), wantLocalHour: 17,
 		},
 		{
+			name: "tomorrow just after midnight with the notice already passed goes to the following week", now: at(2026, 10, 26, 23, 30), loc: utc,
+			days: []string{"tuesday"}, minute: 15, want: at(2026, 11, 3, 0, 15), wantLocalMinute: 15,
+		},
+		{
 			name: "several days ahead", now: at(2026, 10, 21, 12, 0), loc: utc,
 			days: []string{"tuesday"}, hour: 17, want: at(2026, 10, 27, 17, 0), wantLocalHour: 17,
 		},

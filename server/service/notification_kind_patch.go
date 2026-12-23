@@ -203,9 +203,10 @@ func (k *patchNotificationKind) Name() string {
 // It returns false when days is empty.
 func nextPatchDeadline(now time.Time, loc *time.Location, days []string, hour, minute int) (time.Time, bool) {
 	local := now.In(loc)
-	// 0 through 7 so today's weekday a week out is a candidate when today's deadline is too close.
+	// 0 through 8 so a deadline a week out is a candidate when the nearest is too close. That can be
+	// tomorrow's when the 1 hour notice falls before midnight.
 	// Noon keeps a midnight DST gap from moving the day back.
-	for i := 0; i <= 7; i++ {
+	for i := 0; i <= 8; i++ {
 		day := time.Date(local.Year(), local.Month(), local.Day()+i, 12, 0, 0, 0, loc)
 		if !slices.Contains(days, strings.ToLower(day.Weekday().String())) {
 			continue
