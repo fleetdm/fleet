@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Text.RegularExpressions;
 
 namespace FleetDesktop;
@@ -42,6 +43,21 @@ internal sealed record OrbitServiceConfig(string? FleetUrl, string? RootDir, str
             return new OrbitServiceConfig(url, root, environmentSource);
         }
         return new OrbitServiceConfig(null, null, $"the {ServiceName} (no configuration found)");
+    }
+
+    /// <summary>
+    /// Orbit's root directory: <c>ORBIT_ROOT_DIR</c> from our own environment, then the service's, then the default install path.
+    /// </summary>
+    internal static string ResolveRootDir(string? fromEnvironment, string? fromService, string? programFiles)
+    {
+        if (!string.IsNullOrWhiteSpace(fromEnvironment)) return fromEnvironment.Trim();
+        if (!string.IsNullOrWhiteSpace(fromService))
+        {
+            // fleetd's WiX template writes [ORBITROOT]. so the value ends in "\.". Path.Combine tolerates that, but error messages
+            // read better without it.
+            return fromService.Trim().TrimEnd('.', '\\', '/').TrimEnd('\\', '/');
+        }
+        return Path.Combine(string.IsNullOrEmpty(programFiles) ? @"C:\Program Files" : programFiles, "Orbit");
     }
 
     private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;

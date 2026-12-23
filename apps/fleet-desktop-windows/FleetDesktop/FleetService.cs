@@ -1,8 +1,6 @@
 using System;
 using System.IO;
 using System.Net.Http;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -24,7 +22,6 @@ internal sealed class FleetService : IDisposable
 
     private static readonly TimeSpan TokenRefreshInterval = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TokenRetryDelay = TimeSpan.FromSeconds(5);
-    private const int MaxRetryAttempts = 3;
 
     private const string OrbitServiceKey = @"SYSTEM\CurrentControlSet\Services\Fleet osquery";
 
@@ -44,16 +41,12 @@ internal sealed class FleetService : IDisposable
     private MainWindow? _browserWindow;
     private DispatcherTimer? _refreshTimer;
 
+    private readonly DeviceToken _token = new();
+    private readonly PendingLinks _pending = new();
+
     // Mutable state — guard with _stateLock.
     private string? _baseUrl;
-    private string? _currentToken;
     private bool _isSettingUp;
-    private int _retryCount;
-    private string? _pendingPage;
-    private bool _pendingRefetch;
-    private bool _pendingUpdateAll;
-    private bool _pendingInstallAll;
-    private string? _pendingInstallAllCategoryId;
 
     public FleetService()
     {
@@ -62,30 +55,11 @@ internal sealed class FleetService : IDisposable
         // fleet_url.txt — that file is written only on darwin from an Apple
         // configuration profile.
         _serviceConfig = ReadOrbitServiceConfig();
-        _orbitRoot = ResolveOrbitRoot(_serviceConfig.RootDir);
+        _orbitRoot = OrbitServiceConfig.ResolveRootDir(
+            Environment.GetEnvironmentVariable("ORBIT_ROOT_DIR"),
+            _serviceConfig.RootDir,
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
         _tokenFile = Path.Combine(_orbitRoot, "identifier");
-    }
-
-    private static string ResolveOrbitRoot(string? fromService)
-    {
-        var fromEnv = Environment.GetEnvironmentVariable("ORBIT_ROOT_DIR");
-        if (!string.IsNullOrWhiteSpace(fromEnv))
-        {
-            return fromEnv.Trim();
-        }
-        if (!string.IsNullOrWhiteSpace(fromService))
-        {
-            // fleetd's WiX template uses [ORBITROOT]. → trailing "\." which Path.Combine
-            // tolerates, but trim it so error messages show a clean path.
-            return fromService.Trim().TrimEnd('.', '\\', '/').TrimEnd('\\', '/');
-        }
-        // Last-resort default install path.
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (string.IsNullOrEmpty(programFiles))
-        {
-            programFiles = @"C:\Program Files";
-        }
-        return Path.Combine(programFiles, "Orbit");
     }
 
     /// <summary>
@@ -131,16 +105,12 @@ internal sealed class FleetService : IDisposable
         // A fleet:// launch goes through the same dispatch as a forwarded URL —
         // one host-matching table for both cold start and running-app delivery.
         // It queues the requested action and kicks setup via ShowWindow.
-        if (!string.IsNullOrEmpty(initialUrl))
+        if (FleetLink.Parse(initialUrl) != null)
         {
-            HandleFleetUrl(initialUrl);
-            if (Uri.TryCreate(initialUrl, UriKind.Absolute, out var url) &&
-                string.Equals(url.Scheme, "fleet", StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-            // Unparseable URL: fall through to a plain launch.
+            HandleFleetUrl(initialUrl!);
+            return;
         }
+        // Anything else is a plain launch.
 
         // Plain launch — resolve config off the UI thread, then bounce back to
         // create the window.
@@ -156,94 +126,56 @@ internal sealed class FleetService : IDisposable
     /// <summary>Called by App when a forwarded fleet:// URL arrives (named pipe).</summary>
     public void HandleFleetUrl(string urlString)
     {
-        if (!Uri.TryCreate(urlString, UriKind.Absolute, out var url) ||
-            !string.Equals(url.Scheme, "fleet", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
+        if (FleetLink.Parse(urlString) is not { } link) return;
 
-        var host = url.Host?.ToLowerInvariant() ?? string.Empty;
-        // The window buffers navigations and queued JS internally until its
-        // WebView2 core finishes initializing, so it counts as ready the moment
-        // it exists — deep links arriving mid-startup are not dropped.
-        var browserReady = _browserWindow != null;
+        // The window buffers navigations and queued JS internally until its WebView2 core finishes initializing, so it counts as
+        // ready the moment it exists: deep links arriving mid-startup are not dropped.
+        var window = _browserWindow;
 
-        // Pick up a rotated token before building the link's URL. Otherwise showing the
-        // window would reload self-service with the new token, replacing the link's page.
+        // Pick up a rotated token before building the link's URL. Otherwise showing the window would reload self-service with the
+        // new token, replacing the link's page.
         UpdateCachedToken();
 
-        if (host == "refetch")
+        switch (link.Kind)
         {
-            bool hasConfig;
-            lock (_stateLock) { hasConfig = _baseUrl != null; }
-            if (hasConfig)
-            {
-                _ = PerformRefetchAsync();
-            }
-            else
-            {
-                lock (_stateLock) { _pendingRefetch = true; }
-            }
-            ShowWindow();
-            return;
-        }
-
-        // fleet://update_all (or fleet://update-all) — open the self-service page
-        // and click its "Update all" button via the WebView so the install logic
-        // stays defined by Fleet's UI rather than duplicated here.
-        if (host is "update_all" or "update-all")
-        {
-            if (browserReady)
-            {
-                TriggerUpdateAll();
-            }
-            else
-            {
-                lock (_stateLock) { _pendingUpdateAll = true; }
-                ShowWindow();
-            }
-            return;
-        }
-
-        // fleet://install_all (or fleet://install-all) — open the self-service page
-        // and click its "Install all" button, which opens Fleet's confirmation modal.
-        // The user must explicitly confirm before anything installs. An optional
-        // ?category_id=## first filters the page to that category so the install is
-        // scoped to it, matching Fleet's own UI behavior.
-        if (host is "install_all" or "install-all")
-        {
-            var categoryId = FleetUrls.ExtractCategoryId(url);
-            if (browserReady)
-            {
-                TriggerInstallAll(categoryId);
-            }
-            else
-            {
-                lock (_stateLock)
+            case FleetLinkKind.Refetch:
+                bool hasConfig;
+                lock (_stateLock) { hasConfig = _baseUrl != null; }
+                if (hasConfig)
                 {
-                    _pendingInstallAll = true;
-                    _pendingInstallAllCategoryId = categoryId;
+                    _ = PerformRefetchAsync();
+                }
+                else
+                {
+                    _pending.Add(link);
                 }
                 ShowWindow();
-            }
-            return;
+                return;
+
+            // Update all and Install all click the self-service page's own button, so the install logic stays defined by Fleet's UI
+            // rather than duplicated here. Install all opens Fleet's confirmation modal: the user must confirm before anything
+            // installs. Its optional ?category_id= first filters the page to that category, matching Fleet's UI.
+            case FleetLinkKind.UpdateAll when window != null:
+                TriggerUpdateAll();
+                return;
+            case FleetLinkKind.InstallAll when window != null:
+                TriggerInstallAll(link.CategoryId);
+                return;
+
+            case FleetLinkKind.Page when window != null:
+                if (link.Page != null && TryBuildDeviceUrl(link.Page, out var target))
+                {
+                    window.Reload(target!);
+                }
+                window.Show();
+                return;
+
+            default:
+                // Setup is either running or done; if done, ShowWindow will re-present.
+                _pending.Add(link);
+                ShowWindow();
+                return;
         }
-
-        var page = FleetUrls.IsValidPage(host) ? host : null;
-
-        if (browserReady && _browserWindow != null)
-        {
-            if (page != null && TryBuildDeviceUrl(page, out var target))
-            {
-                _browserWindow.Reload(target!);
-            }
-            _browserWindow.Show();
-            return;
-        }
-
-        lock (_stateLock) { _pendingPage = page; }
-        // Setup is either running or done; if done, ShowWindow will re-present.
-        ShowWindow();
     }
 
     /// <summary>Called when the user activates the app via taskbar/etc. with no specific URL.</summary>
@@ -394,30 +326,10 @@ internal sealed class FleetService : IDisposable
         // Hop to the UI thread to create the window.
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
-            string page;
-            bool refetch, updateAll, installAll;
-            string? installAllCategoryId;
-            lock (_stateLock)
-            {
-                page = _pendingPage ?? "self-service";
-                _pendingPage = null;
-                refetch = _pendingRefetch;
-                _pendingRefetch = false;
-                updateAll = _pendingUpdateAll;
-                _pendingUpdateAll = false;
-                installAll = _pendingInstallAll;
-                _pendingInstallAll = false;
-                installAllCategoryId = _pendingInstallAllCategoryId;
-                _pendingInstallAllCategoryId = null;
-            }
+            var plan = _pending.Take();
+            if (plan.Refetch) _ = PerformRefetchAsync();
 
-            if (refetch) _ = PerformRefetchAsync();
-
-            // Update-all and install-all require the self-service page so the button is in the DOM.
-            if (updateAll || installAll) page = "self-service";
-            var categoryId = installAll ? installAllCategoryId : null;
-
-            if (!TryBuildDeviceUrl(page, categoryId, out var url))
+            if (!TryBuildDeviceUrl(plan.Page, plan.CategoryId, out var url))
             {
                 ShowFatalError("Unable to construct self-service URL. Check Fleet configuration.");
                 return;
@@ -427,13 +339,14 @@ internal sealed class FleetService : IDisposable
             _browserWindow = window;
             window.NavigationError += OnNavigationError;
             window.WindowShown += OnWindowShown;
-            if (updateAll)
+            switch (plan.Script)
             {
-                window.RunOnNextLoad(UpdateAllJs);
-            }
-            else if (installAll)
-            {
-                window.RunOnNextLoad(InstallAllJs);
+                case LaunchScript.UpdateAll:
+                    window.RunOnNextLoad(UpdateAllJs);
+                    break;
+                case LaunchScript.InstallAll:
+                    window.RunOnNextLoad(InstallAllJs);
+                    break;
             }
             window.Preload(url!);
 
@@ -463,13 +376,7 @@ internal sealed class FleetService : IDisposable
             return false;
         }
 
-        // Require HTTPS — the device token is sent to this URL, and a misconfigured
-        // http:// value would put it on the wire in cleartext. Require a host too:
-        // Uri accepts host-less values like "https://", which would otherwise build
-        // a device URL whose host is the literal path segment "device".
-        if (!Uri.TryCreate(fleetUrl, UriKind.Absolute, out var parsedFleetUrl) ||
-            !string.Equals(parsedFleetUrl.Scheme, "https", StringComparison.OrdinalIgnoreCase) ||
-            string.IsNullOrEmpty(parsedFleetUrl.Host))
+        if (!FleetUrls.IsUsableFleetUrl(fleetUrl))
         {
             ShowFatalError(
                 "The configured Fleet URL must be a valid HTTPS URL.\n\n" +
@@ -478,8 +385,8 @@ internal sealed class FleetService : IDisposable
             return false;
         }
 
-        var token = ReadToken();
-        if (string.IsNullOrEmpty(token))
+        var token = DeviceToken.Read(_tokenFile);
+        if (token == null)
         {
             ShowFatalError(
                 $"Device token not found or could not be read at {_tokenFile}.\n\n" +
@@ -487,11 +394,8 @@ internal sealed class FleetService : IDisposable
             return false;
         }
 
-        lock (_stateLock)
-        {
-            _baseUrl = fleetUrl.TrimEnd('/');
-            _currentToken = token;
-        }
+        _token.Update(token);
+        lock (_stateLock) { _baseUrl = fleetUrl.TrimEnd('/'); }
         return true;
     }
 
@@ -526,63 +430,28 @@ internal sealed class FleetService : IDisposable
     }
 
     /// <summary>Re-reads the token file; returns true when the token changed.</summary>
-    private bool UpdateCachedToken()
-    {
-        var newToken = ReadToken();
-        if (string.IsNullOrEmpty(newToken)) return false;
-        lock (_stateLock)
-        {
-            if (newToken == _currentToken) return false;
-            _currentToken = newToken;
-            _retryCount = 0;
-            return true;
-        }
-    }
+    private bool UpdateCachedToken() => _token.Update(DeviceToken.Read(_tokenFile));
 
     private void OnNavigationError()
     {
-        string? oldToken;
-        lock (_stateLock) { oldToken = _currentToken; }
-
-        var newToken = ReadToken();
-        if (!string.IsNullOrEmpty(newToken) && newToken != oldToken)
+        switch (_token.OnLoadFailed(DeviceToken.Read(_tokenFile)))
         {
-            lock (_stateLock)
-            {
-                _currentToken = newToken;
-                _retryCount = 0;
-            }
-            if (TryBuildDeviceUrl("self-service", out var url))
-            {
-                _browserWindow?.Reload(url!);
-            }
-            return;
+            case TokenRecovery.Reload:
+                if (TryBuildDeviceUrl("self-service", out var url))
+                {
+                    _browserWindow?.Reload(url!);
+                }
+                return;
+            case TokenRecovery.Retry:
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(TokenRetryDelay).ConfigureAwait(false);
+                    // Re-enter the handler rather than only reloading on a changed token: an unchanged token triggers no navigation,
+                    // so nothing else would schedule the remaining attempts.
+                    await Application.Current.Dispatcher.InvokeAsync(OnNavigationError);
+                });
+                return;
         }
-
-        bool retry;
-        lock (_stateLock)
-        {
-            if (_retryCount < MaxRetryAttempts)
-            {
-                _retryCount++;
-                retry = true;
-            }
-            else
-            {
-                _retryCount = 0;
-                retry = false;
-            }
-        }
-        if (!retry) return;
-
-        _ = Task.Run(async () =>
-        {
-            await Task.Delay(TokenRetryDelay).ConfigureAwait(false);
-            // Re-enter the handler rather than only reloading on a changed token: an
-            // unchanged token triggers no navigation, so nothing else would schedule
-            // the remaining attempts.
-            await Application.Current.Dispatcher.InvokeAsync(OnNavigationError);
-        });
     }
 
     private void OnWindowShown()
@@ -624,13 +493,7 @@ internal sealed class FleetService : IDisposable
             // 401/403 is the token-rotation window; the next tick re-reads the token.
             if (!resp.IsSuccessStatusCode) return;
             var json = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
-            var data = JsonSerializer.Deserialize<DesktopResponse>(json);
-            if (data == null) return;
-
-            // The badge counts only policies shown to the end user, ignoring ones the
-            // IT admin hid. Servers older than the hidden-policies feature don't send
-            // the unhidden count; fall back to the total to keep the old behavior.
-            var count = data.FailingUnhiddenPoliciesCount ?? data.FailingPoliciesCount;
+            if (DesktopSummary.FailingCount(json) is not { } count) return;
 
             await Application.Current.Dispatcher.InvokeAsync(() =>
             {
@@ -643,15 +506,6 @@ internal sealed class FleetService : IDisposable
         }
     }
 
-    private sealed class DesktopResponse
-    {
-        [JsonPropertyName("failing_policies_count")]
-        public int FailingPoliciesCount { get; set; }
-
-        [JsonPropertyName("failing_unhidden_policies_count")]
-        public int? FailingUnhiddenPoliciesCount { get; set; }
-    }
-
     // ---- URL construction ----------------------------------------------------
 
     private bool TryBuildDeviceUrl(string page, out Uri? result) =>
@@ -659,17 +513,17 @@ internal sealed class FleetService : IDisposable
 
     private bool TryBuildDeviceUrl(string page, string? categoryId, out Uri? result)
     {
-        string? baseUrl, token;
-        lock (_stateLock) { baseUrl = _baseUrl; token = _currentToken; }
-        result = FleetUrls.BuildDeviceUrl(baseUrl, token, page, categoryId);
+        string? baseUrl;
+        lock (_stateLock) { baseUrl = _baseUrl; }
+        result = FleetUrls.BuildDeviceUrl(baseUrl, _token.Current, page, categoryId);
         return result != null;
     }
 
     private bool TryBuildApiUrl(string suffix, out Uri? result)
     {
-        string? baseUrl, token;
-        lock (_stateLock) { baseUrl = _baseUrl; token = _currentToken; }
-        result = FleetUrls.BuildApiUrl(baseUrl, token, suffix);
+        string? baseUrl;
+        lock (_stateLock) { baseUrl = _baseUrl; }
+        result = FleetUrls.BuildApiUrl(baseUrl, _token.Current, suffix);
         return result != null;
     }
 
@@ -688,26 +542,6 @@ internal sealed class FleetService : IDisposable
         if (!string.IsNullOrWhiteSpace(fromEnv)) return FleetUrls.NormalizeFleetUrl(fromEnv);
 #endif
         return FleetUrls.NormalizeFleetUrl(_serviceConfig.FleetUrl);
-    }
-
-    private string? ReadToken()
-    {
-        var token = ReadFileTrimmed(_tokenFile);
-        return FleetUrls.IsValidToken(token) ? token : null;
-    }
-
-    private static string? ReadFileTrimmed(string path)
-    {
-        try
-        {
-            if (!File.Exists(path)) return null;
-            var contents = File.ReadAllText(path).Trim('\r', '\n', ' ', '\t');
-            return string.IsNullOrEmpty(contents) ? null : contents;
-        }
-        catch
-        {
-            return null;
-        }
     }
 
     // ---- Error display -------------------------------------------------------

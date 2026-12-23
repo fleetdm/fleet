@@ -2,7 +2,8 @@ name: Build Fleet Desktop (Windows)
 
 # Builds and tests the native Windows Fleet Desktop app (apps/fleet-desktop-windows/).
 # Every run: formatting and PowerShell lint, the C# analyzers (warnings fail the
-# build), unit tests, the notify exit-code smoke test, an unsigned MSI per
+# build), unit tests with coverage (uploaded to Codecov on pushes and pull
+# requests), the notify exit-code smoke test, an unsigned MSI per
 # architecture (artifact fleet-desktop-windows-unsigned-msi-<arch>) and an
 # install/repair/uninstall test of the x64 MSI.
 #
@@ -144,7 +145,20 @@ jobs:
 
       - name: Run unit tests
         if: matrix.arch == 'x64'
-        run: dotnet test --project FleetDesktop.Tests -c Release
+        run: >-
+          dotnet test --project FleetDesktop.Tests -c Release
+          --coverage --coverage-settings FleetDesktop.Tests/coverage.config
+          --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+          --results-directory ${{ github.workspace }}/fleet-desktop-windows-coverage
+
+      # The release calls this workflow without the Codecov token.
+      - name: Upload coverage to Codecov
+        if: matrix.arch == 'x64' && (github.event_name == 'push' || github.event_name == 'pull_request')
+        uses: codecov/codecov-action@e28ff129e5465c2c0dcc6f003fc735cb6ae0c673 # v4.5.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: fleet-desktop-windows-coverage/coverage.cobertura.xml
+          flags: fleet-desktop-windows
 
       - name: Build EXE and unsigned MSI
         id: build

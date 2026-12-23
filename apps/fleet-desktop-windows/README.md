@@ -132,15 +132,24 @@ apps/fleet-desktop-windows/
 │   ├── App.xaml / App.xaml.cs   # Application entry: CLI routing, single-instance
 │   ├── AssemblyInfo.cs          # P/Invoke DLL search path (System32 only)
 │   ├── Cli.cs                   # Argument parsing, exit codes
-│   ├── MainWindow.xaml(.cs)     # WebView2 host, loading and error overlays, downloads, SSO policy
-│   ├── FleetService.cs          # Config, token mgmt, badge polling, fleet:// handling
+│   ├── MainWindow.xaml(.cs)     # WebView2 host, loading and error overlays, downloads
+│   ├── NavigationPolicy.cs      # Where the main window may navigate, SSO flow (unit tested)
+│   ├── DownloadPath.cs          # Download destination (unit tested)
+│   ├── FleetService.cs          # Config, badge polling, fleet:// handling
+│   ├── FleetLink.cs             # fleet:// parsing, links queued during startup (unit tested)
+│   ├── DeviceToken.cs           # Device token and retry budget (unit tested)
+│   ├── DesktopSummary.cs        # Badge count from the desktop endpoint (unit tested)
 │   ├── FleetUrls.cs             # URL, token and origin rules (unit tested)
 │   ├── OrbitServiceConfig.cs    # Fleet URL / root dir from the orbit service (unit tested)
-│   ├── NotifyCommand.cs         # `notify`: parent/child handshake, session hop, toast lock
+│   ├── NotifyCommand.cs         # `notify`: session hop, toast lock
+│   ├── Handshake.cs             # `notify` parent/child line protocol (unit tested)
 │   ├── NotifyLog.cs             # notify.log writer
 │   ├── ToastWindow.xaml(.cs)    # Borderless notification toast + JS bridge
+│   ├── ToastPolicy.cs           # Toast origin, navigation, bridge messages, load results (unit tested)
+│   ├── ToastOutcome.cs          # How a toast ended, and its exit code (unit tested)
 │   ├── FleetErrorPage.cs        # Shared detection of Fleet's error page
 │   ├── SingleInstance.cs        # Mutex + named pipe URL dispatch
+│   ├── PipeMessage.cs           # Pipe name and bounded message read (unit tested)
 │   ├── TaskbarBadge.cs          # Overlay icon rendering
 │   ├── WindowsTheme.cs          # Dark-mode title bar / overlay
 │   ├── WindowPlacement.cs       # Remembered window bounds (HKCU)
@@ -151,6 +160,7 @@ apps/fleet-desktop-windows/
 │       ├── app.ico
 │       └── fleet-logo.png
 ├── FleetDesktop.Tests/          # xUnit tests (net10.0, compiles the pure sources directly)
+│   └── coverage.config          # Code coverage settings
 ├── Installer/
 │   ├── FleetDesktop.Installer.wixproj   # WiX v5 SDK project
 │   ├── Product.wxs              # MSI definition
@@ -198,6 +208,12 @@ Run the unit tests (they target plain `net10.0`, so they also run on macOS and L
 
 ```powershell
 dotnet test --project FleetDesktop.Tests
+```
+
+The tests cover the logic that doesn't need WPF or WebView2: navigation and SSO rules, toast rules, fleet:// links, the token retry budget, the `notify` handshake, and config parsing. That logic lives in its own files, which the test project compiles directly, so keep WPF, WebView2 and registry calls out of them. To measure coverage as CI does:
+
+```powershell
+dotnet test --project FleetDesktop.Tests --coverage --coverage-settings FleetDesktop.Tests/coverage.config --coverage-output-format cobertura
 ```
 
 `test-msi.ps1 -MsiPath <msi>` installs, repairs and uninstalls an MSI and checks the result. It creates a stub `orbit.exe`, so run it elevated on a disposable machine.
@@ -286,7 +302,7 @@ Start-Process "fleet://refetch"
 [`.github/workflows/fleet-desktop-windows-build.yml`](../../.github/workflows/fleet-desktop-windows-build.yml) runs on pull requests touching `apps/fleet-desktop-windows/**`, on push to `main`, and via manual dispatch. Every run:
 
 1. Checks formatting (`dotnet format`) and lints the PowerShell scripts (PSScriptAnalyzer)
-2. Runs the unit tests (`dotnet test --project FleetDesktop.Tests`)
+2. Runs the unit tests with coverage and, on pushes and pull requests, uploads it to Codecov under the `fleet-desktop-windows` flag. Coverage counts only the files the tests compile, not the whole app.
 3. For each architecture (x64 and ARM64), builds the app and an unsigned MSI (`build.ps1`), uploaded as `fleet-desktop-windows-unsigned-msi-<x64|arm64>`
 4. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
 5. Runs `test-msi.ps1` against the x64 MSI

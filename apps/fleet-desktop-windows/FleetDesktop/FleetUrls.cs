@@ -90,4 +90,23 @@ internal static class FleetUrls
         var tail = parts[^6..];
         return tail[0] == "api" && tail[2] == "fleet" && tail[3] == "device" && tail[5] == "transparency";
     }
+
+    /// <summary>
+    /// Whether a Fleet URL is usable: absolute HTTPS with a host. The device token is sent to it, so http:// is refused. A host is
+    /// required because Uri accepts values like "https://", which would build a device URL whose host is the path segment "device".
+    /// </summary>
+    internal static bool IsUsableFleetUrl(string? fleetUrl) =>
+        Uri.TryCreate(fleetUrl, UriKind.Absolute, out var parsed) &&
+        string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrEmpty(parsed.Host);
+
+    /// <summary>
+    /// Where the transparency endpoint's response points, or null. Only an absolute redirect target counts: the server sends an
+    /// admin's relative transparency URL verbatim, and resolving it against the endpoint would keep the device token in the path.
+    /// File URIs are rejected too, since .NET on Linux parses "/path" as one.
+    /// </summary>
+    internal static Uri? TransparencyRedirectTarget(int status, string? location) =>
+        status is >= 300 and <= 399 && Uri.TryCreate(location, UriKind.Absolute, out var target) && !target.IsFile
+            ? target
+            : null;
 }

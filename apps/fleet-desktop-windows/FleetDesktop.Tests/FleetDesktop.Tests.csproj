@@ -2,7 +2,7 @@
 
   <!-- Unit tests for the app's pure logic. The tested sources are compiled in directly
        rather than referencing the WPF app, so the tests target plain net10.0 and run
-       on any OS. Keep the linked files free of WPF and registry access. -->
+       on any OS. Keep the linked files free of WPF, WebView2 and registry access. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -18,10 +18,20 @@
     <Compile Include="..\FleetDesktop\Cli.cs" Link="Linked\Cli.cs" />
     <Compile Include="..\FleetDesktop\FleetUrls.cs" Link="Linked\FleetUrls.cs" />
     <Compile Include="..\FleetDesktop\OrbitServiceConfig.cs" Link="Linked\OrbitServiceConfig.cs" />
+    <Compile Include="..\FleetDesktop\DesktopSummary.cs" Link="Linked\DesktopSummary.cs" />
+    <Compile Include="..\FleetDesktop\DeviceToken.cs" Link="Linked\DeviceToken.cs" />
+    <Compile Include="..\FleetDesktop\DownloadPath.cs" Link="Linked\DownloadPath.cs" />
+    <Compile Include="..\FleetDesktop\FleetLink.cs" Link="Linked\FleetLink.cs" />
+    <Compile Include="..\FleetDesktop\Handshake.cs" Link="Linked\Handshake.cs" />
+    <Compile Include="..\FleetDesktop\NavigationPolicy.cs" Link="Linked\NavigationPolicy.cs" />
+    <Compile Include="..\FleetDesktop\PipeMessage.cs" Link="Linked\PipeMessage.cs" />
+    <Compile Include="..\FleetDesktop\ToastOutcome.cs" Link="Linked\ToastOutcome.cs" />
+    <Compile Include="..\FleetDesktop\ToastPolicy.cs" Link="Linked\ToastPolicy.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
   </ItemGroup>
 
 </Project>

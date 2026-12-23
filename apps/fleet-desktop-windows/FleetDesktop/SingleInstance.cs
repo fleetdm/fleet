@@ -93,8 +93,7 @@ internal sealed class SingleInstance : IDisposable
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                var message = (await ReadBoundedAsync(server, ct).ConfigureAwait(false))?.Trim();
-                if (!string.IsNullOrEmpty(message))
+                if (await PipeMessage.ReadAsync(server, ct).ConfigureAwait(false) is { } message)
                 {
                     OnMessageReceived?.Invoke(message);
                 }
@@ -117,26 +116,6 @@ internal sealed class SingleInstance : IDisposable
                 }
             }
         }
-    }
-
-    /// <summary>Longest message accepted from a peer. A fleet:// URL is a few dozen
-    /// bytes; the cap keeps a misbehaving same-user process from making the primary
-    /// buffer an unbounded stream.</summary>
-    private const int MaxMessageBytes = 8 * 1024;
-
-    /// <summary>Reads the whole message, or null if it exceeds <see cref="MaxMessageBytes"/>.</summary>
-    private static async Task<string?> ReadBoundedAsync(Stream stream, CancellationToken ct)
-    {
-        var buffer = new byte[MaxMessageBytes + 1];
-        var total = 0;
-        while (total < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), ct).ConfigureAwait(false);
-            if (read <= 0) break;
-            total += read;
-        }
-        if (total > MaxMessageBytes) return null;
-        return Encoding.UTF8.GetString(buffer, 0, total);
     }
 
     private void TryForwardMessage(string message)
@@ -165,19 +144,14 @@ internal sealed class SingleInstance : IDisposable
 
     private static string PipeName(string name)
     {
-        // Pipe names share one machine-global namespace. Scope by user SID and
-        // session id: different users get their own pipe, and so do the same
-        // user's concurrent console/RDP sessions — each session has its own
-        // Local\ mutex and therefore its own primary instance, which would
-        // otherwise fight over a single pipe.
-        string sid;
+        string? sid;
         try
         {
-            sid = WindowsIdentity.GetCurrent().User?.Value ?? "default";
+            sid = WindowsIdentity.GetCurrent().User?.Value;
         }
         catch
         {
-            sid = "default";
+            sid = null;
         }
         int sessionId;
         try
@@ -188,7 +162,7 @@ internal sealed class SingleInstance : IDisposable
         {
             sessionId = 0;
         }
-        return $"{name}.{sid}.s{sessionId}.pipe";
+        return PipeMessage.PipeName(name, sid, sessionId);
     }
 
     public void Dispose()

@@ -112,4 +112,33 @@ public class FleetUrlsTests
     {
         Assert.Equal(want, FleetUrls.IsSamlRequest(new Uri(uri)));
     }
+
+    [Theory]
+    [InlineData("https://fleet.example.com", true)]
+    [InlineData("HTTPS://fleet.example.com:8443/", true)]
+    [InlineData("http://fleet.example.com", false)]
+    [InlineData("https://", false)]
+    [InlineData("fleet.example.com", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void IsUsableFleetUrl(string? url, bool want)
+    {
+        Assert.Equal(want, FleetUrls.IsUsableFleetUrl(url));
+    }
+
+    [Theory]
+    [InlineData(302, "https://example.org/transparency", "https://example.org/transparency")]
+    [InlineData(307, "http://example.org/", "http://example.org/")]
+    [InlineData(301, "mailto:it@example.com", "mailto:it@example.com")]
+    // Relative targets would resolve against the endpoint and keep the device token in the path.
+    [InlineData(302, "/transparency", null)]
+    [InlineData(302, "transparency", null)]
+    [InlineData(302, "", null)]
+    [InlineData(302, null, null)]
+    [InlineData(200, "https://example.org/", null)]
+    [InlineData(401, "https://example.org/", null)]
+    public void TransparencyRedirectTarget(int status, string? location, string? want)
+    {
+        Assert.Equal(want, FleetUrls.TransparencyRedirectTarget(status, location)?.OriginalString);
+    }
 }

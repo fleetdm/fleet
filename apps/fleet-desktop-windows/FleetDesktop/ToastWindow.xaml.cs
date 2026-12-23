@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
@@ -11,32 +10,6 @@ using Microsoft.Web.WebView2.Core;
 using static FleetDesktop.NativeMethods;
 
 namespace FleetDesktop;
-
-/// <summary>How a toast ended. Port of the macOS ToastOutcome.</summary>
-internal abstract record ToastOutcome
-{
-    /// <summary>The user activated the page's primary action.</summary>
-    public sealed record PrimaryAction(string? Id) : ToastOutcome;
-
-    /// <summary>The user dismissed the toast.</summary>
-    public sealed record Dismissed(string? Reason) : ToastOutcome;
-
-    /// <summary>The display timeout expired with no interaction.</summary>
-    public sealed record TimedOut : ToastOutcome;
-
-    /// <summary>The page never reached first paint. Nothing was shown.</summary>
-    public sealed record LoadFailed(string Detail) : ToastOutcome;
-
-    /// <summary>The page returned an HTTP error status on the main frame. Nothing was shown.</summary>
-    public sealed record HttpError(int Status) : ToastOutcome;
-
-    /// <summary>The page loaded with HTTP 200 but rendered Fleet's error copy, which is
-    /// what an expired device token looks like. Nothing was shown.</summary>
-    public sealed record ContentError(string Detail) : ToastOutcome;
-
-    /// <summary>No display is attached, so there is nothing to draw on. Nothing was shown.</summary>
-    public sealed record NoDisplay : ToastOutcome;
-}
 
 /// <summary>
 /// A borderless, topmost, non-activating toast anchored bottom-right, hosting a
@@ -81,7 +54,6 @@ public partial class ToastWindow : Window
 
     private static readonly TimeSpan ReadyGrace = TimeSpan.FromMilliseconds(1500);
 
-    private const int DefaultHttpsPort = 443;
     private const int BreakglassHotKeyId = 1;
 
     // ---- Bridge ----
@@ -147,10 +119,8 @@ public partial class ToastWindow : Window
 
     private readonly Uri _url;
 
-    /// <summary>Host and port the page must post from, captured from the URL we load.
-    /// Without the port, a Fleet server on :8080 would also trust :9999 on that host.</summary>
-    private readonly string _expectedHost;
-    private readonly int _expectedPort;
+    /// <summary>Confines the toast to the origin of the URL it loads.</summary>
+    private readonly ToastPolicy _policy;
 
     private IntPtr _hwnd;
     private HwndSource? _source;
@@ -181,8 +151,7 @@ public partial class ToastWindow : Window
     {
         InitializeComponent();
         _url = url;
-        _expectedHost = url.Host.ToLowerInvariant();
-        _expectedPort = url.IsDefaultPort ? DefaultHttpsPort : url.Port;
+        _policy = new ToastPolicy(url);
         ApplyTheme(WindowsTheme.IsDarkMode());
     }
 
@@ -466,7 +435,7 @@ public partial class ToastWindow : Window
     /// primary action or dismiss the toast.</summary>
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (!IsTrusted(e.Source))
+        if (!_policy.IsTrusted(e.Source))
         {
             NotifyLog.Warn("bridge: dropped message from an untrusted origin");
             return;
@@ -479,70 +448,37 @@ public partial class ToastWindow : Window
         }
         catch
         {
-            NotifyLog.Debug("bridge: dropped malformed message");
-            return;
+            json = "";
         }
 
-        try
+        switch (ToastPolicy.ParseMessage(json))
         {
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object ||
-                !root.TryGetProperty("action", out var actionElement) ||
-                actionElement.ValueKind != JsonValueKind.String)
-            {
+            case ToastMessage.Ready:
+                MarkPainted();
+                break;
+            case ToastMessage.Primary primary:
+                FadeOutAndFinish(new ToastOutcome.PrimaryAction(primary.Id));
+                break;
+            case ToastMessage.Dismiss dismiss:
+                FadeOutAndFinish(new ToastOutcome.Dismissed(dismiss.Reason));
+                break;
+            case ToastMessage.Error error:
+                Finish(new ToastOutcome.ContentError(error.Message));
+                break;
+            case ToastMessage.Resize resize:
+                Resize(resize.Height);
+                break;
+            case ToastMessage.Log { Message: { } text }:
+                NotifyLog.Debug($"page: {text}");
+                break;
+            case ToastMessage.Unknown unknown:
+                NotifyLog.Debug($"bridge: ignoring unknown action {unknown.Action}");
+                break;
+            case null:
                 NotifyLog.Debug("bridge: dropped malformed message");
-                return;
-            }
-            var action = actionElement.GetString() ?? "";
-            JsonElement? payload = root.TryGetProperty("payload", out var p) && p.ValueKind == JsonValueKind.Object ? p : null;
-
-            switch (action)
-            {
-                case "ready":
-                    MarkPainted();
-                    break;
-                case "primary":
-                    FadeOutAndFinish(new ToastOutcome.PrimaryAction(StringField(payload, "id")));
-                    break;
-                case "dismiss":
-                    FadeOutAndFinish(new ToastOutcome.Dismissed(StringField(payload, "reason")));
-                    break;
-                case "error":
-                    Finish(new ToastOutcome.ContentError(StringField(payload, "message") ?? "The page reported an error."));
-                    break;
-                case "resize":
-                    if (payload is { } rp && rp.TryGetProperty("height", out var h) && h.ValueKind == JsonValueKind.Number &&
-                        h.TryGetDouble(out var height) && double.IsFinite(height))
-                    {
-                        Resize(height);
-                    }
-                    break;
-                case "log":
-                    if (StringField(payload, "message") is { } text) NotifyLog.Debug($"page: {text}");
-                    break;
-                default:
-                    NotifyLog.Debug($"bridge: ignoring unknown action {action}");
-                    break;
-            }
-        }
-        catch (JsonException)
-        {
-            NotifyLog.Debug("bridge: dropped malformed message");
+                break;
         }
     }
-
-    private static string? StringField(JsonElement? payload, string name) =>
-        payload is { } p && p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-
-    /// <summary>Whether a document URI belongs to the origin the toast was opened with.</summary>
-    private bool IsTrusted(string? source) =>
-        Uri.TryCreate(source, UriKind.Absolute, out var uri) && IsSameOrigin(uri);
-
-    private bool IsSameOrigin(Uri candidate) =>
-        string.Equals(candidate.Scheme, "https", StringComparison.OrdinalIgnoreCase) &&
-        string.Equals(candidate.Host, _expectedHost, StringComparison.OrdinalIgnoreCase) &&
-        (candidate.IsDefaultPort ? DefaultHttpsPort : candidate.Port) == _expectedPort;
 
     // ---- Navigation -------------------------------------------------------------
 
@@ -551,32 +487,27 @@ public partial class ToastWindow : Window
     /// clicks go to the browser and anything else is refused.</summary>
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri))
+        switch (_policy.OnNavigationStarting(e.Uri, e.IsUserInitiated))
         {
-            e.Cancel = true;
-            return;
+            case ToastNavigation.Allow:
+                _pendingNavigationUri = e.Uri;
+                return;
+            case ToastNavigation.OpenExternal:
+                e.Cancel = true;
+                OpenExternal(new Uri(e.Uri));
+                return;
+            default:
+                e.Cancel = true;
+                NotifyLog.Debug("blocked a navigation");
+                return;
         }
-        if (IsSameOrigin(uri) || string.Equals(e.Uri, "about:blank", StringComparison.OrdinalIgnoreCase))
-        {
-            _pendingNavigationUri = e.Uri;
-            return;
-        }
-
-        e.Cancel = true;
-        var scheme = uri.Scheme.ToLowerInvariant();
-        if (e.IsUserInitiated && scheme is "https" or "http" or "mailto")
-        {
-            OpenExternal(uri);
-            return;
-        }
-        NotifyLog.Debug($"blocked navigation to {scheme} URL");
     }
 
     /// <summary>No <c>window.open</c> from a notification.</summary>
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
-        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme.ToLowerInvariant() is "https" or "http")
+        if (ToastPolicy.NewWindowTarget(e.Uri) is { } uri)
         {
             OpenExternal(uri);
         }
@@ -619,39 +550,21 @@ public partial class ToastWindow : Window
     {
         if (_hasPainted || _didFinish) return;
 
-        var status = _pendingStatusCode;
+        var status = TryGetHttpStatus(e) ?? _pendingStatusCode;
         _pendingStatusCode = null;
 
-        if (!e.IsSuccess)
+        var isCancelled = e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled;
+        switch (ToastPolicy.OnNavigationCompleted(e.IsSuccess, isCancelled, status, e.WebErrorStatus.ToString()))
         {
-            // A cancelled load is what our own policy decisions produce, so it isn't a
-            // failure in itself.
-            if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
-            // WebView2 also reports HTTP error responses as unsuccessful.
-            var failedStatus = TryGetHttpStatus(e) ?? status;
-            if (failedStatus is >= 400)
-            {
-                Finish(new ToastOutcome.HttpError(failedStatus.Value));
+            case ToastLoad.Ignore:
                 return;
-            }
-            NotifyLog.Debug($"navigation failed: {e.WebErrorStatus}");
-            Finish(new ToastOutcome.LoadFailed(e.WebErrorStatus.ToString()));
-            return;
+            case ToastLoad.Fail fail:
+                NotifyLog.Debug($"navigation failed: {fail.Outcome}");
+                Finish(fail.Outcome);
+                return;
         }
 
-        // Rejects HTTP errors rather than displaying an error page. Only the main
-        // frame is reported here, so a 401 on a subresource can't fail the toast.
-        var httpStatus = TryGetHttpStatus(e) ?? status;
-        if (httpStatus is >= 400)
-        {
-            Finish(new ToastOutcome.HttpError(httpStatus.Value));
-            return;
-        }
-
-        // Finishing is not proof there is anything worth showing: some refusals land
-        // on an empty document, an empty 200 looks the same, and Fleet serves 200 with
-        // error copy when the device token has expired. All three would otherwise be
-        // reported as displayed.
+        // Finishing is not proof there is anything worth showing (see ToastPolicy.FromProbe).
         NotifyLog.Debug("navigation finished; checking the document has content");
         string probe;
         try
@@ -664,14 +577,10 @@ public partial class ToastWindow : Window
         }
         if (_hasPainted || _didFinish) return;
 
-        switch (probe)
+        if (ToastPolicy.FromProbe(probe) is { } outcome)
         {
-            case "\"empty\"":
-                Finish(new ToastOutcome.LoadFailed("Page loaded but rendered no content."));
-                return;
-            case "\"error\"":
-                Finish(new ToastOutcome.ContentError("Page reported an error; the device token may have expired."));
-                return;
+            Finish(outcome);
+            return;
         }
 
         NotifyLog.Debug("document has content; waiting up to 1.5s for a ready message");

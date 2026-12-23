@@ -28,23 +28,6 @@ public partial class MainWindow : Window
     /// <summary>Window title shown in the title bar.</summary>
     public const string WindowTitle = "Fleet Desktop";
 
-    /// <summary>URL schemes safe to open externally.</summary>
-    private static readonly HashSet<string> AllowedExternalSchemes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "https", "http", "mailto",
-    };
-
-    /// <summary>
-    /// URL schemes of native authenticator apps an IdP launches mid-flow. Okta Verify
-    /// registers <c>com-okta-authenticator</c>; Okta's sign-in page navigates to it
-    /// (from a hidden iframe) for FastPass when its localhost loopback probe fails,
-    /// then polls Okta for the app's answer.
-    /// </summary>
-    private static readonly HashSet<string> AuthenticatorSchemes = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "com-okta-authenticator",
-    };
-
     /// <summary>Follows no redirects: used to read the transparency endpoint's
     /// <c>Location</c> header instead of following it.</summary>
     private static readonly HttpClient NoRedirectHttp = new(new SocketsHttpHandler
@@ -62,8 +45,8 @@ public partial class MainWindow : Window
     /// <summary>Raised each time the window is brought forward (used to kick a token refresh).</summary>
     public event Action? WindowShown;
 
-    private string? _fleetHost;
-    private Uri? _homeUrl;
+    /// <summary>Navigation policy and SSO flow state. Its <see cref="NavigationPolicy.Home"/> is the Fleet device page.</summary>
+    private readonly NavigationPolicy _policy = new();
     private bool _coreReady;
     private int? _pendingStatusCode;
     private string? _pendingNavigationUri;
@@ -72,50 +55,6 @@ public partial class MainWindow : Window
     /// <summary>JavaScript to run the next time a Fleet-host page finishes loading. Consumed once.
     /// Used by fleet://update_all and fleet://install_all to click in-page buttons.</summary>
     private string? _pendingPostLoadJs;
-
-    /// <summary>
-    /// Host of the external IdP page an SSO/auth flow is currently on. Non-null
-    /// while a flow is in progress; external redirects are kept in the WebView so
-    /// the full redirect chain completes in-app, but navigation is restricted to
-    /// this host (hops to a new host are only allowed via server redirects or
-    /// scripted navigations such as auto-submitted SAML forms).
-    /// </summary>
-    private string? _ssoHost;
-
-    /// <summary>When the current SSO flow started (UTC). Flows expire after
-    /// <see cref="SsoFlowTimeout"/> so the chrome-less WebView can't render
-    /// external sites indefinitely.</summary>
-    private DateTime? _ssoFlowStartedAt;
-
-    /// <summary>How long an SSO flow may run before external navigation is cut off.</summary>
-    private static readonly TimeSpan SsoFlowTimeout = TimeSpan.FromMinutes(10);
-
-    private bool SsoFlowActive => _ssoHost != null;
-
-    private bool SsoFlowExpired =>
-        _ssoFlowStartedAt is { } started && DateTime.UtcNow - started > SsoFlowTimeout;
-
-    /// <summary>Resets SSO state. Called on window hide, navigation errors, and
-    /// when navigation returns to the Fleet host from an SSO flow.</summary>
-    private void ResetSsoFlow()
-    {
-        _ssoHost = null;
-        _ssoFlowStartedAt = null;
-    }
-
-    /// <summary>Case-insensitive check against the Fleet server host. All
-    /// navigation-policy decisions go through this one comparison.</summary>
-    private bool IsFleetHost(string? host) =>
-        host != null && string.Equals(host, _fleetHost, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Whether the URI is on the configured Fleet origin: HTTPS, same host and port.
-    /// A host match alone would let an http:// link carry the device token unencrypted.</summary>
-    private bool IsFleetOrigin(Uri uri) =>
-        _homeUrl != null && FleetUrls.IsFleetOrigin(_homeUrl, uri);
-
-    /// <summary>Case-insensitive check against the pinned SSO/IdP host.</summary>
-    private bool IsCurrentSsoHost(string? host) =>
-        host != null && string.Equals(host, _ssoHost, StringComparison.OrdinalIgnoreCase);
 
     public MainWindow()
     {
@@ -133,8 +72,7 @@ public partial class MainWindow : Window
     /// <summary>Start loading the URL in the WebView without showing the window.</summary>
     public void Preload(Uri url)
     {
-        _fleetHost = url.Host;
-        _homeUrl = url;
+        _policy.Home = url;
         // WebView2 needs a parent HWND before it can initialize. Creating the handle
         // now lets the page start loading before the window is shown.
         new WindowInteropHelper(this).EnsureHandle();
@@ -153,13 +91,12 @@ public partial class MainWindow : Window
     /// <summary>Navigate the WebView to a new URL (e.g. after token refresh).</summary>
     public void Reload(Uri url)
     {
-        _fleetHost = url.Host;
-        _homeUrl = url;
+        _policy.Home = url;
         if (_coreReady)
         {
             WebView.CoreWebView2.Navigate(url.AbsoluteUri);
         }
-        // else: InitializeWebViewAsync navigates to the latest _homeUrl once the
+        // else: InitializeWebViewAsync navigates to the latest Home once the
         // core is up, so a Reload during initialization is not lost.
     }
 
@@ -245,9 +182,9 @@ public partial class MainWindow : Window
             // Navigate to the *current* home URL — Reload() may have replaced it
             // while the core was initializing (e.g. a fleet:// deep link that
             // arrived during startup).
-            if (_homeUrl != null)
+            if (_policy.Home != null)
             {
-                core.Navigate(_homeUrl.AbsoluteUri);
+                core.Navigate(_policy.Home.AbsoluteUri);
             }
         }
         catch (Exception ex)
@@ -273,8 +210,8 @@ public partial class MainWindow : Window
 
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
-        // Track the top-level navigation target so OnWebResourceResponseReceived can match
-        // the main-document response on runtimes that don't report HttpStatusCode.
+        // Track the top-level navigation target so OnWebResourceResponseReceived can match the main-document response on runtimes
+        // that don't report HttpStatusCode.
         _pendingNavigationUri = e.Uri;
 
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri))
@@ -282,89 +219,29 @@ public partial class MainWindow : Window
             e.Cancel = true;
             return;
         }
-        var scheme = uri.Scheme?.ToLowerInvariant() ?? "";
+        var action = _policy.OnNavigationStarting(uri, e.IsRedirected, e.IsUserInitiated, GetCurrentHost());
+        if (action != NavigationAction.Allow) e.Cancel = true;
+        Perform(action, uri);
+    }
 
-        if (IsTransparencyEndpoint(uri))
+    /// <summary>Carries out a policy decision other than letting the navigation load.</summary>
+    private void Perform(NavigationAction action, Uri uri)
+    {
+        switch (action)
         {
-            e.Cancel = true;
-            OpenTransparencyPage(uri);
-            return;
-        }
-
-        // Same-host navigations are always allowed, over HTTPS on the Fleet port. The
-        // device token is in the URL, so cleartext or another port on the Fleet host is
-        // refused rather than opened externally. Not navigating home avoids a loop if the
-        // server itself redirects to HTTP.
-        if (IsFleetHost(uri.Host))
-        {
-            if (!IsFleetOrigin(uri)) e.Cancel = true;
-            return;
-        }
-        if (scheme == "about") return;
-
-        // During an active SSO flow, keep external IdP redirects in the WebView so
-        // the chain completes in-app — but only over HTTPS, only while the flow is
-        // fresh, and only on the current IdP host. Hops to a *new* external host
-        // are allowed via server redirects or scripted navigations (multi-host IdP
-        // chains, auto-submitted SAML forms); user link clicks to unrelated hosts
-        // open in the default browser so the chrome-less WebView can't be steered
-        // to arbitrary sites.
-        if (SsoFlowActive)
-        {
-            if (TryLaunchAuthenticator(uri))
-            {
-                e.Cancel = true;
-                return;
-            }
-            if (scheme != "https" || SsoFlowExpired)
-            {
-                // Flow over (expired or degraded to non-HTTPS). Don't just cancel —
-                // that would strand the WebView on the IdP page; return home.
-                ResetSsoFlow();
-                e.Cancel = true;
+            case NavigationAction.LoadInView:
+                WebView.CoreWebView2.Navigate(uri.AbsoluteUri);
+                break;
+            case NavigationAction.OpenTransparency:
+                OpenTransparencyPage(uri);
+                break;
+            case NavigationAction.OpenExternal:
+            case NavigationAction.LaunchAuthenticator:
+                LaunchWithShell(uri);
+                break;
+            case NavigationAction.GoHome:
                 NavigateHome();
-                return;
-            }
-            if (IsCurrentSsoHost(uri.Host)) return;
-            if (e.IsRedirected || !e.IsUserInitiated)
-            {
-                _ssoHost = uri.Host.ToLowerInvariant();
-                return;
-            }
-            e.Cancel = true;
-            OpenExternal(uri);
-            return;
-        }
-
-        // Detect SSO: the WebView is showing a Fleet page (no flow active) and
-        // something other than a user link click — a server redirect or scripted
-        // navigation — is sending it to an external HTTPS host. Start the SSO
-        // flow there. Requiring the committed document to be the Fleet page
-        // mirrors the macOS sourceFrame check: without it, a page left behind by
-        // an expired flow could restart the flow forever, making the 10-minute
-        // cap meaningless. Fleet's "Sign in again" button sets location.href right after
-        // a click, which WebView2 reports as user-initiated, so a SAML request URL also
-        // starts the flow.
-        if (scheme == "https" && (e.IsRedirected || !e.IsUserInitiated || FleetUrls.IsSamlRequest(uri)) &&
-            IsFleetHost(GetCurrentHost()))
-        {
-            _ssoHost = uri.Host.ToLowerInvariant();
-            _ssoFlowStartedAt = DateTime.UtcNow;
-            return;
-        }
-
-        // External link from a Fleet page: open in default browser if safe. But if
-        // the WebView is stranded on an external page with no active flow (an
-        // expired or abandoned SSO), navigate home instead — otherwise every
-        // scripted retry on the stranded page would pop another browser tab.
-        e.Cancel = true;
-        if (IsFleetHost(GetCurrentHost()))
-        {
-            OpenExternal(uri);
-        }
-        else
-        {
-            NavigateHome();
+                break;
         }
     }
 
@@ -372,9 +249,9 @@ public partial class MainWindow : Window
     /// from a stranded state (expired/abandoned SSO flow on an external page).</summary>
     private void NavigateHome()
     {
-        if (_coreReady && _homeUrl != null)
+        if (_coreReady && _policy.Home != null)
         {
-            WebView.CoreWebView2.Navigate(_homeUrl.AbsoluteUri);
+            WebView.CoreWebView2.Navigate(_policy.Home.AbsoluteUri);
         }
     }
 
@@ -383,25 +260,19 @@ public partial class MainWindow : Window
         var status = TryGetHttpStatus(e) ?? _pendingStatusCode;
         _pendingStatusCode = null;
 
-        // WebView2 reports 4xx as unsuccessful, so check for an expired token first. Like
-        // the macOS app, re-read the token and retry rather than show the error page; an
-        // error overlay that's already up stays up.
-        if (status is 401 or 403)
+        var currentHost = GetCurrentHost();
+        switch (_policy.OnNavigationCompleted(status, e.IsSuccess, e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled, currentHost))
         {
-            ResetSsoFlow();
-            NavigationError?.Invoke();
-            return;
-        }
-
-        if (!e.IsSuccess)
-        {
-            // Cancelled loads are our own policy decisions (external links, refused
-            // schemes), not failures.
-            if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
-            ResetSsoFlow();
-            ShowErrorOverlay();
-            NavigationError?.Invoke();
-            return;
+            case LoadResult.TokenRejected:
+                // An error overlay that's already up stays up.
+                NavigationError?.Invoke();
+                return;
+            case LoadResult.Cancelled:
+                return;
+            case LoadResult.Failed:
+                ShowErrorOverlay();
+                NavigationError?.Invoke();
+                return;
         }
 
         HideErrorOverlay();
@@ -412,14 +283,7 @@ public partial class MainWindow : Window
             await FadeOutAsync(LoadingOverlay, TimeSpan.FromMilliseconds(250));
         }
 
-        var onFleetHost = IsFleetHost(GetCurrentHost());
-
-        // If an SSO flow was active and we've finished loading a Fleet-host page,
-        // the SSO callback is complete — reset the flow.
-        if (SsoFlowActive && onFleetHost)
-        {
-            ResetSsoFlow();
-        }
+        var onFleetHost = _policy.IsFleetHost(currentHost);
 
         await CheckPageForErrorsAsync();
 
@@ -511,64 +375,21 @@ public partial class MainWindow : Window
 
     private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        // target="_blank" / window.open: the transparency link resolves natively;
-        // same-host (or the current SSO host, while the flow is fresh) loads in this
-        // view; an authenticator app gets its scheme; everything else goes to the
-        // default browser.
         e.Handled = true;
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) return;
-        if (IsTransparencyEndpoint(uri))
-        {
-            OpenTransparencyPage(uri);
-        }
-        else if (IsFleetHost(uri.Host) && !IsFleetOrigin(uri))
-        {
-            // Fleet host over plain HTTP or another port: drop it (see OnNavigationStarting).
-        }
-        else if (IsFleetOrigin(uri) ||
-                 (SsoFlowActive && !SsoFlowExpired && IsCurrentSsoHost(uri.Host)))
-        {
-            WebView.CoreWebView2.Navigate(uri.AbsoluteUri);
-        }
-        else if (!TryLaunchAuthenticator(uri))
-        {
-            OpenExternal(uri);
-        }
+        Perform(_policy.OnNewWindowRequested(uri), uri);
     }
 
     private void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
     {
         try
         {
-            // Rehome the file under the user's Downloads folder with a deduplicated
-            // name. Only the final path component of WebView2's suggested path is
-            // kept, so a server-supplied filename can't steer the file elsewhere.
-            var downloads = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-                "Downloads");
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
             if (!Directory.Exists(downloads))
             {
                 downloads = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             }
-
-            var fileName = Path.GetFileName(e.ResultFilePath);
-            if (string.IsNullOrEmpty(fileName) || fileName is "." or "..")
-            {
-                fileName = "download";
-            }
-            var dest = Path.Combine(downloads, fileName);
-            var counter = 1;
-            var baseName = Path.GetFileNameWithoutExtension(fileName);
-            var fileExt = Path.GetExtension(fileName);
-            while (File.Exists(dest) && counter < 1000)
-            {
-                dest = Path.Combine(downloads,
-                    string.IsNullOrEmpty(fileExt)
-                        ? $"{baseName} ({counter})"
-                        : $"{baseName} ({counter}){fileExt}");
-                counter++;
-            }
-            e.ResultFilePath = dest;
+            e.ResultFilePath = DownloadPath.Choose(downloads, e.ResultFilePath, File.Exists);
         }
         catch
         {
@@ -577,19 +398,6 @@ public partial class MainWindow : Window
     }
 
     // ---- Transparency link ------------------------------------------------------
-
-    /// <summary>
-    /// Whether the URL is Fleet's device transparency endpoint
-    /// (<c>&lt;prefix&gt;/api/&lt;version&gt;/fleet/device/&lt;token&gt;/transparency</c>),
-    /// which redirects to the admin-configured transparency page. Loaded in the
-    /// WebView, that redirect off the Fleet host looks like the start of an SSO
-    /// flow, so the external page would render in-app with no way back.
-    /// </summary>
-    private bool IsTransparencyEndpoint(Uri uri)
-    {
-        // The request carries the device token, so it must go to the Fleet origin over HTTPS.
-        return IsFleetOrigin(uri) && FleetUrls.IsTransparencyPath(uri);
-    }
 
     /// <summary>
     /// Resolves the transparency endpoint's redirect natively and opens the
@@ -616,10 +424,9 @@ public partial class MainWindow : Window
             error = ex.Message;
         }
 
-        if (status is >= 300 and <= 399 &&
-            Uri.TryCreate(location, UriKind.Absolute, out var target) && !string.IsNullOrEmpty(target.Scheme))
+        if (FleetUrls.TransparencyRedirectTarget(status, location) is { } target)
         {
-            OpenExternal(target);
+            if (NavigationPolicy.CanOpenExternally(target)) LaunchWithShell(target);
             return;
         }
 
@@ -634,27 +441,6 @@ public partial class MainWindow : Window
     }
 
     // ---- External URL handling ----------------------------------------------
-
-    private static void OpenExternal(Uri uri)
-    {
-        var scheme = uri.Scheme?.ToLowerInvariant() ?? "";
-        if (!AllowedExternalSchemes.Contains(scheme)) return;
-        LaunchWithShell(uri);
-    }
-
-    /// <summary>
-    /// Hands a navigation to a native authenticator app when an IdP asks for one
-    /// during an SSO flow. The IdP page stays where it is and keeps polling, so the
-    /// flow must stay active. Returns false when the URL isn't an authenticator
-    /// scheme or no flow is running, so callers apply their usual policy.
-    /// </summary>
-    private bool TryLaunchAuthenticator(Uri uri)
-    {
-        if (!SsoFlowActive || SsoFlowExpired) return false;
-        if (!AuthenticatorSchemes.Contains(uri.Scheme ?? "")) return false;
-        LaunchWithShell(uri);
-        return true;
-    }
 
     private static void LaunchWithShell(Uri uri)
     {
@@ -712,7 +498,7 @@ public partial class MainWindow : Window
     private void OnErrorRetryClick(object sender, RoutedEventArgs e)
     {
         if (!_coreReady) return;
-        var target = _failedNavigationUri ?? _homeUrl?.AbsoluteUri;
+        var target = _failedNavigationUri ?? _policy.Home?.AbsoluteUri;
         if (target == null) return;
         ErrorRetryButton.IsEnabled = false;
         ErrorRetryButton.Content = "Connecting...";

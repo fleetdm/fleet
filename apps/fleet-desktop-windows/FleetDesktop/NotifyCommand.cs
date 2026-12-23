@@ -31,8 +31,6 @@ internal static class NotifyCommand
     /// load deadline, since reporting a load failure legitimately takes that long.</summary>
     private static readonly TimeSpan HandshakeTimeout = ToastWindow.LoadTimeout + TimeSpan.FromSeconds(15);
 
-    private const int MaxHandshakeLength = 4096;
-
     /// <summary>One toast per session at a time. A named mutex in the session-local
     /// namespace: released by the kernel on any exit, crashes included, so a stale
     /// lock can never block the next toast.</summary>
@@ -106,58 +104,13 @@ internal static class NotifyCommand
             // Our copy of the write end must go, or the read below never sees EOF.
             pipe.DisposeLocalCopyOfClientHandle();
 
-            var line = ReadLine(pipe, HandshakeTimeout);
+            var line = Handshake.ReadLine(pipe, HandshakeTimeout);
             if (line == null || Handshake.Decode(line) is not { } outcome)
             {
                 Report(ExitCode.InternalError, "The toast process exited without reporting.");
                 return;
             }
             Report(outcome.Code, outcome.Message);
-        }
-    }
-
-    /// <summary>
-    /// Reads one line, or gives up after <paramref name="timeout"/>.
-    ///
-    /// The deadline is what keeps a wedged child from hanging the caller: every other
-    /// bound lives on the child's UI thread, which is exactly what freezes if WebView2
-    /// stalls. Returns null on timeout, EOF before a newline, or an over-long line —
-    /// all of which the caller reports as an internal error.
-    /// </summary>
-    private static string? ReadLine(Stream stream, TimeSpan timeout)
-    {
-        var read = Task.Run(() =>
-        {
-            var data = new MemoryStream();
-            var buffer = new byte[1];
-            while (true)
-            {
-                int count;
-                try
-                {
-                    count = stream.Read(buffer, 0, 1);
-                }
-                catch
-                {
-                    return null;
-                }
-                if (count <= 0) break; // EOF
-                if (buffer[0] == (byte)'\n') break;
-                // Checked before appending, so an over-long line is rejected rather
-                // than silently truncated into something that still decodes.
-                if (data.Length >= MaxHandshakeLength) return null;
-                data.WriteByte(buffer[0]);
-            }
-            return data.Length == 0 ? null : Encoding.UTF8.GetString(data.ToArray());
-        });
-
-        try
-        {
-            return read.Wait(timeout) ? read.Result : null;
-        }
-        catch
-        {
-            return null;
         }
     }
 
@@ -352,32 +305,15 @@ internal static class NotifyCommand
 
         private void HandleFinish(ToastOutcome outcome)
         {
-            switch (outcome)
+            var (code, message, wasShown) = outcome.Result;
+            if (wasShown)
             {
-                case ToastOutcome.PrimaryAction primary:
-                    NotifyLog.Info($"primary action{(primary.Id != null ? $" id={primary.Id}" : "")}");
-                    ExitChild(ExitCode.Displayed);
-                    break;
-                case ToastOutcome.Dismissed dismissed:
-                    NotifyLog.Info($"dismissed{(dismissed.Reason != null ? $" reason={dismissed.Reason}" : "")}");
-                    ExitChild(ExitCode.Displayed);
-                    break;
-                case ToastOutcome.TimedOut:
-                    NotifyLog.Info("display timeout expired");
-                    ExitChild(ExitCode.Displayed);
-                    break;
-                case ToastOutcome.LoadFailed failed:
-                    Finish(ExitCode.LoadFailed, $"Page did not load: {failed.Detail}");
-                    break;
-                case ToastOutcome.HttpError http:
-                    Finish(ExitCode.HttpError, $"Page returned HTTP {http.Status}.");
-                    break;
-                case ToastOutcome.ContentError content:
-                    Finish(ExitCode.HttpError, content.Detail);
-                    break;
-                case ToastOutcome.NoDisplay:
-                    Finish(ExitCode.NoDisplay, "No display is attached.");
-                    break;
+                NotifyLog.Info(message);
+                ExitChild(code);
+            }
+            else
+            {
+                Finish(code, message);
             }
         }
 
@@ -409,50 +345,6 @@ internal static class NotifyCommand
             Environment.Exit((int)code);
         }
     }
-}
-
-/// <summary>
-/// The parent/child channel: one line, once. Kept trivial to parse so a partial line
-/// cannot be misread as a different outcome.
-/// </summary>
-internal sealed class Handshake : IDisposable
-{
-    private readonly AnonymousPipeClientStream _pipe;
-
-    public Handshake(string inheritedHandle)
-    {
-        _pipe = new AnonymousPipeClientStream(PipeDirection.Out, inheritedHandle);
-    }
-
-    public void Send(ExitCode code, string message)
-    {
-        // Strip newlines so the message can't forge extra lines.
-        var sanitized = message.Replace('\r', ' ').Replace('\n', ' ');
-        var bytes = Encoding.UTF8.GetBytes($"{(int)code} {sanitized}\n");
-        try
-        {
-            _pipe.Write(bytes, 0, bytes.Length);
-            _pipe.Flush();
-        }
-        catch
-        {
-            // The parent has already gone (it closes the pipe once it has our line).
-        }
-    }
-
-    public static (ExitCode Code, string Message)? Decode(string line)
-    {
-        var separator = line.IndexOf(' ');
-        var first = separator < 0 ? line : line[..separator];
-        if (!int.TryParse(first, out var raw) || !Enum.IsDefined(typeof(ExitCode), raw))
-        {
-            return null;
-        }
-        var message = separator < 0 ? "" : line[(separator + 1)..];
-        return ((ExitCode)raw, message);
-    }
-
-    public void Dispose() => _pipe.Dispose();
 }
 
 /// <summary>
