@@ -2,6 +2,7 @@ package mysql
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -626,30 +627,48 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 	ctx := t.Context()
 	hardwareUUID := uuid.NewString()
 	var lastNodeKey string
-	enroll := func(hold fleet.WindowsZeroTouchEnrollHold) (*fleet.Host, error) {
+	// installKey is the install key of the fleetd install that enrolls; empty for a fleetd that sends none.
+	enroll := func(hold fleet.WindowsZeroTouchEnrollHold, installKey string, opts ...fleet.DatastoreEnrollOrbitOption) (*fleet.Host, error) {
 		lastNodeKey = uuid.NewString()
-		return ds.EnrollOrbit(ctx,
-			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hardwareUUID, HardwareSerial: "zt-shared", Platform: "windows"}),
+		return ds.EnrollOrbit(ctx, append([]fleet.DatastoreEnrollOrbitOption{
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
+				HardwareUUID: hardwareUUID, HardwareSerial: "zt-shared", Platform: "windows", WindowsZeroTouchInstallKey: installKey,
+			}),
 			fleet.WithEnrollOrbitNodeKey(lastNodeKey),
 			fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
-		)
+		}, opts...)...)
 	}
-	requireRefused := func(t *testing.T, err error) {
+	requireRefusedFor := func(t *testing.T, err error, reason string) {
 		t.Helper()
 		rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err)
 		require.True(t, ok, err)
-		require.Equal(t, fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled, rejected.Reason)
+		require.Equal(t, reason, rejected.Reason)
+	}
+	requireRefused := func(t *testing.T, err error) {
+		t.Helper()
+		requireRefusedFor(t, err, fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled)
 	}
 
-	host, err := enroll(fleet.WindowsZeroTouchEnrollHoldNew)
+	host, err := enroll(fleet.WindowsZeroTouchEnrollHoldNew, "install-1")
 	require.NoError(t, err)
 	firstNodeKey := lastNodeKey
 	token := holdTokenOf(t, ds, host.ID)
+	requireEnrolled := func(t *testing.T, hold fleet.WindowsZeroTouchEnrollHold, installKey string, opts ...fleet.DatastoreEnrollOrbitOption) {
+		t.Helper()
+		again, err := enroll(hold, installKey, opts...)
+		require.NoError(t, err)
+		require.Equal(t, host.ID, again.ID)
+		loaded, err := ds.LoadHostByOrbitNodeKey(ctx, lastNodeKey)
+		require.NoError(t, err)
+		require.Equal(t, host.ID, loaded.ID)
+	}
 
 	t.Run("another enrollment is refused while the host waits for its sign-in", func(t *testing.T) {
 		for _, hold := range []fleet.WindowsZeroTouchEnrollHold{fleet.WindowsZeroTouchEnrollHoldNew, fleet.WindowsZeroTouchEnrollHoldNone} {
-			_, err := enroll(hold)
-			requireRefused(t, err)
+			for _, installKey := range []string{"", "install-2"} {
+				_, err := enroll(hold, installKey)
+				requireRefused(t, err)
+			}
 		}
 		loaded, err := ds.LoadHostByOrbitNodeKey(ctx, firstNodeKey)
 		require.NoError(t, err, "the first enrollment keeps the host")
@@ -657,41 +676,297 @@ func testWindowsZeroTouchSharedSecretRefusedOnceEnrolled(t *testing.T, ds *Datas
 		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
 	})
 
+	t.Run("a hold committed after the enrollment's snapshot keeps the enrolling install's key", func(t *testing.T) {
+		other, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: uuid.NewString(), Platform: "windows"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+		)
+		require.NoError(t, err)
+		tx, err := ds.writer(ctx).BeginTxx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+
+		// Fix the REPEATABLE READ snapshot before another enrollment holds the host.
+		var count int
+		require.NoError(t, sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM windows_zero_touch_hosts`))
+		require.NoError(t, ds.withTx(ctx, func(otherTx sqlx.ExtContext) error {
+			if err := holdWindowsZeroTouchHostDB(ctx, otherTx, other.ID, fleet.WindowsZeroTouchEnrollHoldNew); err != nil {
+				return err
+			}
+			return saveWindowsZeroTouchInstallKeyDB(ctx, otherTx, other.ID, "install-a", true)
+		}))
+
+		require.NoError(t, holdWindowsZeroTouchHostDB(ctx, tx, other.ID, fleet.WindowsZeroTouchEnrollHoldNew))
+		require.NoError(t, saveWindowsZeroTouchInstallKeyDB(ctx, tx, other.ID, "install-b", true))
+		require.NoError(t, tx.Commit())
+		held, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, ds.writer(ctx), other.ID, "install-b")
+		require.NoError(t, err)
+		require.True(t, held)
+		require.True(t, sameInstall)
+	})
+
+	t.Run("the install that enrolled enrolls again", func(t *testing.T) {
+		// It never got Fleet's response, for example because Windows restarted during setup. That's before Windows MDM is on, so
+		// one-time enroll secrets don't refuse the shared secret.
+		// A fleetd that stopped running zero-touch still sends its key.
+		for _, hold := range []fleet.WindowsZeroTouchEnrollHold{fleet.WindowsZeroTouchEnrollHoldNew, fleet.WindowsZeroTouchEnrollHoldNone} {
+			for _, oneTimeSecrets := range []bool{false, true} {
+				requireEnrolled(t, hold, "install-1", fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(oneTimeSecrets))
+				require.Equal(t, token, holdTokenOf(t, ds, host.ID))
+			}
+		}
+		_, err := enroll(fleet.WindowsZeroTouchEnrollHoldNew, "install-2")
+		requireRefused(t, err)
+
+		// Only a Windows enrollment can use the key.
+		for _, platform := range []string{"ubuntu", ""} {
+			_, err := ds.EnrollOrbit(ctx,
+				fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
+					HardwareUUID: hardwareUUID, HardwareSerial: "zt-shared", Platform: platform, WindowsZeroTouchInstallKey: "install-1",
+				}),
+				fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+			)
+			requireRefused(t, err)
+		}
+		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNew, "install-1")
+	})
+
 	t.Run("a device back from an acknowledged reset or wipe enrolls", func(t *testing.T) {
 		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
 		require.NoError(t, err)
+		var newInstall string
 		for _, locURI := range []string{
 			fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
 			fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected),
 		} {
+			// The host is still linked to the device's MDM enrollment from before the reset or wipe.
+			for _, oneTimeSecrets := range []bool{false, true} {
+				oneTime := fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(oneTimeSecrets)
+				// With one-time enroll secrets, the check for MDM hosts refuses first.
+				refusal := fleet.EnrollmentRejectedWindowsZeroTouchHostEnrolled
+				if oneTimeSecrets {
+					refusal = fleet.EnrollmentRejectedSharedSecretForMDMManagedHost
+				}
+				cmdUUID := uuid.NewString()
+				require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+					CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: locURI,
+				}))
+				newInstall = fmt.Sprintf("after %s, one-time secrets %t", locURI, oneTimeSecrets)
+				_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+				requireRefusedFor(t, err, refusal)
+
+				ack := buildWipeResponse(t, enrolled, cmdUUID, "200")
+				_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, ack, []string{})
+				require.NoError(t, err)
+				requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+				require.Equal(t, token, holdTokenOf(t, ds, host.ID), "a reset or wipe during setup keeps the hold")
+
+				// The acknowledgment lets in one enrollment; after that only the new install's key does.
+				requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+				for _, installKey := range []string{"", "install-1"} {
+					_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, installKey, oneTime)
+					requireRefusedFor(t, err, refusal)
+				}
+			}
+		}
+
+		// The key doesn't let in a Windows Autopilot device, which only enrolls with a one-time secret.
+		oneTime := fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(true)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO host_autopilot_devices (host_id) VALUES (?)`, host.ID)
+			return err
+		})
+		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+		requireRefusedFor(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `DELETE FROM host_autopilot_devices WHERE host_id = ?`, host.ID)
+			return err
+		})
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+
+		// The device's MDM enrollment can come back before its new fleetd install. The install the wipe removed doesn't enroll
+		// then.
+		cmdUUID := uuid.NewString()
+		require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+			CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+			TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected),
+		}))
+		_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
+		require.NoError(t, err)
+		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, enrolled.MDMHardwareID)
+		require.NoError(t, err)
+		windowsEnroll(t, ds, host)
+		require.Equal(t, token, holdTokenOf(t, ds, host.ID))
+		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, newInstall, oneTime)
+		requireRefusedFor(t, err, fleet.EnrollmentRejectedSharedSecretForMDMManagedHost)
+	})
+
+	t.Run("the install that enrolled keeps a reset the device hasn't answered", func(t *testing.T) {
+		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
+		require.NoError(t, err)
+		reset := func() string {
 			cmdUUID := uuid.NewString()
 			require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
-				CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`), TargetLocURI: locURI,
+				CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+				TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
 			}))
-			_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
-			requireRefused(t, err)
+			return cmdUUID
+		}
+		ack := func(cmdUUID string) {
+			_, err := ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
+			require.NoError(t, err)
+		}
+		pendingReset := func() bool {
+			status, err := ds.GetHostLockWipeStatus(ctx, host)
+			require.NoError(t, err)
+			return status.IsPendingWipe()
+		}
+		ack(reset())
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, "install-a")
+		require.False(t, pendingReset())
 
+		pending := reset()
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNew, "install-a")
+		require.True(t, pendingReset())
+		// Neither osquery enrolling next nor another host's enrollment answering the command ends it.
+		_, err = ds.EnrollOsquery(ctx, osqueryEnrollOpts(host, nil)...)
+		require.NoError(t, err)
+		otherDeviceID := windowsEnroll(t, ds, newZeroTouchTestHost(t, ds, "zt-other-answer"))
+		other, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, otherDeviceID)
+		require.NoError(t, err)
+		_, err = ds.MDMWindowsSaveResponse(ctx, other, buildWipeResponse(t, other, pending, "200"), []string{})
+		require.NoError(t, err)
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNew, "install-a")
+		require.True(t, pendingReset())
+		// Once the device acknowledges it, the install that comes after the reset enrolls.
+		ack(pending)
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldAfterReset, "install-b")
+
+		// An acknowledged reset doesn't outlive the install enrolling again.
+		ack(reset())
+		requireEnrolled(t, fleet.WindowsZeroTouchEnrollHoldNew, "install-b")
+		_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, "install-c")
+		requireRefused(t, err)
+	})
+
+	t.Run("an install without a key can't enroll again", func(t *testing.T) {
+		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, host))
+		require.NoError(t, err)
+		// An install with a key comes in behind an acknowledged reset, then one without a key behind the next.
+		for _, installKey := range []string{"install-with-key", ""} {
+			cmdUUID := uuid.NewString()
+			require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, host, &fleet.MDMWindowsCommand{
+				CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+				TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+			}))
 			_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
 			require.NoError(t, err)
-			again, err := enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset)
-			require.NoError(t, err, locURI)
-			require.Equal(t, host.ID, again.ID)
-			require.Equal(t, token, holdTokenOf(t, ds, host.ID), "a reset or wipe during setup keeps the hold")
+			// A fleetd without a key doesn't ask for the hold.
+			hold := fleet.WindowsZeroTouchEnrollHoldAfterReset
+			if installKey == "" {
+				hold = fleet.WindowsZeroTouchEnrollHoldNone
+			}
+			requireEnrolled(t, hold, installKey)
+		}
+		for _, installKey := range []string{"", "install-with-key"} {
+			_, err = enroll(fleet.WindowsZeroTouchEnrollHoldAfterReset, installKey)
+			requireRefused(t, err)
 		}
 	})
 
-	t.Run("a host that's setting up isn't refused", func(t *testing.T) {
-		other := newZeroTouchTestHost(t, ds, "zt-shared-setting-up")
-		otherToken := holdZeroTouchTestHost(t, ds, other.ID)
-		acct := newZeroTouchTestIdPAccount(t, ds, "zt-shared@example.com")
-		signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, other.ID, otherToken, acct.UUID)
-		require.NoError(t, err)
-		require.True(t, signedIn)
-		_, err = ds.EnrollOrbit(ctx,
-			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: other.UUID, Platform: "windows"}),
-			fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
-		)
-		require.NoError(t, err)
+	t.Run("enrolling again keeps a held host's pending lock and unanswered wipe, and clears them otherwise", func(t *testing.T) {
+		for _, held := range []bool{false, true} {
+			otherUUID := uuid.NewString()
+			tryEnrollOther := func(hold fleet.WindowsZeroTouchEnrollHold, installKey string) (*fleet.Host, error) {
+				return ds.EnrollOrbit(ctx,
+					fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{
+						HardwareUUID: otherUUID, Platform: "windows", WindowsZeroTouchInstallKey: installKey,
+					}),
+					fleet.WithEnrollOrbitNodeKey(uuid.NewString()),
+					fleet.WithEnrollOrbitWindowsZeroTouchHold(hold),
+				)
+			}
+			enrollOther := func(hold fleet.WindowsZeroTouchEnrollHold, installKey string) *fleet.Host {
+				h, err := tryEnrollOther(hold, installKey)
+				require.NoError(t, err)
+				return h
+			}
+			other := enrollOther(fleet.WindowsZeroTouchEnrollHoldNew, "other")
+			if !held {
+				acct := newZeroTouchTestIdPAccount(t, ds, "zt-shared@example.com")
+				signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, other.ID, holdTokenOf(t, ds, other.ID), acct.UUID)
+				require.NoError(t, err)
+				require.True(t, signedIn)
+			}
+			enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, other))
+			require.NoError(t, err)
+			reenrolls := []func(){
+				func() { require.Equal(t, other.ID, enrollOther(fleet.WindowsZeroTouchEnrollHoldNone, "other").ID) },
+				func() {
+					_, err := ds.EnrollOsquery(ctx, osqueryEnrollOpts(other, nil)...)
+					require.NoError(t, err)
+				},
+			}
+			clearActions := func() {
+				ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, other.ID)
+					return err
+				})
+			}
+			for _, reenroll := range reenrolls {
+				clearActions()
+				lock := &fleet.HostScriptRequestPayload{HostID: other.ID, ScriptContents: "lock"}
+				require.NoError(t, ds.LockHostViaScript(ctx, lock, "windows"))
+				reenroll()
+				status, err := ds.GetHostLockWipeStatus(ctx, other)
+				require.NoError(t, err)
+				require.Equal(t, held, status.IsPendingLock())
+
+				clearActions()
+				lock = &fleet.HostScriptRequestPayload{HostID: other.ID, ScriptContents: "lock"}
+				require.NoError(t, ds.LockHostViaScript(ctx, lock, "windows"))
+				cmdUUID := uuid.NewString()
+				require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, other, &fleet.MDMWindowsCommand{
+					CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+					TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+				}))
+				reenroll()
+				status, err = ds.GetHostLockWipeStatus(ctx, other)
+				require.NoError(t, err)
+				require.Equal(t, held, status.IsPendingLock())
+				require.Equal(t, held, status.IsPendingWipe())
+				// The wipe's result arriving after the enrollment counts only while Fleet still tracks the wipe.
+				resp := buildWipeResponse(t, enrolled, cmdUUID, "200")
+				_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, resp, []string{})
+				require.NoError(t, err)
+				status, err = ds.GetHostLockWipeStatus(ctx, other)
+				require.NoError(t, err)
+				require.Equal(t, held, status.IsWiped())
+				require.False(t, status.IsPendingLock())
+			}
+			if !held {
+				// A host that's setting up isn't refused.
+				_, err = tryEnrollOther(fleet.WindowsZeroTouchEnrollHoldAfterReset, "")
+				require.NoError(t, err)
+				continue
+			}
+			// An acknowledged wipe doesn't outlive the held host enrolling again.
+			for _, reenroll := range reenrolls {
+				clearActions()
+				cmdUUID := uuid.NewString()
+				require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, other, &fleet.MDMWindowsCommand{
+					CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+					TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+				}))
+				resp := buildWipeResponse(t, enrolled, cmdUUID, "200")
+				_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, resp, []string{})
+				require.NoError(t, err)
+				reenroll()
+				_, err = tryEnrollOther(fleet.WindowsZeroTouchEnrollHoldAfterReset, "")
+				requireRefused(t, err)
+			}
+		}
 	})
 }
 

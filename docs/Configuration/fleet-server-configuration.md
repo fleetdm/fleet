@@ -1543,7 +1543,8 @@ Whether or not to log the welcome banner.
 
 The amount of time to keep an error. Unique instances of errors are stored temporarily to help
 with troubleshooting, this setting controls that duration. Set to 0 to keep them without expiration,
-and a negative value to disable storage of errors in Redis.
+and a negative value to disable storage of errors in Redis. When set to 0, errors reported by `fleetd`
+are still removed after 24 hours.
 
 - Default value: `24h` (1 day)
 - Environment variable: `FLEET_LOGGING_ERROR_RETENTION_PERIOD`

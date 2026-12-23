@@ -17,6 +17,8 @@ module.exports.routes = {
     action: 'view-homepage-or-redirect',
     locals: {
       isHomepage: true,
+      pageTitleForMeta: 'AI-native device management for every OS',
+      pageDescriptionForMeta: 'Deliver entire IT projects in minutes, not weeks. Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.',
     }
   },
 
@@ -754,10 +756,6 @@ module.exports.routes = {
     }
   },
 
-  'GET /configuration-generator': {
-    action: 'view-configuration-generator'
-  },
-
   'GET /arch-linux-management': {
     action: 'view-arch-linux-management',
     locals: {
@@ -905,8 +903,8 @@ module.exports.routes = {
     action: 'landing-pages/view-open-by-design',
     locals: {
       hideHeaderLinks: true,
-      pageTitleForMeta: 'Open MDM, patching, and vulnerability management for every OS',
-      pageDescriptionForMeta: 'Manage, update, and secure all your devices like it\'s the 2020s.',
+      pageTitleForMeta: 'Open, AI-native device management for every OS',
+      pageDescriptionForMeta: 'Manage, patch, and secure Apple, Windows, Linux, and Android devices from one open platform.',
     }
   },
 
@@ -1754,7 +1752,6 @@ module.exports.routes = {
   '/api/v1/unsubscribe-from-marketing-emails': { action: 'unsubscribe-from-marketing-emails' },
   'POST /api/v1/customers/get-stripe-checkout-session-url': { action: 'customers/get-stripe-checkout-session-url' },
   '/api/v1/query-generator/get-llm-generated-sql': { action: 'query-generator/get-llm-generated-sql' },
-  'POST /api/v1/get-llm-generated-configuration-profile': { action: 'get-llm-generated-configuration-profile', hasSocketFeatures: true },
   'POST /api/profile-generator/v1/register': { action: 'profile-generator/register-one-fleet-instance', csrf: false },
   'POST /api/profile-generator/v1/name-and-description': { action: 'profile-generator/generate-one-name-and-description', csrf: false },
   'POST /api/profile-generator/v1/profile': { action: 'profile-generator/generate-one-profile', csrf: false },

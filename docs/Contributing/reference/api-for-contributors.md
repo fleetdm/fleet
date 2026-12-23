@@ -2986,6 +2986,8 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 - The error gets saved in Redis and can later be accessed using `fleetctl debug archive`.
 
+Errors are kept for [`logging_error_retention_period`](https://fleetdm.com/docs/configuration/fleet-server-configuration#logging-error-retention-period), or for 24 hours if it's set to 0. An error that takes more than 64 KiB once stored is only logged by the server.
+
 > Note: to allow `fleetd` agents to use this endpoint, you need to set a [custom environment variable](./configuration-for-contributors.md#fleet-enable-post-client-debug-errors). `fleetd` agents will always report vital errors to Fleet.
 
 `POST /api/v1/fleet/device/{token}/debug/errors`
@@ -2998,12 +3000,24 @@ Notifies the server about an agent error, resulting in two outcomes:
 | error_source_version  | string   | version of error_source                                                                                                                   |
 | error_timestamp       | datetime | Time in UTC that error occurred                                                                                                            |
 | error_message         | string   | error message                                                                                                                             |
-| error_additional_info | obj      | Any additional identifiers to assist debugging                                                                                            |
+| error_additional_info | obj      | Any additional identifiers to assist debugging. Can be nested up to 20 levels deep.                                                       |
 | vital                 | boolean  | Whether the error is vital and should also be reported to Fleet via usage statistics. Do not put sensitive information into vital errors. |
 
 ##### Default response
 
 `Status: 200`
+
+##### Request body too large
+
+The request body is limited to 64 KiB.
+
+`Status: 413`
+
+##### Too many requests
+
+Each host can send 10 reports at once, then one per minute. All hosts together can send 30 reports at once, then 10 per minute. The `Retry-After` header holds the number of seconds to wait.
+
+`Status: 429`
 
 ---
 
@@ -4859,8 +4873,6 @@ See the [Google documentation for enterprises.delete](https://developers.google.
 ## Configuration profile generator fleetdm.com API
 
 The Fleet server calls these endpoints on fleetdm.com to generate configuration profiles with AI. They back [Autofill configuration profile name and description](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-name-and-description) and [Autofill configuration profile content](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-content).
-
-The public generator at https://fleetdm.com/configuration-generator uses separate, CSRF-protected endpoints. Fleet doesn't call them.
 
 ### Authentication
 

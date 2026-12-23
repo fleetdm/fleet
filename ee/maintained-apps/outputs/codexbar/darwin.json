@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.87.0",
+      "version": "0.88.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.steipete.codexbar';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.steipete.codexbar' AND version_compare(bundle_short_version, '0.87.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.steipete.codexbar' AND version_compare(bundle_short_version, '0.88.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.steipete.codexbar' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/steipete/CodexBar/releases/download/v0.87.0/CodexBar-macos-universal-0.87.0.zip",
+      "installer_url": "https://github.com/steipete/CodexBar/releases/download/v0.88.1/CodexBar-macos-universal-0.88.1.zip",
       "install_script_ref": "8e3163a4",
       "uninstall_script_ref": "a2e5724f",
-      "sha256": "1f0bd109912e74261b6830da08da0f8f615fed7742a19a6ac89a4552c8153572",
+      "sha256": "7a9db5258f910e0b0be10cf979e13342a8acad5243c857cdf6756ebe3f2b18cc",
       "default_categories": [
         "Utilities"
       ]

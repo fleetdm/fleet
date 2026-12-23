@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.7.43",
+      "version": "1.7.76",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Kiro (User)' AND publisher = 'Amazon Web Services';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Kiro (User)' AND publisher = 'Amazon Web Services' AND version_compare(version, '1.7.43') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Kiro (User)' AND publisher = 'Amazon Web Services' AND version_compare(version, '1.7.76') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'kiro.exe');"
       },
-      "installer_url": "https://prod.download.desktop.kiro.dev/releases/stable/win32-x64/signed/1.7.43/kiro-ide-1.7.43-stable-win32-x64.exe",
+      "installer_url": "https://prod.download.desktop.kiro.dev/releases/stable/win32-x64/signed/1.7.76/kiro-ide-1.7.76-stable-win32-x64.exe",
       "install_script_ref": "9998f9bc",
       "uninstall_script_ref": "1892447f",
-      "sha256": "7872acae115b57963c38b4fe33b90d59a2dcc60fb8a64c5e16d324ba8a31365e",
+      "sha256": "bd6ed40692f23b6986ec505e4af48ea6c1b135ba11024fb4164c81ae3e65aa23",
       "default_categories": [
         "Developer tools"
       ]

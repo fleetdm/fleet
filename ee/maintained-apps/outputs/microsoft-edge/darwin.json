@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "159.0.4402.70",
+      "version": "159.0.4402.72",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.edgemac';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.edgemac' AND path NOT LIKE '%/Library/Application Support/Microsoft/EdgeUpdater/%' AND version_compare(bundle_short_version, '159.0.4402.70') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.microsoft.edgemac' AND path NOT LIKE '%/Library/Application Support/Microsoft/EdgeUpdater/%' AND version_compare(bundle_short_version, '159.0.4402.72') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON (p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) OR p.path LIKE concat('%/', a.bundle_identifier, '.code_sign_clone/%/Contents/MacOS/', a.bundle_executable)) WHERE a.bundle_identifier = 'com.microsoft.edgemac' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/5df42205-0ff5-4b4d-9268-0336d1f0e5d4/MicrosoftEdge-159.0.4402.70.dmg",
+      "installer_url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/4a9e0f88-49ce-4355-8c11-c6c0d56cc807/MicrosoftEdge-159.0.4402.72.dmg",
       "install_script_ref": "893c4da0",
       "uninstall_script_ref": "77067a16",
-      "sha256": "e92a6fa41785d27d75d208645013e05ac1afcf6586e26c4b8c2805aa2285c43b",
+      "sha256": "93d0ae8586f46f50a43940303a4d3f5a335a8248e355c4d771a30b16c92f149c",
       "default_categories": [
         "Browsers"
       ]
