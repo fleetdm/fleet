@@ -1416,6 +1416,9 @@ org_settings:
       customer_id: C01234abc
       admin_email: fleet-admin@example.com
       api_key_json: $GOOGLE_CONDITIONAL_ACCESS_API_KEY_JSON
+    entra_conditional_access:
+      enable_ios_ipados: true
+      require_additional_checks: true
     jira:
       - url: https://example.atlassian.net
         username: user1
@@ -1487,6 +1490,17 @@ If the connection fails, the run fails with the reason. What later runs with the
 - **fleetdm.com refused the connection for another reason:** Runs don't try again. Fix the cause, then select **Edit** and **Save** on the **Google** card. Trying again when the server's clock was wrong or the attempt expired is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 
 To turn off Google conditional access, remove `google_conditional_access`. This deletes the key, so you need to set `api_key_json` to turn it back on. If Fleet can't reach fleetdm.com, the run fails and nothing changes. It doesn't unmark hosts in Google. Learn how to [disable Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration#disable).
+
+Can be configured for "All fleets" (`org_settings`).
+
+#### entra_conditional_access
+
+_Available in Fleet Premium._
+
+Reports iOS and iPadOS hosts' compliance to Microsoft Entra. Microsoft Entra must be connected in **Settings > Integrations > Conditional access**. Learn more in the [Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts) guide.
+
+- `enable_ios_ipados` reports iOS and iPadOS hosts that are enrolled to Fleet as compliant (default: `false`).
+- `require_additional_checks` also requires an MDM check-in in the last 24 hours, Lost Mode turned off, and at least the fleet's minimum OS version in [`ios_updates`](#ios-updates) or [`ipados_updates`](#ipados-updates) (if the fleet has no minimum version, this check passes). Only applies when `enable_ios_ipados` is `true` (default: `false`).
 
 Can be configured for "All fleets" (`org_settings`).
 
