@@ -346,16 +346,28 @@ export const Table = <TData extends RowData>(
   const selectionRef = useRef<SelectionProps<TData> | undefined>(selection);
   selectionRef.current = selection;
 
+  // Stable fn routed through selectionRef so v9's row-selection feature can
+  // memoize internally even when the consumer inlines `canSelectRow` per
+  // render. Always function-form (not boolean) so v9 doesn't see a shape
+  // change across renders when `canSelectRow` presence toggles.
+  const enableRowSelectionFn = useCallback((row: FleetRow<TData>): boolean => {
+    const sel = selectionRef.current;
+    if (!sel) return false;
+    if (!sel.canSelectRow) return true;
+    return sel.canSelectRow(row.original);
+  }, []);
+
   const columns = useMemo<FleetColumnDef<TData>[]>(() => {
     if (!selection) return pageColumns;
     return [
       buildCheckboxColumn<TData>(() => selectionRef.current!),
       ...pageColumns,
     ];
-    // Only structural selection changes invalidate columns; value/onChange churn
-    // is absorbed by the ref thunk in buildCheckboxColumn.
+    // Only structural selection changes invalidate columns; value/onChange and
+    // canSelectRow identity churn is absorbed by the ref thunk in
+    // buildCheckboxColumn + enableRowSelectionFn.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageColumns, !!selection, selection?.mode, selection?.canSelectRow]);
+  }, [pageColumns, !!selection, selection?.mode]);
 
   const v9Sorting = useMemo<SortingState>(
     () => (effectiveSort ? [effectiveSort] : []),
@@ -425,9 +437,7 @@ export const Table = <TData extends RowData>(
     onGlobalFilterChange: (next: unknown) => {
       handleSearchChange(typeof next === "string" ? next : "");
     },
-    enableRowSelection: selection?.canSelectRow
-      ? (row) => selection.canSelectRow!(row.original)
-      : !!selection,
+    enableRowSelection: enableRowSelectionFn,
     enableMultiRowSelection: selection?.mode !== "single",
     // Case-insensitive substring match. v9 doesn't ship a default global
     // filter fn, and string keys require registering in features.filterFns;

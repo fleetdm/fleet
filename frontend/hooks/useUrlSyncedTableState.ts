@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { InjectedRouter } from "react-router";
 
 import type { PageState, SortState } from "components/Table/types";
@@ -82,40 +82,54 @@ export const useUrlSyncedTableState = <
       page: parsePage(query.page),
       extras,
     };
-  }, [query, defaults.sort, extraKeys]);
+    // defaults.sort decomposed to primitives so a consumer that inlines
+    // `{ sort: { id: "name", desc: false } }` per render doesn't churn.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, defaults.sort?.id, defaults.sort?.desc, extraKeys]);
+
+  // Refs let `update` stay stable across query/state changes so consumers can
+  // drop it into effect deps or pass as a callback without identity churn.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const queryRef = useRef(query);
+  queryRef.current = query;
+  const defaultSortIdRef = useRef(defaults.sort?.id);
+  defaultSortIdRef.current = defaults.sort?.id;
+  const defaultSortDescRef = useRef(defaults.sort?.desc);
+  defaultSortDescRef.current = defaults.sort?.desc;
 
   const update = useCallback(
     (patch: Partial<TableUrlState<TExtras>>) => {
-      const next = { ...state, ...patch };
-      const searchChanged = "search" in patch && patch.search !== state.search;
+      const curState = stateRef.current;
+      const next = { ...curState, ...patch };
+      const searchChanged =
+        "search" in patch && patch.search !== curState.search;
       const extrasChanged =
         "extras" in patch &&
-        extraKeys.some((k) => patch.extras?.[k] !== state.extras[k]);
+        extraKeys.some((k) => patch.extras?.[k] !== curState.extras[k]);
       const sortChanged =
         "sort" in patch &&
-        (patch.sort?.id !== state.sort?.id ||
-          patch.sort?.desc !== state.sort?.desc);
-      // Sorting re-orders the whole result set, so page N of the old order
-      // is meaningless on the new order; reset to page 0. Same reasoning as
-      // search + filters: changing what rows appear should land the user at
-      // the top of the new view.
+        (patch.sort?.id !== curState.sort?.id ||
+          patch.sort?.desc !== curState.sort?.desc);
+      // Reset to page 0 whenever the visible set changes under the user.
       if (searchChanged || extrasChanged || sortChanged) next.page = 0;
 
-      // location.query values can technically be arrays; getNextLocationPath
-      // handles undefined/null filtering, so a string-only narrowing is safe
-      // here (we only write string|undefined values below).
+      // `location.query` values can be arrays; we only write string|undefined
+      // below, so narrow at the spread.
       const nextQuery: Record<string, string | undefined> = {
-        ...(query as Record<string, string | undefined>),
+        ...(queryRef.current as Record<string, string | undefined>),
       };
       nextQuery.query = next.search || undefined;
       nextQuery.page = next.page ? String(next.page) : undefined;
       nextQuery.order_key =
-        next.sort && next.sort.id !== defaults.sort?.id
+        next.sort && next.sort.id !== defaultSortIdRef.current
           ? next.sort.id
           : undefined;
       const getOrderDirection = (): string | undefined => {
         if (!next.sort) return undefined;
-        if (next.sort.desc === (defaults.sort?.desc ?? false)) return undefined;
+        if (next.sort.desc === (defaultSortDescRef.current ?? false)) {
+          return undefined;
+        }
         return next.sort.desc ? "desc" : "asc";
       };
       nextQuery.order_direction = getOrderDirection();
@@ -127,7 +141,7 @@ export const useUrlSyncedTableState = <
         getNextLocationPath({ pathPrefix, queryParams: nextQuery })
       );
     },
-    [state, query, pathPrefix, defaults.sort, extraKeys, router, historyMode]
+    [extraKeys, pathPrefix, router, historyMode]
   );
 
   return [state, update] as const;
