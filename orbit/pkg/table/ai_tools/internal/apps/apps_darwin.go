@@ -15,7 +15,7 @@ import (
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
-	"howett.net/plist"
+	"github.com/fleetdm/fleet/v4/pkg/plist"
 )
 
 type infoPlist struct {
@@ -106,7 +106,9 @@ func readInfoPlist(appPath string) infoPlist {
 	if err != nil {
 		return info
 	}
-	_, _ = plist.Unmarshal(b, &info)
+	if err := plist.Unmarshal(b, &info, plist.DefaultLimits); err != nil {
+		return infoPlist{}
+	}
 	return info
 }
 
@@ -128,7 +130,7 @@ func readSkydive(path, scope string, snap *proc.Snapshot) (App, bool) {
 	if err != nil || len(data) > 1<<20 {
 		return App{}, false
 	}
-	if _, err := plist.Unmarshal(data, &info); err != nil {
+	if err := plist.Unmarshal(data, &info, plist.DefaultLimits); err != nil {
 		return App{}, false
 	}
 	if info.BundleID != "com.openai.sky.dive" || info.Executable != "Skydive" {

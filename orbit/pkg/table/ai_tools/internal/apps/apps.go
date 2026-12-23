@@ -65,7 +65,11 @@ func knownApps() []knownApp {
 
 // Scan returns all detected AI apps with running state filled in.
 func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
-	out := scanApps(homesList, snap) // platform-specific (build-tagged)
+	return enrichApps(scanApps(homesList, snap), snap)
+}
+
+// enrichApps preserves platform-resolved state while filling shared metadata.
+func enrichApps(out []App, snap *proc.Snapshot) []App {
 	for i := range out {
 		// Some discoveries carry no display name (e.g. a bare service binary);
 		// fall back to the known-app key rather than reporting a nameless row.

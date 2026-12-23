@@ -3,6 +3,8 @@
 package apps
 
 import (
+	"fmt"
+	boundedplist "github.com/fleetdm/fleet/v4/pkg/plist"
 	"os"
 	"path/filepath"
 	"testing"
@@ -210,5 +212,49 @@ func TestSkydiveConfinedHash(t *testing.T) {
 	a, ok := readSkydive(bundle, "user", nil)
 	if !ok || !a.hashHandled || a.SHA256 == "" {
 		t.Fatalf("missing confined hash: %+v", a)
+	}
+}
+
+func TestBundlePlistDecoding(t *testing.T) {
+	for _, format := range []int{plist.XMLFormat, plist.BinaryFormat} {
+		t.Run(fmt.Sprint(format), func(t *testing.T) {
+			bundle := filepath.Join(t.TempDir(), "Skydive.app")
+			writeTestBundle(t, bundle, "Skydive", "com.openai.sky.dive", "Skydive", "1.2.3")
+			want := infoPlist{BundleName: "Skydive", BundleID: "com.openai.sky.dive", Executable: "Skydive", ShortVersion: "1.2.3", BundleVersion: "456"}
+			writePlist := func(value any) {
+				t.Helper()
+				data, err := plist.Marshal(value, format)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(bundle, "Contents", "Info.plist"), data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writePlist(want)
+			if got := readInfoPlist(bundle); got != want {
+				t.Fatalf("CFBundle tags: got %+v want %+v", got, want)
+			}
+			app, ok := readSkydive(bundle, "user", nil)
+			if !ok || app.DisplayName != want.BundleName || app.BundleID != want.BundleID || app.Version != want.ShortVersion {
+				t.Fatalf("valid plist rejected: %+v", app)
+			}
+			want.ShortVersion = ""
+			writePlist(want)
+			if app, ok = readSkydive(bundle, "user", nil); !ok || app.Version != want.BundleVersion {
+				t.Fatalf("version fallback changed: %+v", app)
+			}
+			var nested any = "leaf"
+			for i := 0; i <= boundedplist.DefaultLimits.MaxDepth; i++ {
+				nested = []any{nested}
+			}
+			writePlist(map[string]any{"CFBundleName": "Skydive", "CFBundleIdentifier": "com.openai.sky.dive", "CFBundleExecutable": "Skydive", "nested": nested})
+			if got := readInfoPlist(bundle); got != (infoPlist{}) {
+				t.Fatalf("over-depth plist accepted: %+v", got)
+			}
+			if _, ok := readSkydive(bundle, "user", nil); ok {
+				t.Fatal("over-depth Skydive plist accepted")
+			}
+		})
 	}
 }

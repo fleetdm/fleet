@@ -1,6 +1,7 @@
 package apps
 
 import (
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
 	"os"
 	"path/filepath"
 	"testing"
@@ -136,5 +137,30 @@ func TestSameExecutable(t *testing.T) {
 	}
 	if sameExecutable("", "") || sameExecutable(target, filepath.Join(dir, "missing")) {
 		t.Fatal("invalid executable accepted")
+	}
+}
+
+func TestEnrichApps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "executable")
+	if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantHash := fsutil.SHA256(path)
+	if wantHash == "" {
+		t.Fatal("fixture must be hashable")
+	}
+	rows := enrichApps([]App{
+		{Name: "skydive", Running: 1, PID: 42, SHA256: "confined-hash", hashHandled: true, execPath: path},
+		{Name: "ollama", execPath: path},
+		{Name: "chatgpt", Path: path},
+	}, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: "Ollama"}}})
+	if rows[0].DisplayName != "skydive" || rows[0].SHA256 != "confined-hash" || rows[0].Running != 1 || rows[0].PID != 42 {
+		t.Fatalf("platform state overwritten: %+v", rows[0])
+	}
+	if rows[1].ServesLocalAPI != 1 || rows[1].APIPort != 11434 || rows[1].Running != 1 || rows[1].PID != 7 || rows[1].SHA256 != wantHash {
+		t.Fatalf("known app enrichment failed: %+v", rows[1])
+	}
+	if rows[2].SHA256 != wantHash || rows[2].Running != 0 || rows[2].PID != 0 {
+		t.Fatalf("path hash fallback failed: %+v", rows[2])
 	}
 }
