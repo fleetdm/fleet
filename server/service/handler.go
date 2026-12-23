@@ -42,7 +42,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/platform/endpointer"
 	"github.com/fleetdm/fleet/v4/server/platform/middleware/ratelimit"
 	"github.com/fleetdm/fleet/v4/server/platform/tracing"
-	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/auth"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/log"
 	"github.com/fleetdm/fleet/v4/server/service/middleware/mdmconfigured"
@@ -338,6 +337,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 ) {
 	// user-authenticated endpoints
 	ue := newUserAuthenticatedEndpointer(svc, opts, r, apiVersions...)
+	profilesBatchMW := profilesBatchPreAuth(svc, logger)
 
 	ue.POST("/api/_version_/fleet/trigger", triggerEndpoint, triggerRequest{})
 
@@ -432,7 +432,13 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 		uninstallSoftwareRequest{})
 
 	// Software installers
+	ue.GET("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}", getSoftwarePackageEndpoint,
+		getSoftwarePackageRequest{})
+	ue.POST("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/packages/{package_id:[0-9]+}/token", getSoftwarePackageTokenEndpoint,
+		getSoftwarePackageRequest{})
+	// Deprecated: use GET .../packages/{package_id}.
 	ue.GET("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/package", getSoftwareInstallerEndpoint, getSoftwareInstallerRequest{})
+	// Deprecated: use POST .../packages/{package_id}/token.
 	ue.POST("/api/_version_/fleet/software/titles/{title_id:[0-9]+}/package/token", getSoftwareInstallerTokenEndpoint,
 		getSoftwareInstallerRequest{})
 	// Software package endpoints are already limited to max installer size in serve.go
@@ -702,7 +708,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	mdmAnyMW.WithRequestBodySizeLimit(fleet.MaxProfileSize).POST("/api/_version_/fleet/configuration_profiles", newMDMConfigProfileEndpoint, newMDMConfigProfileRequest{})
 	mdmAnyMW.WithRequestBodySizeLimit(fleet.MaxProfileSize).PATCH("/api/_version_/fleet/configuration_profiles/{profile_uuid}", updateMDMConfigProfileEndpoint, updateMDMConfigProfileRequest{})
 	// Batch needs to allow being called without any MDM enabled, to support deleting profiles, but will fail later if trying to add
-	ue.WithRequestBodySizeLimit(fleet.MaxBatchProfileSize).POST("/api/_version_/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesEndpoint, batchModifyMDMConfigProfilesRequest{})
+	ue.WithRequestBodySizeLimit(fleet.MaxBatchProfileSize).WithHTTPPreAuth(profilesBatchMW).POST("/api/_version_/fleet/configuration_profiles/batch", batchModifyMDMConfigProfilesEndpoint, batchModifyMDMConfigProfilesRequest{})
 
 	mdmAnyMW.POST("/api/_version_/fleet/hosts/{host_id:[0-9]+}/configuration_profiles/{profile_uuid}/resend", resendHostMDMProfileEndpoint, resendHostMDMProfileRequest{})
 	mdmAnyMW.POST("/api/_version_/fleet/hosts/{host_id:[0-9]+}/name_template/resend", resendHostNameTemplateEndpoint, resendHostNameTemplateRequest{})
@@ -741,7 +747,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// batch-apply is accessible even though MDM is not enabled, it needs
 	// to support the case where `fleetctl get config`'s output is used as
 	// input to `fleetctl apply`
-	ue.WithRequestBodySizeLimit(fleet.MaxBatchProfileSize).POST("/api/_version_/fleet/mdm/profiles/batch", batchSetMDMProfilesEndpoint, batchSetMDMProfilesRequest{})
+	ue.WithRequestBodySizeLimit(fleet.MaxBatchProfileSize).WithHTTPPreAuth(profilesBatchMW).POST("/api/_version_/fleet/mdm/profiles/batch", batchSetMDMProfilesEndpoint, batchSetMDMProfilesRequest{})
 
 	// Certificate Authority endpoints
 	ue.POST("/api/_version_/fleet/certificate_authorities", createCertificateAuthorityEndpoint, createCertificateAuthorityRequest{})
@@ -818,7 +824,17 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	deNoSSO.WithCustomMiddleware(errorLimiter).GET("/api/_version_/fleet/device/{token}/desktop", getFleetDesktopEndpoint, getFleetDesktopRequest{})
 	deNoSSO.WithCustomMiddleware(errorLimiter).HEAD("/api/_version_/fleet/device/{token}/ping", devicePingEndpoint, deviceAuthPingRequest{})
 	deNoSSO.WithCustomMiddleware(errorLimiter).GET("/api/_version_/fleet/device/{token}/transparency", transparencyURL, transparencyURLRequest{})
-	deNoSSO.WithCustomMiddleware(errorLimiter).WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})
+	deviceErrorReportLimiter := limiter.Limit("device_error_report",
+		throttled.RateQuota{MaxRate: throttled.PerMin(1), MaxBurst: 9}, ratelimit.PerContextKey(hostIDRateLimitKey))
+	// Bounds the total rate of reports from all hosts. It runs after the per-host limit, so a host over its own quota
+	// doesn't use the shared one, and has its own key name so the two quotas never share a bucket.
+	deviceErrorReportTotalLimiter := limiter.Limit("device_error_report_total",
+		throttled.RateQuota{MaxRate: throttled.PerMin(10), MaxBurst: 29})
+	deNoSSO.WithCustomMiddleware(errorLimiter).
+		AppendCustomMiddlewareAfterAuth(requireDeviceTokenAuth, deviceErrorReportLimiter, deviceErrorReportTotalLimiter). // need the authenticated host
+		WithRequestBodySizeLimit(fleet.MaxFleetdErrorReportSize).
+		WithHTTPPreAuth(deviceTokenPreAuth(svc)).
+		POST("/api/_version_/fleet/device/{token}/debug/errors", fleetdError, fleetdErrorRequest{})
 	// Device-authenticated, so unlike the unauthenticated SSO routes this needs no
 	// pre-auth flood guard. It is quota-limited for amplification instead: each
 	// successful call refetches the IdP metadata, so one leaked device token could
@@ -829,6 +845,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// auth.sso_rate_limit_per_minute tunes both.
 	deviceSsoLimiter := limiter.Limit("device_sso", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9})
 	deNoSSO.WithCustomMiddleware(errorLimiter, deviceSsoLimiter).POST("/api/_version_/fleet/device/{token}/sso", initiateDeviceSSOEndpoint, initiateDeviceSSORequest{})
+	deNoSSO.WithCustomMiddleware(errorLimiter).POST("/api/_version_/fleet/device/{token}/sso/exchange", exchangeDeviceSSOCodeEndpoint, exchangeDeviceSSOCodeRequest{})
 	// migrate_mdm is posted by the tray app's "Migrate to Fleet" dialog with the
 	// device token alone (orbit/pkg/useraction -> DeviceClient.MigrateMDM), and it
 	// has no browser to complete an IdP round-trip in.
@@ -946,7 +963,11 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	oeWindowsMDM.POST("/api/fleet/orbit/disk_encryption_pin/result", postOrbitDiskEncryptionPINResultEndpoint, fleet.OrbitPostDiskEncryptionPINResultRequest{})
 	// managed local account escrow is Windows-MDM-specific, so it fails fast when Windows MDM is off.
 	oeWindowsMDM.POST("/api/fleet/orbit/managed_local_account", postOrbitManagedLocalAccountEndpoint, fleet.OrbitPostManagedLocalAccountRequest{})
+	oeWindowsMDM.POST("/api/fleet/orbit/windows_mdm/enrollment_account", postOrbitWindowsMDMEnrollmentAccountEndpoint, fleet.OrbitPostWindowsMDMEnrollmentAccountRequest{})
 
+	// Not gated on Windows MDM: setup can finish after Windows MDM was turned off.
+	oe.POST("/api/fleet/orbit/windows_zero_touch/result", postOrbitWindowsZeroTouchResultEndpoint,
+		fleet.OrbitPostWindowsZeroTouchResultRequest{})
 	oe.POST("/api/fleet/orbit/luks_data", postOrbitLUKSEndpoint, fleet.OrbitPostLUKSRequest{})
 	oe.POST("/api/fleet/orbit/entra_device_token", postOrbitEntraDeviceTokenEndpoint, fleet.OrbitPostEntraDeviceTokenRequest{})
 
@@ -955,8 +976,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// one-time authentication by verifying that a valid secret token is provided
 	// with the request.
 	ne := newNoAuthEndpointer(svc, opts, r, apiVersions...)
-	ne.WithAltPaths("/api/v1/osquery/enroll").
-		POST("/api/osquery/enroll", enrollAgentEndpoint, contract.EnrollOsqueryAgentRequest{})
+	ne.WithRequestBodySizeLimit(fleet.MaxOsqueryEnrollSize).
+		WithAltPaths("/api/v1/osquery/enroll").
+		POST("/api/osquery/enroll", enrollAgentEndpoint, enrollOsqueryAgentRequest{})
 
 	// These endpoint are token authenticated.
 	// NOTE: remember to update
@@ -1000,8 +1022,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is for OAUTH2 token based auth
 	// ne.POST(apple_mdm.EnrollPath+"/token", mdmAppleAccountEnrollTokenEndpoint, mdmAppleAccountEnrollTokenRequest{})
 
-	// These endpoint are used by Microsoft devices during MDM device enrollment phase
-	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM())
+	// These endpoint are used by Microsoft devices during MDM device enrollment phase. Windows MDM is checked before the body is
+	// read, and again after, since reading it can take a while.
+	neWindowsMDM := ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDM()).WithHTTPPreAuth(windowsMDMPreAuth(svc, logger))
 
 	// Microsoft MS-MDE2 Endpoints
 	// This endpoint is unauthenticated and is used by Microsoft devices to discover the MDM server endpoints
@@ -1022,7 +1045,8 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	// These endpoints are unauthenticated and made from orbit, and add the orbit capabilities header.
 	neOrbit := newOrbitNoAuthEndpointer(svc, opts, r, apiVersions...)
-	neOrbit.POST("/api/fleet/orbit/enroll", enrollOrbitEndpoint, fleet.EnrollOrbitRequest{})
+	neOrbit.WithRequestBodySizeLimit(fleet.MaxOrbitEnrollSize).
+		POST("/api/fleet/orbit/enroll", enrollOrbitEndpoint, enrollOrbitRequest{})
 
 	// Token regex rejects non-hex garbage at the router; further length and
 	// existence checks happen in the service layer.
@@ -1117,7 +1141,12 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	// This is a callback endpoint for calendar integration -- it is called to notify an event change in a user calendar
 	ne.POST("/api/_version_/fleet/calendar/webhook/{event_uuid}", calendarWebhookEndpoint, calendarWebhookRequest{})
 
-	neAppleMDM.WithCustomMiddleware(mdmSsoLimiter).
+	// Other initiators don't need Apple MDM, for example end user authentication on Linux and Windows. A Windows zero-touch sign-in,
+	// which carries a sign-in token, needs Windows MDM.
+	ne.WithCustomMiddleware(mdmConfiguredMiddleware.VerifyWindowsMDMFor(func(req any) bool {
+		r, ok := req.(*initiateMDMSSORequest)
+		return ok && r.SignInToken != ""
+	}), mdmSsoLimiter).
 		POST("/api/_version_/fleet/mdm/sso", initiateMDMSSOEndpoint, initiateMDMSSORequest{})
 	// Same posture as the regular SSO callback: rate-limited (already) plus a
 	// tight body cap to keep pre-auth attacks surface small.
@@ -1607,35 +1636,86 @@ func uploadPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) ht
 				reject(fleet.NewUserMessageError(errors.New("unsupported Content-Encoding"), http.StatusUnsupportedMediaType))
 				return
 			}
-			bearer := token.FromHTTPRequest(r)
-			if bearer == "" {
-				reject(fleet.NewAuthHeaderRequiredError("no auth token"))
-				return
-			}
-			v, err := auth.AuthViewer(ctx, string(bearer), svc)
-			if err != nil {
-				reject(err)
-				return
-			}
-			// Runs the forced password reset and API-only checks that follow decode, in the same order.
-			probeCtx := viewer.NewContext(kithttp.PopulateRequestContext(ctx, r), *v)
-			noop := func(context.Context, any) (any, error) { return nil, nil }
-			if _, err := auth.AuthenticatedUser(svc, auth.APIOnlyEndpointCheck(noop))(probeCtx, nil); err != nil {
-				reject(err)
-				return
-			}
-			// Mirrors the package write rules in policy.rego, pinned by TestUploadPreAuthMatchesAuthz.
 			// fleet_id arrives after the file in the body, so only a role on some fleet is checkable here.
-			canWrite := func(role string) bool {
-				return role == fleet.RoleAdmin || role == fleet.RoleMaintainer || role == fleet.RoleGitOps
-			}
-			if (v.User.GlobalRole == nil || !canWrite(*v.User.GlobalRole)) &&
-				!slices.ContainsFunc(v.User.Teams, func(t fleet.UserTeam) bool { return canWrite(t.Role) }) {
-				reject(authz.ForbiddenWithInternal("no package write role on any fleet", nil, nil, fleet.ActionWrite))
+			if err := preAuthWriteRoleOnAnyFleet(ctx, r, svc, "package"); err != nil {
+				reject(err)
 				return
 			}
 			if err := http.NewResponseController(w).SetReadDeadline(time.Time{}); err != nil {
 				logger.ErrorContext(ctx, "failed to remove read deadline for package upload", "err", err)
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// windowsMDMPreAuth rejects a request to the Windows MDM protocol routes before its body is read when Windows MDM is off.
+// These routes take no sign-in, so they can't wait for the decoded body to check.
+func windowsMDMPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			if err := svc.VerifyMDMWindowsConfigured(ctx); err != nil {
+				logger.InfoContext(ctx, "request error", "path", r.URL.Path, "err", err)
+				encodeError(ctx, err, w)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// preAuthWriteRoleOnAnyFleet authenticates r's bearer and requires an admin, maintainer or GitOps role, globally or on
+// any fleet. That is the write rule for both packages and configuration profiles in policy.rego, pinned by
+// TestUploadPreAuthMatchesAuthz and TestProfilesBatchPreAuthMatchesAuthz.
+func preAuthWriteRoleOnAnyFleet(ctx context.Context, r *http.Request, svc fleet.Service, object string) error {
+	bearer := token.FromHTTPRequest(r)
+	if bearer == "" {
+		return fleet.NewAuthHeaderRequiredError("no auth token")
+	}
+	v, err := auth.AuthViewer(ctx, string(bearer), svc)
+	if err != nil {
+		return err
+	}
+	// Runs the forced password reset and API-only checks that follow decode, in the same order.
+	probeCtx := viewer.NewContext(kithttp.PopulateRequestContext(ctx, r), *v)
+	noop := func(context.Context, any) (any, error) { return nil, nil }
+	if _, err := auth.AuthenticatedUser(svc, auth.APIOnlyEndpointCheck(noop))(probeCtx, nil); err != nil {
+		return err
+	}
+	canWrite := func(role string) bool {
+		return role == fleet.RoleAdmin || role == fleet.RoleMaintainer || role == fleet.RoleGitOps
+	}
+	if (v.User.GlobalRole == nil || !canWrite(*v.User.GlobalRole)) &&
+		!slices.ContainsFunc(v.User.Teams, func(t fleet.UserTeam) bool { return canWrite(t.Role) }) {
+		return authz.ForbiddenWithInternal("no "+object+" write role on any fleet", nil, nil, fleet.ActionWrite)
+	}
+	return nil
+}
+
+// Large batches take a while to read and to apply across many hosts.
+const profilesBatchDeadline = 5 * time.Minute
+
+// profilesBatchPreAuth rejects profile batches without a profile write role before the body is read, and extends the
+// read and write deadlines only after that check.
+func profilesBatchPreAuth(svc fleet.Service, logger *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+			// fleet_name needs a lookup, so only a role on some fleet is checked here; the service checks the fleet.
+			if err := preAuthWriteRoleOnAnyFleet(ctx, r, svc, "profile"); err != nil {
+				logger.WarnContext(ctx, "profile batch rejected before body read", "path", r.URL.Path, "remote_addr", r.RemoteAddr, "err", err)
+				encodeError(ctx, err, w)
+				return
+			}
+
+			rc := http.NewResponseController(w)
+			deadline := time.Now().Add(profilesBatchDeadline)
+			if err := rc.SetReadDeadline(deadline); err != nil {
+				logger.ErrorContext(ctx, "failed to extend read deadline for profile batch", "err", err)
+			}
+			if err := rc.SetWriteDeadline(deadline); err != nil {
+				logger.ErrorContext(ctx, "failed to extend write deadline for profile batch", "err", err)
 			}
 			next.ServeHTTP(w, r)
 		})

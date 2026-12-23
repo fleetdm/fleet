@@ -379,12 +379,19 @@ func (ds *Datastore) ResolveCVEChartEntities(ctx context.Context, filter types.C
 // collectedCVEs returns the CVEs with a row live after filter.Since that pass
 // the filter's cve_meta predicate. It ignores the filter's categories and
 // exclusions.
+//
+// Rows written since the upgrade that added host_scd_refs are there, older ones
+// in host_scd_data, and a window can span both.
 func (ds *Datastore) collectedCVEs(ctx context.Context, filter types.CVEChartFilter) (map[string]struct{}, error) {
 	metaClause, metaArgs := cveMetaPredicate(filter)
 
-	// idx_valid_to_dataset holds the CVE with valid_to, so the rows live in the
-	// window are an index range and the read stays off the older history.
-	collected := `SELECT DISTINCT entity_id FROM host_scd_data FORCE INDEX (idx_valid_to_dataset)
+	// idx_valid_to_dataset holds the CVE with valid_to in both tables, so the
+	// rows live in the window are an index range and the read stays off the
+	// older history.
+	collected := `SELECT entity_id FROM host_scd_refs FORCE INDEX (idx_valid_to_dataset)
+		WHERE dataset = ? AND valid_to > ?
+		UNION
+		SELECT entity_id FROM host_scd_data FORCE INDEX (idx_valid_to_dataset)
 		WHERE dataset = ? AND valid_to > ?`
 	cvssOnly := metaClause != "" && filter.EPSSMin == nil && filter.EPSSMax == nil && !filter.KnownExploit
 	var query string
@@ -403,7 +410,8 @@ func (ds *Datastore) collectedCVEs(ctx context.Context, filter types.CVEChartFil
 	}
 
 	set := make(map[string]struct{})
-	args := slices.Concat([]any{api.MetricCVE, filter.Since.UTC()}, metaArgs)
+	since := filter.Since.UTC()
+	args := slices.Concat([]any{api.MetricCVE, since, api.MetricCVE, since}, metaArgs)
 	if err := streamCVEStrings(ctx, ds.reader(ctx), query, args, set); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "stream collected CVEs")
 	}

@@ -96,7 +96,7 @@ Fleet 4.22.0 no longer defaults to whatever the ISP provides. Instead, Fleet use
 - Fixed a bug in which tooltips for Munki issues would be cut off at the edge of the browser window.
 - Fixed a bug in which running `fleetctl apply` with the `--dry-run` flag would fail in some cases.
 - Fixed a bug in which the Hosts table displayed 20 hosts per page.
-- Fixed a server panic that occured when a team was edited via YAML without an `agent_options` key.
+- Fixed a server panic that occurred when a team was edited via YAML without an `agent_options` key.
 
 ## Ready to upgrade?
 

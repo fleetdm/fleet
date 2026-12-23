@@ -3,6 +3,7 @@ package types
 
 import (
 	"context"
+	"crypto/sha256"
 	"time"
 
 	"github.com/RoaringBitmap/roaring"
@@ -53,6 +54,21 @@ type CVEChartFilter struct {
 	Since time.Time
 }
 
+// SetKey names a stored host set of a snapshot dataset: the SHA-256 of its
+// serialized bitmap.
+type SetKey [sha256.Size]byte
+
+// SCDSnapshotRead says what GetSCDSnapshotAt reads for one instant of a chart,
+// as PlanSCDSnapshots returns it.
+type SCDSnapshotRead struct {
+	At time.Time
+	// SetKeys holds the distinct stored sets live at At.
+	SetKeys []SetKey
+	// OldRows is set when a host_scd_data row of the dataset, written before
+	// its history moved to stored sets, can be live at At.
+	OldRows bool
+}
+
 // Datastore is the internal datastore interface for the chart bounded context.
 type Datastore interface {
 	// FindOnlineHostIDs returns host IDs that are "online right now" using a
@@ -76,7 +92,7 @@ type Datastore interface {
 	// CollectibleCVEs returns every CVE ID, at all severities, on the curated
 	// set of tracked software (trackedCVESoftwareMatchers) unioned with all
 	// operating-system vulnerabilities. This is the wide set the CVE collector
-	// records into host_scd_data; display-time narrowing happens at read time
+	// records; display-time narrowing happens at read time
 	// via ResolveCVEChartEntities. Returns a non-nil empty slice when nothing
 	// matches.
 	CollectibleCVEs(ctx context.Context) ([]string, error)
@@ -122,14 +138,19 @@ type Datastore interface {
 		entityIDs []string,
 	) ([]api.DataPoint, error)
 
+	// PlanSCDSnapshots reads once what GetSCDSnapshotAt needs for each of the
+	// instants of a snapshot dataset, for the entities entityIDs selects (as in
+	// GetSCDData). It returns one read per instant, in the order given.
+	PlanSCDSnapshots(ctx context.Context, dataset string, instants []time.Time, entityIDs []string) ([]SCDSnapshotRead, error)
+
 	// GetSCDSnapshotAt returns the distinct-host count of a snapshot dataset
-	// at one instant: the hosts in the rows live at `at`. filterMask and
-	// entityIDs apply as in GetSCDData. It reads only the rows live at the
-	// instant, so a caller can build a chart one point at a time.
+	// at the instant of read, which PlanSCDSnapshots gave: the hosts of its
+	// sets and, when it says so, of the host_scd_data rows live at the
+	// instant. filterMask and entityIDs apply as in GetSCDData.
 	GetSCDSnapshotAt(
 		ctx context.Context,
 		dataset string,
-		at time.Time,
+		read SCDSnapshotRead,
 		filterMask *roaring.Bitmap,
 		entityIDs []string,
 	) (int, error)
@@ -137,25 +158,28 @@ type Datastore interface {
 	// GetHostIDsForFilter returns the host IDs that match the given host filter.
 	GetHostIDsForFilter(ctx context.Context, hostFilter *HostFilter) ([]uint, error)
 
-	// CleanupSCDData deletes closed SCD rows whose valid_to is older than the
-	// retention cutoff. Open rows (valid_to = sentinel) are never deleted.
+	// CleanupSCDData deletes closed SCD rows (host_scd_data and reference
+	// rows) whose valid_to is older than the retention cutoff, then the stored
+	// sets no row names any more. Open rows (valid_to = sentinel) are never
+	// deleted.
 	CleanupSCDData(ctx context.Context, days int) error
 
-	// DeleteAllForDataset removes every host_scd_data row whose dataset column
-	// matches `dataset`, in batches of up to `batchSize` rows per statement,
-	// looping until no rows remain. Used by the global scrub worker when an
+	// DeleteAllForDataset removes every host_scd_data row, reference row and
+	// stored set of `dataset`, in batches of up to `batchSize` rows per
+	// statement, looping until no rows remain. Used by the global scrub worker when an
 	// admin disables a dataset entirely. Each batch is its own transaction so
 	// long-running deletes don't hold locks for unbounded durations.
 	DeleteAllForDataset(ctx context.Context, dataset string, batchSize int) error
 
 	// HostIDsInFleets returns host IDs whose team_id is in fleetIDs. Used by
 	// the per-fleet scrub worker to build the bit mask of hosts to clear from
-	// existing host_scd_data rows. Returns nil/empty for empty input.
+	// the dataset's stored host sets. Returns nil/empty for empty input.
 	HostIDsInFleets(ctx context.Context, fleetIDs []uint) ([]uint, error)
 
-	// ApplyScrubMaskToDataset walks every host_scd_data row for the given
-	// dataset in id-order with `batchSize`-row pages, computing
-	// chart.BlobANDNOT(host_bitmap, mask) and writing the result back via
-	// UPDATE. Used by the per-fleet scrub worker.
+	// ApplyScrubMaskToDataset clears the hosts of mask from every host set
+	// stored for the dataset: it walks the host_scd_data rows in id-order with
+	// `batchSize`-row pages, then moves each stored set that holds a host of
+	// the mask to the key of its scrubbed content. Used by the per-fleet scrub
+	// worker.
 	ApplyScrubMaskToDataset(ctx context.Context, dataset string, mask *roaring.Bitmap, batchSize int) error
 }

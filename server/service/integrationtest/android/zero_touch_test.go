@@ -62,6 +62,29 @@ func TestAndroidZeroTouchFree(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(body), "mdm.only_allow_android_zero_touch_enrollment")
 	assert.Contains(t, string(body), "missing or invalid license")
+
+	// Left on from before a downgrade to Free: saves still work and manual enrollment isn't blocked.
+	const secret = "zero-touch-free-secret"
+	require.NoError(t, s.DS.ApplyEnrollSecrets(t.Context(), nil, []*fleet.EnrollSecret{{Secret: secret}}))
+	t.Cleanup(func() {
+		require.NoError(t, s.DS.ApplyEnrollSecrets(context.Background(), nil, nil))
+	})
+	appCfg, err := s.DS.AppConfig(t.Context())
+	require.NoError(t, err)
+	appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+	require.NoError(t, s.DS.SaveAppConfig(t.Context(), appCfg))
+
+	var cfg fleet.AppConfig
+	s.DoJSON(t, "PATCH", "/api/v1/fleet/config", json.RawMessage(`{"org_info":{"org_name":"zero-touch-free"}}`), http.StatusOK, &cfg)
+	require.True(t, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	require.Equal(t, "zero-touch-free", cfg.OrgInfo.OrgName)
+
+	s.Do(t, "GET", "/api/v1/fleet/android_enterprise/enrollment_token", nil, http.StatusOK, "enroll_secret", secret)
+	s.Do(t, "GET", "/api/v1/fleet/android_enterprise/enrollment_token", nil, http.StatusOK, "enroll_secret", secret, "fully_managed", "true")
+	assert.Len(t, *amapiCalls, 2)
+
+	s.DoJSON(t, "PATCH", "/api/v1/fleet/config", json.RawMessage(`{"mdm":{"only_allow_android_zero_touch_enrollment":false}}`), http.StatusOK, &cfg)
+	require.False(t, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
 }
 
 // setUpZeroTouch turns on Android MDM, creates an enterprise, and records the

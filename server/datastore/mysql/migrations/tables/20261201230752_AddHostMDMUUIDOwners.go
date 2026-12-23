@@ -8,7 +8,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261201230752, Down_20261201230752)
+	MigrationClient.AddMigration("Record which host owns the Windows MDM state of each hardware UUID", Up_20261201230752)
 }
 
 // Up_20261125230914 adds the record of which host owns a hardware UUID's MDM state, and gives every UUID linked to a Windows MDM
@@ -29,6 +29,8 @@ func Up_20261201230752(tx *sql.Tx) error {
 		return fmt.Errorf("creating host_mdm_uuid_owners: %w", err)
 	}
 
+	hostsUUIDIndexHint := hostsUUIDIndexHint20261201230752(tx)
+
 	// Driven from the enrollments so it never scans hosts. UUIDs compare case-insensitively, as hosts.uuid does. A per-UUID LATERAL
 	// pick rather than a window function, whose sort of every row by UUID spills to disk on large deployments.
 	res, err := tx.Exec(`
@@ -37,7 +39,7 @@ func Up_20261201230752(tx *sql.Tx) error {
 		FROM (SELECT DISTINCT host_uuid FROM mdm_windows_enrollments WHERE host_uuid <> '') e
 		JOIN LATERAL (
 			SELECT h.uuid, h.id
-			FROM hosts h FORCE INDEX (idx_hosts_uuid)
+			FROM hosts h ` + hostsUUIDIndexHint + `
 			LEFT JOIN host_mdm hm ON hm.host_id = h.id
 			LEFT JOIN mobile_device_management_solutions mdms ON mdms.id = hm.mdm_id
 			WHERE h.uuid = e.host_uuid AND h.platform = 'windows'
@@ -56,7 +58,7 @@ func Up_20261201230752(tx *sql.Tx) error {
 		logger.Info.Printf("Recorded the Windows MDM host of %d hardware UUIDs.\n", n)
 	}
 
-	shared, err := listWindowsHostsSharingOwnedUUID20261125230914(tx)
+	shared, err := listWindowsHostsSharingOwnedUUID20261125230914(tx, hostsUUIDIndexHint)
 	if err != nil {
 		return err
 	}
@@ -77,11 +79,19 @@ type windowsSharedUUID20261125230914 struct {
 	otherIDs []uint
 }
 
-func listWindowsHostsSharingOwnedUUID20261125230914(tx *sql.Tx) ([]windowsSharedUUID20261125230914, error) {
+// MySQL rejects a hint naming a missing index, and some deployments lack idx_hosts_uuid.
+func hostsUUIDIndexHint20261201230752(tx *sql.Tx) string {
+	if indexExistsTx(tx, "hosts", "idx_hosts_uuid") {
+		return "FORCE INDEX (idx_hosts_uuid)"
+	}
+	return ""
+}
+
+func listWindowsHostsSharingOwnedUUID20261125230914(tx *sql.Tx, hostsUUIDIndexHint string) ([]windowsSharedUUID20261125230914, error) {
 	rows, err := tx.Query(`
 		SELECT o.host_uuid, o.host_id, h.id
 		FROM host_mdm_uuid_owners o
-		JOIN hosts h FORCE INDEX (idx_hosts_uuid) ON h.uuid = o.host_uuid AND h.platform = 'windows' AND h.id <> o.host_id
+		JOIN hosts h ` + hostsUUIDIndexHint + ` ON h.uuid = o.host_uuid AND h.platform = 'windows' AND h.id <> o.host_id
 		WHERE o.mdm_platform = 'windows'
 		ORDER BY o.host_uuid, h.id`)
 	if err != nil {
@@ -105,8 +115,4 @@ func listWindowsHostsSharingOwnedUUID20261125230914(tx *sql.Tx) ([]windowsShared
 		return nil, fmt.Errorf("iterating windows hosts sharing an owned uuid: %w", err)
 	}
 	return shared, nil
-}
-
-func Down_20261201230752(tx *sql.Tx) error {
-	return nil
 }

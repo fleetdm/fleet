@@ -9,9 +9,9 @@ The answer turned out to be a Go library called nanoca, by [Brandon Weeks](https
 
 Two things.
 
-The artifact: a self-hosted ACME endpoint that issues hardware-bound client identity certificates to Apple Silicon Macs enrolled in Fleet, validated by Apple Managed Device Attestation, delivered through a Fleet Custom settings profile. This is separate from Fleet's built-in ACME server for MDM enrollment identity in 4.84+. It's for the other certificate use cases where you want hardware-attested device identity.
+The artifact: a self-hosted ACME endpoint that issues hardware-bound client identity certificates to Apple Silicon Macs enrolled in Fleet, validated by Apple Managed Device Attestation, delivered through a Fleet configuration profile. This is separate from Fleet's built-in ACME server for MDM enrollment identity in 4.84+. It's for the other certificate use cases where you want hardware-attested device identity.
 
-The understanding: every step of the ACME plus MDA flow visible, because nothing is hidden behind a vendor. You see what the `device-attest-01` challenge actually looks like, what Apple's attestation certificate chain looks like in practice, what the Apple Business API integration takes (JWT-bearer OAuth2, not the more common client ID and secret), and how Fleet's `com.apple.security.acme` payload behaves when delivered through Custom settings.
+The understanding: every step of the ACME plus MDA flow visible, because nothing is hidden behind a vendor. You see what the `device-attest-01` challenge actually looks like, what Apple's attestation certificate chain looks like in practice, what the Apple Business API integration takes (JWT-bearer OAuth2, not the more common client ID and secret), and how Fleet's `com.apple.security.acme` payload behaves when delivered as a configuration profile.
 
 About thirty minutes of work if you've got an afternoon and a Mac to test with.
 
@@ -65,7 +65,7 @@ You'll need:
 
 ## Plugging it into Fleet
 
-Two configuration profiles, both delivered via Fleet's Custom settings.
+Two configuration profiles, both uploaded in **Controls > OS settings > Configuration profiles**.
 
 The first pushes the root CA from nanoca as a trusted root with `com.apple.security.root`. Without this, the Mac won't trust certificates nanoca issues.
 
@@ -80,7 +80,7 @@ The second is the actual ACME payload, Apple's `com.apple.security.acme`, pointi
 <key>ClientIdentifier</key><string>$FLEET_VAR_HOST_HARDWARE_SERIAL</string>
 ```
 
-Upload both to Fleet, scope to a test team containing one Apple Silicon Mac, and wait for the profile to install.
+Upload both to Fleet, scope to a test fleet containing one Apple Silicon Mac, and wait for the profile to install.
 
 ## What success looks like
 
@@ -155,7 +155,7 @@ First, ACME plus Managed Device Attestation isn't proprietary magic. The flow is
 
 Second, the Apple Business API auth is the friction point. JWT-bearer OAuth2 with ES256-signed client assertions is a lot of moving parts compared to a client ID plus secret. nanoca's pluggable authorizer interface lets you wrap that complexity once and forget it. Without that interface, every CA implementation reinvents the wheel.
 
-Third, Fleet's Custom settings to ACME payload path is the part I had the least insight into before starting, and it's the part I now trust the most. The payload installs, the device asks for a cert, the cert lands. On Fleet 4.86.1+ it shows up in the UI; on earlier versions it's there, just not visible in Fleet. Knowing exactly where the visibility gap is matters more than not having it.
+Third, Fleet's configuration profile to ACME payload path is the part I had the least insight into before starting, and it's the part I now trust the most. The payload installs, the device asks for a cert, the cert lands. On Fleet 4.86.1+ it shows up in the UI; on earlier versions it's there, just not visible in Fleet. Knowing exactly where the visibility gap is matters more than not having it.
 
 ## Credit
 

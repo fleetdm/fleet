@@ -35,6 +35,18 @@ describe("ActivityTypeDropdown", () => {
     ).toBeInTheDocument();
   });
 
+  it("lists the AI provider activity types", async () => {
+    const renderer = createCustomRenderer({ withBackendMock: true });
+    const { user } = renderer(
+      <ActivityTypeDropdown value="" onSelect={noop} />
+    );
+
+    await user.click(screen.getByText("All types"));
+
+    expect(screen.getByText("Edited AI provider")).toBeInTheDocument();
+    expect(screen.getByText("Edited AI provider: custom")).toBeInTheDocument();
+  });
+
   it("focuses the search input when opened so typing filters immediately", async () => {
     const user = userEvent.setup();
     render(<ActivityTypeDropdown value="" onSelect={noop} />);

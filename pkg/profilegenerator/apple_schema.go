@@ -97,8 +97,32 @@ var loadAppleSchemas = sync.OnceValues(func() (*appleSchemas, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the Apple declarations: %w", err)
 	}
+	for i, entry := range payloads {
+		for j, key := range entry.Keys {
+			if slices.Contains(requiredOnlyInAppleManifest[entry.Name], key.Key) {
+				payloads[i].Keys[j].Required = false
+			}
+			if slices.Contains(keysWithMisleadingNames[entry.Name], key.Key) {
+				payloads[i].Keys[j].Gloss = key.Description
+			}
+		}
+	}
 	return &appleSchemas{payloads: payloads, declarations: declarations}, nil
 })
+
+// requiredOnlyInAppleManifest is keys Apple's manifests mark required that a payload works without.  Marked required,
+// the model either declines or sets one to a value nobody asked for: macOS enforces askForPassword without a
+// moduleName, and naming a module replaces the screen saver the user chose.
+var requiredOnlyInAppleManifest = map[string][]string{
+	"com.apple.screensaver": {"moduleName"},
+}
+
+// keysWithMisleadingNames is keys always shown with Apple's description.  A model shown every payload type sees most
+// keys by name alone, and it took this one, which is about the Classroom app, for the switch that turns off macOS
+// Screen Sharing.
+var keysWithMisleadingNames = map[string][]string{
+	"com.apple.applicationaccess": {"allowRemoteScreenObservation"},
+}
 
 // entries is the payload types for a .mobileconfig and the declaration types for a declaration.
 func (s *appleSchemas) entries(profileType ProfileType) []appleEntry {

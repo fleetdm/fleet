@@ -33,7 +33,7 @@ const EXPECTED_ORDER = [
 
 const renderTable = (
   softwareTitles = TITLES,
-  platform: "macos" | "ios" = "macos"
+  platform: "macos" | "ios" | "windows" = "macos"
 ) => {
   const render = createCustomRenderer({ withBackendMock: true });
   return render(
@@ -135,5 +135,15 @@ describe("InstallSoftwareTable", () => {
     expect(
       within(screen.getByRole("row", { name: /hello/ })).getByRole("checkbox")
     ).toBeChecked();
+  });
+
+  it("explains that the first-added version installs on Windows", () => {
+    renderTable(TITLES, "windows");
+
+    expect(
+      screen.getByText(
+        "Policies are checked before install for custom packages and Fleet-maintained apps. Currently, custom targets (labels) don't apply during setup experience, so the first-added version will always be installed."
+      )
+    ).toBeInTheDocument();
   });
 });

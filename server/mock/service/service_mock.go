@@ -23,6 +23,8 @@ var _ fleet.Service = (*Service)(nil)
 
 type EnrollOsqueryFunc func(ctx context.Context, enrollSecret string, hostIdentifier string, hostDetails map[string](map[string]string)) (nodeKey string, err error)
 
+type PreAuthOsqueryEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
+
 type AuthenticateHostFunc func(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error)
 
 type GetClientConfigFunc func(ctx context.Context) (config map[string]interface{}, err error)
@@ -61,6 +63,8 @@ type AuthenticateOrbitHostFunc func(ctx context.Context, nodeKey string) (host *
 
 type EnrollOrbitFunc func(ctx context.Context, hostInfo fleet.OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
 
+type PreAuthOrbitEnrollFunc func(ctx context.Context, enrollSecret string) (context.Context, error)
+
 type GetOrbitConfigFunc func(ctx context.Context) (fleet.OrbitConfig, error)
 
 type SetHostEntraDeviceTokenFunc func(ctx context.Context, idToken string) error
@@ -71,7 +75,11 @@ type SetOrUpdateDeviceAuthTokenFunc func(ctx context.Context, authToken string) 
 
 type GetFleetDesktopSummaryFunc func(ctx context.Context) (fleet.DesktopSummary, error)
 
-type InitiateDeviceSSOFunc func(ctx context.Context, deviceURL string) (*fleet.DeviceSSOInitiation, error)
+type InitiateDeviceSSOFunc func(ctx context.Context, deviceURL string, nativeCallback bool) (*fleet.DeviceSSOInitiation, error)
+
+type DeviceSSONativeCallbackFunc func(ctx context.Context, sessionID string, samlResponse []byte) (redirectURL string)
+
+type ExchangeDeviceSSOCodeFunc func(ctx context.Context, code string) (sessionID string, sessionDuration time.Duration, err error)
 
 type RequireDeviceSSOSessionFunc func(ctx context.Context, host *fleet.Host, sessionID string) error
 
@@ -113,7 +121,7 @@ type GetUserSettingsFunc func(ctx context.Context, id uint) (settings *fleet.Use
 
 type InitiateSSOFunc func(ctx context.Context, redirectURL string) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
-type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 type InitSSOCallbackFunc func(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error)
 
@@ -281,6 +289,10 @@ type EscrowLUKSDataFunc func(ctx context.Context, passphrase string, salt string
 
 type EscrowWindowsManagedLocalAccountPasswordFunc func(ctx context.Context, password string, clientError string) error
 
+type SetOrbitWindowsMDMEnrollmentAccountFunc func(ctx context.Context, accountSID string) error
+
+type SetOrbitWindowsZeroTouchResultFunc func(ctx context.Context, status fleet.WindowsZeroTouchStatus) error
+
 type AddLabelsToHostFunc func(ctx context.Context, id uint, labels []string) error
 
 type RemoveLabelsFromHostFunc func(ctx context.Context, id uint, labels []string) error
@@ -406,6 +418,8 @@ type SetConfigETagStoreFunc func(store fleet.ConfigETagStore)
 type SetACMEServiceFunc func(acmeSvc fleet.ACMEWriteService)
 
 type SetAgentCheckInNotifierFunc func(notifier fleet.AgentCheckInNotifier)
+
+type SetAIProfileGeneratorFunc func(newGenerator fleet.NewAIProfileGeneratorFunc)
 
 type NewACMEEnrollmentFunc func(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error)
 
@@ -885,6 +899,8 @@ type MaybeCancelPendingSetupExperienceStepsFunc func(ctx context.Context, host *
 
 type IsAllSetupExperienceSoftwareRequiredFunc func(ctx context.Context, host *fleet.Host) (bool, error)
 
+type WindowsZeroTouchSetupProfilesFunc func(ctx context.Context, host *fleet.Host) ([]*fleet.SetupExperienceConfigurationProfileResult, error)
+
 type AddFleetMaintainedAppFunc func(ctx context.Context, teamID *uint, appID uint, installScript string, preInstallQuery string, postInstallScript string, uninstallScript string, selfService bool, automaticInstall bool, labelsIncludeAny []string, labelsExcludeAny []string, labelsIncludeAll []string) (uint, error)
 
 type ListFleetMaintainedAppsFunc func(ctx context.Context, teamID *uint, opts fleet.MaintainedAppListOptions) ([]fleet.MaintainedApp, *fleet.PaginationMetadata, error)
@@ -1007,6 +1023,9 @@ type Service struct {
 	EnrollOsqueryFunc        EnrollOsqueryFunc
 	EnrollOsqueryFuncInvoked bool
 
+	PreAuthOsqueryEnrollFunc        PreAuthOsqueryEnrollFunc
+	PreAuthOsqueryEnrollFuncInvoked bool
+
 	AuthenticateHostFunc        AuthenticateHostFunc
 	AuthenticateHostFuncInvoked bool
 
@@ -1064,6 +1083,9 @@ type Service struct {
 	EnrollOrbitFunc        EnrollOrbitFunc
 	EnrollOrbitFuncInvoked bool
 
+	PreAuthOrbitEnrollFunc        PreAuthOrbitEnrollFunc
+	PreAuthOrbitEnrollFuncInvoked bool
+
 	GetOrbitConfigFunc        GetOrbitConfigFunc
 	GetOrbitConfigFuncInvoked bool
 
@@ -1081,6 +1103,12 @@ type Service struct {
 
 	InitiateDeviceSSOFunc        InitiateDeviceSSOFunc
 	InitiateDeviceSSOFuncInvoked bool
+
+	DeviceSSONativeCallbackFunc        DeviceSSONativeCallbackFunc
+	DeviceSSONativeCallbackFuncInvoked bool
+
+	ExchangeDeviceSSOCodeFunc        ExchangeDeviceSSOCodeFunc
+	ExchangeDeviceSSOCodeFuncInvoked bool
 
 	RequireDeviceSSOSessionFunc        RequireDeviceSSOSessionFunc
 	RequireDeviceSSOSessionFuncInvoked bool
@@ -1394,6 +1422,12 @@ type Service struct {
 	EscrowWindowsManagedLocalAccountPasswordFunc        EscrowWindowsManagedLocalAccountPasswordFunc
 	EscrowWindowsManagedLocalAccountPasswordFuncInvoked bool
 
+	SetOrbitWindowsMDMEnrollmentAccountFunc        SetOrbitWindowsMDMEnrollmentAccountFunc
+	SetOrbitWindowsMDMEnrollmentAccountFuncInvoked bool
+
+	SetOrbitWindowsZeroTouchResultFunc        SetOrbitWindowsZeroTouchResultFunc
+	SetOrbitWindowsZeroTouchResultFuncInvoked bool
+
 	AddLabelsToHostFunc        AddLabelsToHostFunc
 	AddLabelsToHostFuncInvoked bool
 
@@ -1582,6 +1616,9 @@ type Service struct {
 
 	SetAgentCheckInNotifierFunc        SetAgentCheckInNotifierFunc
 	SetAgentCheckInNotifierFuncInvoked bool
+
+	SetAIProfileGeneratorFunc        SetAIProfileGeneratorFunc
+	SetAIProfileGeneratorFuncInvoked bool
 
 	NewACMEEnrollmentFunc        NewACMEEnrollmentFunc
 	NewACMEEnrollmentFuncInvoked bool
@@ -2300,6 +2337,9 @@ type Service struct {
 	IsAllSetupExperienceSoftwareRequiredFunc        IsAllSetupExperienceSoftwareRequiredFunc
 	IsAllSetupExperienceSoftwareRequiredFuncInvoked bool
 
+	WindowsZeroTouchSetupProfilesFunc        WindowsZeroTouchSetupProfilesFunc
+	WindowsZeroTouchSetupProfilesFuncInvoked bool
+
 	AddFleetMaintainedAppFunc        AddFleetMaintainedAppFunc
 	AddFleetMaintainedAppFuncInvoked bool
 
@@ -2487,6 +2527,13 @@ func (s *Service) EnrollOsquery(ctx context.Context, enrollSecret string, hostId
 	return s.EnrollOsqueryFunc(ctx, enrollSecret, hostIdentifier, hostDetails)
 }
 
+func (s *Service) PreAuthOsqueryEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOsqueryEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOsqueryEnrollFunc(ctx, enrollSecret)
+}
+
 func (s *Service) AuthenticateHost(ctx context.Context, nodeKey string) (host *fleet.Host, debug bool, err error) {
 	s.mu.Lock()
 	s.AuthenticateHostFuncInvoked = true
@@ -2620,6 +2667,13 @@ func (s *Service) EnrollOrbit(ctx context.Context, hostInfo fleet.OrbitHostInfo,
 	return s.EnrollOrbitFunc(ctx, hostInfo, enrollSecret, euaToken)
 }
 
+func (s *Service) PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error) {
+	s.mu.Lock()
+	s.PreAuthOrbitEnrollFuncInvoked = true
+	s.mu.Unlock()
+	return s.PreAuthOrbitEnrollFunc(ctx, enrollSecret)
+}
+
 func (s *Service) GetOrbitConfig(ctx context.Context) (fleet.OrbitConfig, error) {
 	s.mu.Lock()
 	s.GetOrbitConfigFuncInvoked = true
@@ -2655,11 +2709,25 @@ func (s *Service) GetFleetDesktopSummary(ctx context.Context) (fleet.DesktopSumm
 	return s.GetFleetDesktopSummaryFunc(ctx)
 }
 
-func (s *Service) InitiateDeviceSSO(ctx context.Context, deviceURL string) (*fleet.DeviceSSOInitiation, error) {
+func (s *Service) InitiateDeviceSSO(ctx context.Context, deviceURL string, nativeCallback bool) (*fleet.DeviceSSOInitiation, error) {
 	s.mu.Lock()
 	s.InitiateDeviceSSOFuncInvoked = true
 	s.mu.Unlock()
-	return s.InitiateDeviceSSOFunc(ctx, deviceURL)
+	return s.InitiateDeviceSSOFunc(ctx, deviceURL, nativeCallback)
+}
+
+func (s *Service) DeviceSSONativeCallback(ctx context.Context, sessionID string, samlResponse []byte) (redirectURL string) {
+	s.mu.Lock()
+	s.DeviceSSONativeCallbackFuncInvoked = true
+	s.mu.Unlock()
+	return s.DeviceSSONativeCallbackFunc(ctx, sessionID, samlResponse)
+}
+
+func (s *Service) ExchangeDeviceSSOCode(ctx context.Context, code string) (sessionID string, sessionDuration time.Duration, err error) {
+	s.mu.Lock()
+	s.ExchangeDeviceSSOCodeFuncInvoked = true
+	s.mu.Unlock()
+	return s.ExchangeDeviceSSOCodeFunc(ctx, code)
 }
 
 func (s *Service) RequireDeviceSSOSession(ctx context.Context, host *fleet.Host, sessionID string) error {
@@ -2802,11 +2870,11 @@ func (s *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessionI
 	return s.InitiateSSOFunc(ctx, redirectURL)
 }
 
-func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
+func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error) {
 	s.mu.Lock()
 	s.InitiateMDMSSOFuncInvoked = true
 	s.mu.Unlock()
-	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, deviceInfo)
+	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, signInToken, deviceInfo)
 }
 
 func (s *Service) InitSSOCallback(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error) {
@@ -3390,6 +3458,20 @@ func (s *Service) EscrowWindowsManagedLocalAccountPassword(ctx context.Context, 
 	return s.EscrowWindowsManagedLocalAccountPasswordFunc(ctx, password, clientError)
 }
 
+func (s *Service) SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsMDMEnrollmentAccountFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsMDMEnrollmentAccountFunc(ctx, accountSID)
+}
+
+func (s *Service) SetOrbitWindowsZeroTouchResult(ctx context.Context, status fleet.WindowsZeroTouchStatus) error {
+	s.mu.Lock()
+	s.SetOrbitWindowsZeroTouchResultFuncInvoked = true
+	s.mu.Unlock()
+	return s.SetOrbitWindowsZeroTouchResultFunc(ctx, status)
+}
+
 func (s *Service) AddLabelsToHost(ctx context.Context, id uint, labels []string) error {
 	s.mu.Lock()
 	s.AddLabelsToHostFuncInvoked = true
@@ -3829,6 +3911,13 @@ func (s *Service) SetAgentCheckInNotifier(notifier fleet.AgentCheckInNotifier) {
 	s.SetAgentCheckInNotifierFuncInvoked = true
 	s.mu.Unlock()
 	s.SetAgentCheckInNotifierFunc(notifier)
+}
+
+func (s *Service) SetAIProfileGenerator(newGenerator fleet.NewAIProfileGeneratorFunc) {
+	s.mu.Lock()
+	s.SetAIProfileGeneratorFuncInvoked = true
+	s.mu.Unlock()
+	s.SetAIProfileGeneratorFunc(newGenerator)
 }
 
 func (s *Service) NewACMEEnrollment(ctx context.Context, hostIdentifier string, purpose fleet.AppleMDMCertPurpose, enrollmentID *string) (string, error) {
@@ -5502,6 +5591,13 @@ func (s *Service) IsAllSetupExperienceSoftwareRequired(ctx context.Context, host
 	s.IsAllSetupExperienceSoftwareRequiredFuncInvoked = true
 	s.mu.Unlock()
 	return s.IsAllSetupExperienceSoftwareRequiredFunc(ctx, host)
+}
+
+func (s *Service) WindowsZeroTouchSetupProfiles(ctx context.Context, host *fleet.Host) ([]*fleet.SetupExperienceConfigurationProfileResult, error) {
+	s.mu.Lock()
+	s.WindowsZeroTouchSetupProfilesFuncInvoked = true
+	s.mu.Unlock()
+	return s.WindowsZeroTouchSetupProfilesFunc(ctx, host)
 }
 
 func (s *Service) AddFleetMaintainedApp(ctx context.Context, teamID *uint, appID uint, installScript string, preInstallQuery string, postInstallScript string, uninstallScript string, selfService bool, automaticInstall bool, labelsIncludeAny []string, labelsExcludeAny []string, labelsIncludeAll []string) (uint, error) {

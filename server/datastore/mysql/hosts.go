@@ -438,6 +438,7 @@ var hostRefs = []string{
 	"notifications_end_user",
 	"host_policy_automation_run_counts",
 	"host_mdm_uuid_owners",
+	"windows_zero_touch_hosts",
 }
 
 // NOTE: The following tables are explicity excluded from hostRefs list and accordingly are not
@@ -1472,13 +1473,15 @@ func (ds *Datastore) applyHostFilters(
 	}
 
 	if opt.AppStoreAppVersionIDFilter != nil && opt.SoftwareStatusFilter == nil {
-		versionExists := "EXISTS (SELECT 1 FROM host_vpp_software_installs hvsi WHERE hvsi.host_id = h.id AND hvsi.vpp_app_team_id = ?)"
+		// Microsoft Store installs are in host_software_installs.
+		versionExists := `(EXISTS (SELECT 1 FROM host_vpp_software_installs hvsi WHERE hvsi.host_id = h.id AND hvsi.vpp_app_team_id = ?)
+			OR EXISTS (SELECT 1 FROM host_software_installs hsi WHERE hsi.vpp_app_team_id = ? AND hsi.host_id = h.id))`
 		if softwareFilter == "TRUE" {
 			softwareFilter = versionExists
 		} else {
 			softwareFilter = fmt.Sprintf("(%s) AND %s", softwareFilter, versionExists)
 		}
-		whereParams = append(whereParams, *opt.AppStoreAppVersionIDFilter)
+		whereParams = append(whereParams, *opt.AppStoreAppVersionIDFilter, *opt.AppStoreAppVersionIDFilter)
 	}
 
 	failingPoliciesJoin := ""
@@ -2876,15 +2879,27 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			// A Windows one-time secret carries a fleet only when it brings back a deleted host. A pending Autopilot host it claims
 			// was re-created in the default fleet, so it moves to the secret's.
 			if enrollConfig.OneTimeEnrollSecretID != nil && teamID != nil && enrolledHostInfo.PendingAutopilot {
+				affected, err := cancelStoreAppInstallsOnTeamChangeDB(ctx, tx, []uint{enrolledHostInfo.ID}, teamID)
+				if err != nil {
+					return ctxerr.Wrap(ctx, err, "orbit enroll error canceling Microsoft Store app installs of the previous fleet")
+				}
+				if len(affected) > 0 {
+					if _, err := ds.activateNextUpcomingActivity(ctx, tx, enrolledHostInfo.ID, ""); err != nil {
+						return ctxerr.Wrap(ctx, err, "orbit enroll error activating next activity")
+					}
+				}
 				if _, err := tx.ExecContext(ctx, `UPDATE hosts SET team_id = ? WHERE id = ?`, teamID, enrolledHostInfo.ID); err != nil {
 					return ctxerr.Wrap(ctx, err, "orbit enroll error moving pending autopilot host to the secret's fleet")
 				}
 			}
 
+			// Until osquery enrolls, node_key is a copy of the orbit node key (see the insert below), so it follows a new one.
+			// It's assigned first, so it's compared with the old orbit node key.
 			sqlUpdate := `
       UPDATE
         hosts
       SET
+        node_key = IF(node_key = orbit_node_key, ?, node_key),
         orbit_node_key = ?,
         uuid = COALESCE(NULLIF(uuid, ''), ?),
         osquery_host_id = COALESCE(NULLIF(osquery_host_id, ''), ?),
@@ -2894,6 +2909,7 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
         refetch_requested = ?
       WHERE id = ?`
 			args := []any{
+				orbitNodeKey,
 				orbitNodeKey,
 				hostInfo.HardwareUUID,
 				osqueryIdentifier,
@@ -2910,8 +2926,25 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			}
 			host.ID = enrolledHostInfo.ID
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			if enrolledHostInfo.Platform == "windows" && enrollConfig.OneTimeEnrollSecretID == nil {
+				if err := forgetOsqueryAfterWindowsWipeDB(ctx, tx, enrolledHostInfo.ID); err != nil {
+					return err
+				}
+			}
+
+			// clear any host_mdm_actions following re-enrollment here. A held host's own fleetd install enrolling again
+			// keeps a pending lock, and a reset or wipe the device hasn't answered: its answer lets the next install in.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if installKey := windowsZeroTouchInstallKeyOf(hostInfo); installKey != "" {
+				_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, installKey)
+				if err != nil {
+					return err
+				}
+				if sameInstall {
+					clearActions = clearAcknowledgedWindowsWipeStmt
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm_actions")
 			}
 
@@ -2920,6 +2953,10 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 			if enrolledHostInfo.Platform == "windows" && hostInfo.Platform != "" && hostInfo.Platform != "windows" {
 				if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
 					return ctxerr.Wrap(ctx, err, "orbit enroll error clearing host_mdm entry on platform change re-enrollment")
+				}
+				// The sign-in screen that would end the hold is gone with Windows.
+				if _, err := tx.ExecContext(ctx, `DELETE FROM windows_zero_touch_hosts WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+					return ctxerr.Wrap(ctx, err, "orbit enroll error clearing windows zero-touch hold on platform change re-enrollment")
 				}
 			}
 
@@ -3006,6 +3043,19 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		if enrollConfig.OneTimeEnrollSecretID != nil {
 			if err := consumeHostOneTimeEnrollSecret(ctx, tx, *enrollConfig.OneTimeEnrollSecretID, fleet.EnrollmentPlaneOrbit, host.ID,
 				agentEnrolled); err != nil {
+				return err
+			}
+		}
+
+		askedForHold := enrollConfig.WindowsZeroTouchHold != fleet.WindowsZeroTouchEnrollHoldNone
+		if askedForHold {
+			if err := holdWindowsZeroTouchHostDB(ctx, tx, host.ID, enrollConfig.WindowsZeroTouchHold); err != nil {
+				return err
+			}
+		}
+		if askedForHold || enrolledHostInfo != nil {
+			installKey := windowsZeroTouchInstallKeyOf(hostInfo)
+			if err := saveWindowsZeroTouchInstallKeyDB(ctx, tx, host.ID, installKey, askedForHold); err != nil {
 				return err
 			}
 		}
@@ -3134,6 +3184,9 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		case err != nil && !errors.Is(err, sql.ErrNoRows):
 			return ctxerr.Wrap(ctx, err, "check existing")
 		case errors.Is(err, sql.ErrNoRows):
+			if enrollConfig.RequireOrbitEnrolledHost {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
+			}
 			// We do not support duplicate host identifiers when using TPM-backed host identity certificates.
 			if enrollConfig.IdentityCert != nil && enrollConfig.IdentityCert.HostID != nil {
 				return ctxerr.New(ctx, fmt.Sprintf("host identity cert with identifier %s already belongs to another host with host id: %d",
@@ -3179,6 +3232,10 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		default:
 			hostID = enrolledHostInfo.ID
 
+			if enrollConfig.RequireOrbitEnrolledHost && !enrolledHostInfo.OrbitEnrolled {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "matched host not enrolled by orbit")
+			}
+
 			// Prevent hosts from enrolling too often with the same identifier.
 			// Prior to adding this we saw many hosts (probably VMs) with the
 			// same identifier competing for enrollment and causing perf issues.
@@ -3207,8 +3264,19 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 				return ctxerr.Wrap(ctx, err, "cleanup policy membership on re-enroll")
 			}
 
-			// clear any host_mdm_actions following re-enrollment here
-			if _, err := tx.ExecContext(ctx, `DELETE FROM host_mdm_actions WHERE host_id = ?`, enrolledHostInfo.ID); err != nil {
+			// clear any host_mdm_actions following re-enrollment here. A held zero-touch host keeps a pending lock, and a
+			// reset or wipe the device hasn't answered: its orbit enrollment already cleared older actions.
+			clearActions := `DELETE FROM host_mdm_actions WHERE host_id = ?`
+			if enrolledHostInfo.Platform == "windows" {
+				held, _, err := windowsZeroTouchHeldInstallDB(ctx, tx, enrolledHostInfo.ID, "")
+				if err != nil {
+					return err
+				}
+				if held {
+					clearActions = clearAcknowledgedWindowsWipeStmt
+				}
+			}
+			if _, err := tx.ExecContext(ctx, clearActions, enrolledHostInfo.ID); err != nil {
 				return ctxerr.Wrap(ctx, err, "error clearing host_mdm_actions")
 			}
 
@@ -4249,8 +4317,13 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 			end = len(hostIDs)
 		}
 		hostIDsBatch := hostIDs[start:end]
+		var batchAffectedHostIDs []uint
 		err := ds.withRetryTxx(
 			ctx, func(tx sqlx.ExtContext) error {
+				var err error
+				if batchAffectedHostIDs, err = cancelStoreAppInstallsOnTeamChangeDB(ctx, tx, hostIDsBatch, teamID); err != nil {
+					return ctxerr.Wrap(ctx, err, "AddHostsToTeam cancel Microsoft Store app installs")
+				}
 				if err := cleanupPolicyMembershipOnTeamChange(ctx, tx, hostIDsBatch); err != nil {
 					return ctxerr.Wrap(ctx, err, "AddHostsToTeam delete policy membership")
 				}
@@ -4295,6 +4368,12 @@ func (ds *Datastore) AddHostsToTeam(ctx context.Context, params *fleet.AddHostsT
 		)
 		if err != nil {
 			return err
+		}
+		// Activate per committed batch so a later batch's failure can't strand hosts whose queue was already canceled.
+		// The transfer is committed, so an activation failure is logged rather than returned; returning it would make
+		// the caller skip post-transfer reconciliation.
+		if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, batchAffectedHostIDs); err != nil {
+			ds.logger.ErrorContext(ctx, "AddHostsToTeam activate next activities", "err", err)
 		}
 	}
 	return nil
@@ -5066,7 +5145,7 @@ type windowsResetAck struct {
 }
 
 // windowsResetAckDB returns when the host first acknowledged the reset in host_mdm_actions.wipe_ref, and whether there is one.
-// Only results from the host's own enrollments count.
+// Only results from the host's own enrollments count. A wipe counts too, since it also puts the device back in Windows setup.
 func windowsResetAckDB(ctx context.Context, q sqlx.QueryerContext, hostID uint) (windowsResetAck, bool, error) {
 	var ack windowsResetAck
 	err := sqlx.GetContext(ctx, q, &ack, `
@@ -5076,9 +5155,10 @@ func windowsResetAckDB(ctx context.Context, q sqlx.QueryerContext, hostID uint) 
 		JOIN windows_mdm_commands wmc ON wmc.command_uuid = hma.wipe_ref
 		JOIN windows_mdm_command_results wmcr ON wmcr.command_uuid = hma.wipe_ref
 		JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id AND mwe.host_uuid = h.uuid
-		WHERE h.id = ? AND wmc.target_loc_uri = ? AND wmcr.status_code LIKE '2%'
+		WHERE h.id = ? AND wmc.target_loc_uri IN (?, ?) AND wmcr.status_code LIKE '2%'
 		ORDER BY wmcr.created_at ASC
-		LIMIT 1`, hostID, fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData))
+		LIMIT 1`, hostID, fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipePersistProvisionedData),
+		fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected))
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return ack, false, nil
@@ -7125,17 +7205,9 @@ func (ds *Datastore) UpdateHost(ctx context.Context, host *fleet.Host) error {
 func (ds *Datastore) OSVersion(ctx context.Context, osVersionID uint, teamFilter *fleet.TeamFilter) (
 	*fleet.OSVersion, *time.Time, error,
 ) {
-	jsonValue, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
+	counts, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil, notFound("OSVersion")
-		}
 		return nil, nil, err
-	}
-
-	counts, err := ds.unmarshalOSVersions(jsonValue)
-	if err != nil {
-		return nil, nil, ctxerr.Wrap(ctx, err)
 	}
 
 	// filter by os version id
@@ -7180,7 +7252,7 @@ func (ds *Datastore) OSVersions(
 		return nil, errors.New("invalid usage: cannot filter by version without name")
 	}
 
-	jsonValue, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
+	counts, updatedAt, err := ds.executeOSVersionQuery(ctx, teamFilter)
 	if err != nil {
 		return nil, err
 	}
@@ -7188,11 +7260,6 @@ func (ds *Datastore) OSVersions(
 	res := &fleet.OSVersions{
 		CountsUpdatedAt: updatedAt,
 		OSVersions:      []fleet.OSVersion{},
-	}
-
-	counts, err := ds.unmarshalOSVersions(jsonValue)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err)
 	}
 
 	// filter by platform, name, and version
@@ -7238,8 +7305,10 @@ func (ds *Datastore) OSVersions(
 	return res, nil
 }
 
+// executeOSVersionQuery returns the stored OS version counts the filter allows, along with when the
+// oldest of them was updated.
 func (ds *Datastore) executeOSVersionQuery(ctx context.Context, teamFilter *fleet.TeamFilter) (
-	*json.RawMessage, time.Time, error,
+	[]fleet.OSVersion, time.Time, error,
 ) {
 	query := `
     SELECT
@@ -7263,19 +7332,31 @@ func (ds *Datastore) executeOSVersionQuery(ctx context.Context, teamFilter *flee
 		query += " AND id = ? AND global_stats = ?"
 		args = append(args, 0, true)
 	}
-	var row struct {
+	// A user with several teams and no global role matches one row per team.
+	var rows []struct {
 		JSONValue *json.RawMessage `db:"json_value"`
 		UpdatedAt time.Time        `db:"updated_at"`
 	}
-	err := sqlx.GetContext(ctx, ds.reader(ctx), &row, query, args...)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, time.Time{}, ctxerr.Wrap(ctx, notFound("OSVersion"))
-		}
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &rows, query, args...); err != nil {
 		return nil, time.Time{}, err
 	}
+	if len(rows) == 0 {
+		return nil, time.Time{}, ctxerr.Wrap(ctx, notFound("OSVersion"))
+	}
 
-	return row.JSONValue, row.UpdatedAt, nil
+	var counts []fleet.OSVersion
+	updatedAt := rows[0].UpdatedAt
+	for _, row := range rows {
+		versions, err := ds.unmarshalOSVersions(row.JSONValue)
+		if err != nil {
+			return nil, time.Time{}, ctxerr.Wrap(ctx, err)
+		}
+		counts = append(counts, versions...)
+		if row.UpdatedAt.Before(updatedAt) {
+			updatedAt = row.UpdatedAt
+		}
+	}
+	return counts, updatedAt, nil
 }
 
 // storedOSVersion is an OS version entry as aggregated_stats stores it. Its keys are not the API's, so rows written

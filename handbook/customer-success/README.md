@@ -12,8 +12,8 @@ This handbook page details processes specific to working [with](#contact-us) and
 | Infrastructure Engineer               | [Robert Fairburn](https://www.linkedin.com/in/robert-fairburn/) _([@rfairburn](https://github.com/rfairburn))_ <br> [Fevzi Sahinler]() _([@fsahinler](https://github.com/fsahinler))_ <br> [Trai Compton](https://www.linkedin.com/in/trailynne/) _([@TraiLynne](https://github.com/trailynne))_
 | Technical Evangelist                  | [Zach Wasserman](https://www.linkedin.com/in/zacharywasserman/) _([@zwass](https://github.com/zwass))_
 | Manager of Customer Support and Solutions Architecture | [Dale Ribeiro](https://www.linkedin.com/in/daleribeiro/) _([@ddribeiro](https://github.com/ddribeiro))_
-| Customer Solutions Architect (CSA)    | [Jake Stenger](https://www.linkedin.com/in/jakestenger) _([@jakestenger](https://github.com/jakestenger))_ <br> [Adam Baali](https://uk.linkedin.com/in/adambaali) _([@AdamBaali](https://github.com/AdamBaali))_ <br> [Kitzy](https://linkedin.com/in/kitzy) _([@kitzy](https://github.com/kitzy))_ <br> [Jonathan Porter](https://linkedin.com/in/jp-cpe) _([@jp-cpe](https://github.com/jp-cpe))_
-| Customer Success Manager (CSM)        | [Josh Roskos](https://www.linkedin.com/in/jroskos/) <br> [Mike Pinto](https://www.linkedin.com/in/michael-pinto-a06b4515a/) <br> [Andreas Najjar](https://www.linkedin.com/in/andreasnajjar/) <br> [Sean Hannon](https://www.linkedin.com/in/sean-hannon-73b603105/) <br> [Kelly Kroening](https://www.linkedin.com/in/kelly-kroening) <br> [James Sorrenti](https://www.linkedin.com/in/jsorrenti/) _([@jamessorrenti](https://github.com/jamessorrenti))_
+| Customer Solutions Architect (CSA)    | [Jake Stenger](https://www.linkedin.com/in/jakestenger) _([@jakestenger](https://github.com/jakestenger))_ <br> [Adam Baali](https://uk.linkedin.com/in/adambaali) _([@AdamBaali](https://github.com/AdamBaali))_ <br> [Kitzy](https://linkedin.com/in/kitzy) _([@kitzy](https://github.com/kitzy))_ <br> [Jonathan Porter](https://linkedin.com/in/jp-cpe) _([@jp-cpe](https://github.com/jp-cpe))_ <br> [Matt Straub](https://www.linkedin.com/in/straubmatthew/) _([@matthewstraub](https://github.com/matthewstraub))_
+| Customer Success Manager (CSM)        | [Josh Roskos](https://www.linkedin.com/in/jroskos/) _([@kc9wwh](https://github.com/kc9wwh))_ <br> [Mike Pinto](https://www.linkedin.com/in/michael-pinto-a06b4515a/) _([@pintomi1989](https://github.com/pintomi1989))_ <br> [Andreas Najjar](https://www.linkedin.com/in/andreasnajjar/) _([@andreasn-work](https://github.com/andreasn-work))_ <br> [Sean Hannon](https://www.linkedin.com/in/sean-hannon-73b603105/) _([@shc-sync](https://github.com/shc-sync))_ <br> [Kelly Kroening](https://www.linkedin.com/in/kelly-kroening) _([@kellykroening](https://github.com/kellykroening))_ <br> [James Sorrenti](https://www.linkedin.com/in/jsorrenti/) _([@jamessorrenti](https://github.com/jamessorrenti))_
 | Customer Support Engineer Team Lead | [Ryn Satterlee](https://www.linkedin.com/in/rynsatterlee/) _([@rynsatterlee](https://github.com/rynsatterlee))_
 | Customer Support Engineer (CSE)       |  [Mason Buettner](https://www.linkedin.com/in/mason-buettner-b72959175/) _([@mason-buettner](https://github.com/mason-buettner))_ <br> [Gray Williams](https://linkedin.com/in/gwilliamsuk) _([@grayw](https://github.com/grayw))_ <br> [Matthew Thomas](https://linkedin.com/in/mthomas172) _([@adriant172](https://github.com/adriant172))_ <br> [Noel Rodriguez-Lebron](https://www.linkedin.com/in/noel-w-rl) _([@MrNRod](https://github.com/MrNRod))_
 
@@ -215,7 +215,7 @@ If we learn the improvements are missing something in order to meet the customer
 
 ### Respond to a logo removal request from a customer
 1. CSM navigates to the account in Salesforce and changes the "Customer requested logo removal?" field from "No" to "Yes" and adds details about who made the request in the "Logo usage notes" field.
-2. CSM messages the [#help-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel, ccing marketing leadership, with the subject/message "Customer logo removal request" and includes a screenshot and any other necessary details.
+2. CSM messages the [#help-product-marketing](https://fleetdm.slack.com/archives/C01ALP02RB5) Slack channel, ccing marketing leadership, with the subject/message "Customer logo removal request" and includes a screenshot and any other necessary details.
 
 
 ### Create a task for a CSA
@@ -229,6 +229,60 @@ This will automatically be added to the `:help-customers` project board, with th
 The [usage statistics Google sheet](https://docs.google.com/spreadsheets/d/1YVTgjabIHLt0bXAExMuxkOhFm1KPr0LhGHFiCDKmHRI/edit) (internal Fleet document) updates automatically every day with the latest usage statistics from each Fleet Premium deployment. There's no manual export. Use the **Customer view** tab to see a single deployment, or the **Dashboard** tab for totals across all customers.
 
 The sheet only shows each deployment's current state, not history. Deployments that haven't reported in the last 60 days drop off the sheet.
+
+
+## Customer Solutions Architect (CSA) responsibilities
+
+A Customer Solutions Architect (CSA) is a customer's lead technical advisor, from kickoff through a finished Fleet deployment. CSAs work side by side with customers: they lead Fast-track engagements and migrations, teach best practices, and carry what customers need back to Fleet's product team. CSAs come from endpoint engineering backgrounds, so they've worked in other MDM tools like Jamf and Intune themselves.
+
+If you're a Fleet customer, your CSA is the person who sits down with your team and gets you to a working Fleet deployment. Your CSA will:
+
+- **Go to bat for you.** When Fleet doesn't do something you need yet, your CSA writes up what you're trying to accomplish and why, and takes it to Fleet's product team as a [feature request](https://fleetdm.com/handbook/company/product-groups#how-feature-requests-are-prioritized). If there's a gap in the meantime, your CSA can help with a workaround, like a script or a configuration.
+- **Show you the way.** Your CSA points you to best practices, works through decisions with you, and leads your team through your migration and rollout to Fleet.
+- **Share what works.** CSAs publish guides, scripts, videos, and tools that come out of real customer work, so you and the rest of the community don't have to solve the same problem twice.
+- **Know the product deeply.** CSAs test each Fleet release in their own lab, know the platforms you manage (macOS, iOS and iPadOS, Windows, Linux, and Android), and help you build automations and AI-powered workflows on top of Fleet.
+- **Work with you like a teammate.** Your CSA joins your calls and your shared Slack channel. Fleet's Customer Support Engineers usually answer day-to-day questions first. Tag your CSA directly for migration planning, best practices, or anything that needs a working session.
+
+Your CSA works alongside your Customer Success Manager (CSM), who owns your overall relationship with Fleet, including renewals, health checks, and business reviews.
+
+### Complete CSA onboarding
+New CSAs start with the CSA enablement issue in the confidential repo, paired with an experienced CSA as their onboarding buddy. Fleet's company onboarding covers how Fleet works as a company. The first 90 days of CSA onboarding follow three steps:
+
+1. **Learn the product:** build a personal Fleet lab and manage your own devices with it.
+2. **Learn the CSA role:** shadow customer calls, Fast-tracks, and customer Slack channels.
+3. **Practice:** run a mock migration end to end, then lead customer calls and a Fast-track with your buddy shadowing.
+
+Onboarding is complete when your manager signs off on your mock migration, you've led enough customer calls to run them confidently, and you've led a Fast-track with your buddy shadowing. After that, your manager hands off your first customer accounts.
+
+### Lead a Fast-track engagement
+The CSA is the DRI for running the prerequisite planning meeting and the Fast-track sessions. Follow the steps in [Schedule a Fast-track engagement](#schedule-a-fast-track-engagement).
+
+### Guide a customer migration
+Own the technical plan for moving a customer's hosts to Fleet, from discovery through the last migrated host. Design the deployment to scale across the customer's platforms. Start from Fleet's [MDM migration guide](https://fleetdm.com/guides/mdm-migration) and adapt it to the customer's source MDM, platforms, and deadlines. Check in with migrating customers in their Slack channel and during their regularly scheduled meetings.
+
+### Advocate for a customer request
+When a customer needs something Fleet doesn't do yet, first look for an existing best practice that solves it. If there isn't one, file a [feature request](https://github.com/fleetdm/fleet/issues/new?template=feature-request.md) that explains what the customer is trying to accomplish, why, and how they work around it today. Add the customer's label and post the issue link in the customer's channel. CSAs also review feature requests submitted by CSMs for customers without an assigned CSA (see [Submit a feature request for CSA review](#submit-a-feature-request-for-csa-review)).
+
+### Work with Support on customer issues
+Work with Customer Support, Engineering, and Product to get your customers' issues resolved, and keep the customer updated along the way. When the cause is in Fleet, file a [bug report](#file-a-customer-bug-report).
+
+### Respond to a CSA task
+Research and solutioning requests come in through the [CSA task template](https://github.com/fleetdm/fleet/issues/new?template=csa-task.md) and are triaged at standup. Build the solution (script, configuration profile, query, automation, or GitOps change), test it in your Fleet lab, and share it with the customer with links to the docs it's based on.
+
+### Find adoption gaps
+Look for places where a customer isn't using Fleet to its full value or isn't following best practices, and bring a recommendation to your next customer call.
+
+### Share a solution with the community
+When a customer problem is likely to come up again, turn the solution into something reusable: a [Fleet guide](https://github.com/fleetdm/fleet/issues/new?template=fleet-article.md), a docs update, a script, or a short video. Remove anything customer-specific before you publish.
+
+### Work with customers in person
+Expect to travel for on-site Fast-tracks, customer visits, and events.
+
+### Bring the customer signal to Fleet's meetings
+Attend Feature Fest, product office hours, and internal customer reviews, and bring what you're hearing from customers.
+
+### Keep your product knowledge current
+For each Fleet release, read the release notes, attend the release demos meeting or watch its recording, upgrade your Fleet lab, and try new features before customers ask about them.
 
 
 ## Customer Support Engineer (CSE) responsibilities
@@ -440,7 +494,7 @@ When a user requests that we delete all data we have stored about them, their da
 Customer Support Engineers (CSEs) are responsible for the first response to Slack messages in the [#fleet channel](https://osquery.slack.com/archives/C01DXJL16D8) of osquery Slack, MacAdmins Slack and dedicated customer Slack channels. 
 
 - The 24/7 infrastructure on-call engineer is responsible for alarms related to fleetdm.com and Fleet Managed Cloud, as well as delivering 24/7 infrastructure support for Fleet Premium customers when tagged in for assistance. Use [on-call runbooks](https://github.com/fleetdm/confidential/tree/main/infrastructure/runbooks#readme) to guide your response. Runbooks provide detailed, step-by-step instructions to quickly and effectively respond to and resolve most 24/7 on-call alerts.
-- We respond within 1-hour or less during business hours whenever possible and 4 hours outside business hours for emergency issues. Note that we do not need to have answers within 1 hour -- we need to at least acknowledge and collect any additional necessary information while researching/escalating to find answers internally.
+- We respond within 1 hour or less during business hours whenever possible and 4 hours outside business hours for emergency issues. Note that we do not need to have answers within 1 hour -- we need to at least acknowledge and collect any additional necessary information while researching/escalating to find answers internally.
 
 
 ### Maintain first responder SLA
