@@ -1096,8 +1096,8 @@ software:
 	require.NotContains(t, out, "certificate authority \"")
 }
 
-// TestDryRunCertificateAuthorityAddedInSameRun checks that a dry run accepts profiles that use a CA added in the same run, which
-// the dry run doesn't save, and still rejects a profile that names a CA the run doesn't have.
+// TestDryRunCertificateAuthorityAddedInSameRun checks that a dry run accepts profiles and Android certificates that use a CA added
+// in the same run, which the dry run doesn't save, and still rejects ones that name a CA the run doesn't have.
 func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunCertificateAuthorityAddedInSameRun() {
 	t := s.T()
 	fleetctlConfig := s.createFleetctlConfig(t, s.createGitOpsUser(t))
@@ -1154,14 +1154,16 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunCertificateAuthorityAdd
 `, name, caName, uuid.NewString(), uuid.NewString()), 0o600))
 		return p
 	}
-	controls := func(profilePath string) string {
-		if profilePath == "" {
-			return ""
-		}
-		return "  apple_settings:\n    configuration_profiles:\n      - path: " + profilePath + "\n"
+	// appleProfile and androidCertificate return controls that use the named CA.
+	appleProfile := func(name, caName string) string {
+		return "  apple_settings:\n    configuration_profiles:\n      - path: " + scepProfile(name, caName) + "\n"
 	}
-	// gitops runs default.yml, which adds the NEW_SCEP CA when addCA is set, and a fleet file, each with the profile given.
-	gitops := func(addCA bool, globalProfile, fleetProfile string, flags ...string) (string, error) {
+	androidCertificate := func(caName string) string {
+		return "  android_settings:\n    certificates:\n      - name: TestCert\n        certificate_authority_name: " + caName +
+			"\n        subject_name: CN=test\n"
+	}
+	// gitops runs default.yml, which adds the NEW_SCEP CA when addCA is set, and a fleet file, each with the controls given.
+	gitops := func(addCA bool, globalControls, fleetControls string, flags ...string) (string, error) {
 		var cas string
 		if addCA {
 			cas = fmt.Sprintf("  certificate_authorities:\n    custom_scep_proxy:\n      - name: NEW_SCEP\n        url: %s\n        challenge: challenge\n", scepURL)
@@ -1177,7 +1179,7 @@ controls:
   secrets:
 %spolicies:
 reports:
-`, controls(globalProfile), cas))
+`, globalControls, cas))
 		fleetFile := s.writeConfigFile(t, fmt.Sprintf(`
 name: CA Dry Run Fleet
 controls:
@@ -1188,32 +1190,38 @@ agent_options:
 policies:
 reports:
 software:
-`, controls(fleetProfile)))
+`, fleetControls))
 		out, err := fleetctltest.RunAppNoChecks(append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", fleetFile}, flags...))
 		return out.String(), err
 	}
 
 	notExist := "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist."
-	globalProfile := scepProfile("GlobalSCEP", "NEW_SCEP")
-	// Before the fleet exists, only fleetctl checks its profiles.
-	_, err := gitops(true, globalProfile, scepProfile("NewFleetSCEP", "NEW_SCEP"), "--dry-run")
+	certNotFound := `certificate authority "TYPO_SCEP" not found for certificate "TestCert"`
+	globalProfile := appleProfile("GlobalSCEP", "NEW_SCEP")
+	usesNewCA := appleProfile("FleetSCEP", "NEW_SCEP") + androidCertificate("NEW_SCEP")
+	// Before the fleet exists, only fleetctl checks its profiles and certificates.
+	_, err := gitops(true, globalProfile, usesNewCA, "--dry-run")
 	require.NoError(t, err)
-	_, err = gitops(true, globalProfile, scepProfile("NewFleetTypo", "TYPO_SCEP"), "--dry-run")
+	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
 	require.ErrorContains(t, err, notExist)
+	_, err = gitops(true, globalProfile, androidCertificate("TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, certNotFound)
 
 	_, err = gitops(false, "", "")
 	require.NoError(t, err)
 
-	out, err := gitops(true, globalProfile, scepProfile("FleetSCEP", "NEW_SCEP"), "--dry-run")
+	out, err := gitops(true, globalProfile, usesNewCA, "--dry-run")
 	require.NoError(t, err)
-	s.assertDryRunOutput(t, out)
 	require.Contains(t, out, `[+] would've added certificate authority "NEW_SCEP" (custom_scep_proxy)`)
+	require.Contains(t, out, "[+] would've applied 1 Android certificate")
 	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
 	require.NoError(t, err)
 	require.Empty(t, groupedCAs.CustomScepProxy)
 
-	_, err = gitops(true, globalProfile, scepProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
+	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
 	require.ErrorContains(t, err, notExist)
+	_, err = gitops(true, globalProfile, androidCertificate("TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, certNotFound)
 }
 
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {

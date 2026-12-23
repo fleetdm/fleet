@@ -495,18 +495,10 @@ func caNameSet(cas *fleet.GroupedCertificateAuthorities) map[namedCA]struct{} {
 	if cas == nil {
 		return nil
 	}
-	set := make(map[namedCA]struct{}, len(cas.DigiCert)+len(cas.EJBCA)+len(cas.CustomScepProxy)+len(cas.Smallstep))
-	for _, ca := range cas.DigiCert {
-		set[namedCA{caType: fleet.CATypeDigiCert, name: ca.Name}] = struct{}{}
-	}
-	for _, ca := range cas.EJBCA {
-		set[namedCA{caType: fleet.CATypeEJBCA, name: ca.Name}] = struct{}{}
-	}
-	for _, ca := range cas.CustomScepProxy {
-		set[namedCA{caType: fleet.CATypeCustomSCEPProxy, name: ca.Name}] = struct{}{}
-	}
-	for _, ca := range cas.Smallstep {
-		set[namedCA{caType: fleet.CATypeSmallstep, name: ca.Name}] = struct{}{}
+	summaries := cas.Summaries()
+	set := make(map[namedCA]struct{}, len(summaries))
+	for _, ca := range summaries {
+		set[namedCA{caType: fleet.CAType(ca.Type), name: ca.Name}] = struct{}{}
 	}
 	return set
 }
