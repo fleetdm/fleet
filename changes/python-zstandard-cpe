@@ -1,0 +1,1 @@
+- Fixed false-positive Zstandard vulnerabilities, such as CVE-2021-24031, being reported for the "zstandard" Python package. Its 0.x version was compared against zstd library versions, so every zstd CVE looked open.
