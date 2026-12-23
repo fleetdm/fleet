@@ -180,9 +180,11 @@ export const Table = <TData extends RowData>(
   const isLocalSearchCommitRef = useRef(false);
   const handleSearchChange = useCallback(
     (next: string) => {
-      // A no-op commit (type + erase back to the same value within the debounce
-      // window) leaves the flag set but never fires the effect, so a later
-      // external restoration would be misclassified as local.
+      // Short-circuit no-op commits (debounce fires with unchanged value) so
+      // the local-commit flag doesn't linger and misclassify the next external
+      // restoration. Also assumes the parent echoes `next` verbatim; a
+      // normalizing parent (trim, lowercase) would leave the flag mis-set. No
+      // in-tree consumer transforms today.
       if (next === effectiveSearch) return;
       isLocalSearchCommitRef.current = true;
       if (search?.onChange) search.onChange(next);
@@ -274,12 +276,9 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectivePage.pageIndex, pagination?.manual]);
 
-  // Prune selected IDs that no longer exist in `data` after a same-page refetch
-  // (polling, external deletion, cache invalidation). Without this, the bulk
-  // bar can show "N selected" while `getSelectedRowModel().rows` returns fewer
-  // entries, so `runBulkAction` fires with a shorter list than the count
-  // implies. Guarded to skip initial mount, loading, and the all-pages flow
-  // (which intentionally treats current rows as always selected).
+  // Prune selected IDs that vanish on same-page refetch (polling, external
+  // delete). Without this, bulk bar shows "N selected" while runBulkAction
+  // gets fewer rows. Skips mount, loading, and the allPages flow (intentional).
   const firstReconcileEffectRef = useRef(true);
   useEffect(() => {
     if (firstReconcileEffectRef.current) {
