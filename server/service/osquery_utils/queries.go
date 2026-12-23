@@ -4320,8 +4320,8 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 // bitlockerPolicyQueries run wherever Fleet enforces Windows disk encryption, whether or not a startup PIN is required.
 //
 // As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery here and
-// in tpmPINQueries must not use bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors check what
-// bitlocker_key_protectors_verify last stored when ingesting. bitlocker_info is safe: it has no rows where BitLocker is absent.
+// in tpmPINQueries must not use bitlocker_key_protectors, which runs PowerShell. Queries that depend on protectors read it in
+// their main query, where a failure only skips that query. bitlocker_info is safe: it has no rows where BitLocker is absent.
 var bitlockerPolicyQueries = map[string]DetailQuery{
 	// An admin, third-party software, or a previous MDM can leave a volume encrypted but unprotected while policy forbids the
 	// TPM-only protector the agent has to create, and Windows offers the end user no way to add a protector to an unprotected volume.
@@ -4329,7 +4329,12 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 		Platforms: []string{"windows"},
 		// Only run where the volume is fully encrypted, whether or not protection is currently on.
 		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1`,
-		Query:     "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'",
+		// No rows when a protector can release the volume master key at boot, because the agent has none to create.
+		// 1, 4, 5, 6 are the TPM-family protectors; 2 is an external startup key on a USB stick.
+		Query: `
+			SELECT data FROM registry
+			WHERE path = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE\UseTPM'
+				AND NOT EXISTS(SELECT 1 FROM bitlocker_key_protectors WHERE drive_letter = 'C:' AND key_protector_type IN (1,2,4,5,6))`,
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4339,11 +4344,6 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 		) error {
 			if host == nil || host.UUID == "" {
 				logger.DebugContext(ctx, "Ingestion not run, host is nil or UUID is empty", "query", "bitlocker_startup_policy_relax")
-				return nil
-			}
-			// Only act when the host reported having no protector that can release the volume master key at boot, so the agent has
-			// to create one.
-			if host.BitLockerBootProtectorSet == nil || *host.BitLockerBootProtectorSet {
 				return nil
 			}
 
@@ -4425,7 +4425,13 @@ var tpmPINQueries = map[string]DetailQuery{
 		// Only run where the volume is encrypted (to avoid errors while trying to apply the policy).
 		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1`,
 		// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
-		Query: "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'",
+		// tpm_pin_set is added as a row of its own, because missing registry values also call for a command.
+		// 4: TPM And PIN. 6: TPM And PIN And Startup key.
+		Query: `
+			SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\SOFTWARE\Policies\Microsoft\FVE'
+			UNION ALL
+			SELECT 'tpm_pin_set' AS name,
+				EXISTS(SELECT 1 FROM bitlocker_key_protectors WHERE drive_letter = 'C:' AND key_protector_type IN (4,6)) AS data`,
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4437,15 +4443,14 @@ var tpmPINQueries = map[string]DetailQuery{
 				logger.DebugContext(ctx, "Ingestion not run, host is nil or UUID is empty", "query", "tpm_pin_config_verify")
 				return nil
 			}
-			// Only act when the host reported its protectors and a TPM PIN is not yet set. Once it is, the current config doesn't
-			// need enforcing.
-			if host.BitLockerBootProtectorSet == nil || host.TPMPINSet {
-				return nil
-			}
 
 			values := make(map[string]string, len(rows))
 			for _, row := range rows {
 				values[strings.ToLower(row["name"])] = strings.TrimSpace(row["data"])
+			}
+			// Once a PIN is set, the current config doesn't need enforcing.
+			if values["tpm_pin_set"] != "0" {
+				return nil
 			}
 			useTPMPIN := values["usetpmpin"]
 			minimumPIN, minimumPINSet := values["minimumpin"]

@@ -3493,8 +3493,6 @@ func (ds *Datastore) LoadHostByNodeKey(ctx context.Context, nodeKey string) (*fl
       COALESCE(hd.gigs_disk_space_available, 0) as gigs_disk_space_available,
       COALESCE(hd.gigs_total_disk_space, 0) as gigs_total_disk_space,
       COALESCE(hd.percent_disk_space_available, 0) as percent_disk_space_available,
-      hd.bitlocker_boot_protector_set,
-      COALESCE(hd.tpm_pin_set, false) as tpm_pin_set,
       ` + hostHasIdentityCertSQL + ` as has_host_identity_cert
     FROM
       hosts h
