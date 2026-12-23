@@ -95,9 +95,10 @@
          util:CloseApplication's DLL: on Windows on ARM, Windows Installer gives an install one 64-bit custom action server, so once the
          other architecture's package has been removed (an x64 copy replaced by arm64, or the reverse), our DLL can't load (error 1723)
          and the device is left with neither.
-         taskkill returns before the process has let go of its files, and files still in use are left for the next reboot to delete
-         (about 165 MB), so a second action polls until the process is gone. Not Wait-Process: the files stay mapped until the last
-         handle to the process closes, and Wait-Process holds one. Without PowerShell the install goes on and only the cleanup waits.
+         taskkill returns before the processes have let go of their files, and files still in use are left for the next reboot to delete
+         (about 165 MB), so a second action polls until no FleetDesktop process is left, for up to 30 seconds: on a slow VM the app took
+         15 seconds to exit. Not Wait-Process: with the app and a notification both open, it can return while one of them is still
+         running. Without PowerShell the install goes on and only the cleanup waits.
          ================================================================== -->
     <CustomAction Id="CloseFleetDesktop"
                   Directory="System64Folder"
@@ -108,7 +109,7 @@
 
     <CustomAction Id="WaitForFleetDesktopExit"
                   Directory="System64Folder"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -Command &quot;$deadline = (Get-Date).AddSeconds(10); while ((Get-Process -Name FleetDesktop -ErrorAction Ignore) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }&quot;"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -Command &quot;$deadline = (Get-Date).AddSeconds(30); while ((Get-Process -Name FleetDesktop -ErrorAction Ignore) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
