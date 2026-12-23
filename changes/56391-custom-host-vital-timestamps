@@ -1,1 +1,0 @@
-- Fixed the create and update custom host vital API responses returning empty `created_at` and `updated_at`.
