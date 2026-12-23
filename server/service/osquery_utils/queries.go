@@ -4319,9 +4319,10 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 
 // bitlockerPolicyQueries run wherever Fleet enforces Windows disk encryption, whether or not a startup PIN is required.
 //
-// A failing discovery query makes osquery drop the host's whole distributed batch, so discovery here and in tpmPINQueries must
-// not use bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors are only sent, through QueryFunc,
-// based on what bitlocker_key_protectors_verify last stored. bitlocker_info is safe: it has no rows where BitLocker is absent.
+// As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery here and
+// in tpmPINQueries must not use bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors are only
+// sent, through QueryFunc, based on what bitlocker_key_protectors_verify last stored. bitlocker_info is safe: it has no rows
+// where BitLocker is absent.
 var bitlockerPolicyQueries = map[string]DetailQuery{
 	// An admin, third-party software, or a previous MDM can leave a volume encrypted but unprotected while policy forbids the
 	// TPM-only protector the agent has to create, and Windows offers the end user no way to add a protector to an unprotected volume.

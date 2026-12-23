@@ -870,8 +870,8 @@ func TestGetDetailQueries(t *testing.T) {
 	}
 }
 
-// A failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not use tables backed by
-// external commands, which fail for reasons the host controls (e.g. PowerShell Constrained Language Mode).
+// As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not
+// use tables backed by external commands, which fail for reasons the host controls (e.g. PowerShell Constrained Language Mode).
 func TestDiscoveryAvoidsCommandBackedTables(t *testing.T) {
 	ac := fleet.AppConfig{MDM: fleet.MDM{
 		EnabledAndConfigured:        true,
