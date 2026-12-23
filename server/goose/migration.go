@@ -1,6 +1,7 @@
 package goose
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -44,25 +45,59 @@ func (c *Client) runMigration(db *sql.DB, m *Migration) error {
 	case ".go":
 		log.Printf("[%s] %s\n", migrationDate(m.Source), m.Title)
 
-		tx, err := db.Begin()
+		ctx := context.Background()
+		// One connection runs every attempt, so the lock wait set on it covers all of them.
+		conn, err := db.Conn(ctx)
 		if err != nil {
-			log.Fatal("db.Begin: ", err)
+			log.Fatal("db.Conn: ", err)
 		}
+		defer conn.Close()
 
-		if m.UpFn != nil {
-			if err := m.UpFn(tx); err != nil {
-				tx.Rollback() //nolint:errcheck
-				log.Fatalf("FAIL %s: %v", filepath.Base(m.Source), err)
-				return err
+		if set, reset := c.Dialect.lockWaitSql(); set != "" {
+			if _, err := conn.ExecContext(ctx, set, int(lockWait.Seconds())); err != nil {
+				log.Fatal("set lock wait: ", err)
 			}
+			defer conn.ExecContext(ctx, reset) //nolint:errcheck // the connection goes back to the pool
 		}
 
-		if err = c.FinalizeMigration(tx, m.Version); err != nil {
-			log.Fatalf("error finalizing migration %s, quitting. (%v)", filepath.Base(m.Source), err)
+		var firstDeadlock time.Time
+		for {
+			tx, err := conn.BeginTx(ctx, nil)
+			if err != nil {
+				log.Fatal("db.Begin: ", err)
+			}
+
+			if m.UpFn != nil {
+				if err := m.UpFn(tx); err != nil {
+					tx.Rollback() //nolint:errcheck
+					if c.runAgain(err, firstDeadlock) {
+						if firstDeadlock.IsZero() {
+							firstDeadlock = time.Now()
+						}
+						log.Printf("RETRY %s: %v", filepath.Base(m.Source), err)
+						continue
+					}
+					log.Fatalf("FAIL %s: %v", filepath.Base(m.Source), err)
+					return err
+				}
+			}
+
+			if err = c.FinalizeMigration(tx, m.Version); err != nil {
+				log.Fatalf("error finalizing migration %s, quitting. (%v)", filepath.Base(m.Source), err)
+			}
+			break
 		}
 	}
 
 	return nil
+}
+
+// A server that was just stopped leaves its last statement running in the database, and that can hold locks for minutes.
+const lockWait = time.Hour
+
+// runAgain reports whether a migration that failed with err starts over: only after a deadlock, for lockWait after its first one.
+func (c *Client) runAgain(err error, firstDeadlock time.Time) bool {
+	return c.Dialect.isDeadlock(err) && (firstDeadlock.IsZero() || time.Since(firstDeadlock) < lockWait)
 }
 
 func migrationDate(source string) string {
