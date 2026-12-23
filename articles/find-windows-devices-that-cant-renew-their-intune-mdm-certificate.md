@@ -236,7 +236,7 @@ See the next section.
 
 ## If Fleet is your MDM
 
-The same queries work on hosts where Fleet is the MDM. Their enrollment record has a `ProviderID` of `Fleet`, and the certificate's issuer is the one you generated when you turned on Windows MDM, which the [setup guide](https://fleetdm.com/guides/windows-mdm-setup) suggests naming `Fleet Root CA`.
+The same queries work on hosts where Fleet is the MDM. Their enrollment record has a `ProviderID` of `Fleet`, and the certificate's issuer is `Fleet Root CA`, which Fleet generates when you [turn on Windows MDM](https://fleetdm.com/guides/windows-mdm-setup#turn-on-windows-mdm). If you generated your own certificate before Fleet 5.3.0, the issuer is the name you gave it.
 
 Fleet issues the certificate for 365 days and tells Windows to open the renewal window 180 days before expiry. Fleet doesn't yet complete the renewal itself. That work is tracked in [issue 52492](https://github.com/fleetdm/fleet/issues/52492). Until it ships, a Fleet-enrolled host will show `renew_status` of `3`, a `renew_error_hex` of `0x801900C8`, and an `enrollment_state` of `3` once its window opens. That's Fleet declining the request, not a problem with the host, and the host stays managed. Exclude Fleet-enrolled hosts from the second policy in Step 4 by adding `AND provider_id != 'Fleet'` to its inner query, or scope the policy with a label.
 

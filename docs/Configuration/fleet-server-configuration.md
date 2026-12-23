@@ -844,7 +844,7 @@ cloud providers that have limitations on their API gateways, such as GCP Cloud R
 
 ### server_private_key
 
-This key is required for enabling Apple, Windows, and Android MDM features and features that require third-party secrets, passwords, or API keys (ex. [maintenance windows](https://fleetdm.com/guides/using-maintenance-windows)). If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating.
+This key is required for enabling Apple, Windows, and Android MDM features and features that require third-party secrets, passwords, or API keys (ex. [maintenance windows](https://fleetdm.com/guides/using-maintenance-windows)). If you are using the `FLEET_APPLE_APNS_*` and `FLEET_APPLE_SCEP_*` variables, Fleet will automatically encrypt the values of those variables using `FLEET_SERVER_PRIVATE_KEY` and save them in the database when you restart after updating. Fleet does the same with the `FLEET_MDM_WINDOWS_WSTEP_IDENTITY_*` variables.
 
 Fleet also encrypts the disk encryption keys it escrows from Windows and Linux hosts with this key, so escrowing them requires it.
 
@@ -3870,9 +3870,15 @@ The maximum number of Apple MDM commands Fleet deletes each time the cleanup run
     apple_command_cleanup_max_command_deletions_per_run: 5000
   ```
 
+
 ### mdm.windows_wstep_identity_cert_bytes
 
+> **Deprecated as of Fleet 5.3.0.** Fleet now generates the Windows MDM (WSTEP) certificate and key when you [turn on Windows MDM](https://fleetdm.com/guides/windows-mdm-setup#turn-on-windows-mdm).
+
 The content of the Windows WSTEP identity certificate. An X.509 certificate, PEM-encoded.
+
+If this certificate and its [key](#mdm-windows-wstep-identity-key-bytes) are already set, Fleet saves them to the database on startup and keeps using them for all hosts. Hosts don't need to re-enroll. Once they're saved, Fleet ignores both settings, so you can remove them.
+
 - Default value: ""
 - Environment variable: `FLEET_MDM_WINDOWS_WSTEP_IDENTITY_CERT_BYTES`
 - Config file format:
@@ -3886,11 +3892,15 @@ The content of the Windows WSTEP identity certificate. An X.509 certificate, PEM
 
 Before Fleet 4.95.0, Fleet encrypted Windows BitLocker recovery keys with this certificate. Fleet now encrypts them with [`server_private_key`](#server-private-key), so replacing or renewing the certificate doesn't affect them.
 
-Fleet re-encrypts keys escrowed by an earlier version with `server_private_key` automatically, starting ten minutes after the upgraded server starts. This requires both `server_private_key` and this certificate and key. If the configured certificate and key can't decrypt one of these keys, the host shows "Enforcing" and escrows a new key when it comes online.
+Fleet re-encrypts keys escrowed by an earlier version with `server_private_key` automatically, starting ten minutes after the upgraded server starts. This requires both `server_private_key` and this certificate and key, either set here or saved in the database. If the certificate and key can't decrypt one of these keys, the host shows "Enforcing" and escrows a new key when it comes online.
+
 
 ### mdm.windows_wstep_identity_key_bytes
 
+> **Deprecated as of Fleet 5.3.0.** See [`mdm.windows_wstep_identity_cert_bytes`](#mdm-windows-wstep-identity-cert-bytes).
+
 The content of the Windows WSTEP identity key. An RSA private key, PEM-encoded.
+
 - Default value: ""
 - Environment variable: `FLEET_MDM_WINDOWS_WSTEP_IDENTITY_KEY_BYTES`
 - Config file format:
