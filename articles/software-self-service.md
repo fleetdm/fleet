@@ -66,9 +66,11 @@ Fleet queues each install as a separate operation. End users can monitor progres
 
 ## Deploy self-service on iOS and iPadOS
 
-Install this configuration profile to add the self-service web app to the home screen on iPhone and iPad.
+A Web Clip configuration profile adds the self-service web app to the home screen on iPhone and iPad. Create the profile, then add it in Fleet.
 
 ### Create the self-service configuration profile
+
+Build the profile in iMazing Profile Editor, or [start from our example profile](#or-start-from-an-example-profile).
 
 On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). Create a new profile and add a **Web Clip** payload with these settings:
 
@@ -86,11 +88,17 @@ On your Mac, open [iMazing Profile Editor](https://imazing.com/profile-editor). 
 - **Full Screen:** Check this field.
 - **Target Application Bundle Identifier:** Select **Choose...**, type "safari" in the search box, and select **Safari - com.apple.mobilesafari**.
 
-#### Download configuration profile
+#### Save the profile
 
-You can also download the configuration profile (`.mobileconfig`) and change values in code editor. If you want to change the icon, use iMazing Profile Editor and follow the steps above.
+Select **File > Save As...** and save the profile as a `.mobileconfig` file.
 
-Download example Web Clip profile from [our repository](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig).
+#### Or start from an example profile
+
+Instead of using iMazing Profile Editor, you can download our [example Web Clip profile](https://github.com/fleetdm/fleet/tree/main/docs/solutions/ios-ipados/configuration-profiles/fleet-self-service.mobileconfig) (`.mobileconfig`) and change its values in a code editor. To change the icon, use iMazing Profile Editor.
+
+### Add the profile in Fleet
+
+Go to **Controls > OS settings > Configuration profiles**, select your fleet, select **Add profile**, and upload the `.mobileconfig` file. Fleet installs it on the fleet's iPhones and iPads, and the **Self service** icon appears on their home screens.
 
 See [how iOS and iPadOS devices authenticate](https://fleetdm.com/guides/fleet-desktop#how-ios-ipados-devices-authenticate) for how Fleet verifies requests from the Web Clip.
 
