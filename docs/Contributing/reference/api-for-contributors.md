@@ -4980,8 +4980,6 @@ See the [Google documentation for enterprises.delete](https://developers.google.
 
 The Fleet server calls these endpoints on fleetdm.com to generate configuration profiles with AI. They back [Autofill configuration profile name and description](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-name-and-description) and [Autofill configuration profile content](https://fleetdm.com/docs/rest-api/rest-api#autofill-configuration-profile-content).
 
-The public generator at https://fleetdm.com/configuration-generator uses separate, CSRF-protected endpoints. Fleet doesn't call them.
-
 ### Authentication
 
 Every generation request authenticates in one of two ways:
