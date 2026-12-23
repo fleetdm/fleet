@@ -4317,36 +4317,11 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 	}
 }
 
-// bitLockerPresent matches a host where BitLocker can be used at all: it is either built in, and so never appears as
-// an optional feature, or it appears and is enabled. Every BitLocker discovery clause starts from this. osquery enumerates
-// all of Win32_OptionalFeature, which has one row per name, each time the table is referenced, so it is referenced once.
-const bitLockerPresent = `NOT EXISTS(SELECT 1 FROM windows_optional_features WHERE name = 'BitLocker' AND state IS NOT 1)`
-
-// bitLockerPresentDiscovery is the complete discovery clause for a query whose only precondition is that BitLocker is
-// usable on the host.
-var bitLockerPresentDiscovery = fmt.Sprintf(`
-			WITH should_run(yes) AS (
-			SELECT
-				%s
-			)
-			SELECT 1 FROM should_run WHERE yes = 1`, bitLockerPresent)
-
-// bitLockerDiscovery is the discovery clause for a query that needs BitLocker to be usable and the given conditions to hold.
-// The conditions sit behind CASE because osquery's SQLite evaluates every operand of AND, and BitLocker tables can error where
-// BitLocker is absent. A failing discovery query makes osquery drop the host's whole distributed batch, so discovery must not use
-// bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors are only sent, through QueryFunc, based on
-// what bitlocker_key_protectors_verify last stored.
-func bitLockerDiscovery(conditions string) string {
-	return fmt.Sprintf(`
-			WITH should_run(yes) AS (
-			SELECT
-				CASE WHEN %s THEN (%s
-				) ELSE 0 END
-			)
-			SELECT 1 FROM should_run WHERE yes = 1`, bitLockerPresent, conditions)
-}
-
 // bitlockerPolicyQueries run wherever Fleet enforces Windows disk encryption, whether or not a startup PIN is required.
+//
+// A failing discovery query makes osquery drop the host's whole distributed batch, so discovery here and in tpmPINQueries must
+// not use bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors are only sent, through QueryFunc,
+// based on what bitlocker_key_protectors_verify last stored. bitlocker_info is safe: it has no rows where BitLocker is absent.
 var bitlockerPolicyQueries = map[string]DetailQuery{
 	// An admin, third-party software, or a previous MDM can leave a volume encrypted but unprotected while policy forbids the
 	// TPM-only protector the agent has to create, and Windows offers the end user no way to add a protector to an unprotected volume.
@@ -4354,7 +4329,6 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 		Platforms: []string{"windows"},
 		// We only want to run this query iff:
 		// - No protector that can release the volume master key at boot was reported, so the agent has to create one.
-		// - And BitLocker is not an optional component (is built in) OR is an optional component and enabled.
 		// - And the volume is fully encrypted, whether or not protection is currently on.
 		QueryFunc: func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore) (string, bool) {
 			if host.BitLockerBootProtectorSet == nil || *host.BitLockerBootProtectorSet {
@@ -4362,8 +4336,7 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 			}
 			return "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'", true
 		},
-		Discovery: bitLockerDiscovery(`
-				EXISTS(SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1)`),
+		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1`,
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4410,7 +4383,9 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 	// scan, so both answers come from a single aggregate scan rather than one EXISTS per column.
 	"bitlocker_key_protectors_verify": {
 		Platforms: []string{"windows"},
-		Discovery: bitLockerPresentDiscovery,
+		// Skip hosts where BitLocker is an optional feature that isn't enabled. Without it the table errors or is empty, and the
+		// aggregate below would record an empty table as "no boot protector". Where BitLocker is built in, it isn't listed.
+		Discovery: `SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM windows_optional_features WHERE name = 'BitLocker' AND state IS NOT 1)`,
 		Query: `
 			SELECT
 				-- 1, 4, 5, 6 are the TPM-family protectors; 2 is an external startup key on a USB stick.
@@ -4451,7 +4426,6 @@ var tpmPINQueries = map[string]DetailQuery{
 		Platforms: []string{"windows"},
 		// We only want to run this query iff:
 		// - The host reported its protectors and a TPM PIN is not yet set. Once it is, the current config doesn't need enforcing.
-		// - And BitLocker is not an optional component (is built in) OR is an optional component and enabled.
 		// - And the volume is encrypted (to avoid errors while trying to apply the policy).
 		QueryFunc: func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore) (string, bool) {
 			if host.BitLockerBootProtectorSet == nil || host.TPMPINSet {
@@ -4460,8 +4434,7 @@ var tpmPINQueries = map[string]DetailQuery{
 			// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
 			return "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'", true
 		},
-		Discovery: bitLockerDiscovery(`
-				EXISTS(SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1)`),
+		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1`,
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
