@@ -90,6 +90,7 @@ import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
 import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
+import Anki from "./png/Anki.png";
 import AnomalyHex from "./png/AnomalyHex.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
@@ -260,9 +261,11 @@ import Copyq from "./png/Copyq.png";
 import Cork from "./png/Cork.png";
 import CotEditor from "./png/CotEditor.png";
 import CpuZ from "./png/CpuZ.png";
+import Cra from "./png/Cra.png";
 import CrashPlan from "./png/CrashPlan.png";
 import CreativeForceKelvin from "./png/CreativeForceKelvin.png";
 import CreativeForceTriad from "./png/CreativeForceTriad.png";
+import Crest from "./png/Crest.png";
 import CrestronAirmedia from "./png/CrestronAirmedia.png";
 import CrestronAirmediaPeripherals from "./png/CrestronAirmediaPeripherals.png";
 import CriblEdge from "./png/CriblEdge.png";
@@ -305,6 +308,7 @@ import DefaultFolderX from "./png/DefaultFolderX.png";
 import DelineaConnectionManager from "./png/DelineaConnectionManager.png";
 import DellCommandUpdate from "./png/DellCommandUpdate.png";
 import DellDisplayAndPeripheralManager from "./png/DellDisplayAndPeripheralManager.png";
+import DellOptimizer from "./png/DellOptimizer.png";
 import Descript from "./png/Descript.png";
 import Deskflow from "./png/Deskflow.png";
 import Deskpad from "./png/Deskpad.png";
@@ -522,6 +526,7 @@ import Hazel from "./png/Hazel.png";
 import Hazeover from "./png/Hazeover.png";
 import Headlamp from "./png/Headlamp.png";
 import Heidisql from "./png/Heidisql.png";
+import Helium from "./png/Helium.png";
 import Herdr from "./png/Herdr.png";
 import HexFiend from "./png/HexFiend.png";
 import HeyDesktop from "./png/HeyDesktop.png";
@@ -1400,6 +1405,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   androidPlayStore: AndroidPlayStore,
   "angry ip scanner": AngryIpScanner,
   anka: Anka,
+  anki: Anki,
   "anomaly hex": AnomalyHex,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
@@ -1582,9 +1588,11 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cork: Cork,
   coteditor: CotEditor,
   "cpu-z": CpuZ,
+  cra: Cra,
   crashplan: CrashPlan,
   "creative force kelvin": CreativeForceKelvin,
   "creative force triad": CreativeForceTriad,
+  crest: Crest,
   "crestron airmedia": CrestronAirmedia,
   "crestron airmedia peripherals": CrestronAirmediaPeripherals,
   "cribl edge": CriblEdge,
@@ -1631,6 +1639,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "delinea connection manager": DelineaConnectionManager,
   "dell command update": DellCommandUpdate,
   "dell display and peripheral manager": DellDisplayAndPeripheralManager,
+  "dell optimizer": DellOptimizer,
   descript: Descript,
   deskflow: Deskflow,
   deskpad: Deskpad,
@@ -2775,6 +2784,9 @@ const matchStrictNameSourceToIcon = ({
     // Lightshot registers as "Lightshot-<version>", which the loose match can't key on.
     case name.startsWith("lightshot-") && source === "programs":
       return Lightshot;
+    // A loose key would also match unrelated software like "Helium 10" and "Helium Backup".
+    case name === "helium" || name.startsWith("helium helper"):
+      return Helium;
     default:
       return null;
   }

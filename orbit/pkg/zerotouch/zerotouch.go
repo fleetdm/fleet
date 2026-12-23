@@ -422,8 +422,8 @@ type Options struct {
 // errSetupUnknown is Decide's error while Windows can't tell whether its setup is in progress.
 var errSetupUnknown = errors.New("windows setup state unknown")
 
-// ErrStopped is DecideWhenKnown's error when fleetd was told to stop while it waited.
-var ErrStopped = errors.New("stopped while waiting for the windows setup state")
+// ErrStopped is the error of DecideWhenKnown and InstallKeyWhenSaved when fleetd was told to stop while they waited.
+var ErrStopped = errors.New("stopped while waiting for windows zero-touch")
 
 // DecideWhenKnown calls Decide until Windows can tell whether its setup is in progress, which it can't always do early in
 // Windows setup. Carrying on without the decision would enroll a zero-touch device as a regular install: Fleet holds a

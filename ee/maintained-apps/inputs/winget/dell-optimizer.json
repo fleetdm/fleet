@@ -1,0 +1,13 @@
+{
+  "name": "Dell Optimizer",
+  "slug": "dell-optimizer/windows",
+  "package_identifier": "Dell.Optimizer",
+  "unique_identifier": "Dell Optimizer",
+  "open_process_names": ["DellOptimizer.ThickClient.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"],
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/dell-optimizer_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/dell-optimizer_uninstall.ps1"
+}

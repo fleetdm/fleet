@@ -122,7 +122,7 @@ func (svc *Service) NewMDMAppleConfigProfile(ctx context.Context, teamID uint, d
 	if err != nil {
 		return nil, err
 	}
-	cp, varNames, teamName, err := svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation)
+	cp, varNames, teamName, err := svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, data, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation, true)
 	if err != nil {
 		return nil, profileValidationUserError(err, false)
 	}
@@ -171,7 +171,8 @@ func (svc *Service) NewMDMAppleConfigProfile(ctx context.Context, teamID uint, d
 // and the original unexpanded Mobileconfig set), the Fleet variable names it
 // uses, and the team's name (empty string for no team). An empty name means
 // the profile is named after its PayloadDisplayName.
-func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, teamID uint, name string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, validation *profilevalidation.Mode) (*fleet.MDMAppleConfigProfile, []fleet.FleetVarName, string, error) {
+// contentChanged is false when an edit resends the stored file, which skips the disk encryption conflict check.
+func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, teamID uint, name string, data []byte, labelsInclude []string, labelsMembershipMode fleet.MDMLabelsMode, labelsExcludeAny []string, validation *profilevalidation.Mode, contentChanged bool) (*fleet.MDMAppleConfigProfile, []fleet.FleetVarName, string, error) {
 	// check that Apple MDM is enabled - the middleware of that endpoint checks
 	// only that any MDM is enabled, maybe it's just Windows
 	if err := svc.VerifyMDMAppleConfigured(ctx); err != nil {
@@ -282,6 +283,12 @@ func (svc *Service) parseAndValidateAppleConfigProfile(ctx context.Context, team
 		cp.LabelsIncludeAny = includeLabels
 	}
 	cp.LabelsExcludeAny = excludeLabels
+
+	if contentChanged {
+		if err := svc.checkAppleProfileDiskEncryption(ctx, cp, teamID); err != nil {
+			return nil, nil, "", err
+		}
+	}
 
 	// Convert profile variable names to FleetVarName type
 	varNames := make([]fleet.FleetVarName, 0, len(profileVars))
@@ -1396,6 +1403,22 @@ func (svc *Service) handleDeclarationSoftwareUpdate(
 	return nil
 }
 
+// checkAppleProfileDiskEncryption rejects a profile that conflicts with its fleet's saved macOS disk encryption
+// settings. Free is left to the license check in ValidateUserProvided.
+func (svc *Service) checkAppleProfileDiskEncryption(ctx context.Context, cp *fleet.MDMAppleConfigProfile, teamID uint) error {
+	if !cp.HasFileVaultPayload || !license.IsPremium(ctx) {
+		return nil
+	}
+	cfg, err := svc.ds.GetConfigEnableDiskEncryption(ctx, &teamID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "getting disk encryption settings")
+	}
+	if reason := cp.DiskEncryptionConflictReason(cfg); reason != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "Couldn't add profile. " + reason})
+	}
+	return nil
+}
+
 func isAppleOSUpdatesConfigured(ctx context.Context, teamID uint, svc *Service) (bool, error) {
 	// Get the relevant team-config, to check for OS updates being configured
 	var appleOSUpdates []fleet.AppleOSUpdateSettings
@@ -1827,12 +1850,13 @@ func (svc *Service) updateMDMAppleConfigProfile(ctx context.Context, profileUUID
 	var varNames []fleet.FleetVarName
 	if len(profile) > 0 {
 		var validation *profilevalidation.Mode
-		if !bytes.Equal(profile, existing.Mobileconfig) {
+		changed := !bytes.Equal(profile, existing.Mobileconfig)
+		if changed {
 			if validation, err = svc.lenientProfileValidationMode(ctx); err != nil {
 				return err
 			}
 		}
-		cp, varNames, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation)
+		cp, varNames, _, err = svc.parseAndValidateAppleConfigProfile(ctx, teamID, name, profile, labelsInclude, labelsMembershipMode, labelsExcludeAny, validation, changed)
 		if err != nil {
 			return profileValidationUserError(err, true)
 		}
@@ -3133,7 +3157,8 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 		return err
 	}
 
-	oldWindowsDiskEncryption := ac.MDM.WindowsSettings.EnableDiskEncryption.Value
+	oldDiskEncryption := ac.MDM.DiskEncryptionConfig()
+	oldWindowsDiskEncryption := oldDiskEncryption.WindowsEnabled
 
 	apply := func(dst *optjson.Bool, v *bool) bool {
 		if v == nil || dst.Value == *v {
@@ -3163,6 +3188,11 @@ func (svc *Service) updateAppConfigMDMDiskEncryption(ctx context.Context, change
 	// the BitLocker PIN requires the Windows disk encryption setting
 	if field, msg := fleet.BitLockerPINRequirementError(oldWindowsDiskEncryption, ac.MDM.DiskEncryptionConfig()); msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if _, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, 0, oldDiskEncryption, ac.MDM.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: msg})
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent
@@ -3751,6 +3781,11 @@ type callbackMDMSSORequest struct {
 	sessionID    string
 	relayState   fleet.SSORelayState
 	samlResponse []byte
+	// nativeCallback is set when RelayState, not the handshake cookie, names
+	// the SSO session: a Fleet Desktop flow that returns to the native app.
+	nativeCallback bool
+	// decodeErr is why a native callback has no samlResponse.
+	decodeErr error
 }
 
 // TODO: these errors will result in JSON being returned, but we should
@@ -3759,6 +3794,19 @@ type callbackMDMSSORequest struct {
 // affect many users.
 func (callbackMDMSSORequest) DecodeRequest(ctx context.Context, r *http.Request) (interface{}, error) {
 	sessionID, samlResponse, relayState, err := decodeCallbackRequest(ctx, r)
+	// decodeCallbackRequest parsed what it could of the form, even on failure.
+	nativeSessionID, nativeCallback := fleet.ParseSSONativeRelayState(r.FormValue("RelayState"))
+	if nativeCallback {
+		// A browser that happens to hold a handshake cookie for another flow
+		// must not have it used here. A decoding failure still has to answer
+		// the app, or its sign-in window is left open on a JSON error.
+		return &callbackMDMSSORequest{
+			sessionID:      nativeSessionID,
+			samlResponse:   samlResponse,
+			nativeCallback: true,
+			decodeErr:      err,
+		}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3774,6 +3822,9 @@ type callbackMDMSSOResponse struct {
 	byodEnrollCookieValue    string
 	deviceSSOSessionID       string
 	deviceSSOSessionDuration int
+	// nativeCallback leaves the browser's cookies alone: it is the system
+	// browser, and none of this flow's cookies live there.
+	nativeCallback bool
 }
 
 func (r callbackMDMSSOResponse) HijackRender(ctx context.Context, w http.ResponseWriter) {
@@ -3782,6 +3833,9 @@ func (r callbackMDMSSOResponse) HijackRender(ctx context.Context, w http.Respons
 }
 
 func (r callbackMDMSSOResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
+	if r.nativeCallback {
+		return
+	}
 	deleteSSOCookie(w)
 	if r.byodEnrollCookieValue != "" {
 		setBYODCookie(w, r.byodEnrollCookieValue, int(shared_mdm.BYODIdPSessionTTL.Seconds()))
@@ -3798,6 +3852,15 @@ func (r callbackMDMSSOResponse) Error() error { return nil }
 
 func callbackMDMSSOEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	callbackRequest := request.(*callbackMDMSSORequest)
+	if callbackRequest.nativeCallback {
+		if callbackRequest.decodeErr != nil {
+			logging.WithErr(ctx, callbackRequest.decodeErr)
+		}
+		return callbackMDMSSOResponse{
+			redirectURL:    svc.DeviceSSONativeCallback(ctx, callbackRequest.sessionID, callbackRequest.samlResponse),
+			nativeCallback: true,
+		}, nil
+	}
 	redirectURL, byodCookieValue, deviceSSOSessionID, deviceSSOSessionDuration := svc.MDMSSOCallback(ctx, callbackRequest.sessionID, callbackRequest.samlResponse)
 
 	// Relay state is carried by the browser through the IdP and back, is used

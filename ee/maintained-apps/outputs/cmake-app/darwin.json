@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.5.1",
+      "version": "4.5.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.cmake.cmake';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.cmake.cmake' AND version_compare(bundle_short_version, '4.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.cmake.cmake' AND version_compare(bundle_short_version, '4.5.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.cmake.cmake' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cmake.org/files/v4.5/cmake-4.5.1-macos-universal.dmg",
+      "installer_url": "https://cmake.org/files/v4.5/cmake-4.5.2-macos-universal.dmg",
       "install_script_ref": "9b04bd9b",
       "uninstall_script_ref": "55e93c38",
-      "sha256": "df917aaebeb035966b957ee6edd30dcecf26e65617cad7f381cc846c8f553718",
+      "sha256": "5bc054262ed27e3fdc5d62ef94148771aa88ccbe0d9d647b10109d8dab6612b6",
       "default_categories": [
         "Productivity"
       ]
