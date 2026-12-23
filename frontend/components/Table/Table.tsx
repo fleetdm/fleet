@@ -54,7 +54,7 @@ const warnDev = (cond: boolean, msg: string): void => {
 const isInteractiveTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) return false;
   return !!target.closest(
-    'a, button, input, label, [role="button"], [role="combobox"], [role="listbox"], .react-select__control'
+    'a, button, input, label, textarea, select, [role="button"], [role="combobox"], [role="listbox"], .react-select__control'
   );
 };
 
@@ -454,6 +454,7 @@ export const Table = <TData extends RowData>(
   }, [
     pagination?.totalCount,
     v9Pagination.pageSize,
+    v9Pagination.pageIndex,
     isLoading,
     pagination?.manual ? null : data.length,
     pagination?.manual ? null : effectiveSearch,
