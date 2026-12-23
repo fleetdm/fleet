@@ -239,6 +239,38 @@ You can use [built-in variables](https://fleetdm.com/guides/fleet-variables) (`$
 
 If you leave out a key, Fleet uses its default. Fleet always sets the rest of the install command itself, like the app's ID and `ChangeManagementState`.
 
+Configurations saved before Fleet 5.1 keep working as usual, with one unlikely exception: `Command` is the only root key and holds the app's own keys. In that case, Fleet installs the app without its managed configuration, usually with no error. To fix it, put the whole old configuration, including its `Command` key, under `Command` > `Configuration` and save it again.
+
+For example, if this is the old configuration:
+
+```xml
+<dict>
+  <key>Command</key>
+  <dict>
+    <key>serverURL</key>
+    <string>https://example.com</string>
+  </dict>
+</dict>
+```
+
+Change it to:
+
+```xml
+<dict>
+  <key>Command</key>
+  <dict>
+    <key>Configuration</key>
+    <dict>
+      <key>Command</key>
+      <dict>
+        <key>serverURL</key>
+        <string>https://example.com</string>
+      </dict>
+    </dict>
+  </dict>
+</dict>
+```
+
 <details>
 <summary>Fleet's default install command</summary>
 
