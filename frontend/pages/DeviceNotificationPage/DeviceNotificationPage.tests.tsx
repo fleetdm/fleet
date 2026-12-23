@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
@@ -227,7 +228,9 @@ describe("DeviceNotificationPage", () => {
     );
     renderPage();
     const update = await screen.findByRole("button", { name: "Update now" });
-    fireEvent.click(update);
+    await userEvent
+      .setup({ advanceTimers: jest.advanceTimersByTime })
+      .click(update);
     expect(await screen.findAllByText("Installing...")).toHaveLength(
       view.items.length
     );
