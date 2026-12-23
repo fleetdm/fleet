@@ -24,7 +24,7 @@ SELECT 1 FROM apps WHERE bundle_identifier = 'com.adobe.Reader' AND version_comp
 
 Once the software is installed, Fleet will automatically refetch the host's vitals and update the software inventory.
 
-Policy automation software installs are automatically attempted up to 3 total times per policy run. Each time the policy runs and fails, Fleet triggers the software install again, up to a total of 3 attempts. If the host passes the policy, the retry count resets. Across policy runs, Fleet attempts the install up to 10 times per host, counting both successful and failed installs, then waits 24 hours before retrying.
+Policy automation software installs are automatically attempted up to 3 total times per policy run. Each time the policy runs and fails, Fleet triggers the software install again, up to a total of 3 attempts. If the host passes the policy, Fleet resets the retry count. Across policy runs, Fleet attempts the install up to 10 times per host, for each software package, counting both successful and failed installs. Fleet tries again 24 hours after the last attempt.
 
 If the software install still fails after all attempts, you can reset a software automation and trigger the install on all targeted hosts again. To do this, open the policy's details page and select **Reset policy** in the **Automation runs** section. This clears the policy's pass and fail results, and the software automation runs again on hosts that fail the policy at their next check-in.
 
