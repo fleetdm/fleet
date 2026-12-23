@@ -87,6 +87,7 @@ const mdmWindowsEnrolledDeviceColumns = `
 		enrolled_activity_at,
 		deleted_host_team_id,
 		fleetd_present_at,
+		replaced_host_uuid,
 		created_at,
 		updated_at,
 		host_uuid,
@@ -797,9 +798,10 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			credentials_hash,
 			credentials_acknowledged,
 			ztd_registration_id,
-			entra_device_id)
+			entra_device_id,
+			replaced_host_uuid)
 		VALUES
-			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UUID_TO_BIN(NULLIF(?, '')))
+			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UUID_TO_BIN(NULLIF(?, '')), ?)
 		ON DUPLICATE KEY UPDATE
 			mdm_device_id         = VALUES(mdm_device_id),
 			device_state          = VALUES(device_state),
@@ -818,6 +820,7 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			-- A re-enrollment may not have ztd id, so don't overwrite.
 			ztd_registration_id   = IF(VALUES(ztd_registration_id) = '', ztd_registration_id, VALUES(ztd_registration_id)),
 			entra_device_id       = VALUES(entra_device_id),
+			replaced_host_uuid    = VALUES(replaced_host_uuid),
 			-- Windows ties a new enrollment to the account that made it.
 			account_sid           = '',
 			fleetd_present_at     = NULL
@@ -848,6 +851,7 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			device.CredentialsAcknowledged,
 			device.ZTDRegistrationID,
 			device.EntraDeviceID,
+			device.ReplacedHostUUID,
 		)
 		if err != nil {
 			if IsDuplicate(err) {
@@ -928,11 +932,12 @@ func forgetOsqueryAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, ho
 // enrollment entry from the database using the device's hardware ID as it is
 // re-enrolling. It also cleans up host_mdm_windows_profiles so profile
 // delivery statuses are reset for the new enrollment.
-// It returns the host UUID the deleted enrollment was linked to, if any.
+// It returns the UUID of the host the device last enrolled as: the one the deleted enrollment was linked to, or the one that
+// enrollment replaced if it was never linked.
 func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Context, mdmDeviceHWID string) (string, error) {
 	const (
 		delStmt         = "DELETE FROM mdm_windows_enrollments WHERE mdm_hardware_id = ?"
-		loadStmt        = "SELECT host_uuid FROM mdm_windows_enrollments WHERE mdm_hardware_id = ? LIMIT 1"
+		loadStmt        = "SELECT host_uuid, replaced_host_uuid FROM mdm_windows_enrollments WHERE mdm_hardware_id = ? LIMIT 1"
 		delActionsStmt  = "DELETE FROM host_mdm_actions WHERE host_id = (" + windowsHostIDOfUUIDOwnerFirst + ")"
 		delProfilesStmt = "DELETE FROM host_mdm_windows_profiles WHERE host_uuid = ?"
 		// setup_experience_status_results.host_uuid is keyed by fleet.HostUUIDForSetupExperience; for Windows that's the
@@ -950,10 +955,14 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 		deletedHostUUID = ""
 
 		var hostUUID sql.NullString
-		switch err := sqlx.GetContext(ctx, tx, &hostUUID, loadStmt, mdmDeviceHWID); err {
+		var replacedHostUUID string
+		switch err := tx.QueryRowxContext(ctx, loadStmt, mdmDeviceHWID).Scan(&hostUUID, &replacedHostUUID); err {
 		case nil:
+			deletedHostUUID = replacedHostUUID
 			if hostUUID.Valid {
-				deletedHostUUID = hostUUID.String
+				if hostUUID.String != "" {
+					deletedHostUUID = hostUUID.String
+				}
 
 				if err := forgetEndUserAfterWindowsResetDB(ctx, tx, hostUUID.String); err != nil {
 					return err

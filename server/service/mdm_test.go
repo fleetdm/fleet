@@ -5813,7 +5813,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			assert.Equal(t, testHardwareID, mdmHardwareID)
 			return false, "", nil
 		}
-		// No agent has enrolled as the host yet, as when the MDM session gets there before osquery's first report.
+		// No agent is enrolled as the host, as when its device comes back from a wipe and enrolls again.
 		ds.HostAgentEnrolledFunc = func(_ context.Context, hostID uint) (bool, error) {
 			assert.Equal(t, testHostID, hostID)
 			return false, nil
@@ -5879,7 +5879,8 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 		for _, msgID := range []string{"1", "3"} {
 			t.Run("MsgID "+msgID, func(t *testing.T) {
 				svc, ds, _, ctx := newSvc(t)
-				enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: testHardwareID, HostUUID: ""}
+				enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: testHardwareID, HostUUID: "",
+					ReplacedHostUUID: testHostUUID}
 				stubLink(t, ds, true)
 
 				cmds, err := svc.processIncomingMDMCmds(ctx, enrolledDevice, buildReqMsgWithID(t, msgID, serialResults(testSerial)), RequestAuthStateTrusted)
@@ -5961,7 +5962,7 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				svc, ds, _, ctx := newSvc(t)
 				enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: tc.hardwareID, ZTDRegistrationID: tc.ztdID,
-					CreatedAt: time.Now()}
+					ReplacedHostUUID: testHostUUID, CreatedAt: time.Now()}
 				if tc.staleEnrollment {
 					enrolledDevice.CreatedAt = time.Now().Add(-2 * windowsUnlinkedEnrollmentRefetchWindow)
 				}
@@ -6115,7 +6116,8 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 
 	t.Run("SMBIOSSerialNumber Item is not the first one: still found", func(t *testing.T) {
 		svc, ds, _, ctx := newSvc(t)
-		enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: testHardwareID, HostUUID: ""}
+		enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: testHardwareID, HostUUID: "",
+			ReplacedHostUUID: testHostUUID}
 		stubLink(t, ds, true)
 
 		// The serial is the second Item in the Results command, not the first. A naive Items[0]-only scan misses it.
@@ -6132,7 +6134,8 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 
 	t.Run("link already applied by another path: HostUUID still refreshed in-memory", func(t *testing.T) {
 		svc, ds, _, ctx := newSvc(t)
-		enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: testHardwareID, HostUUID: ""}
+		enrolledDevice := &fleet.MDMWindowsEnrolledDevice{MDMDeviceID: testDeviceID, MDMHardwareID: testHardwareID, HostUUID: "",
+			ReplacedHostUUID: testHostUUID}
 		// updated=false simulates the row already holding host_uuid=testHostUUID (the WHERE host_uuid <> ? guard
 		// short-circuited). In-memory state must still be refreshed so no redundant Get is sent.
 		stubLink(t, ds, false)

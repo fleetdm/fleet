@@ -2704,6 +2704,7 @@ CREATE TABLE `mdm_windows_enrollments` (
   `entra_device_id` binary(16) DEFAULT NULL,
   `fleetd_present_at` datetime(6) DEFAULT NULL,
   `account_sid` varchar(184) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `replaced_host_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_type` (`mdm_hardware_id`),
   KEY `idx_mdm_windows_enrollments_mdm_device_id` (`mdm_device_id`),

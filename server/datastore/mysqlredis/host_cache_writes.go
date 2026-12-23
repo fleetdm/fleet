@@ -226,8 +226,8 @@ func (d *Datastore) invalidateAfterHostUpdate(ctx context.Context, host *fleet.H
 	d.recordHostCacheInvalidation(ctx, reason)
 }
 
-// MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host the deleted enrollment was linked to: a host back from a
-// wipe or reset has its node keys cleared here.
+// MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host the device last enrolled as: a host back from a wipe or reset
+// has its node keys cleared here.
 func (d *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Context, mdmDeviceHWID string) (string, error) {
 	hostUUID, err := d.Datastore.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, mdmDeviceHWID)
 	if err != nil || hostUUID == "" || !d.hostCacheEnabled {

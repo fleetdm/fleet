@@ -1,0 +1,1 @@
+- Windows MDM: after a host is wiped or reset, the serial or Autopilot device ID an enrolling device reports links the new enrollment to that host only when it comes from the device that was wiped or reset. Other enrollments are linked when fleetd reports them.

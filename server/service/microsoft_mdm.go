@@ -1213,7 +1213,8 @@ func (svc *Service) GetMDMWindowsEnrollResponse(ctx context.Context, secTokenMsg
 	}
 
 	// Only after provisioning succeeded, so a request with a bad CSR cannot destroy the existing enrollment's state.
-	if err := svc.removeWindowsDeviceIfAlreadyMDMEnrolled(ctx, reqHWDeviceID); err != nil {
+	replacedHostUUID, err := svc.removeWindowsDeviceIfAlreadyMDMEnrolled(ctx, reqHWDeviceID)
+	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "device enroll check")
 	}
 
@@ -1235,7 +1236,8 @@ func (svc *Service) GetMDMWindowsEnrollResponse(ctx context.Context, secTokenMsg
 	//
 	// This method also creates the relevant enrollment activity as it has
 	// access to the device information.
-	err = svc.storeWindowsMDMEnrolledDevice(ctx, userID, hostID, hostUUID, entraDeviceID, enrollType, secTokenMsg, credentialsHash)
+	err = svc.storeWindowsMDMEnrolledDevice(ctx, userID, hostID, hostUUID, entraDeviceID, replacedHostUUID, enrollType, secTokenMsg,
+		credentialsHash)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "enrolled device information cannot be stored")
 	}
@@ -2078,6 +2080,9 @@ scan:
 	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, host.ID, "hardware_serial", serial) {
 		return false
 	}
+	if svc.windowsEnrollmentFromOtherDevice(ctx, enrolledDevice, host.UUID, "hardware_serial", serial) {
+		return false
+	}
 
 	updated, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, enrolledDevice.MDMDeviceID, false)
 	if osquery_utils.IsWindowsMDMLinkRefused(err) {
@@ -2153,6 +2158,22 @@ func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevi
 	return enrolled
 }
 
+// windowsEnrollmentFromOtherDevice reports whether linking the enrollment to hostUUID, a host no agent is enrolled as, by an identifier
+// the device asserts must be refused because the enrollment didn't replace one of that host's. Such a host is back from a wipe or reset,
+// and its device enrolls again with the hardware ID of the enrollment it had, while any device can assert the host's serial or
+// Autopilot device ID. A refused enrollment is linked by the host's agent once fleetd is on the device, like one an agent enrolled as.
+func (svc *Service) windowsEnrollmentFromOtherDevice(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostUUID string,
+	logAttrs ...any,
+) bool {
+	if strings.EqualFold(enrolledDevice.ReplacedHostUUID, hostUUID) {
+		return false
+	}
+	svc.logger.WarnContext(ctx, "windows mdm: refusing to link enrollment by a device-reported identifier to a host it was not enrolled as",
+		append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_uuid", hostUUID, "replaced_host_uuid", enrolledDevice.ReplacedHostUUID},
+			logAttrs...)...)
+	return true
+}
+
 // requestRefetchToLinkWindowsEnrollment requests one refetch per enrollment, since the identifier naming the host is unverified and
 // every message of an unlinked enrollment comes through here. The key is per enrollment row, not per MDM device ID: a device keeps
 // its MDM device ID when it enrolls again, and its new enrollment needs its own refetch.
@@ -2194,6 +2215,9 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, hostID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
+		return false
+	}
+	if svc.windowsEnrollmentFromOtherDevice(ctx, enrolledDevice, host.UUID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
 		return false
 	}
 
@@ -3783,13 +3807,14 @@ func (svc *Service) checkWindowsMDMUUIDOwner(ctx context.Context, hostID uint, h
 	return ctxerr.Wrap(ctx, &fleet.WindowsMDMUUIDOwnedByOtherHostError{HostUUID: hostUUID, OwnerHostID: ownerID}, "check windows mdm owner")
 }
 
-// removeWindowsDeviceIfAlreadyMDMEnrolled removes the enrollment held by the hardware ID, if any.
-func (svc *Service) removeWindowsDeviceIfAlreadyMDMEnrolled(ctx context.Context, hardwareID string) error {
-	_, err := svc.ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hardwareID)
+// removeWindowsDeviceIfAlreadyMDMEnrolled removes the enrollment held by the hardware ID, if any, and returns the UUID of the host the
+// device last enrolled as.
+func (svc *Service) removeWindowsDeviceIfAlreadyMDMEnrolled(ctx context.Context, hardwareID string) (string, error) {
+	hostUUID, err := svc.ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hardwareID)
 	if err != nil && !fleet.IsNotFound(err) {
-		return err
+		return "", err
 	}
-	return nil
+	return hostUUID, nil
 }
 
 // getDeviceProvisioningInformation returns a valid WapProvisioningDoc
@@ -3883,9 +3908,9 @@ func (svc *Service) getDeviceProvisioningInformation(ctx context.Context, secTok
 }
 
 // storeWindowsMDMEnrolledDevice stores the device information to the list of MDM enrolled devices. hostID and hostUUID are the
-// enrolling host of a fleetd (programmatic) enrollment, and zero otherwise.
+// enrolling host of a fleetd (programmatic) enrollment, and zero otherwise. replacedHostUUID is the host the device last enrolled as.
 func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID string, hostID uint, hostUUID string, entraDeviceID string,
-	enrollType fleet.WindowsMDMEnrollType, secTokenMsg *fleet.RequestSecurityToken, credentialsHash []byte,
+	replacedHostUUID string, enrollType fleet.WindowsMDMEnrollType, secTokenMsg *fleet.RequestSecurityToken, credentialsHash []byte,
 ) error {
 	const (
 		error_tag = "windows MDM enrolled storage: "
@@ -3984,6 +4009,7 @@ func (svc *Service) storeWindowsMDMEnrolledDevice(ctx context.Context, userID st
 		AwaitingConfiguration:   awaitingConfiguration,
 		AwaitingConfigurationAt: awaitingConfigurationAt,
 		HostUUID:                hostUUID,
+		ReplacedHostUUID:        replacedHostUUID,
 		CredentialsHash:         &credentialsHash,
 		CredentialsAcknowledged: true,
 	}

@@ -983,8 +983,11 @@ type MDMWindowsEnrolledDevice struct {
 	DeletedHostTeamID *uint `db:"deleted_host_team_id"`
 	// FleetdPresentAt is when fleetd was first seen present for this enrollment, and nil until it has been or after its host is deleted.
 	FleetdPresentAt *time.Time `db:"fleetd_present_at"`
-	CreatedAt       time.Time  `db:"created_at"`
-	UpdatedAt       time.Time  `db:"updated_at"`
+	// ReplacedHostUUID is the host the device last enrolled as, when this enrollment replaced the one its hardware ID held, as after a
+	// wipe. It is the only host no agent is enrolled as that a serial or Autopilot device ID the device reports may link it to.
+	ReplacedHostUUID string    `db:"replaced_host_uuid"`
+	CreatedAt        time.Time `db:"created_at"`
+	UpdatedAt        time.Time `db:"updated_at"`
 
 	// LinkedHostID is the host that owns HostUUID's Windows MDM state. On insert, it is the enrolling host.
 	LinkedHostID *uint `db:"linked_host_id"`
