@@ -279,12 +279,26 @@ export const Table = <TData extends RowData>(
   // Prune selected IDs that vanish on same-page refetch (polling, external
   // delete). Without this, bulk bar shows "N selected" while runBulkAction
   // gets fewer rows. Skips mount, loading, and the allPages flow (intentional).
+  // Also skips when search or manual pageIndex changed this cycle: those
+  // effects already clear selection and would be clobbered by pruning that
+  // reads stale `effectiveSelection` from the same render.
   const firstReconcileEffectRef = useRef(true);
+  const prevReconcileSearchRef = useRef(effectiveSearch);
+  const prevReconcilePageIndexRef = useRef(effectivePage.pageIndex);
   useEffect(() => {
     if (firstReconcileEffectRef.current) {
       firstReconcileEffectRef.current = false;
+      prevReconcileSearchRef.current = effectiveSearch;
+      prevReconcilePageIndexRef.current = effectivePage.pageIndex;
       return;
     }
+    const searchChanged = prevReconcileSearchRef.current !== effectiveSearch;
+    const pageChanged =
+      !!pagination?.manual &&
+      prevReconcilePageIndexRef.current !== effectivePage.pageIndex;
+    prevReconcileSearchRef.current = effectiveSearch;
+    prevReconcilePageIndexRef.current = effectivePage.pageIndex;
+    if (searchChanged || pageChanged) return;
     if (isLoading) return;
     if (selection?.allPages?.isSelected) return;
     const selectedKeys = Object.keys(
@@ -301,7 +315,7 @@ export const Table = <TData extends RowData>(
     });
     if (removed) handleSelectionChange(pruned);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data]);
+  }, [data, effectiveSearch, effectivePage.pageIndex]);
 
   useEffect(() => {
     warnDev(

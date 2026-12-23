@@ -351,9 +351,16 @@ describe("Table", () => {
           { id: 1, name: "Beta", count: 5 },
           { id: 2, name: "Alpha", count: 5 },
         ]);
+        const [sel, setSel] = React.useState<Record<string, true>>({
+          "1": true,
+          "2": true,
+        });
         return (
           <>
-            <button type="button" onClick={() => setData([{ id: 2, name: "Alpha", count: 5 }])}>
+            <button
+              type="button"
+              onClick={() => setData([{ id: 2, name: "Alpha", count: 5 }])}
+            >
               drop-row-1
             </button>
             <Table<IRow>
@@ -364,8 +371,11 @@ describe("Table", () => {
               emptyContent={<div>empty</div>}
               selection={{
                 mode: "multi",
-                value: { "1": true, "2": true },
-                onChange: onSelectionChange,
+                value: sel,
+                onChange: (next) => {
+                  setSel(next);
+                  onSelectionChange(next);
+                },
               }}
             />
           </>
@@ -373,7 +383,60 @@ describe("Table", () => {
       };
       const { user } = renderWithSetup(<Wrapper />);
       await user.click(screen.getByText("drop-row-1"));
-      expect(onSelectionChange).toHaveBeenCalledWith({ "2": true });
+      expect(onSelectionChange).toHaveBeenLastCalledWith({ "2": true });
+    });
+
+    it("search change wins over pruning when search and data update together", async () => {
+      // Regression: an external manual-search restoration that arrives with
+      // a new result set would see both effects fire in the same render.
+      // The search effect clears selection ({}), but the old reconcile
+      // effect read stale `effectiveSelection` and called back with the
+      // pruned map, restoring rows the search had just dropped. The
+      // reconcile must defer to search/page resets.
+      const onSelectionChange = jest.fn();
+      const Wrapper = () => {
+        const [data, setData] = React.useState<IRow[]>([
+          { id: 1, name: "Beta", count: 5 },
+          { id: 2, name: "Alpha", count: 5 },
+        ]);
+        const [search, setSearch] = React.useState("");
+        const [sel, setSel] = React.useState<Record<string, true>>({
+          "1": true,
+          "2": true,
+        });
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("alpha");
+                setData([{ id: 2, name: "Alpha", count: 5 }]);
+              }}
+            >
+              new-search
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={data}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              search={{ value: search, onChange: setSearch, manual: true }}
+              selection={{
+                mode: "multi",
+                value: sel,
+                onChange: (next) => {
+                  setSel(next);
+                  onSelectionChange(next);
+                },
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(<Wrapper />);
+      await user.click(screen.getByText("new-search"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith({});
     });
   });
 
