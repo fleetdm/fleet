@@ -29,7 +29,7 @@ The following configurations are not supported:
 - com.apple.configuration.watch.enrollment
 - com.apple.configuration.package
 
-> `com.apple.configuration.app.managed` is supported. For App Store apps, install the app with Fleet first so the host has a license. For in-house apps (.ipa), host the app and its manifest yourself and set `ManifestURL` in the declaration.
+> `com.apple.configuration.app.managed` is supported. For App Store apps, install the app with Fleet first so the host has a license. For in-house apps (.ipa), add the app to the fleet first, then set `ManifestURL` to `$FLEET_VAR_IN_HOUSE_APP_MANIFEST_URL_<BUNDLE_ID>`. Copy the variable from the app's **Software details** page. Learn more in [Variables](https://fleetdm.com/guides/fleet-variables).
 
 #### Activations (`com.apple.activation.simple`)
 
@@ -74,7 +74,7 @@ Example:
 
 To upload an asset declaration, use the same workflow (UI, API, or GitOps) as configuration profiles. 
 
-For more complex workflows, such as deploying an in-house app package (`.ipa`), the recommended approach is to host the manifest and package on your own infrastructure and upload the corresponding asset declaration to Fleet. Asset files are raw JSON following Apple's [DDM schema](https://developer.apple.com/documentation/devicemanagement).
+Asset files are raw JSON following Apple's [DDM schema](https://developer.apple.com/documentation/devicemanagement).
 
 ## Enforce
 
