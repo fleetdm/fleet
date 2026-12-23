@@ -73,10 +73,12 @@ public partial class ToastWindow : Window
     /// <summary>
     /// Reports the document's content height whenever it changes, so a page listing an arbitrary number of items isn't clipped, and turns
     /// off scrolling on the document itself. Injected rather than left to the page, so it works without the page implementing anything.
-    /// The page can still post <c>resize</c> itself.
+    /// The page can still post <c>resize</c> itself. WebView2 also runs it in iframes, where it returns at once: only the top-level
+    /// document sizes the window.
     /// </summary>
     private const string AutoSizeScript = """
         (function () {
+          if (window !== window.top) { return; }
           var last = 0;
           function report() {
             if (!document.body) { return; }
@@ -128,6 +130,10 @@ public partial class ToastWindow : Window
     private bool _hasPainted;
 
     private bool _hotKeyRegistered;
+
+    /// <summary>Set once the toast is shown: from then on it stays on the screen it appeared on.</summary>
+    private bool _screenChosen;
+
     private double _cardHeightDip = CardHeight;
     private int? _pendingStatusCode;
     private string? _pendingNavigationUri;
@@ -220,11 +226,11 @@ public partial class ToastWindow : Window
         }
     }
 
-    /// <summary>Anchors the card bottom-right on the screen under the cursor — where the user is actually looking — sized in that screen's
-    /// physical pixels. The window is taller than the page by the card's border, so the page gets the full height it asked for.</summary>
+    /// <summary>Anchors the card bottom-right on the toast's screen (see <see cref="ToastMonitor"/>), sized in that screen's physical
+    /// pixels. The window is taller than the page by the card's border, so the page gets the full height it asked for.</summary>
     private void Anchor()
     {
-        var (work, scale) = ActiveMonitor();
+        var (work, scale) = ToastMonitor();
         var width = (int)Math.Round(CardWidth * scale);
         // Rounded up: a fraction of a pixel short would clip the bottom of the page.
         var height = (int)Math.Ceiling((_cardHeightDip + CardBorderHeight) * scale);
@@ -234,11 +240,21 @@ public partial class ToastWindow : Window
         SetWindowPos(_hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE);
     }
 
-    /// <summary>Working area (physical pixels) and DPI scale of the screen under the cursor.</summary>
-    private static (RECT Work, double Scale) ActiveMonitor()
+    /// <summary>Working area (physical pixels) and DPI scale of the toast's screen: the one under the cursor, where the user is actually
+    /// looking, until the toast is shown; then the one it's on, so a resize after the page changes height never moves it to another
+    /// screen.</summary>
+    private (RECT Work, double Scale) ToastMonitor()
     {
-        GetCursorPos(out var cursor);
-        var monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+        IntPtr monitor;
+        if (_screenChosen)
+        {
+            monitor = MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST);
+        }
+        else
+        {
+            GetCursorPos(out var cursor);
+            monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+        }
         var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
         if (!GetMonitorInfoW(monitor, ref info))
         {
@@ -269,6 +285,7 @@ public partial class ToastWindow : Window
         var exStyle = GetWindowLongPtrW(_hwnd, GWL_EXSTYLE).ToInt64();
         SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle & ~WS_EX_TRANSPARENT));
         Anchor();
+        _screenChosen = true;
         FadeTo(255, easeOut: true, onDone: null);
 
         // Cmd+Shift+X on macOS; Ctrl+Shift+X here. Registered only while the toast is up, since it takes the shortcut from every other app
@@ -405,7 +422,7 @@ public partial class ToastWindow : Window
     /// <summary>Applies a requested content height (CSS pixels, which match DIPs), keeping the toast anchored bottom-right.</summary>
     private void Resize(double requested)
     {
-        var (work, scale) = ActiveMonitor();
+        var (work, scale) = ToastMonitor();
         var height = ToastPolicy.ClampPageHeight(requested, work.Height / scale, ScreenMargin, CardBorderHeight, MinCardHeight);
         // The observer fires again after we resize the view, so ignoring an unchanged height is what stops that becoming a feedback loop.
         if (Math.Abs(height - _cardHeightDip) <= 0.5) return;
