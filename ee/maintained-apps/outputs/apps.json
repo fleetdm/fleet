@@ -4258,6 +4258,13 @@
       "description": "HeidiSQL is a lightweight client for managing MariaDB, MySQL, SQL Server, PostgreSQL, and SQLite databases."
     },
     {
+      "name": "Helium",
+      "slug": "helium-browser/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.imput.helium",
+      "description": "Helium is a Chromium-based web browser."
+    },
+    {
       "name": "Herdr",
       "slug": "herdr/darwin",
       "platform": "darwin",
