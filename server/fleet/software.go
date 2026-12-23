@@ -238,13 +238,44 @@ func (s *Software) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// softwareSourcesWithDisplayOnlyVendor are the sources whose vendor is shown but isn't part of the
+// software's identity. Their vendor was always empty before it was collected, so leaving it out of
+// the identity keeps the checksums of existing rows, and hosts that report a different vendor for
+// the same software share its row. For every other source, the vendor stays part of the identity
+// so existing rows keep their checksums.
+var softwareSourcesWithDisplayOnlyVendor = map[string]struct{}{
+	"npm_packages":        {},
+	"python_packages":     {},
+	"chocolatey_packages": {},
+	"chrome_extensions":   {},
+	"firefox_addons":      {},
+	"deb_packages":        {},
+	"pacman_packages":     {},
+}
+
+// SoftwareVendorIsDisplayOnly reports whether the vendor of software from source is display data
+// only: it isn't part of the software's identity and isn't used to match vulnerabilities.
+func SoftwareVendorIsDisplayOnly(source string) bool {
+	_, ok := softwareSourcesWithDisplayOnlyVendor[source]
+	return ok
+}
+
+// identityVendor is the vendor as part of the software's identity.
+func (s Software) identityVendor() string {
+	if SoftwareVendorIsDisplayOnly(s.Source) {
+		return ""
+	}
+	return s.Vendor
+}
+
 // ToUniqueStr creates a unique string representation of the software
 func (s Software) ToUniqueStr() string {
 	ss := []string{s.Name, s.Version, s.Source, s.BundleIdentifier}
 	// Release, Vendor and Arch fields were added on a migration,
 	// thus we only include them in the string if at least one of them is defined.
-	if s.Release != "" || s.Vendor != "" || s.Arch != "" {
-		ss = append(ss, s.Release, s.Vendor, s.Arch)
+	vendor := s.identityVendor()
+	if s.Release != "" || vendor != "" || s.Arch != "" {
+		ss = append(ss, s.Release, vendor, s.Arch)
 	}
 	// ExtensionID and ExtensionFor were added in a single migration, so they are only included if they exist.
 	// This way a blank ExtensionID/ExtensionFor matches the pre-migration unique string.
@@ -275,7 +306,7 @@ func (s Software) ToUniqueStr() string {
 // rows and creates duplicate software entries.
 func (s Software) ComputeRawChecksum() ([]byte, error) {
 	h := md5.New() //nolint:gosec // This hash is used as a DB optimization for software row lookup, not security
-	cols := []string{s.Version, s.Source, s.BundleIdentifier, s.Release, s.Arch, s.Vendor, s.ExtensionFor, s.ExtensionID, s.Name}
+	cols := []string{s.Version, s.Source, s.BundleIdentifier, s.Release, s.Arch, s.identityVendor(), s.ExtensionFor, s.ExtensionID, s.Name}
 
 	if s.ApplicationID != nil && *s.ApplicationID != "" {
 		cols = append(cols, *s.ApplicationID)
@@ -1019,6 +1050,27 @@ func ParseSoftwareLastOpenedAtRowValue(value string) (time.Time, error) {
 	return time.Unix(int64(lastOpenedEpoch), 0).UTC(), nil
 }
 
+var (
+	vendorEmailRe      = regexp.MustCompile(`<[^<>]*@[^<>]*>|\S+@\S+|\(\s*https?://[^()]*\)`)
+	vendorEmptyParenRe = regexp.MustCompile(`\(\s*\)`)
+	vendorSpaceRe      = regexp.MustCompile(`\s+`)
+	vendorCommaRe      = regexp.MustCompile(`(\s*,)+`)
+)
+
+// RemoveEmailsFromVendor removes email addresses from an author or maintainer, such as
+// "Anthropic <support@anthropic.com>", which becomes "Anthropic". It also removes the URL of npm's
+// "Name <email> (url)" author format, so only the name is left to display.
+func RemoveEmailsFromVendor(vendor string) string {
+	if !strings.ContainsAny(vendor, "@(") {
+		return strings.TrimSpace(vendor)
+	}
+	v := vendorEmailRe.ReplaceAllString(vendor, "")
+	v = vendorEmptyParenRe.ReplaceAllString(v, "")
+	v = vendorSpaceRe.ReplaceAllString(v, " ")
+	v = vendorCommaRe.ReplaceAllString(v, ",")
+	return strings.Trim(v, " ,")
+}
+
 // SoftwareFromOsqueryRow creates a fleet.Software from the values reported by osquery.
 // Arguments name and source must be defined, all other fields are optional.
 // This method doesn't fail if lastOpenedAt is empty or cannot be parsed.
@@ -1048,6 +1100,9 @@ func SoftwareFromOsqueryRow(
 	// We don't fail if only the last_opened_at cannot be parsed.
 	lastOpenedAtTime, _ := ParseSoftwareLastOpenedAtRowValue(lastOpenedAt)
 
+	if SoftwareVendorIsDisplayOnly(source) {
+		vendor = RemoveEmailsFromVendor(vendor)
+	}
 	// Check whether the vendor is longer than the max allowed width and if so, truncate it.
 	if utf8.RuneCountInString(vendor) >= SoftwareVendorMaxLength {
 		vendor = fmt.Sprintf(SoftwareVendorMaxLengthFmt, vendor)

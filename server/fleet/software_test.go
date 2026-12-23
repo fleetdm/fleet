@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/stretchr/testify/assert"
@@ -1621,4 +1622,170 @@ func TestSoftwareVendorAlwaysInJSON(t *testing.T) {
 	b, err = json.Marshal(&HostSoftwareInstalledVersion{Vendor: "Acme"})
 	require.NoError(t, err)
 	require.NotContains(t, string(b), "vendor")
+}
+
+// TestSoftwareIdentityVendor pins the checksums and unique strings of software from every source
+// that had a vendor before display-only vendors, so existing rows keep their identity, and shows
+// that the vendor of a display-only source doesn't change the identity.
+func TestSoftwareIdentityVendor(t *testing.T) {
+	cases := []struct {
+		sw        Software
+		checksum  string
+		uniqueStr string
+	}{
+		{
+			Software{Name: "Google Chrome", Version: "131.0.6778.86", Source: "programs", Vendor: "Google LLC", UpgradeCode: new("{C1DFDF69-5945-32F2-A35E-EE94C99C7CF4}")},
+			"92a487addef2cf273cbc411ff27ec252",
+			"Google Chrome\x00131.0.6778.86\x00programs\x00\x00\x00Google LLC\x00\x00{C1DFDF69-5945-32F2-A35E-EE94C99C7CF4}",
+		},
+		{
+			Software{Name: "7-Zip 24.08 (x64)", Version: "24.08", Source: "programs", Vendor: "Igor Pavlov", UpgradeCode: new("")},
+			"f2161038b4a9c5eec68145ee91a3b0ce",
+			"7-Zip 24.08 (x64)\x0024.08\x00programs\x00\x00\x00Igor Pavlov\x00",
+		},
+		{
+			Software{Name: "openssl", Version: "3.0.7", Source: "rpm_packages", Vendor: "Red Hat, Inc.", Release: "27.el9", Arch: "x86_64"},
+			"baf3a89417194c0bf6d6273cb9204ddd",
+			"openssl\x003.0.7\x00rpm_packages\x00\x0027.el9\x00Red Hat, Inc.\x00x86_64",
+		},
+		{
+			Software{Name: "python", Version: "2024.0.1", Source: "vscode_extensions", Vendor: "ms-python", ExtensionID: "ms-python.python", ExtensionFor: "vscode"},
+			"38ca9f36a473744bff8d1baab28e5fae",
+			"python\x002024.0.1\x00vscode_extensions\x00\x00\x00ms-python\x00\x00ms-python.python\x00vscode",
+		},
+		{
+			Software{Name: "GitHub Copilot", Version: "1.5.30", Source: "jetbrains_plugins", Vendor: "GitHub", ExtensionFor: "GoLand"},
+			"3bddeb0f40528824293f3535832b5e5e",
+			"GitHub Copilot\x001.5.30\x00jetbrains_plugins\x00\x00\x00GitHub\x00\x00\x00GoLand",
+		},
+		{
+			Software{Name: "Adobe Color Themes", Version: "7.0.0", Source: "adobe_plugins", Vendor: "Adobe", ExtensionID: "com.adobe.colorthemes"},
+			"830aa458f745ec4ded4831880d1b35a5",
+			"Adobe Color Themes\x007.0.0\x00adobe_plugins\x00\x00\x00Adobe\x00\x00com.adobe.colorthemes\x00",
+		},
+		{
+			Software{Name: "Safari", Version: "18.1", Source: "apps", BundleIdentifier: "com.apple.Safari"},
+			"fc4bb06eb6acf89182760c1e275d0b71",
+			"Safari\x0018.1\x00apps\x00com.apple.Safari",
+		},
+		{
+			Software{Name: "1Password for Safari", Version: "2.25.0", Source: "safari_extensions"},
+			"5abca3e8c80cf5b6d5c5c2a6bfa1fb2e",
+			"1Password for Safari\x002.25.0\x00safari_extensions\x00",
+		},
+		// Display-only sources. The vendor below is left out of the identity, so these are the
+		// checksums the rows already have, from when no vendor was collected.
+		{
+			Software{Name: "express", Version: "4.21.1", Source: "npm_packages", Vendor: "TJ Holowaychuk"},
+			"cebd85d2662c4a7346f4f766dc4e2a14",
+			"express\x004.21.1\x00npm_packages\x00",
+		},
+		{
+			Software{Name: "requests", Version: "2.32.3", Source: "python_packages", Vendor: "Kenneth Reitz"},
+			"a2a810525275913335babb417c3018a0",
+			"requests\x002.32.3\x00python_packages\x00",
+		},
+		{
+			Software{Name: "git", Version: "2.47.0", Source: "chocolatey_packages", Vendor: "The Git Development Community"},
+			"6e2739d88a4d8f59c28a752419aa7de3",
+			"git\x002.47.0\x00chocolatey_packages\x00",
+		},
+		{
+			Software{Name: "uBlock Origin", Version: "1.61.0", Source: "chrome_extensions", Vendor: "Raymond Hill", ExtensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", ExtensionFor: "chrome"},
+			"d89b12e72ecc9d8bea863f9b06c59898",
+			"uBlock Origin\x001.61.0\x00chrome_extensions\x00\x00cjpalhdlnbpafiamejdnhcphjbkeiagm\x00chrome",
+		},
+		{
+			Software{Name: "uBlock Origin", Version: "1.61.0", Source: "firefox_addons", Vendor: "Raymond Hill", ExtensionID: "uBlock0@raymondhill.net", ExtensionFor: "firefox"},
+			"53d326a387b6306a336731a024f45fb7",
+			"uBlock Origin\x001.61.0\x00firefox_addons\x00\x00uBlock0@raymondhill.net\x00firefox",
+		},
+		{
+			Software{Name: "openssl", Version: "3.0.2-0ubuntu1.18", Source: "deb_packages", Vendor: "Ubuntu Developers"},
+			"a50a23303f8bb70d7940416b8bf27b72",
+			"openssl\x003.0.2-0ubuntu1.18\x00deb_packages\x00",
+		},
+		{
+			Software{Name: "ffmpeg", Version: "9.0.1", Source: "pacman_packages", Vendor: "Robin Candau", Release: "4", Arch: "x86_64"},
+			"d0a1e2eccd0dc337f316232771a7c5c3",
+			"ffmpeg\x009.0.1\x00pacman_packages\x00\x004\x00\x00x86_64",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.sw.Source+"/"+tc.sw.Name, func(t *testing.T) {
+			sum, err := tc.sw.ComputeRawChecksum()
+			require.NoError(t, err)
+			assert.Equal(t, tc.checksum, hex.EncodeToString(sum))
+			assert.Equal(t, tc.uniqueStr, tc.sw.ToUniqueStr())
+
+			otherVendor := tc.sw
+			otherVendor.Vendor = "Someone Else"
+			otherSum, err := otherVendor.ComputeRawChecksum()
+			require.NoError(t, err)
+			if SoftwareVendorIsDisplayOnly(tc.sw.Source) {
+				assert.Equal(t, sum, otherSum)
+				assert.Equal(t, tc.sw.ToUniqueStr(), otherVendor.ToUniqueStr())
+			} else {
+				assert.NotEqual(t, sum, otherSum)
+				assert.NotEqual(t, tc.sw.ToUniqueStr(), otherVendor.ToUniqueStr())
+			}
+		})
+	}
+}
+
+func TestSoftwareVendorIsDisplayOnly(t *testing.T) {
+	for _, source := range []string{"npm_packages", "python_packages", "chocolatey_packages", "chrome_extensions", "firefox_addons", "deb_packages", "pacman_packages"} {
+		assert.True(t, SoftwareVendorIsDisplayOnly(source), source)
+	}
+	for _, source := range []string{"programs", "rpm_packages", "vscode_extensions", "jetbrains_plugins", "adobe_plugins", "apps", "safari_extensions", "homebrew_packages", ""} {
+		assert.False(t, SoftwareVendorIsDisplayOnly(source), source)
+	}
+}
+
+func TestRemoveEmailsFromVendor(t *testing.T) {
+	cases := map[string]string{
+		"":                                  "",
+		"Anthropic":                         "Anthropic",
+		"  Google LLC  ":                    "Google LLC",
+		"Anthropic <support@anthropic.com>": "Anthropic",
+		"Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>": "Ubuntu Developers",
+		"Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)":        "Isaac Z. Schlueter",
+		"Jane Doe (https://example.com/jane)":                       "Jane Doe",
+		"Jane Doe jane@example.com":                                 "Jane Doe",
+		"Jane Doe (jane@example.com)":                               "Jane Doe",
+		"Jane Doe ( jane@example.com )":                             "Jane Doe",
+		"jane@example.com":                                          "",
+		"<jane@example.com>":                                        "",
+		"Jane Doe <jane@example.com>, John Roe <john@example.com>":  "Jane Doe, John Roe",
+		"Python Packaging Authority (PyPA)":                         "Python Packaging Authority (PyPA)",
+		"Raymond Hill & contributors":                               "Raymond Hill & contributors",
+		"@vercel":                                                   "@vercel",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, RemoveEmailsFromVendor(in), in)
+	}
+}
+
+func TestSoftwareFromOsqueryRowVendor(t *testing.T) {
+	fromRow := func(source, vendor string) *Software {
+		sw, err := SoftwareFromOsqueryRow("pkg", "1.0", source, vendor, "", "", "", "", "", "", "", "", "")
+		require.NoError(t, err)
+		return sw
+	}
+
+	// Display-only sources lose the email.
+	for _, source := range []string{"npm_packages", "python_packages", "chocolatey_packages", "chrome_extensions", "firefox_addons", "deb_packages", "pacman_packages"} {
+		assert.Equal(t, "Anthropic", fromRow(source, "Anthropic <support@anthropic.com>").Vendor, source)
+	}
+	// Other sources keep the value as reported, since it's part of their identity.
+	assert.Equal(t, "1Password <support@1password.com>", fromRow("rpm_packages", "1Password <support@1password.com>").Vendor)
+
+	// Long values are truncated after the email is removed.
+	long := strings.Repeat("Maintainer ", 20)
+	sw := fromRow("deb_packages", long+"<team@example.com>")
+	assert.Equal(t, SoftwareVendorMaxLength, utf8.RuneCountInString(sw.Vendor))
+	assert.True(t, strings.HasSuffix(sw.Vendor, "..."))
+	assert.NotContains(t, sw.Vendor, "@")
+	short := "Ubuntu Developers <" + strings.Repeat("x", 120) + "@lists.ubuntu.com>"
+	assert.Equal(t, "Ubuntu Developers", fromRow("deb_packages", short).Vendor)
 }

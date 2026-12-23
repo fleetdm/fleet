@@ -4729,33 +4729,33 @@ func TestSoftwareLinuxPacmanVersion(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
-	_, err = db.Exec(`CREATE TABLE fleetd_pacman_packages (name TEXT, version TEXT, arch TEXT)`)
+	_, err = db.Exec(`CREATE TABLE fleetd_pacman_packages (name TEXT, version TEXT, arch TEXT, packager TEXT)`)
 	require.NoError(t, err)
 	_, err = db.Exec(`INSERT INTO fleetd_pacman_packages VALUES
-		('ffmpeg', '2:9.0.1-4', 'x86_64'),
-		('curl', '8.16.0-1', 'x86_64'),
-		('linux-omarchy', '6.17.1.arch1-2', 'x86_64'),
-		('some-split', '1:2.0-3.1', 'any'),
-		('no-release', '1.2.3', 'any')`)
+		('ffmpeg', '2:9.0.1-4', 'x86_64', 'Robin Candau <antiz@archlinux.org>'),
+		('curl', '8.16.0-1', 'x86_64', 'Christian Hesse <eworm@archlinux.org>'),
+		('linux-omarchy', '6.17.1.arch1-2', 'x86_64', ''),
+		('some-split', '1:2.0-3.1', 'any', ''),
+		('no-release', '1.2.3', 'any', '')`)
 	require.NoError(t, err)
 
 	rows, err := db.Query(softwareLinuxPacman.Query)
 	require.NoError(t, err)
 	defer rows.Close()
 
-	type pkg struct{ name, version, release, source, arch string }
+	type pkg struct{ name, version, release, source, vendor, arch string }
 	var got []pkg
 	for rows.Next() {
 		var p pkg
-		var extensionID, extensionFor, vendor, installedPath string
-		require.NoError(t, rows.Scan(&p.name, &p.version, &extensionID, &extensionFor, &p.source, &p.release, &vendor, &p.arch, &installedPath))
+		var extensionID, extensionFor, installedPath string
+		require.NoError(t, rows.Scan(&p.name, &p.version, &extensionID, &extensionFor, &p.source, &p.release, &p.vendor, &p.arch, &installedPath))
 		got = append(got, p)
 	}
 	require.NoError(t, rows.Err())
 
 	require.Equal(t, []pkg{
-		{name: "ffmpeg", version: "9.0.1", release: "4", source: "pacman_packages", arch: "x86_64"},
-		{name: "curl", version: "8.16.0", release: "1", source: "pacman_packages", arch: "x86_64"},
+		{name: "ffmpeg", version: "9.0.1", release: "4", source: "pacman_packages", vendor: "Robin Candau <antiz@archlinux.org>", arch: "x86_64"},
+		{name: "curl", version: "8.16.0", release: "1", source: "pacman_packages", vendor: "Christian Hesse <eworm@archlinux.org>", arch: "x86_64"},
 		{name: "linux-omarchy", version: "6.17.1.arch1", release: "2", source: "pacman_packages", arch: "x86_64"},
 		{name: "some-split", version: "2.0", release: "3.1", source: "pacman_packages", arch: "any"},
 		{name: "no-release", version: "1.2.3", release: "", source: "pacman_packages", arch: "any"},
@@ -7120,11 +7120,11 @@ func TestSoftwareWindowsApplicationID(t *testing.T) {
 			`CREATE TABLE "groups" (gid INTEGER, groupname TEXT)`,
 			`CREATE TABLE programs (` + programsColumns + `)`,
 			`CREATE TABLE ie_extensions (name TEXT, version TEXT, path TEXT)`,
-			`CREATE TABLE chrome_extensions (uid INTEGER, name TEXT, version TEXT, identifier TEXT, browser_type TEXT, path TEXT)`,
-			`CREATE TABLE firefox_addons (uid INTEGER, name TEXT, version TEXT, identifier TEXT, path TEXT)`,
-			`CREATE TABLE chocolatey_packages (name TEXT, version TEXT, path TEXT)`,
+			`CREATE TABLE chrome_extensions (uid INTEGER, name TEXT, version TEXT, identifier TEXT, browser_type TEXT, author TEXT, path TEXT)`,
+			`CREATE TABLE firefox_addons (uid INTEGER, name TEXT, version TEXT, identifier TEXT, creator TEXT, path TEXT)`,
+			`CREATE TABLE chocolatey_packages (name TEXT, version TEXT, author TEXT, path TEXT)`,
 			`INSERT INTO users VALUES (1001, 1001, 'u1', 'alice', 'local', 'C:\Windows\system32\cmd.exe', 'C:\Users\alice')`,
-			`INSERT INTO chrome_extensions VALUES (1001, 'uBlock', '1.0', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'chrome', 'C:\ext')`,
+			`INSERT INTO chrome_extensions VALUES (1001, 'uBlock', '1.0', 'cjpalhdlnbpafiamejdnhcphjbkeiagm', 'chrome', '', 'C:\ext')`,
 		} {
 			_, err = db.Exec(stmt)
 			require.NoError(t, err, stmt)
@@ -7219,4 +7219,112 @@ func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
 	want, err := fleet.SoftwareFromOsqueryRow("7-Zip", "1.0", "programs", "", "", "", "", "", "", "", "", "{23170F69-40C1-2702-0000-000004000000}", "")
 	require.NoError(t, err)
 	require.Equal(t, *want, byName["7-Zip"])
+}
+
+// TestSoftwareQueriesVendor runs the software queries against sqlite, which osquery embeds, with
+// the columns each source reads its vendor from.
+func TestSoftwareQueriesVendor(t *testing.T) {
+	setup := func(t *testing.T, stmts ...string) *sql.DB {
+		db, err := sql.Open("sqlite3", ":memory:")
+		require.NoError(t, err)
+		t.Cleanup(func() { db.Close() })
+		for _, stmt := range append([]string{
+			`CREATE TABLE users (uid INTEGER, uuid TEXT, username TEXT, type TEXT, gid INTEGER, shell TEXT, directory TEXT)`,
+			`CREATE TABLE groups (gid INTEGER, groupname TEXT)`,
+			`INSERT INTO users VALUES (501, 'u', 'jane', '', 20, '/bin/zsh', '/home/jane')`,
+			`CREATE TABLE chrome_extensions (uid INTEGER, name TEXT, version TEXT, identifier TEXT, browser_type TEXT, author TEXT, path TEXT)`,
+			`INSERT INTO chrome_extensions VALUES (501, 'uBlock Origin', '1.61.0', 'cjpal', 'chrome', 'Raymond Hill', '/ext')`,
+			`CREATE TABLE firefox_addons (uid INTEGER, name TEXT, version TEXT, identifier TEXT, creator TEXT, path TEXT)`,
+			`INSERT INTO firefox_addons VALUES (501, 'uBlock Origin', '1.61.0', 'uBlock0@raymondhill.net', 'Raymond Hill', '/addon')`,
+			`CREATE TABLE npm_packages (name TEXT, version TEXT, author TEXT, path TEXT)`,
+			`INSERT INTO npm_packages VALUES ('express', '4.21.1', 'TJ Holowaychuk <tj@vision-media.ca>', '/npm')`,
+			`CREATE TABLE python_packages (uid INTEGER, name TEXT, version TEXT, author TEXT, path TEXT)`,
+			`INSERT INTO python_packages VALUES (501, 'requests', '2.32.3', 'Kenneth Reitz', '/py')`,
+		}, stmts...) {
+			_, err := db.Exec(stmt)
+			require.NoError(t, err, stmt)
+		}
+		return db
+	}
+	vendorsBySource := func(t *testing.T, db *sql.DB, query string) map[string]string {
+		rows, err := db.Query(query)
+		require.NoError(t, err)
+		defer rows.Close()
+		cols, err := rows.Columns()
+		require.NoError(t, err)
+		got := map[string]string{}
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			for i := range vals {
+				vals[i] = new(sql.NullString)
+			}
+			require.NoError(t, rows.Scan(vals...))
+			row := map[string]string{}
+			for i, c := range cols {
+				row[c] = vals[i].(*sql.NullString).String
+			}
+			got[row["source"]] = row["vendor"]
+		}
+		require.NoError(t, rows.Err())
+		return got
+	}
+	browserAndNPM := map[string]string{
+		"chrome_extensions": "Raymond Hill",
+		"firefox_addons":    "Raymond Hill",
+		"npm_packages":      "TJ Holowaychuk <tj@vision-media.ca>",
+	}
+
+	t.Run("linux", func(t *testing.T) {
+		db := setup(t,
+			`CREATE TABLE deb_packages (name TEXT, version TEXT, status TEXT, maintainer TEXT)`,
+			`INSERT INTO deb_packages VALUES ('openssl', '3.0.2-0ubuntu1.18', 'install ok installed', 'Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>')`,
+			`CREATE TABLE portage_packages (package TEXT, version TEXT)`,
+			`CREATE TABLE rpm_packages (name TEXT, version TEXT, release TEXT, vendor TEXT, arch TEXT, epoch TEXT)`,
+			`INSERT INTO rpm_packages VALUES ('openssl', '3.0.7', '27.el9', 'Red Hat, Inc.', 'x86_64', '')`,
+		)
+		want := maps.Clone(browserAndNPM)
+		want["deb_packages"] = "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>"
+		want["rpm_packages"] = "Red Hat, Inc."
+		assert.Equal(t, want, vendorsBySource(t, db, softwareLinux.Query))
+	})
+
+	t.Run("windows", func(t *testing.T) {
+		db := setup(t,
+			`CREATE TABLE programs (name TEXT, version TEXT, publisher TEXT, install_location TEXT, upgrade_code TEXT, package_family_name TEXT)`,
+			`INSERT INTO programs VALUES ('Google Chrome', '131.0', 'Google LLC', '', '', '')`,
+			`CREATE TABLE ie_extensions (name TEXT, version TEXT, path TEXT)`,
+			`CREATE TABLE chocolatey_packages (name TEXT, version TEXT, author TEXT, path TEXT)`,
+			`INSERT INTO chocolatey_packages VALUES ('git', '2.47.0', 'The Git Development Community', '/choco')`,
+		)
+		want := maps.Clone(browserAndNPM)
+		delete(want, "npm_packages")
+		want["programs"] = "Google LLC"
+		want["chocolatey_packages"] = "The Git Development Community"
+		assert.Equal(t, want, vendorsBySource(t, db, softwareWindows.Query))
+	})
+
+	t.Run("macos", func(t *testing.T) {
+		db := setup(t,
+			`CREATE TABLE apps (display_name TEXT, bundle_name TEXT, bundle_executable TEXT, name TEXT, bundle_short_version TEXT, bundle_version TEXT, bundle_identifier TEXT, last_opened_time REAL, path TEXT)`,
+			`INSERT INTO apps VALUES ('Safari', 'Safari', 'Safari', 'Safari.app', '18.1', '18.1', 'com.apple.Safari', 0, '/Applications/Safari.app')`,
+			`CREATE TABLE safari_extensions (uid INTEGER, name TEXT, version TEXT, path TEXT)`,
+			`CREATE TABLE homebrew_packages (name TEXT, version TEXT, path TEXT, type TEXT)`,
+			`CREATE TABLE file (path TEXT)`,
+		)
+		want := maps.Clone(browserAndNPM)
+		want["apps"] = ""
+		assert.Equal(t, want, vendorsBySource(t, db, softwareMacOS.Query))
+	})
+
+	t.Run("python", func(t *testing.T) {
+		db := setup(t)
+		want := map[string]string{"python_packages": "Kenneth Reitz"}
+		assert.Equal(t, want, vendorsBySource(t, db, softwarePythonPackages.Query))
+		assert.Equal(t, want, vendorsBySource(t, db, softwarePythonPackagesWithUsersDir.Query))
+	})
+
+	t.Run("chromeos", func(t *testing.T) {
+		// Chrome's extension API has no author.
+		require.Contains(t, softwareChrome.Query, "'' AS vendor")
+	})
 }

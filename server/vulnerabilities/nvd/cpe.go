@@ -657,6 +657,13 @@ func mutateSoftware(ctx context.Context, software *fleet.Software, logger *slog.
 //
 // Software any of `skip` reports true for is matched by another analyzer and gets no CPE.
 func CPEFromSoftware(ctx context.Context, logger *slog.Logger, db *sqlx.DB, software *fleet.Software, translations CPETranslations, reCache *regexpCache, skip []func(*fleet.Software) bool) (string, error) {
+	if fleet.SoftwareVendorIsDisplayOnly(software.Source) && software.Vendor != "" {
+		// Matching was tuned without these vendors, and an author or maintainer isn't the CPE vendor.
+		withoutVendor := *software
+		withoutVendor.Vendor = ""
+		software = &withoutVendor
+	}
+
 	if containsNonASCII(software.Name) {
 		logger.DebugContext(ctx, "skipping software with non-ascii characters", "software", software.Name, "version", software.Version, "source", software.Source)
 		return "", nil

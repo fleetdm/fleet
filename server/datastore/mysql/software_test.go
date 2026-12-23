@@ -60,6 +60,7 @@ func TestSoftware(t *testing.T) {
 		{"HostSoftwareLastInstalledAt", testHostSoftwareLastInstalledAt},
 		{"GoBinaries", testSoftwareGoBinaries},
 		{"AITool", testSoftwareAITool},
+		{"DisplayOnlyVendor", testSoftwareDisplayOnlyVendor},
 		{"UpdateHostSoftwarePreserveSources", testUpdateHostSoftwarePreserveSources},
 		{"UpdateHostSoftwareDeadlock", testUpdateHostSoftwareDeadlock},
 		{"UpdateHostSoftwareUpdatesSoftware", testUpdateHostSoftwareUpdatesSoftware},
@@ -17607,4 +17608,225 @@ func testSoftwareListSharedCVEs(t *testing.T, ds *Datastore) {
 		// The CVSS filter selects software, not the CVEs listed on it.
 		require.Len(t, got["alpha 1.0"].Vulnerabilities, 2)
 	})
+}
+
+// testSoftwareDisplayOnlyVendor covers vendors of sources where the vendor isn't part of the
+// software's identity: software already in inventory gets the vendor without new rows, the first
+// host to report a vendor sets it, and a host whose software has its vendors writes nothing.
+func testSoftwareDisplayOnlyVendor(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	ubuntu1 := test.NewHost(t, ds, "vendor-ubuntu1", "", "vendorubuntu1key", "vendorubuntu1uuid", time.Now(), test.WithPlatform("ubuntu"))
+	ubuntu2 := test.NewHost(t, ds, "vendor-ubuntu2", "", "vendorubuntu2key", "vendorubuntu2uuid", time.Now(), test.WithPlatform("ubuntu"))
+	mac := test.NewHost(t, ds, "vendor-mac", "", "vendormackey", "vendormacuuid", time.Now(), test.WithPlatform("darwin"))
+	windows := test.NewHost(t, ds, "vendor-windows", "", "vendorwindowskey", "vendorwindowsuuid", time.Now(), test.WithPlatform("windows"))
+
+	type row struct {
+		name, version, source, vendor, release, arch, extensionID, extensionFor, upgradeCode string
+	}
+	fromRows := func(rows []row, vendors map[string]string) []fleet.Software {
+		out := make([]fleet.Software, 0, len(rows))
+		for _, r := range rows {
+			vendor := r.vendor
+			if v, ok := vendors[r.source]; ok && (v == "" || r.vendor != "") {
+				vendor = v
+			}
+			sw, err := fleet.SoftwareFromOsqueryRow(r.name, r.version, r.source, vendor, "", r.release, r.arch, "",
+				r.extensionID, r.extensionFor, "", r.upgradeCode, "")
+			require.NoError(t, err)
+			out = append(out, *sw)
+		}
+		return out
+	}
+	noVendors := map[string]string{
+		"deb_packages": "", "npm_packages": "", "python_packages": "", "chrome_extensions": "", "firefox_addons": "",
+		"pacman_packages": "", "chocolatey_packages": "",
+	}
+
+	ubuntuRows := []row{
+		{name: "openssl", version: "3.0.2-0ubuntu1.18", source: "deb_packages", vendor: "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>"},
+		{name: "express", version: "4.21.1", source: "npm_packages", vendor: "TJ Holowaychuk <tj@vision-media.ca>"},
+		{name: "requests", version: "2.32.3", source: "python_packages", vendor: "Kenneth Reitz"},
+		{name: "uBlock Origin", version: "1.61.0", source: "chrome_extensions", vendor: "Raymond Hill", extensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", extensionFor: "chrome"},
+		{name: "uBlock Origin", version: "1.61.0", source: "firefox_addons", vendor: "Raymond Hill", extensionID: "uBlock0@raymondhill.net", extensionFor: "firefox"},
+		{name: "ffmpeg", version: "9.0.1", source: "pacman_packages", vendor: "Robin Candau <antiz@archlinux.org>", release: "4", arch: "x86_64"},
+		{name: "no-author", version: "1.0", source: "npm_packages"},
+		{name: "openssl", version: "3.0.7", source: "rpm_packages", vendor: "Red Hat, Inc.", release: "27.el9", arch: "x86_64"},
+	}
+	macRows := []row{
+		{name: "express", version: "4.21.1", source: "npm_packages", vendor: "TJ Holowaychuk <tj@vision-media.ca>"},
+		{name: "requests", version: "2.32.3", source: "python_packages", vendor: "Kenneth Reitz"},
+		{name: "uBlock Origin", version: "1.61.0", source: "chrome_extensions", vendor: "Raymond Hill", extensionID: "cjpalhdlnbpafiamejdnhcphjbkeiagm", extensionFor: "chrome"},
+		{name: "Safari", version: "18.1", source: "apps"},
+	}
+	windowsRows := []row{
+		{name: "git", version: "2.47.0", source: "chocolatey_packages", vendor: "The Git Development Community"},
+		{name: "Google Chrome", version: "131.0.6778.86", source: "programs", vendor: "Google LLC"},
+	}
+
+	type softwareRow struct {
+		ID       uint   `db:"id"`
+		Checksum []byte `db:"checksum"`
+		Name     string `db:"name"`
+		Source   string `db:"source"`
+		Vendor   string `db:"vendor"`
+	}
+	listSoftware := func(t *testing.T) []softwareRow {
+		var rows []softwareRow
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rows, `SELECT id, checksum, name, source, vendor FROM software ORDER BY id`))
+		return rows
+	}
+	vendorsBySourceName := func(t *testing.T) map[string]string {
+		out := map[string]string{}
+		for _, r := range listSoftware(t) {
+			out[r.Source+"/"+r.Name] = r.Vendor
+		}
+		return out
+	}
+	type link struct {
+		HostID     uint `db:"host_id"`
+		SoftwareID uint `db:"software_id"`
+	}
+	listLinks := func(t *testing.T) []link {
+		var links []link
+		require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &links, `SELECT host_id, software_id FROM host_software ORDER BY host_id, software_id`))
+		return links
+	}
+	hostVulns := func(t *testing.T, h *fleet.Host) map[string][]string {
+		require.NoError(t, ds.LoadHostSoftware(ctx, h, false))
+		out := map[string][]string{}
+		for _, sw := range h.Software {
+			for _, v := range sw.Vulnerabilities {
+				out[sw.Source+"/"+sw.Name] = append(out[sw.Source+"/"+sw.Name], v.CVE)
+			}
+		}
+		return out
+	}
+
+	// Software in inventory before vendors were collected.
+	for _, tc := range []struct {
+		host *fleet.Host
+		rows []row
+	}{{ubuntu1, ubuntuRows}, {ubuntu2, ubuntuRows}, {mac, macRows}, {windows, windowsRows}} {
+		_, err := ds.UpdateHostSoftware(ctx, tc.host.ID, fromRows(tc.rows, noVendors))
+		require.NoError(t, err)
+	}
+	before := listSoftware(t)
+	linksBefore := listLinks(t)
+	for _, r := range before {
+		if fleet.SoftwareVendorIsDisplayOnly(r.Source) {
+			require.Empty(t, r.Vendor, r.Name)
+		}
+	}
+	for _, r := range before {
+		if (r.Source == "deb_packages" && r.Name == "openssl") || r.Source == "npm_packages" && r.Name == "express" ||
+			r.Source == "chrome_extensions" {
+			_, err := ds.InsertSoftwareVulnerability(ctx, fleet.SoftwareVulnerability{SoftwareID: r.ID, CVE: "CVE-2024-" + r.Source}, fleet.NVDSource)
+			require.NoError(t, err)
+		}
+	}
+	ubuntuVulnsBefore, macVulnsBefore := hostVulns(t, ubuntu1), hostVulns(t, mac)
+	require.Len(t, ubuntuVulnsBefore, 3)
+	require.Len(t, macVulnsBefore, 2)
+
+	// The first refresh that reports vendors fills them in place.
+	for _, tc := range []struct {
+		host *fleet.Host
+		rows []row
+	}{{ubuntu1, ubuntuRows}, {mac, macRows}, {windows, windowsRows}} {
+		result, err := ds.UpdateHostSoftware(ctx, tc.host.ID, fromRows(tc.rows, nil))
+		require.NoError(t, err)
+		require.Empty(t, result.Inserted)
+		require.Empty(t, result.Deleted)
+	}
+	after := listSoftware(t)
+	require.Len(t, after, len(before))
+	for i := range before {
+		require.Equal(t, before[i].ID, after[i].ID)
+		require.Equal(t, before[i].Checksum, after[i].Checksum)
+	}
+	require.Equal(t, linksBefore, listLinks(t))
+	wantVendors := map[string]string{
+		"deb_packages/openssl":            "Ubuntu Developers",
+		"npm_packages/express":            "TJ Holowaychuk",
+		"npm_packages/no-author":          "",
+		"python_packages/requests":        "Kenneth Reitz",
+		"chrome_extensions/uBlock Origin": "Raymond Hill",
+		"firefox_addons/uBlock Origin":    "Raymond Hill",
+		"pacman_packages/ffmpeg":          "Robin Candau",
+		"chocolatey_packages/git":         "The Git Development Community",
+		"rpm_packages/openssl":            "Red Hat, Inc.",
+		"programs/Google Chrome":          "Google LLC",
+		"apps/Safari":                     "",
+	}
+	require.Equal(t, wantVendors, vendorsBySourceName(t))
+	require.Equal(t, ubuntuVulnsBefore, hostVulns(t, ubuntu1))
+	require.Equal(t, macVulnsBefore, hostVulns(t, mac))
+
+	// A host whose software already has its vendors doesn't write, so it doesn't use the primary.
+	// The primary is swapped for a closed one, which fails any statement sent to it.
+	closed, err := sqlx.Open("mysql", "fleet:insecure@tcp(127.0.0.1:1)/fleet")
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+	primary := ds.primary
+	t.Cleanup(func() { ds.primary = primary })
+	withClosedPrimary := func(fn func() error) error {
+		ds.primary = closed
+		defer func() { ds.primary = primary }()
+		return fn()
+	}
+	err = withClosedPrimary(func() error {
+		_, err := ds.UpdateHostSoftware(ctx, ubuntu1.ID, fromRows(ubuntuRows, nil))
+		return err
+	})
+	require.NoError(t, err)
+
+	// A second host reporting other vendors doesn't overwrite them, and since the rows already
+	// have a vendor it doesn't write either.
+	otherVendors := map[string]string{
+		"deb_packages": "Debian OpenSSL Team <pkg-openssl-devel@alioth-lists.debian.net>", "npm_packages": "Someone Else",
+		"python_packages": "Someone Else", "chrome_extensions": "Someone Else", "firefox_addons": "Someone Else",
+		"pacman_packages": "Someone Else",
+	}
+	var result *fleet.UpdateHostSoftwareDBResult
+	err = withClosedPrimary(func() error {
+		var err error
+		result, err = ds.UpdateHostSoftware(ctx, ubuntu2.ID, fromRows(ubuntuRows, otherVendors))
+		return err
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Empty(t, result.Inserted)
+	require.Empty(t, result.Deleted)
+	require.Equal(t, wantVendors, vendorsBySourceName(t))
+	require.Equal(t, linksBefore, listLinks(t))
+
+	// A host that does have a vendor to fill uses the primary, which shows the check above
+	// would catch a write.
+	_, err = ds.UpdateHostSoftware(ctx, ubuntu1.ID, fromRows(append(ubuntuRows, row{name: "late-author", version: "1.0", source: "npm_packages"}), nil))
+	require.NoError(t, err)
+	err = withClosedPrimary(func() error {
+		_, err := ds.UpdateHostSoftware(ctx, ubuntu1.ID, fromRows(append(ubuntuRows, row{name: "late-author", version: "1.0", source: "npm_packages", vendor: "Late Author"}), nil))
+		return err
+	})
+	require.ErrorContains(t, err, "fill software vendors")
+
+	// New software is stored with the vendor of the first host that reports it.
+	_, err = ds.UpdateHostSoftware(ctx, ubuntu1.ID, fromRows(append(ubuntuRows, row{name: "lodash", version: "4.17.21", source: "npm_packages", vendor: "John-David Dalton <john.david.dalton@gmail.com>"}), nil))
+	require.NoError(t, err)
+	result, err = ds.UpdateHostSoftware(ctx, ubuntu2.ID, fromRows(append(ubuntuRows, row{name: "lodash", version: "4.17.21", source: "npm_packages", vendor: "Someone Else"}), otherVendors))
+	require.NoError(t, err)
+	require.Len(t, result.Inserted, 1)
+	var lodash []softwareRow
+	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &lodash, `SELECT id, checksum, name, source, vendor FROM software WHERE name = 'lodash'`))
+	require.Len(t, lodash, 1)
+	require.Equal(t, "John-David Dalton", lodash[0].Vendor)
+	require.Equal(t, lodash[0].ID, result.Inserted[0].ID)
+
+	// The vendor of other sources is still part of their identity: another vendor is other software.
+	rpmOther := fromRows([]row{{name: "openssl", version: "3.0.7", source: "rpm_packages", vendor: "Rocky Enterprise Software Foundation", release: "27.el9", arch: "x86_64"}}, nil)
+	_, err = ds.UpdateHostSoftware(ctx, ubuntu2.ID, append(fromRows(ubuntuRows, otherVendors), rpmOther...))
+	require.NoError(t, err)
+	var rpmVendors []string
+	require.NoError(t, sqlx.SelectContext(ctx, ds.writer(ctx), &rpmVendors, `SELECT vendor FROM software WHERE source = 'rpm_packages' ORDER BY id`))
+	require.Equal(t, []string{"Red Hat, Inc.", "Rocky Enterprise Software Foundation"}, rpmVendors)
 }

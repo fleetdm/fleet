@@ -218,6 +218,13 @@ func TestCPEFromSoftware(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cpe:2.3:a:linecorp:line:4.3.1:*:*:*:*:macos:*:*", cpe)
 
+	// A display-only vendor doesn't change the match, so filling it doesn't change vulnerabilities.
+	sw := &fleet.Software{Name: "Line", Version: "3.5.1", Vendor: "linecorp inc", Source: "chrome_extensions"}
+	cpe, err = CPEFromSoftware(t.Context(), slog.New(slog.DiscardHandler), db, sw, nil, reCache, nil)
+	require.NoError(t, err)
+	require.Equal(t, "cpe:2.3:a:ge:line:3.5.1:*:*:*:*:chrome:*:*", cpe)
+	require.Equal(t, "linecorp inc", sw.Vendor)
+
 	// Deprecated CPE: when the only matching CPE is deprecated, follows the deprecation
 	// chain to find the non-deprecated replacement.
 	cpe, err = CPEFromSoftware(t.Context(), slog.New(slog.DiscardHandler), db, &fleet.Software{

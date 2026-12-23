@@ -316,6 +316,51 @@ func loadRPMKernelList(fs embed.FS, path string) []map[string]string {
 // reportWindowsPackageFamilyNames is set from -windows_package_family_names.
 var reportWindowsPackageFamilyNames = true
 
+// reportSoftwareAuthorVendors is set from -software_author_vendors.
+var reportSoftwareAuthorVendors = true
+
+// authorVendors are author values as hosts report them, emails and npm's URLs included. An empty
+// value is a package that lists no author, which is common for browser extensions.
+var authorVendors = []string{
+	"",
+	"Google LLC",
+	"Mozilla",
+	"Microsoft Corporation",
+	"Raymond Hill",
+	"Anthropic <support@anthropic.com>",
+	"Isaac Z. Schlueter <i@izs.me> (http://blog.izs.me)",
+	"Kenneth Reitz <me@kennethreitz.org>",
+	"The Python Packaging Authority",
+	"Chocolatey Software, Inc.",
+}
+
+// withAuthorVendors sets the vendor of rows from sources where Fleet reads an author or
+// maintainer. It's derived from the source and name, so all agents report the same vendor for a
+// package, as real hosts mostly do.
+func withAuthorVendors(rows []map[string]string) []map[string]string {
+	if !reportSoftwareAuthorVendors {
+		return rows
+	}
+	for i, r := range rows {
+		if r["vendor"] != "" || !fleet.SoftwareVendorIsDisplayOnly(r["source"]) {
+			continue
+		}
+		pick := stablePercentile("vendor", r["source"]+"\x00"+r["name"])
+		vendor := authorVendors[pick%len(authorVendors)]
+		if r["source"] == "deb_packages" {
+			vendor = "Ubuntu Developers <ubuntu-devel-discuss@lists.ubuntu.com>"
+			if pick < 10 {
+				vendor = "Debian Python Team <team+python@tracker.debian.org>"
+			}
+		}
+		// Rows can be shared between calls, like the per-agent kernels, so they're copied.
+		withVendor := maps.Clone(r)
+		withVendor["vendor"] = vendor
+		rows[i] = withVendor
+	}
+	return rows
+}
+
 type windowsMSIXApp struct {
 	Name              string `json:"name"`
 	Version           string `json:"version"`
@@ -4183,7 +4228,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 			ss = fleet.OsqueryStatus(1)
 		}
 		if ss == fleet.StatusOK {
-			results = a.softwareMacOS()
+			results = withAuthorVendors(a.softwareMacOS())
 			cachedResults.software = results
 		}
 		return true, results, &ss, nil, nil
@@ -4290,6 +4335,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 				results = append(results, value.(map[string]string))
 				return true
 			})
+			results = withAuthorVendors(results)
 			cachedResults.software = results
 		}
 		return true, results, &ss, nil, nil
@@ -4437,6 +4483,7 @@ func (a *agent) processQuery(name, query string, cachedResults *cachedResults) (
 					return true
 				})
 			}
+			results = withAuthorVendors(results)
 		}
 		return true, results, &ss, nil, nil
 	case name == hostDetailQueryPrefix+"software_vscode_extensions":
@@ -4895,6 +4942,7 @@ func main() {
 		commonSoftwareUninstallProb                  = flag.Float64("common_software_uninstall_prob", 0.1, "Probability of uninstalling common_software_uninstall_count unique software/s")
 		commonVSCodeExtensionsSoftwareUninstallProb  = flag.Float64("common_vscode_extensions_software_uninstall_prob", 0.1, "Probability of uninstalling vscode_extensions common_software_uninstall_count unique software/s")
 
+		softwareAuthorVendors                        = flag.Bool("software_author_vendors", true, "Report a vendor for software types where Fleet reads it from an author or maintainer (npm, Python, Chocolatey, browser extensions, deb). Set to false to send it empty, as Fleet stored these rows before it read the vendor")
 		windowsPackageFamilyNames                    = flag.Bool("windows_package_family_names", true, "Report the package family name (application_id) for Windows MSIX rows. Set to false to send it empty, as Fleet stored these rows before it read the column")
 		uniqueSoftwareCount                          = flag.Int("unique_software_count", 1, "Number of unique software installed on each host")
 		uniqueVSCodeExtensionsSoftwareCount          = flag.Int("unique_vscode_extensions_software_count", 1, "Number of unique vscode_extensions software installed on each host")
@@ -5005,6 +5053,7 @@ func main() {
 
 	flag.Parse()
 	reportWindowsPackageFamilyNames = *windowsPackageFamilyNames
+	reportSoftwareAuthorVendors = *softwareAuthorVendors
 	rand.Seed(*randSeed)
 
 	// Load software from database if path provided. macOS / Windows / Ubuntu

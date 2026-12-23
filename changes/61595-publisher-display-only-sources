@@ -1,0 +1,1 @@
+- Fleet now reports a vendor for npm, Python, and Chocolatey packages, Chromium-based browser extensions, Firefox add-ons (the author, without email), and deb and pacman packages (the maintainer or packager). Software already in inventory gets its vendor at the next refresh, without changing software IDs or vulnerabilities.

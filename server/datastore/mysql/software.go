@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/hex"
@@ -64,6 +65,9 @@ var softwareInsertBatchSize = 1000
 // softwareInventoryInsertBatchSize is used for pre-inserting software inventory entries
 // outside the main software ingestion transaction. Smaller batches reduce lock contention.
 var softwareInventoryInsertBatchSize = 100
+
+// softwareVendorFillBatchSize is how many software rows one statement fills the vendor of.
+var softwareVendorFillBatchSize = 500
 
 // cleanupBatchSize controls how many orphaned software rows are deleted per batch during SyncHostsSoftware cleanup.
 // Smaller batches hold locks for shorter durations, reducing contention with concurrent software ingestion.
@@ -732,6 +736,71 @@ func restoreReportedNames(current, incoming []fleet.Software) error {
 	return nil
 }
 
+type softwareVendorFill struct {
+	id     uint
+	vendor string
+}
+
+// displayOnlyVendorFills returns the host's stored software that has no vendor while the host
+// reports one, for the sources whose vendor is display-only. The vendor isn't in their identity, so
+// the diff of stored against reported software doesn't see it.
+func displayOnlyVendorFills(current []fleet.Software, incoming map[string]fleet.Software) []softwareVendorFill {
+	var fills []softwareVendorFill
+	for _, cur := range current {
+		if cur.Vendor != "" || !fleet.SoftwareVendorIsDisplayOnly(cur.Source) {
+			continue
+		}
+		if in, ok := incoming[cur.ToUniqueStr()]; ok && in.Vendor != "" {
+			fills = append(fills, softwareVendorFill{id: cur.ID, vendor: in.Vendor})
+		}
+	}
+	return fills
+}
+
+// fillDisplayOnlyVendors stores the vendors displayOnlyVendorFills finds. It only reads what was
+// already loaded, so a host whose software already has its vendors makes no query.
+//
+// The first host to report a vendor sets it: the update skips rows that already have one, so
+// hosts that report different vendors don't overwrite each other.
+func (ds *Datastore) fillDisplayOnlyVendors(ctx context.Context, current []fleet.Software, incoming map[string]fleet.Software) error {
+	fills := displayOnlyVendorFills(current, incoming)
+	if len(fills) == 0 {
+		return nil
+	}
+	// Concurrent hosts update the same rows, so a consistent order avoids deadlocks.
+	slices.SortFunc(fills, func(a, b softwareVendorFill) int { return cmp.Compare(a.id, b.id) })
+
+	err := common_mysql.BatchProcessSimple(fills, softwareVendorFillBatchSize, func(batch []softwareVendorFill) error {
+		var sb strings.Builder
+		args := make([]any, 0, len(batch)*3)
+		sb.WriteString("UPDATE software SET vendor = CASE id")
+		for _, f := range batch {
+			sb.WriteString(" WHEN ? THEN ?")
+			args = append(args, f.id, f.vendor)
+		}
+		sb.WriteString(" END WHERE vendor = '' AND id IN (")
+		for i, f := range batch {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			sb.WriteString("?")
+			args = append(args, f.id)
+		}
+		sb.WriteString(")")
+		_, err := ds.writer(ctx).ExecContext(ctx, sb.String(), args...)
+		return err
+	})
+	if err != nil {
+		// Not retried, like the rest of the ingestion: the host's next refresh fills the rest.
+		if common_mysql.RetryableError(err) {
+			ds.logger.InfoContext(ctx, "retryable error filling software vendors, will retry on next agent refresh", "err", err)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
 func (ds *Datastore) ListSoftwareByHostIDShort(ctx context.Context, hostID uint) ([]fleet.Software, error) {
 	return listSoftwareByHostIDShort(ctx, ds.reader(ctx), hostID)
 }
@@ -837,6 +906,9 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 	}
 
 	current, incoming, noChanges := nothingChanged(currentSoftware, incomingSoftware)
+	if err := ds.fillDisplayOnlyVendors(ctx, currentSoftware, incoming); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "fill software vendors")
+	}
 	if noChanges {
 		return r, nil
 	}
