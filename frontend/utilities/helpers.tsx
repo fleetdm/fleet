@@ -449,6 +449,8 @@ export const formatEarlyNotificationDeadline = (
     };
     const getTime = () => {
       const formatted = formatter.format(deadline);
+      // The compact "5pm" form is English copy, so other locales keep their own.
+      if (!/^en(-|$)/i.test(locale)) return formatted;
       if (hourCycle !== "h12" && hourCycle !== "h11") return formatted;
       const parts = formatter.formatToParts(deadline);
       const hourIndex = parts.findIndex((part) => part.type === "hour");
@@ -462,6 +464,7 @@ export const formatEarlyNotificationDeadline = (
         !period ||
         periodIndex < hourIndex ||
         !/^[0-9]+$/.test(hour) ||
+        !/^[ap]m$/i.test(period) ||
         !/^[0-9]+$/.test(minute)
       )
         return formatted;

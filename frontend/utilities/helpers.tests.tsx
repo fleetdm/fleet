@@ -322,8 +322,8 @@ describe("formatEarlyNotificationDeadline", () => {
     jest.spyOn(window.navigator, "language", "get").mockReturnValue(locale);
     expect(formatEarlyNotificationDeadline(iso, zone)).toEqual({ date, time });
   });
-  it.each(["ko-KR", "ar-EG"])(
-    "preserves native time order and digits for %s",
+  it.each(["ko-KR", "zh-TW", "ar-EG", "hi-IN", "ms-MY", "es-MX", "en-CA"])(
+    "preserves native time formatting for %s",
     (locale) => {
       jest.spyOn(window.navigator, "language", "get").mockReturnValue(locale);
       const iso = "2026-12-04T17:00:00Z";
