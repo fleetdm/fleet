@@ -91,7 +91,7 @@ Fleet takes another route. When you order PCs, the PC maker installs Fleet's age
 
 That's **zero touch, $0**. For new Fleet Premium customers replacing Intune on at least 500 PCs, Fleet pays the PC maker's one-time setup fee on new PCs for the term of the subscription. To order, you forward an email from Fleet to Dell, Lenovo, or your PC maker. See the [full terms](https://fleetdm.com/articles/leaving-e3-entirely) for details, since this is a limited-time offer.
 
-You can [preinstall Fleet's agent with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) today. A [Fleet factory image](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot), coming in Fleet 5.2, goes further: end users sign in with your IdP and get their software before they reach the Windows desktop, much like a Mac in Setup Assistant. If you already use Entra ID and Autopilot, Fleet supports those too.
+You can [preinstall Fleet's agent with a provisioning package](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot) today. A Fleet factory image, coming soon, goes further: end users sign in with your IdP and get their software before they reach the Windows desktop, much like a Mac in Setup Assistant. If you already use Entra ID and Autopilot, Fleet supports those too.
 
 ### Linux
 

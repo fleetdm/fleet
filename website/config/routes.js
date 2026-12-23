@@ -1361,6 +1361,7 @@ module.exports.routes = {
   'GET /visibility-and-reporting': '/endpoint-governance',
   'GET /guides/software-inventory': '/guides/software-inventory-reference',
   'GET /guides/sysadmin-diaries-restoring-fleetd': '/guides/reinstall-fleetd-on-hosts-that-stop-reporting',
+  'GET /guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package': '/guides/windows-zero-touch-without-entra-or-autopilot',
   //  ╔╦╗╦╔═╗╔═╗  ╦═╗╔═╗╔╦╗╦╦═╗╔═╗╔═╗╔╦╗╔═╗   ┬   ╔╦╗╔═╗╦ ╦╔╗╔╦  ╔═╗╔═╗╔╦╗╔═╗
   //  ║║║║╚═╗║    ╠╦╝║╣  ║║║╠╦╝║╣ ║   ║ ╚═╗  ┌┼─   ║║║ ║║║║║║║║  ║ ║╠═╣ ║║╚═╗
   //  ╩ ╩╩╚═╝╚═╝  ╩╚═╚═╝═╩╝╩╩╚═╚═╝╚═╝ ╩ ╚═╝  └┘   ═╩╝╚═╝╚╩╝╝╚╝╩═╝╚═╝╩ ╩═╩╝╚═╝
