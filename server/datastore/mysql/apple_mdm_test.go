@@ -7726,6 +7726,28 @@ func TestMDMAppleProfileVerification(t *testing.T) {
 		require.NotNil(t, row.Status)
 		require.Equal(t, string(fleet.MDMDeliveryVerifying), *row.Status)
 		require.Zero(t, row.Retries)
+
+		// The row still tracks the failed command, so the result clears the status and counts a retry.
+		h2 := test.NewHost(t, ds, "late-error-match", "late-error-match", "late-error-match", "late-error-match", twoMinutesAgo)
+		cp2 := setupTestProfile(t, "late-error-match")
+		initializeProfile(t, h2, cp2, fleet.MDMDeliveryPending, 0)
+		ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
+			_, err := tx.ExecContext(ctx, `UPDATE host_mdm_apple_profiles SET command_uuid = 'cmd-3' WHERE host_uuid = ?`, h2.UUID)
+			return err
+		})
+		require.NoError(t, apple_mdm.HandleHostMDMProfileInstallResult(ctx, ds, h2.UUID, "cmd-3", &fleet.MDMDeliveryFailed, "boom", nil))
+
+		var matched struct {
+			Status  *string `db:"status"`
+			Detail  string  `db:"detail"`
+			Retries uint    `db:"retries"`
+		}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &matched, `SELECT status, COALESCE(detail, '') AS detail, retries FROM host_mdm_apple_profiles WHERE host_uuid = ?`, h2.UUID)
+		})
+		require.Nil(t, matched.Status)
+		require.Empty(t, matched.Detail)
+		require.Equal(t, uint(1), matched.Retries)
 	})
 
 	t.Run("OutdatedProfile", func(t *testing.T) {

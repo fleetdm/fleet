@@ -193,6 +193,15 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-queued"].Status)
 	require.NotNil(t, byProfile["a-recent"].Status)
 	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-recent"].Status)
+
+	// A stale read still shows an old command that the primary row no longer tracks, so it is left as is.
+	stale := map[string][]*fleet.MDMAppleProfilePayload{h.UUID: {{
+		ProfileUUID: "a-orphan", HostUUID: h.UUID, CommandUUID: "cmd-old",
+		Status: &fleet.MDMDeliveryPending, OperationType: fleet.MDMOperationTypeInstall,
+	}}}
+	require.NoError(t, ds.resetOrphanedPendingAppleProfileInstalls(ctx, stale))
+	require.NotNil(t, stale[h.UUID][0].Status)
+	require.Equal(t, fleet.MDMDeliveryPending, *stale[h.UUID][0].Status)
 }
 
 func TestGetAppleMDMHostForReconcileIgnoresHostMDMStatus(t *testing.T) {

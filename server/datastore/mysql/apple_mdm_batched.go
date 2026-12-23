@@ -379,7 +379,80 @@ func (ds *Datastore) BulkGetHostMDMAppleProfilesByUUIDs(
 	ctx context.Context,
 	hostUUIDs []string,
 ) (map[string][]*fleet.MDMAppleProfilePayload, error) {
-	return ds.bulkGetHostMDMAppleProfilesByUUIDsTransaction(ctx, ds.reader(ctx), hostUUIDs)
+	out, err := ds.bulkGetHostMDMAppleProfilesByUUIDsTransaction(ctx, ds.reader(ctx), hostUUIDs)
+	if err != nil {
+		return nil, err
+	}
+	if err := ds.resetOrphanedPendingAppleProfileInstalls(ctx, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// resetOrphanedPendingAppleProfileInstalls clears the status of pending
+// installs whose command never reached nano_commands (e.g. a crash between the
+// row write and the enqueue), so the reconciler queues them again. The check
+// runs on the primary and requires the row to still track the same command, so
+// a lagging replica cannot make a queued install look unsent. The grace period
+// skips in-flight enqueues.
+func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
+	ctx context.Context,
+	currentByHost map[string][]*fleet.MDMAppleProfilePayload,
+) error {
+	type rowKey struct{ hostUUID, profileUUID, commandUUID string }
+	var candidates []rowKey
+	for _, rows := range currentByHost {
+		for _, r := range rows {
+			if r.Status != nil && *r.Status == fleet.MDMDeliveryPending &&
+				r.OperationType == fleet.MDMOperationTypeInstall && r.CommandUUID != "" {
+				candidates = append(candidates, rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID})
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	const stmt = `
+		SELECT hmap.host_uuid, hmap.profile_uuid, hmap.command_uuid
+		FROM host_mdm_apple_profiles hmap
+		WHERE (hmap.host_uuid, hmap.profile_uuid, hmap.command_uuid) IN (%s)
+			AND hmap.status = 'pending'
+			AND hmap.operation_type = 'install'
+			AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
+			AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
+	`
+
+	orphaned := make(map[rowKey]struct{})
+	const chunk = 1000
+	for i := 0; i < len(candidates); i += chunk {
+		batch := candidates[i:min(i+chunk, len(candidates))]
+		args := make([]any, 0, 3*len(batch))
+		for _, c := range batch {
+			args = append(args, c.hostUUID, c.profileUUID, c.commandUUID)
+		}
+		q := fmt.Sprintf(stmt, strings.TrimSuffix(strings.Repeat("(?,?,?),", len(batch)), ","))
+		var rows []struct {
+			HostUUID    string `db:"host_uuid"`
+			ProfileUUID string `db:"profile_uuid"`
+			CommandUUID string `db:"command_uuid"`
+		}
+		if err := sqlx.SelectContext(ctx, ds.writer(ctx), &rows, q, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "select orphaned pending apple profiles")
+		}
+		for _, r := range rows {
+			orphaned[rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID}] = struct{}{}
+		}
+	}
+
+	for _, rows := range currentByHost {
+		for _, r := range rows {
+			if _, ok := orphaned[rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID}]; ok {
+				r.Status = nil
+			}
+		}
+	}
+	return nil
 }
 
 func (ds *Datastore) bulkGetHostMDMAppleProfilesByUUIDsTransaction(
@@ -400,23 +473,14 @@ func (ds *Datastore) bulkGetHostMDMAppleProfilesByUUIDsTransaction(
 			host_uuid,
 			checksum,
 			secrets_updated_at,
-			-- A pending install whose command never reached nano_commands (e.g. a crash
-			-- between the row write and the enqueue) is reported as not sent so the
-			-- reconciler queues it again. The grace period skips in-flight enqueues.
-			CASE
-				WHEN hmap.status = 'pending' AND hmap.operation_type = 'install' AND hmap.command_uuid != ''
-					AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
-					AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
-				THEN NULL
-				ELSE hmap.status
-			END AS status,
+			status,
 			operation_type,
 			COALESCE(detail, '') AS detail,
 			command_uuid,
 			ignore_error,
 			scope,
 			variables_updated_at
-		FROM host_mdm_apple_profiles hmap
+		FROM host_mdm_apple_profiles
 		WHERE host_uuid IN (?)
 	`
 
@@ -521,6 +585,9 @@ func (ds *Datastore) GetAppleProfileReconcileSnapshot(
 		return inner
 	})
 	if err != nil {
+		return nil, nil, nil, nil, nil, false, ctxerr.Wrap(ctx, err, "apple profile reconcile snapshot")
+	}
+	if err := ds.resetOrphanedPendingAppleProfileInstalls(ctx, currentByHost); err != nil {
 		return nil, nil, nil, nil, nil, false, ctxerr.Wrap(ctx, err, "apple profile reconcile snapshot")
 	}
 	return hosts, allProfiles, hostLabels, currentByHost, optInsByHost, pageFull, nil
