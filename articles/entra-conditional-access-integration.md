@@ -260,6 +260,12 @@ Fleet reports an iPhone or iPad's compliance only after the end user signs in to
 - Fleet is a compliance partner for **iOS/iPadOS** in Intune ([step 2](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune)).
 - Microsoft Authenticator is installed and the Enterprise SSO plug-in profile is on the host ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
 
+### A non-compliant host isn't blocked
+
+Entra checks conditional access when an app signs in or refreshes its token, not when Fleet reports a change. Apps that are already signed in keep working until their token expires, which can take about an hour. To test right away, sign in again from a private browser window, or revoke the end user's sessions in Entra (**Users**, select the user, then **Revoke sessions**).
+
+To see whether your Entra policy applied to a sign-in, head to **Monitoring > Sign-in logs** in Entra, select the sign-in, and open the **Conditional Access** tab. If the policy shows **Not applied**, the tab shows which condition didn't match. For example, **Platform excluded** means the policy doesn't include the host's platform under **Device platforms** ([step 7](https://fleetdm.com/guides/entra-conditional-access-integration#step-7-add-entra-policies)). New sign-ins can take about 10 minutes to appear in the log.
+
 ## Disable
 
 If you want to unblock all end users, you can disable conditional access by heading to Entra and turning off the ["Conditional Access" Entra policies](https://fleetdm.com/guides/entra-conditional-access-integration#step-7-add-entra-policies).
