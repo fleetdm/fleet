@@ -1866,7 +1866,6 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   hazeover: Hazeover,
   headlamp: Headlamp,
   heidisql: Heidisql,
-  helium: Helium,
   herdr: Herdr,
   hex: AnomalyHex,
   "hex fiend": HexFiend,
@@ -2785,6 +2784,9 @@ const matchStrictNameSourceToIcon = ({
     // Lightshot registers as "Lightshot-<version>", which the loose match can't key on.
     case name.startsWith("lightshot-") && source === "programs":
       return Lightshot;
+    // A loose key would also match unrelated software like "Helium 10" and "Helium Backup".
+    case name === "helium" || name.startsWith("helium helper"):
+      return Helium;
     default:
       return null;
   }
