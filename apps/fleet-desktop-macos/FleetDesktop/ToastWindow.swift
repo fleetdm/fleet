@@ -319,9 +319,6 @@ final class ToastWindow: NSObject {
             self?.fadeOutAndFinish(.dismissed(reason: "breakglass"))
         }
 
-        logger.log("toast displayed")
-        onDisplayed?()
-
         armDisplayTimeout()
     }
 
@@ -336,6 +333,9 @@ final class ToastWindow: NSObject {
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
         }
+
+        logger.log("toast displayed")
+        onDisplayed?()
     }
 
     /// Springs the card and its shadow up into place. Moves the content inside the window,
@@ -582,10 +582,11 @@ extension ToastWindow: WKNavigationDelegate, WKUIDelegate {
         let grace = DispatchWorkItem { [weak self] in
             self?.webView.evaluateJavaScript("document.body.innerText.trim() !== ''") { result, _ in
                 guard let self = self, !self.hasPainted, !self.didFinish else { return }
-                if result as? Bool == false {
-                    self.showOnceVisible(after: 0.5)
-                } else {
+                // A failed check returns nil, which isn't proof there is anything to show.
+                if result as? Bool == true {
                     self.markPainted()
+                } else {
+                    self.showOnceVisible(after: 0.5)
                 }
             }
         }
