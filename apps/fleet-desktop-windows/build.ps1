@@ -1,5 +1,5 @@
-# Local build script: publishes Fleet Desktop and packages it into an MSI.
-# Run from a Developer PowerShell or a regular PowerShell on Windows.
+# Local build script: publishes Fleet Desktop and packages it into an MSI. Run from a Developer PowerShell or a regular PowerShell
+# on Windows.
 #
 # Usage:
 #   .\build.ps1                         # builds the Release x64 MSI
@@ -8,10 +8,8 @@
 #   .\build.ps1 -SkipMsi                # publishes the EXE only, skips the MSI
 #   .\build.ps1 -MsiOnly                # builds the MSI from the existing publish dir
 #
-# Local builds are unsigned. Signing happens in CI
-# (.github/workflows/fleet-desktop-windows-build.yml): -SkipMsi, sign the EXE,
-# -MsiOnly, sign the MSI. -MsiOnly doesn't republish, so the signed EXE placed in
-# the publish dir is what gets packaged.
+# Local builds are unsigned. Signing happens in CI (.github/workflows/fleet-desktop-windows-build.yml): -SkipMsi, sign the EXE, -MsiOnly,
+# sign the MSI. -MsiOnly doesn't republish, so the signed EXE placed in the publish dir is what gets packaged.
 
 [CmdletBinding()]
 param(
@@ -51,10 +49,9 @@ if ($env:GITHUB_OUTPUT) {
     Add-Content -Path $env:GITHUB_OUTPUT -Value "EXE_PATH=$ExePath"
 }
 
-# 1) Publish the WPF app as a self-contained single-file EXE. Single-file, R2R and
-#    the native-DLL layout are set in the .csproj so IDE and CI builds agree.
-#    The publish directory is recreated from scratch: the installer harvests every
-#    file in it, so anything stale from an earlier build would ship too.
+# 1) Publish the WPF app as a self-contained single-file EXE. Single-file, R2R and the native-DLL layout are set in the .csproj so IDE and
+#    CI builds agree. The publish directory is recreated from scratch: the installer harvests every file in it, so anything stale from an
+#    earlier build would ship too.
 if (-not $MsiOnly) {
     if (Test-Path $PublishDir) { Remove-Item $PublishDir -Recurse -Force }
     Write-Host "==> Publishing FleetDesktop.exe..." -ForegroundColor Cyan
@@ -65,11 +62,9 @@ if (-not $MsiOnly) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
     if (-not (Test-Path $ExePath)) { throw "Expected $ExePath to exist after publish" }
-    # The installer harvests the whole publish directory, so drop what the app doesn't
-    # load: symbols are embedded in the EXE, the WebView2 package's IntelliSense XML
-    # files are documentation, and its runtimes\ folder holds an x86 loader copy the
-    # single-file EXE never uses (the loader for this runtime sits next to the EXE).
-    # (-Filter rather than -Include: Windows PowerShell 5.1 ignores -Include when the
+    # The installer harvests the whole publish directory, so drop what the app doesn't load: symbols are embedded in the EXE, the WebView2
+    # package's IntelliSense XML files are documentation, and its runtimes\ folder holds an x86 loader copy the single-file EXE never uses
+    # (the loader for this runtime sits next to the EXE). (-Filter rather than -Include: Windows PowerShell 5.1 ignores -Include when the
     # path ends in a separator, which would delete everything here.)
     foreach ($pattern in @("*.pdb", "*.xml")) {
         Get-ChildItem -Path $PublishDir -Filter $pattern -File -ErrorAction SilentlyContinue | Remove-Item -Force
@@ -86,9 +81,8 @@ if ($SkipMsi) {
     exit 0
 }
 
-# 2) Fetch Microsoft's WebView2 Evergreen bootstrapper, which the MSI runs when the
-#    runtime is missing. Always downloaded fresh (Microsoft updates it) and refused
-#    unless Microsoft signed it.
+# 2) Fetch Microsoft's WebView2 Evergreen bootstrapper, which the MSI runs when the runtime is missing. Always downloaded fresh (Microsoft
+#    updates it) and refused unless Microsoft signed it.
 $Bootstrapper = Join-Path $RepoRoot "Installer\obj\webview2\MicrosoftEdgeWebview2Setup.exe"
 New-Item -ItemType Directory -Force -Path (Split-Path $Bootstrapper) | Out-Null
 Write-Host "==> Downloading the WebView2 bootstrapper..." -ForegroundColor Cyan

@@ -5,10 +5,8 @@ using System.IO;
 namespace FleetDesktop;
 
 /// <summary>
-/// Append-only log for the <c>notify</c> command, the Windows stand-in for the
-/// macOS app's unified-logging category. Lives under the running user's
-/// %LOCALAPPDATA% (the SYSTEM profile when the parent runs from fleetd's script
-/// runner) and rotates once at 1 MB.
+/// Append-only log for the <c>notify</c> command, the Windows stand-in for the macOS app's unified-logging category. Lives under the
+/// running user's %LOCALAPPDATA% (the SYSTEM profile when the parent runs from fleetd's script runner) and rotates once at 1 MB.
 ///
 /// Never log a notification URL: the server embeds the device token in its path.
 /// </summary>

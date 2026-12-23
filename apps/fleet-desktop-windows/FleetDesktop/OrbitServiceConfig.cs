@@ -4,16 +4,14 @@ using System.Text.RegularExpressions;
 
 namespace FleetDesktop;
 
-/// <summary>Orbit's settings as attached to its Windows service, plus where they
-/// came from (for error messages).</summary>
+/// <summary>Orbit's settings as attached to its Windows service, plus where they came from (for error messages).</summary>
 internal sealed record OrbitServiceConfig(string? FleetUrl, string? RootDir, string Source)
 {
     internal const string ServiceName = "\"Fleet osquery\" service";
 
     /// <summary>
-    /// Resolves the config from the service's <c>Environment</c> (REG_MULTI_SZ) and
-    /// <c>ImagePath</c> values. Environment wins per value; whatever it lacks comes from
-    /// the <c>--fleet-url</c> / <c>--root-dir</c> arguments in ImagePath.
+    /// Resolves the config from the service's <c>Environment</c> (REG_MULTI_SZ) and <c>ImagePath</c> values. Environment wins per value;
+    /// whatever it lacks comes from the <c>--fleet-url</c> / <c>--root-dir</c> arguments in ImagePath.
     /// </summary>
     internal static OrbitServiceConfig Resolve(string[]? environment, string? imagePath)
     {
@@ -78,8 +76,8 @@ internal sealed record OrbitServiceConfig(string? FleetUrl, string? RootDir, str
     }
 
     /// <summary>
-    /// Extracts a "--name" argument value from a command-line string. Supports both
-    /// quoted (--name "value with spaces") and unquoted (--name value, --name=value) forms.
+    /// Extracts a "--name" argument value from a command-line string. Supports both quoted (--name "value with spaces") and unquoted
+    /// (--name value, --name=value) forms.
     /// </summary>
     internal static string? ExtractArg(string commandLine, string name)
     {

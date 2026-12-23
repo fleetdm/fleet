@@ -6,10 +6,9 @@ using static FleetDesktop.NativeMethods;
 namespace FleetDesktop;
 
 /// <summary>
-/// Light/dark appearance. WPF's built-in Fluent theme is still experimental, so the parts of
-/// the chrome the app itself draws (title bar, loading overlay, toast card) follow
-/// the "Choose your default app mode" setting by hand. Web content follows it on its
-/// own through prefers-color-scheme.
+/// Light/dark appearance. WPF's built-in Fluent theme is still experimental, so the parts of the chrome the app itself draws (title bar,
+/// loading overlay, toast card) follow the "Choose your default app mode" setting by hand. Web content follows it on its own through
+/// prefers-color-scheme.
 /// </summary>
 internal static class WindowsTheme
 {

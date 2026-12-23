@@ -6,14 +6,11 @@
   <!--
     Fleet Desktop installer. Mirrors the macOS .pkg:
 
-      * Refuses to install if Fleet's orbit agent isn't present
-        (we look for C:\Program Files\Orbit\bin\orbit\orbit.exe — installed
-        by fleetd's own MSI, so its presence is our equivalent of the
-        macOS MDM check).
-      * Installs FleetDesktop.exe (self-contained single-file) and its native
-        companion DLLs to %ProgramFiles%\Fleet Desktop\.
-      * Registers the fleet:// URL scheme machine-wide and advertises the
-        app's capabilities (e.g. `notify`) under HKLM\Software\FleetDM\FleetDesktop.
+      * Refuses to install if Fleet's orbit agent isn't present (we look for C:\Program Files\Orbit\bin\orbit\orbit.exe — installed by
+        fleetd's own MSI, so its presence is our equivalent of the macOS MDM check).
+      * Installs FleetDesktop.exe (self-contained single-file) and its native companion DLLs to %ProgramFiles%\Fleet Desktop\.
+      * Registers the fleet:// URL scheme machine-wide and advertises the app's capabilities (e.g. `notify`) under
+        HKLM\Software\FleetDM\FleetDesktop.
       * Drops a Start Menu shortcut.
       * Installs the Microsoft Edge WebView2 Runtime when it's missing.
       * Gracefully closes the running app before upgrading.
@@ -37,10 +34,8 @@
 
     <!-- ===================================================================
          Orbit-presence check.
-         Looks for C:\Program Files\Orbit\bin\orbit\orbit.exe — the binary
-         installed by Fleet's own fleetd MSI. ORBITEXEFILE is set to the
-         resolved path if found; the launch condition fails if it's empty.
-         (Note: fleet_url.txt is macOS-only, written from an Apple config
+         Looks for C:\Program Files\Orbit\bin\orbit\orbit.exe — the binary installed by Fleet's own fleetd MSI. ORBITEXEFILE is set to the
+         resolved path if found; the launch condition fails if it's empty. (Note: fleet_url.txt is macOS-only, written from an Apple config
          profile — it never exists on Windows, so we can't key off that.)
          ================================================================== -->
     <Property Id="ORBITEXEFILE">
@@ -67,11 +62,9 @@
 
     <!-- ===================================================================
          WebView2 Runtime.
-         Windows 11 ships it, but Windows Server and some Windows 10 LTSC images
-         don't. When it's missing, Microsoft's Evergreen bootstrapper downloads
-         and installs the self-updating runtime. Return="ignore" so an offline
-         device still gets Fleet Desktop; the app explains what's missing at
-         launch. On 64-bit Windows, EdgeUpdate registers in the 32-bit view.
+         Windows 11 ships it, but Windows Server and some Windows 10 LTSC images don't. When it's missing, Microsoft's Evergreen
+         bootstrapper downloads and installs the self-updating runtime. Return="ignore" so an offline device still gets Fleet Desktop; the
+         app explains what's missing at launch. On 64-bit Windows, EdgeUpdate registers in the 32-bit view.
          ================================================================== -->
     <Property Id="WEBVIEW2_VERSION">
       <RegistrySearch Id="WebView2RuntimeVersion"
@@ -99,9 +92,8 @@
 
     <!-- ===================================================================
          Gracefully close the running app before upgrading.
-         RestartManager will be invoked because we tag the EXE component
-         with the right metadata; explicit CloseApplication is a belt-and-
-         suspenders fallback.
+         RestartManager will be invoked because we tag the EXE component with the right metadata; explicit CloseApplication is a
+         belt-and-suspenders fallback.
          ================================================================== -->
     <util:CloseApplication Id="CloseFleetDesktop"
                            Target="FleetDesktop.exe"
@@ -125,10 +117,9 @@
     <!-- ===================================================================
          Components.
          ================================================================== -->
-    <!-- Everything `dotnet publish` produced: the single-file EXE plus the native
-         DLLs it loads from its own directory (WPF's, WebView2Loader). Harvested at
-         build time (WiX 5's Files element) so a runtime/package update can't
-         silently leave a DLL behind, and the x64/ARM64 sets need no maintenance. -->
+    <!-- Everything `dotnet publish` produced: the single-file EXE plus the native DLLs it loads from its own directory (WPF's,
+         WebView2Loader). Harvested at build time (WiX 5's Files element) so a runtime/package update can't silently leave a DLL behind, and
+         the x64/ARM64 sets need no maintenance. -->
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Files Include="$(var.PublishDir)**" />
     </ComponentGroup>
@@ -158,8 +149,8 @@
                      Name="Version"
                      Type="string"
                      Value="$(var.ProductVersion)" />
-      <!-- Capabilities a caller can check before invoking a subcommand — the
-           Windows counterpart of FleetDesktopCapabilities in the macOS Info.plist. -->
+      <!-- Capabilities a caller can check before invoking a subcommand — the Windows counterpart of FleetDesktopCapabilities in the
+           macOS Info.plist. -->
       <RegistryValue Root="HKLM"
                      Key="Software\FleetDM\FleetDesktop\Capabilities"
                      Name="notify"
@@ -167,12 +158,10 @@
                      Value="1" />
     </Component>
 
-    <!-- All-users Start Menu shortcut. The keypath is in HKLM: Fleet installs as SYSTEM,
-         so an HKCU keypath would land in SYSTEM's hive and break repair and uninstall
-         run by anyone else. ICE38/ICE43/ICE57 expect an HKCU keypath for Start Menu
-         shortcuts because they ignore ALLUSERS, so they're suppressed in the .wixproj.
-         The Target uses a literal [INSTALLFOLDER] path rather than [#FileId] to avoid
-         creating an ICE69 cross-component reference to FleetDesktopExe. -->
+    <!-- All-users Start Menu shortcut. The keypath is in HKLM: Fleet installs as SYSTEM, so an HKCU keypath would land in SYSTEM's hive and
+         break repair and uninstall run by anyone else. ICE38/ICE43/ICE57 expect an HKCU keypath for Start Menu shortcuts because they
+         ignore ALLUSERS, so they're suppressed in the .wixproj. The Target uses a literal [INSTALLFOLDER] path rather than [#FileId] to
+         avoid creating an ICE69 cross-component reference to FleetDesktopExe. -->
     <Component Id="StartMenuShortcut"
                Directory="INSTALLFOLDER"
                Guid="2E7C5B90-4F3A-4D1B-8E62-7A9C1D4F0B35"

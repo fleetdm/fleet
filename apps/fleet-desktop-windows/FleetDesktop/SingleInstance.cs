@@ -12,21 +12,16 @@ namespace FleetDesktop;
 /// <summary>
 /// Enforces a single running instance per user.
 ///
-/// First-instance path: acquires a named mutex and starts a named-pipe server.
-/// Later-instance path: connects to the pipe, sends the incoming fleet:// URL —
-/// or a "reopen" request when launched with no URL — then exits; the running
-/// app handles it.
+/// First-instance path: acquires a named mutex and starts a named-pipe server. Later-instance path: connects to the pipe, sends the
+/// incoming fleet:// URL — or a "reopen" request when launched with no URL — then exits; the running app handles it.
 ///
-/// The mutex uses the Local\ (per-session) namespace. Pipe names are global to
-/// the machine, so the current user's SID is baked into the name — two users on
-/// the same machine each get their own pipe — and both ends use
-/// PipeOptions.CurrentUserOnly so another local user can neither connect to our
-/// server nor impersonate it with a squatted pipe.
+/// The mutex uses the Local\ (per-session) namespace. Pipe names are global to the machine, so the current user's SID is baked into the
+/// name — two users on the same machine each get their own pipe — and both ends use PipeOptions.CurrentUserOnly so another local user can
+/// neither connect to our server nor impersonate it with a squatted pipe.
 /// </summary>
 internal sealed class SingleInstance : IDisposable
 {
-    /// <summary>Message a later instance sends when launched without a URL:
-    /// the primary should show its window.</summary>
+    /// <summary>Message a later instance sends when launched without a URL: the primary should show its window.</summary>
     public const string ReopenMessage = "reopen";
 
     private readonly string _name;
@@ -34,8 +29,7 @@ internal sealed class SingleInstance : IDisposable
     private bool _mutexOwned;
     private CancellationTokenSource? _serverCts;
 
-    /// <summary>Raised with each message received from a later instance —
-    /// either a fleet:// URL or <see cref="ReopenMessage"/>.</summary>
+    /// <summary>Raised with each message received from a later instance — either a fleet:// URL or <see cref="ReopenMessage"/>.</summary>
     public event Action<string>? OnMessageReceived;
 
     public SingleInstance(string name)
@@ -44,10 +38,9 @@ internal sealed class SingleInstance : IDisposable
     }
 
     /// <summary>
-    /// Returns true if this is the first instance (we own the mutex and the pipe server is running).
-    /// Returns false if another instance is running; in that case <paramref name="urlToForward"/>
-    /// has been sent to the running instance — or, when it is null, a reopen request so the
-    /// primary brings its window forward.
+    /// Returns true if this is the first instance (we own the mutex and the pipe server is running). Returns false if another instance is
+    /// running; in that case <paramref name="urlToForward"/> has been sent to the running instance — or, when it is null, a reopen request
+    /// so the primary brings its window forward.
     /// </summary>
     public bool AcquireOrForward(string? urlToForward)
     {
@@ -104,8 +97,8 @@ internal sealed class SingleInstance : IDisposable
             }
             catch
             {
-                // Recreate the pipe after a beat — a tight retry loop would spin
-                // the CPU if creation fails persistently (e.g. the name is squatted).
+                // Recreate the pipe after a beat — a tight retry loop would spin the CPU if creation fails persistently (e.g. the name
+                // is squatted).
                 try
                 {
                     await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
@@ -125,9 +118,8 @@ internal sealed class SingleInstance : IDisposable
             using var client = new NamedPipeClientStream(
                 ".", PipeName(_name), PipeDirection.Out, PipeOptions.CurrentUserOnly);
             client.Connect(2000);
-            // The process that launched us (Explorer, a browser) gave us the right to take
-            // the foreground; pass it on so the running instance can bring its window up
-            // instead of only flashing its taskbar button.
+            // The process that launched us (Explorer, a browser) gave us the right to take the foreground; pass it on so the running
+            // instance can bring its window up instead of only flashing its taskbar button.
             if (NativeMethods.GetNamedPipeServerProcessId(client.SafePipeHandle, out var serverPid))
             {
                 NativeMethods.AllowSetForegroundWindow(serverPid);

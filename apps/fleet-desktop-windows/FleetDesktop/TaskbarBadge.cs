@@ -6,16 +6,15 @@ using System.Windows.Media;
 namespace FleetDesktop;
 
 /// <summary>
-/// Renders a numbered overlay icon for the taskbar. Equivalent of macOS's
-/// <c>NSApp.dockTile.badgeLabel</c> — a small red circle with the failing-policy count.
+/// Renders a numbered overlay icon for the taskbar. Equivalent of macOS's <c>NSApp.dockTile.badgeLabel</c> — a small red circle with the
+/// failing-policy count.
 /// </summary>
 internal static class TaskbarBadge
 {
     private static readonly Color BadgeRed = Color.FromRgb(0xC4, 0x2B, 0x1C);
 
-    // The badge is re-applied on every poll (so it survives an Explorer restart), but
-    // the count rarely changes — reuse the last image rather than building a new
-    // one each minute. UI thread only.
+    // The badge is re-applied on every poll (so it survives an Explorer restart), but the count rarely changes — reuse the last image
+    // rather than building a new one each minute. UI thread only.
     private static int _cachedCount = -1;
     private static ImageSource? _cached;
 
@@ -27,8 +26,7 @@ internal static class TaskbarBadge
         return _cached;
     }
 
-    // A vector image, not a 16x16 bitmap: Windows scales the overlay to the display's
-    // DPI, and a bitmap goes blurry above 100%.
+    // A vector image, not a 16x16 bitmap: Windows scales the overlay to the display's DPI, and a bitmap goes blurry above 100%.
     private static DrawingImage Render(int count)
     {
         const double size = 16;

@@ -14,8 +14,8 @@
         Height="318"
         SnapsToDevicePixels="True"
         UseLayoutRounding="True">
-    <!-- Borderless card with a DWM drop shadow: the 1px glass sliver at the bottom is
-         what makes DWM keep drawing the shadow for a window with no visible frame. -->
+    <!-- Borderless card with a DWM drop shadow: the 1px glass sliver at the bottom is what makes DWM keep drawing the shadow for a window
+         with no visible frame. -->
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0"
                       ResizeBorderThickness="0"

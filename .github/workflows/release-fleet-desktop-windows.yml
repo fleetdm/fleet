@@ -1,25 +1,20 @@
 name: Release Fleet Desktop (Windows)
 
-# Publishes a tagged build of the native Windows Fleet Desktop app
-# (apps/fleet-desktop-windows/) to download.fleetdm.com.
+# Publishes a tagged build of the native Windows Fleet Desktop app (apps/fleet-desktop-windows/) to download.fleetdm.com.
 #
-# Run manually from the Actions tab, selecting a fleet-desktop-windows-v* tag in
-# the "Use workflow from" dropdown. The workflow:
-# 1. Fails fast unless the ref is a fleet-desktop-windows-v<x>.<y>.<z> tag whose
-#    commit is on main, the tag version matches <Version> in
-#    FleetDesktop.csproj, and that version is not already uploaded
-#    (releases are immutable).
+# Run manually from the Actions tab, selecting a fleet-desktop-windows-v* tag in the "Use workflow from" dropdown. The workflow:
+# 1. Fails fast unless the ref is a fleet-desktop-windows-v<x>.<y>.<z> tag whose commit is on main, the tag version matches <Version> in
+#    FleetDesktop.csproj, and that version is not already uploaded (releases are immutable).
 # 2. Builds and signs the EXE and MSI via fleet-desktop-windows-build.yml.
 # 3. Uploads to R2:
 #    - fleet-desktop-windows/v<version>/fleet_desktop-v<version>-x64.msi
 #    - fleet-desktop-windows/v<version>/fleet_desktop-v<version>-arm64.msi
-#    - fleet-desktop-windows/v<version>/meta.json (version, and per architecture
-#      fleet_desktop_msi_<arch>_url and fleet_desktop_msi_<arch>_sha256)
-#    - fleet-desktop-windows/latest/meta.json, a copy of the above, only when this
-#      version is newer than the one it lists. The Fleet-maintained app catalog
-#      reads it. It's the only mutable object, and it's uploaded last.
-# 4. Downloads each MSI back from the public URL and verifies its SHA256
-#    matches the built artifact, then writes the checksums to the run summary.
+#    - fleet-desktop-windows/v<version>/meta.json (version, and per architecture fleet_desktop_msi_<arch>_url and
+#      fleet_desktop_msi_<arch>_sha256)
+#    - fleet-desktop-windows/latest/meta.json, a copy of the above, only when this version is newer than the one it lists. The
+#      Fleet-maintained app catalog reads it. It's the only mutable object, and it's uploaded last.
+# 4. Downloads each MSI back from the public URL and verifies its SHA256 matches the built artifact, then writes the checksums to the
+#    run summary.
 #
 # No GitHub Release is created; the git tag is the release marker.
 
@@ -32,8 +27,7 @@ on:
         default: false
         type: boolean
 
-# Serialize releases so two runs can't race past the already-released check.
-# Never cancel a release mid-upload; queue instead.
+# Serialize releases so two runs can't race past the already-released check. Never cancel a release mid-upload; queue instead.
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false

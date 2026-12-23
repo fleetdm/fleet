@@ -1,8 +1,7 @@
 # Assert the notify exit-code contract.
 #
-# Only covers cases that exit before a window is created, so it needs no Fleet
-# server - which makes it safe to run on any Windows box with WebView2. The paths
-# that put a toast on screen have to be checked by hand; see dev-notify.ps1.
+# Only covers cases that exit before a window is created, so it needs no Fleet server - which makes it safe to run on any Windows box with
+# WebView2. The paths that put a toast on screen have to be checked by hand; see dev-notify.ps1.
 #
 # Usage:
 #   .\dev-notify-smoke.ps1 [-Bin <path to FleetDesktop.exe>] [-Runtime win-x64|win-arm64]
@@ -32,8 +31,8 @@ function ConvertTo-ArgumentString {
     return ($Arguments | ForEach-Object { '"' + ($_ -replace '"', '\"') + '"' }) -join ' '
 }
 
-# Waits on the process itself, not its descendants: `Start-Process -Wait` would also
-# wait for the detached child that owns a toast (see dev-notify.ps1).
+# Waits on the process itself, not its descendants: `Start-Process -Wait` would also wait for the detached child that owns a toast (see
+# dev-notify.ps1).
 function Invoke-FleetDesktop {
     param([string[]]$Arguments)
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -72,8 +71,7 @@ Expect 2 "negative handle"           @("notify", "--url", "https://example.com",
 Expect 0 "help"                      @("help")
 Expect 0 "--help"                    @("--help")
 
-# Stand in for a toast already on screen: hold the session-local toast lock. The lock
-# check comes before any window is created.
+# Stand in for a toast already on screen: hold the session-local toast lock. The lock check comes before any window is created.
 $lock = New-Object System.Threading.Mutex($false, "Local\FleetDesktop.notify.lock")
 if ($lock.WaitOne(0)) {
     try {
@@ -86,8 +84,7 @@ if ($lock.WaitOne(0)) {
 }
 $lock.Dispose()
 
-# A connection refusal exercises the whole parent/child path (spawn, handshake,
-# WebView2 navigation failure) without showing anything.
+# A connection refusal exercises the whole parent/child path (spawn, handshake, WebView2 navigation failure) without showing anything.
 Expect 30 "unreachable server"       @("notify", "--url", "https://127.0.0.1:9/")
 
 Write-Host ""

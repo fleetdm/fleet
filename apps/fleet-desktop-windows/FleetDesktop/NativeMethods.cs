@@ -132,9 +132,8 @@ internal static class NativeMethods
     [DllImport("wtsapi32.dll")]
     public static extern void WTSFreeMemory(IntPtr buffer);
 
-    /// <summary>WTSINFOEX_LEVEL1_W. Only the leading fields are read, but the layout
-    /// must be complete so the containing struct's alignment (and so the offset of
-    /// <see cref="SessionFlags"/>) matches the native one.</summary>
+    /// <summary>WTSINFOEX_LEVEL1_W. Only the leading fields are read, but the layout must be complete so the containing struct's alignment
+    /// (and so the offset of <see cref="SessionFlags"/>) matches the native one.</summary>
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct WTSINFOEX_LEVEL1
     {

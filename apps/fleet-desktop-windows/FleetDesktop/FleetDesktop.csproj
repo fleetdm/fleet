@@ -19,22 +19,18 @@
     <Copyright>Copyright © Fleet Device Management</Copyright>
     <Description>Fleet Desktop self-service portal for Windows.</Description>
 
-    <!-- x64 and ARM64 Windows are both supported (fleetd ships for both, and the
-         macOS app is universal). build.ps1 passes the runtime; a plain `dotnet run`
-         gets x64. -->
+    <!-- x64 and ARM64 Windows are both supported (fleetd ships for both, and the macOS app is universal). build.ps1 passes the runtime; a
+         plain `dotnet run` gets x64. -->
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
 
-    <!-- Native libraries (WPF's, WebView2Loader) are installed next to the EXE in
-         Program Files rather than extracted to the user's %TEMP% on every launch:
-         nothing is loaded from a user-writable directory, and startup skips the
-         extraction. -->
+    <!-- Native libraries (WPF's, WebView2Loader) are installed next to the EXE in Program Files rather than extracted to the user's %TEMP%
+         on every launch: nothing is loaded from a user-writable directory, and startup skips the extraction. -->
     <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
-    <!-- Uncompressed, so assemblies are memory-mapped from disk and shared, rather
-         than inflated into private memory at every launch. The MSI's cabinet
-         compresses the download anyway. -->
+    <!-- Uncompressed, so assemblies are memory-mapped from disk and shared, rather than inflated into private memory at every launch. The
+         MSI's cabinet compresses the download anyway. -->
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <!-- Precompiled for faster startup. -->
     <PublishReadyToRun>true</PublishReadyToRun>

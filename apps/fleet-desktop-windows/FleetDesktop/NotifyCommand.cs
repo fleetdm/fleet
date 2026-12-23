@@ -13,27 +13,25 @@ using static FleetDesktop.NativeMethods;
 namespace FleetDesktop;
 
 /// <summary>
-/// The <c>notify</c> subcommand. Returns as soon as the toast is on screen, but a
-/// window dies with its process — so a second process owns it:
+/// The <c>notify</c> subcommand. Returns as soon as the toast is on screen, but a window dies with its process — so a second process
+/// owns it:
 ///
 ///     FleetDesktop notify                 parent; its exit code is what the caller records
 ///       │  ...handshake pipe...
 ///       └─ FleetDesktop notify --detached-child     owns the window
 ///
-/// Port of NotifyCommand.swift. One Windows-specific step: fleetd runs scripts as
-/// SYSTEM in session 0, where no window can be seen, so when the parent finds itself
-/// there it launches the child in the console user's session (the equivalent of the
-/// macOS script's <c>launchctl asuser</c>).
+/// Port of NotifyCommand.swift. One Windows-specific step: fleetd runs scripts as SYSTEM in session 0, where no window can be seen, so when
+/// the parent finds itself there it launches the child in the console user's session (the equivalent of the macOS script's
+/// <c>launchctl asuser</c>).
 /// </summary>
 internal static class NotifyCommand
 {
-    /// <summary>How long the parent waits for the child's line. Longer than the child's
-    /// load deadline, since reporting a load failure legitimately takes that long.</summary>
+    /// <summary>How long the parent waits for the child's line. Longer than the child's load deadline, since reporting a load failure
+    /// legitimately takes that long.</summary>
     private static readonly TimeSpan HandshakeTimeout = ToastWindow.LoadTimeout + TimeSpan.FromSeconds(15);
 
-    /// <summary>One toast per session at a time. A named mutex in the session-local
-    /// namespace: released by the kernel on any exit, crashes included, so a stale
-    /// lock can never block the next toast.</summary>
+    /// <summary>One toast per session at a time. A named mutex in the session-local namespace: released by the kernel on any exit, crashes
+    /// included, so a stale lock can never block the next toast.</summary>
     public const string ToastLockName = @"Local\FleetDesktop.notify.lock";
 
     /// <summary>Held for the child's whole lifetime.</summary>
@@ -44,8 +42,8 @@ internal static class NotifyCommand
     /// <summary>Runs the parent half. Never returns: exits with the outcome.</summary>
     public static void RunParent(NotifyOptions options)
     {
-        // fleetd's script runner is a SYSTEM service in session 0. Nothing drawn there
-        // is visible, so the toast has to be created in the console user's session.
+        // fleetd's script runner is a SYSTEM service in session 0. Nothing drawn there is visible, so the toast has to be created in the
+        // console user's session.
         SafeAccessTokenHandle? userToken = null;
         if (Process.GetCurrentProcess().SessionId == 0)
         {
@@ -124,9 +122,8 @@ internal static class NotifyCommand
     // ---- Child ------------------------------------------------------------------
 
     /// <summary>
-    /// Runs the child half: takes the toast lock, checks that someone can see the
-    /// screen, then creates the toast and returns so the WPF dispatcher drives it.
-    /// Exits the process directly for every failure.
+    /// Runs the child half: takes the toast lock, checks that someone can see the screen, then creates the toast and returns so the WPF
+    /// dispatcher drives it. Exits the process directly for every failure.
     /// </summary>
     public static void RunChild(NotifyOptions options)
     {
@@ -184,8 +181,7 @@ internal static class NotifyCommand
         Failed,
     }
 
-    /// <summary>Taken before the page loads, so a toast that is still loading counts as
-    /// displayed.</summary>
+    /// <summary>Taken before the page loads, so a toast that is still loading counts as displayed.</summary>
     private static ToastLockResult AcquireToastLock()
     {
         try
@@ -216,8 +212,7 @@ internal static class NotifyCommand
         }
     }
 
-    /// <summary>Whether the current session is at the lock screen. An unanswerable
-    /// query means unlocked rather than a failure.</summary>
+    /// <summary>Whether the current session is at the lock screen. An unanswerable query means unlocked rather than a failure.</summary>
     private static bool IsScreenLocked()
     {
         if (!WTSQuerySessionInformationW(IntPtr.Zero, WTS_CURRENT_SESSION, WTSSessionInfoEx, out var buffer, out var length))
@@ -240,8 +235,7 @@ internal static class NotifyCommand
         }
     }
 
-    /// <summary>Owns the toast for the lifetime of the child process. Port of the macOS
-    /// ChildDelegate.</summary>
+    /// <summary>Owns the toast for the lifetime of the child process. Port of the macOS ChildDelegate.</summary>
     [SuppressMessage("Design", "CA1001", Justification = "Every exit path ends the process; ExitChild disposes the watchdog first.")]
     private sealed class ChildController
     {
@@ -250,8 +244,8 @@ internal static class NotifyCommand
         private ToastWindow? _toast;
         private Timer? _watchdog;
 
-        /// <summary>Guards <see cref="_didReport"/>. The watchdog fires on a thread-pool
-        /// thread, so the flag is reachable from two threads.</summary>
+        /// <summary>Guards <see cref="_didReport"/>. The watchdog fires on a thread-pool thread, so the flag is reachable from two
+        /// threads.</summary>
         private readonly object _reportLock = new();
         private bool _didReport;
 
@@ -272,10 +266,8 @@ internal static class NotifyCommand
         }
 
         /// <summary>
-        /// Last resort: the toast has no title bar, no close button and no Esc handling,
-        /// so a wedged WebView2 would leave an undismissable window floating over
-        /// everything. Deliberately NOT on the UI thread: a frozen UI thread is the case
-        /// this exists to catch.
+        /// Last resort: the toast has no title bar, no close button and no Esc handling, so a wedged WebView2 would leave an undismissable
+        /// window floating over everything. Deliberately NOT on the UI thread: a frozen UI thread is the case this exists to catch.
         /// </summary>
         private void ArmWatchdog()
         {
@@ -329,11 +321,9 @@ internal static class NotifyCommand
         }
 
         /// <summary>
-        /// Exits after a user action or the display timeout. Normally the toast was
-        /// already reported, so this status only reaches the logs. But a page can post
-        /// <c>primary</c> or <c>dismiss</c> before it posts <c>ready</c>, in which case
-        /// nothing has been reported yet and exiting silently would leave the parent
-        /// reading EOF and calling it an internal error.
+        /// Exits after a user action or the display timeout. Normally the toast was already reported, so this status only reaches the logs.
+        /// But a page can post <c>primary</c> or <c>dismiss</c> before it posts <c>ready</c>, in which case nothing has been reported yet
+        /// and exiting silently would leave the parent reading EOF and calling it an internal error.
         /// </summary>
         private void ExitChild(ExitCode code)
         {
@@ -348,12 +338,10 @@ internal static class NotifyCommand
 }
 
 /// <summary>
-/// Starts the toast child with raw CreateProcess so that (a) it can be placed in the
-/// console user's session when the parent runs as SYSTEM, and (b) exactly one handle —
-/// the handshake pipe — is inherited. The .NET Process class inherits every inheritable
-/// handle in the parent, which would include the caller's stdout pipe; fleetd reads
-/// script output until EOF, so a child holding that pipe open would make the script
-/// look hung for the toast's whole lifetime. The child's own stdio goes to NUL.
+/// Starts the toast child with raw CreateProcess so that (a) it can be placed in the console user's session when the parent runs as SYSTEM,
+/// and (b) exactly one handle — the handshake pipe — is inherited. The .NET Process class inherits every inheritable handle in the parent,
+/// which would include the caller's stdout pipe; fleetd reads script output until EOF, so a child holding that pipe open would make the
+/// script look hung for the toast's whole lifetime. The child's own stdio goes to NUL.
 /// </summary>
 internal static class DetachedProcess
 {
@@ -411,9 +399,8 @@ internal static class DetachedProcess
             }
 
             const uint baseFlags = CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT | CREATE_NEW_PROCESS_GROUP;
-            // Detach from any job the caller put us in (a kill-on-close job would take
-            // the toast down with the script). Jobs that forbid breakaway refuse it, so
-            // fall back to a plain launch.
+            // Detach from any job the caller put us in (a kill-on-close job would take the toast down with the script). Jobs that forbid
+            // breakaway refuse it, so fall back to a plain launch.
             if (!Launch(token, executable, commandLine, baseFlags | CREATE_BREAKAWAY_FROM_JOB, environment, ref startup, out var error) &&
                 !(error == ERROR_ACCESS_DENIED && Launch(token, executable, commandLine, baseFlags, environment, ref startup, out error)))
             {
@@ -434,8 +421,7 @@ internal static class DetachedProcess
     private static bool Launch(IntPtr token, string executable, StringBuilder commandLine, uint flags, IntPtr environment,
         ref STARTUPINFOEX startup, out int error)
     {
-        // CreateProcess may modify the command line buffer, so hand it a writable,
-        // null-terminated copy.
+        // CreateProcess may modify the command line buffer, so hand it a writable, null-terminated copy.
         var buffer = (commandLine.ToString() + '\0').ToCharArray();
         PROCESS_INFORMATION info;
         bool ok = token == IntPtr.Zero

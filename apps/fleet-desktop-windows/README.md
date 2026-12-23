@@ -13,7 +13,6 @@ This is the Windows companion to the [macOS version](../fleet-desktop-macos/) an
 - **Self-service portal** embedded in a native window
 - **Automatic token refresh** handles hourly token rotation transparently
 - **Loading screen** with Fleet logo while the portal loads
-- **File download support** — downloads save to the user's Downloads folder
 - **Light/dark mode** respects the user's system appearance
 - **`fleet://` URL scheme** for deep linking to Self-service, Policies, Software, triggering refetches, and one-click "Update all" / "Install all" flows
 - **Taskbar overlay badge** showing the count of failing policies shown to the end user (policies hidden by the IT admin are ignored; Windows equivalent of the macOS Dock badge)
@@ -66,12 +65,6 @@ The device token in `C:\Program Files\Orbit\identifier` rotates every hour. Flee
 - On HTTP 401/403 errors or error-page detection, the app immediately checks for a new token and retries (up to 3 attempts with 5-second delays)
 - Token refreshes are invisible to the user — the page silently reloads with the new token
 
-### File downloads
-
-When Fleet serves downloadable content, files are saved to the user's `Downloads` folder with deduplicated names (e.g., `installer (1).msi` if the original exists).
-
-The macOS app auto-opens `.mobileconfig` MDM profiles; Windows doesn't have an equivalent file format, so all downloads are saved without auto-launch. Users can install MSIs / EXEs from their Downloads folder.
-
 ### Notifications
 
 Fleet's end-user patch notifications are shown by the same binary, as a borderless toast anchored bottom-right of the screen the cursor is on:
@@ -112,7 +105,6 @@ The toast logs to `%LOCALAPPDATA%\FleetDesktop\Logs\notify.log` (the SYSTEM prof
 - Navigations to the Fleet host are only allowed over HTTPS on the configured port; a cleartext or other-port hop would carry the device token
 - External links restricted to `https`, `http`, and `mailto` schemes
 - The `notify` toast is confined to the origin it was opened with, accepts bridge messages only from that origin's main frame, and opens `window.open` / link clicks in the default browser
-- Downloads keep only the final path component of the server-supplied filename and always land in the user's Downloads folder
 - The `FLEET_URL` environment-variable override is compiled out of Release builds — a user-writable env var can't redirect the device token to another host
 - The app's native libraries are installed next to the EXE under `Program Files` rather than extracted to the user's `%TEMP%` at launch, so nothing is loaded from a user-writable directory
 - WebView2 uses a per-launch user data folder with password autosave and autofill disabled (no cookies or cache persist between sessions); stale folders from earlier launches are swept on startup. The main window closes WebView2's web-message channel (it never uses it), and the toast enables it only for its origin-checked bridge
@@ -132,9 +124,8 @@ apps/fleet-desktop-windows/
 │   ├── App.xaml / App.xaml.cs   # Application entry: CLI routing, single-instance
 │   ├── AssemblyInfo.cs          # P/Invoke DLL search path (System32 only)
 │   ├── Cli.cs                   # Argument parsing, exit codes
-│   ├── MainWindow.xaml(.cs)     # WebView2 host, loading and error overlays, downloads
+│   ├── MainWindow.xaml(.cs)     # WebView2 host, loading and error overlays
 │   ├── NavigationPolicy.cs      # Where the main window may navigate, SSO flow (unit tested)
-│   ├── DownloadPath.cs          # Download destination (unit tested)
 │   ├── FleetService.cs          # Config, badge polling, fleet:// handling
 │   ├── FleetLink.cs             # fleet:// parsing, links queued during startup (unit tested)
 │   ├── DeviceToken.cs           # Device token and retry budget (unit tested)

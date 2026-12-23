@@ -6,8 +6,8 @@ using Microsoft.Win32;
 namespace FleetDesktop;
 
 /// <summary>
-/// Remembers the main window's position and size between launches, the Windows
-/// equivalent of the macOS app's frame autosave. Stored per user in HKCU.
+/// Remembers the main window's position and size between launches, the Windows equivalent of the macOS app's frame autosave. Stored per
+/// user in HKCU.
 /// </summary>
 internal static class WindowPlacement
 {
@@ -28,8 +28,8 @@ internal static class WindowPlacement
             width = Math.Max(width, window.MinWidth);
             height = Math.Max(height, window.MinHeight);
 
-            // Only restore onto a display that still exists — a window saved on a
-            // detached external monitor would otherwise come back off-screen.
+            // Only restore onto a display that still exists — a window saved on a detached external monitor would otherwise come
+            // back off-screen.
             var saved = new Rect(left, top, width, height);
             var screen = new Rect(
                 SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,

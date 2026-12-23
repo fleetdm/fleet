@@ -1,7 +1,5 @@
-# Installs, repairs and uninstalls a Fleet Desktop MSI and checks what it leaves on
-# the machine. Run elevated on a disposable machine (CI runs it on a GitHub runner):
-# it creates a stub orbit.exe so the installer's fleetd check passes, and removes it
-# afterwards.
+# Installs, repairs and uninstalls a Fleet Desktop MSI and checks what it leaves on the machine. Run elevated on a disposable machine (CI
+# runs it on a GitHub runner): it creates a stub orbit.exe so the installer's fleetd check passes, and removes it afterwards.
 #
 # Usage:
 #   .\test-msi.ps1 -MsiPath .\Installer\bin\x64\Release\fleet_desktop-v1.3.0-x64.msi

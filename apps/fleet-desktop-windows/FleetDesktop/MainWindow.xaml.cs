@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.IO;
 using System.Net.Http;
 using System.Threading.Tasks;
 using System.Windows;
@@ -28,8 +27,7 @@ public partial class MainWindow : Window
     /// <summary>Window title shown in the title bar.</summary>
     public const string WindowTitle = "Fleet Desktop";
 
-    /// <summary>Follows no redirects: used to read the transparency endpoint's
-    /// <c>Location</c> header instead of following it.</summary>
+    /// <summary>Follows no redirects: used to read the transparency endpoint's <c>Location</c> header instead of following it.</summary>
     private static readonly HttpClient NoRedirectHttp = new(new SocketsHttpHandler
     {
         AllowAutoRedirect = false,
@@ -52,8 +50,8 @@ public partial class MainWindow : Window
     private string? _pendingNavigationUri;
     private string? _failedNavigationUri;
 
-    /// <summary>JavaScript to run the next time a Fleet-host page finishes loading. Consumed once.
-    /// Used by fleet://update_all and fleet://install_all to click in-page buttons.</summary>
+    /// <summary>JavaScript to run the next time a Fleet-host page finishes loading. Consumed once. Used by fleet://update_all and
+    /// fleet://install_all to click in-page buttons.</summary>
     private string? _pendingPostLoadJs;
 
     public MainWindow()
@@ -73,8 +71,8 @@ public partial class MainWindow : Window
     public void Preload(Uri url)
     {
         _policy.Home = url;
-        // WebView2 needs a parent HWND before it can initialize. Creating the handle
-        // now lets the page start loading before the window is shown.
+        // WebView2 needs a parent HWND before it can initialize. Creating the handle now lets the page start loading before the window
+        // is shown.
         new WindowInteropHelper(this).EnsureHandle();
         _ = InitializeWebViewAsync();
     }
@@ -96,22 +94,20 @@ public partial class MainWindow : Window
         {
             WebView.CoreWebView2.Navigate(url.AbsoluteUri);
         }
-        // else: InitializeWebViewAsync navigates to the latest Home once the
-        // core is up, so a Reload during initialization is not lost.
+        // else: InitializeWebViewAsync navigates to the latest Home once the core is up, so a Reload during initialization is not lost.
     }
 
     /// <summary>
-    /// Queue JavaScript to run once, the next time a Fleet-host page finishes loading.
-    /// Set this *before* calling <see cref="Preload"/> or <see cref="Reload"/>.
+    /// Queue JavaScript to run once, the next time a Fleet-host page finishes loading. Set this *before* calling <see cref="Preload"/> or
+    /// <see cref="Reload"/>.
     /// </summary>
     public void RunOnNextLoad(string js)
     {
         _pendingPostLoadJs = js;
     }
 
-    /// <summary>Update the taskbar overlay icon based on the failing-policy count.
-    /// Set unconditionally each poll (like the macOS Dock badge) so the overlay
-    /// survives taskbar recreation, e.g. an Explorer restart.</summary>
+    /// <summary>Update the taskbar overlay icon based on the failing-policy count. Set unconditionally each poll (like the macOS Dock
+    /// badge) so the overlay survives taskbar recreation, e.g. an Explorer restart.</summary>
     public void SetBadge(int failingPoliciesCount)
     {
         if (TaskbarItemInfo == null)
@@ -148,8 +144,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            // Per-launch user data folder under %LOCALAPPDATA% so cookies/cache
-            // don't persist between sessions (mirrors WKWebView .nonPersistent()).
+            // Per-launch user data folder under %LOCALAPPDATA% so cookies/cache don't persist between sessions (mirrors WKWebView
+            // .nonPersistent()).
             var userDataFolder = WebViewProfiles.CreateUserDataFolder("WebView2");
 
             var env = await CoreWebView2Environment.CreateAsync(
@@ -176,12 +172,10 @@ public partial class MainWindow : Window
             core.NavigationCompleted += OnNavigationCompleted;
             core.NewWindowRequested += OnNewWindowRequested;
             core.WebResourceResponseReceived += OnWebResourceResponseReceived;
-            core.DownloadStarting += OnDownloadStarting;
 
             _coreReady = true;
-            // Navigate to the *current* home URL — Reload() may have replaced it
-            // while the core was initializing (e.g. a fleet:// deep link that
-            // arrived during startup).
+            // Navigate to the *current* home URL — Reload() may have replaced it while the core was initializing (e.g. a fleet:// deep link
+            // that arrived during startup).
             if (_policy.Home != null)
             {
                 core.Navigate(_policy.Home.AbsoluteUri);
@@ -190,8 +184,8 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             Debug.WriteLine($"Fleet Desktop: WebView2 init failed: {ex}");
-            // The installer adds the runtime when it's missing, but it can't when the device was
-            // offline during install, and the runtime can be removed later.
+            // The installer adds the runtime when it's missing, but it can't when the device was offline during install, and the runtime
+            // can be removed later.
             var message = ex is WebView2RuntimeNotFoundException
                 ? "Fleet Desktop needs the Microsoft Edge WebView2 Runtime, which isn't installed on this computer.\n\n" +
                   "Download it from https://go.microsoft.com/fwlink/p/?LinkId=2124703, or ask your IT admin to install it, " +
@@ -245,8 +239,8 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Returns the WebView to the Fleet device page. Used to recover
-    /// from a stranded state (expired/abandoned SSO flow on an external page).</summary>
+    /// <summary>Returns the WebView to the Fleet device page. Used to recover from a stranded state (expired/abandoned SSO flow on an
+    /// external page).</summary>
     private void NavigateHome()
     {
         if (_coreReady && _policy.Home != null)
@@ -287,9 +281,8 @@ public partial class MainWindow : Window
 
         await CheckPageForErrorsAsync();
 
-        // Only run queued JS on Fleet-host pages — avoids injecting into IdP pages
-        // during SSO redirects and avoids consuming the slot on an intermediate
-        // redirect before the real target finishes loading.
+        // Only run queued JS on Fleet-host pages — avoids injecting into IdP pages during SSO redirects and avoids consuming the slot on an
+        // intermediate redirect before the real target finishes loading.
         if (_pendingPostLoadJs is { } js && onFleetHost)
         {
             _pendingPostLoadJs = null;
@@ -326,8 +319,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Captures HTTP status codes for the top-level document so we can detect 401/403 on
-    /// token expiry with runtimes that predate NavigationCompleted.HttpStatusCode.
+    /// Captures HTTP status codes for the top-level document so we can detect 401/403 on token expiry with runtimes that predate
+    /// NavigationCompleted.HttpStatusCode.
     /// </summary>
     private void OnWebResourceResponseReceived(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs e)
     {
@@ -336,8 +329,8 @@ public partial class MainWindow : Window
             if (e.Request?.Method != "GET") return;
             var uri = e.Request?.Uri;
             if (string.IsNullOrEmpty(uri)) return;
-            // Filter to the main document: match the URI against the pending top-level navigation.
-            // Subresources (CSS/JS/images) have different URIs so they're filtered out automatically.
+            // Filter to the main document: match the URI against the pending top-level navigation. Subresources (CSS/JS/images) have
+            // different URIs so they're filtered out automatically.
             if (!string.Equals(uri, _pendingNavigationUri, StringComparison.Ordinal)) return;
             _pendingStatusCode = e.Response?.StatusCode;
         }
@@ -348,8 +341,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Fleet returns HTTP 200 with error HTML when a token expires. Check for a combination
-    /// of error strings (2 of 3) to reduce false positives.
+    /// Fleet returns HTTP 200 with error HTML when a token expires. Check for a combination of error strings (2 of 3) to reduce
+    /// false positives.
     /// </summary>
     private async Task CheckPageForErrorsAsync()
     {
@@ -380,32 +373,13 @@ public partial class MainWindow : Window
         Perform(_policy.OnNewWindowRequested(uri), uri);
     }
 
-    private void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
-    {
-        try
-        {
-            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
-            if (!Directory.Exists(downloads))
-            {
-                downloads = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            }
-            e.ResultFilePath = DownloadPath.Choose(downloads, e.ResultFilePath, File.Exists);
-        }
-        catch
-        {
-            // Fall back to WebView2's default download behavior.
-        }
-    }
-
     // ---- Transparency link ------------------------------------------------------
 
     /// <summary>
-    /// Resolves the transparency endpoint's redirect natively and opens the
-    /// destination in the default browser. Opening the endpoint itself in the
-    /// browser would put the device token in its address bar and history. For the
-    /// same reason only an absolute <c>Location</c> is opened: the server accepts a
-    /// relative transparency URL and sends it verbatim, and resolving it against the
-    /// endpoint would keep the token in the path.
+    /// Resolves the transparency endpoint's redirect natively and opens the destination in the default browser. Opening the endpoint itself
+    /// in the browser would put the device token in its address bar and history. For the same reason only an absolute <c>Location</c> is
+    /// opened: the server accepts a relative transparency URL and sends it verbatim, and resolving it against the endpoint would keep the
+    /// token in the path.
     /// </summary>
     private async void OpenTransparencyPage(Uri uri)
     {
@@ -430,9 +404,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        // The page's links embed the token it was rendered with, so a rejection
-        // means it rotated. Recover the same way as a 401/403 inside the WebView:
-        // re-read the token and reload the page.
+        // The page's links embed the token it was rendered with, so a rejection means it rotated. Recover the same way as a 401/403 inside
+        // the WebView: re-read the token and reload the page.
         if (status is 401 or 403)
         {
             NavigationError?.Invoke();
@@ -446,8 +419,8 @@ public partial class MainWindow : Window
     {
         try
         {
-            // AbsoluteUri keeps the URL percent-encoded, so the shell receives one
-            // unambiguous token rather than a string with spaces or unicode in it.
+            // AbsoluteUri keeps the URL percent-encoded, so the shell receives one unambiguous token rather than a string with spaces or
+            // unicode in it.
             Process.Start(new ProcessStartInfo
             {
                 FileName = uri.AbsoluteUri,
@@ -476,8 +449,8 @@ public partial class MainWindow : Window
         WindowsTheme.ApplyTitleBar(new WindowInteropHelper(this).Handle, dark);
     }
 
-    // The WebView2 control is a child HWND that WPF can't draw over, so the WebView is
-    // hidden while the overlay is up, including during a retry, until a load succeeds.
+    // The WebView2 control is a child HWND that WPF can't draw over, so the WebView is hidden while the overlay is up, including during a
+    // retry, until a load succeeds.
     private void ShowErrorOverlay()
     {
         _failedNavigationUri = _pendingNavigationUri;
@@ -511,8 +484,8 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             ApplyTheme(WindowsTheme.IsDarkMode());
-            // DWM keeps the old caption colors on a window that is already drawn until its
-            // activation changes; flip the non-client active state to repaint it now.
+            // DWM keeps the old caption colors on a window that is already drawn until its activation changes; flip the non-client active
+            // state to repaint it now.
             var handle = new WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero || !IsVisible) return;
             NativeMethods.SendMessageW(handle, NativeMethods.WM_NCACTIVATE, IsActive ? IntPtr.Zero : new IntPtr(1), IntPtr.Zero);
@@ -532,9 +505,8 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        // Sign-out, shutdown, or an update closing the app. Windows can end the process as
-        // soon as WM_ENDSESSION returns, before the queued Shutdown runs OnClosing, so save
-        // the window placement here.
+        // Sign-out, shutdown, or an update closing the app. Windows can end the process as soon as WM_ENDSESSION returns, before the queued
+        // Shutdown runs OnClosing, so save the window placement here.
         if (msg == WmEndSession && wParam != IntPtr.Zero)
         {
             SavePlacement();
@@ -567,8 +539,8 @@ public partial class MainWindow : Window
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
-        // Brief Topmost flicker forces the window to the foreground — common WPF pattern
-        // for bringing a window forward without leaving it pinned on top.
+        // Brief Topmost flicker forces the window to the foreground — common WPF pattern for bringing a window forward without leaving it
+        // pinned on top.
         Topmost = true;
         Topmost = false;
         Focus();

@@ -5,15 +5,12 @@ using System.Runtime.InteropServices;
 namespace FleetDesktop;
 
 /// <summary>
-/// Exit codes for <c>notify</c>. The Fleet server maps these to activities, so the values
-/// must stay stable and identical to the macOS app's. Bands: 30s server/network, 40s
-/// nobody was there to see it, 50s another notification is in the way.
+/// Exit codes for <c>notify</c>. The Fleet server maps these to activities, so the values must stay stable and identical to the macOS
+/// app's. Bands: 30s server/network, 40s nobody was there to see it, 50s another notification is in the way.
 ///
-/// 1 is unassigned, and nothing uses 126-165 (shell-reserved; 127 is what a caller sees
-/// when the binary is missing). The calling script owns 100 and 101 (not installed /
-/// no notify support). On macOS the script also owns 40; on Windows the script runs as
-/// SYSTEM in session 0, so the app performs the "is anyone logged in" check itself and
-/// reports 40 with the same meaning.
+/// 1 is unassigned, and nothing uses 126-165 (shell-reserved; 127 is what a caller sees when the binary is missing). The calling script
+/// owns 100 and 101 (not installed / no notify support). On macOS the script also owns 40; on Windows the script runs as SYSTEM in session
+/// 0, so the app performs the "is anyone logged in" check itself and reports 40 with the same meaning.
 /// </summary>
 internal enum ExitCode
 {
@@ -30,14 +27,13 @@ internal enum ExitCode
 
 /// <param name="Url">Page to display. The server builds this, including the device token.</param>
 /// <param name="IsDetachedChild">Set on the re-launched child that owns the window.</param>
-/// <param name="HandshakeHandle">Inherited write handle of the handshake pipe, as a
-/// decimal string (see <see cref="System.IO.Pipes.AnonymousPipeServerStream.GetClientHandleAsString"/>).
-/// Child only.</param>
+/// <param name="HandshakeHandle">Inherited write handle of the handshake pipe, as a decimal string (see
+/// <see cref="System.IO.Pipes.AnonymousPipeServerStream.GetClientHandleAsString"/>). Child only.</param>
 internal sealed record NotifyOptions(Uri Url, bool IsDetachedChild, string? HandshakeHandle);
 
 /// <summary>
-/// Command-line routing. Port of cli.swift from the macOS app, plus the Windows-only
-/// GUI argument: a <c>fleet://</c> URL handed over by the shell.
+/// Command-line routing. Port of cli.swift from the macOS app, plus the Windows-only GUI argument: a <c>fleet://</c> URL handed over by
+/// the shell.
 /// </summary>
 internal static class Cli
 {
@@ -57,10 +53,8 @@ internal static class Cli
     /// <summary>
     /// Decides what this invocation means, given the arguments after the executable.
     ///
-    /// Dash-prefixed flags fall through to the GUI on purpose (launchers may inject
-    /// arguments the app never asked for). A
-    /// <c>fleet://</c> URL is what the shell passes when handling the URL scheme. Only a
-    /// bare non-dash word is a subcommand.
+    /// Dash-prefixed flags fall through to the GUI on purpose (launchers may inject arguments the app never asked for). A <c>fleet://</c>
+    /// URL is what the shell passes when handling the URL scheme. Only a bare non-dash word is a subcommand.
     /// </summary>
     public static Route RouteArgs(IReadOnlyList<string> args)
     {
@@ -117,8 +111,8 @@ internal static class Cli
             {
                 case "--url":
                     if (next == null) return UsageError($"{flag} requires a value.");
-                    // https only: the URL carries the device token. A host is required
-                    // too, since Uri accepts host-less values like "https://".
+                    // https only: the URL carries the device token. A host is required too, since Uri accepts host-less values
+                    // like "https://".
                     if (!Uri.TryCreate(next, UriKind.Absolute, out var parsed) ||
                         !string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase) ||
                         string.IsNullOrEmpty(parsed.Host))
@@ -153,8 +147,8 @@ internal static class Cli
         {
             return UsageError("notify requires --url.");
         }
-        // The child is spawned by the parent, never by a person. Without the pipe it
-        // cannot report its outcome, which would strand the parent.
+        // The child is spawned by the parent, never by a person. Without the pipe it cannot report its outcome, which would strand
+        // the parent.
         if (isDetachedChild && handshakeHandle == null)
         {
             return UsageError("--detached-child requires --handshake-handle.");
@@ -171,10 +165,9 @@ internal static class Cli
     private static bool _consoleAttached;
 
     /// <summary>
-    /// Writes a line to stdout or stderr. The app is a GUI-subsystem executable, so it
-    /// has no console of its own: when a script runs it with redirected output the
-    /// inherited handles are used as-is, and when a person runs it from a terminal we
-    /// attach to that terminal so the text has somewhere to go.
+    /// Writes a line to stdout or stderr. The app is a GUI-subsystem executable, so it has no console of its own: when a script runs it
+    /// with redirected output the inherited handles are used as-is, and when a person runs it from a terminal we attach to that terminal so
+    /// the text has somewhere to go.
     /// </summary>
     public static void Emit(string text, bool toStderr = false)
     {

@@ -21,8 +21,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        // Dispatched before the single-instance guard is installed, so a subcommand
-        // never touches the mutex, the fleet:// pipe or FleetService.
+        // Dispatched before the single-instance guard is installed, so a subcommand never touches the mutex, the fleet:// pipe or
+        // FleetService.
         switch (Cli.RouteArgs(e.Args))
         {
             case Cli.Route.Usage usage:
@@ -50,8 +50,8 @@ public partial class App : Application
 
     private void StartGui(string? initialUrl)
     {
-        // Session 0 has no visible desktop (a Fleet script runs there as SYSTEM). A window
-        // nobody can see would never be closed, and an error dialog would block forever.
+        // Session 0 has no visible desktop (a Fleet script runs there as SYSTEM). A window nobody can see would never be closed, and an
+        // error dialog would block forever.
         if (Process.GetCurrentProcess().SessionId == 0)
         {
             Cli.Emit("Fleet Desktop can't open a window in session 0. Run it as the signed-in user, " +
@@ -60,15 +60,12 @@ public partial class App : Application
             return;
         }
 
-        // v2: the pipe name gained a per-user SID suffix and the protocol gained
-        // the "reopen" message. Versioning the channel name keeps a leftover
-        // pre-upgrade instance from owning the mutex while newer binaries forward
-        // messages to a pipe nobody is listening on.
+        // v2: the pipe name gained a per-user SID suffix and the protocol gained the "reopen" message. Versioning the channel name keeps a
+        // leftover pre-upgrade instance from owning the mutex while newer binaries forward messages to a pipe nobody is listening on.
         _singleInstance = new SingleInstance("FleetDesktop.Singleton.v2");
         if (!_singleInstance.AcquireOrForward(initialUrl))
         {
-            // Another instance is running; we've forwarded the URL (or a reopen
-            // request) to it. Exit quietly.
+            // Another instance is running; we've forwarded the URL (or a reopen request) to it. Exit quietly.
             Shutdown(0);
             return;
         }

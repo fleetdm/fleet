@@ -10,11 +10,10 @@ using Microsoft.Win32;
 namespace FleetDesktop;
 
 /// <summary>
-/// Core service: resolves config, reads the device token, owns the browser window,
-/// polls for token rotation, and updates the taskbar overlay badge.
+/// Core service: resolves config, reads the device token, owns the browser window, polls for token rotation, and updates the taskbar
+/// overlay badge.
 ///
-/// Port of FleetService.swift from the macOS app, adapted to WPF idioms.
-/// Mutable state is protected by <see cref="_stateLock"/>.
+/// Port of FleetService.swift from the macOS app, adapted to WPF idioms. Mutable state is protected by <see cref="_stateLock"/>.
 /// </summary>
 internal sealed class FleetService : IDisposable
 {
@@ -50,10 +49,8 @@ internal sealed class FleetService : IDisposable
 
     public FleetService()
     {
-        // On Windows, orbit's configuration is attached to the "Fleet osquery"
-        // service by fleetd's own MSI (see ReadOrbitServiceConfig). There is no
-        // fleet_url.txt — that file is written only on darwin from an Apple
-        // configuration profile.
+        // On Windows, orbit's configuration is attached to the "Fleet osquery" service by fleetd's own MSI (see ReadOrbitServiceConfig).
+        // There is no fleet_url.txt — that file is written only on darwin from an Apple configuration profile.
         _serviceConfig = ReadOrbitServiceConfig();
         _orbitRoot = OrbitServiceConfig.ResolveRootDir(
             Environment.GetEnvironmentVariable("ORBIT_ROOT_DIR"),
@@ -63,15 +60,12 @@ internal sealed class FleetService : IDisposable
     }
 
     /// <summary>
-    /// Reads orbit's configuration from the "Fleet osquery" service registration —
-    /// the same place orbit itself starts from, so the app needs no configuration of
-    /// its own (the Windows counterpart of the macOS app reading fleetd's plists).
+    /// Reads orbit's configuration from the "Fleet osquery" service registration — the same place orbit itself starts from, so the app
+    /// needs no configuration of its own (the Windows counterpart of the macOS app reading fleetd's plists).
     ///
-    /// fleetd MSIs built since September 2026 set it in the service's
-    /// <c>Environment</c> value (<c>ORBIT_FLEET_URL=…</c>, <c>ORBIT_ROOT_DIR=…</c>).
-    /// Earlier MSIs passed everything as <c>--fleet-url</c> / <c>--root-dir</c>
-    /// arguments in <c>ImagePath</c>, and hosts enrolled with those keep that form
-    /// across orbit's self-updates, so both are supported.
+    /// fleetd MSIs built since September 2026 set it in the service's <c>Environment</c> value (<c>ORBIT_FLEET_URL=…</c>,
+    /// <c>ORBIT_ROOT_DIR=…</c>). Earlier MSIs passed everything as <c>--fleet-url</c> / <c>--root-dir</c> arguments in <c>ImagePath</c>,
+    /// and hosts enrolled with those keep that form across orbit's self-updates, so both are supported.
     /// </summary>
     private static OrbitServiceConfig ReadOrbitServiceConfig()
     {
@@ -83,8 +77,8 @@ internal sealed class FleetService : IDisposable
             {
                 return new OrbitServiceConfig(null, null, $"the {serviceName} (not installed)");
             }
-            // GetValue with DoNotExpandEnvironmentNames preserves any %VAR% tokens; the
-            // ImagePath for fleetd is typically a plain string but be safe.
+            // GetValue with DoNotExpandEnvironmentNames preserves any %VAR% tokens; the ImagePath for fleetd is typically a plain string
+            // but be safe.
             return OrbitServiceConfig.Resolve(
                 key.GetValue("Environment") as string[],
                 key.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
@@ -102,9 +96,8 @@ internal sealed class FleetService : IDisposable
     /// </summary>
     public void Run(string? initialUrl)
     {
-        // A fleet:// launch goes through the same dispatch as a forwarded URL —
-        // one host-matching table for both cold start and running-app delivery.
-        // It queues the requested action and kicks setup via ShowWindow.
+        // A fleet:// launch goes through the same dispatch as a forwarded URL — one host-matching table for both cold start and running-app
+        // delivery. It queues the requested action and kicks setup via ShowWindow.
         if (FleetLink.Parse(initialUrl) != null)
         {
             HandleFleetUrl(initialUrl!);
@@ -112,8 +105,7 @@ internal sealed class FleetService : IDisposable
         }
         // Anything else is a plain launch.
 
-        // Plain launch — resolve config off the UI thread, then bounce back to
-        // create the window.
+        // Plain launch — resolve config off the UI thread, then bounce back to create the window.
         bool shouldKick;
         lock (_stateLock)
         {
@@ -207,9 +199,8 @@ internal sealed class FleetService : IDisposable
     }
 
     /// <summary>
-    /// Navigates to the self-service page and clicks its "Update all" button,
-    /// reusing the Fleet UI's own filter/install logic. Called when fleet://update_all
-    /// arrives after the browser has been set up. UI thread only.
+    /// Navigates to the self-service page and clicks its "Update all" button, reusing the Fleet UI's own filter/install logic. Called when
+    /// fleet://update_all arrives after the browser has been set up. UI thread only.
     /// </summary>
     private void TriggerUpdateAll()
     {
@@ -220,10 +211,9 @@ internal sealed class FleetService : IDisposable
     }
 
     /// <summary>
-    /// Navigates to the self-service page (optionally filtered to a category) and
-    /// clicks its "Install all" button, which opens Fleet's confirmation modal for
-    /// the user to accept. Called when fleet://install_all arrives after the browser
-    /// has been set up. UI thread only.
+    /// Navigates to the self-service page (optionally filtered to a category) and clicks its "Install all" button, which opens Fleet's
+    /// confirmation modal for the user to accept. Called when fleet://install_all arrives after the browser has been set up. UI
+    /// thread only.
     /// </summary>
     private void TriggerInstallAll(string? categoryId)
     {
@@ -234,10 +224,9 @@ internal sealed class FleetService : IDisposable
     }
 
     /// <summary>
-    /// JS injected into the self-service page to click its "Update all" button.
-    /// Retries for a few seconds because the React UI mounts asynchronously after
-    /// the navigation completes. Matching on visible button text keeps the install
-    /// logic owned by Fleet's UI rather than duplicated in this app.
+    /// JS injected into the self-service page to click its "Update all" button. Retries for a few seconds because the React UI mounts
+    /// asynchronously after the navigation completes. Matching on visible button text keeps the install logic owned by Fleet's UI rather
+    /// than duplicated in this app.
     /// </summary>
     private const string UpdateAllJs = """
         (function() {
@@ -261,13 +250,10 @@ internal sealed class FleetService : IDisposable
         """;
 
     /// <summary>
-    /// JS injected into the self-service page to click its "Install all" button.
-    /// The trigger button is labeled "Install all (N)" (count in parentheses);
-    /// clicking it opens Fleet's confirmation modal. We intentionally stop there —
-    /// the user must explicitly confirm in the modal before anything installs, so
-    /// the deep link never starts installs without acknowledgment. If the trigger
-    /// is disabled (nothing left to install) nothing happens, which is the desired
-    /// outcome.
+    /// JS injected into the self-service page to click its "Install all" button. The trigger button is labeled "Install all (N)" (count in
+    /// parentheses); clicking it opens Fleet's confirmation modal. We intentionally stop there — the user must explicitly confirm in the
+    /// modal before anything installs, so the deep link never starts installs without acknowledgment. If the trigger is disabled (nothing
+    /// left to install) nothing happens, which is the desired outcome.
     /// </summary>
     private const string InstallAllJs = """
         (function() {
@@ -277,8 +263,8 @@ internal sealed class FleetService : IDisposable
                 var btns = document.querySelectorAll('button');
                 for (var i = 0; i < btns.length; i++) {
                     var label = (btns[i].textContent || '').trim();
-                    // Trigger button: "Install all (N)" — has a count in parentheses.
-                    // Clicking it opens the confirmation modal; the user confirms.
+                    // Trigger button: "Install all (N)" — has a count in parentheses. Clicking it opens the confirmation modal; the
+                    // user confirms.
                     if (label.indexOf('Install all') === 0 && label.indexOf('(') !== -1 && !btns[i].disabled) {
                         btns[i].click();
                         return;
@@ -303,8 +289,7 @@ internal sealed class FleetService : IDisposable
 
     private void Setup()
     {
-        // Double-guard re-entry. Checking for the window itself (not core
-        // readiness) ensures a second Setup can never construct a second
+        // Double-guard re-entry. Checking for the window itself (not core readiness) ensures a second Setup can never construct a second
         // MainWindow while the first one's WebView2 is still initializing.
         lock (_stateLock)
         {
@@ -352,8 +337,8 @@ internal sealed class FleetService : IDisposable
 
             StartRefreshTimer();
 
-            // Defer the show decision one dispatcher turn so any pending fleet:// URL
-            // forwarded via the named pipe is already in pending state.
+            // Defer the show decision one dispatcher turn so any pending fleet:// URL forwarded via the named pipe is already in
+            // pending state.
             Application.Current.Dispatcher.BeginInvoke(() =>
             {
                 window.Show();
@@ -473,8 +458,8 @@ internal sealed class FleetService : IDisposable
             return;
         }
 
-        // After a refetch succeeds, sample the badge twice so policy changes
-        // (e.g. an app install that flips a policy to passing) show up quickly.
+        // After a refetch succeeds, sample the badge twice so policy changes (e.g. an app install that flips a policy to passing) show
+        // up quickly.
         _ = Task.Run(async () =>
         {
             await Task.Delay(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
@@ -530,10 +515,9 @@ internal sealed class FleetService : IDisposable
     // ---- Config / file reading ----------------------------------------------
 
     /// <summary>
-    /// Returns the Fleet server URL from orbit's service registration. Debug builds
-    /// only: the FLEET_URL env var takes precedence for local testing. It is compiled
-    /// out of Release builds because a user-writable environment variable must not be
-    /// able to redirect the device token to an attacker-controlled host.
+    /// Returns the Fleet server URL from orbit's service registration. Debug builds only: the FLEET_URL env var takes precedence for local
+    /// testing. It is compiled out of Release builds because a user-writable environment variable must not be able to redirect the device
+    /// token to an attacker-controlled host.
     /// </summary>
     private string? ReadFleetUrl()
     {

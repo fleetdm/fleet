@@ -7,8 +7,7 @@ using System.Web;
 namespace FleetDesktop;
 
 /// <summary>
-/// Fleet URL and device-token rules. Kept free of WPF and registry access so they can
-/// be unit tested.
+/// Fleet URL and device-token rules. Kept free of WPF and registry access so they can be unit tested.
 /// </summary>
 internal static class FleetUrls
 {
@@ -17,9 +16,8 @@ internal static class FleetUrls
         new(StringComparer.OrdinalIgnoreCase) { "self-service", "policies", "software" };
 
     /// <summary>
-    /// Allowed device-token shape: ASCII alphanumerics plus - and _. Rejecting anything
-    /// else keeps path separators and other URL metacharacters out of the device
-    /// URLs built from the token.
+    /// Allowed device-token shape: ASCII alphanumerics plus - and _. Rejecting anything else keeps path separators and other URL
+    /// metacharacters out of the device URLs built from the token.
     /// </summary>
     private static readonly Regex TokenPattern = new("^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
 
@@ -27,8 +25,7 @@ internal static class FleetUrls
 
     internal static bool IsValidToken(string? token) => token != null && TokenPattern.IsMatch(token);
 
-    /// <summary>Trims the value and, like orbit, treats a scheme-less value such as
-    /// <c>fleet.example.com:8080</c> as HTTPS.</summary>
+    /// <summary>Trims the value and, like orbit, treats a scheme-less value such as <c>fleet.example.com:8080</c> as HTTPS.</summary>
     internal static string? NormalizeFleetUrl(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -37,11 +34,9 @@ internal static class FleetUrls
     }
 
     /// <summary>
-    /// Extracts and validates the category_id query parameter from a fleet:// URL.
-    /// Returns the numeric string when present and well-formed, otherwise null.
-    /// First value wins, matching the macOS implementation. Validation keeps
-    /// anything unexpected out of the URL we build (the Fleet UI parses
-    /// category_id as an integer).
+    /// Extracts and validates the category_id query parameter from a fleet:// URL. Returns the numeric string when present and well-formed,
+    /// otherwise null. First value wins, matching the macOS implementation. Validation keeps anything unexpected out of the URL we build
+    /// (the Fleet UI parses category_id as an integer).
     /// </summary>
     internal static string? ExtractCategoryId(Uri url)
     {
@@ -68,16 +63,15 @@ internal static class FleetUrls
         return Uri.TryCreate(url, UriKind.Absolute, out var result) ? result : null;
     }
 
-    /// <summary>Whether <paramref name="uri"/> is on the Fleet origin: HTTPS, same host
-    /// and port as <paramref name="home"/>. A host match alone would let an http:// link
-    /// carry the device token unencrypted.</summary>
+    /// <summary>Whether <paramref name="uri"/> is on the Fleet origin: HTTPS, same host and port as <paramref name="home"/>. A host match
+    /// alone would let an http:// link carry the device token unencrypted.</summary>
     internal static bool IsFleetOrigin(Uri home, Uri uri) =>
         string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase) &&
         string.Equals(uri.Host, home.Host, StringComparison.OrdinalIgnoreCase) &&
         uri.Port == home.Port;
 
-    /// <summary>Whether the URL carries a SAML redirect-binding request, the shape of the IdP
-    /// URL Fleet's device SSO sends the page to.</summary>
+    /// <summary>Whether the URL carries a SAML redirect-binding request, the shape of the IdP URL Fleet's device SSO sends the page
+    /// to.</summary>
     internal static bool IsSamlRequest(Uri uri) =>
         !string.IsNullOrEmpty(HttpUtility.ParseQueryString(uri.Query).Get("SAMLRequest"));
 

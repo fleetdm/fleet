@@ -12,14 +12,12 @@ using static FleetDesktop.NativeMethods;
 namespace FleetDesktop;
 
 /// <summary>
-/// A borderless, topmost, non-activating toast anchored bottom-right, hosting a
-/// WebView2 on a rounded card. <see cref="Displayed"/> fires when it reaches the
-/// screen, <see cref="Finished"/> when it is gone — or immediately, with a failure, if
-/// it never appeared. Each fires once. Port of ToastWindow.swift.
+/// A borderless, topmost, non-activating toast anchored bottom-right, hosting a WebView2 on a rounded card. <see cref="Displayed"/> fires
+/// when it reaches the screen, <see cref="Finished"/> when it is gone — or immediately, with a failure, if it never appeared. Each fires
+/// once. Port of ToastWindow.swift.
 ///
-/// The window is created on screen at alpha 0 (and click-through) so WebView2 can
-/// initialize and paint before anything is visible; it then fades in. Nothing is shown
-/// before first paint, and a toast the user never saw is never reported as displayed.
+/// The window is created on screen at alpha 0 (and click-through) so WebView2 can initialize and paint before anything is visible; it then
+/// fades in. Nothing is shown before first paint, and a toast the user never saw is never reported as displayed.
 /// </summary>
 public partial class ToastWindow : Window
 {
@@ -32,21 +30,19 @@ public partial class ToastWindow : Window
     /// <summary>Gap from the screen's working area.</summary>
     private const double ScreenMargin = 16;
 
-    /// <summary>Smallest card worth showing. The maximum is the working area less
-    /// margins, computed per screen.</summary>
+    /// <summary>Smallest card worth showing. The maximum is the working area less margins, computed per screen.</summary>
     private const double MinCardHeight = 200;
 
     private static readonly TimeSpan AnimationDuration = TimeSpan.FromMilliseconds(350);
 
     // ---- Timeouts ----
 
-    /// <summary>Only covers a page that connects then never renders; real network
-    /// failures are reported by the navigation events long before this.</summary>
+    /// <summary>Only covers a page that connects then never renders; real network failures are reported by the navigation events long
+    /// before this.</summary>
     public static readonly TimeSpan LoadTimeout = TimeSpan.FromSeconds(30);
 
-    /// <summary>Safety net, not the expected way to close: that's the page's dismiss
-    /// action. Without it a page that never sends <c>dismiss</c> leaves an
-    /// undismissable window.</summary>
+    /// <summary>Safety net, not the expected way to close: that's the page's dismiss action. Without it a page that never sends
+    /// <c>dismiss</c> leaves an undismissable window.</summary>
     public static readonly TimeSpan DisplayTimeout = TimeSpan.FromSeconds(600);
 
     /// <summary>Last resort, in case a wedged WebView2 means neither timeout above fires.</summary>
@@ -59,10 +55,9 @@ public partial class ToastWindow : Window
     // ---- Bridge ----
 
     /// <summary>
-    /// The page posts to <c>window.webkit.messageHandlers.fleetDesktop</c> — the
-    /// WKWebView bridge the macOS app exposes. This shim provides the same object on
-    /// WebView2, forwarding to <c>window.chrome.webview.postMessage</c>, so Fleet's
-    /// notification page needs no platform-specific code.
+    /// The page posts to <c>window.webkit.messageHandlers.fleetDesktop</c> — the WKWebView bridge the macOS app exposes. This shim provides
+    /// the same object on WebView2, forwarding to <c>window.chrome.webview.postMessage</c>, so Fleet's notification page needs no
+    /// platform-specific code.
     /// </summary>
     private const string BridgeShimScript = """
         (function () {
@@ -76,10 +71,8 @@ public partial class ToastWindow : Window
         """;
 
     /// <summary>
-    /// Reports the document's content height whenever it changes, so a page listing
-    /// an arbitrary number of items isn't clipped. Injected rather than left to the
-    /// page, so it works without the page implementing anything. The page can still
-    /// post <c>resize</c> itself.
+    /// Reports the document's content height whenever it changes, so a page listing an arbitrary number of items isn't clipped. Injected
+    /// rather than left to the page, so it works without the page implementing anything. The page can still post <c>resize</c> itself.
     /// </summary>
     private const string AutoSizeScript = """
         (function () {
@@ -157,17 +150,15 @@ public partial class ToastWindow : Window
 
     // ---- Presenting -------------------------------------------------------------
 
-    /// <summary>Puts the (invisible) window on screen, loads the page, and arms the
-    /// load deadline.</summary>
+    /// <summary>Puts the (invisible) window on screen, loads the page, and arms the load deadline.</summary>
     public void Present()
     {
         _hwnd = new WindowInteropHelper(this).EnsureHandle();
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
 
-        // Non-activating so it never steals focus; tool window so it stays out of
-        // Alt+Tab; layered so it can fade; click-through until it is visible, so an
-        // invisible window never swallows clicks meant for whatever is underneath.
+        // Non-activating so it never steals focus; tool window so it stays out of Alt+Tab; layered so it can fade; click-through until it
+        // is visible, so an invisible window never swallows clicks meant for whatever is underneath.
         var exStyle = GetWindowLongPtrW(_hwnd, GWL_EXSTYLE).ToInt64();
         exStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
@@ -205,8 +196,7 @@ public partial class ToastWindow : Window
             settings.IsPasswordAutosaveEnabled = false;
             settings.IsGeneralAutofillEnabled = false;
             settings.AreBrowserAcceleratorKeysEnabled = false;
-            // Failures are classified and reported by the app; an error page would be
-            // mistaken for content.
+            // Failures are classified and reported by the app; an error page would be mistaken for content.
             settings.IsBuiltInErrorPageEnabled = false;
             settings.IsWebMessageEnabled = true;
 
@@ -229,8 +219,8 @@ public partial class ToastWindow : Window
         }
     }
 
-    /// <summary>Anchors the card bottom-right on the screen under the cursor — where the
-    /// user is actually looking — sized in that screen's physical pixels.</summary>
+    /// <summary>Anchors the card bottom-right on the screen under the cursor — where the user is actually looking — sized in that screen's
+    /// physical pixels.</summary>
     private void Anchor()
     {
         var (work, scale) = ActiveMonitor();
@@ -279,10 +269,8 @@ public partial class ToastWindow : Window
         Anchor();
         FadeTo(255, easeOut: true, onDone: null);
 
-        // Cmd+Shift+X on macOS; Ctrl+Shift+X here. Registered only while the toast is
-        // up, since it takes the shortcut from every other app for that time. Fails if
-        // another app already holds it; the toast still works, it just loses the
-        // breakglass.
+        // Cmd+Shift+X on macOS; Ctrl+Shift+X here. Registered only while the toast is up, since it takes the shortcut from every other app
+        // for that time. Fails if another app already holds it; the toast still works, it just loses the breakglass.
         _hotKeyRegistered = RegisterHotKey(_hwnd, BreakglassHotKeyId, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_X);
         if (!_hotKeyRegistered)
         {
@@ -355,8 +343,8 @@ public partial class ToastWindow : Window
 
     // ---- Animation --------------------------------------------------------------
 
-    /// <summary>Fades the whole window (WebView2 included — a layered top-level window
-    /// composes its children) by stepping the layered alpha over <see cref="AnimationDuration"/>.</summary>
+    /// <summary>Fades the whole window (WebView2 included — a layered top-level window composes its children) by stepping the layered alpha
+    /// over <see cref="AnimationDuration"/>.</summary>
     private void FadeTo(byte target, bool easeOut, Action? onDone)
     {
         _fade?.Stop();
@@ -394,9 +382,8 @@ public partial class ToastWindow : Window
 
     // ---- Theme -----------------------------------------------------------------
 
-    /// <summary>White card in light mode, dark grey in dark mode, with a hairline rim.
-    /// The dark rim is stronger on purpose: against a dark desktop the shadow is
-    /// invisible, so the rim is the only thing separating the card.</summary>
+    /// <summary>White card in light mode, dark grey in dark mode, with a hairline rim. The dark rim is stronger on purpose: against a dark
+    /// desktop the shadow is invisible, so the rim is the only thing separating the card.</summary>
     private void ApplyTheme(bool dark)
     {
         var fill = dark ? Color.FromRgb(0x29, 0x29, 0x29) : Colors.White;
@@ -410,16 +397,14 @@ public partial class ToastWindow : Window
 
     // ---- Resizing ---------------------------------------------------------------
 
-    /// <summary>Applies a requested content height (CSS pixels, which match DIPs),
-    /// keeping the toast anchored bottom-right.</summary>
+    /// <summary>Applies a requested content height (CSS pixels, which match DIPs), keeping the toast anchored bottom-right.</summary>
     private void Resize(double requested)
     {
         var (work, scale) = ActiveMonitor();
         var available = work.Height / scale - 2 * ScreenMargin;
         var maxHeight = Math.Max(MinCardHeight, available);
         var height = Math.Min(Math.Max(requested, MinCardHeight), maxHeight);
-        // The observer fires again after we resize the view, so ignoring an unchanged
-        // height is what stops that becoming a feedback loop.
+        // The observer fires again after we resize the view, so ignoring an unchanged height is what stops that becoming a feedback loop.
         if (Math.Abs(height - _cardHeightDip) <= 0.5) return;
         NotifyLog.Debug($"resizing card to {(int)height}dip (requested {(int)requested})");
         _cardHeightDip = height;
@@ -428,11 +413,9 @@ public partial class ToastWindow : Window
 
     // ---- JS bridge --------------------------------------------------------------
 
-    /// <summary>Receives the page's <c>postMessage</c> calls. Unknown actions and a
-    /// missing <c>payload</c> are tolerated, so a newer page keeps working against an
-    /// older binary. Only the top-level document reaches this handler; iframes post to
-    /// their own, separate channel, so an embedded doc or OAuth widget can't claim the
-    /// primary action or dismiss the toast.</summary>
+    /// <summary>Receives the page's <c>postMessage</c> calls. Unknown actions and a missing <c>payload</c> are tolerated, so a newer page
+    /// keeps working against an older binary. Only the top-level document reaches this handler; iframes post to their own, separate
+    /// channel, so an embedded doc or OAuth widget can't claim the primary action or dismiss the toast.</summary>
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!_policy.IsTrusted(e.Source))
@@ -482,9 +465,8 @@ public partial class ToastWindow : Window
 
     // ---- Navigation -------------------------------------------------------------
 
-    /// <summary>Confines the toast to the origin it was opened with. A chromeless window
-    /// with no address bar must never end up somewhere the user can't identify, so link
-    /// clicks go to the browser and anything else is refused.</summary>
+    /// <summary>Confines the toast to the origin it was opened with. A chromeless window with no address bar must never end up somewhere
+    /// the user can't identify, so link clicks go to the browser and anything else is refused.</summary>
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         switch (_policy.OnNavigationStarting(e.Uri, e.IsUserInitiated))
@@ -525,8 +507,8 @@ public partial class ToastWindow : Window
         }
     }
 
-    /// <summary>Captures the main document's status for runtimes too old to report it
-    /// on <see cref="CoreWebView2NavigationCompletedEventArgs.HttpStatusCode"/>.</summary>
+    /// <summary>Captures the main document's status for runtimes too old to report it on
+    /// <see cref="CoreWebView2NavigationCompletedEventArgs.HttpStatusCode"/>.</summary>
     private void OnWebResourceResponseReceived(object? sender, CoreWebView2WebResourceResponseReceivedEventArgs e)
     {
         try
@@ -542,9 +524,8 @@ public partial class ToastWindow : Window
     }
 
     /// <summary>
-    /// Navigation finished. A React page mounts after this fires, which is why
-    /// <c>ready</c> is preferred. Wait a grace period for it, then show anyway so a page
-    /// that doesn't use the bridge still appears.
+    /// Navigation finished. A React page mounts after this fires, which is why <c>ready</c> is preferred. Wait a grace period for it, then
+    /// show anyway so a page that doesn't use the bridge still appears.
     /// </summary>
     private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {

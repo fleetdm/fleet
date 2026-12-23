@@ -14,8 +14,7 @@ indent_style = space
 indent_size = 2
 
 [*.cs]
-# Fleet Desktop calls only system DLLs through P/Invoke; never search the app or
-# current directory for them.
+# Fleet Desktop calls only system DLLs through P/Invoke; never search the app or current directory for them.
 dotnet_diagnostic.CA5392.severity = warning
 
 csharp_style_namespace_declarations = file_scoped:warning
