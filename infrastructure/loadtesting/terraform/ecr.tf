@@ -31,7 +31,8 @@ resource "docker_registry_image" "fleet" {
   keep_remotely = true
 
   build {
-    context = "${path.cwd}/docker/"
+    context  = "${path.cwd}/docker/"
+    platform = "linux/amd64"
     build_args = {
       TAG = var.tag
     }
