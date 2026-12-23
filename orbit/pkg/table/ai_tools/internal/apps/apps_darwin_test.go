@@ -145,6 +145,12 @@ func TestSkydiveRuntimeOnly(t *testing.T) {
 func writeTestBundle(t *testing.T, path, name, id, executable, version string) {
 	t.Helper()
 	contents := filepath.Join(path, "Contents")
+	if err := os.MkdirAll(filepath.Join(contents, "MacOS"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contents, "MacOS", "Skydive"), []byte("fixture"), 0o700); err != nil { // #nosec G306 -- executable fixture in t.TempDir; never executed
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(contents, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -165,5 +171,44 @@ func TestSkydiveTopLevelBundleIdentity(t *testing.T) {
 	rows := scanAppDirs(nil, nil, []string{apps})
 	if len(rows) != 1 || rows[0].Name != "skydive" {
 		t.Fatalf("top-level bundle: %+v", rows)
+	}
+}
+
+func TestSkydiveRejectsIncompleteAndEscapingBundles(t *testing.T) {
+	for _, component := range []string{"missing-executable", "Contents", "MacOS", "Info.plist"} {
+		t.Run(component, func(t *testing.T) {
+			root := t.TempDir()
+			bundle := filepath.Join(root, "Skydive.app")
+			writeTestBundle(t, bundle, "Skydive", "com.openai.sky.dive", "Skydive", "1")
+			if component == "missing-executable" {
+				if err := os.Remove(filepath.Join(bundle, "Contents", "MacOS", "Skydive")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				path := filepath.Join(bundle, "Contents")
+				if component != "Contents" {
+					path = filepath.Join(path, component)
+				}
+				outside := filepath.Join(root, "outside")
+				if err := os.Rename(path, outside); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(outside, path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, ok := readSkydive(bundle, "user", nil); ok {
+				t.Fatal("invalid bundle accepted")
+			}
+		})
+	}
+}
+
+func TestSkydiveConfinedHash(t *testing.T) {
+	bundle := filepath.Join(t.TempDir(), "Skydive.app")
+	writeTestBundle(t, bundle, "Skydive", "com.openai.sky.dive", "Skydive", "1")
+	a, ok := readSkydive(bundle, "user", nil)
+	if !ok || !a.hashHandled || a.SHA256 == "" {
+		t.Fatalf("missing confined hash: %+v", a)
 	}
 }

@@ -5,6 +5,7 @@
 package apps
 
 import (
+	"os"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
@@ -28,7 +29,8 @@ type App struct {
 	PID            int
 	SHA256         string // hash of the app's primary executable (best-effort, diffable identity)
 
-	execPath string // resolved executable file, set per-platform; hashed in Scan
+	hashHandled bool   // platform scan already hashed through a confined file handle
+	execPath    string // resolved executable file, set per-platform; hashed in Scan
 }
 
 type knownApp struct {
@@ -78,6 +80,9 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 		}
 		if ok {
 			markRunning(&out[i], k, snap)
+		}
+		if out[i].hashHandled {
+			continue
 		}
 		// Hash the primary executable (best-effort): per-platform execPath first,
 		// falling back to Path when it points directly at a file.
@@ -159,7 +164,7 @@ func markRunning(a *App, k knownApp, snap *proc.Snapshot) {
 			if pn == want || containsWordBoundary(pn, want) {
 				// ChatGPT Dot is a separate companion whose name also matches
 				// "chatgpt". When the bundle executable is known, require it.
-				if a.Name == "chatgpt" && a.execPath != "" && p.ExePath() != a.execPath {
+				if a.Name == "chatgpt" && a.execPath != "" && !sameExecutable(p.ExePath(), a.execPath) {
 					continue
 				}
 				a.Running, a.PID = 1, pid
@@ -167,4 +172,17 @@ func markRunning(a *App, k knownApp, snap *proc.Snapshot) {
 			}
 		}
 	}
+}
+
+// sameExecutable accepts alternate spellings (including symlinks) of one file.
+func sameExecutable(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	aInfo, aErr := os.Stat(a)
+	bInfo, bErr := os.Stat(b)
+	return aErr == nil && bErr == nil && os.SameFile(aInfo, bInfo)
 }

@@ -4,9 +4,13 @@ package apps
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
@@ -109,11 +113,38 @@ func readInfoPlist(appPath string) infoPlist {
 // readSkydive detects the macOS companion by its exact bundle identity, not
 // the generic ChatGPT name or the presence of the shared .codex tool home.
 func readSkydive(path, scope string, snap *proc.Snapshot) (App, bool) {
-	info := readInfoPlist(path)
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return App{}, false
+	}
+	defer func() { _ = root.Close() }()
+	metadata, err := openBundleFile(root, "Contents/Info.plist")
+	if err != nil {
+		return App{}, false
+	}
+	data, err := io.ReadAll(io.LimitReader(metadata, (1<<20)+1))
+	_ = metadata.Close()
+	var info infoPlist
+	if err != nil || len(data) > 1<<20 {
+		return App{}, false
+	}
+	if _, err := plist.Unmarshal(data, &info); err != nil {
+		return App{}, false
+	}
 	if info.BundleID != "com.openai.sky.dive" || info.Executable != "Skydive" {
 		return App{}, false
 	}
+	executable, err := openBundleFile(root, "Contents/MacOS/Skydive")
+	if err != nil {
+		return App{}, false
+	}
+	defer func() { _ = executable.Close() }()
+	fi, err := executable.Stat()
+	if err != nil || fi.Mode().Perm()&0o111 == 0 {
+		return App{}, false
+	}
 	a := App{
+		hashHandled:    true,
 		Name:           "skydive",
 		DisplayName:    cmp.Or(info.BundleName, "Skydive"),
 		BundleID:       info.BundleID,
@@ -127,10 +158,33 @@ func readSkydive(path, scope string, snap *proc.Snapshot) (App, bool) {
 		for pid, p := range snap.Procs {
 			// Match the primary executable of this copy. Helpers or unrelated
 			// processes containing "Skydive" must not supply its running/PID.
-			if p.Name == "Skydive" && p.ExePath() == a.execPath && (a.PID == 0 || pid < a.PID) {
+			if p.Name == "Skydive" && sameExecutable(p.ExePath(), a.execPath) && (a.PID == 0 || pid < a.PID) {
 				a.Running, a.PID = 1, pid
 			}
 		}
 	}
+	// Hash only the confined, already-opened executable; never reopen its path.
+	const maxHashBytes = 256 << 20
+	if fi.Size() <= maxHashBytes {
+		h := sha256.New()
+		if n, err := io.Copy(h, io.LimitReader(executable, maxHashBytes+1)); err == nil && n <= maxHashBytes {
+			a.SHA256 = hex.EncodeToString(h.Sum(nil))
+		}
+	}
 	return a, true
+}
+
+// OpenRoot confines intermediate links as well as the final component. The
+// nonblocking open and post-open stat also reject FIFOs and devices.
+func openBundleFile(root *os.Root, name string) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, os.ErrInvalid
+	}
+	return f, nil
 }

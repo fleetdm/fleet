@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
@@ -117,5 +119,22 @@ func TestChatGPTProcessIdentity(t *testing.T) {
 	markRunning(&a, k, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: "ChatGPT"}}})
 	if a.Running != 1 || a.PID != 7 {
 		t.Fatalf("name fallback changed: %+v", a)
+	}
+}
+
+func TestSameExecutable(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "ChatGPT"), filepath.Join(dir, "link")
+	if err := os.WriteFile(target, []byte("binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if !sameExecutable(link, target) {
+		t.Fatal("same executable through symlink rejected")
+	}
+	if sameExecutable("", "") || sameExecutable(target, filepath.Join(dir, "missing")) {
+		t.Fatal("invalid executable accepted")
 	}
 }
