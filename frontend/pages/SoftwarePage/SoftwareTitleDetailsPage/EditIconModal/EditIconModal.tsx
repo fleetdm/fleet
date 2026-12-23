@@ -132,6 +132,7 @@ interface IEditIconModalProps {
   installerType: InstallerType;
   previewInfo: {
     type?: string;
+    publisher?: string;
     versions?: number;
     selfServiceVersion?: string;
     source?: string;
@@ -423,6 +424,7 @@ const EditIconModal = ({
   const renderPreviewFleetCard = () => {
     const {
       type,
+      publisher,
       versions,
       source,
       currentIconUrl,
@@ -439,6 +441,7 @@ const EditIconModal = ({
             displayName={displayName || previewInfo.titleName}
             name={previewInfo.titleName}
             type={type}
+            publisher={publisher}
             source={source}
             iconUrl={
               !currentIconUrl && software.icon_url ? software.icon_url : null

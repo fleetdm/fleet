@@ -120,6 +120,7 @@ interface ISoftwareDetailsSummaryProps {
   /** Name is keyed for fallback icon  */
   name?: string;
   type?: string;
+  publisher?: string;
   hostCount?: number;
   countsUpdatedAt?: string;
   /** The query param that will be added when user clicks on the host count
@@ -170,6 +171,7 @@ interface ISoftwareDetailsSummaryProps {
 const SoftwareDetailsSummary = ({
   displayName,
   type,
+  publisher,
   hostCount,
   countsUpdatedAt,
   queryParams,
@@ -338,6 +340,13 @@ const SoftwareDetailsSummary = ({
           )}
           <dl className={`${baseClass}__description-list`}>
             {!!type && <DataSet title="Type" value={type} />}
+            {!!publisher && (
+              <DataSet
+                className={`${baseClass}__publisher`}
+                title="Publisher"
+                value={<TooltipTruncatedText value={publisher} />}
+              />
+            )}
 
             {!!versions && <DataSet title="Versions" value={versions} />}
             {showHostCount && (
