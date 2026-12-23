@@ -71,6 +71,16 @@ func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
 	}
 
 	var firstDeadlock time.Time
+	retry := func(err error) bool {
+		if !c.runAgain(err, firstDeadlock) {
+			return false
+		}
+		if firstDeadlock.IsZero() {
+			firstDeadlock = time.Now()
+		}
+		log.Printf("RETRY %s: %v", filepath.Base(m.Source), err)
+		return true
+	}
 	for {
 		tx, err := conn.BeginTx(ctx, nil)
 		if err != nil {
@@ -80,11 +90,7 @@ func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
 		if m.UpFn != nil {
 			if err := m.UpFn(tx); err != nil {
 				tx.Rollback() //nolint:errcheck
-				if c.runAgain(err, firstDeadlock) {
-					if firstDeadlock.IsZero() {
-						firstDeadlock = time.Now()
-					}
-					log.Printf("RETRY %s: %v", filepath.Base(m.Source), err)
+				if retry(err) {
 					continue
 				}
 				return fmt.Errorf("FAIL %s: %w", filepath.Base(m.Source), err)
@@ -92,6 +98,9 @@ func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
 		}
 
 		if err := c.FinalizeMigration(tx, m.Version); err != nil {
+			if retry(err) {
+				continue
+			}
 			return fmt.Errorf("error finalizing migration %s, quitting. (%w)", filepath.Base(m.Source), err)
 		}
 		return nil
@@ -101,7 +110,7 @@ func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
 // A server that was just stopped leaves its last statement running in the database, and that can hold locks for minutes.
 const lockWait = time.Hour
 
-// runAgain reports whether a migration that failed with err starts over: only after a deadlock, for lockWait after its first one.
+// runAgain reports whether a migration that failed with err starts over: only after a deadlock, for lockWait after its first deadlock.
 func (c *Client) runAgain(err error, firstDeadlock time.Time) bool {
 	return c.Dialect.isDeadlock(err) && (firstDeadlock.IsZero() || time.Since(firstDeadlock) < lockWait)
 }
