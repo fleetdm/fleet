@@ -1,0 +1,13 @@
+{
+  "name": "MusicBrainz Picard",
+  "slug": "musicbrainz-picard/windows",
+  "package_identifier": "MusicBrainz.Picard",
+  "unique_identifier": "MusicBrainz Picard",
+  "open_process_names": ["picard.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/musicbrainz-picard_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/musicbrainz-picard_uninstall.ps1",
+  "default_categories": ["Productivity"]
+}

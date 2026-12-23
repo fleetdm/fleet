@@ -647,7 +647,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 		}, nil
 	}
 	payload := fleet.SoftwareInstallerPayload{Slug: ptr.String("1password/darwin")}
-	err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+	err = svc.maintainedAppFromSlug(context.Background(), &payload)
 	require.NoError(t, err)
 	err = svc.softwareInstallerPayloadFromMaintainedApp(context.Background(), &payload, nil)
 	require.NoError(t, err)
@@ -667,7 +667,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 		}, nil
 	}
 	payload = fleet.SoftwareInstallerPayload{Slug: ptr.String("google-chrome/darwin")}
-	err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+	err = svc.maintainedAppFromSlug(context.Background(), &payload)
 	require.NoError(t, err)
 	err = svc.softwareInstallerPayloadFromMaintainedApp(context.Background(), &payload, nil)
 	require.NoError(t, err)
@@ -678,7 +678,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 	assert.True(t, payload.FleetMaintained)
 
 	payload = fleet.SoftwareInstallerPayload{URL: "https://fleetdm.com"}
-	err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+	err = svc.maintainedAppFromSlug(context.Background(), &payload)
 	require.NoError(t, err)
 	assert.Nil(t, payload.Slug)
 	assert.Nil(t, payload.MaintainedApp)
@@ -739,7 +739,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 	for _, vt := range versionPinValidationTests {
 		t.Run(vt.name, func(t *testing.T) {
 			payload := fleet.SoftwareInstallerPayload{Slug: ptr.String("1password/darwin"), RollbackVersion: vt.version}
-			err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+			err = svc.maintainedAppFromSlug(context.Background(), &payload)
 			if vt.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, vt.wantErr)
@@ -755,6 +755,106 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFMASlugLookupSkipsFleetJoin(t *testing.T) {
+	ds := new(mock.Store)
+	svc := newTestService(t, ds)
+
+	manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := json.NewEncoder(w).Encode(ma.FMAManifestFile{
+			Versions: []*ma.FMAManifestApp{{
+				Version:            "27.0.0",
+				Queries:            ma.FMAQueries{Exists: "SELECT 1 FROM osquery_info;"},
+				InstallerURL:       "/installer.zip",
+				SHA256:             "no_check",
+				InstallScriptRef:   "installscript",
+				UninstallScriptRef: "uninstallscript",
+			}},
+			Refs: map[string]string{"installscript": "echo 'installing'", "uninstallscript": "echo 'uninstalling'"},
+		})
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(manifestServer.Close)
+	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
+
+	var lookups []*uint
+	hasTitle := true
+	var fleetLookupErr error
+	ds.GetMaintainedAppBySlugFunc = func(ctx context.Context, slug string, teamID *uint) (*fleet.MaintainedApp, error) {
+		lookups = append(lookups, teamID)
+		app := &fleet.MaintainedApp{ID: 1, Name: "1Password", Platform: "darwin", Slug: slug, UniqueIdentifier: "com.1password.1password"}
+		if teamID != nil && fleetLookupErr != nil {
+			return nil, fleetLookupErr
+		}
+		if teamID != nil && hasTitle {
+			app.TitleID = new(uint(1))
+		}
+		return app, nil
+	}
+	ds.GetFleetMaintainedVersionsByTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint) ([]fleet.FleetMaintainedVersion, error) {
+		return []fleet.FleetMaintainedVersion{{ID: 1, Version: "27.0.0"}, {ID: 2, Version: "26.1.0"}}, nil
+	}
+	ds.GetCachedFMAInstallerMetadataFunc = func(ctx context.Context, teamID *uint, fmaID uint, version string) (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{ID: 1, Version: version}, nil
+	}
+
+	newPayload := func(t *testing.T, pin string) *fleet.SoftwareInstallerPayload {
+		lookups = nil
+		payload := &fleet.SoftwareInstallerPayload{Slug: new("1password/darwin"), RollbackVersion: pin}
+		require.NoError(t, svc.maintainedAppFromSlug(t.Context(), payload))
+		require.Equal(t, []*uint{nil}, lookups)
+		return payload
+	}
+
+	for name, fleetID := range map[string]*uint{"unassigned": nil, "fleet 5": new(uint(5))} {
+		t.Run("caret pin resolves title once, "+name, func(t *testing.T) {
+			hasTitle = true
+			payload := newPayload(t, "^26")
+			require.NoError(t, svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, fleetID))
+			require.Len(t, lookups, 2)
+			require.NotNil(t, lookups[1])
+			require.Equal(t, ptr.ValOrZero(fleetID), *lookups[1])
+			require.Equal(t, "26.1.0", payload.MaintainedApp.Version)
+		})
+	}
+
+	t.Run("caret pin without a title", func(t *testing.T) {
+		hasTitle = false
+		payload := newPayload(t, "^26")
+		err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5)))
+		require.ErrorContains(t, err, errMajorVersionNotFound.Error())
+		require.Len(t, lookups, 2)
+	})
+
+	t.Run("fleet lookup not found", func(t *testing.T) {
+		fleetLookupErr = &notFoundError{}
+		t.Cleanup(func() { fleetLookupErr = nil })
+		payload := newPayload(t, "^26")
+		err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5)))
+		require.ErrorContains(t, err, errMajorVersionNotFound.Error())
+	})
+
+	t.Run("fleet lookup fails", func(t *testing.T) {
+		sentinel := errors.New("db down")
+		fleetLookupErr = sentinel
+		t.Cleanup(func() { fleetLookupErr = nil })
+		payload := newPayload(t, "^26")
+		err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5)))
+		require.ErrorIs(t, err, sentinel)
+	})
+
+	t.Run("caret pin on the downloaded major", func(t *testing.T) {
+		payload := newPayload(t, "^27")
+		require.NoError(t, svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5))))
+		require.Len(t, lookups, 1)
+	})
+
+	t.Run("no pin", func(t *testing.T) {
+		payload := newPayload(t, "")
+		require.NoError(t, svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5))))
+		require.Len(t, lookups, 1)
+	})
 }
 
 func TestGetInHouseAppManifest(t *testing.T) {
@@ -3626,6 +3726,7 @@ func TestNormalizeSetupExperiencePlatforms(t *testing.T) {
 		name      string
 		input     []string
 		extension string
+		platform  string
 		want      []string
 		wantErr   string
 	}{
@@ -3648,13 +3749,17 @@ func TestNormalizeSetupExperiencePlatforms(t *testing.T) {
 		{name: "ipa ipados", input: []string{"ipados"}, extension: "ipa", want: []string{"ipados"}},
 		{name: "ipa both platforms", input: []string{"ios", "ipados"}, extension: "ipa", want: []string{"ios", "ipados"}},
 		{name: "ipa darwin rejected", input: []string{"darwin"}, extension: "ipa", wantErr: `platform "darwin" is not a valid "setup_experience_platform" value for a .ipa package`},
+		{name: "ios ipa tvos rejected", input: []string{"tvos"}, extension: "ipa", platform: "ios", wantErr: `platform "tvos" is not a valid "setup_experience_platform" value for a .ipa package (allowed: ios, ipados)`},
+		{name: "tvos ipa tvos", input: []string{"tvos"}, extension: "ipa", platform: "tvos", want: []string{"tvos"}},
+		{name: "tvos ipa ios rejected", input: []string{"ios"}, extension: "ipa", platform: "tvos", wantErr: `platform "ios" is not a valid "setup_experience_platform" value for a .ipa package (allowed: tvos)`},
+		{name: "tvos ipa ipados rejected", input: []string{"tvos", "ipados"}, extension: "ipa", platform: "tvos", wantErr: `platform "ipados" is not a valid "setup_experience_platform" value for a .ipa package (allowed: tvos)`},
 		{name: "ps1 unsupported entirely", input: []string{"darwin"}, extension: "ps1", wantErr: `setup_experience_platform is not supported for a .ps1 package`},
 		{name: "exe unsupported entirely", input: []string{"windows"}, extension: "exe", wantErr: `setup_experience_platform is not supported for a .exe package`},
 	}
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := normalizeSetupExperiencePlatforms(c.input, c.extension)
+			got, err := normalizeSetupExperiencePlatforms(c.input, c.extension, c.platform)
 			if c.wantErr != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), c.wantErr)
@@ -3684,11 +3789,15 @@ func TestSetupExperiencePlatformsForBareIPABoolean(t *testing.T) {
 	cases := []struct {
 		name           string
 		extension      string
+		platform       string
 		setupPlatforms *[]string
 		installFlag    *bool
 		want           *[]string
 	}{
-		{name: "bare true on ipa pins to ios", extension: "ipa", installFlag: new(true), want: &[]string{"ios"}},
+		{name: "bare true on ipa pins to ios", extension: "ipa", platform: "ios", installFlag: new(true), want: &[]string{"ios"}},
+		{name: "bare true on the ipados row pins to ios", extension: "ipa", platform: "ipados", installFlag: new(true), want: &[]string{"ios"}},
+		{name: "bare true on a tvos ipa pins to tvos", extension: "ipa", platform: "tvos", installFlag: new(true), want: &[]string{"tvos"}},
+		{name: "bare false on a tvos ipa passes through", extension: "ipa", platform: "tvos", installFlag: new(false), want: nil},
 		{name: "explicit list wins over boolean", extension: "ipa", setupPlatforms: explicit, installFlag: new(true), want: explicit},
 		{name: "bare false passes through", extension: "ipa", installFlag: new(false), want: nil},
 		{name: "nothing set passes through", extension: "ipa", want: nil},
@@ -3697,7 +3806,7 @@ func TestSetupExperiencePlatformsForBareIPABoolean(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := setupExperiencePlatformsForBareIPABoolean(c.extension, c.setupPlatforms, c.installFlag)
+			got := setupExperiencePlatformsForBareIPABoolean(c.extension, c.platform, c.setupPlatforms, c.installFlag)
 			if c.want == nil {
 				require.Nil(t, got)
 				return
@@ -4474,7 +4583,7 @@ func TestSoftwareBatchUploadWindowsFMAKeepsManifestUninstallScript(t *testing.T)
 	}
 
 	payload := &fleet.SoftwareInstallerPayload{Slug: new("app/windows")}
-	require.NoError(t, svc.maintainedAppFromSlug(t.Context(), payload, new(uint(1))))
+	require.NoError(t, svc.maintainedAppFromSlug(t.Context(), payload))
 	svc.softwareBatchUpload("req-uuid", new(uint(1)), 1, []*fleet.SoftwareInstallerPayload{payload}, false)
 
 	status, err := svc.keyValueStore.Get(t.Context(), batchSoftwarePrefix+"req-uuid")
@@ -4773,4 +4882,70 @@ func TestSoftwareBatchUploadRecoversPanic(t *testing.T) {
 	require.NotContains(t, status, "goroutine")
 	require.Contains(t, logs, "panic processing software package")
 	require.Contains(t, logs, "stack=")
+}
+
+func TestUploadSoftwareInstallerScriptsRequiredByContent(t *testing.T) {
+	ctx := authz_ctx.NewContext(t.Context(), &authz_ctx.AuthorizationContext{})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	ds := new(mock.Store)
+	svc := newTestService(t, ds)
+
+	// return an error from the installer store, so an upload that passes the script check ends there
+	errPastScriptCheck := errors.New("reached the installer store")
+	svc.softwareInstallStore = &mocksoftware.SoftwareInstallerStore{
+		ExistsFunc: func(ctx context.Context, installerID string) (bool, error) {
+			return false, errPastScriptCheck
+		},
+	}
+
+	pkgFileDir := "../../../pkg/file/testdata/software-installers/"
+	serviceDir := "../../../server/service/testdata/software-installers/"
+
+	// upload each file without scripts under a name that matches or doesn't match its contents,
+	cases := []struct {
+		name          string
+		installerPath string
+		filename      string
+		wantMessage   string
+	}{
+		{"exe has no scripts", pkgFileDir + "hello-world-installer.exe", "app.exe", "Install script is required for .exe packages."},
+		{"exe renamed to ipa has no scripts", pkgFileDir + "hello-world-installer.exe", "app.ipa", "Install script is required for .exe packages."},
+		{"exe renamed to pkg has no scripts", pkgFileDir + "hello-world-installer.exe", "app.pkg", "Install script is required for .exe packages."},
+		{"exe renamed to uppercase ipa has no scripts", pkgFileDir + "hello-world-installer.exe", "app.IPA", "Install script is required for .exe packages."},
+		{"tar.gz has no scripts", serviceDir + "test.tar.gz", "app.tar.gz", "Install script is required for .tar.gz packages."},
+		{"tar.gz renamed to ipa has no scripts", serviceDir + "test.tar.gz", "app.ipa", "Install script is required for .tar.gz packages."},
+		{"tar.gz renamed to exe has no scripts", serviceDir + "test.tar.gz", "app.exe", "Install script is required for .tar.gz packages."},
+		{"ipa has no scripts", pkgFileDir + "ipa_test.ipa", "app.ipa", ""},
+		{"ipa renamed to exe has no scripts", pkgFileDir + "ipa_test.ipa", "app.exe", ""},
+		{"pkg renamed to ipa has no scripts", serviceDir + "EchoApp.pkg", "app.ipa", ""},
+		{"msi renamed to ipa has no scripts", serviceDir + "fleet-osquery.msi", "app.ipa", ""},
+		{"deb renamed to ipa has no scripts", serviceDir + "vim.deb", "app.ipa", ""},
+		{"rpm renamed to ipa has no scripts", serviceDir + "ruby.rpm", "app.ipa", ""},
+	}
+
+	teamIDs := map[string]*uint{"no team": nil, "team": new(uint(1))}
+
+	for _, c := range cases {
+		for teamName, teamID := range teamIDs {
+			t.Run(c.name+" for "+teamName, func(t *testing.T) {
+				tfr, err := fleet.NewKeepFileReader(c.installerPath)
+				require.NoError(t, err)
+				defer tfr.Close()
+
+				_, err = svc.UploadSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+					InstallerFile: tfr,
+					Filename:      c.filename,
+					TeamID:        teamID,
+				})
+
+				if c.wantMessage == "" {
+					require.ErrorIs(t, err, errPastScriptCheck)
+					return
+				}
+				badRequest, ok := errors.AsType[*fleet.BadRequestError](err)
+				require.True(t, ok)
+				require.Equal(t, c.wantMessage, badRequest.Message)
+			})
+		}
+	}
 }

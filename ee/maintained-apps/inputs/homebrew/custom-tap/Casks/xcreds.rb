@@ -1,6 +1,6 @@
 cask "xcreds" do
-  version "5.9,9148"
-  sha256 "ab416a7d215029cfed6f292b176951ca614ce263c2b8923beee7fcf417de199a"
+  version "5.11,9300"
+  sha256 "3ebbb78842501c47f807a8ddcd866e78587090395cc3df8ed65b63dd74376907"
 
   url "https://github.com/twocanoes/xcreds/releases/download/tag-#{version.csv.first}(#{version.csv.second})/XCreds_Build-#{version.csv.second}_Version-#{version.csv.first}.pkg"
   name "XCreds"
@@ -15,19 +15,24 @@ cask "xcreds" do
 
   pkg "XCreds_Build-#{version.csv.second}_Version-#{version.csv.first}.pkg"
 
-  # XCreds installs a LaunchAgent that runs the app at user login, and a
-  # SecurityAgentPlugin that participates in the macOS login window. The
+  # XCreds installs LaunchAgents that run the app at user login and its
+  # overlay at the login window, and a SecurityAgentPlugin that participates
+  # in the macOS login window. The
   # postinstall script also modifies the system authorization database
   # (system.login.console) — that part cannot be reverted declaratively;
   # admins who need a full revert should restore from the rights.bak
   # captured at install time under /Library/Application Support/xcreds/.
-  uninstall launchctl: "com.twocanoes.xcreds-launchagent",
+  uninstall launchctl: [
+              "com.twocanoes.xcreds-launchagent",
+              "com.twocanoes.xcreds-overlay",
+            ],
             quit:      "com.twocanoes.xcreds",
             pkgutil:   "com.twocanoes.pkg.secureremoteaccess",
             delete:    [
               "/Applications/XCreds.app",
               "/Library/Security/SecurityAgentPlugins/XCredsLoginPlugin.bundle",
               "/Library/LaunchAgents/com.twocanoes.xcreds-launchagent.plist",
+              "/Library/LaunchAgents/com.twocanoes.xcreds-overlay.plist",
             ]
 
   zap trash: [

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -56,11 +57,7 @@ func BuildMSI(opt Options) (string, error) {
 	updateOpt := update.DefaultOptions
 
 	updateOpt.RootDirectory = orbitRoot
-	if opt.Architecture == ArchAmd64 {
-		updateOpt.Targets = update.WindowsTargets
-	} else {
-		updateOpt.Targets = update.WindowsArm64Targets
-	}
+	updateOpt.Targets = windowsUpdateTargets(opt)
 	updateOpt.ServerCertificatePath = opt.UpdateTLSServerCertificate
 
 	if opt.UpdateTLSClientCertificate != "" {
@@ -70,20 +67,6 @@ func BuildMSI(opt Options) (string, error) {
 		}
 		updateOpt.ClientCertificate = &updateClientCrt
 	}
-
-	if opt.Desktop {
-		if opt.Architecture == ArchArm64 {
-			updateOpt.Targets[constant.DesktopTUFTargetName] = update.DesktopWindowsArm64Target
-		} else {
-			updateOpt.Targets[constant.DesktopTUFTargetName] = update.DesktopWindowsTarget
-		}
-		// Override default channel with the provided value.
-		updateOpt.Targets.SetTargetChannel(constant.DesktopTUFTargetName, opt.DesktopChannel)
-	}
-
-	// Override default channels with the provided values.
-	updateOpt.Targets.SetTargetChannel(constant.OrbitTUFTargetName, opt.OrbitChannel)
-	updateOpt.Targets.SetTargetChannel(constant.OsqueryTUFTargetName, opt.OsquerydChannel)
 
 	updateOpt.ServerURL = opt.UpdateURL
 	if opt.UpdateRoots != "" {
@@ -112,6 +95,11 @@ func BuildMSI(opt Options) (string, error) {
 	if semver.Compare(orbitVersion, "v1.55.0") >= 0 {
 		opt.EnableEUATokenProperty = true
 	}
+	if opt.WindowsZeroTouch {
+		if err := checkWindowsZeroTouchOrbitVersion(orbitVersion); err != nil {
+			return "", err
+		}
+	}
 
 	// Write files
 
@@ -120,6 +108,17 @@ func BuildMSI(opt Options) (string, error) {
 	if opt.EnrollSecret != constant.UnusedFlagKeyword {
 		if err := writeSecret(opt, orbitRoot); err != nil {
 			return "", fmt.Errorf("write enroll secret: %w", err)
+		}
+	}
+
+	if opt.WindowsZeroTouch {
+		// Outside root, which is harvested into fleetd's directory: the template installs it in Windows' Setup\Scripts.
+		tagDir := filepath.Join(tmpDir, "zero-touch")
+		if err := secure.MkdirAll(tagDir, constant.DefaultDirMode); err != nil {
+			return "", fmt.Errorf("create zero-touch dir: %w", err)
+		}
+		if err := os.WriteFile(filepath.Join(tagDir, "DisableCMDRequest.TAG"), nil, constant.DefaultFileMode); err != nil {
+			return "", fmt.Errorf("write DisableCMDRequest.TAG: %w", err)
 		}
 	}
 
@@ -222,6 +221,11 @@ func BuildMSI(opt Options) (string, error) {
 		if err = checkWine(wineChecked); err != nil {
 			return "", err
 		}
+	} else if !opt.NativeTooling {
+		// Without this, a stopped or still-starting Docker only surfaces as "heat failed".
+		if err := checkDockerAvailable(); err != nil {
+			return "", fmt.Errorf("Docker isn't running. Building a Windows (.msi) package requires Docker. If Docker Desktop is still starting, wait until it's running, then try again: %w", err)
+		}
 	}
 	if err := wix.Heat(tmpDir, opt.NativeTooling, absWixDir); err != nil {
 		return "", fmt.Errorf("package root files: %w", err)
@@ -249,6 +253,35 @@ func BuildMSI(opt Options) (string, error) {
 	log.Info().Str("path", filename).Msg("wrote msi package")
 
 	return filename, nil
+}
+
+// windowsUpdateTargets returns the update targets a Windows package bundles, with the channels from opt. It returns a copy:
+// written into the package-level maps, targets and channels would carry over to the next package built by the same process.
+func windowsUpdateTargets(opt Options) update.Targets {
+	targets := update.WindowsArm64Targets
+	if opt.Architecture == ArchAmd64 {
+		targets = update.WindowsTargets
+	}
+	targets = maps.Clone(targets)
+	if opt.Desktop {
+		if opt.Architecture == ArchArm64 {
+			targets[constant.DesktopTUFTargetName] = update.DesktopWindowsArm64Target
+		} else {
+			targets[constant.DesktopTUFTargetName] = update.DesktopWindowsTarget
+		}
+		targets.SetTargetChannel(constant.DesktopTUFTargetName, opt.DesktopChannel)
+	}
+	if opt.WindowsZeroTouch {
+		// Same architecture as orbit, which looks for the components of its own.
+		if opt.Architecture == ArchAmd64 {
+			targets[update.WindowsSignInTargetName] = update.WindowsSignInTarget
+		} else {
+			targets[update.WindowsSignInTargetName] = update.WindowsSignInArm64Target
+		}
+	}
+	targets.SetTargetChannel(constant.OrbitTUFTargetName, opt.OrbitChannel)
+	targets.SetTargetChannel(constant.OsqueryTUFTargetName, opt.OsquerydChannel)
+	return targets
 }
 
 func msiFilename(opt Options) string {
@@ -594,6 +627,21 @@ func extractZipFile(archiveReader *zip.File, destPath string) error {
 		if _, err = io.Copy(destinationFile, archiveFile); err != nil {
 			return fmt.Errorf("could not write file %s: %w", finalPath, err)
 		}
+	}
+	return nil
+}
+
+// windowsZeroTouchMinOrbitVersion is the first fleetd that runs Windows zero-touch setup. Semver orders a prerelease before its
+// release, and fleetd has shipped releases such as v1.46.0-1, so the minimum is the lowest prerelease of v1.66.0.
+const windowsZeroTouchMinOrbitVersion = "v1.66.0-0"
+
+// checkWindowsZeroTouchOrbitVersion refuses a zero-touch package for an older fleetd, which would block Shift+F10 in Windows setup
+// with no sign-in screen and nothing to take the block down. A version that doesn't parse, such as a local build's, is let through.
+func checkWindowsZeroTouchOrbitVersion(orbitVersion string) error {
+	if semver.IsValid(orbitVersion) && semver.Compare(orbitVersion, windowsZeroTouchMinOrbitVersion) < 0 {
+		minVersion := strings.TrimPrefix(strings.TrimSuffix(windowsZeroTouchMinOrbitVersion, "-0"), "v")
+		return fmt.Errorf("--zero-touch needs fleetd %s or later, and the orbit channel has %s",
+			minVersion, strings.TrimPrefix(orbitVersion, "v"))
 	}
 	return nil
 }

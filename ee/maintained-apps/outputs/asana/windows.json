@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.11.1",
+      "version": "2.12.1",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Asana' AND publisher = 'Asana, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Asana' AND publisher = 'Asana, Inc.' AND version_compare(version, '2.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Asana' AND publisher = 'Asana, Inc.' AND version_compare(version, '2.12.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'asana.exe');"
       },
-      "installer_url": "https://desktop-downloads.asana.com/win32_x64/prod/v2.11.1/AsanaSetup.exe",
+      "installer_url": "https://desktop-downloads.asana.com/win32_x64/prod/v2.12.1/AsanaSetup.exe",
       "install_script_ref": "6050abe2",
       "uninstall_script_ref": "1c433e15",
-      "sha256": "10d34b1c37880fce583bd23ef8b0568e412eb04c8994e36e6beb151d3108fe66",
+      "sha256": "0f1f3d08eb28b757cdd919d7740a752d77ffad8a876a97be620642d3c93010cc",
       "default_categories": [
         "Productivity"
       ]

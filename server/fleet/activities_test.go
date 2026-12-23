@@ -414,3 +414,8 @@ func TestHostEnrollmentRejectedActivity(t *testing.T) {
 	assert.Equal(t, "orbit", got["enrollment_plane"])
 	assert.Equal(t, "one_time_secret_spent", got["reason"])
 }
+
+func TestHostLabelActivitiesLinkHost(t *testing.T) {
+	assert.Equal(t, []uint{42}, ActivityTypeAddedLabelToHost{HostID: 42}.HostIDs())
+	assert.Equal(t, []uint{42}, ActivityTypeRemovedLabelFromHost{HostID: 42}.HostIDs())
+}

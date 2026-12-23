@@ -1,9 +1,10 @@
 <title>Sustainability</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .act-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 .notice { border: 1px solid var(--line-2); border-radius: 8px; padding: 12px 16px; background: var(--panel-2); color: var(--ink-2); }
@@ -12,6 +13,11 @@
 .cover > div { padding: 10px 0; border-top: 1px solid var(--line); }
 .cover .h { border-top: 0; padding-top: 0; font-size: 12px; color: var(--ink-2); }
 .cover .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 600px) {
+  .cover { grid-template-columns: minmax(0, 1fr) auto; grid-auto-flow: row dense; row-gap: 0; }
+  .cover > :nth-child(3n+2) { grid-column: 1 / -1; border-top: 0; padding-top: 0; }
+  .cover > .h:nth-child(2) { display: none; }
+}
 .settings { display: grid; gap: 0 16px; align-items: baseline; }
 .settings > div { padding: 8px 0; border-top: 1px solid var(--line); }
 .settings .h { border-top: 0; padding-top: 0; font-size: 12px; color: var(--ink-2); }
@@ -119,11 +125,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const G = [
   { key: "never", label: "Hasn't slept", tone: "bad", hint: "On for a week or more without sleeping. Check what's keeping it awake.", test: (r) => r.never_slept === 1 },
   { key: "off", label: "Sleep turned off", tone: "warn", hint: "Never sleeps on power. A configuration profile can set a timeout.", test: (r) => r.sleep_off === 1 },
@@ -205,7 +211,7 @@ function render() {
   mount("hero",
     h("div", {}, h("div", { class: "eyebrow" }, eyebrow), h("div", { class: "big" }, h("b", {}, big), h("span", {}, unit))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       plat === "windows" ? h("div", { class: "rail-row" }, h("span", {}, "Laptops with readings"), h("b", {}, `${fmt.n(spotWin.length)} of ${fmt.n(wins.filter((r) => r.kind === "laptop").length)}`))
         : plat === "linux" ? h("div", { class: "rail-row" }, h("span", {}, "Computers with a power sensor"), h("b", {}, `${fmt.n(spotLin.length)} of ${fmt.n(lins.length)}`))
         : h("div", { class: "rail-row" }, h("span", {}, `Carbon, ${windowLabel(30)}`), h("b", {}, kgFmt(co2_30))),
@@ -213,7 +219,6 @@ function render() {
       h("div", { class: "rail-row" }, h("span", {}, "Sleep turned off"), h("b", {}, fmt.n(off.length))),
       h("div", { class: "rail-row" }, h("span", {}, "Batteries to service"), h("b", {}, fmt.n(service.length)))));
 
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   const settingRows = rows.filter((r) => r.sleep_off != null);
   const offStat = stat("Sleep turned off", fmt.n(off.length), `of ${fmt.plural(settingRows.length, "computer")} reporting settings`);
   const battStat = stat("Batteries to service", fmt.n(service.length), `of ${fmt.plural(rows.filter((r) => r.battery).length, "laptop")}`);

@@ -32,6 +32,7 @@ func TestUsers(t *testing.T) {
 		{"List", testUsersList},
 		{"Teams", testUsersTeams},
 		{"CreateWithTeams", testUsersCreateWithTeams},
+		{"SetAdminForcedPasswordReset", testUsersSetAdminForcedPasswordReset},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -466,4 +467,30 @@ func testUsersCreateWithTeams(t *testing.T, ds *Datastore) {
 	assert.Equal(t, "observer", user.Teams[1].Role)
 	assert.Equal(t, uint(9), user.Teams[2].ID)
 	assert.Equal(t, "maintainer", user.Teams[2].Role)
+}
+
+func testUsersSetAdminForcedPasswordReset(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	endpoints := []fleet.APIEndpointRef{{Method: "GET", Path: "/api/v1/fleet/version"}}
+	user, err := ds.NewUser(ctx, &fleet.User{
+		Name:         "api-only",
+		Email:        "api-only@example.com",
+		Password:     []byte("foobar"),
+		GlobalRole:   new(fleet.RoleObserver),
+		APIOnly:      true,
+		APIEndpoints: endpoints,
+	})
+	require.NoError(t, err)
+
+	for _, required := range []bool{true, true, false} {
+		require.NoError(t, ds.SetUserAdminForcedPasswordReset(ctx, user.ID, required))
+		got, err := ds.UserByID(ctx, user.ID)
+		require.NoError(t, err)
+		assert.Equal(t, required, got.AdminForcedPasswordReset)
+		assert.Equal(t, fleet.RoleObserver, *got.GlobalRole)
+		assert.Equal(t, endpoints, got.APIEndpoints)
+	}
+
+	err = ds.SetUserAdminForcedPasswordReset(ctx, user.ID+1000, true)
+	require.True(t, fleet.IsNotFound(err), err)
 }

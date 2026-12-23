@@ -29,6 +29,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/policies"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/fleetdm/fleet/v4/server/webhooks"
 	"github.com/google/uuid"
@@ -3570,6 +3571,32 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsContinuousSoftware
 		return countInstallsFor(transitionPolicy.ID) != 1
 	}, 2*time.Second, 100*time.Millisecond, "default policy must not re-trigger on fail→fail")
 
+	// Mark the successful installs as removed from inventory and fail both policies again, the
+	// continuous policy should not queue another install.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `
+			UPDATE host_software_installs SET removed = 1
+			WHERE host_id = ? AND software_installer_id = ?
+		`, host.ID, installerID)
+		return err
+	})
+	submitPolicyResults(bothFail)
+	require.Never(t, func() bool {
+		return countInstallsFor(continuousPolicy.ID) != 2
+	}, 2*time.Second, 100*time.Millisecond, "continuous policy must be throttled after the install is marked removed")
+
+	// Move the installer's upload time after the last install, as replacing the package does, and
+	// fail both policies again, the continuous policy should queue an install for the new package.
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `UPDATE software_installers SET uploaded_at = NOW(6) WHERE id = ?`, installerID)
+		return err
+	})
+	submitPolicyResults(bothFail)
+	require.EventuallyWithT(t, func(t *assert.CollectT) {
+		assert.Equal(t, 3, countInstallsFor(continuousPolicy.ID), "continuous policy must re-fire after the package is replaced")
+	}, 5*time.Second, 100*time.Millisecond)
+	completePendingInstall()
+
 	// Final: both policies pass. Neither should queue an install — passing
 	// results never trigger automations, regardless of continuous mode.
 	continuousBefore := countInstallsFor(continuousPolicy.ID)
@@ -3862,7 +3889,7 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsFailedInstallsAreL
 	require.NoError(t, err)
 	require.Equal(t, 1, attempts)
 
-	// A later success clears it, so a host that installs and regresses later starts over rather than staying at its old total.
+	// Report a successful install, the success should count too.
 	submitPolicyResults(false)
 	installUUID = pendingInstallUUID()
 	require.NotEmpty(t, installUUID)
@@ -3870,14 +3897,16 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsFailedInstallsAreL
 
 	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
 	require.NoError(t, err)
-	require.Zero(t, attempts)
+	require.Equal(t, 2, attempts)
 
 	// The success above puts continuous automations on cooldown for a policy update interval, which would
-	// stop the run below from queueing anything. Dropping the rows lifts it and starts the count at zero.
+	// stop the run below from queueing anything. Dropping the rows lifts it, and resetting the count
+	// starts it at zero.
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 		_, err := q.ExecContext(ctx, `DELETE FROM host_software_installs WHERE host_id = ? AND software_installer_id = ?`, host.ID, installerID)
 		return err
 	})
+	require.NoError(t, s.attemptCounter.ResetAttempts(ctx, host.ID, installerID))
 	installs := countInstalls()
 	require.Zero(t, installs)
 
@@ -3940,6 +3969,178 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsFailedInstallsAreL
 	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
 	require.NoError(t, err)
 	require.Equal(t, 1, attempts)
+}
+
+func (s *integrationEnterpriseTestSuite) TestAutomaticInstallAttemptsAreCounted() {
+	t := s.T()
+	ctx := context.Background()
+
+	team, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{
+		InstallScript: "install script for vim.deb",
+		Filename:      "vim.deb",
+		TeamID:        &team.ID,
+		SelfService:   true,
+	}, http.StatusOK, "")
+	titleID := getSoftwareTitleID(t, s.ds, "vim", "deb_packages")
+
+	var installerID uint
+	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(ctx, q, &installerID, `SELECT id FROM software_installers WHERE global_or_team_id = ? AND filename = ?`, team.ID, "vim.deb")
+	})
+	require.NotZero(t, installerID)
+
+	var swInstallResp putSetupExperienceSoftwareResponse
+	s.DoJSON("PUT", "/api/v1/fleet/setup_experience/software", putSetupExperienceSoftwareRequest{
+		Platform: "linux",
+		TeamID:   team.ID,
+		TitleIDs: []uint{titleID},
+	}, http.StatusOK, &swInstallResp)
+	require.NoError(t, swInstallResp.Err)
+
+	host, err := s.ds.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now().Add(-time.Minute),
+		OsqueryHostID:   new(t.Name()),
+		NodeKey:         new(t.Name()),
+		UUID:            uuid.New().String(),
+		Hostname:        fmt.Sprintf("%s.local", t.Name()),
+		HardwareSerial:  uuid.New().String(),
+		Platform:        "ubuntu",
+		PlatformLike:    "debian",
+		TeamID:          &team.ID,
+	})
+	require.NoError(t, err)
+	orbitKey := setOrbitEnrollment(t, host, s.ds)
+	host.OrbitNodeKey = &orbitKey
+	deviceToken := uuid.NewString()
+	createDeviceTokenForHost(t, s.ds, host.ID, deviceToken)
+
+	require.NoError(t, s.attemptCounter.ResetAttempts(ctx, host.ID, installerID))
+
+	pendingInstallUUID := func() string {
+		last, err := s.ds.GetHostLastInstallData(ctx, host.ID, installerID)
+		require.NoError(t, err)
+		require.NotNil(t, last)
+		require.NotNil(t, last.Status)
+		require.Equal(t, fleet.SoftwareInstallPending, *last.Status)
+		return last.ExecutionID
+	}
+
+	reportInstallResult := func(installUUID string, exitCode int, retriesRemaining uint) {
+		s.Do("POST", "/api/fleet/orbit/software_install/result", fleet.OrbitPostSoftwareInstallResultRequest{
+			OrbitNodeKey: *host.OrbitNodeKey,
+			HostSoftwareInstallResultPayload: &fleet.HostSoftwareInstallResultPayload{
+				HostID:                host.ID,
+				InstallUUID:           installUUID,
+				InstallScriptExitCode: new(exitCode),
+				InstallScriptOutput:   new("done"),
+				RetriesRemaining:      retriesRemaining,
+			},
+		}, http.StatusNoContent)
+	}
+
+	// Start the setup experience, the installer should be queued for the host.
+	var orbitInitResponse fleet.OrbitSetupExperienceInitResponse
+	s.DoJSON("POST", "/api/fleet/orbit/setup_experience/init", fleet.OrbitSetupExperienceInitRequest{
+		OrbitNodeKey: *host.OrbitNodeKey,
+	}, http.StatusOK, &orbitInitResponse)
+	require.NoError(t, orbitInitResponse.Err)
+	require.True(t, orbitInitResponse.Result.Enabled)
+
+	var orbitRes fleet.GetOrbitSetupExperienceStatusResponse
+	s.DoJSON("POST", "/api/fleet/orbit/setup_experience/status",
+		fleet.GetOrbitSetupExperienceStatusRequest{OrbitNodeKey: *host.OrbitNodeKey}, http.StatusOK, &orbitRes,
+	)
+	setupInstallUUID := pendingInstallUUID()
+
+	// Report a failure that fleetd retries on the device, the download should count.
+	reportInstallResult(setupInstallUUID, 1, 1)
+	attempts, err := s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 1, attempts)
+
+	// Report the final result as a success, the setup experience item should succeed and the install
+	// should count again.
+	reportInstallResult(setupInstallUUID, 0, 0)
+	hostUUID, err := fleet.HostUUIDForSetupExperience(host)
+	require.NoError(t, err)
+	setupResults, err := s.ds.ListSetupExperienceResultsByHostUUID(ctx, hostUUID, team.ID)
+	require.NoError(t, err)
+	require.Len(t, setupResults, 1)
+	require.Equal(t, fleet.SetupExperienceStatusSuccess, setupResults[0].Status)
+	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 2, attempts)
+
+	// Install the software as an admin and report a success, the count should not change.
+	s.DoJSON("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/software/%d/install", host.ID, titleID),
+		&installSoftwareRequest{}, http.StatusAccepted, &installSoftwareResponse{})
+	reportInstallResult(pendingInstallUUID(), 0, 0)
+	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 2, attempts)
+
+	// Install the software from self-service and report a success, the count should not change.
+	s.DoRawNoAuth("POST", fmt.Sprintf("/api/latest/fleet/device/%s/software/install/%d", deviceToken, titleID), nil, http.StatusAccepted)
+	reportInstallResult(pendingInstallUUID(), 0, 0)
+	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 2, attempts)
+
+	policy, err := s.ds.NewTeamPolicy(ctx, team.ID, nil, fleet.PolicyPayload{
+		Name:     t.Name(),
+		Query:    "SELECT 1 FROM osquery_info WHERE start_time < 0;",
+		Platform: "linux",
+	})
+	require.NoError(t, err)
+	var modifyPolicyResp fleet.ModifyPolicyResponse
+	s.DoJSON("PATCH", fmt.Sprintf("/api/latest/fleet/policies/%d", policy.ID), fleet.ModifyPolicyRequest{
+		AutomationType:  optjson.Any[fleet.PolicyAutomation]{Set: true, Valid: true, Value: fleet.PolicyAutomationSoftware},
+		SoftwareTitleID: optjson.Any[uint]{Set: true, Valid: true, Value: titleID}}, http.StatusOK, &modifyPolicyResp)
+
+	// Fail the policy and report each exit code fleetd or the server sets before a download, the
+	// count should not change.
+	for _, exitCode := range []int{fleet.ExitCodeScriptsDisabled, fleet.ExitCodeInstallerNotFound, fleet.ExitCodeFleetVarResolutionFailed} {
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSONWithoutAuth("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{policy.ID: new(true)}), http.StatusOK, &distributedResp)
+		s.DoJSONWithoutAuth("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{policy.ID: new(false)}), http.StatusOK, &distributedResp)
+		policyInstallUUID := pendingInstallUUID()
+		var policyInstall *fleet.HostSoftwareInstallerResult
+		policyInstall, err = s.ds.GetSoftwareInstallResults(ctx, policyInstallUUID)
+		require.NoError(t, err)
+		require.NotNil(t, policyInstall.PolicyID)
+		require.Equal(t, policy.ID, *policyInstall.PolicyID)
+		reportInstallResult(policyInstallUUID, exitCode, 0)
+
+		attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+		require.NoError(t, err)
+		require.Equal(t, 2, attempts, "exit code %d", exitCode)
+	}
+
+	// Fail the policy and report a successful policy install, the install should count.
+	var distributedResp submitDistributedQueryResultsResponse
+	s.DoJSONWithoutAuth("POST", "/api/osquery/distributed/write",
+		genDistributedReqWithPolicyResults(host, map[uint]*bool{policy.ID: new(true)}), http.StatusOK, &distributedResp)
+	s.DoJSONWithoutAuth("POST", "/api/osquery/distributed/write",
+		genDistributedReqWithPolicyResults(host, map[uint]*bool{policy.ID: new(false)}), http.StatusOK, &distributedResp)
+	policyInstallUUID := pendingInstallUUID()
+	reportInstallResult(policyInstallUUID, 0, 0)
+	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 3, attempts)
+
+	// Send the same final result again, the count should not change.
+	reportInstallResult(policyInstallUUID, 0, 0)
+	attempts, err = s.attemptCounter.CountAttempts(ctx, host.ID, installerID)
+	require.NoError(t, err)
+	require.Equal(t, 3, attempts)
 }
 
 func (s *integrationEnterpriseTestSuite) TestPolicyAutomationsPreInstallFailuresDoNotCount() {
@@ -4891,4 +5092,112 @@ func (s *integrationEnterpriseTestSuite) TestPolicyAutomationType() {
 	}()
 	s.Do("POST", "/api/latest/fleet/spec/policies", specs(false, ""), http.StatusOK)
 	require.Equal(t, map[string]bool{t.Name() + " spec ok": true, t.Name() + " spec": false}, specFlags())
+}
+
+func (s *integrationEnterpriseTestSuite) TestPolicyAutomationRetriesSkipHostsOutOfPolicyScope() {
+	t := s.T()
+	ctx := t.Context()
+
+	testFleet, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	otherFleet, err := s.ds.NewTeam(ctx, &fleet.Team{Name: t.Name() + " other"})
+	require.NoError(t, err)
+	labelA, err := s.ds.NewLabel(ctx, &fleet.Label{Name: t.Name() + " A", Query: "SELECT 1"})
+	require.NoError(t, err)
+	labelB, err := s.ds.NewLabel(ctx, &fleet.Label{Name: t.Name() + " B", Query: "SELECT 2"})
+	require.NoError(t, err)
+
+	fleetScript, err := s.ds.NewScript(ctx, &fleet.Script{Name: "exit1.sh", ScriptContents: "exit 1", TeamID: &testFleet.ID})
+	require.NoError(t, err)
+	unassignedScript, err := s.ds.NewScript(ctx, &fleet.Script{Name: "exit1.sh", ScriptContents: "exit 1"})
+	require.NoError(t, err)
+
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{InstallScript: "install", Filename: "dummy_installer.pkg", TeamID: &testFleet.ID}, http.StatusOK, "")
+	s.uploadSoftwareInstaller(t, &fleet.UploadSoftwareInstallerPayload{InstallScript: "install", Filename: "dummy_installer.pkg"}, http.StatusOK, "")
+	var titlesResp listSoftwareTitlesResponse
+	s.DoJSON("GET", "/api/latest/fleet/software/titles", listSoftwareTitlesRequest{}, http.StatusOK, &titlesResp,
+		"query", "DummyApp", "fleet_id", fmt.Sprint(testFleet.ID))
+	require.Len(t, titlesResp.SoftwareTitles, 1)
+
+	fleetInstaller, err := s.ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, &testFleet.ID, titlesResp.SoftwareTitles[0].ID, false)
+	require.NoError(t, err)
+	unassignedInstaller, err := s.ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, nil, titlesResp.SoftwareTitles[0].ID, false)
+	require.NoError(t, err)
+
+	fleetScriptAutomation := fleet.PolicyPayload{ScriptID: &fleetScript.ID}
+	unassignedScriptAutomation := fleet.PolicyPayload{ScriptID: &unassignedScript.ID}
+	fleetInstallerAutomation := fleet.PolicyPayload{SoftwareInstallerID: &fleetInstaller.InstallerID}
+	unassignedInstallerAutomation := fleet.PolicyPayload{SoftwareInstallerID: &unassignedInstaller.InstallerID}
+
+	submitFailedScriptResult := func(host *fleet.Host, executionID string) {
+		body := fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q, "exit_code": 1}`, *host.OrbitNodeKey, executionID)
+		s.Do("POST", "/api/fleet/orbit/scripts/result", json.RawMessage(body), http.StatusOK)
+	}
+	submitFailedInstallResult := func(host *fleet.Host, installUUID string) {
+		body := fmt.Sprintf(`{"orbit_node_key": %q, "install_uuid": %q, "install_script_exit_code": 1}`, *host.OrbitNodeKey, installUUID)
+		s.Do("POST", "/api/fleet/orbit/software_install/result", json.RawMessage(body), http.StatusNoContent)
+	}
+	changePolicyToLabelB := func(host *fleet.Host, policyURL string) {
+		labelBScope := map[string]any{"labels_include_any": []string{labelB.Name}}
+		s.DoJSON("PATCH", policyURL, labelBScope, http.StatusOK, &fleet.ModifyPolicyResponse{})
+	}
+	moveHostToOtherFleet := func(host *fleet.Host, policyURL string) {
+		transfer := addHostsToTeamRequest{TeamID: &otherFleet.ID, HostIDs: []uint{host.ID}}
+		s.DoJSON("POST", "/api/latest/fleet/hosts/transfer", transfer, http.StatusOK, &addHostsToTeamResponse{})
+	}
+
+	cases := []struct {
+		name               string
+		fleetID            *uint
+		automation         fleet.PolicyPayload
+		submitFailedResult func(host *fleet.Host, id string)
+		changeScope        func(host *fleet.Host, policyURL string)
+	}{
+		{"script on a host in a fleet", &testFleet.ID, fleetScriptAutomation, submitFailedScriptResult, changePolicyToLabelB},
+		{"script on an Unassigned host", nil, unassignedScriptAutomation, submitFailedScriptResult, changePolicyToLabelB},
+		{"install on a host in a fleet", &testFleet.ID, fleetInstallerAutomation, submitFailedInstallResult, changePolicyToLabelB},
+		{"install on an Unassigned host", nil, unassignedInstallerAutomation, submitFailedInstallResult, changePolicyToLabelB},
+		{"script on a host that moves to another fleet", &testFleet.ID, fleetScriptAutomation, submitFailedScriptResult, moveHostToOtherFleet},
+	}
+	for _, c := range cases {
+		host := createOrbitEnrolledHost(t, "darwin", c.name, s.ds)
+		err := s.ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(c.fleetID, []uint{host.ID}))
+		require.NoError(t, err, c.name)
+		err = s.ds.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{labelA.ID: new(true)}, time.Now(), false)
+		require.NoError(t, err, c.name)
+		upcomingURL := fmt.Sprintf("/api/latest/fleet/hosts/%d/activities/upcoming", host.ID)
+
+		// create the policy to run the automation on hosts in label A
+		policyPayload := c.automation
+		policyPayload.Name = c.name
+		policyPayload.Query = "SELECT 1 FROM osquery_info WHERE start_time < 0;"
+		policyPayload.Platform = "darwin"
+		policyPayload.LabelsIncludeAny = []string{labelA.Name}
+		policy, err := s.ds.NewTeamPolicy(ctx, ptr.ValOrZero(c.fleetID), nil, policyPayload)
+		require.NoError(t, err, c.name)
+		policyURL := fmt.Sprintf("/api/latest/fleet/policies/%d", policy.ID)
+
+		// fail the policy on the host, the first script/install run should be queued
+		failedPolicy := genDistributedReqWithPolicyResults(host, map[uint]*bool{policy.ID: new(false)})
+		s.DoJSONWithoutAuth("POST", "/api/osquery/distributed/write", failedPolicy, http.StatusOK, &submitDistributedQueryResultsResponse{})
+
+		var upcoming listHostUpcomingActivitiesResponse
+		s.DoJSON("GET", upcomingURL, nil, http.StatusOK, &upcoming)
+		require.Len(t, upcoming.Activities, 1, c.name)
+
+		// fail the first script/install run while the host is in label A, a retry should be queued
+		c.submitFailedResult(host, upcoming.Activities[0].UUID)
+
+		upcoming = listHostUpcomingActivitiesResponse{}
+		s.DoJSON("GET", upcomingURL, nil, http.StatusOK, &upcoming)
+		require.Len(t, upcoming.Activities, 1, c.name)
+
+		// take the host out of the policy scope and fail the queued retry, no other retry should be queued
+		c.changeScope(host, policyURL)
+		c.submitFailedResult(host, upcoming.Activities[0].UUID)
+
+		upcoming = listHostUpcomingActivitiesResponse{}
+		s.DoJSON("GET", upcomingURL, nil, http.StatusOK, &upcoming)
+		require.Empty(t, upcoming.Activities, c.name)
+	}
 }

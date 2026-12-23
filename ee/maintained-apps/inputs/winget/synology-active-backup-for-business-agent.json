@@ -1,0 +1,10 @@
+{
+  "name": "Synology Active Backup for Business Agent",
+  "slug": "synology-active-backup-for-business-agent/windows",
+  "package_identifier": "Synology.ActiveBackupForBusinessAgent",
+  "unique_identifier": "Synology Active Backup for Business Agent",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

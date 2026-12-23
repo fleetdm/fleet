@@ -134,9 +134,9 @@ from the copy vendored in profile-generator/schema/admx-templates/, ahead of the
       if(unknownPolicies.length > 0) {
         notes.push(`Check ${unknownPolicies.join(', ')}: ${unknownPolicies.length > 1 ? 'they are' : 'it is'} not in the vendor's ADMX template, so the device will reject ${unknownPolicies.length > 1 ? 'them' : 'it'}.`);
       }
-      // Name any <data> id that is not in its policy's template.
+      // Name any <data> id that is not in its policy's template, since the device will reject the policy.
       if(unknownDataIds.length > 0) {
-        notes.push(`Check the <data> id${unknownDataIds.length > 1 ? 's' : ''} ${unknownDataIds.join(', ')}: not in the vendor's ADMX template.`);
+        notes.push(`Check the <data> id${unknownDataIds.length > 1 ? 's' : ''} ${unknownDataIds.join(', ')}: not in the vendor's ADMX template, so the device will reject ${unknownDataIds.length > 1 ? 'their policies' : 'its policy'}.`);
       }
       return notes;
     };

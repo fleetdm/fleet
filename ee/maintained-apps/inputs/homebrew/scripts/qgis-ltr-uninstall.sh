@@ -21,4 +21,4 @@ quit_app_at_path() {
 }
 
 quit_app_at_path "$APP_PATH"
-sudo rm -rf "$APP_PATH"
+rm -rf "$APP_PATH"

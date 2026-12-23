@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -87,6 +88,45 @@ func (s *integrationTestSuite) TestOrbitConfigNotifications() {
 	// the scripts orbit endpoints are accessible without license
 	s.Do("POST", "/api/fleet/orbit/scripts/request", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *hFleetMDM.OrbitNodeKey)), http.StatusNotFound)
 	s.Do("POST", "/api/fleet/orbit/scripts/result", json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q}`, *hFleetMDM.OrbitNodeKey)), http.StatusBadRequest)
+}
+
+func (s *integrationTestSuite) TestEnrollOrbitPreAuth() {
+	t := s.T()
+
+	secret := uuid.New().String()
+	s.DoJSON("POST", "/api/latest/fleet/spec/enroll_secret", applyEnrollSecretSpecRequest{
+		Spec: &fleet.EnrollSecretSpec{Secrets: []*fleet.EnrollSecret{{Secret: secret}}},
+	}, http.StatusOK, &applyEnrollSecretSpecResponse{})
+
+	var resp enrollOrbitResponse
+	s.DoJSON("POST", "/api/fleet/orbit/enroll", fleet.EnrollOrbitRequest{
+		EnrollSecret:   secret,
+		HardwareUUID:   uuid.New().String(),
+		HardwareSerial: uuid.New().String(),
+		Platform:       "linux",
+	}, http.StatusOK, &resp)
+	require.NotEmpty(t, resp.OrbitNodeKey)
+
+	// An unknown secret is rejected before the rest of the body is decoded.
+	s.DoRawNoAuth("POST", "/api/fleet/orbit/enroll",
+		[]byte(`{"enroll_secret":"unknown","hardware_uuid":`), http.StatusUnauthorized).Body.Close()
+
+	// The enroll secret must be the first JSON member.
+	s.DoRawNoAuth("POST", "/api/fleet/orbit/enroll",
+		[]byte(`{"hardware_uuid":"`+uuid.New().String()+`","enroll_secret":"`+secret+`"}`), http.StatusUnauthorized).Body.Close()
+
+	// A valid secret followed by a malformed body is a bad request.
+	s.DoRawNoAuth("POST", "/api/fleet/orbit/enroll",
+		[]byte(`{"enroll_secret":"`+secret+`","hardware_uuid":`), http.StatusBadRequest).Body.Close()
+
+	// A body over the enroll size limit is rejected even with a valid secret.
+	j, err := json.Marshal(fleet.EnrollOrbitRequest{
+		EnrollSecret: secret,
+		HardwareUUID: uuid.New().String(),
+		Hostname:     strings.Repeat("a", int(fleet.MaxOrbitEnrollSize)),
+	})
+	require.NoError(t, err)
+	s.DoRawNoAuth("POST", "/api/fleet/orbit/enroll", j, http.StatusRequestEntityTooLarge).Body.Close()
 }
 
 func (s *integrationTestSuite) TestEnrollOrbitExistingHostNoSerialMatch() {
@@ -345,4 +385,32 @@ func (s *integrationTestSuite) TestOrbitDebugLoggingOnEnroll() {
 	unstampedHost, err := s.ds.LoadHostByOrbitNodeKey(ctx, enrollResp2.OrbitNodeKey)
 	require.NoError(t, err)
 	require.Nil(t, unstampedHost.OrbitDebugUntil)
+}
+
+func (s *integrationTestSuite) TestOrbitNodeKeyCheckedBeforeBody() {
+	t := s.T()
+	host := createOrbitEnrolledHost(t, "linux", "preauth", s.ds)
+	bigOutput := strings.Repeat("A", int(fleet.MaxMultiScriptQuerySize)+1024)
+
+	// A valid key must come first: the key is checked before the rest of the body is read, so neither an invalid key
+	// nor a valid one later in the body gets the oversized payload decoded.
+	for _, body := range []string{
+		fmt.Sprintf(`{"orbit_node_key":"bogus","install_uuid":"u","install_script_output":%q}`, bigOutput),
+		fmt.Sprintf(`{"install_uuid":"u","install_script_output":%q,"orbit_node_key":%q}`, bigOutput, *host.OrbitNodeKey),
+		fmt.Sprintf(`{"Alt":%q,"orbit_node_key":%q}`, bigOutput, *host.OrbitNodeKey),
+	} {
+		res := s.DoRawNoAuth("POST", "/api/fleet/orbit/software_install/result", []byte(body), http.StatusUnauthorized)
+		res.Body.Close()
+	}
+
+	// With a valid key first, the body is decoded and its size limit applies.
+	body := fmt.Sprintf(`{"orbit_node_key":%q,"install_uuid":"u","install_script_output":%q}`, *host.OrbitNodeKey, bigOutput)
+	res := s.DoRawNoAuth("POST", "/api/fleet/orbit/software_install/result", []byte(body), http.StatusRequestEntityTooLarge)
+	res.Body.Close()
+
+	// Request shapes sent by fleetd still authenticate.
+	var cfg fleet.OrbitConfig
+	s.DoJSON("POST", "/api/fleet/orbit/config", json.RawMessage(fmt.Sprintf(`{"orbit_node_key":%q}`, *host.OrbitNodeKey)), http.StatusOK, &cfg)
+	s.Do("POST", "/api/fleet/orbit/software_install/details",
+		json.RawMessage(fmt.Sprintf(`{"orbot_node_key":%q,"install_uuid":"no-such-install"}`, *host.OrbitNodeKey)), http.StatusNotFound)
 }

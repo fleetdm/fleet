@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/pkg/file"
@@ -153,9 +155,10 @@ func (svc *Service) RunHostScript(ctx context.Context, request *fleet.HostScript
 		return nil, ctxerr.Wrap(ctx, err, "get host lite")
 	}
 
-	if host.OrbitNodeKey == nil || *host.OrbitNodeKey == "" {
+	if fleet.IsAndroidPlatform(host.Platform) || host.OrbitNodeKey == nil || *host.OrbitNodeKey == "" {
 		// fleetd is required to run scripts so if the host is enrolled via plain osquery we return
-		// an error
+		// an error. Android hosts can have an orbit node key (from the Fleet Android agent) but
+		// can't run scripts.
 		svc.authz.SkipAuthorization(ctx)
 		return nil, fleet.NewUserMessageError(errors.New(fleet.RunScriptDisabledErrMsg), http.StatusUnprocessableEntity)
 	}
@@ -620,7 +623,7 @@ func (svc *Service) UpdateScript(ctx context.Context, scriptID uint, r io.Reader
 		return nil, err
 	}
 
-	if err := (&fleet.Script{Name: script.Name, ScriptContents: scriptContents}).ValidateNewScript(); err != nil {
+	if err := (&fleet.Script{Name: script.Name, ScriptContents: scriptContents}).ValidateScript(); err != nil {
 		return nil, fleet.NewInvalidArgumentError("script", err.Error())
 	}
 
@@ -724,6 +727,7 @@ func (svc *Service) BatchSetScripts(ctx context.Context, maybeTmID *uint, maybeT
 
 	var teamID *uint
 	var teamName *string
+	var newFleet bool
 
 	if maybeTmID != nil || maybeTmName != nil {
 		team, err := svc.EnterpriseOverrides.TeamByIDOrName(ctx, maybeTmID, maybeTmName)
@@ -734,6 +738,7 @@ func (svc *Service) BatchSetScripts(ctx context.Context, maybeTmID *uint, maybeT
 			if !dryRun || !fleet.IsNotFound(err) {
 				return nil, err
 			}
+			newFleet = true
 		} else {
 			teamID = &team.ID
 			teamName = &team.Name
@@ -742,6 +747,18 @@ func (svc *Service) BatchSetScripts(ctx context.Context, maybeTmID *uint, maybeT
 
 	if err := svc.authz.Authorize(ctx, &fleet.Script{TeamID: teamID}, fleet.ActionWrite); err != nil {
 		return nil, ctxerr.Wrap(ctx, err)
+	}
+
+	// A name already saved in this fleet can be sent again even with a path separator, which new names can't have.
+	savedNames := map[string]struct{}{}
+	if !newFleet && slices.ContainsFunc(payloads, func(p fleet.ScriptPayload) bool { return strings.ContainsAny(p.Name, `/\`) }) {
+		saved, _, err := svc.ds.ListScripts(ctx, teamID, fleet.ListOptions{})
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "listing saved scripts")
+		}
+		for _, s := range saved {
+			savedNames[s.Name] = struct{}{}
+		}
 	}
 
 	scripts := make([]*fleet.Script, 0, len(payloads))
@@ -754,7 +771,11 @@ func (svc *Service) BatchSetScripts(ctx context.Context, maybeTmID *uint, maybeT
 			TeamID:         teamID,
 		}
 
-		if err := script.ValidateNewScript(); err != nil {
+		validate := script.ValidateNewScript
+		if _, saved := savedNames[p.Name]; saved {
+			validate = script.ValidateScript
+		}
+		if err := validate(); err != nil {
 			return nil, ctxerr.Wrap(ctx,
 				fleet.NewInvalidArgumentError(fmt.Sprintf("scripts[%d]", i), err.Error()))
 		}
@@ -1238,27 +1259,28 @@ func (svc *Service) LockHost(ctx context.Context, _ uint, _ bool) (string, error
 
 func unlockHostEndpoint(ctx context.Context, request interface{}, svc fleet.Service) (fleet.Errorer, error) {
 	req := request.(*fleet.UnlockHostRequest)
-	pin, err := svc.UnlockHost(ctx, req.HostID)
+	res, err := svc.UnlockHost(ctx, req.HostID)
 	if err != nil {
 		return fleet.UnlockHostResponse{Err: err}, nil
 	}
 
-	// We bail if a host is unlocked or wiped, so we can assume the host is locked at this point
-	resp := fleet.UnlockHostResponse{HostID: &req.HostID, DeviceStatus: fleet.DeviceStatusLocked, PendingAction: fleet.PendingActionUnlock}
-	// only macOS hosts return an unlock PIN, for other platforms the UnlockHost
-	// call triggers the unlocking without further user action.
-	if pin != "" {
-		resp.UnlockPIN = pin
-	}
-	return resp, nil
+	// Only macOS and Android return an unlock PIN; for other platforms the UnlockHost call
+	// triggers the unlocking without further user action.
+	return fleet.UnlockHostResponse{
+		HostID:        &req.HostID,
+		UnlockPIN:     res.UnlockPIN,
+		LockedAt:      res.LockedAt,
+		DeviceStatus:  res.DeviceStatus,
+		PendingAction: res.PendingAction,
+	}, nil
 }
 
-func (svc *Service) UnlockHost(ctx context.Context, hostID uint) (string, error) {
+func (svc *Service) UnlockHost(ctx context.Context, hostID uint) (*fleet.HostUnlockResult, error) {
 	// skipauth: No authorization check needed due to implementation returning
 	// only license error.
 	svc.authz.SkipAuthorization(ctx)
 
-	return "", fleet.ErrMissingLicense
+	return nil, fleet.ErrMissingLicense
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1270,7 +1292,8 @@ func wipeHostEndpoint(ctx context.Context, request interface{}, svc fleet.Servic
 	if err := svc.WipeHost(ctx, req.HostID); err != nil {
 		return fleet.WipeHostResponse{Err: err}, nil
 	}
-	// We bail if a host is locked or wiped, so we can assume the host is unlocked at this point
+	// WipeHost refuses a locked or wiped host. A wipe queued behind an acknowledged reset is reported as unlocked here too,
+	// although getting the host shows its reset status.
 	return fleet.WipeHostResponse{DeviceStatus: fleet.DeviceStatusUnlocked, PendingAction: fleet.PendingActionWipe}, nil
 }
 
@@ -1318,17 +1341,8 @@ func (svc *Service) WipeHost(ctx context.Context, hostID uint) error {
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "get host lock/wipe status")
 	}
-	switch {
-	case lockWipe.IsPendingLock():
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", "Host has pending lock request. Host cannot be wiped until lock is complete."))
-	case lockWipe.IsPendingUnlock():
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", "Host has pending unlock request. Host cannot be wiped until unlock is complete."))
-	case lockWipe.IsPendingWipe():
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", "Host has pending wipe request. The host will be wiped when it comes online."))
-	case lockWipe.IsLocked():
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", "Host is locked. Host cannot be wiped until it is unlocked."))
-	case lockWipe.IsWiped():
-		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", "Host is already wiped.").WithStatus(http.StatusConflict))
+	if err := lockWipe.ValidateWipeRequest(); err != nil {
+		return ctxerr.Wrap(ctx, err)
 	}
 
 	// all good, go ahead with queuing the wipe request.

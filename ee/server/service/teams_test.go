@@ -1158,6 +1158,9 @@ func TestModifyTeamMDMEnableDiskEncryption(t *testing.T) {
 			ds.TeamWithExtrasFunc = func(_ context.Context, tid uint) (*fleet.Team, error) {
 				return &fleet.Team{ID: tid, Name: "team-1"}, nil
 			}
+			ds.GetCustomDiskEncryptionProfilesFunc = func(context.Context, uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+				return &fleet.CustomDiskEncryptionProfiles{}, nil
+			}
 			var savedTeam *fleet.Team
 			ds.SaveTeamFunc = func(_ context.Context, team *fleet.Team) (*fleet.Team, error) {
 				savedTeam = team

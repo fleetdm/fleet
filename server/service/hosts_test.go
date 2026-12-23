@@ -87,7 +87,7 @@ func TestHostDetails(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -143,7 +143,7 @@ func setupHostDetailsMDMAppleDiskEncryptionMocks(ds *mock.Store) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -173,7 +173,6 @@ func setupHostDetailsMDMAppleDiskEncryptionMocks(ds *mock.Store) {
 	ds.GetHostDeviceNameEnforcementFunc = func(ctx context.Context, hostUUID string) (*fleet.HostDeviceNameEnforcement, error) {
 		return nil, nil
 	}
-
 }
 
 func TestHostDetailsMDMAppleDiskEncryption(t *testing.T) {
@@ -528,6 +527,9 @@ func TestHostDetailsMDMAppleDiskEncryptionPerPlatformSettings(t *testing.T) {
 
 func TestHostDetailsMDMTimestamps(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	svc := &Service{ds: ds}
 	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true, WindowsEnabledAndConfigured: true}}, nil
@@ -553,7 +555,7 @@ func TestHostDetailsMDMTimestamps(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -574,6 +576,7 @@ func TestHostDetailsMDMTimestamps(t *testing.T) {
 	ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMAppleProfile, error) {
 		return nil, nil
 	}
+	ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 	ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMWindowsProfile, error) {
 		return nil, nil
 	}
@@ -763,7 +766,7 @@ func mockHostDetailsDatastore(ds *mock.Store) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -784,6 +787,7 @@ func mockHostDetailsDatastore(ds *mock.Store) {
 	ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMAppleProfile, error) {
 		return nil, nil
 	}
+	ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 	ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMWindowsProfile, error) {
 		return nil, nil
 	}
@@ -812,6 +816,9 @@ func mockHostDetailsDatastore(ds *mock.Store) {
 
 func TestHostDetailsPatchDeadlineAt(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	svc := &Service{ds: ds}
 	mockHostDetailsDatastore(ds)
 
@@ -1015,6 +1022,9 @@ func TestHostDetailsSuppressesAndroidSensitiveVitalsForBYOD(t *testing.T) {
 // platform can't carry Android fields in its response.
 func TestHostDetailsLoadsAndroidDeviceVitals(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	svc := &Service{ds: ds}
 	mockHostDetailsDatastore(ds)
 
@@ -1063,6 +1073,9 @@ func TestHostDetailsLoadsAndroidDeviceVitals(t *testing.T) {
 // Fragile test: This test is fragile because of the large reliance on Datastore mocks. Consider refactoring test/logic or removing the test. It may be slowing us down more than helping us.
 func TestHostDetailsOSSettings(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	ds.IsHostConnectedToFleetMDMFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 		return true, nil
 	}
@@ -1101,7 +1114,7 @@ func TestHostDetailsOSSettings(t *testing.T) {
 	ds.GetHostArchivedDiskEncryptionKeyFunc = func(ctx context.Context, host *fleet.Host, _ bool) (*fleet.HostArchivedDiskEncryptionKey, error) {
 		return &fleet.HostArchivedDiskEncryptionKey{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1167,6 +1180,7 @@ func TestHostDetailsOSSettings(t *testing.T) {
 		ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMAppleProfile, error) {
 			return nil, nil
 		}
+		ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 		ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMWindowsProfile, error) {
 			return nil, nil
 		}
@@ -1236,12 +1250,14 @@ func TestHostDetailsOSSettings(t *testing.T) {
 			}
 		})
 	}
-
 }
 
 // Fragile test: This test is fragile because of the large reliance on Datastore mocks. Consider refactoring test/logic or removing the test. It may be slowing us down more than helping us.
 func TestHostDetailsOSSettingsWindowsOnly(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	svc := &Service{ds: ds}
 
 	ds.ListLabelsForHostFunc = func(ctx context.Context, hid uint) ([]*fleet.Label, error) {
@@ -1272,6 +1288,7 @@ func TestHostDetailsOSSettingsWindowsOnly(t *testing.T) {
 	ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMAppleProfile, error) {
 		return nil, nil
 	}
+	ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 	ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMWindowsProfile, error) {
 		return nil, nil
 	}
@@ -1286,7 +1303,7 @@ func TestHostDetailsOSSettingsWindowsOnly(t *testing.T) {
 		hmdm := fleet.HostMDM{Enrolled: true, IsServer: false}
 		return &hmdm, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1327,6 +1344,9 @@ func TestHostDetailsOSSettingsWindowsOnly(t *testing.T) {
 
 func TestHostDetailsRecoveryLockPasswordStatus(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	ds.IsHostConnectedToFleetMDMFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 		return true, nil
 	}
@@ -1362,6 +1382,7 @@ func TestHostDetailsRecoveryLockPasswordStatus(t *testing.T) {
 	ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMAppleProfile, error) {
 		return nil, nil
 	}
+	ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 	ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMWindowsProfile, error) {
 		return nil, nil
 	}
@@ -1372,7 +1393,7 @@ func TestHostDetailsRecoveryLockPasswordStatus(t *testing.T) {
 		hmdm := fleet.HostMDM{Enrolled: true, IsServer: false}
 		return &hmdm, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -1455,6 +1476,9 @@ func TestHostDetailsRecoveryLockPasswordStatus(t *testing.T) {
 
 func TestHostDetailsHostNameStatus(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	ds.IsHostConnectedToFleetMDMFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 		return true, nil
 	}
@@ -1479,6 +1503,7 @@ func TestHostDetailsHostNameStatus(t *testing.T) {
 		return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
 	}
 	ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMAppleProfile, error) { return nil, nil }
+	ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 	ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, uuid string) ([]fleet.HostMDMWindowsProfile, error) { return nil, nil }
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
@@ -1486,7 +1511,7 @@ func TestHostDetailsHostNameStatus(t *testing.T) {
 	ds.GetHostMDMFunc = func(ctx context.Context, hostID uint) (*fleet.HostMDM, error) {
 		return &fleet.HostMDM{Enrolled: true, IsServer: false}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) { return nil, nil }
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) { return nil, nil }
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) { return nil, nil }
 	ds.ConditionalAccessBypassedAtFunc = func(ctx context.Context, hostID uint) (*time.Time, error) { return nil, nil }
 	ds.GetHostGoogleDeviceIDFunc = func(ctx context.Context, hostUUID, customerID string) (string, error) { return "", nil }
@@ -1600,6 +1625,9 @@ func TestHostDetailsHostNameStatus(t *testing.T) {
 
 func TestHostDetailsOSUpdates(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	ds.IsHostConnectedToFleetMDMFunc = func(ctx context.Context, host *fleet.Host) (bool, error) {
 		return true, nil
 	}
@@ -1624,7 +1652,7 @@ func TestHostDetailsOSUpdates(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) { return nil, nil }
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) { return nil, nil }
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) { return nil, nil }
 	ds.ConditionalAccessBypassedAtFunc = func(ctx context.Context, hostID uint) (*time.Time, error) { return nil, nil }
 	ds.GetHostGoogleDeviceIDFunc = func(ctx context.Context, hostUUID, customerID string) (string, error) { return "", nil }
@@ -1973,7 +2001,7 @@ func TestHostAuth(t *testing.T) {
 	ds.ListHostCertificatesFunc = func(ctx context.Context, hostID uint, opts fleet.ListOptions) ([]*fleet.HostCertificateRecord, *fleet.PaginationMetadata, error) {
 		return nil, nil, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2290,16 +2318,15 @@ func TestListHostsPopulateEndUsers(t *testing.T) {
 	ds.ListHostsFunc = func(ctx context.Context, filter fleet.TeamFilter, opt fleet.HostListOptions) ([]*fleet.Host, error) {
 		return []*fleet.Host{{ID: 1}}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		require.EqualValues(t, 1, hostID)
-		return &fleet.ScimUser{
+		return &fleet.HostScimUser{
 			ExternalID: new("f26f8649"),
 			UserName:   "anna@acme.com",
 			GivenName:  new("Anna"),
 			FamilyName: new("Chao"),
 			Department: new("Product"),
-			Groups:     []fleet.ScimUserGroup{{DisplayName: "Product"}, {DisplayName: "Designers"}},
-		}, nil
+			Groups:     []fleet.ScimUserGroup{{DisplayName: "Product"}, {DisplayName: "Designers"}}}, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
 		require.EqualValues(t, 1, id)
@@ -2334,7 +2361,7 @@ func TestListHostsPopulateEndUsers(t *testing.T) {
 	assert.Equal(t, "anna@example.com", endUser.OtherEmails[0].Email)
 
 	// a host with no IdP user and no emails is still returned
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, newNotFoundError()
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -2345,7 +2372,7 @@ func TestListHostsPopulateEndUsers(t *testing.T) {
 	require.Len(t, hosts, 1)
 	require.Empty(t, hosts[0].EndUsers)
 
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, errors.New("scim boom")
 	}
 	_, err = svc.ListHosts(userContext, fleet.HostListOptions{PopulateEndUsers: true})
@@ -4863,12 +4890,16 @@ func TestHostEncryptionKey(t *testing.T) {
 			{"marked key in a fleet without Windows disk encryption", &fleet.HostDiskEncryptionKey{Base64Encrypted: deadB64, WSTEPEncrypted: true, Decryptable: new(false)}, nil, "", "Couldn't decrypt the disk encryption key.", "fleet"},
 			{"marked key while Windows MDM is off", &fleet.HostDiskEncryptionKey{Base64Encrypted: deadB64, Decryptable: new(false)}, nil, "", "Couldn't decrypt the disk encryption key.", "windows mdm"},
 			{"marked key on a host not enrolled in Fleet MDM", &fleet.HostDiskEncryptionKey{Base64Encrypted: deadB64, Decryptable: new(false)}, nil, "", "Couldn't decrypt the disk encryption key.", "not enrolled"},
-			{"archived legacy key when the current one is unreadable",
+			{
+				"archived legacy key when the current one is unreadable",
 				&fleet.HostDiskEncryptionKey{Base64Encrypted: deadB64, WSTEPEncrypted: true},
-				&fleet.HostArchivedDiskEncryptionKey{Base64Encrypted: legacyB64, WSTEPEncrypted: true}, recoveryKey, "", ""},
-			{"archived key on the server private key",
+				&fleet.HostArchivedDiskEncryptionKey{Base64Encrypted: legacyB64, WSTEPEncrypted: true}, recoveryKey, "", "",
+			},
+			{
+				"archived key on the server private key",
 				&fleet.HostDiskEncryptionKey{Base64Encrypted: deadB64, WSTEPEncrypted: true},
-				&fleet.HostArchivedDiskEncryptionKey{Base64Encrypted: aesKey}, recoveryKey, "", ""},
+				&fleet.HostArchivedDiskEncryptionKey{Base64Encrypted: aesKey}, recoveryKey, "", "",
+			},
 		}
 		for _, c := range cases {
 			t.Run(c.name, func(t *testing.T) {
@@ -4913,53 +4944,6 @@ func TestHostEncryptionKey(t *testing.T) {
 		}
 	})
 
-	// Older releases encrypted Windows keys to the WSTEP certificate only, so a deployment without a server private key
-	// must still read the keys it already has.
-	t.Run("Windows keys without a server private key", func(t *testing.T) {
-		legacyKey, err := pkcs7.Encrypt([]byte(recoveryKey), []*x509.Certificate{wstep.Leaf})
-		require.NoError(t, err)
-		legacyB64 := base64.StdEncoding.EncodeToString(legacyKey)
-		withWSTEP := fleetCfg
-		withWSTEP.Server.PrivateKey = ""
-		neither := config.TestConfig()
-		neither.Server.PrivateKey = ""
-
-		for _, c := range []struct {
-			name    string
-			cfg     config.FleetConfig
-			want    string
-			wantErr string
-		}{
-			{"legacy key reads with the WSTEP pair", withWSTEP, recoveryKey, ""},
-			{"no private key and no WSTEP pair", neither, "", "private key is unavailable"},
-		} {
-			t.Run(c.name, func(t *testing.T) {
-				ds := new(mock.Store)
-				ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-					return &fleet.AppConfig{}, nil
-				}
-				ds.HostLiteFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-					return &fleet.Host{ID: 1, Platform: "windows"}, nil
-				}
-				ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
-					return &fleet.HostDiskEncryptionKey{Base64Encrypted: legacyB64, WSTEPEncrypted: true, Decryptable: new(true)}, nil
-				}
-				ds.GetHostArchivedDiskEncryptionKeyFunc = func(ctx context.Context, host *fleet.Host, _ bool) (*fleet.HostArchivedDiskEncryptionKey, error) {
-					return nil, newNotFoundError()
-				}
-				svc, ctx := newTestServiceWithConfig(t, ds, c.cfg, nil, nil)
-				ctx = test.UserContext(ctx, test.UserAdmin)
-				key, err := svc.HostEncryptionKey(ctx, 1, false)
-				if c.wantErr != "" {
-					require.ErrorContains(t, err, c.wantErr)
-					return
-				}
-				require.NoError(t, err)
-				require.Equal(t, c.want, key.DecryptedValue)
-			})
-		}
-	})
-
 	t.Run("Linux encryption", func(t *testing.T) {
 		ds := new(mock.Store)
 		host := &fleet.Host{ID: 1, Platform: "ubuntu"}
@@ -4981,22 +4965,14 @@ func TestHostEncryptionKey(t *testing.T) {
 			return &fleet.AppConfig{}, nil
 		}
 
-		// error when no server private key
-		fleetCfg.Server.PrivateKey = ""
-		svc, ctx := newTestServiceWithConfig(t, ds, fleetCfg, nil, nil)
-		ctx = test.UserContext(ctx, test.UserAdmin)
-		key, err := svc.HostEncryptionKey(ctx, 1, false)
-		require.Error(t, err, "private key is unavailable")
-		require.Nil(t, key)
-
 		// not found when the verify query deleted the key
 		ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, id uint) (*fleet.HostDiskEncryptionKey, error) {
 			return nil, newNotFoundError()
 		}
 		fleetCfg.Server.PrivateKey = symmetricKey
-		svc, ctx = newTestServiceWithConfig(t, ds, fleetCfg, nil, nil)
+		svc, ctx := newTestServiceWithConfig(t, ds, fleetCfg, nil, nil)
 		ctx = test.UserContext(ctx, test.UserAdmin)
-		key, err = svc.HostEncryptionKey(ctx, 1, false)
+		key, err := svc.HostEncryptionKey(ctx, 1, false)
 		require.True(t, fleet.IsNotFound(err), "expected not found, got: %v", err)
 		require.Nil(t, key)
 
@@ -5198,7 +5174,7 @@ func TestHostMDMProfileDetail(t *testing.T) {
 			},
 		}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -5289,6 +5265,9 @@ func TestHostMDMProfileDetail(t *testing.T) {
 // Fragile test: This test is fragile because of the large reliance on Datastore mocks. Consider refactoring test/logic or removing the test. It may be slowing us down more than helping us.
 func TestHostMDMProfileScopes(t *testing.T) {
 	ds := new(mock.Store)
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, newNotFoundError()
+	}
 	ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
 		return fleet.DiskEncryptionConfig{}, nil
 	}
@@ -5351,7 +5330,7 @@ func TestHostMDMProfileScopes(t *testing.T) {
 			},
 		}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -5466,6 +5445,7 @@ func TestHostMDMProfileScopes(t *testing.T) {
 	}
 	for _, tt := range windowsCases {
 		t.Run(tt.name, func(t *testing.T) {
+			ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 			ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, host_uuid string) ([]fleet.HostMDMWindowsProfile, error) {
 				return tt.storedProfiles, nil
 			}
@@ -5537,6 +5517,7 @@ func TestLockUnlockWipeHostAuth(t *testing.T) {
 	ds.GetHostMDMAppleProfilesFunc = func(ctx context.Context, hostUUID string) ([]fleet.HostMDMAppleProfile, error) {
 		return nil, nil
 	}
+	ds.GetWindowsMDMUUIDOwnerFunc = func(ctx context.Context, hostUUID string) (uint, error) { return 0, nil }
 	ds.GetHostMDMWindowsProfilesFunc = func(ctx context.Context, hostUUID string) ([]fleet.HostMDMWindowsProfile, error) {
 		return nil, nil
 	}
@@ -6472,7 +6453,7 @@ func TestGetHostDetailsExcludeSoftwareFlag(t *testing.T) {
 	ds.GetHostLockWipeStatusFunc = func(ctx context.Context, host *fleet.Host) (*fleet.HostLockWipeStatus, error) {
 		return &fleet.HostLockWipeStatus{}, nil
 	}
-	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.ScimUser, error) {
+	ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
 		return nil, nil
 	}
 	ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
@@ -7444,178 +7425,6 @@ func TestListHostsDeviceStatusAndPendingAction(t *testing.T) {
 	})
 }
 
-func TestGetHostRecoveryLockPassword(t *testing.T) {
-	t.Run("rejects non-darwin platform", func(t *testing.T) {
-		ds := new(mock.Store)
-		svc, ctx := newTestService(t, ds, nil, nil)
-
-		windowsHost := &fleet.Host{
-			ID:       1,
-			Platform: "windows",
-			UUID:     "windows-uuid",
-			CPUType:  "x86_64",
-		}
-		ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-			return windowsHost, nil
-		}
-
-		userCtx := test.UserContext(ctx, test.UserAdmin)
-		_, err := svc.GetHostRecoveryLockPassword(userCtx, 1)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "recovery lock is only available on Apple Silicon macOS hosts")
-	})
-
-	t.Run("rejects darwin host with non-ARM CPU", func(t *testing.T) {
-		ds := new(mock.Store)
-		svc, ctx := newTestService(t, ds, nil, nil)
-
-		intelMacHost := &fleet.Host{
-			ID:       2,
-			Platform: "darwin",
-			UUID:     "intel-mac-uuid",
-			CPUType:  "x86_64",
-		}
-		ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-			return intelMacHost, nil
-		}
-
-		userCtx := test.UserContext(ctx, test.UserAdmin)
-		_, err := svc.GetHostRecoveryLockPassword(userCtx, 2)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "recovery lock is only available on Apple Silicon macOS hosts")
-	})
-
-	t.Run("accepts darwin host with ARM CPU", func(t *testing.T) {
-		ds := new(mock.Store)
-		opts := &TestServerOpts{}
-		svc, ctx := newTestService(t, ds, nil, nil, opts)
-
-		appleSiliconHost := &fleet.Host{
-			ID:       3,
-			Platform: "darwin",
-			UUID:     "apple-silicon-uuid",
-			CPUType:  "arm64e",
-		}
-		ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-			return appleSiliconHost, nil
-		}
-		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-			return &fleet.AppConfig{
-				MDM: fleet.MDM{
-					EnabledAndConfigured: true,
-				},
-			}, nil
-		}
-		ds.GetHostRecoveryLockPasswordFunc = func(ctx context.Context, hostUUID string) (*fleet.HostRecoveryLockPassword, error) {
-			return &fleet.HostRecoveryLockPassword{
-				Password: new("test-password"),
-				Status:   &fleet.MDMDeliveryVerified,
-			}, nil
-		}
-		ds.MarkRecoveryLockPasswordViewedFunc = func(ctx context.Context, hostUUID string) (time.Time, error) {
-			return time.Now().Add(1 * time.Hour), nil
-		}
-		opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, _ activity_api.ActivityDetails) error {
-			return nil
-		}
-
-		userCtx := test.UserContext(ctx, test.UserAdmin)
-		password, err := svc.GetHostRecoveryLockPassword(userCtx, 3)
-		require.NoError(t, err)
-		require.NotNil(t, password.Password)
-		assert.Equal(t, "test-password", *password.Password)
-	})
-
-	t.Run("calls MarkRecoveryLockPasswordViewed and sets auto_rotate_at", func(t *testing.T) {
-		ds := new(mock.Store)
-		opts := &TestServerOpts{}
-		svc, ctx := newTestService(t, ds, nil, nil, opts)
-
-		appleSiliconHost := &fleet.Host{
-			ID:       4,
-			Platform: "darwin",
-			UUID:     "apple-silicon-uuid-4",
-			CPUType:  "arm64e",
-		}
-		ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-			return appleSiliconHost, nil
-		}
-		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-			return &fleet.AppConfig{
-				MDM: fleet.MDM{
-					EnabledAndConfigured: true,
-				},
-			}, nil
-		}
-		ds.GetHostRecoveryLockPasswordFunc = func(ctx context.Context, hostUUID string) (*fleet.HostRecoveryLockPassword, error) {
-			return &fleet.HostRecoveryLockPassword{
-				Password: new("test-password-4"),
-				Status:   &fleet.MDMDeliveryVerified,
-			}, nil
-		}
-		opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, _ activity_api.ActivityDetails) error {
-			return nil
-		}
-
-		expectedRotateAt := time.Now().Add(1 * time.Hour)
-		markViewedCalled := false
-		ds.MarkRecoveryLockPasswordViewedFunc = func(ctx context.Context, hostUUID string) (time.Time, error) {
-			markViewedCalled = true
-			assert.Equal(t, "apple-silicon-uuid-4", hostUUID)
-			return expectedRotateAt, nil
-		}
-
-		userCtx := test.UserContext(ctx, test.UserAdmin)
-		password, err := svc.GetHostRecoveryLockPassword(userCtx, 4)
-		require.NoError(t, err)
-		require.NotNil(t, password.Password)
-		assert.Equal(t, "test-password-4", *password.Password)
-		assert.True(t, markViewedCalled, "MarkRecoveryLockPasswordViewed should be called")
-		require.NotNil(t, password.AutoRotateAt)
-		assert.WithinDuration(t, expectedRotateAt, *password.AutoRotateAt, 1*time.Second)
-	})
-
-	t.Run("fails if MarkRecoveryLockPasswordViewed fails", func(t *testing.T) {
-		ds := new(mock.Store)
-		opts := &TestServerOpts{}
-		svc, ctx := newTestService(t, ds, nil, nil, opts)
-
-		appleSiliconHost := &fleet.Host{
-			ID:       5,
-			Platform: "darwin",
-			UUID:     "apple-silicon-uuid-5",
-			CPUType:  "arm64e",
-		}
-		ds.HostFunc = func(ctx context.Context, id uint) (*fleet.Host, error) {
-			return appleSiliconHost, nil
-		}
-		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-			return &fleet.AppConfig{
-				MDM: fleet.MDM{
-					EnabledAndConfigured: true,
-				},
-			}, nil
-		}
-		ds.GetHostRecoveryLockPasswordFunc = func(ctx context.Context, hostUUID string) (*fleet.HostRecoveryLockPassword, error) {
-			return &fleet.HostRecoveryLockPassword{
-				Password: new("test-password-5"),
-				Status:   &fleet.MDMDeliveryVerified,
-			}, nil
-		}
-		ds.MarkRecoveryLockPasswordViewedFunc = func(ctx context.Context, hostUUID string) (time.Time, error) {
-			return time.Time{}, errors.New("database error")
-		}
-
-		userCtx := test.UserContext(ctx, test.UserAdmin)
-		// Should fail because rotation scheduling failed - password must not be
-		// returned unless rotation is successfully scheduled
-		password, err := svc.GetHostRecoveryLockPassword(userCtx, 5)
-		require.Error(t, err)
-		assert.Nil(t, password)
-		assert.Contains(t, err.Error(), "mark recovery lock password viewed")
-	})
-}
-
 func TestListHostsIgnoresPremiumOptions(t *testing.T) {
 	ds := new(mock.Store)
 	svc, ctx := newTestService(t, ds, nil, nil)
@@ -7978,27 +7787,45 @@ func TestHostByIDOrIdentifier(t *testing.T) {
 	}{
 		{name: "a host ID isn't looked up", identifier: "7", wantCalls: []uint{7}, wantHostID: 7},
 		{name: "an identifier is looked up", identifier: "serial", lookupID: 7, wantCalls: []uint{7}, wantHostID: 7, wantLookups: 1},
-		{name: "a number that isn't a host ID names another host", identifier: "7", failFor: 7, lookupID: otherHostID,
-			wantCalls: []uint{7, otherHostID}, wantHostID: otherHostID, wantLookups: 1},
+		{
+			name: "a number that isn't a host ID names another host", identifier: "7", failFor: 7, lookupID: otherHostID,
+			wantCalls: []uint{7, otherHostID}, wantHostID: otherHostID, wantLookups: 1,
+		},
 		// Like a recovery lock password the host doesn't have: the lookup finds the same host, so the error stands.
-		{name: "not found for an existing host", identifier: "7", failFor: 7, lookupID: 7, wantCalls: []uint{7}, wantHostID: 7,
-			wantErr: notFound, wantLookups: 1},
-		{name: "no host has the number", identifier: "7", failFor: 7, lookupErr: notFound, wantCalls: []uint{7}, wantHostID: 7,
-			wantErr: notFound, wantLookups: 1},
-		{name: "a caller who can't list hosts gets the error", identifier: "7", failFor: 7, lookupErr: forbidden, wantCalls: []uint{7},
-			wantHostID: 7, wantErr: notFound, wantLookups: 1},
+		{
+			name: "not found for an existing host", identifier: "7", failFor: 7, lookupID: 7, wantCalls: []uint{7}, wantHostID: 7,
+			wantErr: notFound, wantLookups: 1,
+		},
+		{
+			name: "no host has the number", identifier: "7", failFor: 7, lookupErr: notFound, wantCalls: []uint{7}, wantHostID: 7,
+			wantErr: notFound, wantLookups: 1,
+		},
+		{
+			name: "a caller who can't list hosts gets the error", identifier: "7", failFor: 7, lookupErr: forbidden, wantCalls: []uint{7},
+			wantHostID: 7, wantErr: notFound, wantLookups: 1,
+		},
 		{name: "an identifier a caller can't look up", identifier: "serial", lookupErr: forbidden, wantErr: forbidden, wantLookups: 1},
 		// Like script details, which are forbidden for a missing host so they don't reveal which IDs exist.
-		{name: "forbidden for a number that isn't a host ID", identifier: "7", failFor: 7, failErr: forbidden, lookupID: otherHostID,
-			wantCalls: []uint{7, otherHostID}, wantHostID: otherHostID, wantLookups: 1},
-		{name: "forbidden for an existing host", identifier: "7", failFor: 7, failErr: forbidden, lookupID: 7, wantCalls: []uint{7},
-			wantHostID: 7, wantErr: forbidden, wantLookups: 1},
-		{name: "a number beyond a host ID's range is looked up", identifier: "4294967296", lookupID: otherHostID,
-			wantCalls: []uint{otherHostID}, wantHostID: otherHostID, wantLookups: 1},
-		{name: "another error for a host ID isn't looked up", identifier: "7", failFor: 7, failErr: dbErr, lookupID: otherHostID,
-			wantCalls: []uint{7}, wantHostID: 7, wantErr: dbErr},
-		{name: "a lookup error is returned", identifier: "7", failFor: 7, lookupErr: dbErr, wantCalls: []uint{7}, wantHostID: 7,
-			wantErr: dbErr, wantLookups: 1},
+		{
+			name: "forbidden for a number that isn't a host ID", identifier: "7", failFor: 7, failErr: forbidden, lookupID: otherHostID,
+			wantCalls: []uint{7, otherHostID}, wantHostID: otherHostID, wantLookups: 1,
+		},
+		{
+			name: "forbidden for an existing host", identifier: "7", failFor: 7, failErr: forbidden, lookupID: 7, wantCalls: []uint{7},
+			wantHostID: 7, wantErr: forbidden, wantLookups: 1,
+		},
+		{
+			name: "a number beyond a host ID's range is looked up", identifier: "4294967296", lookupID: otherHostID,
+			wantCalls: []uint{otherHostID}, wantHostID: otherHostID, wantLookups: 1,
+		},
+		{
+			name: "another error for a host ID isn't looked up", identifier: "7", failFor: 7, failErr: dbErr, lookupID: otherHostID,
+			wantCalls: []uint{7}, wantHostID: 7, wantErr: dbErr,
+		},
+		{
+			name: "a lookup error is returned", identifier: "7", failFor: 7, lookupErr: dbErr, wantCalls: []uint{7}, wantHostID: 7,
+			wantErr: dbErr, wantLookups: 1,
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -8023,6 +7850,100 @@ func TestHostByIDOrIdentifier(t *testing.T) {
 			if tc.wantErr == nil {
 				require.Equal(t, tc.wantHostID, res)
 			}
+		})
+	}
+}
+
+func TestGetHostLocationData(t *testing.T) {
+	ds := new(mock.Store)
+	ds.GetHostLocationDataFunc = func(ctx context.Context, hostID uint) (*fleet.HostLocationData, error) {
+		return &fleet.HostLocationData{HostID: hostID, Latitude: 59.3293, Longitude: 18.0686}, nil
+	}
+	svc, ctx := newTestService(t, ds, nil, nil)
+
+	got, err := svc.GetHostLocationData(ctx, 1)
+	require.NoError(t, err)
+	// Exact match: a device location carries only its source and point, never
+	// public-IP-derived fields like country, city or region.
+	require.Equal(t, &fleet.GeoLocation{
+		Source:   fleet.DeviceLocationSource,
+		Geometry: &fleet.Geometry{Type: fleet.PointGeometryType, Coordinates: []float64{59.3293, 18.0686}},
+	}, got)
+}
+
+// publicIPGeoStub returns a fixed public IP lookup; every other call goes to the real service.
+type publicIPGeoStub struct {
+	fleet.Service
+	geo      *fleet.GeoLocation
+	lookedUp string
+}
+
+func (s *publicIPGeoStub) LookupGeoIP(_ context.Context, ip string) *fleet.GeoLocation {
+	s.lookedUp = ip
+	return s.geo
+}
+
+func TestHostDetailResponseGeolocation(t *testing.T) {
+	const hostID = uint(1)
+	publicIPGeo := &fleet.GeoLocation{
+		Source:     fleet.PublicIPLocationSource,
+		CountryISO: "US",
+		CityName:   "San Francisco",
+		RegionISO:  new("CA"),
+		Geometry:   &fleet.Geometry{Type: fleet.PointGeometryType, Coordinates: []float64{37.7749, -122.4194}},
+	}
+	deviceGeo := &fleet.GeoLocation{
+		Source:   fleet.DeviceLocationSource,
+		Geometry: &fleet.Geometry{Type: fleet.PointGeometryType, Coordinates: []float64{59.3293, 18.0686}},
+	}
+	adeAssignment := &fleet.HostDEPAssignment{HostID: hostID, AddedAt: time.Now()}
+
+	for _, tc := range []struct {
+		name           string
+		platform       string
+		depAssignment  *fleet.HostDEPAssignment // nil means not found
+		deviceLocation bool
+		want           *fleet.GeoLocation
+		wantDeviceRead bool
+		deviceStatus   string
+	}{
+		{name: "locked ADE iPhone with a device location uses it", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: deviceGeo, wantDeviceRead: true, deviceStatus: string(fleet.DeviceStatusLocked)},
+		{name: "ADE iPhone with a device location but not locked uses public ip", platform: "ios", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo, wantDeviceRead: false, deviceStatus: string(fleet.DeviceStatusWiped)},
+		{name: "ADE iPad without a device location keeps the public IP", platform: "ipados", depAssignment: adeAssignment, want: publicIPGeo, wantDeviceRead: true, deviceStatus: string(fleet.DeviceStatusLocked)},
+		{name: "non-ADE iPhone ignores a device location", platform: "ios", deviceLocation: true, want: publicIPGeo},
+		{name: "macOS uses the public IP", platform: "darwin", depAssignment: adeAssignment, deviceLocation: true, want: publicIPGeo},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{EnabledAndConfigured: true}}, nil
+			}
+			ds.GetHostDEPAssignmentFunc = func(ctx context.Context, id uint) (*fleet.HostDEPAssignment, error) {
+				if tc.depAssignment == nil {
+					return nil, newNotFoundError()
+				}
+				return tc.depAssignment, nil
+			}
+			ds.GetHostLocationDataFunc = func(ctx context.Context, id uint) (*fleet.HostLocationData, error) {
+				if !tc.deviceLocation {
+					return nil, newNotFoundError()
+				}
+				return &fleet.HostLocationData{HostID: id, Latitude: 59.3293, Longitude: 18.0686}, nil
+			}
+			svc, ctx := newTestService(t, ds, nil, nil)
+			ctx = license.NewContext(ctx, &fleet.LicenseInfo{Tier: fleet.TierPremium})
+			ctx = viewer.NewContext(ctx, viewer.Viewer{User: test.UserAdmin})
+			stub := &publicIPGeoStub{Service: svc, geo: publicIPGeo}
+
+			host := &fleet.HostDetail{ID: hostID, Platform: tc.platform, PublicIP: "203.0.113.7", MDM: fleet.MDMHostData{}}
+			if tc.deviceStatus != "" {
+				host.MDM.DeviceStatus = &tc.deviceStatus
+			}
+			resp, err := hostDetailResponseForHost(ctx, stub, host)
+			require.NoError(t, err)
+			require.Equal(t, "203.0.113.7", stub.lookedUp)
+			require.Equal(t, tc.want, resp.Geolocation)
+			require.Equal(t, tc.wantDeviceRead, ds.GetHostLocationDataFuncInvoked)
 		})
 	}
 }

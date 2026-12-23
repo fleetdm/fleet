@@ -1,9 +1,10 @@
 <title>Policies</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 .date-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .date-bar label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
@@ -15,16 +16,17 @@
 /* One 100% bar per policy: pass, fail, then no result, with a 2px gap between parts. */
 .stack { display: inline-flex; gap: 2px; width: 160px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--ui-fleet-black-5); vertical-align: middle; margin-right: 8px; }
 .stack > span { height: 100%; min-width: 3px; border-radius: 2px; }
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px 32px; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px 32px; }
 .detail-grid h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
 .detail-grid p { margin: 0 0 8px; white-space: pre-line; max-width: 70ch; }
 .host-list { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .host-list a { font-size: 12px; font-weight: 400; color: var(--ink-2); }
 .spark-fail polyline { fill: none; stroke: var(--bad); stroke-width: 2; stroke-linejoin: round; }
-.types { display: flex; flex-direction: column; gap: 12px; }
-.type-row { display: grid; grid-template-columns: minmax(120px, 200px) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+/* One set of columns for every row, so the bars line up. */
+.types { display: grid; grid-template-columns: minmax(120px, max-content) max-content minmax(0, 1fr); gap: 12px; align-items: center; }
+.type-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
 .type-row .btn[aria-pressed="true"] { background: var(--ui-fleet-black-5); border-color: var(--ui-fleet-black-50); }
-@media (max-width: 600px) { .type-row { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .types { grid-template-columns: minmax(0, 1fr); } .type-row .btn { justify-self: start; } }
 .spark-fail line { stroke: var(--line); }
 </style>
 
@@ -83,11 +85,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 const DAYS = DATA.days;
 const KEYS = DATA.keys.map((k) => { const i = k.lastIndexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; });
 const fleets = [...new Set(KEYS.map(([f]) => f))].sort();
@@ -217,7 +219,6 @@ function renderDateBar() {
 
 function render() {
   renderDateBar();
-  const stat = (k, v, s) => h("div", { class: "stat" }, h("span", { class: "k" }, k), h("span", { class: "v" }, v), h("span", { class: "s" }, s));
   if (!DAYS.length) {
     mount("hero", h("div", {}, h("div", { class: "eyebrow" }, "Policy pass rate"), h("div", { class: "big" }, h("b", {}, "---"))),
       h("div", { class: "hero-mid" }, h("p", { class: "lede" }, "No policy results yet."), h("p", { class: "support" }, "Results show here once computers that checked in during the last 30 days report a policy.")));

@@ -112,6 +112,7 @@ type PlatformBreakdown struct {
 	ChromeOS int `json:"chromeos"`
 	IOS      int `json:"ios"`
 	IPadOS   int `json:"ipados"`
+	TvOS     int `json:"tvos"`
 	Android  int `json:"android"`
 	Other    int `json:"other"`
 	Total    int `json:"total"`
@@ -412,7 +413,7 @@ var linuxPlatforms = map[string]struct{}{
 	"linuxmint": {}, "void": {}, "nixos": {}, "endeavouros": {}, "manjaro": {},
 	"manjaro-arm": {}, "opensuse-leap": {}, "opensuse-tumbleweed": {}, "tuxedo": {},
 	"neon": {}, "archarm": {}, "flatcar": {}, "coreos": {}, "cachyos": {}, "omarchy": {},
-	"fedora": {}, "alpine": {},
+	"chainguard": {}, "fedora": {}, "alpine": {},
 }
 
 func isLinuxPlatform(p string) bool {
@@ -1091,6 +1092,8 @@ func (fc *FleetClient) GetEndpointsWithAggregations(ctx context.Context) (*Aggre
 			platformBreakdown.IOS += p.HostsCount
 		case "ipados":
 			platformBreakdown.IPadOS += p.HostsCount
+		case "tvos":
+			platformBreakdown.TvOS += p.HostsCount
 		case "android":
 			platformBreakdown.Android += p.HostsCount
 		default:

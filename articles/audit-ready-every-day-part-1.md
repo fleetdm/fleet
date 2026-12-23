@@ -87,7 +87,7 @@ For auditors, this answers a question that traditional endpoint management strug
 
 ### AI agents that don't break compliance
 
-A new question is starting to appear in audit conversations: how does the organization manage AI agents that touch endpoint configuration? Tools like Claude Code, Cursor, Codex, Gemini, Kilocode, and Copilot are now being used by IT teams to write policies, generate scripts, and propose configuration changes. Auditors increasingly want to know whether AI-generated changes go through the same review and approval process as human-generated ones.
+A new question is starting to appear in audit conversations: how does the organization manage AI agents that touch endpoint configuration? Tools like Claude Code, Grok Build, Codex, Gemini, Kilocode, and Copilot are now being used by IT teams to write policies, generate scripts, and propose configuration changes. Auditors increasingly want to know whether AI-generated changes go through the same review and approval process as human-generated ones.
 
 In a GUI-driven endpoint management environment, the answer is uncertain. AI tools can suggest changes, but the path from suggestion to production runs through GUI clicks that aren't easily reviewed.
 

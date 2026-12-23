@@ -17,7 +17,7 @@ In September 2026, OpenAI introduced `@ChatGPT` for Slack and Teams, which can h
 - An owner of the GitHub organization that owns the repository, to approve the ChatGPT app on GitHub.
 - For Slack: a Slack workspace owner or app manager to approve the ChatGPT app.
 - For Microsoft Teams: a Microsoft account with the Global Administrator or Privileged Role Administrator role, and a Teams admin to install the app.
-- To connect Fleet's MCP server: Fleet Premium 4.95 or later, a Fleet admin account, and the ChatGPT desktop app, Codex CLI, or IDE extension. Fleet 4.95 is [coming soon](https://github.com/fleetdm/fleet/issues/44448).
+- To connect Fleet's MCP server: Fleet Premium 4.95 or later, a Fleet admin account, and the ChatGPT desktop app, Codex CLI, or IDE extension.
 
 ## Add the fleet-gitops skill to your repository
 

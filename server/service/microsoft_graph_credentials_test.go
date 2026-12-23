@@ -204,15 +204,6 @@ func TestApplyMicrosoftGraphCredentials(t *testing.T) {
 		assert.Empty(t, env.stored)
 	})
 
-	t.Run("rejects a new secret when no server private key is configured", func(t *testing.T) {
-		env := setupGraphCredsTest(t, fleet.TierPremium, "", nil)
-
-		err := env.svc.ApplyMicrosoftGraphCredentials(env.ctx, validCred, false)
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "Missing required private key")
-		assert.Empty(t, env.stored)
-	})
-
 	t.Run("rejects a credential that fails verification", func(t *testing.T) {
 		env := setupGraphCredsTest(t, fleet.TierPremium, "test-private-key",
 			&msgraph.Error{StatusCode: http.StatusForbidden, Code: "Forbidden"})

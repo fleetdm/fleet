@@ -19,6 +19,9 @@ const (
 // ErrNoUserLoggedIn is returned when no user is logged in to request the token for.
 var ErrNoUserLoggedIn = errors.New("no user logged in")
 
+// ErrNoHimmelblau is returned on Linux when Himmelblau isn't configured on the host.
+var ErrNoHimmelblau = errors.New("no Himmelblau configuration")
+
 type tokenSender interface {
 	SendEntraDeviceToken(idToken string) error
 }
@@ -29,7 +32,7 @@ type Runner struct {
 	hardwareUUID string
 	getToken     func(ctx context.Context, r Request) (string, error)
 	// Failed reports are retried on a timer with exponential backoff instead of waiting for the next
-	// orbit config, so a host is verified soon after its user registers with Platform SSO.
+	// orbit config, so a host is verified soon after its user signs in to Entra.
 	minRetry time.Duration
 	maxRetry time.Duration
 

@@ -202,7 +202,7 @@ func (ds *Datastore) MintWindowsMDMOneTimeEnrollSecret(ctx context.Context, enro
 }
 
 func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
-	ctx context.Context, enrollmentID uint, mdmDeviceID string, pushCmd, installCmd *fleet.MDMWindowsCommand,
+	ctx context.Context, enrollmentID uint, pushCmd, installCmd *fleet.MDMWindowsCommand,
 ) (bool, error) {
 	var queued bool
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
@@ -224,7 +224,7 @@ func (ds *Datastore) QueueWindowsMDMEnrollSecretPush(
 			if cmd == nil {
 				continue
 			}
-			if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceID}, cmd); err != nil {
+			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 				return err
 			}
 		}
@@ -281,7 +281,7 @@ type windowsOneTimeEnrollSecretMintResult struct {
 
 // mintWindowsMDMOneTimeEnrollSecretsDB gives each existing enrollment in enrollmentIDs a live secret, reusing an unconsumed one
 // where there is one. Reuse is what keeps the installer command line and the profile carrying the same secret, and what keeps
-// repeat calls harmless: Fleet re-enqueues the fleetd install on every session-start alert while fleetd looks absent.
+// repeat calls harmless: Fleet retries the fleetd install while fleetd looks absent.
 //
 // When the enrollment is already linked to a host, which it always is on an administrator resend, the secret is bound to that
 // host. That is what enforces that only that host can use it.
@@ -597,16 +597,23 @@ func (ds *Datastore) windowsEnrollSecretBatchResendTargetsDB(
 
 // rejectSharedSecretForMDMLinkedWindowsUUID refuses a shared enroll secret that would insert a host with the UUID of a Windows MDM
 // enrollment Fleet has linked. Enrollment matches hosts by osquery identifier, not by UUID, so a host with this UUID can still exist
-// (for example, osquery's instance identifier changed). Otherwise the linked host was deleted, and the refusal makes orbit ask for an
-// MDM session, which pushes the device a one-time secret. A device that lost its MDM enrollment locally, as when re-imaged, comes back
-// by enrolling in MDM again, which replaces the linked enrollment.
-func rejectSharedSecretForMDMLinkedWindowsUUID(ctx context.Context, tx sqlx.ExtContext, hardwareUUID string) error {
-	if hardwareUUID == "" {
+// (for example, osquery's instance identifier changed). For orbit, an enrollment whose host IT deleted doesn't count: the device may
+// have lost it, as when reset outside Fleet, and then only fleetd can enroll it in MDM again. osquery waits for orbit to recreate the
+// host, even when it re-enrolls first because fleetd was running, so its first enrollment after orbit is the one let in.
+func rejectSharedSecretForMDMLinkedWindowsUUID(
+	ctx context.Context, tx sqlx.ExtContext, hardwareUUID string, plane fleet.EnrollmentPlane,
+) error {
+	// MySQL ignores trailing spaces, so a blank UUID would match the empty UUID of every unlinked enrollment.
+	if strings.TrimSpace(hardwareUUID) == "" {
 		return nil
+	}
+	liveHost := ""
+	if plane == fleet.EnrollmentPlaneOrbit {
+		liveHost = ` AND EXISTS (SELECT 1 FROM hosts h WHERE h.uuid = mwe.host_uuid)`
 	}
 	var linked bool
 	if err := sqlx.GetContext(ctx, tx, &linked,
-		`SELECT EXISTS (SELECT 1 FROM mdm_windows_enrollments WHERE host_uuid = ?)`, hardwareUUID); err != nil {
+		`SELECT EXISTS (SELECT 1 FROM mdm_windows_enrollments mwe WHERE mwe.host_uuid = ?`+liveHost+`)`, hardwareUUID); err != nil {
 		return ctxerr.Wrap(ctx, err, "check windows mdm enrollment linked to enrolling uuid")
 	}
 	if linked {
@@ -620,9 +627,12 @@ func rejectSharedSecretForMDMLinkedWindowsUUID(ctx context.Context, tx sqlx.ExtC
 // by one enrollment plane, inside the enrollment transaction so the node key
 // rotation and the consumption commit or roll back together. matchedHostID is
 // the host row the enrollment landed on (a freshly inserted row is fine as
-// long as the bound host no longer exists).
-func consumeHostOneTimeEnrollSecret(ctx context.Context, tx sqlx.ExtContext, id uint, plane fleet.EnrollmentPlane, matchedHostID uint) error {
-	if err := checkHostOneTimeEnrollSecretDB(ctx, tx, id, plane, matchedHostID, true); err != nil {
+// long as the bound host no longer exists). matchedAgentEnrolled is whether an
+// agent had enrolled as that row before this enrollment updated it.
+func consumeHostOneTimeEnrollSecret(ctx context.Context, tx sqlx.ExtContext, id uint, plane fleet.EnrollmentPlane, matchedHostID uint,
+	matchedAgentEnrolled bool,
+) error {
+	if err := checkHostOneTimeEnrollSecretDB(ctx, tx, id, plane, matchedHostID, matchedAgentEnrolled, true); err != nil {
 		return err
 	}
 
@@ -646,9 +656,10 @@ func consumeHostOneTimeEnrollSecret(ctx context.Context, tx sqlx.ExtContext, id 
 }
 
 // checkHostOneTimeEnrollSecretDB returns an EnrollmentRejectedError when the one-time enroll secret may not enroll the plane
-// over matchedHostID. lock takes the row lock that consuming the secret needs.
+// over matchedHostID. matchedAgentEnrolled is whether an agent had enrolled as that host before this enrollment. lock takes the
+// row lock that consuming the secret needs.
 func checkHostOneTimeEnrollSecretDB(ctx context.Context, q sqlx.QueryerContext, id uint, plane fleet.EnrollmentPlane,
-	matchedHostID uint, lock bool,
+	matchedHostID uint, matchedAgentEnrolled, lock bool,
 ) error {
 	// consumed_at is written with the database clock, so the window is judged
 	// there too rather than against this server's clock.
@@ -682,10 +693,10 @@ func checkHostOneTimeEnrollSecretDB(ctx context.Context, q sqlx.QueryerContext, 
 		}
 	}
 
-	// A secret minted before its host was known is bound only to its MDM enrollment, and nothing above ties it to a host. So it
-	// must not land on a host that another Windows MDM enrollment already claims, or on a host that isn't Windows: either is a
-	// different machine presenting this host's identifiers, and landing would rotate the real host's node key. The stored platform
-	// is what counts, since the agent's is self-reported.
+	// A secret minted before its host was known is bound only to its MDM enrollment, so the identifiers its agent presents are only a
+	// claim, and landing on the wrong host rotates that host's node key. So it may land on a new host, on one no agent has enrolled as
+	// (a pending Autopilot host), or on one already linked to this enrollment. Never on a host another Windows MDM enrollment claims,
+	// or that isn't Windows by its stored platform, since the agent's is self-reported.
 	if s.HostID == nil && s.MDMWindowsEnrollmentID != nil {
 		var claimed bool
 		if err := sqlx.GetContext(ctx, q, &claimed, `
@@ -694,12 +705,16 @@ func checkHostOneTimeEnrollSecretDB(ctx context.Context, q sqlx.QueryerContext, 
 				WHERE h.id = ? AND h.uuid != '' AND mwe.id != ?
 			) OR EXISTS (
 				SELECT 1 FROM hosts WHERE id = ? AND platform NOT IN ('', 'windows')
-			)`, matchedHostID, *s.MDMWindowsEnrollmentID, matchedHostID); err != nil {
+			) OR (? AND NOT EXISTS (
+				SELECT 1 FROM hosts h JOIN mdm_windows_enrollments mwe ON mwe.host_uuid = h.uuid
+				WHERE h.id = ? AND h.uuid != '' AND mwe.id = ?
+			))`, matchedHostID, *s.MDMWindowsEnrollmentID, matchedHostID,
+			matchedAgentEnrolled, matchedHostID, *s.MDMWindowsEnrollmentID); err != nil {
 			return ctxerr.Wrap(ctx, err, "check windows mdm enrollment claims on matched host")
 		}
 		if claimed {
 			return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedOneTimeSecretIdentifierMismatch, HostID: &matchedHostID},
-				"one-time enroll secret landing on a host claimed by another windows mdm enrollment or not windows")
+				"one-time enroll secret landing on an enrolled host, a host claimed by another windows mdm enrollment, or not windows")
 		}
 	}
 
@@ -716,34 +731,51 @@ func checkHostOneTimeEnrollSecretDB(ctx context.Context, q sqlx.QueryerContext, 
 // A deleted, manually enrolled Mac is recreated only by fleetd enrolling again
 // (MDM check-in recreates iOS/iPadOS hosts only), so the insert branch stays
 // open to shared secrets for that host.
-func rejectSharedSecretForMDMManagedAppleHost(ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string) error {
-	if !fleet.IsApplePlatform(platform) {
+func rejectSharedSecretForMDMManagedAppleHost(ctx context.Context, hostID uint, facts hostEnrollmentFacts) error {
+	if !fleet.IsApplePlatform(facts.Platform) {
 		return nil
 	}
-	var managed bool
-	err := sqlx.GetContext(ctx, tx, &managed, `
-		SELECT EXISTS (
-			SELECT 1 FROM hosts h JOIN nano_enrollments ne ON ne.id = h.uuid AND ne.enabled = 1 WHERE h.id = ?
-		) OR EXISTS (
-			SELECT 1 FROM host_dep_assignments hda WHERE hda.host_id = ? AND hda.deleted_at IS NULL
-		)`, hostID, hostID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "check MDM management of matched host")
-	}
-	if managed {
+	if facts.AppleMDMEnrolled || facts.AppleBusinessAssigned {
 		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, HostID: &hostID},
 			"shared enroll secret presented for MDM-managed Apple host")
 	}
 	return nil
 }
 
+// rejectSharedSecretForMDMManagedAppleSerial refuses a shared enroll secret that would insert a host with the serial of an
+// Apple host that is enrolled in Fleet MDM, or assigned to Fleet in Apple Business Manager, under another UUID. Enrollment
+// doesn't match such a host by serial, so rejectSharedSecretForMDMManagedAppleHost never sees it.
+func rejectSharedSecretForMDMManagedAppleSerial(ctx context.Context, tx sqlx.ExtContext, serial, hardwareUUID string) error {
+	if serial == "" {
+		return nil
+	}
+	var hostID uint
+	err := sqlx.GetContext(ctx, tx, &hostID, `
+		SELECT h.id FROM hosts h
+		WHERE h.hardware_serial = ? AND h.platform IN ('darwin', 'ios', 'ipados') AND h.uuid <> '' AND h.uuid <> ? AND (
+			EXISTS (SELECT 1 FROM nano_enrollments ne WHERE ne.id = h.uuid AND ne.enabled = 1) OR
+			EXISTS (SELECT 1 FROM host_dep_assignments hda WHERE hda.host_id = h.id AND hda.deleted_at IS NULL)
+		)
+		ORDER BY h.id LIMIT 1`, serial, hardwareUUID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return ctxerr.Wrap(ctx, err, "check MDM management of host with enrolling serial")
+	}
+	return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, HostID: &hostID},
+		"shared enroll secret presented for the serial of an MDM-managed Apple host")
+}
+
 // rejectSharedSecretForMDMManagedWindowsHost refuses a shared enroll secret for a matched Windows host that is enrolled in Fleet MDM,
 // so that another machine cannot take the host over by presenting its identifiers. Such a host gets a one-time secret through the
 // Fleetd enroll secret profile, which an admin resends when fleetd has to enroll again. An enrollment row linked to the host is the
-// signal: an unenroll alert or a re-enrollment of the device deletes it. A host that would be inserted instead is checked by
-// rejectSharedSecretForMDMLinkedWindowsUUID.
+// signal: an unenroll alert or a re-enrollment of the device deletes it. A wipe or reset that the host acknowledged lets orbit in,
+// since the device comes back without fleetd or its MDM enrollment, as from a provisioning package with a shared secret. osquery
+// waits for orbit, whose enrollment clears that status. The fleetd install that enrolled a host held for zero-touch sign-in proves
+// itself with its install key. A host that would be inserted instead is checked by rejectSharedSecretForMDMLinkedWindowsUUID.
 func rejectSharedSecretForMDMManagedWindowsHost(
-	ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string, plane fleet.EnrollmentPlane,
+	ctx context.Context, tx sqlx.ExtContext, hostID uint, platform string, plane fleet.EnrollmentPlane, zeroTouchInstallKey string,
 ) error {
 	if platform != "windows" {
 		return nil
@@ -754,12 +786,14 @@ func rejectSharedSecretForMDMManagedWindowsHost(
 	var s struct {
 		Autopilot              bool `db:"autopilot"`
 		Linked                 bool `db:"linked"`
+		Wiped                  bool `db:"wiped"`
 		FirstOsqueryAfterOrbit bool `db:"first_osquery_after_shared_orbit"`
 	}
 	err := sqlx.GetContext(ctx, tx, &s, `
 		SELECT
 			EXISTS (SELECT 1 FROM host_autopilot_devices had WHERE had.host_id = h.id AND had.deleted_at IS NULL) AS autopilot,
 			EXISTS (SELECT 1 FROM mdm_windows_enrollments mwe WHERE mwe.host_uuid = h.uuid AND h.uuid != '') AS linked,
+			`+windowsWipeAcknowledged+` AS wiped,
 			(h.orbit_node_key IS NOT NULL AND (h.node_key IS NULL OR h.node_key = h.orbit_node_key) AND NOT EXISTS (
 				SELECT 1 FROM host_one_time_enroll_secrets s WHERE s.host_id = h.id AND s.orbit_used_at IS NOT NULL
 			)) AS first_osquery_after_shared_orbit
@@ -768,11 +802,21 @@ func rejectSharedSecretForMDMManagedWindowsHost(
 		return ctxerr.Wrap(ctx, err, "check Windows MDM management of matched host")
 	}
 	firstOsqueryEnrollment := plane == fleet.EnrollmentPlaneOsquery && s.FirstOsqueryAfterOrbit
-	if s.Autopilot || (s.Linked && !firstOsqueryEnrollment) {
-		return ctxerr.Wrap(ctx, &fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, HostID: &hostID},
-			"shared enroll secret presented for MDM-managed Windows host")
+	orbitBackFromWipe := plane == fleet.EnrollmentPlaneOrbit && s.Wiped
+	if !s.Autopilot && (!s.Linked || orbitBackFromWipe || firstOsqueryEnrollment) {
+		return nil
 	}
-	return nil
+	// The fleetd install that enrolled a host held for its end user's zero-touch sign-in enrolls again when it never got Fleet's
+	// response, which can be after a reset, while the host is still linked to the device's earlier MDM enrollment.
+	if !s.Autopilot && plane == fleet.EnrollmentPlaneOrbit && zeroTouchInstallKey != "" {
+		_, sameInstall, err := windowsZeroTouchHeldInstallDB(ctx, tx, hostID, zeroTouchInstallKey)
+		if err != nil || sameInstall {
+			return err
+		}
+	}
+	return ctxerr.Wrap(ctx,
+		&fleet.EnrollmentRejectedError{Reason: fleet.EnrollmentRejectedSharedSecretForMDMManagedHost, HostID: &hostID},
+		"shared enroll secret presented for MDM-managed Windows host")
 }
 
 // MintAndroidOneTimeEnrollSecret returns the one-time enroll secret to put in the Fleet Android agent's managed configuration.
@@ -896,12 +940,12 @@ func (ds *Datastore) androidOneTimeSecretHost(
 		SecretUUID     string     `db:"secret_uuid"`
 		ID             *uint      `db:"id"`
 		LastEnrolledAt *time.Time `db:"last_enrolled_at"`
-		NodeKeySet     bool       `db:"node_key_set"`
+		OrbitEnrolled  bool       `db:"orbit_enrolled"`
 		HasUUID        bool       `db:"has_uuid"`
 	}
 	err := sqlx.GetContext(ctx, tx, &row, `
 		SELECT s.platform AS secret_platform, s.hardware_uuid AS secret_uuid, h.id, h.last_enrolled_at,
-			COALESCE(h.orbit_node_key IS NOT NULL, FALSE) AS node_key_set, COALESCE(h.uuid <> '', FALSE) AS has_uuid
+			COALESCE(h.orbit_node_key IS NOT NULL, FALSE) AS orbit_enrolled, COALESCE(h.uuid <> '', FALSE) AS has_uuid
 		FROM host_one_time_enroll_secrets s
 		LEFT JOIN hosts h ON h.id = s.host_id AND h.platform = 'android'
 		WHERE s.id = ?`, secretID)
@@ -931,7 +975,9 @@ func (ds *Datastore) androidOneTimeSecretHost(
 			"host_id", *row.ID, "identifier", osqueryIdentifier)
 	}
 
-	info := &enrolledHostInfo{ID: *row.ID, NodeKeySet: row.NodeKeySet, Platform: "android", HasUUID: row.HasUUID}
+	info := &enrolledHostInfo{
+		ID: *row.ID, Platform: "android", HasUUID: row.HasUUID, OrbitEnrolled: row.OrbitEnrolled,
+	}
 	if row.LastEnrolledAt != nil {
 		info.LastEnrolledAt = *row.LastEnrolledAt
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	platform_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/jmoiron/sqlx"
 )
@@ -31,7 +32,6 @@ func (ds *Datastore) ListCertificateTemplatesForHosts(ctx context.Context, hostU
 		SELECT
 			hosts.uuid AS host_uuid,
 			certificate_templates.id AS certificate_template_id,
-			host_certificate_templates.fleet_challenge AS fleet_challenge,
 			host_certificate_templates.status AS status,
 			host_certificate_templates.operation_type AS operation_type,
 			COALESCE(BIN_TO_UUID(host_certificate_templates.uuid, true), '') AS uuid,
@@ -51,7 +51,6 @@ func (ds *Datastore) ListCertificateTemplatesForHosts(ctx context.Context, hostU
 		SELECT
 			hct.host_uuid AS host_uuid,
 			hct.certificate_template_id AS certificate_template_id,
-			hct.fleet_challenge AS fleet_challenge,
 			hct.status AS status,
 			hct.operation_type AS operation_type,
 			COALESCE(BIN_TO_UUID(hct.uuid, true), '') AS uuid,
@@ -84,7 +83,6 @@ func (ds *Datastore) GetCertificateTemplateForHost(ctx context.Context, hostUUID
 		SELECT
 			hosts.uuid AS host_uuid,
 			certificate_templates.id AS certificate_template_id,
-			host_certificate_templates.fleet_challenge AS fleet_challenge,
 			host_certificate_templates.status AS status,
 			host_certificate_templates.operation_type AS operation_type,
 			COALESCE(BIN_TO_UUID(host_certificate_templates.uuid, true), '') AS uuid,
@@ -120,7 +118,6 @@ func (ds *Datastore) GetHostCertificateTemplateRecord(ctx context.Context, hostU
 			name,
 			host_uuid,
 			certificate_template_id,
-			fleet_challenge,
 			status,
 			operation_type,
 			detail,
@@ -194,11 +191,8 @@ func (ds *Datastore) GetCertificateTemplateStatusesByNameForHosts(ctx context.Co
 func (ds *Datastore) RetryHostCertificateTemplate(ctx context.Context, hostUUID string, certificateTemplateID uint, detail string) error {
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		// Delete associated challenges
-		_, err := tx.ExecContext(ctx, `
-			DELETE c FROM challenges c
-			INNER JOIN host_certificate_templates hct ON hct.fleet_challenge = c.challenge
-			WHERE hct.host_uuid = ? AND hct.certificate_template_id = ?
-		`, hostUUID, certificateTemplateID)
+		_, err := tx.ExecContext(ctx, `DELETE FROM challenges WHERE host_uuid = ? AND profile_uuid = ?`,
+			hostUUID, certificateTemplateChallengeProfileUUID(certificateTemplateID))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "delete challenges for certificate retry")
 		}
@@ -209,7 +203,7 @@ func (ds *Datastore) RetryHostCertificateTemplate(ctx context.Context, hostUUID 
 			SET status = '%s',
 				retry_count = retry_count + 1,
 				detail = ?,
-				fleet_challenge = NULL,
+				fleet_challenge_encrypted = NULL,
 				uuid = UUID_TO_BIN(UUID(), true),
 				not_valid_before = NULL,
 				not_valid_after = NULL,
@@ -229,13 +223,12 @@ func (ds *Datastore) BulkInsertHostCertificateTemplates(ctx context.Context, hos
 		return nil
 	}
 
-	const argsCount = 6
+	const argsCount = 5
 
 	const sqlInsert = `
 		INSERT INTO host_certificate_templates (
 			host_uuid,
 			certificate_template_id,
-			fleet_challenge,
 			status,
 			operation_type,
 			name,
@@ -247,8 +240,8 @@ func (ds *Datastore) BulkInsertHostCertificateTemplates(ctx context.Context, hos
 	args := make([]interface{}, 0, len(hostCertTemplates)*argsCount)
 
 	for _, hct := range hostCertTemplates {
-		args = append(args, hct.HostUUID, hct.CertificateTemplateID, hct.FleetChallenge, hct.Status, hct.OperationType, hct.Name)
-		placeholders.WriteString("(?,?,?,?,?,?,UUID_TO_BIN(UUID(), true)),")
+		args = append(args, hct.HostUUID, hct.CertificateTemplateID, hct.Status, hct.OperationType, hct.Name)
+		placeholders.WriteString("(?,?,?,?,?,UUID_TO_BIN(UUID(), true)),")
 	}
 
 	stmt := fmt.Sprintf(sqlInsert, strings.TrimSuffix(placeholders.String(), ","))
@@ -312,10 +305,11 @@ func (ds *Datastore) DeleteAllHostCertificateTemplates(ctx context.Context, host
 		// Delete challenges linked to this host's certificate templates before the host rows go away.
 		const deleteChallenges = `
 			DELETE c FROM challenges c
-			INNER JOIN host_certificate_templates hct ON hct.fleet_challenge = c.challenge
+			INNER JOIN host_certificate_templates hct
+				ON c.host_uuid = hct.host_uuid AND c.profile_uuid = CONCAT(?, hct.certificate_template_id)
 			WHERE hct.host_uuid = ?
 		`
-		if _, err := tx.ExecContext(ctx, deleteChallenges, hostUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, deleteChallenges, fleet.MDMAndroidProfileUUIDPrefix, hostUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "delete challenges for host certificate templates")
 		}
 
@@ -377,7 +371,7 @@ func (ds *Datastore) UpsertCertificateStatus(ctx context.Context, update *fleet.
 				certificate_template_id, 
 				status, 
 				detail, 
-				fleet_challenge, 
+				fleet_challenge_encrypted, 
 				operation_type, 
 				name, 
 				uuid, 
@@ -390,7 +384,7 @@ func (ds *Datastore) UpsertCertificateStatus(ctx context.Context, update *fleet.
 				:certificate_template_id, 
 				:status, 
 				:detail, 
-				'', 
+				NULL, 
 				:operation_type, 
 				:name, 
 				UUID_TO_BIN(UUID(), true), 
@@ -539,7 +533,7 @@ func (ds *Datastore) TransitionCertificateTemplatesToDelivered(ctx context.Conte
 		UPDATE host_certificate_templates
 		SET
 			status = '%s',
-			fleet_challenge = NULL,
+			fleet_challenge_encrypted = NULL,
 			updated_at = NOW()
 		WHERE
 			host_uuid = ? AND
@@ -761,7 +755,7 @@ func (ds *Datastore) SetAndroidCertificateTemplatesForRenewal(
 			not_valid_before = NULL,
 			not_valid_after = NULL,
 			serial = NULL,
-			fleet_challenge = NULL,
+			fleet_challenge_encrypted = NULL,
 			updated_at = NOW()
 		WHERE (host_uuid, certificate_template_id) IN (%s)
 	`, fleet.CertificateTemplatePending, placeholders.String())
@@ -786,9 +780,9 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 	var challenge string
 	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		// Check if challenge already exists using FOR UPDATE to prevent race conditions
-		var existingChallenge sql.NullString
-		err := sqlx.GetContext(ctx, tx, &existingChallenge, fmt.Sprintf(`
-			SELECT fleet_challenge
+		var existingEncrypted []byte
+		err := sqlx.GetContext(ctx, tx, &existingEncrypted, fmt.Sprintf(`
+			SELECT fleet_challenge_encrypted
 			FROM host_certificate_templates
 			WHERE host_uuid = ? AND certificate_template_id = ? AND status = '%s' AND operation_type = '%s'
 			FOR UPDATE
@@ -800,24 +794,34 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 			return ctxerr.Wrap(ctx, err, "check existing challenge")
 		}
 
-		// If challenge exists and is non-empty, return it
-		if existingChallenge.Valid && existingChallenge.String != "" {
-			challenge = existingChallenge.String
+		if existingEncrypted != nil {
+			// A copy that won't decrypt is an error, not a missing challenge, so a second live one isn't minted.
+			existing, err := fleetcrypto.Decrypt(existingEncrypted, ds.serverPrivateKey)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "decrypt fleet challenge")
+			}
+			challenge = string(existing)
 			return nil
 		}
 
 		// Create new challenge using the transaction
-		newChal, err := newChallenge(ctx, tx)
+		newChal, err := newChallenge(ctx, tx, fleet.ChallengeScope{
+			HostUUID:    hostUUID,
+			ProfileUUID: certificateTemplateChallengeProfileUUID(certificateTemplateID),
+		})
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "create challenge")
 		}
 
-		// Update host_certificate_templates with the challenge
+		encrypted, err := fleetcrypto.Encrypt([]byte(newChal), ds.serverPrivateKey)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "encrypt fleet challenge")
+		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
 			UPDATE host_certificate_templates
-			SET fleet_challenge = ?, updated_at = NOW()
+			SET fleet_challenge_encrypted = ?, updated_at = NOW()
 			WHERE host_uuid = ? AND certificate_template_id = ? AND status = '%s' AND operation_type = '%s'
-		`, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall), newChal, hostUUID, certificateTemplateID); err != nil {
+		`, fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall), encrypted, hostUUID, certificateTemplateID); err != nil {
 			return ctxerr.Wrap(ctx, err, "update fleet_challenge in host_certificate_templates")
 		}
 
@@ -828,4 +832,10 @@ func (ds *Datastore) GetOrCreateFleetChallengeForCertificateTemplate(
 		return "", err
 	}
 	return challenge, nil
+}
+
+// certificateTemplateChallengeProfileUUID is the challenge scope's profile UUID for a certificate
+// template. Challenges are stored as hashes, so a template's challenges are found by scope.
+func certificateTemplateChallengeProfileUUID(certificateTemplateID uint) string {
+	return fmt.Sprintf("%s%d", fleet.MDMAndroidProfileUUIDPrefix, certificateTemplateID)
 }

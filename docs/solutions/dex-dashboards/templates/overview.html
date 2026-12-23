@@ -1,30 +1,53 @@
-<title>DEX overview</title>
+<title>{{DEX_TITLE}}</title>
+<script>/* Saved Light/Dark before the first paint, so switching pages doesn't flash the other theme. */try{var t=localStorage.getItem("dex-theme");if(t)document.documentElement.setAttribute("data-dex-theme",t)}catch(e){}</script>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
-/* Cards share subgrid rows, so titles, numbers, and detail rows line up across a row of cards. */
-.dashes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
-.dash { display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 16px; }
+/* Bento: Experience score and AI governance on top (2/3 + 1/3), then a 3-column grid of tiles, and Analytics as a strip.
+   Tiles share subgrid rows, so titles, numbers and detail rows line up across a row. */
+.dashes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dash { display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 12px; transition: box-shadow 0.15s ease; }
 .dash > * { min-width: 0; }
-.dash h3 { margin: 0 0 4px; font-size: 16px; }
-.dash { cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
-.dash:hover, .dash:has(h3 a:focus-visible) { border-color: var(--line-2); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); }
+.dash h3 { margin: 0 0 4px; font-size: 17px; }
+.dash { cursor: pointer; }
+.dash:hover, .dash:has(h3 a:focus-visible) { box-shadow: inset 0 0 0 2px var(--accent); }
 .dash h3 a, .dash h3 a:hover { color: var(--ink); text-decoration: none; }
 .dash h3 a span { color: var(--ink-2); font-weight: 400; margin-left: 4px; }
-.dash .about { margin: 0; color: var(--ink-2); }
-.dash .big { margin-top: 2px; }
-.dash.wide { grid-column: 1 / -1; grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; }
-.dash.wide > :first-child { grid-column: 1 / -1; }
-.spark { margin-top: 12px; }
-.spark-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-2); margin-top: 2px; }
+.dash .about { margin: 0; font-size: 13px; color: var(--ink-2); }
+.dash .big { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 2px; }
+.dash .big b { font-size: 34px; }
+.dash .big span { font-size: 14px; }
+.dash .rail-row { min-height: 32px; font-size: 13px; }
+.dash.wide { grid-column: 1 / -1; grid-row: auto; grid-template-rows: none; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; column-gap: 32px; padding: 16px 24px; }
+.dash.wide .big b { font-size: 40px; }
+.dash.wide .spark, .dash.wide .spark-empty, .dash.wide .spark-axis { display: none; }
+.dash.wide .rail { flex-direction: row; gap: 32px; justify-content: flex-end; }
+.dash.wide .rail-row { flex-direction: column; align-items: flex-start; justify-content: flex-start; min-height: 0; border-top: 0; gap: 2px; font-size: 13px; }
+.dash.wide .rail-row b { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+/* Two tiles that split the first row: Experience score takes two thirds, AI governance one. */
+.dash-pair { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+.dash.exp { grid-row: span 3; grid-template-rows: none; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 32px; }
+.dash.exp .exp-l { display: flex; flex-direction: column; gap: 12px; align-self: start; }
+.spark { margin-top: 8px; }
+.spark-axis { display: none; }
 .spark-empty { height: 48px; margin-top: 12px; display: flex; align-items: center; justify-content: center; text-align: center;
-  font-size: 12px; color: var(--ink-2); background: var(--panel-2); border-radius: 4px; padding: 0 12px; }
-.spark-empty + .spark-axis { visibility: hidden; }
+  font-size: 13px; color: var(--ink-3); background: var(--panel-2); border-radius: var(--radius-inner); padding: 0 12px; }
+@media (max-width: 1000px) {
+  .dashes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash.wide { grid-template-columns: minmax(0, 1fr); row-gap: 20px; }
+  .dash.wide .rail { justify-content: flex-start; flex-wrap: wrap; }
+}
+@media (max-width: 860px) {
+  .dash-pair { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
-  .dash.wide { grid-template-columns: minmax(0, 1fr); }
+  .dashes { grid-template-columns: minmax(0, 1fr); }
+  .dash.exp { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .dash.exp .exp-l { width: 100%; }
+  .dash.exp .ring { order: -1; }
 }
 </style>
 
@@ -32,8 +55,8 @@
   <header class="top" id="top"></header>
   <div class="title-row">
     <div>
-      <h1>DEX overview</h1>
-      <p class="subtitle">How your computers are doing across every DEX dashboard: hardware, software, patching, AI tools, connectivity, energy, and policies. Each card sums up one dashboard. Open it for the computers behind the numbers.</p>
+      <h1>{{DEX_TITLE}}</h1>
+      <p class="subtitle">How your computers are doing across every dashboard: the experience score, hardware, software, patching, AI tools, connectivity, energy, and policies. Each card sums up one dashboard. Open it for the computers behind the numbers.</p>
     </div>
   </div>
   <section class="hero" id="hero" aria-label="Summary"></section>
@@ -49,11 +72,18 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
+// A link to the artifact can open one dashboard: "#hardware" or "#lifecycle" (tab label or page name).
+{
+  let want = "";
+  try { want = decodeURIComponent(location.hash.slice(1)).toLowerCase(); } catch (e) { /* malformed fragment: stay here */ }
+  const hit = want && NAV.find(([p, label]) => p !== "overview" && (p === want || label.toLowerCase() === want));
+  if (hit && DATA.links[hit[0]]) location.replace(DATA.links[hit[0]]);
+}
 const splitKey = (k) => { const i = k.lastIndexOf("|"); return [k.slice(0, i), k.slice(i + 1)]; };
 const selected = (k) => { const [f, p] = splitKey(k); return inFleet(f) && inPlatform(p); };
 const fleets = [...new Set(Object.keys(DATA.hosts).map((k) => splitKey(k)[0]))].sort();
@@ -88,10 +118,25 @@ const sumSince = (rows, f, days) => {
 };
 const offMac = () => PLATFORM && PLATFORM !== "macos";
 
-// Alphabetical by title, then Policies and Analytics across the bottom, since they check compliance and the data behind the rest.
+// Experience score first, since it sums up the rest, sharing a row with the first of the others; the
+// others by title; and Analytics across the bottom, since it checks the data behind the rest.
 // key: the card's main number for today's row. spark: the same measure per day.
+const expPage = DATA.pages.experience || { categories: [], grades: [], target: 75 };
+const expGrade = (x) => (Number.isFinite(x) ? (expPage.grades.find(([, lo]) => x >= lo) || ["F"])[0] : null);
+// The lowest of today's scored categories, averaged over the selected computers.
+function expLowest(r) {
+  const cats = expPage.categories.filter(([c, , w]) => w > 0 && r[`n_${c}`]).map(([c, label]) => [label, r[`c_${c}`] / r[`n_${c}`] / 10]);
+  return cats.sort((a, b) => a[1] - b[1])[0];
+}
 const CARDS = [
-  { page: "ai", title: "AI governance", about: "Which AI tools run where, and the settings that put data at risk.",
+  { page: "experience", title: "Experience score", pair: true,
+    about: "One score from 0 to 100 for each computer, from the other dashboards, weighted the way your admins choose.",
+    label: () => "Average experience score", spark: (r) => (r.scored ? r.score10 / r.scored / 10 : NaN), yMax: 100,
+    keyFmt: (x) => (Number.isFinite(x) ? String(Math.round(x)) : "---"),
+    unit: (r) => `${fmt.plural(r.scored, "computer")} scored`,
+    rows: (r) => { const low = expLowest(r); const below = r.scored - (r.good || 0); return [[`Computers scoring ${expPage.target} or more`, fmt.pct(pct(r.good || 0, r.scored))],
+      [`Computers scoring under ${expPage.target}`, fmt.n(below), below], ["Weakest category, average score", low ? `${low[0]}, ${Math.round(low[1])}` : "---"]]; } },
+  { page: "ai", title: "AI governance", about: "Which AI tools run where, and the settings that put data at risk.", pair: true,
     label: () => "Using AI today", spark: (r) => r.act,
     unit: (r) => `of ${fmt.plural(r.ai, "computer")} with AI tools`,
     rows: (r, rows) => [["High-risk findings", fmt.n(r.high), r.high], ["Medium-risk findings", fmt.n(r.med)],
@@ -110,6 +155,11 @@ const CARDS = [
     unit: (r) => `${fmt.n(r.app_current)} of ${fmt.n(r.app_installs)}`,
     rows: (r, rows) => [["OS up to date", fmt.pct(pct(r.os_patched, r.os_installs))],
       [`Updates, ${windowLabel("patch", 7)}`, fmt.n(sumSince(rows, "updates", 7))]] },
+  { page: "policies", title: "Policies", about: "Which Fleet policies your computers pass and fail, today and on any day this year.",
+    label: () => "Policy pass rate", spark: (r) => pct(r.passed, r.passed + r.failed), keyFmt: fmt.pct, yMax: 100,
+    unit: (r) => `${fmt.n(r.passed)} of ${fmt.n(r.passed + r.failed)} results`,
+    rows: (r) => [["Failing a policy", fmt.n(r.any_fail), r.any_fail], ["Passing every policy", fmt.pct(pct(r.all_pass, r.computers))],
+      ["Pass rate, other than patch policies", fmt.pct(pct(r.o_passed, r.o_passed + r.o_failed))]] },
   { page: "software", title: "Software usage", about: "Seats nobody opens, to reclaim at renewal.",
     label: () => "Seats idle", spark: (r) => pct(r.idle, r.seats), keyFmt: fmt.pct, yMax: 100,
     unit: (r) => `${fmt.n(r.idle)} of ${fmt.n(r.seats)}`,
@@ -119,11 +169,6 @@ const CARDS = [
     key: (r, rows) => sumSince(rows, "kwh", 7), keyFmt: kwhFmt, unit: () => "kWh, Macs",
     rows: (r, rows) => [[`Carbon, ${windowLabel("sustainability", 7)}`, offMac() ? "---" : kgFmt(sumSince(rows, "co2", 7))],
       ["Haven't slept", fmt.n(r.never_slept), r.never_slept], ["Sleep turned off", fmt.n(r.sleep_off)]] },
-  { page: "policies", title: "Policies", about: "Which Fleet policies your computers pass and fail, today and on any day this year.", wide: true,
-    label: () => "Policy pass rate", spark: (r) => pct(r.passed, r.passed + r.failed), keyFmt: fmt.pct, yMax: 100,
-    unit: (r) => `${fmt.n(r.passed)} of ${fmt.n(r.passed + r.failed)} results`,
-    rows: (r) => [["Failing a policy", fmt.n(r.any_fail), r.any_fail], ["Passing every policy", fmt.pct(pct(r.all_pass, r.computers))],
-      ["Pass rate, other than patch policies", fmt.pct(pct(r.o_passed, r.o_passed + r.o_failed))]] },
   { page: "analytics", title: "Analytics", about: "Whether the data behind these dashboards is complete and fresh, and the security posture it shows.", wide: true,
     label: () => "Every source fresh", spark: (r) => pct(r.all_fresh, r.computers), keyFmt: fmt.pct, yMax: 100,
     unit: (r) => `${fmt.n(r.all_fresh)} of ${fmt.n(r.computers)}`,
@@ -150,10 +195,9 @@ function spark(rows, value, { yMax, yFmt, label }) {
     const line = pts.map(([d, v], i) => `${i ? "L" : "M"}${x(d).toFixed(1)},${y(v).toFixed(1)}`).join("");
     const area = `${line}L${x(d1).toFixed(1)},${H - P}L${x(d0).toFixed(1)},${H - P}Z`;
     el.replaceChildren(svg("svg", { width: "100%", height: H, viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": summary },
-      svg("line", { class: "axis", x1: 0, x2: W, y1: H - P, y2: H - P }),
-      svg("path", { d: area, style: "fill:var(--info);fill-opacity:0.12;stroke:none" }),
+      svg("path", { d: area, style: "fill:var(--info);fill-opacity:0.1;stroke:none" }),
       svg("path", { class: "series", d: line, style: "stroke:var(--info)" }),
-      svg("circle", { class: "marker", cx: x(d1), cy: y(v1), r: 4, style: "fill:var(--info)" })));
+      svg("circle", { class: "marker", cx: x(d1), cy: y(v1), r: 5, style: "fill:var(--info)" })));
   };
   sparks.add(el);
   trendRO.observe(el);
@@ -175,6 +219,7 @@ function render() {
   const silent = now("connectivity", (r) => r.stale7);
   const high = now("ai", (r) => r.high);
   const neverSlept = now("sustainability", (r) => r.never_slept);
+  const belowTarget = DATA.pages.experience ? now("experience", (r) => r.scored - (r.good || 0)) : null;
 
   // Summary
   const parts = [];
@@ -192,14 +237,15 @@ function render() {
     h("div", {}, h("div", { class: "eyebrow" }, "Computers"),
       h("div", { class: "big" }, h("b", {}, fmt.n(total)), h("span", {}, FLEET ? `in ${FLEET}` : `in ${fmt.plural(nFleets, "fleet")}`))),
     h("div", { class: "hero-mid" }, h("p", { class: "lede" }, lede), h("p", { class: "support" }, support.join(" "))),
-    h("div", { class: "rail" }, h("div", { class: "eyebrow" }, "Right now"),
+    h("div", { class: "rail" },
       railRow("Need hardware action", action, "lifecycle"),
       railRow("Not checking in", silent, "connectivity"),
       railRow("High-risk AI findings", high, "ai"),
-      railRow("Haven't slept", neverSlept, "sustainability")));
+      railRow("Haven't slept", neverSlept, "sustainability"),
+      DATA.pages.experience ? railRow("Computers under the experience target", belowTarget, "experience") : null));
 
   // Cards
-  mount("dashes", CARDS.map((c) => {
+  const cards = CARDS.map((c) => {
     const { rows, last } = byPage[c.page];
     const keyFmt = c.keyFmt || fmt.n;
     const notMeasured = c.macOnly && offMac();
@@ -215,13 +261,25 @@ function render() {
     const link = pageLink(DATA.links[c.page], {}, c.title);
     // The whole card opens its dashboard, but the title stays the one link, for keyboards and
     // screen readers. A stretched link would cover the sparkline's tooltip.
-    return h("div", { class: `panel dash${c.wide ? " wide" : ""}`, onclick: (e) => {
+    const open = (e) => {
       if (e.target.closest("a") || e.metaKey || e.ctrlKey || e.shiftKey || String(getSelection())) return;
       link.click();
-    } },
-      h("div", {}, h("h3", {}, link), h("p", { class: "about" }, c.about)),
-      main, details);
-  }));
+    };
+    const head = h("div", {}, h("h3", {}, link), h("p", { class: "about" }, c.about));
+    if (c.page === "experience") {
+      // ringGauge shows "---" for a missing or NaN score (no scored computers in this scope).
+      const grade = expGrade(key);
+      // Same tones as gradeTone on Experience: A good, B info, C warn, lower bad.
+      const tone = grade ? ["good", "info", "warn"][expPage.grades.findIndex(([l]) => l === grade)] || "bad" : null;
+      const ring = ringGauge(key, grade, last ? c.unit(last) : "no data yet", tone);
+      return h("div", { class: "panel dash exp", onclick: open }, h("div", { class: "exp-l" }, head, details), ring);
+    }
+    return h("div", { class: `panel dash${c.wide ? " wide" : ""}`, onclick: open }, head, main, details);
+  });
+  // The two paired cards lead, as one row; the rest follow in order, and the wide card closes.
+  const pair = cards.filter((_, i) => CARDS[i].pair);
+  const grid = [pair.length ? h("div", { class: "dash-pair" }, pair) : null, ...cards.filter((_, i) => !CARDS[i].pair)];
+  mount("dashes", grid);
 
   document.getElementById("foot").textContent = `Data from ${DATA.fleet_url.replace(/^https?:\/\//, "")} via the Fleet API, from the same daily counts as each dashboard's Over time charts. Rebuilt daily.`;
 }

@@ -8,6 +8,10 @@ services:
     startCommand: node app.js
     healthCheckPath: /healthz
     envVars:
+      # Without this, Render resolves the open-ended engines range to the
+      # newest Node release rather than an LTS line.
+      - key: NODE_VERSION
+        value: "24"
       - key: SLACK_BOT_TOKEN
         sync: false
       - key: SLACK_APP_TOKEN
@@ -25,7 +29,7 @@ services:
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: ANTHROPIC_MODEL
-        value: claude-opus-4-6
+        value: claude-opus-5-5
       - key: GITHUB_WEBHOOK_SECRET
         sync: false
       - key: PORT
