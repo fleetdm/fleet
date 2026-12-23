@@ -64,6 +64,8 @@ type WindowsSystem struct {
 	// staleLogonUI holds the console's LogonUI processes that were already running when this process registered the credential
 	// provider. Only they may have missed it. Kept by process ID and start time, so no clock is compared.
 	staleLogonUI map[uint32]*staleLogonUI
+	// registeredDLL is the file name of the credential provider copy this process registered.
+	registeredDLL string
 }
 
 type staleLogonUI struct {
@@ -135,20 +137,16 @@ func (s *WindowsSystem) ResetPending() (bool, error) {
 }
 
 func (s *WindowsSystem) SetupInProgress() (bool, error) {
-	// No single Windows signal covers all of setup. Specialize sets SystemSetupInProgress. During OOBE, Windows 11 has both
-	// setup flags at 0 and can already report IMAGE_STATE_COMPLETE, but OOBE runs as its own account, defaultuser0,
-	// which Windows disables when OOBE finishes.
-	// A failed lookup isn't a no: Decide saves its answer for good, so it waits for one it can trust.
-	if enabled, err := localAccountEnabled(oobeAccountName); err != nil || enabled {
-		return enabled, err
-	}
+	var imageState string
 	if sk, err := registry.OpenKey(registry.LOCAL_MACHINE, imageStateKey, registry.QUERY_VALUE); err == nil {
-		state, _, err := sk.GetStringValue("ImageState")
+		imageState, _, _ = sk.GetStringValue("ImageState")
 		sk.Close()
-		if err == nil && ImageStateInSetup(state) {
-			return true, nil
-		}
 	}
+	return setupInProgress(imageState, setupFlagSet, func() (bool, error) { return localAccountEnabled(oobeAccountName) })
+}
+
+// setupFlagSet reports whether one of the registry's Windows setup flags is set.
+func setupFlagSet() (bool, error) {
 	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\Setup`, registry.QUERY_VALUE)
 	if err != nil {
 		return false, err
@@ -232,6 +230,7 @@ func (s *WindowsSystem) InstallCredentialProvider(componentsDir, dir string) err
 	if err != nil {
 		return err // registered again on the next step, which lists them again
 	}
+	s.registeredDLL = filepath.Base(dll)
 	s.staleLogonUI = make(map[uint32]*staleLogonUI)
 	var startErr error
 	for _, pid := range pids {
@@ -266,7 +265,7 @@ func (s *WindowsSystem) ReloadSignInScreen() (SignInScreenCheck, error) {
 			// It started after the credential provider was registered, so it loads it.
 			continue
 		}
-		check, err := reloadLogonUI(pid, session, stale)
+		check, err := reloadLogonUI(pid, session, stale, s.registeredDLL)
 		log.Info().Uint32("pid", pid).Int("not_loaded", stale.notLoaded).Int("check", int(check)).Err(err).
 			Msg("windows zero-touch: checked a sign-in screen that started before the credential provider was registered")
 		if err != nil {
@@ -292,7 +291,7 @@ func processStartTime(pid uint32) (windows.Filetime, error) {
 	return created, err
 }
 
-func reloadLogonUI(pid, session uint32, stale *staleLogonUI) (SignInScreenCheck, error) {
+func reloadLogonUI(pid, session uint32, stale *staleLogonUI, registeredDLL string) (SignInScreenCheck, error) {
 	// The handle keeps the process ID from being reused until the checks below are done.
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION|windows.PROCESS_TERMINATE, false, pid)
 	if err != nil {
@@ -315,7 +314,8 @@ func reloadLogonUI(pid, session uint32, stale *staleLogonUI) (SignInScreenCheck,
 		// The process ID was reused by a LogonUI that started after the credential provider was registered.
 		return SignInScreenReady, nil
 	}
-	loaded, err := moduleLoaded(pid, strings.TrimSuffix(CredentialProviderDLL, ".dll"))
+	// The registered copy, not any copy: after a fleetd update, LogonUI may still have the earlier credential provider loaded.
+	loaded, err := moduleLoaded(pid, registeredDLL)
 	if err != nil {
 		return SignInScreenReady, err
 	}

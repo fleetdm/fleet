@@ -529,7 +529,7 @@ Branch protection is one of the most important settings to configure and the mai
 
 By default, Fleet protects branches with these names: `main`, `patch[_-*]`, `feature[_-*]`, `minor[_-*]`, `rc-minor[_-*]`, `rc-patch[_-*]`, and `fleet-v*`.
 
-To see the rules for protected branches, go tothe Branches section of repository settings.
+To see the rules for protected branches, go to the Branches section of repository settings.
 
 
 ### Scanning tools

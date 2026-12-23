@@ -466,6 +466,12 @@ func (svc *Service) ModifyTeam(ctx context.Context, teamID uint, payload fleet.T
 			team.Config.MDM.DiskEncryptionConfig()); msg != "" {
 			return nil, fleet.NewInvalidArgumentError(field, msg)
 		}
+		if field, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, team.ID, oldDiskEncryption,
+			team.Config.MDM.DiskEncryptionConfig()); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+		} else if msg != "" {
+			return nil, fleet.NewInvalidArgumentError(field, msg)
+		}
 
 		if payload.MDM.HostNameTemplate.Set {
 			nameTemplate := payload.MDM.HostNameTemplate.Value
@@ -1898,7 +1904,8 @@ func (svc *Service) createTeamFromSpec(
 	requireBitLockerPIN := resolvedPIN.Value
 	windowsSettings.RequireBitLockerPIN = optjson.SetBool(requireBitLockerPIN)
 	// the BitLocker PIN requires the Windows disk encryption setting; a new
-	// fleet has no previous state, so this is always the "enabling the PIN" case
+	// fleet has no previous state, so this is always the "enabling the PIN" case.
+	// A new fleet has no profiles yet, so there's no disk encryption conflict to check.
 	if field, msg := fleet.BitLockerPINRequirementError(false, fleet.DiskEncryptionConfig{
 		WindowsEnabled:       windowsSettings.EnableDiskEncryption.Value,
 		BitLockerPINRequired: requireBitLockerPIN,
@@ -2284,6 +2291,12 @@ func (svc *Service) editTeamFromSpec(
 	// the BitLocker PIN requires the Windows disk encryption setting
 	if field, msg := fleet.BitLockerPINRequirementError(oldDiskEncryption.WindowsEnabled,
 		team.Config.MDM.DiskEncryptionConfig()); msg != "" {
+		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if field, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, team.ID, oldDiskEncryption,
+		team.Config.MDM.DiskEncryptionConfig()); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
 	}
 
@@ -2778,6 +2791,11 @@ func (svc *Service) updateTeamMDMDiskEncryption(ctx context.Context, tm *fleet.T
 	newDiskEncryption := tm.Config.MDM.DiskEncryptionConfig()
 	if field, msg := fleet.BitLockerPINRequirementError(oldDiskEncryption.WindowsEnabled, newDiskEncryption); msg != "" {
 		return ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError(field, msg))
+	}
+	if _, msg, err := fleet.DiskEncryptionSettingsConflict(ctx, svc.ds, tm.ID, oldDiskEncryption, newDiskEncryption); err != nil {
+		return ctxerr.Wrap(ctx, err, "check custom disk encryption profiles")
+	} else if msg != "" {
+		return ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: msg})
 	}
 
 	// the flat toggle is virtual: keep the stored value consistent
