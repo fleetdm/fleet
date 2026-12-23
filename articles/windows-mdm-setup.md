@@ -30,34 +30,12 @@ You only need Microsoft Entra ID P1 if you choose Entra automatic enrollment or 
 
 For Fleet customers moving from Intune with more than 500 devices who have negotiated a discounted price for these OEM services, Fleet will cover that one-time cost for new PCs during the term of the Fleet Premium subscription.
 
+
 ## Turn on Windows MDM
 
-> Fleet Cloud customers don't need to complete the steps below. Fleet manages the certificate and key for you. Just turn on Windows MDM in **Integrations** > **MDM**.
+When you turn on Windows MDM, Fleet generates the certificate and key it uses to issue an MDM certificate to each Windows host. If your Fleet server already has a certificate and key, Fleet keeps using them, so hosts don't need to re-enroll.
 
-### Step 1: Generate your certificate and key
-
-Fleet uses a certificate and key pair to authenticate and manage interactions between the Fleet server and a Windows host.
-
-How to generate a certificate and key:
-
-1. With [OpenSSL](https://www.openssl.org/) installed, open your Terminal (macOS) or PowerShell (Windows) and run the following command to create a key: `openssl genrsa --traditional -out fleet-mdm-win-wstep.key 4096`.
-
-2. Create a certificate: `openssl req -x509 -new -nodes -key fleet-mdm-win-wstep.key -sha256 -days 3652 -out fleet-mdm-win-wstep.crt -subj '/CN=Fleet Root CA/C=US/O=Fleet.'`.
-
-> Note: The default `openssl` binary installed on macOS is actually `LibreSSL`, which doesn't support the `--traditional` flag. To successfully generate these files, make sure you're using `OpenSSL` and not `LibreSSL`. You can check what your `openssl` command points to by running `openssl version`.
-
-### Step 2: Configure Fleet with your certificate and key
-
-In your Fleet server configuration, set the contents of the certificate and key in the following environment variables:
-
-> Note: Any environment variable that ends in `_BYTES` expects the file's actual content to be passed in, not a path to the file. If you want to pass in a file path, remove the `_BYTES` suffix from the environment variable.
-
-- [FLEET_MDM_WINDOWS_WSTEP_IDENTITY_CERT_BYTES](https://fleetdm.com/docs/deploying/configuration#mdm-windows-wstep-identity-cert-bytes)
-- [FLEET_MDM_WINDOWS_WSTEP_IDENTITY_KEY_BYTES](https://fleetdm.com/docs/deploying/configuration#mdm-windows-wstep-identity-key-bytes)
-
-Restart the Fleet server.
-
-### Step 3: Turn on Windows MDM
+> **Note:** If your Fleet server is older than 5.3.0, generate the certificate and key yourself and set them in your Fleet server configuration with [FLEET_MDM_WINDOWS_WSTEP_IDENTITY_CERT_BYTES](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-wstep-identity-cert-bytes) and [FLEET_MDM_WINDOWS_WSTEP_IDENTITY_KEY_BYTES](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-wstep-identity-key-bytes).
 
 1. Navigate to **Settings > Integrations > MDM** page.
 
