@@ -6,10 +6,10 @@ When a Mac's local password drifts from the user's Okta password, the user ends 
 
 These are separate features, and you can adopt one without the other.
 
-- **Password sync with Fleet's extension (this guide):** Fleet Desktop includes a Platform SSO extension that checks the user's password with Okta and keeps the local account password matched to it. It works on Macs that are already set up. It doesn't sign users in to apps and websites, and it doesn't apply MFA at the login window.
+- **Password sync with Fleet's extension (this guide):** Fleet Desktop includes a Platform SSO extension that checks the user's password with Okta and keeps the local account password matched to it. It works on Macs that are already set up. It doesn't apply MFA at the login window. It can also sign users in to apps that use Okta, which is [optional and set up separately](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet#step-6-set-up-sso-to-apps-optional).
 - **Okta's Platform SSO (Desktop Password Sync with Okta Verify):** Okta's own extension adds single sign-on to Okta-protected apps. It requires the Okta Device Access SKU, Okta Verify, and Device Access SCEP certificates. Existing accounts can register too. Users get a **Registration Required** notification after the profiles arrive. Only account creation during Setup Assistant (Simplified Platform SSO) requires a fresh automatic enrollment (ADE). See [Deploying Platform SSO with Okta Device Access](https://fleetdm.com/guides/deploying-okta-platform-sso-with-fleet).
 
-If you need SSO for apps and websites, use Okta's integration. If you only need the local password to match Okta, follow this guide.
+If you have the Okta Device Access SKU, consider Okta's integration. If you don't, or you only need the local password to match Okta, follow this guide.
 
 > **Warning:** OAuth Resource Owner Password Grant (ROPG) sends the user's actual password to your IdP so the IdP can verify it. The Mac encrypts the password for your Fleet server. Fleet decrypts it and sends it to Okta's token endpoint. Okta doesn't apply MFA to this flow, so the Okta app you create must allow password-only sign-in. Review this with your security team before you roll it out.
 

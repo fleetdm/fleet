@@ -2333,7 +2333,11 @@ None.
     "apple_account_provisioning": {
       "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
       "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
-      "oauth_idp_client_secret": "********"
+      "oauth_idp_client_secret": "********",
+      "enable_app_sso": true,
+      "app_sso_redirect_uri": "https://fleet-example.okta.com/oauth2/v1/authorize/callback",
+      "app_sso_client_id": "fleet-app-sso",
+      "app_sso_client_secret": "********"
     }
   },
   "agent_options": {
@@ -2699,7 +2703,16 @@ Modifies the Fleet's configuration with the supplied information.
     "windows_automatic_enrollment": {
       "default_fleet": "Workstations"
     },
-    "apple_server_url": "https://instance.fleet.com"
+    "apple_server_url": "https://instance.fleet.com",
+    "apple_account_provisioning": {
+      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
+      "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
+      "oauth_idp_client_secret": "********",
+      "enable_app_sso": true,
+      "app_sso_redirect_uri": "https://fleet-example.okta.com/oauth2/v1/authorize/callback",
+      "app_sso_client_id": "fleet-app-sso",
+      "app_sso_client_secret": "********"
+    }
   },
   "agent_options": {
     "config": {
@@ -3319,6 +3332,7 @@ In responses, `conditional_access.google` is a read-only object with the Google 
 | linux_settings           | object  | See [`mdm.linux_settings`](#mdm-linux-settings). |
 | apple_server_url         | string  | Update this URL if you're self-hosting Fleet and you want your hosts to talk to this URL for MDM features. (If not configured, hosts will use the base URL of the Fleet instance.)  |
 | windows_automatic_enrollment         | object  | See [`mdm.windows_automatic_enrollment`](#mdm-windows-enrollment). |
+| apple_account_provisioning | object  | _Available in Fleet Premium._ See [`mdm.apple_account_provisioning`](#mdm-apple-account-provisioning). |
 
 > Note: If `apple_server_url` changes and Apple (macOS, iOS, iPadOS) hosts already have MDM turned on, the end users will have to turn MDM off and back on to use MDM features.
 
@@ -3472,6 +3486,24 @@ _Available in Fleet Premium._
 
 <br/>
 
+##### mdm.apple_account_provisioning
+
+_Available in Fleet Premium._
+
+`mdm.apple_account_provisioning` is an object with the following structure:
+
+| Name                              | Type    | Description   |
+| ---------------------             | ------- | --------------|
+| oauth_idp_token_url     | string  | The token URL of your OAuth ROPG (Resource Owner Password Grant) identity provider (IdP). |
+| oauth_idp_client_id     | string  | The client ID of the OAuth ROPG application in your IdP. |
+| oauth_idp_client_secret | string  | The client secret of the OAuth ROPG application in your IdP. Masked in responses. Must be included when `oauth_idp_token_url` changes. |
+| enable_app_sso          | boolean | Specifies whether end users who sign in to their Mac with their IdP credentials are also signed in to apps that use Okta, without another IdP prompt. Requires all other settings in this object. Only supports Okta. (Default: `false`) |
+| app_sso_redirect_uri    | string  | The redirect URI of the OpenID Connect identity provider you add for Fleet in Okta. Must be https. |
+| app_sso_client_id       | string  | The client ID that Okta uses to connect to Fleet. |
+| app_sso_client_secret   | string  | The client secret that Okta uses to connect to Fleet. Masked in responses. |
+
+<br/>
+
 ##### Example request body
 
 ```json
@@ -3525,6 +3557,15 @@ _Available in Fleet Premium._
     },
     "windows_automatic_enrollment": {
       "default_fleet": "Workstations"
+    },
+    "apple_account_provisioning": {
+      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
+      "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
+      "oauth_idp_client_secret": "a1b2c3d4e5",
+      "enable_app_sso": true,
+      "app_sso_redirect_uri": "https://fleet-example.okta.com/oauth2/v1/authorize/callback",
+      "app_sso_client_id": "fleet-app-sso",
+      "app_sso_client_secret": "f6g7h8i9j0"
     }
   }
 }

@@ -14,9 +14,11 @@ With Apple account provisioning enabled:
 - The local account password stays in sync with the IdP. After a password change in the IdP, signing in with the new password at the login window, lock screen, or FileVault unlock updates the local password and keeps the keychain intact.
 - The local account's short name and full name can be mapped from IdP attributes using `TokenToUserMapping`.
 
+- If you use Okta, end users can also be signed in to apps without another prompt. This is optional. See [step 6](#step-6-set-up-sso-to-apps-optional).
+
 What you don't get (yet):
 
-- Single sign-on to SaaS apps and websites. Fleet's extension currently handles account creation and password sync only.
+- Single sign-on (SSO) to apps with IdPs other than Okta. Microsoft Entra ID and Google Workspace can't support it.
 
 > OAuth ROPG is required because password sync needs the IdP to verify the user's actual password. Other desktop password sync products use the same class of flow for provisioning and syncing. Because ROPG sends the username and password directly to the token endpoint, it bypasses MFA, and some organizations' security policies may not allow it.
 
@@ -144,6 +146,75 @@ In the Associated Domains payload, both app identifiers (`8VBZ3948LU.com.fleetdm
 Upload the profile to the target fleet under **Controls > OS settings > Configuration profiles**.
 
 > Don't scope this profile with labels. Labeled profiles may not be delivered in time for Setup Assistant, and if that happens the user won't be prompted to sign in.
+
+## Step 6: Set up SSO to apps (optional)
+
+End users who sign in to their Mac with their Okta password can open apps that use Okta without signing in again. To do this, you add Fleet to Okta as an identity provider. Okta sends sign-ins from Macs to Fleet, and Fleet's Platform SSO extension signs the end user in.
+
+SSO to apps requires:
+
+- Okta as your IdP
+- Macs that pass Apple's device attestation. Intel Macs aren't supported.
+- An end user assigned to the host. Fleet only signs in that person.
+- Safari or Chrome. See [SSO to apps limitations](#sso-to-apps-limitations) for Chrome.
+
+### Add Fleet to Okta
+
+1. In Fleet, go to **Settings > Integrations > Account provisioning** and find the SSO to apps settings.
+
+2. In the Okta Admin Console, go to **Security > Identity Providers** and add an OpenID Connect identity provider. Use the issuer, authorization endpoint, token endpoint, JWKS endpoint, client ID, and client secret from Fleet.
+
+3. Copy the redirect URI from Okta, add it in Fleet, turn on SSO to apps, and save.
+
+Alternatively, configure it with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#apple-account-provisioning) in `default.yml`:
+
+```yaml
+controls:
+  apple_account_provisioning:
+    oauth_idp_token_url: https://example.okta.com/oauth2/default/v1/token
+    oauth_idp_client_id: 0oa12345abcdeFGHI678
+    oauth_idp_client_secret: $OAUTH_IDP_CLIENT_SECRET
+    enable_app_sso: true
+    app_sso_redirect_uri: https://example.okta.com/oauth2/v1/authorize/callback
+    app_sso_client_id: fleet-app-sso
+    app_sso_client_secret: $APP_SSO_CLIENT_SECRET
+```
+
+### Send Mac sign-ins to Fleet
+
+1. In the Okta Admin Console, go to **Security > Identity Providers**, select the **Routing Rules** tab, and click **Add Routing Rule**.
+
+2. For **User's device platform is**, select macOS.
+
+3. For **Use this identity provider**, select both Fleet and Okta.
+
+4. Click **Create Rule** and activate the rule.
+
+> **Warning:** If you only select Fleet, end users can't sign in to their apps while your Fleet server is unreachable. With both selected, end users choose Fleet on Okta's sign-in page, which costs one extra click, and can still sign in with Okta. Okta's option to fall back to Okta doesn't help here, because it only works when Fleet responds with an error.
+
+> **Note:** Okta can't tell Safari on iPadOS apart from Safari on macOS, so iPad users may also see the option to sign in with Fleet. They should choose Okta.
+
+### Choose how MFA works
+
+Fleet tells Okta that the end user signed in with a password and a hardware-bound key. Fleet never claims MFA. In Okta, choose whether to trust the claims Fleet sends:
+
+- **Trust Fleet's claims:** Okta counts the password and the key as two factors, and end users aren't prompted.
+- **Don't trust Fleet's claims:** End users skip the password, but Okta still prompts for MFA if your policy requires it.
+
+### Update your Macs
+
+1. Update Fleet Desktop on your Macs to the latest version.
+
+2. Update the configuration profile from [step 5](#step-5-create-and-upload-the-configuration-profile) to match the latest [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig), and upload it to Fleet.
+
+To verify, sign in to a Mac and open an app that uses Okta in Safari. You shouldn't be asked for a password.
+
+### SSO to apps limitations
+
+- **Sessions last 24 hours.** The session starts when the end user signs in to their Mac with their password. By default, macOS asks for a new password sign-in after 18 hours, which renews it. Without a valid session, end users see Okta's sign-in.
+- **Password changes don't end the session.** After a password change in Okta, the existing session keeps working for up to 24 hours. Clearing the end user's Okta sessions doesn't end it.
+- **Chrome support may end.** Chrome is expected to only allow SSO extensions on its built-in list, starting around Chrome 161. Fleet isn't on that list. If that happens, Chrome users see Okta's sign-in. SSO to apps never works in Incognito or Guest windows, or if the `ExtensibleEnterpriseSSOBlocklist` policy blocks `microsoft`.
+- **Native apps need to be allowed.** Add apps that sign in through a web view to the allowed apps in the configuration profile. Electron apps that sign in inside their own window likely don't work.
 
 ## End user experience
 
