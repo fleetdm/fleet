@@ -230,6 +230,10 @@ As an example, you can create a policy to "block access to Office 365 on macOS d
 
 Make sure to assign the "Fleet conditional access" group to the Entra policy.
 
+Under **Conditions > Device platforms**, include every platform you want to enforce conditional access on, for example **macOS**, **Windows**, and **iOS**. Entra doesn't apply the policy to platforms that aren't included. If you already have a policy for macOS, add your other platforms to it.
+
+Set **Enable policy** to **On**. A policy set to **Report-only** logs what it would do, but doesn't block anyone. If Entra won't let you turn the policy on, turn off security defaults first. In Entra, head to **Entra ID > Overview > Properties > Manage security defaults**. Entra doesn't allow security defaults and conditional access policies at the same time.
+
 ## Troubleshooting
 
 If Fleet can't connect to Entra:
