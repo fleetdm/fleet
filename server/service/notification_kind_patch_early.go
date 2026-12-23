@@ -210,11 +210,19 @@ func (k *patchNotificationKind) renderEarlyView(ctx context.Context, notificatio
 	for _, app := range apps {
 		titleIDs = append(titleIDs, app.SoftwareTitleID)
 	}
-	if !installsQueued {
-		versions, err := k.ds.ListSoftwareTitleVersionsForHosts(ctx, []uint{notification.HostID}, titleIDs)
-		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "list early patch notice software versions")
+	versions, err := k.ds.ListSoftwareTitleVersionsForHosts(ctx, []uint{notification.HostID}, titleIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list early patch notice software versions")
+	}
+	if installsQueued {
+		// Update now queues nothing for these, so they show as updated rather than installing.
+		_, _, updatedInInventory := splitUpdatedPatchNotificationApps(notification.HostID, apps, installedVersionsByTitle(versions), nil)
+		for i := range apps {
+			if slices.Contains(updatedInInventory, apps[i].SoftwareTitleID) {
+				apps[i].UpdatedInInventory = true
+			}
 		}
+	} else {
 		installs, err := k.ds.ListLastTitleInstallDataForHosts(ctx, []uint{notification.HostID}, titleIDs)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "list early patch notice installs")
@@ -285,11 +293,17 @@ func (k *patchNotificationKind) updateEarlyNow(ctx context.Context, notification
 		for _, app := range apps {
 			titleIDs = append(titleIDs, app.SoftwareTitleID)
 		}
+		versions, err := k.ds.ListSoftwareTitleVersionsForHosts(ctx, []uint{notification.HostID}, titleIDs)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "list early patch notice software versions before updating")
+		}
 		installs, err := k.ds.ListLastTitleInstallDataForHosts(ctx, []uint{notification.HostID}, titleIDs)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "list early patch notice installs before updating")
 		}
-		_, err = k.queuePatchNotificationInstalls(ctx, payload.TargetUUID, notification.HostID, apps, installs, false)
+		// Queue only the apps renderEarlyView still lists.
+		remaining, _, _ := splitUpdatedPatchNotificationApps(notification.HostID, apps, installedVersionsByTitle(versions), installs)
+		_, err = k.queuePatchNotificationInstalls(ctx, payload.TargetUUID, notification.HostID, remaining, installs, false)
 		return ctxerr.Wrap(ctx, err, "queue early patch notice installs")
 	})
 	if err != nil {

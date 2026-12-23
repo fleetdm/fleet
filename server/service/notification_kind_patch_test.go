@@ -2515,7 +2515,7 @@ func TestPatchNotificationReaderMissing(t *testing.T) {
 }
 
 func TestEarlyPatchNotificationUpdateNowErrors(t *testing.T) {
-	for _, failure := range []string{"target", "payload", "apps", "lock", "history", "render", "status"} {
+	for _, failure := range []string{"target", "payload", "apps", "lock", "versions", "history", "render", "status"} {
 		t.Run(failure, func(t *testing.T) {
 			f := newEarlyPatchFixture(t)
 			_, suppressed := f.svc.setPatchNotificationPayloadForDisplay(t.Context(), 1, f.row.UUID)
@@ -2538,6 +2538,8 @@ func TestEarlyPatchNotificationUpdateNowErrors(t *testing.T) {
 				beforeClaim = true
 			case "lock":
 				f.ds.WithHostLockFunc = func(context.Context, uint, func(context.Context) error) error { return injected }
+			case "versions":
+				f.ds.ListSoftwareTitleVersionsForHostsFunc = func(context.Context, []uint, []uint) ([]fleet.HostSoftwareTitleVersion, error) { return nil, injected }
 			case "history":
 				f.ds.ListLastTitleInstallDataForHostsFunc = func(context.Context, []uint, []uint) (map[fleet.HostSoftwareTitleKey][]*fleet.HostLastInstallData, error) {
 					return nil, injected
