@@ -109,7 +109,7 @@
 
     <CustomAction Id="WaitForFleetDesktopExit"
                   Directory="System64Folder"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -Command &quot;$deadline = (Get-Date).AddSeconds(30); while ((Get-Process -Name FleetDesktop -ErrorAction Ignore) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }&quot;"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -Command &quot;$end = (Get-Date).AddSeconds(30); while ((Get-Process -Name FleetDesktop -ErrorAction Ignore) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 100 }&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore" />
