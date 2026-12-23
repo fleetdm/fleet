@@ -80,6 +80,8 @@ module.exports = {
       });
 
       let manageApiAccessToken = accessTokenAndApiUrls.manageApiAccessToken;
+      // Unused until the Entra admin role check that reads it lands; then remove this eslint-disable.
+      let graphAccessToken = accessTokenAndApiUrls.graphAccessToken;// eslint-disable-line no-unused-vars
       let tenantDataSyncUrl = accessTokenAndApiUrls.tenantDataSyncUrl;
       // let partnerCompliancePoliciesUrl = accessTokenAndApiUrls.partnerCompliancePoliciesUrl;
 
