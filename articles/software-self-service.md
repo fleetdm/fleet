@@ -125,7 +125,7 @@ Find the Fleet icon in your menu bar (macOS) or system tray (Windows) and select
 
 **iOS and iPadOS:**
 
-Tap the **Self service** icon on your home screen. This opens the self-service software catalog where you can install apps.
+Tap the **Self service** icon on your home screen. This opens the self-service web app where you can install apps from the **Self-service** tab and install or remove configuration profiles from the **Controls** tab.
 
 If updates are available, end users can update one or all available self-service software. They can also view update progress and error details directly.
 
