@@ -13,8 +13,7 @@ With Apple account provisioning enabled:
 - End users authenticate with their IdP username and password during Setup Assistant, and macOS creates their local account with that password.
 - The local account password stays in sync with the IdP. After a password change in the IdP, signing in with the new password at the login window, lock screen, or FileVault unlock updates the local password and keeps the keychain intact.
 - The local account's short name and full name can be mapped from IdP attributes using `TokenToUserMapping`.
-
-- If you use Okta, end users can also be signed in to apps without another prompt. This is optional. See [step 6](#step-6-set-up-sso-to-apps-optional).
+- If you use Okta, end users can also be signed in to apps without another prompt. This is optional. See [Set up SSO to apps](#set-up-sso-to-apps-optional).
 
 What you don't get (yet):
 
@@ -147,9 +146,9 @@ Upload the profile to the target fleet under **Controls > OS settings > Configur
 
 > Don't scope this profile with labels. Labeled profiles may not be delivered in time for Setup Assistant, and if that happens the user won't be prompted to sign in.
 
-## Step 6: Set up SSO to apps (optional)
+## Set up SSO to apps (optional)
 
-End users who sign in to their Mac with their Okta password can open apps that use Okta without signing in again. To do this, you add Fleet to Okta as an identity provider. Okta sends sign-ins from Macs to Fleet, and Fleet's Platform SSO extension signs the end user in.
+End users who sign in to their Mac with their Okta password can open apps that use Okta without signing in again. To do this, you add Fleet to Okta as an identity provider. Okta sends sign-ins from Macs to Fleet, and Fleet's Platform SSO extension signs the end user in. SSO to apps only works on macOS.
 
 SSO to apps requires:
 
@@ -166,11 +165,11 @@ SSO to apps requires:
 
 3. Copy the redirect URI from Okta, add it in Fleet, turn on SSO to apps, and save.
 
-Alternatively, configure it with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#apple-account-provisioning) in `default.yml`:
+Alternatively, configure it with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#account-provisioning) in `default.yml`:
 
 ```yaml
 controls:
-  apple_account_provisioning:
+  account_provisioning:
     oauth_idp_token_url: https://example.okta.com/oauth2/default/v1/token
     oauth_idp_client_id: 0oa12345abcdeFGHI678
     oauth_idp_client_secret: $OAUTH_IDP_CLIENT_SECRET
@@ -205,7 +204,7 @@ Fleet tells Okta that the end user signed in with a password and a hardware-boun
 
 1. Update Fleet Desktop on your Macs to the latest version.
 
-2. Update the configuration profile from [step 5](#step-5-create-and-upload-the-configuration-profile) to match the latest [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig), and upload it to Fleet.
+2. Update the configuration profile you [created for your Macs](#step-5-create-and-upload-the-configuration-profile) to match the latest [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig), and upload it to Fleet.
 
 To verify, sign in to a Mac and open an app that uses Okta in Safari. You shouldn't be asked for a password.
 
