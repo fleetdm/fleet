@@ -874,6 +874,86 @@ func TestMatchSoftwareToRHELOSV(t *testing.T) {
 	})
 }
 
+func TestMatchSoftwareToRHELOSVModuleStreams(t *testing.T) {
+	// Real RHEL 9 builds: nginx 1.20 is the regular package, 1.24 and 1.26 are module streams.
+	const (
+		regularFix = "2:1.20.1-32.el9_9.2"
+		moduleFix  = "2:1.26.3-10.module+el9.9.0+25360+9b756829.4"
+	)
+	epoch := new(uint32(2))
+	patched := fleet.Software{Name: "nginx", Version: "1.20.1", Release: "32.el9_9.2", Epoch: epoch}
+	unpatched := fleet.Software{Name: "nginx", Version: "1.20.1", Release: "28.el9_8.2", Epoch: epoch}
+	unpatchedModule := fleet.Software{Name: "nginx", Version: "1.26.3", Release: "9.module+el9.8.0+24845+a897661e.4", Epoch: epoch}
+
+	rows := func(fixed string) string {
+		return `{"nginx":[{"cve":"CVE-2026-0001","introduced":"0","fixed":"` + fixed + `"}]}`
+	}
+	feed := func(first, other string) string {
+		return `{"vulnerabilities":` + rows(first) + `,"other_builds":` + rows(other) + `}`
+	}
+
+	tests := []struct {
+		name       string
+		feed       string
+		installed  fleet.Software
+		resolvedIn string // empty when not vulnerable
+	}{
+		{
+			name:      "patched package",
+			feed:      feed(moduleFix, regularFix),
+			installed: patched,
+		},
+		{
+			name:       "unpatched package",
+			feed:       feed(moduleFix, regularFix),
+			installed:  unpatched,
+			resolvedIn: regularFix,
+		},
+		{
+			name:       "unpatched package with a higher epoch than the module stream",
+			feed:       feed("1:1.24.0-7.module+el9.8.0+24379+0344c460.2", "2:1.20.1-28.el9_8.3"),
+			installed:  unpatched,
+			resolvedIn: "2:1.20.1-28.el9_8.3",
+		},
+		{
+			name:      "fixed only in a module stream",
+			feed:      `{"vulnerabilities":` + rows(moduleFix) + `,"other_builds":{}}`,
+			installed: patched,
+		},
+		{
+			name:       "unpatched module build",
+			feed:       feed(regularFix, moduleFix),
+			installed:  unpatchedModule,
+			resolvedIn: moduleFix,
+		},
+		{
+			name:       "unpatched AlmaLinux module build",
+			feed:       feed(moduleFix, regularFix),
+			installed:  fleet.Software{Name: "nginx", Version: "1.26.3", Release: "9.module_el9.8.0+309+b8a3c30d.4", Epoch: epoch},
+			resolvedIn: moduleFix,
+		},
+		{
+			// It can't say whether the regular package was fixed, so it must keep reporting the CVE.
+			name:       "feed from before other_builds",
+			feed:       `{"vulnerabilities":` + rows(moduleFix) + `}`,
+			installed:  patched,
+			resolvedIn: moduleFix,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var artifact RHELOSVArtifact
+			readTestArtifact(t, OSVRHELFilePrefix, "9", tt.feed, &artifact)
+
+			var expected []fleet.SoftwareVulnerability
+			if tt.resolvedIn != "" {
+				expected = []fleet.SoftwareVulnerability{{CVE: "CVE-2026-0001", ResolvedInVersion: &tt.resolvedIn}}
+			}
+			require.Equal(t, expected, matchSoftwareToRHELOSV([]fleet.Software{tt.installed}, &artifact))
+		})
+	}
+}
+
 // TestAnalyzeOSVScopesToPackageSources guards the source filter: without it a Go binary or npm
 // package named like a distro package is compared against distro advisories.
 func TestAnalyzeOSVScopesToPackageSources(t *testing.T) {
