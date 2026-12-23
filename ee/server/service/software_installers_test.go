@@ -40,6 +40,7 @@ import (
 	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
 	mocksoftware "github.com/fleetdm/fleet/v4/server/mock/software"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/version"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -4303,6 +4304,96 @@ func TestDownloadInstallerURLBlocksPrivateNetworks(t *testing.T) {
 			// Assert on the connection, not just the error: the reachable rows
 			// prove the listener is up.
 			require.Equal(t, tt.wantReach, hits.Load() > before)
+		})
+	}
+}
+
+func TestDownloadInstallerURLUserAgentFallback(t *testing.T) {
+	t.Parallel()
+
+	const (
+		goUA = "Go-http-client/1.1"
+		etag = `"abc123"`
+	)
+	fleetUA := "fleet/" + version.Version().Version
+
+	cases := []struct {
+		name    string
+		allow   func(ua string) bool
+		deny    int
+		wantErr string
+		wantUAs []string
+	}{
+		{
+			name:    "requires an HTTP library token",
+			allow:   func(ua string) bool { return strings.Contains(ua, "Go-http-client/") },
+			deny:    http.StatusForbidden,
+			wantUAs: []string{goUA},
+		},
+		{
+			name:    "rejects the Go token",
+			allow:   func(ua string) bool { return !strings.Contains(ua, "Go-http-client") },
+			deny:    http.StatusForbidden,
+			wantUAs: []string{goUA, fleetUA},
+		},
+		{
+			name:    "forbidden for every User-Agent",
+			allow:   func(string) bool { return false },
+			deny:    http.StatusForbidden,
+			wantErr: "received response status code 403",
+			wantUAs: []string{goUA, fleetUA},
+		},
+		{
+			name:    "other errors aren't retried",
+			allow:   func(string) bool { return false },
+			deny:    http.StatusUnauthorized,
+			wantErr: "received response status code 401",
+			wantUAs: []string{goUA},
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var gotUAs, gotETags []string
+			// Redirects like download.gimp.org does, so the User-Agent has to reach the mirror.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/mirror/installer.pkg" {
+					http.Redirect(w, r, "/mirror/installer.pkg", http.StatusFound)
+					return
+				}
+				mu.Lock()
+				gotUAs = append(gotUAs, r.UserAgent())
+				gotETags = append(gotETags, r.Header.Get("If-None-Match"))
+				mu.Unlock()
+				if !c.allow(r.UserAgent()) {
+					w.WriteHeader(c.deny)
+					return
+				}
+				_, _ = w.Write([]byte("ok"))
+			}))
+			t.Cleanup(srv.Close)
+
+			resp, tfr, err := downloadInstallerURL(t.Context(), srv.URL+"/installer.pkg", etag, 1024*1024)
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+				require.Nil(t, tfr)
+			} else {
+				require.NoError(t, err)
+				t.Cleanup(func() { tfr.Close() })
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				body, err := io.ReadAll(tfr)
+				require.NoError(t, err)
+				require.Equal(t, "ok", string(body))
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, c.wantUAs, gotUAs)
+			for _, got := range gotETags {
+				require.Equal(t, etag, got)
+			}
 		})
 	}
 }
