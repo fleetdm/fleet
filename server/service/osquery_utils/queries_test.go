@@ -886,11 +886,11 @@ func TestDiscoveryAvoidsCommandBackedTables(t *testing.T) {
 	}
 }
 
-// TestBitLockerProtectorGatedQueryFuncs covers which hosts are sent the queries that act on missing protectors, decided from
-// what bitlocker_key_protectors_verify last stored.
-func TestBitLockerProtectorGatedQueryFuncs(t *testing.T) {
-	relax := bitlockerPolicyQueries["bitlocker_startup_policy_relax"].QueryFunc
-	tpmPIN := tpmPINQueries["tpm_pin_config_verify"].QueryFunc
+// TestBitLockerProtectorGatedIngest covers which hosts are sent a command by the queries that act on missing protectors, decided
+// from what bitlocker_key_protectors_verify last stored. The rows always call for a command.
+func TestBitLockerProtectorGatedIngest(t *testing.T) {
+	relax := bitlockerPolicyQueries["bitlocker_startup_policy_relax"].DirectIngestFunc
+	tpmPIN := tpmPINQueries["tpm_pin_config_verify"].DirectIngestFunc
 
 	tests := []struct {
 		name             string
@@ -906,13 +906,18 @@ func TestBitLockerProtectorGatedQueryFuncs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			host := &fleet.Host{ID: 1, BitLockerBootProtectorSet: tt.bootProtectorSet, TPMPINSet: tt.tpmPINSet}
-			query, ok := relax(t.Context(), slog.New(slog.DiscardHandler), host, nil)
-			require.Equal(t, tt.wantRelax, ok)
-			require.Equal(t, tt.wantRelax, query != "")
-			query, ok = tpmPIN(t.Context(), slog.New(slog.DiscardHandler), host, nil)
-			require.Equal(t, tt.wantTPMPIN, ok)
-			require.Equal(t, tt.wantTPMPIN, query != "")
+			ds := new(mock.Store)
+			ds.MDMWindowsInsertCommandForHostsFunc = func(context.Context, []string, *fleet.MDMWindowsCommand) error { return nil }
+			host := &fleet.Host{ID: 1, UUID: "test-uuid", BitLockerBootProtectorSet: tt.bootProtectorSet, TPMPINSet: tt.tpmPINSet}
+			logger := slog.New(slog.DiscardHandler)
+
+			rows := []map[string]string{{"data": strconv.Itoa(microsoft_mdm.PolicyOptDropdownDisallowed)}}
+			require.NoError(t, relax(t.Context(), logger, host, ds, rows))
+			require.Equal(t, tt.wantRelax, ds.MDMWindowsInsertCommandForHostsFuncInvoked)
+
+			ds.MDMWindowsInsertCommandForHostsFuncInvoked = false
+			require.NoError(t, tpmPIN(t.Context(), logger, host, ds, nil))
+			require.Equal(t, tt.wantTPMPIN, ds.MDMWindowsInsertCommandForHostsFuncInvoked)
 		})
 	}
 }
@@ -5332,7 +5337,7 @@ func TestWindowsProgramFilesScan(t *testing.T) {
 func TestTPMPinConfigVerifyDirectIngest(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	ctx := t.Context()
-	testHost := &fleet.Host{UUID: "test-uuid", ID: 1}
+	testHost := &fleet.Host{UUID: "test-uuid", ID: 1, BitLockerBootProtectorSet: new(true)}
 
 	// policyRows builds the registry rows for a host already configured the way Fleet's PIN flow needs, with overrides
 	// applied. An override with an empty value removes that registry value.
@@ -5511,7 +5516,7 @@ func TestBitlockerStartupPolicyRelaxDirectIngest(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	ctx := t.Context()
 
-	testHost := &fleet.Host{UUID: "test-uuid", ID: 1}
+	testHost := &fleet.Host{UUID: "test-uuid", ID: 1, BitLockerBootProtectorSet: new(false)}
 	row := func(value int) []map[string]string {
 		return []map[string]string{{"data": strconv.Itoa(value)}}
 	}

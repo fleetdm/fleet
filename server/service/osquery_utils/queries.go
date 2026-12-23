@@ -4320,24 +4320,16 @@ var luksVerifyQueryIngester = func(decrypter func(string) (string, error)) func(
 // bitlockerPolicyQueries run wherever Fleet enforces Windows disk encryption, whether or not a startup PIN is required.
 //
 // As of osquery 5.25.0, a failing discovery query makes osquery drop the host's whole distributed batch, so discovery here and
-// in tpmPINQueries must not use bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors are only
-// sent, through QueryFunc, based on what bitlocker_key_protectors_verify last stored. bitlocker_info is safe: it has no rows
-// where BitLocker is absent.
+// in tpmPINQueries must not use bitlocker_key_protectors, which runs PowerShell: queries that depend on protectors check what
+// bitlocker_key_protectors_verify last stored when ingesting. bitlocker_info is safe: it has no rows where BitLocker is absent.
 var bitlockerPolicyQueries = map[string]DetailQuery{
 	// An admin, third-party software, or a previous MDM can leave a volume encrypted but unprotected while policy forbids the
 	// TPM-only protector the agent has to create, and Windows offers the end user no way to add a protector to an unprotected volume.
 	"bitlocker_startup_policy_relax": {
 		Platforms: []string{"windows"},
-		// We only want to run this query iff:
-		// - No protector that can release the volume master key at boot was reported, so the agent has to create one.
-		// - And the volume is fully encrypted, whether or not protection is currently on.
-		QueryFunc: func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore) (string, bool) {
-			if host.BitLockerBootProtectorSet == nil || *host.BitLockerBootProtectorSet {
-				return "", false
-			}
-			return "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'", true
-		},
+		// Only run where the volume is fully encrypted, whether or not protection is currently on.
 		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND conversion_status = 1`,
+		Query:     "SELECT data FROM registry WHERE path='HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE\\UseTPM'",
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4347,6 +4339,11 @@ var bitlockerPolicyQueries = map[string]DetailQuery{
 		) error {
 			if host == nil || host.UUID == "" {
 				logger.DebugContext(ctx, "Ingestion not run, host is nil or UUID is empty", "query", "bitlocker_startup_policy_relax")
+				return nil
+			}
+			// Only act when the host reported having no protector that can release the volume master key at boot, so the agent has
+			// to create one.
+			if host.BitLockerBootProtectorSet == nil || *host.BitLockerBootProtectorSet {
 				return nil
 			}
 
@@ -4425,17 +4422,10 @@ var tpmPINQueries = map[string]DetailQuery{
 	// standard users changing their own PIN. If any is off, one MDM command sets all of them.
 	"tpm_pin_config_verify": {
 		Platforms: []string{"windows"},
-		// We only want to run this query iff:
-		// - The host reported its protectors and a TPM PIN is not yet set. Once it is, the current config doesn't need enforcing.
-		// - And the volume is encrypted (to avoid errors while trying to apply the policy).
-		QueryFunc: func(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore) (string, bool) {
-			if host.BitLockerBootProtectorSet == nil || host.TPMPINSet {
-				return "", false
-			}
-			// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
-			return "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'", true
-		},
+		// Only run where the volume is encrypted (to avoid errors while trying to apply the policy).
 		Discovery: `SELECT 1 FROM bitlocker_info WHERE drive_letter = 'C:' AND protection_status = 1`,
+		// Every value under the policy key, matched by name in Go because registry value names are case-insensitive.
+		Query: "SELECT name, data FROM registry WHERE key = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\Microsoft\\FVE'",
 		DirectIngestFunc: func(
 			ctx context.Context,
 			logger *slog.Logger,
@@ -4445,6 +4435,11 @@ var tpmPINQueries = map[string]DetailQuery{
 		) error {
 			if host == nil || host.UUID == "" {
 				logger.DebugContext(ctx, "Ingestion not run, host is nil or UUID is empty", "query", "tpm_pin_config_verify")
+				return nil
+			}
+			// Only act when the host reported its protectors and a TPM PIN is not yet set. Once it is, the current config doesn't
+			// need enforcing.
+			if host.BitLockerBootProtectorSet == nil || host.TPMPINSet {
 				return nil
 			}
 
