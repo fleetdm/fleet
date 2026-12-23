@@ -169,8 +169,9 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 		assert.False(t, updated)
 		assert.Equal(t, replacement.MDMHardwareID, hardwareOf(t, owner))
 
-		// Linked enrollments of the device ID from two hardware IDs leave it unknown which is the host's device, newly linked or not.
-		execSQL(t, `UPDATE host_mdm_uuid_owners SET mdm_hardware_id = '' WHERE host_id = ?`, owner.ID)
+		// Linked enrollments of the device ID from two hardware IDs leave it unknown which is the host's device, newly linked or not, so
+		// the owner keeps what it had.
+		execSQL(t, `UPDATE host_mdm_uuid_owners SET mdm_hardware_id = 'recorded-hardware' WHERE host_id = ?`, owner.ID)
 		overlapping := *replacement
 		overlapping.MDMHardwareID, overlapping.HostUUID = uuid.NewString(), ""
 		require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, &overlapping))
@@ -178,7 +179,7 @@ func testWindowsMDMUUIDOwners(t *testing.T, ds *Datastore) {
 			updated, err = link(owner, replacement)
 			require.NoError(t, err)
 			assert.Equal(t, wantUpdated, updated)
-			assert.Empty(t, hardwareOf(t, owner))
+			assert.Equal(t, "recorded-hardware", hardwareOf(t, owner))
 		}
 	})
 
