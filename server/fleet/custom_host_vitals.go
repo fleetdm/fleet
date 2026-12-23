@@ -124,7 +124,7 @@ const (
 	CustomHostVitalEntityAppleDeclaration      CustomHostVitalEntity = "apple_declaration"
 	CustomHostVitalEntityWindowsProfile        CustomHostVitalEntity = "windows_profile"
 	CustomHostVitalEntityAndroidProfile        CustomHostVitalEntity = "android_profile"
-	CustomHostVitalEntityAndroidAppConfig      CustomHostVitalEntity = "android_app_config"
+	CustomHostVitalEntityAppConfig             CustomHostVitalEntity = "app_config"
 	CustomHostVitalEntitySoftwareInstaller     CustomHostVitalEntity = "software_installer"
 	CustomHostVitalEntitySetupExperienceScript CustomHostVitalEntity = "setup_experience_script"
 	CustomHostVitalEntityLabel                 CustomHostVitalEntity = "label"
@@ -157,6 +157,20 @@ func (i CustomHostVitalUsedInfo) Message() string {
 		)
 	}
 
+	if i.Entity.Type == CustomHostVitalEntityLabel {
+		// Host-vitals labels can't be edited in the UI, only through GitOps. An empty fleet name is a global label.
+		if i.Entity.FleetName == "" {
+			return fmt.Sprintf(
+				"Custom host vital %q (used as $%s%d) is used by the %q label. Please edit the label using GitOps or delete the label and try again.",
+				i.CustomHostVitalName, CustomHostVitalPrefix, i.CustomHostVitalID, i.Entity.Name,
+			)
+		}
+		return fmt.Sprintf(
+			"Custom host vital %q (used as $%s%d) is used by the %q label in the %q fleet. Please edit the label using GitOps or delete the label and try again.",
+			i.CustomHostVitalName, CustomHostVitalPrefix, i.CustomHostVitalID, i.Entity.Name, i.Entity.FleetName,
+		)
+	}
+
 	noun, action := "configuration profile", "Please delete the configuration profile and try again."
 	switch i.Entity.Type {
 	case CustomHostVitalEntityScript:
@@ -165,9 +179,7 @@ func (i CustomHostVitalUsedInfo) Message() string {
 		noun, action = "software", "Please edit or delete the software and try again."
 	case CustomHostVitalEntitySetupExperienceScript:
 		noun, action = "setup experience script", "Please edit or delete the setup experience script and try again."
-	case CustomHostVitalEntityLabel:
-		noun, action = "label", "Please edit or delete the label and try again."
-	case CustomHostVitalEntityAndroidAppConfig:
+	case CustomHostVitalEntityAppConfig:
 		noun, action = "software", "Please edit or clear the software's configuration and try again."
 	}
 	return fmt.Sprintf(

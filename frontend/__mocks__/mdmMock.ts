@@ -1,9 +1,23 @@
 import { IHostMdmData } from "interfaces/host";
 import {
+  IMdmSolution,
   IMdmProfile,
   IMdmVppToken,
   IMdmSummaryMdmSolution,
 } from "interfaces/mdm";
+
+const DEFAULT_MDM_SOLUTION_MOCK: IMdmSolution = {
+  id: 1,
+  name: "MDM Solution",
+  server_url: "http://mdmsolution.com",
+  hosts_count: 5,
+};
+
+export const createMockMdmSolution = (
+  overrides?: Partial<IMdmSolution>
+): IMdmSolution => {
+  return { ...DEFAULT_MDM_SOLUTION_MOCK, ...overrides };
+};
 
 const DEFAULT_HOST_SUMMARY_MDM_SOLUTION_MOCK: IMdmSummaryMdmSolution = {
   id: 1,

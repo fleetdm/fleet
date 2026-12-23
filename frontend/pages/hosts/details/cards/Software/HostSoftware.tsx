@@ -19,12 +19,13 @@ import { MdmEnrollmentStatus } from "interfaces/mdm";
 import {
   HostPlatform,
   isAndroid,
-  isIPadOrIPhone,
+  isAppleMdmOnlyPlatform,
   isMacOS,
 } from "interfaces/platform";
 import {
   getSoftwareTypesForPlatform,
   IHostSoftware,
+  ISoftware,
   MACOS_APP_SOFTWARE_TYPE,
   softwareTypesToApiParams,
 } from "interfaces/software";
@@ -50,6 +51,10 @@ import HostSoftwareTable from "./HostSoftwareTable";
 import { generateSoftwareTableHeaders as generateHostSoftwareTableConfig } from "./HostSoftwareTableConfig";
 
 const baseClass = "host-software-section";
+
+export interface ITableSoftware extends Omit<ISoftware, "vulnerabilities"> {
+  vulnerabilities: string[]; // for client-side search purposes, we only want an array of cve strings
+}
 
 interface HostSoftwareQueryParams
   extends ReturnType<typeof parseHostSoftwareQueryParams> {
@@ -222,8 +227,9 @@ const HostSoftware = ({
     ai_tool: filters.aiTool,
   };
 
-  // no Android software and no vulnerable software for iOS
-  const isUnsupported = isIPadOrIPhone(platform) && queryParams.vulnerable;
+  // no Android software and no vulnerable software for iOS, iPadOS, or tvOS
+  const isUnsupported =
+    isAppleMdmOnlyPlatform(platform) && queryParams.vulnerable;
 
   const [showSoftwareFiltersModal, setShowSoftwareFiltersModal] = useState(
     false
@@ -407,6 +413,7 @@ const HostSoftware = ({
             // AI tools are only reported on desktop platforms, the same ones
             // offered the Premium-only AI types.
             showAiToolFilter={availableTypes.some((t) => t.premiumOnly)}
+            showVulnerabilityFilters={!isAppleMdmOnlyPlatform(platform)}
           />
         )}
       </>

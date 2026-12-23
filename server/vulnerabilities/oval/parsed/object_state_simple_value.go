@@ -27,7 +27,7 @@ func NewObjectStateSimpleValue(dtype string, op string, val string) ObjectStateS
 }
 
 func (sta ObjectStateSimpleValue) unpack() (DataType, OperationType, string) {
-	parts := strings.Split(string(sta), "|")
+	parts := strings.SplitN(string(sta), "|", 3)
 	return NewDataType(parts[0]), NewOperationType(parts[1]), parts[2]
 }
 

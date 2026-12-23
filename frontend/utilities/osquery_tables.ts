@@ -1,6 +1,6 @@
 import { flatMap } from "lodash";
 
-import { IOsQueryTable } from "interfaces/osquery_table";
+import { DEFAULT_OSQUERY_TABLE, IOsQueryTable } from "interfaces/osquery_table";
 
 import osqueryFleetTablesJSON from "../../schema/osquery_fleet_schema.json";
 
@@ -11,6 +11,9 @@ const queryTable = osqueryFleetTablesJSON as IOsQueryTable[];
 export const osqueryTables = queryTable.sort((a, b) => {
   return a.name >= b.name ? 1 : -1;
 });
+
+export const findOsqueryTable = (name: string): IOsQueryTable =>
+  osqueryTables.find((table) => table.name === name) || DEFAULT_OSQUERY_TABLE;
 
 // Note: Hiding tables where key hidden is set to true
 export const osqueryTablesAvailable = osqueryTables.filter(
@@ -26,6 +29,11 @@ export const osqueryTableNames = flatMap(osqueryTables, (table) => {
 export const osqueryTableColumnNames = flatMap(osqueryTables, (table) => {
   const tableColumnNames = flatMap(table.columns, (column) => column.name);
   return table.hidden ? [] : tableColumnNames;
+});
+
+// Note: Hiding columns where table key hidden is set to true
+export const osqueryTableColumns = flatMap(osqueryTables, (table) => {
+  return table.hidden ? [] : table.columns;
 });
 
 // Note: Hiding columns where table key hidden is set to true or if tables are defined but it doesn't include that table

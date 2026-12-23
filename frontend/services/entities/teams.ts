@@ -54,6 +54,10 @@ export interface IUpdateTeamFormData {
       minimum_version: string;
       deadline: string;
     };
+    tvos_updates?: {
+      minimum_version: string;
+      deadline: string;
+    };
     windows_updates?: {
       deadline_days: number | null;
       grace_period_days: number | null;
@@ -207,6 +211,12 @@ export default {
     const path = TEAM_USERS(teamId);
 
     return sendRequest("DELETE", path, removeUsers);
+  },
+  transferHosts: (teamId: number, hostIds: number[]) => {
+    const { TEAMS_TRANSFER_HOSTS } = endpoints;
+    const path = TEAMS_TRANSFER_HOSTS(teamId);
+
+    return sendRequest("POST", path, { id: hostIds });
   },
   getEnrollSecrets: (teamId: number) => {
     const { TEAMS_ENROLL_SECRETS } = endpoints;

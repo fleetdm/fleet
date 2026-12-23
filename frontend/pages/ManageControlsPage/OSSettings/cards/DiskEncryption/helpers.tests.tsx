@@ -1,8 +1,3 @@
-import { screen } from "@testing-library/react";
-import React from "react";
-
-import { renderWithSetup } from "test/test-utils";
-
 import {
   getDiskEncryptionSettings,
   getErrorMessage,
@@ -14,30 +9,16 @@ const createApiError = (reason: string) => ({
 });
 
 describe("getErrorMessage", () => {
-  it("explains how to configure a private key when the server is missing one", () => {
-    renderWithSetup(
-      <>
-        {getErrorMessage(
-          createApiError("Missing required private key. Learn how to configure")
-        )}
-      </>
-    );
-
-    expect(
-      screen.getByText(
-        /Couldn't enable disk encryption\. Please configure a private key\./
-      )
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Learn how/ })).toHaveAttribute(
-      "href",
-      "https://fleetdm.com/learn-more-about/fleet-server-private-key"
-    );
-  });
-
   it("returns the server's reason for other errors", () => {
     expect(getErrorMessage(createApiError("Windows MDM is not enabled"))).toBe(
       "Windows MDM is not enabled"
     );
+  });
+
+  it("returns the server's custom profile conflict as is", () => {
+    const reason =
+      "Couldn't update disk encryption settings. A custom disk encryption profile already exists. Remove the custom profile first.";
+    expect(getErrorMessage(createApiError(reason))).toBe(reason);
   });
 
   it("falls back to a generic message when there is no reason", () => {

@@ -1,9 +1,9 @@
-//go:build !darwin || !cgo
+//go:build !windows && !linux && (!darwin || !cgo)
 
 package entratoken
 
 import "errors"
 
-func hostUUID() (string, error) {
-	return "", errors.New("host UUID is only supported on macOS")
+func checkNonceHost(string) error {
+	return errors.New("host UUID is only supported on macOS, Windows and Linux")
 }

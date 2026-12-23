@@ -1,7 +1,10 @@
+import PropTypes from "prop-types";
+
+import hostQueryResult from "./campaign";
 import { ILicense, IDeviceGlobalConfig } from "./config";
 import { IHostCustomVital } from "./custom_host_vitals";
-import { IHostUser } from "./host_users";
-import { ILabel } from "./label";
+import hostUserInterface, { IHostUser } from "./host_users";
+import labelInterface, { ILabel } from "./label";
 import {
   IHostMdmProfile,
   MdmEnrollmentStatus,
@@ -10,9 +13,79 @@ import {
   HostNameSettingStatus,
 } from "./mdm";
 import { HostPlatform } from "./platform";
-import { IHostPolicy } from "./policy";
-import { IQueryStats } from "./query_stats";
-import { ISoftware } from "./software";
+import hostPolicyInterface, { IHostPolicy } from "./policy";
+import queryStatsInterface, { IQueryStats } from "./query_stats";
+import softwareInterface, { ISoftware } from "./software";
+
+export default PropTypes.shape({
+  created_at: PropTypes.string,
+  updated_at: PropTypes.string,
+  id: PropTypes.number,
+  detail_updated_at: PropTypes.string,
+  last_restarted_at: PropTypes.string,
+  label_updated_at: PropTypes.string,
+  policy_updated_at: PropTypes.string,
+  last_enrolled_at: PropTypes.string,
+  seen_time: PropTypes.string,
+  refetch_requested: PropTypes.bool,
+  hostname: PropTypes.string,
+  uuid: PropTypes.string,
+  platform: PropTypes.string,
+  osquery_version: PropTypes.string,
+  orbit_version: PropTypes.string,
+  fleet_desktop_version: PropTypes.string,
+  os_name: PropTypes.string,
+  os_version: PropTypes.string,
+  build: PropTypes.string,
+  platform_like: PropTypes.string,
+  code_name: PropTypes.string,
+  uptime: PropTypes.number,
+  memory: PropTypes.number,
+  cpu_type: PropTypes.string,
+  cpu_subtype: PropTypes.string,
+  cpu_brand: PropTypes.string,
+  cpu_physical_cores: PropTypes.number,
+  cpu_logical_cores: PropTypes.number,
+  hardware_vendor: PropTypes.string,
+  hardware_model: PropTypes.string,
+  hardware_version: PropTypes.string,
+  hardware_serial: PropTypes.string,
+  computer_name: PropTypes.string,
+  primary_ip: PropTypes.string,
+  primary_mac: PropTypes.string,
+  distributed_interval: PropTypes.number,
+  config_tls_refresh: PropTypes.number,
+  logger_tls_period: PropTypes.number,
+  fleet_id: PropTypes.number,
+  pack_stats: PropTypes.arrayOf(
+    PropTypes.shape({
+      pack_id: PropTypes.number,
+      pack_name: PropTypes.string,
+      report_stats: PropTypes.arrayOf(queryStatsInterface),
+    })
+  ),
+  fleet_name: PropTypes.string,
+  additional: PropTypes.object, // eslint-disable-line react/forbid-prop-types
+  percent_disk_space_available: PropTypes.number,
+  gigs_disk_space_available: PropTypes.number,
+  // On Linux hosts, `gigs_total_disk_space` only includes disk space from the "/" partition
+  gigs_total_disk_space: PropTypes.number,
+  // `gigs_all_disk_space` includes disk space from all partitions
+  gigs_all_disk_space: PropTypes.number,
+  labels: PropTypes.arrayOf(labelInterface),
+  software: PropTypes.arrayOf(softwareInterface),
+  status: PropTypes.string,
+  display_name: PropTypes.string,
+  users: PropTypes.arrayOf(hostUserInterface),
+  policies: PropTypes.arrayOf(hostPolicyInterface),
+  query_results: PropTypes.arrayOf(hostQueryResult),
+  batteries: PropTypes.arrayOf(
+    PropTypes.shape({
+      cycle_count: PropTypes.number,
+      health: PropTypes.string,
+    })
+  ),
+});
 
 export type HostStatus = "online" | "offline" | "new" | "missing";
 /** Values accepted by the hosts list `status` filter. "pending" and "enrolled"
@@ -185,6 +258,11 @@ export interface IHostMdmData {
   wipe_allowed?: boolean;
   lock_allowed?: boolean;
   clear_passcode_allowed?: boolean;
+  /**
+   * Android only; only populated by host details. True when Fleet has a stored
+   * unlock PIN the host acknowledged and no lock/unenroll/wipe/clear passcode is pending.
+   */
+  unlock_pin_available?: boolean;
 }
 
 export interface IHostMaintenanceWindow {
@@ -228,11 +306,24 @@ export interface IPolicyHostResponse {
   status?: string;
 }
 
+export const LocationSource = {
+  Device: "device",
+  PublicIp: "public_ip",
+} as const;
+export type LocationSource = typeof LocationSource[keyof typeof LocationSource];
+
+export const GeometryType = {
+  Point: "Point",
+} as const;
+export type GeometryType = typeof GeometryType[keyof typeof GeometryType];
+
 export interface IGeoLocation {
+  source: LocationSource;
   country_iso: string;
   city_name: string;
+  region_iso?: string;
   geometry?: {
-    type: string;
+    type: GeometryType;
     coordinates: number[];
   };
 }
@@ -564,6 +655,11 @@ export interface IHost {
   api_level?: number;
   security_posture_details?: IHostMdmAndroidPostureDetail[];
   telephony_infos?: IHostMdmAndroidTelephonyInfo[];
+  /** Reported by the Fleet Android agent, for company-owned and personal
+   * hosts alike. An empty carrier means the device has no SIM. */
+  is_roaming?: boolean;
+  carrier?: string;
+  agent_vitals_reported_at?: string;
 }
 
 /*

@@ -1,3 +1,11 @@
+import PropTypes from "prop-types";
+
+export default PropTypes.shape({
+  destination_url: PropTypes.string,
+  enable_failing_policies_webhook: PropTypes.bool,
+  host_batch_size: PropTypes.number,
+});
+
 export interface IWebhookHostStatus {
   enable_host_status_webhook?: boolean;
   destination_url?: string;
@@ -25,3 +33,10 @@ export interface IWebhookHostActivities {
   enable_host_activities_webhook: boolean;
   destination_url: string;
 }
+
+export type IWebhook =
+  | IWebhookHostStatus
+  | IWebhookFailingPolicies
+  | IWebhookSoftwareVulnerabilities
+  | IWebhookActivities
+  | IWebhookHostActivities;

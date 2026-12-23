@@ -23,7 +23,6 @@ import {
   formatSoftwareVersion,
   SoftwareAggregateStatus,
 } from "interfaces/software";
-import { abmIssueTooltip } from "pages/DashboardPage/cards/ABMIssueHosts/ABMIssueHosts";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
 import {
   HOSTS_QUERY_PARAMS,
@@ -47,6 +46,13 @@ import DiskEncryptionStatusFilter from "../DiskEncryptionStatusFilter";
 import FilterPill from "../FilterPill";
 import PoliciesFilter from "../PoliciesFilter";
 
+const abmIssueTooltip = (): JSX.Element => (
+  <span>
+    Hosts that have Apple Business (AB) profile assignment issue. Migration or
+    new Mac setup won&apos;t work.
+  </span>
+);
+
 const baseClass = "hosts-filter-block";
 
 type PlatformLabelNameFromAPI = keyof typeof PLATFORM_TYPE_ICONS;
@@ -64,6 +70,7 @@ interface IHostsFilterBlockProps {
     policyResponse: PolicyResponse;
     policyId?: string | number;
     policy?: IPolicy;
+    isPolicyNotFound?: boolean;
     macSettingsStatus?: MacSettingsStatusQueryParam;
     softwareTitleId?: number;
     softwareVersionId?: number;
@@ -145,6 +152,7 @@ const HostsFilterBlock = ({
     osVersions,
     softwareDetails,
     policy,
+    isPolicyNotFound,
     mdmSolutionDetails,
     osSettingsStatus,
     diskEncryptionStatus,
@@ -323,7 +331,7 @@ const HostsFilterBlock = ({
       />
       <FilterPill
         icon="policy"
-        label={policy?.name ?? "..."}
+        label={isPolicyNotFound ? "Unknown policy" : policy?.name ?? "..."}
         onClear={() => handleClearFilter(["policy_id", "policy_response"])}
         className={`${baseClass}__policies-filter-pill`}
       />

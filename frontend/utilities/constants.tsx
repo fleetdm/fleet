@@ -74,6 +74,7 @@ export const LEARN_MORE_ABOUT_BASE_LINK = `${FLEET_WEBSITE_URL}/learn-more-about
 export const FLEET_GUIDES_BASE_LINK = `${FLEET_WEBSITE_URL}/guides`;
 export const ANDROID_PLAY_STORE_URL =
   "https://play.google.com/store/apps/details";
+export const MICROSOFT_STORE_APP_URL = "https://apps.microsoft.com/detail/";
 
 /**  July 28, 2016 is the date of the initial commit to fleet/fleet. */
 export const INITIAL_FLEET_DATE = "2016-07-28T00:00:00Z";
@@ -87,6 +88,8 @@ export const LOGGING_TYPE_OPTIONS = [
   },
 ];
 
+export const MAX_OSQUERY_SCHEDULED_QUERY_INTERVAL = 604800;
+
 // Max character length for most user-supplied free-text fields (name, title,
 // description) — matches the varchar(255) column shared across policies,
 // reports, teams (fleets), labels, software categories, custom variables,
@@ -96,6 +99,7 @@ export const MAX_ENTITY_CHAR_LENGTH = 255;
 
 export const MIN_OSQUERY_VERSION_OPTIONS = [
   { label: "All", value: "" },
+  { label: "5.25.0 +", value: "5.25.0" },
   { label: "5.24.1 +", value: "5.24.1" },
   { label: "5.24.0 +", value: "5.24.0" },
   { label: "5.23.1 +", value: "5.23.1" },
@@ -157,6 +161,12 @@ export const MIN_OSQUERY_VERSION_OPTIONS = [
   { label: "1.8.2 +", value: "1.8.2" },
   { label: "1.8.1 +", value: "1.8.1" },
 ];
+
+export const LIVE_POLICY_STEPS = {
+  1: "EDITOR",
+  2: "TARGETS",
+  3: "RUN",
+};
 
 export const LIVE_QUERY_STEPS = {
   1: "TARGETS",
@@ -240,6 +250,7 @@ const PLATFORM_LABEL_NAMES_FROM_API = [
   "chrome",
   "iOS",
   "iPadOS",
+  "tvOS",
   "Android",
 ] as const;
 
@@ -262,6 +273,8 @@ export const PLATFORM_DISPLAY_NAMES: Record<string, DisplayPlatform> = {
   ChromeOS: "ChromeOS",
   ios: "iOS",
   ipados: "iPadOS",
+  tvos: "tvOS",
+  tvOS: "tvOS",
   android: "Android",
   Android: "Android",
 } as const;
@@ -281,6 +294,7 @@ export const PLATFORM_LABEL_DISPLAY_NAMES: Record<
   chrome: "ChromeOS",
   iOS: "iOS",
   iPadOS: "iPadOS",
+  tvOS: "tvOS",
   Android: "Android",
 } as const;
 
@@ -298,6 +312,7 @@ export const PLATFORM_LABEL_DISPLAY_TYPES: Record<
   chrome: "platform",
   iOS: "platform",
   iPadOS: "platform",
+  tvOS: "platform",
   Android: "platform",
 } as const;
 
@@ -318,6 +333,7 @@ export const PLATFORM_TYPE_ICONS = {
   chrome: "chrome",
   iOS: "iOS",
   iPadOS: "iPadOS",
+  tvOS: "tvOS",
   Android: "android",
 } as const;
 
@@ -327,7 +343,17 @@ export const hasPlatformTypeIcon = (
   return !!PLATFORM_TYPE_ICONS[s as keyof typeof PLATFORM_TYPE_ICONS];
 };
 
+export type PlatformLabelOptions = DisplayPlatform | "All";
+
 export type PlatformValueOptions = Platform | "all";
+
+/** Scheduled queries do not support ChromeOS, iOS, iPadOS, tvOS, or Android */
+export const SCHEDULE_PLATFORM_DROPDOWN_OPTIONS = [
+  { label: "All", value: "" }, // API empty string runs on all platforms
+  { label: "macOS", value: "darwin" },
+  { label: "Windows", value: "windows" },
+  { label: "Linux", value: "linux" },
+] as const;
 
 export const HOSTS_SEARCH_BOX_PLACEHOLDER =
   "Search name, user email, hostname, UUID, serial number, or IP address";
@@ -426,7 +452,7 @@ export const BATTERY_TOOLTIP: Record<string, string | React.ReactNode> = {
   ),
 };
 
-export const PRIMO_TOOLTIP = "Fleets are disabled while using Primo";
+export const PRIMO_TOOLTIP = "Fleets are disabled while using Primo.";
 
 /** Must pass agent options config as empty object */
 export const EMPTY_AGENT_OPTIONS = {
@@ -493,6 +519,8 @@ export const HOST_VITALS_DATA = [
   "google_device_id",
   // Android-only vitals. Absent for every other platform, so they're simply
   // dropped by the pick rather than needing a platform check here.
+  "is_roaming",
+  "carrier",
   "adb_enabled",
   "passcode_protected",
   "play_protect_enabled",

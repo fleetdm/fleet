@@ -1,9 +1,15 @@
 .certificate-authority-list {
-  li .list-item__actions {
-    display: none;
+  // opacity (not display: none) keeps the buttons in the tab order and stops a
+  // truncated name from reflowing on hover.
+  .list-item__actions {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease-in-out;
   }
 
-  li:hover .list-item__actions {
-    display: flex;
+  .upload-list__list-item:hover .list-item__actions,
+  .upload-list__list-item:focus-within .list-item__actions {
+    opacity: 1;
+    pointer-events: auto;
   }
 }

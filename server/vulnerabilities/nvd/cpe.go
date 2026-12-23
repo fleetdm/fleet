@@ -23,7 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/oval"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -38,7 +38,10 @@ var cpeDBRegex = regexp.MustCompile(`^cpe-.*\.sqlite\.gz$`)
 // GetGithubNVDAsset looks at the last 10 releases and returns the first (release, asset) pair that
 // matches pred
 func GetGithubNVDAsset(pred func(rel *github.ReleaseAsset) bool) (*github.RepositoryRelease, *github.ReleaseAsset, error) {
-	ghClient := github.NewClient(fleethttp.NewGithubClient())
+	ghClient, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		return nil, nil, err
+	}
 
 	releases, _, err := ghClient.Repositories.ListReleases(
 		context.Background(),
@@ -195,9 +198,22 @@ func cpeVendorMatchesSoftware(item *IndexedCPEItem, software *fleet.Software) bo
 	return matched
 }
 
-// cpeTargetSWMatchesSoftware returns a score (0-3) indicating how well the CPE's vendor
+// cpeTargetSWMatchesSoftware returns a score (-1 to 3) indicating how well the CPE's vendor
 // and target_sw fields match the expected ecosystem for the software's source.
 func cpeTargetSWMatchesSoftware(item *IndexedCPEItem, software *fleet.Software) int {
+	// pacman packages have no vendor and get target_sw "*", so the dictionary's own target_sw is
+	// the only hint that a same-named candidate is another project.
+	if software.Source == "pacman_packages" {
+		switch item.TargetSW {
+		case "", "-", "linux":
+		default:
+			// Built for another platform, e.g. mesa_project:mesa (python) for Arch's mesa. Ranked
+			// last rather than rejected: Arch ships apps such as uv whose only CPE is
+			// python-targeted.
+			return -1
+		}
+	}
+
 	expectedTargetSW := targetSW(software)
 
 	if expectedTargetSW != "*" {
@@ -317,6 +333,7 @@ func resolveDeprecatedCPE(db *sqlx.DB, items []IndexedCPEItem, software *fleet.S
 // raw version strings.
 var (
 	macOSMSTeamsVersion  = regexp.MustCompile(`(\d).00.(\d)(\d+)`)
+	prusaSlicerVersion   = regexp.MustCompile(`^(?:PrusaSlicer )?PrusaSlicer-(\d+\.\d+\.\d+)$`)
 	citrixName           = regexp.MustCompile(`Citrix Workspace [0-9]+`)
 	minioAltDate         = regexp.MustCompile(`^\d{14}$`)
 	softwareTransformers = []struct {
@@ -527,6 +544,17 @@ var (
 			},
 		},
 		{
+			// Both macOS bundle version fields can include the product name, which sorts before numeric NVD versions.
+			matches: func(s *fleet.Software) bool {
+				return s.Source == "apps" && s.BundleIdentifier == "com.prusa3d.slic3r/"
+			},
+			mutate: func(ctx context.Context, s *fleet.Software, logger *slog.Logger) {
+				if matches := prusaSlicerVersion.FindStringSubmatch(s.Version); len(matches) > 0 {
+					s.Version = matches[1]
+				}
+			},
+		},
+		{
 			// MacVim uses dual versioning: MacVim release numbers (r178, r179, etc.) and bundled Vim versions (9.0.1897, 9.1.0, etc.)
 			// NVD CVEs reference MacVim release numbers, but Fleet inventories the bundled Vim version from macOS metadata.
 			// See https://github.com/macvim-dev/macvim/releases for version mappings.
@@ -626,7 +654,9 @@ func mutateSoftware(ctx context.Context, software *fleet.Software, logger *slog.
 // CPEFromSoftware attempts to find a matching cpe entry for the given software in the NVD CPE dictionary. `db` contains data from the NVD CPE dictionary
 // and is optimized for lookups, see `GenerateCPEDB`. `translations` are used to aid in cpe matching. When searching for cpes, we first check if it matches
 // any translations, and then lookup in the cpe database based on the title, product and vendor.
-func CPEFromSoftware(ctx context.Context, logger *slog.Logger, db *sqlx.DB, software *fleet.Software, translations CPETranslations, reCache *regexpCache) (string, error) {
+//
+// Software any of `skip` reports true for is matched by another analyzer and gets no CPE.
+func CPEFromSoftware(ctx context.Context, logger *slog.Logger, db *sqlx.DB, software *fleet.Software, translations CPETranslations, reCache *regexpCache, skip []func(*fleet.Software) bool) (string, error) {
 	if containsNonASCII(software.Name) {
 		logger.DebugContext(ctx, "skipping software with non-ascii characters", "software", software.Name, "version", software.Version, "source", software.Source)
 		return "", nil
@@ -643,6 +673,10 @@ func CPEFromSoftware(ctx context.Context, logger *slog.Logger, db *sqlx.DB, soft
 	// The name alone matches the Fleet server's CPE, and other apps are also called "Fleet", so the
 	// publisher decides.
 	if software.Source == "programs" && software.Name == constant.AgentDisplayName && software.Vendor == constant.AgentPublisher {
+		return "", nil
+	}
+
+	if slices.ContainsFunc(skip, func(owned func(*fleet.Software) bool) bool { return owned(software) }) {
 		return "", nil
 	}
 
@@ -874,6 +908,7 @@ func TranslateSoftwareToCPE(
 	ds fleet.Datastore,
 	vulnPath string,
 	logger *slog.Logger,
+	skip []func(*fleet.Software) bool,
 ) error {
 	// Skip software from sources for which we will be using OVAL or goval-dictionary for vulnerability detection.
 	nonOvalIterator, err := ds.AllSoftwareIterator(
@@ -886,7 +921,7 @@ func TranslateSoftwareToCPE(
 			// Go binaries are matched by module path against the Go vulnerability database
 			// instead. MCP servers and AI skills have no vulnerability data source, and AI CLIs
 			// installed by a package manager are matched under that package's own source.
-			ExcludedSources: append(oval.SupportedSoftwareSources, "ios_apps", "ipados_apps", "adobe_plugins", "go_binaries",
+			ExcludedSources: append(oval.SupportedSoftwareSources, "ios_apps", "ipados_apps", "tvos_apps", "adobe_plugins", "go_binaries",
 				"ai_clis", "mcp_servers", "ai_skills"),
 		},
 	)
@@ -895,7 +930,7 @@ func TranslateSoftwareToCPE(
 	}
 	defer nonOvalIterator.Close()
 
-	err = translateSoftwareToCPEWithIterator(ctx, ds, vulnPath, logger, nonOvalIterator)
+	err = translateSoftwareToCPEWithIterator(ctx, ds, vulnPath, logger, nonOvalIterator, skip)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "translate non-oval software to CPE")
 	}
@@ -917,7 +952,7 @@ func TranslateSoftwareToCPE(
 	}
 	defer ubuntuKernelIterator.Close()
 
-	err = translateSoftwareToCPEWithIterator(ctx, ds, vulnPath, logger, ubuntuKernelIterator)
+	err = translateSoftwareToCPEWithIterator(ctx, ds, vulnPath, logger, ubuntuKernelIterator, skip)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "translate ubuntu kernel to CPE")
 	}
@@ -935,6 +970,7 @@ func translateSoftwareToCPEWithIterator(
 	vulnPath string,
 	logger *slog.Logger,
 	iterator fleet.SoftwareIterator,
+	skip []func(*fleet.Software) bool,
 ) error {
 	dbPath := filepath.Join(vulnPath, cpeDBFilename)
 
@@ -971,7 +1007,7 @@ func translateSoftwareToCPEWithIterator(
 			// We want to continue here in case the software had an invalid CPE
 			// generated by a previous version of Fleet.
 		} else {
-			cpe, err = CPEFromSoftware(ctx, logger, db, software, cpeTranslations, reCache)
+			cpe, err = CPEFromSoftware(ctx, logger, db, software, cpeTranslations, reCache, skip)
 			if err != nil {
 				logger.ErrorContext(ctx, "error translating to CPE, skipping",
 					"software", software.Name,

@@ -165,7 +165,10 @@ describe("useProfileGeneration", () => {
       nameDescription.reject({
         status: 429,
         headers: { "retry-after": "2505600" },
-        data: { errors: [{ name: "base", reason: "Limit reached." }] },
+        data: {
+          errors: [{ name: "base", reason: "Limit reached." }],
+          limit: 300,
+        },
       })
     );
     expect(result.current.status).toBe("error");
@@ -173,8 +176,48 @@ describe("useProfileGeneration", () => {
       kind: "limit",
       reason: "Limit reached.",
       retryAfterDays: 29,
+      limit: 300,
     });
     expect(contentSpy.mock.calls[0][0].signal.aborted).toBe(true);
+  });
+
+  it("reports an error at the customer's AI provider as a provider error", async () => {
+    const { result } = start();
+    await act(async () =>
+      content.reject(
+        apiError("ai_provider", "Your AI provider's API key isn't valid.")
+      )
+    );
+    expect(result.current.status).toBe("error");
+    expect(result.current.error).toEqual({
+      kind: "provider",
+      reason: "Your AI provider's API key isn't valid.",
+    });
+  });
+
+  it("ends the run on a provider error from the name request alone", async () => {
+    const { result } = start();
+    await act(async () =>
+      nameDescription.reject(apiError("ai_provider", "The model wasn't found."))
+    );
+    expect(result.current.status).toBe("error");
+    expect(result.current.error).toEqual({
+      kind: "provider",
+      reason: "The model wasn't found.",
+    });
+    expect(result.current.nameDescription).toBeUndefined();
+    expect(contentSpy.mock.calls[0][0].signal.aborted).toBe(true);
+  });
+
+  it("ends the run on a provider error from the name request even after the profile, as the limit does", async () => {
+    const { result } = start();
+    await act(async () => content.resolve(PROFILE));
+    expect(result.current.status).toBe("done");
+    await act(async () =>
+      nameDescription.reject(apiError("ai_provider", "The model wasn't found."))
+    );
+    expect(result.current.status).toBe("error");
+    expect(result.current.error?.kind).toBe("provider");
   });
 
   it("treats Fleet's own AI service timeout as the cap", async () => {

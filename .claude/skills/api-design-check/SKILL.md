@@ -42,7 +42,7 @@ Go through `references/conventions.md` section by section. At minimum, check the
 - **Status codes**: 200 for normal success, 202 for queued or async host actions, 204 for no body, and 201 only for SCIM. Error codes should match the semantics neighbors use (409 conflict, 422 validation, 404 not found).
 - **Terminology**: new names use `fleet`/`fleets` and `report`/`reports`, never `team`/`query` in the product sense. Renamed fields need the `renameto` alias in code.
 - **Premium and auth**: the `_Available in Fleet Premium._` marker on Premium-only parameters and endpoints, and a documented non-default auth (node key, device token).
-- **Registration**: the new endpoint is listed in `server/api_endpoints/api_endpoints.yml` with a display name that matches the doc heading.
+- **Registration**: in a code PR to `main`, the new endpoint is listed in `server/api_endpoints/api_endpoints.yml` with a display name that matches the doc heading. API design PRs on `docs-vX.X.X` branches don't touch that file, so flag it if one does.
 - **Doc structure**: the section order, a `Default response` with `Status:`, an example that uses realistic IDs, and a link from the section's table of contents.
 
 ## 4. Report

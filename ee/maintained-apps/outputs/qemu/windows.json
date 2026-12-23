@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "11.1.0",
+      "version": "11.2.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'QEMU';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'QEMU' AND version_compare(version, '11.1.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'QEMU' AND version_compare(version, '11.2.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'qemu.exe');"
       },
-      "installer_url": "https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20260811.exe",
+      "installer_url": "https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20261218.exe",
       "install_script_ref": "3e305bc7",
       "uninstall_script_ref": "3bfff486",
-      "sha256": "f98a8aeb5f7faea9765b6dee28316c266cd179d80354a2fed8e50176f9a2e59f",
+      "sha256": "43314f79211c787b33cbee2647fd7dadeb95d805643c34613279663177a1e64a",
       "default_categories": [
         "Developer tools"
       ]

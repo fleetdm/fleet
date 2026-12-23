@@ -1,8 +1,27 @@
+import PropTypes from "prop-types";
+
 import type { ActivityType, IActivityDetails } from "interfaces/activity";
 import { CommaSeparatedPlatformString } from "interfaces/platform";
 
 import { ILabelPolicy } from "./label";
 import { IScript } from "./script";
+
+// Legacy PropTypes used on host interface
+export default PropTypes.shape({
+  author_email: PropTypes.string.isRequired,
+  author_id: PropTypes.number.isRequired,
+  author_name: PropTypes.string.isRequired,
+  created_at: PropTypes.string.isRequired,
+  description: PropTypes.string.isRequired,
+  id: PropTypes.number.isRequired,
+  name: PropTypes.string.isRequired,
+  query: PropTypes.string.isRequired,
+  resolution: PropTypes.string.isRequired,
+  critical: PropTypes.bool,
+  response: PropTypes.string,
+  fleet_id: PropTypes.number,
+  updated_at: PropTypes.string.isRequired,
+});
 
 export type OtherAutomationType = "webhook" | "ticket";
 
@@ -69,6 +88,7 @@ export interface IPolicy {
   resend_configuration_profile?: IPolicyResendConfigurationProfile;
   patch_software?: IPolicySoftwareToInstall;
   continuous_automations_enabled?: boolean;
+  force_patch?: boolean;
   patch_when_closed?: boolean;
   notify_before_patching?: boolean;
   patch_deadline?: boolean;
@@ -141,6 +161,7 @@ export interface IPolicyFormData {
   id?: number;
   hidden?: boolean;
   continuous_automations_enabled?: boolean;
+  force_patch?: boolean;
   patch_when_closed?: boolean;
   notify_before_patching?: boolean;
   patch_deadline?: boolean;

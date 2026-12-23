@@ -32,13 +32,14 @@ defaults:
     # fail-fast using bash -eo pipefail. See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#exit-codes-and-error-action-preference
     shell: bash
 
-permissions:
-  contents: write # Needed to upload release assets
-  id-token: write # Needed for attestations
-  attestations: write # Needed to create build provenance attestations
+permissions: {}
 
 jobs:
   build-sign-msi:
+    permissions:
+      contents: write # Needed to upload release assets
+      id-token: write # Needed for attestations
+      attestations: write # Needed to create build provenance attestations
     runs-on: windows-2022
     timeout-minutes: 60
     strategy:
@@ -136,7 +137,8 @@ jobs:
           curl -fSL -o wix314-binaries.zip \
             https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
           mkdir -p "$RUNNER_TEMP/wix"
-          unzip -q wix314-binaries.zip -d "$RUNNER_TEMP/wix"
+          # unzip is gone from windows-2022 runners (dropped from Git for Windows 2.56.1.windows.2)
+          7z x -y -bso0 -bsp0 wix314-binaries.zip -o"$RUNNER_TEMP/wix"
           echo "$RUNNER_TEMP/wix" >> $GITHUB_PATH
 
       - name: Setup DigiCert KeyLocker

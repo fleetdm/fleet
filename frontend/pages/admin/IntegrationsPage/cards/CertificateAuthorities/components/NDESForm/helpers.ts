@@ -1,4 +1,5 @@
 import { isValidURL } from "components/forms/validators";
+import { getErrorReason } from "interfaces/errors";
 
 import { INDESFormData } from "./NDESForm";
 
@@ -39,7 +40,7 @@ const FORM_VALIDATIONS: Record<
         isValid: (formData: INDESFormData) => {
           return isValidURL({ url: formData.scepURL });
         },
-        message: "Must be a valid URL.",
+        message: "Enter a valid URL",
       },
     ],
   },
@@ -56,7 +57,7 @@ const FORM_VALIDATIONS: Record<
         isValid: (formData: INDESFormData) => {
           return isValidURL({ url: formData.adminURL });
         },
-        message: "Must be a valid URL",
+        message: "Enter a valid URL",
       },
     ],
   },
@@ -118,4 +119,44 @@ export const validateFormData = (formData: INDESFormData) => {
   });
 
   return formValidation;
+};
+
+const BAD_SCEP_URL_ERROR = "Invalid SCEP URL. Please correct and try again.";
+const BAD_CREDENTIALS_ERROR =
+  "Couldn't add. Admin URL or credentials are invalid.";
+const CACHE_ERROR =
+  "The NDES password cache is full. Please increase the number of cached passwords in NDES and try again. By default, NDES caches 5 passwords and they expire 60 minutes after they are created.";
+const INSUFFICIENT_PERMISSIONS_ERROR =
+  "Couldn't add. This account doesn't have sufficient permissions. Please use the account with enroll permission.";
+const SCEP_URL_TIMEOUT_ERROR =
+  "Couldn't add. Request to NDES (SCEP URL) timed out. Please try again.";
+const ADMIN_URL_TIMEOUT_ERROR =
+  "Couldn't add. Request to NDES (admin URL) timed out. Please try again.";
+const DEFAULT_ERROR =
+  "Something went wrong updating your SCEP server. Please try again.";
+
+export const getErrorMessage = (err: unknown, formData: INDESFormData) => {
+  const reason = getErrorReason(err);
+
+  if (reason.includes("invalid admin URL or credentials")) {
+    return BAD_CREDENTIALS_ERROR;
+  } else if (reason.includes("the password cache is full")) {
+    return CACHE_ERROR;
+  } else if (reason.includes("does not have sufficient permissions")) {
+    INSUFFICIENT_PERMISSIONS_ERROR;
+  } else if (
+    reason.includes(formData.scepURL) &&
+    reason.includes("context deadline exceeded")
+  ) {
+    return SCEP_URL_TIMEOUT_ERROR;
+  } else if (
+    reason.includes(formData.adminURL) &&
+    reason.includes("context deadline exceeded")
+  ) {
+    return ADMIN_URL_TIMEOUT_ERROR;
+  } else if (reason.includes("invalid SCEP URL")) {
+    return BAD_SCEP_URL_ERROR;
+  }
+
+  return DEFAULT_ERROR;
 };

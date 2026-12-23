@@ -50,6 +50,11 @@ controls:
   name_template: iPad $FLEET_VAR_HOST_HARDWARE_SERIAL
   scripts:
   - path: "../lib/team-a-👍/scripts/Script B.ps1"
+  tvos_updates:
+    deadline:
+    deadline_days:
+    minimum_version:
+    update_new_hosts:
   windows_settings:
     enable_disk_encryption: true
     require_bitlocker_pin: false
@@ -77,6 +82,7 @@ policies:
   critical: false
   description: This is a team patch policy
   fleet_maintained_app_slug: fma1/darwin
+  force_patch: false
   hidden: false
   name: Team patch policy
   notify_before_patching: false
@@ -92,6 +98,7 @@ policies:
   critical: false
   description: This is a team patch policy that notifies before patching
   fleet_maintained_app_slug: fma4/darwin
+  force_patch: false
   hidden: false
   name: My Notify FMA up to date
   notify_before_patching: true
@@ -107,6 +114,7 @@ policies:
   critical: false
   description: This is a team patch policy with a patch deadline
   fleet_maintained_app_slug: fma5/darwin
+  force_patch: false
   hidden: false
   name: My Deadline FMA up to date
   notify_before_patching: false
@@ -171,6 +179,22 @@ policies:
     / blocks > 0.10;
   resolution: Install the package
   type: dynamic
+  webhooks_and_tickets_enabled: false
+- calendar_events_enabled: false
+  conditional_access_enabled: false
+  continuous_automations_enabled: false
+  critical: false
+  description: This is a team patch policy that force patches
+  fleet_maintained_app_slug: fma3/windows
+  force_patch: true
+  hidden: false
+  name: Team force patch policy
+  notify_before_patching: false
+  patch_deadline: false
+  patch_when_closed: false
+  platform: windows
+  resolution: Install the latest version from self-service
+  type: patch
   webhooks_and_tickets_enabled: false
 reports:
 - automations_enabled: true
@@ -269,6 +293,28 @@ software:
       labels_include_any:
       - Label C
       name: Test
+  - app_store_id: 9NBLGGH4NNS1
+    install_script:
+      path: "../lib/team-a-👍/scripts/my-windows-store-app-windows-9nblggh4nns1-install.ps1"
+    platform: windows
+    post_install_script:
+      path: "../lib/team-a-👍/scripts/my-windows-store-app-windows-9nblggh4nns1-postinstall.ps1"
+    pre_install_query:
+      path: "../lib/team-a-👍/queries/my-windows-store-app-windows-9nblggh4nns1-preinstallquery.yml"
+  - app_store_id: 9WZDNCRFJ3TJ
+    platform: windows
+    versions:
+    - install_script:
+        path: "../lib/team-a-👍/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-install.ps1"
+      name: Pilot
+      post_install_script:
+        path: "../lib/team-a-👍/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-postinstall.ps1"
+      pre_install_query:
+        path: "../lib/team-a-👍/queries/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-preinstallquery.yml"
+      self_service: true
+      uninstall_script:
+        path: "../lib/team-a-👍/scripts/my-windows-store-versions-windows-9wzdncrfj3tj-pilot-uninstall.ps1"
+    - name: Broad
   fleet_maintained_apps:
   - categories:
     - Browsers

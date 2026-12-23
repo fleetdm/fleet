@@ -32,6 +32,11 @@ export interface IGetProfilesApiParams {
   page?: number;
   per_page?: number;
   fleet_id?: number;
+  query?: string;
+  /** Comma-separated label IDs */
+  label_ids?: string;
+  /** Comma-separated label IDs */
+  exclude_label_ids?: string;
 }
 
 export interface IMdmProfilesResponse {
@@ -126,6 +131,8 @@ export interface IMDMSSOParams {
   // optional host_uuid to link SSO to a specific host; used in Orbit-initiated
   // enrollments with end-user authentication.
   host_uuid?: string;
+  // set only by the Windows sign-in screen during zero-touch setup
+  sign_in_token?: string;
 }
 
 export interface IMDMAppleEnrollmentProfileParams {
@@ -164,6 +171,11 @@ const mdmService = {
       undefined,
       timeout
     );
+  },
+  requestCSR: () => {
+    const { MDM_REQUEST_CSR } = endpoints;
+
+    return sendRequest("GET", MDM_REQUEST_CSR);
   },
 
   getProfiles: (
@@ -411,6 +423,11 @@ const mdmService = {
     return sendRequest("DELETE", MDM_EULA(token));
   },
 
+  downloadEULA: (token: string) => {
+    const { MDM_EULA } = endpoints;
+    return sendRequest("GET", MDM_EULA(token));
+  },
+
   getWindowsEULAMetadata: () => {
     const { MDM_EULA_METADATA } = endpoints;
     const query = buildQueryStringFromParams({ platform: "windows" });
@@ -527,6 +544,16 @@ const mdmService = {
       { fleet_id: teamId }
     )}`;
     return sendRequest("DELETE", path);
+  },
+
+  downloadManualEnrollmentProfile: (token: string) => {
+    const { DEVICE_USER_MDM_ENROLLMENT_PROFILE } = endpoints;
+    return sendRequest(
+      "GET",
+      DEVICE_USER_MDM_ENROLLMENT_PROFILE(token),
+      undefined,
+      "blob"
+    );
   },
 
   getSetupExperienceSoftware: (

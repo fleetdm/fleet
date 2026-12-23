@@ -36,6 +36,18 @@ $max-width: 2560px;
   justify-content: space-between;
 }
 
+//  Used to keep the settings description sticky under the main nav and sub nav.
+// TODO: figure out how to calculate these values with variables. Will be tedious to change otherwise
+@mixin sticky-settings-description {
+  position: sticky;
+  // this is the current spacing needed to keep the description looking correct under the sub nav when scrolling.
+  top: 104px;
+  z-index: 2;
+  background-color: $core-fleet-white;
+  margin: 0;
+  padding: $pad-xxlarge 0 54px 0;
+}
+
 // Used to create a list item with the item data (name, created at, etc...) on
 // the left and the item actions (download, delete, etc...) on the right.
 @mixin list-item {
@@ -111,6 +123,13 @@ $max-width: 2560px;
   &:focus {
     cursor: default;
   }
+}
+
+@mixin disabled-checkbox {
+  background-color: $ui-fleet-black-25;
+  border-color: $ui-fleet-black-25;
+  pointer-events: none;
+  cursor: default;
 }
 
 @mixin grey-text {
@@ -258,7 +277,7 @@ $max-width: 2560px;
 @mixin tab-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: $pad-medium;
 }
 
@@ -451,6 +470,21 @@ $max-width: 2560px;
   }
 }
 
+@mixin tab-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 1px solid $ui-fleet-black-10;
+  border-radius: $pad-xsmall;
+  padding: $pad-xxlarge;
+  gap: $pad-large;
+  font-size: $small;
+  p {
+    margin: 0;
+    @include help-text;
+  }
+}
+
 @mixin gradient-background {
   background-image: linear-gradient(
     180deg,
@@ -522,5 +556,18 @@ $max-width: 2560px;
     + .icon svg path {
       fill: $ui-fleet-black-75;
     }
+  }
+}
+
+// One block of a staggered page entrance: fades in and rises, later rows
+// after earlier ones and, within a row, left to right. `backwards` hides the
+// block during its delay without leaving a transform behind afterwards (a
+// leftover transform would trap position: fixed descendants such as modals).
+@mixin main-content-enter($row, $column: 0) {
+  $delay: $row * 100ms + $column * 40ms;
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: main-content-enter 750ms cubic-bezier(0.2, 0.8, 0.2, 1) $delay
+      backwards;
   }
 }

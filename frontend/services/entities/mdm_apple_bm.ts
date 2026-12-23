@@ -3,6 +3,10 @@ import { IMdmAbToken } from "interfaces/mdm";
 import sendRequest from "services";
 import endpoints from "utilities/endpoints";
 
+export interface IAppleBusinessTokenFormData {
+  token: File | null;
+}
+
 export interface IGetAbTokensResponse {
   ab_tokens: IMdmAbToken[];
 }
@@ -69,6 +73,7 @@ export default {
       ios_fleet_id: number;
       ipados_fleet_id: number;
       macos_fleet_id: number;
+      tvos_fleet_id: number;
       byod_fleet_id: number;
     };
   }) => {

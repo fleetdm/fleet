@@ -8,18 +8,18 @@ This handbook page details processes specific to working [with](#contact-us) and
 | Role                                  | Contributor(s)           |
 |:--------------------------------------|:------------------------------------------------------------------------------------------|
 | SVP of Global Sales                   | [Chaz MacLaughlin](https://www.linkedin.com/in/chazmaclaughlin/) _([@chazmac6](https://github.com/chazmac6))_
-| Head of Strategic Growth               | [Alex Mitchell](https://www.linkedin.com/in/alexandercmitchell/) _([@alexmitchelliii](https://github.com/alexmitchelliii))_
+| Head of Strategic Alliances            | [Alex Mitchell](https://www.linkedin.com/in/alexandercmitchell/) _([@alexmitchelliii](https://github.com/alexmitchelliii))_
 | Director of Sales & Channel, EMEA     | [Damon Sabrkesh](https://www.linkedin.com/in/damon-sabrkesh/) _([@Nine9one](https://github.com/Nine9one))_
 | Channel Manager, North America        | [Eric Comeau](https://www.linkedin.com/in/escomeau/) _([@escomeau](https://github.com/escomeau))_ <br> [Suzy Beck](https://www.linkedin.com/in/suzy-beck/) _([@SuzyBeck](https://github.com/suzybeck))_
-| Account Executive (AE)                | <sup><sub> _See [🚂 Go-To-Market operations](https://fleetdm.com/handbook/company/go-to-market-operations#current-gtm-motions)_
-| Solutions Consultant (SC)             | <sup><sub> _See [🚂 Go-To-Market operations](https://fleetdm.com/handbook/company/go-to-market-operations#current-gtm-motions)_
-| Solutions Specialist                  | <sup><sub> _See [🚂 Go-To-Market operations](https://fleetdm.com/handbook/company/go-to-market-operations#current-gtm-motions)_
+| Account Executive (AE)                | [Patricia Ambrus](https://www.linkedin.com/in/pambrus/) _([@ambrusps](https://github.com/ambrusps))_ <br> [Anthony Snyder](https://www.linkedin.com/in/anthonysnyder8/) _([@anthonysnyder8](https://github.com/AnthonySnyder8))_  <br> [Nick Blee](https://www.linkedin.com/in/nickablee/) _([@NickBlee](https://github.com/NickBlee))_ <br> [Manny Mendoza](https://www.linkedin.com/in/mannymendoza1/) _([@mmendm](https://github.com/mmendm))_
+| Solutions Consultant (SC)             | [Harrison Ravazzolo](https://www.linkedin.com/in/harrison-ravazzolo/) _([@harrisonravazzolo](https://github.com/harrisonravazzolo))_ <br> [Mitch Francese](https://www.linkedin.com/in/mitchell-francese/) _([@tux234](https://github.com/tux234))_ <br> [Dave Siederer](https://www.linkedin.com/in/siederer/) _([@ds0x](https://github.com/ds0x))_ <br> [Henry Stamerjohann](https://www.linkedin.com/in/henry-st/) _([@headmin](https://github.com/headmin))_
+| Solutions Specialist                  | [Thomas Salomon](https://www.linkedin.com/in/thomassalomon4/) _([@ThomasSalomon4](https://github.com/ThomasSalomon4))_ <br> [Maribell Morales](https://www.linkedin.com/in/maribell-morales-056647139/) _([@maribell-fleetdm](https://github.com/jamessorrenti))_ <br> [Lewis Barajas](https://www.linkedin.com/in/lewisbarajas/) _([@lewisbarajas](https://github.com/lewisbarajas))_
 
 
 ## Contact us
 
-- To **make a request** of this department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-gtm-ops&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, mention a [team member](#team) in the [help-sales](https://fleetdm.slack.com/archives/C030A767HQV) Slack channel.)
-  - Any Fleet team member can [view the kanban board](https://github.com/orgs/fleetdm/projects/81) for this department, including pending tasks and the status of new requests.
+- To **make a request** of this department, [create an issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%3Ahelp-sales&projects=&template=1-custom-request.md&title=Request%3A+_______________________) and a team member will get back to you within one business day. (If urgent, mention a [team member](#team) in the [help-sales](https://fleetdm.slack.com/archives/C030A767HQV) Slack channel.)
+  - Any Fleet team member can [view the kanban board](https://github.com/orgs/fleetdm/projects/81/views/1) for this department, including pending tasks and the status of new requests.
   - Please **use issue comments and GitHub mentions** to communicate follow-ups or answer questions related to your request.
 
 
@@ -42,7 +42,7 @@ The Sales department is directly responsible for attaining the revenue goals of 
 
 Use the following steps to add an account to Salesforce if one doesn't exist already:
 1. Obtain the company name, website, and LinkedIn company url of the account you would like to create and search Salesforce to be sure a duplicate, parent, or child account doesn't already exist. 
-2. If the account already exists, reach out to the [Head of GTM Architecture](https://fleetdm.com/handbook/finance#team) in the [:help-gtm-ops Slack channel](https://fleetdm.slack.com/archives/C08BTMFTUCR) with the account data and request the account be created and/or added to your patch.
+2. If the account already exists, reach out to the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR) with the account data and request the account be created and/or added to your patch.
 
 
 ### Respond to a customer feature comparison request
@@ -103,11 +103,11 @@ If no opportunities meet these criteria, the meeting is used to discuss the olde
 
 ### Communicate Gross new ARR added
 
-Once a week, during the "🤝❌ Closed (for now) opportunity review" meeting, the CEO and CRO will measure the amount of "Gross new ARR" added towards the goal set forth by the CEO. To do this:
+Once a week, during the "🤝❌ Closed (for now) opportunity review" meeting, the CEO and SVP of Global Sales will measure the amount of "Gross new ARR" added towards the goal set forth by the CEO. To do this:
 1. Before the meeting, the [GTM Systems Architect](https://fleetdm.com/handbook/finance#team) will copy the goal from the gross new ARR goal from ["OCV GOH: Fleet" doc (confidential document)](https://docs.google.com/document/d/17VK0_pRrFGTqKCRfppIjUgfjdL012Ssirks8Jxk4SE4/edit?tab=t.0) and add it to the [🤝❌ Closed (for now) opportunity review (confidential doc)](https://docs.google.com/document/d/12cXSZAervdpAuOImN0Lx0B9n-uYND_tzmPbFr4gMwkU/edit?tab=t.0). 
 2. Before the meeting, the Executive Assistant will take a screenshot of the [Ω Open ops (Next 45 days) oppty list](https://fleetdm.lightning.force.com/lightning/o/Opportunity/list?filterName=Open_ops_Next_45_days) that includes the next 5+ deals set to close based on "Close date" and add it to the doc. 
 3. Using the ["Ω ∆ARR won + open pipeline (current Q)" Salesforce report](https://fleetdm.lightning.force.com/lightning/r/Report/00OUG0000019LuH2AU/view) (and adjusting the filters if needed), the Executive Assistant will calculate the progress toward the goal and "Amount left to close" and add it to the doc. 
-4. The CRO will paste a screenshot of the progress toward the goal and the actionable next steps from the [🤝❌ Closed (for now) opportunity review (confidential doc)](https://docs.google.com/document/d/12cXSZAervdpAuOImN0Lx0B9n-uYND_tzmPbFr4gMwkU/edit?tab=t.0) in the [:help-gtm-ops Slack channel](https://fleetdm.slack.com/archives/C08BTMFTUCR). 
+4. The SVP of Global Sales will paste a screenshot of the progress toward the goal and the actionable next steps from the [🤝❌ Closed (for now) opportunity review (confidential doc)](https://docs.google.com/document/d/12cXSZAervdpAuOImN0Lx0B9n-uYND_tzmPbFr4gMwkU/edit?tab=t.0) in the [#g-first-impressions Slack channel](https://fleetdm.slack.com/archives/C097P4TAPRR). 
 
 
 ### Send a quote
@@ -148,10 +148,12 @@ Account Executives (AEs) are responsible for the project management and completi
 To complete a security questionnaire, the AE assigned to the account will:
 
 1. Create an issue linking the questionnaire and any other context needed. 
-2. [Use the handbook](https://fleetdm.com/handbook/it/security#vendor-questionnaires) to answer the questions with links to appropriate sections in the handbook.
+2. [Use the handbook](https://fleetdm.com/handbook/it/security#vendor-questionnaires) to answer the questions with links to appropriate sections in the handbook. For questions about the use of AI in Fleet or at Fleet as a company, check the AI folder in [Fleet's vendor collateral](https://fleetdm.com/handbook/company/go-to-market-operations#fleets-vendor-collateral) first. Common questions have usually already been answered there.
 3. If there are outstanding questions, the AE will assign the issue to the Solutions Consultant (SC) associated with the opportunity.
 4. The SC will search for unanswered questions and confirm again that nothing was missed from the handbook. Content missing from the handbook will need to be added via PR by the AE.
 5. If there are still unanswered questions, the AE will route the issue to the relevant department. Once complete, the team will leave a comment in the issue, @`mentioning the AE with the requested information. Any questions answered by other departments will be added to the handbook by the AE.
+
+Security and AI questionnaires are routed to Luke Heath _([@lukeheath](https://github.com/lukeheath))_, who is the DRI for answering them. If an answer is missing from the vendor collateral, let Dhruv Majumdar _([@karmine05](https://github.com/karmine05))_, the DRI for maintaining the vendor collateral, know so it can be added. Customer security teams read these answers closely, so keep them accurate, specific, and measured: describe what Fleet does today, and don't overstate. If you'd like a second pair of eyes on a draft, ask Dhruv to review it.
 
 
 ### Update Salesforce “Attributed to” field on an opportunity
@@ -171,13 +173,13 @@ The Solutions Specialist is responsible for recording partner and prospect meeti
 
 To record first meetings related to opportunities [attributed to](#update-salesforce-attributed-to-field-on-an-opportunity) a Solutions Specialist, the Specialist will: 
 
-1. Navigate to the relavent opportunity and record the date and time of the first meeting in the "First meeting date" field.
+1. Navigate to the relevant opportunity and record the date and time of the first meeting in the "First meeting date" field.
 
 2. If the prospect attends the meeting, check the "First meeting attended?" checkbox on the Salesforce opportunity. 
 
 To record Partner meetings:
 
-1. Navigate to the relavent partner account and record the date and time of the first meeting in the "Partner meeting date" field.
+1. Navigate to the relevant partner account and record the date and time of the first meeting in the "Partner meeting date" field.
 
 2. Add the contact that booked the meeting to the "Converting attendee" field.
 
@@ -217,6 +219,13 @@ All leads generated as a result of the CEO and Fleetie requests must be logged i
 - Outcome and notes
 - Follow-up date (if applicable)
 
+### Invite prospects to a workshop
+
+All Solutions Specialists are responsible for driving attendance to every workshop, regardless of territory. Use the following guidelines when inviting prospects:
+1. Directly invite, and take credit for, only prospects whose company headquarters is in your territory. The contact's own location doesn't decide this.
+2. Invite local contacts to the workshops in your own territory.
+3. If you have a prospect who is a fit for Fleet or a workshop but whose company is headquartered in another Specialist's territory, hand them off to the territory-owning Specialist through #help-solutions-specialist. Don't reach out yourself. This prevents double outreach and territory overstepping.
+
 ### Submit a contract for legal review
 
 When needing a contract to undergo legal review, we use the following processes for different types of agreements.
@@ -237,6 +246,10 @@ _*All other agreements*_
 
 - Email to deal desk and cc CFO
 - Nate or Tina will either ok it for signature or send to outside counsel if necessary.
+
+- ### Complete customer contact forms
+
+- When needing to provide information to customers for billing, legal, business and data privacy contacts, reference the contact information in the [Contacts for Customer Forms](https://docs.google.com/document/d/1n1OXXRnobc4q8WT8UzXf6HFdY_9LQkAehSIZAbsPFEo/edit?usp=sharing) file in Google Drive.  
 
 ## Rituals
 

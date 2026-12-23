@@ -1,0 +1,1 @@
+- Hid "Last MDM check-in" in the host's MDM status modal for Windows and Android hosts, where it always showed "Never".

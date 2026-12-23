@@ -1,8 +1,26 @@
 import { uniq } from "lodash";
+import PropTypes from "prop-types";
 
+import { IconNames } from "components/icons";
+
+import { ICommandResult } from "./command";
 import { ILabelSoftwareTitle } from "./label";
 import { IVppTokenSummary } from "./mdm";
 import { HOST_APPLE_PLATFORMS, isLinuxLike, Platform } from "./platform";
+import vulnerabilityInterface from "./vulnerability";
+
+export default PropTypes.shape({
+  type: PropTypes.string,
+  name: PropTypes.string,
+  version: PropTypes.string,
+  source: PropTypes.string,
+  id: PropTypes.number,
+  vulnerabilities: PropTypes.arrayOf(vulnerabilityInterface),
+});
+
+export interface IGetSoftwareByIdResponse {
+  software: ISoftware;
+}
 
 // TODO: old software interface. replaced with ISoftwareVersion
 // check to see if we still need this.
@@ -106,10 +124,10 @@ export interface IFleetMaintainedVersion {
 }
 
 export interface ISoftwarePackage {
-  /** Per-installer id — distinct from `title_id`. Used by per-package edit
-   * and delete endpoints so the request targets one specific package on a
-   * title that may have several. */
-  installer_id: number;
+  /** Per-package id, distinct from `title_id`. Used by per-package edit and
+   * delete endpoints so the request targets one specific package on a title
+   * that may have several. */
+  id: number;
   name: string;
   /** Not included in SoftwareTitle software.packages response, hoisted up one level
    * Custom name set per team by admin
@@ -141,11 +159,16 @@ export interface ISoftwarePackage {
    * ("^149") = major-version pin. */
   pinned_version?: string | null;
   hash_sha256?: string | null;
-  /** XML plist string for iOS/iPadOS in-house .ipa managed app configuration. */
+  /** XML plist string for an in-house .ipa managed app configuration. */
   configuration?: string;
+  /** The platform the package installs on. An .ipa is "ios", "ipados" or "tvos". */
+  platform?: string;
 }
 
 export interface IAppStoreApp {
+  /** Id of the App Store app version this shape was adapted from. Targets the
+   * per-version PATCH and DELETE URLs. */
+  id: number;
   name: string;
   /** Not included in SoftwareTitle software.app_store_app response, hoisted up one level
    * Custom name set per team by admin
@@ -156,7 +179,7 @@ export interface IAppStoreApp {
   created_at: string;
   icon_url: string;
   self_service: boolean;
-  platform: typeof HOST_APPLE_PLATFORMS[number] | "android";
+  platform: typeof HOST_APPLE_PLATFORMS[number] | "android" | "windows";
   status: ISoftwareAppStoreAppStatus;
   install_during_setup?: boolean;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
@@ -177,6 +200,11 @@ export interface IAppStoreApp {
   /** The token the app was added from on this fleet. Null for Google Play
    * apps and when the title isn't fetched for a fleet. */
   vpp_token?: IVppTokenSummary | null;
+  /** Microsoft Store apps only. Null on other platforms. */
+  install_script?: string | null;
+  uninstall_script?: string | null;
+  pre_install_query?: string | null;
+  post_install_script?: string | null;
 }
 
 /** One App Store app version on a software title. iOS/iPadOS/Android titles
@@ -193,7 +221,7 @@ export interface IAppStoreAppVersion {
   /** Admin-provided version name, unique per title per fleet. */
   name: string;
   app_store_id: string;
-  platform: typeof HOST_APPLE_PLATFORMS[number] | "android";
+  platform: typeof HOST_APPLE_PLATFORMS[number] | "android" | "windows";
   /** Latest Store version. All versions on a title share this value. */
   version: string;
   status: ISoftwareAppStoreAppStatus;
@@ -216,6 +244,11 @@ export interface IAppStoreAppVersion {
   /** The token the app was added from on this fleet. Null for Google Play
    * apps and when the title isn't fetched for a fleet. */
   vpp_token?: IVppTokenSummary | null;
+  /** Microsoft Store apps only. Null on other platforms. */
+  install_script?: string | null;
+  uninstall_script?: string | null;
+  pre_install_query?: string | null;
+  post_install_script?: string | null;
 }
 
 /**
@@ -264,7 +297,7 @@ export interface ISoftwareTitleDetails {
   display_name?: string;
   icon_url: string | null;
   /** All custom packages on this title, including in-house apps, in
-   * first-added order (smallest `installer_id` first). `null` when the title
+   * first-added order (smallest `id` first). `null` when the title
    * has no custom packages. */
   packages: ISoftwarePackage[] | null;
   /** All App Store app versions on this title, in `created_at` order
@@ -326,6 +359,7 @@ export type SoftwareTypePlatform =
   | "chrome"
   | "ios"
   | "ipados"
+  | "tvos"
   | "android";
 
 const DESKTOP = ["darwin", "windows", "linux"] as const;
@@ -642,6 +676,12 @@ const SOFTWARE_TYPE_VARIANTS = [
     platforms: DESKTOP,
   },
   {
+    key: "tvos_app",
+    displayName: "App (tvOS)",
+    source: "tvos_apps",
+    platforms: ["tvos"],
+  },
+  {
     key: "vs_code_extension",
     displayName: "IDE extension (VS Code)",
     source: "vscode_extensions",
@@ -769,6 +809,7 @@ const getSoftwareTypePlatform = (
     case "chrome":
     case "ios":
     case "ipados":
+    case "tvos":
     case "android":
       return platform;
     default:
@@ -843,6 +884,7 @@ export const INSTALLABLE_SOURCE_PLATFORM_CONVERSION = {
   apps: "darwin",
   ios_apps: "ios",
   ipados_apps: "ipados",
+  tvos_apps: "tvos",
   android_apps: "android", // 4.76 Currently hidden upstream as not installable
   chrome_extensions: null,
   firefox_addons: null,
@@ -920,6 +962,8 @@ export const NO_VULNERABILITIES_TOOLTIP_BY_SOURCE: Partial<
   ai_skills:
     "AI skills are markdown files, so they don't have vulnerabilities.",
 };
+
+export type InstallableSoftwareSource = keyof typeof INSTALLABLE_SOURCE_PLATFORM_CONVERSION;
 
 /** For go_binaries the toolchain version is part of the row's identity, so it's shown
  * alongside the version. rpm_packages also populates `release` and must not be.
@@ -1013,6 +1057,14 @@ export const ENAHNCED_SOFTWARE_INSTALL_UNINSTALL_STATUSES = [
  */
 export type EnhancedSoftwareInstallUninstallStatus = typeof ENAHNCED_SOFTWARE_INSTALL_UNINSTALL_STATUSES[number];
 
+export const isValidSoftwareInstallUninstallStatus = (
+  s: string | undefined | null
+): s is EnhancedSoftwareInstallUninstallStatus =>
+  !!s &&
+  ENAHNCED_SOFTWARE_INSTALL_UNINSTALL_STATUSES.includes(
+    s as EnhancedSoftwareInstallUninstallStatus
+  );
+
 export const SOFTWARE_AGGREGATE_STATUSES = [
   "installed",
   "pending",
@@ -1089,6 +1141,11 @@ export interface ISoftwareInstallResults {
   results: ISoftwareInstallResult;
 }
 
+/** For Software .ipa installs, we use the install results API to return MDM command results */
+export interface ISoftwareIpaInstallResults {
+  results: ICommandResult;
+}
+
 // ISoftwareInstallerType defines the supported installer types for
 // software uploaded by the IT admin.
 export type ISoftwareInstallerType = "pkg" | "msi" | "deb" | "rpm" | "exe";
@@ -1098,8 +1155,13 @@ export interface ISoftwareLastInstall {
   installed_at: string;
 }
 
+/** VPP/Apple App Store installs carry `command_uuid` (MDM command). Microsoft
+ * Store installs carry `install_uuid` (fleetd script run) and leave command_uuid
+ * empty. BE serializes both on `HostSoftwareInstall` with `omitempty`, so FE
+ * must read whichever is set rather than assume one. */
 export interface IAppLastInstall {
-  command_uuid: string;
+  command_uuid?: string;
+  install_uuid?: string;
   installed_at: string;
 }
 
@@ -1148,6 +1210,9 @@ export interface IHostAppStoreApp {
   icon_url: string;
   version: string;
   last_install: IAppLastInstall | null;
+  /** Populated only for Microsoft Store apps, which uninstall via a fleetd
+   * script. VPP/Apple App Store apps leave this null. */
+  last_uninstall?: ISoftwareLastUninstall | null;
   categories?: SoftwareCategory[] | null;
   automatic_install_policies?: ISoftwareInstallPolicy[] | null;
   /** Id of the admin version this host received; null when none delivered. Backend emits as `version_id` on `SoftwarePackageOrApp`. */
@@ -1251,12 +1316,26 @@ export const HOST_SOFTWARE_UI_SUCCESS_STATUSES = [
   "never_ran_script", // Script package never ran before
 ] as const;
 export type HostSoftwareUiSuccessStatus = typeof HOST_SOFTWARE_UI_SUCCESS_STATUSES[number];
+export const isSoftwareSuccessStatus = (
+  status: IHostSoftwareUiStatus
+): status is HostSoftwareUiSuccessStatus =>
+  HOST_SOFTWARE_UI_SUCCESS_STATUSES.includes(
+    status as HostSoftwareUiSuccessStatus
+  );
+
 // Update-available UI status
 export const HOST_SOFTWARE_UI_UPDATE_AVAILABLE_STATUSES = [
   "update_available", // In inventory, but newer fleet installer version is available
   "skipped_install", // Patch-when-closed skip; renders as a deferred update
 ] as const;
 export type HostSoftwareUiUpdateAvailableStatus = typeof HOST_SOFTWARE_UI_UPDATE_AVAILABLE_STATUSES[number];
+export const isSoftwareUpdateAvailableStatus = (
+  status: IHostSoftwareUiStatus
+): status is HostSoftwareUiUpdateAvailableStatus =>
+  HOST_SOFTWARE_UI_UPDATE_AVAILABLE_STATUSES.includes(
+    status as HostSoftwareUiUpdateAvailableStatus
+  );
+
 // Master UI status type, combining all:
 export type IHostSoftwareUiStatus =
   | HostSoftwareUiErrorStatus
@@ -1283,6 +1362,10 @@ export interface IHostSoftwareWithUiStatus extends IHostSoftware {
  */
 export type IVPPHostSoftware = IHostSoftware & {
   commandUuid?: string;
+};
+
+export type IHostSoftwareUninstall = IHostSoftwareWithUiStatus & {
+  scriptExecutionId: string;
 };
 
 export type IDeviceSoftware = IHostSoftware;
@@ -1389,21 +1472,81 @@ export const aggregateInstallStatusCounts = (
   failed: packageStatuses.failed_install + packageStatuses.failed_uninstall,
 });
 
-export const isIpadOrIphoneSoftwareSource = (source: string) =>
-  ["ios_apps", "ipados_apps"].includes(source);
+export const INSTALL_STATUS_ICONS: Record<
+  EnhancedSoftwareInstallUninstallStatus | "pending" | "failed",
+  IconNames
+> = {
+  pending: "pending",
+  pending_install: "pending",
+  installed: "success",
+  uninstalled: "success",
+  failed: "error",
+  failed_install: "error",
+  pending_uninstall: "pending",
+  failed_uninstall: "error",
+  ran_script: "success", // Script-only software
+  failed_script: "error", // Script-only software
+  pending_script: "pending", // Script-only software
+} as const;
 
-export const isIpadOrIphoneSoftware = (platform: string) =>
-  ["ios", "ipados"].includes(platform);
+type IHostSoftwarePackageWithLastInstall = IHostSoftwarePackage & {
+  last_install: ISoftwareLastInstall;
+};
+
+export const hasHostSoftwarePackageLastInstall = (
+  software: IHostSoftware
+): software is IHostSoftware & {
+  package: IHostSoftwarePackageWithLastInstall;
+} => {
+  return !!software.package?.last_install;
+};
+
+type IHostAppWithLastInstall = IHostAppStoreApp & {
+  last_install: IAppLastInstall;
+};
+
+export const hasHostSoftwareAppLastInstall = (
+  software: IHostSoftware
+): software is IHostSoftware & {
+  app_store_app: IHostAppWithLastInstall;
+} => {
+  return !!software.app_store_app?.last_install;
+};
+
+/**
+ * Software delivered to an Apple platform Fleet manages purely over MDM
+ * (iOS, iPadOS, tvOS). These apps install via MDM rather than a package, can't
+ * be uninstalled, and have no osquery-reported install path.
+ */
+export const isAppleMdmOnlySoftwareSource = (source: string) =>
+  ["ios_apps", "ipados_apps", "tvos_apps"].includes(source);
+
+export const isAppleMdmOnlySoftware = (platform: string) =>
+  ["ios", "ipados", "tvos"].includes(platform);
 
 export const isAndroidSoftwareSource = (source: string) =>
   source === "android_apps";
+
+/** Microsoft Store apps share the generic "programs" source with uploaded
+ * .msi/.exe packages, so a title is a Microsoft Store app only when an
+ * `app_store_apps[]` row carries `platform: "windows"`. Pass the first row
+ * (or any row — all versions on one title share the platform). Callers that
+ * receive a union of `IAppStoreApp | ISoftwarePackage` (e.g. the installer-
+ * meta hook) should narrow with `"app_store_id" in softwareInstaller` first,
+ * since `ISoftwarePackage` has no `platform` field today but could gain one
+ * in the future; the helper itself only checks platform so callers that
+ * receive trimmed Library-list rows (which can omit `app_store_id`) still
+ * resolve correctly. */
+export const isMsStoreApp = (
+  candidate?: { platform?: string } | null
+): boolean => candidate?.platform === "windows";
 
 export interface IFleetMaintainedApp {
   id: number;
   name: string;
   version: string;
   platform: FleetMaintainedAppPlatform;
-  slug: string; // "<app-token>/<platform>", e.g. "figma/darwin"; the token uniquely identifies an app across its platform entries
+  slug: string; // "<app-token>/<platform>", e.g. "figma/darwin"
   software_title_id?: number; // null unless the team already has the software added (as a Fleet-maintained app, App Store (app), or custom package)
 }
 

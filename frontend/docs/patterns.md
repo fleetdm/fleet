@@ -334,6 +334,10 @@ When building a React-controlled form:
 - Assign that handler to the `form`'s `onSubmit` property (*not* the submit button's `onClick`).
 - Disable the submit button only while a submission is in flight, or when the whole form is disabled by GitOps mode. Do not disable it because required fields are empty or values are currently invalid — see [Submit button state](#submit-button-state).
 
+#### Save flows with confirmation modals
+
+When a save handler opens a confirmation modal before writing (destructive edit, Save-as-new, scope-change prompt), validate before the modal opens, not after it closes. If the modal's Submit calls back into the main save handler and that handler returns on validation failure, the resulting inline errors render on the form behind the modal where the user can't see them. Run the same validation as submit and only open the modal when it reports no errors.
+
 ### Data validation
 
 The rules below describe the target behavior. Not every existing form complies yet — they're migrated one at a time, without a wrapper or shim. New forms should follow these rules on day one.
@@ -359,14 +363,16 @@ The output of `validate` is used by the calling handler to update a `formErrors`
 
 The `useFormValidation` hook in `frontend/hooks/useFormValidation.ts` implements every rule below — dirty tracking, clear-on-focus, blur-validates-one-field, submit-as-checkpoint, server errors, trimming, in-flight state. Pass it `initialFormData` and a `validate` function and wire the handlers it returns; don't hand-roll the state management. `UserForm` and `ApiUserForm` (`frontend/pages/admin/ManageUsersPage/components/`) are the reference migrations. The hook deliberately exposes no `isValid` — see [Submit button state](#submit-button-state).
 
+The hook passes `validate` trimmed data on blur, `commitFields` and submit, so its `validate` needs no `.trim()` (the example above is for forms not on the hook yet). List fields that must stay verbatim, like passwords, in `skipTrim`; they reach `validate` and the API untrimmed.
+
 Spread `getTextFieldProps("fieldName")` onto text inputs (`InputField`, `InputFieldWithIcon`) instead of wiring `name`, `value`, `error`, `onChange`, `onFocus` and `onBlur` by hand. A field that needs extra work on change passes its own `onChange` after the spread and calls `setField` from it. Checkboxes, radios, dropdowns and other controls that commit on change call `commitFields` directly.
 
 #### When errors appear
 
-A field is **dirty** once the user has typed into it or the browser has autofilled it. It stays dirty for the session, even if the value returns to its initial state. Field errors gate on `dirty`. Form-level `isDirty` ("form has changes") is a separate concept — see [Submit button state](#submit-button-state).
+A field is **dirty** once the user has typed into it or the browser has autofilled it. Programmatic focus (autofocus, Tab, `ref.focus()`) does not make it dirty. It stays dirty for the session, even if the value returns to its initial state. Field errors gate on `dirty`. Form-level `isDirty` ("form has changes") is a separate concept — see [Submit button state](#submit-button-state).
 
-- Never show a field's error before the field is dirty.
-- On blur of a dirty field, run validation and show the resulting error (if any) for that field only. Never add errors to other fields (but see [When errors clear](#when-errors-clear) for removing them).
+- Never show a field's error before the field is dirty. This includes the autofocused first field in a new-item modal: Tab or click-off blurs an empty field without any user input, and that blur must not surface "Enter a name". `useFormValidation` handles this. In forms not on the hook yet, track a local `nameDirty` flag set on first `onChange` and gate the required-error on it.
+- On blur of a dirty field, run validation and show the resulting error (if any) for that field only. Update that one field's key in `formErrors`; do not replace the whole map, and do not add errors to other fields (but see [When errors clear](#when-errors-clear) for removing them).
 - On submit, validate every field regardless of dirty state. If any are invalid, show all inline errors simultaneously and return without calling the API. Submit is a checkpoint that bypasses the dirty gate — pristine required fields surface their errors too.
 - On an Edit form, pre-filled values that are invalid do not show errors until the field is dirty.
 
@@ -633,11 +639,13 @@ Current custom hooks include:
 
 - [`useBlockNavigation`](../hooks/useBlockNavigation.ts) — Attaches a `beforeunload` handler while its `block` argument is true, prompting the user before tab close / hard navigation.
 - [`useCheckTruncatedElement`](../hooks/useCheckTruncatedElement.ts) — Returns whether a referenced element's content is overflowing/truncated, updating on resize.
+- [`useCheckboxListStateManagement`](../hooks/useCheckboxListStateManagement.tsx) — Manages checked/unchecked state for a list of policies with a toggle updater.
 - [`useDeepEffect`](../hooks/useDeepEffect.ts) — `useEffect` variant that does a deep (lodash `isEqual`) comparison of dependencies.
 - [`useGitOpsMode`](../hooks/useGitOpsMode.ts) — Reports whether GitOps mode is enabled (optionally per-entity, honoring exceptions) and returns the repo URL.
 - [`useIsMobileWidth`](../hooks/useIsMobileWidth.tsx) — Tracks whether the viewport is below the 768px mobile breakpoint via `matchMedia`.
 - [`usePlatformCompatibility`](../hooks/usePlatformCompatibility.tsx) — Debounced check of a SQL string for queryable-platform compatibility, with getter and renderer.
 - [`usePlatformSelector`](../hooks/usePlatformSelector.tsx) — Manages platform-checkbox state (darwin/windows/linux/chrome) and renders the platform selector UI.
+- [`useQueryTargets`](../hooks/useQueryTargets.ts) — `react-query` wrapper that fetches and groups target hosts/labels/teams for a query.
 - [`useSoftwareInstallerMeta`](../hooks/useSoftwareInstallerMeta.ts) — Derives normalized metadata (installer type, FMA/VPP/Android flags, permissions, GitOps state) from a software title.
 - [`useTeamIdParam`](../hooks/useTeamIdParam.ts) — Reads/writes the `fleet_id` URL param, resolving the current fleet and handling param strip/replace rules on fleet change.
 - [`useToggleSidePanel`](../hooks/useToggleSidePanel.ts) — Simple open/closed state with toggle and explicit setter for a side panel.
@@ -756,6 +764,10 @@ useQuery(
 );
 ```
 
+##### `keepPreviousData` and loading gates
+
+`useQuery({ keepPreviousData: true })` returns the previous key's data during a key change with `isLoading: false`, so the previous entity's data paints over the new entity's page until the fetch resolves. Feed `isLoading || isPreviousData` to child loading props to re-cover the transition. Only guard this way when the previous and next keys belong to different entities (route change, fleet switch). Paginating the same list is fine: showing the prior page briefly is the desired UX.
+
 ### Handling API errors
 
 We pull the logic for handling error message into a `getErrorMessage` handler that lives in a sibling
@@ -784,6 +796,13 @@ export const getErrorMessage = (e: unknown) => {
   return "some error message"
 }
 ```
+
+#### Server validation errors and `base`
+
+[`formatErrorResponse`](../utilities/format_error_response) flattens server errors into `Record<string, string>`. Field-named keys (`email`, `name`) wire to matching inputs' `error` prop; `base` is for cross-field or global errors (no inline surface).
+
+- Preserve field-named keys: folding `email` into `base` removes the inline surface.
+- Strip `base` and `http_status` before setting `formErrors`. Hooks that toast every truthy entry (notably `useFormValidation`) will fire a raw `base` and a status-code toast on top of any intended error. Toast the `base` message separately as needed.
 
 ## Page routing
 
