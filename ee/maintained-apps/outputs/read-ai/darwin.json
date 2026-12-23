@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.51.0",
+      "version": "1.52.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.readai.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.readai.desktop' AND version_compare(bundle_short_version, '1.51.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.readai.desktop' AND version_compare(bundle_short_version, '1.52.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.readai.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://desktop.read.ai/installers/darwin/aarch64/1.51.0/Read+AI_1.51.0_aarch64.dmg",
+      "installer_url": "https://desktop.read.ai/installers/darwin/aarch64/1.52.0/Read+AI_1.52.0_aarch64.dmg",
       "install_script_ref": "23dae154",
       "uninstall_script_ref": "11849b98",
-      "sha256": "651a0ff78907b8a3236dd3b77fba130db112027b8f9acb6e00d1f4b1893f45f6",
+      "sha256": "e5905fddcd74ee26406848812fa2428c20b8c55f8e6a7de3e34621493048123d",
       "default_categories": [
         "Productivity"
       ]
