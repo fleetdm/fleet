@@ -76,6 +76,7 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
   "mdmRecoveryLockPasswordEnabled": true,
+  "mdmWindowsBIOSPasswordEnabled": true,
   "fleetDesktopSSOEnabled": false,
   "gitOpsModeEnabled": true,
   "gitOpsModeExceptions": [
