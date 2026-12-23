@@ -80,6 +80,7 @@ module.exports = {
         return {microsoftApiError: `An error occurred when listing the compliance policies of this tenant. Full error: ${require('util').inspect(err, {depth: null})}`};
       });
       let parsedPoliciesResponse;
+      // If Microsoft returned an empty body, surface a friendlier error rather than blowing up on JSON.parse.
       // An empty body can mean a partial setup state from a previous attempt, or missing API permissions on the enterprise app registration.
       if(!getPoliciesResponse.body) {
         sails.log.warn(`Microsoft's PartnerCompliancePolicies API returned an empty response body for tenant ${entraTenantId}. Status: ${getPoliciesResponse.statusCode}. Response headers: ${require('util').inspect(getPoliciesResponse.headers, {depth: 1})}`);
@@ -88,9 +89,10 @@ module.exports = {
       try {
         parsedPoliciesResponse = JSON.parse(getPoliciesResponse.body);
       } catch(err) {
-        sails.log.warn(`An error occured when parsing the JSON response body from the PartnerCompliancePolicies endpoint for a microsoft compliance tenant (entra tenant id: ${entraTenantId}). Status: ${getPoliciesResponse.statusCode}. Body snippet: ${String(getPoliciesResponse.body).slice(0, 200)}. Full error:`, err);
+        sails.log.warn(`An error occured when parsing the JSON response body from the PartnerCompliancePolicies endpoint for a microsoft compliance tenant (entra tenant id: ${entraTenantId}). Status: ${getPoliciesResponse.statusCode}. Body length: ${getPoliciesResponse.body.length}. Body snippet: ${String(getPoliciesResponse.body).slice(0, 200)}. Full error:`, err);
         throw {microsoftApiError: `Could not parse response from Microsoft's PartnerCompliancePolicies API (HTTP ${getPoliciesResponse.statusCode}).`};
       }
+      // Defensive check: Microsoft may return a well-formed but unexpected response shape (missing `value` array) for certain tenant configurations.
       if(!_.isObject(parsedPoliciesResponse) || !Array.isArray(parsedPoliciesResponse.value)) {
         sails.log.warn(`The response body from PartnerCompliancePolicies did not contain the expected 'value' array for tenant ${entraTenantId}. Parsed response: ${require('util').inspect(parsedPoliciesResponse, {depth: 2})}`);
         throw {microsoftApiError: `Microsoft's PartnerCompliancePolicies API returned an unexpected response shape (missing 'value' array). This may indicate a partial setup state or missing API permissions on the Fleet enterprise app registration.`};
@@ -107,6 +109,8 @@ module.exports = {
       }
       alreadyTriedCreatingPolicy = true;
 
+      // (2025-05-14) Testing note: If a request after this request fails, the request to create a policy will return a 409 error on subsequent runs.
+      // Now send a request to create a new compliance policy on the tenant.
       let createPolicyResponse = await sails.helpers.http.sendHttpRequest.with({
         method: 'POST',
         url: `${tenantDataSyncUrl}/PartnerCompliancePolicies?api-version=1.6`,
@@ -127,6 +131,21 @@ module.exports = {
       .intercept((err)=>{
         return {microsoftApiError: `An error occurred when creating a ${platform} compliance policy on this tenant. Full error: ${require('util').inspect(err, {depth: null})}`};
       });
+      // Example response:
+      // HTTP/1.1 201 Created
+      // {
+      //   “odata.metadata”: “…”,
+      //   “odata.id”: “…”,
+      //   “odata.etag”: “…”,
+      //   “Id”: “<GuidValue>”
+      //   "DisplayName": "Partner compliance policy",
+      //   “Description”: “Policy description”,
+      //   “Platform”: “iOS”,
+      //   “PartnerPolicyId”: “<GuidValue>”,
+      //   “PartnerManagedCompliance”: true
+      // }
+
+      // Get the id of the new policy from the API response.
 
       if(createPolicyResponse.statusCode === 409) {
         continue;
@@ -142,6 +161,7 @@ module.exports = {
         policyId = policyIdMatchFromLocationHeader[1];
       } else {
         let parsedCreatePolicyResponse;
+        // If Microsoft returned an empty body, surface a friendlier error rather than blowing up on JSON.parse.
         if(!createPolicyResponse.body) {
           sails.log.warn(`Microsoft's PartnerCompliancePolicies API returned an empty response body after creating a ${platform} compliance policy for tenant ${entraTenantId}. Status: ${createPolicyResponse.statusCode}. Response headers: ${require('util').inspect(createPolicyResponse.headers, {depth: 1})}`);
           throw {microsoftApiError: `Microsoft's PartnerCompliancePolicies API returned an empty response (HTTP ${createPolicyResponse.statusCode}). This may indicate a partial setup state from a previous attempt, or missing API permissions on the Fleet enterprise app registration.`};
@@ -149,7 +169,7 @@ module.exports = {
         try {
           parsedCreatePolicyResponse = JSON.parse(createPolicyResponse.body);
         } catch(err) {
-          sails.log.warn(`An error occured when parsing the JSON response body after creating a ${platform} compliance policy for a microsoft compliance tenant (entra tenant id: ${entraTenantId}). Status: ${createPolicyResponse.statusCode}. Body snippet: ${String(createPolicyResponse.body).slice(0, 200)}. Full error:`, err);
+          sails.log.warn(`An error occured when parsing the JSON response body after creating a ${platform} compliance policy for a microsoft compliance tenant (entra tenant id: ${entraTenantId}). Status: ${createPolicyResponse.statusCode}. Body length: ${createPolicyResponse.body.length}. Body snippet: ${String(createPolicyResponse.body).slice(0, 200)}. Full error:`, err);
           throw {microsoftApiError: `Could not parse response from Microsoft's PartnerCompliancePolicies API (HTTP ${createPolicyResponse.statusCode}).`};
         }
         policyId = _.isObject(parsedCreatePolicyResponse) ? parsedCreatePolicyResponse.Id : undefined;
@@ -158,6 +178,11 @@ module.exports = {
           throw {microsoftApiError: `Microsoft's PartnerCompliancePolicies API did not return the ID of the created compliance policy (HTTP ${createPolicyResponse.statusCode}).`};
         }
       }
+    }
+
+    // Log responses from Micrsoft APIs for Fleet's integration.
+    if(informationAboutThisTenant.fleetInstanceUrl === 'https://dogfood.fleetdm.com') {
+      sails.log.info(`Microsoft proxy: created/found the ${platform} compliance policy ${policyId}`);
     }
 
     // The nil GUID is the default 'no ID' value, not a generated policy ID, so don't try to assign it.
@@ -176,18 +201,31 @@ module.exports = {
     }).intercept((err)=>{
       return {microsoftApiError: `An error occurred when searching for the "Fleet conditional access" Entra ID group. Full error: ${require('util').inspect(err, {depth: null})}`};
     });
+
+    // Log responses from Micrsoft APIs for Fleet's integration.
+    if(informationAboutThisTenant.fleetInstanceUrl === 'https://dogfood.fleetdm.com') {
+      sails.log.info(`Microsoft proxy: found a entra ID group: ${groupResponse.body}`);
+    }
+    // Get the ID returned in the response.
     let parsedGroupResponse;
+    // If Microsoft's Graph API returned an empty body, surface a friendlier error rather than blowing up on JSON.parse.
+    if(!groupResponse.body) {
+      sails.log.warn(`Microsoft's Graph API returned an empty response body when searching for the "Fleet conditional access" group on tenant ${entraTenantId}. Status: ${groupResponse.statusCode}. Response headers: ${require('util').inspect(groupResponse.headers, {depth: 1})}`);
+      throw {microsoftApiError: `Microsoft's Graph API returned an empty response (HTTP ${groupResponse.statusCode}) when searching for the "Fleet conditional access" group. This may indicate missing API permissions on the Fleet enterprise app registration.`};
+    }
     try {
       parsedGroupResponse = JSON.parse(groupResponse.body);
     } catch(err) {
-      sails.log.warn(`An error occured when parsing the JSON response body returned by the Microsoft graph API for a Microsoft compliance tenant (entra tenant id: ${entraTenantId}). Status: ${groupResponse.statusCode}. Body snippet: ${String(groupResponse.body).slice(0, 200)}. Full error:`, err);
+      sails.log.warn(`An error occured when parsing the JSON response body returned by the Microsoft graph API for a Microsoft compliance tenant (entra tenant id: ${entraTenantId}). Status: ${groupResponse.statusCode}. Body length: ${groupResponse.body.length}. Body snippet: ${String(groupResponse.body).slice(0, 200)}. Full error:`, err);
       throw {microsoftApiError: `Could not parse response from Microsoft's Graph API (HTTP ${groupResponse.statusCode}) when searching for the "Fleet conditional access" group.`};
     }
+    // If the response from the Microsoft Graph API did not contain any groups, the caller logs a warning and saves a setup error on the database record for this tenant.
     if(!_.isObject(parsedGroupResponse) || !Array.isArray(parsedGroupResponse.value) || parsedGroupResponse.value.length === 0) {
       throw 'groupNotFound';
     }
     let groupId = parsedGroupResponse.value[0].id;
 
+    // Send a request to assign the compliance policy to the "Fleet conditional access" group.
     // Note: This replaces any existing assignments of the policy.
     let assignPolicyResponse = await sails.helpers.http.sendHttpRequest.with({
       method: 'POST',
@@ -204,6 +242,11 @@ module.exports = {
     }).intercept((err)=>{
       return {microsoftApiError: `An error occurred when assigning the ${platform} compliance policy to the "Fleet conditional access" group. Full error: ${require('util').inspect(err, {depth: null})}`};
     });
+    // Example response:
+    // {
+    //   “odata.metadata”: “…”,
+    //   "value": “{\”assignments\":[\"GuidValue\",\"GuidValue\"]}”
+    // }
 
     // Log responses from Micrsoft APIs for Fleet's integration.
     if(informationAboutThisTenant.fleetInstanceUrl === 'https://dogfood.fleetdm.com') {
