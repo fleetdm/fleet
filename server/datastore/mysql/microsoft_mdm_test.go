@@ -9547,7 +9547,6 @@ type windowsEnrollmentFixture struct {
 	awaitingConfiguration fleet.WindowsMDMAwaitingConfiguration
 	awaitingAt            *time.Time
 	ztdRegistrationID     string // optional, the Autopilot ZTDID the device supplied at enrollment
-	replacedHostUUID      string // optional, the host the device last enrolled as
 }
 
 // insertWindowsEnrolledDevice inserts an MDM-enrollment row with sensible defaults for every field tests don't care
@@ -9578,7 +9577,6 @@ func insertWindowsEnrolledDevice(t *testing.T, ctx context.Context, ds *Datastor
 		AwaitingConfiguration:   f.awaitingConfiguration,
 		AwaitingConfigurationAt: f.awaitingAt,
 		ZTDRegistrationID:       f.ztdRegistrationID,
-		ReplacedHostUUID:        f.replacedHostUUID,
 	}))
 	return f.mdmDeviceID
 }
@@ -11140,12 +11138,13 @@ func testMDMWindowsDeleteEnrolledDeviceOnReenrollmentReturnsHostUUID(t *testing.
 	require.ErrorAs(t, err, &nfe, "a hardware ID with no enrollment must not look like a collision")
 
 	// Enrolled, but not linked to a host yet, which is where an Entra automatic enrollment sits until serial-based
-	// linking runs.
+	// linking runs. Reports empty so the caller cannot mistake it for a collision.
 	insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hardwareID: hwID})
 	got, err := ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hwID)
 	require.NoError(t, err)
 	require.Empty(t, got, "an unlinked enrollment has no host to name")
 
+	// Once linked, the host is reported. That is the only state the warning fires on.
 	host := test.NewHost(t, ds, "hwid-enrolled", "10.0.0.31", "hwid-enrolled-key", "hwid-enrolled-uuid", time.Now())
 	deviceID := insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hardwareID: hwID})
 	_, err = ds.UpdateMDMWindowsEnrollmentsHostUUID(ctx, host.ID, host.UUID, deviceID)
@@ -11153,23 +11152,4 @@ func testMDMWindowsDeleteEnrolledDeviceOnReenrollmentReturnsHostUUID(t *testing.
 	got, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hwID)
 	require.NoError(t, err)
 	require.Equal(t, host.UUID, got)
-
-	// An enrollment replaced before it was linked hands on the host it replaced, so a device that enrolls twice still links to it.
-	insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hardwareID: hwID, replacedHostUUID: got})
-	got, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hwID)
-	require.NoError(t, err)
-	require.Equal(t, host.UUID, got)
-
-	// Overlapping enrollments of the device: the later insert finds the earlier one's row instead of deleting it, and carries its
-	// host forward the same way.
-	for name, earlier := range map[string]windowsEnrollmentFixture{
-		"linked":   {hardwareID: hwID, hostUUID: host.UUID},
-		"unlinked": {hardwareID: hwID, replacedHostUUID: host.UUID},
-	} {
-		insertWindowsEnrolledDevice(t, ctx, ds, earlier)
-		insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hardwareID: hwID})
-		got, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hwID)
-		require.NoError(t, err)
-		require.Equal(t, host.UUID, got, name)
-	}
 }

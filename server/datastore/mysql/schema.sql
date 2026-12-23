@@ -1463,9 +1463,10 @@ CREATE TABLE `host_mdm_uuid_owners` (
   `host_id` int unsigned NOT NULL,
   `claimed_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `claimed_by` enum('migration','windows_enrollment','windows_link') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mdm_hardware_id` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   PRIMARY KEY (`host_uuid`,`mdm_platform`),
   UNIQUE KEY `idx_host_mdm_uuid_owners_host_id` (`host_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) /*!50100 TABLESPACE `innodb_system` */ ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2704,7 +2705,6 @@ CREATE TABLE `mdm_windows_enrollments` (
   `entra_device_id` binary(16) DEFAULT NULL,
   `fleetd_present_at` datetime(6) DEFAULT NULL,
   `account_sid` varchar(184) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
-  `replaced_host_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
   UNIQUE KEY `idx_type` (`mdm_hardware_id`),
   KEY `idx_mdm_windows_enrollments_mdm_device_id` (`mdm_device_id`),

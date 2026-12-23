@@ -1498,8 +1498,8 @@ func (s *integrationMDMTestSuite) TestWindowsAutopilotESPCommands() {
 			suffix        string
 			agentEnrolled bool
 		}{
-			// As when the device comes back from a reset, which forgets the host's agent, and enrolls again in place of the host's
-			// enrollment.
+			// As when the device comes back from a reset, which forgets the host's agent, and enrolls again from the hardware the host
+			// was linked to.
 			{name: "host no agent has enrolled as", suffix: "esp-link"},
 			// The serial is only the device's claim, so the host's own agent has to link it instead.
 			{name: "host an agent enrolled as", suffix: "esp-link-agent", agentEnrolled: true},
@@ -1516,8 +1516,8 @@ func (s *integrationMDMTestSuite) TestWindowsAutopilotESPCommands() {
 				require.NoError(t, d.Enroll())
 				if !tc.agentEnrolled {
 					mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-						_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET replaced_host_uuid = ? WHERE mdm_device_id = ?`,
-							host.UUID, d.DeviceID)
+						_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_uuid_owners (host_uuid, mdm_platform, host_id, claimed_by, mdm_hardware_id)
+							VALUES (?, 'windows', ?, 'windows_link', ?)`, host.UUID, host.ID, d.HardwareID)
 						return err
 					})
 				}
@@ -2660,7 +2660,7 @@ func (s *integrationMDMTestSuite) TestWindowsMDMEntraEnrollmentBoundToEntraDevic
 }
 
 // TestWindowsMDMLinkByDeviceReportedIDAfterWipe covers an Entra enrollment reporting the serial or Autopilot device ID of a host whose
-// wipe its device acknowledged, which forgets the host's agent: it links only when the wiped device enrolled again.
+// wipe its device acknowledged, which forgets the host's agent: it links only when it is from the hardware the host was linked to.
 func (s *integrationMDMTestSuite) TestWindowsMDMLinkByDeviceReportedIDAfterWipe() {
 	t := s.T()
 	ctx := t.Context()
@@ -2704,8 +2704,10 @@ func (s *integrationMDMTestSuite) TestWindowsMDMLinkByDeviceReportedIDAfterWipe(
 		name          string
 		sameDevice    bool
 		byAutopilotID bool
+		mdmTurnedOff  bool
 	}{
 		{name: "the wiped device links again by serial", sameDevice: true},
+		{name: "the wiped device links again after turning MDM off", sameDevice: true, mdmTurnedOff: true},
 		{name: "another device does not link by serial"},
 		{name: "the wiped device links again by Autopilot device ID", sameDevice: true, byAutopilotID: true},
 		{name: "another device does not link by Autopilot device ID", byAutopilotID: true},
@@ -2737,6 +2739,10 @@ func (s *integrationMDMTestSuite) TestWindowsMDMLinkByDeviceReportedIDAfterWipe(
 			agentEnrolled, err := s.ds.HostAgentEnrolled(ctx, host.ID)
 			require.NoError(t, err)
 			require.False(t, agentEnrolled, "the acknowledged wipe forgets the host's agent")
+			if tc.mdmTurnedOff {
+				require.NoError(t, reenrolled.Unenroll())
+				reenrolled = entraEnroll(t, device.HardwareID)
+			}
 
 			d := reenrolled
 			if !tc.sameDevice {

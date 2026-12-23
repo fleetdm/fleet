@@ -6727,7 +6727,7 @@ func testListHostsProfileUUIDAndStatus(t *testing.T, ds *Datastore) {
 
 	// Only a host that owns its UUID's Windows MDM state is listed by its Windows profiles.
 	for _, h := range hosts {
-		require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), h.UUID, h.ID, windowsMDMOwnerClaimedByLink))
+		require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), h.UUID, h.ID, "", windowsMDMOwnerClaimedByLink))
 	}
 
 	windowsProfile := fleet.MDMWindowsConfigProfile{
@@ -11047,7 +11047,7 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// Insert into host_mdm_uuid_owners table (no host FK, cleaned up via hostRefs).
-	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, windowsMDMOwnerClaimedByLink))
+	require.NoError(t, claimWindowsMDMUUIDOwnerDB(ctx, ds.writer(ctx), host.UUID, host.ID, "", windowsMDMOwnerClaimedByLink))
 
 	// Insert into windows_zero_touch_hosts table (no host FK, cleaned up via hostRefs).
 	err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, fleet.WindowsZeroTouchEnrollHoldNew)

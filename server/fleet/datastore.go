@@ -2766,8 +2766,7 @@ type Datastore interface {
 	MDMWindowsInsertEnrolledDevice(ctx context.Context, device *MDMWindowsEnrolledDevice) error
 
 	// MDMWindowsDeleteEnrolledDeviceOnReenrollment deletes a given windows device enrollment entry from the database using the HW
-	// device id. It returns the uuid of the host the device last enrolled as: the one the deleted enrollment was linked to, or the
-	// one that enrollment replaced if it was never linked. It is empty when the device never enrolled as a host.
+	// device id. It returns the host uuid the deleted enrollment was linked to, which is empty when it was not linked to a host yet.
 	MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Context, mdmDeviceHWID string) (string, error)
 
 	// MDMWindowsGetEnrolledDeviceWithDeviceID receives a Windows MDM device id and returns the device information
@@ -2935,6 +2934,10 @@ type Datastore interface {
 
 	// GetWindowsMDMUUIDOwner returns the ID of the host that owns the Windows MDM state of the hardware UUID, or 0 if none does.
 	GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string) (uint, error)
+
+	// GetWindowsMDMUUIDOwnerHardwareID returns the MDM hardware ID of the enrollment last linked to the host, if the host owns the
+	// Windows MDM state of hostUUID, or "" otherwise. It survives that enrollment being replaced or deleted, as after a wipe.
+	GetWindowsMDMUUIDOwnerHardwareID(ctx context.Context, hostID uint, hostUUID string) (string, error)
 
 	// MDMWindowsClearDeletedHostTeam clears the deleted host marker of the device's enrollments.
 	MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error
