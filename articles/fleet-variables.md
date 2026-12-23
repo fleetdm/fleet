@@ -44,6 +44,7 @@ Scripts use a variable's current value each time they run. When a value changes,
 | `$FLEET_VAR_PSSO_DEVICE_REGISTRATION_TOKEN` | None | macOS | None | Fleet-managed, per-host registration token for [Platform SSO with Fleet's SSO extension](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet). It's only allowed in the `RegistrationToken` key of a Fleet SSO extension payload. |
 | `$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL` | None | macOS, Windows | None | Fleet's conditional access SCEP endpoint URL, used in the certificate profile for [Okta conditional access](https://fleetdm.com/guides/okta-conditional-access-integration). It must be the whole value of the SCEP payload's `URL` field (macOS) or the `ServerURL` field (Windows). The profile must also include `$FLEET_VAR_CERTIFICATE_RENEWAL_ID`. |
 | `$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_CHALLENGE` | None | macOS, Windows | None | Fleet-managed one-time challenge for [Okta conditional access](https://fleetdm.com/guides/okta-conditional-access-integration). Fleet creates it for each host when it sends the profile, and it only works for that host. It must be the whole value of the SCEP payload's `Challenge` field (macOS) or the `Challenge` field (Windows). The profile must also include `$FLEET_VAR_CONDITIONAL_ACCESS_SCEP_URL`. |
+| `$FLEET_VAR_IN_HOUSE_APP_MANIFEST_URL_<BUNDLE_ID>` | None | iOS, iPadOS | None | Fleet-managed manifest URL for an in-house app (.ipa) added to the host's fleet. `<BUNDLE_ID>` should be replaced with the app's bundle ID. Copy the variable from the app's **Software details** page. It's only allowed in the `ManifestURL` key of a `com.apple.configuration.app.managed` declaration. If the app isn't in the fleet, Fleet doesn't add the declaration. While a declaration in the fleet uses the variable, the app can't be deleted. |
 
 
 
@@ -60,7 +61,7 @@ If certificate authority (CA) variables (ex. `$FLEET_VAR_DIGICERT_DATA_<CA_NAME>
 | Where | Built-in variables (`$FLEET_VAR_`) | Custom variables (`$FLEET_SECRET_`) | Custom host vitals (`$FLEET_HOST_VITAL_`) |
 |---|---|---|---|
 | [Scripts](https://fleetdm.com/guides/scripts) (macOS, Windows, and Linux), including software install, post-install, and uninstall scripts, and setup experience scripts | ✅ (only `$FLEET_VAR_HOST_*` and `$FLEET_VAR_NDES_SCEP_CHALLENGE`) | ✅ | ✅ |
-| Apple (macOS, iOS, and iPadOS) configuration profiles | ✅ (only `$FLEET_VAR_HOST_*` in declarations (`.json`)) | ✅ (not in `PayloadDisplayName`) | ✅ (not in certificate authority payloads) |
+| Apple (macOS, iOS, and iPadOS) configuration profiles | ✅ (only `$FLEET_VAR_HOST_*` and `$FLEET_VAR_IN_HOUSE_APP_MANIFEST_URL_<BUNDLE_ID>` in declarations (`.json`)) | ✅ (not in `PayloadDisplayName`) | ✅ (not in certificate authority payloads) |
 | Windows configuration profiles (`.xml`) | ✅ | ✅ | ✅ |
 | Android configuration profiles (`.json`) | ✅ (only `$FLEET_VAR_HOST_*`) | ❌ | ✅ |
 | iOS and iPadOS [managed app configuration](https://fleetdm.com/guides/install-app-store-apps#managed-configuration) | ✅ (only `$FLEET_VAR_HOST_*`) | ✅ | ❌ ([coming soon](https://github.com/fleetdm/fleet/issues/59460)) |
