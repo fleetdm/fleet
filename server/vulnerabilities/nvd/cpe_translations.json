@@ -268,7 +268,7 @@
   },
   {
     "software": {
-      "name": ["babel", "Babel"],
+      "name": ["babel", "Babel", "python3-babel"],
       "source": ["python_packages"]
     },
     "filter": {

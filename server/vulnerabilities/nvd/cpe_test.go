@@ -1395,6 +1395,14 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:pocoo:babel:2.16.0:*:*:*:*:python:*:*",
 		},
 		{
+			// On Ubuntu, Debian and RHEL, Fleet ingests Python packages with a "python3-" prefix.
+			software: fleet.Software{
+				Name:    "python3-babel",
+				Source:  "python_packages",
+				Version: "2.16.0",
+			}, cpe: "cpe:2.3:a:pocoo:babel:2.16.0:*:*:*:*:python:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:    "brotli",
 				Source:  "homebrew_packages",
