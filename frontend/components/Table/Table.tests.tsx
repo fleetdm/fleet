@@ -408,14 +408,17 @@ describe("Table", () => {
         const ControlledWrapper = () => {
           const [v, setV] = React.useState("");
           return (
-            <Table<IRow>
-              columns={BASIC_COLUMNS}
-              data={ROWS}
-              getRowId={(r) => String(r.id)}
-              ariaLabel="Test"
-              emptyContent={<div>empty</div>}
-              search={{ value: v, onChange: setV, manual: true }}
-            />
+            <>
+              <div data-testid="controlled-v">{v}</div>
+              <Table<IRow>
+                columns={BASIC_COLUMNS}
+                data={ROWS}
+                getRowId={(r) => String(r.id)}
+                ariaLabel="Test"
+                emptyContent={<div>empty</div>}
+                search={{ value: v, onChange: setV, manual: true }}
+              />
+            </>
           );
         };
         renderWithSetup(<ControlledWrapper />);
@@ -432,6 +435,11 @@ describe("Table", () => {
         act(() => {
           jest.advanceTimersByTime(1000);
         });
+        // Prove the controlled echo roundtrip actually ran: if debounce
+        // forwarding broke, the wrapper's `v` would stay empty and the
+        // identity + focus assertions below could pass trivially from
+        // SearchField's internal uncontrolled state.
+        expect(screen.getByTestId("controlled-v")).toHaveTextContent("h");
         const inputAfter = screen.getByPlaceholderText(
           "Search"
         ) as HTMLInputElement;

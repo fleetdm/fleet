@@ -246,6 +246,34 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSearch]);
 
+  // Clear selection + the all-pages flag when the effective page index changes
+  // under manual pagination. Watching the effective page (not just the
+  // onPaginationChange callback) catches all three paths: v9-initiated via
+  // user click, consumer-initiated via controlled `pagination.value` (URL
+  // navigation, state restoration), and the invalid-page recovery below.
+  // v9's row model only materializes the current page's rows under manual
+  // mode, so carrying selection across pages would silently drop rows in bulk
+  // actions.
+  const prevManualPageIndexRef = useRef(effectivePage.pageIndex);
+  const firstManualPageEffectRef = useRef(true);
+  useEffect(() => {
+    if (!pagination?.manual) return;
+    if (firstManualPageEffectRef.current) {
+      firstManualPageEffectRef.current = false;
+      prevManualPageIndexRef.current = effectivePage.pageIndex;
+      return;
+    }
+    if (prevManualPageIndexRef.current === effectivePage.pageIndex) return;
+    prevManualPageIndexRef.current = effectivePage.pageIndex;
+    if (selection?.allPages?.isSelected) {
+      selection.allPages.onToggle(false);
+    }
+    if (Object.keys(effectiveSelection as Record<string, unknown>).length) {
+      handleSelectionChange({});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectivePage.pageIndex, pagination?.manual]);
+
   useEffect(() => {
     warnDev(
       sort?.value !== undefined && sort?.defaultValue !== undefined,
@@ -346,17 +374,6 @@ export const Table = <TData extends RowData>(
     onPaginationChange: (updater) => {
       const next =
         typeof updater === "function" ? updater(v9Pagination) : updater;
-      // v9's row model only materializes the current page's rows under
-      // manual pagination, so a selection carried across pages would silently
-      // drop rows in bulk actions. Clear selection (and the all-pages flag)
-      // when the user changes page under manual mode.
-      if (
-        pagination?.manual &&
-        (next as PageState).pageIndex !== v9Pagination.pageIndex
-      ) {
-        if (allPagesSelected) selection?.allPages?.onToggle(false);
-        if (hasSelection) handleSelectionChange({});
-      }
       handlePageChange(next as PageState);
     },
     onRowSelectionChange: (updater) => {
