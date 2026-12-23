@@ -124,18 +124,6 @@ func TestReconcileAppleMDMAPNsAndSCEPAssets(t *testing.T) {
 		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked, "datastore must not be touched")
 	})
 
-	t.Run("configured without server private key fails fast", func(t *testing.T) {
-		ds := new(mock.Store)
-		cfg := config.FleetConfig{
-			MDM: config.MDMConfig{AppleAPNsCert: "apns.cert"},
-		}
-		called := false
-		reconcileAppleMDMAPNsAndSCEPAssets(context.Background(), cfg, ds, discardLogger(),
-			func(err error, msg string) { called = true })
-		require.True(t, called, "initFatal must be called when private key is missing")
-		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked, "must fail before touching datastore")
-	})
-
 	t.Run("assets already present skips insert", func(t *testing.T) {
 		ds := new(mock.Store)
 		ds.GetAllMDMConfigAssetsByNameFunc = assetsPresentFunc()
@@ -159,18 +147,6 @@ func TestReconcileAppleMDMABMAssets(t *testing.T) {
 		reconcileAppleMDMABMAssets(context.Background(), config.FleetConfig{}, ds, discardLogger(),
 			func(err error, msg string) { called = true })
 		require.False(t, called)
-		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked)
-	})
-
-	t.Run("ABM set without server private key fails fast", func(t *testing.T) {
-		ds := new(mock.Store)
-		cfg := config.FleetConfig{
-			MDM: config.MDMConfig{AppleBMCert: "abm.cert"},
-		}
-		called := false
-		reconcileAppleMDMABMAssets(context.Background(), cfg, ds, discardLogger(),
-			func(err error, msg string) { called = true })
-		require.True(t, called)
 		require.False(t, ds.GetAllMDMConfigAssetsByNameFuncInvoked)
 	})
 }

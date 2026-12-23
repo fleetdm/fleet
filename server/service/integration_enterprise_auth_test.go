@@ -48,10 +48,10 @@ func (s *integrationEnterpriseTestSuite) TestInvitedUserMFA() {
 	require.NotZero(t, createInviteResp.Invite.ID)
 	validInvite := *createInviteResp.Invite
 
-	// create user from valid invite - the token was not returned via the
-	// response's json, must get it from the db
+	// create user from valid invite - the token was only emailed, so set a known one
 	inv, err := s.ds.Invite(context.Background(), validInvite.ID)
 	require.NoError(t, err)
+	setKnownInviteToken(t, s.ds, inv)
 
 	// verify the token with valid invite
 	var verifyInvResp verifyInviteResponse
@@ -1246,6 +1246,18 @@ func (s *integrationEnterpriseTestSuite) TestAPIOnlyUserPerItemSoftwareURLs() {
 	s.Do("PATCH", newAppStore, map[string]any{"fleet_id": 0, "self_service": true}, http.StatusNotFound)
 	s.Do("DELETE", newAppStore, nil, http.StatusNotFound, "fleet_id", "0")
 	requireRestrictionDenied(patchPackage(oldPackage, http.StatusForbidden))
+
+	// Create an API-only user that has access to the old download endpoint but not the new one,
+	// the old URL should work and the new URL should return 403.
+	s.token = createAPIOnlyMaintainer("api-only-old-download-package",
+		map[string]any{"method": "GET", "path": "/api/v1/fleet/software/titles/:id/package"})
+	s.Do("GET", oldPackage, nil, http.StatusNotFound, "fleet_id", "0", "alt", "media")
+	requireRestrictionDenied(s.Do("GET", newPackage, nil, http.StatusForbidden, "fleet_id", "0", "alt", "media"))
+
+	// Create an API-only user that has access to the new download endpoint, the new URL should work.
+	s.token = createAPIOnlyMaintainer("api-only-new-download-package",
+		map[string]any{"method": "GET", "path": "/api/v1/fleet/software/titles/:software_title_id/packages/:package_id"})
+	s.Do("GET", newPackage, nil, http.StatusNotFound, "fleet_id", "0", "alt", "media")
 }
 
 // TestAPIOnlyUserCanReachGitOpsEndpoints verifies that the API endpoint

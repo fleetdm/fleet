@@ -20,8 +20,7 @@ permissions: {}
 jobs:
   update-fleetd-tuf:
     permissions:
-      contents: write  # for peter-evans/create-pull-request to create branch
-      pull-requests: write  # for peter-evans/create-pull-request to create a PR
+      contents: read  # The PAT below pushes the branch and opens the PR, not GITHUB_TOKEN
     runs-on: ubuntu-latest
     steps:
     - name: Harden Runner
@@ -50,6 +49,8 @@ jobs:
     - name: PR changes
       uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
       with:
+        # A PAT, not GITHUB_TOKEN, so CI runs on the PR.
+        token: ${{ secrets.FLEET_RELEASE_GITHUB_PAT }}
         base: main
         branch: update-versions-of-fleetd-components-tuf
         delete-branch: true

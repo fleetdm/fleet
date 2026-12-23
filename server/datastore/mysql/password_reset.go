@@ -8,6 +8,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -16,10 +17,10 @@ const PasswordResetRequestDuration = 24 * time.Hour
 func (ds *Datastore) NewPasswordResetRequest(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
 	sqlStatement := `
 		INSERT INTO password_reset_requests
-		( user_id, token, expires_at)
+		( user_id, token_hash, expires_at)
 		VALUES (?,?, DATE_ADD(CURRENT_TIMESTAMP, INTERVAL ? MINUTE))
 	`
-	response, err := ds.writer(ctx).ExecContext(ctx, sqlStatement, req.UserID, req.Token, PasswordResetRequestDuration.Minutes())
+	response, err := ds.writer(ctx).ExecContext(ctx, sqlStatement, req.UserID, fleetcrypto.HashToken(req.Token), PasswordResetRequestDuration.Minutes())
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "inserting password reset requests")
 	}
@@ -43,11 +44,11 @@ func (ds *Datastore) DeletePasswordResetRequestsForUser(ctx context.Context, use
 
 func (ds *Datastore) FindPasswordResetByToken(ctx context.Context, token string) (*fleet.PasswordResetRequest, error) {
 	sqlStatement := `
-		SELECT * FROM password_reset_requests
-		WHERE token = ? AND CURRENT_TIMESTAMP < expires_at LIMIT 1
+		SELECT id, created_at, updated_at, user_id, expires_at FROM password_reset_requests
+		WHERE token_hash = ? AND CURRENT_TIMESTAMP < expires_at LIMIT 1
     `
 	passwordResetRequest := &fleet.PasswordResetRequest{}
-	err := sqlx.GetContext(ctx, ds.reader(ctx), passwordResetRequest, sqlStatement, token)
+	err := sqlx.GetContext(ctx, ds.reader(ctx), passwordResetRequest, sqlStatement, fleetcrypto.HashToken(token))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ctxerr.Wrap(ctx, err, "invalid password reset token")
 	} else if err != nil {
@@ -61,8 +62,8 @@ func (ds *Datastore) ResetPassword(ctx context.Context, token string, user *flee
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		res, err := tx.ExecContext(ctx, `
 			DELETE FROM password_reset_requests
-			WHERE token = ? AND CURRENT_TIMESTAMP < expires_at
-		`, token)
+			WHERE token_hash = ? AND CURRENT_TIMESTAMP < expires_at
+		`, fleetcrypto.HashToken(token))
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "consuming password reset request")
 		}

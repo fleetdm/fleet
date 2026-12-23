@@ -32,7 +32,6 @@ The following areas have their own conventions and aren't covered by the current
 
 - **`website/`** — Fleet marketing website (Sails.js, separate `package.json` and conventions)
 - **`ee/fleetd-chrome/`** — Chrome extension for ChromeOS (TypeScript, separate test setup)
-- **`ee/vulnerability-dashboard/`** — Vulnerability dashboard (Sails.js/Grunt, legacy patterns)
 - **`android/`** — Android app (Kotlin/Gradle, separate build system)
 - **`third_party/`** — Forked external code (not Fleet's conventions)
 - **Documentation** — Guides and API docs workflows (handbook changes are covered by `/handbook-pr`)

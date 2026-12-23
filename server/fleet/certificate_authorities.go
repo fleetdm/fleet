@@ -439,8 +439,8 @@ type CertificateAuthorityUpdatePayload struct {
 	*GoogleCASCAUpdatePayload          `json:"google_cas,omitempty"`
 }
 
-// ValidatePayload checks that only one CA type is specified in the update payload and that the private key is provided.
-func (p *CertificateAuthorityUpdatePayload) ValidatePayload(privateKey string, errPrefix string) error {
+// ValidatePayload checks that only one CA type is specified in the update payload.
+func (p *CertificateAuthorityUpdatePayload) ValidatePayload(errPrefix string) error {
 	caInPayload := 0
 	if p.DigiCertCAUpdatePayload != nil {
 		caInPayload++
@@ -471,10 +471,6 @@ func (p *CertificateAuthorityUpdatePayload) ValidatePayload(privateKey string, e
 	}
 	if caInPayload > 1 {
 		return &BadRequestError{Message: fmt.Sprintf("%sOnly one certificate authority can be edited at a time", errPrefix)}
-	}
-
-	if len(privateKey) == 0 {
-		return &BadRequestError{Message: fmt.Sprintf("%sPrivate key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key", errPrefix)}
 	}
 	return nil
 }

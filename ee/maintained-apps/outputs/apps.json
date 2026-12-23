@@ -16,6 +16,13 @@
       "description": "010 Editor is a toolkit for working with text and binary data."
     },
     {
+      "name": "1Password CLI",
+      "slug": "1password-cli/windows",
+      "platform": "windows",
+      "unique_identifier": "1Password CLI",
+      "description": "1Password CLI is a command-line tool for accessing and managing 1Password items and secrets."
+    },
+    {
       "name": "1Password",
       "slug": "1password/darwin",
       "platform": "darwin",
@@ -651,6 +658,20 @@
       "platform": "darwin",
       "unique_identifier": "com.veertu.anka",
       "description": "Anka is a tool for managing and creating virtual machines."
+    },
+    {
+      "name": "Anki",
+      "slug": "anki/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.ankiweb.anki",
+      "description": "Anki is a spaced-repetition flashcard app for memorizing information."
+    },
+    {
+      "name": "Anomaly Hex",
+      "slug": "anomaly-hex/darwin",
+      "platform": "darwin",
+      "unique_identifier": "anomaly.hex",
+      "description": "Anomaly Hex is an on-device voice dictation app."
     },
     {
       "name": "Another Redis Desktop Manager",
@@ -2200,6 +2221,13 @@
       "description": "CPU-Z is a system information utility reporting CPU, memory, and mainboard details."
     },
     {
+      "name": "Cra",
+      "slug": "cra/darwin",
+      "platform": "darwin",
+      "unique_identifier": "dk.kildahl.cra",
+      "description": "Cra is a Chromium-based web browser."
+    },
+    {
       "name": "CrashPlan",
       "slug": "crashplan/darwin",
       "platform": "darwin",
@@ -2226,6 +2254,13 @@
       "platform": "windows",
       "unique_identifier": "Creative Force Triad",
       "description": "Creative Force Triad enables direct printing from the Creative Force platform to Zebra label printers."
+    },
+    {
+      "name": "Crest",
+      "slug": "crest-browser/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.pauldavis.crest",
+      "description": "Crest is an open-source web browser that keeps each Space's tabs, cookies, history, and passwords separate."
     },
     {
       "name": "Crestron AirMedia Peripherals",
@@ -2308,7 +2343,7 @@
       "name": "Grok Build (ARM64)",
       "slug": "cursor-arm64/windows",
       "platform": "windows",
-      "unique_identifier": "Grok Build",
+      "unique_identifier": "Cursor",
       "description": "Grok Build (ARM64) is the native ARM64 build of Grok Build (formerly Cursor), an AI code editor with context-aware code suggestions, explanations, and refactors."
     },
     {
@@ -2322,7 +2357,7 @@
       "name": "Grok Build",
       "slug": "cursor/windows",
       "platform": "windows",
-      "unique_identifier": "Grok Build",
+      "unique_identifier": "Cursor",
       "description": "Grok Build (formerly Cursor) boosts your coding productivity by giving smart, context-aware code suggestions, quick explanations, and easy refactors - all inside your editor."
     },
     {
@@ -2646,6 +2681,13 @@
       "platform": "windows",
       "unique_identifier": "Dell Display and Peripheral Manager",
       "description": "Dell Display and Peripheral Manager sets up and configures Dell monitors and peripherals such as keyboards, mice, webcams, audio devices, and active pens."
+    },
+    {
+      "name": "Dell Optimizer",
+      "slug": "dell-optimizer/windows",
+      "platform": "windows",
+      "unique_identifier": "Dell Optimizer",
+      "description": "Dell Optimizer is an application that tunes power, battery, display, and collaboration settings on Dell computers."
     },
     {
       "name": "Descript",
@@ -4601,6 +4643,13 @@
       "description": "HeidiSQL is a lightweight client for managing MariaDB, MySQL, SQL Server, PostgreSQL, and SQLite databases."
     },
     {
+      "name": "Helium",
+      "slug": "helium-browser/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.imput.helium",
+      "description": "Helium is a Chromium-based web browser."
+    },
+    {
       "name": "Herdr",
       "slug": "herdr/darwin",
       "platform": "darwin",
@@ -5759,7 +5808,7 @@
       "name": "Loom",
       "slug": "loom/darwin",
       "platform": "darwin",
-      "unique_identifier": "com.loom.desktop",
+      "unique_identifier": "com.loom.desktop.native",
       "description": "Loom is screen and video recording software."
     },
     {
@@ -11620,13 +11669,6 @@
       "platform": "windows",
       "unique_identifier": "YubiKey Manager CLI",
       "description": "YubiKey Manager CLI is a command-line tool for configuring YubiKey security keys."
-    },
-    {
-      "name": "Zappy",
-      "slug": "zappy/darwin",
-      "platform": "darwin",
-      "unique_identifier": "com.blackbeltlabs.Zappy",
-      "description": "Zappy is a screen capture tool for remote teams."
     },
     {
       "name": "Zeal",

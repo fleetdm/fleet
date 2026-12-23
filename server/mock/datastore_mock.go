@@ -596,6 +596,8 @@ type ListPatchNotificationAppsForNotificationsFunc func(ctx context.Context, not
 
 type DeletePatchNotificationAppsFunc func(ctx context.Context, notificationUUID string, softwareTitleIDs []uint) error
 
+type FailPatchNotificationWithNoAppsFunc func(ctx context.Context, notificationUUID string) error
+
 type GetPatchNotificationFunc func(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error)
 
 type SetPatchNotificationInstallAtFunc func(ctx context.Context, notificationUUID string, installAt time.Time) (time.Time, error)
@@ -2638,6 +2640,8 @@ type HasAppleUpdateConfigProfileConfiguredFunc func(ctx context.Context, teamID 
 
 type HasWindowsUpdateConfigProfileConfiguredFunc func(ctx context.Context, teamID uint) (bool, error)
 
+type GetCustomDiskEncryptionProfilesFunc func(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error)
+
 type GetTraceSamplerSettingsFunc func(ctx context.Context) (*tracing.Settings, error)
 
 type SetTraceSamplerSettingsFunc func(ctx context.Context, settings *tracing.Settings) error
@@ -3576,6 +3580,9 @@ type DataStore struct {
 
 	DeletePatchNotificationAppsFunc        DeletePatchNotificationAppsFunc
 	DeletePatchNotificationAppsFuncInvoked bool
+
+	FailPatchNotificationWithNoAppsFunc        FailPatchNotificationWithNoAppsFunc
+	FailPatchNotificationWithNoAppsFuncInvoked bool
 
 	GetPatchNotificationFunc        GetPatchNotificationFunc
 	GetPatchNotificationFuncInvoked bool
@@ -6640,6 +6647,9 @@ type DataStore struct {
 	HasWindowsUpdateConfigProfileConfiguredFunc        HasWindowsUpdateConfigProfileConfiguredFunc
 	HasWindowsUpdateConfigProfileConfiguredFuncInvoked bool
 
+	GetCustomDiskEncryptionProfilesFunc        GetCustomDiskEncryptionProfilesFunc
+	GetCustomDiskEncryptionProfilesFuncInvoked bool
+
 	GetTraceSamplerSettingsFunc        GetTraceSamplerSettingsFunc
 	GetTraceSamplerSettingsFuncInvoked bool
 
@@ -8763,6 +8773,13 @@ func (s *DataStore) DeletePatchNotificationApps(ctx context.Context, notificatio
 	s.DeletePatchNotificationAppsFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeletePatchNotificationAppsFunc(ctx, notificationUUID, softwareTitleIDs)
+}
+
+func (s *DataStore) FailPatchNotificationWithNoApps(ctx context.Context, notificationUUID string) error {
+	s.mu.Lock()
+	s.FailPatchNotificationWithNoAppsFuncInvoked = true
+	s.mu.Unlock()
+	return s.FailPatchNotificationWithNoAppsFunc(ctx, notificationUUID)
 }
 
 func (s *DataStore) GetPatchNotification(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error) {
@@ -15910,6 +15927,13 @@ func (s *DataStore) HasWindowsUpdateConfigProfileConfigured(ctx context.Context,
 	s.HasWindowsUpdateConfigProfileConfiguredFuncInvoked = true
 	s.mu.Unlock()
 	return s.HasWindowsUpdateConfigProfileConfiguredFunc(ctx, teamID)
+}
+
+func (s *DataStore) GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+	s.mu.Lock()
+	s.GetCustomDiskEncryptionProfilesFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetCustomDiskEncryptionProfilesFunc(ctx, fleetID)
 }
 
 func (s *DataStore) GetTraceSamplerSettings(ctx context.Context) (*tracing.Settings, error) {

@@ -37,9 +37,6 @@ import (
 	"google.golang.org/api/androidmanagement/v1"
 )
 
-// Used for overriding the env var value in testing
-var testSetEmptyPrivateKey bool
-
 // vppTokenInfo bundles the encoded VPP token bytes and the country code of
 // the storefront associated with the token, for callers that need both.
 type vppTokenInfo struct {
@@ -1844,6 +1841,27 @@ func microsoftStoreAppVersion(appID fleet.VPPAppTeam, storeID string) fleet.VPPA
 	return appID
 }
 
+// existingMicrosoftStoreApp returns the app already added under the Store ID in any fleet, so GitOps doesn't need the
+// Store for it, or nil if the app is new.
+func (svc *Service) existingMicrosoftStoreApp(ctx context.Context, appID fleet.VPPAppTeam, teamID *uint) (*fleet.VPPApp, error) {
+	// Read the primary so replica lag doesn't hide an app added moments earlier.
+	existing, err := svc.ds.GetVPPAppByAdamIDPlatform(ctxdb.RequirePrimary(ctx, true), strings.ToUpper(appID.AdamID), fleet.WindowsPlatform)
+	switch {
+	case fleet.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, ctxerr.Wrap(ctx, err, "get existing microsoft store app")
+	}
+	return &fleet.VPPApp{
+		VPPAppTeam:       microsoftStoreAppVersion(appID, existing.AdamID),
+		BundleIdentifier: existing.BundleIdentifier,
+		IconURL:          existing.IconURL,
+		Name:             existing.Name,
+		LatestVersion:    existing.LatestVersion,
+		TeamID:           teamID,
+	}, nil
+}
+
 // lookUpMicrosoftStoreApps looks up each Microsoft Store app in versions once, gives each of its versions the Store's ID
 // and the default scripts, and returns one app per Store ID. asWritten maps each uppercase ID to the ID as written.
 func (svc *Service) lookUpMicrosoftStoreApps(ctx context.Context, versions []fleet.VPPAppTeam, teamID *uint, asWritten storeIDsAsWritten) ([]*fleet.VPPApp, error) {
@@ -1857,9 +1875,15 @@ func (svc *Service) lookUpMicrosoftStoreApps(ctx context.Context, versions []fle
 		app, ok := appsByID[strings.ToUpper(version.AdamID)]
 		if !ok {
 			var err error
-			app, err = svc.lookUpMicrosoftStoreApp(ctx, version, asWritten.of(version.AdamID), teamID, true)
+			app, err = svc.existingMicrosoftStoreApp(ctx, version, teamID)
 			if err != nil {
 				return nil, err
+			}
+			if app == nil {
+				app, err = svc.lookUpMicrosoftStoreApp(ctx, version, asWritten.of(version.AdamID), teamID, true)
+				if err != nil {
+					return nil, err
+				}
 			}
 			appsByID[strings.ToUpper(version.AdamID)] = app
 			apps = append(apps, app)
@@ -2478,15 +2502,6 @@ func (svc *Service) UploadVPPToken(ctx context.Context, token io.ReadSeeker) (*f
 		return nil, err
 	}
 
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't add content token. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	}
-
 	if token == nil {
 		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("token", "Invalid token. Please provide a valid content token from Apple Business."))
 	}
@@ -2534,15 +2549,6 @@ func (svc *Service) UploadVPPToken(ctx context.Context, token io.ReadSeeker) (*f
 func (svc *Service) UpdateVPPToken(ctx context.Context, tokenID uint, token io.ReadSeeker) (*fleet.VPPTokenDB, error) {
 	if err := svc.authz.Authorize(ctx, &fleet.AppleCSR{}, fleet.ActionWrite); err != nil {
 		return nil, err
-	}
-
-	privateKey := svc.config.Server.PrivateKey
-	if testSetEmptyPrivateKey {
-		privateKey = ""
-	}
-
-	if len(privateKey) == 0 {
-		return nil, ctxerr.New(ctx, "Couldn't add content token. Missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key")
 	}
 
 	if token == nil {

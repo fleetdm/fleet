@@ -1,6 +1,7 @@
 package errorstore
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -19,8 +20,10 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/datastore/redis"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	redigo "github.com/gomodule/redigo/redis"
 	pkgErrors "github.com/pkg/errors" //nolint:depguard
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -390,6 +393,110 @@ func testErrorHandlerCollectsDifferentErrors(t *testing.T, pool fleet.RedisPool,
 	// ensure we clear errors before returning
 	_, err = eh.Retrieve(true)
 	require.NoError(t, err)
+}
+
+func TestStoredErrorLimits(t *testing.T) {
+	t.Run("standalone", func(t *testing.T) {
+		testStoredErrorLimits(t, redistest.SetupRedis(t, "error:", false, false, false))
+	})
+	t.Run("cluster", func(t *testing.T) {
+		testStoredErrorLimits(t, redistest.SetupRedis(t, "error:", true, true, false))
+	})
+}
+
+func testStoredErrorLimits(t *testing.T, pool fleet.RedisPool) {
+	fleetdErr := func(msg string, info map[string]any) error {
+		fe := fleet.FleetdError{ErrorSource: "orbit", ErrorMessage: msg, ErrorAdditionalInfo: info}
+		return ctxerr.WrapWithData(ctx, fe, "receive fleetd error", fe.ToMap())
+	}
+	serverErr := func(msg string, data map[string]any) error {
+		return ctxerr.NewWithData(ctx, msg, data)
+	}
+	largeData := map[string]any{"data": strings.Repeat("a", 70*1024)}
+
+	// store returns what the handler logged and the result it reported.
+	store := func(t *testing.T, retention time.Duration, err error) (string, error) {
+		runCtx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		var logs bytes.Buffer
+		started, stored := make(chan struct{}), make(chan error, 1)
+		eh := newTestHandler(runCtx, pool, slog.New(slog.NewJSONHandler(&logs, nil)), retention,
+			func() { close(started) }, func(err error) { stored <- err })
+		<-started
+		eh.Store(err)
+		select {
+		case got := <-stored:
+			return logs.String(), got
+		case <-time.After(10 * time.Second):
+			t.Fatal("timed out waiting for the error to be handled")
+			return "", nil
+		}
+	}
+
+	// ttls returns the TTL in seconds of the json and count keys of err.
+	ttls := func(t *testing.T, err error) []int {
+		conn := redis.ConfigureDoer(pool, pool.Get())
+		defer conn.Close()
+		var res []int
+		for _, suffix := range []string{"json", "count"} {
+			ttl, doErr := redigo.Int(conn.Do("TTL", fmt.Sprintf("error:{%s}:%s", hashError(err), suffix)))
+			require.NoError(t, doErr)
+			res = append(res, ttl)
+		}
+		return res
+	}
+
+	const day = 24 * 60 * 60
+	for _, tc := range []struct {
+		name           string
+		retention      time.Duration
+		err            error
+		minTTL, maxTTL int
+	}{
+		{"no expiration, fleetd error", 0, fleetdErr("no expiration", nil), 1, day},
+		{"no expiration, server error", 0, serverErr("no expiration", nil), -1, -1},
+		{"long retention, fleetd error", 48 * time.Hour, fleetdErr("long retention", nil), day + 1, 2 * day},
+		{"short retention, fleetd error", time.Minute, fleetdErr("short retention", nil), 1, 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, got := store(t, tc.retention, tc.err)
+			require.NoError(t, got)
+			for _, ttl := range ttls(t, tc.err) {
+				assert.GreaterOrEqual(t, ttl, tc.minTTL)
+				assert.LessOrEqual(t, ttl, tc.maxTTL)
+			}
+		})
+	}
+
+	longMsg := strings.Repeat("m", 2*maxLoggedErrorChars)
+	for _, tc := range []struct {
+		name     string
+		err      error
+		wantType string
+	}{
+		{"too large, fleetd error", fleetdErr(longMsg, largeData), "fleet.FleetdError"},
+		{"too large, server error", serverErr(longMsg, largeData), "*ctxerr.FleetError"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged, got := store(t, time.Minute, tc.err)
+			require.ErrorIs(t, got, errTooLargeToStore)
+			require.Equal(t, []int{-2, -2}, ttls(t, tc.err), "keys must not exist")
+
+			var entry struct {
+				Level string `json:"level"`
+				Size  int    `json:"size"`
+				Type  string `json:"type"`
+				Err   string `json:"err"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(logged), &entry))
+			assert.Equal(t, "WARN", entry.Level)
+			assert.Greater(t, entry.Size, maxStoredErrorSize)
+			assert.Equal(t, tc.wantType, entry.Type)
+			assert.Len(t, entry.Err, maxLoggedErrorChars)
+			assert.Contains(t, entry.Err, "mmm")
+		})
+	}
 }
 
 func TestHttpHandler(t *testing.T) {

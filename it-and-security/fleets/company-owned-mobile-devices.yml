@@ -86,6 +86,16 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Productivity"
+    - app_store_id: "361285480" # Keynote
+      display_name: "Keynote"
+      self_service: true
+      setup_experience: true
+      platform: ios
+      auto_update_enabled: true
+      auto_update_window_start: "21:00"
+      auto_update_window_end: "05:00"
+      categories:
+        - "Productivity"
     - app_store_id: "490179405" # Okta Verify
       display_name: "Okta Verify"
       self_service: true
@@ -168,6 +178,16 @@ software:
     - app_store_id: "507874739" # Google Drive
       display_name: "Google Drive"
       self_service: true
+      platform: ipados
+      auto_update_enabled: true
+      auto_update_window_start: "21:00"
+      auto_update_window_end: "05:00"
+      categories:
+        - "Productivity"
+    - app_store_id: "361285480" # Keynote
+      display_name: "Keynote"
+      self_service: true
+      setup_experience: true
       platform: ipados
       auto_update_enabled: true
       auto_update_window_start: "21:00"
