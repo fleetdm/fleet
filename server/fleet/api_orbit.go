@@ -37,11 +37,17 @@ type EnrollOrbitRequest struct {
 	HardwareModel string `json:"hardware_model"`
 	// EUAToken is a Fleet-signed JWT containing the user's UPN and Windows MDM device ID.
 	EUAToken string `json:"eua_token,omitempty"`
+	// EntraIDToken is an Entra-signed ID token for the logged-in user of a Linux host joined to Entra, which
+	// authenticates the end user in place of the browser sign-in.
+	EntraIDToken string `json:"entra_id_token,omitempty"`
 	// AutopilotDeviceID is the Windows Autopilot device ID (ZTDID), if the device has one.
 	AutopilotDeviceID string `json:"autopilot_device_id,omitempty"`
 	// WindowsZeroTouch asks Fleet to hold the host until its end user signs in with the IdP at the Windows sign-in screen. Only
 	// fleetd from the Windows zero-touch package sets it, when Windows setup was running at its first start.
 	WindowsZeroTouch bool `json:"windows_zero_touch,omitempty"`
+	// WindowsZeroTouchInstallKey is a random key the zero-touch fleetd install saved before it first enrolled. While its host waits for
+	// the sign-in, only the install that enrolled last may enroll again, for example after it lost Fleet's response.
+	WindowsZeroTouchInstallKey string `json:"windows_zero_touch_install_key,omitempty"`
 }
 
 // SetOrbitNodeKeyer is the interface implemented by orbit request types that
