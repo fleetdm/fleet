@@ -114,7 +114,7 @@ On manually enrolled hosts, Apple blocks Managed Apple Account sign-in if:
 
 1. Sign in to [Apple Business](https://business.apple.com/).
 
-2. Select **Devices > Management** and select your MDM server.
+2. Select **Devices > Management Services** and select your MDM server.
 
 3. Select the three dots and select **Download Token**.
 

@@ -63,7 +63,7 @@ On first run, the script generates a certificate and writes it into a newly crea
 [INFO] No .p7m found: generating key + self-signed cert…
 Certificate request self-signature ok
 subject=CN=Your MDM Server
-[ACTION] Upload this PEM to Apple Business Manager (Settings → MDM Servers)
+[ACTION] Upload this PEM to Apple Business Manager (Devices → Management Services)
 ────────────────────────────────────────────────────────────────
 -----BEGIN CERTIFICATE-----
 MIIC4zCCAcugAwIBAgIUc2IrBH4P4Bd4jvNc74AOwFY7s9cwDQYJKoZIhvcNAQEL
@@ -76,7 +76,7 @@ After ABM issues you a *.p7m server token, drop it into this directory.
 
 Keep the script running — it actively watches for the token you'll download in the next step.
 
-In ABM, go to **Settings → MDM Servers** (or **Devices → Management Services**), click **Add** next to *Add device management service*, give it a name, and upload the `mdm_public_cert.pem` generated in the previous step. Click **Download Service Token** — once you leave this page, you can't re-download it.
+In ABM, go to **Devices → Management Services**, click **Add** next to *Add device management service*, give it a name, and upload the `mdm_public_cert.pem` generated in the previous step. Click **Download Service Token** — once you leave this page, you can't re-download it.
 
 Assuming the token lands in your Downloads folder, the running script picks it up automatically and executes the next phase. The output below is truncated for brevity, but you'll get all available tokens for the beta programs you've accepted the terms for — everything from macOS to homePodOS. Note: the program tokens below have been replaced with randomly generated values.
 
