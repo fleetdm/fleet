@@ -33,6 +33,18 @@
     "yaml": "1.10.2"
   },
   "overrides": {
+    "sails": {
+      "semver": "7.8.6"
+    },
+    "captains-log": {
+      "semver": "7.8.6"
+    },
+    "sails-hook-sockets": {
+      "semver": "7.8.6"
+    },
+    "skipper": {
+      "semver": "7.8.6"
+    },
     "js-yaml": "3.15.1",
     "jsforce": {
       "form-data": "4.0.6",
