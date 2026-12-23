@@ -170,6 +170,6 @@ It doesn't change what happens when you delete a host. Fleet always removes a de
 <meta name="articleTitle" value="Delete and re-enroll hosts">
 <meta name="authorFullName" value="Kitzy">
 <meta name="authorGitHubUsername" value="kitzy">
-<meta name="publishedOn" value="2026-12-23">
+<meta name="publishedOn" value="2026-12-28">
 <meta name="category" value="guides">
 <meta name="description" value="Learn what Fleet removes and keeps when you delete or re-enroll a host, and when to delete the host first.">
