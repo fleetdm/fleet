@@ -1,0 +1,1 @@
+- Added an `authority` column to the macOS `codesign` table with the name on the certificate that signed the app, so Fleet can show the publisher of macOS apps.
