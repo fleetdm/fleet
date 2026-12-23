@@ -2168,7 +2168,7 @@ func (svc *Service) windowsEnrollmentFromOtherDevice(ctx context.Context, enroll
 	if strings.EqualFold(enrolledDevice.ReplacedHostUUID, hostUUID) {
 		return false
 	}
-	svc.logger.WarnContext(ctx, "windows mdm: refusing to link enrollment by a device-reported identifier to a host it was not enrolled as",
+	svc.logger.DebugContext(ctx, "windows mdm: not linking enrollment by a device-reported identifier to a host it didn't enroll as before",
 		append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_uuid", hostUUID, "replaced_host_uuid", enrolledDevice.ReplacedHostUUID},
 			logAttrs...)...)
 	return true
