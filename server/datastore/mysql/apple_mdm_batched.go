@@ -462,9 +462,11 @@ func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
 type orphanedAppleProfileKey struct{ hostUUID, profileUUID, commandUUID string }
 
 // claimOrphanedPendingAppleProfileInstalls claims each orphaned row by
-// refreshing updated_at under the same conditions used to find it. Only one
-// concurrent reconciler can win the claim, the others see a fresh row and
-// leave it pending. It returns the rows this call claimed.
+// refreshing updated_at under the same conditions used to find it. Of the
+// reconcilers that find the row within the same five minute grace period, only
+// one wins the claim, the others see a fresh row and leave it pending. Once the
+// grace period passes without the command being queued, the row can be claimed
+// again. It returns the rows this call claimed.
 func (ds *Datastore) claimOrphanedPendingAppleProfileInstalls(
 	ctx context.Context,
 	orphaned map[orphanedAppleProfileKey]struct{},

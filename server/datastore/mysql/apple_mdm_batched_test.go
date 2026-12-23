@@ -222,6 +222,13 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	require.NoError(t, err)
 	require.Empty(t, claimed)
 
+	// A row whose command is queued is not orphaned, so it is never claimed.
+	claimed, err = ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{
+		{h.UUID, "a-queued", "cmd-queued"}: {},
+	})
+	require.NoError(t, err)
+	require.Empty(t, claimed)
+
 	// The claim only matches the command the row still tracks.
 	insertRow(h.UUID, "b-orphan", "cmd-b-new", time.Hour)
 	claimed, err = ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{
