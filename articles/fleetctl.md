@@ -161,6 +161,14 @@ With Fleet Premium, use the `--fleet <fleet_id>:<role>` to create an API-only us
 fleetctl user create --name 'API User' --api-only --fleet 4:gitops
 ```
 
+If you're creating an API-only user for an AI agent, such as one that uses [Fleet's skill](https://fleetdm.com/guides/build-configuration-profiles-with-ai), give it the Observer+ role:
+
+```sh
+fleetctl user create --name 'AI agent' --api-only --global-role 'observer_plus'
+```
+
+Observer+ can generate configuration profiles with AI but can't save them to Fleet. Add them to your GitOps repo instead.
+
 #### Changing permissions
 
 To change the role of a current user, log into the Fleet UI as an admin and navigate to Settings > Users.

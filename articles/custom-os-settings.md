@@ -96,6 +96,8 @@ Fleet UI:
 
   > AI can make mistakes. Review the generated profile before you add it. Fleet checks the profile with the same [profile validation](#create-configuration-profile) it runs on uploads, but it can't confirm the profile does what you asked.
 
+  > Observers, Observer+, and Technicians can generate a profile with AI and copy it, but can't add it to Fleet.
+
 5. Select **Edit targets** to target all hosts or custom labels. Targeting is available in Fleet Premium. You can edit targets while a profile generates.
 
 6. Optional: select **Advanced options** to choose how the profile is delivered. Advanced options are available in Fleet Premium.
@@ -128,6 +130,10 @@ Fleet API: Use the [Create configuration profile endpoint](https://fleetdm.com/d
 If generation takes longer than 10 seconds, Fleet opens the manual view so you can upload or paste a profile instead. This is common for requests that name a third-party app. Select your browser's back button to return to the AI view.
 
 Some requests are declined, for example a certificate (SCEP) request or Platform SSO setup. Fleet shows the reason. Create these profiles manually.
+
+### Generate a profile with fleetctl
+
+To generate a profile from the command line, run `fleetctl generate-profile`. It uses the same AI as the Fleet UI, writes the profile to a file, and prints the same notes and errors. Any user who can sign in to fleetctl can generate profiles. Run `fleetctl generate-profile --help` to see the options.
 
 ### What Fleet sends to the LLM
 
