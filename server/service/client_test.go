@@ -1934,13 +1934,14 @@ func TestApplyGroupRejectsWindowsAppStoreAppConfiguration(t *testing.T) {
 
 func TestAndroidCertificateCAs(t *testing.T) {
 	t.Parallel()
+	scep := string(fleet.CATypeCustomSCEPProxy)
+	listed := []*fleet.CertificateAuthoritySummary{
+		{ID: 1, Name: "KEPT", Type: scep},
+		{ID: 2, Name: "DROPPED", Type: scep},
+		{ID: 3, Name: "RETYPED", Type: scep},
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/api/latest/fleet/certificate_authorities", r.URL.Path)
-		listed := []*fleet.CertificateAuthoritySummary{
-			{ID: 1, Name: "KEPT", Type: string(fleet.CATypeCustomSCEPProxy)},
-			{ID: 2, Name: "DROPPED", Type: string(fleet.CATypeCustomSCEPProxy)},
-			{ID: 3, Name: "RETYPED", Type: string(fleet.CATypeCustomSCEPProxy)},
-		}
 		assert.NoError(t, json.NewEncoder(w).Encode(listCertificateAuthoritiesResponse{CertificateAuthorities: listed}))
 	}))
 	t.Cleanup(srv.Close)
@@ -1948,10 +1949,9 @@ func TestAndroidCertificateCAs(t *testing.T) {
 	require.NoError(t, err)
 	client.SetToken("test-token")
 
-	saved := map[string]fleet.CertificateAuthoritySummary{
-		"KEPT":    {ID: 1, Name: "KEPT", Type: string(fleet.CATypeCustomSCEPProxy)},
-		"DROPPED": {ID: 2, Name: "DROPPED", Type: string(fleet.CATypeCustomSCEPProxy)},
-		"RETYPED": {ID: 3, Name: "RETYPED", Type: string(fleet.CATypeCustomSCEPProxy)},
+	saved := make(map[string]*fleet.CertificateAuthoritySummary, len(listed))
+	for _, ca := range listed {
+		saved[ca.Name] = ca
 	}
 	// The CAs in default.yml. KEPT is renamed in case only, which the server saves as an update, and padded the way YAML can leave
 	// a name.
@@ -1963,16 +1963,16 @@ func TestAndroidCertificateCAs(t *testing.T) {
 		name        string
 		dryRun      bool
 		assumptions *fleet.TeamSpecsDryRunAssumptions
-		want        map[string]fleet.CertificateAuthoritySummary
+		want        map[string]*fleet.CertificateAuthoritySummary
 	}{
 		{name: "real run uses the saved CAs", assumptions: incoming, want: saved},
 		{name: "dry run that sets no CAs uses the saved CAs", dryRun: true, assumptions: &fleet.TeamSpecsDryRunAssumptions{}, want: saved},
 		{
 			// A CA keeps its ID unless the run adds it or changes its type.
 			name: "dry run uses the CAs the run sets", dryRun: true, assumptions: incoming,
-			want: map[string]fleet.CertificateAuthoritySummary{
-				"kept":    {ID: 1, Name: "kept", Type: string(fleet.CATypeCustomSCEPProxy)},
-				"NEW":     {Name: "NEW", Type: string(fleet.CATypeCustomSCEPProxy)},
+			want: map[string]*fleet.CertificateAuthoritySummary{
+				"kept":    {ID: 1, Name: "kept", Type: scep},
+				"NEW":     {Name: "NEW", Type: scep},
 				"RETYPED": {Name: "RETYPED", Type: string(fleet.CATypeDigiCert)},
 			},
 		},
@@ -1980,11 +1980,7 @@ func TestAndroidCertificateCAs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cas, err := client.androidCertificateCAs(tc.dryRun, tc.assumptions)
 			require.NoError(t, err)
-			got := make(map[string]fleet.CertificateAuthoritySummary, len(cas))
-			for name, ca := range cas {
-				got[name] = *ca
-			}
-			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.want, cas)
 		})
 	}
 }

@@ -243,6 +243,10 @@ func TestApplyProfilesChecksCertificateAuthorityNamesOnDryRun(t *testing.T) {
 			wantErr:     notExist("NEW_SCEP"), wantCALists: 1,
 		},
 		{
+			name: "dry run checks Windows profiles", dryRun: true, assumptions: incoming, wantErr: notExist("TYPO_SCEP"),
+			contents: []byte("<Replace><Item><Data>$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP</Data></Item></Replace>"),
+		},
+		{
 			// The server doesn't check CA names in Android profiles, so neither does fleetctl, and it lists the saved CAs only
 			// when a profile needs them.
 			name: "dry run skips profiles the server doesn't check", contents: []byte(`{"key": "$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP"}`),

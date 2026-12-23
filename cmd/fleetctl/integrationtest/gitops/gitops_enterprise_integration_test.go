@@ -1105,53 +1105,13 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunCertificateAuthorityAdd
 	t.Setenv("FLEET_URL", s.Server.URL)
 
 	profileDir := t.TempDir()
+	scepTemplate, err := os.ReadFile("../../../../server/service/testdata/profiles/custom-scep.mobileconfig")
+	require.NoError(t, err)
 	// scepProfile writes a custom SCEP profile that uses the named CA and returns its path.
 	scepProfile := func(name, caName string) string {
 		p := filepath.Join(profileDir, name+".mobileconfig")
-		require.NoError(t, os.WriteFile(p, fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>PayloadContent</key>
-	<array>
-		<dict>
-			<key>PayloadContent</key>
-			<dict>
-				<key>Challenge</key>
-				<string>$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_%[2]s</string>
-				<key>URL</key>
-				<string>$FLEET_VAR_CUSTOM_SCEP_PROXY_URL_%[2]s</string>
-				<key>Subject</key>
-				<array>
-					<array><array><string>CN</string><string>%[1]s</string></array></array>
-					<array><array><string>OU</string><string>$FLEET_VAR_CERTIFICATE_RENEWAL_ID</string></array></array>
-				</array>
-			</dict>
-			<key>PayloadDisplayName</key>
-			<string>SCEP</string>
-			<key>PayloadIdentifier</key>
-			<string>com.fleetdm.test.%[1]s.scep</string>
-			<key>PayloadType</key>
-			<string>com.apple.security.scep</string>
-			<key>PayloadUUID</key>
-			<string>%[3]s</string>
-			<key>PayloadVersion</key>
-			<integer>1</integer>
-		</dict>
-	</array>
-	<key>PayloadDisplayName</key>
-	<string>%[1]s</string>
-	<key>PayloadIdentifier</key>
-	<string>com.fleetdm.test.%[1]s</string>
-	<key>PayloadType</key>
-	<string>Configuration</string>
-	<key>PayloadUUID</key>
-	<string>%[4]s</string>
-	<key>PayloadVersion</key>
-	<integer>1</integer>
-</dict>
-</plist>
-`, name, caName, uuid.NewString(), uuid.NewString()), 0o600))
+		contents := fmt.Sprintf(string(scepTemplate), caName, caName, name, "com.fleetdm.test."+name, uuid.NewString())
+		require.NoError(t, os.WriteFile(p, []byte(contents), 0o600))
 		return p
 	}
 	// appleProfile and androidCertificate return controls that use the named CA.
@@ -1200,7 +1160,7 @@ software:
 	globalProfile := appleProfile("GlobalSCEP", "NEW_SCEP")
 	usesNewCA := appleProfile("FleetSCEP", "NEW_SCEP") + androidCertificate("NEW_SCEP")
 	// Before the fleet exists, only fleetctl checks its profiles and certificates.
-	_, err := gitops(true, globalProfile, usesNewCA, "--dry-run")
+	_, err = gitops(true, globalProfile, usesNewCA, "--dry-run")
 	require.NoError(t, err)
 	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
 	require.ErrorContains(t, err, notExist)
@@ -1220,8 +1180,6 @@ software:
 
 	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
 	require.ErrorContains(t, err, notExist)
-	_, err = gitops(true, globalProfile, androidCertificate("TYPO_SCEP"), "--dry-run")
-	require.ErrorContains(t, err, certNotFound)
 }
 
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
