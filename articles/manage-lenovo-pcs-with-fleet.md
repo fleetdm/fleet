@@ -12,7 +12,10 @@ Your disk encryption and EDR (the security software that watches devices for att
 - Hosts enrolled with fleetd, with [scripts enabled](https://fleetdm.com/guides/scripts).
 - If your PCs have a BIOS supervisor password, add it as a custom variable named `BIOS_PASSWORD` in **Controls** > **Variables**. Do this first, since Fleet won't save a script that uses a variable it hasn't heard of.
 
-> **Note:** Fleet can't yet store a different BIOS password for each host ([#59972](https://github.com/fleetdm/fleet/issues/59972)), so one [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) holds the same password for every device. At least the password stays out of your scripts and out of Git. Fleet is already used in production on Lenovo hardware in highly regulated industries (healthcare, finance, government), and this hasn't been a blocker there. If you'd like to talk through your setup, [reach out](https://fleetdm.com/support).
+> **Note:** Managing BIOS settings is coming to Fleet soon ([#60037](https://github.com/fleetdm/fleet/issues/60037)). For now, one [custom variable](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles) holds the same password for every device. At least the password stays out of your scripts and out of Git. Fleet is already used in production on Lenovo hardware in highly regulated industries (healthcare, finance, government), and this hasn't been a blocker there. If you'd like to talk through your setup, [reach out](https://fleetdm.com/support).
+
+> **Warning:** Don't use these scripts on hosts where Fleet sets the BIOS password (**Controls** > **OS settings** > **Passwords** > **Windows** > **Turn on and escrow BIOS password**). Fleet sets a different BIOS password on each of those hosts, so the shared `BIOS_PASSWORD` won't match and the scripts will fail.
+
 
 ## Step 1: Label your Lenovo PCs
 
