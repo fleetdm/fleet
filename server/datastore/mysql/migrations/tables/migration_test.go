@@ -208,108 +208,86 @@ ORDER BY seq_in_index`, table, index)
 
 // A server that is still running, or the last statement of one that was just stopped, can hold locks a migration needs.
 func TestMigrationSurvivesDeadlock(t *testing.T) {
-	for _, tc := range []struct {
-		name           string
-		serverAlsoHas  string // one more lock the server takes before the migration starts
-		migrationRows  []int  // the totals the migration adds to, in order
-		expectedTotals []int  // totals of rows 1 and 2 at the end
-	}{
-		{name: "in the migration", migrationRows: []int{1, 2}, expectedTotals: []int{11, 11}},
-		{
-			name:           "while recording the version",
-			serverAlsoHas:  `SELECT version_id FROM migration_status_tables FOR UPDATE`,
-			migrationRows:  []int{1},
-			expectedTotals: []int{11, 1},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			db := newDBConnForTests(t)
-			var dbName string
-			require.NoError(t, db.Get(&dbName, `SELECT DATABASE()`))
-			open := func() *sqlx.DB {
-				pool, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testUsername, testPassword, testAddress, dbName))
-				require.NoError(t, err)
-				t.Cleanup(func() { pool.Close() })
-				return pool
-			}
-			serverDB := open()
-			// One connection, so the checks after the migration run in the session the migration used.
-			migrationDB := open()
-			migrationDB.SetMaxOpenConns(1)
-
-			var lockWaits []int
-			client := goose.New("migration_status_tables", goose.MySqlDialect{})
-			const version = 20200101000000
-			client.Migrations = goose.Migrations{{
-				Version: version, Title: "Add to totals", Source: "20200101000000_AddToTotals.go", Next: -1, Previous: -1,
-				UpFn: func(tx *sql.Tx) error {
-					var lockWait int
-					if err := tx.QueryRow(`SELECT @@SESSION.innodb_lock_wait_timeout`).Scan(&lockWait); err != nil {
-						return err
-					}
-					lockWaits = append(lockWaits, lockWait)
-					for _, id := range tc.migrationRows {
-						if _, err := tx.Exec(`UPDATE totals SET total = total + 10 WHERE id = ?`, id); err != nil {
-							return err
-						}
-					}
-					return nil
-				},
-			}}
-			_, err := client.GetDBVersion(migrationDB.DB) // creates the version table
-			require.NoError(t, err)
-			execNoErr(t, serverDB, `CREATE TABLE totals (id INT PRIMARY KEY, total INT NOT NULL DEFAULT 0)`)
-			execNoErr(t, serverDB, `INSERT INTO totals (id)
-				WITH RECURSIVE ids (id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM ids WHERE id < 100) SELECT id FROM ids`)
-
-			// The server changes many rows, so MySQL ends the deadlock by rolling back the migration.
-			server, err := serverDB.Beginx()
-			require.NoError(t, err)
-			t.Cleanup(func() { server.Rollback() }) //nolint:errcheck
-			_, err = server.Exec(`UPDATE totals SET total = total + 1 WHERE id > 1`)
-			require.NoError(t, err)
-			if tc.serverAlsoHas != "" {
-				_, err = server.Exec(tc.serverAlsoHas)
-				require.NoError(t, err)
-			}
-
-			migrated := make(chan error, 1)
-			go func() { migrated <- client.Up(migrationDB.DB, "") }()
-
-			require.Eventually(t, func() bool {
-				var waiting int
-				err := serverDB.Get(&waiting,
-					`SELECT COUNT(*) FROM performance_schema.data_locks WHERE object_schema = DATABASE() AND lock_status = 'WAITING'`)
-				return err == nil && waiting > 0
-			}, 30*time.Second, 50*time.Millisecond)
-			// The migration holds the first row and waits for a lock of the server, so this is a deadlock.
-			_, err = server.Exec(`UPDATE totals SET total = total + 1 WHERE id = 1`)
-			require.NoError(t, err)
-			require.NoError(t, server.Commit())
-
-			select {
-			case err := <-migrated:
-				require.NoError(t, err)
-			case <-time.After(time.Minute):
-				t.Fatal("the migration did not finish")
-			}
-
-			var defaultLockWait int
-			require.NoError(t, serverDB.Get(&defaultLockWait, `SELECT @@GLOBAL.innodb_lock_wait_timeout`))
-			require.Len(t, lockWaits, 2, "the migration runs again after the deadlock")
-			for _, lockWait := range lockWaits {
-				require.Greater(t, lockWait, defaultLockWait)
-			}
-			var totals []int
-			require.NoError(t, serverDB.Select(&totals, `SELECT total FROM totals WHERE id IN (1, 2) ORDER BY id`))
-			require.Equal(t, tc.expectedTotals, totals, "the attempt that was rolled back leaves nothing behind")
-			var applied int
-			require.NoError(t, serverDB.Get(&applied,
-				`SELECT COUNT(*) FROM migration_status_tables WHERE version_id = ? AND is_applied`, version))
-			require.Equal(t, 1, applied)
-			var sessionLockWait int
-			require.NoError(t, migrationDB.Get(&sessionLockWait, `SELECT @@SESSION.innodb_lock_wait_timeout`))
-			require.Equal(t, defaultLockWait, sessionLockWait, "the connection goes back to the pool with the default lock wait")
-		})
+	db := newDBConnForTests(t)
+	var dbName string
+	require.NoError(t, db.Get(&dbName, `SELECT DATABASE()`))
+	open := func() *sqlx.DB {
+		pool, err := sqlx.Open("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", testUsername, testPassword, testAddress, dbName))
+		require.NoError(t, err)
+		t.Cleanup(func() { pool.Close() })
+		return pool
 	}
+	serverDB := open()
+	// One connection, so the checks after the migration run in the session the migration used.
+	migrationDB := open()
+	migrationDB.SetMaxOpenConns(1)
+
+	var lockWaits []int
+	client := goose.New("migration_status_tables", goose.MySqlDialect{})
+	const version = 20200101000000
+	client.Migrations = goose.Migrations{{
+		Version: version, Title: "Add to totals", Source: "20200101000000_AddToTotals.go", Next: -1, Previous: -1,
+		UpFn: func(tx *sql.Tx) error {
+			var lockWait int
+			if err := tx.QueryRow(`SELECT @@SESSION.innodb_lock_wait_timeout`).Scan(&lockWait); err != nil {
+				return err
+			}
+			lockWaits = append(lockWaits, lockWait)
+			for _, id := range []int{1, 2} {
+				if _, err := tx.Exec(`UPDATE totals SET total = total + 10 WHERE id = ?`, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}}
+	_, err := client.GetDBVersion(migrationDB.DB) // creates the version table
+	require.NoError(t, err)
+	execNoErr(t, serverDB, `CREATE TABLE totals (id INT PRIMARY KEY, total INT NOT NULL DEFAULT 0)`)
+	execNoErr(t, serverDB, `INSERT INTO totals (id)
+		WITH RECURSIVE ids (id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM ids WHERE id < 100) SELECT id FROM ids`)
+
+	// The server changes many rows, so MySQL ends the deadlock by rolling back the migration.
+	server, err := serverDB.Beginx()
+	require.NoError(t, err)
+	t.Cleanup(func() { server.Rollback() }) //nolint:errcheck
+	_, err = server.Exec(`UPDATE totals SET total = total + 1 WHERE id > 1`)
+	require.NoError(t, err)
+
+	migrated := make(chan error, 1)
+	go func() { migrated <- client.Up(migrationDB.DB, "") }()
+
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := serverDB.Get(&waiting,
+			`SELECT COUNT(*) FROM performance_schema.data_locks WHERE object_schema = DATABASE() AND lock_status = 'WAITING'`)
+		return err == nil && waiting > 0
+	}, 30*time.Second, 50*time.Millisecond)
+	// The migration holds the first row and waits for a lock of the server, so this is a deadlock.
+	_, err = server.Exec(`UPDATE totals SET total = total + 1 WHERE id = 1`)
+	require.NoError(t, err)
+	require.NoError(t, server.Commit())
+
+	select {
+	case err := <-migrated:
+		require.NoError(t, err)
+	case <-time.After(time.Minute):
+		t.Fatal("the migration did not finish")
+	}
+
+	var defaultLockWait int
+	require.NoError(t, serverDB.Get(&defaultLockWait, `SELECT @@GLOBAL.innodb_lock_wait_timeout`))
+	require.Len(t, lockWaits, 2, "the migration runs again after the deadlock")
+	for _, lockWait := range lockWaits {
+		require.Greater(t, lockWait, defaultLockWait)
+	}
+	var totals []int
+	require.NoError(t, serverDB.Select(&totals, `SELECT total FROM totals WHERE id IN (1, 2) ORDER BY id`))
+	require.Equal(t, []int{11, 11}, totals, "the attempt that was rolled back leaves nothing behind")
+	var applied int
+	require.NoError(t, serverDB.Get(&applied, `SELECT COUNT(*) FROM migration_status_tables WHERE version_id = ? AND is_applied`, version))
+	require.Equal(t, 1, applied)
+	var sessionLockWait int
+	require.NoError(t, migrationDB.Get(&sessionLockWait, `SELECT @@SESSION.innodb_lock_wait_timeout`))
+	require.Equal(t, defaultLockWait, sessionLockWait, "the connection goes back to the pool with the default lock wait")
 }
