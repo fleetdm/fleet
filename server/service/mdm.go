@@ -2837,7 +2837,7 @@ func (svc *Service) BatchSetMDMProfiles(
 	skipBulkPending bool,
 	assumeEnabled *bool,
 	assumeProfileValidation *bool,
-	caNamesCheckedByClient bool,
+	skipCAExistenceCheckOnDryRun bool,
 	noCache bool,
 ) error {
 	var err error
@@ -3067,7 +3067,8 @@ func (svc *Service) BatchSetMDMProfiles(
 		return ctxerr.Wrap(ctx, err, "validating cross-platform profile names")
 	}
 
-	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, dryRun && caNamesCheckedByClient, appleProfiles, windowsProfiles, appleDecls, androidProfiles)
+	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, dryRun && skipCAExistenceCheckOnDryRun,
+		appleProfiles, windowsProfiles, appleDecls, androidProfiles)
 	if err != nil {
 		return err
 	}
