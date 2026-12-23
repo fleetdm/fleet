@@ -86,6 +86,9 @@ describe("DeviceNotificationPage", () => {
       screen.getByRole("button", { name: "Update now" })
     ).toBeInTheDocument();
 
+    // jsdom doesn't load images, and `ready` waits for them.
+    document.querySelectorAll("img").forEach((img) => fireEvent.load(img));
+
     await waitFor(() => {
       expect(postMessage).toHaveBeenCalledWith(
         expect.objectContaining({
