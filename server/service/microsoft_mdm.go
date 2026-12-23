@@ -2164,7 +2164,8 @@ func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevi
 func (svc *Service) windowsHostOwnedByOtherHardware(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint,
 	hostUUID string, logAttrs ...any,
 ) bool {
-	hardwareID, err := svc.ds.GetWindowsMDMUUIDOwnerHardwareID(ctx, hostID, hostUUID)
+	// The primary, like the agent check, because the host may have been linked moments ago.
+	hardwareID, err := svc.ds.GetWindowsMDMUUIDOwnerHardwareID(ctxdb.RequirePrimary(ctx, true), hostID, hostUUID)
 	if err != nil {
 		svc.logger.ErrorContext(ctx, "windows mdm: host hardware id lookup failed",
 			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)

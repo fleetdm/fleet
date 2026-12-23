@@ -2322,22 +2322,28 @@ func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, ho
 		// Claim only when the enrollment ends up linked to this host, or an unlinked UUID would lock out the host that has one. Claimed
 		// even when the link is unchanged, so a linked UUID left without an owner, or an owner without a hardware ID, gets it on the next
 		// osquery check-in. A refused claim rolls back the link. EqualFold matches the case-insensitive collation of host_uuid.
-		var alreadyLinked bool
-		var hardwareID string
+		var linkedHardwareIDs []string
 		for _, e := range enrollments {
-			if strings.EqualFold(e.HostUUID, hostUUID) {
-				alreadyLinked, hardwareID = true, e.HardwareID
+			if strings.EqualFold(e.HostUUID, hostUUID) && !slices.Contains(linkedHardwareIDs, e.HardwareID) {
+				linkedHardwareIDs = append(linkedHardwareIDs, e.HardwareID)
 			}
 		}
-		if !alreadyLinked && !updated {
+		if len(linkedHardwareIDs) == 0 && !updated {
 			return nil
 		}
-		if !alreadyLinked {
-			if err := sqlx.GetContext(ctx, tx, &hardwareID,
-				`SELECT mdm_hardware_id FROM mdm_windows_enrollments WHERE mdm_device_id = ? AND host_uuid = ? LIMIT 1`,
+		if updated {
+			linkedHardwareIDs = nil
+			if err := sqlx.SelectContext(ctx, tx, &linkedHardwareIDs,
+				`SELECT DISTINCT mdm_hardware_id FROM mdm_windows_enrollments WHERE mdm_device_id = ? AND host_uuid = ?`,
 				mdmDeviceID, hostUUID); err != nil {
-				return ctxerr.Wrap(ctx, err, "load hardware id of linked windows enrollment")
+				return ctxerr.Wrap(ctx, err, "load hardware ids of linked windows enrollments")
 			}
+		}
+		// The owner records the linked enrollment's hardware ID. When the device ID's linked enrollments are from more than one, which
+		// is the host's device is unknown, so it records none and keeps what it had.
+		var hardwareID string
+		if len(linkedHardwareIDs) == 1 {
+			hardwareID = linkedHardwareIDs[0]
 		}
 		return claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, hardwareID, windowsMDMOwnerClaimedByLink)
 	})
