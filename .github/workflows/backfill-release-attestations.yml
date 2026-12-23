@@ -9,7 +9,7 @@ on:
       num_releases:
         description: "Number of releases to process (default: 1)"
         required: false
-        default: "1"
+        default: "2"
         type: string
       dry_run:
         description: "Dry run mode (don't upload)"
@@ -36,7 +36,7 @@ jobs:
             NUM_RELEASES="${{ github.event.inputs.num_releases }}"
             DRY_RUN="${{ github.event.inputs.dry_run }}"
           else
-            NUM_RELEASES="1"
+            NUM_RELEASES="2"
             DRY_RUN="false"
           fi
           echo "num_releases=$NUM_RELEASES" >> $GITHUB_OUTPUT
