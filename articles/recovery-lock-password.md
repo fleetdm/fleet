@@ -105,14 +105,34 @@ Use the [Rotate host's Recovery Lock password API](https://fleetdm.com/docs/rest
 
 ## Status tracking
 
-Recovery lock password status appears alongside other OS settings on the host's **Controls** tab. Possible statuses:
+Each host has one of these Recovery Lock password statuses:
 
 | Status | Meaning |
 | --- | --- |
 | Verified | Fleet set a recovery lock password for the host. |
 | Enforcing (pending) | Fleet is setting a recovery lock password for the host. |
-| Removing enforcement (pending) | Fleet is unsetting the recovery lock password for the host. |
 | Failed | Fleet failed to set a recovery lock password for the host.|
+| Removing enforcement (pending) | Fleet is unsetting the recovery lock password for the host. |
+
+### Across hosts
+
+1. Go to **Controls > OS settings > Passwords** and select a fleet.
+
+2. The status table shows the number of hosts with each status.
+
+3. Select a status to open the **Hosts** page, filtered to hosts with that status.
+
+To find Macs at risk of a lockout, select **Failed**. You can also filter the **Hosts** page by Recovery Lock password status directly.
+
+### On a single host
+
+Recovery lock password status appears alongside other OS settings on the host's **Controls** tab. If the status is **Failed**, the row shows the error message.
+
+### API
+
+- Get the number of hosts with each status using the [Get Recovery Lock password status](https://fleetdm.com/docs/rest-api/rest-api#get-recovery-lock-password-status) endpoint.
+- List hosts with a status using the [List hosts](https://fleetdm.com/docs/rest-api/rest-api#list-hosts) endpoint and the `os_settings_recovery_lock_password` parameter (`verified`, `pending`, `failed`, or `removing_enforcement`).
+- Get a single host's status, and any error message, in `mdm.os_settings.recovery_lock_password` from the [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) endpoint.
 
 ## Disable recovery lock password
 

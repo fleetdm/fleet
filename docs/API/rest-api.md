@@ -4037,6 +4037,7 @@ the `software` table.
 | macos_bootstrap_package | string | query | _Available in Fleet Premium_. Filters the hosts by the status of the MDM bootstrap package on the host. Valid options are 'installed', 'pending', or 'failed'. |
 | os_settings          | string  | query | Filters the hosts by the status of the operating system settings applied to the hosts. Valid options are 'verified', 'verifying', 'pending', or 'failed'. **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | os_settings_disk_encryption | string | query | Filters the hosts by disk encryption status. Valid options are 'verified', 'verifying', 'action_required', 'enforcing', 'failed', or 'removing_enforcement'.  **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
+| os_settings_recovery_lock_password | string | query | _Available in Fleet Premium_. Filters the hosts by Recovery Lock password status. Valid options are 'verified', 'pending', 'failed', or 'removing_enforcement'. **Note: If this filter is used without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | populate_software     | string | query | If `false` (or omitted), omits installed software details for each host. If `"without_vulnerability_details"`, include a list of installed software for each host, including which CVEs apply to the installed software versions. `true` adds vulnerability description, CVSS score, and other details when using Fleet Premium. For vulnerability details across many hosts, use `without_vulnerability_details` and the [Get vulnerability](#get-vulnerability) endpoint, which returns details once per vulnerability instead of once per host. |
 | populate_policies     | boolean | query | If `true`, the response will include policy data for each host, including Fleet-maintained policies. |
 | populate_users     | boolean | query | If `true`, the response will include user data for each host. |
@@ -4058,7 +4059,7 @@ If `additional_info_filters` is not specified, no `additional` information will 
 
 If `mdm_id` is specified, an additional top-level key `"mobile_device_management_solution"` is returned with the information corresponding to the `mdm_id`.
 
-If `mdm_id`, `mdm_name`, `mdm_enrollment_status`, `os_settings`, or `os_settings_disk_encryption` is specified, then Windows Servers are excluded from the results.
+If `mdm_id`, `mdm_name`, `mdm_enrollment_status`, `os_settings`, `os_settings_disk_encryption`, or `os_settings_recovery_lock_password` is specified, then Windows Servers are excluded from the results.
 
 If `munki_issue_id` is specified, an additional top-level key `munki_issue` is returned with the information corresponding to the `munki_issue_id`.
 
@@ -4390,6 +4391,7 @@ Response payload with the `munki_issue_id` filter provided:
 | macos_bootstrap_package | string | query | _Available in Fleet Premium_. Filters the hosts by the status of the MDM bootstrap package on the host. Valid options are 'installed', 'pending', or 'failed'. **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | os_settings          | string  | query | Filters the hosts by the status of the operating system settings applied to the hosts. Valid options are 'verified', 'verifying', 'pending', or 'failed'. **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | os_settings_disk_encryption | string | query | Filters the hosts by disk encryption status. Valid options are 'verified', 'verifying', 'action_required', 'enforcing', 'failed', or 'removing_enforcement'.  **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
+| os_settings_recovery_lock_password | string | query | _Available in Fleet Premium_. Filters the hosts by Recovery Lock password status. Valid options are 'verified', 'pending', 'failed', or 'removing_enforcement'. **Note: If this filter is used without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | profile_uuid | string | query | **Requires `profile_status`**. The UUID of the configuration profile to filter hosts by. |
 | profile_status | string | query | **Requires `profile_uuid`**. Valid options are 'verified', 'verifying', 'pending', or 'failed'. |
 | dep_profile_error | boolean | query | If `true`, the response will only include Apple MDM hosts with DEP profile assignment errors(`mdm.dep_profile_error: true`). |
@@ -4859,6 +4861,11 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
           "detail": "",
           "action_required": null
         },
+        "recovery_lock_password": {
+          "status": "verified",
+          "detail": "",
+          "password_available": true
+        },
         "host_name": {
           "status": "verified",
           "detail": ""
@@ -4905,6 +4912,8 @@ If the value is a number, Fleet first looks for a host with that `id`. Otherwise
 ```
 
 A profile with `"status": null` is a self-service profile the host can install but hasn't yet. Once the end user or an IT admin installs it, `status` follows the same values as any other profile.
+
+`mdm.os_settings.recovery_lock_password` reports the Recovery Lock password status for a macOS host. Its `status` is one of `verified`, `pending`, `failed`, `removing_enforcement`, or `null` if Recovery Lock password isn't turned on for the host. `detail` carries the error message when the status is `failed`. `password_available` is `true` when Fleet has a password for the host that you can get with [Get host's Recovery Lock password](#get-hosts-recovery-lock-password).
 
 #### Example (company-owned iOS/iPadOS)
 `GET /api/v1/fleet/hosts/121`
@@ -7059,6 +7068,7 @@ Some cell values are escaped so that spreadsheet applications treat them as text
 | macos_settings_disk_encryption | string | query | Filters the hosts by disk encryption status. Valid options are 'verified', 'verifying', 'action_required', 'enforcing', 'failed', or 'removing_enforcement'. |
 | os_settings          | string  | query | Filters the hosts by the status of the operating system settings applied to the hosts. Valid options are 'verified', 'verifying', 'pending', or 'failed'. **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | os_settings_disk_encryption | string | query | Filters the hosts by disk encryption status. Valid options are 'verified', 'verifying', 'action_required', 'enforcing', 'failed', or 'removing_enforcement'.  **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
+| os_settings_recovery_lock_password | string | query | _Available in Fleet Premium_. Filters the hosts by Recovery Lock password status. Valid options are 'verified', 'pending', 'failed', or 'removing_enforcement'. **Note: If this filter is used without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | profile_uuid | string | query | **Requires `profile_status`**. The UUID of the configuration profile to filter hosts by. |
 | profile_status | string | query | **Requires `profile_uuid`**. Valid options are 'verified', 'verifying', 'pending', or 'failed'. |
 | dep_profile_error | boolean | query | If `true`, the response will only include Apple MDM hosts with DEP profile assignment errors(`mdm.dep_profile_error: true`). |
@@ -7189,6 +7199,8 @@ Requirements:
 Retrieves the Recovery Lock password for a host.
 
 The host will only return a password if its Recovery Lock password status is "Verified."
+
+Get hosts' Recovery Lock password statuses using the [List hosts endpoint](#list-hosts) and `os_settings_recovery_lock_password` parameter.
 
 `GET /api/v1/fleet/hosts/:id/recovery_lock_password`
 
@@ -8692,11 +8704,12 @@ Returns a list of the hosts that belong to the specified label.
 | macos_bootstrap_package | string | query | _Available in Fleet Premium_. Filters the hosts by the status of the MDM bootstrap package on the host. Valid options are 'installed', 'pending', or 'failed'. **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | os_settings          | string  | query | Filters the hosts by the status of the operating system settings applied to the hosts. Valid options are 'verified', 'verifying', 'pending', or 'failed'. **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | os_settings_disk_encryption | string | query | Filters the hosts by disk encryption status. Valid options are 'verified', 'verifying', 'action_required', 'enforcing', 'failed', or 'removing_enforcement'.  **Note: If this filter is used in Fleet Premium without a fleet ID filter, the results include only "Unassigned" hosts.** |
+| os_settings_recovery_lock_password | string | query | _Available in Fleet Premium_. Filters the hosts by Recovery Lock password status. Valid options are 'verified', 'pending', 'failed', or 'removing_enforcement'. **Note: If this filter is used without a fleet ID filter, the results include only "Unassigned" hosts.** |
 | include_device_status     | boolean | query | If `true`, the response will include lock and wipe status (`mdm.device_status`) and `mdm.pending_action` information for each host. |
 | dep_profile_error | boolean | query | If `true`, the response will only include Apple MDM hosts with DEP profile assignment errors(`mdm.dep_profile_error: true`). |
 | dep_assign_profile_response | string | query | Filters the hosts by DEP profile assignment status. Valid options are 'SUCCESS', 'FAILED', 'THROTTLED' or 'NOT_ACCESSIBLE'. Only Apple hosts which are, or were assigned to Fleet in AB will be returned. |
 
-If `mdm_id`, `mdm_name`, `mdm_enrollment_status`, `os_settings`, or `os_settings_disk_encryption` is specified, then Windows Servers are excluded from the results.
+If `mdm_id`, `mdm_name`, `mdm_enrollment_status`, `os_settings`, `os_settings_disk_encryption`, or `os_settings_recovery_lock_password` is specified, then Windows Servers are excluded from the results.
 
 #### Example
 
@@ -8878,6 +8891,7 @@ Only API-only users can use this endpoint. If the user is limited to specific AP
 - [Delete Apple asset declaration](#delete-apple-asset-declaration)
 - [Update disk encryption](#update-disk-encryption)
 - [Get disk encryption status](#get-disk-encryption-status)
+- [Get Recovery Lock password status](#get-recovery-lock-password-status)
 - [Update host name template](#update-host-name-template)
 - [Resend host name template](#resend-host-name-template)
 - [Get OS settings (configuration profiles) status](#get-os-settings-configuration-profiles-status)
@@ -10035,6 +10049,43 @@ The summary can optionally be filtered by fleet ID.
   "removing_enforcement": {"macos": 123, "windows": 0, "linux": 0}
 }
 ```
+
+### Get Recovery Lock password status
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician))
+
+_Available in Fleet Premium_
+
+Get aggregate status counts of Recovery Lock passwords enforced on macOS hosts.
+
+The summary can optionally be filtered by fleet ID. If no `fleet_id` is specified, the counts include only "Unassigned" hosts.
+
+`GET /api/v1/fleet/recovery_lock_password`
+
+#### Parameters
+
+| Name     | Type    | In    | Description                                                                 |
+| -------- | ------- | ----- | --------------------------------------------------------------------------- |
+| fleet_id | integer | query | The fleet ID to filter the summary.                                         |
+
+#### Example
+
+`GET /api/v1/fleet/recovery_lock_password?fleet_id=3`
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "verified": 123,
+  "pending": 12,
+  "failed": 3,
+  "removing_enforcement": 0
+}
+```
+
+To list the hosts with a given status, use [List hosts](#list-hosts) with the `os_settings_recovery_lock_password` parameter.
 
 ### Update host name template
 
