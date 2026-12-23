@@ -2331,9 +2331,12 @@ None.
     },
     "client_url": "https://instance.fleet.com",
     "account_provisioning": {
-      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
+      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/default/v1/token",
       "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
       "oauth_idp_client_secret": "********",
+      "oauth_idp_issuer_url": "https://fleet-example.okta.com/oauth2/default",
+      "require_hardware_key_attestation": true,
+      "require_assigned_end_user": true,
       "enable_app_sso": true,
       "app_sso_redirect_uri": "https://fleet-example.okta.com/oauth2/v1/authorize/callback",
       "app_sso_client_id": "fleet-app-sso",
@@ -2705,9 +2708,12 @@ Modifies the Fleet's configuration with the supplied information.
     },
     "apple_server_url": "https://instance.fleet.com",
     "account_provisioning": {
-      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
+      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/default/v1/token",
       "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
       "oauth_idp_client_secret": "********",
+      "oauth_idp_issuer_url": "https://fleet-example.okta.com/oauth2/default",
+      "require_hardware_key_attestation": true,
+      "require_assigned_end_user": true,
       "enable_app_sso": true,
       "app_sso_redirect_uri": "https://fleet-example.okta.com/oauth2/v1/authorize/callback",
       "app_sso_client_id": "fleet-app-sso",
@@ -3498,6 +3504,9 @@ _Available in Fleet Premium._
 | oauth_idp_token_url     | string  | The token URL for your IdP's OAuth Resource Owner Password Grant (ROPG) application. For Okta, it's normally of the form `https://your-okta-domain.okta.com/oauth2/v1/token`. |
 | oauth_idp_client_id     | string  | The client ID of your IdP's OAuth ROPG application. In Okta, you can find it under the application's Client Credentials. |
 | oauth_idp_client_secret | string  | The client secret of your IdP's OAuth ROPG application. Fleet masks it in API responses. |
+| oauth_idp_issuer_url    | string  | The issuer URL of your IdP. Fleet uses it to verify that sign-ins come from your IdP. In Okta, this is the Issuer URI of the authorization server in your `oauth_idp_token_url`. Required if `require_hardware_key_attestation`, `require_assigned_end_user`, or `enable_app_sso` is `true`. |
+| require_hardware_key_attestation | boolean | Specifies whether Macs must prove that their Platform SSO keys are stored in Apple hardware. Requires `AllowDeviceIdentifiersInAttestation` in your Platform SSO configuration profile. Macs that registered with Platform SSO before this is turned on must register again. Must be `true` if `enable_app_sso` is `true`. Applies to macOS only. (Default: `false`) |
+| require_assigned_end_user | boolean | Specifies whether only the end user assigned to the host can sign in with Platform SSO. Must be `true` if `enable_app_sso` is `true`. Applies to macOS only. (Default: `false`) |
 | enable_app_sso          | boolean | Specifies whether end users who sign in to their Mac with their IdP credentials are also signed in to apps that use Okta, without another IdP prompt. Requires all other settings in this object. Applies to macOS only. Only supports Okta. (Default: `false`) |
 | app_sso_redirect_uri    | string  | The redirect URI of the OpenID Connect identity provider you add for Fleet in Okta. Must be https. |
 | app_sso_client_id       | string  | The client ID that Okta uses to connect to Fleet. |
@@ -3560,9 +3569,12 @@ _Available in Fleet Premium._
       "default_fleet": "Workstations"
     },
     "account_provisioning": {
-      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/v1/token",
+      "oauth_idp_token_url": "https://fleet-example.okta.com/oauth2/default/v1/token",
       "oauth_idp_client_id": "Ooa12345abcdeFGHI678",
       "oauth_idp_client_secret": "a1b2c3d4e5",
+      "oauth_idp_issuer_url": "https://fleet-example.okta.com/oauth2/default",
+      "require_hardware_key_attestation": true,
+      "require_assigned_end_user": true,
       "enable_app_sso": true,
       "app_sso_redirect_uri": "https://fleet-example.okta.com/oauth2/v1/authorize/callback",
       "app_sso_client_id": "fleet-app-sso",

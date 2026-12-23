@@ -153,17 +153,21 @@ End users who sign in to their Mac with their Okta password can open apps that u
 SSO to apps requires:
 
 - Okta as your IdP
-- Macs that pass Apple's device attestation. Intel Macs aren't supported.
-- An end user assigned to the host. Fleet only signs in that person.
+- Macs that pass Apple's hardware key attestation. Intel Macs aren't supported.
+- An end user assigned to the host. Only that person can sign in with Platform SSO. Fleet assigns the end user from [end user authentication](https://fleetdm.com/guides/setup-experience#end-user-authentication) during enrollment, SCIM, or the host's IdP username.
 - Safari or Chrome. See [SSO to apps limitations](#sso-to-apps-limitations) for Chrome.
 
 ### Add Fleet to Okta
 
-1. In Fleet, go to **Settings > Integrations > Account provisioning** and find the SSO to apps settings.
+1. In Fleet, go to **Settings > Integrations > Account provisioning** and add your **IdP issuer URL**. In Okta, this is the **Issuer** URI of the authorization server you used for the token URL in [step 1](#step-1-create-an-oauth-ropg-app-in-okta), for example `https://example.okta.com/oauth2/default`.
 
-2. In the Okta Admin Console, go to **Security > Identity Providers** and add an OpenID Connect identity provider. Use the issuer, authorization endpoint, token endpoint, JWKS endpoint, client ID, and client secret from Fleet.
+2. Choose a client ID and a long, random client secret for SSO to apps. You'll add the same values in Okta.
 
-3. Copy the redirect URI from Okta, add it in Fleet, turn on SSO to apps, and save.
+3. In the Okta Admin Console, go to **Security > Identity Providers** and add an OpenID Connect identity provider. Use the issuer, authorization endpoint, token endpoint, JWKS endpoint, and SSO client ID and client secret from Fleet.
+
+4. Copy the redirect URI from Okta, add it in Fleet, turn on SSO to apps, and save. This also turns on **Require hardware key attestation** and **Require assigned end user**.
+
+> **Warning:** Macs that already registered with Platform SSO must register again after you turn on SSO to apps.
 
 Alternatively, configure it with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#account-provisioning) in `default.yml`:
 
@@ -173,6 +177,9 @@ controls:
     oauth_idp_token_url: https://example.okta.com/oauth2/default/v1/token
     oauth_idp_client_id: 0oa12345abcdeFGHI678
     oauth_idp_client_secret: $OAUTH_IDP_CLIENT_SECRET
+    oauth_idp_issuer_url: https://example.okta.com/oauth2/default
+    require_hardware_key_attestation: true
+    require_assigned_end_user: true
     enable_app_sso: true
     app_sso_redirect_uri: https://example.okta.com/oauth2/v1/authorize/callback
     app_sso_client_id: fleet-app-sso
@@ -204,7 +211,9 @@ Fleet tells Okta that the end user signed in with a password and a hardware-boun
 
 1. Update Fleet Desktop on your Macs to the latest version.
 
-2. Update the configuration profile you [created for your Macs](#step-5-create-and-upload-the-configuration-profile) to match the latest [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig), and upload it to Fleet.
+2. Update the configuration profile you [created for your Macs](#step-5-create-and-upload-the-configuration-profile) to match the latest [example profile](https://github.com/fleetdm/fleet/blob/main/docs/solutions/macos/configuration-profiles/fleet-sso-extension-example.mobileconfig), and upload it to Fleet. In the `PlatformSSO` dictionary, `AllowDeviceIdentifiersInAttestation` must be `true`.
+
+3. If a Mac was already registered with Platform SSO, have the end user register again when macOS asks.
 
 To verify, sign in to a Mac and open an app that uses Okta in Safari. You shouldn't be asked for a password.
 
