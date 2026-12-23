@@ -384,6 +384,9 @@ func TestRequestCertificate(t *testing.T) {
 		if cert != nil {
 			ctx = httpsig.NewContext(ctx, *cert)
 		}
+		ds.HostSharesUUIDWithOtherHostFunc = func(ctx context.Context, hostID uint) (bool, error) {
+			return false, nil
+		}
 		return svc, ds, ctx
 	}
 
@@ -935,6 +938,26 @@ func TestRequestCertificate(t *testing.T) {
 		require.NotNil(t, cert)
 		// With an empty allowlist, host binding is a pure DB lookup and makes no outbound call.
 		require.Zero(t, oauthIntrospectCalls.Load())
+	})
+
+	// End users are linked to hosts by UUID, which the client picks, so a duplicate row can hold another host's end user.
+	t.Run("Request a certificate - host binding on, host sharing its UUID with another host is rejected", func(t *testing.T) {
+		svc, ds, ctx := deviceSetup(t, new(uint(1)))
+		ds.ListHostDeviceMappingFunc = func(ctx context.Context, hostID uint) ([]*fleet.HostDeviceMapping, error) {
+			return []*fleet.HostDeviceMapping{{HostID: hostID, Email: "fleetie@example.com", Source: fleet.DeviceMappingIDP}}, nil
+		}
+		ds.HostSharesUUIDWithOtherHostFunc = func(ctx context.Context, hostID uint) (bool, error) {
+			require.Equal(t, uint(1), hostID)
+			return true, nil
+		}
+
+		cert, err := svc.RequestCertificate(ctx, fleet.RequestCertificatePayload{
+			ID:  hydrantCA.ID,
+			CSR: goodCSR,
+		})
+		require.ErrorContains(t, err, "does not match the end user identity recorded for this host")
+		require.Nil(t, cert)
+		require.True(t, ds.HostSharesUUIDWithOtherHostFuncInvoked)
 	})
 
 	t.Run("Request a certificate - host binding on, mismatched IdP username is rejected", func(t *testing.T) {

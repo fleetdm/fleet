@@ -378,6 +378,8 @@ type Datastore interface {
 	// HostByUUID returns one host whose uuid column matches exactly. Unlike
 	// HostByIdentifier, it does not fall back to other identifier columns.
 	HostByUUID(ctx context.Context, uuid string) (*Host, error)
+	// HostSharesUUIDWithOtherHost reports whether another host row has the same non-empty uuid as the given host.
+	HostSharesUUIDWithOtherHost(ctx context.Context, hostID uint) (bool, error)
 	// HostLiteByIdentifier returns a host and a subset of its fields using an
 	// "identifier" string. The identifier string will be matched against the
 	// hostname, uuid and hardware_serial columns.

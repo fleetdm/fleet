@@ -367,6 +367,17 @@ func (svc *Service) verifyHostEndUserBinding(ctx context.Context, hostID uint, i
 	if !equalFoldASCII(endUsers[0].IdpUserName, identity) {
 		return mismatch
 	}
+	// The host UUID is client-chosen and end users are linked to hosts by UUID, so a host row that shares its
+	// UUID with another may hold an end user it never proved. Refuse both rows: Fleet can't tell which is real.
+	shared, err := svc.ds.HostSharesUUIDWithOtherHost(ctx, hostID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "checking host uuid for host end user binding")
+	}
+	if shared {
+		svc.logger.WarnContext(ctx, "host shares its UUID with another host, its end user can't be trusted for a certificate request",
+			"host_id", hostID)
+		return mismatch
+	}
 	return nil
 }
 

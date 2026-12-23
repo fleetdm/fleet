@@ -1,0 +1,1 @@
+- Fixed the request certificate API so that a host that shares its hardware UUID with another host can no longer request a certificate with an HTTP signature. Fleet links end users to hosts by UUID, so a duplicate host could request a certificate in the name of the other host's end user. To request certificates for such a host again, delete the other host that has the same UUID.

@@ -4218,6 +4218,22 @@ func (ds *Datastore) HostByIdentifier(ctx context.Context, identifier string) (*
 	return host, nil
 }
 
+func (ds *Datastore) HostSharesUUIDWithOtherHost(ctx context.Context, hostID uint) (bool, error) {
+	const stmt = `
+    SELECT EXISTS (
+      SELECT 1
+      FROM hosts h
+      JOIN hosts other ON other.uuid = h.uuid AND other.id <> h.id
+      WHERE h.id = ? AND h.uuid <> ''
+    )`
+	var shared bool
+	// Use the writer: callers gate on this, and a replica may not have a just-enrolled duplicate yet.
+	if err := sqlx.GetContext(ctx, ds.writer(ctx), &shared, stmt, hostID); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check host shares uuid with other host")
+	}
+	return shared, nil
+}
+
 // HostByUUID matches only against the uuid column. Hosts with an empty uuid
 // (e.g. ABM-assigned devices that haven't enrolled) never match as they are
 // placeholders

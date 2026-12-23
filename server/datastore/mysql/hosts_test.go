@@ -128,6 +128,7 @@ func TestHosts(t *testing.T) {
 		{"Additional", testHostsAdditional},
 		{"ByIdentifier", testHostsByIdentifier},
 		{"ByUUID", testHostsByUUID},
+		{"SharesUUIDWithOtherHost", testHostSharesUUIDWithOtherHost},
 		{"HostLiteByIdentifierAndID", testHostLiteByIdentifierAndID},
 		{"HostIDByIdentifier", testHostIDByIdentifier},
 		{"AddToTeam", testHostsAddToTeam},
@@ -4787,6 +4788,34 @@ func testHostsByUUID(t *testing.T, ds *Datastore) {
 		assert.True(t, fleet.IsNotFound(err), "%q should not match: got %v", ident, err)
 		assert.Nil(t, h, "%q should not return a host", ident)
 	}
+}
+
+func testHostSharesUUIDWithOtherHost(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	newHost := func(name, uuid string) uint {
+		h, err := ds.NewHost(ctx, &fleet.Host{
+			OsqueryHostID: new(name), NodeKey: new(name), Hostname: name, UUID: uuid, Platform: "ubuntu",
+		})
+		require.NoError(t, err)
+		return h.ID
+	}
+	unique := newHost("unique", "uuid-unique")
+	dupA := newHost("dup-a", "uuid-dup")
+	dupB := newHost("dup-b", "uuid-dup")
+	// Hosts without a UUID (e.g. ABM placeholders) are not duplicates of each other.
+	emptyA := newHost("empty-a", "")
+	emptyB := newHost("empty-b", "")
+
+	for hostID, want := range map[uint]bool{unique: false, dupA: true, dupB: true, emptyA: false, emptyB: false, 99999: false} {
+		shared, err := ds.HostSharesUUIDWithOtherHost(ctx, hostID)
+		require.NoError(t, err)
+		assert.Equal(t, want, shared, "host %d", hostID)
+	}
+
+	require.NoError(t, ds.DeleteHost(ctx, dupA))
+	shared, err := ds.HostSharesUUIDWithOtherHost(ctx, dupB)
+	require.NoError(t, err)
+	assert.False(t, shared)
 }
 
 func testHostIDByIdentifier(t *testing.T, ds *Datastore) {

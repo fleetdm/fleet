@@ -260,6 +260,8 @@ type HostIDByIdentifierFunc func(ctx context.Context, identifier string, opts fl
 
 type HostByUUIDFunc func(ctx context.Context, uuid string) (*fleet.Host, error)
 
+type HostSharesUUIDWithOtherHostFunc func(ctx context.Context, hostID uint) (bool, error)
+
 type HostLiteByIdentifierFunc func(ctx context.Context, identifier string) (*fleet.HostLite, error)
 
 type HostLiteByIDFunc func(ctx context.Context, id uint) (*fleet.HostLite, error)
@@ -3076,6 +3078,9 @@ type DataStore struct {
 
 	HostByUUIDFunc        HostByUUIDFunc
 	HostByUUIDFuncInvoked bool
+
+	HostSharesUUIDWithOtherHostFunc        HostSharesUUIDWithOtherHostFunc
+	HostSharesUUIDWithOtherHostFuncInvoked bool
 
 	HostLiteByIdentifierFunc        HostLiteByIdentifierFunc
 	HostLiteByIdentifierFuncInvoked bool
@@ -7597,6 +7602,13 @@ func (s *DataStore) HostByUUID(ctx context.Context, uuid string) (*fleet.Host, e
 	s.HostByUUIDFuncInvoked = true
 	s.mu.Unlock()
 	return s.HostByUUIDFunc(ctx, uuid)
+}
+
+func (s *DataStore) HostSharesUUIDWithOtherHost(ctx context.Context, hostID uint) (bool, error) {
+	s.mu.Lock()
+	s.HostSharesUUIDWithOtherHostFuncInvoked = true
+	s.mu.Unlock()
+	return s.HostSharesUUIDWithOtherHostFunc(ctx, hostID)
 }
 
 func (s *DataStore) HostLiteByIdentifier(ctx context.Context, identifier string) (*fleet.HostLite, error) {
