@@ -16,6 +16,16 @@ For each issue:
 5. Once QA passes, move the issue to `Ready for release`.
 
 
+## Validate support for major OS releases
+
+Fleet validates major macOS, iOS, iPadOS, and Windows releases for same-day support so IT admins can upgrade without waiting for Fleet.
+
+1. When the "Check for new hardware & OS releases" [ritual](https://fleetdm.com/handbook/engineering#rituals) finds a new major OS version in beta or preview, file an issue to validate it. Start from the test plan in the previous validation issue (for example, [macOS 27](https://github.com/fleetdm/fleet/issues/47359)) and update it for what's new in the OS.
+2. Each product group's QA engineer defines the tests that matter for their group, runs them on the new OS, records the results in the issue, and links any bugs they find. This is a smoke-level pass: enough coverage to be confident in the new OS, not an exhaustive test.
+3. Add unresolved bugs to the issue's known issues table.
+4. Before the OS is released, each QA engineer signs off on their group's tests.
+
+
 ## Run Fleet locally for QA purposes
 
 To try Fleet locally for QA purposes, run `fleetctl preview`, which defaults to running the latest stable release.
@@ -66,7 +76,7 @@ Only merge unreleased bug fixes during the release candidate period to minimize 
 
 This process ensures your bug fix is included in `main` for future releases, as well as the release candidate branch for the pending release.
 
-> If unreleased bugs are still open 2 business days before the release due date, contact the release ritual DRI and request they push the target release date. Set the new date by estimating how long the remaining bug fixes will take, then adding 2 business days for smoke and load testing. Communicate the new date in the [#help-releases thread](#discuss-release-dates) for the release.
+> If unreleased bugs are still open 2 business days before the release due date, contact the [DRI for the release](https://fleetdm.com/handbook/engineering/releases#reschedule-a-release) and request they push the target release date. Set the new date by estimating how long the remaining bug fixes will take, then adding 2 business days for smoke and load testing. The DRI then [reschedules the release](https://fleetdm.com/handbook/engineering/releases#reschedule-a-release).
 
 If there is partially merged feature work when the release candidate is created, the previously merged code must be reverted. If there is an exceptional, business-critical need to merge feature work into the release candidate, as determined by the [release ritual DRI](https://fleetdm.com/handbook/engineering#rituals), the release candidate [feature merge exception process](#request-release-candidate-feature-merge-exception) may be followed.
 
@@ -192,16 +202,34 @@ Immediately after publishing a new release of Fleet or fleetd, close out the ass
 7. Visit the [confidential repo variables](https://github.com/fleetdm/confidential/settings/variables/actions) page and update the `QAWOLF_DEPLOY_TAG` repository variable to `main` so that the latest code is deployed to QA Wolf every morning.
 
 
+## Reschedule a release
+
+Each release has one DRI. Only the DRI decides to move the target release date, and the DRI announces the change.
+
+| Release                                                     | DRI                                                                                       |
+|:------------------------------------------------------------|:------------------------------------------------------------------------------------------|
+| Fleet server minor versions                                 | [Luke Heath](https://www.linkedin.com/in/lukeheath/) _([@lukeheath](https://github.com/lukeheath))_ |
+| Fleet server patch versions                                 | [George Karr](https://www.linkedin.com/in/george-karr-4977b441/) _([@georgekarrv](https://github.com/georgekarrv))_ |
+| Android agent                                               | [George Karr](https://www.linkedin.com/in/george-karr-4977b441/) _([@georgekarrv](https://github.com/georgekarrv))_ |
+| All other fleetd components                                 | [Sharon Katz](https://www.linkedin.com/in/sharon-katz-45b1b3a/) _([@sharon-fdm](https://github.com/sharon-fdm))_ |
+
+To reschedule a release, the DRI:
+
+1. Updates the target date on the [Fleet releases calendar](https://fleetdm.com/handbook/engineering/releases#update-the-fleet-releases-calendar).
+2. Updates the milestone due date.
+3. Announces the new date and the reason in the release's [#help-releases thread](https://fleetdm.com/handbook/engineering/releases#discuss-release-dates), and mentions the `@release-updates` Slack user group so everyone following the release is notified.
+
+
 ## Update the Fleet releases calendar
 
 The [Fleet releases Google calendar](https://calendar.google.com/calendar/embed?src=c_v7943deqn1uns488a65v2d94bs%40group.calendar.google.com&ctz=America%2FChicago) is kept up-to-date by the [release ritual DRI](https://fleetdm.com/handbook/engineering#rituals). Any change to targeted release dates is reflected on this calendar.
 
-When target release dates are changed on the calendar, the release ritual DRI also updates the milestone due date.
+To change a target release date, follow the steps to [reschedule a release](https://fleetdm.com/handbook/engineering/releases#reschedule-a-release).
 
 
 ## Discuss release dates
 
-A single Slack thread is created in the #help-releases channel for every release candidate. Discussions in the release candidate's thread should be limited to release dates.
+A single Slack thread is created in the #help-releases channel for every release candidate. Discussions in the release candidate's thread should be limited to release dates. This includes fleetd release candidates, which get their own thread.
 
 
 ## Handle process exceptions for non-released code

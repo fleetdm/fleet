@@ -31,6 +31,22 @@ func (m *Middleware) VerifyAppleMDM() endpoint.Middleware {
 	}
 }
 
+// VerifyWindowsMDMFor verifies that Windows MDM is configured for the requests that usesWindowsMDM reports, and lets other requests
+// through.
+func (m *Middleware) VerifyWindowsMDMFor(usesWindowsMDM func(req any) bool) endpoint.Middleware {
+	return func(next endpoint.Endpoint) endpoint.Endpoint {
+		return func(ctx context.Context, req any) (any, error) {
+			if usesWindowsMDM(req) {
+				if err := m.svc.VerifyMDMWindowsConfigured(ctx); err != nil {
+					return nil, err
+				}
+			}
+
+			return next(ctx, req)
+		}
+	}
+}
+
 // VerifyAppleMDMOnMacOSHosts verifies that MDM is enabled and configured when it's an Apple host making the request.
 // This is used on API endpoints that are reused on Linux hosts (which don't require Apple MDM to be configured).
 func (m *Middleware) VerifyAppleMDMOnMacOSHosts() endpoint.Middleware {

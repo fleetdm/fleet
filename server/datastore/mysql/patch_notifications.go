@@ -91,7 +91,7 @@ func (ds *Datastore) PatchNotificationExistsForApp(ctx context.Context, hostID u
 SELECT 1
 FROM patch_notification_apps pna
 	JOIN notifications_end_user neu ON neu.uuid = pna.notification_uuid
-	LEFT JOIN policies p ON p.id = pna.policy_id
+	LEFT JOIN policies p ON p.id = pna.policy_id AND p.pending_deletion = 0
 WHERE neu.host_id = ?
 	AND neu.status IN (?, ?)
 	AND pna.software_title_id = ?
@@ -151,7 +151,7 @@ func (ds *Datastore) DisplayedPatchNotificationExistsForApp(ctx context.Context,
 SELECT 1
 FROM patch_notification_apps pna
 	JOIN notifications_end_user neu ON neu.uuid = pna.notification_uuid
-	LEFT JOIN policies p ON p.id = pna.policy_id
+	LEFT JOIN policies p ON p.id = pna.policy_id AND p.pending_deletion = 0
 WHERE neu.host_id = ?
 	AND neu.status = ?
 	AND neu.displayed_at IS NOT NULL
@@ -258,6 +258,28 @@ WHERE notification_uuid = ? AND software_title_id IN (?)
 	return nil
 }
 
+func (ds *Datastore) FailPatchNotificationWithNoApps(ctx context.Context, notificationUUID string) error {
+	// The apps are checked in the update itself, so an app that joined after the caller found none keeps the
+	// notification open. A failed row with url_unresolved is one this already closed: the stand-in result of a
+	// duplicate script fetch records that reason over nothing_to_show.
+	const failStmt = `
+UPDATE notifications_end_user neu
+SET neu.status = ?, neu.last_reason = ?
+WHERE neu.uuid = ?
+	AND (neu.status IN (?, ?) OR (neu.status = ? AND neu.last_reason = ?))
+	AND NOT EXISTS (SELECT 1 FROM patch_notification_apps pna WHERE pna.notification_uuid = neu.uuid)
+`
+
+	if _, err := ds.writer(ctx).ExecContext(ctx, failStmt,
+		notifications_api.EndUserNotificationFailed, notifications_api.EndUserNotificationReasonNothingToShow, notificationUUID,
+		notifications_api.EndUserNotificationPending, notifications_api.EndUserNotificationDispatched,
+		notifications_api.EndUserNotificationFailed, notifications_api.EndUserNotificationReasonURLUnresolved,
+	); err != nil {
+		return ctxerr.Wrap(ctx, err, "fail patch notification with no apps")
+	}
+	return nil
+}
+
 func (ds *Datastore) GetPatchNotification(ctx context.Context, notificationUUID string) (*fleet.PatchNotification, error) {
 	const selectStmt = `SELECT notification_uuid, install_at FROM patch_notifications WHERE notification_uuid = ?`
 
@@ -358,7 +380,7 @@ LIMIT ?
 func (ds *Datastore) ListPatchNotificationApps(ctx context.Context, notificationUUID string) ([]fleet.PatchNotificationAppDetail, error) {
 	const selectStmt = `
 SELECT
-	pna.policy_id,
+	p.id AS policy_id,
 	pna.software_title_id,
 	pna.software_installer_id,
 	pna.install_queued,
@@ -373,7 +395,7 @@ SELECT
 FROM patch_notification_apps pna
 	JOIN notifications_end_user neu ON neu.uuid = pna.notification_uuid
 	JOIN hosts h ON h.id = neu.host_id
-	LEFT JOIN policies p ON p.id = pna.policy_id
+	LEFT JOIN policies p ON p.id = pna.policy_id AND p.pending_deletion = 0
 	LEFT JOIN software_titles st ON st.id = pna.software_title_id
 	LEFT JOIN software_installers si ON si.id = pna.software_installer_id
 	LEFT JOIN software_title_display_names stdn
@@ -440,7 +462,7 @@ func (ds *Datastore) ListPatchNotificationAppsForNotifications(ctx context.Conte
 	stmt, args, err := sqlx.In(`
 SELECT
 	pna.notification_uuid,
-	pna.policy_id,
+	p.id AS policy_id,
 	pna.software_title_id,
 	pna.software_installer_id,
 	pna.install_queued,
@@ -451,7 +473,7 @@ SELECT
 FROM patch_notification_apps pna
 	JOIN notifications_end_user neu ON neu.uuid = pna.notification_uuid
 	LEFT JOIN software_installers si ON si.id = pna.software_installer_id
-	LEFT JOIN policies p ON p.id = pna.policy_id
+	LEFT JOIN policies p ON p.id = pna.policy_id AND p.pending_deletion = 0
 WHERE pna.notification_uuid IN (?)
 `, fleet.PatchDeadlineNotificationKind, notificationUUIDs)
 	if err != nil {

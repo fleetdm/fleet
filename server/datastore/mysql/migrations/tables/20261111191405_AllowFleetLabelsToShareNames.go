@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration(Up_20261111191405, Down_20261111191405)
+	MigrationClient.AddMigration("Allow labels in different fleets to share names", Up_20261111191405)
 }
 
 func Up_20261111191405(tx *sql.Tx) error {
@@ -22,9 +22,5 @@ func Up_20261111191405(tx *sql.Tx) error {
 			return fmt.Errorf("dropping labels name unique index: %w", err)
 		}
 	}
-	return nil
-}
-
-func Down_20261111191405(tx *sql.Tx) error {
 	return nil
 }

@@ -375,7 +375,7 @@ func TestEnsureFleetDefaultPolicyAuthenticatesItsClient(t *testing.T) {
 		return nil, nil
 	}
 	fleetDS.Store.MarkAndroidFleetDefaultPolicyUnverifiedFunc = func(_ context.Context, _ uint) error { return nil }
-	svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &client, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+	svc, err := NewServiceWithClient(slog.New(slog.DiscardHandler), fleetDS, &client, &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 	calls = nil
 
@@ -430,7 +430,7 @@ func TestPrepareHostPolicy(t *testing.T) {
 		return nil
 	}
 	var logs bytes.Buffer
-	svc, err := NewServiceWithClient(slog.New(slog.NewTextHandler(&logs, nil)), fleetDS, &client, "test-private-key",
+	svc, err := NewServiceWithClient(slog.New(slog.NewTextHandler(&logs, nil)), fleetDS, &client,
 		&fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 	prepareErr := func(t *testing.T, teamID uint) error {

@@ -21,6 +21,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	authz_ctx "github.com/fleetdm/fleet/v4/server/contexts/authz"
 	"github.com/fleetdm/fleet/v4/server/contexts/installersize"
+	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/datastore/filesystem"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
@@ -29,6 +30,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
+	"github.com/klauspost/compress/gzhttp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -103,6 +106,9 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 		{"global gitops no team", test.UserGitOps, nil, true, false},
 		{"global gitops team 0", test.UserGitOps, ptr.Uint(0), false, false},
 		{"global gitops team", test.UserGitOps, ptr.Uint(1), false, false},
+		{"global technician no team", test.UserTechnician, nil, false, true},
+		{"global technician team 0", test.UserTechnician, new(uint(0)), false, true},
+		{"global technician team", test.UserTechnician, new(uint(1)), false, true},
 		{"team admin no team", test.UserTeamAdminTeam1, nil, true, true},
 		{"team admin team 0", test.UserTeamAdminTeam1, ptr.Uint(0), true, true},
 		{"team admin team", test.UserTeamAdminTeam1, ptr.Uint(1), false, false},
@@ -123,6 +129,10 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 		{"team gitops team 0", test.UserTeamGitOpsTeam1, ptr.Uint(0), true, true},
 		{"team gitops team", test.UserTeamGitOpsTeam1, ptr.Uint(1), false, false},
 		{"team gitops other team", test.UserTeamGitOpsTeam2, ptr.Uint(1), true, true},
+		{"team technician no team", test.UserTeamTechnicianTeam1, nil, true, true},
+		{"team technician team 0", test.UserTeamTechnicianTeam1, new(uint(0)), true, true},
+		{"team technician team", test.UserTeamTechnicianTeam1, new(uint(1)), false, true},
+		{"team technician other team", test.UserTeamTechnicianTeam2, new(uint(1)), true, true},
 	}
 
 	for _, tt := range testCases {
@@ -192,6 +202,27 @@ func TestSoftwareInstallersAuth(t *testing.T) {
 				require.Error(t, err)
 			} else {
 				checkAuthErr(t, tt.shouldFailRead, err)
+			}
+
+			// Download and request a token for a package id that doesn't exist, users without read access
+			// should get a permission error and the others a not found error.
+			_, err = svc.DownloadSoftwareInstaller(ctx, false, "media", 1, tt.teamID, new(uint(2)))
+			switch {
+			case tt.teamID == nil:
+				require.Error(t, err)
+			case tt.shouldFailRead:
+				checkAuthErr(t, true, err)
+			default:
+				require.True(t, fleet.IsNotFound(err))
+			}
+			_, err = svc.GenerateSoftwareInstallerToken(ctx, "media", 1, tt.teamID, new(uint(2)))
+			switch {
+			case tt.teamID == nil:
+				require.Error(t, err)
+			case tt.shouldFailRead:
+				checkAuthErr(t, true, err)
+			default:
+				require.True(t, fleet.IsNotFound(err))
 			}
 
 			err = svc.DeleteSoftwareInstaller(ctx, 1, tt.teamID, nil, nil)
@@ -926,4 +957,295 @@ func TestSoftwareBatchProgressWriteFailure(t *testing.T) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// softwareItemService records the item selector that the software item endpoints pass to the service.
+type softwareItemService struct {
+	fleet.Service
+	installerID, versionID *uint
+}
+
+var errSoftwareItemRecorded = errors.New("recorded")
+
+func (s *softwareItemService) UpdateSoftwareInstaller(_ context.Context, p *fleet.UpdateSoftwareInstallerPayload) (*fleet.SoftwareInstaller, error) {
+	s.installerID = &p.InstallerID
+	return nil, errSoftwareItemRecorded
+}
+
+func (s *softwareItemService) UpdateAppStoreApp(_ context.Context, _ uint, _ *uint, p fleet.AppStoreAppUpdatePayload) (*fleet.VPPAppStoreApp, *fleet.ActivityEditedAppStoreApp, error) {
+	s.versionID = p.VersionID
+	return nil, nil, errSoftwareItemRecorded
+}
+
+func (s *softwareItemService) DeleteSoftwareInstaller(_ context.Context, _ uint, _ *uint, installerID, versionID *uint) error {
+	s.installerID, s.versionID = installerID, versionID
+	return errSoftwareItemRecorded
+}
+
+func (s *softwareItemService) DownloadSoftwareInstaller(_ context.Context, _ bool, _ string, _ uint, _ *uint,
+	installerID *uint) (*fleet.DownloadSoftwareInstallerPayload, error) {
+	s.installerID = installerID
+	return nil, errSoftwareItemRecorded
+}
+
+func (s *softwareItemService) GenerateSoftwareInstallerToken(_ context.Context, _ string, _ uint, _ *uint, installerID *uint) (string, error) {
+	s.installerID = installerID
+	return "", errSoftwareItemRecorded
+}
+
+func TestSoftwareItemEndpointsSelectorAndDeprecationLog(t *testing.T) {
+	warning := func(deprecated, path string) []any {
+		return []any{
+			"deprecated_path", deprecated,
+			"deprecation_warning", `The "` + deprecated + `" endpoint is deprecated. Use "` + path + `" instead.`,
+		}
+	}
+	const (
+		oldPatchPackage    = "PATCH /software/titles/:id/package"
+		newPatchPackage    = "PATCH /software/titles/:software_title_id/packages/:package_id"
+		oldPatchAppStore   = "PATCH /software/titles/:title_id/app_store_app"
+		newPatchAppStore   = "PATCH /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDelete          = "DELETE /software/titles/:software_title_id/available_for_install"
+		newDeleteVersion   = "DELETE /software/titles/:software_title_id/app_store_apps/:version_id"
+		oldDownloadPackage = "GET /software/titles/:id/package"
+		newDownloadPackage = "GET /software/titles/:software_title_id/packages/:package_id"
+		oldPackageToken    = "POST /software/titles/:software_title_id/package/token"              //nolint:gosec // G101: endpoint path, not a credential
+		newPackageToken    = "POST /software/titles/:software_title_id/packages/:package_id/token" //nolint:gosec // G101: endpoint path, not a credential
+	)
+
+	for _, tc := range []struct {
+		name            string
+		call            func(context.Context, fleet.Service) (fleet.Errorer, error)
+		wantInstallerID *uint
+		wantVersionID   *uint
+		wantExtras      []any
+	}{
+		{
+			name: "package URL wins over installer_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return updateSoftwareInstallerEndpoint(ctx, &updateSoftwareInstallerRequest{PackageID: new(uint(2)), InstallerID: new(uint(3))}, svc)
+			},
+			wantInstallerID: new(uint(2)),
+		},
+		{
+			name: "deprecated package PATCH uses installer_id and logs",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return updateSoftwareInstallerEndpoint(ctx, &updateSoftwareInstallerRequest{InstallerID: new(uint(3))}, svc)
+			},
+			wantInstallerID: new(uint(3)),
+			wantExtras:      warning(oldPatchPackage, newPatchPackage),
+		},
+		{
+			name: "App Store URL wins over version_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return updateAppStoreAppEndpoint(ctx, &updateAppStoreAppRequest{PathVersionID: new(uint(4)), VersionID: new(uint(5))}, svc)
+			},
+			wantVersionID: new(uint(4)),
+		},
+		{
+			name: "deprecated App Store PATCH uses version_id and logs",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return updateAppStoreAppEndpoint(ctx, &updateAppStoreAppRequest{VersionID: new(uint(5))}, svc)
+			},
+			wantVersionID: new(uint(5)),
+			wantExtras:    warning(oldPatchAppStore, newPatchAppStore),
+		},
+		{
+			name: "package DELETE URL ignores query selectors",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return deleteSoftwareInstallerEndpoint(ctx, &deleteSoftwareInstallerRequest{PackageID: new(uint(6)), InstallerID: new(uint(7)), VersionID: new(uint(8))}, svc)
+			},
+			wantInstallerID: new(uint(6)),
+		},
+		{
+			name: "App Store DELETE URL ignores query selectors",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return deleteSoftwareInstallerEndpoint(ctx, &deleteSoftwareInstallerRequest{AppStoreAppVersionID: new(uint(9)), InstallerID: new(uint(7)), VersionID: new(uint(8))}, svc)
+			},
+			wantVersionID: new(uint(9)),
+		},
+		{
+			name: "deprecated DELETE with version_id names the App Store URL",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return deleteSoftwareInstallerEndpoint(ctx, &deleteSoftwareInstallerRequest{VersionID: new(uint(8))}, svc)
+			},
+			wantVersionID: new(uint(8)),
+			wantExtras:    warning(oldDelete, newDeleteVersion),
+		},
+		{
+			name: "deprecated DELETE without a selector deletes all and names the package and App Store URLs",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return deleteSoftwareInstallerEndpoint(ctx, &deleteSoftwareInstallerRequest{}, svc)
+			},
+			wantExtras: []any{
+				"deprecated_path", oldDelete,
+				"deprecation_warning", `The "DELETE /software/titles/:software_title_id/available_for_install" endpoint is deprecated. ` +
+					`Use "DELETE /software/titles/:software_title_id/packages/:package_id" for Fleet-maintained apps, custom packages, and in-house apps, ` +
+					`or "DELETE /software/titles/:software_title_id/app_store_apps/:version_id" for App Store apps.`,
+			},
+		},
+		{
+			name: "package download URL",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwarePackageEndpoint(ctx, &getSoftwarePackageRequest{PackageID: 10}, svc)
+			},
+			wantInstallerID: new(uint(10)),
+		},
+		{
+			name: "deprecated package download with package_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerEndpoint(ctx, &getSoftwareInstallerRequest{PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(12)),
+			wantExtras:      warning(oldDownloadPackage, newDownloadPackage),
+		},
+		{
+			name: "package token URL",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwarePackageTokenEndpoint(ctx, &getSoftwarePackageRequest{PackageID: 10}, svc)
+			},
+			wantInstallerID: new(uint(10)),
+		},
+		{
+			name: "deprecated package token with package_id",
+			call: func(ctx context.Context, svc fleet.Service) (fleet.Errorer, error) {
+				return getSoftwareInstallerTokenEndpoint(ctx, &getSoftwareInstallerRequest{PackageID: new(uint(12))}, svc)
+			},
+			wantInstallerID: new(uint(12)),
+			wantExtras:      warning(oldPackageToken, newPackageToken),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &softwareItemService{}
+			lc := &logging.LoggingContext{}
+			resp, err := tc.call(logging.NewContext(t.Context(), lc), svc)
+			require.NoError(t, err)
+			require.ErrorIs(t, resp.Error(), errSoftwareItemRecorded)
+			require.Equal(t, tc.wantInstallerID, svc.installerID)
+			require.Equal(t, tc.wantVersionID, svc.versionID)
+			require.Equal(t, tc.wantExtras, lc.Extras)
+			if tc.wantExtras != nil {
+				require.NotNil(t, lc.ForceLevel)
+				require.Equal(t, slog.LevelWarn, *lc.ForceLevel)
+			}
+		})
+	}
+}
+
+func TestGetSoftwareInstallerRequestResolvePackageID(t *testing.T) {
+	warning := []any{
+		"deprecated_parameter", "installer_id",
+		"deprecation_warning", `The "installer_id" parameter is deprecated. Use "package_id" instead.`,
+	}
+
+	cases := []struct {
+		name       string
+		req        getSoftwareInstallerRequest
+		wantID     *uint
+		wantErr    string
+		wantExtras []any
+	}{
+		{
+			name:   "neither set",
+			req:    getSoftwareInstallerRequest{},
+			wantID: nil,
+		},
+		{
+			name:   "package_id alone",
+			req:    getSoftwareInstallerRequest{PackageID: new(uint(5))},
+			wantID: new(uint(5)),
+		},
+		{
+			name:       "installer_id alone logs deprecation",
+			req:        getSoftwareInstallerRequest{InstallerID: new(uint(7))},
+			wantID:     new(uint(7)),
+			wantExtras: warning,
+		},
+		{
+			name:    "both set returns 400",
+			req:     getSoftwareInstallerRequest{PackageID: new(uint(5)), InstallerID: new(uint(7))},
+			wantErr: "Conflicting parameters: cannot specify both `installer_id` (deprecated) and `package_id`",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			lc := &logging.LoggingContext{}
+			id, err := c.req.resolvePackageID(logging.NewContext(t.Context(), lc))
+			if c.wantErr != "" {
+				require.Error(t, err)
+				require.Contains(t, err.Error(), c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.wantID, id)
+			require.Equal(t, c.wantExtras, lc.Extras)
+			if c.wantExtras != nil {
+				require.NotNil(t, lc.ForceLevel)
+				require.Equal(t, slog.LevelWarn, *lc.ForceLevel)
+			}
+		})
+	}
+}
+
+type slowInstaller struct {
+	chunks int
+	delay  time.Duration
+}
+
+func (s *slowInstaller) Read(p []byte) (int, error) {
+	if s.chunks == 0 {
+		return 0, io.EOF
+	}
+	s.chunks--
+	time.Sleep(s.delay)
+	p[0] = 'x'
+	return 1, nil
+}
+
+func (s *slowInstaller) Close() error { return nil }
+
+type writeDeadlineRecorder struct {
+	*httptest.ResponseRecorder
+	writeDeadlineSet bool
+}
+
+func (w *writeDeadlineRecorder) SetWriteDeadline(time.Time) error {
+	w.writeDeadlineSet = true
+	return nil
+}
+
+func TestSoftwareInstallerDownloadWriteDeadline(t *testing.T) {
+	t.Run("download outlives the server write timeout", func(t *testing.T) {
+		const chunks = 5
+		// Wrapped like a production route, so the response writer must unwrap to the connection.
+		handler := gzhttp.GzipHandler(PrometheusMetricsHandler("test_installer_download", http.HandlerFunc(
+			func(w http.ResponseWriter, r *http.Request) {
+				payload := &fleet.DownloadSoftwareInstallerPayload{
+					Filename:  "installer.pkg",
+					Installer: &slowInstaller{chunks: chunks, delay: 100 * time.Millisecond},
+					Size:      chunks,
+				}
+				assert.NoError(t, encodeResponse(r.Context(), w, orbitDownloadSoftwareInstallerResponse{payload: payload}))
+			})))
+		srv := httptest.NewUnstartedServer(handler)
+		srv.Config.WriteTimeout = 200 * time.Millisecond
+		srv.Start()
+		t.Cleanup(srv.Close)
+
+		resp, err := srv.Client().Get(srv.URL)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, strings.Repeat("x", chunks), string(body))
+	})
+
+	t.Run("error response keeps the server write timeout", func(t *testing.T) {
+		rec := &writeDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		resp := orbitDownloadSoftwareInstallerResponse{Err: fleet.NewPermissionError("invalid token")}
+		require.NoError(t, encodeResponse(t.Context(), rec, resp))
+		require.Equal(t, http.StatusForbidden, rec.Code)
+		require.False(t, rec.writeDeadlineSet)
+	})
 }

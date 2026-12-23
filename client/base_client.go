@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -60,11 +60,19 @@ func (bc *BaseClient) ParseResponse(verb, path string, response *http.Response, 
 			Msg: ExtractServerErrorText(response.Body),
 		}
 	case http.StatusUnauthorized:
-		errText := ExtractServerErrorText(response.Body)
+		// Read once: the body is parsed for the error text and for what comes with it.
+		body, _ := io.ReadAll(response.Body)
+		errText := ExtractServerErrorText(bytes.NewReader(body))
 		if strings.Contains(errText, "password reset required") {
 			return ErrPasswordResetRequired
 		}
 		if strings.Contains(errText, "END_USER_AUTH_REQUIRED") {
+			var extra struct {
+				EntraTokenRequest *fleet.OrbitEntraDeviceTokenRequest `json:"entra_token_request"`
+			}
+			if err := json.Unmarshal(body, &extra); err == nil && extra.EntraTokenRequest != nil {
+				return &EndUserAuthRequiredError{EntraTokenRequest: extra.EntraTokenRequest}
+			}
 			return ErrEndUserAuthRequired
 		}
 		return ErrUnauthenticated
@@ -118,17 +126,30 @@ func (bc *BaseClient) ParseResponse(verb, path string, response *http.Response, 
 	return nil
 }
 
+// URL builds the URL for reqPath on the Fleet server. reqPath must be escaped: callers wrap each dynamic segment with
+// url.PathEscape, which keeps characters like "/" and "%" in a name from being read as path syntax. A reqPath with an invalid
+// escape sequence yields the base URL (see url.URL.JoinPath); use RequestURL to get an error instead.
 func (bc *BaseClient) URL(reqPath, rawQuery string) *url.URL {
-	u := *bc.BaseURL
 	// Preserve any subpath from the base URL (e.g. when Fleet is deployed at
 	// https://host/subpath). A subpath can arrive via either BaseURL.Path
 	// (Orbit and Fleet Desktop, which parse a single --fleet-url) or URLPrefix
 	// (fleetctl, which has a separate --url-prefix config). These two sources
 	// are mutually exclusive by configuration convention; setting both
 	// concatenates them.
-	u.Path = path.Join(bc.BaseURL.Path, bc.URLPrefix, reqPath)
+	//
+	// URLPrefix is configured unescaped, unlike reqPath, so escape it (keeping its "/" separators) before joining.
+	escapedPrefix := (&url.URL{Path: bc.URLPrefix}).EscapedPath()
+	u := bc.BaseURL.JoinPath(escapedPrefix, strings.TrimRight(reqPath, "/"))
 	u.RawQuery = rawQuery
-	return &u
+	return u
+}
+
+// RequestURL is URL for building API requests: it returns an error when reqPath is not validly escaped.
+func (bc *BaseClient) RequestURL(reqPath, rawQuery string) (string, error) {
+	if _, err := url.PathUnescape(reqPath); err != nil {
+		return "", fmt.Errorf("invalid request path %q: %w", reqPath, err)
+	}
+	return bc.URL(reqPath, rawQuery).String(), nil
 }
 
 // SetServerCapabilities updates the server capabilities based on the response

@@ -126,6 +126,12 @@ func (svc *Service) LockHost(ctx context.Context, hostID uint, viewPIN bool) (un
 			)
 		}
 
+	case "tvos":
+		// Apple TV has neither DeviceLock nor lost mode, so there is nothing to
+		// send. Reject explicitly rather than falling through to the generic
+		// "unsupported platform" error.
+		return "", ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", fleet.CantLockTvOSHostsMessage))
+
 	case "android":
 		// Lock is supported for BYO and COBO. The Android Service.LockAndroidHost call enforces
 		// that the host is enrolled (svc.ds.AndroidHostLiteByHostUUID -> NotFound otherwise).
@@ -223,6 +229,10 @@ func (svc *Service) UnlockHost(ctx context.Context, hostID uint) (*fleet.HostUnl
 	case "darwin", "ios", "ipados":
 		// all good, no need to check if MDM enrolled, will validate later that it
 		// is currently locked.
+
+	case "tvos":
+		// Apple TVs are never lockable, so there is nothing to unlock.
+		return nil, ctxerr.Wrap(ctx, fleet.NewInvalidArgumentError("host_id", fleet.CantUnlockTvOSHostsMessage))
 
 	case "windows", "linux":
 		// on Windows and Linux, a script is used to unlock the host so scripts must
@@ -324,7 +334,7 @@ func (svc *Service) WipeHost(ctx context.Context, hostID uint) error {
 	// uses scripts, not MDM.
 	var requireMDM bool
 	switch host.FleetPlatform() {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		if host.MDM.EnrollmentStatus != nil && fleet.IsPersonalEnrollmentStatus(*host.MDM.EnrollmentStatus) {
 			return &fleet.BadRequestError{
 				Message: fleet.CantWipePersonalHostsMessage,
@@ -663,7 +673,7 @@ func (svc *Service) enqueueWipeHostRequest(
 	}
 
 	switch wipeStatus.HostFleetPlatform {
-	case "darwin", "ios", "ipados":
+	case "darwin", "ios", "ipados", "tvos":
 		wipeCommandUUID := uuid.NewString()
 		if err := svc.mdmAppleCommander.EraseDevice(ctx, host, wipeCommandUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "enqueuing wipe request for darwin")
@@ -822,14 +832,15 @@ func (svc *Service) RotateRecoveryLockPassword(ctx context.Context, hostID uint)
 
 	// Enqueue MDM command
 	if err := svc.mdmAppleCommander.RotateRecoveryLock(ctx, []string{host.UUID}, setCmdUUID); err != nil {
-		// Only clear the pending rotation if the enqueue itself failed.
-		// If it's an APNS delivery error, the command was successfully enqueued
-		// and will be delivered when the device checks in.
-		var apnsErr *apple_mdm.APNSDeliveryError
-		if !errors.As(err, &apnsErr) {
-			_ = svc.ds.ClearRecoveryLockRotation(ctx, host.UUID)
+		// A push failure leaves the command enqueued for the next check-in, so the
+		// rotation is still pending.
+		if _, pushFailed := errors.AsType[*apple_mdm.NotificationFailedError](err); !pushFailed {
+			if clearErr := svc.ds.ClearRecoveryLockRotation(ctx, host.UUID); clearErr != nil {
+				svc.logger.ErrorContext(ctx, "clear recovery lock rotation after enqueue failure", "host_id", host.ID, "err", clearErr)
+			}
+			return ctxerr.Wrap(ctx, err, "enqueue recovery lock rotation command")
 		}
-		return ctxerr.Wrap(ctx, err, "enqueue recovery lock rotation command")
+		svc.logger.ErrorContext(ctx, "failed to notify device of recovery lock rotation", "host_id", host.ID, "err", err)
 	}
 
 	// Log activity
@@ -1217,23 +1228,18 @@ func (svc *Service) RotateManagedLocalAccountPassword(ctx context.Context, hostI
 		if errors.Is(sendErr, fleet.ErrManagedLocalAccountRotationPending) {
 			return &fleet.BadRequestError{Message: "Cannot rotate managed local account password while an operation is pending."}
 		}
-		// APNs delivery error: the command is persisted in nano and will be
-		// delivered on the next checkin. Pending state is preserved and we log
-		// the activity (consistent with the manual recovery-lock path).
-		var apnsErr *apple_mdm.APNSDeliveryError
-		if errors.As(sendErr, &apnsErr) {
-			if logErr := svc.logRotateManagedLocalAccountActivity(ctx, host); logErr != nil {
-				return logErr
+		// A push failure leaves the command enqueued for the next check-in, so the
+		// rotation is still pending.
+		if _, pushFailed := errors.AsType[*apple_mdm.NotificationFailedError](sendErr); !pushFailed {
+			// Persistence failure (or pre-Initiate failure): pending state has been
+			// rolled back so the user can retry cleanly. Skip activity logging.
+			if rollbackErr != nil {
+				svc.logger.ErrorContext(ctx, "failed to clear managed local account pending rotation after enqueue error",
+					"host_uuid", host.UUID, "err", rollbackErr)
 			}
 			return ctxerr.Wrap(ctx, sendErr, "rotate managed local account password")
 		}
-		// Persistence failure (or pre-Initiate failure): pending state has been
-		// rolled back so the user can retry cleanly. Skip activity logging.
-		if rollbackErr != nil {
-			svc.logger.ErrorContext(ctx, "failed to clear managed local account pending rotation after enqueue error",
-				"host_uuid", host.UUID, "err", rollbackErr)
-		}
-		return ctxerr.Wrap(ctx, sendErr, "rotate managed local account password")
+		svc.logger.ErrorContext(ctx, "failed to notify device of managed local account rotation", "host_id", host.ID, "err", sendErr)
 	}
 
 	return svc.logRotateManagedLocalAccountActivity(ctx, host)

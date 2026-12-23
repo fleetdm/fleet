@@ -49,9 +49,9 @@ describe("Software Summary Card", () => {
         setIconUploadedAt={jest.fn()}
       />
     );
-    // Get the text with aria label "software display name"
-    const displayNameElement = screen.getByLabelText("software display name");
-    expect(displayNameElement).toHaveTextContent(softwareTitle.name);
+    expect(
+      screen.getByRole("heading", { level: 1, name: softwareTitle.name })
+    ).toBeInTheDocument();
     // Check for type "App (macOS)"
     expect(screen.getByText("App (macOS)")).toBeInTheDocument();
     // Check that the icon component is called with the correct URL.

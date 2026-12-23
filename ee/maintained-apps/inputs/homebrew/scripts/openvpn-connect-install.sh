@@ -192,7 +192,7 @@ fi
 
 quit_and_track_application "$BUNDLE_ID" || exit 1
 
-if ! sudo installer -pkg "$INSTALLER_PATH" -target /; then
+if ! installer -pkg "$INSTALLER_PATH" -target /; then
   echo "installer -pkg failed for $INSTALLER_PATH"
   exit 1
 fi

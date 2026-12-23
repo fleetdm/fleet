@@ -1,0 +1,6 @@
+* Updated `macadmins/osquery-extension` to v1.5.6, which comes with the following changes:
+  * Added the `mcp_servers`, `go_modules`, and `terraform_providers` tables on macOS, Windows, and Linux.
+  * The `mdm` table now returns an error if `/usr/bin/profiles` fails to run, instead of reporting the host as not enrolled. Fleet now keeps the host's MDM status unchanged in that case.
+  * Breaking change: the `sofa_security_release_info` and `sofa_unpatched_cves` tables no longer fetch the feed from the URL in a `WHERE url = ...` constraint. To use a SOFA feed mirror, set the `MACADMINS_SOFA_FEED_URL` environment variable on fleetd's `orbit` process. Reports that use `url` to point at a mirror return no rows until it's set.
+  * On macOS, the `crowdstrike_falcon` table now returns a row with `sensor_loaded` = `false` when the Falcon system extension is active but the sensor isn't loaded, instead of an error. Policies that check `sensor_loaded = 'true'` now fail on those hosts instead of reporting no result, which can trigger policy automations.
+  * The `mcp_servers`, `go_modules`, and `terraform_providers` tables return an error instead of crashing fleetd if they hit an internal error.

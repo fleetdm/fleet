@@ -45,6 +45,7 @@ import {
   DEFAULT_USE_QUERY_OPTIONS,
   MAX_ENTITY_CHAR_LENGTH,
 } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 
 import PlatformField from "../components/PlatformField";
 
@@ -109,7 +110,7 @@ const NewLabelPage = ({
   location,
 }: RouteComponentProps<never, never>) => {
   // page-level state
-  const { selectedOsqueryTable, setSelectedOsqueryTable } = useContext(
+  const { selectedOsqueryTableName, setSelectedOsqueryTable } = useContext(
     QueryContext
   );
   const { isPremiumTier } = useContext(AppContext);
@@ -193,6 +194,7 @@ const NewLabelPage = ({
   const {
     data: targetsSearchResults,
     isLoading: isLoadingTargetsSearchResults,
+    isPreviousData: isPreviousTargetsSearchResults,
     isError: isErrorTargetsSearchResults,
   } = useQuery<ITargetsSearchResponse, Error, IHost[], ITargetsQueryKey[]>(
     [
@@ -210,8 +212,11 @@ const NewLabelPage = ({
       });
     },
     {
+      ...DEFAULT_USE_QUERY_OPTIONS,
       select: (data) => data.hosts,
       enabled: type === "manual" && !!targetsSearchQuery,
+      // Keeps the last results under the loading overlay while typing.
+      keepPreviousData: true,
     }
   );
 
@@ -499,8 +504,7 @@ const NewLabelPage = ({
       targetedHosts: targetedHosts.filter((h) => h.id !== row.original.id),
     }));
   };
-  const resultsTableConfig = generateTableHeaders();
-  const selectedHostsTableConfig = generateTableHeaders(onHostRemove);
+  const tableConfig = generateTableHeaders();
 
   const renderVariableFields = () => {
     switch (type) {
@@ -600,16 +604,18 @@ const NewLabelPage = ({
             label={LABEL_TARGET_HOSTS_INPUT_LABEL}
             placeholder={LABEL_TARGET_HOSTS_INPUT_PLACEHOLDER}
             searchText={targetsSearchQuery}
-            searchResultsTableConfig={resultsTableConfig}
-            selectedHostsTableConifg={selectedHostsTableConfig}
+            tableConfig={tableConfig}
             isTargetsLoading={
-              isLoadingTargetsSearchResults || isDebouncingTargetsSearch
+              isLoadingTargetsSearchResults ||
+              isPreviousTargetsSearchResults ||
+              isDebouncingTargetsSearch
             }
             hasFetchError={isErrorTargetsSearchResults}
             searchResults={targetsSearchResults ?? []}
             targetedHosts={targetedHosts}
             setSearchText={onChangeSearchQuery}
             handleRowSelect={onHostSelect}
+            handleRowRemove={onHostRemove}
           />
         );
       default:
@@ -720,7 +726,7 @@ const NewLabelPage = ({
             <QuerySidePanel
               key="query-side-panel"
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSidebar}
             />
           </SidePanelContent>
