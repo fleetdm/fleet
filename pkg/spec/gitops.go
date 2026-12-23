@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -503,6 +504,8 @@ type GitOps struct {
 	SecretsPresent bool
 	// CustomHostVitalsPresent indicates that the `custom_host_vitals:` key was explicitly present in the YAML file.
 	CustomHostVitalsPresent bool
+
+	resolver *pathResolver
 }
 
 // GitOpsCustomHostVital defines the valid keys for an item in the top-level
@@ -540,6 +543,10 @@ type GitOpsOptions struct {
 	// patch policy references). SoftwarePresent remains false so that
 	// downstream exception enforcement still works correctly.
 	SyntheticSoftwareByTeam map[string]json.RawMessage
+	// RootDir is the directory that file paths must stay inside. If empty, it's found from the file's directory.
+	RootDir string
+	// NoRootDir means that FindGitOpsRoot found no root for the whole run, so every file path is refused.
+	NoRootDir bool
 }
 
 // GitOpsFromFile parses a GitOps yaml file.
@@ -593,6 +600,16 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 	var multiError *multierror.Error
 	result := &GitOps{}
 	result.FleetSecrets = make(map[string]string)
+
+	rootDir := options.RootDir
+	if rootDir == "" && !options.NoRootDir {
+		if rootDir, err = FindGitOpsRoot([]string{baseDir}); err != nil {
+			return nil, err
+		}
+	}
+	if result.resolver, err = newPathResolver(rootDir, filePath); err != nil {
+		return nil, err
+	}
 
 	topKeys := []string{"name", "settings", "org_settings", "agent_options", "controls", "policies", "reports", "software", "labels", "custom_host_vitals"}
 	for k := range top {
@@ -710,6 +727,8 @@ func GitOpsFromFile(filePath, baseDir string, appConfig *fleet.EnrichedAppConfig
 	// Policies can reference software installers and scripts, thus we parse them after parseSoftware and parseControls.
 	multiError = parsePolicies(top, result, baseDir, logFn, filePath, multiError)
 
+	multiError = multierror.Append(multiError, confineApplyTimePaths(result, baseDir)...)
+
 	// If AllowUnknownKeys is set, filter out ParseUnknownKeyError and log them as warnings.
 	if options.AllowUnknownKeys {
 		return result, filterWarnings(multiError, logFn, reflect.TypeFor[*ParseUnknownKeyError]())
@@ -769,9 +788,14 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 	}
 	noError := true
 	settingsFilePath := filePath
+	var resolvedPath string
 	if orgSettingsTop.Path != nil {
 		settingsFilePath = *orgSettingsTop.Path
-		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *orgSettingsTop.Path))
+		var err error
+		if resolvedPath, err = result.resolver.resolve(baseDir, *orgSettingsTop.Path); err != nil {
+			return multierror.Append(multiError, err)
+		}
+		fileBytes, err := os.ReadFile(resolvedPath)
 		if err != nil {
 			noError = false
 			multiError = multierror.Append(multiError, fmt.Errorf("failed to read org settings file %s: %v", *orgSettingsTop.Path, err))
@@ -819,8 +843,7 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 			// Anchor relative paths from a nested org_settings file to its own directory;
 			// otherwise they'd later resolve against the main file's baseDir and fail.
 			if orgSettingsTop.Path != nil {
-				orgSettingsDir := filepath.Dir(resolveApplyRelativePath(baseDir, *orgSettingsTop.Path))
-				reanchorOrgSettingsPaths(result.OrgSettings, orgSettingsDir)
+				reanchorOrgSettingsPaths(result.OrgSettings, filepath.Dir(resolvedPath))
 			}
 
 			multiError = parseSecrets(result, multiError)
@@ -858,14 +881,14 @@ func parseOrgSettings(raw json.RawMessage, result *GitOps, baseDir string, fileP
 }
 
 // absPathFrom resolves a relative file path to an absolute one anchored at baseDir.
-// Absolute paths are independent of any baseDir, so a later resolveApplyRelativePath
+// Absolute paths are independent of any baseDir, so a later join to a baseDir
 // is a guaranteed no-op — this lets paths authored in one gitops file survive being
 // applied under a different file's baseDir.
 func absPathFrom(baseDir, p string) string {
 	if p == "" || filepath.IsAbs(p) {
 		return p
 	}
-	if abs, err := filepath.Abs(filepath.Join(baseDir, p)); err == nil {
+	if abs, err := physicalAbs(filepath.Join(baseDir, p)); err == nil {
 		return abs
 	}
 	return filepath.Join(baseDir, p) // fallback: at least anchored
@@ -875,7 +898,7 @@ func absPathFrom(baseDir, p string) string {
 // APPLY time to absolute paths against baseDir. Used when controls from
 // unassigned.yml is applied onto the global config, which is applied
 // under a different (global) baseDir — making these paths absolute means the
-// apply-side resolveApplyRelativePath becomes a no-op, so paths authored relative to
+// apply-side join to a baseDir becomes a no-op, so paths authored relative to
 // the no-team file (e.g. ../lib/...) keep working.
 //
 // Only fields resolved at apply time are touched. Deliberately excluded:
@@ -895,42 +918,38 @@ func (c *GitOpsControls) ResolveFilePathsAbs(baseDir string) {
 	}
 }
 
+// updateOrgSettingsPaths replaces every file path in org_settings with the result of update.
+func updateOrgSettingsPaths(orgSettings map[string]any, update func(path string) string) {
+	updateKey := func(settings map[string]any, key string) {
+		if path, ok := settings[key].(string); ok && path != "" {
+			settings[key] = update(path)
+		}
+	}
+
+	if orgInfo, ok := orgSettings["org_info"].(map[string]any); ok {
+		updateKey(orgInfo, "org_logo_path_light_mode")
+		updateKey(orgInfo, "org_logo_path_dark_mode")
+	}
+	if rules, ok := orgSettings["yara_rules"].([]any); ok {
+		for _, r := range rules {
+			if rule, ok := r.(map[string]any); ok {
+				updateKey(rule, "path")
+			}
+		}
+	}
+	if mdm, ok := orgSettings["mdm"].(map[string]any); ok {
+		updateKey(mdm, "end_user_license_agreement")
+		updateKey(mdm, "windows_eula")
+	}
+}
+
 // reanchorOrgSettingsPaths rewrites the relative path-bearing fields inside org_settings
 // to be absolute against orgSettingsDir. Without this, paths authored in a nested
 // org_settings file are later resolved against the main file's baseDir.
 func reanchorOrgSettingsPaths(orgSettings map[string]any, orgSettingsDir string) {
-	anchor := func(v string) string {
-		return absPathFrom(orgSettingsDir, v)
-	}
-
-	if orgInfo, ok := orgSettings["org_info"].(map[string]any); ok {
-		for _, key := range []string{"org_logo_path_light_mode", "org_logo_path_dark_mode"} {
-			if s, ok := orgInfo[key].(string); ok && s != "" {
-				orgInfo[key] = anchor(s)
-			}
-		}
-	}
-
-	if rules, ok := orgSettings["yara_rules"].([]any); ok {
-		for _, r := range rules {
-			rule, ok := r.(map[string]any)
-			if !ok {
-				continue
-			}
-			if p, ok := rule["path"].(string); ok && p != "" {
-				rule["path"] = anchor(p)
-			}
-		}
-	}
-
-	if mdm, ok := orgSettings["mdm"].(map[string]any); ok {
-		if eula, ok := mdm["end_user_license_agreement"].(string); ok && eula != "" {
-			mdm["end_user_license_agreement"] = anchor(eula)
-		}
-		if winEULA, ok := mdm["windows_eula"].(string); ok && winEULA != "" {
-			mdm["windows_eula"] = anchor(winEULA)
-		}
-	}
+	updateOrgSettingsPaths(orgSettings, func(path string) string {
+		return absPathFrom(orgSettingsDir, path)
+	})
 }
 
 // validateOrgInfoLogo rejects org_info configurations that specify both a path
@@ -1064,7 +1083,11 @@ func parseTeamSettings(raw json.RawMessage, result *GitOps, baseDir string, file
 	settingsFilePath := filePath
 	if teamSettingsTop.Path != nil {
 		settingsFilePath = *teamSettingsTop.Path
-		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *teamSettingsTop.Path))
+		resolvedPath, err := result.resolver.resolve(baseDir, *teamSettingsTop.Path)
+		if err != nil {
+			return multierror.Append(multiError, err)
+		}
+		fileBytes, err := os.ReadFile(resolvedPath)
 		if err != nil {
 			noError = false
 			multiError = multierror.Append(multiError, fmt.Errorf("failed to read fleet settings file %s: %v", *teamSettingsTop.Path, err))
@@ -1337,7 +1360,11 @@ func parseAgentOptions(top map[string]json.RawMessage, result *GitOps, baseDir s
 		if agentOptionsTop.Path == nil {
 			result.AgentOptions = &agentOptionsRaw
 		} else {
-			fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, *agentOptionsTop.Path))
+			resolvedPath, err := result.resolver.resolve(baseDir, *agentOptionsTop.Path)
+			if err != nil {
+				return multierror.Append(multiError, err)
+			}
+			fileBytes, err := os.ReadFile(resolvedPath)
 			if err != nil {
 				return multierror.Append(multiError, fmt.Errorf("failed to read agent options file %s: %v", *agentOptionsTop.Path, err))
 			}
@@ -1395,7 +1422,7 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 	controlsTop.Defined = true
 
 	controlsFilePath := yamlFilename
-	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, &controlsFilePath)...)
+	multiError = multierror.Append(multiError, processControlsPathIfNeeded(controlsTop, result, controlsFilePath)...)
 
 	// apple_account_provisioning, enable_profile_validation and
 	// only_allow_android_zero_touch_enrollment are global-only MDM settings (they
@@ -1422,7 +1449,7 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 
 	controlsDir := filepath.Dir(controlsFilePath)
 	var scriptErrs []error
-	result.Controls.Scripts, scriptErrs = resolveScriptPaths(result.Controls.Scripts, controlsDir, logFn)
+	result.Controls.Scripts, scriptErrs = resolveScriptPaths(result.Controls.Scripts, controlsDir, logFn, result.resolver)
 	for _, err := range scriptErrs {
 		multiError = multierror.Append(multiError, fmt.Errorf("failed to parse scripts list in %s: %v", controlsFilePath, err))
 	}
@@ -1452,14 +1479,16 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 				}
 				logFn("[!] The setup experience script (controls.setup_experience.macos_script) is deprecated for fleet %q. Use a script-only package instead.\n", teamName)
 			}
-			startupScriptPath := resolveApplyRelativePath(controlsDir, result.Controls.MacOSSetup.Script.Value)
-			fileBytes, err := os.ReadFile(startupScriptPath)
-			if err != nil {
-				return multierror.Append(multiError, fmt.Errorf("failed to read setup_experience script file %s: %v", startupScriptPath, err))
-			}
-			err = LookupEnvSecrets(string(fileBytes), result.FleetSecrets)
-			if err != nil {
-				return multierror.Append(multiError, err)
+			// confineApplyTimePaths reports a refused path.
+			if startupScriptPath, err := result.resolver.resolve(controlsDir, result.Controls.MacOSSetup.Script.Value); err == nil {
+				fileBytes, err := os.ReadFile(startupScriptPath)
+				if err != nil {
+					return multierror.Append(multiError, fmt.Errorf("failed to read setup_experience script file %s: %v", startupScriptPath, err))
+				}
+				err = LookupEnvSecrets(string(fileBytes), result.FleetSecrets)
+				if err != nil {
+					return multierror.Append(multiError, err)
+				}
 			}
 		}
 	}
@@ -1509,6 +1538,7 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		macGlobOpts := GlobExpandOptions{
 			AllowedExtensions: map[string]bool{".mobileconfig": true, ".json": true},
 			LogFn:             logFn,
+			Resolver:          result.resolver,
 		}
 		multiError = multierror.Append(multiError, validateProfileSpecNames(macOSSettings.CustomSettings, controlsDir, "apple_settings", macGlobOpts)...)
 		macOSSettings.CustomSettings, errs = expandBaseItems(macOSSettings.CustomSettings, controlsDir, "profile", macGlobOpts)
@@ -1531,8 +1561,10 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 		// Apple DDM assets follow the same path/paths + secret handling as
 		// profiles, so reuse the same expansion and resolution helpers.
 		macOSSettings.Assets, errs = expandBaseItems(macOSSettings.Assets, controlsDir, "asset", GlobExpandOptions{
-			AllowedExtensions: map[string]bool{".json": true},
-			LogFn:             logFn,
+			AllowedExtensions:      map[string]bool{".json": true},
+			RequireExtensionOnPath: true,
+			LogFn:                  logFn,
+			Resolver:               result.resolver,
 		})
 		multiError = multierror.Append(multiError, errs...)
 		for i := range macOSSettings.Assets {
@@ -1555,6 +1587,7 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 			winGlobOpts := GlobExpandOptions{
 				AllowedExtensions: map[string]bool{".xml": true},
 				LogFn:             logFn,
+				Resolver:          result.resolver,
 			}
 			multiError = multierror.Append(multiError, validateProfileSpecNames(windowsSettings.CustomSettings.Value, controlsDir, "windows_settings", winGlobOpts)...)
 			windowsSettings.CustomSettings.Value, errs = expandBaseItems(windowsSettings.CustomSettings.Value, controlsDir, "profile", winGlobOpts)
@@ -1590,6 +1623,7 @@ func parseControls(top map[string]json.RawMessage, result *GitOps, logFn Logf, y
 			androidGlobOpts := GlobExpandOptions{
 				AllowedExtensions: map[string]bool{".json": true},
 				LogFn:             logFn,
+				Resolver:          result.resolver,
 			}
 			multiError = multierror.Append(multiError, validateProfileSpecNames(androidSettings.CustomSettings.Value, controlsDir, "android_settings", androidGlobOpts)...)
 			androidSettings.CustomSettings.Value, errs = expandBaseItems(androidSettings.CustomSettings.Value, controlsDir, "profile", androidGlobOpts)
@@ -1813,15 +1847,19 @@ func windowsProfileFileTargetsReservedLocURI(path, reservedLocURI string) (bool,
 	return fleet.ProfileTargetsReservedLocURI(fileBytes, reservedLocURI), nil
 }
 
-func processControlsPathIfNeeded(controlsTop GitOpsControls, result *GitOps, controlsFilePath *string) []error {
+func processControlsPathIfNeeded(controlsTop GitOpsControls, result *GitOps, controlsFilePath string) []error {
 	if controlsTop.Path == nil {
 		result.Controls = controlsTop
 		return nil
 	}
 
 	// There is a path attribute which points to the real controls section in a separate file, so we need to process that.
-	controlsFilePath = ptr.String(resolveApplyRelativePath(filepath.Dir(*controlsFilePath), *controlsTop.Path))
-	fileBytes, err := os.ReadFile(*controlsFilePath)
+	// Paths in the separate file still resolve against the main file's directory. Existing repos rely on it.
+	resolvedPath, err := result.resolver.resolve(filepath.Dir(controlsFilePath), *controlsTop.Path)
+	if err != nil {
+		return []error{err}
+	}
+	fileBytes, err := os.ReadFile(resolvedPath)
 	if err != nil {
 		return []error{fmt.Errorf("failed to read controls file %s: %v", *controlsTop.Path, err)}
 	}
@@ -1859,7 +1897,11 @@ func resolveAndUpdateActivationPath(profile *fleet.MDMProfileSpec, baseDir strin
 	if profile.Activation == "" {
 		return nil
 	}
-	resolved, err := filepath.Abs(resolveApplyRelativePath(baseDir, profile.Activation))
+	resolved, err := result.resolver.resolve(baseDir, profile.Activation)
+	if err != nil {
+		return err
+	}
+	resolved, err = physicalAbs(resolved)
 	if err != nil {
 		return fmt.Errorf("failed to resolve activation path %s: %v", profile.Activation, err)
 	}
@@ -1899,7 +1941,7 @@ func validateProfileSpecNames(specs []fleet.MDMProfileSpec, baseDir, settingsKey
 func resolveAndUpdateProfilePath(profile *fleet.MDMProfileSpec, result *GitOps) error {
 	// Path has already been resolved by expandBaseItems; just ensure it's absolute.
 	var err error
-	profile.Path, err = filepath.Abs(profile.Path)
+	profile.Path, err = physicalAbs(profile.Path)
 	if err != nil {
 		return fmt.Errorf("failed to resolve profile path %s: %v", profile.Path, err)
 	}
@@ -1915,7 +1957,7 @@ func resolveAndUpdateProfilePath(profile *fleet.MDMProfileSpec, result *GitOps) 
 }
 
 func resolveAndReturnFileBytes(path string) ([]byte, error) {
-	resolved, err := filepath.Abs(path)
+	resolved, err := physicalAbs(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve path %s: %v", path, err)
 	}
@@ -1954,6 +1996,10 @@ type GlobExpandOptions struct {
 	// RequireFileReference, if true, returns an error when an item has neither
 	// "path" nor "paths" set. When false, such items are passed through unchanged.
 	RequireFileReference bool
+	// RequireExtensionOnPath, if true, applies AllowedExtensions to "path" too, not only to "paths".
+	RequireExtensionOnPath bool
+	// Resolver confines the paths to the GitOps root directory. Required for items that reference a file.
+	Resolver *pathResolver
 	// Optional function to log warnings (e.g. about files skipped due to extension mismatch).
 	LogFn Logf
 }
@@ -1975,14 +2021,32 @@ func containsGlobMeta(s string) bool {
 // expandGlobPattern expands a glob pattern relative to baseDir and returns
 // all of the matching files with allowed extensions.
 func expandGlobPattern(pattern string, baseDir string, entityType string, opts GlobExpandOptions) ([]string, error) {
-	absPattern := resolveApplyRelativePath(baseDir, pattern)
-	matches, err := doublestar.FilepathGlob(absPattern)
+	if err := opts.Resolver.checkGlob(baseDir, pattern); err != nil {
+		return nil, err
+	}
+	matches, err := doublestar.FilepathGlob(resolveRelativePath(baseDir, pattern))
 	if err != nil {
 		return nil, fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
 	}
 
 	var result []string
 	for _, match := range matches {
+		match = filepath.Clean(match)
+		checkErr := opts.Resolver.check(match)
+		if errors.Is(checkErr, errInsideGitDir) {
+			continue // patterns like ../* and **/*.sh can match there in a normal repo
+		}
+		allowed := opts.AllowedExtensions[strings.ToLower(filepath.Ext(match))]
+		if checkErr != nil {
+			if !allowed {
+				continue // don't log the name of a file outside the root
+			}
+			return nil, opts.Resolver.describe(pattern, checkErr)
+		}
+		if allowed && !utf8.ValidString(match) {
+			// Paths go through JSON before they're read, which would change this one into the name of another file.
+			return nil, fmt.Errorf("%s file name must be valid UTF-8: %q", entityType, match)
+		}
 		info, err := os.Stat(match)
 		if err != nil {
 			return nil, fmt.Errorf("failed to stat %s: %w", match, err)
@@ -1990,8 +2054,7 @@ func expandGlobPattern(pattern string, baseDir string, entityType string, opts G
 		if info.IsDir() {
 			continue
 		}
-		ext := strings.ToLower(filepath.Ext(match))
-		if !opts.AllowedExtensions[ext] {
+		if !allowed {
 			opts.LogFn("[!] glob pattern %q matched non-%s file %q, skipping\n", pattern, entityType, match)
 			continue
 		}
@@ -2004,17 +2067,21 @@ func expandGlobPattern(pattern string, baseDir string, entityType string, opts G
 
 // checkGlobBaseDir returns an error if the directory part of a glob pattern
 // (which may itself contain glob metacharacters) matches no existing directory.
-func checkGlobBaseDir(pattern string, baseDir string, entityType string) error {
+func checkGlobBaseDir(pattern string, baseDir string, entityType string, resolver *pathResolver) error {
 	// A {a,b} group can span the last separator ("{reports/*.yml,policies/*.yml}"),
 	// so each alternative is split into its own directory pattern.
 	var dirPatterns []string
 	for _, alt := range expandBraceAlternatives(filepath.ToSlash(pattern)) {
-		dirPattern := filepath.Dir(resolveApplyRelativePath(baseDir, alt))
+		dirPattern := filepath.Dir(resolveRelativePath(baseDir, alt))
 		matches, err := doublestar.FilepathGlob(dirPattern)
 		if err != nil {
 			return fmt.Errorf("invalid glob pattern %q: %w", pattern, err)
 		}
 		for _, match := range matches {
+			// A directory outside the root counts as missing, so the result doesn't tell whether it exists.
+			if resolver.check(match) != nil {
+				continue
+			}
 			if info, err := os.Stat(match); err == nil && info.IsDir() {
 				return nil
 			}
@@ -2106,7 +2173,11 @@ func expandBaseItems[T any, PT interface {
 			result = append(result, entity)
 		// Single path -- resolve to absolute path and add to result.
 		case hasPath:
-			resolved := resolveApplyRelativePath(baseDir, *baseItem.Path)
+			resolved, err := opts.Resolver.resolve(baseDir, *baseItem.Path)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
 			// Reject glob metacharacters in "path:" only when the literal path
 			// does not resolve to an existing file. This allows filenames that
 			// contain literal glob metacharacters (e.g. Windows CSP names like
@@ -2120,6 +2191,11 @@ func expandBaseItems[T any, PT interface {
 					}
 					continue
 				}
+			}
+			if opts.RequireExtensionOnPath && !opts.AllowedExtensions[strings.ToLower(filepath.Ext(resolved))] {
+				errs = append(errs, fmt.Errorf(`%s "path" %q must have one of these extensions: %s`,
+					entityType, *baseItem.Path, strings.Join(slices.Sorted(maps.Keys(opts.AllowedExtensions)), ", ")))
+				continue
 			}
 			// Check for duplicate filenames if requested.
 			if opts.RequireUniqueBasenames {
@@ -2148,7 +2224,7 @@ func expandBaseItems[T any, PT interface {
 				// empty list would delete every existing entity of this type. An
 				// existing empty directory is a legitimate placeholder (the
 				// `fleetctl new` scaffold globs over .gitkeep-only folders).
-				if err := checkGlobBaseDir(*baseItem.Paths, baseDir, entityType); err != nil {
+				if err := checkGlobBaseDir(*baseItem.Paths, baseDir, entityType, opts.Resolver); err != nil {
 					errs = append(errs, err)
 					continue
 				}
@@ -2175,12 +2251,14 @@ func expandBaseItems[T any, PT interface {
 	return result, errs
 }
 
-func resolveScriptPaths(input []fleet.BaseItem, baseDir string, logFn Logf) ([]fleet.BaseItem, []error) {
+func resolveScriptPaths(input []fleet.BaseItem, baseDir string, logFn Logf, resolver *pathResolver) ([]fleet.BaseItem, []error) {
 	return expandBaseItems(input, baseDir, "script", GlobExpandOptions{
 		AllowedExtensions:      allowedScriptExtensions,
 		RequireUniqueBasenames: true,
 		RequireFileReference:   true,
+		RequireExtensionOnPath: true,
 		LogFn:                  logFn,
+		Resolver:               resolver,
 	})
 }
 
@@ -2199,7 +2277,8 @@ func parseLabels(top map[string]json.RawMessage, result *GitOps, baseDir string,
 	}
 	var errs []error
 	if labels, errs = expandBaseItems(labels, baseDir, "label", GlobExpandOptions{
-		LogFn: logFn,
+		LogFn:    logFn,
+		Resolver: result.resolver,
 	}); len(errs) > 0 {
 		multiError = multierror.Append(multiError, errs...)
 	}
@@ -2319,7 +2398,8 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	}
 	var errs []error
 	if policies, errs = expandBaseItems(policies, baseDir, "policy", GlobExpandOptions{
-		LogFn: logFn,
+		LogFn:    logFn,
+		Resolver: result.resolver,
 	}); len(errs) > 0 {
 		multiError = multierror.Append(multiError, errs...)
 	}
@@ -2418,11 +2498,11 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				multiError = multierror.Append(multiError, err)
 				continue
 			}
-			if errs := parsePolicyInstallSoftware(baseDir, result.TeamName, &item, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
+			if errs := parsePolicyInstallSoftware(result.resolver, baseDir, result.TeamName, &item, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
 				multiError = multierror.Append(multiError, errs...)
 				continue
 			}
-			if err := parsePolicyRunScript(baseDir, parentFilePath, result.TeamName, &item, result.Controls.Scripts); err != nil {
+			if err := parsePolicyRunScript(result.resolver, baseDir, parentFilePath, result.TeamName, &item, result.Controls.Scripts); err != nil {
 				multiError = multierror.Append(multiError, fmt.Errorf("failed to parse policy run_script %q: %v", item.Name, err))
 				continue
 			}
@@ -2462,11 +2542,11 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 								multiError = multierror.Append(multiError, err)
 								continue
 							}
-							if errs := parsePolicyInstallSoftware(filepath.Dir(*item.Path), result.TeamName, pp, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
+							if errs := parsePolicyInstallSoftware(result.resolver, filepath.Dir(*item.Path), result.TeamName, pp, result.Software.Packages, result.Software.AppStoreApps, fmasBySlug); errs != nil {
 								multiError = multierror.Append(multiError, errs...)
 								continue
 							}
-							if err := parsePolicyRunScript(filepath.Dir(*item.Path), parentFilePath, result.TeamName, pp, result.Controls.Scripts); err != nil {
+							if err := parsePolicyRunScript(result.resolver, filepath.Dir(*item.Path), parentFilePath, result.TeamName, pp, result.Controls.Scripts); err != nil {
 								multiError = multierror.Append(multiError, fmt.Errorf("failed to parse policy run_script %q: %v", pp.Name, err))
 								continue
 							}
@@ -2648,7 +2728,7 @@ func checkPolicyAutomationKeys(filePath string, teamName *string, policy *GitOps
 	return nil
 }
 
-func parsePolicyRunScript(baseDir string, parentFilePath string, teamName *string, policy *Policy, scripts []fleet.BaseItem) error {
+func parsePolicyRunScript(resolver *pathResolver, baseDir string, parentFilePath string, teamName *string, policy *Policy, scripts []fleet.BaseItem) error {
 	if policy.RunScript == nil {
 		policy.ScriptID = ptr.Uint(0) // unset the script
 		return nil
@@ -2661,9 +2741,11 @@ func parsePolicyRunScript(baseDir string, parentFilePath string, teamName *strin
 		return errors.New("empty run_script path")
 	}
 
-	scriptPath := resolveApplyRelativePath(baseDir, policy.RunScript.Path)
-	_, err := os.Stat(scriptPath)
+	scriptPath, err := resolver.resolve(baseDir, policy.RunScript.Path)
 	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(scriptPath); err != nil {
 		return fmt.Errorf("script file does not exist %q: %v", policy.RunScript.Path, err)
 	}
 
@@ -2704,7 +2786,7 @@ func parsePolicyResendConfigurationProfile(parentFilePath string, teamName *stri
 	return nil
 }
 
-func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy, packages []*fleet.SoftwarePackageSpec, appStoreApps []*fleet.TeamSpecAppStoreApp, fmasBySlug map[string]*fleet.MaintainedAppSpec) []error {
+func parsePolicyInstallSoftware(resolver *pathResolver, baseDir string, teamName *string, policy *Policy, packages []*fleet.SoftwarePackageSpec, appStoreApps []*fleet.TeamSpecAppStoreApp, fmasBySlug map[string]*fleet.MaintainedAppSpec) []error {
 	installSoftwareObj := policy.InstallSoftware.Other
 	if installSoftwareObj == nil {
 		policy.SoftwareTitleID = ptr.Uint(0) // unset the installer
@@ -2755,7 +2837,11 @@ func parsePolicyInstallSoftware(baseDir string, teamName *string, policy *Policy
 
 	var errs []error
 	if installSoftwareObj.PackagePath != "" {
-		fileBytes, err := os.ReadFile(resolveApplyRelativePath(baseDir, installSoftwareObj.PackagePath))
+		packagePath, err := resolver.resolve(baseDir, installSoftwareObj.PackagePath)
+		if err != nil {
+			return wrapErrs(err)
+		}
+		fileBytes, err := os.ReadFile(packagePath)
 		if err != nil {
 			return wrapErrs(fmt.Errorf("failed to read install_software.package_path file %q: %v", installSoftwareObj.PackagePath, err))
 		}
@@ -2876,7 +2962,8 @@ func parseReports(top map[string]json.RawMessage, result *GitOps, baseDir string
 	}
 	var errs []error
 	if queries, errs = expandBaseItems(queries, baseDir, "report", GlobExpandOptions{
-		LogFn: logFn,
+		LogFn:    logFn,
+		Resolver: result.resolver,
 	}); len(errs) > 0 {
 		multiError = multierror.Append(multiError, errs...)
 	}
@@ -2947,7 +3034,7 @@ var validSHA256Value = regexp.MustCompile(`\b[a-f0-9]{64}\b`)
 // icon/configuration asset paths relative to resolveDir (the team file's
 // directory for inline entries, or the referenced file's directory when the
 // entry came from a "path"/"paths" reference).
-func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fleet.TeamSpecAppStoreApp, error) {
+func validateAppStoreApp(resolver *pathResolver, item fleet.TeamSpecAppStoreApp, resolveDir string) (fleet.TeamSpecAppStoreApp, error) {
 	if item.AppStoreID == "" {
 		return item, errors.New("software app store id required")
 	}
@@ -3020,7 +3107,7 @@ func validateAppStoreApp(item fleet.TeamSpecAppStoreApp, resolveDir string) (fle
 		return item, fmt.Errorf("app_store_id %q display_name is too long (max 255 characters)", item.AppStoreID)
 	}
 
-	return item.ResolvePaths(resolveDir), nil
+	return item.ResolvePaths(resolver.from(resolveDir))
 }
 
 func validateAppStoreAppScripts(result *GitOps, item fleet.TeamSpecAppStoreApp) []error {
@@ -3075,7 +3162,7 @@ func validateAppStoreAppScripts(result *GitOps, item fleet.TeamSpecAppStoreApp) 
 // resolves its icon/script/query asset paths relative to resolveDir (the team
 // file's directory for inline entries, or the referenced file's directory when
 // the entry came from a "path"/"paths" reference).
-func validateFleetMaintainedApp(spec fleet.MaintainedAppSpec, resolveDir string) (fleet.MaintainedAppSpec, error) {
+func validateFleetMaintainedApp(resolver *pathResolver, spec fleet.MaintainedAppSpec, resolveDir string) (fleet.MaintainedAppSpec, error) {
 	if spec.Slug == "" {
 		return spec, errors.New("fleet maintained app slug is required")
 	}
@@ -3095,7 +3182,7 @@ func validateFleetMaintainedApp(spec fleet.MaintainedAppSpec, resolveDir string)
 		return spec, fmt.Errorf("fleet maintained app %q display_name is too long (max 255 characters)", spec.Slug)
 	}
 
-	return spec.ResolveSoftwarePackagePaths(resolveDir), nil
+	return spec.ResolveSoftwarePackagePaths(resolver.from(resolveDir))
 }
 
 // gatherFleetMaintainedAppSecrets scans a fleet_maintained_apps entry's scripts
@@ -3192,13 +3279,14 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 
 	var pathErrs []error
 	if software.AppStoreApps, pathErrs = expandBaseItems(software.AppStoreApps, baseDir, "app_store_app", GlobExpandOptions{
-		LogFn: logFn,
+		LogFn:    logFn,
+		Resolver: result.resolver,
 	}); len(pathErrs) > 0 {
 		multiError = multierror.Append(multiError, pathErrs...)
 	}
 	for _, item := range software.AppStoreApps {
 		if item.Path == nil {
-			resolved, err := validateAppStoreApp(item.TeamSpecAppStoreApp, baseDir)
+			resolved, err := validateAppStoreApp(result.resolver, item.TeamSpecAppStoreApp, baseDir)
 			if err != nil {
 				multiError = multierror.Append(multiError, err)
 				continue
@@ -3236,7 +3324,7 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				multiError = multierror.Append(multiError, fmt.Errorf("nested paths are not supported: %s in %s", *nested, *item.Path))
 				continue
 			}
-			resolved, err := validateAppStoreApp(pa.TeamSpecAppStoreApp, filepath.Dir(*item.Path))
+			resolved, err := validateAppStoreApp(result.resolver, pa.TeamSpecAppStoreApp, filepath.Dir(*item.Path))
 			if err != nil {
 				multiError = multierror.Append(multiError, err)
 				continue
@@ -3250,13 +3338,14 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	}
 
 	if software.FleetMaintainedApps, pathErrs = expandBaseItems(software.FleetMaintainedApps, baseDir, "fleet_maintained_app", GlobExpandOptions{
-		LogFn: logFn,
+		LogFn:    logFn,
+		Resolver: result.resolver,
 	}); len(pathErrs) > 0 {
 		multiError = multierror.Append(multiError, pathErrs...)
 	}
 	for _, item := range software.FleetMaintainedApps {
 		if item.Path == nil {
-			resolved, err := validateFleetMaintainedApp(item.MaintainedAppSpec, baseDir)
+			resolved, err := validateFleetMaintainedApp(result.resolver, item.MaintainedAppSpec, baseDir)
 			if err != nil {
 				multiError = multierror.Append(multiError, err)
 				continue
@@ -3294,7 +3383,7 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				multiError = multierror.Append(multiError, fmt.Errorf("nested paths are not supported: %s in %s", *nested, *item.Path))
 				continue
 			}
-			resolved, err := validateFleetMaintainedApp(pf.MaintainedAppSpec, filepath.Dir(*item.Path))
+			resolved, err := validateFleetMaintainedApp(result.resolver, pf.MaintainedAppSpec, filepath.Dir(*item.Path))
 			if err != nil {
 				multiError = multierror.Append(multiError, err)
 				continue
@@ -3317,7 +3406,11 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 		// A single item in Packages can result in multiple SoftwarePackageSpecs being generated
 		var softwarePackageSpecs []*fleet.SoftwarePackageSpec
 		if teamLevelPackage.Path != nil {
-			resolvedPath := resolveApplyRelativePath(baseDir, *teamLevelPackage.Path)
+			resolvedPath, err := result.resolver.resolve(baseDir, *teamLevelPackage.Path)
+			if err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
+			}
 			fileBytes, err := os.ReadFile(resolvedPath)
 			if err != nil {
 				multiError = multierror.Append(multiError, fmt.Errorf("failed to read software package file %s: %w", *teamLevelPackage.Path, err))
@@ -3344,10 +3437,19 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				}
 				// Resolve icon and script/query paths first; the install script path
 				// is set afterward since it's the script file itself.
-				scriptSpec = scriptSpec.ResolveSoftwarePackagePaths(baseDir)
+				scriptSpec, err = scriptSpec.ResolveSoftwarePackagePaths(result.resolver.from(baseDir))
+				if err != nil {
+					multiError = multierror.Append(multiError, err)
+					continue
+				}
 				scriptSpec.InstallScript.Path = resolvedPath
 
 				scriptSpec, err = teamLevelPackage.HydrateToPackageLevel(scriptSpec, ext)
+				if err != nil {
+					multiError = multierror.Append(multiError, err)
+					continue
+				}
+				scriptSpec.Configuration.Path, err = resolveSharedConfigurationPath(result.resolver, scriptSpec.Configuration.Path)
 				if err != nil {
 					multiError = multierror.Append(multiError, err)
 					continue
@@ -3388,8 +3490,17 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 						multiError = multierror.Append(multiError, err)
 						continue
 					}
-					softwarePackageSpec := spec.ResolveSoftwarePackagePaths(filepath.Dir(resolvedPath))
+					softwarePackageSpec, err := spec.ResolveSoftwarePackagePaths(result.resolver.from(filepath.Dir(resolvedPath)))
+					if err != nil {
+						multiError = multierror.Append(multiError, err)
+						continue
+					}
 					softwarePackageSpec, err = teamLevelPackage.HydrateToPackageLevel(softwarePackageSpec, ext)
+					if err != nil {
+						multiError = multierror.Append(multiError, err)
+						continue
+					}
+					softwarePackageSpec.Configuration.Path, err = resolveSharedConfigurationPath(result.resolver, softwarePackageSpec.Configuration.Path)
 					if err != nil {
 						multiError = multierror.Append(multiError, err)
 						continue
@@ -3403,7 +3514,11 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 				continue
 			}
 		} else {
-			softwarePackageSpec := teamLevelPackage.SoftwarePackageSpec.ResolveSoftwarePackagePaths(baseDir)
+			softwarePackageSpec, err := teamLevelPackage.SoftwarePackageSpec.ResolveSoftwarePackagePaths(result.resolver.from(baseDir))
+			if err != nil {
+				multiError = multierror.Append(multiError, err)
+				continue
+			}
 			softwarePackageSpecs = append(softwarePackageSpecs, &softwarePackageSpec)
 		}
 
@@ -3494,6 +3609,16 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	return multiError
 }
 
+// resolveSharedConfigurationPath resolves a package's configuration path after HydrateToPackageLevel, which may have copied
+// it as written from the fleet's YAML file. That one starts from the working directory, unlike other paths.
+func resolveSharedConfigurationPath(resolver *pathResolver, path string) (string, error) {
+	resolved, err := resolver.resolve("", path)
+	if err != nil {
+		return "", fmt.Errorf("software.packages configuration.path starts from the directory fleetctl runs in: %w", err)
+	}
+	return resolved, nil
+}
+
 func gatherFileSecrets(result *GitOps, filePath string) error {
 	fileBytes, err := os.ReadFile(filePath)
 	if err != nil {
@@ -3550,14 +3675,4 @@ func isASCII(s string) bool {
 		}
 	}
 	return true
-}
-
-// resolves the paths to an absolute path relative to the baseDir, which should
-// be the path of the YAML file where the relative paths were specified. If the
-// path is already absolute, it is left untouched.
-func resolveApplyRelativePath(baseDir string, path string) string {
-	if baseDir == "" || filepath.IsAbs(path) {
-		return path
-	}
-	return filepath.Join(baseDir, path)
 }

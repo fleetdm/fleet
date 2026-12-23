@@ -291,6 +291,8 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestFleetGitops() {
 	// Generate the starter GitOps files
 	repoDir := path.Join(t.TempDir(), "it-and-security")
 	_ = fleetctltest.RunAppForTest(t, []string{"new", "--org-name", "Fleet Device Management", "--dir", repoDir})
+	// Fleet files are also applied on their own, so the repo root must be known.
+	require.NoError(t, os.Mkdir(path.Join(repoDir, ".git"), 0o755))
 
 	// Set the required environment variables
 	t.Setenv("FLEET_URL", s.Server.URL)
@@ -532,6 +534,15 @@ settings:
 	})
 }
 
+// copyGitOpsLib copies testdata/gitops/lib from fleetctlDir to a new directory, so that GitOps files written there can
+// reference it.
+func copyGitOpsLib(t *testing.T, fleetctlDir string) string {
+	dir := t.TempDir()
+	lib := filepath.Join("testdata", "gitops", "lib")
+	require.NoError(t, os.CopyFS(filepath.Join(dir, lib), os.DirFS(filepath.Join(fleetctlDir, lib))))
+	return dir
+}
+
 // TestCAIntegrations enables DigiCert, Custom SCEP, and EJBCA CAs via GitOps.
 // At the same time, GitOps uploads Apple profiles that use the newly configured CAs.
 func (s *enterpriseIntegrationGitopsTestSuite) TestCAIntegrations() {
@@ -597,6 +608,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestCAIntegrations() {
 	// Clean and convert to absolute path
 	dirPath, err := filepath.Abs(filepath.Clean(dirPath))
 	require.NoError(t, err)
+	dirPath = copyGitOpsLib(t, dirPath)
 
 	apiToken := "digicert_api_token" // nolint:gosec // G101: Potential hardcoded credentials
 	profileID := "digicert_profile_id"
@@ -622,7 +634,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestCAIntegrations() {
 	})
 	require.NoError(t, err)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(fmt.Sprintf(
 		`
@@ -2042,7 +2054,7 @@ reports:
 `
 	)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(filepath.Dir(profileFile.Name()), "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(fmt.Sprintf(globalTemplateWithCustomSettings, profileFile.Name()))
 	require.NoError(t, err)
@@ -3234,15 +3246,16 @@ settings:
 	dirPath = filepath.Join(dirPath, "../../fleetctl")
 	dirPath, err := filepath.Abs(filepath.Clean(dirPath))
 	require.NoError(t, err)
+	dirPath = copyGitOpsLib(t, dirPath)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(globalTemplate)
 	require.NoError(t, err)
 	err = globalFile.Close()
 	require.NoError(t, err)
 
-	noTeamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	noTeamFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = fmt.Fprintf(noTeamFile, noTeamTemplate, dirPath, dirPath)
 	require.NoError(t, err)
@@ -3253,7 +3266,7 @@ settings:
 	require.NoError(t, err)
 
 	teamName := uuid.NewString()
-	teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	teamFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = fmt.Fprintf(teamFile, teamTemplate, dirPath, dirPath, teamName)
 	require.NoError(t, err)
@@ -3406,15 +3419,16 @@ settings:
 	dirPath = filepath.Join(dirPath, "../../fleetctl")
 	dirPath, err := filepath.Abs(filepath.Clean(dirPath))
 	require.NoError(t, err)
+	dirPath = copyGitOpsLib(t, dirPath)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(globalTemplate)
 	require.NoError(t, err)
 	require.NoError(t, globalFile.Close())
 
 	teamName := uuid.NewString()
-	teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	teamFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = fmt.Fprintf(teamFile, teamTemplate, dirPath, teamName)
 	require.NoError(t, err)
@@ -3544,15 +3558,16 @@ settings:
 	dirPath = filepath.Join(dirPath, "../../fleetctl")
 	dirPath, err := filepath.Abs(filepath.Clean(dirPath))
 	require.NoError(t, err)
+	dirPath = copyGitOpsLib(t, dirPath)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(globalTemplate)
 	require.NoError(t, err)
 	require.NoError(t, globalFile.Close())
 
 	teamName := uuid.NewString()
-	teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	teamFile, err := os.CreateTemp(dirPath, "*.yml")
 	require.NoError(t, err)
 	_, err = fmt.Fprintf(teamFile, teamTemplate, dirPath, dirPath, teamName)
 	require.NoError(t, err)
@@ -6347,8 +6362,10 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestConfigurationProfileEscaping(
 	// Get the testdata mobileconfig profile
 	_, currentFile, _, ok := runtime.Caller(0)
 	require.True(t, ok)
-	profilePath := filepath.Join(filepath.Dir(currentFile), "testdata", "apple-profile.mobileconfig")
-	require.FileExists(t, profilePath)
+	profile, err := os.ReadFile(filepath.Join(filepath.Dir(currentFile), "testdata", "apple-profile.mobileconfig"))
+	require.NoError(t, err)
+	profilePath := filepath.Join(tempDir, "apple-profile.mobileconfig")
+	require.NoError(t, os.WriteFile(profilePath, profile, 0o644))
 
 	const secretPasswordValue = "custom&password<tag>"
 	t.Setenv("FLEET_SECRET_PASSWORD", secretPasswordValue)
@@ -7253,7 +7270,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestFleetGitopsDDMUnsupportedFlee
 	}`), 0o644)
 	require.NoError(t, err)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(declDir, "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(fmt.Sprintf(`
 agent_options:
@@ -7391,7 +7408,8 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunMacOSSetupScriptWithMan
 	t.Setenv("FLEET_URL", s.Server.URL)
 
 	// Create a setup experience script file
-	scriptFile, err := os.CreateTemp(t.TempDir(), "*.sh")
+	dir := t.TempDir()
+	scriptFile, err := os.CreateTemp(dir, "*.sh")
 	require.NoError(t, err)
 	_, err = scriptFile.WriteString(`echo "setup script"`)
 	require.NoError(t, err)
@@ -7413,7 +7431,7 @@ reports:
 `
 
 	t.Run("team", func(t *testing.T) {
-		globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		globalFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = globalFile.WriteString(globalTemplate)
 		require.NoError(t, err)
@@ -7435,7 +7453,7 @@ name: %s
 settings:
   secrets: [{"secret":"enroll_secret"}]
 `
-		teamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		teamFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = teamFile.WriteString(fmt.Sprintf(teamTemplate, bootstrapServer.URL, scriptFile.Name(), teamName))
 		require.NoError(t, err)
@@ -7457,7 +7475,7 @@ settings:
 	})
 
 	t.Run("no team", func(t *testing.T) {
-		globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		globalFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = globalFile.WriteString(globalTemplate)
 		require.NoError(t, err)
@@ -7472,7 +7490,7 @@ controls:
     macos_script: %s
 software:
 `
-		noTeamFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+		noTeamFile, err := os.CreateTemp(dir, "*.yml")
 		require.NoError(t, err)
 		_, err = noTeamFile.WriteString(fmt.Sprintf(noTeamTemplate, scriptFile.Name()))
 		require.NoError(t, err)
@@ -7596,7 +7614,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestMultiplePackagesRoundTrip() {
 	// absolute path to a valid PNG fixture for the package icon
 	_, currentFile, _, ok := runtime.Caller(0)
 	require.True(t, ok)
-	iconPath, err := filepath.Abs(filepath.Join(filepath.Dir(currentFile), "../../fleetctl/testdata/gitops/lib/icon.png"))
+	icon, err := os.ReadFile(filepath.Join(filepath.Dir(currentFile), "../../fleetctl/testdata/gitops/lib/icon.png"))
 	require.NoError(t, err)
 
 	// gitops validates that referenced labels exist, so create one to scope a package to
@@ -7607,6 +7625,10 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestMultiplePackagesRoundTrip() {
 	require.NoError(t, os.MkdirAll(filepath.Join(applyDir, "fleets"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(applyDir, "queries"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(applyDir, "scripts"), 0o755))
+	// Make it a repo, because only a file in fleets is applied and it references files next to that directory.
+	require.NoError(t, os.Mkdir(filepath.Join(applyDir, ".git"), 0o755))
+	iconPath := filepath.Join(applyDir, "icon.png")
+	require.NoError(t, os.WriteFile(iconPath, icon, 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(applyDir, "queries", "ruby-preinstall.yml"), []byte("- query: SELECT 1 FROM osquery_info\n"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(applyDir, "scripts", "ruby-postinstall.sh"), []byte("#!/bin/sh\necho postinstall\n"), 0o644))
 	teamFile := filepath.Join(applyDir, "fleets", "team.yml")
@@ -7703,6 +7725,7 @@ software:
 	require.Len(t, genTeamFiles, 1)
 
 	// re-applying the generated output keeps the same two packages, ids, and per-package fields
+	require.NoError(t, os.Mkdir(filepath.Join(genDir, ".git"), 0o755))
 	_, err = fleetctltest.RunAppNoChecks([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", genTeamFiles[0]})
 	require.NoError(t, err)
 

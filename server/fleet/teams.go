@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -572,29 +573,24 @@ type TeamSpecAppStoreAppVersion struct {
 	PostInstallScript TeamSpecSoftwareAsset `json:"post_install_script,omitzero"`
 }
 
-func (spec TeamSpecAppStoreApp) ResolvePaths(baseDir string) TeamSpecAppStoreApp {
-	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
-	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
-	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
-	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
-	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
-	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
-
-	// Copy the versions so resolving their paths doesn't change the spec they came from
-	if spec.Versions != nil {
-		versions := make([]TeamSpecAppStoreAppVersion, len(spec.Versions))
-		copy(versions, spec.Versions)
-		for i := range versions {
-			versions[i].Configuration.Path = resolveApplyRelativePath(baseDir, versions[i].Configuration.Path)
-			versions[i].InstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].InstallScript.Path)
-			versions[i].UninstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].UninstallScript.Path)
-			versions[i].PreInstallQuery.Path = resolveApplyRelativePath(baseDir, versions[i].PreInstallQuery.Path)
-			versions[i].PostInstallScript.Path = resolveApplyRelativePath(baseDir, versions[i].PostInstallScript.Path)
-		}
-		spec.Versions = versions
+// ResolvePaths returns a copy of the spec with every file path replaced by the result of resolve.
+func (spec TeamSpecAppStoreApp) ResolvePaths(resolve func(string) (string, error)) (TeamSpecAppStoreApp, error) {
+	if err := resolveAssetPaths(resolve, &spec.Icon, &spec.Configuration, &spec.InstallScript, &spec.UninstallScript,
+		&spec.PreInstallQuery, &spec.PostInstallScript); err != nil {
+		return spec, err
 	}
 
-	return spec
+	// Copy the versions so resolving their paths doesn't change the spec they came from
+	spec.Versions = slices.Clone(spec.Versions)
+	for i := range spec.Versions {
+		v := &spec.Versions[i]
+		if err := resolveAssetPaths(resolve, &v.Configuration, &v.InstallScript, &v.UninstallScript, &v.PreInstallQuery,
+			&v.PostInstallScript); err != nil {
+			return spec, err
+		}
+	}
+
+	return spec, nil
 }
 
 func (spec TeamSpecAppStoreApp) ListVersions() []TeamSpecAppStoreAppVersion {

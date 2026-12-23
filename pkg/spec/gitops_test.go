@@ -94,8 +94,21 @@ func createNamedFileOnTempDir(t *testing.T, name string, contents string) (fileP
 }
 
 func gitOpsFromString(t *testing.T, s string) (*GitOps, error) {
-	path, basePath := createTempFile(t, "", s)
-	return GitOpsFromFile(path, basePath, nil, nopLogf)
+	return gitOpsFromStringInDir(t, t.TempDir(), s)
+}
+
+// gitOpsFromStringInDir parses s from a file in dir, for configs that reference other files there.
+func gitOpsFromStringInDir(t *testing.T, dir, s string) (*GitOps, error) {
+	path := filepath.Join(dir, "gitops.yml")
+	require.NoError(t, os.WriteFile(path, []byte(s), 0o644))
+	return GitOpsFromFile(path, dir, nil, nopLogf)
+}
+
+// testPathResolver returns a resolver that confines paths to root.
+func testPathResolver(t *testing.T, root string) *pathResolver {
+	resolver, err := newPathResolver(root, "test.yml")
+	require.NoError(t, err)
+	return resolver
 }
 
 func nopLogf(_ string, _ ...interface{}) {
@@ -1035,7 +1048,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					require.NoError(t, err)
 					config = getConfig([]string{"settings"})
 					config += fmt.Sprintf("%s:\n  path: %s\n", "settings", tmpFile.Name())
-					_, err = gitOpsFromString(t, config)
+					_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 					assert.ErrorContains(t, err, "expected type fleet.BaseItem but got array")
 
 					// Invalid secrets 1
@@ -1242,7 +1255,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 					require.NoError(t, err)
 					config = getConfig([]string{"org_settings"})
 					config += fmt.Sprintf("%s:\n  path: %s\n", "org_settings", tmpFile.Name())
-					_, err = gitOpsFromString(t, config)
+					_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 					assert.ErrorContains(t, err, "expected type fleet.BaseItem but got array")
 
 					// Invalid secrets 1
@@ -1297,7 +1310,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 				require.NoError(t, err)
 				config = getConfig([]string{"agent_options"})
 				config += fmt.Sprintf("%s:\n  path: %s\n", "agent_options", tmpFile.Name())
-				_, err = gitOpsFromString(t, config)
+				_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 				assert.ErrorContains(t, err, "expected type fleet.BaseItem but got array")
 
 				// Invalid controls
@@ -1313,7 +1326,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 				require.NoError(t, err)
 				config = getConfig([]string{"controls"})
 				config += fmt.Sprintf("%s:\n  path: %s\n", "controls", tmpFile.Name())
-				_, err = gitOpsFromString(t, config)
+				_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 				assert.ErrorContains(t, err, "expected type spec.GitOpsControls but got array")
 
 				// Invalid policies
@@ -1329,7 +1342,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 				require.NoError(t, err)
 				config = getConfig([]string{"policies"})
 				config += fmt.Sprintf("%s:\n  - path: %s\n", "policies", tmpFile.Name())
-				_, err = gitOpsFromString(t, config)
+				_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 				assert.ErrorContains(t, err, "expected type spec.Policy but got number")
 
 				// Policy name missing
@@ -1357,7 +1370,7 @@ func TestInvalidGitOpsYaml(t *testing.T) {
 				require.NoError(t, err)
 				config = getConfig([]string{"reports"})
 				config += fmt.Sprintf("%s:\n  - path: %s\n", "reports", tmpFile.Name())
-				_, err = gitOpsFromString(t, config)
+				_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 				assert.ErrorContains(t, err, "expected type spec.Query but got number")
 
 				// Report name missing
@@ -1508,9 +1521,8 @@ func TestGitOpsOrgSettingsNestedPathResolution(t *testing.T) {
 
 	// Build a layout where the org_settings file sits in a subdirectory and
 	// references assets up one level — the exact shape that fails without the fix.
-	setup := func(t *testing.T, orgSettingsBody string) (*GitOps, string) {
+	setupInDir := func(t *testing.T, tmpDir, orgSettingsBody string) *GitOps {
 		t.Helper()
-		tmpDir := t.TempDir()
 
 		settingsDir := filepath.Join(tmpDir, "settings")
 		require.NoError(t, os.MkdirAll(settingsDir, 0o755))
@@ -1527,7 +1539,12 @@ func TestGitOpsOrgSettingsNestedPathResolution(t *testing.T) {
 
 		gitops, err := GitOpsFromFile(mainPath, tmpDir, nil, nopLogf)
 		require.NoError(t, err)
-		return gitops, tmpDir
+		return gitops
+	}
+	setup := func(t *testing.T, orgSettingsBody string) (*GitOps, string) {
+		t.Helper()
+		tmpDir := t.TempDir()
+		return setupInDir(t, tmpDir, orgSettingsBody), tmpDir
 	}
 
 	t.Run("org_logo_path keys resolve relative to nested file", func(t *testing.T) {
@@ -1580,8 +1597,9 @@ secrets:
 	})
 
 	t.Run("absolute paths in nested file are untouched", func(t *testing.T) {
-		abs := "/etc/fleet/logo.png"
-		gitops, _ := setup(t, fmt.Sprintf(`
+		tmpDir := t.TempDir()
+		abs := filepath.Join(tmpDir, "logo.png")
+		gitops := setupInDir(t, tmpDir, fmt.Sprintf(`
 server_settings:
   server_url: https://fleet.example.com
 org_info:
@@ -1933,7 +1951,7 @@ func TestGitOpsPaths(t *testing.T) {
 				} else {
 					config += fmt.Sprintf("%s:\n  path: %s\n", name, tmpFile.Name())
 				}
-				_, err = gitOpsFromString(t, config)
+				_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFile.Name()), config)
 				assert.NoError(t, err)
 
 				// Test a relative top level path
@@ -1976,7 +1994,7 @@ func TestGitOpsPaths(t *testing.T) {
 				} else {
 					config += fmt.Sprintf("%s:\n  path: %s\n", name, tmpFileBad.Name())
 				}
-				_, err = gitOpsFromString(t, config)
+				_, err = gitOpsFromStringInDir(t, filepath.Dir(tmpFileBad.Name()), config)
 				assert.ErrorContains(t, err, "failed to unmarshal")
 
 				// Test a nested path -- bad
@@ -3086,7 +3104,7 @@ func TestExpandBaseItems(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "c.txt"), []byte(""), 0o644))
 
 		items := []fleet.BaseItem{{Paths: ptr.String("*.yml")}} //nolint:modernize
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Empty(t, errs)
 		require.Len(t, result, 2)
 		assert.Equal(t, filepath.Join(dir, "a.yml"), *result[0].Path)
@@ -3104,7 +3122,7 @@ func TestExpandBaseItems(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(subdir, "nested.yml"), []byte(""), 0o644))
 
 		items := []fleet.BaseItem{{Paths: ptr.String("**/*.yml")}} //nolint:modernize
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Empty(t, errs)
 		require.Len(t, result, 2)
 		assert.Equal(t, filepath.Join(subdir, "nested.yml"), *result[0].Path)
@@ -3122,7 +3140,7 @@ func TestExpandBaseItems(t *testing.T) {
 			{Path: ptr.String("single.yml")}, //nolint:modernize
 			{Paths: ptr.String("*.yaml")},    //nolint:modernize
 		}
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Empty(t, errs)
 		require.Len(t, result, 3)
 		assert.Equal(t, filepath.Join(dir, "single.yml"), *result[0].Path)
@@ -3133,14 +3151,14 @@ func TestExpandBaseItems(t *testing.T) {
 	t.Run("paths_without_glob_error", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{Paths: ptr.String("foo.yml")}} //nolint:modernize
-		_, errs := expandBaseItems(items, "/tmp", "test", GlobExpandOptions{})
+		_, errs := expandBaseItems(items, os.TempDir(), "test", GlobExpandOptions{Resolver: testPathResolver(t, os.TempDir())})
 		requireErrorContains(t, errs, `does not contain glob characters`)
 	})
 
 	t.Run("path_with_glob_error", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{Path: ptr.String("*.yml")}} //nolint:modernize
-		_, errs := expandBaseItems(items, "/tmp", "test", GlobExpandOptions{})
+		_, errs := expandBaseItems(items, os.TempDir(), "test", GlobExpandOptions{Resolver: testPathResolver(t, os.TempDir())})
 		requireErrorContains(t, errs, `contains glob characters`)
 	})
 
@@ -3163,7 +3181,7 @@ func TestExpandBaseItems(t *testing.T) {
 		for _, name := range filenames {
 			items = append(items, fleet.BaseItem{Path: ptr.String(name)}) //nolint:modernize
 		}
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Empty(t, errs)
 		require.Len(t, result, len(filenames))
 		for i, name := range filenames {
@@ -3175,21 +3193,21 @@ func TestExpandBaseItems(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		items := []fleet.BaseItem{{Path: ptr.String("does-not-[exist].xml")}} //nolint:modernize
-		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		requireErrorContains(t, errs, `contains glob characters`)
 	})
 
 	t.Run("both_path_and_paths_error", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{Path: ptr.String("foo.yml"), Paths: ptr.String("*.yml")}} //nolint:modernize
-		_, errs := expandBaseItems(items, "/tmp", "test", GlobExpandOptions{})
+		_, errs := expandBaseItems(items, os.TempDir(), "test", GlobExpandOptions{Resolver: testPathResolver(t, os.TempDir())})
 		requireErrorContains(t, errs, `cannot have both "path" and "paths"`)
 	})
 
 	t.Run("inline_items_passed_through", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{}}
-		result, errs := expandBaseItems(items, "/tmp", "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, os.TempDir(), "test", GlobExpandOptions{Resolver: testPathResolver(t, os.TempDir())})
 		require.Empty(t, errs)
 		require.Len(t, result, 1)
 		assert.Nil(t, result[0].Path)
@@ -3199,7 +3217,8 @@ func TestExpandBaseItems(t *testing.T) {
 	t.Run("require_file_reference_error", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{}}
-		_, errs := expandBaseItems(items, "/tmp", "test", GlobExpandOptions{
+		_, errs := expandBaseItems(items, os.TempDir(), "test", GlobExpandOptions{
+			Resolver:             testPathResolver(t, os.TempDir()),
 			RequireFileReference: true,
 		})
 		requireErrorContains(t, errs, `no "path" or "paths" field`)
@@ -3222,7 +3241,7 @@ func TestExpandBaseItems(t *testing.T) {
 				warnings = append(warnings, fmt.Sprintf(format, args...))
 			}
 			items := []fleet.BaseItem{{Paths: new(pattern)}}
-			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir), LogFn: logFn})
 			require.Empty(t, errs, pattern)
 			assert.Empty(t, result, pattern)
 			require.Len(t, warnings, 1, pattern)
@@ -3248,7 +3267,7 @@ func TestExpandBaseItems(t *testing.T) {
 				warnings = append(warnings, fmt.Sprintf(format, args...))
 			}
 			items := []fleet.BaseItem{{Paths: new(pattern)}}
-			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, filepath.Dir(dir)), LogFn: logFn})
 			require.Len(t, errs, 1, pattern)
 			assert.Contains(t, errs[0].Error(), fmt.Sprintf(`test "paths" %q matched no files`, pattern))
 			assert.Contains(t, errs[0].Error(), "no directory matches", pattern)
@@ -3278,7 +3297,7 @@ func TestExpandBaseItems(t *testing.T) {
 				warnings = append(warnings, fmt.Sprintf(format, args...))
 			}
 			items := []fleet.BaseItem{{Paths: new(pattern)}}
-			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+			result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir), LogFn: logFn})
 			assert.Empty(t, result, pattern)
 			if wantErr {
 				require.Len(t, errs, 1, pattern)
@@ -3297,7 +3316,7 @@ func TestExpandBaseItems(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "reports"), []byte(""), 0o644))
 		items := []fleet.BaseItem{{Paths: new("reports/*.yml")}}
-		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), "no directory matches")
 	})
@@ -3312,7 +3331,7 @@ func TestExpandBaseItems(t *testing.T) {
 			warnings = append(warnings, fmt.Sprintf(format, args...))
 		}
 		items := []fleet.BaseItem{{Paths: new("*")}}
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{LogFn: logFn})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir), LogFn: logFn})
 		require.Empty(t, errs)
 		assert.Empty(t, result)
 		require.Len(t, warnings, 3)
@@ -3328,7 +3347,7 @@ func TestExpandBaseItems(t *testing.T) {
 			{Paths: new("wrong-dir/*.yml")},
 			{Paths: new("also-missing/*.yml")},
 		}
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Len(t, errs, 2)
 		assert.Contains(t, errs[0].Error(), `"wrong-dir/*.yml"`)
 		assert.Contains(t, errs[1].Error(), `"also-missing/*.yml"`)
@@ -3348,6 +3367,7 @@ func TestExpandBaseItems(t *testing.T) {
 
 		items := []fleet.BaseItem{{Paths: ptr.String("**/*.yml")}} //nolint:modernize
 		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{
+			Resolver:               testPathResolver(t, dir),
 			RequireUniqueBasenames: true,
 		})
 		requireErrorContains(t, errs, "duplicate test basename")
@@ -3366,6 +3386,7 @@ func TestExpandBaseItems(t *testing.T) {
 			{Paths: ptr.String("sub/*.yml")}, //nolint:modernize
 		}
 		_, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{
+			Resolver:               testPathResolver(t, dir),
 			RequireUniqueBasenames: true,
 		})
 		requireErrorContains(t, errs, `duplicate test basename "item.yml"`)
@@ -3386,6 +3407,7 @@ func TestExpandBaseItems(t *testing.T) {
 
 		items := []fleet.BaseItem{{Paths: ptr.String("*")}} //nolint:modernize
 		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{
+			Resolver:          testPathResolver(t, dir),
 			AllowedExtensions: map[string]bool{".sh": true},
 			LogFn:             logFn,
 		})
@@ -3403,7 +3425,7 @@ func TestExpandBaseItems(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "m.yml"), []byte(""), 0o644))
 
 		items := []fleet.BaseItem{{Paths: ptr.String("*.yml")}} //nolint:modernize
-		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{})
+		result, errs := expandBaseItems(items, dir, "test", GlobExpandOptions{Resolver: testPathResolver(t, dir)})
 		require.Empty(t, errs)
 		require.Len(t, result, 3)
 		assert.Equal(t, filepath.Join(dir, "a.yml"), *result[0].Path)
@@ -3414,7 +3436,7 @@ func TestExpandBaseItems(t *testing.T) {
 	t.Run("multiple_errors_collected", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{Path: ptr.String("*.yml")}, {Paths: ptr.String("noglob.yml")}} //nolint:modernize
-		_, errs := expandBaseItems(items, "", "test", GlobExpandOptions{})
+		_, errs := expandBaseItems(items, "", "test", GlobExpandOptions{Resolver: testPathResolver(t, ".")})
 		require.Len(t, errs, 2)
 		assert.Contains(t, errs[0].Error(), `contains glob characters`)
 		assert.Contains(t, errs[1].Error(), `does not contain glob characters`)
@@ -3448,7 +3470,7 @@ func TestResolveScriptPaths(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "script.sh"), []byte("#!/bin/bash"), 0o644))
 
 		items := []fleet.BaseItem{{Path: ptr.String("script.sh")}} //nolint:modernize
-		result, errs := resolveScriptPaths(items, dir, nopLogf)
+		result, errs := resolveScriptPaths(items, dir, nopLogf, testPathResolver(t, dir))
 		require.Empty(t, errs)
 		require.Len(t, result, 1)
 		assert.Equal(t, filepath.Join(dir, "script.sh"), *result[0].Path)
@@ -3461,7 +3483,7 @@ func TestResolveScriptPaths(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "b.sh"), []byte("#!/bin/bash"), 0o644))
 
 		items := []fleet.BaseItem{{Paths: ptr.String("*.sh")}} //nolint:modernize
-		result, errs := resolveScriptPaths(items, dir, nopLogf)
+		result, errs := resolveScriptPaths(items, dir, nopLogf, testPathResolver(t, dir))
 		require.Empty(t, errs)
 		require.Len(t, result, 2)
 	})
@@ -3475,7 +3497,7 @@ func TestResolveScriptPaths(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "d.txt"), []byte("not a script"), 0o644))
 
 		items := []fleet.BaseItem{{Paths: ptr.String("*")}} //nolint:modernize
-		result, errs := resolveScriptPaths(items, dir, nopLogf)
+		result, errs := resolveScriptPaths(items, dir, nopLogf, testPathResolver(t, dir))
 		require.Empty(t, errs)
 		require.Len(t, result, 3)
 		got := make([]string, 0, len(result))
@@ -3487,8 +3509,9 @@ func TestResolveScriptPaths(t *testing.T) {
 
 	t.Run("glob_missing_dir_errors", func(t *testing.T) {
 		t.Parallel()
+		dir := t.TempDir()
 		items := []fleet.BaseItem{{Paths: new("wrong-dir/*.sh")}}
-		_, errs := resolveScriptPaths(items, t.TempDir(), nopLogf)
+		_, errs := resolveScriptPaths(items, dir, nopLogf, testPathResolver(t, dir))
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), `script "paths" "wrong-dir/*.sh" matched no files`)
 	})
@@ -3496,7 +3519,7 @@ func TestResolveScriptPaths(t *testing.T) {
 	t.Run("inline_not_allowed", func(t *testing.T) {
 		t.Parallel()
 		items := []fleet.BaseItem{{}}
-		_, errs := resolveScriptPaths(items, "/tmp", nopLogf)
+		_, errs := resolveScriptPaths(items, os.TempDir(), nopLogf, testPathResolver(t, os.TempDir()))
 		require.NotEmpty(t, errs)
 		assert.Contains(t, errs[0].Error(), `no "path" or "paths" field`)
 	})
@@ -3520,7 +3543,7 @@ labels:
     label_membership_type: manual
   - path: labels/from-file.yml
 `)
-		result := &GitOps{}
+		result := &GitOps{resolver: testPathResolver(t, dir)}
 		multiErr := parseLabels(top, result, dir, nopLogf, "test.yml", nil)
 		require.Nil(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Labels, 2)
@@ -3541,7 +3564,7 @@ labels:
 labels:
   - paths: "labels/*.yml"
 `)
-		result := &GitOps{}
+		result := &GitOps{resolver: testPathResolver(t, dir)}
 		multiErr := parseLabels(top, result, dir, nopLogf, "test.yml", nil)
 		require.Nil(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Labels, 2)
@@ -3582,13 +3605,13 @@ func TestParsePoliciesPathLabelFilters(t *testing.T) {
 		for _, entry := range []string{"path: policy.yml", "paths: '*.yml'"} {
 			t.Run(key+"/"+entry, func(t *testing.T) {
 				top := yamlToRawJSON(t, "policies:\n  - "+entry+"\n    "+key+": [Production]\n")
-				err := parsePolicies(top, &GitOps{}, dir, nopLogf, "fleet.yml", nil)
+				err := parsePolicies(top, &GitOps{resolver: testPathResolver(t, dir)}, dir, nopLogf, "fleet.yml", nil)
 				require.ErrorContains(t, err.ErrorOrNil(), key)
 				require.ErrorContains(t, err.ErrorOrNil(), "policy file")
 			})
 		}
 	}
-	result := &GitOps{}
+	result := &GitOps{resolver: testPathResolver(t, dir)}
 	top := yamlToRawJSON(t, "policies:\n  - path: policy.yml\n")
 	err := parsePolicies(top, result, dir, nopLogf, "fleet.yml", nil)
 	require.NoError(t, err.ErrorOrNil())
@@ -3613,7 +3636,7 @@ policies:
     query: SELECT 1;
   - path: policies/from-file.yml
 `)
-		result := &GitOps{}
+		result := &GitOps{resolver: testPathResolver(t, dir)}
 		multiErr := parsePolicies(top, result, dir, nopLogf, "test.yml", nil)
 		require.Nil(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Policies, 2)
@@ -3634,7 +3657,7 @@ policies:
 policies:
   - paths: "policies/*.yml"
 `)
-		result := &GitOps{}
+		result := &GitOps{resolver: testPathResolver(t, dir)}
 		multiErr := parsePolicies(top, result, dir, nopLogf, "test.yml", nil)
 		require.Nil(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Policies, 2)
@@ -3661,7 +3684,7 @@ reports:
   - path: reports/from-file.yml
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseReports(top, result, dir, nopLogf, "test.yml", nil)
 		require.Nil(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Queries, 2)
@@ -3683,7 +3706,7 @@ reports:
   - paths: "reports/*.yml"
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseReports(top, result, dir, nopLogf, "test.yml", nil)
 		require.Nil(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Queries, 2)
@@ -3705,7 +3728,7 @@ reports:
   - paths: "../platforms/*/reprots/*.yml"
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseReports(top, result, filepath.Join(dir, "fleets"), nopLogf, "test.yml", nil)
 		require.Error(t, multiErr.ErrorOrNil())
 		assert.ErrorContains(t, multiErr, `report "paths" "../platforms/*/reprots/*.yml" matched no files`)
@@ -3730,7 +3753,7 @@ software:
     - path: software/from-file.yml
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseSoftware(top, result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 		require.NoError(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Software.AppStoreApps, 2)
@@ -3753,7 +3776,7 @@ software:
     - paths: "software/*.yml"
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseSoftware(top, result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 		require.NoError(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Software.AppStoreApps, 2)
@@ -3775,7 +3798,7 @@ software:
     - path: from-file.yml
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseSoftware(top, result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 		require.Error(t, multiErr.ErrorOrNil())
 		assert.Contains(t, multiErr.ErrorOrNil().Error(), "nested paths are not supported: nested.yml")
@@ -3801,7 +3824,7 @@ software:
     - path: software/from-file.yml
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseSoftware(top, result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 		require.NoError(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Software.FleetMaintainedApps, 2)
@@ -3824,7 +3847,7 @@ software:
     - paths: "software/*.yml"
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseSoftware(top, result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 		require.NoError(t, multiErr.ErrorOrNil())
 		require.Len(t, result.Software.FleetMaintainedApps, 2)
@@ -3846,7 +3869,7 @@ software:
     - path: from-file.yml
 `)
 		teamName := "TestTeam"
-		result := &GitOps{TeamName: &teamName}
+		result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 		multiErr := parseSoftware(top, result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 		require.Error(t, multiErr.ErrorOrNil())
 		assert.Contains(t, multiErr.ErrorOrNil().Error(), "nested paths are not supported: nested.yml")
@@ -3918,7 +3941,7 @@ software:
 			}
 
 			teamName := "TestTeam"
-			result := &GitOps{TeamName: &teamName}
+			result := &GitOps{TeamName: &teamName, resolver: testPathResolver(t, dir)}
 			multiErr := parseSoftware(yamlToRawJSON(t, tt.software), result, dir, nopLogf, "test.yml", GitOpsOptions{}, nil)
 			require.Error(t, multiErr.ErrorOrNil())
 			assert.Contains(t, multiErr.ErrorOrNil().Error(), "cannot set other fields")
@@ -5847,7 +5870,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 				InstallSoftware: installSoftware, // no package_path, app_store_id, or hash_sha256
 			},
 		}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, nil)
 		require.Len(t, errs, 1)
 		assert.Equal(t, errs[0].Error(), `failed to parse policy install_software "my policy": install_software must include either a package_path, an app_store_id, a hash_sha256 or a fleet_maintained_app_slug`)
 	})
@@ -5870,7 +5893,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			},
 		}
 		packages := []*fleet.SoftwarePackageSpec{{SHA256: sha}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, packages, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, dir), ".", &teamName, policy, packages, nil, nil)
 		require.Len(t, errs, 1)
 		var unknownErr *ParseUnknownKeyError
 		require.ErrorAs(t, errs[0], &unknownErr)
@@ -5891,7 +5914,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 
 		policy := &Policy{Name: "bare policy", InstallSoftware: installSoftware}
 		packages := []*fleet.SoftwarePackageSpec{{SHA256: sha}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, packages, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, dir), ".", &teamName, policy, packages, nil, nil)
 		require.Len(t, errs, 1)
 		expectedErr := fmt.Sprintf(`install_software.package_path: The single package format in %q is not available anymore. What to use instead: https://fleetdm.com/learn-more-about/fleet-5-upgrade`, path)
 		assert.Equal(t, expectedErr, errs[0].Error())
@@ -5908,7 +5931,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 		installSoftware.Other = &PolicyInstallSoftware{PackagePath: path}
 
 		policy := &Policy{Name: "empty policy", InstallSoftware: installSoftware}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, dir), ".", &teamName, policy, nil, nil, nil)
 		require.Len(t, errs, 1)
 		expectedErr := fmt.Sprintf(`failed to parse policy install_software "empty policy": install_software.package_path SHA256  not found on fleet: %s`, path)
 		assert.Equal(t, expectedErr, errs[0].Error())
@@ -5926,7 +5949,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			},
 		}
 		fmasBySlug := map[string]*fleet.MaintainedAppSpec{"zoom/darwin": {Slug: "zoom/darwin"}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, fmasBySlug)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, fmasBySlug)
 		require.Nil(t, errs)
 		assert.Equal(t, "zoom/darwin", policy.InstallSoftware.Other.FleetMaintainedAppSlug)
 	})
@@ -5944,7 +5967,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			},
 		}
 		fmasBySlug := map[string]*fleet.MaintainedAppSpec{"zoom/darwin": {Slug: "zoom/darwin"}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, fmasBySlug)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, fmasBySlug)
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), `fleet_maintained_app_slug "notreal/darwin" not found`)
 	})
@@ -5964,7 +5987,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 				InstallSoftware: installSoftware,
 			},
 		}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, nil)
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), "install_software must have only one of package_path, app_store_id, hash_sha256, or fleet_maintained_app_slug")
 	})
@@ -5981,7 +6004,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 				InstallSoftware: installSoftware,
 			},
 		}
-		errs := parsePolicyInstallSoftware(".", nil, policy, nil, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", nil, policy, nil, nil, nil)
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), "install_software can only be set on fleet-level policies")
 	})
@@ -6003,7 +6026,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			},
 		}
 		fmasBySlug := map[string]*fleet.MaintainedAppSpec{"zoom/darwin": {Slug: "zoom/darwin"}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, fmasBySlug)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, fmasBySlug)
 		require.Nil(t, errs)
 		assert.Equal(t, "zoom/darwin", policy.FleetMaintainedAppSlug)
 		assert.Equal(t, "zoom/darwin", policy.InstallSoftware.Other.FleetMaintainedAppSlug)
@@ -6026,7 +6049,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			},
 		}
 		fmasBySlug := map[string]*fleet.MaintainedAppSpec{"zoom/darwin": {Slug: "zoom/darwin"}, "1password/darwin": {Slug: "1password/darwin"}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, fmasBySlug)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, fmasBySlug)
 		require.Nil(t, errs)
 		assert.Equal(t, "1password/darwin", policy.FleetMaintainedAppSlug)
 		assert.Equal(t, "zoom/darwin", policy.InstallSoftware.Other.FleetMaintainedAppSlug)
@@ -6066,7 +6089,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			{URL: url1, SHA256: sha1},
 			{URL: url2, SHA256: sha2},
 		}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, packages, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, packages, nil, nil)
 		require.Nil(t, errs)
 		assert.Equal(t, url2, policy.InstallSoftwareURL)
 		assert.Equal(t, sha2, policy.InstallSoftware.Other.HashSHA256)
@@ -6087,7 +6110,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 			},
 		}
 		packages := []*fleet.SoftwarePackageSpec{{URL: url1, SHA256: sha1}}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, packages, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, packages, nil, nil)
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), fmt.Sprintf("install_software.hash_sha256 %s not found on fleet", bogusSHA))
 	})
@@ -6114,7 +6137,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 				var installSoftware optjson.BoolOr[*PolicyInstallSoftware]
 				installSoftware.Other = tc.software
 				policy := &Policy{Name: "missing software policy", InstallSoftware: installSoftware}
-				errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, nil)
+				errs := parsePolicyInstallSoftware(testPathResolver(t, dir), ".", &teamName, policy, nil, nil, nil)
 				require.Len(t, errs, 1)
 				assert.Contains(t, errs[0].Error(), tc.wantErr)
 			})
@@ -6135,7 +6158,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 				InstallSoftware: installSoftware,
 			},
 		}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, filepath.Dir(path)), ".", &teamName, policy, nil, nil, nil)
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), "contains multiple packages; use install_software.hash_sha256 to select one, or split the packages into single-package YAML files")
 	})
@@ -6155,7 +6178,7 @@ func TestParsePolicyInstallSoftware(t *testing.T) {
 				InstallSoftware: installSoftware,
 			},
 		}
-		errs := parsePolicyInstallSoftware(".", &teamName, policy, nil, nil, nil)
+		errs := parsePolicyInstallSoftware(testPathResolver(t, "."), ".", &teamName, policy, nil, nil, nil)
 		require.Len(t, errs, 1)
 		assert.Contains(t, errs[0].Error(), "install_software.package_path and install_software.hash_sha256 are alternatives. Use hash_sha256 alone to pin a package by hash, or split the multi-package YAML into single-package YAML files and use package_path.")
 	})

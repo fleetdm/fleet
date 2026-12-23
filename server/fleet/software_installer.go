@@ -1178,23 +1178,21 @@ type SoftwarePackageSpec struct {
 	AlwaysDownload bool `json:"always_download"`
 }
 
-func (spec SoftwarePackageSpec) ResolveSoftwarePackagePaths(baseDir string) SoftwarePackageSpec {
-	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
-	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
-	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
-	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
-	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
-	spec.Configuration.Path = resolveApplyRelativePath(baseDir, spec.Configuration.Path)
-
-	return spec
+// ResolveSoftwarePackagePaths returns a copy of the spec with every file path replaced by the result of resolve.
+func (spec SoftwarePackageSpec) ResolveSoftwarePackagePaths(resolve func(string) (string, error)) (SoftwarePackageSpec, error) {
+	err := resolveAssetPaths(resolve, &spec.PreInstallQuery, &spec.InstallScript, &spec.PostInstallScript, &spec.UninstallScript,
+		&spec.Icon, &spec.Configuration)
+	return spec, err
 }
 
-func resolveApplyRelativePath(baseDir string, path string) string {
-	if path != "" && baseDir != "" && !filepath.IsAbs(path) {
-		return filepath.Join(baseDir, path)
+func resolveAssetPaths(resolve func(string) (string, error), assets ...*TeamSpecSoftwareAsset) error {
+	for _, asset := range assets {
+		var err error
+		if asset.Path, err = resolve(asset.Path); err != nil {
+			return err
+		}
 	}
-
-	return path
+	return nil
 }
 
 type MaintainedAppSpec struct {
@@ -1235,14 +1233,11 @@ func (spec MaintainedAppSpec) ToSoftwarePackageSpec() SoftwarePackageSpec {
 	}
 }
 
-func (spec MaintainedAppSpec) ResolveSoftwarePackagePaths(baseDir string) MaintainedAppSpec {
-	spec.PreInstallQuery.Path = resolveApplyRelativePath(baseDir, spec.PreInstallQuery.Path)
-	spec.InstallScript.Path = resolveApplyRelativePath(baseDir, spec.InstallScript.Path)
-	spec.PostInstallScript.Path = resolveApplyRelativePath(baseDir, spec.PostInstallScript.Path)
-	spec.UninstallScript.Path = resolveApplyRelativePath(baseDir, spec.UninstallScript.Path)
-	spec.Icon.Path = resolveApplyRelativePath(baseDir, spec.Icon.Path)
-
-	return spec
+// ResolveSoftwarePackagePaths returns a copy of the spec with every file path replaced by the result of resolve.
+func (spec MaintainedAppSpec) ResolveSoftwarePackagePaths(resolve func(string) (string, error)) (MaintainedAppSpec, error) {
+	err := resolveAssetPaths(resolve, &spec.PreInstallQuery, &spec.InstallScript, &spec.PostInstallScript, &spec.UninstallScript,
+		&spec.Icon)
+	return spec, err
 }
 
 type SoftwareSpec struct {

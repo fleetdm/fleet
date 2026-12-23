@@ -122,6 +122,10 @@ func gitopsCommand() *cli.Command {
 				}
 			}
 
+			if err := setGitOpsRootDir(&gitOpsOpts, flFilenames.Value()); err != nil {
+				return err
+			}
+
 			// Check license
 			fleetClient, err := clientFromCLI(c)
 			if err != nil {
@@ -1154,6 +1158,20 @@ func getCustomSettings(osSettings interface{}) ([]fleet.MDMProfileSpec, bool) {
 		return settingsMap.GetMDMProfileSpecs(), true
 	}
 	return nil, false
+}
+
+// setGitOpsRootDir chooses the directory that file paths must stay inside, once for all the files in the run.
+func setGitOpsRootDir(opts *spec.GitOpsOptions, filenames []string) error {
+	dirs := make([]string, 0, len(filenames))
+	for _, filename := range filenames {
+		dirs = append(dirs, filepath.Dir(filename))
+	}
+	rootDir, err := spec.FindGitOpsRoot(dirs)
+	if err != nil {
+		return err
+	}
+	opts.RootDir, opts.NoRootDir = rootDir, rootDir == ""
+	return nil
 }
 
 func extractControlsForNoTeam(flFilenames cli.StringSlice, appConfig *fleet.EnrichedAppConfig, gitOpsOpts spec.GitOpsOptions) (spec.GitOpsControls, bool, string, error) {

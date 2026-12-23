@@ -79,13 +79,14 @@ func (s *enterpriseIntegrationGitopsTestSuite) msGitOpsSetup(t *testing.T) *msGi
 	require.NoError(t, admin.SetPassword(test.GoodPassword, 10, 10))
 	_, err := s.DS.NewUser(t.Context(), &admin)
 	require.NoError(t, err)
-	scripts, err := filepath.Abs(filepath.Join("testdata", "microsoft_store"))
-	require.NoError(t, err)
+	dir := t.TempDir()
+	scripts := filepath.Join(dir, "scripts")
+	require.NoError(t, os.CopyFS(scripts, os.DirFS(filepath.Join("testdata", "microsoft_store"))))
 	return &msGitOps{
 		s: s, t: t,
 		gitopsCfg:   s.createFleetctlConfig(t, user).Name(),
 		adminCfg:    s.createFleetctlConfig(t, admin).Name(),
-		dir:         t.TempDir(),
+		dir:         dir,
 		scriptsPath: scripts,
 	}
 }
@@ -418,6 +419,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) TestMicrosoftStoreGenerateGitOpsR
 			assert.True(t, found, "%s: a generated script file contains %q", c.fleetName, want)
 		}
 
+		require.NoError(t, os.Mkdir(filepath.Join(genDir, ".git"), 0o755))
 		out, err := g.run(files[0], true)
 		require.NoError(t, err, out)
 		g.apply(files[0])

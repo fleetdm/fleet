@@ -1,0 +1,2 @@
+* `fleetctl gitops` now requires file paths in GitOps files to be inside the repository.
+* `fleetctl gitops` now requires scripts and Apple assets referenced with `path` to have a supported file extension, as it already did for `paths`.

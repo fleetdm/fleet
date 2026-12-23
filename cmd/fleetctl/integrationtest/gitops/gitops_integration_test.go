@@ -235,7 +235,7 @@ func (s *integrationGitopsTestSuite) TestFleetGitopsDDMFleetVarsRequiresPremium(
 	}`), 0o644)
 	require.NoError(t, err)
 
-	globalFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+	globalFile, err := os.CreateTemp(declDir, "*.yml")
 	require.NoError(t, err)
 	_, err = globalFile.WriteString(fmt.Sprintf(`
 agent_options:

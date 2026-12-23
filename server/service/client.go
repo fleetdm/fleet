@@ -2014,6 +2014,8 @@ func checkMDMRequirements(specs *spec.Group, getAppConfig func() (*fleet.Enriche
 	return nil
 }
 
+// This doesn't confine the path. If a GitOps file path is first read while applying, add it to confineApplyTimePaths in
+// pkg/spec.
 func resolveApplyRelativePath(baseDir, path string) string {
 	return resolveApplyRelativePaths(baseDir, []string{path})[0]
 }
