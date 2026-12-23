@@ -21,7 +21,7 @@ module.exports = {
     platform: {
       type: 'string',
       required: true,
-      isIn: ['macOS', 'iOS'],
+      isIn: ['macOS', 'iOS', 'android'],// Microsoft's spellings, which its API requires.
     },
   },
 
@@ -119,7 +119,7 @@ module.exports = {
           'Content-Type': 'application/json'
         },
         body: {
-          DisplayName: platform === 'macOS' ? 'Fleet compliance policy' : `Fleet compliance policy (${platform})`,
+          DisplayName: {macOS: 'Fleet compliance policy', iOS: 'Fleet compliance policy (iOS)', android: 'Fleet compliance policy (Android)'}[platform],
           Description: 'Compliance policy managed by Fleet',
           Platform: platform,
           PartnerManagedCompliance: true

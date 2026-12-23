@@ -7,7 +7,7 @@ module.exports = {
   description: 'Makes sure a connected Microsoft compliance tenant has a partner compliance policy for a platform, assigned to the "Fleet conditional access" Entra ID group.',
 
 
-  extendedDescription: 'Setup only creates the macOS policy. The Fleet server calls this endpoint to add the iOS policy when an admin turns on conditional access for iOS/iPadOS, so the tenant doesn\'t need to reconnect. Calling it again for a tenant that already has the policy reassigns the existing one.',
+  extendedDescription: 'Setup creates the macOS and iOS policies. The Fleet server calls this endpoint when an admin turns on conditional access for a platform, so tenants that connected before that platform was supported don\'t need to reconnect. Calling it again for a tenant that already has the policy reassigns the existing one.',
 
 
   inputs: {
@@ -23,7 +23,7 @@ module.exports = {
     platform: {
       type: 'string',
       required: true,
-      isIn: ['macOS', 'iOS'],
+      isIn: ['macOS', 'iOS', 'android'],// Microsoft's spellings, which its API requires.
     },
   },
 

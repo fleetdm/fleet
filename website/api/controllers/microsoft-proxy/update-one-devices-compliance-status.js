@@ -62,7 +62,7 @@ module.exports = {
 
   exits: {
     success: { description: 'A devices compliance status was successfully sent to an entra tenants instance'},
-    missingUserPrincipalName: { description: 'A request to update a macOS device\'s complaince status was missing a userPrincipalName value.', responseType: 'badRequest'},
+    missingUserPrincipalName: { description: 'A request to update a macOS, iOS, iPadOS or Android device\'s compliance status was missing a userPrincipalName value.', responseType: 'badRequest'},
     missingDeviceType: { description: 'A request to update an iOS or iPadOS device\'s compliance status was missing a deviceType value.', responseType: 'badRequest'},
     unauthorized: { description: 'A request contained an invalid entraTenantId/fleetServerSecret combination.', responseType: 'unauthorized'},
     userNotFound: {description: 'No user matching the provided userPrincipalName was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
@@ -128,7 +128,10 @@ module.exports = {
       };
 
     } else {
-      // If this is a compliance update for a macOS device, we'll need to use the getAccessTokenAndApiUrls helper to get an API URL and token for this request.
+      // Microsoft's partner API only accepts its own spellings of these platforms (e.g., "android", not "Android").
+      os = {macos: 'macOS', ios: 'iOS', android: 'android'}[os.toLowerCase()] || os;
+
+      // If this is a compliance update for a macOS, iOS, iPadOS or Android device, we'll need to use the getAccessTokenAndApiUrls helper to get an API URL and token for this request.
       let tokenAndApiUrls = await sails.helpers.microsoftProxy.getAccessTokenAndApiUrls.with({
         complianceTenantRecordId: informationAboutThisTenant.id
       })
@@ -138,7 +141,7 @@ module.exports = {
       let accessToken = tokenAndApiUrls.manageApiAccessToken;
       let deviceDataSyncUrl = tokenAndApiUrls.deviceDataSyncUrl;
 
-      // If a request for a macOS device is missing a userPrincipalName value, return a missingUserPrincipalName (badRequest) response.
+      // If a request is missing a userPrincipalName value, return a missingUserPrincipalName (badRequest) response.
       if(!userPrincipalName){
         throw 'missingUserPrincipalName';
       }
