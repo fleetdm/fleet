@@ -357,6 +357,8 @@
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/45524
     - description: Sync macOS local account passwords with IdP credentials from any IdP that supports OAuth ROPG.
       moreInfoUrl: https://github.com/fleetdm/fleet/issues/45524
+    - description: Sign end users in to apps that use Okta when they sign in to their Mac, so they only sign in once.
+      moreInfoUrl: https://github.com/fleetdm/fleet/issues/45527
 #
 #  ╦ ╦╦ ╦╔╦╗╔═╗╔╗╔   ╔═╗╔╗╔╔╦╗╔═╗╔═╗╦╔╗╔╔╦╗  ╔╦╗╔═╗╔═╗╔═╗╦╔╗╔╔═╗
 #  ╠═╣║ ║║║║╠═╣║║║───║╣ ║║║ ║║╠═╝║ ║║║║║ ║   ║║║╠═╣╠═╝╠═╝║║║║║ ╦

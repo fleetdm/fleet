@@ -66,6 +66,7 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "ssoConfiguredFleetUsers": true,
   "ssoConfiguredEndUsers": true,
   "accountProvisioningConfigured": true,
+  "accountProvisioningAppSSOEnabled": true,
   "idpSCIMConfigured": true,
   "idpGoogleWorkspaceConfigured": false,
   "certificateAuthorityConfigured": true,

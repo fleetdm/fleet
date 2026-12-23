@@ -550,10 +550,17 @@ controls:
     enable: true
     mode: voluntary
     webhook_url: https://example.org/webhook_handler
-  apple_account_provisioning:
-    oauth_idp_token_url: https://fleet-example.okta.com/oauth2/v1/token
+  account_provisioning:
+    oauth_idp_token_url: https://fleet-example.okta.com/oauth2/default/v1/token
     oauth_idp_client_id: Ooa12345abcdeFGHI678
     oauth_idp_client_secret: a1b2c3d4e5
+    oauth_idp_issuer_url: https://fleet-example.okta.com/oauth2/default
+    require_hardware_key_attestation: true
+    require_assigned_end_user: true
+    enable_app_sso: true
+    app_sso_redirect_uri: https://fleet-example.okta.com/oauth2/v1/authorize/callback
+    app_sso_client_id: fleet-app-sso
+    app_sso_client_secret: $APP_SSO_CLIENT_SECRET
 ```
 
 ### macos_updates
@@ -645,15 +652,24 @@ Use `hidden` to mark a profile that doesn't require any action from the end user
 
 You can use [Fleet's host variables](https://fleetdm.com/guides/fleet-variables) in `subject_name` and `subject_alternative_name` to make the certificate unique to each host.
 
-### apple_account_provisioning
+### account_provisioning
 
 _Available in Fleet Premium._
 
-The `apple_account_provisioning` section can only be configured for "All fleets" (`default.yml`) and only supports macOS hosts today
+The `account_provisioning` section can only be configured for "All fleets" (`default.yml`). It creates local accounts on macOS and Windows hosts using the end user's IdP credentials.
+
+> `apple_account_provisioning` is deprecated. Please use `account_provisioning` instead. `apple_account_provisioning` will be removed in Fleet 6.
 
   - `oauth_idp_token_url` is the token URL for your Oauth ROPG(Resource Owner Password Grant) IdP. For Okta it is normally of the form https://your-okta-domain.okta.com/oauth2/v1/token
   - `oauth_idp_client_id` is the client ID of your Oauth ROPG application within your IdP. In Okta this can be found under your application's Client Credentials
   - `oauth_idp_client_secret` is the client secret of your Oauth ROPG application within your IdP
+  - `oauth_idp_issuer_url` is the issuer URL of your IdP. Fleet uses it to verify that sign-ins come from your IdP. In Okta, this is the Issuer URI of the authorization server in your `oauth_idp_token_url`. Required if `require_hardware_key_attestation`, `require_assigned_end_user`, or `enable_app_sso` is `true`.
+  - `require_hardware_key_attestation` specifies whether Macs must prove that their Platform SSO keys are stored in Apple hardware. Requires `AllowDeviceIdentifiersInAttestation` in your Platform SSO configuration profile. Macs that registered with Platform SSO before this is turned on must register again. Must be `true` if `enable_app_sso` is `true`. Applies to macOS only (default: `false`).
+  - `require_assigned_end_user` specifies whether only the end user assigned to the host can sign in with Platform SSO. Must be `true` if `enable_app_sso` is `true`. Applies to macOS only (default: `false`).
+  - `enable_app_sso` specifies whether end users who sign in to their Mac with their IdP credentials are also signed in to apps that use Okta, without another IdP prompt. Requires all other settings in this section. Applies to macOS only. Only supports Okta (default: `false`). [Learn how to set up SSO to apps](https://fleetdm.com/guides/deploying-account-provisioning-with-fleet#set-up-sso-to-apps-optional).
+  - `app_sso_redirect_uri` is the redirect URI of the OpenID Connect identity provider you add for Fleet in Okta. It's normally of the form https://your-okta-domain.okta.com/oauth2/v1/authorize/callback
+  - `app_sso_client_id` is the client ID that Okta uses to connect to Fleet. Choose a value and enter the same one in Okta.
+  - `app_sso_client_secret` is the client secret that Okta uses to connect to Fleet. Choose a long, random value and enter the same one in Okta.
 
 ### setup_experience
 
