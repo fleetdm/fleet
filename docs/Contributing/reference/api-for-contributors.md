@@ -2362,6 +2362,7 @@ Notifies the server about an agent error, resulting in two outcomes:
 
 ## Orbit-authenticated routes
 
+- [Enroll Orbit](#enroll-orbit)
 - [Escrow LUKS data](#escrow-luks-data)
 - [Get the status of a device in the setup experience](#get-the-status-of-a-device-in-the-setup-experience)
 - [Set or update device token](#set-or-update-device-token)
@@ -2375,6 +2376,76 @@ Notifies the server about an agent error, resulting in two outcomes:
 - [Post disk encryption key](#post-disk-encryption-key)
 
 ---
+
+### Enroll Orbit
+
+Used by fleetd to enroll a host. It's authenticated with the enroll secret and returns the Orbit node key that the other routes in this section use.
+
+`POST /api/fleet/orbit/enroll`
+
+##### Parameters
+
+| Name            | Type   | In   | Description                                 |
+| --------------- | ------ | ---- | ------------------------------------------- |
+| enroll_secret   | string | body | **Required**. The enroll secret. It must be the first field in the request body. |
+| hardware_uuid   | string | body | The host's hardware UUID. |
+| hardware_serial | string | body | The host's serial number. |
+| hostname        | string | body | The host's hostname. |
+| platform        | string | body | The host's platform, as reported by osquery. |
+| platform_like   | string | body | The host's `platform_like`, as reported by osquery. |
+| entra_id_token  | string | body | Linux only. A Microsoft Entra ID token for the logged-in end user, with the `deviceid` claim and the `nonce` from `entra_token_request` (see below). It authenticates the end user in place of the browser sign-in. |
+
+##### Example
+
+`POST /api/fleet/orbit/enroll`
+
+##### Request body
+
+```json
+{
+  "enroll_secret": "bhD5kiX2J+KBgZSk118qO61ZIdX/v8On",
+  "hardware_uuid": "4c4c4544-0051-3610-8036-b4c04f473433",
+  "hardware_serial": "4Q6G433",
+  "hostname": "ubuntu-laptop",
+  "platform": "ubuntu",
+  "platform_like": "debian"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "orbit_node_key": "FbvSsWfTRwXEecUlCBTLmBcjGFAdzqd/"
+}
+```
+
+##### End user authentication required
+
+When the fleet requires [end user authentication](https://fleetdm.com/guides/windows-linux-setup-experience#require-idp-authentication) and the host's end user hasn't authenticated, Fleet returns `Status: 401` with the `END_USER_AUTH_REQUIRED` message. fleetd then opens the sign-in page in the browser and retries.
+
+For Linux hosts, when Fleet Premium is connected to Microsoft Entra, the response also includes `entra_token_request`. On hosts joined to Entra with Himmelblau, fleetd uses its `tenant_id`, `client_id`, and `nonce` to get an Entra ID token for the logged-in end user, and sends it as `entra_id_token` in its next enroll request. Fleet verifies the token, maps the host to the token's user, and enrolls the host. If the token isn't valid, Fleet returns the same `Status: 401` response, and fleetd gets a new token and tries again. On these hosts, fleetd doesn't open the sign-in page in the browser.
+
+`Status: 401`
+
+```json
+{
+  "message": "END_USER_AUTH_REQUIRED",
+  "errors": [
+    {
+      "name": "base",
+      "reason": "END_USER_AUTH_REQUIRED"
+    }
+  ],
+  "entra_token_request": {
+    "tenant_id": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "client_id": "d6f479f6-9b7c-459d-baa4-9146b15e93bb",
+    "nonce": "4c4c4544-0051-3610-8036-b4c04f473433.kq0nKQ0yR3h0bG9yZW0taXBzdW0tZG9sb3I"
+  }
+}
+```
 
 ### Escrow LUKS data
 
