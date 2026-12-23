@@ -128,7 +128,7 @@ module.exports = {
       };
 
     } else {
-      // Microsoft's partner API only accepts its own spellings of these platforms (e.g., "android", not "Android").
+      // Microsoft's partner API only accepts these exact platform names.
       os = {macos: 'macOS', ios: 'iOS', android: 'android'}[os.toLowerCase()] || os;
 
       // If this is a compliance update for a macOS, iOS, iPadOS or Android device, we'll need to use the getAccessTokenAndApiUrls helper to get an API URL and token for this request.

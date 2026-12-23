@@ -139,10 +139,9 @@ module.exports = {
       }
 
 
-      // Create (or find) the macOS and iOS compliance policies and assign them to the "Fleet conditional access" group.
-      // Note: Tenants that connected before the iOS policy was added here get it from create-compliance-policy, when the Fleet server turns on iOS/iPadOS.
-      // Other platforms (e.g., Android) are only added through create-compliance-policy, so setup doesn't create policies for platforms the tenant's Fleet server doesn't support.
-      for(let platform of ['macOS', 'iOS']) {
+      // Create (or find) the macOS, iOS and Android compliance policies and assign them to the "Fleet conditional access" group.
+      // Note: Tenants that connected before the iOS and Android policies were added here get them from create-compliance-policy, which the Fleet server calls when it turns on a platform.
+      for(let platform of ['macOS', 'iOS', 'android']) {
         await sails.helpers.microsoftProxy.createAndAssignCompliancePolicy.with({
           complianceTenantRecordId: informationAboutThisTenant.id,
           platform: platform,

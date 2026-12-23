@@ -23,7 +23,7 @@ module.exports = {
     platform: {
       type: 'string',
       required: true,
-      isIn: ['macOS', 'iOS', 'android'],// Microsoft's spellings, which its API requires.
+      isIn: ['macOS', 'iOS', 'android'],
     },
   },
 
