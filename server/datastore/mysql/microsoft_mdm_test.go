@@ -11159,4 +11159,17 @@ func testMDMWindowsDeleteEnrolledDeviceOnReenrollmentReturnsHostUUID(t *testing.
 	got, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hwID)
 	require.NoError(t, err)
 	require.Equal(t, host.UUID, got)
+
+	// Overlapping enrollments of the device: the later insert finds the earlier one's row instead of deleting it, and carries its
+	// host forward the same way.
+	for name, earlier := range map[string]windowsEnrollmentFixture{
+		"linked":   {hardwareID: hwID, hostUUID: host.UUID},
+		"unlinked": {hardwareID: hwID, replacedHostUUID: host.UUID},
+	} {
+		insertWindowsEnrolledDevice(t, ctx, ds, earlier)
+		insertWindowsEnrolledDevice(t, ctx, ds, windowsEnrollmentFixture{hardwareID: hwID})
+		got, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, hwID)
+		require.NoError(t, err)
+		require.Equal(t, host.UUID, got, name)
+	}
 }

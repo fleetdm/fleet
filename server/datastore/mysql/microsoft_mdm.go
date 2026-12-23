@@ -814,13 +814,16 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			not_in_oobe           = VALUES(not_in_oobe),
 			awaiting_configuration = VALUES(awaiting_configuration),
 			awaiting_configuration_at = VALUES(awaiting_configuration_at),
+			-- Overwriting the device's row replaces its enrollment, as when two of its enrollments overlap, so the host it last
+			-- enrolled as carries forward as on re-enrollment. It reads host_uuid before the next line sets it (left to right).
+			replaced_host_uuid    = IF(VALUES(replaced_host_uuid) != '', VALUES(replaced_host_uuid),
+				IF(host_uuid != '', host_uuid, replaced_host_uuid)),
 			host_uuid             = VALUES(host_uuid),
 			credentials_hash      = VALUES(credentials_hash),
 			credentials_acknowledged = VALUES(credentials_acknowledged),
 			-- A re-enrollment may not have ztd id, so don't overwrite.
 			ztd_registration_id   = IF(VALUES(ztd_registration_id) = '', ztd_registration_id, VALUES(ztd_registration_id)),
 			entra_device_id       = VALUES(entra_device_id),
-			replaced_host_uuid    = VALUES(replaced_host_uuid),
 			-- Windows ties a new enrollment to the account that made it.
 			account_sid           = '',
 			fleetd_present_at     = NULL
