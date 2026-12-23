@@ -233,6 +233,7 @@ module "migrations" {
   desired_count            = module.loadtest.byo-db.byo-ecs.appautoscaling_target.min_capacity
   min_capacity             = module.loadtest.byo-db.byo-ecs.appautoscaling_target.min_capacity
   max_capacity             = module.loadtest.byo-db.byo-ecs.appautoscaling_target.max_capacity
+  vuln_service             = module.vuln-processing.vuln_service_arn
 
   depends_on = [
     module.loadtest,

@@ -2392,7 +2392,12 @@ None.
   },
   "gitops": {
     "gitops_mode_enabled": false,
-    "repository_url": ""
+    "repository_url": "",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": true
+    }
   },
   "ai_provider": {
     "provider": "anthropic",
@@ -2739,7 +2744,12 @@ Modifies the Fleet's configuration with the supplied information.
   },
   "gitops": {
     "gitops_mode_enabled": false,
-    "repository_url": ""
+    "repository_url": "",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": true
+    }
   },
   "webhook_settings": {
     "host_status_webhook": {
@@ -3031,6 +3041,21 @@ _Available in Fleet Premium._
 | ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | gitops_mode_enabled               | boolean | Whether to enable "GitOps mode", which restricts making changes via the UI that would be overridden by running `fleetctl-gitops`. (Default: `false`) |
 | repository_url                    | string  | The URL for the repository where changes are managed, for Fleet instances using GitOps. Users will be sent here when GitOps mode is enabled. |
+| exceptions                        | object  | See [`gitops.exceptions`](#gitops-exceptions). |
+
+<br/>
+
+##### gitops.exceptions
+
+`gitops.exceptions` is an object that sets which resources are managed outside of GitOps. Exceptions apply to `fleetctl gitops` whether or not GitOps mode is enabled. Learn more in the [GitOps mode guide](https://fleetdm.com/guides/gitops-mode#exceptions).
+
+When an exception is `true`, you can edit the resource in the UI even when GitOps mode is enabled, and `fleetctl gitops` fails if the YAML includes the resource's key. When it's `false`, `fleetctl gitops` deletes the existing resources if the key is missing from the YAML.
+
+| Name                              | Type    | Description   |
+| ---------------------             | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| labels                            | boolean | Whether labels are managed outside of GitOps. (Default: `false`) |
+| software                          | boolean | Whether software is managed outside of GitOps. (Default: `false`) |
+| secrets                           | boolean | Whether enroll secrets are managed outside of GitOps. (Default: `true`) |
 
 <br/>
 
@@ -3040,7 +3065,12 @@ _Available in Fleet Premium._
 {
   "gitops": {
     "gitops_mode_enabled": true,
-    "repository_url": "https://github.com/exampleorg/it-and-security"
+    "repository_url": "https://github.com/exampleorg/it-and-security",
+    "exceptions": {
+      "labels": false,
+      "software": false,
+      "secrets": false
+    }
   }
 }
 ```
@@ -19743,7 +19773,7 @@ Creates a user account after an invited user provides registration information a
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token SjdReDNuZW5jd3dCbTJtQTQ5WjJTc2txWWlEcGpiM3c= was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }
@@ -20288,7 +20318,7 @@ Verify the specified invite.
   "errors": [
     {
       "name": "base",
-      "reason": "Invite with token <token> was not found in the datastore"
+      "reason": "Invite with provided token was not found in the datastore"
     }
   ]
 }

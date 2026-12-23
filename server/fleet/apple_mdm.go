@@ -230,6 +230,18 @@ type MDMAppleConfigProfile struct {
 	HasFDERecoveryKeyEscrowPayload bool `db:"has_fde_recovery_key_escrow_payload" json:"-"`
 }
 
+// DiskEncryptionConflictReason says why the profile can't be added alongside the macOS disk encryption settings in cfg,
+// or is empty when it can: enforcement rules out any FileVault payload, escrow alone only the escrow payload.
+func (cp *MDMAppleConfigProfile) DiskEncryptionConflictReason(cfg DiskEncryptionConfig) string {
+	switch {
+	case cfg.MacOSEnabled && cp.HasFileVaultPayload:
+		return DiskEncryptionAlreadyEnforcedReason
+	case !cfg.MacOSEnabled && cfg.MacOSEscrowEnabled && cp.HasFDERecoveryKeyEscrowPayload:
+		return DiskEncryptionEscrowAlreadyOnReason
+	}
+	return ""
+}
+
 // MDMProfilesUpdates flags updates that were done during batch processing of profiles.
 type MDMProfilesUpdates struct {
 	AppleConfigProfile   bool

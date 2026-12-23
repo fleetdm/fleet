@@ -854,6 +854,9 @@ func TestNewMDMAppleConfigProfileDiskEncryptionLicense(t *testing.T) {
 			ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 				return &fleet.GroupedCertificateAuthorities{}, nil
 			}
+			ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+				return fleet.DiskEncryptionConfig{}, nil
+			}
 
 			mc := mobileconfigForTestWithContent("Disk", "com.example.disk", "com.example.disk.payload", c.payloadType, "Disk payload")
 			_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mc, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
@@ -868,6 +871,31 @@ func TestNewMDMAppleConfigProfileDiskEncryptionLicense(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Settings saved before a downgrade don't make Free run the Premium conflict check.
+func TestNewMDMAppleConfigProfileDiskEncryptionConflictSkippedOnFree(t *testing.T) {
+	svc, ctx, ds, _ := setupAppleMDMService(t, &fleet.LicenseInfo{Tier: fleet.TierFree})
+	ctx = viewer.NewContext(ctx, viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
+	ds.NewMDMAppleConfigProfileFunc = func(ctx context.Context, cp fleet.MDMAppleConfigProfile, usesVars []fleet.FleetVarName) (*fleet.MDMAppleConfigProfile, error) {
+		return &cp, nil
+	}
+	ds.BulkSetPendingMDMHostProfilesFunc = func(ctx context.Context, hids, tids []uint, puuids, uuids []string) (fleet.MDMProfilesUpdates, error) {
+		return fleet.MDMProfilesUpdates{}, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+	ds.GetConfigEnableDiskEncryptionFunc = func(ctx context.Context, teamID *uint) (fleet.DiskEncryptionConfig, error) {
+		return fleet.DiskEncryptionConfig{MacOSEnabled: true}, nil
+	}
+
+	mc := []byte(strings.Replace(string(mobileconfigForTestWithContent("MCX", "com.example.mcx", "com.example.mcx.payload",
+		mobileconfig.FleetCustomSettingsPayloadType, "MCX")), "<key>ShowRecoveryKey</key>", "<key>dontAllowFDEEnable</key><true/><key>ShowRecoveryKey</key>", 1))
+	_, err := svc.NewMDMAppleConfigProfile(ctx, 0, mc, nil, fleet.LabelsIncludeAll, nil, "", "", false, false)
+	require.NoError(t, err)
+	require.True(t, ds.NewMDMAppleConfigProfileFuncInvoked)
+	require.False(t, ds.GetConfigEnableDiskEncryptionFuncInvoked)
 }
 
 func TestNewMDMAppleConfigProfileCustomHostVitalErrors(t *testing.T) {

@@ -223,7 +223,7 @@ All managers at Fleet have [1:1 meetings](https://handbook.gitlab.com/handbook/l
 
 ### Skip-level 1:1 meetings 
 
-Fleet uses skip-level 1:1 meetings as a recurring pulse check to encourage [valuable personal and departmental feedback](https://fleetdm.com/handbook/company/communications#feedback) across the org. This helps the leadership at Fleet run an effective company with a great team, good alignment, and quick decisions. To schedule a skip-Level 1:1:
+Fleet uses skip-level 1:1 meetings as a recurring pulse check to encourage [valuable personal and departmental feedback](https://fleetdm.com/handbook/company/communications#feedback) across the org. This helps the leadership at Fleet run an effective company with a great team, good alignment, and quick decisions. To schedule a skip-level 1:1:
 1. Create a copy of the ["Skip-level 1:1 agenda template"](https://docs.google.com/document/d/191wiy-_a9XBMndLlM97iOwUF6a-0PtkbboQ2FCUIy6w/copy) and rename the document "🧑‍🚀 YOUR_GITHUB_USER_NAME : SUPERVISOR_GITHUB_USER_NAME".
 2. [Schedule a meeting](https://fleetdm.com/handbook/company/communications#internal-meeting-scheduling) with your manager's supervisor and title the calendar event by copying your skip-level agenda title and appending "[no shadows]" to the end (this tells other team members that this is a private conversation).
 3. Link the skip-level agenda in the calendar event description before saving.
@@ -272,7 +272,7 @@ Keynote collaboration works in real time, like Google Slides. Everyone in the pr
 
 #### Sign in to your Managed Apple Account
 
-1. Open **System Settings**. If you're signed in with a personal Apple Account, click your name at the top of the sidebar, then click **Sign Out**. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
+1. Open **System Settings** and click your name at the top of the sidebar. If you see a personal Apple Account, click **Sign Out**. If you see your Fleet email address but **iCloud** isn't listed, you're signed in to your account but not to iCloud, so click **Sign Out** in that case too. If you're asked, enter your personal Apple Account password to turn off Find My, and choose whether to keep a copy of your iCloud data on this Mac.
 2. Click **Sign in** at the top of the sidebar and enter your Fleet email address. If you're asked to sign in with Google, use your Fleet Google account.
 3. Click your name, then **iCloud** > **Drive**, and make sure **Keynote** can sync to iCloud Drive.
 4. To keep using your personal Apple Account for apps, open the **App Store**, choose **Store** > **Sign In**, and sign in with your personal Apple Account.

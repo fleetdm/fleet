@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.19.22",
+      "version": "1.19.23",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Aircall Workspace' AND publisher = 'Aircall';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Aircall Workspace' AND publisher = 'Aircall' AND version_compare(version, '1.19.22') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Aircall Workspace' AND publisher = 'Aircall' AND version_compare(version, '1.19.23') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'aircallworkspace.exe');"
       },
-      "installer_url": "https://download-electron.aircall.io/aircall-workspace/Aircall-Workspace-1.19.22-x64.msi",
+      "installer_url": "https://download-electron.aircall.io/aircall-workspace/Aircall-Workspace-1.19.23-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "dfac1a99",
-      "sha256": "dc10275fe7740056d16ea20c137a3e5599db50a7077c1e3f87479c79ea8f342d",
+      "sha256": "5801d7f121e5b09f9b68faed295221f55da4fb07338ef728aa3656ce53305af6",
       "default_categories": [
         "Communication"
       ],
