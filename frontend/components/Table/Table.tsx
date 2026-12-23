@@ -173,10 +173,8 @@ export const Table = <TData extends RowData>(
     },
     [pagination]
   );
-  // Ref flipped true inside handleSearchChange so the effect below can tell
-  // "this change came from our own SearchField" (local edit) apart from
-  // "this change came from URL navigation or other external state restoration"
-  // (external edit). Consumed by the effect; do not read elsewhere.
+  // Flipped true on local SearchField commits so the search effect can
+  // distinguish them from external restoration (URL nav, etc.).
   const isLocalSearchCommitRef = useRef(false);
   const handleSearchChange = useCallback(
     (next: string) => {
@@ -200,17 +198,13 @@ export const Table = <TData extends RowData>(
     [selection]
   );
 
-  // Single source of truth for everything that reacts to a search change:
-  //   - local edit  → reset pagination to page 0 (user wants top of new set)
-  //                   AND clear bulk selection for manual-search mode
-  //                   (the result set is swapping out from under them)
-  //   - external edit → bump `externalSearchBump` so the SearchField remounts
-  //                     (cancelling any in-flight debounce, seeding the new
-  //                     defaultValue) AND still clear bulk selection for
-  //                     manual-search mode (same reason)
-  // Not resetting page on external edits is deliberate: a URL arriving with
-  // both a new search and a non-zero page (bookmark, back/forward) is
-  // intentional state restoration we must not clobber.
+  // Single source of truth for search changes:
+  //   - local edit     → reset page to 0; clear bulk selection in manual mode
+  //   - external edit  → bump `externalSearchBump` to remount SearchField
+  //                      (cancel debounce, seed defaultValue); also clear bulk
+  //                      selection in manual mode
+  // NOT resetting page on external edits is deliberate: a URL arriving with
+  // both a new search and a non-zero page is intentional state restoration.
   const [externalSearchBump, setExternalSearchBump] = useState(0);
   const prevSearchRef = useRef(effectiveSearch);
   const firstSearchEffectRef = useRef(true);
@@ -248,14 +242,10 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveSearch]);
 
-  // Clear selection + the all-pages flag when the effective page index changes
-  // under manual pagination. Watching the effective page (not just the
-  // onPaginationChange callback) catches all three paths: v9-initiated via
-  // user click, consumer-initiated via controlled `pagination.value` (URL
-  // navigation, state restoration), and the invalid-page recovery below.
-  // v9's row model only materializes the current page's rows under manual
-  // mode, so carrying selection across pages would silently drop rows in bulk
-  // actions.
+  // Clear selection + all-pages flag when the effective manual page changes.
+  // Watching effective page (not just onPaginationChange) catches v9-initiated,
+  // consumer-controlled (URL navigation), and invalid-page recovery. v9's row
+  // model only materializes current-page rows under manual mode.
   const prevManualPageIndexRef = useRef(effectivePage.pageIndex);
   const firstManualPageEffectRef = useRef(true);
   useEffect(() => {
@@ -457,29 +447,24 @@ export const Table = <TData extends RowData>(
     defaultColumn: {
       sortFn: "textCaseSensitive" as const,
       // `-1` honors the direction flip (undefined before defined under ASC,
-      // after defined under DESC). The string `"first"` short-circuits in
-      // v9's createSortedRowModel and would keep undefined on top even when
-      // descending, which does not match the "treat undefined as empty" shape.
+      // after under DESC). The string `"first"` short-circuits v9's sort model
+      // and would keep undefined on top even under DESC.
       sortUndefined: -1,
     },
   });
 
   const isSearching = (effectiveSearch ?? "").length > 0;
 
-  // Invalid-page recovery: after data shrinks enough that the current
-  // pageIndex is out of range (deleted the only row on the last page, stale
-  // ?page=99 bookmark, client-side filter removed enough rows), snap back to
-  // the last valid page instead of showing an empty table. Doesn't contradict
-  // autoResetPageIndex=false: refetches that return the same range stay on
-  // page N. Both modes checked: manual uses the consumer's `totalCount`,
-  // client uses v9's own `table.getPageCount()`.
+  // Snap back to the last valid page when pageIndex goes out of range
+  // (deleted last row, stale ?page=99, client filter shrank the set). Doesn't
+  // contradict autoResetPageIndex=false: same-range refetches stay on page N.
+  // Manual uses consumer's totalCount; client uses table.getPageCount().
   useEffect(() => {
     if (!pagination) return;
     if (isLoading) return;
-    // Only run recovery when Table owns pagination state. If the consumer
-    // controls it (pagination.value), they coordinate page vs. data shape
-    // themselves (e.g., through useUrlSyncedTableState) and an eager snap
-    // here would clobber intentional state restoration.
+    // Skip when the consumer controls pagination.value: they coordinate page
+    // vs. data themselves (e.g., useUrlSyncedTableState) and an eager snap
+    // would clobber intentional state restoration.
     const consumerControlsPage = pagination.value !== undefined;
     if (consumerControlsPage && !pagination.manual) return;
     const { pageSize, pageIndex } = v9Pagination;
@@ -716,10 +701,9 @@ export const Table = <TData extends RowData>(
       handleSelectionChange({});
     };
 
-    // Markup mirrors the legacy host-table bulk bar
-    // (.active-selection / .active-selection__inner / __inner-left / __inner-right)
-    // so the inherited DataTable SCSS positions this as an overlay on the thead
-    // and the `<span>` inside the <p> renders bold while "selected" stays regular.
+    // Legacy host-table bulk-bar markup (.active-selection__inner / __inner-left
+    // / __inner-right) so inherited DataTable SCSS overlays this on the thead
+    // and the <span>-inside-<p> renders bold while "selected" stays regular.
     return (
       <div className="active-selection active-selection__container">
         <div className="active-selection__inner">
@@ -844,7 +828,9 @@ export const Table = <TData extends RowData>(
         {helpContent && (
           <div className={`${baseClass}__help`}>{helpContent}</div>
         )}
-        <div className={`${baseClass}__footer`}>{renderPager()}</div>
+        {pagination && (
+          <div className={`${baseClass}__footer`}>{renderPager()}</div>
+        )}
       </div>
     </TableLayoutContext.Provider>
   );

@@ -1,21 +1,19 @@
-// index.scss glob-imports every component _styles.scss into one global scope,
-// so tokens (`$pad-medium`, `$x-small`, `$core-fleet-white`, ...) and
-// functions (`px-to-rem`) from styles/var/**/*.scss + styles/helpers.scss are
-// already in scope. Using `@use` would shadow them under module namespaces and
-// re-declare conflicting vars.
+// index.scss glob-imports styles/var + styles/helpers into global scope;
+// `@use` would namespace and re-declare them.
 
 @keyframes fleet-table-fetching-bar {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(100%); }
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
 }
 
-// Most table chrome (card border, thead background, th/td padding, row hover,
-// column border-left separators, w400/w250/w150 widths, selection/actions
-// cell rules, link-cell/text-cell ellipsis, horizontal scroll shadow) comes
-// from the legacy .data-table-block / .data-table / <colId>__cell / __header
-// selectors in frontend/components/TableContainer/DataTable/_styles.scss. We
-// opt in by emitting those class names in Table.tsx alongside .fleet-table.
-// Only rules unique to this component live below.
+// Visual styling (card frame, padding, hover, width utilities, cell rules)
+// is inherited from legacy DataTable SCSS: Table.tsx emits the legacy class
+// names (.data-table-block, .data-table, <colId>__cell/__header) alongside
+// .fleet-table. Only rules unique to the new Table live below.
 .fleet-table {
   display: flex;
   flex-direction: column;
@@ -77,10 +75,8 @@
     gap: $gap-icon-text;
   }
 
-  // The <a> form of LinkCell (set when `path` is passed) underlines on its
-  // own hover only. Scoping to `a.…` means the <span> form stays underline-
-  // free since those rows own nav at the row level via `rowLinkTo` and the
-  // whole row underlines together there.
+  // Underline only on the <a> form of LinkCell (set when `path` is passed).
+  // The <span> form sits inside rowLinkTo rows, which underline row-wide.
   a.fleet-table__link-cell:hover,
   a.fleet-table__link-cell:hover .data-table__tooltip-truncated-text {
     text-decoration: underline;
@@ -100,11 +96,8 @@
     min-width: 250px;
   }
 
-  // Narrow viewports: stack the header row so search gets the full width
-  // above the filters, and filters still sit inline below. Matches the
-  // legacy TableContainer responsive behavior at the same breakpoint.
-  // Order (top to bottom): search → filters → count → table. Keeps the count
-  // closest to the data it describes.
+  // Narrow viewports: stack search → filters → count → table (full-width
+  // search on top, count closest to the data). Matches legacy at this breakpoint.
   @media (max-width: $break-sm) {
     &__header-row {
       flex-direction: column;
@@ -128,9 +121,7 @@
     }
   }
 
-  // Lock filter dropdown width so the selected-value chip can grow/shrink
-  // without reflowing surrounding controls (prevents "All platforms" ->
-  // "macOS" from collapsing the dropdown and jumping the search left).
+  // Fixed width so the selected-value chip can't reflow surrounding controls.
   &__filter-dropdown {
     width: 200px;
     flex-shrink: 0;
@@ -171,8 +162,8 @@
     align-items: center;
   }
 
-  // Match legacy .data-table-block__footer height so the footer reserves
-  // consistent height even when the pager is hidden.
+  // Reserve 50px when the pager slot exists so one-page results don't
+  // jump when the pager activates on load. Legacy parity.
   &__footer {
     display: flex;
     justify-content: flex-end;
@@ -232,12 +223,9 @@
   }
 }
 
-// Tooltip-truncated text portals the floating popover to document.body and
-// inherits `font-weight: inherit` from the trigger. When the trigger is an
-// <a> (bolded globally via `a { @include link }`), the floating tooltip ends
-// up bold and hard to read. Force body weight on the portaled text.
-// `text-wrap: balance` also keeps multi-line tooltips from leaving dead space
-// on the first line when the content falls short of the 280px max-width.
+// Portaled popover inherits font-weight from its <a> trigger (globally
+// bold via `a { @include link }`); force body weight to stay readable.
+// `text-wrap: balance` avoids dead space on multi-line tooltips.
 .tooltip-truncated-cell-portal .truncated-tooltip {
   font-weight: $regular;
   text-wrap: balance;
