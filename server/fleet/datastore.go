@@ -1176,8 +1176,6 @@ type Datastore interface {
 	// DeleteGlobalPolicies deletes the policies from every read at once; CleanupPendingPolicyMembership removes their
 	// rows later.
 	DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uint, error)
-	CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
-	CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType PolicyAutomationType, platform string) (int, error)
 	UpdateHostPolicyCounts(ctx context.Context) error
 
 	PolicyQueriesForHost(ctx context.Context, host *Host) (map[string]string, error)
@@ -4825,11 +4823,6 @@ type Datastore interface {
 
 type AndroidDatastore interface {
 	android.Datastore
-	// GetAndroidDeviceLastTeamID returns the last-known team_id from the
-	// android_devices row for the given enterprise_specific_id. Returns the
-	// team_id (may be nil for "no team") and a bool indicating whether a row
-	// was found.
-	GetAndroidDeviceLastTeamID(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error)
 	UpdateTeamIDOnAndroidDevices(ctx context.Context, hostUUIDs []string, teamID *uint) error
 	AndroidHostLite(ctx context.Context, enterpriseSpecificID string) (*AndroidHost, error)
 	AndroidHostLiteByHostUUID(ctx context.Context, hostUUID string) (*AndroidHost, error)

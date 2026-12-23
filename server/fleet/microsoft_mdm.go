@@ -1327,8 +1327,6 @@ func (cmd SyncMLCmd) IsPremium() bool {
 }
 
 // DataType returns the SyncMLDataType corresponding to the command's format.
-// This is the inverse of the NewTypedSyncMLCmd operation (regarding the
-// format part of the command).
 func (cmd SyncMLCmd) DataType() SyncMLDataType {
 	if cmd.IsEmpty() || cmd.Items[0].Meta == nil ||
 		cmd.Items[0].Meta.Format == nil || cmd.Items[0].Meta.Format.Content == nil {
@@ -1694,18 +1692,6 @@ func (cmd *SyncMLCmd) GetTargetData() string {
 	}
 
 	return ""
-}
-
-// GetNormalizedTargetDataForVerification returns the first protocol commands target data
-// and normalizes for verification processes
-func (cmd *SyncMLCmd) GetNormalizedTargetDataForVerification() string {
-	content := cmd.GetTargetData()
-
-	content = strings.TrimSpace(content)
-	content = strings.TrimPrefix(content, "<![CDATA[")
-	content = strings.TrimSuffix(content, "]]>")
-
-	return content
 }
 
 func (cmd *SyncMLCmd) ShouldBeTracked(cmdVerb string) bool {

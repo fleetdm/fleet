@@ -159,19 +159,6 @@ type EnrolledAPIResult struct {
 	CommandError string `json:"command_error,omitempty"`
 }
 
-// EnrolledAPIResults is a map of enrollments to a per-enrollment API result.
-type EnrolledAPIResults map[string]*EnrolledAPIResult
-
-type MDMAppleCommandTimeoutError struct{}
-
-func (e MDMAppleCommandTimeoutError) Error() string {
-	return "Timeout waiting for MDM device to acknowledge command"
-}
-
-func (e MDMAppleCommandTimeoutError) StatusCode() int {
-	return http.StatusGatewayTimeout
-}
-
 type PayloadScope string
 
 const (
@@ -520,13 +507,6 @@ type MDMAppleProfilePayload struct {
 	// certificate tracking to that profile, since the certificate stays on the
 	// device.
 	AdoptedByProfileUUID string `db:"-"`
-}
-
-// DidNotInstallOnHost indicates whether this profile was not installed on the host (and
-// therefore is not, as far as Fleet knows, currently on the host).
-// The profile in Pending status could be on the host, but Fleet has not received an Acknowledged status yet.
-func (p *MDMAppleProfilePayload) DidNotInstallOnHost() bool {
-	return p.Status != nil && (*p.Status == MDMDeliveryFailed || *p.Status == MDMDeliveryPending) && p.OperationType == MDMOperationTypeInstall
 }
 
 // FailedInstallOnHost indicates whether this profile failed to install on the host.
@@ -942,14 +922,6 @@ type MDMAppleSetupAssistant struct {
 // AuthzType implements authz.AuthzTyper.
 func (a MDMAppleSetupAssistant) AuthzType() string {
 	return "mdm_apple_setup_assistant"
-}
-
-// SCEPIdentityCertificate represents a certificate issued during MDM
-// enrollment.
-type SCEPIdentityCertificate struct {
-	Serial         string    `db:"serial"`
-	NotValidAfter  time.Time `db:"not_valid_after"`
-	CertificatePEM []byte    `db:"certificate_pem"`
 }
 
 // SCEPIdentityAssociation represents an association between an identity

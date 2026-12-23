@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/ghodss/yaml"
 )
 
 // QueryPayload is the payload used to create and modify queries.
@@ -410,55 +409,6 @@ type QuerySpec struct {
 
 func (q *QuerySpec) Verify() error {
 	return verifyQueryLabelScopeMutualExclusion(q.LabelsIncludeAny, q.LabelsIncludeAll)
-}
-
-func LoadQueriesFromYaml(yml string) ([]*Query, error) {
-	queries := []*Query{}
-	for _, s := range strings.Split(yml, "---") {
-		s = strings.TrimSpace(s)
-		if len(s) == 0 {
-			continue
-		}
-
-		var q QueryObject
-		err := yaml.Unmarshal([]byte(s), &q)
-		if err != nil {
-			return nil, fmt.Errorf("unmarshal yaml: %w", err)
-		}
-		queries = append(queries,
-			&Query{
-				Name:        q.Spec.Name,
-				Description: q.Spec.Description,
-				Query:       q.Spec.Query,
-			},
-		)
-	}
-
-	return queries, nil
-}
-
-func WriteQueriesToYaml(queries []*Query) (string, error) {
-	ymlStrings := []string{}
-	for _, q := range queries {
-		qYaml := QueryObject{
-			ObjectMetadata: ObjectMetadata{
-				ApiVersion: ApiVersion,
-				Kind:       ReportKind,
-			},
-			Spec: QuerySpec{
-				Name:        q.Name,
-				Description: q.Description,
-				Query:       q.Query,
-			},
-		}
-		yml, err := yaml.Marshal(qYaml)
-		if err != nil {
-			return "", fmt.Errorf("marshal YAML: %w", err)
-		}
-		ymlStrings = append(ymlStrings, string(yml))
-	}
-
-	return strings.Join(ymlStrings, "---\n"), nil
 }
 
 type QueryStats struct {

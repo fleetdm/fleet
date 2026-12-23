@@ -524,13 +524,6 @@ type UserMessageError = platform_http.UserMessageError
 // NewUserMessageError is an alias for platform_http.NewUserMessageError.
 var NewUserMessageError = platform_http.NewUserMessageError
 
-// IsJSONUnknownFieldError returns true if err is a JSON unknown field error.
-// There is no exported type or value for this error, so we have to match the
-// error message.
-func IsJSONUnknownFieldError(err error) bool {
-	return platform_http.IsJSONUnknownFieldError(err)
-}
-
 // GetJSONUnknownField returns the unknown field name from a JSON unknown field error.
 func GetJSONUnknownField(err error) *string {
 	return platform_http.GetJSONUnknownField(err)

@@ -171,16 +171,10 @@ go run ./tools/bump-migration -source-migration 20240101120000_MyMigration.go -r
 ./tools/github-manage/gm estimated mdm --limit 25
 ```
 
-### GitOps Migration
-```bash
-# Migrate software YAML files to Fleet 4.74.0+ format
-./tools/gitops-migrate/migrate.sh it-and-security/fleets/
-```
-
 ### Software & Vulnerability Testing
 ```bash
 # Seed vulnerable software
-go run ./tools/software/vulnerabilities/seed_vuln_data.go \
+go run ./tools/software/vulnerabilities/seed_data/seed_vuln_data.go \
   --ubuntu 1 --macos 1 --windows 1 --linux-kernels 1
 
 # Parse VEX document
@@ -242,7 +236,6 @@ go run ./tools/run-scripts -scripts-disabled -content 'echo "Test"'
 | `fleet-docker/` | Fleet Docker configs | Docker configuration for Fleet |
 | `github-manage/` | GitHub management automation | `./gm issues --search "is:open"` or `./gm project 58` - See [README](github-manage/README.md) |
 | `github-releases/` | GitHub release tools | `go run ./tools/github-releases --last-minor-releases <n>` or `--all-cpes` |
-| `gitops-migrate/` | GitOps YAML migration | `./tools/gitops-migrate/migrate.sh <fleets_dir>` - See [README](gitops-migrate/README.md) |
 | `mailpit/` | Local email testing | Mailpit SMTP server for local dev (uses `auth.txt` config) |
 | `open/` | Test "open" package | `go run ./tools/open -url <url>` - Opens URL in default browser |
 | `percona/` | Percona Monitoring and Management | Local MySQL performance monitoring - See [percona/pmm/README.md](percona/pmm/README.md) |
@@ -288,7 +281,6 @@ go run ./tools/run-scripts -scripts-disabled -content 'echo "Test"'
 | `release/` | Fleet release automation | `./tools/release/publish_release.sh -m` - See [release/README.md](release/README.md) |
 | `sign-fleetctl/` | Code signing for fleetctl | Signing utilities for fleetctl binaries |
 | `tuf/` | TUF repository management for fleetd updates | `./tools/tuf/releaser.sh` - See [tuf/README.md](tuf/README.md) |
-| `tuf/migrate/` | TUF migration tools | Migration scripts for TUF updates |
 | `tuf/status/` | Query TUF repository status | `go run tools/tuf/status/tuf-status.go channel-version -channel stable` |
 | `tuf/test/` | TUF testing scripts | `./tools/tuf/test/main.sh` - See [tuf/test/README.md](tuf/test/README.md) |
 | **Security & Auth** | | |
@@ -301,7 +293,7 @@ go run ./tools/run-scripts -scripts-disabled -content 'echo "Test"'
 | `nvd/` | NVD (National Vulnerability Database) tools | See [nvd/nvdvuln/README.md](nvd/nvdvuln/README.md) |
 | `software/icons/` | Software icon management | See [software/icons/README.md](software/icons/README.md) |
 | `software/packages/` | Software package utilities | See [software/packages/README.md](software/packages/README.md) |
-| `software/vulnerabilities/` | Seed vulnerable software for dev (deprecated — use [dibble](dibble/README.md) `vulns`) | `go run ./tools/software/vulnerabilities/seed_vuln_data.go --ubuntu 1 --macos 1 --windows 1` |
+| `software/vulnerabilities/` | Seed vulnerable software for dev (deprecated — use [dibble](dibble/README.md) `vulns`) | `go run ./tools/software/vulnerabilities/seed_data/seed_vuln_data.go --ubuntu 1 --macos 1 --windows 1` |
 | `software/vulnerabilities/performance_test/` | Vuln performance testing (`seeder/` deprecated — use [dibble](dibble/README.md) `vulns`) | See [software/vulnerabilities/performance_test/README.md](software/vulnerabilities/performance_test/README.md) |
 | `vex-parser/` | Parse OpenVEX documents | `go run ./tools/vex-parser <vex-file>` |
 | **Testing & Load Testing** | | |

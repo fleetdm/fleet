@@ -762,10 +762,6 @@ type PoliciesByIDFunc func(ctx context.Context, ids []uint) (map[uint]*fleet.Pol
 
 type DeleteGlobalPoliciesFunc func(ctx context.Context, ids []uint) ([]uint, error)
 
-type CountPoliciesFunc func(ctx context.Context, teamID *uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error)
-
-type CountMergedTeamPoliciesFunc func(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error)
-
 type UpdateHostPolicyCountsFunc func(ctx context.Context) error
 
 type PolicyQueriesForHostFunc func(ctx context.Context, host *fleet.Host) (map[string]string, error)
@@ -2261,8 +2257,6 @@ type CreateZeroTouchEnrollmentTokenFunc func(ctx context.Context, token *android
 type ReplaceZeroTouchEnrollmentTokenFunc func(ctx context.Context, oldTokenName string, token *android.ZeroTouchToken) (*android.ZeroTouchToken, error)
 
 type DeleteZeroTouchEnrollmentTokensFunc func(ctx context.Context) error
-
-type GetAndroidDeviceLastTeamIDFunc func(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error)
 
 type UpdateTeamIDOnAndroidDevicesFunc func(ctx context.Context, hostUUIDs []string, teamID *uint) error
 
@@ -3813,12 +3807,6 @@ type DataStore struct {
 
 	DeleteGlobalPoliciesFunc        DeleteGlobalPoliciesFunc
 	DeleteGlobalPoliciesFuncInvoked bool
-
-	CountPoliciesFunc        CountPoliciesFunc
-	CountPoliciesFuncInvoked bool
-
-	CountMergedTeamPoliciesFunc        CountMergedTeamPoliciesFunc
-	CountMergedTeamPoliciesFuncInvoked bool
 
 	UpdateHostPolicyCountsFunc        UpdateHostPolicyCountsFunc
 	UpdateHostPolicyCountsFuncInvoked bool
@@ -6063,9 +6051,6 @@ type DataStore struct {
 
 	DeleteZeroTouchEnrollmentTokensFunc        DeleteZeroTouchEnrollmentTokensFunc
 	DeleteZeroTouchEnrollmentTokensFuncInvoked bool
-
-	GetAndroidDeviceLastTeamIDFunc        GetAndroidDeviceLastTeamIDFunc
-	GetAndroidDeviceLastTeamIDFuncInvoked bool
 
 	UpdateTeamIDOnAndroidDevicesFunc        UpdateTeamIDOnAndroidDevicesFunc
 	UpdateTeamIDOnAndroidDevicesFuncInvoked bool
@@ -9314,20 +9299,6 @@ func (s *DataStore) DeleteGlobalPolicies(ctx context.Context, ids []uint) ([]uin
 	s.DeleteGlobalPoliciesFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeleteGlobalPoliciesFunc(ctx, ids)
-}
-
-func (s *DataStore) CountPolicies(ctx context.Context, teamID *uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	s.mu.Lock()
-	s.CountPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.CountPoliciesFunc(ctx, teamID, matchQuery, automationType, platform)
-}
-
-func (s *DataStore) CountMergedTeamPolicies(ctx context.Context, teamID uint, matchQuery string, automationType fleet.PolicyAutomationType, platform string) (int, error) {
-	s.mu.Lock()
-	s.CountMergedTeamPoliciesFuncInvoked = true
-	s.mu.Unlock()
-	return s.CountMergedTeamPoliciesFunc(ctx, teamID, matchQuery, automationType, platform)
 }
 
 func (s *DataStore) UpdateHostPolicyCounts(ctx context.Context) error {
@@ -14564,13 +14535,6 @@ func (s *DataStore) DeleteZeroTouchEnrollmentTokens(ctx context.Context) error {
 	s.DeleteZeroTouchEnrollmentTokensFuncInvoked = true
 	s.mu.Unlock()
 	return s.DeleteZeroTouchEnrollmentTokensFunc(ctx)
-}
-
-func (s *DataStore) GetAndroidDeviceLastTeamID(ctx context.Context, enterpriseSpecificID string) (*uint, bool, error) {
-	s.mu.Lock()
-	s.GetAndroidDeviceLastTeamIDFuncInvoked = true
-	s.mu.Unlock()
-	return s.GetAndroidDeviceLastTeamIDFunc(ctx, enterpriseSpecificID)
 }
 
 func (s *DataStore) UpdateTeamIDOnAndroidDevices(ctx context.Context, hostUUIDs []string, teamID *uint) error {

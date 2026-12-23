@@ -59,14 +59,6 @@ func TestAMAPICallsLoadCurrentSecret(t *testing.T) {
 			wantCall: "modify policy applications " + policyName,
 		},
 		{
-			name: "RemoveAppsFromAndroidPolicy",
-			call: func(ctx context.Context, svc android.Service) error {
-				_, err := svc.RemoveAppsFromAndroidPolicy(ctx, enterpriseName, []string{"com.example.app"}, hostPolicies)
-				return err
-			},
-			wantCall: "remove policy applications " + policyName,
-		},
-		{
 			name: "SetAppsForAndroidPolicy",
 			call: func(ctx context.Context, svc android.Service) error {
 				_, err := svc.SetAppsForAndroidPolicy(ctx, enterpriseName, apps, hostPolicies)
@@ -98,13 +90,6 @@ func TestAMAPICallsLoadCurrentSecret(t *testing.T) {
 			wantCall: "patch device " + enterpriseName + "/devices/device-id",
 		},
 		{
-			name: "AddFleetAgentToAndroidPolicy",
-			call: func(ctx context.Context, svc android.Service) error {
-				return svc.AddFleetAgentToAndroidPolicy(ctx, enterpriseName, map[string]android.AgentManagedConfiguration{hostUUID: {}})
-			},
-			wantCall: "modify policy applications " + policyName,
-		},
-		{
 			name: "SendFleetAgentConfig",
 			call: func(ctx context.Context, svc android.Service) error {
 				return svc.SendFleetAgentConfig(ctx, enterpriseName, hostUUID)
@@ -132,10 +117,6 @@ func TestAMAPICallsLoadCurrentSecret(t *testing.T) {
 			}
 			client.EnterprisesPoliciesModifyPolicyApplicationsFunc = func(_ context.Context, name string, _ []*androidmanagement.ApplicationPolicy) (*androidmanagement.Policy, error) {
 				calls = append(calls, "modify policy applications "+name)
-				return &androidmanagement.Policy{Version: 1}, nil
-			}
-			client.EnterprisesPoliciesRemovePolicyApplicationsFunc = func(_ context.Context, name string, _ []string) (*androidmanagement.Policy, error) {
-				calls = append(calls, "remove policy applications "+name)
 				return &androidmanagement.Policy{Version: 1}, nil
 			}
 			client.EnterprisesPoliciesPatchFunc = func(_ context.Context, name string, policy *androidmanagement.Policy, _ androidmgmt.PoliciesPatchOpts) (*androidmanagement.Policy, error) {
