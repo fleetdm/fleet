@@ -631,12 +631,7 @@ const ConditionalAccess = () => {
       // Entra setup is DB-backed (POST/DELETE /conditional-access/microsoft),
       // not AppConfig. GitOps YAML can't manage it, so delete isn't gated.
       entraCta = (
-        <Button
-          variant="subdued"
-          onClick={handleEntraDelete}
-          icon="trash"
-          iconPosition="right"
-        >
+        <Button variant="subdued" onClick={handleEntraDelete} icon="trash">
           Delete
         </Button>
       );
@@ -707,7 +702,6 @@ const ConditionalAccess = () => {
               variant="subdued"
               onClick={handleGoogleDelete}
               icon="trash"
-              iconPosition="right"
               disabled={disableChildren}
             >
               Delete
