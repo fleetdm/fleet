@@ -379,14 +379,7 @@ func (ds *Datastore) BulkGetHostMDMAppleProfilesByUUIDs(
 	ctx context.Context,
 	hostUUIDs []string,
 ) (map[string][]*fleet.MDMAppleProfilePayload, error) {
-	out, err := ds.bulkGetHostMDMAppleProfilesByUUIDsTransaction(ctx, ds.reader(ctx), hostUUIDs)
-	if err != nil {
-		return nil, err
-	}
-	if err := ds.resetOrphanedPendingAppleProfileInstalls(ctx, out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return ds.bulkGetHostMDMAppleProfilesByUUIDsTransaction(ctx, ds.reader(ctx), hostUUIDs)
 }
 
 // resetOrphanedPendingAppleProfileInstalls clears the status of pending
@@ -395,12 +388,13 @@ func (ds *Datastore) BulkGetHostMDMAppleProfilesByUUIDs(
 // runs on the primary and requires the row to still track the same command, so
 // a lagging replica cannot make a queued install look unsent. The grace period
 // skips in-flight enqueues, and each reset row is claimed first so that only
-// one reconciler queues the replacement.
+// one reconciler queues the replacement. Only the reconcile snapshot calls this,
+// read-only callers such as the setup status check must not claim rows.
 func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
 	ctx context.Context,
 	currentByHost map[string][]*fleet.MDMAppleProfilePayload,
 ) error {
-	type rowKey struct{ hostUUID, profileUUID, commandUUID string }
+	type rowKey = orphanedAppleProfileKey
 	var candidates []rowKey
 	for _, rows := range currentByHost {
 		for _, r := range rows {
@@ -450,27 +444,9 @@ func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
 		return nil
 	}
 
-	// Claim each orphaned row by refreshing updated_at under the same
-	// conditions. Only one concurrent reconciler can win the claim, the others
-	// see a fresh row and leave it pending.
-	const claimStmt = `
-		UPDATE host_mdm_apple_profiles hmap
-		SET hmap.updated_at = NOW(6)
-		WHERE hmap.host_uuid = ? AND hmap.profile_uuid = ? AND hmap.command_uuid = ?
-			AND hmap.status = 'pending'
-			AND hmap.operation_type = 'install'
-			AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
-			AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
-	`
-	claimed := make(map[rowKey]struct{}, len(orphaned))
-	for k := range orphaned {
-		res, err := ds.writer(ctx).ExecContext(ctx, claimStmt, k.hostUUID, k.profileUUID, k.commandUUID)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "claim orphaned pending apple profile")
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			claimed[k] = struct{}{}
-		}
+	claimed, err := ds.claimOrphanedPendingAppleProfileInstalls(ctx, orphaned)
+	if err != nil {
+		return err
 	}
 
 	for _, rows := range currentByHost {
@@ -481,6 +457,38 @@ func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
 		}
 	}
 	return nil
+}
+
+type orphanedAppleProfileKey struct{ hostUUID, profileUUID, commandUUID string }
+
+// claimOrphanedPendingAppleProfileInstalls claims each orphaned row by
+// refreshing updated_at under the same conditions used to find it. Only one
+// concurrent reconciler can win the claim, the others see a fresh row and
+// leave it pending. It returns the rows this call claimed.
+func (ds *Datastore) claimOrphanedPendingAppleProfileInstalls(
+	ctx context.Context,
+	orphaned map[orphanedAppleProfileKey]struct{},
+) (map[orphanedAppleProfileKey]struct{}, error) {
+	const claimStmt = `
+		UPDATE host_mdm_apple_profiles hmap
+		SET hmap.updated_at = NOW(6)
+		WHERE hmap.host_uuid = ? AND hmap.profile_uuid = ? AND hmap.command_uuid = ?
+			AND hmap.status = 'pending'
+			AND hmap.operation_type = 'install'
+			AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
+			AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
+	`
+	claimed := make(map[orphanedAppleProfileKey]struct{}, len(orphaned))
+	for k := range orphaned {
+		res, err := ds.writer(ctx).ExecContext(ctx, claimStmt, k.hostUUID, k.profileUUID, k.commandUUID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "claim orphaned pending apple profile")
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			claimed[k] = struct{}{}
+		}
+	}
+	return claimed, nil
 }
 
 func (ds *Datastore) bulkGetHostMDMAppleProfilesByUUIDsTransaction(

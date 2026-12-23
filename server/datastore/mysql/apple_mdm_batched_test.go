@@ -214,6 +214,37 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	require.NoError(t, ds.resetOrphanedPendingAppleProfileInstalls(ctx, stale))
 	require.NotNil(t, stale[h.UUID][0].Status)
 	require.Equal(t, fleet.MDMDeliveryPending, *stale[h.UUID][0].Status)
+
+	// A worker that found the row before another one claimed it cannot claim it again.
+	claimed, err := ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{
+		{h.UUID, "a-orphan", "cmd-never-queued"}: {},
+	})
+	require.NoError(t, err)
+	require.Empty(t, claimed)
+
+	// The claim only matches the command the row still tracks.
+	insertRow(h.UUID, "b-orphan", "cmd-b-new", time.Hour)
+	claimed, err = ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{
+		{h.UUID, "b-orphan", "cmd-b-old"}: {},
+	})
+	require.NoError(t, err)
+	require.Empty(t, claimed)
+
+	// The shared profile getter also serves read-only callers, so it reports the row as is and does not claim it.
+	byUUID, err := ds.BulkGetHostMDMAppleProfilesByUUIDs(ctx, []string{h.UUID})
+	require.NoError(t, err)
+	for _, p := range byUUID[h.UUID] {
+		require.NotNil(t, p.Status, p.ProfileUUID)
+	}
+
+	// Of two workers racing for the same orphaned row, only the first claims it.
+	key := orphanedAppleProfileKey{h.UUID, "b-orphan", "cmd-b-new"}
+	claimed, err = ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{key: {}})
+	require.NoError(t, err)
+	require.Contains(t, claimed, key)
+	claimed, err = ds.claimOrphanedPendingAppleProfileInstalls(ctx, map[orphanedAppleProfileKey]struct{}{key: {}})
+	require.NoError(t, err)
+	require.Empty(t, claimed)
 }
 
 func TestGetAppleMDMHostForReconcileIgnoresHostMDMStatus(t *testing.T) {
