@@ -7,6 +7,7 @@ import {
   defaultDeviceNotificationActionHandler,
   errorDeviceNotificationActionHandler,
   errorDeviceNotificationHandler,
+  failedDeviceNotificationActionHandler,
   installingThenSettledDeviceNotificationHandler,
   networkErrorDeviceNotificationHandler,
   notFoundDeviceNotificationHandler,
@@ -87,6 +88,9 @@ describe("DeviceNotificationPage", () => {
     ).toBeInTheDocument();
 
     // jsdom doesn't load images, and `ready` waits for them.
+    expect(postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "ready" })
+    );
     document.querySelectorAll("img").forEach((img) => fireEvent.load(img));
 
     await waitFor(() => {
@@ -380,13 +384,14 @@ describe("DeviceNotificationPage", () => {
     { id: "remind", label: "Remind me in 1 hour" },
     { id: "dismiss", label: "Hide" },
   ])(
-    "closes on $label without waiting for Fleet or changing the card, even if the POST fails",
+    "closes on $label right away without changing the card, and still tells Fleet",
     async (secondaryAction) => {
+      const onAction = jest.fn();
       mockServer.use(
         customDeviceNotificationHandler({
           actions: [secondaryAction, { id: "update_now", label: "Update now" }],
         }),
-        errorDeviceNotificationActionHandler
+        failedDeviceNotificationActionHandler(onAction)
       );
 
       const { user } = renderPage();
@@ -399,6 +404,9 @@ describe("DeviceNotificationPage", () => {
         expect.objectContaining({ action: "dismiss" })
       );
       expect(screen.getByRole("button", { name: "Update now" })).toBeEnabled();
+      await waitFor(() => {
+        expect(onAction).toHaveBeenCalledWith(secondaryAction.id);
+      });
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     }
   );

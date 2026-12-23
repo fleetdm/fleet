@@ -80,8 +80,7 @@ interface IDeviceNotificationCardProps {
   view: INotificationView;
   orgLogoURL: string;
   onPostAction: (action: INotificationAction, isPrimary: boolean) => void;
-  /** Id of the action Fleet is working on, if any. */
-  postingActionId?: string;
+  isPosting?: boolean;
   isPostError?: boolean;
   cardRef?: React.Ref<HTMLDivElement>;
 }
@@ -90,14 +89,11 @@ const DeviceNotificationCard = ({
   view,
   orgLogoURL,
   onPostAction,
-  postingActionId,
+  isPosting = false,
   isPostError = false,
   cardRef,
 }: IDeviceNotificationCardProps): JSX.Element => {
   const { actions } = view;
-  const isPosting = postingActionId !== undefined;
-  const workingClass = (action: INotificationAction) =>
-    action.id === postingActionId ? `${baseClass}__working` : undefined;
   const primaryAction = actions[actions.length - 1];
   const secondaryAction = actions.length > 1 ? actions[0] : null;
 
@@ -137,9 +133,7 @@ const DeviceNotificationCard = ({
               <Button
                 variant="subdued"
                 size="small"
-                className={workingClass(secondaryAction)}
                 disabled={isPosting}
-                isLoading={secondaryAction.id === postingActionId}
                 onClick={() => onPostAction(secondaryAction, false)}
               >
                 {secondaryAction.label}
@@ -148,9 +142,9 @@ const DeviceNotificationCard = ({
             {primaryAction && (
               <Button
                 size="small"
-                className={workingClass(primaryAction)}
+                className={isPosting ? `${baseClass}__working` : undefined}
                 disabled={isPosting}
-                isLoading={primaryAction.id === postingActionId}
+                isLoading={isPosting}
                 onClick={() => onPostAction(primaryAction, true)}
               >
                 {primaryAction.label}

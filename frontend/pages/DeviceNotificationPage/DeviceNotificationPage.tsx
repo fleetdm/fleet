@@ -115,7 +115,6 @@ const DeviceNotificationPage = ({
     mutate: postAction,
     isError: isPostError,
     isLoading: isPosting,
-    variables: postingVariables,
   } = useMutation<INotificationView, Error, { action: INotificationAction }>(
     ({ action }) =>
       deviceNotificationsAPI.postNotificationAction({
@@ -205,7 +204,7 @@ const DeviceNotificationPage = ({
       view={view}
       orgLogoURL={orgLogoURL}
       onPostAction={onPostAction}
-      postingActionId={isPosting ? postingVariables?.action.id : undefined}
+      isPosting={isPosting}
       isPostError={isPostError}
       cardRef={cardRef}
     />

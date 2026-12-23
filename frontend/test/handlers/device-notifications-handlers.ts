@@ -200,3 +200,16 @@ export const errorDeviceNotificationActionHandler = http.post(
       { status: 500 }
     )
 );
+
+/** Fails the POST like `errorDeviceNotificationActionHandler`, and reports the action it was sent. */
+export const failedDeviceNotificationActionHandler = (
+  onAction: (action: string) => void
+) =>
+  http.post(notificationActionsUrl, async ({ request }) => {
+    const body = (await request.json()) as { action: string };
+    onAction(body.action);
+    return HttpResponse.json(
+      { errors: [{ name: "base", reason: "Internal Server Error" }] },
+      { status: 500 }
+    );
+  });
