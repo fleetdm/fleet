@@ -459,9 +459,17 @@ export const Table = <TData extends RowData>(
   // (deleted last row, stale ?page=99, client filter shrank the set). Doesn't
   // contradict autoResetPageIndex=false: same-range refetches stay on page N.
   // Manual uses consumer's totalCount; client uses table.getPageCount().
+  // Skip when manual search changed this cycle: totalCount reflects the old
+  // search and would clamp the restored page against a stale count. The
+  // consumer's refetch will update totalCount, and recovery runs then.
+  const prevRecoverySearchRef = useRef(effectiveSearch);
   useEffect(() => {
     if (!pagination) return;
     if (isLoading) return;
+    const searchChanged =
+      !!pagination.manual && prevRecoverySearchRef.current !== effectiveSearch;
+    prevRecoverySearchRef.current = effectiveSearch;
+    if (searchChanged) return;
     // Skip when the consumer controls pagination.value: they coordinate page
     // vs. data themselves (e.g., useUrlSyncedTableState) and an eager snap
     // would clobber intentional state restoration.
@@ -485,7 +493,7 @@ export const Table = <TData extends RowData>(
     v9Pagination.pageIndex,
     isLoading,
     pagination?.manual ? null : data.length,
-    pagination?.manual ? null : effectiveSearch,
+    effectiveSearch,
   ]);
 
   const navigateRow = useCallback(

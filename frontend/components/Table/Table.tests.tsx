@@ -262,6 +262,42 @@ describe("Table", () => {
       expect(onButton).toHaveBeenCalled();
       expect(router.push).not.toHaveBeenCalled();
     });
+
+    it("clicks on in-row <textarea> and <select> do NOT navigate", async () => {
+      const router = createMockRouter();
+      const columns = columnHelper.columns([
+        columnHelper.accessor("name", {
+          header: "Name",
+          cell: ({ getValue, row }) => (
+            <div>
+              <span>{getValue()}</span>
+              <textarea
+                data-testid={`ta-${row.original.id}`}
+                defaultValue="x"
+              />
+              <select data-testid={`sel-${row.original.id}`} defaultValue="a">
+                <option value="a">A</option>
+              </select>
+            </div>
+          ),
+        }),
+      ]);
+      const { user } = renderWithSetup(
+        <Table<IRow>
+          columns={columns}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          rowLinkTo={(r) => `/items/${r.id}`}
+          router={router}
+        />
+      );
+      await user.click(screen.getByTestId("ta-1"));
+      expect(router.push).not.toHaveBeenCalled();
+      await user.click(screen.getByTestId("sel-1"));
+      expect(router.push).not.toHaveBeenCalled();
+    });
   });
 
   describe("selection", () => {
@@ -547,6 +583,96 @@ describe("Table", () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe("pagination", () => {
+    it("recovers when a controlled manual pageIndex goes out of range", () => {
+      const onPageChange = jest.fn();
+      const { rerender } = renderWithSetup(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          pagination={{
+            value: { pageIndex: 0, pageSize: 20 },
+            onChange: onPageChange,
+            manual: true,
+            totalCount: 10,
+          }}
+        />
+      );
+      // Caller restores an out-of-range page (e.g. stale ?page=99 bookmark;
+      // 10 total results at pageSize 20 → max pageIndex is 0).
+      rerender(
+        <Table<IRow>
+          columns={BASIC_COLUMNS}
+          data={ROWS}
+          getRowId={(r) => String(r.id)}
+          ariaLabel="Test"
+          emptyContent={<div>empty</div>}
+          pagination={{
+            value: { pageIndex: 99, pageSize: 20 },
+            onChange: onPageChange,
+            manual: true,
+            totalCount: 10,
+          }}
+        />
+      );
+      expect(onPageChange).toHaveBeenCalledWith({
+        pageIndex: 0,
+        pageSize: 20,
+      });
+    });
+
+    it("recovery defers when manual search changes in the same cycle", async () => {
+      // Regression: if the consumer restores search + page together but
+      // totalCount still reflects the previous search, recovery used to snap
+      // the restored page using the stale count. Wait for the refetch-fresh
+      // totalCount (or isLoading) before clamping.
+      const onPageChange = jest.fn();
+      const Wrapper = () => {
+        const [search, setSearch] = React.useState("");
+        const [page, setPage] = React.useState(0);
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch("x");
+                setPage(3);
+              }}
+            >
+              restore
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={ROWS}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              search={{ value: search, onChange: setSearch, manual: true }}
+              pagination={{
+                value: { pageIndex: page, pageSize: 20 },
+                onChange: (next) => {
+                  setPage(next.pageIndex);
+                  onPageChange(next);
+                },
+                manual: true,
+                totalCount: 10,
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(<Wrapper />);
+      await user.click(screen.getByText("restore"));
+      expect(onPageChange).not.toHaveBeenCalledWith({
+        pageIndex: 0,
+        pageSize: 20,
+      });
     });
   });
 });
