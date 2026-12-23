@@ -1521,6 +1521,7 @@ func TestMDMConfig(t *testing.T) {
 			MacOSUpdates:   fleet.AppleOSUpdateSettings{MinimumVersion: optjson.String{Set: true}, Deadline: optjson.String{Set: true}, DeadlineDays: optjson.Int{Set: true}, UpdateNewHosts: optjson.Bool{Set: true}},
 			IOSUpdates:     fleet.AppleOSUpdateSettings{MinimumVersion: optjson.String{Set: true}, Deadline: optjson.String{Set: true}, DeadlineDays: optjson.Int{Set: true}},
 			IPadOSUpdates:  fleet.AppleOSUpdateSettings{MinimumVersion: optjson.String{Set: true}, Deadline: optjson.String{Set: true}, DeadlineDays: optjson.Int{Set: true}},
+			TvOSUpdates:    fleet.AppleOSUpdateSettings{MinimumVersion: optjson.String{Set: true}, Deadline: optjson.String{Set: true}, DeadlineDays: optjson.Int{Set: true}},
 			WindowsUpdates: fleet.WindowsUpdates{DeadlineDays: optjson.Int{Set: true}, GracePeriodDays: optjson.Int{Set: true}},
 			WindowsSettings: fleet.WindowsSettings{
 				RequireBitLockerPIN: optjson.Bool{Set: true},
@@ -2745,59 +2746,6 @@ func TestValidateMDMEndUserAuthScope(t *testing.T) {
 		err := svc.validateMDM(ctx, premium, mkMDM(completeIdP, false), mkMDM(fleet.SSOProviderSettings{}, false), optjson.String{}, invalid, true)
 		require.NoError(t, err)
 		require.False(t, invalid.HasErrors())
-	})
-}
-
-func TestDiskEncryptionSetting(t *testing.T) {
-	ds := new(mock.Store)
-
-	admin := &fleet.User{GlobalRole: ptr.String(fleet.RoleAdmin)}
-	t.Run("enableDiskEncryptionWithNoPrivateKey", func(t *testing.T) {
-		testConfig = config.TestConfig()
-		testConfig.Server.PrivateKey = ""
-		svc, ctx := newTestServiceWithConfig(t, ds, testConfig, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}})
-		ctx = viewer.NewContext(ctx, viewer.Viewer{User: admin})
-
-		dsAppConfig := &fleet.AppConfig{
-			OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
-			ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
-			MDM:            fleet.MDM{},
-		}
-
-		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-			return dsAppConfig, nil
-		}
-
-		ds.SaveAppConfigFunc = func(ctx context.Context, conf *fleet.AppConfig) error {
-			*dsAppConfig = *conf
-			return nil
-		}
-		ds.TeamByNameFunc = func(ctx context.Context, name string) (*fleet.Team, error) {
-			return nil, sql.ErrNoRows
-		}
-		ds.NewMDMAppleEnrollmentProfileFunc = func(ctx context.Context, enrollmentPayload fleet.MDMAppleEnrollmentProfilePayload) (*fleet.MDMAppleEnrollmentProfile, error) {
-			return &fleet.MDMAppleEnrollmentProfile{}, nil
-		}
-		ds.GetMDMAppleEnrollmentProfileByTypeFunc = func(ctx context.Context, typ fleet.MDMAppleEnrollmentType) (*fleet.MDMAppleEnrollmentProfile, error) {
-			raw := json.RawMessage("{}")
-			return &fleet.MDMAppleEnrollmentProfile{DEPProfile: &raw}, nil
-		}
-		ds.NewJobFunc = func(ctx context.Context, job *fleet.Job) (*fleet.Job, error) {
-			return job, nil
-		}
-
-		ac, err := svc.AppConfigObfuscated(ctx)
-		require.NoError(t, err)
-		require.Equal(t, dsAppConfig.MDM, ac.MDM)
-
-		raw, err := json.Marshal(fleet.MDM{
-			EnableDiskEncryption: optjson.SetBool(true),
-		})
-		require.NoError(t, err)
-		raw = []byte(`{"mdm":` + string(raw) + `}`)
-		_, err = svc.ModifyAppConfig(ctx, raw, fleet.ApplySpecOptions{})
-		require.Error(t, err)
-		require.ErrorContains(t, err, "Missing required private key")
 	})
 }
 
@@ -4411,6 +4359,137 @@ func TestModifyAppConfigAppleBusinessEnrollmentCertRenewals(t *testing.T) {
 	}
 }
 
+func TestModifyAppConfigAndroidZeroTouchOnlyEnrollment(t *testing.T) {
+	admin := &fleet.User{GlobalRole: new(fleet.RoleAdmin)}
+
+	testCases := []struct {
+		name              string
+		tier              string
+		oldZeroTouchOnly  bool
+		androidConfigured bool
+		payload           string
+		expectErr         string
+		expectStored      bool
+		expectActivities  []string
+	}{
+		{
+			name:              "premium enables it",
+			tier:              fleet.TierPremium,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectStored:      true,
+			expectActivities:  []string{"enabled_android_zero_touch_only_enrollment"},
+		},
+		{
+			name:             "premium enables it with Android MDM off",
+			tier:             fleet.TierPremium,
+			payload:          `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectStored:     true,
+			expectActivities: []string{"enabled_android_zero_touch_only_enrollment"},
+		},
+		{
+			name:              "premium disables it",
+			tier:              fleet.TierPremium,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":false}}`,
+			expectStored:      false,
+			expectActivities:  []string{"disabled_android_zero_touch_only_enrollment"},
+		},
+		{
+			name:              "re-saving the same value is a no-op",
+			tier:              fleet.TierPremium,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectStored:      true,
+		},
+		{
+			name:              "an unrelated change keeps it",
+			tier:              fleet.TierPremium,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"org_info":{"org_name":"Test2"}}`,
+			expectStored:      true,
+		},
+		{
+			name:              "free rejects it",
+			tier:              fleet.TierFree,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectErr:         "mdm.only_allow_android_zero_touch_enrollment",
+		},
+		{
+			name:              "free keeps it on an unrelated change",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"org_info":{"org_name":"Test2"}}`,
+			expectStored:      true,
+		},
+		{
+			name:              "free can re-save the stored value",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectStored:      true,
+		},
+		{
+			name:              "free can turn it off",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":false}}`,
+			expectStored:      false,
+			expectActivities:  []string{"disabled_android_zero_touch_only_enrollment"},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			opts := &TestServerOpts{License: &fleet.LicenseInfo{Tier: tc.tier}}
+			svc, ctx := newTestService(t, ds, nil, nil, opts)
+			ctx = viewer.NewContext(ctx, viewer.Viewer{User: admin})
+
+			var activities []string
+			opts.ActivityMock.NewActivityFunc = func(ctx context.Context, user *activity_api.User, act activity_api.ActivityDetails) error {
+				activities = append(activities, act.ActivityName())
+				return nil
+			}
+
+			dsAppConfig := &fleet.AppConfig{
+				OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
+				ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
+				MDM: fleet.MDM{
+					AndroidEnabledAndConfigured:         tc.androidConfigured,
+					OnlyAllowAndroidZeroTouchEnrollment: tc.oldZeroTouchOnly,
+				},
+			}
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) { return dsAppConfig, nil }
+			ds.SaveAppConfigFunc = func(ctx context.Context, conf *fleet.AppConfig) error { *dsAppConfig = *conf; return nil }
+			ds.ListVPPTokensFunc = func(ctx context.Context) ([]*fleet.VPPTokenDB, error) { return []*fleet.VPPTokenDB{}, nil }
+			ds.ListABMTokensFunc = func(ctx context.Context) ([]*fleet.ABMToken, error) { return []*fleet.ABMToken{}, nil }
+
+			got, err := svc.ModifyAppConfig(ctx, []byte(tc.payload), fleet.ApplySpecOptions{})
+			if tc.expectErr != "" {
+				require.Error(t, err)
+				require.ErrorContains(t, err, tc.expectErr)
+				require.ErrorContains(t, err, ErrMissingLicense.Error())
+				require.False(t, ds.SaveAppConfigFuncInvoked)
+				require.Empty(t, activities)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.expectStored, got.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+			require.Equal(t, tc.expectStored, dsAppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+			require.Equal(t, tc.androidConfigured, dsAppConfig.MDM.AndroidEnabledAndConfigured)
+			require.Equal(t, tc.expectActivities, activities)
+		})
+	}
+}
+
 func TestDiskEncryptionPrecedence(t *testing.T) {
 	admin := &fleet.User{GlobalRole: new(fleet.RoleAdmin)}
 
@@ -4493,6 +4572,9 @@ func TestDiskEncryptionPrecedence(t *testing.T) {
 				OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
 				ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
 				MDM:            tc.stored,
+			}
+			ds.GetCustomDiskEncryptionProfilesFunc = func(context.Context, uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+				return &fleet.CustomDiskEncryptionProfiles{}, nil
 			}
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 				return dsAppConfig, nil
@@ -4771,6 +4853,10 @@ func TestValidateSMTPPasswordForNewDestination(t *testing.T) {
 			invalid := &fleet.InvalidArgumentError{}
 			validateSMTPPasswordForNewDestination(&incoming, stored, &merged, invalid)
 			require.Equal(t, c.invalid, invalid.HasErrors())
+			if c.invalid {
+				// The UI and fleetctl show only the reason, so it must name the field.
+				require.Contains(t, invalid.Invalid()[0]["reason"], "smtp_settings.password must be provided")
+			}
 		})
 	}
 

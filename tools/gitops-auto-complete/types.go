@@ -49,9 +49,10 @@ type ControlsWithTypes struct {
 	AndroidSettings *fleet.AndroidSettings `json:"android_settings"`
 	LinuxSettings   *fleet.LinuxSettings   `json:"linux_settings"`
 
-	AppleRequireHardwareAttestation  bool `json:"apple_require_hardware_attestation"`
-	OnlyAllowAppleBusinessEnrollment bool `json:"only_allow_apple_business_enrollment"`
-	EnableProfileValidation          bool `json:"enable_profile_validation"`
+	AppleRequireHardwareAttestation     bool `json:"apple_require_hardware_attestation"`
+	OnlyAllowAppleBusinessEnrollment    bool `json:"only_allow_apple_business_enrollment"`
+	OnlyAllowAndroidZeroTouchEnrollment bool `json:"only_allow_android_zero_touch_enrollment"`
+	EnableProfileValidation             bool `json:"enable_profile_validation"`
 
 	// Remaining keys accept any value for now.
 	MacOSMigration                 any `json:"macos_migration"`

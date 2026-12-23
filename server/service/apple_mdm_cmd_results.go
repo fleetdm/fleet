@@ -38,16 +38,7 @@ func (i *installedApplicationListResult) AvailableApps() []fleet.Software { retu
 func (i *installedApplicationListResult) HostPlatform() string            { return i.hostPlatform }
 
 func NewInstalledApplicationListResult(ctx context.Context, rawResult []byte, uuid, hostUUID, hostPlatform string) (InstalledApplicationListResult, error) {
-	var source string
-	switch hostPlatform {
-	case "ios":
-		source = "ios_apps"
-	case "ipados":
-		source = "ipados_apps"
-	default:
-		source = "apps"
-	}
-	list, err := unmarshalAppList(ctx, rawResult, source)
+	list, err := unmarshalAppList(ctx, rawResult, fleet.AppleSoftwareSourceForPlatform(hostPlatform))
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "unmarshal app list for new installed application list result")
 	}
@@ -474,12 +465,12 @@ func NewSetRecoveryLockResultsHandler(
 
 			if pendingRecoveryLock.OperationType == fleet.MDMOperationTypeRemove {
 				if err := commander.VerifyClearRecoveryLock(ctx, hostUUID, pendingVerifyCmdUUID); err != nil {
-					if apnsErr, ok := errors.AsType[*apple_mdm.APNSDeliveryError](err); ok {
+					if notifErr, ok := errors.AsType[*apple_mdm.NotificationFailedError](err); ok {
 						// Do not fail on APNS push failures.
 						logger.WarnContext(ctx, "VerifyClearRecoveryLock command enqueued but APNs push failed",
 							"host_uuid", hostUUID,
 							"command_uuid", pendingVerifyCmdUUID,
-							"error", apnsErr,
+							"error", notifErr,
 						)
 						return nil
 					}
@@ -492,12 +483,12 @@ func NewSetRecoveryLockResultsHandler(
 				}
 			} else {
 				if err := commander.VerifyRecoveryLock(ctx, hostUUID, pendingVerifyCmdUUID); err != nil {
-					if apnsErr, ok := errors.AsType[*apple_mdm.APNSDeliveryError](err); ok {
+					if notifErr, ok := errors.AsType[*apple_mdm.NotificationFailedError](err); ok {
 						// Do not fail on APNS push failures.
 						logger.WarnContext(ctx, "VerifyRecoveryLock command enqueued but APNs push failed",
 							"host_uuid", hostUUID,
 							"command_uuid", pendingVerifyCmdUUID,
-							"error", apnsErr,
+							"error", notifErr,
 						)
 						return nil
 					}
@@ -530,12 +521,12 @@ func NewSetRecoveryLockResultsHandler(
 					return ctxerr.Wrap(ctx, err, "SetRecoveryLock handler: set recovery lock verifying with last known password")
 				}
 				if err := commander.VerifyRecoveryLockLastKnownPassword(ctx, hostUUID, pendingVerifyCmdUUID); err != nil {
-					if apnsErr, ok := errors.AsType[*apple_mdm.APNSDeliveryError](err); ok {
+					if notifErr, ok := errors.AsType[*apple_mdm.NotificationFailedError](err); ok {
 						// Do not fail on APNS push failures.
 						logger.WarnContext(ctx, "VerifyRecoveryLock with last known password command enqueued but APNs push failed",
 							"host_uuid", hostUUID,
 							"command_uuid", pendingVerifyCmdUUID,
-							"error", apnsErr,
+							"error", notifErr,
 						)
 						return nil
 					}
@@ -682,12 +673,12 @@ func NewVerifyRecoveryLockResultsHandler(
 				return ctxerr.Wrap(ctx, err, "VerifyRecoveryLock handler: retry recovery lock verify failed")
 			}
 			if err := commander.VerifyRecoveryLock(ctx, results.HostUUID(), newVerifyCmdUUID); err != nil {
-				if apnsErr, ok := errors.AsType[*apple_mdm.APNSDeliveryError](err); ok {
+				if notifErr, ok := errors.AsType[*apple_mdm.NotificationFailedError](err); ok {
 					// Command is persisted; the device picks it up on its next checkin.
 					logger.WarnContext(ctx, "VerifyRecoveryLock retry enqueued but APNs push failed",
 						"host_uuid", results.HostUUID(),
 						"command_uuid", newVerifyCmdUUID,
-						"error", apnsErr,
+						"error", notifErr,
 					)
 					return nil
 				}

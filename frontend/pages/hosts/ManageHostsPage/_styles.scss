@@ -192,7 +192,26 @@
       .data-table-block {
         .data-table {
           &__table {
+            // Name columns get a fixed width so they don't resize to the
+            // longest name on each page, shifting every column after them.
+            thead {
+              .display_name__header,
+              .hostname__header,
+              .computer_name__header {
+                width: $col-md;
+              }
+            }
+
             tbody {
+              .display_name__cell,
+              .hostname__cell,
+              .computer_name__cell {
+                .w400 {
+                  width: $col-md;
+                  max-width: $col-md;
+                }
+              }
+
               .issues {
                 &__cell {
                   display: flex;

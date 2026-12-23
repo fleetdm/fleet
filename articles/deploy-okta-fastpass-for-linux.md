@@ -55,8 +55,8 @@ SELECT 1 FROM certificates WHERE path = '/etc/okta/device.pem' AND not_valid_aft
 ```
 
 2. Select **Save**, target only **Linux**, then select **Save** again.
-3. On the **Policies** page, select **Manage automations**, then select **Install software**.
-4. Select your new policy, then in the dropdown, choose the script-only package you uploaded in Step 4.
+3. On the **Policies** page, select the pencil icon in your new policy's **Automation** column.
+4. In the **Automation** dropdown, choose **Install software**, select the script-only package you uploaded in Step 4, and select **Save**.
 5. Now, any Linux host missing `/etc/okta/device.pem`, or whose certificate expires within 30 days, fails the policy, and Fleet reinstalls the package to renew it.
 
 ## Verify

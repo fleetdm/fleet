@@ -19,9 +19,152 @@ import (
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/govulndb"
 	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cpedict"
+	feednvd "github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd"
+	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/cvefeed/nvd/schema"
+	"github.com/fleetdm/fleet/v4/server/vulnerabilities/nvd/tools/wfn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// The Ghost theme-development extension shares its publisher/product tokens with
+// Ghost CMS, but does not contain the CMS server or its vulnerable endpoints.
+func TestGhostExtensionDoesNotMatchCMS(t *testing.T) {
+	const ghostEntries = `
+  <cpe-item name="cpe:/a:ghost:ghost:1.6.0">
+    <title xml:lang="en-US">Ghost CMS 1.6.0</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:*:*:*"/>
+  </cpe-item>
+  <cpe-item name="cpe:/a:ghost:ghost:1.6.0:~~~node.js~~">
+    <title xml:lang="en-US">Ghost CMS 1.6.0 for Node.js</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", ghostEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+
+	for _, editor := range []string{"vscode", "vscode_insiders", "cursor", "windsurf", "vscodium"} {
+		for _, version := range []string{"1.5.1", "1.6.0"} {
+			t.Run(editor+"/"+version, func(t *testing.T) {
+				cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+					Name: "tryghost.ghost", Source: "vscode_extensions",
+					Version: version, Vendor: "Ghost", ExtensionFor: editor,
+				}, translations, newRegexpCache(), nil)
+				require.NoError(t, err)
+				require.Empty(t, cpe, "the editor extension must not inherit Ghost CMS CVEs")
+			})
+		}
+	}
+
+	// The exception must not suppress real Ghost CMS installations.
+	cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+		Name: "ghost", Source: "npm_packages", Version: "1.6.0", Vendor: "Ghost",
+	}, translations, newRegexpCache(), nil)
+	require.NoError(t, err)
+	require.Equal(t, "cpe:2.3:a:ghost:ghost:1.6.0:*:*:*:*:node.js:*:*", cpe)
+}
+
+func TestPrusaSlicerVersionRange(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, []cpedict.CPEItem{{
+		CPE23: cpedict.CPE23Item{Name: cpedict.NamePattern{Part: "a", Vendor: "prusa3d", Product: "prusaslicer", Version: "2.6.1"}},
+	}}))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+
+	rule := func(id, start, end string) *feednvd.Vuln {
+		match := &schema.NVDCVEFeedJSON10DefCPEMatch{
+			Vulnerable:            true,
+			Cpe23Uri:              "cpe:2.3:a:prusa3d:prusaslicer:*:*:*:*:*:*:*:*",
+			VersionStartIncluding: start,
+			VersionEndIncluding:   end,
+		}
+		return feednvd.ToVuln(&schema.NVDCVEFeedJSON10DefCVEItem{
+			CVE: &schema.CVEJSON40{CVEDataMeta: &schema.CVEJSON40CVEDataMeta{ID: id}},
+			Configurations: &schema.NVDCVEFeedJSON10DefConfigurations{
+				Nodes: []*schema.NVDCVEFeedJSON10DefNode{{Operator: "OR", CPEMatch: []*schema.NVDCVEFeedJSON10DefCPEMatch{match}}},
+			},
+		})
+	}
+	// NVD match criteria D2E1112B-142F-42E3-8235-FD5E37319549.
+	cve := rule("CVE-2023-47268", "", "2.6.1")
+	laterRange := rule("CVE-0000-0001", "2.9.8", "2.9.9")
+	logger := slog.New(slog.DiscardHandler)
+	reCache := newRegexpCache()
+
+	for _, tc := range []struct {
+		version  string
+		affected bool
+		later    bool
+	}{
+		{"2.6.0", true, false},
+		{"2.6.1", true, false},
+		{"2.6.2", false, false},
+		{"2.9.7", false, false},
+		{"2.9.8", false, true},
+		{"2.10.0", false, false},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			software := fleet.Software{
+				Name: "PrusaSlicer", Source: "apps", BundleIdentifier: "com.prusa3d.slic3r/",
+				Version: "PrusaSlicer PrusaSlicer-" + tc.version,
+			}
+			cpe, err := CPEFromSoftware(t.Context(), logger, db, &software, translations, reCache, nil)
+			require.NoError(t, err)
+			assert.Equal(t, "cpe:2.3:a:prusa3d:prusaslicer:"+tc.version+":*:*:*:*:macos:*:*", cpe)
+			attr, err := wfn.Parse(cpe)
+			require.NoError(t, err)
+			attrs := []*wfn.Attributes{attr}
+			assert.Equal(t, tc.affected, len(cve.Match(attrs, true)) > 0, cve.ID())
+			assert.Equal(t, tc.later, len(laterRange.Match(attrs, true)) > 0, "synthetic later range")
+		})
+	}
+}
+
+// NVD has no CPE for ONLYOFFICE Desktop Editors. A name search maps the macOS app to
+// onlyoffice:onlyoffice, whose CVEs are filed per server edition through sw_edition
+// (for example CVE-2023-34939 for community_server before 12.5.2). The search leaves
+// sw_edition unset, so it matches any edition and the desktop app inherits the
+// server CVEs.
+func TestONLYOFFICEDesktopEditorsDoesNotMatchServerEditions(t *testing.T) {
+	const onlyofficeEntries = `
+  <cpe-item name="cpe:/a:onlyoffice:onlyoffice:12.5.1:~~community_server~~~">
+    <title xml:lang="en-US">ONLYOFFICE Community Server 12.5.1</title>
+    <cpe-23:cpe23-item name="cpe:2.3:a:onlyoffice:onlyoffice:12.5.1:*:*:*:community_server:*:*:*"/>
+  </cpe-item>
+`
+	items, err := cpedict.Decode(strings.NewReader(strings.Replace(XmlCPETestDict, "</cpe-list>", onlyofficeEntries+"</cpe-list>", 1)))
+	require.NoError(t, err)
+	dbPath := filepath.Join(t.TempDir(), "cpe.sqlite")
+	require.NoError(t, GenerateCPEDB(dbPath, items.Items))
+	db, err := sqliteDB(dbPath)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	translations, err := loadCPETranslations(cpeTranslationsFilename)
+	require.NoError(t, err)
+	logger := slog.New(slog.DiscardHandler)
+
+	for _, version := range []string{"9.3.0", "10.0.0"} {
+		t.Run(version, func(t *testing.T) {
+			cpe, err := CPEFromSoftware(t.Context(), logger, db, &fleet.Software{
+				Name: "ONLYOFFICE.app", BundleIdentifier: "asc.onlyoffice.ONLYOFFICE",
+				Source: "apps", Version: version,
+			}, translations, newRegexpCache(), nil)
+			require.NoError(t, err)
+			require.Empty(t, cpe, "Desktop Editors must not inherit ONLYOFFICE server CVEs")
+		})
+	}
+}
 
 func TestCPEFromSoftware(t *testing.T) {
 	tempDir := t.TempDir()
@@ -173,6 +316,23 @@ func TestCPEFromSoftware(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "cpe:2.3:a:debian:duplicity:0.8.0:*:*:*:*:*:*:*", cpe,
 		"deb_packages duplicity should prefer debian:duplicity (vendor contains 'debian')")
+
+	// pacman packages have no vendor and no target_sw of their own, so candidates built for
+	// another platform (python, visual_studio_code, ...) lose to platform-neutral ones.
+	for _, tc := range []struct {
+		name, version, cpe string
+	}{
+		{"mesa", "25.3.1", "cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*"},
+		{"python", "3.13.7", "cpe:2.3:a:python:python:3.13.7:-:*:*:*:*:*:*"},
+		// A platform-specific candidate still matches when it is the only one.
+		{"uv", "0.9.0", "cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:*:*:*"},
+	} {
+		cpe, err = CPEFromSoftware(t.Context(), slog.New(slog.DiscardHandler), db, &fleet.Software{
+			Name: tc.name, Version: tc.version, Release: "1", Source: "pacman_packages",
+		}, nil, reCache, nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.cpe, cpe, tc.name)
+	}
 }
 
 func TestCPETranslations(t *testing.T) {
@@ -1002,6 +1162,13 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				BundleIdentifier: "",
 			}, cpe: "cpe:2.3:a:duckduckgo:duckduckgo:1.1:*:*:*:*:firefox:*:*",
 		},
+		{ // skipped because the extension is named after the browser, as AdGuard Mini's popup extension is
+			software: fleet.Software{
+				Name:    "Safari",
+				Source:  "safari_extensions",
+				Version: "3.0.1",
+			}, cpe: "",
+		},
 		{
 			software: fleet.Software{
 				Name:             "node",
@@ -1721,6 +1888,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			cpe: "cpe:2.3:a:microsoft:python_extension:2024.2.1:*:*:*:*:visual_studio_code:*:*",
 		},
 		{
+			// Without a translation, the Live Server extension didn't match ritwickdey:live_server,
+			// so its CVEs (like CVE-2025-65717) were never reported.
+			software: fleet.Software{
+				Name:    "ritwickdey.liveserver",
+				Source:  "vscode_extensions",
+				Version: "5.7.10",
+				Vendor:  "Ritwick Dey",
+			},
+			cpe: "cpe:2.3:a:ritwickdey:live_server:5.7.10:*:*:*:*:visual_studio_code:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:    "ms-toolsai.jupyter",
 				Source:  "vscode_extensions",
@@ -2041,6 +2219,17 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			}, cpe: "cpe:2.3:a:hashicorp:vault:1.4.0:*:*:*:*:macos:*:*",
 		},
 		{
+			// Without a translation, Homebrew's "openvpn" formula matched aviatrix:openvpn (the
+			// Aviatrix VPN Client) instead of openvpn:openvpn.
+			software: fleet.Software{
+				Name:             "openvpn",
+				Source:           "homebrew_packages",
+				Version:          "2.6.13",
+				Vendor:           "",
+				BundleIdentifier: "",
+			}, cpe: "cpe:2.3:a:openvpn:openvpn:2.6.13:*:*:*:*:macos:*:*",
+		},
+		{
 			software: fleet.Software{
 				Name:             "pass",
 				Source:           "homebrew_packages",
@@ -2132,6 +2321,30 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		},
 		{
 			software: fleet.Software{
+				Name:    "@anthropic-ai/claude-code",
+				Source:  "npm_packages",
+				Version: "1.0.61",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:1.0.61:*:*:*:*:node.js:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "claude-code",
+				Source:  "homebrew_packages",
+				Version: "2.0.0",
+			},
+			cpe: "cpe:2.3:a:anthropic:claude_code:2.0.0:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "cline",
+				Source:  "npm_packages",
+				Version: "3.0.29",
+			},
+			cpe: "cpe:2.3:a:cline:cline:3.0.29:*:*:*:*:node.js:*:*",
+		},
+		{
+			software: fleet.Software{
 				Name:             "iTerm2",
 				Source:           "apps",
 				Version:          "3.5.14",
@@ -2159,6 +2372,22 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 		{
 			software: fleet.Software{
 				Name:    "Firefox ESR.app",
+				Source:  "apps",
+				Version: "128.14.0",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:128.14.0:*:*:*:esr:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox",
+				Source:  "apps",
+				Version: "137.0.2",
+			},
+			cpe: "cpe:2.3:a:mozilla:firefox:137.0.2:*:*:*:*:macos:*:*",
+		},
+		{
+			software: fleet.Software{
+				Name:    "Firefox ESR",
 				Source:  "apps",
 				Version: "128.14.0",
 			},
@@ -2341,6 +2570,53 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			software: fleet.Software{Name: "go", Source: "pacman_packages", Version: "1.24.9", Release: "1"},
 			cpe:      "",
 		},
+		// pacman packages that share a name with a Python, Node.js or VS Code project.
+		{
+			software: fleet.Software{Name: "mesa", Source: "pacman_packages", Version: "25.3.1", Release: "1"},
+			cpe:      "cpe:2.3:a:mesa3d:mesa:25.3.1:*:*:*:*:*:*:*",
+		},
+		{
+			// GStreamer's ORC compiler, not Apache ORC.
+			software: fleet.Software{Name: "orc", Source: "pacman_packages", Version: "0.4.41", Release: "1"},
+			cpe:      "cpe:2.3:a:gstreamer:orc:0.4.41:*:*:*:*:*:*:*",
+		},
+		{
+			// GNOME libnotify has no CPE; the only libnotify entry is the Node.js module.
+			software: fleet.Software{Name: "libnotify", Source: "pacman_packages", Version: "0.8.7", Release: "1"},
+			cpe:      "",
+		},
+		{
+			software: fleet.Software{Name: "python", Source: "pacman_packages", Version: "3.13.7", Release: "1"},
+			cpe:      "cpe:2.3:a:python:python:3.13.7:-:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "vim", Source: "pacman_packages", Version: "9.1.1000", Release: "1"},
+			cpe:      "cpe:2.3:a:vim:vim:9.1.1000:*:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "uv", Source: "pacman_packages", Version: "0.9.0", Release: "1"},
+			cpe:      "cpe:2.3:a:astral:uv:0.9.0:*:*:*:*:*:*:*",
+		},
+		{
+			software: fleet.Software{Name: "python-requests", Source: "pacman_packages", Version: "2.32.5", Release: "1"},
+			cpe:      "cpe:2.3:a:python:requests:2.32.5:*:*:*:*:*:*:*",
+		},
+		{
+			// Google's compression library, not the Java port (dain) or the PHP library (knplabs).
+			software: fleet.Software{Name: "snappy", Source: "pacman_packages", Version: "1.2.2", Release: "1"},
+			cpe:      "cpe:2.3:a:google:snappy:1.2.2:*:*:*:*:*:*:*",
+		},
+		{
+			// The Unicorn CPU emulator, whose CPE product is unicorn_engine; by name it matched
+			// the W3C Unicorn validator.
+			software: fleet.Software{Name: "unicorn", Source: "pacman_packages", Version: "2.1.4", Release: "2"},
+			cpe:      "cpe:2.3:a:unicorn-engine:unicorn_engine:2.1.4:*:*:*:*:*:*:*",
+		},
+		{
+			// Cloudflare's CLI, whose only CPE entries are node.js-targeted.
+			software: fleet.Software{Name: "wrangler", Source: "pacman_packages", Version: "4.156.0", Release: "1"},
+			cpe:      "cpe:2.3:a:cloudflare:wrangler:4.156.0:*:*:*:*:*:*:*",
+		},
 	}
 
 	// NVD_TEST_CPEDB_PATH can be used to speed up development (sync cpe.sqlite only once).
@@ -2446,6 +2722,10 @@ func TestContainsNonASCII(t *testing.T) {
 }
 
 func TestMutateSoftware(t *testing.T) {
+	prusaSlicer := func(version string) *fleet.Software {
+		return &fleet.Software{Name: "PrusaSlicer", Source: "apps", BundleIdentifier: "com.prusa3d.slic3r/", Version: version}
+	}
+
 	for _, tc := range []struct {
 		name      string
 		s         *fleet.Software
@@ -2770,6 +3050,41 @@ func TestMutateSoftware(t *testing.T) {
 				Version: "3.14.0rc2",
 				Source:  "programs",
 			},
+		},
+		{
+			name:      "PrusaSlicer short version",
+			s:         prusaSlicer("PrusaSlicer PrusaSlicer-2.9.8"),
+			sanitized: prusaSlicer("2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer bundle version",
+			s:         prusaSlicer("PrusaSlicer-2.9.8"),
+			sanitized: prusaSlicer("2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer numeric version",
+			s:         prusaSlicer("2.9.8"),
+			sanitized: prusaSlicer("2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer prerelease",
+			s:         prusaSlicer("PrusaSlicer PrusaSlicer-2.9.8-rc1"),
+			sanitized: prusaSlicer("PrusaSlicer PrusaSlicer-2.9.8-rc1"),
+		},
+		{
+			name:      "PrusaSlicer malformed version",
+			s:         prusaSlicer("extra PrusaSlicer-2.9.8"),
+			sanitized: prusaSlicer("extra PrusaSlicer-2.9.8"),
+		},
+		{
+			name:      "PrusaSlicer prefix in another app",
+			s:         &fleet.Software{Name: "Other", Source: "apps", BundleIdentifier: "com.example.other", Version: "PrusaSlicer-2.9.8"},
+			sanitized: &fleet.Software{Name: "Other", Source: "apps", BundleIdentifier: "com.example.other", Version: "PrusaSlicer-2.9.8"},
+		},
+		{
+			name:      "PrusaSlicer outside macOS apps",
+			s:         &fleet.Software{Name: "PrusaSlicer", Source: "programs", BundleIdentifier: "com.prusa3d.slic3r/", Version: "PrusaSlicer-2.9.8"},
+			sanitized: &fleet.Software{Name: "PrusaSlicer", Source: "programs", BundleIdentifier: "com.prusa3d.slic3r/", Version: "PrusaSlicer-2.9.8"},
 		},
 		{
 			name: "MacVim with known Vim version (9.0.1897 -> 178)",

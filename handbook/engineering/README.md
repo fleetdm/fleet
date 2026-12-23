@@ -154,24 +154,7 @@ Fleet uses AI tools extensively to accelerate code development. This means that 
 
 Because of this shift, the review effort for any change is the same regardless of who wrote the code. Every contribution receives the same depth of review that Fleet applies to its own work. Larger or more complex PRs may take longer to review as the team fits them into their planned work. Bug reports with clear reproduction steps, feature requests, and design feedback remain especially valuable.
 
-#### Review a community pull request
-
-The goal is to not go more than one business day without responding to the contributor and routing the PR to the right team. This applies to PRs from Fleeties, open source contributors, members of the Customer Success team, etc.
-
-1. **On-call triage**: All community PRs are first reviewed by the on-call engineer, who assigns the PR to the owning product group's Engineering Manager (EM). Fleeties who already know the owning team can assign the EM directly.
-
-2. **Classification** (EM): The Engineering Manager (EM) of the owning product group determines what type of change this is: bug fix, reliability improvement, product change, or something else. If it's a product change, the EM assigns the PR to the Product Designer (PD). Otherwise, the EM keeps it.
-
-3. **Decision gate**: Based on the type, the right person decides whether this is something we want to pursue:
-   - Product changes (UI, user-facing behavior, API responses or endpoints, configuration options, CLI commands, or significant documentation changes that alter the product definition or meaning): the Product Designer (PD) decides.
-   - Bug fixes, typo fixes, minor documentation improvements, and reliability issues: the Engineering Manager decides.
-
-If the PR is not something we want to pursue, thank the contributor, explain the reasoning, optionally invite them to file a [feature request](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=%3Aproduct&projects=&template=feature-request.md&title=), and close the PR.
-
-4. **Track the work**: Create an issue using the relevant [work item](https://fleetdm.com/handbook/company/product-groups#work-items) issue template. The issue then moves across the relevant product group's board following the [standard process](https://fleetdm.com/handbook/company/product-groups#how-issues-move).
-
-5. **Testing locally**: For community PRs, reviewers should complete code review first, then check out the PR locally, run it, and verify expected behavior.
-
+To route and review a community PR, see [review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 #### Merge a community pull request
 
@@ -181,7 +164,7 @@ When merging a pull request from a community contributor:
 - Verify that all necessary reviews have been approved.
 - Merge the PR.
 - Thank and congratulate the contributor.
-- Share the merged PR with the team in the [#help-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
+- Share the merged PR with the team in the [#help-product-marketing channel](https://fleetdm.slack.com/archives/C01ALP02RB5) of Fleet Slack to be publicized on social media. Those who contribute to Fleet and are recognized for their contributions often become great champions for the project.
 
 
 #### Close a stale community issue
@@ -330,13 +313,7 @@ Sometimes automated tests fail intermittently, causing PRs to become blocked and
 - Implementing an attempted fix to the test (or the related code, if there's an actual bug).
 - Running the test multiple times to try and verify that the test no longer fails.
 
-To aid in this process, we have the Stress Test Go Test action (aka the RandoKiller™).  This is a Github Actions workflow that can be used to run one or more Go tests repeatedly until they fail (or until they pass a certain number of times).  To use the RandoKiller:
-
-- Create a branch whose name ends with `-randokiller` (for example `sgress454/enqueue-mdm-command-randokiller`).
-- Modify the [.github/workflows/config/randokiller.json](https://github.com/fleetdm/fleet/blob/main/.github/workflows/config/randokiller.json) file to your specifications (choosing the packages and tests to run, the mysql matrix, and the number of runs to do).
-- Push up the branch with whatever logs/changes you need to help diagnose or fix the flaky test.
-- Monitor the [Stress Test Go Test](https://github.com/fleetdm/fleet/actions/workflows/randokiller-go.yml) workflow for your branch.
-- Repeat until the stress test passes!  Every push to your branch will trigger a new run of the workflow.
+To run a test repeatedly, use `go test`'s `-count` flag (for example, `go test -run '^TestName$' -count=50 ./server/service/`).
 
 
 #### Create and use Architectural Decision Records (ADRs)
@@ -448,6 +425,43 @@ Steps to renew the certificate:
 11. Adjust calendar event to be between 2-4 weeks before the next expiration.
 
 
+### Respond to changes in cryptographic standards
+
+Cryptographic standards change. Standards bodies retire algorithms, platform vendors raise their requirements, and customers bring new compliance needs. Fleet responds the same way each time, so that a new standard becomes a configuration choice instead of a rewrite. The CTO is the DRI for this process.
+
+A run starts when any of these changes a cryptographic requirement that applies to Fleet or its customers:
+
+- A standards body publishes or updates a standard or advisory (for example, NIST or the NSA's CNSA suite).
+- Apple, Microsoft, Google, or another platform vendor changes the algorithms its protocols require or accept.
+- A customer or prospect brings a cryptographic requirement Fleet doesn't meet.
+
+Each run is one story with a sub-issue for each piece of work. The [first run](https://github.com/fleetdm/confidential/issues/18739) is the example to copy.
+
+When a run starts, follow these steps:
+
+1. **Open a tracking story.** Create a story in the [confidential repo](https://github.com/fleetdm/confidential) with the same sections as the example: goal, context, exposure, work, and definition of done. In the context, name the standard, the dates it sets, and who it applies to. The inventory lists unfixed gaps, so it stays out of the public repo.
+2. **Update the cryptographic inventory.** Keep it as a table in the story's exposure section, with one row for every place Fleet uses cryptography: the product, fleetd, Fleet's managed cloud, and the release pipeline. Each row records the algorithm in use today, what the new standard requires, and who controls the choice.
+3. **Classify each item.** An item is Fleet-controlled, vendor-controlled (a platform vendor, identity provider, or cloud provider dictates it), or customer-configured.
+4. **Offer the approved option.** For Fleet-controlled items, ship a way to opt in to the new standard first. Don't change a default in the same release. File each change as a sub-issue.
+5. **Change the defaults.** Move defaults to the new standard after testing against every supported client, with an upgrade path that doesn't require re-enrolling hosts. If a default can't move yet, record why and when to check again.
+6. **Write the mitigation plan.** File it as a sub-issue. Give each vendor-controlled item a row: the vendor, the algorithm, an owner, the question sent to the vendor, and a date to check again.
+7. **Publish.** Update the cryptographic readiness document in our vendor collateral drive and share with the customer or prospect.
+8. **Close the run.** Close the story when every Fleet-controlled item meets the new standard or has a dated plan, and every other item is in the mitigation plan. Book calendar reminders to check open mitigation plan rows on their check-again dates.
+
+
+### Edit a LinkedIn ad set
+
+Follow these steps to change an ad set in [LinkedIn Campaign Manager](https://www.linkedin.com/campaignmanager/accounts/509911695/campaigns). If one change applies to many ad sets, check every ad set to see if it needs the change. To add or replace ad creative, see [begin or modify an advertising campaign](https://fleetdm.com/handbook/product-marketing#begin-or-modify-an-advertising-campaign).
+
+1. Open the ad set and check whether it already has the change. If it does, move on to the next ad set.
+2. Note the target audience size.
+3. Under **Saved audiences**, load the ad set's saved audience. A few ad sets, such as some region-specific ones, have no saved audience. For those, skip to step 5.
+4. Confirm that the target audience size didn't change. If it did, the ad set and its saved audience no longer match. Find out why before you edit anything, and ask the CEO if you're not sure.
+5. Make your edit. Keep the [competitor exclusion list](https://fleetdm.com/handbook/product-marketing#review-competitor-exclusion-list) applied.
+6. Save the audience. Skip this step if the ad set has no saved audience.
+7. Save and exit the ad set.
+
+
 ### Hiring
 
 #### Interview a developer candidate
@@ -493,9 +507,9 @@ Step-by-step guides for handling specific situations engineers encounter. Add ne
 
 The following stubs are included only to make links backward compatible.
 
-##### Provide same-day support for major version macOS releases
+##### Provide same-day support for major OS releases
 
-Please see [Fleet supports Apple’s latest operating systems: macOS Tahoe 26, iOS 26, and iPadOS 26](https://fleetdm.com/announcements/fleet-supports-macos-26-tahoe-ios-26-and-ipados-26)
+Please see [Validate support for major OS releases](https://fleetdm.com/handbook/engineering/releases#validate-support-for-major-os-releases).
 
 ##### Draft an engineering-initiated story
 
@@ -616,6 +630,10 @@ Please see [Change the "Integrations admin" Salesforce account password](https:/
 ##### Re-run the "Deploy Fleet Website" action
 
 Please see [Re-run the "Deploy Fleet Website" action](https://fleetdm.com/handbook/engineering/website#re-run-the-deploy-fleet-website-action).
+
+##### Review a community pull request
+
+Please see [Review a community pull request](https://fleetdm.com/handbook/company/product-groups#review-a-community-pull-request).
 
 ##### Enable merge commits to allow large features branches with multiple contributors to retain git history
 

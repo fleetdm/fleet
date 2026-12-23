@@ -73,23 +73,6 @@ func TestConditionalAccessGetIdPSigningCertAuth(t *testing.T) {
 	}
 }
 
-func TestConditionalAccessGetIdPSigningCert(t *testing.T) {
-	t.Parallel()
-	t.Run("missing server private key", func(t *testing.T) {
-		ds := new(mock.Store)
-		cfg := config.TestConfig()
-		cfg.Server.PrivateKey = "" // Not configured
-		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
-		ctx = test.UserContext(ctx, test.UserAdmin)
-
-		certPEM, err := svc.ConditionalAccessGetIdPSigningCert(ctx)
-		var badReqErr *fleet.BadRequestError
-		require.ErrorAs(t, err, &badReqErr)
-		require.Contains(t, err.Error(), "Fleet server private key is not configured")
-		require.Nil(t, certPEM)
-	})
-}
-
 func TestConditionalAccessGetIdPAppleProfileAuth(t *testing.T) {
 	t.Parallel()
 	ds := new(mock.Store)
@@ -193,20 +176,6 @@ func TestConditionalAccessGetIdPAppleProfile(t *testing.T) {
 		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil)
 		profileData, err := svc.ConditionalAccessGetIdPAppleProfile(test.UserContext(ctx, test.UserAdmin))
 		require.ErrorIs(t, err, fleet.ErrMissingLicense)
-		require.Nil(t, profileData)
-	})
-
-	t.Run("missing server private key", func(t *testing.T) {
-		ds := new(mock.Store)
-		cfg := config.TestConfig()
-		cfg.Server.PrivateKey = "" // Not configured
-		svc, ctx := newTestServiceWithConfig(t, ds, cfg, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}})
-		ctx = test.UserContext(ctx, test.UserAdmin)
-
-		profileData, err := svc.ConditionalAccessGetIdPAppleProfile(ctx)
-		var badReqErr *fleet.BadRequestError
-		require.ErrorAs(t, err, &badReqErr)
-		require.Contains(t, err.Error(), "Fleet server private key is not configured")
 		require.Nil(t, profileData)
 	})
 

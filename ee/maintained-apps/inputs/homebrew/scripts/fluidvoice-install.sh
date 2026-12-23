@@ -1,7 +1,9 @@
 #!/bin/bash
 
 # FluidVoice updates itself in place as the logged-in user, which fails when
-# the app is owned by root, so the installed app is owned by that user.
+# the app is owned by root, so the installed app is owned by that user. The
+# older versions FluidVoice's updater keeps for rollback are removed for every
+# user: they're full copies of the app.
 
 # variables
 APPDIR="/Applications/"
@@ -16,6 +18,28 @@ app_process_running() {
   return 1
 }
 
+
+attach_dmg() {
+  local major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    { yes || true; } | diskutil image attach --plist --readOnly --mountOptions nobrowse --mountPoint "$2" "$1"
+  else
+    { yes || true; } | hdiutil attach -plist -nobrowse -readonly -mountpoint "$2" "$1"
+  fi
+}
+
+detach_dmg() {
+  local mount_point="$1" disk major minor
+  IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+  if [[ "$major" -gt 27 || ( "$major" -eq 27 && "$minor" -ge 2 ) ]]; then
+    disk=$(diskutil info -plist "$mount_point" 2>/dev/null | plutil -extract ParentWholeDisk raw -o - - 2>/dev/null) || disk=""
+    diskutil eject "$mount_point" || { sleep 2; diskutil eject "$mount_point"; } ||
+      { [[ "$disk" =~ ^disk[0-9]+$ ]] && diskutil unmount force "$mount_point" && diskutil eject "$disk"; } || true
+  else
+    hdiutil detach "$mount_point" || { sleep 2; hdiutil detach "$mount_point"; } || hdiutil detach -force "$mount_point" || true
+  fi
+}
 
 app_pids() {
   local bundle_id="$1" uid out pid puid exe
@@ -187,36 +211,58 @@ relaunch_application() {
   echo "Failed to relaunch application '$bundle_id'."
 }
 
+# Root removes the rollback folder from a pinned working directory after
+# checking its real path: the user owns this tree and could swap a symlink in.
+remove_rollback_backups() { # remove_rollback_backups <home directory>
+  local parent="Library/Application Support/Fluid/RollbackBackups" real_home
+  real_home=$(cd "$1" && /bin/pwd -P) || return 1
+  (
+    cd "$1/$parent" || exit 1
+    if [[ "$(/bin/pwd -P)" != "$real_home/$parent" ]]; then
+      echo "refusing to remove $1/$parent/FluidVoice: $1/$parent resolves to $(/bin/pwd -P)"
+      exit 1
+    fi
+    rm -rf FluidVoice
+  )
+}
+
 
 # extract contents
 MOUNT_POINT=$(mktemp -d /tmp/dmg_mount_XXXXXX)
-yes | hdiutil attach -plist -nobrowse -readonly -mountpoint "$MOUNT_POINT" "$INSTALLER_PATH" || exit 1
-if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
-	hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+attach_dmg "$INSTALLER_PATH" "$MOUNT_POINT" || exit 1
+if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
+	detach_dmg "$MOUNT_POINT"
 	exit 1
 fi
-hdiutil detach "$MOUNT_POINT" || { sleep 2; hdiutil detach "$MOUNT_POINT"; } || hdiutil detach -force "$MOUNT_POINT" || true
+detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.FluidApp.app' || exit 1
-if [ -d "$APPDIR/FluidVoice.app" ]; then
-	sudo mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp" || exit $?
+rm -rf "$APPDIR/.FluidVoice.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.FluidVoice.app.fleet-new" || ! cp -R "$TMPDIR/FluidVoice.app" "$APPDIR/.FluidVoice.app.fleet-new/FluidVoice.app"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/FluidVoice.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/FluidVoice.app"
-	if [ -d "$TMPDIR/FluidVoice.app.bkp" ]; then
-		sudo mv "$TMPDIR/FluidVoice.app.bkp" "$APPDIR/FluidVoice.app"
+quit_and_track_application 'com.FluidApp.app' || { rm -rf "$APPDIR/.FluidVoice.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/FluidVoice.app" ] && ! mv "$APPDIR/FluidVoice.app" "$TMPDIR/FluidVoice.app.bkp"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.FluidVoice.app.fleet-new/FluidVoice.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.FluidVoice.app.fleet-new"
+	if [ -e "$APPDIR/FluidVoice.app" ]; then
+		echo "FluidVoice.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/FluidVoice.app.bkp" ]; then
+		mv "$TMPDIR/FluidVoice.app.bkp" "$APPDIR/FluidVoice.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.FluidVoice.app.fleet-new"
 
 target_user=$(stat -f "%Su" /dev/console)
 if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginwindow" || "$target_user" == "_mbsetupuser" ]]; then
   target_user=$(defaults read /Library/Preferences/com.apple.loginwindow lastUserName 2>/dev/null)
 fi
 if [[ -n "$target_user" && "$target_user" != "root" && "$target_user" != "_mbsetupuser" ]] && id -u "$target_user" >/dev/null 2>&1; then
-  if sudo chown -R "$target_user":staff "$APPDIR/FluidVoice.app" && sudo chmod -R u+w "$APPDIR/FluidVoice.app"; then
+  if chown -R "$target_user":staff "$APPDIR/FluidVoice.app" && chmod -R u+w "$APPDIR/FluidVoice.app"; then
     echo "Assigned ownership of FluidVoice.app to '$target_user' so FluidVoice can update itself."
   else
     echo "Failed to assign ownership of FluidVoice.app to '$target_user'; FluidVoice's in-app updates will fail."
@@ -225,4 +271,15 @@ else
   echo "No logged-in (or last logged-in) user found; FluidVoice.app stays owned by root and FluidVoice's in-app updates will fail."
 fi
 
+backups_failed=false
+for home in /Users/*; do
+  [[ -e "$home/Library/Application Support/Fluid/RollbackBackups/FluidVoice" ]] || continue
+  echo "Removing FluidVoice rollback copies from '$home'."
+  if ! remove_rollback_backups "$home"; then
+    echo "Failed to remove FluidVoice rollback copies from '$home'."
+    backups_failed=true
+  fi
+done
+
 relaunch_application 'com.FluidApp.app' "$APPDIR/FluidVoice.app"
+[[ "$backups_failed" = false ]] || exit 1

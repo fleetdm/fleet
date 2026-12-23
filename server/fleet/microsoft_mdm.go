@@ -899,6 +899,17 @@ type MDMWindowsESPReleaseAckStatus struct {
 	LatestStatus string
 }
 
+// MDMWindowsCommandAttempts summarizes the commands queued for a Windows MDM enrollment that target the same LocURI.
+type MDMWindowsCommandAttempts struct {
+	Count int `db:"attempts"`
+	// HasPending is true when one of them is still waiting for the device's response.
+	HasPending bool `db:"has_pending"`
+	// LastAttemptAt is when the latest one was queued or answered, whichever is later. It is nil when Count is 0.
+	LastAttemptAt *time.Time `db:"last_attempt_at"`
+	// LastStatus is the status code of the newest answered one, empty when none was answered.
+	LastStatus string `db:"last_status"`
+}
+
 // MDMWindowsHostConfigState is the per-host Windows MDM state read in a single query on each orbit config check-in for a connected Windows
 // host: the Autopilot ESP awaiting-configuration value and whether the host's most recent Windows MDM enrollment has queued, unacknowledged
 // MDM commands. Reading both in one query keeps the hot orbit config path to a single round trip.
@@ -949,6 +960,8 @@ type MDMWindowsEnrolledDevice struct {
 	LastLoginStatus *WindowsMDMLoginStatus `db:"last_login_status"`
 	// LastLoginStatusAt is when LastLoginStatus last changed. It is written on change, not on every session.
 	LastLoginStatusAt *time.Time `db:"last_login_status_at"`
+	// AccountSID is the SID of the account fleetd moved this enrollment to. Empty if it's still tied to the account that made it.
+	AccountSID string `db:"account_sid"`
 	// PollScheduleRelaxed is the INTENDED DMClient poll schedule for this enrollment: true once we have enqueued a Replace to relax its poll
 	// (because its fleetd can be woken on demand), false for the aggressive default. Delivery and acknowledgment of that Replace are tracked
 	// by the standard Windows MDM command queue, so this only records what we last asked for; the management session re-enqueues only when
@@ -962,7 +975,7 @@ type MDMWindowsEnrolledDevice struct {
 	// writer-side statements.
 	HasPendingCommands bool `db:"has_pending_commands"`
 	// HardwareSerial is the SMBIOS serial the device reported over OMA-DM (DevDetail), persisted while the enrollment
-	// is still unlinked so the orbit enrollment path can reverse-link it.
+	// is still unlinked so a one-time enroll secret minted for the enrollment captures it.
 	HardwareSerial *string `db:"hardware_serial"`
 	// EnrolledActivityAt is when the mdm_enrolled activity was recorded for this enrollment, and nil until it has been.
 	EnrolledActivityAt *time.Time `db:"enrolled_activity_at"`
@@ -973,8 +986,18 @@ type MDMWindowsEnrolledDevice struct {
 	CreatedAt       time.Time  `db:"created_at"`
 	UpdatedAt       time.Time  `db:"updated_at"`
 
-	// LinkedHostID is the host that has HostUUID
+	// LinkedHostID is the host that owns HostUUID's Windows MDM state. On insert, it is the enrolling host.
 	LinkedHostID *uint `db:"linked_host_id"`
+}
+
+// WindowsMDMUUIDOwnedByOtherHostError is returned when a host claims the Windows MDM state of a hardware UUID that another host owns.
+type WindowsMDMUUIDOwnedByOtherHostError struct {
+	HostUUID    string
+	OwnerHostID uint
+}
+
+func (e *WindowsMDMUUIDOwnedByOtherHostError) Error() string {
+	return fmt.Sprintf("the Windows MDM state of hardware UUID %s belongs to host %d", e.HostUUID, e.OwnerHostID)
 }
 
 // WindowsEnrollmentDefaultFleet is the cacheable shape of Datastore.GetWindowsEnrollmentDefaultFleet (see the cached_mysql
@@ -1826,13 +1849,13 @@ func (p HostMDMWindowsProfile) ToHostMDMProfile() HostMDMProfile {
 //   - The detail of the resulting command should be an aggregate of all the
 //     status responses for that given command
 func BuildMDMWindowsProfilePayloadFromMDMResponse(
-	// IMPORTANT: The cmdWithSecret.RawCommand may contain a Fleet secret variable value, so it should never be exposed or saved.
-	cmdWithSecret MDMWindowsCommand,
+	// storedCmd is the command as stored, with its custom variables unexpanded: the detail quotes its LocURIs.
+	storedCmd MDMWindowsCommand,
 	statuses map[string]SyncMLCmd,
 	hostUUID string,
 	isRemoveOperation bool,
 ) (*MDMWindowsProfilePayload, error) {
-	cmds, err := UnmarshallMultiTopLevelXMLProfile(cmdWithSecret.RawCommand)
+	cmds, err := UnmarshallMultiTopLevelXMLProfile(storedCmd.RawCommand)
 	if err != nil {
 		return nil, err
 	}
@@ -1850,9 +1873,9 @@ func BuildMDMWindowsProfilePayloadFromMDMResponse(
 	if len(cmds) == 0 { // nolint: gocritic // Switch does not make sense for the else-if where we also check the Cmd name
 		commandStatus = MDMDeliveryPending
 	} else if len(cmds) == 1 && cmds[0].XMLName.Local == CmdAtomic {
-		status, ok := statuses[cmdWithSecret.CommandUUID]
+		status, ok := statuses[storedCmd.CommandUUID]
 		if !ok {
-			return nil, fmt.Errorf("missing status for root command %s", cmdWithSecret.CommandUUID)
+			return nil, fmt.Errorf("missing status for root command %s", storedCmd.CommandUUID)
 		}
 		commandStatus = statusMapper(*status.Data)
 	} else {
@@ -1916,7 +1939,7 @@ func BuildMDMWindowsProfilePayloadFromMDMResponse(
 		Status:              &commandStatus,
 		OperationType:       "",
 		Detail:              detail,
-		CommandUUID:         cmdWithSecret.CommandUUID,
+		CommandUUID:         storedCmd.CommandUUID,
 		UserChannelRejected: userChannelRejected,
 	}, nil
 }
@@ -2152,23 +2175,42 @@ const WindowsUserScopeHoldDetailAnyUser = "Waiting for an end user to sign in. "
 const WindowsUserScopeRemoveHoldDetailAnyUser = "Waiting for an end user to sign in. " +
 	"Fleet will remove this profile automatically."
 
+// WindowsUserScopeHoldDetailSystem is the hold detail for an enrollment fleetd moved to the SYSTEM account. Unlike the other
+// holds, no sign-in ends it.
+const WindowsUserScopeHoldDetailSystem = "Fleet doesn't deliver user-scoped profiles to hosts set up with Windows zero-touch yet."
+
+// WindowsUserScopeRemoveHoldDetailSystem is the removal counterpart of WindowsUserScopeHoldDetailSystem.
+const WindowsUserScopeRemoveHoldDetailSystem = "Fleet doesn't remove user-scoped profiles from hosts set up with Windows zero-touch yet."
+
 // IsWindowsUserScopeHoldDetail reports whether a host profile row's detail is one the user-scope gate wrote while
 // waiting for a user context, which is what distinguishes a deliberately-held row from an ordinary pending one.
 func IsWindowsUserScopeHoldDetail(detail string) bool {
-	return detail == WindowsUserScopeHoldDetail || detail == WindowsUserScopeRemoveHoldDetail ||
-		detail == WindowsUserScopeHoldDetailAnyUser || detail == WindowsUserScopeRemoveHoldDetailAnyUser
+	switch detail {
+	case WindowsUserScopeHoldDetail, WindowsUserScopeRemoveHoldDetail,
+		WindowsUserScopeHoldDetailAnyUser, WindowsUserScopeRemoveHoldDetailAnyUser,
+		WindowsUserScopeHoldDetailSystem, WindowsUserScopeRemoveHoldDetailSystem:
+		return true
+	default:
+		return false
+	}
 }
 
 // IsWindowsUserScopeInstallHoldDetail reports whether a detail is one of the install-direction hold texts. A pending
 // removal whose install row still carries one of these never reached the device at all.
 func IsWindowsUserScopeInstallHoldDetail(detail string) bool {
-	return detail == WindowsUserScopeHoldDetail || detail == WindowsUserScopeHoldDetailAnyUser
+	return detail == WindowsUserScopeHoldDetail || detail == WindowsUserScopeHoldDetailAnyUser ||
+		detail == WindowsUserScopeHoldDetailSystem
 }
 
 // WindowsUserScopeHoldDetailFor returns the hold detail matching the operation being held and the kind of enrollment
-// doing the waiting: user-bound (Entra UPN) enrollments wait for their enrolled user, device-bound ones for any user.
-func WindowsUserScopeHoldDetailFor(op MDMOperationType, userBoundEnrollment bool) string {
+// doing the waiting: user-bound (Entra UPN) enrollments wait for their enrolled user, device-bound ones for any user, and
+// ones bound to SYSTEM for Fleet to support them.
+func WindowsUserScopeHoldDetailFor(op MDMOperationType, state WindowsUserContextState, userBoundEnrollment bool) string {
 	switch {
+	case op == MDMOperationTypeRemove && state == WindowsUserContextSystem:
+		return WindowsUserScopeRemoveHoldDetailSystem
+	case state == WindowsUserContextSystem:
+		return WindowsUserScopeHoldDetailSystem
 	case op == MDMOperationTypeRemove && userBoundEnrollment:
 		return WindowsUserScopeRemoveHoldDetail
 	case op == MDMOperationTypeRemove:
@@ -2188,6 +2230,7 @@ type WindowsEnrollmentUserContext struct {
 	// what distinguishes an enrollment that can have a user context from one that never will.
 	EnrollUserID    string                 `db:"enroll_user_id"`
 	LastLoginStatus *WindowsMDMLoginStatus `db:"last_login_status"`
+	AccountSID      string                 `db:"account_sid"`
 }
 
 // WindowsUserContextState is whether an enrollment has, or could ever have, an MDM user context. It decides what happens to
@@ -2212,7 +2255,20 @@ const (
 	// the normal failure path rather than being predicted from the enrollment type. Once the device reports a login
 	// status the enrollment leaves this state for good: "user" delivers, anything else holds until a sign-in.
 	WindowsUserContextUnknown WindowsUserContextState = "unknown"
+
+	// WindowsUserContextSystem means fleetd moved the enrollment to the SYSTEM account (Windows zero-touch), so that deleting a
+	// local user can't unenroll the device. Windows then reports LoginStatus "user" whoever is signed in, accepts user-channel
+	// writes, and applies them to SYSTEM. Nothing sent there reaches a person, so user-scoped profiles are always held.
+	WindowsUserContextSystem WindowsUserContextState = "system"
 )
+
+// WindowsSystemAccountSID is the well-known SID of the SYSTEM account.
+const WindowsSystemAccountSID = "S-1-5-18"
+
+// HoldsUserScope reports whether Fleet holds the enrollment's user-scoped profiles instead of sending them.
+func (s WindowsUserContextState) HoldsUserScope() bool {
+	return s == WindowsUserContextCanArrive || s == WindowsUserContextSystem
+}
 
 // WindowsProfileScope is the OMA-DM channel a Windows profile writes to.
 type WindowsProfileScope string

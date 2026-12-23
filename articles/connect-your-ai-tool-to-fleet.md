@@ -16,7 +16,7 @@ Pick the guide for the AI tool your organization already uses.
 
 ## Prerequisites
 
-- Fleet Premium 4.95 or later. Fleet 4.95 is [coming soon](https://github.com/fleetdm/fleet/issues/44448). The MCP server is built in, at `/api/v1/fleet/mcp`.
+- Fleet Premium 4.95 or later. The MCP server is built in, at `/api/v1/fleet/mcp`.
 - A Fleet admin account, to create an API-only user for your AI tool.
 - To request changes from chat: a Fleet GitOps repository on GitHub, created with [`fleetctl new`](https://github.com/fleetdm/fleet/blob/main/cmd/fleetctl/fleetctl/templates/new/README.md).
 
@@ -24,10 +24,10 @@ Pick the guide for the AI tool your organization already uses.
 
 | AI tool | Chat | Ask Fleet questions from | Plan you need |
 |:--|:--|:--|:--|
-| <span style="white-space: nowrap;"><img src="../website/assets/images/icon-microsoft-copilot-28x28@2x.png" alt="" style="display: inline; width: 20px; height: 20px; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Copilot](https://fleetdm.com/guides/github-copilot-in-slack-and-teams)</span> | `@GitHub` in Slack and Teams | Slack and Teams | Copilot Business or Enterprise, plus cloud sandbox usage |
-| <span style="white-space: nowrap;"><img src="../website/assets/images/icon-claude-ai-28x28@2x.png" alt="" style="display: inline; width: 20px; height: 20px; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Claude](https://fleetdm.com/guides/claude-in-slack-and-teams)</span> | `@Claude` in Slack (public beta). No Teams app yet. The guide covers a workaround. | Slack, and Claude Code on the web | Claude Team or Enterprise |
-| <span style="white-space: nowrap;"><img src="../website/assets/images/icon-open-ai-28x28@2x.png" alt="" style="display: inline; width: 20px; height: 20px; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Codex](https://fleetdm.com/guides/codex-in-slack-and-teams)</span> | `@ChatGPT` in Slack. OpenAI's docs don't yet confirm Codex tasks from Teams. | The ChatGPT desktop app, Codex CLI, and IDE extension. Not from chat yet. | ChatGPT Enterprise |
-| <span style="white-space: nowrap;"><img src="../website/assets/images/app-icon-google-gemini-60x60@2x.png" alt="" style="display: inline; width: 20px; height: 20px; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Gemini](https://fleetdm.com/guides/gemini-with-slack-and-teams)</span> | No chat agent yet. Create a GitHub issue from Slack or Teams, then comment `@gemini-cli`. | GitHub issues, and Antigravity CLI | A Gemini API key with billing, or Vertex AI |
+| <span style="white-space: nowrap;"><img src="../website/assets/images/icon-microsoft-copilot-28x28@2x.png" alt="" style="display: inline; width: 20px; height: 20px; max-width: none; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Copilot](https://fleetdm.com/guides/github-copilot-in-slack-and-teams)</span> | `@GitHub` in Slack and Teams | Slack and Teams | Copilot Business or Enterprise, plus cloud sandbox usage |
+| <span style="white-space: nowrap;"><img src="../website/assets/images/icon-claude-ai-28x28@2x.png" alt="" style="display: inline; width: 20px; height: 20px; max-width: none; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Claude](https://fleetdm.com/guides/claude-in-slack-and-teams)</span> | `@Claude` in Slack (public beta). No Teams app yet. The guide covers a workaround. | Slack, and Claude Code on the web | Claude Team or Enterprise |
+| <span style="white-space: nowrap;"><img src="../website/assets/images/icon-open-ai-28x28@2x.png" alt="" style="display: inline; width: 20px; height: 20px; max-width: none; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Codex](https://fleetdm.com/guides/codex-in-slack-and-teams)</span> | `@ChatGPT` in Slack. OpenAI's docs don't yet confirm Codex tasks from Teams. | The ChatGPT desktop app, Codex CLI, and IDE extension. Not from chat yet. | ChatGPT Enterprise |
+| <span style="white-space: nowrap;"><img src="../website/assets/images/app-icon-google-gemini-60x60@2x.png" alt="" style="display: inline; width: 20px; height: 20px; max-width: none; padding: 0; margin: 0px 8px 0px 0px; vertical-align: -4px;">[Gemini](https://fleetdm.com/guides/gemini-with-slack-and-teams)</span> | No chat agent yet. Create a GitHub issue from Slack or Teams, then comment `@gemini-cli`. | GitHub issues, and Antigravity CLI | A Gemini API key with billing, or Vertex AI |
 
 Not sure which one fits? Start here:
 
@@ -78,7 +78,7 @@ The AI tool connects as an Observer+ user, so asking questions never changes any
 
 Fleet's MCP server works with other AI tools too, as long as they support remote MCP servers over Streamable HTTP and let you set a request header.
 
-1. Create an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with the Observer+ role and copy its API token.
+1. Create an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with the Observer+ role and copy its API token. To limit it to only the API endpoints Fleet's MCP server needs, see [Create an API-only user](https://fleetdm.com/guides/fleet-mcp#create-an-api-only-user).
 
 2. Add Fleet to your tool's MCP configuration. Replace `fleet.example.com` with your Fleet server's host. Many tools use this format:
 

@@ -388,6 +388,17 @@ const SoftwareSelfService = ({
         const completedAppIds = previouslyPending.filter(
           (id) => !newPendingSet.has(id)
         );
+
+        // Map new status by id so we can tell successes from failed/skipped.
+        // A missing entry (uninstall removed it from the list) counts as success.
+        const newStatusById = new Map(
+          response.software.map((s) => [String(s.id), s.status])
+        );
+        const hasSuccessfulCompletion = completedAppIds.some((id) => {
+          const status = newStatusById.get(id);
+          return !status?.startsWith("failed_");
+        });
+
         if (completedAppIds.length > 0) {
           // Some pending installs/uninstalls finished during the last refresh
           // Mark as recently updated if the user actually initiated the action
@@ -413,10 +424,11 @@ const SoftwareSelfService = ({
           // Trigger an additional refetch to ensure UI status is up-to-date
           // If already refetching, queue another refetch
 
-          // Refetch host details to:
-          // - Update the software library version information of newly installed/uninstalled software of inventory‑detectable sources only
-          // - Update the software inventory of any changes to software detected by software inventory
-          refetchHostDetails();
+          // Refetch host details only when at least one completion succeeded;
+          // failed/skipped installs don't change installed versions or inventory.
+          if (hasSuccessfulCompletion) {
+            refetchHostDetails();
+          }
         }
 
         // Compare new set with the previous set
@@ -523,7 +535,10 @@ const SoftwareSelfService = ({
     (hostSW: IDeviceSoftwareWithUiStatus) => {
       selectedSoftwareForUninstall.current = {
         softwareId: hostSW.id,
-        softwareName: hostSW.name,
+        softwareName: getDisplayedSoftwareName(
+          hostSW.name,
+          hostSW.display_name
+        ),
         softwareInstallerType: getExtensionFromFileName(
           hostSW.package?.name || ""
         ),
@@ -599,7 +614,10 @@ const SoftwareSelfService = ({
       notify.batch(
         failedUpdates.map(({ software, reason }) => ({
           variant: "error" as const,
-          message: `Couldn't update ${software.name}. Please try again.`,
+          message: `Couldn't update ${getDisplayedSoftwareName(
+            software.name,
+            software.display_name
+          )}. Please try again.`,
           options: { response: reason },
         }))
       );
@@ -800,7 +818,10 @@ const SoftwareSelfService = ({
           details={{
             host_display_name: hostDisplayName,
             install_uuid:
-              selectedHostSWInstallDetails.package?.last_install?.install_uuid,
+              selectedHostSWInstallDetails.package?.last_install
+                ?.install_uuid ||
+              selectedHostSWInstallDetails.app_store_app?.last_install
+                ?.install_uuid,
           }}
           onRetry={onClickInstallAction}
           onCancel={() => setSelectedHostSWInstallDetails(undefined)}

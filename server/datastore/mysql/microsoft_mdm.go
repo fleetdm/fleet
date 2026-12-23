@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,8 +43,10 @@ func isWindowsHostConnectedToFleetMDM(ctx context.Context, q sqlx.QueryerContext
 	    JOIN hosts h ON h.uuid = mwe.host_uuid
 	    JOIN host_mdm hm ON hm.host_id = h.id
 	  WHERE h.id = %d
+	    AND h.uuid != ''
 	    AND mwe.device_state = '`+microsoft_mdm.MDMDeviceStateEnrolled+`'
-	    AND hm.enrolled = 1 LIMIT 1
+	    AND hm.enrolled = 1
+	    AND `+hostIsWindowsMDMOwner+` LIMIT 1
 	`, h.ID))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -80,15 +83,16 @@ const mdmWindowsEnrolledDeviceColumns = `
 		COALESCE(BIN_TO_UUID(entra_device_id), '') AS entra_device_id,
 		last_login_status,
 		last_login_status_at,
+		account_sid,
 		enrolled_activity_at,
 		deleted_host_team_id,
 		fleetd_present_at,
 		created_at,
 		updated_at,
 		host_uuid,
-		-- A subquery rather than a join, so hosts sharing a UUID do not multiply the row.
+		-- A subquery rather than a join, so hosts sharing a UUID do not multiply the row. The UUID's owner when it has one.
 		(SELECT h.id FROM hosts h WHERE h.uuid = mdm_windows_enrollments.host_uuid AND mdm_windows_enrollments.host_uuid != ''
-			AND h.platform = 'windows' ORDER BY h.id LIMIT 1) AS linked_host_id
+			AND h.platform = 'windows' ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id DESC LIMIT 1) AS linked_host_id
 `
 
 // MDMWindowsGetEnrolledDeviceWithDeviceID receives a Windows MDM device id and
@@ -138,21 +142,39 @@ func (ds *Datastore) SetMDMWindowsEnrollmentLoginStatus(ctx context.Context, enr
 	return nil
 }
 
+// SetMDMWindowsEnrollmentAccountSID records the account that fleetd moved a Windows MDM enrollment to. The enrollment must still
+// have the enrolled user the caller checked, or it returns a not found error, so that fleetd reports it again.
+func (ds *Datastore) SetMDMWindowsEnrollmentAccountSID(ctx context.Context, enrollmentID uint, enrollUserID, accountSID string) error {
+	res, err := ds.writer(ctx).ExecContext(ctx,
+		`UPDATE mdm_windows_enrollments SET account_sid = ? WHERE id = ? AND enroll_user_id = ?`,
+		accountSID, enrollmentID, enrollUserID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "set mdm windows enrollment account sid")
+	}
+	// The connection uses clientFoundRows, so an enrollment that already has this SID still counts.
+	if matched, _ := res.RowsAffected(); matched == 0 {
+		return ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithID(enrollmentID))
+	}
+	return nil
+}
+
 // GetMDMWindowsUserContextByHostUUID returns, for each of the given hosts, the enrollment facts the user-scoped profile gate
-// needs: the enrolled user identity and the last observed LoginStatus. Hosts with no Windows MDM enrollment are absent from
-// the result. A host can accumulate several enrollment rows. This takes the newest row per host.
+// needs: the enrolled user identity, the last observed LoginStatus, and the account fleetd moved the enrollment to. Hosts with
+// no Windows MDM enrollment are absent from the result. A host can accumulate several enrollment rows. This takes the newest
+// row per host.
 func (ds *Datastore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {
 	if len(hostUUIDs) == 0 {
 		return map[string]fleet.WindowsEnrollmentUserContext{}, nil
 	}
 
 	stmt, args, err := sqlx.In(`
-		SELECT host_uuid, enroll_user_id, last_login_status
+		SELECT host_uuid, enroll_user_id, last_login_status, account_sid
 		FROM (
 			SELECT
 				host_uuid,
 				enroll_user_id,
 				last_login_status,
+				account_sid,
 				ROW_NUMBER() OVER (PARTITION BY host_uuid ORDER BY created_at DESC, id DESC) AS rn
 			FROM mdm_windows_enrollments
 			WHERE host_uuid IN (?)
@@ -188,10 +210,10 @@ func (ds *Datastore) setMDMWindowsEnrollmentPollScheduleRelaxedDB(ctx context.Co
 // MDMWindowsEnqueuePollScheduleCommand enqueues the DMClient poll-schedule Replace command and records the intended relaxed state for the
 // enrollment in a single transaction.
 func (ds *Datastore) MDMWindowsEnqueuePollScheduleCommand(
-	ctx context.Context, mdmDeviceID string, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool,
+	ctx context.Context, enrollmentID uint, cmd *fleet.MDMWindowsCommand, relaxed bool,
 ) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceID}, cmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 			return ctxerr.Wrap(ctx, err, "enqueue windows MDM poll schedule command")
 		}
 		if err := ds.setMDMWindowsEnrollmentPollScheduleRelaxedDB(ctx, tx, enrollmentID, relaxed); err != nil {
@@ -296,7 +318,17 @@ func (ds *Datastore) MDMWindowsGetEnrolledDeviceByID(ctx context.Context, enroll
 }
 
 func (ds *Datastore) MDMWindowsGetEnrolledDeviceWithHostUUID(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	// Only fetch the most recently enrolled entry which matches the one we enqueue commands for
+	// No host owns a whitespace-only UUID, so it can't identify one.
+	if isBlankHostUUID(hostUUID) {
+		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
+	}
+	// use the writer because this is sometimes fetched soon after updating the host UUID
+	return mdmWindowsGetEnrolledDeviceWithHostUUIDDB(ctx, ds.writer(ctx), hostUUID)
+}
+
+// mdmWindowsGetEnrolledDeviceWithHostUUIDDB fetches only the most recently enrolled entry, which matches the one we enqueue commands
+// for. An unlinked enrollment has an empty host_uuid, which a blank UUID would otherwise match.
+func mdmWindowsGetEnrolledDeviceWithHostUUIDDB(ctx context.Context, q sqlx.QueryerContext, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
 	stmt := `SELECT
 		id,
 		mdm_device_id,
@@ -316,14 +348,16 @@ func (ds *Datastore) MDMWindowsGetEnrolledDeviceWithHostUUID(ctx context.Context
 		hardware_serial,
 		ztd_registration_id,
 		enrolled_activity_at,
+		last_login_status,
+		last_login_status_at,
+		account_sid,
 		created_at,
 		updated_at,
 		host_uuid
-		FROM mdm_windows_enrollments WHERE host_uuid = ? ORDER BY created_at DESC, id DESC LIMIT 1`
+		FROM mdm_windows_enrollments WHERE host_uuid = ? AND host_uuid <> '' ORDER BY created_at DESC, id DESC LIMIT 1`
 
 	var winMDMDevice fleet.MDMWindowsEnrolledDevice
-	// use the writer because this is sometimes fetched soon after updating the host UUID
-	if err := sqlx.GetContext(ctx, ds.writer(ctx), &winMDMDevice, stmt, hostUUID); err != nil {
+	if err := sqlx.GetContext(ctx, q, &winMDMDevice, stmt, hostUUID); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(hostUUID))
 		}
@@ -404,14 +438,14 @@ func (ds *Datastore) WindowsHostLiteByHardwareSerial(ctx context.Context, hardwa
 }
 
 // WindowsHostLiteByUUID looks up a Windows host by UUID. Hosts can share a UUID, so it picks the one an enrollment's linked_host_id
-// resolves to, the lowest id.
+// resolves to: the UUID's Windows MDM owner, else the highest id.
 func (ds *Datastore) WindowsHostLiteByUUID(ctx context.Context, hostUUID string) (*fleet.HostLite, error) {
 	const stmt = `
 		SELECT ` + hostLiteColumns + `
 		FROM hosts h
 		LEFT JOIN host_seen_times hst ON h.id = hst.host_id
 		WHERE h.uuid = ? AND h.platform = 'windows'
-		ORDER BY h.id LIMIT 1`
+		ORDER BY ` + hostIsWindowsMDMOwner + ` DESC, h.id DESC LIMIT 1`
 	var host fleet.HostLite
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &host, stmt, hostUUID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -424,7 +458,7 @@ func (ds *Datastore) WindowsHostLiteByUUID(ctx context.Context, hostUUID string)
 
 // MDMWindowsSaveUnlinkedEnrollmentHardwareSerial stores the SMBIOS serial reported over OMA-DM (DevDetail) on the most
 // recent still-unlinked (host_uuid = "") enrollment row for the device. Written when the DevDetail linking path gets a
-// serial but no matching hosts row exists yet, so the orbit enrollment path can reverse-link by serial later.
+// serial but no matching hosts row exists yet, so a one-time enroll secret minted for the enrollment captures it.
 func (ds *Datastore) MDMWindowsSaveUnlinkedEnrollmentHardwareSerial(ctx context.Context, mdmDeviceID string, hardwareSerial string) error {
 	if _, err := ds.writer(ctx).ExecContext(ctx,
 		`UPDATE mdm_windows_enrollments SET hardware_serial = ?
@@ -479,59 +513,54 @@ func (ds *Datastore) MDMWindowsSetEnrollmentFleetdPresent(ctx context.Context, e
 	return nil
 }
 
-// MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial returns the unlinked (host_uuid = "") Windows MDM enrollment whose
-// device-reported SMBIOS serial matches. If more than one unlinked enrollment shares the serial the caller cannot pick
-// safely, so we return NotFound rather than guess, matching WindowsHostLiteByHardwareSerial.
-func (ds *Datastore) MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial(ctx context.Context, hardwareSerial string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	return ds.getUnlinkedWindowsEnrolledDeviceBy(ctx, "hardware_serial", hardwareSerial)
+// MDMWindowsEnrollSecretPolicySentSinceDelete implements fleet.Datastore. An install still in the queue counts, because the session
+// that first sees fleetd can carry the install's result, which is saved after the session is handled. One the device rejected, or
+// that Fleet failed as undeliverable, doesn't. Commands are ordered by id: created_at has only second precision.
+func (ds *Datastore) MDMWindowsEnrollSecretPolicySentSinceDelete(ctx context.Context, enrollmentID uint, installLocURI, policyLocURI string) (bool, error) {
+	var sent bool
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &sent, `
+		SELECT EXISTS (
+			SELECT 1 FROM windows_mdm_commands c JOIN (
+				SELECT command_uuid FROM windows_mdm_command_queue WHERE enrollment_id = ? AND acked_at IS NULL
+				UNION
+				SELECT command_uuid FROM windows_mdm_command_results WHERE enrollment_id = ? AND status_code LIKE '2%'
+			) ec ON ec.command_uuid = c.command_uuid
+			WHERE c.target_loc_uri = ? AND LOCATE(?, c.raw_command) > 0
+				AND c.id > (
+					SELECT COALESCE(MAX(d.id), 0) FROM windows_mdm_commands d JOIN (
+						SELECT command_uuid FROM windows_mdm_command_queue WHERE enrollment_id = ?
+						UNION
+						SELECT command_uuid FROM windows_mdm_command_results WHERE enrollment_id = ?
+					) ed ON ed.command_uuid = d.command_uuid
+					WHERE d.target_loc_uri = ?))`,
+		enrollmentID, enrollmentID, installLocURI, policyLocURI, enrollmentID, enrollmentID, policyLocURI); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check windows mdm enroll secret policy sent")
+	}
+	return sent, nil
 }
 
-// MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID is MDMWindowsGetUnlinkedEnrolledDeviceWithHardwareSerial keyed on
-// the Autopilot device ID the device supplied at enrollment.
-func (ds *Datastore) MDMWindowsGetUnlinkedEnrolledDeviceWithZTDRegistrationID(ctx context.Context, ztdRegistrationID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	return ds.getUnlinkedWindowsEnrolledDeviceBy(ctx, "ztd_registration_id", ztdRegistrationID)
-}
-
-// getUnlinkedWindowsEnrolledDeviceBy looks up the single unlinked enrollment whose column equals value. column is always a
-// constant from the callers above, and each is indexed.
-func (ds *Datastore) getUnlinkedWindowsEnrolledDeviceBy(ctx context.Context, column, value string) (*fleet.MDMWindowsEnrolledDevice, error) {
-	if value == "" {
-		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage("empty "+column))
+// MDMWindowsGetCommandAttempts implements fleet.Datastore. It reads the results too, because answered commands leave the queue after
+// an hour.
+func (ds *Datastore) MDMWindowsGetCommandAttempts(ctx context.Context, enrollmentID uint, targetLocURI string) (*fleet.MDMWindowsCommandAttempts, error) {
+	var attempts fleet.MDMWindowsCommandAttempts
+	if err := sqlx.GetContext(ctx, ds.reader(ctx), &attempts, `
+		SELECT
+			COUNT(DISTINCT c.command_uuid) AS attempts,
+			COALESCE(MAX(ec.pending), FALSE) AS has_pending,
+			MAX(GREATEST(c.created_at, COALESCE(r.created_at, c.created_at))) AS last_attempt_at,
+			COALESCE(SUBSTRING_INDEX(GROUP_CONCAT(r.status_code ORDER BY c.id DESC), ',', 1), '') AS last_status
+		FROM (
+			SELECT command_uuid, acked_at IS NULL AS pending FROM windows_mdm_command_queue WHERE enrollment_id = ?
+			UNION
+			SELECT command_uuid, FALSE AS pending FROM windows_mdm_command_results WHERE enrollment_id = ?
+		) ec
+		JOIN windows_mdm_commands c ON c.command_uuid = ec.command_uuid
+		LEFT JOIN windows_mdm_command_results r ON r.enrollment_id = ? AND r.command_uuid = ec.command_uuid
+		WHERE c.target_loc_uri = ?`,
+		enrollmentID, enrollmentID, enrollmentID, targetLocURI); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get windows mdm command attempts")
 	}
-	stmt := `SELECT
-		id,
-		mdm_device_id,
-		mdm_hardware_id,
-		device_state,
-		device_type,
-		device_name,
-		enroll_type,
-		enroll_user_id,
-		enroll_proto_version,
-		enroll_client_version,
-		not_in_oobe,
-		awaiting_configuration,
-		awaiting_configuration_at,
-		credentials_hash,
-		credentials_acknowledged,
-		hardware_serial,
-		ztd_registration_id,
-		enrolled_activity_at,
-		created_at,
-		updated_at,
-		host_uuid
-		FROM mdm_windows_enrollments
-		WHERE ` + column + ` = ? AND host_uuid = ''
-		LIMIT 2`
-
-	var devices []fleet.MDMWindowsEnrolledDevice
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &devices, stmt, value); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "get unlinked windows enrolled device by "+column)
-	}
-	if len(devices) != 1 {
-		return nil, ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithMessage(value))
-	}
-	return &devices[0], nil
+	return &attempts, nil
 }
 
 // MDMWindowsConflictingEnrollmentHardwareID reports whether hostUUID is already claimed by an enrollment belonging to
@@ -789,43 +818,51 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			-- A re-enrollment may not have ztd id, so don't overwrite.
 			ztd_registration_id   = IF(VALUES(ztd_registration_id) = '', ztd_registration_id, VALUES(ztd_registration_id)),
 			entra_device_id       = VALUES(entra_device_id),
+			-- Windows ties a new enrollment to the account that made it.
+			account_sid           = '',
 			fleetd_present_at     = NULL
 	`
-	_, err := ds.writer(ctx).ExecContext(
-		ctx,
-		stmt,
-		device.MDMDeviceID,
-		device.MDMHardwareID,
-		device.MDMDeviceState,
-		device.MDMDeviceType,
-		device.MDMDeviceName,
-		device.MDMEnrollType,
-		device.MDMEnrollUserID,
-		device.MDMEnrollProtoVersion,
-		device.MDMEnrollClientVersion,
-		device.MDMNotInOOBE,
-		device.AwaitingConfiguration,
-		device.AwaitingConfigurationAt,
-		device.HostUUID,
-		device.CredentialsHash,
-		device.CredentialsAcknowledged,
-		device.ZTDRegistrationID,
-		device.EntraDeviceID,
-	)
-	if err != nil {
-		if IsDuplicate(err) {
-			return ctxerr.Wrap(ctx, alreadyExists("MDMWindowsEnrolledDevice", device.MDMHardwareID))
+	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if device.HostUUID != "" && device.LinkedHostID != nil {
+			if err := claimWindowsMDMUUIDOwnerDB(ctx, tx, device.HostUUID, *device.LinkedHostID, windowsMDMOwnerClaimedByEnrollment); err != nil {
+				return err
+			}
 		}
-		return ctxerr.Wrap(ctx, err, "inserting MDMWindowsEnrolledDevice")
-	}
-
-	return nil
+		_, err := tx.ExecContext(
+			ctx,
+			stmt,
+			device.MDMDeviceID,
+			device.MDMHardwareID,
+			device.MDMDeviceState,
+			device.MDMDeviceType,
+			device.MDMDeviceName,
+			device.MDMEnrollType,
+			device.MDMEnrollUserID,
+			device.MDMEnrollProtoVersion,
+			device.MDMEnrollClientVersion,
+			device.MDMNotInOOBE,
+			device.AwaitingConfiguration,
+			device.AwaitingConfigurationAt,
+			device.HostUUID,
+			device.CredentialsHash,
+			device.CredentialsAcknowledged,
+			device.ZTDRegistrationID,
+			device.EntraDeviceID,
+		)
+		if err != nil {
+			if IsDuplicate(err) {
+				return ctxerr.Wrap(ctx, alreadyExists("MDMWindowsEnrolledDevice", device.MDMHardwareID))
+			}
+			return ctxerr.Wrap(ctx, err, "inserting MDMWindowsEnrolledDevice")
+		}
+		return nil
+	})
 }
 
 // forgetEndUserAfterWindowsResetDB clears the previous end user of a host coming back from a reset, before the reset status goes.
 func forgetEndUserAfterWindowsResetDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
 	var hostID uint
-	err := sqlx.GetContext(ctx, tx, &hostID, `SELECT id FROM hosts WHERE uuid = ? LIMIT 1`, hostUUID)
+	err := sqlx.GetContext(ctx, tx, &hostID, windowsHostIDOfUUIDOwnerFirst, hostUUID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil
@@ -836,24 +873,53 @@ func forgetEndUserAfterWindowsResetDB(ctx context.Context, tx sqlx.ExtContext, h
 	return err
 }
 
-// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, before that
-// status goes, since the device lost its agent. The device can then claim the host again like one no agent has enrolled as, and
-// end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper of
-// MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
+// windowsWipeAcknowledged is true while the host aliased h has a wipe or reset that one of its own enrollments acknowledged, as in
+// windowsResetAckDB.
+const windowsWipeAcknowledged = `EXISTS (
+	SELECT 1 FROM host_mdm_actions hma
+	JOIN windows_mdm_command_results wmcr ON wmcr.command_uuid = hma.wipe_ref
+	JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id AND mwe.host_uuid = h.uuid
+	WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
+)`
+
+// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, and the install key
+// of its zero-touch fleetd install, before that status goes, since the device lost its agent. The device can then claim the host
+// again like one no agent has enrolled as, and end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper
+// of MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
 func forgetAgentAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
 	if hostUUID == "" {
 		return nil
 	}
-	// Like windowsResetAckDB, only results from the host's own enrollments count.
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id SET wzt.install_key_hash = NULL
+		WHERE h.uuid = ? AND `+windowsWipeAcknowledged, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear windows zero-touch install key after wipe")
+	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE hosts h SET h.orbit_node_key = NULL, h.node_key = NULL
-		WHERE h.uuid = ? AND EXISTS (
-			SELECT 1 FROM host_mdm_actions hma
-			JOIN windows_mdm_command_results wmcr ON wmcr.command_uuid = hma.wipe_ref
-			JOIN mdm_windows_enrollments mwe ON mwe.id = wmcr.enrollment_id AND mwe.host_uuid = h.uuid
-			WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
-		)`, hostUUID); err != nil {
+		WHERE h.uuid = ? AND `+windowsWipeAcknowledged, hostUUID); err != nil {
 		return ctxerr.Wrap(ctx, err, "clear node keys after wipe")
+	}
+	return nil
+}
+
+// forgetOsqueryAfterWindowsWipeDB clears osquery's node key, and the one-time secrets orbit used, of a host whose fleetd enrolls with a
+// shared secret after a wipe or reset the host acknowledged, before EnrollOrbit clears that status. The device lost both, so osquery's
+// next enrollment counts as its first after orbit's (see rejectSharedSecretForMDMManagedWindowsHost).
+func forgetOsqueryAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, hostID uint) error {
+	var wiped bool
+	if err := sqlx.GetContext(ctx, tx, &wiped, `SELECT `+windowsWipeAcknowledged+` FROM hosts h WHERE h.id = ?`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "check acknowledged wipe at orbit enrollment")
+	}
+	if !wiped {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE hosts SET node_key = NULL WHERE id = ?`, hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear osquery node key after wipe")
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM host_one_time_enroll_secrets WHERE host_id = ? AND orbit_used_at IS NOT NULL`,
+		hostID); err != nil {
+		return ctxerr.Wrap(ctx, err, "delete one-time enroll secrets used before wipe")
 	}
 	return nil
 }
@@ -867,7 +933,7 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 	const (
 		delStmt         = "DELETE FROM mdm_windows_enrollments WHERE mdm_hardware_id = ?"
 		loadStmt        = "SELECT host_uuid FROM mdm_windows_enrollments WHERE mdm_hardware_id = ? LIMIT 1"
-		delActionsStmt  = "DELETE FROM host_mdm_actions WHERE host_id = (SELECT id FROM hosts WHERE uuid = ? LIMIT 1)"
+		delActionsStmt  = "DELETE FROM host_mdm_actions WHERE host_id = (" + windowsHostIDOfUUIDOwnerFirst + ")"
 		delProfilesStmt = "DELETE FROM host_mdm_windows_profiles WHERE host_uuid = ?"
 		// setup_experience_status_results.host_uuid is keyed by fleet.HostUUIDForSetupExperience; for Windows that's the
 		// host's OsqueryHostID, NOT the Fleet host UUID stored on the MDM enrollment. Resolve via JOIN so we delete by
@@ -1202,13 +1268,13 @@ func (ds *Datastore) MDMWindowsEnqueueCommandAndUpsertHostProfiles(ctx context.C
 	return nil
 }
 
-func (ds *Datastore) MDMWindowsInsertCommandForHosts(ctx context.Context, hostUUIDsOrDeviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-	if len(hostUUIDsOrDeviceIDs) == 0 {
+func (ds *Datastore) MDMWindowsInsertCommandForHosts(ctx context.Context, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {
+	if len(hostUUIDs) == 0 {
 		return nil
 	}
 
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		return ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, hostUUIDsOrDeviceIDs, cmd)
+		return ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, tx, hostUUIDs, cmd)
 	})
 }
 
@@ -1224,30 +1290,16 @@ func (ds *Datastore) MDMWindowsInsertCommandForHostUUIDs(ctx context.Context, ho
 	})
 }
 
-// MDMWindowsInsertCommandsForHost atomically inserts a batch of Windows MDM commands targeting a single host
-// (identified by host UUID or MDM device ID). All commands are inserted in one transaction: either every row
-// is committed or none. Used by the ESP finalize path so the dropped-response retry safety net can't end up
-// partially written on a transient DB error -- a partial write followed by a fresh-UUID retry would leave
-// orphan rows in the queue.
-//
-// Returns notFound("MDMWindowsEnrolledDevice") if the identifier resolves to zero enrollments. Without this
-// guard, mdmWindowsInsertCommandForEnrollmentIDsDB would still INSERT each row into windows_mdm_commands and
-// return success while leaving the rows targeted at no host -- the ESP finalize would silently drop the
-// retry safety net.
-func (ds *Datastore) MDMWindowsInsertCommandsForHost(ctx context.Context, hostUUIDOrDeviceID string, cmds []*fleet.MDMWindowsCommand) error {
+// MDMWindowsInsertCommandsForEnrollment atomically inserts a batch of Windows MDM commands for one enrollment: either every row is
+// committed or none, so a partial write followed by a fresh-UUID retry can't leave orphan rows in the queue. A missing enrollment
+// fails the queue insert's foreign key and rolls back the batch.
+func (ds *Datastore) MDMWindowsInsertCommandsForEnrollment(ctx context.Context, enrollmentID uint, cmds []*fleet.MDMWindowsCommand) error {
 	if len(cmds) == 0 {
 		return nil
 	}
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx, tx, []string{hostUUIDOrDeviceID})
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "fetching enrollment IDs for command queue")
-		}
-		if len(enrollmentIDs) == 0 {
-			return ctxerr.Wrap(ctx, notFound("MDMWindowsEnrolledDevice").WithName(hostUUIDOrDeviceID))
-		}
 		for _, cmd := range cmds {
-			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, enrollmentIDs, cmd); err != nil {
+			if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrollmentID}, cmd); err != nil {
 				return err
 			}
 		}
@@ -1255,19 +1307,8 @@ func (ds *Datastore) MDMWindowsInsertCommandsForHost(ctx context.Context, hostUU
 	})
 }
 
-func (ds *Datastore) mdmWindowsInsertCommandForHostsDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDsOrDeviceIDs []string, cmd *fleet.MDMWindowsCommand) error {
-	// Resolve host UUIDs / device IDs to enrollment IDs using the general-purpose
-	// lookup (supports both host_uuid and mdm_device_id via subquery).
-	enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx, tx, hostUUIDsOrDeviceIDs)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "fetching enrollment IDs for command queue")
-	}
-	return ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, enrollmentIDs, cmd)
-}
-
-// mdmWindowsInsertCommandForHostUUIDsDB is the fast path for bulk operations
-// that always have host UUIDs (not device IDs). Uses an indexed batch SELECT
-// instead of per-row subqueries.
+// mdmWindowsInsertCommandForHostUUIDsDB queues the command for each host's latest enrollment. Never resolve a host by mdm_device_id: the
+// enrolling client chooses it, so it can equal another host's UUID.
 func (ds *Datastore) mdmWindowsInsertCommandForHostUUIDsDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDs []string, cmd *fleet.MDMWindowsCommand) error {
 	enrollmentIDs, err := ds.getEnrollmentIDsByHostUUIDDB(ctx, tx, hostUUIDs)
 	if err != nil {
@@ -1320,6 +1361,7 @@ func (ds *Datastore) mdmWindowsInsertCommandForEnrollmentIDsDB(ctx context.Conte
 // getEnrollmentIDsByHostUUIDDB fetches enrollment IDs for a list of host UUIDs
 // using an indexed batch query. Returns the most recent enrollment per host.
 func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDs []string) ([]uint, error) {
+	hostUUIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDs)
 	var allIDs []uint
 	err := common_mysql.BatchProcessSimple(hostUUIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
 		stmt, args, err := sqlx.In(
@@ -1339,53 +1381,13 @@ func (ds *Datastore) getEnrollmentIDsByHostUUIDDB(ctx context.Context, tx sqlx.E
 	return allIDs, err
 }
 
-// getEnrollmentIDsByHostUUIDOrDeviceIDDB resolves each host UUID or MDM device ID to its latest enrollment (by created_at, then id),
-// skipping identifiers that match no enrollment. The result follows the order of the input.
-func (ds *Datastore) getEnrollmentIDsByHostUUIDOrDeviceIDDB(ctx context.Context, tx sqlx.ExtContext, hostUUIDsOrDeviceIDs []string) ([]uint, error) {
-	type enrollmentRow struct {
-		ID          uint      `db:"id"`
-		HostUUID    string    `db:"host_uuid"`
-		MDMDeviceID string    `db:"mdm_device_id"`
-		CreatedAt   time.Time `db:"created_at"`
+// withoutEmptyWindowsMDMIdentifiers drops blank host UUIDs and device IDs: an unlinked enrollment has an empty host_uuid, so a blank
+// identifier would resolve to another device's enrollment.
+func withoutEmptyWindowsMDMIdentifiers(ids []string) []string {
+	if !slices.ContainsFunc(ids, isBlankHostUUID) {
+		return ids
 	}
-
-	allIDs := make([]uint, 0, len(hostUUIDsOrDeviceIDs))
-	err := common_mysql.BatchProcessSimple(hostUUIDsOrDeviceIDs, windowsMDMCommandQueueBatchSize, func(batch []string) error {
-		stmt, args, err := sqlx.In(
-			`SELECT id, host_uuid, mdm_device_id, created_at FROM mdm_windows_enrollments WHERE host_uuid IN (?) OR mdm_device_id IN (?)`,
-			batch, batch,
-		)
-		if err != nil {
-			return ctxerr.Wrap(ctx, err, "building enrollment lookup")
-		}
-		var rows []enrollmentRow
-		if err := sqlx.SelectContext(ctx, tx, &rows, stmt, args...); err != nil {
-			return ctxerr.Wrap(ctx, err, "looking up enrollment IDs")
-		}
-
-		latest := make(map[string]enrollmentRow, len(batch))
-		consider := func(key string, row enrollmentRow) {
-			if cur, ok := latest[key]; !ok || row.CreatedAt.After(cur.CreatedAt) ||
-				(row.CreatedAt.Equal(cur.CreatedAt) && row.ID > cur.ID) {
-				latest[key] = row
-			}
-		}
-		// The columns are utf8mb4_unicode_ci, so the match here has to be case-insensitive too.
-		for _, row := range rows {
-			consider(strings.ToLower(row.HostUUID), row)
-			consider(strings.ToLower(row.MDMDeviceID), row)
-		}
-		for _, id := range batch {
-			if row, ok := latest[strings.ToLower(id)]; ok {
-				allIDs = append(allIDs, row.ID)
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return allIDs, nil
+	return slices.DeleteFunc(slices.Clone(ids), isBlankHostUUID)
 }
 
 // MDMWindowsGetPendingCommands retrieves all commands awaiting execution for the given enrollment.
@@ -1605,18 +1607,8 @@ func (ds *Datastore) MDMWindowsSaveResponse(ctx context.Context, enrolledDevice 
 				statusCode = *status.Data
 				// A SCEP status probe isn't a profile command; its answer is applied below.
 				if status.Cmd != nil && !isSCEPStatusProbe {
-					// The raw MDM command may contain a $FLEET_SECRET_XXX, which should never be exposed or stored unencrypted.
-					// Note: As of 2024/12/17, on <Add>, <Replace>, and <Exec> commands are exposed to Windows MDM users, so we should not see any secrets in <Atomic> commands. This code is here for future-proofing.
-					rawCommandStr := string(cmd.RawCommand)
-					rawCommandWithSecret, err := ds.ExpandEmbeddedSecrets(ctx, rawCommandStr)
-					if err != nil {
-						// This error should never happen since we validate the presence of needed secrets on profile upload.
-						return ctxerr.Wrap(ctx, err, "expanding embedded secrets")
-					}
-					// Secret may be found in the command, so we make a new struct with the expanded secret.
-					cmdWithSecret := cmd
-					cmdWithSecret.RawCommand = []byte(rawCommandWithSecret)
-					pp, err := fleet.BuildMDMWindowsProfilePayloadFromMDMResponse(cmdWithSecret, enrichedSyncML.CmdRefUUIDToStatus,
+					// Use the command as stored, custom variables unexpanded: the payload's detail quotes it.
+					pp, err := fleet.BuildMDMWindowsProfilePayloadFromMDMResponse(cmd, enrichedSyncML.CmdRefUUIDToStatus,
 						enrolledDevice.HostUUID, cmdOperationTypes[cmd.CommandUUID] == fleet.MDMOperationTypeRemove)
 					if err != nil {
 						return ctxerr.Wrap(ctx, err, "building profile payload from MDM response")
@@ -2019,10 +2011,10 @@ func updateMDMWindowsHostProfileStatusFromResponseDB(
 		// Fleet having acted too early. A NULL status returns the row to the reconciler, which holds it behind the same user-context gate
 		// instead of re-sending it. This is checked ahead of the failure handling below because it has to cover removals too, and a
 		// rejected removal does not look like a failure. Reaching here at all means the gate deliberately sent the command, so the
-		// rejection is the narrow race where the user signed out in between.
-		if payload.UserChannelRejected && userContextState == fleet.WindowsUserContextCanArrive {
+		// rejection is the narrow race where the user signed out, or fleetd moved the enrollment to SYSTEM, in between.
+		if payload.UserChannelRejected && userContextState.HoldsUserScope() {
 			payload.Status = nil
-			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(hp.OperationType, userBoundEnrollment)
+			payload.Detail = fleet.WindowsUserScopeHoldDetailFor(hp.OperationType, userContextState, userBoundEnrollment)
 		}
 
 		if payload.Status != nil && *payload.Status == fleet.MDMDeliveryFailed {
@@ -2291,21 +2283,50 @@ WHERE
 	return results, nil
 }
 
-func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostUUID string, mdmDeviceID string) (bool, error) {
-	// The final clause ensures we only update if the host UUID changes so we can tell the caller as this basically signals a new MDM
-	// enrollment in certain cases, as it is the first time we associate a host with an enrollment. A deleted host's enrollment's
-	// deleted host marker also counts as a new link.
-	stmt := `UPDATE mdm_windows_enrollments SET host_uuid = ?, fleetd_present_at = NULL
-		WHERE mdm_device_id = ? AND (host_uuid <> ? OR deleted_host_team_id IS NOT NULL)`
-	res, err := ds.writer(ctx).Exec(stmt, hostUUID, mdmDeviceID, hostUUID)
+func (ds *Datastore) UpdateMDMWindowsEnrollmentsHostUUID(ctx context.Context, hostID uint, hostUUID, mdmDeviceID string) (bool, error) {
+	// The first condition ensures we only update when the host UUID differs (change detection) or the enrollment carries a
+	// deleted-host marker (re-link after host deletion).
+	//
+	// The live-host guard prevents a rogue agent from hijacking an enrollment already linked to another host: when the
+	// enrollment is bound to a host that still exists in the hosts table, the relink is refused. This check uses only
+	// server-side state (host record existence), not agent-supplied values, so it cannot be bypassed by a crafted agent
+	// payload. The relink is allowed when the enrollment is unlinked (host_uuid = ''), is already linked to this same
+	// host (covers the deleted-host-marker re-link path without opening a window for other hosts), or the linked host
+	// record no longer exists (deleted by an admin or aged out).
+	stmt := `UPDATE mdm_windows_enrollments mwe SET mwe.host_uuid = ?, mwe.fleetd_present_at = NULL
+		WHERE mwe.mdm_device_id = ?
+		AND (mwe.host_uuid <> ? OR mwe.deleted_host_team_id IS NOT NULL)
+		AND (mwe.host_uuid = '' OR mwe.host_uuid = ?
+			OR NOT EXISTS (SELECT 1 FROM hosts h WHERE h.uuid = mwe.host_uuid))`
+	var updated bool
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		updated = false
+		var linkedUUIDs []string
+		if err := sqlx.SelectContext(ctx, tx, &linkedUUIDs,
+			`SELECT host_uuid FROM mdm_windows_enrollments WHERE mdm_device_id = ? FOR UPDATE`, mdmDeviceID); err != nil {
+			return ctxerr.Wrap(ctx, err, "lock windows enrollment to link")
+		}
+		res, err := tx.ExecContext(ctx, stmt, hostUUID, mdmDeviceID, hostUUID, hostUUID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "setting host_uuid for windows enrollment")
+		}
+		aff, err := res.RowsAffected()
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "checking rows affected when setting host_uuid for windows enrollment")
+		}
+		updated = aff > 0
+		// Claim only when the enrollment ends up linked to this host, or an unlinked UUID would lock out the host that has one. Claimed
+		// even when the link is unchanged, so a linked UUID left without an owner gets one on the next osquery check-in. A refused claim
+		// rolls back the link. EqualFold matches the case-insensitive collation of host_uuid.
+		if updated || slices.ContainsFunc(linkedUUIDs, func(linked string) bool { return strings.EqualFold(linked, hostUUID) }) {
+			return claimWindowsMDMUUIDOwnerDB(ctx, tx, hostUUID, hostID, windowsMDMOwnerClaimedByLink)
+		}
+		return nil
+	})
 	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "setting host_uuid for windows enrollment")
+		return false, err
 	}
-	aff, err := res.RowsAffected()
-	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "checking rows affected when setting host_uuid for windows enrollment")
-	}
-	return aff > 0, nil
+	return updated, nil
 }
 
 func (ds *Datastore) MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error {
@@ -2478,7 +2499,7 @@ WHERE
     mwe.device_state = '%s' AND
     h.platform = 'windows' AND
     hmdm.is_server = 0 AND
-    hmdm.enrolled = 1 AND
+    hmdm.enrolled = 1 AND ` + hostIsWindowsMDMOwner + ` AND
     %s`
 
 	var args []interface{}
@@ -3209,7 +3230,7 @@ WHERE
     mwe.device_state = '%s' AND
     h.platform = 'windows' AND
     hmdm.is_server = 0 AND
-    hmdm.enrolled = 1 AND
+    hmdm.enrolled = 1 AND `+hostIsWindowsMDMOwner+` AND
     %s
 GROUP BY
     final_status`,
@@ -3308,7 +3329,7 @@ WHERE
     mwe.device_state = '%s' AND
     h.platform = 'windows' AND
     hmdm.is_server = 0 AND
-    hmdm.enrolled = 1 AND
+    hmdm.enrolled = 1 AND `+hostIsWindowsMDMOwner+` AND
     %s
 GROUP BY
     final_status`,
@@ -3603,8 +3624,8 @@ func (ds *Datastore) NewMDMWindowsConfigProfile(ctx context.Context, cp fleet.MD
 	profileUUID := "w" + uuid.New().String()
 	insertProfileStmt := `
 INSERT INTO
-    mdm_windows_configuration_profiles (profile_uuid, team_id, name, description, syncml, hidden, uploaded_at)
-(SELECT ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() FROM DUAL WHERE
+    mdm_windows_configuration_profiles (profile_uuid, team_id, name, description, syncml, hidden, targets_bitlocker_csp, uploaded_at)
+(SELECT ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() FROM DUAL WHERE
 	NOT EXISTS (
 		SELECT 1 FROM mdm_apple_configuration_profiles WHERE name = ? AND team_id = ?
 	) AND NOT EXISTS (
@@ -3620,7 +3641,7 @@ INSERT INTO
 	}
 
 	err := ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		res, err := tx.ExecContext(ctx, insertProfileStmt, profileUUID, teamID, cp.Name, cp.Description, cp.SyncML, cp.Hidden, cp.Name, teamID, cp.Name, teamID, cp.Name, teamID)
+		res, err := tx.ExecContext(ctx, insertProfileStmt, profileUUID, teamID, cp.Name, cp.Description, cp.SyncML, cp.Hidden, cp.TargetsBitLockerCSP, cp.Name, teamID, cp.Name, teamID, cp.Name, teamID)
 		if err != nil {
 			switch {
 			case IsDuplicate(err):
@@ -3751,11 +3772,11 @@ func (ds *Datastore) UpdateMDMWindowsConfigProfile(ctx context.Context, cp fleet
 			// Only new contents count as a new upload, so a rename doesn't
 			// re-send the profile.
 			const setClause = `UPDATE mdm_windows_configuration_profiles
-SET syncml = ?, name = ?, description = ?, hidden = ?, uploaded_at = IF(?, CURRENT_TIMESTAMP(), uploaded_at)
+SET syncml = ?, name = ?, description = ?, hidden = ?, targets_bitlocker_csp = ?, uploaded_at = IF(?, CURRENT_TIMESTAMP(), uploaded_at)
 WHERE profile_uuid = ?`
 
 			stmt := setClause
-			args := []any{cp.SyncML, cp.Name, cp.Description, cp.Hidden, contentChanged, cp.ProfileUUID}
+			args := []any{cp.SyncML, cp.Name, cp.Description, cp.Hidden, cp.TargetsBitLockerCSP, contentChanged, cp.ProfileUUID}
 			if nameChanged {
 				guard, guardArgs := profileRenameGuard(windowsProfileNameTables.profileTable, cp.Name, teamID)
 				stmt += guard
@@ -4029,17 +4050,18 @@ WHERE
 	const insertNewOrEditedProfile = `
 INSERT INTO
   mdm_windows_configuration_profiles (
-    profile_uuid, team_id, name, description, syncml, hidden, uploaded_at
+    profile_uuid, team_id, name, description, syncml, hidden, targets_bitlocker_csp, uploaded_at
   )
 VALUES
   -- see https://stackoverflow.com/a/51393124/1094941
-  ( CONCAT('` + fleet.MDMWindowsProfileUUIDPrefix + `', CONVERT(UUID() USING utf8mb4)), ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() )
+  ( CONCAT('` + fleet.MDMWindowsProfileUUIDPrefix + `', CONVERT(UUID() USING utf8mb4)), ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() )
 ON DUPLICATE KEY UPDATE
   uploaded_at = IF(syncml = VALUES(syncml) AND name = VALUES(name), uploaded_at, CURRENT_TIMESTAMP()),
   name = VALUES(name),
   description = VALUES(description),
   syncml = VALUES(syncml),
-  hidden = VALUES(hidden)
+  hidden = VALUES(hidden),
+  targets_bitlocker_csp = VALUES(targets_bitlocker_csp)
 `
 
 	// use a profile team id of 0 if no-team
@@ -4171,7 +4193,7 @@ ON DUPLICATE KEY UPDATE
 	// insert the new profiles and the ones that have changed
 	for _, p := range incomingProfs {
 		if result, err = tx.ExecContext(ctx, insertNewOrEditedProfile, profTeamID, p.Name, p.Description,
-			p.SyncML, p.Hidden); err != nil {
+			p.SyncML, p.Hidden, p.TargetsBitLockerCSP); err != nil {
 			return false, nil, ctxerr.Wrapf(ctx, err, "insert new/edited profile with name %q", p.Name)
 		}
 		updatedDB = updatedDB || insertOnDuplicateDidInsertOrUpdate(result)
@@ -4249,6 +4271,7 @@ var windowsRemoteWipeLocURIPattern = "%" + strings.TrimPrefix(syncml.FleetRemote
 // windowsHostsWithPendingRemoteWipeDB returns which of the hosts have a RemoteWipe command their device hasn't acknowledged.
 func windowsHostsWithPendingRemoteWipeDB(ctx context.Context, q sqlx.QueryerContext, hostUUIDs []string) (map[string]struct{}, error) {
 	pending := make(map[string]struct{})
+	hostUUIDs = withoutEmptyWindowsMDMIdentifiers(hostUUIDs)
 	if len(hostUUIDs) == 0 {
 		return pending, nil
 	}
@@ -4324,7 +4347,7 @@ func (ds *Datastore) WipeHostViaWindowsMDM(ctx context.Context, host *fleet.Host
 				"Host has pending wipe request. The host will be wiped when it comes online."))
 		}
 
-		if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{host.UUID}, cmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForHostUUIDsDB(ctx, tx, []string{host.UUID}, cmd); err != nil {
 			return err
 		}
 		if keepWipeRef {
@@ -4482,6 +4505,7 @@ func (ds *Datastore) GetWindowsHostMDMCertificateProfile(ctx context.Context, ho
 		hmwp.host_uuid,
 		hmwp.profile_uuid,
 		hmwp.status,
+		hmwp.command_uuid,
 		hmmc.challenge_retrieved_at,
 		hmmc.not_valid_before,
 		hmmc.not_valid_after,
@@ -4505,15 +4529,15 @@ func (ds *Datastore) GetWindowsHostMDMCertificateProfile(ctx context.Context, ho
 	return &profile, nil
 }
 
-func (ds *Datastore) GetWindowsMDMCommandsForResending(ctx context.Context, deviceID string, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
+func (ds *Datastore) GetWindowsMDMCommandsForResending(ctx context.Context, enrollmentID uint, failedCommandIds []string) ([]*fleet.MDMWindowsCommand, error) {
 	if len(failedCommandIds) == 0 {
 		return []*fleet.MDMWindowsCommand{}, nil
 	}
 
 	stmt := `SELECT wmc.command_uuid, wmc.raw_command, wmc.target_loc_uri, wmc.created_at, wmc.updated_at
-		FROM windows_mdm_commands wmc INNER JOIN windows_mdm_command_queue wmcq ON wmcq.enrollment_id = (SELECT id from mdm_windows_enrollments WHERE mdm_device_id = ? ORDER BY created_at DESC, id DESC LIMIT 1) AND wmcq.command_uuid = wmc.command_uuid WHERE`
+		FROM windows_mdm_commands wmc INNER JOIN windows_mdm_command_queue wmcq ON wmcq.enrollment_id = ? AND wmcq.command_uuid = wmc.command_uuid WHERE`
 
-	args := []any{deviceID}
+	args := []any{enrollmentID}
 	for idx, commandId := range failedCommandIds {
 		if commandId == "" {
 			continue
@@ -4541,35 +4565,22 @@ func (ds *Datastore) GetWindowsMDMCommandsForResending(ctx context.Context, devi
 	return commands, nil
 }
 
-func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId string, newCmd *fleet.MDMWindowsCommand, oldCmd *fleet.MDMWindowsCommand) error {
+func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, newCmd *fleet.MDMWindowsCommand,
+	oldCmd *fleet.MDMWindowsCommand,
+) error {
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		// Resolve the device's latest enrollment once, before any writes.
-		var enrollment struct {
-			ID       uint   `db:"id"`
-			HostUUID string `db:"host_uuid"`
-		}
-		err := sqlx.GetContext(ctx, tx, &enrollment,
-			`SELECT id, host_uuid FROM mdm_windows_enrollments WHERE mdm_device_id = ? ORDER BY created_at DESC, id DESC LIMIT 1`,
-			mdmDeviceId)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-			return nil
-		case err != nil:
-			return ctxerr.Wrap(ctx, err, "resolving enrollment for windows mdm command resend")
-		}
-
-		// First clear out any existing command queue references for the host
+		// First clear out any existing command queue references for the enrollment
 		if _, err := tx.ExecContext(ctx, `
 			DELETE FROM windows_mdm_command_queue WHERE enrollment_id = ? AND command_uuid = ?`,
-			enrollment.ID, oldCmd.CommandUUID); err != nil {
+			enrolledDevice.ID, oldCmd.CommandUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting existing command queue entries for old command")
 		}
 
-		if err := ds.mdmWindowsInsertCommandForHostsDB(ctx, tx, []string{mdmDeviceId}, newCmd); err != nil {
+		if err := ds.mdmWindowsInsertCommandForEnrollmentIDsDB(ctx, tx, []uint{enrolledDevice.ID}, newCmd); err != nil {
 			return ctxerr.Wrap(ctx, err, "inserting new windows mdm command for hosts")
 		}
 
-		if enrollment.HostUUID == "" {
+		if enrolledDevice.HostUUID == "" {
 			// The enrollment is not linked to a host yet: the command is queued for the device, but there
 			// are no profile rows to update or roll up.
 			return nil
@@ -4583,13 +4594,13 @@ func (ds *Datastore) ResendWindowsMDMCommand(ctx context.Context, mdmDeviceId st
 			detail = ''
 			WHERE host_uuid = ? AND command_uuid = ?`, fleet.MDMDeliveryPending)
 		// Keep the profile in pending while we resend with Replace.
-		if _, err := tx.ExecContext(ctx, updateStmt, newCmd.CommandUUID, enrollment.HostUUID, oldCmd.CommandUUID); err != nil {
+		if _, err := tx.ExecContext(ctx, updateStmt, newCmd.CommandUUID, enrolledDevice.HostUUID, oldCmd.CommandUUID); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating host_mdm_windows_profiles with new command uuid")
 		}
 
 		// Keep the per-host profile status rollup current for this host.
 		// This path only updates profile rows (status to pending), so no rollup row can be orphaned.
-		if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{enrollment.HostUUID}, true); err != nil {
+		if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{enrolledDevice.HostUUID}, true); err != nil {
 			return ctxerr.Wrap(ctx, err, "updating windows profiles status rollup after resend")
 		}
 
