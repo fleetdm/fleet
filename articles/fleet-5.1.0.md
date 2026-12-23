@@ -73,6 +73,7 @@ GitHub issue: [#53444](https://github.com/fleetdm/fleet/issues/53444)
 ### Changes that may require action
 
 - Fleet now fails to start without a [server private key](https://fleetdm.com/docs/configuration/fleet-server-configuration#server-private-key) (`server_private_key` or `server_private_key_arn`), so it can always encrypt sensitive data in its database. If you don't have one, generate one with `openssl rand -base64 32` and add it before you upgrade. If you do, keep using it. This breaking change ships in a minor version under Fleet's [security exception](https://fleetdm.com/docs/deploying/upgrading-fleet#compatibility) to semantic versioning.
+- If an iOS, iPadOS, or tvOS app's configuration has `Command` as its only root key, Fleet now reads it as [install options](https://fleetdm.com/guides/install-app-store-apps#apple-vpp). If you saved a configuration like this before 5.1 for an app that uses its own `Command` key, the app installs without its configuration, usually with no error. To fix it, put the whole old configuration, including its `Command` key, under `Command` > `Configuration` and save it again.
 - TODO
 
 ### TODO
