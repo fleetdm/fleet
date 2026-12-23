@@ -80,6 +80,11 @@ module.exports = {
         return {microsoftApiError: `An error occurred when listing the compliance policies of this tenant. Full error: ${require('util').inspect(err, {depth: null})}`};
       });
       let parsedPoliciesResponse;
+      // An empty body can mean a partial setup state from a previous attempt, or missing API permissions on the enterprise app registration.
+      if(!getPoliciesResponse.body) {
+        sails.log.warn(`Microsoft's PartnerCompliancePolicies API returned an empty response body for tenant ${entraTenantId}. Status: ${getPoliciesResponse.statusCode}. Response headers: ${require('util').inspect(getPoliciesResponse.headers, {depth: 1})}`);
+        throw {microsoftApiError: `Microsoft's PartnerCompliancePolicies API returned an empty response (HTTP ${getPoliciesResponse.statusCode}). This may indicate a partial setup state from a previous attempt, or missing API permissions on the Fleet enterprise app registration.`};
+      }
       try {
         parsedPoliciesResponse = JSON.parse(getPoliciesResponse.body);
       } catch(err) {
@@ -137,6 +142,10 @@ module.exports = {
         policyId = policyIdMatchFromLocationHeader[1];
       } else {
         let parsedCreatePolicyResponse;
+        if(!createPolicyResponse.body) {
+          sails.log.warn(`Microsoft's PartnerCompliancePolicies API returned an empty response body after creating a ${platform} compliance policy for tenant ${entraTenantId}. Status: ${createPolicyResponse.statusCode}. Response headers: ${require('util').inspect(createPolicyResponse.headers, {depth: 1})}`);
+          throw {microsoftApiError: `Microsoft's PartnerCompliancePolicies API returned an empty response (HTTP ${createPolicyResponse.statusCode}). This may indicate a partial setup state from a previous attempt, or missing API permissions on the Fleet enterprise app registration.`};
+        }
         try {
           parsedCreatePolicyResponse = JSON.parse(createPolicyResponse.body);
         } catch(err) {
