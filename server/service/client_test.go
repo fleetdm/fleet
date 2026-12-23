@@ -1953,9 +1953,10 @@ func TestAndroidCertificateCAs(t *testing.T) {
 		"DROPPED": {ID: 2, Name: "DROPPED", Type: string(fleet.CATypeCustomSCEPProxy)},
 		"RETYPED": {ID: 3, Name: "RETYPED", Type: string(fleet.CATypeCustomSCEPProxy)},
 	}
-	// The CAs in default.yml, with a name padded the way YAML can leave it.
+	// The CAs in default.yml. KEPT is renamed in case only, which the server saves as an update, and padded the way YAML can leave
+	// a name.
 	incoming := &fleet.TeamSpecsDryRunAssumptions{CertificateAuthorities: &fleet.GroupedCertificateAuthorities{
-		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: " KEPT "}, {Name: "NEW"}},
+		CustomScepProxy: []fleet.CustomSCEPProxyCA{{Name: " kept "}, {Name: "NEW"}},
 		DigiCert:        []fleet.DigiCertCA{{Name: "RETYPED"}},
 	}}
 	for _, tc := range []struct {
@@ -1970,7 +1971,7 @@ func TestAndroidCertificateCAs(t *testing.T) {
 			// A CA keeps its ID unless the run adds it or changes its type.
 			name: "dry run uses the CAs the run sets", dryRun: true, assumptions: incoming,
 			want: map[string]fleet.CertificateAuthoritySummary{
-				"KEPT":    {ID: 1, Name: "KEPT", Type: string(fleet.CATypeCustomSCEPProxy)},
+				"kept":    {ID: 1, Name: "kept", Type: string(fleet.CATypeCustomSCEPProxy)},
 				"NEW":     {Name: "NEW", Type: string(fleet.CATypeCustomSCEPProxy)},
 				"RETYPED": {Name: "RETYPED", Type: string(fleet.CATypeDigiCert)},
 			},

@@ -4654,20 +4654,24 @@ func (c *Client) androidCertificateCAs(dryRun bool,
 	if err != nil {
 		return nil, fmt.Errorf("getting certificate authorities: %w", err)
 	}
-	casByName := make(map[string]*fleet.CertificateAuthoritySummary, len(saved))
-	for _, ca := range saved {
-		casByName[ca.Name] = ca
-	}
 	if !dryRun || assumptions == nil || assumptions.CertificateAuthorities == nil {
+		casByName := make(map[string]*fleet.CertificateAuthoritySummary, len(saved))
+		for _, ca := range saved {
+			casByName[ca.Name] = ca
+		}
 		return casByName, nil
+	}
+	// The server matches the CAs a run sets to the saved ones by type and name, ignoring case, so a CA renamed only in case keeps
+	// its ID.
+	savedIDs := make(map[namedCA]uint, len(saved))
+	for _, ca := range saved {
+		savedIDs[namedCA{caType: fleet.CAType(ca.Type), name: strings.ToLower(ca.Name)}] = ca.ID
 	}
 	runCAs := make(map[string]*fleet.CertificateAuthoritySummary)
 	for _, ca := range assumptions.CertificateAuthorities.Summaries() {
 		// Trimmed and normalized the way the server stores CA names.
 		ca.Name = fleet.Preprocess(ca.Name)
-		if s, ok := casByName[ca.Name]; ok && s.Type == ca.Type {
-			ca.ID = s.ID
-		}
+		ca.ID = savedIDs[namedCA{caType: fleet.CAType(ca.Type), name: strings.ToLower(ca.Name)}]
 		runCAs[ca.Name] = ca
 	}
 	return runCAs, nil
