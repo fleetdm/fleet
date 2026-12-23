@@ -15127,6 +15127,7 @@ Get a list of all software.
               "platform": "ios",
               "version": "2.6.0",
               "self_service": true,
+              "blocked": false,
               "automatic_install_policies": null
           },
           {
@@ -15136,6 +15137,7 @@ Get a list of all software.
               "platform": "ios",
               "version": "2.6.0",
               "self_service": false,
+              "blocked": false,
               "automatic_install_policies": null
           }
       ],
@@ -15158,6 +15160,8 @@ Each entry in `versions` includes `release` when set. For `rpm_packages`, it's t
 A software title can have more than one package. The `packages` array lists all packages added for the title.
 
 A software title can have more than one App Store app version. The `app_store_apps` array lists all of them. Learn more in [Get software](#get-software).
+
+Each entry in `app_store_apps` includes `blocked`. For Google Play Store apps, it's `true` if the version's configuration sets `installType` to `BLOCKED`. For Apple App Store apps, it's always `false`.
 
 ### List software versions
 
