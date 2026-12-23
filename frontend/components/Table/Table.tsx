@@ -274,6 +274,36 @@ export const Table = <TData extends RowData>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectivePage.pageIndex, pagination?.manual]);
 
+  // Prune selected IDs that no longer exist in `data` after a same-page refetch
+  // (polling, external deletion, cache invalidation). Without this, the bulk
+  // bar can show "N selected" while `getSelectedRowModel().rows` returns fewer
+  // entries, so `runBulkAction` fires with a shorter list than the count
+  // implies. Guarded to skip initial mount, loading, and the all-pages flow
+  // (which intentionally treats current rows as always selected).
+  const firstReconcileEffectRef = useRef(true);
+  useEffect(() => {
+    if (firstReconcileEffectRef.current) {
+      firstReconcileEffectRef.current = false;
+      return;
+    }
+    if (isLoading) return;
+    if (selection?.allPages?.isSelected) return;
+    const selectedKeys = Object.keys(
+      effectiveSelection as Record<string, unknown>
+    );
+    if (selectedKeys.length === 0) return;
+    const dataIds = new Set<string>();
+    data.forEach((row, i) => dataIds.add(getRowId(row, i)));
+    const pruned: RowSelectionState = {};
+    let removed = false;
+    selectedKeys.forEach((id) => {
+      if (dataIds.has(id)) pruned[id] = true;
+      else removed = true;
+    });
+    if (removed) handleSelectionChange(pruned);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+
   useEffect(() => {
     warnDev(
       sort?.value !== undefined && sort?.defaultValue !== undefined,

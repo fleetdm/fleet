@@ -339,6 +339,42 @@ describe("Table", () => {
       expect(screen.getByPlaceholderText("Search")).toBeInTheDocument();
       expect(screen.getByTestId("hdr")).toBeInTheDocument();
     });
+
+    it("prunes selected IDs that disappear from data on refetch", async () => {
+      // Regression: a same-page refetch that drops a selected row (polling,
+      // external deletion, cache invalidation) used to leave `rowSelection`
+      // out of sync with `getSelectedRowModel()`. The bulk bar showed the
+      // old count, the action fired with fewer (or zero) rows.
+      const onSelectionChange = jest.fn();
+      const Wrapper = () => {
+        const [data, setData] = React.useState<IRow[]>([
+          { id: 1, name: "Beta", count: 5 },
+          { id: 2, name: "Alpha", count: 5 },
+        ]);
+        return (
+          <>
+            <button type="button" onClick={() => setData([{ id: 2, name: "Alpha", count: 5 }])}>
+              drop-row-1
+            </button>
+            <Table<IRow>
+              columns={BASIC_COLUMNS}
+              data={data}
+              getRowId={(r) => String(r.id)}
+              ariaLabel="Test"
+              emptyContent={<div>empty</div>}
+              selection={{
+                mode: "multi",
+                value: { "1": true, "2": true },
+                onChange: onSelectionChange,
+              }}
+            />
+          </>
+        );
+      };
+      const { user } = renderWithSetup(<Wrapper />);
+      await user.click(screen.getByText("drop-row-1"));
+      expect(onSelectionChange).toHaveBeenCalledWith({ "2": true });
+    });
   });
 
   describe("search", () => {
