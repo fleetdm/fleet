@@ -53,7 +53,7 @@ func (c *Client) runMigration(db *sql.DB, m *Migration) error {
 	return nil
 }
 
-// runGoMigration runs m in a transaction and records its version. The error it returns is the line to log before quitting.
+// runGoMigration runs m and records its version, starting over after a deadlock. The error it returns is the line to log before quitting.
 func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
 	ctx := context.Background()
 	// One connection runs every attempt, so the lock wait set on it covers all of them.
@@ -71,40 +71,36 @@ func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
 	}
 
 	var firstDeadlock time.Time
-	retry := func(err error) bool {
-		if !c.runAgain(err, firstDeadlock) {
-			return false
+	for {
+		err = c.runOnce(ctx, conn, m)
+		if err == nil || !c.runAgain(err, firstDeadlock) {
+			return err
 		}
 		if firstDeadlock.IsZero() {
 			firstDeadlock = time.Now()
 		}
-		log.Printf("RETRY %s: %v", filepath.Base(m.Source), err)
-		return true
+		log.Printf("RETRY %s: %v", filepath.Base(m.Source), errors.Unwrap(err))
 	}
-	for {
-		tx, err := conn.BeginTx(ctx, nil)
-		if err != nil {
-			return fmt.Errorf("db.Begin: %w", err)
-		}
+}
 
-		if m.UpFn != nil {
-			if err := m.UpFn(tx); err != nil {
-				tx.Rollback() //nolint:errcheck
-				if retry(err) {
-					continue
-				}
-				return fmt.Errorf("FAIL %s: %w", filepath.Base(m.Source), err)
-			}
-		}
-
-		if err := c.FinalizeMigration(tx, m.Version); err != nil {
-			if retry(err) {
-				continue
-			}
-			return fmt.Errorf("error finalizing migration %s, quitting. (%w)", filepath.Base(m.Source), err)
-		}
-		return nil
+// runOnce runs m in one transaction and records its version. Each error it returns wraps the database's error once.
+func (c *Client) runOnce(ctx context.Context, conn *sql.Conn, m *Migration) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("db.Begin: %w", err)
 	}
+
+	if m.UpFn != nil {
+		if err := m.UpFn(tx); err != nil {
+			tx.Rollback() //nolint:errcheck
+			return fmt.Errorf("FAIL %s: %w", filepath.Base(m.Source), err)
+		}
+	}
+
+	if err := c.FinalizeMigration(tx, m.Version); err != nil {
+		return fmt.Errorf("error finalizing migration %s, quitting. (%w)", filepath.Base(m.Source), err)
+	}
+	return nil
 }
 
 // A server that was just stopped leaves its last statement running in the database, and that can hold locks for minutes.
