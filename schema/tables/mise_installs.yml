@@ -1,0 +1,37 @@
+name: mise_installs
+description: |-
+  Tools and versions installed by the [mise](https://mise.jdx.dev) version manager. Returns one row per installed tool version.
+platforms:
+  - darwin
+  - linux
+evented: false
+examples: |-
+  List every installed version of Node.js:
+
+  ```
+  SELECT version, install_path, datetime(installed_at, 'unixepoch') AS installed FROM mise_installs WHERE tool = 'node';
+  ```
+columns:
+  - name: tool
+    type: text
+    required: false
+    description: |-
+      Name of the tool (for example, `go` or `node`).
+  - name: version
+    type: text
+    required: false
+    description: |-
+      Installed version of the tool.
+  - name: install_path
+    type: text
+    required: false
+    description: |-
+      Full path to the installed version.
+  - name: installed_at
+    type: bigint
+    required: false
+    description: |-
+      Install time as a Unix timestamp, from the modification time of the version's directory.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Reads the installs directory from `$MISE_DATA_DIR/installs`, then `$XDG_DATA_HOME/mise/installs`, then `~/.local/share/mise/installs`. Returns no rows if mise isn't installed.

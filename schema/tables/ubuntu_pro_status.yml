@@ -1,0 +1,122 @@
+name: ubuntu_pro_status
+description: |-
+  Ubuntu Pro subscription, contract, and service status from the Ubuntu Pro client (`pro status`). Returns one row.
+platforms:
+  - linux
+evented: false
+examples: |-
+  Find hosts whose Ubuntu Pro contract expires in the next 30 days:
+
+  ```
+  SELECT contract_name, contract_expires, days_until_expiration FROM ubuntu_pro_status WHERE attached = 1 AND days_until_expiration BETWEEN 0 AND 30;
+  ```
+
+  Check whether ESM and Livepatch are on:
+
+  ```
+  SELECT attached, esm_infra_status, esm_apps_status, livepatch_status FROM ubuntu_pro_status;
+  ```
+columns:
+  - name: attached
+    type: integer
+    required: false
+    description: |-
+      `1` if the host is attached to an Ubuntu Pro subscription, otherwise `0`.
+  - name: account_name
+    type: text
+    required: false
+    description: |-
+      Ubuntu Pro account name.
+  - name: account_id
+    type: text
+    required: false
+    description: |-
+      Ubuntu Pro account ID.
+  - name: contract_id
+    type: text
+    required: false
+    description: |-
+      Contract ID.
+  - name: contract_name
+    type: text
+    required: false
+    description: |-
+      Contract name (for example, `Ubuntu Pro`).
+  - name: contract_created_at
+    type: text
+    required: false
+    description: |-
+      Time the contract was created (RFC 3339).
+  - name: contract_expires
+    type: text
+    required: false
+    description: |-
+      Time the contract expires (RFC 3339).
+  - name: days_until_expiration
+    type: integer
+    required: false
+    description: |-
+      Days until the contract expires. `-1` if the host isn't attached.
+  - name: version
+    type: text
+    required: false
+    description: |-
+      Ubuntu Pro client version.
+  - name: esm_infra_status
+    type: text
+    required: false
+    description: |-
+      Expanded Security Maintenance (ESM) for infrastructure service status. `enabled`, `disabled`, or `n/a`.
+  - name: esm_infra_entitled
+    type: text
+    required: false
+    description: |-
+      Whether the subscription includes Expanded Security Maintenance (ESM) for infrastructure. `yes` or `no`.
+  - name: esm_apps_status
+    type: text
+    required: false
+    description: |-
+      ESM for applications service status. `enabled`, `disabled`, or `n/a`.
+  - name: esm_apps_entitled
+    type: text
+    required: false
+    description: |-
+      Whether the subscription includes ESM for applications. `yes` or `no`.
+  - name: livepatch_status
+    type: text
+    required: false
+    description: |-
+      Livepatch service status. `enabled`, `disabled`, or `n/a`.
+  - name: livepatch_entitled
+    type: text
+    required: false
+    description: |-
+      Whether the subscription includes Livepatch. `yes` or `no`.
+  - name: fips_status
+    type: text
+    required: false
+    description: |-
+      FIPS service status. `enabled`, `disabled`, or `n/a`.
+  - name: fips_entitled
+    type: text
+    required: false
+    description: |-
+      Whether the subscription includes FIPS. `yes` or `no`.
+  - name: cis_status
+    type: text
+    required: false
+    description: |-
+      CIS hardening (Ubuntu Security Guide) service status. `enabled`, `disabled`, or `n/a`.
+  - name: cis_entitled
+    type: text
+    required: false
+    description: |-
+      Whether the subscription includes CIS hardening (Ubuntu Security Guide). `yes` or `no`.
+  - name: error
+    type: text
+    required: false
+    description: |-
+      Error message if the Ubuntu Pro client couldn't be read.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Requires the Ubuntu Pro client (`ubuntu-advantage-tools`). Returns no rows on hosts without it.

@@ -1,0 +1,138 @@
+name: apple_network_quality
+description: |-
+  Network throughput, latency, and responsiveness measured by the macOS `networkQuality` command against Apple's CDN. Returns one row per query.
+platforms:
+  - darwin
+evented: false
+examples: |-
+  Check download speed, upload speed, and responsiveness:
+
+  ```
+  SELECT dl_throughput_mbps, ul_throughput_mbps, responsiveness, interface_type, protocol FROM apple_network_quality;
+  ```
+
+  Check latency under load. If `avg_self_h2_latency_ms` is much higher than `avg_h2_latency_ms`, the network has bufferbloat:
+
+  ```
+  SELECT avg_tcp_handshake_ms, avg_tls_handshake_ms, avg_h2_latency_ms, avg_self_h2_latency_ms, test_endpoint FROM apple_network_quality;
+  ```
+columns:
+  - name: dl_throughput_bps
+    type: bigint
+    required: false
+    description: |-
+      Download throughput in bits per second.
+  - name: ul_throughput_bps
+    type: bigint
+    required: false
+    description: |-
+      Upload throughput in bits per second.
+  - name: dl_throughput_mbps
+    type: double
+    required: false
+    description: |-
+      Download throughput in megabits per second.
+  - name: ul_throughput_mbps
+    type: double
+    required: false
+    description: |-
+      Upload throughput in megabits per second.
+  - name: responsiveness
+    type: double
+    required: false
+    description: |-
+      Responsiveness in round trips per minute (RPM). Higher is better. Below 50 is poor, 50-200 is moderate, and above 200 is good.
+  - name: dl_flows
+    type: integer
+    required: false
+    description: |-
+      Number of parallel download flows used in the test.
+  - name: ul_flows
+    type: integer
+    required: false
+    description: |-
+      Number of parallel upload flows used in the test.
+  - name: dl_bytes
+    type: bigint
+    required: false
+    description: |-
+      Total bytes downloaded during the test.
+  - name: ul_bytes
+    type: bigint
+    required: false
+    description: |-
+      Total bytes uploaded during the test.
+  - name: avg_tcp_handshake_ms
+    type: double
+    required: false
+    description: |-
+      Average TCP handshake latency under load, in milliseconds.
+  - name: avg_tls_handshake_ms
+    type: double
+    required: false
+    description: |-
+      Average TLS handshake latency under load, in milliseconds.
+  - name: avg_h2_latency_ms
+    type: double
+    required: false
+    description: |-
+      Average HTTP/2 request/response latency to Apple's CDN under load, in milliseconds.
+  - name: avg_self_h2_latency_ms
+    type: double
+    required: false
+    description: |-
+      Average latency caused by the test's own traffic, in milliseconds. A high value relative to `avg_h2_latency_ms` indicates bufferbloat.
+  - name: interface_name
+    type: text
+    required: false
+    description: |-
+      Network interface used for the test (for example, `en0`).
+  - name: interface_type
+    type: text
+    required: false
+    description: |-
+      Connection type. One of `wifi`, `wiredEthernet`, or `cellular`.
+  - name: protocol
+    type: text
+    required: false
+    description: |-
+      Protocol used for the test. `h2` (HTTP/2) or `h3` (HTTP/3).
+  - name: proxy_state
+    type: text
+    required: false
+    description: |-
+      `proxied` if traffic went through a proxy, otherwise `not_proxied`.
+  - name: ecn
+    type: text
+    required: false
+    description: |-
+      Explicit Congestion Notification (ECN) status. `ecn_enabled` or `ecn_disabled`.
+  - name: l4s
+    type: text
+    required: false
+    description: |-
+      Low Latency, Low Loss, Scalable throughput (L4S) status. `enabled` or `disabled`.
+  - name: test_endpoint
+    type: text
+    required: false
+    description: |-
+      Apple CDN server used for the test.
+  - name: start_date
+    type: text
+    required: false
+    description: |-
+      Time the test started.
+  - name: end_date
+    type: text
+    required: false
+    description: |-
+      Time the test ended.
+  - name: os_version
+    type: text
+    required: false
+    description: |-
+      macOS version reported by `networkQuality`.
+notes: |-
+  - This table is not a core osquery table. It is included as part of Fleet's agent ([fleetd](https://fleetdm.com/docs/get-started/anatomy#fleetd)).
+  - Every query runs an active network test against Apple's CDN (`mensura.cdn-apple.com`) that takes about 3-5 seconds and uses bandwidth. Don't schedule this table at a high frequency or in reports that run on all hosts. Run it as a live report on the hosts you're troubleshooting.
+  - Requires macOS 12 or later. Returns no rows if `/usr/bin/networkQuality` isn't available.
