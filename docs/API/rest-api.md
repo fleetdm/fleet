@@ -14988,6 +14988,8 @@ Deletes the session specified by ID. When the user associated with the session n
 - [Get software install result](#get-software-install-result)
 - [Download software](#download-software)
 - [Delete software](#delete-software)
+- [Batch-apply software](#batch-apply-software)
+- [Get status of software batch-apply request](#get-status-of-software-batch-apply-request)
 - [Get patch deadline settings](#get-patch-deadline-settings)
 - [Update patch deadline settings](#update-patch-deadline-settings)
 
@@ -15874,7 +15876,7 @@ Upload the package to `url` with a `PUT` request whose `Content-Length` matches 
 
 _Available in Fleet Premium._
 
-Add a package (.pkg, .msi, .exe, .deb, .rpm, .tar.gz, .ipa) to install on Apple (macOS/iOS/iPadOS), Windows, or Linux hosts. Also supports adding a custom script (.sh and .py for macOS and Linux, .ps1 for Windows).
+Add a package (.pkg, .msi, .exe, .deb, .rpm, .tar.gz, .zip, .ipa) to install on Apple (macOS/iOS/iPadOS), Windows, or Linux hosts. Also supports adding a custom script (.sh and .py for macOS and Linux, .ps1 for Windows).
 
 > You need to send a request of type `multipart/form-data`.
 
@@ -15886,19 +15888,20 @@ Add a package (.pkg, .msi, .exe, .deb, .rpm, .tar.gz, .ipa) to install on Apple 
 
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
-| software        | file    | body | Installer package file or custom script file. Required unless `upload_id` is specified. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`. |
+| software        | file    | body | Installer package file or custom script file. Required unless `upload_id` is specified. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.zip`, `.ipa`, `.sh`, `.py`, and `.ps1`. |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` for a package uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
 | fleet_id         | integer | body | The fleet ID. Adds a software package to the specified fleet. If not specified, it will add the software for "Unassigned" hosts. |
-| install_script  | string | body | Script that Fleet runs to install software. If not specified Fleet runs the [default install script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz` and `.exe` (no default script). Not supported for `.sh`, `.py`, and `.ps1`. |
-| uninstall_script  | string | body | Script that Fleet runs to uninstall software. If not specified Fleet runs the [default uninstall script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz` and `.exe` (no default script). |
+| platform        | string  | body | The platform to install the package on. Options are `"darwin"`, `"windows"`, and `"linux"`. Required for `.zip`. Not supported for other package types. To deploy the same `.zip` to more than one platform, add it once per platform. If `software_title_id` is specified, `platform` must match the software title's platform. |
+| install_script  | string | body | Script that Fleet runs to install software. If not specified Fleet runs the [default install script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz`, `.zip`, and `.exe` (no default script). Not supported for `.sh`, `.py`, and `.ps1`. |
+| uninstall_script  | string | body | Script that Fleet runs to uninstall software. If not specified Fleet runs the [default uninstall script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz`, `.zip`, and `.exe` (no default script). |
 | pre_install_query  | string | body | Query that is pre-install condition. If the query doesn't return any result, Fleet won't proceed to install. |
 | post_install_script | string | body | The contents of the script to run after install. If the specified script fails (exit code non-zero) software install will be marked as failed and rolled back. |
 | self_service | boolean | body | Self-service software is optional and can be installed by the end user. |
 | labels_include_all        | array     | body | Target hosts that have all labels, specified by label name, in the array. |
 | labels_include_any        | array     | body | Target hosts that have any label, specified by label name, in the array. |
 | labels_exclude_any | array | body | Target hosts that don't have any label, specified by label name, in the array. |
-| automatic_install | boolean | body | Specifies whether to create a policy that triggers a software install only on hosts missing the software. Not supported for iOS, iPadOS, Android, or for `.sh`, `.py`, and `.ps1`. |
+| automatic_install | boolean | body | Specifies whether to create a policy that triggers a software install only on hosts missing the software. Not supported for iOS, iPadOS, Android, or for `.zip`, `.sh`, `.py`, and `.ps1`. |
 | software_title_id | integer | body | ID of an existing software title to add the package to. If specified, the package must match this title, or Fleet returns an error. A title can have up to 10 packages. |
 | configuration | string | body | Managed app configuration, as an XML plist. Only supported for `.ipa` packages (iOS and iPadOS). Ignored for other package types. |
 
@@ -15978,13 +15981,13 @@ Update a package to install on macOS, Windows, Linux, iOS, or iPadOS hosts.
 | Name            | Type    | In   | Description                                      |
 | ----            | ------- | ---- | --------------------------------------------     |
 | id | integer | path | ID of the software title being updated. |
-| software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
+| software        | file    | body | Installer package file or custom script file. Supported packages are `.pkg`, `.msi`, `.exe`, `.deb`, `.rpm`, `.tar.gz`, `.zip`, `.ipa`, `.sh`, `.py`, and `.ps1`.   |
 | upload_id       | string  | body | The `upload_id` from [Create staged upload](https://fleetdm.com/docs/rest-api/rest-api#create-staged-upload). Use instead of `software` to replace the package with one uploaded directly to GCS. |
 | filename        | string  | body | The package's file name, including its extension. Required with `upload_id`. |
 | fleet_id         | integer | body | **Required**. The fleet ID. Updates a software package in the specified fleet. |
 | categories        | array | body | Zero or more [self-service category](#list-self-service-categories) names defined on the fleet, used to group self-service software on your end users' **Fleet Desktop > My device** page. Each value must match a category that exists on the fleet. Software with no categories will still be shown under **All**. |
 | install_script  | string | body | Command that Fleet runs to install software. If not specified Fleet runs the [default install command](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type. Not supported for `.sh`, `.py`, and `.ps1`. |
-| uninstall_script  | string | body | Script that Fleet runs to uninstall software. If set to an empty string, Fleet runs the [default uninstall script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz` and `.exe` (no default script). |
+| uninstall_script  | string | body | Script that Fleet runs to uninstall software. If set to an empty string, Fleet runs the [default uninstall script](https://github.com/fleetdm/fleet/tree/main/pkg/file/scripts) for each package type if one exists. Required for `.tar.gz`, `.zip`, and `.exe` (no default script). |
 | pre_install_query  | string | body | Query that is pre-install condition. If the query doesn't return any result, the package will not be installed. |
 | post_install_script | string | body | The contents of the script to run after install. If the specified script fails (exit code non-zero) software install will be marked as failed and rolled back. |
 | self_service | boolean | body | Whether this is optional self-service software that can be installed by the end user. |
@@ -16001,6 +16004,8 @@ Update a package to install on macOS, Windows, Linux, iOS, or iPadOS hosts.
 > `patch`, `patch_when_closed`, `notify_before_patching`, and `patch_deadline` are only available for Fleet-maintained apps.
 
 Only one of `labels_include_all`, `labels_include_any` or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
+
+> The platform of a `.zip` package can't be changed. To deploy the `.zip` to another platform, use [Add package](#add-package).
 
 > Changes to the installer package will reset installation counts. Changes to any field other than `self_service` will cancel pending installs for the old package.
 
@@ -16787,6 +16792,160 @@ Deletes software that's available for install. For Android hosts, the software i
 ##### Default response
 
 `Status: 204`
+
+### Batch-apply software
+
+((Admin)) ((Maintainer)) ((GitOps))
+
+_Available in Fleet Premium._
+
+Replaces all custom packages and Fleet-maintained apps on a fleet with the ones in the request.
+
+> Packages and Fleet-maintained apps that are already on the fleet but aren't in the request are deleted. To see what would be deleted, use `dry_run`.
+
+This endpoint is asynchronous. It starts downloading and applying the software in the background, and returns a `request_uuid`. Use it with [Get status of software batch-apply request](#get-status-of-software-batch-apply-request) to get the result.
+
+> This endpoint accepts a maximum request body size of 25MiB.
+
+`POST /api/v1/fleet/software/batch`
+
+#### Parameters
+
+| Name | Type | In | Description |
+| ---- | ---- | -- | ----------- |
+| fleet_name | string | query | The name of the fleet to apply the software to. If not specified, the software is applied to "Unassigned" hosts. |
+| dry_run | boolean | query | If `true`, validates the software and returns any errors, but doesn't apply the changes. |
+| software | array | body | The fleet's custom packages and Fleet-maintained apps. See the fields below. |
+
+Each object in the `software` array has the following fields:
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| slug | string | The slug of a Fleet-maintained app. |
+| fleet_maintained_app_version | string | Pins a Fleet-maintained app to a specific version (e.g. `"129.0.2"`) or a major version (e.g. `"^129"`). If not specified, Fleet uses the latest version. |
+| url | string | The URL of the package. Each object must have a `url`, `sha256`, or `slug`. |
+| sha256 | string | The SHA-256 hash of the package. If specified with `url`, the request fails if the downloaded package doesn't match the hash. If specified without `url`, the package must already be added to Fleet. |
+| always_download | boolean | If `true`, Fleet downloads the package from `url` every time, even if it hasn't changed. Can't be used with `sha256`. Default is `false`. |
+| display_name | string | Override for the software title's default name. If not specified, the default name is used, and any existing override is removed. |
+| platform | string | The platform to install the package on. Options are `"darwin"`, `"windows"`, and `"linux"`. Required for `.zip` packages. Not supported for other package types. |
+| install_script | string | Script that Fleet runs to install software. |
+| uninstall_script | string | Script that Fleet runs to uninstall software. |
+| pre_install_query | string | Query that is pre-install condition. If the query doesn't return any result, Fleet won't proceed to install. |
+| post_install_script | string | Script that runs after software install. |
+| self_service | boolean | Specifies whether end users can install the software from self service. |
+| install_during_setup | boolean | Specifies whether the software is installed during setup experience. |
+| setup_experience_platforms | array | Platforms to install the software on during setup experience. If specified, `install_during_setup` is ignored. Options are `"darwin"` and `"linux"` for `.sh` and `.py`, and `"ios"`, `"ipados"`, and `"tvos"` for `.ipa`. `"tvos"` is only supported for tvOS apps, and is their only option. Not supported for other package types. |
+| categories | array | Self-service categories, specified by name. |
+| labels_include_all | array | Target hosts that have all labels, specified by label name, in the array. |
+| labels_include_any | array | Target hosts that have any label, specified by label name, in the array. |
+| labels_exclude_any | array | Target hosts that don't have any label, specified by label name, in the array. |
+| configuration | string | Base64-encoded managed app configuration, as an XML plist. Only supported for `.ipa` packages. |
+
+Only one of `labels_include_all`, `labels_include_any`, or `labels_exclude_any` can be specified. If none are specified, all hosts are targeted.
+
+#### Example
+
+`POST /api/v1/fleet/software/batch?fleet_name=Workstations`
+
+##### Request body
+
+```json
+{
+  "software": [
+    {
+      "url": "https://ftp.mozilla.org/pub/firefox/releases/129.0.2/win64/en-US/Firefox%20Setup%20129.0.2.msi",
+      "self_service": true
+    },
+    {
+      "slug": "8x8-work/darwin"
+    }
+  ]
+}
+```
+
+##### Default response
+
+`Status: 202`
+
+```json
+{
+  "request_uuid": "ec23c7b6-c336-4109-b89d-6afd859659b4"
+}
+```
+
+### Get status of software batch-apply request
+
+((Admin)) ((Maintainer)) ((GitOps)) ((Technician))
+
+_Available in Fleet Premium._
+
+`GET /api/v1/fleet/software/batch/:request_uuid`
+
+This endpoint allows querying the status of a batch-apply software request (`POST /api/v1/fleet/software/batch`).
+Returns `"status"` field that can be one of `"processing"`, `"completed"` or `"failed"`.
+If `"status"` is `"completed"` then the `"packages"` field contains the applied packages.
+If `"status"` is `"processing"` then the operation is ongoing and the request should be retried.
+If `"status"` is `"failed"` then the `"message"` field contains the error message.
+
+#### Parameters
+
+| Name         | Type   | In    | Description                                                                                                                                                           |
+| ------------ | ------ | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| request_uuid | string | path | **Required**. The `request_uuid` returned by [Batch-apply software](#batch-apply-software). |
+| fleet_name | string | query | The name of the fleet. Use the same value as in the batch-apply request. |
+| dry_run | boolean | query | Use the same value as in the batch-apply request. If `true`, `packages` is `null`, and `deleted_packages` lists the software that would be deleted. |
+
+#### Example
+
+`GET /api/v1/fleet/software/batch/ec23c7b6-c336-4109-b89d-6afd859659b4?fleet_name=Workstations`
+
+##### Default responses
+
+`Status: 200`
+```json
+{
+  "status": "processing",
+  "message": "",
+  "packages": null
+}
+```
+
+`Status: 200`
+```json
+{
+  "status": "completed",
+  "message": "",
+  "packages": [
+    {
+      "fleet_id": 1,
+      "title_id": 2751,
+      "url": "https://ftp.mozilla.org/pub/firefox/releases/129.0.2/win64/en-US/Firefox%20Setup%20129.0.2.msi",
+      "hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_hash_sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "icon_filename": "firefox-custom-icon.png"
+    },
+    {
+      "fleet_id": 1,
+      "title_id": 3496,
+      "url": "https://work-desktop-assets.8x8.com/prod-publish/ga/work-arm64-dmg-v8.29.1-3.dmg",
+      "hash_sha256": "c6aa78d0911a0cb504a21bcf8421de703cc7dd07b7388903cf29227ca5955737",
+      "fleet_maintained_app_id": 150,
+      "fleet_maintained_app_slug": "8x8-work/darwin",
+      "icon_hash_sha256": "dad98c7c1b9a5654a45972f2cd7e5c3e536fe5312b0e615291ceb35234eaaa7f",
+      "icon_filename": "custom-icon.png"
+    }
+  ]
+}
+```
+
+`Status: 200`
+```json
+{
+  "status": "failed",
+  "message": "validation failed: software.url Couldn't edit software. URL (\"https://foobar.does.not.exist.com\") returned \"Not Found\". Please make sure that URLs are reachable from your Fleet server.",
+  "packages": null
+}
+```
 
 ### Get patch deadline settings
 
