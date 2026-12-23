@@ -2,8 +2,8 @@ name: Build Fleet Desktop (Windows)
 
 # Builds and tests the native Windows Fleet Desktop app (apps/fleet-desktop-windows/). Every run: formatting and PowerShell lint, the C#
 # analyzers (warnings fail the build), unit tests with coverage (uploaded to Codecov on pushes and pull requests), the notify exit-code
-# smoke test, an unsigned MSI per architecture (artifact fleet-desktop-windows-unsigned-msi-<arch>) and an install/repair/uninstall test of
-# the x64 MSI.
+# smoke test, an unsigned MSI per architecture (artifact fleet-desktop-windows-unsigned-msi-<arch>), and install/repair/uninstall tests of
+# both MSIs: x64 on the x64 runner, arm64 on a Windows on ARM runner, which also checks each architecture's MSI replaces the other's.
 #
 # Pushes to main, manual runs on main, and callers of the reusable workflow (release-fleet-desktop-windows.yml) also code sign with Fleet's
 # DigiCert KeyLocker certificate via code-sign-windows.yml and upload the signed MSIs (fleet-desktop-windows-msi-x64,
@@ -194,6 +194,37 @@ jobs:
           path: ${{ steps.build.outputs.EXE_PATH }}
           if-no-files-found: error
           retention-days: 1
+
+  # The x64 runner can't install the arm64 MSI. Windows on ARM runs both packages, so this also checks that each replaces the other.
+  test-msi-arm64:
+    name: Test MSIs on Windows on ARM
+    needs: build-exe
+    runs-on: windows-11-arm
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download unsigned MSIs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: fleet-desktop-windows-unsigned-msi-*
+          merge-multiple: true
+          path: ${{ github.workspace }}/msi
+
+      - name: Install, repair and uninstall the arm64 MSI, and swap it with the x64 one
+        env:
+          VERSION: ${{ needs.build-exe.outputs.version }}
+        run: >-
+          .\test-msi.ps1
+          -MsiPath "$env:GITHUB_WORKSPACE\msi\fleet_desktop-v$env:VERSION-arm64.msi"
+          -OtherArchMsiPath "$env:GITHUB_WORKSPACE\msi\fleet_desktop-v$env:VERSION-x64.msi"
 
   sign-exe:
     name: Sign FleetDesktop.exe (${{ matrix.arch }})

@@ -37,7 +37,7 @@ This is the Windows companion to the [macOS version](../fleet-desktop-macos/) an
 2. Double-click the `.msi` file to run the installer
 3. Follow the installation wizard
 
-The installer requires fleetd to be installed first — it checks for `C:\Program Files\Orbit\bin\orbit\orbit.exe` before proceeding. If that file is missing, the installer aborts with an error. The app is placed in `C:\Program Files\Fleet Desktop\`, with a Start Menu shortcut for all users. On upgrades, the installer closes Fleet Desktop before installing; it isn't reopened until the user opens it again.
+The installer requires fleetd to be installed first: it checks for `C:\Program Files\Orbit\bin\orbit\orbit.exe` before proceeding. If that file is missing, the installer aborts with an error. The app is placed in `C:\Program Files\Fleet Desktop\`, with a Start Menu shortcut for all users. On upgrades, the installer closes Fleet Desktop before installing; it isn't reopened until the user opens it again. On Windows on ARM, either MSI installs over the other, so a device can move between the x64 and arm64 packages.
 
 When the Microsoft Edge WebView2 Runtime is missing (Windows Server, some Windows 10 LTSC images), the installer runs Microsoft's Evergreen bootstrapper, which downloads and installs the self-updating runtime. If that fails, for example on an offline device, Fleet Desktop still installs and explains at launch that the runtime is missing.
 
@@ -207,7 +207,7 @@ The tests cover the logic that doesn't need WPF or WebView2: navigation and SSO 
 dotnet test --project FleetDesktop.Tests --coverage --coverage-settings FleetDesktop.Tests/coverage.config --coverage-output-format cobertura
 ```
 
-`test-msi.ps1 -MsiPath <msi>` installs, repairs and uninstalls an MSI and checks the result. It creates a stub `orbit.exe`, so run it elevated on a disposable machine.
+`test-msi.ps1 -MsiPath <msi>` installs, repairs and uninstalls an MSI and checks the result. On Windows on ARM, add `-OtherArchMsiPath <msi>` to also check that the two architectures' MSIs replace each other. It creates a stub `orbit.exe`, so run it elevated on a disposable machine.
 
 To run the app without building an MSI:
 
@@ -296,7 +296,7 @@ Start-Process "fleet://refetch"
 2. Runs the unit tests with coverage and, on pushes and pull requests, uploads it to Codecov under the `fleet-desktop-windows` flag. Coverage counts only the files the tests compile, not the whole app.
 3. For each architecture (x64 and ARM64), builds the app and an unsigned MSI (`build.ps1`), uploaded as `fleet-desktop-windows-unsigned-msi-<x64|arm64>`
 4. Runs `dev-notify-smoke.ps1` against the x64 build to assert the `notify` exit-code contract
-5. Runs `test-msi.ps1` against the x64 MSI
+5. Runs `test-msi.ps1` against the x64 MSI, and against the arm64 MSI on a Windows on ARM runner, where it also checks that each architecture's MSI replaces the other's
 
 C# is also scanned by CodeQL on pull requests that change `.cs` files, and Dependabot opens security updates for the NuGet packages.
 

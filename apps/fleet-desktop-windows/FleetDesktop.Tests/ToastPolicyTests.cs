@@ -119,6 +119,17 @@ public class ToastPolicyTests
         Assert.Equal(want, ToastPolicy.FromProbe(probe)?.GetType());
     }
 
+    [Theory]
+    [InlineData(318, 1040, 318)]
+    [InlineData(120, 1040, 200)] // raised to the minimum
+    [InlineData(2000, 1040, 1006)] // 1040 less two 16 margins and the 2 of border
+    [InlineData(1006, 1040, 1006)]
+    [InlineData(318, 150, 200)] // a screen too short for the minimum still gets it
+    public void ClampPageHeight(double requested, double workAreaHeight, double want)
+    {
+        Assert.Equal(want, ToastPolicy.ClampPageHeight(requested, workAreaHeight, margin: 16, border: 2, minHeight: 200));
+    }
+
     public static TheoryData<object, object, bool> Outcomes => new()
     {
         { new ToastOutcome.PrimaryAction("install"), ExitCode.Displayed, true },

@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
-     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
 
   <!--
     Fleet Desktop installer. Mirrors the macOS .pkg:
@@ -13,7 +12,7 @@
         HKLM\Software\FleetDM\FleetDesktop.
       * Drops a Start Menu shortcut.
       * Installs the Microsoft Edge WebView2 Runtime when it's missing.
-      * Gracefully closes the running app before upgrading.
+      * Closes the running app before replacing or removing its files.
       * Performs a clean MajorUpgrade.
   -->
   <Package Name="Fleet Desktop"
@@ -91,17 +90,33 @@
     </InstallExecuteSequence>
 
     <!-- ===================================================================
-         Gracefully close the running app before upgrading.
-         RestartManager will be invoked because we tag the EXE component with the right metadata; explicit CloseApplication is a
-         belt-and-suspenders fallback.
+         Close the running app before its files are replaced or removed.
+         Runs as SYSTEM in session 0, where close messages can't reach the user's windows, so it ends the process. EXEs rather than
+         util:CloseApplication's DLL: on Windows on ARM, Windows Installer gives an install one 64-bit custom action server, so once the
+         other architecture's package has been removed (an x64 copy replaced by arm64, or the reverse), our DLL can't load (error 1723)
+         and the device is left with neither.
+         taskkill returns before the process has let go of its files, and files still in use are left for the next reboot to delete
+         (about 165 MB), so a second action polls until the process is gone. Not Wait-Process: the files stay mapped until the last
+         handle to the process closes, and Wait-Process holds one. Without PowerShell the install goes on and only the cleanup waits.
          ================================================================== -->
-    <util:CloseApplication Id="CloseFleetDesktop"
-                           Target="FleetDesktop.exe"
-                           CloseMessage="yes"
-                           RebootPrompt="no"
-                           PromptToContinue="no"
-                           EndSessionMessage="yes"
-                           TerminateProcess="10" />
+    <CustomAction Id="CloseFleetDesktop"
+                  Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM FleetDesktop.exe"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <CustomAction Id="WaitForFleetDesktopExit"
+                  Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NoProfile -NonInteractive -Command &quot;$deadline = (Get-Date).AddSeconds(10); while ((Get-Process -Name FleetDesktop -ErrorAction Ignore) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }&quot;"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="CloseFleetDesktop" Before="WaitForFleetDesktopExit" />
+      <Custom Action="WaitForFleetDesktopExit" Before="RemoveFiles" />
+    </InstallExecuteSequence>
 
     <!-- ===================================================================
          Directory layout.

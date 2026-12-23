@@ -144,13 +144,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            // Per-launch user data folder under %LOCALAPPDATA% so cookies/cache don't persist between sessions (mirrors WKWebView
-            // .nonPersistent()).
-            var userDataFolder = WebViewProfiles.CreateUserDataFolder("WebView2");
-
-            var env = await CoreWebView2Environment.CreateAsync(
-                browserExecutableFolder: null,
-                userDataFolder: userDataFolder).ConfigureAwait(true);
+            var env = await WebViewProfiles.CreateEnvironmentAsync("WebView2").ConfigureAwait(true);
             await WebView.EnsureCoreWebView2Async(env).ConfigureAwait(true);
 
             var core = WebView.CoreWebView2;

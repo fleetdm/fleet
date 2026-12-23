@@ -3,15 +3,21 @@
 #
 # Usage:
 #   .\test-msi.ps1 -MsiPath .\Installer\bin\x64\Release\fleet_desktop-v1.3.0-x64.msi
+#   .\test-msi.ps1 -MsiPath <arm64 MSI> -OtherArchMsiPath <x64 MSI>   # on Windows on ARM, which runs both
 
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [string]$MsiPath
+    [string]$MsiPath,
+
+    # The other architecture's MSI. When given, the two must replace each other: Windows on ARM runs either package, and they share an
+    # upgrade code.
+    [string]$OtherArchMsiPath
 )
 
 $ErrorActionPreference = "Stop"
 $MsiPath = (Resolve-Path $MsiPath).Path
+if ($OtherArchMsiPath) { $OtherArchMsiPath = (Resolve-Path $OtherArchMsiPath).Path }
 
 $LogDir = Join-Path ([IO.Path]::GetTempPath()) "fleet-desktop-msi-test"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -49,6 +55,42 @@ function Assert-True {
 function Test-LogHasText {
     param([string]$Log, [string]$Text)
     return [bool](Select-String -Path $Log -SimpleMatch -Pattern $Text -Quiet)
+}
+
+# The PE machine an MSI's EXE must have, from the platform in the package's summary information ("x64;1033" or "Arm64;1033").
+function Get-ExpectedMachine {
+    param([string]$Path)
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $installer.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $installer, @($Path, 0))
+    $summary = $database.GetType().InvokeMember("SummaryInformation", "GetProperty", $null, $database, @(0))
+    $platform = ($summary.GetType().InvokeMember("Property", "GetProperty", $null, $summary, @(7)) -split ";")[0]
+    # Release the database so msiexec can open the package.
+    $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($summary)
+    $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($database)
+    switch ($platform) {
+        "x64" { return 0x8664 }
+        "Arm64" { return 0xAA64 }
+        default { throw "unexpected MSI platform '$platform' in $Path" }
+    }
+}
+
+function Get-PeMachine {
+    param([string]$Path)
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+        $reader = New-Object IO.BinaryReader($stream)
+        $stream.Position = 0x3C
+        $stream.Position = $reader.ReadInt32() + 4
+        return $reader.ReadUInt16()
+    }
+    finally {
+        $stream.Dispose()
+    }
+}
+
+function Get-InstalledProduct {
+    Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" |
+        Get-ItemProperty | Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -eq "Fleet Desktop" }
 }
 
 $OrbitRoot = Join-Path $env:ProgramFiles "Orbit"
@@ -102,6 +144,25 @@ try {
     Assert-True (-not (Test-Path $ProtocolKey)) "uninstall removes the fleet:// registration"
     Assert-True (-not (Test-Path "$AppKey\Capabilities")) "uninstall removes the capabilities key"
     Assert-True (-not (Test-Path $ShortcutDir)) "uninstall removes the Start Menu folder"
+
+    # 5) Each architecture's package replaces the other's install.
+    if ($OtherArchMsiPath) {
+        $sequence = @($OtherArchMsiPath, $MsiPath, $OtherArchMsiPath)
+        for ($i = 0; $i -lt $sequence.Count; $i++) {
+            $msi = $sequence[$i]
+            $name = [IO.Path]::GetFileNameWithoutExtension($msi)
+            $result = Invoke-Msiexec -Arguments @("/i", "`"$msi`"") -Name "cross-arch-$($i + 1)-$name"
+            $what = if ($i -eq 0) { "installs" } else { "replaces the other architecture's install" }
+            Assert-True ($result.ExitCode -eq 0) "$name $what (got $($result.ExitCode))" $result.Log
+            $machine = Get-PeMachine $Exe
+            Assert-True ($machine -eq (Get-ExpectedMachine $msi)) ("{0} leaves its own FleetDesktop.exe (machine 0x{1:X4})" -f $name, $machine)
+            $products = @(Get-InstalledProduct)
+            Assert-True ($products.Count -eq 1) "$name leaves one Fleet Desktop installed (got $($products.Count))"
+        }
+        $result = Invoke-Msiexec -Arguments @("/x", "`"$OtherArchMsiPath`"") -Name "uninstall-other-arch"
+        Assert-True ($result.ExitCode -eq 0) "uninstall succeeds (got $($result.ExitCode))" $result.Log
+        Assert-True (-not (Test-Path $Exe)) "uninstall removes FleetDesktop.exe"
+    }
 
     Write-Host "All MSI checks passed." -ForegroundColor Green
 }

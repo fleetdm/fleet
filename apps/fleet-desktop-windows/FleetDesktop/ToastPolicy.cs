@@ -124,6 +124,14 @@ internal sealed class ToastPolicy
             ? height
             : null;
 
+    /// <summary>The page height to apply: at least <paramref name="minHeight"/>, and at most what fits in the working area once the
+    /// margins and the card's border, which the window adds around the page, are taken out. All in DIPs.</summary>
+    public static double ClampPageHeight(double requested, double workAreaHeight, double margin, double border, double minHeight)
+    {
+        var available = workAreaHeight - 2 * margin - border;
+        return Math.Clamp(requested, minHeight, Math.Max(minHeight, available));
+    }
+
     /// <summary>
     /// Classifies a finished navigation. WebView2 reports HTTP error responses as unsuccessful too, so the status is checked on both
     /// paths. Only the main frame is reported here, so a 401 on a subresource can't fail the toast.

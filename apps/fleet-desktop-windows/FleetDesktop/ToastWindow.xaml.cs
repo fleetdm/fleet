@@ -71,8 +71,9 @@ public partial class ToastWindow : Window
         """;
 
     /// <summary>
-    /// Reports the document's content height whenever it changes, so a page listing an arbitrary number of items isn't clipped. Injected
-    /// rather than left to the page, so it works without the page implementing anything. The page can still post <c>resize</c> itself.
+    /// Reports the document's content height whenever it changes, so a page listing an arbitrary number of items isn't clipped, and turns
+    /// off scrolling on the document itself. Injected rather than left to the page, so it works without the page implementing anything.
+    /// The page can still post <c>resize</c> itself.
     /// </summary>
     private const string AutoSizeScript = """
         (function () {
@@ -85,6 +86,8 @@ public partial class ToastWindow : Window
             window.chrome.webview.postMessage({ v: 1, action: "resize", payload: { height: height } });
           }
           function init() {
+            // Only the page's own lists scroll: the window is sized to the page, so the document has nothing to scroll.
+            document.documentElement.style.overflow = "hidden";
             if (window.ResizeObserver && document.body) {
               new ResizeObserver(report).observe(document.body);
             }
@@ -181,9 +184,7 @@ public partial class ToastWindow : Window
     {
         try
         {
-            var userDataFolder = WebViewProfiles.CreateUserDataFolder("WebView2Notify");
-            var env = await CoreWebView2Environment.CreateAsync(
-                browserExecutableFolder: null, userDataFolder: userDataFolder).ConfigureAwait(true);
+            var env = await WebViewProfiles.CreateEnvironmentAsync("WebView2Notify").ConfigureAwait(true);
             await WebView.EnsureCoreWebView2Async(env).ConfigureAwait(true);
 
             var core = WebView.CoreWebView2;
@@ -220,12 +221,13 @@ public partial class ToastWindow : Window
     }
 
     /// <summary>Anchors the card bottom-right on the screen under the cursor — where the user is actually looking — sized in that screen's
-    /// physical pixels.</summary>
+    /// physical pixels. The window is taller than the page by the card's border, so the page gets the full height it asked for.</summary>
     private void Anchor()
     {
         var (work, scale) = ActiveMonitor();
         var width = (int)Math.Round(CardWidth * scale);
-        var height = (int)Math.Round(_cardHeightDip * scale);
+        // Rounded up: a fraction of a pixel short would clip the bottom of the page.
+        var height = (int)Math.Ceiling((_cardHeightDip + CardBorderHeight) * scale);
         var margin = (int)Math.Round(ScreenMargin * scale);
         var x = work.Right - width - margin;
         var y = work.Bottom - height - margin;
@@ -397,13 +399,14 @@ public partial class ToastWindow : Window
 
     // ---- Resizing ---------------------------------------------------------------
 
+    /// <summary>Top plus bottom border of the card, which insets the WebView: WPF can't draw over a WebView2.</summary>
+    private double CardBorderHeight => Card.BorderThickness.Top + Card.BorderThickness.Bottom;
+
     /// <summary>Applies a requested content height (CSS pixels, which match DIPs), keeping the toast anchored bottom-right.</summary>
     private void Resize(double requested)
     {
         var (work, scale) = ActiveMonitor();
-        var available = work.Height / scale - 2 * ScreenMargin;
-        var maxHeight = Math.Max(MinCardHeight, available);
-        var height = Math.Min(Math.Max(requested, MinCardHeight), maxHeight);
+        var height = ToastPolicy.ClampPageHeight(requested, work.Height / scale, ScreenMargin, CardBorderHeight, MinCardHeight);
         // The observer fires again after we resize the view, so ignoring an unchanged height is what stops that becoming a feedback loop.
         if (Math.Abs(height - _cardHeightDip) <= 0.5) return;
         NotifyLog.Debug($"resizing card to {(int)height}dip (requested {(int)requested})");

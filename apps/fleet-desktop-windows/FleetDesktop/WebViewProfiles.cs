@@ -1,20 +1,29 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.Web.WebView2.Core;
 
 namespace FleetDesktop;
 
 /// <summary>
-/// Per-launch WebView2 user data folders, so cookies and cache never persist between sessions (the WebView2 equivalent of WKWebView's
-/// non-persistent data store).
+/// WebView2 environments on per-launch user data folders, so cookies and cache never persist between sessions (the WebView2 equivalent of
+/// WKWebView's non-persistent data store).
 /// </summary>
 internal static class WebViewProfiles
 {
+    /// <summary>An environment on a fresh profile, with scrollbars that overlay the content like macOS. A runtime too old for the
+    /// scrollbar option ignores it.</summary>
+    public static Task<CoreWebView2Environment> CreateEnvironmentAsync(string purpose) =>
+        CoreWebView2Environment.CreateAsync(
+            browserExecutableFolder: null,
+            userDataFolder: CreateUserDataFolder(purpose),
+            options: new CoreWebView2EnvironmentOptions { ScrollBarStyle = CoreWebView2ScrollbarStyle.FluentOverlay });
+
     /// <summary>
     /// Creates a fresh profile folder under %LOCALAPPDATA%\FleetDesktop\<paramref name="purpose"/> and sweeps the stale siblings earlier
     /// launches left behind.
     /// </summary>
-    public static string CreateUserDataFolder(string purpose)
+    private static string CreateUserDataFolder(string purpose)
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var root = Path.Combine(localAppData, "FleetDesktop", purpose);
