@@ -23,10 +23,11 @@ Learn more about automatically installing software [the Automatically install so
 > Software cannot be added to "All fleets"
 * Click the **Add software** button in the top right corner.
 * Select the **Custom package** tab.
-* Choose a file to upload. `.pkg`, `.msi`, `.exe`, `.rpm`, `.deb`, `.ipa`, `.tar.gz`, `.sh`, `.py`, and `.ps1` files are supported.
+* Choose a file to upload. `.pkg`, `.msi`, `.exe`, `.rpm`, `.deb`, `.ipa`, `.tar.gz`, `.zip`, `.sh`, `.py`, and `.ps1` files are supported.
+* If you chose a `.zip`, select its platform. Learn more in [.zip packages](#zip-packages).
 * To customize installer behavior, click on **Advanced options**.
 
-> After the initial package upload, all options can be modified by editing the software. This includes self-service, targets, advanced options (pre-install query, scripts), and the software package file. However, if the installer package needs to be replaced, the new package must be of the same file type (such as .pkg, .msi, .exe, .deb, .rpm, or .ipa) and for the same software as the original. Files in .dmg or .zip formats cannot be edited or uploaded for replacement. To enable automatic installs, follow the steps in our [automatic software install guide](https://fleetdm.com/guides/automatic-software-install-in-fleet).
+> After the initial package upload, all options can be modified by editing the software. This includes self-service, targets, advanced options (pre-install query, scripts), and the software package file. However, if the installer package needs to be replaced, the new package must be of the same file type (such as .pkg, .msi, .exe, .deb, .rpm, .zip, or .ipa) and for the same software as the original. Files in .dmg format cannot be edited or uploaded for replacement. To enable automatic installs, follow the steps in our [automatic software install guide](https://fleetdm.com/guides/automatic-software-install-in-fleet).
 
 ### Package metadata extraction
 
@@ -43,9 +44,75 @@ Software installer uploads will fail if Fleet can't extract this metadata and ve
 - [.rpm extractor code](https://github.com/fleetdm/fleet/blob/main/pkg/file/rpm.go#:~:text=func%20ExtractRPMMetadata)
 - [.ipa extractor code](https://github.com/fleetdm/fleet/blob/main/pkg/file/ipa.go#:~:text=func%20ExtractIPAMetadata)
 
-.tar.gz archives are uploaded as-is without attempting to pull metadata, and will be added successfully as long as they are valid archives, and as long as install and uninstall scripts are supplied.
+.tar.gz and .zip archives are uploaded as-is without attempting to pull metadata, and will be added successfully as long as they are valid archives, and as long as install and uninstall scripts are supplied.
 
 > Fleet regularly enhances its metadata extraction logic, which can change how packages are matched to software inventory. When this happens, you may see this error: "The selected package is for different software." To fix it, delete and re-add the package.
+
+### .zip packages
+
+Use a `.zip` package to deploy software that needs more than one file, such as an installer with its configuration files.
+
+* Select the platform when you upload the `.zip`: macOS, Windows, or Linux. You can't change the platform later.
+* Add an install script and an uninstall script. Both are required, because Fleet doesn't generate scripts for `.zip` packages.
+* Fleet uses the file name, without `.zip`, as the software name. Keep the same file name when you add or replace a version (for example, `acme-vpn.zip` and not `acme-vpn-2.0.zip`).
+
+To deploy the same `.zip` to another platform, upload it again and select the other platform. Fleet adds it as separate software. You can't add the same `.zip` twice for the same platform.
+
+To install a `.zip` package automatically, add your own policy and turn on the [install software automation](https://fleetdm.com/guides/automatic-software-install-in-fleet).
+
+> **Note:** A `.zip` created on Windows doesn't store macOS and Linux file permissions. If your install script runs a file from the `.zip`, make it executable first: `chmod +x "$INSTALLER_PATH/install.sh"`.
+
+#### Example: Tableau Desktop with a database driver
+
+This example installs [Tableau Desktop](https://www.tableau.com/downloads/desktop/pc64) and the [Amazon Redshift ODBC driver](https://docs.aws.amazon.com/redshift/latest/mgmt/odbc20-install-win.html) on Windows hosts. Compress both installers, so that they're at the top level of the `.zip`.
+
+Install script:
+
+```powershell
+# 1641 and 3010: installed, restart required
+$successCodes = @(0, 1641, 3010)
+
+$driver = Get-ChildItem "$env:INSTALLER_PATH\AmazonRedshiftODBC64-*.msi" | Select-Object -First 1
+$tableau = Get-ChildItem "$env:INSTALLER_PATH\TableauDesktop-64bit-*.exe" | Select-Object -First 1
+if (-not $driver -or -not $tableau) {
+  Write-Host "Installer not found in the .zip"
+  Exit 1
+}
+
+$process = Start-Process msiexec.exe -ArgumentList "/i `"$($driver.FullName)`" /qn /norestart" -Wait -PassThru
+if ($process.ExitCode -notin $successCodes) { Exit $process.ExitCode }
+
+$process = Start-Process $tableau.FullName -ArgumentList "/quiet /norestart ACCEPTEULA=1 SKIPAPPLICATIONLAUNCH=1" -Wait -PassThru
+if ($process.ExitCode -notin $successCodes) { Exit $process.ExitCode }
+
+Exit 0
+```
+
+Uninstall script. Fleet doesn't send the `.zip` to the host again when it uninstalls software, so this script finds both apps in the Windows registry:
+
+```powershell
+$successCodes = @(0, 1641, 3010)
+$exitCode = 0
+$apps = Get-ItemProperty @(
+  "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*",
+  "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*"
+) -ErrorAction SilentlyContinue
+
+foreach ($app in $apps | Where-Object { $_.DisplayName -like "Tableau 20*" -and $_.BundleCachePath }) {
+  $process = Start-Process $app.BundleCachePath -ArgumentList "/uninstall /quiet /norestart" -Wait -PassThru
+  if ($process.ExitCode -notin $successCodes) { $exitCode = $process.ExitCode }
+}
+
+foreach ($app in $apps | Where-Object { $_.DisplayName -like "Amazon Redshift ODBC*" -and $_.PSChildName -like "{*}" }) {
+  $process = Start-Process msiexec.exe -ArgumentList "/x $($app.PSChildName) /qn /norestart" -Wait -PassThru
+  # 1605: already uninstalled
+  if ($process.ExitCode -notin ($successCodes + 1605)) { $exitCode = $process.ExitCode }
+}
+
+Exit $exitCode
+```
+
+> **Note:** Fleet marks an install as failed when the script returns any exit code other than 0. Some installers return 1641 or 3010 when they succeed but need a restart, so these scripts return 0 for both.
 
 ### Script-only packages
 
@@ -68,7 +135,7 @@ A pre-install query is a valid osquery SQL statement that will be evaluated on t
 
 ### Install script
 
-After selecting a file, a default install script will be pre-filled for most installer types. If the software package requires a custom installation process (for example, for .tar.gz archives and [EXE-based Windows installers](https://fleetdm.com/learn-more-about/exe-install-scripts)), this script can be edited. When the script is run, the `$INSTALLER_PATH` environment variable will be set by `fleetd` to where the installer is being run. `$INSTALLER_PATH` will be inside a temporary directory created by the operating system (e.g. `/tmp/[random string]` on Linux hosts).
+After selecting a file, a default install script will be pre-filled for most installer types. If the software package requires a custom installation process (for example, for .tar.gz and .zip archives and [EXE-based Windows installers](https://fleetdm.com/learn-more-about/exe-install-scripts)), this script can be edited. When the script is run, the `$INSTALLER_PATH` environment variable will be set by `fleetd` to where the installer is being run. `$INSTALLER_PATH` will be inside a temporary directory created by the operating system (e.g. `/tmp/[random string]` on Linux hosts).
 
 > For .tar.gz archives, fleetd 1.42.0 or later will extract the archive into `$INSTALLER_PATH` before handing control over to your install script, and will clean this directory up after the install script concludes. Symlinks inside .tar.gz archives are skipped during extraction. If your archive contains symlinks, reference the symlink's target path directly in your install script instead.
 > 
@@ -84,13 +151,15 @@ After selecting a file, a default install script will be pre-filled for most ins
 > 
 > In this case, don't reference the symlink at `Postman/Postman`, but the original file at `Postman/app/Postman`.
 
+> For .zip packages, fleetd extracts the .zip before it runs your install script. `$INSTALLER_PATH` is the folder with the extracted files, and fleetd deletes it after the install finishes.
+
 ### Post-install script
 
 A post-install script will run after the installation, allowing you to, for example, configure the security agent right after installation. If this script returns a non-zero exit code, the installation will fail, and `fleetd` will attempt to uninstall the software.
 
 ### Uninstall script
 
-An uninstall script will run when an admin chooses to uninstall the software from the host on the host details page, or if the post-install script (if supplied) fails. Like the install script, a default uninstall script will be pre-filled after selecting a file for most installer formats, other than EXE-based installers and .tar.gz archives. This script can be edited if the software package requires a custom uninstallation process.
+An uninstall script will run when an admin chooses to uninstall the software from the host on the host details page, or if the post-install script (if supplied) fails. Like the install script, a default uninstall script will be pre-filled after selecting a file for most installer formats, other than EXE-based installers and .tar.gz and .zip archives. This script can be edited if the software package requires a custom uninstallation process.
 
 You can use `$PACKAGE_ID` in uninstall scripts as a placeholder for the package IDs (for .pkg files), package name (for Linux installers), product code (for MSIs), or software name (for EXE installers). The Fleet server will substitute `$PACKAGE_ID` on upload.
 
@@ -98,7 +167,7 @@ Fleet also provides an `$UPGRADE_CODE` placeholder for MSIs. This placeholder is
 
 > Currently, the default MSI uninstaller script only uninstalls that exact installer, rather than earlier/later versions of the same application.
 
-> Uninstall scripts do _not_ download the installer package to a host before running; if a .tar.gz archive includes an uninstall script, the contents of that script and any dependencies should be copied into the uninstall script text field rather than referred to by filename.
+> Uninstall scripts do _not_ download the installer package to a host before running; if a .tar.gz or .zip archive includes an uninstall script, the contents of that script and any dependencies should be copied into the uninstall script text field rather than referred to by filename.
 
 ## Add multiple packages to the same fleet
 
