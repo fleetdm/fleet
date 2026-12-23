@@ -45,51 +45,57 @@ func (c *Client) runMigration(db *sql.DB, m *Migration) error {
 	case ".go":
 		log.Printf("[%s] %s\n", migrationDate(m.Source), m.Title)
 
-		ctx := context.Background()
-		// One connection runs every attempt, so the lock wait set on it covers all of them.
-		conn, err := db.Conn(ctx)
-		if err != nil {
-			log.Fatal("db.Conn: ", err)
-		}
-		defer conn.Close()
-
-		if set, reset := c.Dialect.lockWaitSql(); set != "" {
-			if _, err := conn.ExecContext(ctx, set, int(lockWait.Seconds())); err != nil {
-				log.Fatal("set lock wait: ", err)
-			}
-			defer conn.ExecContext(ctx, reset) //nolint:errcheck // the connection goes back to the pool
-		}
-
-		var firstDeadlock time.Time
-		for {
-			tx, err := conn.BeginTx(ctx, nil)
-			if err != nil {
-				log.Fatal("db.Begin: ", err)
-			}
-
-			if m.UpFn != nil {
-				if err := m.UpFn(tx); err != nil {
-					tx.Rollback() //nolint:errcheck
-					if c.runAgain(err, firstDeadlock) {
-						if firstDeadlock.IsZero() {
-							firstDeadlock = time.Now()
-						}
-						log.Printf("RETRY %s: %v", filepath.Base(m.Source), err)
-						continue
-					}
-					log.Fatalf("FAIL %s: %v", filepath.Base(m.Source), err)
-					return err
-				}
-			}
-
-			if err = c.FinalizeMigration(tx, m.Version); err != nil {
-				log.Fatalf("error finalizing migration %s, quitting. (%v)", filepath.Base(m.Source), err)
-			}
-			break
+		if err := c.runGoMigration(db, m); err != nil {
+			log.Fatal(err)
 		}
 	}
 
 	return nil
+}
+
+// runGoMigration runs m in a transaction and records its version. The error it returns is the line to log before quitting.
+func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
+	ctx := context.Background()
+	// One connection runs every attempt, so the lock wait set on it covers all of them.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("db.Conn: %w", err)
+	}
+	defer conn.Close() //nolint:errcheck
+
+	if set, reset := c.Dialect.lockWaitSql(); set != "" {
+		if _, err := conn.ExecContext(ctx, set, int(lockWait.Seconds())); err != nil {
+			return fmt.Errorf("set lock wait: %w", err)
+		}
+		defer conn.ExecContext(ctx, reset) //nolint:errcheck // the connection goes back to the pool
+	}
+
+	var firstDeadlock time.Time
+	for {
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("db.Begin: %w", err)
+		}
+
+		if m.UpFn != nil {
+			if err := m.UpFn(tx); err != nil {
+				tx.Rollback() //nolint:errcheck
+				if c.runAgain(err, firstDeadlock) {
+					if firstDeadlock.IsZero() {
+						firstDeadlock = time.Now()
+					}
+					log.Printf("RETRY %s: %v", filepath.Base(m.Source), err)
+					continue
+				}
+				return fmt.Errorf("FAIL %s: %w", filepath.Base(m.Source), err)
+			}
+		}
+
+		if err := c.FinalizeMigration(tx, m.Version); err != nil {
+			return fmt.Errorf("error finalizing migration %s, quitting. (%w)", filepath.Base(m.Source), err)
+		}
+		return nil
+	}
 }
 
 // A server that was just stopped leaves its last statement running in the database, and that can hold locks for minutes.
