@@ -41,29 +41,46 @@ async function dexFetch(path) {
   return dexDecode((await r.text()).trim());
 }
 
+// Each page's script gets a signal that aborts when the viewer moves to another page.
+// Pages share one document (see goTo), so anything that outlives a page has to stop on it.
+let PAGE_GONE = new AbortController();
+function onLeave(leave, undo) {
+  if (typeof undo !== "function") return;
+  if (leave.aborted) undo();
+  else leave.addEventListener("abort", undo, { once: true });
+}
+
 // A dashboard's data lives in files under data/, which build.py lists in __parts__; a
-// large overview keeps its data in the page, compressed, as __gz__. build.py wraps the
+// large overview keeps its data in the page, compressed, as __gz__. build.py wraps every
 // page script in dexReady() so it draws after they load.
+const dexParts = (data, base) => Promise.all([
+  ...(data.__gz__ ? [dexDecode(data.__gz__).then((value) => ({ merge: "head", value }))] : []),
+  ...(data.__parts__ || []).map((p) => dexFetch(new URL(p, base).href)),
+]);
+let dexLoaded = null; // the next page's parts, when goTo already has them
+let dexDrawn = null; // settles once the page's script has drawn
 function dexReady(draw) {
-  const parts = DATA.__parts__ || [];
-  const inline = DATA.__gz__ ? [dexDecode(DATA.__gz__).then((value) => ({ merge: "head", value }))] : [];
-  const wrap = document.querySelector(".wrap");
+  const data = DATA, leave = PAGE_GONE.signal, wrap = document.querySelector(".wrap");
   const note = h("p", { class: "hint", role: "status" }, "Loading data…");
-  wrap.prepend(note);
-  Promise.all([...inline, ...parts.map(dexFetch)]).then((loaded) => {
-    for (const part of loaded) {
-      const { key, merge, value } = part;
-      if (merge === "head") Object.assign(DATA, value);
-      else if (merge === "list") DATA[key] = (DATA[key] || []).concat(value);
-      else if (merge === "dict") DATA[key] = Object.assign(DATA[key] || {}, value);
-      else DATA[key] = value;
+  if (!dexLoaded) wrap.prepend(note);
+  const parts = dexLoaded ? Promise.resolve(dexLoaded) : dexParts(data, document.baseURI);
+  dexLoaded = null;
+  dexDrawn = parts.then((loaded) => {
+    if (leave.aborted) return;
+    for (const { key, merge, value } of loaded) {
+      if (merge === "head") Object.assign(data, value);
+      else if (merge === "list") data[key] = (data[key] || []).concat(value);
+      else if (merge === "dict") data[key] = Object.assign(data[key] || {}, value);
+      else data[key] = value;
     }
-    delete DATA.__parts__;
-    delete DATA.__gz__;
+    delete data.__parts__;
+    delete data.__gz__;
     note.remove();
-    draw();
+    draw(leave);
   }).catch((e) => {
-    note.replaceWith(empty("This dashboard's data didn't load", `${e.message}. Reload the page; if it keeps happening, check that the last run published every file under data/.`));
+    if (leave.aborted) return;
+    note.remove();
+    wrap.prepend(empty("This dashboard's data didn't load", `${e.message}. Reload the page; if it keeps happening, check that the last run published every file under data/.`));
   });
 }
 
@@ -129,11 +146,13 @@ const NAV = [["overview", "Overview"], ["experience", "Experience", "Experience 
 // The organization's logo from Fleet, light and dark, as Fleet's top nav shows it; Fleet's mark
 // when a mode has none. CSS shows the one for the current theme.
 const FLEET_MARK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAACXBIWXMAABYlAAAWJQFJUiTwAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAPXSURBVHgB7ZnPaxtHFMe/b1ZaO8EFCfIHrKHHQqpblUC9+x+0l9AfFDY55VK8pVDannJqS6F09xJ8ihdCfpB/QutAkG/2IceA9w8ISKfEUbwzebOy5Riy4zEMsRz0AWNJ7/m77zHjN/oyhEPinbAj9rFOQIjpD0DYVRWye9eLHJZ8s7nXWVnBOt7XUdiVqLKHNz7PbXV2kqTjH1zmeig80lFQu0oi++LuX/lRHtXFD8NAAAN+E3xITAGlBKK8X5Smh373aC/wPNahBh2FsqoQPf5+tYSx+N+DpUoMoCjAh4XKN5WMehv/lEK/NxWv0TGdo1cJBkzF1zoc0zkxr5JJx1j8VChY8sRAr5K49SyMTcXP/kY38QpJU/yHJy9iU/HHz0ZwcFk26jz/+c/YWPyxUMBbLBHk1fvVChJYa4qxkLUOhGjWUWRfD2hN8Ab/EvaEhti56AhccHQDhXU2j0NDtIA9znQEj8gt22xFyBqD0l6HVLMOz3prHSlVJuQyUn5dWuSX9/rNB1rLR8oTpsQp6Jz7N1bzpvik5aew0OFOS32gibxXjNt8SMHcRHmY00j+7eqYZ3xkakLHdI5Jp5feGZPXjoxNcPFUtWsdev/zW8Mw5l8Jf3i1zlPYEoRihVcp5UZhyU9P9mLeCglXfHX6QN4WREWrhVQ3aqujzwRSNKuHhbYURDFptVLdKBYsWLDg3JmN0Z07o87kM6zz6Ax5Xof1h9pJySrr/3YlhyVqM+lM/P31qQbNdCqo7NKPGzkcUzcw/HsUCB8DNPuCUk4Q9f/oliax15u3A2+JGnVqZ/dGRZdubpRwxNSRmYvX1A3u/D8yOzJD8ZraFHGOXiU4Qgz/fRnDwpHpnP2DZic1eXA7hqWz4y2WwBHCE/ZOyvOanRTbNXsnRbQGR7CDs3dA+h/cEHXlyM7ExXdkPO4K62z6KI7sTIiqkvYOyOSklL2TqpTK4Aix3BJ2Dohz+r9286awP1m2cnb6LHB5oIneL92xJJgdEMfqHAN0Mx1XpIzOrj7IpjnOOOHIhv+NYqGdFGjmgPh14QukulFYMj0TiB3ZkZPCllKsM/FT3SgWLFiw4JNhNkbD0aCzD5/vpFRIx1+2dmUls+0rX+eYU+oGvhoN+AqpbXRSCm+j7W5UYs44vCNrn+qkiHP0KmHOENdePo1h66Rky5mTcoWAZ++klHDnpFyht5C1kyKHTsoVF9+RqXNyUq4QJM9wJwVy5qRcIXxxwE6KytMSFedsd6/nmDNE0Y3GEiIyNaGLV3XO/HHCkV0bPeM7KZmoE3dbKHyspEW3N5dO6h0s4Wvf9LgeAAAAAABJRU5ErkJggg==";
+// Full addresses, because the nav outlives the page whose relative links it was drawn from.
+const navLink = (p, attrs, ...kids) => (PAGE_URLS[p] ? h("a", { href: PAGE_URLS[p].href, ...attrs }, ...kids) : pageLink(DATA.links[p], attrs, ...kids));
 function brand() {
   const logo = DATA.logo || {};
   const kids = ["light", "dark"].map((m) => h("img", { class: `brand-logo ${m}${logo[m] ? "" : " fleet"}`, src: logo[m] || FLEET_MARK, alt: "" }));
   const home = (DATA.links || {}).overview;
-  return DATA.page !== "overview" && home ? pageLink(home, { class: "brand", "aria-label": "Overview" }, ...kids) : h("span", { class: "brand" }, ...kids);
+  return home ? navLink("overview", { class: "brand", "aria-label": "Overview" }, ...kids) : h("span", { class: "brand" }, ...kids);
 }
 function dashNav() {
   const links = DATA.links || {};
@@ -141,8 +160,7 @@ function dashNav() {
   if (items.length < 2) return null;
   // data-text reserves the bold width, so the current tab doesn't shift its neighbors.
   const nav = h("nav", { class: "dash-nav", "aria-label": "Dashboards" }, items.map(([p, label, title]) => {
-    const attrs = { "data-text": label, title };
-    return p === DATA.page ? h("a", { "aria-current": "page", ...attrs }, label) : pageLink(links[p], attrs, label);
+    return navLink(p, { "data-text": label, "data-page": p, title, "aria-current": p === DATA.page ? "page" : null }, label);
   }));
   // A row that doesn't fit slides sideways; the arrows are for mice, so keyboard and screen readers skip them.
   const arrow = (dir) => h("button", {
@@ -155,11 +173,13 @@ function dashNav() {
     wrap.classList.toggle("more-r", nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 2);
   };
   nav.addEventListener("scroll", edges, { passive: true });
-  new ResizeObserver(() => {
+  const center = () => {
     const cur = nav.querySelector("[aria-current]");
     if (cur && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2;
     edges();
-  }).observe(nav);
+  };
+  nav.addEventListener("dex-tab", center);
+  new ResizeObserver(center).observe(nav);
   return wrap;
 }
 
@@ -271,10 +291,7 @@ function renderTop(fleets, onChange, counts = {}, unsupported = {}) {
     return [k, label, unsupported[k] || (n ? null : `No ${label} hosts`), unsupported[k] ? null : n];
   })], PLATFORM, (v) => { PLATFORM = v; store.set("dex-platform", v); onChange(); });
   const host = DATA.fleet_url.replace(/^https?:\/\//, "");
-  // The nav spans the window above the page column, like Fleet's.
   const wrap = document.getElementById("top").closest(".wrap");
-  document.querySelector(".site-nav")?.remove();
-  wrap.before(h("div", { class: "site-nav" }, brand(), dashNav()));
   mount("top", h("div", { class: "top-row" }, fleetPick, h("div", { class: "controls" }, platformPick, themeToggle())));
   // Freshness and the Fleet link close the page, centered under everything else.
   document.querySelector(".page-meta")?.remove();
@@ -663,3 +680,119 @@ function copyButton(label, text) {
   return btn;
 }
 const csv = (rows) => rows.map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+
+// ---- moving between pages ----
+// Like Fleet, the top nav stays put and only the page under it changes. Each page is still
+// its own file, so links, bookmarks, and new tabs work. A click fetches that file and its
+// data, then swaps in its styles, content, and script. If anything about that fails, or
+// the dashboards were rebuilt with different code, the browser opens the link as usual.
+const samePlace = (url) => url.origin + url.pathname.replace(/index\.html$/, "");
+const PAGE_URLS = {};
+for (const [p, link] of Object.entries(DATA.links || {})) {
+  try {
+    const url = new URL(link, document.baseURI);
+    if (url.origin === location.origin) PAGE_URLS[p] = url;
+  } catch { /* no usable base address: plain links */ }
+}
+function pageAt(href) {
+  let at;
+  try { at = samePlace(new URL(href, document.baseURI)); } catch { return null; }
+  return Object.keys(PAGE_URLS).find((p) => samePlace(PAGE_URLS[p]) === at) || null;
+}
+// False on a host that serves pages at other addresses than their links; those get full loads.
+const CAN_SWAP = pageAt(location.href) === DATA.page;
+const onThisPage = () => !CAN_SWAP || pageAt(location.href) === DATA.page;
+
+function markTab(page) {
+  const nav = document.querySelector(".dash-nav");
+  if (!nav) return;
+  for (const a of nav.children) {
+    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  nav.dispatchEvent(new Event("dex-tab"));
+}
+
+let trip = null; // the page change in progress
+function cancelTrip() {
+  if (!trip) return;
+  trip.abort();
+  trip = null;
+  document.querySelector(".wrap").removeAttribute("aria-busy");
+  markTab(DATA.page);
+}
+async function goTo(href, { push = true, y = 0 } = {}) {
+  cancelTrip();
+  const mine = (trip = new AbortController());
+  const url = new URL(href, document.baseURI);
+  markTab(pageAt(href));
+  document.querySelector(".wrap").setAttribute("aria-busy", "true");
+  let next, data, parts;
+  try {
+    const r = await fetch(url.origin + url.pathname + url.search, { signal: mine.signal });
+    if (!r.ok) throw new Error(`${url.pathname} returned ${r.status}`);
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    next = { title: doc.title, wrap: doc.querySelector(".wrap") };
+    for (const id of ["style", "base", "data", "page"]) next[id] = doc.getElementById(`dex-${id}`).textContent;
+    if (next.base !== document.getElementById("dex-base").textContent) throw new Error("rebuilt with different code");
+    data = JSON.parse(next.data.slice(next.data.indexOf("=") + 1).replace(/;\s*$/, ""));
+    parts = await dexParts(data, url);
+  } catch {
+    if (mine.signal.aborted) return;
+    if (push) location.assign(url.href);
+    else location.reload();
+    return;
+  }
+  if (mine.signal.aborted) return;
+  trip = null;
+  if (push) {
+    history.replaceState({ ...history.state, y: scrollY }, "");
+    history.pushState(null, "", url.href);
+  }
+  PAGE_GONE.abort();
+  PAGE_GONE = new AbortController();
+  hideTip();
+  DATA = data;
+  dexLoaded = parts;
+  dexDrawn = null;
+  document.title = next.title;
+  document.getElementById("dex-style").textContent = next.style;
+  document.querySelector(".wrap").replaceWith(document.importNode(next.wrap, true));
+  // A <script> from a parsed document never runs, so run its text in a new one.
+  const script = h("script", {}, next.page);
+  document.body.append(script);
+  script.remove();
+  if (!dexDrawn) { location.reload(); return; } // the host doesn't allow added scripts
+  await dexDrawn;
+  if (PAGE_GONE.signal.aborted || trip) return;
+  scrollTo(0, y);
+  // A link inside the old page is gone, and keyboard focus with it.
+  if (document.activeElement === document.body) document.querySelector(".dash-nav [aria-current]")?.focus({ preventScroll: true });
+}
+
+if (CAN_SWAP) {
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("download")) return;
+    const page = pageAt(a.href);
+    if (page && page !== DATA.page) {
+      e.preventDefault();
+      goTo(a.href);
+    } else if (page && a.closest(".site-nav")) {
+      // The current tab: back to the page's main view, at the top.
+      e.preventDefault();
+      cancelTrip();
+      if (location.hash.length > 1) location.hash = "";
+      scrollTo(0, 0);
+    }
+  });
+  // Back and forward. A change of #fragment within a page is that page's to handle.
+  addEventListener("popstate", (e) => {
+    if (onThisPage()) cancelTrip();
+    else goTo(location.href, { push: false, y: (e.state && e.state.y) || 0 });
+  });
+}
+
+// The nav spans the window above the page column, like Fleet's.
+document.querySelector(".wrap").before(h("div", { class: "site-nav" }, brand(), dashNav()));

@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Source+Code+Pro:wght@400;500&display=swap">
-<style>
+<style id="dex-style">
 /*__BASE_CSS__*/
 /* Bento: Experience score and AI governance on top (2/3 + 1/3), then a 3-column grid of tiles, and Analytics as a strip.
    Tiles share subgrid rows, so titles, numbers and detail rows line up across a row. */
@@ -72,11 +72,11 @@
   <p class="foot" id="foot"></p>
 </div>
 
-<script>window.__DATA__=/*__DATA__*/null;</script>
-<script>
+<script id="dex-data">window.__DATA__=/*__DATA__*/null;</script>
+<script id="dex-base">
 /*__BASE_JS__*/
 </script>
-<script>
+<script id="dex-page">
 // A link to the artifact can open one dashboard: "#hardware" or "#lifecycle" (tab label or page name).
 {
   let want = "";

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.3.55563",
+      "version": "7.3.55624",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Zoom Workplace%' AND publisher = 'Zoom';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Zoom Workplace%' AND publisher = 'Zoom' AND version_compare(version, '7.3.55563') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Zoom Workplace%' AND publisher = 'Zoom' AND version_compare(version, '7.3.55624') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'zoom.exe');"
       },
-      "installer_url": "https://zoom.us/client/7.3.0.55563/ZoomInstallerFull.msi?archType=x64",
+      "installer_url": "https://zoom.us/client/7.3.0.55624/ZoomInstallerFull.msi?archType=x64",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "4d2ab845",
-      "sha256": "e12e300bce1fecab33890ecab4f9db217d5830880e93caa1cb14abc775c99326",
+      "sha256": "04b389e4f8bff57d3894878d12d380f41cdb31021e1c57e29403f2d0c5d2093b",
       "default_categories": [
         "Communication"
       ],

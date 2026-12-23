@@ -526,6 +526,7 @@ import Hazel from "./png/Hazel.png";
 import Hazeover from "./png/Hazeover.png";
 import Headlamp from "./png/Headlamp.png";
 import Heidisql from "./png/Heidisql.png";
+import Helium from "./png/Helium.png";
 import Herdr from "./png/Herdr.png";
 import HexFiend from "./png/HexFiend.png";
 import HeyDesktop from "./png/HeyDesktop.png";
@@ -2783,6 +2784,9 @@ const matchStrictNameSourceToIcon = ({
     // Lightshot registers as "Lightshot-<version>", which the loose match can't key on.
     case name.startsWith("lightshot-") && source === "programs":
       return Lightshot;
+    // A loose key would also match unrelated software like "Helium 10" and "Helium Backup".
+    case name === "helium" || name.startsWith("helium helper"):
+      return Helium;
     default:
       return null;
   }

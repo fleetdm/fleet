@@ -1,0 +1,1 @@
+- Fixed a bug where closing the "Add ticket destination" modal during "Testing connection" still showed an error toast when the connection test failed afterwards.
