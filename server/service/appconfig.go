@@ -1565,6 +1565,10 @@ func (svc *Service) ModifyAppConfig(ctx context.Context, p []byte, applyOpts fle
 		}
 	}
 
+	if err := svc.ensureIOSCompliancePolicy(ctx, oldEntra, appConfig.Integrations.EntraConditionalAccess); err != nil {
+		return nil, err
+	}
+
 	// clear cert renewals before saving app config, as doing it after with failure can lead to incorrect renewal attempts.
 	// even if we fail to actually save, this is a safe operation to retry.
 	if err := clearCertRenewals(ctx, svc, oldAppConfig, appConfig); err != nil {

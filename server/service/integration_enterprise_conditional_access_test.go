@@ -319,6 +319,60 @@ func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessSettings() {
 	s.DoRaw("PATCH", configURL, payload, http.StatusUnprocessableEntity)
 }
 
+func (s *integrationEnterpriseTestSuite) TestEntraConditionalAccessIOSCompliancePolicy() {
+	t := s.T()
+	ctx := t.Context()
+	const configURL = "/api/latest/fleet/config"
+	setEnabled := func(enabled bool, query string, expectedStatus int) {
+		body := fmt.Sprintf(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":%t}}}`, enabled)
+		s.DoRaw("PATCH", configURL+query, []byte(body), expectedStatus)
+	}
+	getEnabled := func() bool {
+		var res appConfigResponse
+		s.DoJSON("GET", configURL, nil, http.StatusOK, &res)
+		return res.Integrations.EntraConditionalAccess.EnableIOSIPadOS
+	}
+
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftCreateIntegration(ctx, testEntraTenantID, "test-secret"))
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
+	var calls []string
+	var proxyErr error
+	mockedConditionalAccessMicrosoftProxyInstance.createCompliancePolicyFunc = func(ctx context.Context, tenantID, secret, platform string) error {
+		calls = append(calls, tenantID+"/"+secret+"/"+platform)
+		return proxyErr
+	}
+	t.Cleanup(func() {
+		mockedConditionalAccessMicrosoftProxyInstance.createCompliancePolicyFunc = nil
+		s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":false,"require_additional_checks":false}}}`), http.StatusOK)
+		require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(context.Background()))
+	})
+
+	// A dry run doesn't touch Microsoft.
+	setEnabled(true, "?dry_run=true", http.StatusOK)
+	require.Empty(t, calls)
+	require.False(t, getEnabled())
+
+	setEnabled(true, "", http.StatusOK)
+	require.Equal(t, []string{testEntraTenantID + "/test-secret/iOS"}, calls)
+	require.True(t, getEnabled())
+
+	// Only turning the setting on creates the policy.
+	setEnabled(true, "", http.StatusOK)
+	s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"require_additional_checks":true}}}`), http.StatusOK)
+	setEnabled(false, "", http.StatusOK)
+	require.Len(t, calls, 1)
+
+	// A failure leaves the setting off.
+	proxyErr = &conditional_access_microsoft_proxy.StatusError{Code: http.StatusNotFound}
+	res := s.DoRaw("PATCH", configURL, []byte(`{"integrations":{"entra_conditional_access":{"enable_ios_ipados":true}}}`), http.StatusUnprocessableEntity)
+	require.Contains(t, extractServerErrorText(res.Body), `No "Fleet conditional access" group was found`)
+	require.False(t, getEnabled())
+	proxyErr = &conditional_access_microsoft_proxy.StatusError{Code: http.StatusInternalServerError}
+	setEnabled(true, "", http.StatusInternalServerError)
+	require.False(t, getEnabled())
+	require.Len(t, calls, 3)
+}
+
 func (s *integrationEnterpriseTestSuite) TestConditionalAccessBasicSetup() {
 	t := s.T()
 	t.Cleanup(func() {

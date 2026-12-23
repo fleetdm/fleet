@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 	"uuid"
@@ -12,6 +13,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service/conditional_access_microsoft_proxy"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -164,6 +166,25 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 		}
 		after = hosts[len(hosts)-1].HostID
 	}
+}
+
+// ensureIOSCompliancePolicy creates the iOS partner compliance policy, if it's missing, when iOS/iPadOS
+// is turned on. Setup creates it for new connections; this covers connections made before it did.
+// Microsoft doesn't evaluate iOS compliance reports without it.
+func (svc *Service) ensureIOSCompliancePolicy(ctx context.Context, oldEntra, newEntra fleet.EntraConditionalAccessSettings) error {
+	if !newEntra.EnableIOSIPadOS || oldEntra.EnableIOSIPadOS {
+		return nil
+	}
+	integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
+	if err != nil || integration == nil {
+		return err
+	}
+	err = svc.conditionalAccessMicrosoftProxy.CreateCompliancePolicy(ctx, integration.TenantID, integration.ProxyServerSecret, "iOS")
+	if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+		return fleet.NewInvalidArgumentError("integrations.entra_conditional_access",
+			`No "Fleet conditional access" group was found in Microsoft Entra. Create the group and try again.`)
+	}
+	return ctxerr.Wrap(ctx, err, "create the iOS compliance policy in Microsoft Intune")
 }
 
 type conditionalAccessMicrosoftCreateRequest struct {

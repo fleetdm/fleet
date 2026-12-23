@@ -505,6 +505,8 @@ type mockedConditionalAccessMicrosoftProxy struct {
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)
 
+	createCompliancePolicyFunc func(ctx context.Context, tenantID, secret, platform string) error
+
 	getMessageStatusFunc func(
 		ctx context.Context,
 		tenantID string,
@@ -539,6 +541,13 @@ func (m *mockedConditionalAccessMicrosoftProxy) SetComplianceStatus(
 	lastCheckInTime time.Time,
 ) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error) {
 	return m.setComplianceStatusFunc(ctx, tenantID, secret, deviceID, userPrincipalName, mdmEnrolled, deviceName, osName, osVersion, deviceType, compliant, lastCheckInTime)
+}
+
+func (m *mockedConditionalAccessMicrosoftProxy) CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error {
+	if m.createCompliancePolicyFunc == nil {
+		return nil
+	}
+	return m.createCompliancePolicyFunc(ctx, tenantID, secret, platform)
 }
 
 func (m *mockedConditionalAccessMicrosoftProxy) GetMessageStatus(
