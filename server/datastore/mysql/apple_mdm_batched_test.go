@@ -165,20 +165,20 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	_, err = ds.writer(ctx).ExecContext(ctx, `INSERT INTO nano_commands (command_uuid, request_type, command) VALUES ('cmd-queued', 'InstallProfile', '<?xml')`)
 	require.NoError(t, err)
 
-	insertRow := func(profUUID, cmdUUID string, age time.Duration) {
+	insertRow := func(hostUUID, profUUID, cmdUUID string, age time.Duration) {
 		_, err := ds.writer(ctx).ExecContext(ctx, `
 			INSERT INTO host_mdm_apple_profiles
 				(profile_uuid, profile_identifier, profile_name, host_uuid, status, operation_type, command_uuid, checksum, updated_at)
 			VALUES (?, ?, ?, ?, 'pending', 'install', ?, UNHEX(MD5(?)), NOW(6) - INTERVAL ? SECOND)`,
-			profUUID, "id-"+profUUID, "name-"+profUUID, h.UUID, cmdUUID, profUUID, int(age.Seconds()))
+			profUUID, "id-"+profUUID, "name-"+profUUID, hostUUID, cmdUUID, profUUID, int(age.Seconds()))
 		require.NoError(t, err)
 	}
 	// The pending row was written but the process died before the command was queued.
-	insertRow("a-orphan", "cmd-never-queued", time.Hour)
+	insertRow(h.UUID, "a-orphan", "cmd-never-queued", time.Hour)
 	// The command is queued, so the row is tracking it.
-	insertRow("a-queued", "cmd-queued", time.Hour)
+	insertRow(h.UUID, "a-queued", "cmd-queued", time.Hour)
 	// Recently written, the enqueue may still be in flight.
-	insertRow("a-recent", "cmd-in-flight", 0)
+	insertRow(h.UUID, "a-recent", "cmd-in-flight", 0)
 
 	_, _, _, currentByHost, _, _, err := ds.GetAppleProfileReconcileSnapshot(ctx, "", 100)
 	require.NoError(t, err)
@@ -193,6 +193,18 @@ func TestGetAppleProfileReconcileSnapshotResetsPendingInstallWithoutQueuedComman
 	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-queued"].Status)
 	require.NotNil(t, byProfile["a-recent"].Status)
 	require.Equal(t, fleet.MDMDeliveryPending, *byProfile["a-recent"].Status)
+
+	// The first snapshot claimed the orphaned row, so a concurrent reconciler leaves it pending.
+	_, _, _, currentByHost, _, _, err = ds.GetAppleProfileReconcileSnapshot(ctx, "", 100)
+	require.NoError(t, err)
+	require.Len(t, currentByHost[h.UUID], 3)
+	for _, p := range currentByHost[h.UUID] {
+		require.NotNil(t, p.Status, p.ProfileUUID)
+		require.Equal(t, fleet.MDMDeliveryPending, *p.Status, p.ProfileUUID)
+	}
+
+	// Another host has an orphaned row with the same profile and command, it must not reset this host's entry.
+	insertRow("uuid-orphan-other", "a-orphan", "cmd-old", time.Hour)
 
 	// A stale read still shows an old command that the primary row no longer tracks, so it is left as is.
 	stale := map[string][]*fleet.MDMAppleProfilePayload{h.UUID: {{

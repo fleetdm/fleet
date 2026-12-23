@@ -394,7 +394,8 @@ func (ds *Datastore) BulkGetHostMDMAppleProfilesByUUIDs(
 // row write and the enqueue), so the reconciler queues them again. The check
 // runs on the primary and requires the row to still track the same command, so
 // a lagging replica cannot make a queued install look unsent. The grace period
-// skips in-flight enqueues.
+// skips in-flight enqueues, and each reset row is claimed first so that only
+// one reconciler queues the replacement.
 func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
 	ctx context.Context,
 	currentByHost map[string][]*fleet.MDMAppleProfilePayload,
@@ -445,9 +446,36 @@ func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
 		}
 	}
 
+	if len(orphaned) == 0 {
+		return nil
+	}
+
+	// Claim each orphaned row by refreshing updated_at under the same
+	// conditions. Only one concurrent reconciler can win the claim, the others
+	// see a fresh row and leave it pending.
+	const claimStmt = `
+		UPDATE host_mdm_apple_profiles hmap
+		SET hmap.updated_at = NOW(6)
+		WHERE hmap.host_uuid = ? AND hmap.profile_uuid = ? AND hmap.command_uuid = ?
+			AND hmap.status = 'pending'
+			AND hmap.operation_type = 'install'
+			AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
+			AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
+	`
+	claimed := make(map[rowKey]struct{}, len(orphaned))
+	for k := range orphaned {
+		res, err := ds.writer(ctx).ExecContext(ctx, claimStmt, k.hostUUID, k.profileUUID, k.commandUUID)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "claim orphaned pending apple profile")
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			claimed[k] = struct{}{}
+		}
+	}
+
 	for _, rows := range currentByHost {
 		for _, r := range rows {
-			if _, ok := orphaned[rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID}]; ok {
+			if _, ok := claimed[rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID}]; ok {
 				r.Status = nil
 			}
 		}

@@ -7732,7 +7732,7 @@ func TestMDMAppleProfileVerification(t *testing.T) {
 		cp2 := setupTestProfile(t, "late-error-match")
 		initializeProfile(t, h2, cp2, fleet.MDMDeliveryPending, 0)
 		ExecAdhocSQL(t, ds, func(tx sqlx.ExtContext) error {
-			_, err := tx.ExecContext(ctx, `UPDATE host_mdm_apple_profiles SET command_uuid = 'cmd-3' WHERE host_uuid = ?`, h2.UUID)
+			_, err := tx.ExecContext(ctx, `UPDATE host_mdm_apple_profiles SET command_uuid = 'cmd-3', detail = 'earlier failure' WHERE host_uuid = ?`, h2.UUID)
 			return err
 		})
 		require.NoError(t, apple_mdm.HandleHostMDMProfileInstallResult(ctx, ds, h2.UUID, "cmd-3", &fleet.MDMDeliveryFailed, "boom", nil))
