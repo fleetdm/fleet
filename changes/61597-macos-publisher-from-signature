@@ -1,0 +1,1 @@
+- Fleet now reports a vendor for macOS apps and Safari extensions from their code signature (requires fleetd 1.66.0 or later), and Firefox on macOS keeps its code signature data on every refresh.

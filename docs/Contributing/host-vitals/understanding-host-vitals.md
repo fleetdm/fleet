@@ -1130,9 +1130,18 @@ SELECT 1 FROM osquery_registry WHERE active = true AND registry = 'table' AND na
 
 - Query:
 ```sql
+WITH cached_users AS (WITH cached_groups AS (select * from groups)
+ SELECT uid, uuid, username, type, groupname, shell
+ FROM users LEFT JOIN cached_groups USING (gid)
+ WHERE type <> 'special' AND shell NOT LIKE '%/false' AND shell NOT LIKE '%/nologin' AND shell NOT LIKE '%/shutdown' AND shell NOT LIKE '%/halt' AND username NOT LIKE '%$' AND (username NOT LIKE '\_%' ESCAPE '\' OR username = '_fleetadmin') AND NOT (username = 'sync' AND shell ='/bin/sync' AND directory <> ''))
 SELECT c.*
-		FROM apps a
-		JOIN codesign c ON a.path = c.path
+FROM apps a
+JOIN codesign c ON a.path = c.path
+UNION
+SELECT c.*
+FROM cached_users CROSS JOIN safari_extensions s USING (uid)
+JOIN codesign c ON s.path = c.path
+WHERE s.path != ''
 ```
 
 ## software_macos_executable_sha256
