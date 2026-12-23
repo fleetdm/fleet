@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	fleetclient "github.com/fleetdm/fleet/v4/client"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/constant"
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/assert"
@@ -499,4 +501,43 @@ func TestProcessSetupExperience(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestMakeFleetURLFileReadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("file mode bits are not supported on Windows")
+	}
+
+	const fleetURL = "https://fleet.example.com"
+
+	requireFile := func(t *testing.T, path string, mode os.FileMode, contents string) {
+		t.Helper()
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		require.Equal(t, mode, info.Mode().Perm())
+		b, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Equal(t, contents, string(b))
+	}
+
+	t.Run("only the URL file becomes world-readable", func(t *testing.T) {
+		root := t.TempDir()
+		urlPath := filepath.Join(root, constant.FleetURLFileName)
+		secretPath := filepath.Join(root, constant.OsqueryEnrollSecretFileName)
+		require.NoError(t, writeFleetURL(fleetURL, root))
+		require.NoError(t, writeSecret("secret", root))
+		requireFile(t, urlPath, 0o600, fleetURL)
+
+		require.NoError(t, makeFleetURLFileReadable(root))
+		requireFile(t, urlPath, 0o644, fleetURL)
+		requireFile(t, secretPath, 0o600, "secret")
+
+		// Rewriting the URL on the next startup keeps the file readable.
+		require.NoError(t, writeFleetURL(fleetURL+"/new", root))
+		requireFile(t, urlPath, 0o644, fleetURL+"/new")
+	})
+
+	t.Run("missing file is not an error", func(t *testing.T) {
+		require.NoError(t, makeFleetURLFileReadable(t.TempDir()))
+	})
 }
