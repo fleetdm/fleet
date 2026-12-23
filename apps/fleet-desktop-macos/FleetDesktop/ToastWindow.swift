@@ -44,10 +44,20 @@ final class ToastWindow: NSObject {
     private static let cornerRadius: CGFloat = 20
 
     /// Transparent padding so the drop shadow isn't clipped at the window edge. Must
-    /// exceed the shadow's blur + offset.
-    private static let shadowPadding: CGFloat = 70
+    /// exceed the shadow's blur + offset, plus `entranceRise`.
+    private static let shadowPadding: CGFloat = 110
 
-    private static let animationDuration: TimeInterval = 0.35
+    /// How far below its resting place the toast starts.
+    private static let entranceRise: CGFloat = 64
+
+    /// How far the toast drops as it closes.
+    private static let exitDrop: CGFloat = 32
+
+    private static let fadeInDuration: TimeInterval = 0.14
+    private static let fadeOutDuration: TimeInterval = 0.08
+
+    /// How long the hidden window waits for the page to draw before showing anyway.
+    private static let firstPaintLimit: TimeInterval = 0.5
 
     // MARK: - Timeouts
 
@@ -139,6 +149,8 @@ final class ToastWindow: NSObject {
     var onFinish: ((ToastOutcome) -> Void)?
 
     private var didDisplay = false
+    private var didReveal = false
+    private var isClosing = false
     private var didFinish = false
 
     private var loadDeadline: DispatchWorkItem?
@@ -293,12 +305,14 @@ final class ToastWindow: NSObject {
         panel.makeFirstResponder(webView)
         // No NSApp.activate: the panel is non-activating so it doesn't steal focus.
 
-        // Fade, not slide: a frame slide silently no-ops for borderless non-activating
-        // panels, and animating the layer looks janky against the shadow.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.animationDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().alphaValue = 1
+        // WebKit draws nothing until its window is on screen, so let it draw while the
+        // window is still transparent. Otherwise an empty card fades in.
+        webView.callAsyncJavaScript(
+            "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
+            in: nil, in: .defaultClient
+        ) { [weak self] _ in self?.reveal() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.firstPaintLimit) { [weak self] in
+            self?.reveal()
         }
 
         breakglass = BreakglassHotKey(logger: logger) { [weak self] in
@@ -309,6 +323,33 @@ final class ToastWindow: NSObject {
         onDisplayed?()
 
         armDisplayTimeout()
+    }
+
+    private func reveal() {
+        guard !didReveal, !isClosing, !didFinish else { return }
+        didReveal = true
+
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !reduceMotion { animateEntrance() }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.fadeInDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1
+        }
+    }
+
+    /// Springs the card and its shadow up into place. Moves the content inside the window,
+    /// because a frame slide silently no-ops for borderless non-activating panels.
+    private func animateEntrance() {
+        guard let layer = root.layer else { return }
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(
+            caTransform3D: CATransform3DMakeTranslation(0, -Self.entranceRise, 0))
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.stiffness = 420
+        spring.damping = 26
+        spring.duration = spring.settlingDuration
+        layer.add(spring, forKey: "entrance")
     }
 
     /// Anchored bottom-right. The origin is offset by `shadowPadding` so the visible
@@ -345,16 +386,34 @@ final class ToastWindow: NSObject {
             finish(outcome)
             return
         }
+        isClosing = true
         cancelTimers()
 
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { animateExit() }
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = Self.animationDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            context.duration = Self.fadeOutDuration
+            // Ease out, so most of the change comes right after the click.
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self] in
             self?.panel.orderOut(nil)
             self?.finish(outcome)
         })
+    }
+
+    private func animateExit() {
+        guard let layer = root.layer else { return }
+        let drop = CABasicAnimation(keyPath: "transform")
+        // Start from what's on screen, in case the entrance is still running.
+        drop.fromValue = NSValue(caTransform3D: layer.presentation()?.transform ?? CATransform3DIdentity)
+        drop.toValue = NSValue(caTransform3D: CATransform3DMakeTranslation(0, -Self.exitDrop, 0))
+        drop.duration = Self.fadeOutDuration
+        drop.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        // Hold the end position until the window is gone, or the card snaps back.
+        drop.fillMode = .forwards
+        drop.isRemovedOnCompletion = false
+        layer.removeAnimation(forKey: "entrance")
+        layer.add(drop, forKey: "exit")
     }
 
     /// Single exit point, guarded so nothing reports twice.
@@ -449,6 +508,10 @@ extension ToastWindow: WKScriptMessageHandler {
 
         switch action {
         case "ready":
+            // Size the window before it shows, so it doesn't jump on screen.
+            if !hasPainted, let height = payload?["height"] as? Double, height > 0 {
+                resize(toHeight: CGFloat(height))
+            }
             markPainted()
         case "primary":
             fadeOutAndFinish(.primaryAction(id: payload?["id"] as? String))
@@ -509,12 +572,25 @@ extension ToastWindow: WKNavigationDelegate, WKUIDelegate {
             }
 
             self.logger.debug("document has content; waiting up to 1.5s for a ready message")
-            let grace = DispatchWorkItem { [weak self] in
-                self?.markPainted()
-            }
-            self.readyGrace = grace
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: grace)
+            self.showOnceVisible(after: 1.5)
         }
+    }
+
+    /// Shows a page that never sends `ready`, but not while it is still blank: Fleet's
+    /// page has no text until its data arrives. `loadDeadline` bounds the wait.
+    private func showOnceVisible(after delay: TimeInterval) {
+        let grace = DispatchWorkItem { [weak self] in
+            self?.webView.evaluateJavaScript("document.body.innerText.trim() !== ''") { result, _ in
+                guard let self = self, !self.hasPainted, !self.didFinish else { return }
+                if result as? Bool == false {
+                    self.showOnceVisible(after: 0.5)
+                } else {
+                    self.markPainted()
+                }
+            }
+        }
+        readyGrace = grace
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: grace)
     }
 
     func webView(
