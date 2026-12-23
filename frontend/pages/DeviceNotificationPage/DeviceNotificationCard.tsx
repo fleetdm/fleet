@@ -80,7 +80,8 @@ interface IDeviceNotificationCardProps {
   view: INotificationView;
   orgLogoURL: string;
   onPostAction: (action: INotificationAction, isPrimary: boolean) => void;
-  isPosting?: boolean;
+  /** Id of the action Fleet is working on, if any. */
+  postingActionId?: string;
   isPostError?: boolean;
   cardRef?: React.Ref<HTMLDivElement>;
 }
@@ -89,11 +90,14 @@ const DeviceNotificationCard = ({
   view,
   orgLogoURL,
   onPostAction,
-  isPosting = false,
+  postingActionId,
   isPostError = false,
   cardRef,
 }: IDeviceNotificationCardProps): JSX.Element => {
   const { actions } = view;
+  const isPosting = postingActionId !== undefined;
+  const workingClass = (action: INotificationAction) =>
+    action.id === postingActionId ? `${baseClass}__working` : undefined;
   const primaryAction = actions[actions.length - 1];
   const secondaryAction = actions.length > 1 ? actions[0] : null;
 
@@ -110,7 +114,8 @@ const DeviceNotificationCard = ({
     : undefined;
 
   return (
-    <div className={baseClass}>
+    // No right-click menu: the web view's offers Reload, which native notifications don't have.
+    <div className={baseClass} onContextMenu={(e) => e.preventDefault()}>
       <div className={`${baseClass}__card`} ref={cardRef} style={cardStyle}>
         <div className={`${baseClass}__header`}>
           <p className={`${baseClass}__title`}>
@@ -132,7 +137,9 @@ const DeviceNotificationCard = ({
               <Button
                 variant="subdued"
                 size="small"
+                className={workingClass(secondaryAction)}
                 disabled={isPosting}
+                isLoading={secondaryAction.id === postingActionId}
                 onClick={() => onPostAction(secondaryAction, false)}
               >
                 {secondaryAction.label}
@@ -141,8 +148,9 @@ const DeviceNotificationCard = ({
             {primaryAction && (
               <Button
                 size="small"
+                className={workingClass(primaryAction)}
                 disabled={isPosting}
-                isLoading={isPosting}
+                isLoading={primaryAction.id === postingActionId}
                 onClick={() => onPostAction(primaryAction, true)}
               >
                 {primaryAction.label}

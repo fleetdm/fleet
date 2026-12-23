@@ -13,6 +13,27 @@ import { isDarkMode } from "utilities/theme";
 import DeviceNotificationCard from "./DeviceNotificationCard";
 import { postBridgeMessage } from "./fleetDesktopBridge";
 
+const MAX_ASSET_WAIT_MS = 1000;
+
+/** Resolves once the card's fonts and images are in, or after a short cap. */
+const waitForAssets = (node: HTMLElement) => {
+  const images = Array.from(node.querySelectorAll("img"))
+    .filter((img) => !img.complete)
+    .map(
+      (img) =>
+        new Promise((resolve) => {
+          img.addEventListener("load", resolve, { once: true });
+          img.addEventListener("error", resolve, { once: true });
+        })
+    );
+  return Promise.race([
+    Promise.all([document.fonts?.ready, ...images]),
+    new Promise((resolve) => {
+      setTimeout(resolve, MAX_ASSET_WAIT_MS);
+    }),
+  ]);
+};
+
 interface IDeviceNotificationPageParams {
   device_auth_token: string;
   notification_uuid: string;
@@ -94,11 +115,8 @@ const DeviceNotificationPage = ({
     mutate: postAction,
     isError: isPostError,
     isLoading: isPosting,
-  } = useMutation<
-    INotificationView,
-    Error,
-    { action: INotificationAction; isPrimary: boolean }
-  >(
+    variables: postingVariables,
+  } = useMutation<INotificationView, Error, { action: INotificationAction }>(
     ({ action }) =>
       deviceNotificationsAPI.postNotificationAction({
         deviceToken: device_auth_token,
@@ -106,25 +124,45 @@ const DeviceNotificationPage = ({
         action: action.id,
       }),
     {
-      onSuccess: (updatedView, { action, isPrimary }) => {
+      onSuccess: (updatedView) => {
         // Server returns the post-action view; write it back so we re-render
         // without a follow-up GET.
         queryClient.setQueryData(queryKey, updatedView);
-        // Swift's `case "primary"` fades the toast out, so ANY close-intent
-        // action posts `dismiss`. `update_now` (primary, non-dismiss id) stays
-        // open — ResizeObserver posts `resize` when the Installing view lands.
-        const shouldClose = action.id === "dismiss" || !isPrimary;
-        if (shouldClose) {
-          postBridgeMessage("dismiss");
-        }
       },
     }
   );
 
+  const onPostAction = (action: INotificationAction, isPrimary: boolean) => {
+    // Swift's `case "primary"` fades the toast out, so ANY close-intent
+    // action posts `dismiss`. `update_now` (primary, non-dismiss id) stays
+    // open — ResizeObserver posts `resize` when the Installing view lands.
+    const shouldClose = action.id === "dismiss" || !isPrimary;
+    if (!shouldClose) {
+      postAction({ action });
+      return;
+    }
+    // Close without waiting: Fleet changes nothing for these actions, and
+    // sends the reminder either way. Skip the mutation so the card doesn't
+    // change while the window fades out.
+    postBridgeMessage("dismiss");
+    deviceNotificationsAPI
+      .postNotificationAction({
+        deviceToken: device_auth_token,
+        notificationUuid: notification_uuid,
+        action: action.id,
+      })
+      .catch(() => undefined);
+  };
+
   useEffect(() => {
-    if (isSuccess && !readyPostedRef.current) {
+    const node = cardRef.current;
+    if (isSuccess && node && !readyPostedRef.current) {
       readyPostedRef.current = true;
-      postBridgeMessage("ready");
+      // Send the height too: ResizeObserver doesn't fire until the window is
+      // on screen, and the app needs the size before it shows the window.
+      waitForAssets(node).then(() =>
+        postBridgeMessage("ready", { height: node.offsetHeight })
+      );
     }
   }, [isSuccess]);
 
@@ -166,8 +204,8 @@ const DeviceNotificationPage = ({
     <DeviceNotificationCard
       view={view}
       orgLogoURL={orgLogoURL}
-      onPostAction={(action, isPrimary) => postAction({ action, isPrimary })}
-      isPosting={isPosting}
+      onPostAction={onPostAction}
+      postingActionId={isPosting ? postingVariables?.action.id : undefined}
       isPostError={isPostError}
       cardRef={cardRef}
     />

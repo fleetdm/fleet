@@ -172,7 +172,7 @@ const ErrorAfterDelay = ({ itemCount, view, ...rest }: ErrorStoryArgs) => {
       {...rest}
       view={{ ...view, items: buildItems(itemCount) }}
       isPostError={isPostError}
-      isPosting={isPosting}
+      postingActionId={isPosting ? "update_now" : undefined}
       onPostAction={onPostAction}
     />
   );

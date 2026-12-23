@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import {
@@ -88,7 +88,10 @@ describe("DeviceNotificationPage", () => {
 
     await waitFor(() => {
       expect(postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ action: "ready" })
+        expect.objectContaining({
+          action: "ready",
+          payload: { height: expect.any(Number) },
+        })
       );
     });
     const readyCalls = postMessage.mock.calls.filter(
@@ -368,6 +371,43 @@ describe("DeviceNotificationPage", () => {
       ([msg]) => msg.action === "primary"
     );
     expect(primaryCalls).toHaveLength(0);
+  });
+
+  it.each([
+    { id: "remind", label: "Remind me in 1 hour" },
+    { id: "dismiss", label: "Hide" },
+  ])(
+    "closes on $label without waiting for Fleet or changing the card, even if the POST fails",
+    async (secondaryAction) => {
+      mockServer.use(
+        customDeviceNotificationHandler({
+          actions: [secondaryAction, { id: "update_now", label: "Update now" }],
+        }),
+        errorDeviceNotificationActionHandler
+      );
+
+      const { user } = renderPage();
+
+      await user.click(
+        await screen.findByRole("button", { name: secondaryAction.label })
+      );
+
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "dismiss" })
+      );
+      expect(screen.getByRole("button", { name: "Update now" })).toBeEnabled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    }
+  );
+
+  it("doesn't open the web view's right-click menu", async () => {
+    mockServer.use(customDeviceNotificationHandler());
+    renderPage();
+
+    // fireEvent returns false when the event's default was prevented.
+    expect(fireEvent.contextMenu(await screen.findByText("1Password"))).toBe(
+      false
+    );
   });
 
   it("surfaces an inline error when the action POST fails", async () => {
