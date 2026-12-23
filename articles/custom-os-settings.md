@@ -344,7 +344,7 @@ Hosts that are running MDM commands or will run MDM commands to apply OS setting
 
 > Apple and Windows MDM profiles are automatically attempted up to 4 times (1 initial attempt + 3 retries) before entering the "Failed" state. Android certificates are automatically attempted up to 8 times (1 initial attempt + 7 retries).
 
-Hosts that failed to apply OS settings. For Windows profiles, status codes are listed in [Microsoft's OMA DM docs](https://learn.microsoft.com/en-us/windows/client-management/oma-dm-protocol-support#syncml-response-status-codes).
+Hosts that failed to apply OS settings. For Windows profiles, a failed profile's details on the host's **Controls** tab list each setting's LocURI, as written in the profile, with the status code Windows returned. Select **Learn more** in the details, or see [Microsoft's OMA DM docs](https://learn.microsoft.com/en-us/windows/client-management/oma-dm-protocol-support#syncml-response-status-codes), to find what each code means.
 
 macOS, iOS, or iPadOS hosts may display OS settings as "Failed" even when MDM is turned off. This can happen if MDM was previously enabled and the enrollment profile was deleted while the host was offline. Because Fleet never received [confirmation](https://developer.apple.com/documentation/devicemanagement/check-out) that the enrollment profile was removed, it continues sending MDM commands and checking their status, which always fails. 
 
