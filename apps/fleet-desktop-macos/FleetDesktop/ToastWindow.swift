@@ -319,10 +319,6 @@ final class ToastWindow: NSObject {
             self?.reveal()
         }
 
-        breakglass = BreakglassHotKey(logger: logger) { [weak self] in
-            self?.fadeOutAndFinish(.dismissed(reason: "breakglass"))
-        }
-
         armDisplayTimeout()
     }
 
@@ -336,6 +332,10 @@ final class ToastWindow: NSObject {
             context.duration = Self.fadeInDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1
+        }
+
+        breakglass = BreakglassHotKey(logger: logger) { [weak self] in
+            self?.fadeOutAndFinish(.dismissed(reason: "breakglass"))
         }
 
         logger.log("toast displayed")

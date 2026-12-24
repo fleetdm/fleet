@@ -30,6 +30,9 @@ echo "Building Fleet Desktop..."
 rm -rf "$BUILD_DIR"
 mkdir -p "$MACOS_DIR"
 
+# build-pkg.sh packages any app it finds here, so don't leave a partial one behind.
+trap '[ $? -eq 0 ] || rm -rf "$APP_DIR"' EXIT
+
 SDK="$(xcrun --show-sdk-path)"
 
 # --- Host app -------------------------------------------------------------
