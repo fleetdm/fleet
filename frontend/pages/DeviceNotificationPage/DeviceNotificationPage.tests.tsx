@@ -8,6 +8,7 @@ import {
   errorDeviceNotificationActionHandler,
   errorDeviceNotificationHandler,
   failedDeviceNotificationActionHandler,
+  heldSoftwareIconHandler,
   installingThenSettledDeviceNotificationHandler,
   networkErrorDeviceNotificationHandler,
   notFoundDeviceNotificationHandler,
@@ -105,6 +106,44 @@ describe("DeviceNotificationPage", () => {
       ([msg]) => msg.action === "ready"
     );
     expect(readyCalls).toHaveLength(1);
+  });
+
+  it("waits for icons uploaded to Fleet before posting `ready`", async () => {
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mockServer.use(
+      customDeviceNotificationHandler({
+        items: [
+          {
+            software_title_id: 1,
+            name: "1Password 8",
+            display_name: "1Password",
+            icon_url:
+              "/api/latest/fleet/device/test-token/software/titles/1/icon",
+          },
+        ],
+      }),
+      heldSoftwareIconHandler(released)
+    );
+    const { container } = renderPage();
+    await screen.findByText("1Password");
+    const loadImages = () =>
+      container.querySelectorAll("img").forEach((img) => fireEvent.load(img));
+    const ready = expect.objectContaining({ action: "ready" });
+
+    loadImages();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+    expect(postMessage).not.toHaveBeenCalledWith(ready);
+
+    release();
+    await waitFor(() => {
+      loadImages();
+      expect(postMessage).toHaveBeenCalledWith(ready);
+    });
   });
 
   it("posts `error` and renders nothing on a 404", async () => {

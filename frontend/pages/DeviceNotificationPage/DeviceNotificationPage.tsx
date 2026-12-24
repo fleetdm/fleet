@@ -13,26 +13,55 @@ import { isDarkMode } from "utilities/theme";
 import DeviceNotificationCard from "./DeviceNotificationCard";
 import { postBridgeMessage } from "./fleetDesktopBridge";
 
-const MAX_ASSET_WAIT_MS = 1000;
+const MAX_ASSET_WAIT_MS = 3000;
+
+/** Resolves once no app icon is still a placeholder. Icons uploaded to Fleet have no
+ * `img` until they download. */
+const waitForUploadedIcons = (node: HTMLElement) =>
+  new Promise<void>((resolve) => {
+    const isDownloading = () =>
+      node.querySelector(".software-icon.loading-placeholder") !== null;
+    if (!isDownloading()) {
+      resolve();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!isDownloading()) {
+        observer.disconnect();
+        resolve();
+      }
+    });
+    observer.observe(node, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["class"],
+    });
+  });
+
+const waitForImages = (node: HTMLElement) =>
+  Promise.all(
+    Array.from(node.querySelectorAll("img"))
+      .filter((img) => !img.complete)
+      .map(
+        (img) =>
+          new Promise((resolve) => {
+            img.addEventListener("load", resolve, { once: true });
+            img.addEventListener("error", resolve, { once: true });
+          })
+      )
+  );
 
 /** Resolves once the card's fonts and images are in, or after a short cap. */
-const waitForAssets = (node: HTMLElement) => {
-  const images = Array.from(node.querySelectorAll("img"))
-    .filter((img) => !img.complete)
-    .map(
-      (img) =>
-        new Promise((resolve) => {
-          img.addEventListener("load", resolve, { once: true });
-          img.addEventListener("error", resolve, { once: true });
-        })
-    );
-  return Promise.race([
-    Promise.all([document.fonts?.ready, ...images]),
+const waitForAssets = (node: HTMLElement) =>
+  Promise.race([
+    Promise.all([
+      document.fonts?.ready,
+      waitForUploadedIcons(node).then(() => waitForImages(node)),
+    ]),
     new Promise((resolve) => {
       setTimeout(resolve, MAX_ASSET_WAIT_MS);
     }),
   ]);
-};
 
 interface IDeviceNotificationPageParams {
   device_auth_token: string;

@@ -213,3 +213,10 @@ export const failedDeviceNotificationActionHandler = (
       { status: 500 }
     );
   });
+
+/** Holds an uploaded icon's download until `released`, then fails it so the page falls back to the matched icon. */
+export const heldSoftwareIconHandler = (released: Promise<void>) =>
+  http.get(baseUrl("/device/:token/software/titles/:id/icon"), async () => {
+    await released;
+    return new HttpResponse(null, { status: 404 });
+  });
