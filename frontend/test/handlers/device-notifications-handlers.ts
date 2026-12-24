@@ -135,6 +135,23 @@ export const installingThenSettledDeviceNotificationHandler = () => {
   return { handler, state };
 };
 
+/** Answers "Updating..." first, then fails once, then answers terminal statuses. Also counts the requests it served. */
+export const installingThenFailedPollDeviceNotificationHandler = () => {
+  const state = { requestCount: 0 };
+  const handler = http.get(notificationUrl, () => {
+    state.requestCount += 1;
+    if (state.requestCount === 2) {
+      return HttpResponse.error();
+    }
+    return HttpResponse.json(
+      state.requestCount === 1
+        ? createMockInstallingNotificationView()
+        : createMockSettledNotificationView()
+    );
+  });
+  return { handler, state };
+};
+
 /** Answers the 5 minute reminder with an install_at 65 seconds away for the first two requests, then "Updating..." for every app as Fleet does once it queues the installs at that deadline. Also counts the requests it served. */
 export const reminderThenInstallingDeviceNotificationHandler = () => {
   const state = { requestCount: 0 };

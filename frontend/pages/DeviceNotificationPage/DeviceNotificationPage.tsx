@@ -194,8 +194,12 @@ const DeviceNotificationPage = ({
     }
   }, [isSuccess]);
 
+  // Fleet Desktop closes the window on `error`, so only report a failed first
+  // load. After a failed poll, keep the last view and let the next poll retry.
+  const isLoadError = isError && !data;
+
   useEffect(() => {
-    if (isError) {
+    if (isLoadError) {
       // Fleet Desktop records this message as the notification script's output,
       // so name the status or a failure there can't be told apart from another.
       const status = typeof error === "object" ? error?.status : undefined;
@@ -205,7 +209,7 @@ const DeviceNotificationPage = ({
           : "Fleet couldn't load the notification.",
       });
     }
-  }, [isError, error]);
+  }, [isLoadError, error]);
 
   useEffect(() => {
     const node = cardRef.current;
@@ -219,7 +223,7 @@ const DeviceNotificationPage = ({
     return () => observer.disconnect();
   }, [data]);
 
-  if (isError || !data) {
+  if (!data) {
     return null;
   }
 

@@ -9,6 +9,7 @@ import {
   errorDeviceNotificationHandler,
   failedDeviceNotificationActionHandler,
   heldSoftwareIconHandler,
+  installingThenFailedPollDeviceNotificationHandler,
   installingThenSettledDeviceNotificationHandler,
   networkErrorDeviceNotificationHandler,
   notFoundDeviceNotificationHandler,
@@ -303,6 +304,29 @@ describe("DeviceNotificationPage", () => {
     await waitFor(() => {
       expect(state.requestCount).toBe(settledRequestCount);
     });
+  });
+
+  it("stays open when a poll fails, and shows the statuses from the next one", async () => {
+    jest.useFakeTimers();
+    const {
+      handler,
+      state,
+    } = installingThenFailedPollDeviceNotificationHandler();
+    mockServer.use(handler);
+    const errorCalls = () =>
+      postMessage.mock.calls.filter(([msg]) => msg.action === "error");
+
+    renderPage();
+    expect((await screen.findAllByText("Updating...")).length).toBe(3);
+
+    jest.advanceTimersByTime(5000);
+    await waitFor(() => {
+      expect(state.requestCount).toBe(2);
+    });
+
+    jest.advanceTimersByTime(5000);
+    expect((await screen.findAllByText("Updated")).length).toBe(2);
+    expect(errorCalls()).toHaveLength(0);
   });
 
   it("a 5 minute reminder left open refetches at install_at and every 30 seconds after, and shows its queued installs as Updating...", async () => {
