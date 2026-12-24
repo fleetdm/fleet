@@ -1230,6 +1230,7 @@ func TestUpdateSoftwareInstallerMatchesSoftwareIdentity(t *testing.T) {
 		}
 		ds.SaveInstallerUpdatesFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
 			require.Equal(t, targetInstallerID, payload.InstallerID)
+			require.Equal(t, installer, payload.ExpectedInstaller)
 			installer.Name = payload.Filename
 			installer.Version = payload.Version
 			installer.PackageIDList = strings.Join(payload.PackageIDs, ",")
@@ -1280,6 +1281,34 @@ func TestUpdateSoftwareInstallerMatchesSoftwareIdentity(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, tfr.Close()) })
 		return tfr
 	}
+
+	t.Run("stale script edits stop before installer side effects", func(t *testing.T) {
+		for _, ext := range []string{"ps1", "msi"} {
+			t.Run(ext, func(t *testing.T) {
+				state := setup(t, "App", "app."+ext, ext, "windows", "old-hash", []string{"old-product"}, false)
+				edit := &fleet.UpdateSoftwareInstallerPayload{
+					TitleID: titleID, TeamID: &state.teamID, PostInstallScript: new("echo done"),
+				}
+				if ext == "msi" {
+					edit.UninstallScript = new("msiexec /x $PACKAGE_ID")
+				}
+				state.ds.SaveInstallerUpdatesFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
+					require.Equal(t, state.installer, payload.ExpectedInstaller)
+					require.Equal(t, state.installer.InstallScript, *payload.InstallScript)
+					if ext == "msi" {
+						require.Equal(t, "msiexec /x 'old-product'", *payload.UninstallScript)
+					}
+					return fleet.ConflictError{Message: "package changed"}
+				}
+
+				_, err := state.svc.UpdateSoftwareInstaller(state.ctx, edit)
+				var conflict fleet.ConflictError
+				require.ErrorAs(t, err, &conflict)
+				require.Equal(t, http.StatusConflict, conflict.StatusCode())
+				require.False(t, state.ds.ProcessInstallerUpdateSideEffectsFuncInvoked)
+			})
+		}
+	})
 
 	t.Run("bundle identifier allows a different title name on a targeted package", func(t *testing.T) {
 		contents, storageID := readInstaller(t, "testdata/dummy_installer.pkg")
@@ -4193,6 +4222,7 @@ func TestUpdateSoftwareInstallerScriptEditedFlags(t *testing.T) {
 
 		var saved *fleet.UpdateSoftwareInstallerPayload
 		ds.SaveInstallerUpdatesFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
+			require.Equal(t, installer, payload.ExpectedInstaller)
 			saved = payload
 			return nil
 		}

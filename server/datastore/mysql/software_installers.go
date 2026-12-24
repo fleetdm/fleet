@@ -1261,6 +1261,28 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 	}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		// The service fills omitted fields and expands script variables before
+		// this transaction. Check that snapshot under the lock on every retry.
+		if prev := payload.ExpectedInstaller; prev != nil {
+			var id uint
+			err := sqlx.GetContext(ctx, tx, &id, `
+				SELECT id FROM software_installers
+				WHERE id = ? AND storage_id = ? AND package_ids = ? AND upgrade_code = ?
+					AND install_script_content_id = ? AND uninstall_script_content_id = ?
+					AND post_install_script_content_id <=> ?
+					AND CAST(COALESCE(pre_install_query, '') AS BINARY) = ?
+					AND self_service = ? AND install_script_edited = ? AND uninstall_script_edited = ?
+				FOR UPDATE`, payload.InstallerID, prev.StorageID, prev.PackageIDList, prev.UpgradeCode,
+				prev.InstallScriptContentID, prev.UninstallScriptContentID, prev.PostInstallScriptContentID,
+				prev.PreInstallQuery, prev.SelfService, prev.InstallScriptEdited, prev.UninstallScriptEdited)
+			if errors.Is(err, sql.ErrNoRows) {
+				return fleet.ConflictError{Message: "The software package changed while you were editing it. Refresh and try again."}
+			}
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "check software installer before update")
+			}
+		}
+
 		stmt := `UPDATE software_installers SET
 			install_script_content_id = ?,
 			pre_install_query = ?,

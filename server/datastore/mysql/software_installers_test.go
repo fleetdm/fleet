@@ -6822,17 +6822,31 @@ func testSaveInstallerUpdatesPreservesReplacement(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
 	original := newUnchangedApplyTestPayload(t, user.ID)
+	original.PackageIDs = []string{"old-package"}
 	installerID, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, original)
 	require.NoError(t, err)
 
-	// The script edit reads the original file before another request replaces it.
-	edit := fleet.UpdateSoftwareInstallerPayload{
-		InstallerID: installerID, TitleID: titleID, UserID: user.ID,
-		StorageID: original.StorageID, Filename: original.Filename, Version: original.Version,
-		PackageIDs: original.PackageIDs, UpgradeCode: original.UpgradeCode,
-		InstallScript: &original.InstallScript, UninstallScript: &original.UninstallScript,
-		PreInstallQuery: &original.PreInstallQuery, SelfService: new(false),
+	read := func() *fleet.SoftwareInstaller {
+		t.Helper()
+		got, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, nil, titleID, true)
+		require.NoError(t, err)
+		return got
 	}
+	prepare := func() fleet.UpdateSoftwareInstallerPayload {
+		current := read()
+		return fleet.UpdateSoftwareInstallerPayload{
+			InstallerID: installerID, TitleID: titleID, UserID: user.ID, ExpectedInstaller: current,
+			StorageID: current.StorageID, Filename: current.Name, Version: current.Version,
+			PackageIDs: current.PackageIDs(), UpgradeCode: current.UpgradeCode,
+			InstallScript: &current.InstallScript, UninstallScript: &current.UninstallScript,
+			PreInstallQuery: &current.PreInstallQuery, SelfService: &current.SelfService,
+			PostInstallScript:   &current.PostInstallScript,
+			InstallScriptEdited: current.InstallScriptEdited, UninstallScriptEdited: current.UninstallScriptEdited,
+		}
+	}
+
+	// Both requests read the original package. The replacement commits first.
+	edit := prepare()
 	replacement := edit
 	replacement.InstallerFile = &fleet.TempFileReader{}
 	replacement.StorageID = "replacement"
@@ -6840,19 +6854,49 @@ func testSaveInstallerUpdatesPreservesReplacement(t *testing.T, ds *Datastore) {
 	replacement.Version = "2.0"
 	replacement.PackageIDs = []string{"new-package"}
 	replacement.UpgradeCode = "{00000000-0000-0000-0000-000000000002}"
+	replacement.InstallScript = new("install replacement")
+	replacement.UninstallScript = new("uninstall new-package")
 	require.NoError(t, ds.SaveInstallerUpdates(ctx, &replacement))
 
-	edit.InstallScript = new("install updated app")
-	require.NoError(t, ds.SaveInstallerUpdates(ctx, &edit))
+	// An unrelated edit inherits both old scripts. An explicit template edit
+	// can also have been expanded using the old package ID.
+	edit.PostInstallScript = new("echo done")
+	var conflict fleet.ConflictError
+	require.ErrorAs(t, ds.SaveInstallerUpdates(ctx, &edit), &conflict)
+	edit.UninstallScript = new("custom uninstall old-package")
+	require.ErrorAs(t, ds.SaveInstallerUpdates(ctx, &edit), &conflict)
 
-	got, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, nil, titleID, true)
-	require.NoError(t, err)
-	assert.Equal(t, *edit.InstallScript, got.InstallScript)
+	got := read()
+	assert.Equal(t, *replacement.InstallScript, got.InstallScript)
+	assert.Equal(t, *replacement.UninstallScript, got.UninstallScript)
+	assert.Equal(t, *replacement.PostInstallScript, got.PostInstallScript)
 	assert.Equal(t, replacement.StorageID, got.StorageID)
 	assert.Equal(t, replacement.Filename, got.Name)
 	assert.Equal(t, replacement.Version, got.Version)
 	assert.Equal(t, replacement.PackageIDs, got.PackageIDs())
 	assert.Equal(t, replacement.UpgradeCode, got.UpgradeCode)
+
+	// After refreshing, the edit succeeds. A replacement prepared before
+	// that edit must also conflict even though the file hash hasn't changed.
+	retry := prepare()
+	replacement.ExpectedInstaller = retry.ExpectedInstaller
+	replacement.StorageID = "another-replacement"
+	retry.PostInstallScript = edit.PostInstallScript
+	require.NoError(t, ds.SaveInstallerUpdates(ctx, &retry))
+	require.ErrorAs(t, ds.SaveInstallerUpdates(ctx, &replacement), &conflict)
+	got = read()
+	assert.Equal(t, "replacement", got.StorageID)
+	assert.Equal(t, *retry.PostInstallScript, got.PostInstallScript)
+
+	// Even if all scripts stay the same, the old file identity is stale.
+	fileOnly := prepare()
+	stale := fileOnly
+	fileOnly.InstallerFile = &fleet.TempFileReader{}
+	fileOnly.StorageID = "file-only"
+	require.NoError(t, ds.SaveInstallerUpdates(ctx, &fileOnly))
+	stale.InstallScript = new("old file edit")
+	require.ErrorAs(t, ds.SaveInstallerUpdates(ctx, &stale), &conflict)
+	assert.Equal(t, *fileOnly.InstallScript, read().InstallScript)
 }
 
 func testGetInstallerByTeamAndURL(t *testing.T, ds *Datastore) {

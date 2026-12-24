@@ -835,6 +835,9 @@ type ExistingSoftwareInstaller struct {
 }
 
 type UpdateSoftwareInstallerPayload struct {
+	// ExpectedInstaller is the snapshot used to fill omitted fields and expand script variables.
+	ExpectedInstaller *SoftwareInstaller `json:"-"`
+
 	// find the installer via these fields
 	TitleID     uint
 	TeamID      *uint
