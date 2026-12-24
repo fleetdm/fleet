@@ -241,6 +241,16 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				return cpeMeta.Vendor == "anthropic" && cpeMeta.Product == "claude_code"
 			},
 		},
+		// CVE-2026-158277 affects Laravel Boost (a PHP package) below 2.11.2. NVD deferred it, and
+		// the CPE data maps it to boost:boost, which flags every release of the Boost C++ libraries.
+		CPEMatchingRule{
+			CVEs: map[string]struct{}{
+				"CVE-2026-158277": {},
+			},
+			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
+				return cpeMeta.Vendor == "boost" && cpeMeta.Product == "boost"
+			},
+		},
 		// CVE-2026-30313 affects DSAI-Cline, a third-party fork, but NVD maps it to cline:cline
 		// up to 1.1.2, which flags the official Cline CLI 1.0.x.
 		CPEMatchingRule{
