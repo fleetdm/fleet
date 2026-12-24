@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0",
+      "version": "2.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'studio.fireball.OneSwitch';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'studio.fireball.OneSwitch' AND version_compare(bundle_short_version, '2.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'studio.fireball.OneSwitch' AND version_compare(bundle_short_version, '2.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'studio.fireball.OneSwitch' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://fireball.studio/api/release_manager/downloads/studio.fireball.OneSwitchOfficial/479.zip",
+      "installer_url": "https://fireball.studio/api/release_manager/downloads/studio.fireball.OneSwitchOfficial/486.zip",
       "install_script_ref": "dadbaff3",
       "uninstall_script_ref": "5a9d4f13",
-      "sha256": "499cc6698868443a2751aa3aba9994f46b5b9823e6a9f91fe41f375dc6595302",
+      "sha256": "19b4104e987e0d29f9e6aec3f624427da5ccb77fa3b1f2e4569dfb617afbbe4b",
       "default_categories": [
         "Utilities"
       ]
