@@ -2,6 +2,7 @@ package maintained_apps
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -21,7 +22,7 @@ func TestInstallerFilenameExtraction(t *testing.T) {
 			w.Header().Set("Location", "/redirected%20package.exe")
 			w.WriteHeader(302)
 			_, _ = w.Write([]byte("redirecting"))
-		case "/redirected%20package.exe":
+		case "/redirected package.exe":
 			_, _ = w.Write([]byte("redirected fallback"))
 		case "/compliant":
 			w.Header().Set("Content-Disposition", `attachment; filename="compliant.msi"`)
@@ -68,4 +69,28 @@ func TestDownloadInstallerUserAgent(t *testing.T) {
 	_, _, err := DownloadInstaller(context.Background(), srv.URL+"/installer.pkg", client)
 	require.NoError(t, err)
 	require.Equal(t, "fleet/"+version.Version().Version+" Go-http-client/1.1", installerUserAgent())
+}
+
+func TestDownloadInstallerSkipsBadGzipVariant(t *testing.T) {
+	// Mimics a CDN edge that cached an empty body for the gzip variant only.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/empty" || strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_, _ = w.Write([]byte("installer"))
+	}))
+	defer srv.Close()
+
+	client := fleethttp.NewClient(fleethttp.WithTimeout(5 * time.Second))
+	tfr, _, err := DownloadInstaller(t.Context(), srv.URL+"/installer.exe", client)
+	require.NoError(t, err)
+	defer tfr.Close()
+	body, err := io.ReadAll(tfr)
+	require.NoError(t, err)
+	require.Equal(t, "installer", string(body))
+
+	tfr, _, err = DownloadInstaller(t.Context(), srv.URL+"/empty", client)
+	require.ErrorIs(t, err, ErrEmptyInstaller)
+	require.Nil(t, tfr)
 }
