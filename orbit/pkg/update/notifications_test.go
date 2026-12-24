@@ -558,9 +558,12 @@ func TestRunScripts(t *testing.T) {
 	})
 
 	t.Run("dynamic check is done before returning", func(t *testing.T) {
+		var calls atomic.Int32
 		runner := &runScriptsConfigReceiver{
 			testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
-				time.Sleep(50 * time.Millisecond)
+				if calls.Add(1) == 1 {
+					time.Sleep(50 * time.Millisecond)
+				}
 				return &fleet.MDMAppleFleetdConfig{EnableScripts: true}, nil
 			},
 			dynamicScriptsEnabledCheckInterval: 20 * time.Millisecond,
@@ -569,7 +572,8 @@ func TestRunScripts(t *testing.T) {
 		}
 		runner.runDynamicScriptsEnabledCheck()
 		require.True(t, runner.scriptsEnabled())
-		time.Sleep(200 * time.Millisecond) // later checks with the same answer don't restart orbit
+		// A third call means the comparison after the second one ran: a later check with the same answer doesn't restart orbit.
+		require.Eventually(t, func() bool { return calls.Load() >= 3 }, 5*time.Second, 10*time.Millisecond)
 	})
 
 	t.Run("slow dynamic check doesn't block, and a later change restarts orbit", func(t *testing.T) {
