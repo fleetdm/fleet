@@ -9,6 +9,8 @@
 * The title bar follows a theme change while the window is open.
 * Starting the app as SYSTEM (for example from a Fleet script) exits with a message instead of leaving an invisible process running.
 * The taskbar badge is sharp at any display scaling, uses the Windows 11 red, and drops its black border.
+* A taskbar badge count of 10 or more is drawn as a pill, which leaves room for larger digits.
+* The window opens fully on screen after the display scaling or resolution changes. The first launch uses at most 80% of the screen, and a saved position and size are fitted to the display they come back on.
 * On Windows on ARM, the arm64 MSI installs over the x64 one and the reverse. Before, the switch failed with "A DLL required for this install to complete could not be run" and left Fleet Desktop uninstalled.
 * Upgrading or uninstalling while Fleet Desktop is open no longer leaves its old files behind to be deleted at the next restart.
 * Scrollbars overlay the page, like on macOS, and a notification no longer shows a scrollbar around its whole page.

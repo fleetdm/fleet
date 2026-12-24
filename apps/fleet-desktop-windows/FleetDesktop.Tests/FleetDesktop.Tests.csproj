@@ -25,6 +25,7 @@
     <Compile Include="..\FleetDesktop\PipeMessage.cs" Link="Linked\PipeMessage.cs" />
     <Compile Include="..\FleetDesktop\ToastOutcome.cs" Link="Linked\ToastOutcome.cs" />
     <Compile Include="..\FleetDesktop\ToastPolicy.cs" Link="Linked\ToastPolicy.cs" />
+    <Compile Include="..\FleetDesktop\WindowBounds.cs" Link="Linked\WindowBounds.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Windows;
 using Microsoft.Win32;
+using static FleetDesktop.NativeMethods;
 
 namespace FleetDesktop;
 
@@ -36,9 +38,6 @@ internal static class WindowPlacement
                 return;
             }
 
-            width = Math.Max(width, window.MinWidth);
-            height = Math.Max(height, window.MinHeight);
-
             // Only restore onto a display that still exists — a window saved on a detached external monitor would otherwise come
             // back off-screen.
             var saved = new Rect(left, top, width, height);
@@ -48,16 +47,42 @@ internal static class WindowPlacement
             var visible = Rect.Intersect(saved, screen);
             if (visible.IsEmpty || visible.Width < 100 || visible.Height < 100) return;
 
+            // SystemParameters measures in DIPs at the system DPI, so that's the scale for converting to and from pixels here.
+            var dpi = GetDpiForSystem();
+            var scale = dpi / 96.0;
+            var frame = (GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)) / scale;
+            var fitted = new WindowBounds(left, top, width, height).FitTo(WorkAreaOf(saved, scale), frame, window.MinWidth, window.MinHeight);
+
             window.WindowStartupLocation = WindowStartupLocation.Manual;
-            window.Left = left;
-            window.Top = top;
-            window.Width = width;
-            window.Height = height;
+            window.Left = fitted.Left;
+            window.Top = fitted.Top;
+            window.Width = fitted.Width;
+            window.Height = fitted.Height;
         }
         catch
         {
             // Fall back to the default centered placement.
         }
+    }
+
+    /// <summary>Work area, in DIPs, of the display that holds most of <paramref name="bounds"/>.</summary>
+    private static WindowBounds WorkAreaOf(Rect bounds, double scale)
+    {
+        var pixels = new RECT
+        {
+            Left = (int)Math.Round(bounds.Left * scale),
+            Top = (int)Math.Round(bounds.Top * scale),
+            Right = (int)Math.Round(bounds.Right * scale),
+            Bottom = (int)Math.Round(bounds.Bottom * scale),
+        };
+        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfoW(MonitorFromRect(ref pixels, MONITOR_DEFAULTTONEAREST), ref info))
+        {
+            var primary = SystemParameters.WorkArea;
+            return new WindowBounds(primary.Left, primary.Top, primary.Width, primary.Height);
+        }
+        var work = info.rcWork;
+        return new WindowBounds(work.Left / scale, work.Top / scale, work.Width / scale, work.Height / scale);
     }
 
     public static void Save(Window window)

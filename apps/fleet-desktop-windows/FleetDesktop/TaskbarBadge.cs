@@ -6,8 +6,8 @@ using System.Windows.Media;
 namespace FleetDesktop;
 
 /// <summary>
-/// Renders a numbered overlay icon for the taskbar. Equivalent of macOS's <c>NSApp.dockTile.badgeLabel</c> — a small red circle with the
-/// failing-policy count.
+/// Renders a numbered overlay icon for the taskbar. Equivalent of macOS's <c>NSApp.dockTile.badgeLabel</c>: a red circle with the
+/// failing-policy count, widening to a pill for two or more characters.
 /// </summary>
 internal static class TaskbarBadge
 {
@@ -34,8 +34,14 @@ internal static class TaskbarBadge
     private static DrawingImage Render(int count)
     {
         const double size = 16;
+        // Windows' own numeric badges stop at 99+. The overlay can't grow past the small-icon square the way the macOS Dock badge widens,
+        // so a longer count becomes a full-width pill, which leaves room for larger digits than a circle would.
         var text = count > 99 ? "99+" : count.ToString(CultureInfo.InvariantCulture);
-        var fontSize = text.Length switch { 1 => 11.0, 2 => 9.5, _ => 7.5 };
+        var fontSize = text.Length < 3 ? 11.0 : 8.0;
+        const double pillHeight = 13;
+        Geometry shape = text.Length == 1
+            ? new EllipseGeometry(new Point(size / 2, size / 2), size / 2, size / 2)
+            : new RectangleGeometry(new Rect(0, (size - pillHeight) / 2, size, pillHeight), pillHeight / 2, pillHeight / 2);
         var typeface = new Typeface(new FontFamily("Segoe UI"),
             FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
         var ft = new FormattedText(text, CultureInfo.InvariantCulture,
@@ -49,8 +55,7 @@ internal static class TaskbarBadge
             (size / 2) - (ink.Top + (ink.Height / 2)));
 
         var drawing = new DrawingGroup();
-        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(BadgeRed), null,
-            new EllipseGeometry(new Point(size / 2, size / 2), size / 2, size / 2)));
+        drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(BadgeRed), null, shape));
         drawing.Children.Add(new GeometryDrawing(Brushes.White, null, glyphs));
         drawing.Transform = new ScaleTransform(RenderScale, RenderScale);
 
