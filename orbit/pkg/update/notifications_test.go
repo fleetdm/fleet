@@ -587,16 +587,24 @@ func TestRunScripts(t *testing.T) {
 			dynamicScriptsFirstCheckTimeout:    50 * time.Millisecond,
 			triggerOrbitRestart:                func(reason string) { restarts <- reason },
 		}
+		// A bounded send, so that a check loop that already restarted orbit and returned fails the test instead of hanging it.
+		sendAnswer := func(answer bool) {
+			select {
+			case answers <- answer:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the dynamic check didn't ask for the profile")
+			}
+		}
 		runner.runDynamicScriptsEnabledCheck()
 		require.False(t, runner.scriptsEnabled())
 
 		// The first answer comes after the wait: it applies to scripts, but doesn't restart orbit.
-		answers <- true
-		answers <- true
+		sendAnswer(true)
+		sendAnswer(true)
 		require.True(t, runner.scriptsEnabled())
 		require.Empty(t, restarts)
 
-		answers <- false
+		sendAnswer(false)
 		select {
 		case <-restarts:
 		case <-time.After(5 * time.Second):
