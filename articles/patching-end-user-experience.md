@@ -25,7 +25,7 @@ Here's what the end user sees with each option:
 | **Force patch** > **Deadline** | If the app is running, the end user sees a notification 1 hour before the fleet's next patch deadline. The app closes and updates at the deadline. If the app isn't running, it's patched silently. |
 | **End user initiated (manual)** | Nothing installs on its own. The end user updates the app from Fleet Desktop > Self service when they choose. |
 
-> The [Fleet Desktop](https://fleetdm.com/software-catalog/fleet-desktop-darwin) app is required to notify end users. If app is missing and **Notify before patching** or **Deadline** is selected, Fleet will skip patching on hosts that are missing Fleet Desktop. To keep the app installed but out of sight, see [Hide the Fleet Desktop app in Finder](#hide-the-fleet-desktop-app-in-finder).
+> The Fleet Desktop app is required to notify end users on macOS and Windows. Add it as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps#add-a-fleet-maintained-app) for each platform. If app is missing and **Notify before patching** or **Deadline** is selected, Fleet will skip patching on hosts that are missing Fleet Desktop. To keep the app installed but out of sight on macOS, see [Hide the Fleet Desktop app in Finder](#hide-the-fleet-desktop-app-in-finder).
 
 This chart shows what happens after a patch policy fails:
 
@@ -53,7 +53,7 @@ Choose this option for urgent patches (e.g., critical vulnerabilities) or to upd
 
 ## Force patch: notify before patching
 
-> Notify before patching is available on macOS only. Notifications for Windows are coming soon (Q1 2027).
+> Notify before patching is available on macOS and Windows.
 
 This option gives end users 1 hour to save their work before Fleet closes and patch the app.
 
@@ -73,7 +73,7 @@ If the notification is still open when the hour is up, the updates start for eac
 
 The 1-hour timer starts only after the notification appears on screen. If the notification can't be shown, nothing installs. See [When notifications aren't shown](#when-notifications-arent-shown).
 
-Break glass keyboard combination to close the notification is **Cmd+Shift+X**.
+Break glass keyboard combination to close the notification is **Cmd+Shift+X** on macOS and **Ctrl+Shift+X** on Windows.
 
 ### Multiple apps
 
@@ -86,7 +86,7 @@ If another patch policy fails while a timer is running, that app gets its own no
 
 ## Force patch: deadline
 
-> Deadline is available on macOS only.
+> Deadline is available on macOS and Windows.
 
 This option patches apps at a deadline you choose, in each host's local time. End users get 1 hour's notice before Fleet closes and patches the app.
 
@@ -112,7 +112,7 @@ The notification is the same one end users see with [**Notify before patching**]
 
 Like **Notify before patching**, the 1-hour timer starts only after the notification appears on screen. If the host is offline when the notification is due, Fleet notifies the end user when the host comes back online, and patches the app 1 hour later. See [When notifications aren't shown](#when-notifications-arent-shown).
 
-> Fleet needs the host's timezone to schedule the deadline. Until Fleet collects it, apps with **Deadline** aren't patched while they're running. Fleet collects the timezone on macOS hosts running osquery 5.17.0 or later.
+> Fleet needs the host's timezone to schedule the deadline. Until Fleet collects it, apps with **Deadline** aren't patched while they're running. On macOS, this requires osquery 5.17.0 or later.
 
 To see a host's next deadline, go to **Hosts**, select the host, and check **Patch deadline**.
 
@@ -123,7 +123,8 @@ Fleet only starts the 1-hour timer after the end user sees the notification. Her
 - **The host is offline when the patch is due.** Fleet skips the patch. When the host comes back online, Fleet notifies the end user again, and the patch is forced 1 hour later.
 - **The screen is locked, another notification is already showing, or the notification couldn't load.** Nothing is shown and nothing installs. Fleet tries again on the next policy run.
 - **No one is logged in.** Nothing installs. The notification appears after the end user logs in.
-- **Fleet Desktop is missing or older than 1.5.0.** There's no notification and Fleet skips the patch. You'll see a "failed to notify" activity telling you to deploy Fleet Desktop.
+- **The end user is connected to a Windows host remotely.** Remote Desktop and cloud PC sessions aren't supported yet. Fleet only shows the notification to the end user signed in at the computer itself.
+- **The Fleet Desktop app is missing, or older than 1.5.0 on macOS.** There's no notification and Fleet skips the patch. You'll see a "failed to notify" activity telling you to deploy Fleet Desktop.
 
 
 ### Installs via self-service and setup experience
@@ -139,7 +140,7 @@ Fleet doesn't show a notification, and ignores the pre-install query, when the i
 
 Fleet creates the patch policy with no software automation, so nothing installs on its own. The policy tells you which hosts run an outdated version.
 
-End users update the app when they choose. If the app is available in [self-service](https://fleetdm.com/guides/software-self-service), they select the Fleet icon in the menu bar, select **Self service**, and update the app from there.
+End users update the app when they choose. If the app is available in [self-service](https://fleetdm.com/guides/software-self-service), they select the Fleet icon in the menu bar (macOS) or system tray (Windows), select **Self service**, and update the app from there.
 
 
 ## Hide the Fleet Desktop app in Finder
