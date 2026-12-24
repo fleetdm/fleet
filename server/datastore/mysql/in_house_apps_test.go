@@ -1783,6 +1783,7 @@ func testSoftwareTitleDisplayNameInHouse(t *testing.T, ds *Datastore) {
 	err = ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
 		DisplayName:       ptr.String("update1"),
 		TitleID:           pkgTitleID,
+		InstallerFile:     &fleet.TempFileReader{},
 		InstallScript:     new(string),
 		PreInstallQuery:   new(string),
 		PostInstallScript: new(string),

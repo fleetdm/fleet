@@ -16,7 +16,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/datastore/filesystem"
 	"github.com/fleetdm/fleet/v4/server/fleet"
-	mocksoftware "github.com/fleetdm/fleet/v4/server/mock/software"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/platform/mysql/testing_utils"
 	"github.com/fleetdm/fleet/v4/server/ptr"
@@ -38,7 +37,6 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"ListPendingSoftwareInstalls", testListPendingSoftwareInstalls},
 		{"GetSoftwareInstallResults", testGetSoftwareInstallResult},
 		{"CleanupUnusedSoftwareInstallers", testCleanupUnusedSoftwareInstallers},
-		{"InstallerReplacementDuringCleanup", testInstallerReplacementDuringCleanup},
 		{"CleanupHostSoftwareInstalls", testCleanupHostSoftwareInstalls},
 		{"BatchSetSoftwareInstallers", testBatchSetSoftwareInstallers},
 		{"BatchSetSoftwareInstallersReturnsModified", testBatchSetSoftwareInstallersReturnsModified},
@@ -1282,77 +1280,6 @@ func testCleanupUnusedSoftwareInstallers(t *testing.T, ds *Datastore) {
 	err = ds.CleanupUnusedSoftwareInstallers(ctx, store, time.Now().Add(time.Minute))
 	require.NoError(t, err)
 	assertExisting(nil)
-}
-
-func testInstallerReplacementDuringCleanup(t *testing.T, ds *Datastore) {
-	ctx := t.Context()
-	store, err := filesystem.NewSoftwareInstallerStore(t.TempDir())
-	require.NoError(t, err)
-	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
-	original := newUnchangedApplyTestPayload(t, user.ID)
-	id, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, original)
-	require.NoError(t, err)
-	current, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, nil, titleID, true)
-	require.NoError(t, err)
-	const hash = "replacement"
-	replacement := &fleet.UpdateSoftwareInstallerPayload{
-		InstallerID: id, TitleID: titleID, UserID: user.ID, ExpectedInstaller: current,
-		InstallerFile: original.InstallerFile, InstallerStore: store, StorageID: hash, Filename: current.Name, Version: "2",
-		InstallScript: &current.InstallScript, UninstallScript: &current.UninstallScript,
-		PreInstallQuery: &current.PreInstallQuery, SelfService: &current.SelfService,
-	}
-
-	// An earlier failed save left the file behind. A retry sees it and skips Put.
-	require.NoError(t, store.Put(ctx, hash, strings.NewReader("new package")))
-	exists, err := store.Exists(ctx, hash)
-	require.NoError(t, err)
-	require.True(t, exists)
-
-	// Cleanup removes the unreferenced object between Exists and the SQL save.
-	cutoff := time.Now().Add(time.Minute)
-	cleanupCtx, cancelCleanup := context.WithCancel(ctx)
-	defer cancelCleanup()
-	var duringCleanup error
-	cleaner := &mocksoftware.SoftwareInstallerStore{
-		CleanupFunc: func(workCtx context.Context, used []string, before time.Time) (int, error) {
-			// Cancellation does not stop a filesystem deletion already in progress.
-			cancelCleanup()
-			<-workCtx.Done()
-			saveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-			duringCleanup = ds.SaveInstallerUpdates(saveCtx, replacement)
-			n, err := store.Cleanup(workCtx, used, before)
-			if err != nil {
-				return n, err
-			}
-			return n, workCtx.Err()
-		},
-	}
-	require.ErrorIs(t, ds.CleanupUnusedSoftwareInstallers(cleanupCtx, cleaner, cutoff), context.Canceled)
-	var conflict fleet.ConflictError
-	require.ErrorAs(t, duringCleanup, &conflict)
-	exists, err = store.Exists(ctx, hash)
-	require.NoError(t, err)
-	require.False(t, exists)
-	require.ErrorAs(t, ds.SaveInstallerUpdates(ctx, replacement), &conflict)
-
-	// A storage error must also leave the current reference unchanged.
-	replacement.InstallerStore = &mocksoftware.SoftwareInstallerStore{
-		ExistsFunc: func(context.Context, string) (bool, error) { return false, os.ErrPermission },
-	}
-	require.ErrorIs(t, ds.SaveInstallerUpdates(ctx, replacement), os.ErrPermission)
-	got, err := ds.GetSoftwareInstallerMetadataByID(ctx, id)
-	require.NoError(t, err)
-	require.Equal(t, original.StorageID, got.StorageID)
-
-	// Retrying the upload succeeds, and subsequent cleanup must retain the file.
-	replacement.InstallerStore = store
-	require.NoError(t, store.Put(ctx, hash, strings.NewReader("new package")))
-	require.NoError(t, ds.SaveInstallerUpdates(ctx, replacement))
-	require.NoError(t, ds.CleanupUnusedSoftwareInstallers(ctx, store, cutoff))
-	exists, err = store.Exists(ctx, hash)
-	require.NoError(t, err)
-	require.True(t, exists)
 }
 
 func testBatchSetSoftwareInstallers(t *testing.T, ds *Datastore) {
@@ -5100,6 +5027,7 @@ func testSoftwareTitleDisplayName(t *testing.T, ds *Datastore) {
 	err = ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
 		DisplayName:       ptr.String("update1"),
 		TitleID:           titleID,
+		InstallerFile:     &fleet.TempFileReader{},
 		InstallScript:     new(string),
 		PreInstallQuery:   new(string),
 		PostInstallScript: new(string),
@@ -5167,6 +5095,7 @@ func testSoftwareTitleDisplayName(t *testing.T, ds *Datastore) {
 	err = ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
 		DisplayName:       ptr.String("update2"),
 		TitleID:           titleID,
+		InstallerFile:     &fleet.TempFileReader{},
 		InstallScript:     new(string),
 		PreInstallQuery:   new(string),
 		PostInstallScript: new(string),
@@ -5208,6 +5137,7 @@ func testSoftwareTitleDisplayName(t *testing.T, ds *Datastore) {
 	// Update display name to be empty
 	err = ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
 		TitleID:           titleID,
+		InstallerFile:     &fleet.TempFileReader{},
 		InstallScript:     new(string),
 		PreInstallQuery:   new(string),
 		PostInstallScript: new(string),
@@ -5273,6 +5203,7 @@ func testSoftwareTitleDisplayName(t *testing.T, ds *Datastore) {
 	err = ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
 		DisplayName:       ptr.String("update2"),
 		TitleID:           titleID,
+		InstallerFile:     &fleet.TempFileReader{},
 		InstallScript:     new(string),
 		PreInstallQuery:   new(string),
 		PostInstallScript: new(string),
@@ -6917,9 +6848,6 @@ func testSaveInstallerUpdatesPreservesReplacement(t *testing.T, ds *Datastore) {
 	// Both requests read the original package. The replacement commits first.
 	edit := prepare()
 	replacement := edit
-	replacement.InstallerStore = &mocksoftware.SoftwareInstallerStore{
-		ExistsFunc: func(context.Context, string) (bool, error) { return true, nil },
-	}
 	replacement.InstallerFile = &fleet.TempFileReader{}
 	replacement.StorageID = "replacement"
 	replacement.Filename = "replacement.msi"
@@ -6963,7 +6891,6 @@ func testSaveInstallerUpdatesPreservesReplacement(t *testing.T, ds *Datastore) {
 	// Even if all scripts stay the same, the old file identity is stale.
 	fileOnly := prepare()
 	stale := fileOnly
-	fileOnly.InstallerStore = replacement.InstallerStore
 	fileOnly.InstallerFile = &fleet.TempFileReader{}
 	fileOnly.StorageID = "file-only"
 	require.NoError(t, ds.SaveInstallerUpdates(ctx, &fileOnly))
@@ -7129,13 +7056,10 @@ func testGetInstallerByTeamAndURL(t *testing.T, ds *Datastore) {
 		})
 		update := func(file *fleet.TempFileReader, storageID string) {
 			require.NoError(t, ds.SaveInstallerUpdates(ctx, &fleet.UpdateSoftwareInstallerPayload{
-				InstallerID: row.ID,
-				TitleID:     row.TitleID,
-				TeamID:      &team1.ID,
-				UserID:      user.ID,
-				InstallerStore: &mocksoftware.SoftwareInstallerStore{
-					ExistsFunc: func(context.Context, string) (bool, error) { return true, nil },
-				},
+				InstallerID:     row.ID,
+				TitleID:         row.TitleID,
+				TeamID:          &team1.ID,
+				UserID:          user.ID,
 				InstallerFile:   file,
 				StorageID:       storageID,
 				Filename:        row.Filename,

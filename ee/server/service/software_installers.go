@@ -590,7 +590,6 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		activity.SelfService = *payload.SelfService
 	}
 
-	isScriptPackage := fleet.IsScriptPackage(existingInstaller.Extension)
 	var payloadForNewInstallerFile *fleet.UploadSoftwareInstallerPayload
 	if payload.InstallerFile != nil {
 		payloadForNewInstallerFile = &fleet.UploadSoftwareInstallerPayload{
@@ -654,10 +653,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			}
 		}
 
-		// A previous edit may have left a script package pointing at the right
-		// file but executing the wrong script. Re-uploading it must repair both.
-		scriptChanged := isScriptPackage && payloadForNewInstallerFile.InstallScript != existingInstaller.InstallScript
-		if payloadForNewInstallerFile.StorageID != existingInstaller.StorageID || scriptChanged {
+		if payloadForNewInstallerFile.StorageID != existingInstaller.StorageID {
 			// Catch a sibling hash match for a friendly 409; the dedup_token key would otherwise raise a raw 1062.
 			for _, p := range siblings {
 				if p.InstallerID != existingInstaller.InstallerID && p.StorageID == payloadForNewInstallerFile.StorageID {
@@ -680,20 +676,16 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			// script, so replacing the file must update install_script too. The
 			// file's contents were not among the payload fields validated above,
 			// so validate them here.
-			if isScriptPackage {
+			if fleet.IsScriptPackage(existingInstaller.Extension) {
 				if err := validateFleetVariablesOnInstallerScripts(ctx, &payloadForNewInstallerFile.InstallScript, nil, nil); err != nil {
 					return nil, err
 				}
 				payload.InstallScript = &payloadForNewInstallerFile.InstallScript
-				if scriptChanged {
+				if payloadForNewInstallerFile.InstallScript != existingInstaller.InstallScript {
 					dirty["InstallScript"] = true
 				}
 			}
-		} else {
-			// An identical upload can restore missing bytes without changing metadata.
-			if err := svc.storeSoftware(ctx, payloadForNewInstallerFile); err != nil {
-				return nil, ctxerr.Wrap(ctx, err, "restoring software installer")
-			}
+		} else { // noop if uploaded installer is identical to previous installer
 			payloadForNewInstallerFile = nil
 			payload.InstallerFile = nil
 		}
@@ -706,6 +698,8 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		payload.PackageIDs = existingInstaller.PackageIDs()
 		payload.UpgradeCode = existingInstaller.UpgradeCode
 	}
+
+	isScriptPackage := fleet.IsScriptPackage(existingInstaller.Extension)
 
 	// default pre-install query is blank, so blanking out the query doesn't have a semantic meaning we have to take care of
 	if payload.PreInstallQuery != nil {
@@ -914,7 +908,6 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 				if err := svc.storeSoftware(ctx, payloadForNewInstallerFile); err != nil {
 					return nil, ctxerr.Wrap(ctx, err, "storing software installer")
 				}
-				payload.InstallerStore = svc.softwareInstallStore
 			}
 
 			// fill in values from existing installer if they weren't supplied

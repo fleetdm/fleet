@@ -1234,7 +1234,6 @@ func TestUpdateSoftwareInstallerMatchesSoftwareIdentity(t *testing.T) {
 		ds.SaveInstallerUpdatesFunc = func(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
 			require.Equal(t, targetInstallerID, payload.InstallerID)
 			require.Equal(t, installer, payload.ExpectedInstaller)
-			require.Same(t, svc.softwareInstallStore, payload.InstallerStore)
 			installer.Name = payload.Filename
 			installer.Version = payload.Version
 			installer.PackageIDList = strings.Join(payload.PackageIDs, ",")
@@ -1285,46 +1284,6 @@ func TestUpdateSoftwareInstallerMatchesSoftwareIdentity(t *testing.T) {
 		t.Cleanup(func() { require.NoError(t, tfr.Close()) })
 		return tfr
 	}
-
-	t.Run("identical upload repairs missing bytes or a stale executable", func(t *testing.T) {
-		const script = "Write-Output 'new'\n"
-		hash := fmt.Sprintf("%x", sha256.Sum256([]byte(script)))
-		state := setup(t, "App", "App.ps1", "ps1", "windows", hash, nil, false)
-		state.ds.GetExistingSoftwareInstallerTitleIDFunc = func(context.Context, *fleet.UploadSoftwareInstallerPayload) (uint, error) {
-			return titleID, nil
-		}
-		store := state.svc.softwareInstallStore.(*mocksoftware.SoftwareInstallerStore)
-		var stored []byte
-		store.ExistsFunc = func(context.Context, string) (bool, error) { return stored != nil, nil }
-		store.PutFunc = func(_ context.Context, id string, r io.ReadSeeker) error {
-			require.Equal(t, hash, id)
-			var err error
-			stored, err = io.ReadAll(r)
-			return err
-		}
-		upload := func() {
-			t.Helper()
-			file, err := fleet.NewTempFileReader(strings.NewReader(script), t.TempDir)
-			require.NoError(t, err)
-			defer file.Close()
-			_, err = state.svc.UpdateSoftwareInstaller(state.ctx, &fleet.UpdateSoftwareInstallerPayload{
-				TitleID: titleID, TeamID: &state.teamID, Filename: "App.ps1", InstallerFile: file,
-			})
-			require.NoError(t, err)
-		}
-		state.installer.InstallScript = script
-		upload()
-		assert.Equal(t, script, string(stored))
-		require.False(t, state.ds.SaveInstallerUpdatesFuncInvoked)
-
-		state.installer.InstallScript = "Write-Output 'old'"
-		state.ds.SaveInstallerUpdatesFunc = func(_ context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
-			require.Equal(t, script, *payload.InstallScript)
-			return nil
-		}
-		upload()
-		require.True(t, state.ds.SaveInstallerUpdatesFuncInvoked)
-	})
 
 	t.Run("stale script edits stop before installer side effects", func(t *testing.T) {
 		for _, ext := range []string{"ps1", "msi"} {

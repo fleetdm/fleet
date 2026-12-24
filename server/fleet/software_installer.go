@@ -837,8 +837,6 @@ type ExistingSoftwareInstaller struct {
 type UpdateSoftwareInstallerPayload struct {
 	// ExpectedInstaller is the snapshot used to fill omitted fields and expand script variables.
 	ExpectedInstaller *SoftwareInstaller `json:"-"`
-	// InstallerStore is required by SaveInstallerUpdates for file replacements.
-	InstallerStore SoftwareInstallerStore `json:"-"`
 
 	// find the installer via these fields
 	TitleID     uint

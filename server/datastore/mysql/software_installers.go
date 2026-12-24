@@ -17,7 +17,6 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/ptr"
-	"github.com/go-sql-driver/mysql"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
@@ -1238,8 +1237,7 @@ func (ds *Datastore) evictOldFMAVersions(ctx context.Context, tx sqlx.ExtContext
 }
 
 func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.UpdateSoftwareInstallerPayload) error {
-	if payload.InstallScript == nil || payload.UninstallScript == nil || payload.PreInstallQuery == nil || payload.SelfService == nil ||
-		(payload.InstallerFile != nil && payload.InstallerStore == nil) {
+	if payload.InstallScript == nil || payload.UninstallScript == nil || payload.PreInstallQuery == nil || payload.SelfService == nil {
 		return ctxerr.Wrap(ctx, errors.New("missing installer update payload fields"), "update installer record")
 	}
 
@@ -1263,12 +1261,6 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 	}
 
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		if payload.InstallerFile != nil {
-			if err := verifyInstallerFile(ctx, tx, payload.InstallerStore, payload.StorageID); err != nil {
-				return err
-			}
-		}
-
 		// The service fills omitted fields and expands script variables before
 		// this transaction. Check that snapshot under the lock on every retry.
 		if prev := payload.ExpectedInstaller; prev != nil {
@@ -3274,78 +3266,25 @@ WHERE hsi.id IN (?)
 	return n, nil
 }
 
-// Replacements share this row until commit. Cleanup takes it exclusively
-// before reading the live hashes and keeps it until deletion is complete.
-// The transaction releases the lock on commit or rollback.
-const installerCleanupLock = "software_installer_file_cleanup"
-
-func lockInstallerFiles(ctx context.Context, tx sqlx.ExtContext, cleanup bool) error {
-	stmt := "SELECT id FROM locks WHERE name = ? FOR SHARE NOWAIT"
-	if cleanup {
-		stmt = "SELECT id FROM locks WHERE name = ? FOR UPDATE"
-	}
-	var id uint
-	err := sqlx.GetContext(ctx, tx, &id, stmt, installerCleanupLock)
-	if errors.Is(err, sql.ErrNoRows) {
-		// Lazily initialize the single lock row on first use.
-		_, err = tx.ExecContext(ctx, "INSERT INTO locks (name) VALUES (?) ON DUPLICATE KEY UPDATE name = name", installerCleanupLock)
-	}
-	return err
-}
-
-func verifyInstallerFile(ctx context.Context, tx sqlx.ExtContext, store fleet.SoftwareInstallerStore, storageID string) error {
-	if err := lockInstallerFiles(ctx, tx, false); err != nil {
-		const errLockNowait = 3572
-		if sqlErr, ok := errors.AsType[*mysql.MySQLError](err); ok && sqlErr.Number == errLockNowait {
-			return fleet.ConflictError{Message: "Software package cleanup is in progress. Try again shortly."}
-		}
-		return ctxerr.Wrap(ctx, err, "lock installer file for replacement")
-	}
-
-	// A previous attempt may have left an unreferenced file that cleanup
-	// deleted after the service checked it. Keep uploads outside the transaction.
-	checkCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	exists, err := store.Exists(checkCtx, storageID)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "verify replacement installer file")
-	}
-	if !exists {
-		return fleet.ConflictError{Message: "The replacement package is no longer available. Upload it again."}
-	}
-	return nil
-}
-
 func (ds *Datastore) CleanupUnusedSoftwareInstallers(ctx context.Context, softwareInstallStore fleet.SoftwareInstallerStore, removeCreatedBefore time.Time) error {
 	if softwareInstallStore == nil {
 		// no-op in this case, possible if not running with a Premium license
 		return nil
 	}
 
-	// database/sql rolls back on cancellation. Once deletion starts, retain
-	// the lock until the store returns, even if it is slow to honor cancellation.
-	txCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-	stop := context.AfterFunc(ctx, cancel)
-	defer stop()
-	return ds.withTx(txCtx, func(tx sqlx.ExtContext) error {
-		if err := lockInstallerFiles(ctx, tx, true); err != nil {
-			return ctxerr.Wrap(ctx, err, "lock installer files for cleanup")
-		}
-		var storageIDs []string
-		if err := sqlx.SelectContext(ctx, tx, &storageIDs, `
-			SELECT storage_id FROM software_installers
-			UNION
-			SELECT storage_id FROM in_house_apps`,
-		); err != nil {
-			return ctxerr.Wrap(ctx, err, "get list of software installers in use")
-		}
-		if !stop() {
-			return ctx.Err()
-		}
-		_, err := softwareInstallStore.Cleanup(ctx, storageIDs, removeCreatedBefore)
-		return ctxerr.Wrap(ctx, err, "cleanup unused software installers")
-	})
+	// get the list of software installers hashes that are in use
+	var storageIDs []string
+	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &storageIDs, `
+		SELECT storage_id FROM software_installers
+		UNION
+		SELECT storage_id FROM in_house_apps`,
+	); err != nil {
+		return ctxerr.Wrap(ctx, err, "get list of software installers in use")
+	}
+	// Add in house apps to software installers in use
+
+	_, err := softwareInstallStore.Cleanup(ctx, storageIDs, removeCreatedBefore)
+	return ctxerr.Wrap(ctx, err, "cleanup unused software installers")
 }
 
 const maxCachedFMAVersions = 2
