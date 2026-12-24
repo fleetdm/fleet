@@ -209,7 +209,9 @@ $base-class: "button";
     padding: $pad-xsmall 10px;
     height: 24px;
 
-    &:active {
+    // The darker shared gray leaves too little contrast with the green text.
+    &:active:not(.button--disabled) {
+      background-color: $ui-fleet-black-5-down;
       box-shadow: inset 2px 2px 2px rgba(0, 0, 0, 0.25);
     }
 
