@@ -26,6 +26,6 @@
     ) |
       Where-Object { $_.DisplayName -and $_.UninstallString -notlike '*\Package Cache\*' } |
       Select-Object DisplayName, DisplayVersion, InstallLocation, UninstallString -Unique |
-      Group-Object DisplayName -CaseSensitive | Where-Object Count -gt 1 |
+      Group-Object { $_.DisplayName.GetHashCode() } | Where-Object Count -gt 1 |
       ForEach-Object Group | Format-List
   platform: windows
