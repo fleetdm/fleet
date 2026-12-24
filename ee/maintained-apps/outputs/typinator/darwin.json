@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.3",
+      "version": "10.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.macility.typinator2';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.macility.typinator2' AND version_compare(bundle_short_version, '10.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.macility.typinator2' AND version_compare(bundle_short_version, '10.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.macility.typinator2' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://storage.ergonis.com/apps/production/typinator/archive/Typinator_103.dmg",
+      "installer_url": "https://storage.ergonis.com/apps/production/typinator/archive/Typinator_104.dmg",
       "install_script_ref": "9a4e9855",
       "uninstall_script_ref": "ee41c07c",
-      "sha256": "7251fcfa50a9922f6d36c159400d3608e724a31e9bbb37660ceff1f0da353b3d",
+      "sha256": "fce7ac7fbf4f1b5ca2186cab03378e405fee545e4bb102087dfc703324f060c9",
       "default_categories": [
         "Productivity"
       ]

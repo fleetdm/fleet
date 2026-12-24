@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.7.37",
+      "version": "5.7.40",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.fellow';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.fellow' AND version_compare(bundle_short_version, '5.7.37') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.fellow' AND version_compare(bundle_short_version, '5.7.40') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.fellow' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.fellow.app/desktop/5.7.37/darwin/stable/universal/Fellow-5.7.37-universal.dmg",
+      "installer_url": "https://cdn.fellow.app/desktop/5.7.40/darwin/stable/universal/Fellow-5.7.40-universal.dmg",
       "install_script_ref": "cc0a3ced",
       "uninstall_script_ref": "c16d8b7e",
-      "sha256": "bdc96f91256f32ab15451bfd81b0955219dc99bb25afeadfe78e1da60ecd3692",
+      "sha256": "e259f5a0e7f800cf2ccfb9af1c221dbf3bb292307975d3208410541c9473c2ac",
       "default_categories": [
         "Communication"
       ]

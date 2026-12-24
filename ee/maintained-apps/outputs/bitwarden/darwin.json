@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.11.1",
+      "version": "2026.11.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.bitwarden.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bitwarden.desktop' AND version_compare(bundle_short_version, '2026.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.bitwarden.desktop' AND version_compare(bundle_short_version, '2026.11.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.bitwarden.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.11.1/bit-Bitwarden-2026.11.1-universal.dmg",
+      "installer_url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.11.2/bit-Bitwarden-2026.11.2-universal.dmg",
       "install_script_ref": "89bd7857",
       "uninstall_script_ref": "b9367bf7",
-      "sha256": "102234b4408734c88aa42a2e9b7eb32f90ea02c3384b1a449a5c34872218b731",
+      "sha256": "80cef91d20762d4454a90f576b3b176b92429d6b580b6f8816899689f6dea1c5",
       "default_categories": [
         "Productivity"
       ]

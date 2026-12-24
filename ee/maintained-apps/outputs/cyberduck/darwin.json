@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.6.0",
+      "version": "9.7.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'ch.sudo.cyberduck';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.sudo.cyberduck' AND version_compare(bundle_short_version, '9.6.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'ch.sudo.cyberduck' AND version_compare(bundle_short_version, '9.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'ch.sudo.cyberduck' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://update.cyberduck.io/Cyberduck-9.6.0.46406.zip",
+      "installer_url": "https://update.cyberduck.io/Cyberduck-9.7.0.46636.zip",
       "install_script_ref": "5cf80d42",
       "uninstall_script_ref": "8334f506",
-      "sha256": "a9195fb3dc904265dbb1b238d707e3ac4ac8a1ed356b188464e8773aad3a8ca8",
+      "sha256": "d5b96898ebf50c742168805825f865c89b890bb3195dcec7e38c9e5538b3341d",
       "default_categories": [
         "Productivity"
       ]

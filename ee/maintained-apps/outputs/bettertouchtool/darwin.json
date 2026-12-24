@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.1235",
+      "version": "6.1253",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.hegenberg.BetterTouchTool';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hegenberg.BetterTouchTool' AND version_compare(bundle_short_version, '6.1235') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.hegenberg.BetterTouchTool' AND version_compare(bundle_short_version, '6.1253') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.hegenberg.BetterTouchTool' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://folivora.ai/releases/btt6.1235-2026121402.zip",
+      "installer_url": "https://folivora.ai/releases/btt6.1253-2026122204.zip",
       "install_script_ref": "a00daf66",
       "uninstall_script_ref": "872487ee",
-      "sha256": "9da0b73115ced46c88c6ef4572cbea0e2126d8e084b4c8789ee611b31cac26d1",
+      "sha256": "180468386fb6b2a8e7a44f7e928674f62083c311c07e2fd2a36ac787f1840eb2",
       "default_categories": [
         "Productivity"
       ]

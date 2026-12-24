@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -503,6 +504,55 @@ func ResolveBitLockerPINAlias(deprecated, canonical optjson.Bool) (optjson.Bool,
 		return canonical, nil
 	}
 	return deprecated, nil
+}
+
+// CustomDiskEncryptionProfiles summarizes a fleet's user profiles with disk encryption settings.
+type CustomDiskEncryptionProfiles struct {
+	AppleFileVault bool // some profile has has_filevault_payload
+	AppleEscrow    bool // some profile has has_fde_recovery_key_escrow_payload
+	// WindowsBitLocker holds the unexpanded SyncML of profiles with targets_bitlocker_csp; whether one conflicts
+	// depends on the allowlist, applied at check time.
+	WindowsBitLocker [][]byte
+}
+
+// DiskEncryptionSettingsConflict reports a setting that turns on, from old to cfg, while the fleet, or Unassigned
+// (teamID 0), has a custom profile that conflicts with it. It returns the offending field and message, or empty
+// strings. Settings that stay on aren't checked, so fleets that had both before custom profiles were allowed keep
+// both.
+func DiskEncryptionSettingsConflict(ctx context.Context, ds Datastore, teamID uint, old, cfg DiskEncryptionConfig) (field, msg string, err error) {
+	macOS := cfg.MacOSEnabled && !old.MacOSEnabled
+	escrowOnly := cfg.MacOSEscrowEnabled && !cfg.MacOSEnabled && !old.MacOSEscrowEnabled
+	windows := cfg.WindowsEnabled && !old.WindowsEnabled
+	if !macOS && !escrowOnly && !windows {
+		return "", "", nil
+	}
+	profs, err := ds.GetCustomDiskEncryptionProfiles(ctx, teamID)
+	if err != nil {
+		return "", "", err
+	}
+	switch {
+	case macOS && profs.AppleFileVault:
+		return "mdm.apple_settings.enable_disk_encryption", DiskEncryptionProfileExistsErrorMessage, nil
+	case escrowOnly && profs.AppleEscrow:
+		return "mdm.apple_settings.enable_escrow_disk_encryption_key", DiskEncryptionProfileExistsErrorMessage, nil
+	}
+	if !windows {
+		return "", "", nil
+	}
+	const windowsField = "mdm.windows_settings.enable_disk_encryption"
+	for _, syncML := range profs.WindowsBitLocker {
+		expanded, err := ds.ExpandEmbeddedSecrets(ctx, string(syncML))
+		if err != nil {
+			if IsMissingSecretsError(err) {
+				return windowsField, err.Error(), nil
+			}
+			return "", "", err
+		}
+		if SyncMLConflictsWithDiskEncryption([]byte(expanded), cfg) {
+			return windowsField, DiskEncryptionProfileExistsErrorMessage, nil
+		}
+	}
+	return "", "", nil
 }
 
 // BitLockerPINRequirementError reports requiring a BitLocker PIN while Windows

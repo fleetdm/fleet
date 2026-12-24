@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.19.0",
+      "version": "1.19.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.loki-project.messenger-desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.loki-project.messenger-desktop' AND version_compare(bundle_short_version, '1.19.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.loki-project.messenger-desktop' AND version_compare(bundle_short_version, '1.19.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.loki-project.messenger-desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/session-foundation/session-desktop/releases/download/v1.19.0/session-desktop-mac-arm64-1.19.0.dmg",
+      "installer_url": "https://github.com/session-foundation/session-desktop/releases/download/v1.19.2/session-desktop-mac-arm64-1.19.2.dmg",
       "install_script_ref": "9c40150e",
       "uninstall_script_ref": "4de5b70f",
-      "sha256": "2fc6a12e15bc1554b34343bab1d04d121d29f42ff27edef8f3be1d8211e17b77",
+      "sha256": "6becea2d52ab3da12b564af02bada48d25d69af8c2ec35c6ec69599d03fece1c",
       "default_categories": [
         "Communication"
       ]

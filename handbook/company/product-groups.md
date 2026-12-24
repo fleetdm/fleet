@@ -40,8 +40,115 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 | [Apple @ Work](#apple-work-group)         | Empower Apple users to fully leverage Fleet as an MDM. Measured by Apple devices enrolled with MDM turned on.                                                     |
 | [Auto Patching](#auto-patching-group)      | Reduce the amount of time before software is patched after vulnerabilities are discovered. Measured by number of policies with software automations enabled. |
 | [Power to the PC](#power-to-the-pc-group)  | Empower Windows users to fully leverage Fleet as an MDM. Measured by Windows devices enrolled with MDM turned on. |
-| [BYOD](#byod-group)                        | The goal of BYOD product group is to increase enrollment of Android devices in Fleet. Measured by Android devices enrolled. |
+| [BYOD](#byod-group)                        | The goal of the BYOD product group is to increase enrollment of Android devices in Fleet. Measured by Android devices enrolled. |
 | [First impressions](#first-impressions) | Improve first impressions of Fleet and increase and exceed Fleet's product maturity goals for fleetdm.com. Measured by new ICP logo opportunities created. |
+
+
+### Q1 2027
+
+By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Orchestration becomes DEX (Digital Employee Experience), and three are new: AI Native, Remote Control, and Ultra Rugged.
+
+| Product group | Q1 2027 goal |
+|:--------------|:-------------|
+| [Apple @ Work](https://fleetdm.com/handbook/company/product-groups#apple-work-group) | Apple devices enrolled with MDM turned on (target TBD). |
+| [Auto Patching](https://fleetdm.com/handbook/company/product-groups#auto-patching-group) | Customers fully off their old patching (target TBD). |
+| [BYOD](https://fleetdm.com/handbook/company/product-groups#byod-group) | Android devices enrolled (target TBD). |
+| [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Customers in production on Fleet Factory Direct for Windows and Linux (target TBD). |
+| [Supply Chain](https://fleetdm.com/handbook/company/product-groups#supply-chain-group) | Number of software types supported (target TBD). |
+| [First Impressions](https://fleetdm.com/handbook/company/product-groups#first-impressions) | 16 new logo opportunities per week, on average, by the end of the quarter. |
+| AI Native | Make IT admins AI-native engineers (measure TBD). |
+| Remote Control | TBD |
+| DEX | TBD |
+| Ultra Rugged | TBD |
+
+#### Areas of expertise
+
+Use these lists to route work to the right product group. Each group starts Q1 2027 with the areas below. Areas for the new groups, and any areas that move between groups, are still being decided.
+
+**Apple @ Work**
+- Apple MDM protocol & configuration
+- Apple configuration profiles
+- Apple device onboarding (ADE/DEP)
+- Apple setup experience
+- macOS, iOS, and iPadOS configuration & updates
+
+**Auto Patching**
+- Software install / uninstall / patch
+- Fleet-maintained apps (FMAs)
+- Apple Volume Purchasing Program (VPP) apps
+- Google Play apps
+- In-house apps (IPAs)
+- End user self-service
+- Scripts
+
+**BYOD**
+- Android MDM (Android Management API) & configuration
+- Android configuration profiles
+- Android device onboarding (zero-touch)
+- Android setup experience
+- Personal (BYOD) enrollment (work profile)
+- Android agent (app)
+- Android OS updates
+
+**Power to the PC**
+- Windows MDM protocol & configuration
+- Windows device onboarding (Autopilot)
+- Windows & Linux setup experience
+- Certificate Authorities (CAs)
+- Certificate delivery & renewal (except Apple)
+- Windows configuration profiles
+
+**Supply Chain**
+- Software inventory ingestion
+- CVE/CPE ingestion & matching
+- Vulnerability reporting
+- Conditional access
+- Host disk encryption
+- CIS benchmarks
+
+**First Impressions**
+- Fleet website (fleetdm.com)
+- Landing pages
+- Marketing operations
+- Go-To-Market (GTM) systems
+
+**DEX**
+- Fleetd
+- Authn / authz
+- Host data ingestion
+- Foreign vitals / IdP vitals
+- Automations
+- Policies
+- Reports
+- Labels
+- GitOps engine
+
+**AI Native**
+- MCP server
+- Slackbot
+- Configuration profile generator
+- AI-assisted policy descriptions and resolutions
+
+**Remote Control**
+- Remote desktop
+
+**Ultra Rugged**
+- Rugged Android devices (Zebra and similar)
+- Point of sale systems
+- Frontline devices, like those used by emergency responders
+
+#### Open positions
+
+AI Native, Remote Control, and Ultra Rugged will each be staffed with the standard [product group roles](https://fleetdm.com/handbook/company/product-groups#product-group-roles). First Impressions is also hiring a GTM Engineer:
+
+| Responsibility      | Open position |
+|:--------------------|:--------------|
+| Product Designer    | [Product Designer](https://fleetdm.com/handbook/company/open-positions/product-designer) |
+| Engineering Manager | [Engineering Manager](https://fleetdm.com/handbook/company/open-positions/engineering-manager) |
+| Tech Lead           | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
+| Quality Assurance   | [Quality Assurance Engineer](https://fleetdm.com/handbook/company/open-positions/quality-assurance-engineer) |
+| Software Engineer   | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
+| GTM Engineer        | [GTM Engineer](https://fleetdm.com/handbook/company/open-positions/gtm-engineer) |
 
 
 ### Orchestration group
@@ -1173,7 +1280,7 @@ Product group boards are exclusively composed of the following types of work ite
 
 3. **Timeboxes**: Tasks that are specified to complete within a pre-defined amount of time are marked with the `~timebox` label. Timeboxes are research or investigation tasks necessary to move a prioritized user story forward, sometimes called "spikes." We use the term "timebox" because it better communicates its purpose. Timeboxes are always assigned to exactly one user story.
 
-4. **Bugs**: Representing errors or flaws that result in incorrect or unexpected outcomes, bugs are marked with the `bug` label. It's up to the QA Manager to make sure only [triage bugs](https://fleetdm.com/handbook/company/product-groups#inbox) are on the board.
+4. **Bugs**: Representing errors or flaws that result in incorrect or unexpected outcomes, bugs are marked with the `bug` label. It's up to the QA Manager to make sure only [triaged bugs](https://fleetdm.com/handbook/company/product-groups#inbox) are on the board.
 
 5. **Quick wins**: These are small copy or UX improvements that aren't quite bugs but they're so small that they're worthwhile. Quick wins skip user story review and go straight to **Ready**. It's up to the individual who opened the pull request (PR) to make sure the quick win is moved to "Awaiting QA" when the PR is merged. Like other product changes, quick wins are brought to [design review](https://fleetdm.com/handbook/product-design#rituals). To keep momentum, the PR can be approved and merged before design review.
 
