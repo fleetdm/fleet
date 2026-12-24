@@ -85,7 +85,7 @@
     // over the Details cell. (The keyboard focus outline is left intact.)
     &:hover,
     &:focus,
-    &:active {
+    &.button:active:not(.button--disabled) {
       background-color: transparent;
     }
 
