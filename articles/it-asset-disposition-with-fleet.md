@@ -82,7 +82,7 @@ Wait until the wipe finishes, then:
 
 > **Warning:** Release Apple devices and wipe every device before you delete it, or it can come back. See [Troubleshoot](#troubleshoot).
 
-> **Note:** Fleet can't show a host's disk encryption key after you delete the host. If your records need the key, copy it from **Actions > Show disk encryption key** first.
+> **Note:** Fleet can't show a host's disk encryption key after you delete the host. If your records need the key, copy it from **Actions > Show disk encryption key** first. Learn [what else is removed](https://fleetdm.com/guides/delete-and-re-enroll-hosts#what-fleet-removes).
 
 ### 7. Hand it to your ITAD partner
 
