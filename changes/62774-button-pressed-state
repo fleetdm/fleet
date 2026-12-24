@@ -1,1 +1,1 @@
-- Buttons now show a clearer pressed state right away, with the mouse and the keyboard.
+- Buttons now show a clearer pressed state right away, with the mouse and the keyboard, and their focus outline follows the button's rounded corners.

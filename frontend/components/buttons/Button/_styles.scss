@@ -8,14 +8,17 @@
 
 $base-class: "button";
 
-@mixin button-focus-outline() {
+// Drawn 1px outside a borderless button, so its corners need 1px more radius to follow the button's.
+$borderless-focus-radius: $border-radius + 1px;
+
+@mixin button-focus-outline($radius: $border-radius) {
   &::after {
     content: "";
     width: 100%;
     height: 100%;
     position: absolute;
     border: 1px solid $core-focused-outline;
-    border-radius: $border-radius;
+    border-radius: $radius;
   }
 }
 
@@ -95,7 +98,7 @@ $base-class: "button";
     }
 
     &:focus-visible {
-      @include button-focus-outline();
+      @include button-focus-outline($borderless-focus-radius);
     }
   }
 }
@@ -300,6 +303,10 @@ $base-class: "button";
     background-color: transparent;
     color: $ui-fleet-black-75;
     box-sizing: border-box;
+
+    &:focus-visible {
+      @include button-focus-outline($borderless-focus-radius);
+    }
 
     // Spacing between an icon and the label (icon before/after)
     .children-wrapper {
