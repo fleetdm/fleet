@@ -38,7 +38,7 @@ final class ToastWindow: NSObject {
     private static let cardSize = NSSize(width: 525, height: 318)
 
     /// Gap from the screen's working area.
-    private static let margin: CGFloat = 16
+    private static let margin: CGFloat = 24
 
     /// Matches the `--radius` the page's CSS draws its card with.
     private static let cornerRadius: CGFloat = 20
@@ -242,9 +242,9 @@ final class ToastWindow: NSObject {
         shadowView.layer?.masksToBounds = false
         // NSShadow, not layer.shadow* — layer shadows don't render reliably here.
         let dropShadow = NSShadow()
-        dropShadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
-        dropShadow.shadowBlurRadius = 24
-        dropShadow.shadowOffset = NSSize(width: 0, height: -10)
+        dropShadow.shadowColor = NSColor.black.withAlphaComponent(0.15)
+        dropShadow.shadowBlurRadius = 12
+        dropShadow.shadowOffset = NSSize(width: 0, height: -4)
         shadowView.shadow = dropShadow
 
         let solid = SolidCardView(frame: cardRect)
