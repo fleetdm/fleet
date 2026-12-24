@@ -240,7 +240,7 @@ func GetKnownNVDBugRules() (CPEMatchingRules, error) {
 				"CVE-2026-24137": {},
 			},
 			IgnoreIf: func(cpeMeta *wfn.Attributes) bool {
-				return cpeMeta.TargetSW == "node.js"
+				return wfn.StripSlashes(cpeMeta.TargetSW) == "node.js"
 			},
 		},
 		// CVE-2026-88066 affects Claude Desktop below 1.8089.0, but the VulnCheck CPE data maps it
