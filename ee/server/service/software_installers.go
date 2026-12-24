@@ -3634,7 +3634,7 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 	}
 	if err := maintained_apps.CheckInstallerNotEmpty(tfr); err != nil {
 		_ = tfr.Close()
-		return nil, nil, fmt.Errorf("downloading %q: %w", downloadURL, err)
+		return nil, nil, ctxerr.Wrapf(ctx, err, "downloading %q", downloadURL)
 	}
 
 	return resp, tfr, nil
