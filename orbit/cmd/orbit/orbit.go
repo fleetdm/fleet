@@ -1580,7 +1580,7 @@ func orbitAction(c *cli.Context) error {
 	)
 
 	scriptConfigReceiver, scriptsEnabledFn := update.ApplyRunScriptsConfigFetcherMiddleware(
-		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"),
+		c.Bool("enable-scripts"), orbitClient, c.String("root-dir"), orbitClient.TriggerOrbitRestart,
 	)
 	registerConfigReceiver(orbitClient, &gate, "scripts receiver", scriptConfigReceiver, hostManagement)
 

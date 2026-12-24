@@ -563,9 +563,36 @@ func TestRunScripts(t *testing.T) {
 				time.Sleep(50 * time.Millisecond)
 				return &fleet.MDMAppleFleetdConfig{EnableScripts: true}, nil
 			},
-			dynamicScriptsEnabledCheckInterval: time.Hour,
+			dynamicScriptsEnabledCheckInterval: 20 * time.Millisecond,
+			dynamicScriptsFirstCheckTimeout:    5 * time.Second,
+			triggerOrbitRestart:                func(reason string) { t.Errorf("unexpected restart: %s", reason) },
 		}
 		runner.runDynamicScriptsEnabledCheck()
+		require.True(t, runner.scriptsEnabled())
+		time.Sleep(200 * time.Millisecond) // later checks with the same answer don't restart orbit
+	})
+
+	t.Run("slow dynamic check doesn't block, and restarts orbit when it changes the answer", func(t *testing.T) {
+		release := make(chan struct{})
+		restarts := make(chan string, 1)
+		runner := &runScriptsConfigReceiver{
+			testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
+				<-release
+				return &fleet.MDMAppleFleetdConfig{EnableScripts: true}, nil
+			},
+			dynamicScriptsEnabledCheckInterval: time.Hour,
+			dynamicScriptsFirstCheckTimeout:    50 * time.Millisecond,
+			triggerOrbitRestart:                func(reason string) { restarts <- reason },
+		}
+		runner.runDynamicScriptsEnabledCheck()
+		require.False(t, runner.scriptsEnabled())
+
+		close(release)
+		select {
+		case <-restarts:
+		case <-time.After(5 * time.Second):
+			t.Fatal("orbit wasn't restarted")
+		}
 		require.True(t, runner.scriptsEnabled())
 	})
 }
