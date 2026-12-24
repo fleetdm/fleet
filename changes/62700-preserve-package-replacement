@@ -1,0 +1,1 @@
+- Fixed a bug where editing a software package’s scripts could undo a file replacement made at the same time.

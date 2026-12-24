@@ -1260,51 +1260,41 @@ func (ds *Datastore) SaveInstallerUpdates(ctx context.Context, payload *fleet.Up
 		postInstallScriptID = &sid
 	}
 
-	var touchUploaded string
-	if payload.InstallerFile != nil {
-		// installer cannot be changed when associated with an FMA.
-		// The stored ETag described the URL's bytes, not the new file, so it can't
-		// be used for conditional downloads anymore.
-		touchUploaded = ", uploaded_at = NOW(6), http_etag = NULL"
-	}
-
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
-		stmt := fmt.Sprintf(`UPDATE software_installers SET
-			storage_id = ?,
-			filename = ?,
-			version = ?,
-			package_ids = ?,
+		stmt := `UPDATE software_installers SET
 			install_script_content_id = ?,
 			pre_install_query = ?,
 			post_install_script_content_id = ?,
 			uninstall_script_content_id = ?,
 			self_service = ?,
-			upgrade_code = ?,
 			user_id = ?,
 			user_name = (SELECT name FROM users WHERE id = ?),
 			user_email = (SELECT email FROM users WHERE id = ?),
 			install_script_edited = ?,
-			uninstall_script_edited = ?%s
-			WHERE id = ?`, touchUploaded)
-
-		args := []interface{}{
-			payload.StorageID,
-			payload.Filename,
-			payload.Version,
-			strings.Join(payload.PackageIDs, ","),
+			uninstall_script_edited = ?`
+		args := []any{
 			installScriptID,
 			*payload.PreInstallQuery,
 			postInstallScriptID,
 			uninstallScriptID,
 			*payload.SelfService,
-			payload.UpgradeCode,
 			payload.UserID,
 			payload.UserID,
 			payload.UserID,
 			payload.InstallScriptEdited,
 			payload.UninstallScriptEdited,
-			payload.InstallerID,
 		}
+
+		// A script edit may have read the old file before another request replaced it.
+		if payload.InstallerFile != nil {
+			// The stored ETag describes the previous file at the URL.
+			stmt += `, storage_id = ?, filename = ?, version = ?, package_ids = ?, upgrade_code = ?,
+				uploaded_at = NOW(6), http_etag = NULL`
+			args = append(args, payload.StorageID, payload.Filename, payload.Version,
+				strings.Join(payload.PackageIDs, ","), payload.UpgradeCode)
+		}
+		stmt += " WHERE id = ?"
+		args = append(args, payload.InstallerID)
 
 		if _, err := tx.ExecContext(ctx, stmt, args...); err != nil {
 			return ctxerr.Wrap(ctx, err, "update software installer")

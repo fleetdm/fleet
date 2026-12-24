@@ -82,6 +82,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"UpdateInstallerScriptsAndQueries", testUpdateInstallerScriptsAndQueries},
 		{"RepointCustomPackagePolicyToNewInstaller", testRepointPolicyToNewInstaller},
 		{"CustomToFMAInstallerReplacement", testCustomToFMAInstallerReplacement},
+		{"SaveInstallerUpdatesPreservesReplacement", testSaveInstallerUpdatesPreservesReplacement},
 		{"GetInstallerByTeamAndURL", testGetInstallerByTeamAndURL},
 		{"BatchSetFMACancelsPendingOnActiveRow", testBatchSetFMACancelsPendingOnActiveRow},
 		{"BatchSetFMASwitchToAppSharingTitle", testBatchSetFMASwitchToAppSharingTitle},
@@ -6815,6 +6816,43 @@ func testCustomToFMAInstallerReplacement(t *testing.T, ds *Datastore) {
 	require.NotNil(t, installerRows[0].FMAID, "row should have been converted to FMA")
 	require.Equal(t, fma2.ID, *installerRows[0].FMAID)
 	require.True(t, installerRows[0].IsActive)
+}
+
+func testSaveInstallerUpdatesPreservesReplacement(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	user := test.NewUser(t, ds, "Alice", "alice@example.com", true)
+	original := newUnchangedApplyTestPayload(t, user.ID)
+	installerID, titleID, err := ds.MatchOrCreateSoftwareInstaller(ctx, original)
+	require.NoError(t, err)
+
+	// The script edit reads the original file before another request replaces it.
+	edit := fleet.UpdateSoftwareInstallerPayload{
+		InstallerID: installerID, TitleID: titleID, UserID: user.ID,
+		StorageID: original.StorageID, Filename: original.Filename, Version: original.Version,
+		PackageIDs: original.PackageIDs, UpgradeCode: original.UpgradeCode,
+		InstallScript: &original.InstallScript, UninstallScript: &original.UninstallScript,
+		PreInstallQuery: &original.PreInstallQuery, SelfService: new(false),
+	}
+	replacement := edit
+	replacement.InstallerFile = &fleet.TempFileReader{}
+	replacement.StorageID = "replacement"
+	replacement.Filename = "replacement.msi"
+	replacement.Version = "2.0"
+	replacement.PackageIDs = []string{"new-package"}
+	replacement.UpgradeCode = "{00000000-0000-0000-0000-000000000002}"
+	require.NoError(t, ds.SaveInstallerUpdates(ctx, &replacement))
+
+	edit.InstallScript = new("install updated app")
+	require.NoError(t, ds.SaveInstallerUpdates(ctx, &edit))
+
+	got, err := ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, nil, titleID, true)
+	require.NoError(t, err)
+	assert.Equal(t, *edit.InstallScript, got.InstallScript)
+	assert.Equal(t, replacement.StorageID, got.StorageID)
+	assert.Equal(t, replacement.Filename, got.Name)
+	assert.Equal(t, replacement.Version, got.Version)
+	assert.Equal(t, replacement.PackageIDs, got.PackageIDs())
+	assert.Equal(t, replacement.UpgradeCode, got.UpgradeCode)
 }
 
 func testGetInstallerByTeamAndURL(t *testing.T, ds *Datastore) {
