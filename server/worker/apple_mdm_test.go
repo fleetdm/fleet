@@ -2044,6 +2044,71 @@ VALUES (?, ?, ?, ?)`, h.UUID, "Acme", fleet.SetupExperienceStatusPending, iosApp
 		// confirm that AccountConfiguration command was not enqueued
 		require.ElementsMatch(t, []string{"InstallEnterpriseApplication"}, getEnqueuedCommandTypes(t))
 	})
+
+	// A retry would queue every command again, and AccountConfiguration with a new
+	// password replacing the escrowed one.
+	t.Run("a failed push doesn't fail the job", func(t *testing.T) {
+		pushers := map[string]func(hostUUID string) mockPusher{
+			"per device": func(hostUUID string) mockPusher {
+				return mockPusher{response: &nanomdm_push.Response{Id: hostUUID, Err: errors.New("BadDeviceToken")}}
+			},
+			"not per device": func(string) mockPusher {
+				return mockPusher{err: errors.New("push certificate expired")}
+			},
+		}
+		for name, newPusher := range pushers {
+			t.Run(name, func(t *testing.T) {
+				mysqltest.SetTestABMAssets(t, ds, testOrgName)
+				defer mysqltest.TruncateTables(t, ds)
+				setTestMacOSSetup(t, ds, nil, func(s *fleet.MacOSSetup) {
+					s.EnableManagedLocalAccount = optjson.SetBool(true)
+				})
+
+				h := createEnrolledHost(t, 1, nil, true, "darwin")
+				require.NoError(t, ds.InsertMDMAppleBootstrapPackage(ctx, &fleet.MDMAppleBootstrapPackage{
+					Name:   "custom-bootstrap",
+					TeamID: 0, // no-team
+					Bytes:  []byte("test"),
+					Sha256: []byte("test"),
+					Token:  "token",
+				}, nil))
+
+				mdmWorker := &AppleMDM{
+					Datastore: ds,
+					Log:       slogLog,
+					Commander: apple_mdm.NewMDMAppleCommander(mdmStorage, newPusher(h.UUID)),
+				}
+				w := NewWorker(ds, slogLog)
+				w.Register(mdmWorker)
+
+				ctx := license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: fleet.TierPremium})
+				require.NoError(t, QueueAppleMDMJob(ctx, ds, slogLog, AppleMDMPostDEPEnrollmentTask, h.UUID, "darwin", nil, "", false, false))
+				require.NoError(t, w.ProcessJobs(ctx))
+
+				jobs, err := ds.GetQueuedJobs(ctx, 1, time.Now().UTC().Add(time.Minute))
+				require.NoError(t, err)
+				require.Empty(t, jobs, "the job should not be queued for a retry")
+
+				require.ElementsMatch(t, []string{"InstallEnterpriseApplication", "InstallEnterpriseApplication", "AccountConfiguration"},
+					getEnqueuedCommandTypes(t))
+
+				ms, err := ds.GetHostMDMMacOSSetup(ctx, h.ID)
+				require.NoError(t, err)
+				require.Equal(t, "custom-bootstrap", ms.BootstrapPackageName)
+
+				var accountCmdUUID, escrowedCmdUUID string
+				mysqltest.ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+					if err := sqlx.GetContext(ctx, q, &accountCmdUUID,
+						"SELECT command_uuid FROM nano_commands WHERE request_type = 'AccountConfiguration'"); err != nil {
+						return err
+					}
+					return sqlx.GetContext(ctx, q, &escrowedCmdUUID,
+						"SELECT command_uuid FROM host_managed_local_account_passwords WHERE host_uuid = ?", h.UUID)
+				})
+				require.Equal(t, accountCmdUUID, escrowedCmdUUID, "the escrowed password should be the queued command's")
+			})
+		}
+	})
 }
 
 func TestGetSignedURL(t *testing.T) {

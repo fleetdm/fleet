@@ -8,6 +8,7 @@ import (
 	mockredis "github.com/fleetdm/fleet/v4/server/mock/redis"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	shared_mdm "github.com/fleetdm/fleet/v4/pkg/mdm"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/stretchr/testify/assert"
@@ -176,15 +178,31 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 
 	svc, _ := newTestService(t, ds, nil, nil)
 
-	for _, enabled := range []bool{true, false} {
-		t.Run(fmt.Sprintf("MDM enabled: %t", enabled), func(t *testing.T) {
-			appCfg.MDM.EnabledAndConfigured = enabled
-			appCfg.MDM.AndroidEnabledAndConfigured = enabled
-			appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = !enabled
+	cases := []struct {
+		name          string
+		enabled       bool
+		zeroTouchOnly bool
+		tier          string
+		wantBlocked   bool
+	}{
+		{name: "MDM enabled", enabled: true, tier: fleet.TierPremium},
+		{name: "MDM disabled, zero-touch only", zeroTouchOnly: true, tier: fleet.TierPremium, wantBlocked: true},
+		{name: "MDM enabled, zero-touch only", enabled: true, zeroTouchOnly: true, tier: fleet.TierPremium, wantBlocked: true},
+		{name: "zero-touch only left on after downgrade to free", enabled: true, zeroTouchOnly: true, tier: fleet.TierFree},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			appCfg.MDM.EnabledAndConfigured = c.enabled
+			appCfg.MDM.AndroidEnabledAndConfigured = c.enabled
+			appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = c.zeroTouchOnly
 
 			logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 			h := ServeEndUserEnrollOTA(svc, "", ds, newMemKeyValueStore(), clock.C, logger, false)
-			ts := httptest.NewServer(h)
+			ts := httptest.NewUnstartedServer(h)
+			ts.Config.BaseContext = func(net.Listener) context.Context {
+				return license.NewContext(t.Context(), &fleet.LicenseInfo{Tier: c.tier})
+			}
+			ts.Start()
 			t.Cleanup(func() {
 				ts.Close()
 			})
@@ -203,9 +221,9 @@ func TestServeEndUserEnrollOTA(t *testing.T) {
 			bodyString := string(bodyBytes)
 			require.Contains(t, bodyString, "api/v1/fleet/enrollment_profiles/ota?enroll_secret=foo")
 			require.Contains(t, bodyString, "/api/v1/fleet/android_enterprise/enrollment_token")
-			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, enabled))
-			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, enabled))
-			require.Contains(t, bodyString, fmt.Sprintf(`const IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED = "%t" == "true";`, !enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const ANDROID_MDM_ENABLED = "%t" === "true";`, c.enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const MAC_MDM_ENABLED = "%t" == "true";`, c.enabled))
+			require.Contains(t, bodyString, fmt.Sprintf(`const IS_ANDROID_MANUAL_ENROLLMENT_BLOCKED = "%t" == "true";`, c.wantBlocked))
 		})
 	}
 }
@@ -296,7 +314,7 @@ type ssoURLCaptureService struct {
 	capturedOriginalURL string
 }
 
-func (s *ssoURLCaptureService) InitiateMDMSSO(_ context.Context, _, customOriginalURL, _ string, _ *fleet.MDMAppleMachineInfo) (string, int, string, error) {
+func (s *ssoURLCaptureService) InitiateMDMSSO(_ context.Context, _, customOriginalURL, _, _ string, _ *fleet.MDMAppleMachineInfo) (string, int, string, error) {
 	s.capturedOriginalURL = customOriginalURL
 	return "session-id", 300, "https://idp.example.com/sso", nil
 }

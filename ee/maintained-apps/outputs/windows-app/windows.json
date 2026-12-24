@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.0.1747.0",
+      "version": "2.0.1750.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Windows App' AND publisher = 'Microsoft Corp.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Windows App' AND publisher = 'Microsoft Corp.' AND version_compare(version, '2.0.1747.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Windows App' AND publisher = 'Microsoft Corp.' AND version_compare(version, '2.0.1750.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'windowsapp.exe');"
       },
-      "installer_url": "https://res.cdn.office.net/remote-desktop-windows-client/35f4042e-ab09-43f1-a89f-c9bff9a62eba/WindowsApp_x64_Release_2.0.1747.0.msix",
+      "installer_url": "https://res.cdn.office.net/remote-desktop-windows-client/63e2c61e-d3fd-4cf7-b93d-2f366e7e4349/WindowsApp_x64_Release_2.0.1750.0.msix",
       "install_script_ref": "86087830",
       "uninstall_script_ref": "4347576e",
-      "sha256": "65d83076262f00f8e5d5a945689a51657cd6459de6021b7bead81dafd91409e7",
+      "sha256": "ac41d29369d9d309d50fd3ae6e2278310fc9ad325a9b63c17e97540827ecb3c6",
       "default_categories": [
         "Productivity"
       ]

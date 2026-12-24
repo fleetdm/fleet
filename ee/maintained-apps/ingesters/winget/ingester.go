@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -297,6 +298,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 
 	var out maintained_apps.FMAManifestApp
 	var selectedInstaller *installer
+	var selectedRank int
 	var installScript, uninstallScript string
 	productCode := m.ProductCode
 
@@ -341,14 +343,23 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			installerType = installerTypeExe
 		}
 
+		nestedType := installer.NestedInstallerType
+		if nestedType == "" {
+			nestedType = m.NestedInstallerType
+		}
+
 		scope := m.Scope
 		if scope == "" {
 			scope = installer.Scope
 			if scope == "" {
-				switch installerType {
-				case installerTypeMSI:
+				switch {
+				case installerType == installerTypeMSI:
 					scope = machineScope
-				case installerTypeMSIX, "zip":
+				case installerType == installerTypeZip && nestedType == installerTypePortable:
+					// No installer picks a scope for a portable zip: the files go wherever
+					// the app's install script puts them.
+					scope = input.InstallerScope
+				case installerType == installerTypeMSIX, installerType == installerTypeZip:
 					// AppX/MSIX packages and zip files containing AppX are typically user-scoped
 					scope = userScope
 				}
@@ -365,30 +376,30 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			installer.InstallerLocale = ""
 		}
 
-		nestedType := installer.NestedInstallerType
-		if nestedType == "" {
-			nestedType = m.NestedInstallerType
-		}
+		// Winget submitters add and drop Scope on the same installer between edits, so an
+		// undeclared scope matches whichever one the input asks for.
+		exactScope := scope == input.InstallerScope
 
 		// Check if this installer matches our criteria
 		matches := installer.Architecture == input.InstallerArch &&
-			scope == input.InstallerScope &&
+			(exactScope || scope == "") &&
 			installer.InstallerLocale == input.InstallerLocale &&
 			installerType == input.InstallerType &&
 			(input.NestedInstallerType == "" || nestedType == input.NestedInstallerType)
 
 		if matches {
-			// Prefer installers where the URL extension matches the desired installer type
-			// This ensures we select the actual MSI installer over burn (EXE) installers
-			urlExt := strings.Trim(filepath.Ext(installer.InstallerURL), ".")
-			if urlExt == input.InstallerType {
-				// Perfect match - URL extension matches desired type
-				selectedInstaller = &installer
-				break
+			// Prefer an exact scope, then a URL extension that matches the desired installer
+			// type (this selects the actual MSI installer over burn (EXE) installers).
+			rank := 1
+			if exactScope {
+				rank += 2
 			}
-			// Keep as fallback candidate if we haven't found a perfect match yet
-			if selectedInstaller == nil {
+			if strings.Trim(filepath.Ext(installer.InstallerURL), ".") == input.InstallerType {
+				rank++
+			}
+			if rank > selectedRank {
 				selectedInstaller = &installer
+				selectedRank = rank
 			}
 		}
 
@@ -481,13 +492,11 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if input.ExistsQuery != "" {
 		out.Queries.Exists = input.ExistsQuery
 	}
-	out.InstallScript = installScript
 	processedUninstallScript, err := preProcessUninstallScript(uninstallScript, productCode)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "pre-processing uninstall script")
 	}
 	out.UninstallScript = processedUninstallScript
-	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
 	out.UninstallScriptRef = maintained_apps.GetScriptRef(out.UninstallScript)
 	out.Frozen = input.Frozen
 
@@ -514,6 +523,14 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 		}
 	}
 
+	// A portable app has no installer to register it, so its install script registers
+	// the version itself. It has to be the one the patch policy compares against.
+	out.InstallScript, err = preProcessInstallScript(installScript, patchVersion)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "pre-processing install script")
+	}
+	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
+
 	// create patch policy
 	out.Queries.Patched, err = patch_policy.GenerateQueryForManifest(patch_policy.PolicyData{
 		Platform:    "windows",
@@ -531,10 +548,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
 			escapeSQLParam(patchVersion))
 	}
-	// New KiCad majors and Scribus releases install next to older copies instead of replacing
-	// them, so a host is patched once any copy is current.
-	switch input.Slug {
-	case "kicad/windows", "scribus/windows":
+	// New KiCad majors install next to older copies instead of replacing them, so a host is
+	// patched once any copy is current.
+	if input.Slug == "kicad/windows" {
 		installed := strings.TrimSuffix(strings.TrimSpace(out.Queries.Exists), ";")
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (%s) OR EXISTS (%s AND version_compare(version, '%s') >= 0);",
@@ -662,6 +678,25 @@ func preProcessUninstallScript(uninstallScript, productCode string) (string, err
 	return file.PackageIDRegex.ReplaceAllString(uninstallScript, fmt.Sprintf("%s${suffix}", code)), nil
 }
 
+// packageVersionRegex matches the $PACKAGE_VERSION placeholder in a custom install script,
+// along with any quotes around it: the replacement brings its own.
+var packageVersionRegex = regexp.MustCompile(`"\$PACKAGE_VERSION"|"\$\{PACKAGE_VERSION\}"|'\$PACKAGE_VERSION'|'\$\{PACKAGE_VERSION\}'|\$\{PACKAGE_VERSION\}|\$PACKAGE_VERSION\b`)
+
+// embeddableVersionRegex is what a version must look like to be written into a script
+// that runs as SYSTEM: nothing that could close the quoted string it's placed in.
+var embeddableVersionRegex = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+-]*$`)
+
+// preProcessInstallScript replaces $PACKAGE_VERSION with the single-quoted version.
+func preProcessInstallScript(installScript, version string) (string, error) {
+	if !packageVersionRegex.MatchString(installScript) {
+		return installScript, nil
+	}
+	if !embeddableVersionRegex.MatchString(version) {
+		return "", fmt.Errorf("version %q can't be embedded in the install script", version)
+	}
+	return packageVersionRegex.ReplaceAllLiteralString(installScript, "'"+version+"'"), nil
+}
+
 // these are installer types that correspond to software vendors, not the actual installer type
 // (like exe or msi).
 var vendorTypes = map[string]struct{}{
@@ -686,7 +721,7 @@ var fileTypes = map[string]struct{}{
 	installerTypeMSI:  {},
 	installerTypeMSIX: {},
 	installerTypeExe:  {},
-	"zip":             {},
+	installerTypeZip:  {},
 }
 
 func isFileType(installerType string) bool {
@@ -894,6 +929,7 @@ const (
 	installerTypeMSI      = "msi"
 	installerTypeMSIX     = "msix"
 	installerTypeExe      = "exe"
+	installerTypeZip      = "zip"
 	installerTypeWix      = "wix"
 	installerTypeNullSoft = "nullsoft"
 	installerTypeInno     = "inno"

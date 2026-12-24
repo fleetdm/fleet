@@ -91,7 +91,7 @@ func (s *integrationSSOTestSuite) TestGetSSOSettings() {
 	authReq := inflate(t, encoded)
 	assert.Equal(t, "https://localhost:8080", authReq.Issuer.Value)
 	assert.Equal(t, "Fleet", authReq.ProviderName)
-	assert.True(t, strings.HasPrefix(authReq.ID, "id"), authReq.ID)
+	assert.True(t, strings.HasPrefix(authReq.ID, "fleet-"), authReq.ID)
 }
 
 func (s *integrationSSOTestSuite) TestSSOInvalidMetadataURL() {
@@ -719,6 +719,56 @@ func (s *integrationSSOTestSuite) TestSSOLoginSAMLResponseReplay() {
 	require.NoError(t, resIni.Error())
 	unusedResponse := s.completeSAMLLogin(client, resIni.URL, "sso_user2", "user123#")
 	require.Contains(t, postCallback(unusedResponse), "/login?status=session_expired")
+}
+
+func (s *integrationSSOTestSuite) TestSSOLoginCapturedSPInitiatedResponseNeedsSession() {
+	t := s.T()
+
+	acResp := appConfigResponse{}
+	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(fmt.Sprintf(`{
+        "server_settings": {
+          "server_url": "https://localhost:8080"
+        },
+		"sso_settings": {
+			"enable_sso": true,
+			"enable_sso_idp_login": true,
+			"entity_id": "sso.test.com",
+			"idp_name": "SimpleSAML",
+			"metadata_url": "%s"
+		}
+	}`, testSAMLIDPMetadataURL)), http.StatusOK, &acResp)
+	require.NotNil(t, acResp)
+
+	u := &fleet.User{
+		Name:       "SSO User 2",
+		Email:      "sso_user2@example.com",
+		GlobalRole: new(fleet.RoleObserver),
+		SSOEnabled: true,
+		Password:   []byte{},
+	}
+	_, _ = s.ds.NewUser(context.Background(), u)
+
+	client := s.newSSOTestClient()
+	var resIni initiateSSOResponse
+	res := s.doWithClient(client, "POST", "/api/v1/fleet/sso", []byte(`{}`), http.StatusOK, nil)
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&resIni))
+	require.NoError(t, resIni.Error())
+	samlResponse := s.completeSAMLLogin(client, resIni.URL, "sso_user2", "user123#")
+
+	// Posted without the session cookie before the user's browser posts it.
+	res = s.DoRawNoAuth("POST", "/api/v1/fleet/sso/callback?SAMLResponse="+url.QueryEscape(samlResponse), nil, http.StatusOK)
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), "/login?status=error")
+	require.NotContains(t, string(body), "Redirecting to Fleet at / ...")
+
+	// The rejected post did not use up the response.
+	res = s.doWithClient(client, "POST", "/api/v1/fleet/sso/callback", nil, http.StatusOK, nil, "SAMLResponse", samlResponse)
+	defer res.Body.Close()
+	body, err = io.ReadAll(res.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), "Redirecting to Fleet at  ...")
 }
 
 func (s *integrationSSOTestSuite) TestSSOServerURL() {

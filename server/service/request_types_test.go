@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -177,4 +179,159 @@ func TestBodySettableUntaggedFields(t *testing.T) {
 	assert.Empty(t, bodySettableUntaggedFields(reflect.TypeFor[*untaggedFieldsSelfDecoding]()))
 
 	assert.Empty(t, bodySettableUntaggedFields(reflect.TypeFor[untaggedFieldsBodyDecoding]()))
+}
+
+// debugLogSentinel is a value filled into a request field, with the JSON name of the field, the struct that declares it and
+// the text it marshals to.
+type debugLogSentinel struct {
+	owner, name, text string
+}
+
+// fillDebugLogSentinels sets every string, *string and []byte reachable from v, through nested and embedded structs,
+// pointers, slices and string-keyed maps, to a distinct value, and records each one.
+func fillDebugLogSentinels(v reflect.Value, owner, name string, sentinels *[]debugLogSentinel, inProgress map[reflect.Type]bool) {
+	t := v.Type()
+	if t.Implements(reflect.TypeFor[json.Marshaler]()) || t.Implements(reflect.TypeFor[encoding.TextMarshaler]()) ||
+		reflect.PointerTo(t).Implements(reflect.TypeFor[json.Marshaler]()) {
+		return
+	}
+	switch t.Kind() {
+	case reflect.String:
+		if v.CanSet() {
+			text := fmt.Sprintf("sentinel-%04d-end", len(*sentinels))
+			v.SetString(text)
+			*sentinels = append(*sentinels, debugLogSentinel{owner: owner, name: name, text: text})
+		}
+	case reflect.Slice:
+		if !v.CanSet() {
+			return
+		}
+		if t.Elem().Kind() == reflect.Uint8 {
+			raw := fmt.Sprintf("sentinel-%04d-end", len(*sentinels))
+			v.SetBytes([]byte(raw))
+			text := base64.StdEncoding.EncodeToString([]byte(raw))
+			*sentinels = append(*sentinels, debugLogSentinel{owner: owner, name: name, text: text})
+			return
+		}
+		s := reflect.MakeSlice(t, 1, 1)
+		fillDebugLogSentinels(s.Index(0), owner, name, sentinels, inProgress)
+		v.Set(s)
+	case reflect.Pointer:
+		if !v.CanSet() || inProgress[t.Elem()] {
+			return
+		}
+		p := reflect.New(t.Elem())
+		fillDebugLogSentinels(p.Elem(), owner, name, sentinels, inProgress)
+		v.Set(p)
+	case reflect.Map:
+		if !v.CanSet() || t.Key().Kind() != reflect.String {
+			return
+		}
+		elem := reflect.New(t.Elem()).Elem()
+		fillDebugLogSentinels(elem, owner, name, sentinels, inProgress)
+		m := reflect.MakeMap(t)
+		m.SetMapIndex(reflect.ValueOf("k").Convert(t.Key()), elem)
+		v.Set(m)
+	case reflect.Struct:
+		if inProgress[t] {
+			return
+		}
+		inProgress[t] = true
+		defer delete(inProgress, t)
+		for i := range t.NumField() {
+			f := t.Field(i)
+			jsonTag := f.Tag.Get("json")
+			if jsonTag == "-" {
+				continue
+			}
+			jsonName, _, _ := strings.Cut(jsonTag, ",")
+			if f.Anonymous && jsonName == "" && indirect(f.Type).Kind() == reflect.Struct {
+				fillDebugLogSentinels(v.Field(i), owner, name, sentinels, inProgress)
+				continue
+			}
+			if !f.IsExported() {
+				continue
+			}
+			if jsonName == "" {
+				jsonName = f.Name
+			}
+			fillDebugLogSentinels(v.Field(i), t.String(), jsonName, sentinels, inProgress)
+		}
+	}
+}
+
+// debugLogNameLooksSensitive keeps its own word list, apart from the masking's, so a change to those can't also loosen this
+// check. It adds the word "key", so every new *_key field gets a decision.
+func debugLogNameLooksSensitive(name string) bool {
+	for _, word := range debugLogKeyWords(name) {
+		switch word {
+		case "key", "secret", "password", "passphrase", "token", "pin", "salt", "challenge", "credential", "credentials":
+			return true
+		}
+	}
+	return false
+}
+
+func TestHostRequestDebugLogMasksSensitiveFields(t *testing.T) {
+	ds := new(mock.Store)
+	svc, _ := newTestService(t, ds, nil, nil)
+	router := newAPIHandler(t, config.TestConfig(), productionFeatureRoutes(t, svc))
+
+	// Routes whose auth middleware logs the request and response bodies for hosts in server_settings.debug_host_ids.
+	prefixes := []string{"/api/_version_/fleet/device/", "/api/fleet/orbit/", "/api/osquery/", "/api/v1/osquery/", "/api/fleetd/"}
+	hostAuthGetters := []reflect.Type{
+		reflect.TypeFor[interface{ deviceAuthToken() string }](),
+		reflect.TypeFor[interface{ DeviceAuthToken() string }](),
+		reflect.TypeFor[interface{ hostNodeKey() string }](),
+		reflect.TypeFor[interface{ HostNodeKey() string }](),
+		reflect.TypeFor[interface{ OrbitHostNodeKey() string }](),
+	}
+	// Fields that look sensitive but are not, by declaring type, with the reason.
+	reviewed := map[string]string{
+		"fleet.ListOptions.OrderKey":              "the column to sort by",
+		"fleet.ListOptions.TestSecondaryOrderKey": "the second column to sort by",
+		"fleet.OrbitPostLUKSRequest.key_type":     "which kind of key the host escrowed",
+	}
+
+	checked := make(map[string]int)
+	for _, rt := range router.Routes() {
+		var prefix string
+		for _, p := range prefixes {
+			if strings.HasPrefix(rt.Path, p) {
+				prefix = p
+				break
+			}
+		}
+		if prefix == "" {
+			if rt.Request != nil {
+				for _, getter := range hostAuthGetters {
+					assert.Falsef(t, reflect.PointerTo(indirect(rt.Request)).Implements(getter),
+						"%v %s authenticates a host with %v but is outside %v, so this test does not check it", rt.Methods, rt.Path,
+						getter, prefixes)
+				}
+			}
+			continue
+		}
+		if !assert.NotNilf(t, rt.Request, "%v %s does not record its request type", rt.Methods, rt.Path) {
+			continue
+		}
+		checked[prefix]++
+
+		request := reflect.New(indirect(rt.Request))
+		var sentinels []debugLogSentinel
+		fillDebugLogSentinels(request.Elem(), "", "", &sentinels, make(map[reflect.Type]bool))
+		got, err := marshalForDebugLog(t.Context(), request.Interface())
+		require.NoErrorf(t, err, "%v %s", rt.Methods, rt.Path)
+		for _, s := range sentinels {
+			if !debugLogNameLooksSensitive(s.name) || reviewed[s.owner+"."+s.name] != "" {
+				continue
+			}
+			assert.NotContainsf(t, string(got), s.text, "%v %s: %s.%s looks sensitive and is written to debug logs as is. Add it "+
+				"to debugLogSensitiveKeys or debugLogSensitiveWords, or to this test's reviewed fields with the reason.",
+				rt.Methods, rt.Path, s.owner, s.name)
+		}
+	}
+	for _, p := range prefixes {
+		assert.NotZerof(t, checked[p], "no route under %s", p)
+	}
 }

@@ -42,7 +42,7 @@ How to generate a certificate and key:
 
 1. With [OpenSSL](https://www.openssl.org/) installed, open your Terminal (macOS) or PowerShell (Windows) and run the following command to create a key: `openssl genrsa --traditional -out fleet-mdm-win-wstep.key 4096`.
 
-2. Create a certificate: `openssl req -x509 -new -nodes -key fleet-mdm-win-wstep.key -sha256 -days 3652 -out fleet-mdm-win-wstep.crt -subj '/CN=Fleet Root CA/C=US/O=Fleet.'`.
+2. Create a certificate: `openssl req -x509 -new -nodes -key fleet-mdm-win-wstep.key -sha384 -days 3652 -out fleet-mdm-win-wstep.crt -subj '/CN=Fleet Root CA/C=US/O=Fleet.'`.
 
 > Note: The default `openssl` binary installed on macOS is actually `LibreSSL`, which doesn't support the `--traditional` flag. To successfully generate these files, make sure you're using `OpenSSL` and not `LibreSSL`. You can check what your `openssl` command points to by running `openssl version`.
 
@@ -477,6 +477,23 @@ Fleet can automatically migrate your Windows hosts from another MDM solution to 
 Follow the [steps above](#turn-on-windows-mdm) to turn on Windows MDM in Fleet.
 
 ### Step 2: Install Fleet's agent on the hosts
+
+> **Warning:** When a host leaves your current MDM solution, Windows uninstalls every app that solution installed as a line-of-business (MSI) app. If you deployed Fleet's agent (fleetd) this way, the host loses it about 5 minutes later (during Fleet testing), before MDM is turned on. You'll need another remote access tool or help from the end user to reinstall it. Apps installed by the MDM solution's own agent, like Intune Win32 apps, stay installed.
+>
+> Before you turn on automatic migration:
+> - Run the report below on the hosts you plan to migrate.
+> - If fleetd is on the list, uninstall it with your current MDM solution (in Intune, change the app's assignment to **Uninstall**). Then reinstall it with a method Windows doesn't remove, such as Group Policy, a script, or an Intune Win32 app.
+> - Plan to reinstall the other apps on the list that your end users need, like web browsers, with Fleet.
+
+To find line-of-business apps on your hosts, run this as a live report:
+
+```sql
+SELECT p.name, p.version, p.identifying_number
+FROM registry r
+JOIN programs p ON upper(p.identifying_number) = upper(r.name)
+WHERE r.key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EnterpriseDesktopAppManagement\%\MSI'
+  AND r.type = 'subkey';
+```
 
 1. [Enroll](https://fleetdm.com/docs/using-fleet/enroll-hosts) the Windows hosts you want to migrate to Fleet.
 

@@ -36,6 +36,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	appleMdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/vpp"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
 	mock_pkg "github.com/fleetdm/fleet/v4/server/mock"
@@ -7960,4 +7961,128 @@ reports:
 		assert.Equal(t, "smtp2.example.com", ac.SMTPSettings.SMTPServer)
 		assert.Equal(t, "p2", ac.SMTPSettings.SMTPPassword)
 	})
+}
+
+func (s *enterpriseIntegrationGitopsTestSuite) TestDiskEncryptionProfileConflict() {
+	t := s.T()
+	ctx := t.Context()
+
+	user := s.createGitOpsUser(t)
+	fleetctlConfig := s.createFleetctlConfig(t, user)
+	t.Setenv("FLEET_URL", s.Server.URL)
+
+	dir := t.TempDir()
+	fvPath := filepath.Join(dir, "fv.mobileconfig")
+	require.NoError(t, os.WriteFile(fvPath, fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadIdentifier</key>
+			<string>com.example.fv.payload</string>
+			<key>PayloadType</key>
+			<string>%s</string>
+			<key>PayloadUUID</key>
+			<string>%s</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDisplayName</key>
+	<string>FV</string>
+	<key>PayloadIdentifier</key>
+	<string>com.example.fv</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>%s</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>`, mobileconfig.FleetFileVaultPayloadType, uuid.NewString(), uuid.NewString()), 0o644))
+
+	const teamTemplate = `
+controls:
+  apple_settings:
+    enable_disk_encryption: %t
+    configuration_profiles:
+%s
+software:
+reports:
+policies:
+agent_options:
+name: %s
+settings:
+  secrets: [{"secret":"%s"}]
+`
+	teamName := uuid.NewString()
+	teamSecret := uuid.NewString()
+	teamFile := filepath.Join(dir, "team.yml")
+	writeTeam := func(encryption, withProfile bool) {
+		var profiles string
+		if withProfile {
+			profiles = "      - path: " + fvPath
+		}
+		require.NoError(t, os.WriteFile(teamFile, fmt.Appendf(nil, teamTemplate, encryption, profiles, teamName, teamSecret), 0o644))
+	}
+	gitops := func(dryRun bool) error {
+		args := []string{"gitops", "--config", fleetctlConfig.Name(), "-f", teamFile}
+		if dryRun {
+			args = append(args, "--dry-run")
+		}
+		_, err := fleetctltest.RunAppNoChecks(args)
+		return err
+	}
+	state := func() (encryption bool, profiles int) {
+		team, err := s.DS.TeamByName(ctx, teamName)
+		require.NoError(t, err)
+		cfg, err := s.DS.TeamMDMConfig(ctx, team.ID)
+		require.NoError(t, err)
+		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
+		require.NoError(t, err)
+		return cfg.DiskEncryptionConfig().MacOSEnabled, len(profs)
+	}
+	clientErr := `controls.apple_settings.configuration_profiles[]: "fv.mobileconfig": ` + fleet.DiskEncryptionAlreadyEnforcedErrorMessage
+
+	// Enforcement with a conflicting profile fails in both runs, before anything is applied.
+	writeTeam(true, true)
+	require.ErrorContains(t, gitops(true), clientErr)
+	require.ErrorContains(t, gitops(false), clientErr)
+	_, err := s.DS.TeamByName(ctx, teamName)
+	require.True(t, fleet.IsNotFound(err), "nothing must be applied")
+
+	// The profile alone is fine.
+	writeTeam(false, true)
+	require.NoError(t, gitops(false))
+	encryption, profiles := state()
+	require.False(t, encryption)
+	require.Equal(t, 1, profiles)
+
+	// Removing the profile and turning on encryption in one run fails on the server: settings save first, while the
+	// profile is still stored.
+	writeTeam(true, false)
+	require.ErrorContains(t, gitops(false), fleet.DiskEncryptionProfileExistsErrorMessage)
+	encryption, profiles = state()
+	require.False(t, encryption)
+	require.Equal(t, 1, profiles)
+
+	// Two runs work: remove the profile, then turn on encryption.
+	writeTeam(false, false)
+	require.NoError(t, gitops(false))
+	writeTeam(true, false)
+	require.NoError(t, gitops(false))
+	encryption, profiles = state()
+	require.True(t, encryption)
+	require.Zero(t, profiles)
+
+	// Turning off encryption and adding the profile: the dry run compares the new profile with the saved settings and
+	// reports the conflict; the real run saves settings first and succeeds.
+	writeTeam(false, true)
+	require.ErrorContains(t, gitops(true), fleet.DiskEncryptionAlreadyEnforcedReason)
+	require.NoError(t, gitops(false))
+	encryption, profiles = state()
+	require.False(t, encryption)
+	require.Equal(t, 1, profiles)
 }

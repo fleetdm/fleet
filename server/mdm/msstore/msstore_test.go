@@ -468,6 +468,15 @@ func TestLooksLikeStoreID(t *testing.T) {
 	}
 }
 
+func TestIsValidStoreID(t *testing.T) {
+	for _, s := range []string{"9PLM9XGG6VKS", "9plm9xgg6vks", "XP99J3KP4XZ4VV"} {
+		assert.True(t, IsValidStoreID(s), s)
+	}
+	for _, s := range []string{"", "not_a_valid_app_lowercase", " 9PLM9XGG6VKS", "9PLM9XGG6VK", "XP99J3KP4XZ4VVA", "9PLM9XGG-VKS", "com.android.chrome", "ıııııııııııı"} {
+		assert.False(t, IsValidStoreID(s), s)
+	}
+}
+
 func TestSubstituteStoreVariables(t *testing.T) {
 	const id, pfn = "9PLM9XGG6VKS", "OpenAI.Codex_2p2nqsd0c76g0"
 
@@ -530,4 +539,50 @@ func TestSubstituteStoreVariables(t *testing.T) {
 			assert.Empty(t, got, badPFN)
 		}
 	})
+}
+
+func TestDefaultUninstallScriptClosesAppBeforeRemoval(t *testing.T) {
+	closeIdx := strings.Index(DefaultUninstallScript, "Stop-Process")
+	removeIdx := strings.Index(DefaultUninstallScript, "Remove-AppxPackage ")
+	deprovisionIdx := strings.Index(DefaultUninstallScript, "Remove-AppxProvisionedPackage ")
+	require.NotEqual(t, -1, closeIdx)
+	require.NotEqual(t, -1, removeIdx)
+	require.NotEqual(t, -1, deprovisionIdx)
+	assert.Less(t, closeIdx, removeIdx)
+	// Removing the all-users setup can clear InstallLocation, and an empty location matches every process.
+	assert.Less(t, closeIdx, deprovisionIdx)
+	assert.Contains(t, DefaultUninstallScript, "if (-not $p.InstallLocation) { continue }")
+	assert.NotContains(t, DefaultUninstallScript, "SessionId", "uninstall closes background processes too")
+	assert.Contains(t, DefaultUninstallScript, `Write-Output "Closed the open app."`)
+}
+
+func TestDefaultInstallScriptClearsFailedQueueItemBeforeInstall(t *testing.T) {
+	cancelIdx := strings.Index(DefaultInstallScript, "$manager.Cancel($storeId)")
+	startIdx := strings.Index(DefaultInstallScript, "StartProductInstallAsync")
+	require.NotEqual(t, -1, cancelIdx)
+	require.NotEqual(t, -1, startIdx)
+	assert.Less(t, cancelIdx, startIdx)
+	// Only the item for this app, and only in a failed state; an install in progress must be left alone.
+	assert.Contains(t, DefaultInstallScript, "$manager.AppInstallItems | Where-Object { $_.ProductId -eq $storeId }")
+	assert.Contains(t, DefaultInstallScript, "InstallState -in @('Error', 'Canceled')")
+	assert.NotContains(t, DefaultInstallScript[:startIdx], "'Paused")
+}
+
+func TestDefaultInstallScriptExplainsMissingStoreApp(t *testing.T) {
+	// 0x803FB01A as a signed int32.
+	assert.Contains(t, DefaultInstallScript, "$STORE_APP_MISSING    = -2143309798 ")
+
+	const msg = `Write-Output "The Microsoft Store app isn't installed on this host. Reinstall it, then try again. To block end users from the Microsoft Store, turn it off with a configuration profile instead of removing it."`
+	branch := `elseif ($code -eq $STORE_APP_MISSING -and -not (Get-AppxPackage -AllUsers -Name Microsoft.WindowsStore)) {`
+	assert.Contains(t, DefaultInstallScript, msg)
+
+	// The message is only written when the Store app is gone, so installs that still work aren't refused up front.
+	fnIdx := strings.Index(DefaultInstallScript, "function Write-ErrorMessage")
+	branchIdx := strings.Index(DefaultInstallScript, branch)
+	msgIdx := strings.Index(DefaultInstallScript, msg)
+	require.NotEqual(t, -1, fnIdx)
+	require.NotEqual(t, -1, branchIdx)
+	assert.Less(t, fnIdx, branchIdx)
+	assert.Less(t, branchIdx, msgIdx)
+	assert.Equal(t, 1, strings.Count(DefaultInstallScript, "Microsoft.WindowsStore"))
 }

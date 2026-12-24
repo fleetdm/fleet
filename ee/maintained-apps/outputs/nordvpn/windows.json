@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.17.3.0",
+      "version": "8.18.3.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'NordVPN' AND publisher = 'Nord Security';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'NordVPN' AND publisher = 'Nord Security' AND version_compare(version, '8.17.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'NordVPN' AND publisher = 'Nord Security' AND version_compare(version, '8.18.3.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'nordvpn.exe');"
       },
-      "installer_url": "https://downloads.nordcdn.com/apps/windows/NordVPN/8.17.3.0/NordVPNInstall.exe",
+      "installer_url": "https://downloads.nordcdn.com/apps/windows/NordVPN/8.18.3.0/NordVPNInstall.exe",
       "install_script_ref": "61026ed8",
       "uninstall_script_ref": "b5dba69c",
-      "sha256": "f3d440e136dd7c0ee1de68fcf637413054aedb724a05cb474cc3335f523a3c79",
+      "sha256": "add7b184e38a58d7b390ea1378c3ef6bf8741b92f16836d7f9904c6920531acf",
       "default_categories": [
         "Productivity"
       ]

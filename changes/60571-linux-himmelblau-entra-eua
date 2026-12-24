@@ -1,0 +1,1 @@
+- Added the ability for Linux hosts joined to Microsoft Entra ID with Himmelblau to skip end user authentication when fleetd is installed: Fleet maps the host to its Entra user from an Entra-signed ID token. Requires Fleet Premium and Fleet connected to Entra.

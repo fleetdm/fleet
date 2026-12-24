@@ -7,6 +7,8 @@ parasails.registerPage('workshops', {
     position: 6,// The starting position of the carousel indicator
     animate: true,// Toggled off for the silent (no-transition) snap-back.
     sliding: false,// set to prevent clicks while the carousel is mid-transition.
+    selectedTrack: 'all',// The track the list of upcoming workshops is filtered by.
+    selectedRegion: 'all',// The region the list of upcoming workshops is filtered by.
   },
 
   //  ╔═╗╔═╗╔╦╗╔═╗╦ ╦╔╦╗╔═╗╔╦╗
@@ -16,6 +18,23 @@ parasails.registerPage('workshops', {
     activeDot: function() {
       // Controls what carousel indicator is highlighted, regardless of which copy we're in.
       return ((this.position % this.slideCount) + this.slideCount) % this.slideCount;
+    },
+
+    filteredWorkshops: function() {
+      return this.futureWorkshops.filter((workshop)=>{
+        return (this.selectedTrack === 'all' || workshop.track === this.selectedTrack)
+        && (this.selectedRegion === 'all' || workshop.region === this.selectedRegion);
+      });
+    },
+
+    regionOptions: function() {
+      // Regions with no upcoming workshops are left out of the dropdown.
+      let numberOfWorkshopsByRegion = _.countBy(this.futureWorkshops, 'region');
+      return ['US East', 'US Central', 'US West', 'Canada', 'Latin America', 'Europe', 'Middle East & Africa', 'India', 'Asia', 'Australia & NZ'].filter((regionName)=>{
+        return numberOfWorkshopsByRegion[regionName];
+      }).map((regionName)=>{
+        return { name: regionName, numberOfWorkshops: numberOfWorkshopsByRegion[regionName] };
+      });
     },
   },
 
@@ -32,6 +51,19 @@ parasails.registerPage('workshops', {
         this.position += 1;
 
       }
+    },
+
+    clickSelectTrack: function(track) {
+      this.selectedTrack = track;
+    },
+
+    clickSelectRegion: function(region) {
+      this.selectedRegion = region;
+    },
+
+    clickViewDates: function(track) {
+      this.selectedTrack = track;
+      this.selectedRegion = 'all';
     },
 
     clickGoToSlide: function(dotIndex) {

@@ -31,25 +31,9 @@ const ApplePushCertSetup = ({
         onSetupSuccess();
       } catch (e) {
         const msg = getErrorReason(e);
-        if (msg.toLowerCase().includes("required private key")) {
-          notify.error(
-            <>
-              Couldn&apos;t add APNs certificate. Please configure a private
-              key.{" "}
-              <CustomLink
-                url="https://fleetdm.com/learn-more-about/fleet-server-private-key"
-                text="Learn how"
-                newTab
-                variant="flash-message-link"
-              />
-            </>,
-            { response: e }
-          );
-        } else {
-          notify.error(msg || "Couldn’t connect. Please try again.", {
-            response: e,
-          });
-        }
+        notify.error(msg || "Couldn’t connect. Please try again.", {
+          response: e,
+        });
         setIsUploading(false);
       }
     },
@@ -60,19 +44,6 @@ const ApplePushCertSetup = ({
     const msg = getErrorReason(e);
     if (msg.includes("is not permitted for APNS certificate signing.")) {
       notify.error(msg, { response: e });
-    } else if (msg.toLowerCase().includes("required private key")) {
-      notify.error(
-        <>
-          Couldn&apos;t download. Please configure a private key.{" "}
-          <CustomLink
-            url="https://fleetdm.com/learn-more-about/fleet-server-private-key"
-            text="Learn how"
-            newTab
-            variant="flash-message-link"
-          />
-        </>,
-        { response: e }
-      );
     } else {
       notify.error("Something's gone wrong. Please try again.", {
         response: e,

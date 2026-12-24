@@ -134,6 +134,15 @@ Fleet uses "Non-Disclosure Agreements" (NDAs) to protect the company and the com
 4. If the customer agrees to our standard NDA with no changes, notify the CFO in the [#help-finance Slack channel](https://fleetdm.slack.com/archives/C047N5L6EGH) that the customer is using our standard NDA "as-is".
 
 
+### Give an account access to the trust center
+
+Accounts with an active NDA on file can access Fleet's [trust center](https://trust.fleetdm.com/). To give an account access, follow these steps:
+1. Confirm that there's an active, signed NDA between Fleet and the account's organization [saved in Google Drive](https://drive.google.com/drive/folders/1ee6E2wwhUL8F5qTRGUleJ9HeWjSRj5xm?usp=drive_link). If not, [send an NDA](https://fleetdm.com/handbook/sales#send-an-nda) first.
+2. In Salesforce, navigate to the account and select the **Invoicing & Legal** tab.
+3. In the **Legal** section, check **Has signed NDA?** and save. Anyone with the account's email domain can now access the trust center.
+4. Let your contact know they can now access the trust center using their work email address.
+
+
 ### Close a new customer deal
 
 Once an order form has been signed by both Fleet and the new customer, create and complete a ["🤝 Sale" issue](https://github.com/fleetdm/confidential/issues/new?assignees=&labels=%23g-sales&projects=&template=3-sale.md&title=New+customer%3A+_____________).
@@ -148,10 +157,12 @@ Account Executives (AEs) are responsible for the project management and completi
 To complete a security questionnaire, the AE assigned to the account will:
 
 1. Create an issue linking the questionnaire and any other context needed. 
-2. [Use the handbook](https://fleetdm.com/handbook/it/security#vendor-questionnaires) to answer the questions with links to appropriate sections in the handbook.
+2. [Use the handbook](https://fleetdm.com/handbook/it/security#vendor-questionnaires) to answer the questions with links to appropriate sections in the handbook. For questions about the use of AI in Fleet or at Fleet as a company, check the AI folder in [Fleet's vendor collateral](https://fleetdm.com/handbook/company/go-to-market-operations#fleets-vendor-collateral) first. Common questions have usually already been answered there.
 3. If there are outstanding questions, the AE will assign the issue to the Solutions Consultant (SC) associated with the opportunity.
 4. The SC will search for unanswered questions and confirm again that nothing was missed from the handbook. Content missing from the handbook will need to be added via PR by the AE.
 5. If there are still unanswered questions, the AE will route the issue to the relevant department. Once complete, the team will leave a comment in the issue, @`mentioning the AE with the requested information. Any questions answered by other departments will be added to the handbook by the AE.
+
+Security and AI questionnaires are routed to Luke Heath _([@lukeheath](https://github.com/lukeheath))_, who is the DRI for answering them. If an answer is missing from the vendor collateral, let Dhruv Majumdar _([@karmine05](https://github.com/karmine05))_, the DRI for maintaining the vendor collateral, know so it can be added. Customer security teams read these answers closely, so keep them accurate, specific, and measured: describe what Fleet does today, and don't overstate. If you'd like a second pair of eyes on a draft, ask Dhruv to review it.
 
 
 ### Update Salesforce “Attributed to” field on an opportunity
@@ -171,13 +182,13 @@ The Solutions Specialist is responsible for recording partner and prospect meeti
 
 To record first meetings related to opportunities [attributed to](#update-salesforce-attributed-to-field-on-an-opportunity) a Solutions Specialist, the Specialist will: 
 
-1. Navigate to the relavent opportunity and record the date and time of the first meeting in the "First meeting date" field.
+1. Navigate to the relevant opportunity and record the date and time of the first meeting in the "First meeting date" field.
 
 2. If the prospect attends the meeting, check the "First meeting attended?" checkbox on the Salesforce opportunity. 
 
 To record Partner meetings:
 
-1. Navigate to the relavent partner account and record the date and time of the first meeting in the "Partner meeting date" field.
+1. Navigate to the relevant partner account and record the date and time of the first meeting in the "Partner meeting date" field.
 
 2. Add the contact that booked the meeting to the "Converting attendee" field.
 
@@ -217,6 +228,13 @@ All leads generated as a result of the CEO and Fleetie requests must be logged i
 - Outcome and notes
 - Follow-up date (if applicable)
 
+### Invite prospects to a workshop
+
+All Solutions Specialists are responsible for driving attendance to every workshop, regardless of territory. Use the following guidelines when inviting prospects:
+1. Directly invite, and take credit for, only prospects whose company headquarters is in your territory. The contact's own location doesn't decide this.
+2. Invite local contacts to the workshops in your own territory.
+3. If you have a prospect who is a fit for Fleet or a workshop but whose company is headquartered in another Specialist's territory, hand them off to the territory-owning Specialist through #help-solutions-specialist. Don't reach out yourself. This prevents double outreach and territory overstepping.
+
 ### Submit a contract for legal review
 
 When needing a contract to undergo legal review, we use the following processes for different types of agreements.
@@ -237,6 +255,10 @@ _*All other agreements*_
 
 - Email to deal desk and cc CFO
 - Nate or Tina will either ok it for signature or send to outside counsel if necessary.
+
+- ### Complete customer contact forms
+
+- When needing to provide information to customers for billing, legal, business and data privacy contacts, reference the contact information in the [Contacts for Customer Forms](https://docs.google.com/document/d/1n1OXXRnobc4q8WT8UzXf6HFdY_9LQkAehSIZAbsPFEo/edit?usp=sharing) file in Google Drive.  
 
 ## Rituals
 

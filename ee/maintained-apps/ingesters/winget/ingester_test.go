@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"sync"
 	"testing"
 
 	maintained_apps "github.com/fleetdm/fleet/v4/ee/maintained-apps"
@@ -941,6 +942,8 @@ type serverConfig struct {
 	installerURL      string
 	// installerEntryType overrides the per-installer InstallerType; empty means installerType.
 	installerEntryType string
+	// installers replaces the single installer built from the fields above.
+	installers []installer
 }
 
 func newTestServer(t *testing.T, cfg serverConfig) *httptest.Server {
@@ -959,6 +962,18 @@ func newTestServer(t *testing.T, cfg serverConfig) *httptest.Server {
 			if entryType == "" {
 				entryType = cfg.installerType
 			}
+			installers := cfg.installers
+			if installers == nil {
+				installers = []installer{
+					{
+						Architecture:  cfg.installerArch,
+						InstallerType: entryType,
+						InstallerURL:  cfg.installerURL,
+						ProductCode:   cfg.installerProdCode,
+						Scope:         cfg.installerScope,
+					},
+				}
+			}
 			manifest := installerManifest{
 				ProductCode:    cfg.productCode,
 				InstallerType:  cfg.installerType,
@@ -967,15 +982,7 @@ func newTestServer(t *testing.T, cfg serverConfig) *httptest.Server {
 				AppsAndFeaturesEntries: []appsAndFeaturesEntries{
 					{UpgradeCode: cfg.upgradeCode, DisplayVersion: cfg.displayVersion},
 				},
-				Installers: []installer{
-					{
-						Architecture:  cfg.installerArch,
-						InstallerType: entryType,
-						InstallerURL:  cfg.installerURL,
-						ProductCode:   cfg.installerProdCode,
-						Scope:         cfg.installerScope,
-					},
-				},
+				Installers: installers,
 			}
 
 			bytes, err := yaml.Marshal(manifest)
@@ -1181,6 +1188,69 @@ func TestIngestLocaleFallback(t *testing.T) {
 	require.Contains(t, requested, "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en.yaml")
 }
 
+func TestIngestUndeclaredScope(t *testing.T) {
+	tempDir := t.TempDir()
+	installScript := path.Join(tempDir, "install_script.ps1")
+	uninstallScript := path.Join(tempDir, "uninstall_script.ps1")
+	require.NoError(t, os.WriteFile(installScript, []byte("install"), 0o644))
+	require.NoError(t, os.WriteFile(uninstallScript, []byte("uninstall"), 0o644))
+
+	exe := func(scope, name string) installer {
+		return installer{Architecture: "x64", InstallerType: "nullsoft", Scope: scope, InstallerURL: "https://example.com/" + name}
+	}
+	burn := func(scope, name string) installer {
+		inst := exe(scope, name)
+		inst.InstallerType = "burn"
+		return inst
+	}
+	msi := installer{Architecture: "x64", InstallerType: "wix", InstallerURL: "https://example.com/foo.msi"}
+	arm := installer{Architecture: "arm64", InstallerType: "nullsoft", InstallerURL: "https://example.com/arm64.exe"}
+
+	cases := []struct {
+		name       string
+		scope      string
+		installers []installer
+		want       string // empty means no installer matches
+	}{
+		{"undeclared matches machine", "machine", []installer{arm, msi, exe("", "foo.exe")}, "foo.exe"},
+		{"undeclared matches user", "user", []installer{msi, exe("", "foo.exe")}, "foo.exe"},
+		{"declared still matches", "machine", []installer{exe("machine", "foo.exe"), msi}, "foo.exe"},
+		{"declared wins when listed last", "machine", []installer{exe("", "any.exe"), exe("machine", "machine.exe")}, "machine.exe"},
+		{"declared wins over a better URL extension", "machine", []installer{exe("", "any.exe"), burn("machine", "download")}, "download"},
+		{"URL extension breaks a tie", "machine", []installer{burn("", "download"), exe("", "foo.exe")}, "foo.exe"},
+		{"first of equals wins", "machine", []installer{exe("", "first.exe"), exe("", "second.exe")}, "first.exe"},
+		{"conflicting scope doesn't match", "machine", []installer{exe("user", "foo.exe")}, ""},
+		{"empty input scope doesn't match a declared one", "", []installer{exe("machine", "foo.exe")}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newTestServer(t, serverConfig{installers: c.installers})
+			t.Cleanup(srv.Close)
+			gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
+			require.NoError(t, err)
+			i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
+
+			out, err := i.ingestOne(t.Context(), inputApp{
+				Name:                "Foo",
+				UniqueIdentifier:    "Foo",
+				PackageIdentifier:   "Foo",
+				Slug:                "foo/windows",
+				InstallerArch:       "x64",
+				InstallerType:       "exe",
+				InstallerScope:      c.scope,
+				InstallScriptPath:   installScript,
+				UninstallScriptPath: uninstallScript,
+			})
+			if c.want == "" {
+				require.ErrorContains(t, err, "failed to find installer for app")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "https://example.com/"+c.want, out.InstallerURL)
+		})
+	}
+}
+
 func TestIngestNestedInstallerType(t *testing.T) {
 	ctx := context.Background()
 	tempDir := t.TempDir()
@@ -1259,6 +1329,147 @@ func TestIngestNestedInstallerType(t *testing.T) {
 	input.NestedInstallerType = "msix"
 	_, err = i.ingestOne(ctx, input)
 	require.ErrorContains(t, err, "failed to find installer for app")
+}
+
+func TestIngestPortableZip(t *testing.T) {
+	ctx := t.Context()
+	tempDir := t.TempDir()
+	installScript := path.Join(tempDir, "install_script.ps1")
+	uninstallScript := path.Join(tempDir, "uninstall_script.ps1")
+	require.NoError(t, os.WriteFile(installScript, []byte("$version = $PACKAGE_VERSION\n"), 0o644))
+	require.NoError(t, os.WriteFile(uninstallScript, []byte("uninstall"), 0o644))
+
+	var mu sync.Mutex
+	manifest := installerManifest{
+		InstallerType:       "zip",
+		NestedInstallerType: "portable",
+		PackageVersion:      "2.43.0",
+		// A portable zip declares no scope.
+		Installers: []installer{
+			{Architecture: "x86", InstallerURL: "https://example.com/foo_386.zip", InstallerSha256: "AAAA"},
+			{Architecture: "x64", InstallerURL: "https://example.com/foo_amd64.zip", InstallerSha256: "BBBB"},
+		},
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeYAMLContent := func(v any) {
+			bytes, err := yaml.Marshal(v)
+			if err != nil {
+				t.Errorf("marshaling fixture: %v", err)
+				return
+			}
+			str := string(bytes)
+			content := &github.RepositoryContent{Name: new("Foo"), Content: &str}
+			if err := json.NewEncoder(w).Encode(content); err != nil {
+				t.Errorf("encoding fixture: %v", err)
+			}
+		}
+
+		switch r.URL.Path {
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo":
+			content := []github.RepositoryContent{{Name: new("2.43.0"), Type: new("dir")}}
+			if err := json.NewEncoder(w).Encode(content); err != nil {
+				t.Errorf("encoding fixture: %v", err)
+			}
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/2.43.0/Foo.installer.yaml":
+			mu.Lock()
+			defer mu.Unlock()
+			writeYAMLContent(manifest)
+		case "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/2.43.0/Foo.locale.en-US.yaml":
+			writeYAMLContent(localeManifest{PackageName: "Foo CLI", Publisher: "Bar"})
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
+	require.NoError(t, err)
+	i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
+
+	input := inputApp{
+		Name:                "Foo CLI",
+		UniqueIdentifier:    "Foo CLI",
+		PackageIdentifier:   "Foo",
+		Slug:                "foo-cli/windows",
+		InstallerArch:       "x64",
+		InstallerType:       "zip",
+		NestedInstallerType: "portable",
+		InstallerScope:      "machine",
+		OpenProcessNames:    []string{"foo.exe"},
+		InstallScriptPath:   installScript,
+		UninstallScriptPath: uninstallScript,
+	}
+
+	// The install script decides where a portable app goes, so either scope selects it.
+	for _, scope := range []string{"machine", "user"} {
+		input.InstallerScope = scope
+		out, err := i.ingestOne(ctx, input)
+		require.NoError(t, err, scope)
+		require.Equal(t, "https://example.com/foo_amd64.zip", out.InstallerURL)
+		require.Equal(t, "$version = '2.43.0'\n", out.InstallScript)
+		require.Equal(t, maintained_apps.GetScriptRef(out.InstallScript), out.InstallScriptRef)
+		require.Equal(t, "SELECT 1 FROM programs WHERE name = 'Foo CLI' AND publisher = 'Bar';", out.Queries.Exists)
+		require.Contains(t, out.Queries.Patched, "version_compare(version, '2.43.0') < 0")
+		require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'foo.exe');", out.Queries.Open)
+	}
+
+	// A zip that wraps an installer still defaults to user scope when the manifest has none.
+	mu.Lock()
+	manifest.NestedInstallerType = "wix"
+	mu.Unlock()
+	input.NestedInstallerType = "wix"
+	input.InstallerScope = "machine"
+	_, err = i.ingestOne(ctx, input)
+	require.ErrorContains(t, err, "failed to find installer for app")
+	input.InstallerScope = "user"
+	_, err = i.ingestOne(ctx, input)
+	require.NoError(t, err)
+
+	// A version that could break out of the quoted string isn't written into the script.
+	mu.Lock()
+	manifest.PackageVersion = "2.43.0'; Remove-Item C:\\ -Recurse #"
+	mu.Unlock()
+	_, err = i.ingestOne(ctx, input)
+	require.ErrorContains(t, err, "can't be embedded in the install script")
+}
+
+func TestPreProcessInstallScript(t *testing.T) {
+	cases := []struct {
+		name    string
+		script  string
+		version string
+		want    string
+		wantErr bool
+	}{
+		{name: "no placeholder", script: "Start-Process $env:INSTALLER_PATH", version: "1.0", want: "Start-Process $env:INSTALLER_PATH"},
+		{name: "no placeholder ignores an unusual version", script: "install", version: "1.0 (beta)", want: "install"},
+		{name: "bare", script: "$version = $PACKAGE_VERSION\n", version: "2.43.0", want: "$version = '2.43.0'\n"},
+		{name: "braces", script: "$version = ${PACKAGE_VERSION}", version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "double quoted", script: `$version = "$PACKAGE_VERSION"`, version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "double quoted braces", script: `$version = "${PACKAGE_VERSION}"`, version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "single quoted", script: "$version = '$PACKAGE_VERSION'", version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "single quoted braces", script: "$version = '${PACKAGE_VERSION}'", version: "2.43.0", want: "$version = '2.43.0'"},
+		{name: "every occurrence", script: "$a = $PACKAGE_VERSION; $b = $PACKAGE_VERSION", version: "1.2", want: "$a = '1.2'; $b = '1.2'"},
+		{name: "longer variable name is left alone", script: "$PACKAGE_VERSION_FILE", version: "1.2", want: "$PACKAGE_VERSION_FILE"},
+		{name: "build metadata", script: "$PACKAGE_VERSION", version: "1.2.3-rc.1+b7_x", want: "'1.2.3-rc.1+b7_x'"},
+		{name: "single quote", script: "$PACKAGE_VERSION", version: "1.0'; calc #", wantErr: true},
+		{name: "space", script: "$PACKAGE_VERSION", version: "1.0 beta", wantErr: true},
+		{name: "subexpression", script: "$PACKAGE_VERSION", version: "$(calc)", wantErr: true},
+		{name: "empty", script: "$PACKAGE_VERSION", version: "", wantErr: true},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := preProcessInstallScript(tt.script, tt.version)
+			if tt.wantErr {
+				require.ErrorContains(t, err, "can't be embedded in the install script")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
 }
 
 func TestNormalizeSourceForgeURL(t *testing.T) {

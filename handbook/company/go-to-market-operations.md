@@ -441,7 +441,18 @@ Occasionally, prospective customers will ask us to complete a questionnaire. In 
 
 Use the following steps to send Fleet's vendor collateral to a prospect or customer:
 1. Be sure that there's a signed NDA between Fleet and the requesting organization [saved in Google Drive](https://drive.google.com/drive/folders/1ee6E2wwhUL8F5qTRGUleJ9HeWjSRj5xm?usp=drive_link). If not, [send an NDA](https://fleetdm.com/handbook/sales#send-an-nda).
-2. Navigate to the ["🗃️ Vendor collateral" folder (confidential)](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive and to download the necessary documents.
+2. Navigate to the ["🗃️ Vendor collateral" folder (confidential)](https://drive.google.com/drive/folders/18_Q7Q9Qwu7a8uFyHIS9QZo7iVA0B9YED?usp=drive_link) in Google Drive and download the necessary documents.
+
+The "🗃️ Vendor collateral" folder includes:
+- **Cloud security of Fleet's SaaS offering**: A white paper that covers authentication, network, compute, data, and application security for Fleet's managed cloud.
+- **[Compliance & security policies](https://drive.google.com/drive/folders/1g52zBEDl8q_XZZvnkj0qld8m4oTX7GY0?usp=drive_link)** (confidential): A folder of supporting documents, organized by topic:
+  - **Certifications**: Fleet's SOC 2 Type 2 report and certificates.
+  - **Penetration testing**: Attestation and remediation letters from Fleet's most recent penetration test.
+  - **Architecture & network**: Data flow architecture and network diagrams for Fleet's managed cloud.
+  - **Application security & vulnerability management**: How Fleet finds, triages, and fixes vulnerabilities, and how Fleet tests its code for security issues.
+  - **Security policies & handbook references**: Short documents that point to Fleet's public [security policies](https://fleetdm.com/handbook/it/security#security-policies). Use these when a vendor portal requires a file upload and won't accept a link.
+  - **Privacy & GDPR**: Fleet's GDPR compliance statement, sub-processors, and privacy policy.
+  - **AI**: Fleet's answers to common questions about the use of AI in Fleet.
 
 > 🧑‍🚀 Attention Fleeties:
 >
@@ -464,9 +475,10 @@ The goal of a slide deck is not necessarily to walk every customer through it.  
   >   - By vertical/industry
 
 ### PDFs to send
-- [Leave behind (PDF)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-every-os.pdf)
+- [Leave-behind (PDF)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-every-os.pdf)
+- [Leave-behind (PDF, Apple only)](https://fleetdm.com/pdfs/fleet-ai-device-management-patching-and-governance-for-apple.pdf)
 - [Fleet Fast Track (PDF)](https://fleetdm.com/pdfs/fleet-fast-track.pdf)
-- [Fleet for partners (PDF)](https://docs.google.com/presentation/d/1iNvn5EYnkklKxguYzrOh6ZNvZee53OqAlF3rc_Da_Us/edit?slide=id.g3871afd58d8_0_0#slide=id.g3871afd58d8_0_0)
+- [Fleet for partners (PDF)](https://drive.google.com/file/d/1Uou10kLcQOyorCGCdqrt5cHtBbSlP69u/view?usp=drive_link)
 - [Zero touch, $0 (PDF)](https://drive.google.com/file/d/1Vm2e1JXxe1MNrxm08YSeikFuYgq2mnTC/view)
 
 ### Update a PDF

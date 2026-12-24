@@ -1568,6 +1568,10 @@ func (svc *Service) GenerateSoftwareInstallerToken(ctx context.Context, alt stri
 	// Nil installerID means "no per-package pin" — the token consumer falls
 	// back to the first-added package. Preserves single-package back-compat.
 	if installerID != nil {
+		_, err := svc.getSoftwareInstallerOrInHouseApp(ctx, teamID, titleID, *installerID)
+		if err != nil {
+			return "", err
+		}
 		meta.InstallerID = *installerID
 	}
 	metaByte, err := json.Marshal(meta)
@@ -1647,11 +1651,9 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 				return nil, err
 			}
 		}
-		// withScriptContents=false: only StorageID and Name are used below, so
-		// skip the script_contents join.
-		meta, err = svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, teamID, titleID, *installerID, false)
+		meta, err = svc.getSoftwareInstallerOrInHouseApp(ctx, teamID, titleID, *installerID)
 		if err != nil {
-			return nil, ctxerr.Wrap(ctx, err, "getting pinned software installer metadata")
+			return nil, err
 		}
 	} else {
 		meta, err = svc.GetSoftwareInstallerMetadata(ctx, skipAuthz, titleID, teamID)
@@ -1661,6 +1663,29 @@ func (svc *Service) DownloadSoftwareInstaller(ctx context.Context, skipAuthz boo
 	}
 
 	return svc.getSoftwareInstallerBinary(ctx, meta.StorageID, meta.Name)
+}
+
+func (svc *Service) getSoftwareInstallerOrInHouseApp(ctx context.Context, teamID *uint, titleID uint,
+	installerID uint) (*fleet.SoftwareInstaller, error) {
+	// Only active packages count, so an inactive Fleet-maintained app version returns not found.
+	packages, err := svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, teamID, titleID)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "getting title packages")
+	}
+	for _, softwarePackage := range packages {
+		if softwarePackage.InstallerID == installerID {
+			return softwarePackage, nil
+		}
+	}
+
+	inHouseApp, err := svc.ds.GetInHouseAppMetadataByTeamAndTitleID(ctx, teamID, titleID)
+	if err != nil && !fleet.IsNotFound(err) {
+		return nil, ctxerr.Wrap(ctx, err, "getting in-house app metadata")
+	}
+	if inHouseApp != nil && inHouseApp.InstallerID == installerID {
+		return inHouseApp, nil
+	}
+	return nil, ctxerr.Wrapf(ctx, &notFoundError{}, "package %d does not belong to this title and team", installerID)
 }
 
 func (svc *Service) GetSoftwareInstallDetails(ctx context.Context, installUUID string) (*fleet.SoftwareInstallDetails, error) {
@@ -3252,7 +3277,7 @@ func (svc *Service) BatchSetSoftwareInstallers(
 	// Verify payloads first, to prevent starting the download+upload process if the data is invalid.
 	for _, payload := range payloads {
 		if payload.Slug != nil && *payload.Slug != "" {
-			err := svc.maintainedAppFromSlug(ctx, payload, teamID)
+			err := svc.maintainedAppFromSlug(ctx, payload)
 			if err != nil {
 				return "", ctxerr.Wrap(ctx, err, "getting fleet maintained app from slug")
 			}
@@ -3365,15 +3390,15 @@ var (
 	errVersionNotFound      = errors.New("specified version is not available. Available versions are listed in the Fleet UI under Actions > Versions.")
 )
 
-func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.SoftwareInstallerPayload, teamID *uint) error {
+func (svc *Service) maintainedAppFromSlug(ctx context.Context, payload *fleet.SoftwareInstallerPayload) error {
 	slug := payload.Slug
 	if slug == nil || *slug == "" {
 		return nil
 	}
 
-	// convert nil teamID to 0 to get correct titleID
-	tmID := ptr.ValOrZero(teamID)
-	app, err := svc.ds.GetMaintainedAppBySlug(ctx, *slug, &tmID)
+	// A nil fleet skips the join that materializes the fleet's installers, which is slow for
+	// large fleets. The title ID is resolved later, only when a caret pin needs it.
+	app, err := svc.ds.GetMaintainedAppBySlug(ctx, *slug, nil)
 	if err != nil {
 		// Return user-friendly message for generic not found error
 		if fleet.IsNotFound(err) {
@@ -3419,6 +3444,16 @@ func (svc *Service) softwareInstallerPayloadFromMaintainedApp(ctx context.Contex
 		if !versionMatchesMajor(app.Version, majorVersionString) {
 			// We cannot use the FMA we just got the manifest for since it is on a different major
 			// version, so we try to find the latest cached version and use that instead.
+			if app.TitleID == nil {
+				withTitle, err := svc.ds.GetMaintainedAppBySlug(ctx, app.Slug, new(ptr.ValOrZero(teamID)))
+				switch {
+				case fleet.IsNotFound(err):
+					return fleet.NewUserMessageError(errMajorVersionNotFound, http.StatusNotFound)
+				case err != nil:
+					return ctxerr.Wrap(ctx, err, "getting Fleet-maintained app title")
+				}
+				app.TitleID = withTitle.TitleID
+			}
 			if app.TitleID == nil {
 				return fleet.NewUserMessageError(errMajorVersionNotFound, http.StatusNotFound)
 			}

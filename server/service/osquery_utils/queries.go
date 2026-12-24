@@ -1667,6 +1667,12 @@ FROM chrome_extensions`,
 	DirectIngestFunc: directIngestSoftware,
 }
 
+// macOSWritableAppsFilter skips apps that can't be modified in place: /System is the sealed system
+// volume (its cryptexes, which deliver Safari, are under /System/Volumes/Preboot) and /Library/Apple
+// is SIP-protected. Checking their signature and hashing them costs a process per app with no
+// tamper-detection value. The filter is on the apps side so osquery doesn't ask fleetd for them.
+const macOSWritableAppsFilter = `a.path NOT LIKE '/System/%' AND a.path NOT LIKE '/Library/Apple/%'`
+
 // SoftwareOverrideQueries are used to override software detail query results.  These DetailQueries
 // must include a `SoftwareOverrideMatch` function that returns true if the software row should be
 // overridden with the results of `Query`.
@@ -1762,6 +1768,7 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 		SELECT c.*
 		FROM apps a
 		JOIN codesign c ON a.path = c.path
+		WHERE ` + macOSWritableAppsFilter + `
 	`,
 		Description: "A software override query[^1] to append codesign information to macOS software entries. Requires `fleetd`",
 		Platforms:   []string{"darwin"},
@@ -1808,6 +1815,7 @@ var SoftwareOverrideQueries = map[string]DetailQuery{
 		SELECT eh.*
 		FROM apps a
 		JOIN executable_hashes eh ON a.path = eh.path
+		WHERE ` + macOSWritableAppsFilter + `
 		`,
 		Description: "A software override query[^1] to append the sha256 hash of app bundle executables to macOS software entries. Requires `fleetd`",
 		Platforms:   []string{"darwin"},
@@ -3559,9 +3567,17 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		automatic = isAutopilot
 	}
 
+	mdmSolutionName := deduceMDMNameWindows(data)
+	if enrolled && !automatic && mdmSolutionName == fleet.WellKnownMDMFleet {
+		isZeroTouch, err := HostSetUpWithWindowsZeroTouch(ctx, ds, host.ID)
+		if err != nil {
+			return err
+		}
+		automatic = isZeroTouch
+	}
+
 	isServer := strings.Contains(strings.ToLower(data["installation_type"]), "server")
 
-	mdmSolutionName := deduceMDMNameWindows(data)
 	if !enrolled && mdmSolutionName != fleet.WellKnownMDMFleet && host.RefetchCriticalQueriesUntil != nil {
 		// the host was unenrolled from a non-Fleet MDM solution, and the refetch
 		// critical queries timestamp was set, so clear it.
@@ -4844,6 +4860,20 @@ func maybeUpdateLastRestartedAt(now time.Time, host *fleet.Host) {
 
 	// Update the last restarted at time.
 	host.LastRestartedAt = newLastRestartedAt
+}
+
+// HostSetUpWithWindowsZeroTouch reports whether Fleet holds, or held, the host for Windows zero-touch setup. Such a host is set up
+// without its end user, like an Autopilot one, so its MDM enrollment is automatic.
+func HostSetUpWithWindowsZeroTouch(ctx context.Context, ds fleet.Datastore, hostID uint) (bool, error) {
+	_, err := ds.GetWindowsZeroTouchHost(ctx, hostID)
+	switch {
+	case err == nil:
+		return true, nil
+	case fleet.IsNotFound(err):
+		return false, nil
+	default:
+		return false, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+	}
 }
 
 // hostHasLiveAutopilotRecord reports whether the host was created by the Windows Autopilot sync and its device is still

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.0.512.0",
+      "version": "8.0.514.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'IBM Semeru Runtime Open Edition (JRE)%' AND publisher = 'Semeru' AND version LIKE '8.%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'IBM Semeru Runtime Open Edition (JRE)%' AND publisher = 'Semeru' AND version LIKE '8.%' AND version_compare(version, '8.0.512.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'IBM Semeru Runtime Open Edition (JRE)%' AND publisher = 'Semeru' AND version LIKE '8.%' AND version_compare(version, '8.0.514.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'ibm semeru runtime open edition jre 8.exe');"
       },
-      "installer_url": "https://github.com/ibmruntimes/semeru8-binaries/releases/download/jdk-8.0.512.0/ibm-semeru-open-jre_x64_windows_8.0.512.0.msi",
+      "installer_url": "https://github.com/ibmruntimes/semeru8-binaries/releases/download/jdk-8.0.514.0/ibm-semeru-open-jre_x64_windows_8.0.514.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "92ecebc0",
-      "sha256": "65f63c095f0bc6eba9abb19a6396a32849d26798e7b12c45311951ecab508955",
+      "sha256": "4694c7e82a917fd5e7d7b4fe1f34ed458b8e538e005efe098a68510a533f25a3",
       "default_categories": [
         "Developer tools"
       ],

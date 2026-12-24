@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.9.1.878",
+      "version": "1.9.2.905",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Elgato Control Center' AND publisher = 'Corsair Memory, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Elgato Control Center' AND publisher = 'Corsair Memory, Inc.' AND version_compare(version, '1.9.1.878') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Elgato Control Center' AND publisher = 'Corsair Memory, Inc.' AND version_compare(version, '1.9.2.905') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'elgato control center.exe');"
       },
-      "installer_url": "https://edge.elgato.com/egc/windows/eccw/1.9.1/Elgato.ControlCenter_1.9.1.878_x64.msi",
+      "installer_url": "https://edge.elgato.com/egc/windows/eccw/1.9.2/Elgato.ControlCenter_1.9.2.905_x64.msi",
       "install_script_ref": "ed971a07",
       "uninstall_script_ref": "ce4164f7",
-      "sha256": "c1b776fdf785bb5ca4e0e6fec11d39582ec6ef5e6aa76ba6d0b315b03dc5a360",
+      "sha256": "38f0f96b530f63117a419b56f01aa7f1149ff4df69d30843ca2c56e6044e461a",
       "default_categories": [
         "Productivity"
       ],

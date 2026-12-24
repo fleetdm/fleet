@@ -1,0 +1,1 @@
+- Fixed false-positive Safari vulnerabilities being reported for Safari extensions named "Safari", such as the popup extension of AdGuard Mini.
