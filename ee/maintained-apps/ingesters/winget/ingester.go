@@ -548,10 +548,9 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			"SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE publisher = 'Codeium' AND (name = 'Windsurf' OR (name = 'Devin' AND version_compare(version, '%s') < 0)));",
 			escapeSQLParam(patchVersion))
 	}
-	// New KiCad majors and Scribus releases install next to older copies instead of replacing
-	// them, so a host is patched once any copy is current.
-	switch input.Slug {
-	case "kicad/windows", "scribus/windows":
+	// New KiCad majors install next to older copies instead of replacing them, so a host is
+	// patched once any copy is current.
+	if input.Slug == "kicad/windows" {
 		installed := strings.TrimSuffix(strings.TrimSpace(out.Queries.Exists), ";")
 		out.Queries.Patched = fmt.Sprintf(
 			"SELECT 1 WHERE NOT EXISTS (%s) OR EXISTS (%s AND version_compare(version, '%s') >= 0);",
