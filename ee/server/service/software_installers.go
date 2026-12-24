@@ -459,10 +459,10 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		return nil, err
 	}
 
-	// get software by ID, fail if it does not exist or does not have an existing installer.
-	// Force the primary DB so the display name reflects any override set by a prior
-	// edit in the same session (replica lag would otherwise emit a stale value in the activity).
-	software, err := svc.ds.SoftwareTitleByID(ctxdb.RequirePrimary(ctx, true), payload.TitleID, payload.TeamID, fleet.TeamFilter{
+	// Read the title and installer snapshot from the primary. A lagging
+	// replica could supply a stale display name or cause a false conflict.
+	primaryCtx := ctxdb.RequirePrimary(ctx, true)
+	software, err := svc.ds.SoftwareTitleByID(primaryCtx, payload.TitleID, payload.TeamID, fleet.TeamFilter{
 		User:            vc.User,
 		IncludeObserver: true,
 	})
@@ -498,7 +498,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	}
 
 	// Defaults to the first-added package; a specific installer_id overrides it below.
-	existingInstaller, err := svc.ds.GetSoftwareInstallerMetadataByTeamAndTitleID(ctx, payload.TeamID, payload.TitleID, true)
+	existingInstaller, err := svc.ds.GetSoftwareInstallerMetadataByTeamAndTitleID(primaryCtx, payload.TeamID, payload.TitleID, true)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "getting existing installer")
 	}
@@ -506,7 +506,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 	// siblings is reused for both installer targeting and the hash-collision check below.
 	var siblings []*fleet.SoftwareInstaller
 	if software.SoftwareInstallersCount > 1 || selected {
-		siblings, err = svc.ds.GetSoftwarePackagesByTeamAndTitleID(ctx, payload.TeamID, payload.TitleID)
+		siblings, err = svc.ds.GetSoftwarePackagesByTeamAndTitleID(primaryCtx, payload.TeamID, payload.TitleID)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "getting title packages")
 		}
@@ -529,7 +529,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 					"installer %d does not belong to this title and team", payload.InstallerID)
 			}
 			// hydrate the targeted package the same way as the first-added default
-			existingInstaller, err = svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctx, payload.TeamID, payload.TitleID, payload.InstallerID, true)
+			existingInstaller, err = svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(primaryCtx, payload.TeamID, payload.TitleID, payload.InstallerID, true)
 			if err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "getting targeted installer")
 			}
@@ -590,6 +590,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		activity.SelfService = *payload.SelfService
 	}
 
+	isScriptPackage := fleet.IsScriptPackage(existingInstaller.Extension)
 	var payloadForNewInstallerFile *fleet.UploadSoftwareInstallerPayload
 	if payload.InstallerFile != nil {
 		payloadForNewInstallerFile = &fleet.UploadSoftwareInstallerPayload{
@@ -629,7 +630,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			// Same Windows product as the edited installer (a sibling MSI whose upgrade code can differ
 			// from the title's); trusted fast path, skip the title lookup entirely.
 		default:
-			resolvedTitleID, err := svc.ds.GetExistingSoftwareInstallerTitleID(ctx, payloadForNewInstallerFile)
+			resolvedTitleID, err := svc.ds.GetExistingSoftwareInstallerTitleID(primaryCtx, payloadForNewInstallerFile)
 			if err != nil && !fleet.IsNotFound(err) {
 				return nil, ctxerr.Wrap(ctx, err, "resolving title for updated installer")
 			}
@@ -653,7 +654,10 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			}
 		}
 
-		if payloadForNewInstallerFile.StorageID != existingInstaller.StorageID {
+		// A previous edit may have left a script package pointing at the right
+		// file but executing the wrong script. Re-uploading it must repair both.
+		scriptChanged := isScriptPackage && payloadForNewInstallerFile.InstallScript != existingInstaller.InstallScript
+		if payloadForNewInstallerFile.StorageID != existingInstaller.StorageID || scriptChanged {
 			// Catch a sibling hash match for a friendly 409; the dedup_token key would otherwise raise a raw 1062.
 			for _, p := range siblings {
 				if p.InstallerID != existingInstaller.InstallerID && p.StorageID == payloadForNewInstallerFile.StorageID {
@@ -676,16 +680,20 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 			// script, so replacing the file must update install_script too. The
 			// file's contents were not among the payload fields validated above,
 			// so validate them here.
-			if fleet.IsScriptPackage(existingInstaller.Extension) {
+			if isScriptPackage {
 				if err := validateFleetVariablesOnInstallerScripts(ctx, &payloadForNewInstallerFile.InstallScript, nil, nil); err != nil {
 					return nil, err
 				}
 				payload.InstallScript = &payloadForNewInstallerFile.InstallScript
-				if payloadForNewInstallerFile.InstallScript != existingInstaller.InstallScript {
+				if scriptChanged {
 					dirty["InstallScript"] = true
 				}
 			}
-		} else { // noop if uploaded installer is identical to previous installer
+		} else {
+			// An identical upload can restore missing bytes without changing metadata.
+			if err := svc.storeSoftware(ctx, payloadForNewInstallerFile); err != nil {
+				return nil, ctxerr.Wrap(ctx, err, "restoring software installer")
+			}
 			payloadForNewInstallerFile = nil
 			payload.InstallerFile = nil
 		}
@@ -698,8 +706,6 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 		payload.PackageIDs = existingInstaller.PackageIDs()
 		payload.UpgradeCode = existingInstaller.UpgradeCode
 	}
-
-	isScriptPackage := fleet.IsScriptPackage(existingInstaller.Extension)
 
 	// default pre-install query is blank, so blanking out the query doesn't have a semantic meaning we have to take care of
 	if payload.PreInstallQuery != nil {
@@ -908,6 +914,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 				if err := svc.storeSoftware(ctx, payloadForNewInstallerFile); err != nil {
 					return nil, ctxerr.Wrap(ctx, err, "storing software installer")
 				}
+				payload.InstallerStore = svc.softwareInstallStore
 			}
 
 			// fill in values from existing installer if they weren't supplied
@@ -1055,7 +1062,7 @@ func (svc *Service) UpdateSoftwareInstaller(ctx context.Context, payload *fleet.
 
 	// re-pull the edited installer to reflect side effects; return that specific
 	// package, not the title's first-added one. May be able to optimize this out later.
-	updatedInstaller, err := svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(ctxdb.RequirePrimary(ctx, true), payload.TeamID, payload.TitleID, payload.InstallerID, true)
+	updatedInstaller, err := svc.ds.GetSoftwareInstallerMetadataByTeamTitleAndInstallerID(primaryCtx, payload.TeamID, payload.TitleID, payload.InstallerID, true)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "re-hydrating updated installer metadata")
 	}
