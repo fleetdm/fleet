@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -59,11 +60,19 @@ func (bc *BaseClient) ParseResponse(verb, path string, response *http.Response, 
 			Msg: ExtractServerErrorText(response.Body),
 		}
 	case http.StatusUnauthorized:
-		errText := ExtractServerErrorText(response.Body)
+		// Read once: the body is parsed for the error text and for what comes with it.
+		body, _ := io.ReadAll(response.Body)
+		errText := ExtractServerErrorText(bytes.NewReader(body))
 		if strings.Contains(errText, "password reset required") {
 			return ErrPasswordResetRequired
 		}
 		if strings.Contains(errText, "END_USER_AUTH_REQUIRED") {
+			var extra struct {
+				EntraTokenRequest *fleet.OrbitEntraDeviceTokenRequest `json:"entra_token_request"`
+			}
+			if err := json.Unmarshal(body, &extra); err == nil && extra.EntraTokenRequest != nil {
+				return &EndUserAuthRequiredError{EntraTokenRequest: extra.EntraTokenRequest}
+			}
 			return ErrEndUserAuthRequired
 		}
 		return ErrUnauthenticated

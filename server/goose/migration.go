@@ -1,6 +1,7 @@
 package goose
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -44,25 +45,70 @@ func (c *Client) runMigration(db *sql.DB, m *Migration) error {
 	case ".go":
 		log.Printf("[%s] %s\n", migrationDate(m.Source), m.Title)
 
-		tx, err := db.Begin()
-		if err != nil {
-			log.Fatal("db.Begin: ", err)
-		}
-
-		if m.UpFn != nil {
-			if err := m.UpFn(tx); err != nil {
-				tx.Rollback() //nolint:errcheck
-				log.Fatalf("FAIL %s: %v", filepath.Base(m.Source), err)
-				return err
-			}
-		}
-
-		if err = c.FinalizeMigration(tx, m.Version); err != nil {
-			log.Fatalf("error finalizing migration %s, quitting. (%v)", filepath.Base(m.Source), err)
+		if err := c.runGoMigration(db, m); err != nil {
+			log.Fatal(err)
 		}
 	}
 
 	return nil
+}
+
+// runGoMigration runs m and records its version, starting over after a deadlock. The error it returns is the line to log before quitting.
+func (c *Client) runGoMigration(db *sql.DB, m *Migration) error {
+	ctx := context.Background()
+	// One connection runs every attempt, so the lock wait set on it covers all of them.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("db.Conn: %w", err)
+	}
+	defer conn.Close() //nolint:errcheck
+
+	if set, reset := c.Dialect.lockWaitSql(); set != "" {
+		if _, err := conn.ExecContext(ctx, set, int(lockWait.Seconds())); err != nil {
+			return fmt.Errorf("set lock wait: %w", err)
+		}
+		defer conn.ExecContext(ctx, reset) //nolint:errcheck // the connection goes back to the pool
+	}
+
+	var firstDeadlock time.Time
+	for {
+		err = c.runOnce(ctx, conn, m)
+		if err == nil || !c.runAgain(err, firstDeadlock) {
+			return err
+		}
+		if firstDeadlock.IsZero() {
+			firstDeadlock = time.Now()
+		}
+		log.Printf("RETRY %s: %v", filepath.Base(m.Source), errors.Unwrap(err))
+	}
+}
+
+// runOnce runs m in one transaction and records its version. Each error it returns wraps the database's error once.
+func (c *Client) runOnce(ctx context.Context, conn *sql.Conn, m *Migration) error {
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("db.Begin: %w", err)
+	}
+
+	if m.UpFn != nil {
+		if err := m.UpFn(tx); err != nil {
+			tx.Rollback() //nolint:errcheck
+			return fmt.Errorf("FAIL %s: %w", filepath.Base(m.Source), err)
+		}
+	}
+
+	if err := c.FinalizeMigration(tx, m.Version); err != nil {
+		return fmt.Errorf("error finalizing migration %s, quitting. (%w)", filepath.Base(m.Source), err)
+	}
+	return nil
+}
+
+// A server that was just stopped leaves its last statement running in the database, and that can hold locks for minutes.
+const lockWait = time.Hour
+
+// runAgain reports whether a migration that failed with err starts over: only after a deadlock, for lockWait after its first deadlock.
+func (c *Client) runAgain(err error, firstDeadlock time.Time) bool {
+	return c.Dialect.isDeadlock(err) && (firstDeadlock.IsZero() || time.Since(firstDeadlock) < lockWait)
 }
 
 func migrationDate(source string) string {
