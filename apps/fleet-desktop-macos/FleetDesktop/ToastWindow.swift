@@ -589,7 +589,7 @@ extension ToastWindow: WKNavigationDelegate, WKUIDelegate {
         webView.evaluateJavaScript("document.body.innerText.trim() !== ''") { [weak self] result, _ in
             guard let self = self, !self.hasPainted, !self.didFinish else { return }
             // A failed check returns nil, which isn't proof there is anything to show.
-            let since = textSince ?? (result as? Bool == true ? .now() : nil)
+            let since = result as? Bool == true ? (textSince ?? .now()) : nil
             if let since = since, .now() >= since + Self.readyGraceLimit {
                 self.markPainted()
                 return
