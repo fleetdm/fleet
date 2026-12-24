@@ -351,6 +351,9 @@ export interface IDUPDetails {
   /** Whether an iOS or iPadOS host should ask the Google status route for a
    * sign-in URL. */
   google_conditional_access_sign_in_required?: boolean;
+  /** Whether an iOS or iPadOS host should show the "Sign in to Microsoft"
+   * prompt. */
+  microsoft_conditional_access_sign_in_required?: boolean;
 }
 
 export interface IHostEncrpytionKeyResponse {

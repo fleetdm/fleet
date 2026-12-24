@@ -4503,6 +4503,20 @@ type Datastore interface {
 	// ListAppleMobileConditionalAccessHosts returns verified iPhones and iPads
 	// with MDM evidence and the last confirmed report, ordered by host ID.
 	ListAppleMobileConditionalAccessHosts(ctx context.Context, afterHostID uint, limit int) ([]AppleMobileConditionalAccessHost, error)
+	// GetAppleMobileConditionalAccessState returns whether an iOS or iPadOS host is
+	// enrolled, by the sync's check, and whether it has a verified Entra device ID.
+	GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*AppleMobileConditionalAccessState, error)
+	// StartMicrosoftConditionalAccessRegistration counts a web clip sign-in attempt and
+	// stores the hash of its one-time token, which expires after tokenTTL. It stores
+	// nothing and returns false when the host already made
+	// MicrosoftConditionalAccessMaxRegistrationAttempts within
+	// MicrosoftConditionalAccessRegistrationWindow.
+	StartMicrosoftConditionalAccessRegistration(ctx context.Context, hostUUID, tenantID string, tokenHash []byte, tokenTTL time.Duration) (bool, error)
+	// ConsumeMicrosoftConditionalAccessRegistrationToken clears the token with this hash
+	// and the host's attempt counter, and returns the host's UUID. The token is cleared
+	// even when it has expired or belongs to another tenant, and then a not found error
+	// is returned, as it is for an unknown token.
+	ConsumeMicrosoftConditionalAccessRegistrationToken(ctx context.Context, tenantID string, tokenHash []byte) (string, error)
 	// ConfirmAppleMobileConditionalAccess records a completed upload only for the registration that was sent.
 	ConfirmAppleMobileConditionalAccess(ctx context.Context, status *HostConditionalAccessStatus, managed, compliant bool) error
 	// LoadHostConditionalAccessStatus will load the current "Conditional Access" status of a host.

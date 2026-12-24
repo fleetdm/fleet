@@ -80,6 +80,7 @@ import BitLockerPinModal from "./BitLockerPinModal";
 import BypassModal from "./BypassModal";
 import DeviceUserBanners from "./components/DeviceUserBanners";
 import InfoButton from "./components/InfoButton";
+import MicrosoftSignInPrompt from "./components/MicrosoftSignInPrompt";
 import SettingUpYourDevice from "./components/SettingUpYourDevice";
 import CreateLinuxKeyModal from "./CreateLinuxKeyModal";
 import {
@@ -96,6 +97,7 @@ import {
 import InfoModal from "./InfoModal";
 import useDeviceSSO from "./useDeviceSSO";
 import useGoogleConditionalAccessSignIn from "./useGoogleConditionalAccessSignIn";
+import useMicrosoftConditionalAccessSignIn from "./useMicrosoftConditionalAccessSignIn";
 
 const baseClass = "device-user";
 
@@ -576,6 +578,18 @@ const DeviceUserPage = ({
       !isSSORequired,
   });
 
+  const {
+    startSignIn: startMicrosoftSignIn,
+    isStarting: isStartingMicrosoftSignIn,
+    isError: isMicrosoftSignInError,
+  } = useMicrosoftConditionalAccessSignIn({
+    deviceAuthToken,
+    onReturn: refetchDupDetails,
+  });
+  const showMicrosoftSignInPrompt =
+    !!dupDetails?.microsoft_conditional_access_sign_in_required &&
+    !isSSORequired;
+
   const { bypassConditionalAccess } = deviceUserAPI;
 
   const [isLoadingBypass, setIsLoadingBypass] = useState(false);
@@ -872,6 +886,14 @@ const DeviceUserPage = ({
       return (
         <div className={`${baseClass} main-content`}>
           <div className="device-user-mobile">
+            {showMicrosoftSignInPrompt && (
+              <MicrosoftSignInPrompt
+                platform={host.platform}
+                onSignIn={startMicrosoftSignIn}
+                isStarting={isStartingMicrosoftSignIn}
+                isError={isMicrosoftSignInError}
+              />
+            )}
             <SelfService
               contactUrl={orgContactURL}
               deviceToken={deviceAuthToken}

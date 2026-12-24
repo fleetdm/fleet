@@ -959,6 +959,12 @@ type GoogleConditionalAccessSignInRequiredFunc func(ctx context.Context, host *f
 
 type RegisterGoogleConditionalAccessDeviceFunc func(ctx context.Context, secret string, reg fleet.GoogleConditionalAccessRegistration) (fleet.GoogleConditionalAccessRegisterResult, error)
 
+type MicrosoftConditionalAccessSignInRequiredFunc func(ctx context.Context, host *fleet.Host) (bool, error)
+
+type StartMicrosoftConditionalAccessSignInFunc func(ctx context.Context, host *fleet.Host) (*fleet.MicrosoftConditionalAccessDeviceStatus, error)
+
+type RegisterMicrosoftConditionalAccessDeviceFunc func(ctx context.Context, secret string, reg fleet.MicrosoftConditionalAccessRegistration) (fleet.MicrosoftConditionalAccessRegisterResult, error)
+
 type ConditionalAccessGetIdPSigningCertFunc func(ctx context.Context) (certPEM []byte, err error)
 
 type ConditionalAccessGetIdPAppleProfileFunc func(ctx context.Context) (profileData []byte, err error)
@@ -2430,6 +2436,15 @@ type Service struct {
 
 	RegisterGoogleConditionalAccessDeviceFunc        RegisterGoogleConditionalAccessDeviceFunc
 	RegisterGoogleConditionalAccessDeviceFuncInvoked bool
+
+	MicrosoftConditionalAccessSignInRequiredFunc        MicrosoftConditionalAccessSignInRequiredFunc
+	MicrosoftConditionalAccessSignInRequiredFuncInvoked bool
+
+	StartMicrosoftConditionalAccessSignInFunc        StartMicrosoftConditionalAccessSignInFunc
+	StartMicrosoftConditionalAccessSignInFuncInvoked bool
+
+	RegisterMicrosoftConditionalAccessDeviceFunc        RegisterMicrosoftConditionalAccessDeviceFunc
+	RegisterMicrosoftConditionalAccessDeviceFuncInvoked bool
 
 	ConditionalAccessGetIdPSigningCertFunc        ConditionalAccessGetIdPSigningCertFunc
 	ConditionalAccessGetIdPSigningCertFuncInvoked bool
@@ -5811,6 +5826,27 @@ func (s *Service) RegisterGoogleConditionalAccessDevice(ctx context.Context, sec
 	s.RegisterGoogleConditionalAccessDeviceFuncInvoked = true
 	s.mu.Unlock()
 	return s.RegisterGoogleConditionalAccessDeviceFunc(ctx, secret, reg)
+}
+
+func (s *Service) MicrosoftConditionalAccessSignInRequired(ctx context.Context, host *fleet.Host) (bool, error) {
+	s.mu.Lock()
+	s.MicrosoftConditionalAccessSignInRequiredFuncInvoked = true
+	s.mu.Unlock()
+	return s.MicrosoftConditionalAccessSignInRequiredFunc(ctx, host)
+}
+
+func (s *Service) StartMicrosoftConditionalAccessSignIn(ctx context.Context, host *fleet.Host) (*fleet.MicrosoftConditionalAccessDeviceStatus, error) {
+	s.mu.Lock()
+	s.StartMicrosoftConditionalAccessSignInFuncInvoked = true
+	s.mu.Unlock()
+	return s.StartMicrosoftConditionalAccessSignInFunc(ctx, host)
+}
+
+func (s *Service) RegisterMicrosoftConditionalAccessDevice(ctx context.Context, secret string, reg fleet.MicrosoftConditionalAccessRegistration) (fleet.MicrosoftConditionalAccessRegisterResult, error) {
+	s.mu.Lock()
+	s.RegisterMicrosoftConditionalAccessDeviceFuncInvoked = true
+	s.mu.Unlock()
+	return s.RegisterMicrosoftConditionalAccessDeviceFunc(ctx, secret, reg)
 }
 
 func (s *Service) ConditionalAccessGetIdPSigningCert(ctx context.Context) (certPEM []byte, err error) {

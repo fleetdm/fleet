@@ -28,6 +28,7 @@ import {
   deviceSetupExperienceHandler,
   emptySetupExperienceHandler,
   googleConditionalAccessHandler,
+  microsoftConditionalAccessHandler,
   ssoRequiredDeviceCertificatesHandler,
   ssoRequiredDeviceHandler,
   unauthorizedDeviceHandler,
@@ -43,10 +44,11 @@ import {
 import PolicyDetailsModal from "../cards/Policies/HostPoliciesTable/PolicyDetailsModal";
 
 import DeviceUserPage from "./DeviceUserPage";
-import { reloadPage, replaceLocation } from "./helpers";
+import { assignLocation, reloadPage, replaceLocation } from "./helpers";
 
 jest.mock("./helpers", () => ({
   ...jest.requireActual("./helpers"),
+  assignLocation: jest.fn(),
   replaceLocation: jest.fn(),
   reloadPage: jest.fn(),
 }));
@@ -2097,5 +2099,216 @@ describe("Device User Page - Google conditional access sign-in", () => {
     await expectSelfService(container);
     expect(statusCalled).not.toHaveBeenCalled();
     expect(replaceLocation).not.toHaveBeenCalled();
+  });
+});
+
+describe("Device User Page - Microsoft conditional access sign-in", () => {
+  const SIGN_IN_URL =
+    "https://fleetdm.com/api/v1/microsoft-compliance-partner/device-sign-in?token=abc";
+  const PROMPT_BUTTON = { name: "Sign in to Microsoft" };
+
+  const serveDeviceDetails = (
+    platform: HostPlatform,
+    isSignInRequired: boolean
+  ) => {
+    const host = createMockHost() as IHostDevice;
+    host.platform = platform;
+    mockServer.use(
+      customDeviceHandler({
+        host,
+        self_service: true,
+        microsoft_conditional_access_sign_in_required: isSignInRequired,
+      })
+    );
+  };
+
+  const renderPage = (platform: HostPlatform, isSignInRequired = true) => {
+    serveDeviceDetails(platform, isSignInRequired);
+    mockServer.use(defaultDeviceCertificatesHandler);
+    mockServer.use(emptySetupExperienceHandler);
+
+    const render = createCustomRenderer({ withBackendMock: true });
+    return render(
+      <DeviceUserPage
+        router={mockRouter}
+        params={{ device_auth_token: "testToken" }}
+        location={{
+          ...mockLocation,
+          pathname: PATHS.DEVICE_USER_DETAILS_SELF_SERVICE("testToken"),
+        }}
+      />
+    );
+  };
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it.each<[HostPlatform, string]>([
+    ["ios", "iPhone"],
+    ["ipados", "iPad"],
+  ])(
+    "shows the prompt above Self-service on an %s host that should sign in",
+    async (platform, deviceName) => {
+      const { container } = renderPage(platform);
+
+      expect(
+        await screen.findByRole("button", PROMPT_BUTTON)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `Sign in to Microsoft to get access to work apps on this ${deviceName}.`
+        )
+      ).toBeInTheDocument();
+      expect(container.querySelector(".device-user-mobile")).not.toBeNull();
+    }
+  );
+
+  it("doesn't show the prompt or start a sign-in when none is required", async () => {
+    const signInStarted = jest.fn();
+    mockServer.use(
+      http.post(baseUrl("/device/:token/conditional_access/microsoft"), () => {
+        signInStarted();
+        return HttpResponse.json({ sign_in_url: SIGN_IN_URL });
+      })
+    );
+
+    const { container } = renderPage("ios", false);
+
+    await waitFor(() => {
+      expect(container.querySelector(".device-user-mobile")).not.toBeNull();
+    });
+    expect(screen.queryByRole("button", PROMPT_BUTTON)).toBeNull();
+    expect(signInStarted).not.toHaveBeenCalled();
+  });
+
+  it("opens the sign-in URL only when the button is selected", async () => {
+    const signInStarted = jest.fn();
+    mockServer.use(
+      http.post(baseUrl("/device/:token/conditional_access/microsoft"), () => {
+        signInStarted();
+        return HttpResponse.json({ sign_in_url: SIGN_IN_URL });
+      })
+    );
+
+    renderPage("ios");
+
+    const button = await screen.findByRole("button", PROMPT_BUTTON);
+    expect(signInStarted).not.toHaveBeenCalled();
+    await userEvent.click(button);
+
+    await waitFor(() =>
+      expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+    );
+    expect(signInStarted).toHaveBeenCalledTimes(1);
+    expect(replaceLocation).not.toHaveBeenCalled();
+  });
+
+  it("shows an error when there's no sign-in URL", async () => {
+    mockServer.use(microsoftConditionalAccessHandler());
+
+    renderPage("ios");
+
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+
+    expect(
+      await screen.findByText(
+        "Couldn't start the sign-in. Try again later or contact your IT department."
+      )
+    ).toBeInTheDocument();
+    expect(assignLocation).not.toHaveBeenCalled();
+  });
+
+  it("shows an error when the request fails", async () => {
+    mockServer.use(
+      http.post(baseUrl("/device/:token/conditional_access/microsoft"), () =>
+        HttpResponse.json({ message: "nope" }, { status: 500 })
+      )
+    );
+
+    renderPage("ios");
+
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Try again later or contact your IT department."
+    );
+  });
+
+  it("reloads the device details when the web clip becomes visible again", async () => {
+    mockServer.use(
+      microsoftConditionalAccessHandler({ sign_in_url: SIGN_IN_URL })
+    );
+
+    renderPage("ipados");
+
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+    await waitFor(() =>
+      expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+    );
+
+    serveDeviceDetails("ipados", false);
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", PROMPT_BUTTON)).toBeNull()
+    );
+  });
+
+  it("doesn't reload the device details on a page show that isn't a return", async () => {
+    let detailsRequests = 0;
+    mockServer.use(
+      microsoftConditionalAccessHandler({ sign_in_url: SIGN_IN_URL })
+    );
+
+    renderPage("ios");
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+    await waitFor(() =>
+      expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+    );
+
+    mockServer.use(
+      http.get(baseUrl("/device/:token"), () => {
+        detailsRequests += 1;
+        return HttpResponse.json({});
+      })
+    );
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: false })
+      );
+    });
+
+    expect(
+      await screen.findByRole("button", PROMPT_BUTTON)
+    ).toBeInTheDocument();
+    expect(detailsRequests).toBe(0);
+  });
+
+  it("reloads the device details and hides the prompt when the end user comes back", async () => {
+    mockServer.use(
+      microsoftConditionalAccessHandler({ sign_in_url: SIGN_IN_URL })
+    );
+
+    renderPage("ios");
+
+    await userEvent.click(await screen.findByRole("button", PROMPT_BUTTON));
+    await waitFor(() =>
+      expect(assignLocation).toHaveBeenCalledWith(SIGN_IN_URL)
+    );
+
+    // The sign-in finished on fleetdm.com while the page was away.
+    serveDeviceDetails("ios", false);
+    act(() => {
+      window.dispatchEvent(
+        Object.assign(new Event("pageshow"), { persisted: true })
+      );
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("button", PROMPT_BUTTON)).toBeNull()
+    );
   });
 });

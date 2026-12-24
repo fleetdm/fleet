@@ -1,0 +1,313 @@
+package service
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/test"
+	"github.com/golang-jwt/jwt/v4"
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+	"github.com/stretchr/testify/require"
+)
+
+const testMicrosoftProxyURI = "https://fleetdm.example.com"
+
+// microsoftDeviceTest drives the web clip sign-in of iOS and iPadOS hosts against a
+// connected Entra integration, signing ID tokens the way Microsoft would.
+type microsoftDeviceTest struct {
+	s      *integrationEnterpriseTestSuite
+	signer *testEntraSigner
+}
+
+func (s *integrationEnterpriseTestSuite) newMicrosoftDeviceTest() *microsoftDeviceTest {
+	t := s.T()
+	ctx := t.Context()
+	m := &microsoftDeviceTest{s: s, signer: newTestEntraSigner(t)}
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftCreateIntegration(ctx, testEntraTenantID, testConditionalAccessProxySecret))
+	require.NoError(t, s.ds.ConditionalAccessMicrosoftMarkSetupDone(ctx))
+	t.Cleanup(func() {
+		s.token = s.getTestAdminToken()
+		m.setEnabled(false)
+		require.NoError(t, s.ds.ConditionalAccessMicrosoftDelete(context.Background()))
+	})
+	m.setEnabled(true)
+	return m
+}
+
+// setEnabled goes through the API so the server's cached app config follows.
+func (m *microsoftDeviceTest) setEnabled(enabled bool) {
+	body, err := json.Marshal(map[string]any{"integrations": map[string]any{
+		"entra_conditional_access": map[string]any{"enable_ios_ipados": enabled},
+	}})
+	require.NoError(m.s.T(), err)
+	m.s.DoRaw("PATCH", "/api/latest/fleet/config", body, http.StatusOK)
+}
+
+// newHost creates a host; enrolled enrolls it in Fleet's Apple MDM the way the sync checks.
+func (m *microsoftDeviceTest) newHost(platform string, enrolled bool) *fleet.Host {
+	t := m.s.T()
+	host := test.NewHost(t, m.s.ds, platform+"-"+uuid.NewString(), "", uuid.NewString(), uuid.NewString(), time.Now(), test.WithPlatform(platform))
+	cleanupCtx := context.WithoutCancel(t.Context())
+	t.Cleanup(func() { _ = m.s.ds.DeleteHost(cleanupCtx, host.ID) })
+	if !fleet.IsAppleMobilePlatform(platform) {
+		require.NoError(t, m.s.ds.SetOrUpdateDeviceAuthToken(t.Context(), host.ID, "token-"+host.UUID))
+	}
+	if !enrolled {
+		return host
+	}
+	m.execSQL(`INSERT INTO nano_devices (id, authenticate, platform) VALUES (?, 'test', ?)`, host.UUID, platform)
+	m.execSQL(`INSERT INTO nano_enrollments (id, device_id, type, topic, push_magic, token_hex, token_update_tally)
+		VALUES (?, ?, 'Device', 'topic', 'magic', 'token', 1)`, host.UUID, host.UUID)
+	require.NoError(t, m.s.ds.SetOrUpdateMDMData(t.Context(), host.ID, false, true, m.s.server.URL, true, fleet.WellKnownMDMFleet, "", fleet.PersonalEnrollmentTypeNone))
+	return host
+}
+
+func (m *microsoftDeviceTest) execSQL(stmt string, args ...any) {
+	t := m.s.T()
+	mysqltest.ExecAdhocSQL(t, m.s.ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(t.Context(), stmt, args...)
+		return err
+	})
+}
+
+// deviceToken is what authenticates the host's device routes: an iPhone or iPad uses its UUID.
+func deviceToken(host *fleet.Host) string {
+	if fleet.IsAppleMobilePlatform(host.Platform) {
+		return host.UUID
+	}
+	return "token-" + host.UUID
+}
+
+// signInRequired reads the flag the Self-service web clip gets with the device details.
+func (m *microsoftDeviceTest) signInRequired(host *fleet.Host) bool {
+	var resp getDeviceHostResponse
+	res := m.s.DoRawNoAuth("GET", "/api/latest/fleet/device/"+deviceToken(host), nil, http.StatusOK)
+	require.NoError(m.s.T(), json.NewDecoder(res.Body).Decode(&resp))
+	return resp.MicrosoftConditionalAccessSignInRequired
+}
+
+func (m *microsoftDeviceTest) start(host *fleet.Host) fleet.MicrosoftConditionalAccessDeviceStatus {
+	var resp fleet.MicrosoftConditionalAccessDeviceStatus
+	res := m.s.DoRawNoAuth("POST", "/api/latest/fleet/device/"+deviceToken(host)+"/conditional_access/microsoft", nil, http.StatusOK)
+	require.NoError(m.s.T(), json.NewDecoder(res.Body).Decode(&resp))
+	return resp
+}
+
+// signIn returns the one-time token in the sign-in URL the web clip gets.
+func (m *microsoftDeviceTest) signIn(host *fleet.Host) string {
+	t := m.s.T()
+	st := m.start(host)
+	require.NotEmpty(t, st.SignInURL)
+	u, err := url.Parse(st.SignInURL)
+	require.NoError(t, err)
+	require.Equal(t, testMicrosoftProxyURI+"/api/v1/microsoft-compliance-partner/device-sign-in", u.Scheme+"://"+u.Host+u.Path)
+	require.Equal(t, testEntraTenantID, u.Query().Get("entraTenantId"))
+	regToken := u.Query().Get("token")
+	require.NotEmpty(t, regToken)
+	require.NotContains(t, st.SignInURL, host.UUID)
+	return regToken
+}
+
+// idToken signs the ID token Microsoft returns to fleetdm.com, with the nonce fleetdm.com asks for.
+func (m *microsoftDeviceTest) idToken(regToken, deviceID string, change ...func(jwt.MapClaims)) string {
+	claims := testEntraDeviceTokenClaims(testEntraTenantID, testEntraClientID, deviceID, "user@example.com",
+		hex.EncodeToString(hashMicrosoftRegistrationToken(regToken)), time.Now())
+	for _, c := range change {
+		c(claims)
+	}
+	return m.signer.sign(m.s.T(), claims)
+}
+
+func (m *microsoftDeviceTest) registerWithSecret(secret string, reg fleet.MicrosoftConditionalAccessRegistration, wantStatus int) fleet.MicrosoftConditionalAccessRegisterResult {
+	t := m.s.T()
+	body, err := json.Marshal(reg)
+	require.NoError(t, err)
+	headers := map[string]string{}
+	if secret != "" {
+		headers["Authorization"] = "Bearer " + secret
+	}
+	res := m.s.DoRawWithHeaders("POST", "/api/latest/fleet/microsoft_conditional_access/register", body, wantStatus, headers)
+	b, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	var resp struct {
+		Result fleet.MicrosoftConditionalAccessRegisterResult `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(b, &resp), string(b))
+	return resp.Result
+}
+
+func (m *microsoftDeviceTest) register(regToken, idToken string) fleet.MicrosoftConditionalAccessRegisterResult {
+	return m.registerWithSecret(testConditionalAccessProxySecret,
+		fleet.MicrosoftConditionalAccessRegistration{Token: regToken, IDToken: idToken}, http.StatusOK)
+}
+
+// status returns the host's verified registration, nil when there's none.
+func (m *microsoftDeviceTest) status(host *fleet.Host) *fleet.HostConditionalAccessStatus {
+	st, err := m.s.ds.LoadHostConditionalAccessStatus(m.s.T().Context(), host.ID)
+	if fleet.IsNotFound(err) {
+		return nil
+	}
+	require.NoError(m.s.T(), err)
+	return st
+}
+
+// deviceID returns the host's verified Entra device ID, "" when there's none.
+func (m *microsoftDeviceTest) deviceID(host *fleet.Host) string {
+	if st := m.status(host); st != nil {
+		return st.DeviceID
+	}
+	return ""
+}
+
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRegistration() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+
+	phone := m.newHost("ios", true)
+	tablet := m.newHost("ipados", true)
+	require.True(t, m.signInRequired(phone))
+	require.True(t, m.signInRequired(tablet))
+
+	// Only enrolled iPhones and iPads sign in, and only while the setting is on.
+	mac := m.newHost("darwin", true)
+	notEnrolled := m.newHost("ios", false)
+	require.False(t, m.signInRequired(mac))
+	require.False(t, m.signInRequired(notEnrolled))
+	require.Empty(t, m.start(mac).SignInURL)
+	require.Empty(t, m.start(notEnrolled).SignInURL)
+	m.setEnabled(false)
+	require.False(t, m.signInRequired(phone))
+	require.Empty(t, m.start(phone).SignInURL)
+	m.setEnabled(true)
+
+	// A valid registration stores the device ID and user, and the prompt goes away.
+	deviceID := uuid.NewString()
+	regToken := m.signIn(phone)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(regToken, m.idToken(regToken, deviceID)))
+	st := m.status(phone)
+	require.NotNil(t, st)
+	require.Equal(t, deviceID, st.DeviceID)
+	require.Equal(t, "user@example.com", st.UserPrincipalName)
+	require.Nil(t, st.Managed)
+	require.Nil(t, st.Compliant)
+	require.False(t, m.signInRequired(phone))
+	require.Empty(t, m.start(phone).SignInURL)
+
+	// A reused token is refused.
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString())))
+	require.Equal(t, deviceID, m.deviceID(phone))
+
+	// An unknown token is refused.
+	unknown, _, err := newMicrosoftRegistrationToken()
+	require.NoError(t, err)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(unknown, m.idToken(unknown, uuid.NewString())))
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register("", m.idToken("", uuid.NewString())))
+
+	// A wrong or missing secret is refused, and doesn't use up the token.
+	regToken = m.signIn(tablet)
+	reg := fleet.MicrosoftConditionalAccessRegistration{Token: regToken, IDToken: m.idToken(regToken, uuid.NewString())}
+	m.registerWithSecret("wrong-secret", reg, http.StatusUnauthorized)
+	m.registerWithSecret("", reg, http.StatusUnauthorized)
+	require.Nil(t, m.status(tablet))
+
+	// An ID token with the wrong nonce is refused, and the token is used up anyway.
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString(),
+		func(c jwt.MapClaims) { c["nonce"] = hex.EncodeToString(hashMicrosoftRegistrationToken(unknown)) })))
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString())))
+	require.Nil(t, m.status(tablet))
+
+	// An ID token from another tenant is refused.
+	regToken = m.signIn(tablet)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString(),
+		func(c jwt.MapClaims) {
+			c["tid"] = otherTestEntraTenantID
+			c["iss"] = "https://login.microsoftonline.com/" + otherTestEntraTenantID + "/v2.0"
+		})))
+	require.Nil(t, m.status(tablet))
+
+	// An expired one-time token is refused.
+	regToken = m.signIn(tablet)
+	m.execSQL(`UPDATE microsoft_conditional_access_registrations SET registration_token_expires_at = NOW(6) - INTERVAL 1 SECOND WHERE host_uuid = ?`, tablet.UUID)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString())))
+	require.Nil(t, m.status(tablet))
+
+	// A device ID that belongs to another host is refused.
+	regToken = m.signIn(tablet)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, deviceID)))
+	require.Nil(t, m.status(tablet))
+	require.Equal(t, deviceID, m.deviceID(phone))
+
+	// A host that left MDM after it started the sign-in is refused.
+	regToken = m.signIn(tablet)
+	m.execSQL(`UPDATE nano_enrollments SET enabled = 0 WHERE id = ?`, tablet.UUID)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString())))
+	require.Nil(t, m.status(tablet))
+	require.False(t, m.signInRequired(tablet))
+	m.execSQL(`UPDATE nano_enrollments SET enabled = 1 WHERE id = ?`, tablet.UUID)
+
+	// After it's done, the tablet registers.
+	tabletDeviceID := uuid.NewString()
+	regToken = m.signIn(tablet)
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(regToken, m.idToken(regToken, tabletDeviceID)))
+	require.Equal(t, tabletDeviceID, m.deviceID(tablet))
+	require.Equal(t, deviceID, m.deviceID(phone))
+}
+
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipTwoHosts() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+
+	// Two hosts sign in at the same time, and each gets its own device ID.
+	first, second := m.newHost("ios", true), m.newHost("ios", true)
+	firstToken, secondToken := m.signIn(first), m.signIn(second)
+	firstID, secondID := uuid.NewString(), uuid.NewString()
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(secondToken, m.idToken(secondToken, secondID)))
+	require.Nil(t, m.status(first))
+	require.True(t, m.signInRequired(first))
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterDone, m.register(firstToken, m.idToken(firstToken, firstID)))
+	require.Equal(t, firstID, m.deviceID(first))
+	require.Equal(t, secondID, m.deviceID(second))
+
+	// One host's token can't register with an ID token made for another's nonce.
+	third := m.newHost("ipados", true)
+	thirdToken := m.signIn(third)
+	otherToken := m.signIn(m.newHost("ipados", true))
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(thirdToken, m.idToken(otherToken, uuid.NewString())))
+	require.Nil(t, m.status(third))
+}
+
+func (s *integrationEnterpriseTestSuite) TestConditionalAccessMicrosoftWebClipRetryCap() {
+	t := s.T()
+	m := s.newMicrosoftDeviceTest()
+	host := m.newHost("ios", true)
+	other := m.newHost("ios", true)
+
+	var regToken string
+	for range fleet.MicrosoftConditionalAccessMaxRegistrationAttempts {
+		regToken = m.signIn(host)
+	}
+	require.Empty(t, m.start(host).SignInURL)
+	// The prompt still shows: the cap only holds back the URL.
+	require.True(t, m.signInRequired(host))
+	m.signIn(other)
+
+	// The last token still works while blocked, and a register call resets the counter.
+	require.Equal(t, fleet.MicrosoftConditionalAccessRegisterNotAllowed, m.register(regToken, m.idToken(regToken, uuid.NewString(),
+		func(c jwt.MapClaims) { c["aud"] = "another-app" })))
+	m.signIn(host)
+
+	// Once the first attempt is older than the window, URLs are handed out again.
+	m.signIn(host)
+	m.signIn(host)
+	require.Empty(t, m.start(host).SignInURL)
+	m.execSQL(`UPDATE microsoft_conditional_access_registrations SET first_registration_attempt_at = NOW(6) - INTERVAL 25 HOUR WHERE host_uuid = ?`, host.UUID)
+	m.signIn(host)
+}

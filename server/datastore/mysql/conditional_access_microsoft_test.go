@@ -22,6 +22,8 @@ func TestConditionalAccess(t *testing.T) {
 		{"DeviceIDOneHost", testConditionalAccessDeviceIDOneHost},
 		{"AppleMobile", testAppleMobileConditionalAccess},
 		{"AppleMobileTransfer", testAppleMobileConditionalAccessTransfer},
+		{"AppleMobileState", testAppleMobileConditionalAccessState},
+		{"MicrosoftRegistration", testMicrosoftConditionalAccessRegistration},
 	}
 
 	for _, c := range cases {
@@ -527,4 +529,126 @@ func testConditionalAccessDeviceIDOneHost(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	assertDeviceID(win2.ID, "macDeviceID")
+}
+
+func testAppleMobileConditionalAccessState(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	state := func(h *fleet.Host) fleet.AppleMobileConditionalAccessState {
+		st, err := ds.GetAppleMobileConditionalAccessState(ctx, h.ID)
+		require.NoError(t, err)
+		return *st
+	}
+
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{}, state(phone))
+	nanoEnrollAndSetHostMDMData(t, ds, phone, false)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true}, state(phone))
+
+	// An unverified claim doesn't count as registered.
+	_, err := ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", false)
+	require.NoError(t, err)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true}, state(phone))
+	_, err = ds.CreateHostConditionalAccessStatus(ctx, phone.ID, "device-1", "user@example.com", true)
+	require.NoError(t, err)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Enrolled: true, Registered: true}, state(phone))
+
+	_, err = ds.writer(ctx).ExecContext(ctx, "UPDATE nano_enrollments SET enabled = 0 WHERE id = ?", phone.UUID)
+	require.NoError(t, err)
+	require.Equal(t, fleet.AppleMobileConditionalAccessState{Registered: true}, state(phone))
+
+	_, err = ds.GetAppleMobileConditionalAccessState(ctx, phone.ID+1000)
+	require.True(t, fleet.IsNotFound(err))
+}
+
+func testMicrosoftConditionalAccessRegistration(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	const tenant = "tenant-1"
+	hash := func(b byte) []byte {
+		h := make([]byte, 32)
+		h[0] = b
+		return h
+	}
+	start := func(hostUUID string, tokenHash []byte, ttl time.Duration) bool {
+		started, err := ds.StartMicrosoftConditionalAccessRegistration(ctx, hostUUID, tenant, tokenHash, ttl)
+		require.NoError(t, err)
+		return started
+	}
+	consume := func(tenantID string, tokenHash []byte) (string, bool) {
+		hostUUID, err := ds.ConsumeMicrosoftConditionalAccessRegistrationToken(ctx, tenantID, tokenHash)
+		if fleet.IsNotFound(err) {
+			return "", false
+		}
+		require.NoError(t, err)
+		return hostUUID, true
+	}
+	attempts := func(hostUUID string) uint {
+		var n uint
+		require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n,
+			"SELECT registration_attempts FROM microsoft_conditional_access_registrations WHERE host_uuid = ?", hostUUID))
+		return n
+	}
+
+	_, ok := consume(tenant, hash(1))
+	require.False(t, ok, "unknown token")
+
+	// A token is good once, and a newer one replaces the older.
+	require.True(t, start("host-a", hash(1), time.Minute))
+	require.True(t, start("host-a", hash(2), time.Minute))
+	_, ok = consume(tenant, hash(1))
+	require.False(t, ok, "replaced token")
+	hostUUID, ok := consume(tenant, hash(2))
+	require.True(t, ok)
+	require.Equal(t, "host-a", hostUUID)
+	require.Zero(t, attempts("host-a"))
+	_, ok = consume(tenant, hash(2))
+	require.False(t, ok, "used token")
+
+	// Two hosts don't affect each other.
+	require.True(t, start("host-a", hash(3), time.Minute))
+	require.True(t, start("host-b", hash(4), time.Minute))
+	hostUUID, ok = consume(tenant, hash(4))
+	require.True(t, ok)
+	require.Equal(t, "host-b", hostUUID)
+	require.EqualValues(t, 1, attempts("host-a"))
+	hostUUID, ok = consume(tenant, hash(3))
+	require.True(t, ok)
+	require.Equal(t, "host-a", hostUUID)
+
+	// An expired token, or one from another tenant, is used up too.
+	require.True(t, start("host-a", hash(5), -time.Second))
+	_, ok = consume(tenant, hash(5))
+	require.False(t, ok, "expired token")
+	require.Zero(t, attempts("host-a"))
+	require.True(t, start("host-a", hash(6), time.Minute))
+	_, ok = consume("tenant-2", hash(6))
+	require.False(t, ok, "other tenant")
+	_, ok = consume(tenant, hash(6))
+	require.False(t, ok, "token used by the other tenant's call")
+
+	// The attempt cap, and its window.
+	for i := range fleet.MicrosoftConditionalAccessMaxRegistrationAttempts {
+		require.True(t, start("host-c", hash(byte(10+i)), time.Minute))
+	}
+	require.False(t, start("host-c", hash(20), time.Minute))
+	_, ok = consume(tenant, hash(20))
+	require.False(t, ok, "a blocked start stores no token")
+	require.True(t, start("host-d", hash(21), time.Minute), "another host isn't blocked")
+	_, err := ds.writer(ctx).ExecContext(ctx, `UPDATE microsoft_conditional_access_registrations
+		SET first_registration_attempt_at = NOW(6) - INTERVAL 25 HOUR WHERE host_uuid = 'host-c'`)
+	require.NoError(t, err)
+	require.True(t, start("host-c", hash(22), time.Minute))
+	require.EqualValues(t, 1, attempts("host-c"))
+
+	// The rows go with the host and with the integration.
+	phone := newTestHostWithPlatform(t, ds, "phone", "ios", nil)
+	require.True(t, start(phone.UUID, hash(30), time.Minute))
+	require.NoError(t, ds.DeleteHost(ctx, phone.ID))
+	_, ok = consume(tenant, hash(30))
+	require.False(t, ok, "host deleted")
+	var n int
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, "SELECT COUNT(*) FROM microsoft_conditional_access_registrations"))
+	require.NotZero(t, n)
+	require.NoError(t, ds.ConditionalAccessMicrosoftDelete(ctx))
+	require.NoError(t, sqlx.GetContext(ctx, ds.reader(ctx), &n, "SELECT COUNT(*) FROM microsoft_conditional_access_registrations"))
+	require.Zero(t, n)
 }

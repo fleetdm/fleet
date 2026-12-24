@@ -204,6 +204,11 @@ export const replaceLocation = (url: string) => {
 };
 
 /** A wrapper for the same reason as `replaceLocation`. */
+export const assignLocation = (url: string) => {
+  window.location.assign(url);
+};
+
+/** A wrapper for the same reason as `replaceLocation`. */
 export const reloadPage = () => {
   window.location.reload();
 };

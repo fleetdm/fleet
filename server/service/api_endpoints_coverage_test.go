@@ -47,6 +47,7 @@ var catalogExclusions = []catalogExclusion{
 	{method: http.MethodGet, path: "/api/v1/fleet/results/", prefix: true, reason: "live query websocket, authenticated in the stream"},
 	{method: http.MethodPost, path: "/api/v1/fleet/calendar/webhook/:event_uuid", reason: "calendar provider callback"},
 	{method: http.MethodPost, path: "/api/v1/fleet/google_conditional_access/register", reason: "called by fleetdm.com with the server secret"},
+	{method: http.MethodPost, path: "/api/v1/fleet/microsoft_conditional_access/register", reason: "called by fleetdm.com with the server secret"},
 	{method: http.MethodPost, path: "/api/v1/fleet/ota_enrollment", reason: "device enrollment"},
 	{method: http.MethodGet, path: "/api/v1/fleet/mdm/bootstrap", reason: "device enrollment"},
 	{method: http.MethodPost, path: "/api/v1/fleet/mdm/sso", reason: "end user enrollment SSO"},

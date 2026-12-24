@@ -118,6 +118,7 @@ func (s *integrationEnterpriseTestSuite) SetupSuite() {
 	fleetCfg.MDM.WindowsWSTEPIdentityCert = "testdata/server.pem"
 	fleetCfg.MDM.WindowsWSTEPIdentityKey = "testdata/server.key"
 	fleetCfg.MicrosoftCompliancePartner.ClientID = testEntraClientID
+	fleetCfg.MicrosoftCompliancePartner.ProxyURI = testMicrosoftProxyURI
 
 	config := TestServerOpts{
 		License: &fleet.LicenseInfo{

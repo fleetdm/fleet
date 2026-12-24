@@ -2512,6 +2512,12 @@ type CountGoogleConditionalAccessResolutionAttemptFunc func(ctx context.Context,
 
 type ListAppleMobileConditionalAccessHostsFunc func(ctx context.Context, afterHostID uint, limit int) ([]fleet.AppleMobileConditionalAccessHost, error)
 
+type GetAppleMobileConditionalAccessStateFunc func(ctx context.Context, hostID uint) (*fleet.AppleMobileConditionalAccessState, error)
+
+type StartMicrosoftConditionalAccessRegistrationFunc func(ctx context.Context, hostUUID string, tenantID string, tokenHash []byte, tokenTTL time.Duration) (bool, error)
+
+type ConsumeMicrosoftConditionalAccessRegistrationTokenFunc func(ctx context.Context, tenantID string, tokenHash []byte) (string, error)
+
 type ConfirmAppleMobileConditionalAccessFunc func(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error
 
 type LoadHostConditionalAccessStatusFunc func(ctx context.Context, hostID uint) (*fleet.HostConditionalAccessStatus, error)
@@ -6458,6 +6464,15 @@ type DataStore struct {
 
 	ListAppleMobileConditionalAccessHostsFunc        ListAppleMobileConditionalAccessHostsFunc
 	ListAppleMobileConditionalAccessHostsFuncInvoked bool
+
+	GetAppleMobileConditionalAccessStateFunc        GetAppleMobileConditionalAccessStateFunc
+	GetAppleMobileConditionalAccessStateFuncInvoked bool
+
+	StartMicrosoftConditionalAccessRegistrationFunc        StartMicrosoftConditionalAccessRegistrationFunc
+	StartMicrosoftConditionalAccessRegistrationFuncInvoked bool
+
+	ConsumeMicrosoftConditionalAccessRegistrationTokenFunc        ConsumeMicrosoftConditionalAccessRegistrationTokenFunc
+	ConsumeMicrosoftConditionalAccessRegistrationTokenFuncInvoked bool
 
 	ConfirmAppleMobileConditionalAccessFunc        ConfirmAppleMobileConditionalAccessFunc
 	ConfirmAppleMobileConditionalAccessFuncInvoked bool
@@ -15489,6 +15504,27 @@ func (s *DataStore) ListAppleMobileConditionalAccessHosts(ctx context.Context, a
 	s.ListAppleMobileConditionalAccessHostsFuncInvoked = true
 	s.mu.Unlock()
 	return s.ListAppleMobileConditionalAccessHostsFunc(ctx, afterHostID, limit)
+}
+
+func (s *DataStore) GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*fleet.AppleMobileConditionalAccessState, error) {
+	s.mu.Lock()
+	s.GetAppleMobileConditionalAccessStateFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetAppleMobileConditionalAccessStateFunc(ctx, hostID)
+}
+
+func (s *DataStore) StartMicrosoftConditionalAccessRegistration(ctx context.Context, hostUUID string, tenantID string, tokenHash []byte, tokenTTL time.Duration) (bool, error) {
+	s.mu.Lock()
+	s.StartMicrosoftConditionalAccessRegistrationFuncInvoked = true
+	s.mu.Unlock()
+	return s.StartMicrosoftConditionalAccessRegistrationFunc(ctx, hostUUID, tenantID, tokenHash, tokenTTL)
+}
+
+func (s *DataStore) ConsumeMicrosoftConditionalAccessRegistrationToken(ctx context.Context, tenantID string, tokenHash []byte) (string, error) {
+	s.mu.Lock()
+	s.ConsumeMicrosoftConditionalAccessRegistrationTokenFuncInvoked = true
+	s.mu.Unlock()
+	return s.ConsumeMicrosoftConditionalAccessRegistrationTokenFunc(ctx, tenantID, tokenHash)
 }
 
 func (s *DataStore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed bool, compliant bool) error {
