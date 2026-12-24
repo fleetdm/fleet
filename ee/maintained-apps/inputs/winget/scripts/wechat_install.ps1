@@ -13,6 +13,7 @@ function Stop-WeChat([string]$installDir) {
     Where-Object { $_.Path -and $_.Path.StartsWith("$installDir\", [System.StringComparison]::OrdinalIgnoreCase) })
   $running | Stop-Process -Force -ErrorAction SilentlyContinue
   $running | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue
+  if ($running | Where-Object { -not $_.HasExited }) { Throw "Couldn't close WeChat in $installDir." }
 }
 
 # The silent installer waits forever if WeChat 4 is open, so close it first.
@@ -33,12 +34,16 @@ function Remove-WeChat3 {
     if (-not $key) { continue }
 
     $uninstallExe = "$($key.UninstallString)".Trim('"')
-    if (-not $uninstallExe -or -not (Test-Path -LiteralPath $uninstallExe)) {
-      Write-Host "WeChat $($key.DisplayVersion) is registered but its uninstaller is missing. Removing the entry."
+    if (-not $uninstallExe) { Throw "WeChat $($key.DisplayVersion) has no uninstall command." }
+    $installDir = Split-Path -Parent $uninstallExe
+    if (-not (Test-Path -LiteralPath $uninstallExe)) {
+      if (Test-Path -LiteralPath "$installDir\WeChat.exe") {
+        Throw "The uninstaller for WeChat $($key.DisplayVersion) is missing from $installDir."
+      }
+      Write-Host "WeChat $($key.DisplayVersion) was already deleted. Removing its leftover entry."
       Remove-Item $keyPath -Recurse -Force
       continue
     }
-    $installDir = Split-Path -Parent $uninstallExe
 
     # The uninstaller deletes this whole folder, so stop if chat history is stored in it.
     if (Test-Path -LiteralPath "$installDir\WeChat Files") {

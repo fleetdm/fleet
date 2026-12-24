@@ -19,12 +19,22 @@ foreach ($keyPath in $keyPaths) {
   $found = $true
 
   $uninstallExe = "$($key.UninstallString)".Trim('"')
-  if (-not $uninstallExe -or -not (Test-Path -LiteralPath $uninstallExe)) {
-    Write-Host "WeChat $($key.DisplayVersion) is registered but its uninstaller is missing. Removing the entry."
-    Remove-Item $keyPath -Recurse -Force
+  if (-not $uninstallExe) {
+    Write-Host "WeChat $($key.DisplayVersion) has no uninstall command."
+    $exitCode = 1
     continue
   }
   $installDir = Split-Path -Parent $uninstallExe
+  if (-not (Test-Path -LiteralPath $uninstallExe)) {
+    if ((Test-Path -LiteralPath "$installDir\Weixin.exe") -or (Test-Path -LiteralPath "$installDir\WeChat.exe")) {
+      Write-Host "The uninstaller for WeChat $($key.DisplayVersion) is missing from $installDir."
+      $exitCode = 1
+      continue
+    }
+    Write-Host "WeChat $($key.DisplayVersion) was already deleted. Removing its leftover entry."
+    Remove-Item $keyPath -Recurse -Force
+    continue
+  }
 
   Write-Host "Uninstalling WeChat $($key.DisplayVersion) from $installDir"
   Get-Process -ErrorAction SilentlyContinue |
@@ -41,9 +51,10 @@ foreach ($keyPath in $keyPaths) {
     continue
   }
   Write-Host "Uninstall exit code: $($process.ExitCode)"
+  if ($process.ExitCode -ne 0) { $exitCode = $process.ExitCode }
   if (Test-Path $keyPath) {
     Write-Host "WeChat $($key.DisplayVersion) is still installed."
-    $exitCode = if ($process.ExitCode -ne 0) { $process.ExitCode } else { 1 }
+    if ($exitCode -eq 0) { $exitCode = 1 }
     continue
   }
   Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
