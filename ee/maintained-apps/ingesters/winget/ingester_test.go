@@ -942,6 +942,8 @@ type serverConfig struct {
 	installerURL      string
 	// installerEntryType overrides the per-installer InstallerType; empty means installerType.
 	installerEntryType string
+	// installers replaces the single installer built from the fields above.
+	installers []installer
 }
 
 func newTestServer(t *testing.T, cfg serverConfig) *httptest.Server {
@@ -960,6 +962,18 @@ func newTestServer(t *testing.T, cfg serverConfig) *httptest.Server {
 			if entryType == "" {
 				entryType = cfg.installerType
 			}
+			installers := cfg.installers
+			if installers == nil {
+				installers = []installer{
+					{
+						Architecture:  cfg.installerArch,
+						InstallerType: entryType,
+						InstallerURL:  cfg.installerURL,
+						ProductCode:   cfg.installerProdCode,
+						Scope:         cfg.installerScope,
+					},
+				}
+			}
 			manifest := installerManifest{
 				ProductCode:    cfg.productCode,
 				InstallerType:  cfg.installerType,
@@ -968,15 +982,7 @@ func newTestServer(t *testing.T, cfg serverConfig) *httptest.Server {
 				AppsAndFeaturesEntries: []appsAndFeaturesEntries{
 					{UpgradeCode: cfg.upgradeCode, DisplayVersion: cfg.displayVersion},
 				},
-				Installers: []installer{
-					{
-						Architecture:  cfg.installerArch,
-						InstallerType: entryType,
-						InstallerURL:  cfg.installerURL,
-						ProductCode:   cfg.installerProdCode,
-						Scope:         cfg.installerScope,
-					},
-				},
+				Installers: installers,
 			}
 
 			bytes, err := yaml.Marshal(manifest)
@@ -1180,6 +1186,69 @@ func TestIngestLocaleFallback(t *testing.T) {
 	require.Equal(t, "1.0", out.Version)
 	require.Contains(t, out.Queries.Exists, "publisher = 'Bar, Inc.'")
 	require.Contains(t, requested, "/repos/microsoft/winget-pkgs/contents/manifests/f/Foo/1.0/Foo.locale.en.yaml")
+}
+
+func TestIngestUndeclaredScope(t *testing.T) {
+	tempDir := t.TempDir()
+	installScript := path.Join(tempDir, "install_script.ps1")
+	uninstallScript := path.Join(tempDir, "uninstall_script.ps1")
+	require.NoError(t, os.WriteFile(installScript, []byte("install"), 0o644))
+	require.NoError(t, os.WriteFile(uninstallScript, []byte("uninstall"), 0o644))
+
+	exe := func(scope, name string) installer {
+		return installer{Architecture: "x64", InstallerType: "nullsoft", Scope: scope, InstallerURL: "https://example.com/" + name}
+	}
+	burn := func(scope, name string) installer {
+		inst := exe(scope, name)
+		inst.InstallerType = "burn"
+		return inst
+	}
+	msi := installer{Architecture: "x64", InstallerType: "wix", InstallerURL: "https://example.com/foo.msi"}
+	arm := installer{Architecture: "arm64", InstallerType: "nullsoft", InstallerURL: "https://example.com/arm64.exe"}
+
+	cases := []struct {
+		name       string
+		scope      string
+		installers []installer
+		want       string // empty means no installer matches
+	}{
+		{"undeclared matches machine", "machine", []installer{arm, msi, exe("", "foo.exe")}, "foo.exe"},
+		{"undeclared matches user", "user", []installer{msi, exe("", "foo.exe")}, "foo.exe"},
+		{"declared still matches", "machine", []installer{exe("machine", "foo.exe"), msi}, "foo.exe"},
+		{"declared wins when listed last", "machine", []installer{exe("", "any.exe"), exe("machine", "machine.exe")}, "machine.exe"},
+		{"declared wins over a better URL extension", "machine", []installer{exe("", "any.exe"), burn("machine", "download")}, "download"},
+		{"URL extension breaks a tie", "machine", []installer{burn("", "download"), exe("", "foo.exe")}, "foo.exe"},
+		{"first of equals wins", "machine", []installer{exe("", "first.exe"), exe("", "second.exe")}, "first.exe"},
+		{"conflicting scope doesn't match", "machine", []installer{exe("user", "foo.exe")}, ""},
+		{"empty input scope doesn't match a declared one", "", []installer{exe("machine", "foo.exe")}, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := newTestServer(t, serverConfig{installers: c.installers})
+			t.Cleanup(srv.Close)
+			gc, err := github.NewClient(github.WithHTTPClient(srv.Client()), github.WithURLs(new(srv.URL+"/"), nil))
+			require.NoError(t, err)
+			i := &wingetIngester{logger: slog.New(slog.DiscardHandler), githubClient: gc}
+
+			out, err := i.ingestOne(t.Context(), inputApp{
+				Name:                "Foo",
+				UniqueIdentifier:    "Foo",
+				PackageIdentifier:   "Foo",
+				Slug:                "foo/windows",
+				InstallerArch:       "x64",
+				InstallerType:       "exe",
+				InstallerScope:      c.scope,
+				InstallScriptPath:   installScript,
+				UninstallScriptPath: uninstallScript,
+			})
+			if c.want == "" {
+				require.ErrorContains(t, err, "failed to find installer for app")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, "https://example.com/"+c.want, out.InstallerURL)
+		})
+	}
 }
 
 func TestIngestNestedInstallerType(t *testing.T) {

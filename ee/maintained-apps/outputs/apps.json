@@ -1220,13 +1220,6 @@
       "description": "Binance is a cryptocurrency exchange app."
     },
     {
-      "name": "Binance",
-      "slug": "binance/windows",
-      "platform": "windows",
-      "unique_identifier": "Binance",
-      "description": "Binance is a cryptocurrency exchange app."
-    },
-    {
       "name": "Biscuit",
       "slug": "biscuit/darwin",
       "platform": "darwin",
@@ -3922,13 +3915,6 @@
       "description": "Franz is a messaging app for WhatsApp, Facebook Messenger, Slack, Telegram, and more."
     },
     {
-      "name": "Franz",
-      "slug": "franz/windows",
-      "platform": "windows",
-      "unique_identifier": "Franz",
-      "description": "Franz is a messaging app for WhatsApp, Facebook Messenger, Slack, Telegram, and more."
-    },
-    {
       "name": "Free Download Manager",
       "slug": "free-download-manager/darwin",
       "platform": "darwin",
@@ -4641,6 +4627,13 @@
       "platform": "windows",
       "unique_identifier": "HeidiSQL",
       "description": "HeidiSQL is a lightweight client for managing MariaDB, MySQL, SQL Server, PostgreSQL, and SQLite databases."
+    },
+    {
+      "name": "Helium",
+      "slug": "helium-browser/darwin",
+      "platform": "darwin",
+      "unique_identifier": "net.imput.helium",
+      "description": "Helium is a Chromium-based web browser."
     },
     {
       "name": "Herdr",
@@ -9085,13 +9078,6 @@
       "slug": "scribus/darwin",
       "platform": "darwin",
       "unique_identifier": "net.scribus",
-      "description": "Scribus is a free and open-source page layout program."
-    },
-    {
-      "name": "Scribus",
-      "slug": "scribus/windows",
-      "platform": "windows",
-      "unique_identifier": "Scribus",
       "description": "Scribus is a free and open-source page layout program."
     },
     {
