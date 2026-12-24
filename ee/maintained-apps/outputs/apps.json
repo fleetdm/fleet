@@ -1220,13 +1220,6 @@
       "description": "Binance is a cryptocurrency exchange app."
     },
     {
-      "name": "Binance",
-      "slug": "binance/windows",
-      "platform": "windows",
-      "unique_identifier": "Binance",
-      "description": "Binance is a cryptocurrency exchange app."
-    },
-    {
       "name": "Biscuit",
       "slug": "biscuit/darwin",
       "platform": "darwin",
@@ -3919,13 +3912,6 @@
       "slug": "franz/darwin",
       "platform": "darwin",
       "unique_identifier": "com.meetfranz.franz",
-      "description": "Franz is a messaging app for WhatsApp, Facebook Messenger, Slack, Telegram, and more."
-    },
-    {
-      "name": "Franz",
-      "slug": "franz/windows",
-      "platform": "windows",
-      "unique_identifier": "Franz",
       "description": "Franz is a messaging app for WhatsApp, Facebook Messenger, Slack, Telegram, and more."
     },
     {
@@ -9092,13 +9078,6 @@
       "slug": "scribus/darwin",
       "platform": "darwin",
       "unique_identifier": "net.scribus",
-      "description": "Scribus is a free and open-source page layout program."
-    },
-    {
-      "name": "Scribus",
-      "slug": "scribus/windows",
-      "platform": "windows",
-      "unique_identifier": "Scribus",
       "description": "Scribus is a free and open-source page layout program."
     },
     {
