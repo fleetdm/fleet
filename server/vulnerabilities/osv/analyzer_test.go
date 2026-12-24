@@ -952,6 +952,15 @@ func TestMatchSoftwareToRHELOSVModuleStreams(t *testing.T) {
 			require.Equal(t, expected, matchSoftwareToRHELOSV([]fleet.Software{tt.installed}, &artifact))
 		})
 	}
+
+	t.Run("no fix yet", func(t *testing.T) {
+		var artifact RHELOSVArtifact
+		readTestArtifact(t, OSVRHELFilePrefix, "9", `{"vulnerabilities":`+rows("")+`,"other_builds":{}}`, &artifact)
+
+		for _, sw := range []fleet.Software{unpatched, unpatchedModule} {
+			require.Equal(t, []fleet.SoftwareVulnerability{{CVE: "CVE-2026-0001"}}, matchSoftwareToRHELOSV([]fleet.Software{sw}, &artifact))
+		}
+	})
 }
 
 // TestAnalyzeOSVScopesToPackageSources guards the source filter: without it a Go binary or npm

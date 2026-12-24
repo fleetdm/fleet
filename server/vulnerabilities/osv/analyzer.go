@@ -436,7 +436,7 @@ func matchSoftwareToRHELOSV(software []fleet.Software, artifact *RHELOSVArtifact
 		for _, vuln := range append(slices.Clip(vulns), artifact.OtherBuilds[packageName]...) {
 			// A fix only covers its own kind of build. A feed without OtherBuilds may lack the fix for
 			// this kind, so there any fix counts.
-			if artifact.OtherBuilds != nil && isModule != strings.Contains(vuln.Fixed, ".module") {
+			if vuln.Fixed != "" && artifact.OtherBuilds != nil && isModule != strings.Contains(vuln.Fixed, ".module") {
 				continue
 			}
 			if isVulnerableRPM(rpmVer, vuln) {
