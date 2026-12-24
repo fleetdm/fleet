@@ -1,1 +1,1 @@
-- Buttons now show a clearer pressed state right away, with the mouse and the keyboard, and their focus outline follows the button's rounded corners.
+- Buttons and table page numbers now show a clearer pressed state right away. Buttons also show it when pressed with the keyboard, and their focus outline follows their rounded corners.
