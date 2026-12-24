@@ -150,7 +150,7 @@ apps/fleet-desktop-macos/
 │   ├── SystemSignIn.swift           # IdP sign-in in the system web authentication session
 │   ├── Info.plist                   # App bundle metadata
 │   ├── FleetDesktop.entitlements     # Host-app entitlements (managed associated domains)
-│   ├── AppIcon.icns                 # App icon
+│   ├── AppIcon.icon                 # App icon (Icon Composer)
 │   └── fleet-logo.png               # Fleet logo for loading screen
 ├── FleetPSSOExtension/
 │   ├── AuthenticationViewController.swift            # Principal class (SSO request handler)
