@@ -59,6 +59,10 @@ final class ToastWindow: NSObject {
     /// How long the hidden window waits for the page to draw before showing anyway.
     private static let firstPaintLimit: TimeInterval = 0.5
 
+    /// How long a page with text gets to send `ready`. Longer than the 3 seconds Fleet's
+    /// page waits for its images, so the card doesn't show without them.
+    private static let readyGraceLimit: TimeInterval = 3.5
+
     // MARK: - Timeouts
 
     /// Only covers a page that connects then never renders; real network failures are
@@ -571,27 +575,29 @@ extension ToastWindow: WKNavigationDelegate, WKUIDelegate {
                 break
             }
 
-            self.logger.debug("document has content; waiting up to 1.5s for a ready message")
-            self.showOnceVisible(after: 1.5)
+            self.logger.debug("document has content; waiting for a ready message")
+            self.showOnceVisible()
         }
     }
 
     /// Shows a page that never sends `ready`, but not while it is still blank: Fleet's
     /// page has no text until its data arrives. `loadDeadline` bounds the wait.
-    private func showOnceVisible(after delay: TimeInterval) {
-        let grace = DispatchWorkItem { [weak self] in
-            self?.webView.evaluateJavaScript("document.body.innerText.trim() !== ''") { result, _ in
-                guard let self = self, !self.hasPainted, !self.didFinish else { return }
-                // A failed check returns nil, which isn't proof there is anything to show.
-                if result as? Bool == true {
-                    self.markPainted()
-                } else {
-                    self.showOnceVisible(after: 0.5)
-                }
+    ///
+    /// Keeps checking after text appears because a page that isn't on screen can stall
+    /// between checks, which delays its `ready`.
+    private func showOnceVisible(textSince: DispatchTime? = nil) {
+        webView.evaluateJavaScript("document.body.innerText.trim() !== ''") { [weak self] result, _ in
+            guard let self = self, !self.hasPainted, !self.didFinish else { return }
+            // A failed check returns nil, which isn't proof there is anything to show.
+            let since = textSince ?? (result as? Bool == true ? .now() : nil)
+            if let since = since, .now() >= since + Self.readyGraceLimit {
+                self.markPainted()
+                return
             }
+            let next = DispatchWorkItem { [weak self] in self?.showOnceVisible(textSince: since) }
+            self.readyGrace = next
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: next)
         }
-        readyGrace = grace
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: grace)
     }
 
     func webView(
