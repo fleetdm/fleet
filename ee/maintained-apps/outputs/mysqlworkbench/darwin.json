@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.10.0",
+      "version": "26.10.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.oracle.mysqlworkbench';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.oracle.mysqlworkbench' AND version_compare(bundle_short_version, '26.10.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.oracle.mysqlworkbench' AND version_compare(bundle_short_version, '26.10.0.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.oracle.mysqlworkbench' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn.mysql.com/Downloads/MySQLGUITools/mysql-workbench-26.10.0-macos-arm64.dmg",
+      "installer_url": "https://cdn.mysql.com/Downloads/MySQLGUITools/mysql-workbench-26.10.0.1-macos-arm64.dmg",
       "install_script_ref": "0568bb2f",
       "uninstall_script_ref": "caad0703",
-      "sha256": "b0ea97a20a0ff368247ddd3b90dbb2f4ad866a43e0e722d4b1a13f43bbba51ed",
+      "sha256": "5c44ece5fc7785c559d025d88d583ab51eb4b398851d46294a9c8c4f26548897",
       "default_categories": [
         "Developer tools"
       ]

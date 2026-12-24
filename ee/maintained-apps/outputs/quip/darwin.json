@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.59.0",
+      "version": "9.77.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.quip.Desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.quip.Desktop' AND version_compare(bundle_short_version, '9.59.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.quip.Desktop' AND version_compare(bundle_short_version, '9.77.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.quip.Desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://quip-clients.com/macosx_9.59.0.dmg",
+      "installer_url": "https://quip-clients.com/macosx_9.77.0.dmg",
       "install_script_ref": "cf4991f5",
       "uninstall_script_ref": "f140bdb9",
-      "sha256": "1091d886dae9bcf7cd7c93e68fc4824d03e46f68da01c6620d79d51cda0ce6ae",
+      "sha256": "7b845ebf9c46c8dbb97044fa5c26d61491ee3b53363dd6d8b5e5ad8f05f2b769",
       "default_categories": [
         "Productivity"
       ]
