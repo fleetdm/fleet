@@ -13,6 +13,17 @@ internal static class WindowPlacement
 {
     private const string KeyPath = @"Software\FleetDM\FleetDesktop\Window";
 
+    /// <summary>
+    /// The macOS app's first-launch size: the XAML size, but at most 80% of the screen's work area. A fixed 1100x750 doesn't fit a
+    /// 1920x1080 display at 150%, and centering it pushes the title bar off the top of the screen.
+    /// </summary>
+    public static void FitDefaultSize(Window window)
+    {
+        var workArea = SystemParameters.WorkArea;
+        window.Width = Math.Min(window.Width, workArea.Width * 0.8);
+        window.Height = Math.Min(window.Height, workArea.Height * 0.8);
+    }
+
     public static void Restore(Window window)
     {
         try

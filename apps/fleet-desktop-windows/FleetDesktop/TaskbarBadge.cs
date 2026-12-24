@@ -26,7 +26,11 @@ internal static class TaskbarBadge
         return _cached;
     }
 
-    // A vector image, not a 16x16 bitmap: Windows scales the overlay to the display's DPI, and a bitmap goes blurry above 100%.
+    // WPF rasterizes the overlay at the small-icon size (16 px at 100%, 48 px at 300%). It scales a larger image down to fill that, but
+    // centers a smaller one at its own size, so a 16-unit badge came out a third of the size at 300%. Laid out in 16 units, drawn at 256.
+    private const double RenderScale = 16;
+
+    // A vector image, not a bitmap, so it stays sharp at every icon size.
     private static DrawingImage Render(int count)
     {
         const double size = 16;
@@ -48,6 +52,7 @@ internal static class TaskbarBadge
         drawing.Children.Add(new GeometryDrawing(new SolidColorBrush(BadgeRed), null,
             new EllipseGeometry(new Point(size / 2, size / 2), size / 2, size / 2)));
         drawing.Children.Add(new GeometryDrawing(Brushes.White, null, glyphs));
+        drawing.Transform = new ScaleTransform(RenderScale, RenderScale);
 
         var image = new DrawingImage(drawing);
         image.Freeze();

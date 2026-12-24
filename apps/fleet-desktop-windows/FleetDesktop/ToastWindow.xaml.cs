@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,8 +17,9 @@ namespace FleetDesktop;
 /// when it reaches the screen, <see cref="Finished"/> when it is gone — or immediately, with a failure, if it never appeared. Each fires
 /// once. Port of ToastWindow.swift.
 ///
-/// The window is created on screen at alpha 0 (and click-through) so WebView2 can initialize and paint before anything is visible; it then
-/// fades in. Nothing is shown before first paint, and a toast the user never saw is never reported as displayed.
+/// The window is created on screen cloaked (and click-through) so WebView2 can initialize and paint before anything is visible, and is
+/// sized to the page before it's uncloaked. Nothing is shown before first paint, and a toast the user never saw is never reported as
+/// displayed.
 /// </summary>
 public partial class ToastWindow : Window
 {
@@ -32,8 +34,6 @@ public partial class ToastWindow : Window
 
     /// <summary>Smallest card worth showing. The maximum is the working area less margins, computed per screen.</summary>
     private const double MinCardHeight = 200;
-
-    private static readonly TimeSpan AnimationDuration = TimeSpan.FromMilliseconds(350);
 
     // ---- Timeouts ----
 
@@ -141,7 +141,6 @@ public partial class ToastWindow : Window
     private DispatcherTimer? _loadDeadline;
     private DispatcherTimer? _readyGrace;
     private DispatcherTimer? _displayDeadline;
-    private DispatcherTimer? _fade;
 
     /// <summary>Fires once, when the toast is on screen.</summary>
     internal event Action? Displayed;
@@ -166,12 +165,14 @@ public partial class ToastWindow : Window
         _source = HwndSource.FromHwnd(_hwnd);
         _source?.AddHook(WndProc);
 
-        // Non-activating so it never steals focus; tool window so it stays out of Alt+Tab; layered so it can fade; click-through until it
+        // Non-activating until it is shown, so appearing never steals focus; tool window so it stays out of Alt+Tab; click-through until it
         // is visible, so an invisible window never swallows clicks meant for whatever is underneath.
         var exStyle = GetWindowLongPtrW(_hwnd, GWL_EXSTYLE).ToInt64();
-        exStyle |= WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+        exStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
         SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
-        SetLayeredWindowAttributes(_hwnd, 0, 0, LWA_ALPHA);
+        // Cloaked rather than hidden: DWM still composes a cloaked window, so WebView2 loads and paints as if it were on screen.
+        // Not alpha 0: WPF strips WS_EX_LAYERED unless AllowsTransparency is set, and a window with AllowsTransparency can't host WebView2.
+        SetCloaked(true);
         WindowsTheme.ApplyRoundedCorners(_hwnd);
 
         Anchor();
@@ -275,18 +276,20 @@ public partial class ToastWindow : Window
         return (info.rcWork, scale);
     }
 
-    /// <summary>Makes the toast visible: click-through off, fade in, hotkey on.</summary>
+    /// <summary>Makes the toast visible: clickable, uncloaked, hotkey on.</summary>
     private void ShowToast()
     {
         if (_didDisplay || _didFinish) return;
         _didDisplay = true;
         CancelTimers();
 
+        // From now on a click activates it, so the page gets the keyboard, as the macOS panel becomes key on a click. It is already shown,
+        // without activation, so dropping WS_EX_NOACTIVATE doesn't take focus by itself.
         var exStyle = GetWindowLongPtrW(_hwnd, GWL_EXSTYLE).ToInt64();
-        SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle & ~WS_EX_TRANSPARENT));
+        SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle & ~(WS_EX_TRANSPARENT | WS_EX_NOACTIVATE)));
         Anchor();
         _screenChosen = true;
-        FadeTo(255, easeOut: true, onDone: null);
+        SetCloaked(false);
 
         // Cmd+Shift+X on macOS; Ctrl+Shift+X here. Registered only while the toast is up, since it takes the shortcut from every other app
         // for that time. Fails if another app already holds it; the toast still works, it just loses the breakglass.
@@ -299,26 +302,51 @@ public partial class ToastWindow : Window
         NotifyLog.Info("toast displayed");
         Displayed?.Invoke();
 
-        _displayDeadline = After(DisplayTimeout, () => FadeOutAndFinish(new ToastOutcome.TimedOut()));
+        _displayDeadline = After(DisplayTimeout, () => HideAndFinish(new ToastOutcome.TimedOut()));
+    }
+
+    private void SetCloaked(bool cloaked)
+    {
+        var value = cloaked ? 1 : 0;
+        var hr = DwmSetWindowAttribute(_hwnd, DWMWA_CLOAK, ref value, sizeof(int));
+        if (hr != 0)
+        {
+            NotifyLog.Warn($"DWMWA_CLOAK {value} failed (0x{hr:X8})");
+        }
+    }
+
+    /// <summary>Applies the page's height before the toast is shown. The page's own report usually lands just after <c>ready</c>; without
+    /// this the card would appear at its default height and then snap to the page's.</summary>
+    private async Task FitToPageAsync()
+    {
+        try
+        {
+            var result = await WebView.CoreWebView2.ExecuteScriptAsync("Math.ceil(document.body ? document.body.scrollHeight : 0)")
+                .ConfigureAwait(true);
+            if (double.TryParse(result, NumberStyles.Float, CultureInfo.InvariantCulture, out var height) && height > 0)
+            {
+                Resize(height);
+            }
+        }
+        catch
+        {
+            // Keeps the current size; the page's own report still resizes it.
+        }
+        // The WebView's child window takes the new size in the layout pass: run it now, not after the reveal.
+        UpdateLayout();
     }
 
     // ---- Finishing --------------------------------------------------------------
 
-    /// <summary>For outcomes the user caused, so the fade is visible before the process exits.</summary>
-    private void FadeOutAndFinish(ToastOutcome outcome)
+    /// <summary>For outcomes after the toast was shown: it leaves the screen before the outcome is reported.</summary>
+    private void HideAndFinish(ToastOutcome outcome)
     {
         if (_didFinish) return;
-        if (!_didDisplay)
-        {
-            Finish(outcome);
-            return;
-        }
-        CancelTimers();
-        FadeTo(0, easeOut: false, onDone: () =>
+        if (_didDisplay)
         {
             try { Hide(); } catch { }
-            Finish(outcome);
-        });
+        }
+        Finish(outcome);
     }
 
     /// <summary>Single exit point, guarded so nothing reports twice.</summary>
@@ -348,8 +376,6 @@ public partial class ToastWindow : Window
             UnregisterHotKey(_hwnd, BreakglassHotKeyId);
             _hotKeyRegistered = false;
         }
-        _fade?.Stop();
-        _fade = null;
         try
         {
             if (_coreReady) WebView.CoreWebView2.Stop();
@@ -358,33 +384,6 @@ public partial class ToastWindow : Window
         {
             // Already gone.
         }
-    }
-
-    // ---- Animation --------------------------------------------------------------
-
-    /// <summary>Fades the whole window (WebView2 included — a layered top-level window composes its children) by stepping the layered alpha
-    /// over <see cref="AnimationDuration"/>.</summary>
-    private void FadeTo(byte target, bool easeOut, Action? onDone)
-    {
-        _fade?.Stop();
-        var started = DateTime.UtcNow;
-        var from = target == 0 ? 255.0 : 0.0;
-        var timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
-        timer.Tick += (_, _) =>
-        {
-            var t = Math.Min(1.0, (DateTime.UtcNow - started).TotalMilliseconds / AnimationDuration.TotalMilliseconds);
-            var eased = easeOut ? 1 - Math.Pow(1 - t, 2) : t * t;
-            var alpha = (byte)Math.Round(from + (target - from) * eased);
-            SetLayeredWindowAttributes(_hwnd, 0, alpha, LWA_ALPHA);
-            if (t >= 1.0)
-            {
-                timer.Stop();
-                if (ReferenceEquals(_fade, timer)) _fade = null;
-                onDone?.Invoke();
-            }
-        };
-        _fade = timer;
-        timer.Start();
     }
 
     private static DispatcherTimer After(TimeSpan delay, Action action)
@@ -460,10 +459,10 @@ public partial class ToastWindow : Window
                 MarkPainted();
                 break;
             case ToastMessage.Primary primary:
-                FadeOutAndFinish(new ToastOutcome.PrimaryAction(primary.Id));
+                HideAndFinish(new ToastOutcome.PrimaryAction(primary.Id));
                 break;
             case ToastMessage.Dismiss dismiss:
-                FadeOutAndFinish(new ToastOutcome.Dismissed(dismiss.Reason));
+                HideAndFinish(new ToastOutcome.Dismissed(dismiss.Reason));
                 break;
             case ToastMessage.Error error:
                 Finish(new ToastOutcome.ContentError(error.Message));
@@ -602,13 +601,14 @@ public partial class ToastWindow : Window
         }
     }
 
-    /// <summary>The page has rendered: show it, if it isn't up already.</summary>
-    private void MarkPainted()
+    /// <summary>The page has rendered: size the card to it, then show it, if it isn't up already.</summary>
+    private async void MarkPainted()
     {
         if (_hasPainted) return;
         _hasPainted = true;
         _readyGrace?.Stop();
         _readyGrace = null;
+        await FitToPageAsync();
         ShowToast();
     }
 
@@ -619,7 +619,7 @@ public partial class ToastWindow : Window
         if (msg == WM_HOTKEY && wParam.ToInt32() == BreakglassHotKeyId)
         {
             handled = true;
-            FadeOutAndFinish(new ToastOutcome.Dismissed("breakglass"));
+            HideAndFinish(new ToastOutcome.Dismissed("breakglass"));
         }
         return IntPtr.Zero;
     }

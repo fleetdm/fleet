@@ -62,6 +62,7 @@ public partial class MainWindow : Window
         InputBindings.Add(new KeyBinding(NavigationCommands.Refresh, Key.F5, ModifierKeys.None));
         InputBindings.Add(new KeyBinding(NavigationCommands.Refresh, Key.R, ModifierKeys.Control));
 
+        WindowPlacement.FitDefaultSize(this);
         WindowPlacement.Restore(this);
         ApplyTheme(WindowsTheme.IsDarkMode());
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
