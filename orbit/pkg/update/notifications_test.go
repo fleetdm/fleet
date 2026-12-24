@@ -556,6 +556,18 @@ func TestRunScripts(t *testing.T) {
 		require.Contains(t, logBuf.String(), "received notification to run scripts [c]")
 		require.Contains(t, logBuf.String(), "running scripts [c] succeeded")
 	})
+
+	t.Run("dynamic check is done before returning", func(t *testing.T) {
+		runner := &runScriptsConfigReceiver{
+			testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
+				time.Sleep(50 * time.Millisecond)
+				return &fleet.MDMAppleFleetdConfig{EnableScripts: true}, nil
+			},
+			dynamicScriptsEnabledCheckInterval: time.Hour,
+		}
+		runner.runDynamicScriptsEnabledCheck()
+		require.True(t, runner.scriptsEnabled())
+	})
 }
 
 type mockDiskEncryptionKeySetter struct {

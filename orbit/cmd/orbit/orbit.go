@@ -1780,8 +1780,7 @@ func orbitAction(c *cli.Context) error {
 
 	// These options must go after '--flagfile' to not allow users to change their values
 	// on their flagfiles.
-	hostIdentifier := c.String("host-identifier")
-	options = append(options, osquery.WithFlags([]string{"--host-identifier", hostIdentifier}))
+	options = append(options, osquery.WithFlags(osqueryFlagsAfterFlagfile(c.String("host-identifier"), osqueryLogPath, scriptsEnabledFn())))
 	options = append(options, optionsAfterFlagfile...)
 
 	// Route osquery's distributed queries through orbit's extension plugin.
@@ -2121,6 +2120,17 @@ func orbitAction(c *cli.Context) error {
 // sign-in screen's gate goes up and the setup account's password stops working also while Fleet is slow or unreachable. It runs on
 // every Windows device: the runner also resumes cleanup that a restart interrupted, even if fleetd was reinstalled without the
 // zero-touch flag since. It does nothing on a device that never ran zero-touch.
+// osqueryFlagsAfterFlagfile returns the osquery flags orbit passes after --flagfile, so that the flagfile, which holds the
+// command_line_flags from Fleet's agent options, can't override them.
+func osqueryFlagsAfterFlagfile(hostIdentifier, osqueryLogPath string, scriptsEnabled bool) []string {
+	flags := []string{"--host-identifier", hostIdentifier}
+	if !scriptsEnabled {
+		// Without scripts, the osquery log directory is set on the host (--osquery-log-path), not by Fleet.
+		flags = append(flags, "--logger_path", osqueryLogPath)
+	}
+	return flags
+}
+
 func startZeroTouch(c *cli.Context, fleetURL string, orbitClient *fleetclient.OrbitClient, updateRunner *update.Runner,
 	trw *token.ReadWriter, deviceClient *fleetclient.DeviceClient, runner *atomic.Pointer[zerotouch.Runner], gate *hostManagementGate,
 ) {

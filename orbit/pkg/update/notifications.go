@@ -413,24 +413,24 @@ func (h *runScriptsConfigReceiver) runDynamicScriptsEnabledCheck() {
 	// only run on macos and only if scripts are disabled by default for the
 	// agent (but always run if a test get fleetd config function is set).
 	if (runtime.GOOS == "darwin" && !h.ScriptsExecutionEnabled) || (h.testGetFleetdConfig != nil) {
-		go func() {
-			runCheck := func() {
-				cfg, err := getFleetdConfig()
-				if err != nil {
-					if err != profiles.ErrNotImplemented {
-						// note that an unenrolled host will not return an error, it will
-						// return the zero-value struct, so this logging should not be too
-						// noisy unless something goes wrong.
-						log.Info().Err(err).Msg("get fleetd configuration failed")
-					}
-					return
+		runCheck := func() {
+			cfg, err := getFleetdConfig()
+			if err != nil {
+				if err != profiles.ErrNotImplemented {
+					// note that an unenrolled host will not return an error, it will
+					// return the zero-value struct, so this logging should not be too
+					// noisy unless something goes wrong.
+					log.Info().Err(err).Msg("get fleetd configuration failed")
 				}
-				h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+				return
 			}
+			h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+		}
 
-			// check immediately at startup, before checking at the interval
-			runCheck()
+		// Check before returning, so orbit knows whether scripts are enabled when it starts osqueryd.
+		runCheck()
 
+		go func() {
 			// check every minute
 			for range time.Tick(h.dynamicScriptsEnabledCheckInterval) {
 				runCheck()

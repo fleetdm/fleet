@@ -1,0 +1,1 @@
+- Fleet no longer sends `logger_path` (or its alias `osquery_log_dir`) from agent options `config.options` to hosts, because osquery applies it over fleetd's log directory. Set the osquery log directory in `command_line_flags` instead.

@@ -1,0 +1,1 @@
+- On hosts without scripts enabled, fleetd keeps osquery's log directory at its own location (`--osquery-log-path`, or `<root-dir>/osquery_log` by default) and no longer applies `logger_path` from agent options `command_line_flags`.

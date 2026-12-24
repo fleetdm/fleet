@@ -821,3 +821,18 @@ func TestZeroTouchSetupPageURL(t *testing.T) {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 }
+
+func TestOsqueryFlagsAfterFlagfile(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		scriptsEnabled bool
+		want           []string
+	}{
+		{name: "scripts disabled", want: []string{"--host-identifier", "uuid", "--logger_path", "/opt/orbit/osquery_log"}},
+		{name: "scripts enabled", scriptsEnabled: true, want: []string{"--host-identifier", "uuid"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, osqueryFlagsAfterFlagfile("uuid", "/opt/orbit/osquery_log", tc.scriptsEnabled))
+		})
+	}
+}
