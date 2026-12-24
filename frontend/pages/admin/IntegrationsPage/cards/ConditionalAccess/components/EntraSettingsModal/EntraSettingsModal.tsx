@@ -11,6 +11,8 @@ import useGitOpsMode from "hooks/useGitOpsMode";
 import PATHS from "router/paths";
 import configAPI from "services/entities/config";
 
+const baseClass = "conditional-access";
+
 const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
   const { config, setConfig } = useContext(AppContext);
   const { gitOpsModeEnabled } = useGitOpsMode();
@@ -57,7 +59,7 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
   return (
     <Modal title="Microsoft Entra conditional access settings" onExit={onExit}>
       <form onSubmit={onSubmit}>
-        <div className="conditional-access__entra-settings">
+        <div className={`${baseClass}__entra-settings`}>
           <GitOpsModeTooltipWrapper
             renderChildren={(disabled) => (
               <Checkbox
@@ -72,7 +74,7 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
               </Checkbox>
             )}
           />
-          <div className="conditional-access__entra-additional-checks">
+          <div className={`${baseClass}__entra-additional-checks`}>
             <GitOpsModeTooltipWrapper
               renderChildren={(disabled) => (
                 <Checkbox
