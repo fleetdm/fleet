@@ -45,11 +45,23 @@ if (-not $provisioned -and -not $installed) {
     exit 0
 }
 
+# Close the app and its background processes, so nothing keeps running from removed files.
+# This runs before the all-users setup is removed, which can clear InstallLocation. An empty
+# location would match every process.
+foreach ($p in $installed) {
+    if (-not $p.InstallLocation) { continue }
+    $root = $p.InstallLocation.TrimEnd('\') + '\'
+    $open = @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) })
+    if ($open) {
+        $open | Stop-Process -Force -ErrorAction SilentlyContinue
+        Write-Output "Closed the open app."
+    }
+}
 # Remove the all-users setup first, so new users don't get the app.
 foreach ($p in $provisioned) {
     Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName -AllUsers | Out-Null
 }
-# Then remove it for every user. If the app is open, its window can stay open until the user closes it.
+# Then remove it for every user.
 foreach ($p in $installed) {
     Remove-AppxPackage -Package $p.PackageFullName -AllUsers
 }

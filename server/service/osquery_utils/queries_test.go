@@ -1525,6 +1525,9 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 	ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
 		return nil, &notFoundErrorForTest{}
 	}
+	ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+		return nil, &notFoundErrorForTest{}
+	}
 	cases := []struct {
 		name                 string
 		data                 []map[string]string
@@ -6199,6 +6202,73 @@ func TestDirectIngestMDMWindowsKeepsAutopilotMarker(t *testing.T) {
 	assert.True(t, gotAutomatic, "an Autopilot host that re-enrolls out of OOBE must still read as automatic")
 }
 
+func TestDirectIngestMDMWindowsZeroTouchIsAutomatic(t *testing.T) {
+	t.Parallel()
+
+	fleetRow := map[string]string{
+		"discovery_service_url": "https://example.com/api/mdm/microsoft/discovery",
+		"provider_id":           fleet.WellKnownMDMFleet,
+		"installation_type":     "Client",
+	}
+	otherMDMRow := map[string]string{
+		"discovery_service_url": "https://other-mdm.example.com/discovery",
+		"provider_id":           "Some_ID",
+		"installation_type":     "Client",
+	}
+	cases := []struct {
+		name          string
+		row           map[string]string
+		zeroTouch     *fleet.WindowsZeroTouchHost
+		wantAutomatic bool
+	}{
+		{name: "held for its sign-in", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchAwaitingSignIn},
+			wantAutomatic: true},
+		{name: "set up", row: fleetRow, zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}, wantAutomatic: true},
+		{name: "not zero-touch", row: fleetRow},
+		{name: "zero-touch host enrolled in another MDM", row: otherMDMRow,
+			zeroTouch: &fleet.WindowsZeroTouchHost{Status: fleet.WindowsZeroTouchCompleted}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+				return nil, &notFoundErrorForTest{}
+			}
+			ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+				if c.zeroTouch == nil {
+					return nil, &notFoundErrorForTest{}
+				}
+				return c.zeroTouch, nil
+			}
+			var gotEnrolled, gotAutomatic bool
+			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string,
+				installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType,
+			) error {
+				gotEnrolled, gotAutomatic = enrolled, installedFromDep
+				return nil
+			}
+
+			host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+			require.NoError(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{c.row}))
+			assert.True(t, gotEnrolled)
+			assert.Equal(t, c.wantAutomatic, gotAutomatic)
+		})
+	}
+
+	t.Run("a failed lookup fails the ingestion", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostAutopilotDeviceFunc = func(ctx context.Context, hostID uint) (*fleet.HostAutopilotDevice, error) {
+			return nil, &notFoundErrorForTest{}
+		}
+		ds.GetWindowsZeroTouchHostFunc = func(ctx context.Context, hostID uint) (*fleet.WindowsZeroTouchHost, error) {
+			return nil, errors.New("database is down")
+		}
+		host := &fleet.Host{ID: 1, UUID: "host-uuid", Platform: "windows"}
+		require.Error(t, directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), host, ds, []map[string]string{fleetRow}))
+		require.False(t, ds.SetOrUpdateMDMDataFuncInvoked, "a wrong label must not be written")
+	})
+}
+
 // The Windows enrollment default fleet is assigned only to hosts created at or after their enrollment row.
 func TestWindowsEnrollmentDefaultFleetSkipsPendingAutopilotHost(t *testing.T) {
 	t.Parallel()
@@ -7149,4 +7219,74 @@ func TestDirectIngestSoftwareWindowsApplicationID(t *testing.T) {
 	want, err := fleet.SoftwareFromOsqueryRow("7-Zip", "1.0", "programs", "", "", "", "", "", "", "", "", "{23170F69-40C1-2702-0000-000004000000}", "")
 	require.NoError(t, err)
 	require.Equal(t, *want, byName["7-Zip"])
+}
+
+// TestSoftwareMacOSHashingSkipsWriteProtectedApps runs the codesign and executable hash override
+// queries against sqlite, which osquery embeds. Apps on the sealed system volume (and its
+// cryptexes, where Safari lives) or SIP-protected /Library/Apple can't be modified, so they aren't
+// signed-checked or hashed; apps on the writable volume still are.
+func TestSoftwareMacOSHashingSkipsWriteProtectedApps(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	require.NoError(t, err)
+	defer db.Close()
+
+	paths := []string{
+		"/System/Applications/Music.app",
+		"/System/Library/CoreServices/PassViewer.app",
+		"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
+		"/Library/Apple/System/Library/CoreServices/XProtect.app",
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+	wantKept := []string{
+		"/Applications/Slack.app",
+		"/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app",
+		"/Users/alice/Applications/Tool.app",
+		"/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app",
+		"/Library/Applications/Other.app",
+	}
+
+	_, err = db.Exec(`
+		CREATE TABLE apps (path TEXT);
+		CREATE TABLE codesign (path TEXT);
+		CREATE TABLE executable_hashes (path TEXT);`)
+	require.NoError(t, err)
+	for _, p := range paths {
+		for _, insert := range []string{
+			`INSERT INTO apps VALUES (?)`,
+			`INSERT INTO codesign VALUES (?)`,
+			`INSERT INTO executable_hashes VALUES (?)`,
+		} {
+			_, err = db.Exec(insert, p)
+			require.NoError(t, err)
+		}
+	}
+
+	for _, name := range []string{"macos_codesign", "macos_executable_sha256"} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := db.Query(SoftwareOverrideQueries[name].Query)
+			require.NoError(t, err)
+			defer rows.Close()
+			cols, err := rows.Columns()
+			require.NoError(t, err)
+			pathIdx := slices.Index(cols, "path")
+			require.NotEqual(t, -1, pathIdx)
+
+			var got []string
+			for rows.Next() {
+				vals := make([]any, len(cols))
+				ptrs := make([]any, len(cols))
+				for i := range vals {
+					ptrs[i] = &vals[i]
+				}
+				require.NoError(t, rows.Scan(ptrs...))
+				got = append(got, vals[pathIdx].(string))
+			}
+			require.NoError(t, rows.Err())
+			require.ElementsMatch(t, wantKept, got)
+		})
+	}
 }

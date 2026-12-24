@@ -144,6 +144,33 @@ func TestAppleRouteGivesUpOnASlowRouter(t *testing.T) {
 	assert.GreaterOrEqual(t, route.Duration, 3*appleRouterTimeout)
 }
 
+// Generation falls back when the router fails, but RouteApple, which tests the router, reports it.
+func TestRouteAppleReportsRouterFailures(t *testing.T) {
+	_, err := testGenerator(&fakeClient{routerReply: &llm.Error{Category: llm.CategoryRateLimited}}).RouteApple(t.Context(), "Turn off the camera")
+	llmErr, ok := errors.AsType[*llm.Error](err)
+	require.True(t, ok, err)
+	assert.Equal(t, llm.CategoryRateLimited, llmErr.Category)
+
+	timeout := appleRouterTimeout
+	appleRouterTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { appleRouterTimeout = timeout })
+	_, err = testGenerator(&fakeClient{routerReply: routerNeverAnswers}).RouteApple(t.Context(), "Turn off the camera")
+	require.ErrorContains(t, err, "took longer than")
+
+	route, err := testGenerator(&fakeClient{routerReply: routesToADeclaration}).RouteApple(t.Context(), "Require a passcode with at least 8 characters")
+	require.NoError(t, err)
+	assert.Equal(t, ProfileTypeDDM, route.ProfileType)
+}
+
+// A router that fails because the request is over doesn't fall back to a generation that can't finish.
+func TestAppleRouterFailureAfterTheRequestEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	client := &fakeClient{routerReply: &llm.Error{Category: llm.CategoryUnreachable}, endRequest: cancel}
+	_, err := testGenerator(client).Generate(ctx, PlatformApple, "Turn off the camera")
+	require.Error(t, err)
+	assert.Empty(t, client.generateReqs)
+}
+
 func TestAppleRouteReadsTheLastJSONObjectWhenTheRouterCorrectsItself(t *testing.T) {
 	route := routeWith(t, "Require a passcode with at least 8 characters", routerMapping(airDrop)+"\nCorrected output:\n"+routerMapping(minimumPasscodeLength))
 	assert.Equal(t, ProfileTypeDDM, route.ProfileType)
@@ -307,6 +334,25 @@ func TestAppleMobileconfigSchema(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, prompts.system, "An app in the Dock")
 	assert.Contains(t, prompts.user, "\n    - A-UUID\n")
+}
+
+func TestApplePromptKeepsScreenSharingApartFromClassroom(t *testing.T) {
+	const instructions = "Make sure Screen Sharing is turned off on every Mac."
+	// The router names no payload types for it, so the model is shown every one, mostly by key name alone.
+	for name, payloadTypes := range map[string][]string{"every payload type": nil, "only Restrictions": {"com.apple.applicationaccess"}} {
+		prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeMobileconfig, instructions, payloadTypes, nil)
+		require.NoError(t, err)
+		assert.Regexp(t, `(?m)^ {4}allowRemoteScreenObservation\[only iOS, macOS\] {2}.*Classroom app.*allowScreenShot.*supervised device until iOS 13`, prompts.system, name)
+		assert.Contains(t, prompts.system, "macOS Screen Sharing is a system service", name)
+	}
+}
+
+func TestAppleDeclarationRulesFillInWhatTheRequestLeavesOut(t *testing.T) {
+	prompts, err := applePromptsFor(testAppleSchemas(t), ProfileTypeDDM, "Set up the Kerberos SSO extension for the ACME.EXAMPLE realm.", nil, nil)
+	require.NoError(t, err)
+	assert.Contains(t, prompts.system, "When the request names no platform, use the macOS identifier rather than declining")
+	assert.Contains(t, prompts.system, "set ShouldMigrateSecurityPrivacySettings to false rather than declining")
+	assert.True(t, prompts.systemIsTheSameForEveryRequest)
 }
 
 func TestAppleSupervisionRuleOnlyWhenTheDevicesAreNotSupervised(t *testing.T) {

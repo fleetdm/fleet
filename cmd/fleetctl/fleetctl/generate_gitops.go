@@ -1060,6 +1060,20 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 		orgSettings["microsoft_graph_credentials"] = creds
 	}
 
+	if aiProvider := cmd.AppConfig.AIProvider; aiProvider.Configured() {
+		aiT := reflect.TypeFor[fleet.AIProviderSettings]()
+		orgSettings[jsonFieldName(t, "AIProvider")] = map[string]any{
+			jsonFieldName(aiT, "Provider"):  aiProvider.Provider,
+			jsonFieldName(aiT, "APIKey"):    cmd.AddComment("default.yml", "TODO: Add your AI provider API key here"),
+			jsonFieldName(aiT, "LowModel"):  aiProvider.LowModel,
+			jsonFieldName(aiT, "HighModel"): aiProvider.HighModel,
+		}
+		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+			Filename: "default.yml",
+			Key:      "ai_provider.api_key",
+		})
+	}
+
 	mdm, err := cmd.generateMDM(&cmd.AppConfig.MDM)
 	if err != nil {
 		return nil, err

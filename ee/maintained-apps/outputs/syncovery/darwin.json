@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "12.12.0",
+      "version": "12.12.5",
       "queries": {
-        "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery' AND path NOT LIKE '%.app/Contents/%';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery' AND path NOT LIKE '%.app/Contents/%' AND version_compare(bundle_short_version, '12.12.0') < 0);",
+        "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery';",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.company.Syncovery' AND version_compare(bundle_short_version, '12.12.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.company.Syncovery' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.syncovery.com/release/SyncoveryMac12.12.0-Apple.dmg",
+      "installer_url": "https://www.syncovery.com/release/SyncoveryMac12.12.5-Apple.dmg",
       "install_script_ref": "14070f61",
       "uninstall_script_ref": "c094c106",
-      "sha256": "82af779712fbe8a8b40776e78a96001f2d547bb0e88cf4eca814b1601a214238",
+      "sha256": "4cc4a6412bdeaecc5a1b9e142ecc1fd98d3fca20195ee61749779eebeb9ecb09",
       "default_categories": [
         "Productivity"
       ]

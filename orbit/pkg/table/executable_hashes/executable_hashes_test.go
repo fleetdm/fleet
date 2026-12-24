@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -128,6 +129,80 @@ func TestGenerateWithExactPathMissingExecutable(t *testing.T) {
 	require.Empty(t, rows[0][colExecHash])
 	require.Equal(t, pathTypeBundle, rows[0][colPathType])
 	require.Equal(t, hashStateUnavailable, rows[0][colHashState])
+}
+
+// TestGenerateBundleWithoutCFBundleExecutable covers bundles whose Info.plist has no readable
+// CFBundleExecutable, e.g. Apple's PassViewer.app. Like macOS, the executable is then the one named
+// after the bundle.
+func TestGenerateBundleWithoutCFBundleExecutable(t *testing.T) {
+	const plistWithoutExecutable = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.apple.PassViewer</string>
+</dict>
+</plist>`
+
+	const plistWithEmptyExecutable = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string></string>
+</dict>
+</plist>`
+
+	tests := []struct {
+		name       string
+		bundleName string
+		infoPlist  string
+		executable bool
+	}{
+		{name: "key missing", infoPlist: plistWithoutExecutable, executable: true},
+		{name: "unreadable plist", infoPlist: "not a plist", executable: true},
+		{name: "empty value", infoPlist: plistWithEmptyExecutable, executable: true},
+		{name: "dotted bundle name", bundleName: "Pass.Viewer.app", infoPlist: plistWithoutExecutable, executable: true},
+		{name: "key missing and no executable named after the bundle", infoPlist: plistWithoutExecutable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bundleName := tt.bundleName
+			if bundleName == "" {
+				bundleName = "PassViewer.app"
+			}
+			bundlePath := filepath.Join(t.TempDir(), bundleName)
+			contentsDir := filepath.Join(bundlePath, "Contents")
+			macosDir := filepath.Join(contentsDir, "MacOS")
+			require.NoError(t, os.MkdirAll(macosDir, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(contentsDir, "Info.plist"), []byte(tt.infoPlist), 0o644))
+
+			execPath := filepath.Join(macosDir, strings.TrimSuffix(bundleName, ".app"))
+			content := []byte("pass viewer executable")
+			if tt.executable {
+				require.NoError(t, os.WriteFile(execPath, content, 0o644))
+			}
+
+			rows, err := Generate(t.Context(), table.QueryContext{
+				Constraints: map[string]table.ConstraintList{
+					colPath: {Constraints: []table.Constraint{{Expression: bundlePath, Operator: table.OperatorEquals}}},
+				},
+			})
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, bundlePath, rows[0][colPath])
+			if !tt.executable {
+				require.Empty(t, rows[0][colExecPath])
+				require.Empty(t, rows[0][colExecHash])
+				require.Equal(t, hashStateUnavailable, rows[0][colHashState])
+				return
+			}
+			sum := sha256.Sum256(content)
+			require.Equal(t, execPath, rows[0][colExecPath])
+			require.Equal(t, hex.EncodeToString(sum[:]), rows[0][colExecHash])
+			require.Equal(t, hashStateHashed, rows[0][colHashState])
+		})
+	}
 }
 
 // TestGenerateWithWildcardPartialMissingExecutables ensures a single bundle whose

@@ -1061,6 +1061,82 @@ class CertificateOrchestratorTest {
         assertEquals(UpdateCertificateStatusStatus.VERIFIED, installCall?.status)
     }
 
+    // ========== Test category: Issued certificate details ==========
+
+    @Test
+    fun `enrollment stores issued certificate details`() = runTest {
+        data class TestCase(val name: String, val reportSucceeds: Boolean, val expectedStatus: CertificateStatus)
+
+        val testCases = listOf(
+            TestCase("status reported", reportSucceeds = true, CertificateStatus.INSTALLED),
+            TestCase("status report failed", reportSucceeds = false, CertificateStatus.INSTALLED_UNREPORTED),
+        )
+
+        mockScepClient.issuerName = "CN=Acme Issuing CA"
+        for (case in testCases) {
+            clearDataStore()
+            fakeApiClient.getCertificateTemplateHandler = { certId ->
+                Result.success(
+                    CertificateTemplateResult(
+                        template = TestCertificateTemplateFactory.create(
+                            id = certId,
+                            name = "wifi-cert",
+                            subjectName = "CN=host-123,O=Acme",
+                            status = "delivered",
+                            signatureAlgorithm = "SHA384withRSA",
+                        ),
+                        scepUrl = TestCertificateTemplateFactory.DEFAULT_SCEP_URL,
+                    ),
+                )
+            }
+            fakeApiClient.updateCertificateStatusHandler = {
+                if (case.reportSucceeds) Result.success(Unit) else Result.failure(Exception("network down"))
+            }
+
+            val results = orchestrator.enrollCertificates(
+                context,
+                listOf(HostCertificate(id = 7, status = "delivered", operation = "install", uuid = "uuid-7")),
+                mockInstaller,
+            )
+
+            assertTrue("${case.name}: result", results[7] is CertificateEnrollmentHandler.EnrollmentResult.Success)
+            val stored = getStoredCertificates()[7]
+            assertNotNull("${case.name}: stored", stored)
+            assertEquals("${case.name}: status", case.expectedStatus, stored!!.status)
+            // MockScepClient issues a 2048-bit RSA certificate signed with SHA256withRSA, whatever the template says.
+            assertEquals("${case.name}: keyAlgorithm", "RSA", stored.keyAlgorithm)
+            assertEquals("${case.name}: keySize", 2048, stored.keySize)
+            assertEquals("${case.name}: csrSignatureAlgorithm", "SHA384withRSA", stored.csrSignatureAlgorithm)
+            assertTrue(
+                "${case.name}: signatureAlgorithm was ${stored.signatureAlgorithm}",
+                "SHA256withRSA".equals(stored.signatureAlgorithm, ignoreCase = true),
+            )
+            assertEquals("${case.name}: subject", "CN=host-123,O=Acme", stored.subject)
+            assertEquals("${case.name}: issuer", "CN=Acme Issuing CA", stored.issuer)
+        }
+    }
+
+    @Test
+    fun `stored state without issued certificate details still loads`() = runTest {
+        val savedBeforeUpgrade = """{"5":{"alias":"vpn-cert","status":"installed","retries":0,""" +
+            """"status_report_retries":0,"uuid":"uuid-5","not_after":"2027-01-01T00:00:00Z",""" +
+            """"not_before":"2026-01-01T00:00:00Z","serial_number":"1a2b"}}"""
+        context.prefDataStore.edit { it[stringPreferencesKey("installed_certificates")] = savedBeforeUpgrade }
+
+        val state = orchestrator.getCertificateStates(context)[5]
+
+        assertNotNull(state)
+        assertEquals("vpn-cert", state!!.alias)
+        assertEquals(CertificateStatus.INSTALLED, state.status)
+        assertEquals("1a2b", state.serialNumber)
+        assertNull(state.keyAlgorithm)
+        assertNull(state.keySize)
+        assertNull(state.csrSignatureAlgorithm)
+        assertNull(state.signatureAlgorithm)
+        assertNull(state.subject)
+        assertNull(state.issuer)
+    }
+
     // ========== Test category: Status report retry logic ==========
 
     @Test
