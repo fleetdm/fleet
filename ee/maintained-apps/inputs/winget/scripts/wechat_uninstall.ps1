@@ -51,7 +51,7 @@ foreach ($keyPath in $keyPaths) {
     continue
   }
   Write-Host "Uninstall exit code: $($process.ExitCode)"
-  if ($process.ExitCode -ne 0) { $exitCode = $process.ExitCode }
+  if ($process.ExitCode -notin @(0, 3010, 1641)) { $exitCode = $process.ExitCode }
   if (Test-Path $keyPath) {
     Write-Host "WeChat $($key.DisplayVersion) is still installed."
     if ($exitCode -eq 0) { $exitCode = 1 }
