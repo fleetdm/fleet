@@ -572,28 +572,32 @@ func TestRunScripts(t *testing.T) {
 		time.Sleep(200 * time.Millisecond) // later checks with the same answer don't restart orbit
 	})
 
-	t.Run("slow dynamic check doesn't block, and restarts orbit when it changes the answer", func(t *testing.T) {
-		release := make(chan struct{})
+	t.Run("slow dynamic check doesn't block, and a later change restarts orbit", func(t *testing.T) {
+		answers := make(chan bool)
 		restarts := make(chan string, 1)
 		runner := &runScriptsConfigReceiver{
 			testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
-				<-release
-				return &fleet.MDMAppleFleetdConfig{EnableScripts: true}, nil
+				return &fleet.MDMAppleFleetdConfig{EnableScripts: <-answers}, nil
 			},
-			dynamicScriptsEnabledCheckInterval: time.Hour,
+			dynamicScriptsEnabledCheckInterval: 20 * time.Millisecond,
 			dynamicScriptsFirstCheckTimeout:    50 * time.Millisecond,
 			triggerOrbitRestart:                func(reason string) { restarts <- reason },
 		}
 		runner.runDynamicScriptsEnabledCheck()
 		require.False(t, runner.scriptsEnabled())
 
-		close(release)
+		// The first answer comes after the wait: it applies to scripts, but doesn't restart orbit.
+		answers <- true
+		answers <- true
+		require.True(t, runner.scriptsEnabled())
+		require.Empty(t, restarts)
+
+		answers <- false
 		select {
 		case <-restarts:
 		case <-time.After(5 * time.Second):
 			t.Fatal("orbit wasn't restarted")
 		}
-		require.True(t, runner.scriptsEnabled())
 	})
 }
 

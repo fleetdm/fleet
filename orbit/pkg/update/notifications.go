@@ -445,20 +445,20 @@ func (h *runScriptsConfigReceiver) runDynamicScriptsEnabledCheck() {
 		case <-time.After(h.dynamicScriptsFirstCheckTimeout):
 			log.Info().Msg("fleetd configuration profile check is taking long, starting with scripts disabled")
 		}
-		startedWith := h.dynamicScriptsEnabled.Load()
 
 		go func() {
 			<-firstCheckDone
+			firstAnswer := h.dynamicScriptsEnabled.Load()
 			ticker := time.NewTicker(h.dynamicScriptsEnabledCheckInterval)
 			defer ticker.Stop()
-			for {
-				// osqueryd's flags depend on whether scripts are enabled, so a change needs a restart to apply.
-				if h.triggerOrbitRestart != nil && h.dynamicScriptsEnabled.Load() != startedWith {
+			for range ticker.C {
+				runCheck()
+				// osqueryd's flags depend on whether scripts are enabled, so a change needs a restart to apply. A first answer that
+				// came after the wait above doesn't restart: on a host where the check is always that slow, it would on every start.
+				if h.triggerOrbitRestart != nil && h.dynamicScriptsEnabled.Load() != firstAnswer {
 					h.triggerOrbitRestart("scripts setting in the fleetd configuration profile changed")
 					return
 				}
-				<-ticker.C
-				runCheck()
 			}
 		}()
 	}
