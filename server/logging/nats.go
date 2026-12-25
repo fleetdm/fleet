@@ -23,6 +23,9 @@ import (
 
 // natsPublisher sends logs to a NATS server.
 type natsPublisher interface {
+	// Close releases the publisher's resources.
+	Close()
+
 	// Flush waits for all published logs to be acknowledged.
 	Flush(context.Context) error
 
@@ -220,7 +223,7 @@ func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error
 
 	// Create the NATS publisher, according to the JetStream setting.
 	if w.jetstream {
-		pub, err = newNatsStreamPublisher(w.client)
+		pub, err = newNatsStreamPublisher(w.client, len(logs))
 	} else {
 		pub, err = newNatsClientPublisher(w.client)
 	}
@@ -228,6 +231,8 @@ func (w *natsLogWriter) Write(ctx context.Context, logs []json.RawMessage) error
 	if err != nil {
 		return fmt.Errorf("failed to create nats publisher: %w", err)
 	}
+
+	defer pub.Close()
 
 	// Create a context with the configured timeout.
 	ctx, cancel := context.WithTimeout(ctx, w.timeout)
@@ -283,6 +288,9 @@ func newNatsClientPublisher(nc *nats.Conn) (*natsClientPublisher, error) {
 	return &natsClientPublisher{nc}, nil
 }
 
+// Close does nothing, because the publisher only holds the shared connection.
+func (p *natsClientPublisher) Close() {}
+
 // Flush flushes the client.
 func (p *natsClientPublisher) Flush(ctx context.Context) error {
 	return p.nc.FlushWithContext(ctx)
@@ -293,37 +301,118 @@ func (p *natsClientPublisher) Publish(ctx context.Context, msg *nats.Msg) error 
 	return p.nc.PublishMsg(msg)
 }
 
-// natsStreamPublisher represents a JetStream publisher.
+// natsStreamPublisher represents a JetStream publisher. It reads the
+// acknowledgements itself because releasing a nats.JetStreamContext, with
+// CleanupPublisher, can panic if the connection drops at the same time.
 type natsStreamPublisher struct {
-	js nats.JetStreamContext
+	nc *nats.Conn
+
+	// The first reply to each log, by the log's position in the batch.
+	acks []chan *nats.Msg
+
+	// The inbox that receives the replies. Each log's reply subject is the inbox
+	// followed by its position.
+	inbox string
+	sub   *nats.Subscription
+
+	// The number of logs published.
+	published int
 }
 
-// newNatsStreamPublisher creates a new JetStream publisher.
-func newNatsStreamPublisher(nc *nats.Conn) (*natsStreamPublisher, error) {
-	js, err := nc.JetStream()
+// natsStreamAck is JetStream's reply to a published message.
+type natsStreamAck struct {
+	Error  *nats.APIError `json:"error"`
+	Stream string         `json:"stream"`
+}
+
+// newNatsStreamPublisher creates a new JetStream publisher for up to size logs.
+func newNatsStreamPublisher(nc *nats.Conn, size int) (*natsStreamPublisher, error) {
+	p := &natsStreamPublisher{
+		nc:    nc,
+		acks:  make([]chan *nats.Msg, size),
+		inbox: nc.NewInbox() + ".",
+	}
+
+	for i := range p.acks {
+		p.acks[i] = make(chan *nats.Msg, 1)
+	}
+
+	var err error
+
+	p.sub, err = nc.Subscribe(p.inbox+"*", p.receive)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get JetStream context: %w", err)
+		return nil, fmt.Errorf("failed to subscribe to JetStream acknowledgements: %w", err)
 	}
 
-	return &natsStreamPublisher{js}, nil
+	return p, nil
 }
 
-// Flush waits for all published logs to be acknowledged.
-func (p *natsStreamPublisher) Flush(ctx context.Context) error {
+// receive keeps the first reply to each log. A log has more than one if streams
+// in several JetStream domains take its subject.
+func (p *natsStreamPublisher) receive(msg *nats.Msg) {
+	i, err := strconv.Atoi(strings.TrimPrefix(msg.Subject, p.inbox))
+	if err != nil || i < 0 || i >= len(p.acks) {
+		return
+	}
+
 	select {
-	case <-ctx.Done():
-		return ctx.Err()
-
-	case <-p.js.PublishAsyncComplete():
-		return nil
+	case p.acks[i] <- msg:
+	default:
 	}
 }
 
-// Publish publishes the message to the NATS server using the JetStream API.
-func (p *natsStreamPublisher) Publish(ctx context.Context, msg *nats.Msg) error {
-	_, err := p.js.PublishMsgAsync(msg)
+// Close stops receiving acknowledgements.
+func (p *natsStreamPublisher) Close() {
+	// This only fails if the connection is closed, which ends the subscription too.
+	_ = p.sub.Unsubscribe()
+}
 
-	return err
+// Flush waits for a stream to acknowledge every published log.
+func (p *natsStreamPublisher) Flush(ctx context.Context) error {
+	for _, acks := range p.acks[:p.published] {
+		var msg *nats.Msg
+
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("failed to get JetStream acknowledgement: %w", ctx.Err())
+
+		case msg = <-acks:
+		}
+
+		// The NATS server answers with this status if nothing subscribes to the
+		// subject, not even a stream.
+		if len(msg.Data) == 0 && msg.Header.Get("Status") == "503" {
+			return fmt.Errorf("no stream accepted log: %w", nats.ErrNoResponders)
+		}
+
+		var ack natsStreamAck
+		if err := json.Unmarshal(msg.Data, &ack); err != nil {
+			return fmt.Errorf("failed to parse JetStream acknowledgement: %w", err)
+		}
+
+		if ack.Error != nil {
+			return fmt.Errorf("stream rejected log: %w", ack.Error)
+		}
+
+		if ack.Stream == "" {
+			return nats.ErrInvalidJSAck
+		}
+	}
+
+	return nil
+}
+
+// Publish publishes the message to the NATS server, asking for an acknowledgement.
+func (p *natsStreamPublisher) Publish(ctx context.Context, msg *nats.Msg) error {
+	msg.Reply = p.inbox + strconv.Itoa(p.published)
+
+	if err := p.nc.PublishMsg(msg); err != nil {
+		return err
+	}
+
+	p.published++
+
+	return nil
 }
 
 // natsConstantRouter returns a constant subject for all logs.
