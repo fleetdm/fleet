@@ -1414,8 +1414,8 @@ func (svc *Service) setDiskEncryptionNotifications(
 		// being asked. The agent's own backoff bounds the retries.
 		hasReportedError := encryptionKey != nil && encryptionKey.ClientError != ""
 		notifs.EnforceBitLockerEncryption = needsEncryption || encryptedWithoutKey || hasReportedError
-		// needsEncryption comes from osquery's last report, which can be older than the end of the encryption.
-		notifs.BitLockerKeyEscrowed = notifs.EnforceBitLockerEncryption && keyWasDecrypted && !hasReportedError
+		// Also sent when nothing is enforced, so that the agent can tell that from disk encryption being off.
+		notifs.BitLockerKeyEscrowed = keyWasDecrypted && !hasReportedError
 
 		// A host already being told to encrypt is not also told to restore protection: the encrypt path owns the volume.
 		if !notifs.EnforceBitLockerEncryption {

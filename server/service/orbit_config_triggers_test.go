@@ -36,7 +36,7 @@ var orbitConfigFieldTriggers = map[string]string{
 	"windows_mdm_sync_request":                    "hook: markMDMWindowsHasPendingCommandsByEnrollmentIDs",
 	"pending_script_execution_ids":                "hook: activateNextUpcomingActivity",
 	"enforce_bitlocker_encryption":                "hook: orbitconfig_notify SaveAppConfig/SaveTeam; fallback-only for disk status from osquery ingestion",
-	"bitlocker_key_escrowed":                      "data of enforce_bitlocker_encryption",
+	"bitlocker_key_escrowed":                      "data of enforce_bitlocker_encryption; fallback-only without it, which only delays a retry",
 	"enable_bitlocker_protection":                 "fallback-only: disk status from osquery ingestion",
 	"bitlocker_pin_request_pending":               "hook: QueueBitLockerPINRequest",
 	"pending_software_installer_ids":              "hook: activateNextUpcomingActivity",

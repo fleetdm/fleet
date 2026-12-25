@@ -171,10 +171,12 @@ func TestOrbitConfigNotificationsIsQuiet(t *testing.T) {
 	require.True(t, OrbitConfigNotifications{
 		WindowsMDMDiscoveryEndpoint: "https://example.com",
 		PendingScriptExecutionIDs:   []string{},
+		BitLockerKeyEscrowed:        true,
 	}.IsQuiet())
 
 	require.False(t, OrbitConfigNotifications{PendingScriptExecutionIDs: []string{"a"}}.IsQuiet())
 	require.False(t, OrbitConfigNotifications{PendingSoftwareInstallerIDs: []string{"a"}}.IsQuiet())
 	require.False(t, OrbitConfigNotifications{RunSetupExperience: true}.IsQuiet())
+	require.False(t, OrbitConfigNotifications{EnforceBitLockerEncryption: true, BitLockerKeyEscrowed: true}.IsQuiet())
 	require.False(t, OrbitConfigNotifications{NeedsProgrammaticWindowsMDMEnrollment: true, WindowsMDMDiscoveryEndpoint: "x"}.IsQuiet())
 }

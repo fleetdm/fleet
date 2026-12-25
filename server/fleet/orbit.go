@@ -49,9 +49,9 @@ type OrbitConfigNotifications struct {
 	// enabled and the device should encrypt its disk volumes with BitLocker.
 	EnforceBitLockerEncryption bool `json:"enforce_bitlocker_encryption,omitempty"`
 
-	// BitLockerKeyEscrowed is sent with EnforceBitLockerEncryption when Fleet already holds a working recovery key for the
-	// host. If the volume is fully encrypted and has exactly one recovery password, Orbit then sends that password instead
-	// of rotating it.
+	// BitLockerKeyEscrowed is sent when disk encryption is on and Fleet already holds a working recovery key for the host.
+	// If EnforceBitLockerEncryption is also set and the volume is fully encrypted with exactly one recovery password, Orbit
+	// sends that password instead of rotating it. If that fails, Orbit retries it for as long as this is set.
 	BitLockerKeyEscrowed bool `json:"bitlocker_key_escrowed,omitempty"`
 
 	// EnableBitLockerProtection tells Orbit that the volume is encrypted but its protection is off, and that it should
@@ -102,6 +102,8 @@ func (n OrbitConfigNotifications) IsQuiet() bool {
 	n.PendingScriptExecutionIDs, n.PendingSoftwareInstallerIDs = nil, nil
 	// Data accompanying NeedsProgrammaticWindowsMDMEnrollment, not a request.
 	n.WindowsMDMDiscoveryEndpoint = ""
+	// Says what Fleet holds. EnforceBitLockerEncryption is the request.
+	n.BitLockerKeyEscrowed = false
 	// Compared reflectively so a new field counts as a request by default.
 	return reflect.DeepEqual(n, OrbitConfigNotifications{})
 }

@@ -124,14 +124,14 @@ Numerical Password protector, removes old recovery key protectors, and escrows t
 is never decrypted. This matches how other MDM platforms handle pre-encrypted disks and avoids issues
 with secondary drives that use BitLocker auto-unlock (which prevents decrypting the OS drive).
 
-The server keeps asking orbit to encrypt until osquery reports the disk as encrypted, which can be up to an hour after encryption finishes. While it asks, it also sets the `bitlocker_key_escrowed` notification if it holds a decryptable key for the host with no client error. Orbit then doesn't rotate the key of an encrypted disk. It sends the recovery password the disk already has to the same endpoint:
+The server keeps asking orbit to encrypt until osquery reports the disk as encrypted, which can be up to an hour after encryption finishes. While disk encryption is on, it also sets the `bitlocker_key_escrowed` notification if it holds a decryptable key for the host with no client error. If the server asks and sets that notification, orbit doesn't rotate the key of an encrypted disk. It sends the recovery password the disk already has to the same endpoint:
 
 - If it's the key the server holds, the server keeps it, logs no activity, and requests a refetch so that osquery reports the disk as encrypted.
 - If it's a different key, for example because the disk was decrypted and encrypted again outside Fleet, the server stores it.
 
-If the disk has no recovery password or more than one, orbit rotates the key as described above. After a confirmation that the server asked for, orbit adds a TPM protector if nothing on the disk can unlock it at boot, as a rotation does.
+If the disk has no recovery password or more than one, orbit rotates the key as described above. Either way, orbit adds a TPM protector if nothing on the disk can unlock it at boot.
 
-If orbit can't read or send the recovery password, it tries again on its next config run. If the server has stopped asking by then, orbit retries once an hour until it restarts, never rotates the key, and gives up if the disk doesn't have exactly one recovery password.
+If orbit can't read or send the recovery password, it tries again on its next config run. If the server has stopped asking by then but still sets `bitlocker_key_escrowed`, orbit handles the disk in the same way on that run, and then once an hour until it succeeds or orbit restarts. If the server no longer sets it, for example because disk encryption was turned off, orbit stops trying.
 
 After the disk is encrypted (or the key is rotated), orbit sends the key back to the server using an
 orbit-authenticated endpoint (`POST /api/fleet/orbit/disk_encryption_key`).
