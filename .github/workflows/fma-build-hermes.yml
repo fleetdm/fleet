@@ -1,0 +1,19 @@
+name: fma-build-hermes
+on:
+  push:
+    branches: [fma-build-hermes]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect the installer
+        run: |
+          curl -fsS https://formulae.brew.sh/api/cask/hermes-desktop.json > "$RUNNER_TEMP/cask.json"
+          jq '{version, url, sha256}' "$RUNNER_TEMP/cask.json"
+          bash .claude/skills/fleet-maintained-apps/scripts/inspect_mac_installer.sh \
+            "$(jq -r .url "$RUNNER_TEMP/cask.json")" \
+            --sha256 "$(jq -r .sha256 "$RUNNER_TEMP/cask.json")"
