@@ -5,7 +5,7 @@
   "installer_format": "dmg",
   "slug": "adguard/darwin",
   "post_uninstall_scripts": [
-    "rm -f '/Library/PrivilegedHelperTools/com.adguard.mac.adguard.helper'"
+    "rm -f '/Library/PrivilegedHelperTools/com.adguard.mac.adguard.helper' || exit 1"
   ],
   "default_categories": [
     "Productivity"
