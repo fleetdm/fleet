@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -904,6 +905,10 @@ func singleFileNames(names []string) []string {
 
 var footguns = []rune{'/', '\\', ':', '*', '?', '"', '<', '>', '|'}
 
+// maxFileNameBase leaves room under the usual 255-byte file name limit for the
+// suffixes added to a generated name (platform, number, "-preinstallquery.yml").
+const maxFileNameBase = 200
+
 // Given a name, generate a filename by replacing spaces with dashes and
 // removing any non-alphanumeric characters.
 func generateFilename(name string) string {
@@ -925,7 +930,19 @@ func generateFilename(name string) string {
 	}, name)
 	// Strip any leading/trailing dashes using regex.
 	fileName = strings.Trim(fileName, "-")
-	return fileName
+	return truncateFileName(fileName, name)
+}
+
+// truncateFileName cuts an over-long file name, adding a hash of name so that
+// names sharing the kept prefix don't end up in the same file.
+func truncateFileName(fileName, name string) string {
+	if len(fileName) <= maxFileNameBase {
+		return fileName
+	}
+	sum := sha256.Sum256([]byte(name))
+	suffix := fmt.Sprintf("-%x", sum[:4])
+	// ToValidUTF8 drops the character the cut may have split.
+	return strings.ToValidUTF8(fileName[:maxFileNameBase-len(suffix)], "") + suffix
 }
 
 // uniqueFilename numbers fileName ("a-b-2.xml") when it's already taken:
