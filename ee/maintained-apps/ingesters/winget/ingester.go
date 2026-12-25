@@ -339,7 +339,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 
 		if !isResolvedType(installerType) {
 			// try to get it from the URL
-			installerType = strings.Trim(filepath.Ext(installer.InstallerURL), ".")
+			installerType = installerURLExt(installer.InstallerURL)
 		}
 
 		// Normalize wix (WiX Toolset) to msi since wix installers are MSI files
@@ -403,7 +403,7 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 			if exactScope {
 				rank += 2
 			}
-			if strings.Trim(filepath.Ext(installer.InstallerURL), ".") == input.InstallerType {
+			if installerURLExt(installer.InstallerURL) == input.InstallerType {
 				rank++
 			}
 			if rank > selectedRank {
@@ -747,6 +747,12 @@ func isFileType(installerType string) bool {
 	return ok
 }
 
+// installerURLExt returns the file extension of an installer URL, without the dot.
+// SourceForge URLs can end in "/download" after the file name, which would hide it.
+func installerURLExt(installerURL string) string {
+	return strings.Trim(filepath.Ext(strings.TrimSuffix(installerURL, "/download")), ".")
+}
+
 // normalizeSourceForgeURL appends the "/download" segment that SourceForge's
 // project file URLs need in order to serve the file itself.
 //
@@ -756,9 +762,6 @@ func isFileType(installerType string) bool {
 // a mirror and returns the binary. Some winget manifests already carry the
 // suffix (WinSCP) and some don't (CrystalDiskMark), so normalize here rather
 // than depending on the manifest author.
-//
-// Called after installer selection so the type-detection above still sees the
-// original file extension.
 func normalizeSourceForgeURL(installerURL string) string {
 	u, err := url.Parse(installerURL)
 	if err != nil {

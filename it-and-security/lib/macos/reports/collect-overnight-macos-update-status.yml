@@ -1,0 +1,35 @@
+- name: Overnight macOS update status
+  automations_enabled: false
+  description: Shows the current macOS version, the version queued to install overnight, when that update was first scheduled, and when the lock screen last captured a password. Times are in UTC. The update is installed when the current and queued versions match. Reads preferences that Apple doesn't document.
+  discard_data: false
+  interval: 28800
+  logging: snapshot
+  observer_can_run: true
+  platform: "darwin"
+  query: |
+    WITH prefs AS (
+      SELECT key, subkey, value
+      FROM plist
+      WHERE path = '/Library/Preferences/com.apple.SoftwareUpdate.plist'
+    ),
+    queued AS (
+      SELECT DISTINCT split(value, '_', 2) AS build, split(value, '_', 4) AS version
+      FROM prefs
+      WHERE key = 'AutoInstallProductKeys' AND value LIKE 'MSU_UPDATE_%'
+    )
+    SELECT
+      o.version AS current_version,
+      q.version AS queued_version,
+      (
+        SELECT datetime(MIN(CAST(value AS INTEGER)), 'unixepoch')
+        FROM prefs
+        WHERE key = 'FirstInstallTonightDateDictionary'
+          AND split(subkey, '_', 2) = q.build
+      ) AS first_scheduled_utc,
+      (
+        SELECT datetime(value, 'unixepoch')
+        FROM prefs
+        WHERE key = 'LastLoginWindowHarvestDate'
+      ) AS password_captured_utc
+    FROM os_version o
+    LEFT JOIN queued q;

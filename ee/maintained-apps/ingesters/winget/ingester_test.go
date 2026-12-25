@@ -581,6 +581,27 @@ func TestIngestValidations(t *testing.T) {
 			},
 		},
 		{
+			name:       "vendor installer type is read from a SourceForge download URL",
+			wantExists: "SELECT 1 FROM programs WHERE name = 'Foo' AND publisher = 'Bar, Inc.';",
+			inputApp: inputApp{
+				Name:                "Foo",
+				UniqueIdentifier:    "Foo",
+				PackageIdentifier:   "Foo",
+				InstallerArch:       "x64",
+				Slug:                "foo/windows",
+				InstallScriptPath:   path.Join(tempDir, "install_script.ps1"),
+				UninstallScriptPath: path.Join(tempDir, "uninstall_script.ps1"),
+				InstallerType:       "exe",
+				InstallerScope:      "machine",
+			},
+			cfg: serverConfig{
+				installerType:  "inno",
+				installerScope: "machine",
+				installerArch:  "x64",
+				installerURL:   "https://sourceforge.net/projects/foo/files/1.0/foo.exe/download",
+			},
+		},
+		{
 			name:       "portable manifest type defers to the per-installer type",
 			wantExists: "SELECT 1 FROM programs WHERE name = 'Foo' AND publisher = 'Bar, Inc.';",
 			inputApp: inputApp{

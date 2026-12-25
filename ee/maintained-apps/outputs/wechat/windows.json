@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.2.2.8",
+      "version": "4.2.2.13",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name IN ('WeChat', '微信') AND publisher = '腾讯科技(深圳)有限公司';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('WeChat', '微信') AND publisher = '腾讯科技(深圳)有限公司' AND version_compare(version, '4.2.2.8') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name IN ('WeChat', '微信') AND publisher = '腾讯科技(深圳)有限公司' AND version_compare(version, '4.2.2.13') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('wechat.exe','weixin.exe'));"
       },
       "installer_url": "https://dldir1v6.qq.com/weixin/Universal/Windows/WeChatWin_4.2.2.exe",
       "install_script_ref": "73f1a990",
       "uninstall_script_ref": "fe944c87",
-      "sha256": "86278f093c0dd2f9c4845fc97f896c3c56e135bece08937088235a171a742cf5",
+      "sha256": "b844de4f3a13c3bca14b5946fac657c91cc4a2bfaa7f61fa227cfd9e28bb58e3",
       "default_categories": [
         "Communication"
       ]
