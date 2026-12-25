@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.10.1",
+      "version": "3.10.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.toolbox';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.toolbox' AND version_compare(bundle_short_version, '3.10.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.toolbox' AND version_compare(bundle_short_version, '3.10.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.toolbox' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.10.1.90348-arm64.dmg",
+      "installer_url": "https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.10.2.90612-arm64.dmg",
       "install_script_ref": "32f2b04c",
       "uninstall_script_ref": "151f4e57",
-      "sha256": "d062487994410b3e822b3854a586e546166fdf8e82b0adb27d9eef1c0cf16100",
+      "sha256": "0d72a7ff4fb1055da7e44e0f0540b8f31fd5e06c7a96d93a4f91a1fbcddccd43",
       "default_categories": [
         "Developer tools"
       ]

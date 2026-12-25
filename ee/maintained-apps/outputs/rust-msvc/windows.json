@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.100.1",
+      "version": "1.101.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Rust % (MSVC 64-bit)' AND publisher = 'The Rust Project Developers';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Rust % (MSVC 64-bit)' AND publisher = 'The Rust Project Developers' AND version_compare(version, '1.100.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Rust % (MSVC 64-bit)' AND publisher = 'The Rust Project Developers' AND version_compare(version, '1.101.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'rust (msvc).exe');"
       },
-      "installer_url": "https://static.rust-lang.org/dist/rust-1.100.1-x86_64-pc-windows-msvc.msi",
+      "installer_url": "https://static.rust-lang.org/dist/rust-1.101.0-x86_64-pc-windows-msvc.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "36518faf",
-      "sha256": "0470355c6c0c6a557097866e1a2756dc155d442048eae60732b3cd4b55bfb197",
+      "sha256": "6f79f97182dadf47ab3a17759853bbe45fbff6225a82156f99a645115275da92",
       "default_categories": [
         "Developer tools"
       ],
