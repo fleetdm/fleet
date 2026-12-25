@@ -69,7 +69,12 @@ func Scan(homesList []homes.Home, snap *proc.Snapshot) []App {
 }
 
 // enrichApps preserves platform-resolved state while filling shared metadata.
+// Platform scanners return a nil slice when nothing is found; normalize to empty
+// so callers can index the result.
 func enrichApps(out []App, snap *proc.Snapshot) []App {
+	if out == nil {
+		out = []App{}
+	}
 	for i := range out {
 		// Some discoveries carry no display name (e.g. a bare service binary);
 		// fall back to the known-app key rather than reporting a nameless row.
