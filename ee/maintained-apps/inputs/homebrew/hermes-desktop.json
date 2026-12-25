@@ -1,0 +1,8 @@
+{
+  "name": "Hermes Agent",
+  "slug": "hermes-desktop/darwin",
+  "unique_identifier": "com.nousresearch.hermes-bundled",
+  "token": "hermes-desktop",
+  "installer_format": "dmg",
+  "default_categories": ["Developer tools"]
+}

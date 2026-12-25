@@ -22,6 +22,7 @@ import Extension from "./Extension";
 import Falcon from "./Falcon";
 import Figma from "./Figma";
 import GoBinary from "./GoBinary";
+import HermesAgent from "./png/HermesAgent.png";
 import IntuneCompanyPortal from "./IntuneCompanyPortal";
 import iOS from "./iOS";
 import iPadOS from "./iPadOS";
@@ -1867,6 +1868,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
+  "hermes agent": HermesAgent,
   hex: AnomalyHex,
   "hex fiend": HexFiend,
   hey: HeyDesktop,

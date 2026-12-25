@@ -4643,6 +4643,13 @@
       "description": "Herdr is a desktop app for running terminals and coding agents."
     },
     {
+      "name": "Hermes Agent",
+      "slug": "hermes-desktop/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.nousresearch.hermes-bundled",
+      "description": "Hermes Agent is an open-source desktop AI agent."
+    },
+    {
       "name": "Hex Fiend",
       "slug": "hex-fiend/darwin",
       "platform": "darwin",
