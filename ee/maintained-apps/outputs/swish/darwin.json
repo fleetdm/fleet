@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.13.3",
+      "version": "1.13.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'co.highlyopinionated.swish';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.highlyopinionated.swish' AND version_compare(bundle_short_version, '1.13.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'co.highlyopinionated.swish' AND version_compare(bundle_short_version, '1.13.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'co.highlyopinionated.swish' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/chrenn/swish-dl/releases/download/1.13.3/Swish.dmg",
+      "installer_url": "https://github.com/chrenn/swish-dl/releases/download/1.13.4/Swish.dmg",
       "install_script_ref": "2b953dff",
       "uninstall_script_ref": "036259d4",
-      "sha256": "8e968454db7617b6a293f3e0e551c214c5aa86f443bc669b3e1316114a18d52c",
+      "sha256": "2534982bec5be88ff4cae10d56cb97b5d4be73e401de0afc9ac7b660e1b67440",
       "default_categories": [
         "Productivity"
       ]
