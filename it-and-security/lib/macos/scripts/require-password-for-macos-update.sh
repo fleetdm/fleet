@@ -7,9 +7,30 @@
 PREFS="/Library/Preferences/com.apple.SoftwareUpdate"
 KEY="LastCollectedLoginCredentialDate"
 
-collected=$(/usr/bin/plutil -extract "$KEY" raw -o - "$PREFS.plist" 2>/dev/null)
-if [[ -z "$collected" ]]; then
-    echo "macOS already asks for a password once an update is ready."
+# plutil fails the same way for a missing key and an unreadable file, so rule out the second.
+if ! /usr/bin/plutil -lint -s "$PREFS.plist" >/dev/null 2>&1; then
+    echo "Couldn't read $PREFS.plist."
+    exit 1
+fi
+
+# The update may have been installed or withdrawn since the policy failed.
+build=$(/usr/bin/sw_vers -buildVersion)
+count=$(/usr/bin/plutil -extract RecommendedUpdates raw -o - "$PREFS.plist" 2>/dev/null) || count=0
+waiting=""
+for (( i = 0; i < count; i++ )); do
+    product=$(/usr/bin/plutil -extract "RecommendedUpdates.$i.Product Key" raw -o - "$PREFS.plist" 2>/dev/null) || continue
+    if [[ "$product" == MSU_UPDATE_*_minor && "$product" != "MSU_UPDATE_${build}_"* ]]; then
+        waiting="$product"
+        break
+    fi
+done
+if [[ -z "$waiting" ]]; then
+    echo "No macOS minor update is waiting."
+    exit 0
+fi
+
+if ! collected=$(/usr/bin/plutil -extract "$KEY" raw -o - "$PREFS.plist" 2>/dev/null); then
+    echo "No collection date to clear. macOS decides when to ask for a password."
     exit 0
 fi
 
@@ -28,8 +49,9 @@ if (( collected_at > booted_at && $(/bin/date +%s) - collected_at < 86400 )); th
 fi
 
 /usr/bin/defaults delete "$PREFS" "$KEY" || exit 1
-if /usr/bin/defaults read "$PREFS" "$KEY" >/dev/null 2>&1; then
-    echo "Couldn't clear $KEY."
+# Read the whole domain, so a failed read isn't mistaken for a cleared date.
+if ! remaining=$(/usr/bin/defaults read "$PREFS" 2>/dev/null) || [[ "$remaining" == *"$KEY"* ]]; then
+    echo "Couldn't confirm that $KEY was cleared."
     exit 1
 fi
-echo "macOS will ask for a password at the next lock once an update is ready."
+echo "Cleared the collection date for $waiting. macOS should ask for a password at the next lock once the update is ready."
