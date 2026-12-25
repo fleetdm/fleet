@@ -1998,6 +1998,40 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.step()
 		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
 	})
+
+	for _, tc := range []struct {
+		name    string
+		prepare func(h *harness)
+		moves   bool
+	}{
+		{name: "moved first on a host fleet holds", prepare: func(h *harness) { h.held() }, moves: true},
+		{name: "not moved on a host fleet never held", prepare: func(*harness) {}},
+		{name: "not moved on a host fleet no longer sets up", prepare: func(h *harness) {
+			h.held()
+			h.config(nil)
+		}},
+	} {
+		t.Run("enrollment that still belongs to it after zero-touch ended is "+tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			tc.prepare(h)
+			h.breakOut()
+			h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+			h.sys.bindErr = errors.New("access denied")
+			h.step()
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+			require.Equal(t, tc.moves, h.sys.setupAccount, "kept only while fleetd still moves the enrollment")
+			h.sys.bindErr = nil
+			h.step()
+			h.step()
+			events := []string{"password", "deleted"}
+			if tc.moves {
+				events = []string{"password", "enrollment moved", "deleted"}
+			}
+			require.Equal(t, events, h.sys.setupAccountEvents)
+		})
+	}
 }
 
 func TestRunnerRestartResumes(t *testing.T) {

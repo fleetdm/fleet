@@ -1574,7 +1574,7 @@ func (r *Runner) keepsSetupAccount() bool {
 	if r.mdmEnrollment != nil {
 		return true
 	}
-	if r.state.Phase == PhaseDone || r.state.Phase == PhaseInactive {
+	if r.state.Phase == PhaseInactive {
 		return false
 	}
 	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
@@ -1583,6 +1583,11 @@ func (r *Runner) keepsSetupAccount() bool {
 		return true
 	}
 	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until bindMDMEnrollment moved it.
+	if r.state.Phase == PhaseDone {
+		// Zero-touch ended, so only while that move is still to come: on a host that Fleet sets up with zero-touch.
+		cfg, received := r.currentConfig()
+		return asSetupAccount && r.state.FleetHeld && (cfg != nil || !received)
+	}
 	return !enrolled || asSetupAccount
 }
 
