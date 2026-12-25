@@ -8212,6 +8212,10 @@ func TestProcessScriptsForNewlyFailingPoliciesScriptPlatform(t *testing.T) {
 		{"uppercase ps1 skipped on darwin", "WIN.PS1", "darwin", false},
 		{"uppercase ps1 runs on windows", "WIN.PS1", "windows", true},
 		{"lowercase sh runs on darwin", "run.sh", "darwin", true},
+		{"lowercase py skipped on windows", "run.py", "windows", false},
+		{"uppercase py skipped on windows", "RUN.PY", "windows", false},
+		{"lowercase py runs on darwin", "run.py", "darwin", true},
+		{"lowercase py runs on ubuntu", "run.py", "ubuntu", true},
 	}
 
 	for _, tt := range tests {

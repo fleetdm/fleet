@@ -1,0 +1,1 @@
+- Fixed an issue where Python (`.py`) scripts set as a policy automation were queued on failing Windows hosts, which can't run them.
