@@ -53,7 +53,8 @@ jobs:
           sha=$(jq -r '.versions[0].sha256' "$OUT")
           curl -fsSL -o "$RUNNER_TEMP/hermes.dmg" "$url"
           echo "$sha  $RUNNER_TEMP/hermes.dmg" | sha256sum -c -
-          7zz x -y -bd -o"$RUNNER_TEMP/dmg" "$RUNNER_TEMP/hermes.dmg" -r '*.icns' 'Info.plist' > /dev/null || echo "7zz exit $?"
+          z=$(command -v 7zz || command -v 7z)
+          "$z" x -y -bd -o"$RUNNER_TEMP/dmg" "$RUNNER_TEMP/hermes.dmg" -r '*.icns' 'Info.plist' > /dev/null || echo "7z exit $?"
           app=$(find "$RUNNER_TEMP/dmg" -type d -name 'Hermes Agent.app' | head -1)
           icon=$(python3 -c 'import plistlib,sys;print(plistlib.load(open(sys.argv[1],"rb"))["CFBundleIconFile"])' "$app/Contents/Info.plist")
           icns="$app/Contents/Resources/${icon%.icns}.icns"
