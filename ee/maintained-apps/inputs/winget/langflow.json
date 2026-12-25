@@ -8,5 +8,6 @@
   "installer_type": "msi",
   "installer_scope": "machine",
   "exists_query": "SELECT 1 FROM programs WHERE TRIM(name) = 'Langflow' AND publisher = 'LangflowDesktop';",
-  "default_categories": ["Developer tools"]
+  "default_categories": ["Developer tools"],
+  "frozen": true
 }
