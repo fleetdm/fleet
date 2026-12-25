@@ -287,7 +287,10 @@ func TestSetOrUpdateDiskEncryptionKeyReplacesUnusableKey(t *testing.T) {
 			ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, _ uint) (*fleet.HostDiskEncryptionKey, error) {
 				return tc.stored(ctx), nil
 			}
-			ds.SetOrUpdateHostDiskEncryptionKeyFunc = func(_ context.Context, _ *fleet.Host, _, clientError string, decryptable *bool) (bool, error) {
+			ds.SetOrUpdateHostDiskEncryptionKeyFunc = func(_ context.Context, _ *fleet.Host, encryptedKey, clientError string, decryptable *bool) (bool, error) {
+				decrypted, err := mdm.DecodeAndDecrypt(encryptedKey, privateKey)
+				require.NoError(t, err)
+				require.Equal(t, recoveryKey, decrypted)
 				require.Empty(t, clientError)
 				require.Equal(t, new(true), decryptable)
 				return false, nil

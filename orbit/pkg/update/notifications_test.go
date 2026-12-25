@@ -1570,7 +1570,9 @@ func TestBitlockerKeyAlreadyEscrowed(t *testing.T) {
 	type volume struct {
 		conversion                 int32
 		passwords                  []string
-		readErr                    error
+		statusErr, readErr         error
+		noBootProtector            bool
+		protectorAdds              int
 		encrypts, rotates, resumes int
 	}
 	newReceiver := func(vol *volume, clientMock *mockDiskEncryptionKeySetter) *windowsMDMBitlockerConfigReceiver {
@@ -1578,7 +1580,7 @@ func TestBitlockerKeyAlreadyEscrowed(t *testing.T) {
 			Frequency:        time.Hour,
 			EncryptionResult: clientMock,
 			execGetEncryptionStatusFn: func() ([]bitlocker.VolumeStatus, error) {
-				return []bitlocker.VolumeStatus{{DriveVolume: "C:", Status: &bitlocker.EncryptionStatus{ConversionStatus: vol.conversion}}}, nil
+				return []bitlocker.VolumeStatus{{DriveVolume: "C:", Status: &bitlocker.EncryptionStatus{ConversionStatus: vol.conversion}}}, vol.statusErr
 			},
 			execGetRecoveryPasswordFn: func(string) (string, int, error) {
 				if vol.readErr != nil || len(vol.passwords) != 1 {
@@ -1589,6 +1591,10 @@ func TestBitlockerKeyAlreadyEscrowed(t *testing.T) {
 			execEncryptVolumeFn:     func(string) (string, error) { vol.encrypts++; return "new-key", nil },
 			execRotateRecoveryKeyFn: func(string) (string, error) { vol.rotates++; return "rotated-key", nil },
 			execResumeConversionFn:  func(string) error { vol.resumes++; return nil },
+			execHasBootUnsealProtectorFn: func(string) (bool, error) {
+				return !vol.noBootProtector, nil
+			},
+			execAddTPMProtectorFn: func(string) error { vol.protectorAdds++; return nil },
 		}
 	}
 	cfg := &fleet.OrbitConfig{Notifications: fleet.OrbitConfigNotifications{
@@ -1704,5 +1710,112 @@ func TestBitlockerKeyAlreadyEscrowed(t *testing.T) {
 		require.NoError(t, receiver.Run(cfg))
 		require.Equal(t, []string{volumeKey, newVolumeKey}, sent)
 		require.Zero(t, vol.rotates)
+	})
+
+	t.Run("finishes a failed confirmation after Fleet stops asking", func(t *testing.T) {
+		for _, tc := range []struct {
+			name                          string
+			statusErr, readErr, serverErr error
+			notifs                        fleet.OrbitConfigNotifications
+		}{
+			{name: "send failed", serverErr: errors.New("server error")},
+			{name: "read failed", readErr: errors.New("WMI unavailable")},
+			{name: "status read failed", statusErr: errors.New("WMI unavailable"), readErr: errors.New("WMI unavailable")},
+			{
+				name:      "send failed, and Fleet asks for a protection repair",
+				serverErr: errors.New("server error"),
+				notifs:    fleet.OrbitConfigNotifications{EnableBitLockerProtection: true},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				var accepted []string
+				serverErr := tc.serverErr
+				clientMock := &mockDiskEncryptionKeySetter{
+					SetOrUpdateDiskEncryptionKeyImpl: func(payload fleet.OrbitHostDiskEncryptionKeyPayload) error {
+						if serverErr == nil {
+							accepted = append(accepted, string(payload.EncryptionKey))
+						}
+						return serverErr
+					},
+				}
+				vol := &volume{conversion: bitlocker.ConversionStatusFullyEncrypted, passwords: []string{volumeKey}, statusErr: tc.statusErr, readErr: tc.readErr}
+				receiver := newReceiver(vol, clientMock)
+				receiver.protectionRetryAfter = time.Now().Add(time.Hour)
+				stopped := &fleet.OrbitConfig{Notifications: tc.notifs}
+
+				require.NoError(t, receiver.Run(cfg))
+				require.True(t, receiver.NeedsFrequentPolling())
+				require.NoError(t, receiver.Run(stopped))
+				require.WithinDuration(t, time.Now().Add(receiver.Frequency), receiver.confirmKeyAfter, time.Minute)
+				require.False(t, receiver.NeedsFrequentPolling())
+
+				vol.statusErr, vol.readErr, serverErr = nil, nil, nil
+				require.NoError(t, receiver.Run(stopped))
+				require.Empty(t, accepted, "a retry that failed waits before the next one")
+
+				receiver.confirmKeyAfter = time.Now().Add(-time.Second)
+				require.NoError(t, receiver.Run(stopped))
+				require.NoError(t, receiver.Run(stopped))
+				require.Equal(t, []string{volumeKey}, accepted)
+				require.False(t, receiver.NeedsFrequentPolling())
+				require.Zero(t, vol.rotates)
+			})
+		}
+	})
+
+	t.Run("doesn't rotate after Fleet stops asking", func(t *testing.T) {
+		clientMock := &mockDiskEncryptionKeySetter{
+			SetOrUpdateDiskEncryptionKeyImpl: func(fleet.OrbitHostDiskEncryptionKeyPayload) error { return errors.New("server error") },
+		}
+		vol := &volume{conversion: bitlocker.ConversionStatusFullyEncrypted, passwords: []string{volumeKey}}
+		receiver := newReceiver(vol, clientMock)
+		require.NoError(t, receiver.Run(cfg))
+
+		vol.passwords = append(vol.passwords, "000022-000011-666666-555555-444444-333333-222222-111111")
+		require.NoError(t, receiver.Run(&fleet.OrbitConfig{}))
+		require.Zero(t, vol.rotates)
+		require.False(t, receiver.NeedsFrequentPolling())
+	})
+
+	t.Run("sends a held rotated key before the volume's key", func(t *testing.T) {
+		var sent []string
+		clientMock := &mockDiskEncryptionKeySetter{
+			SetOrUpdateDiskEncryptionKeyImpl: func(payload fleet.OrbitHostDiskEncryptionKeyPayload) error {
+				sent = append(sent, string(payload.EncryptionKey))
+				return nil
+			},
+		}
+		receiver := newReceiver(&volume{conversion: bitlocker.ConversionStatusFullyEncrypted, passwords: []string{volumeKey}}, clientMock)
+		receiver.pendingRecoveryKey = "rotated-key"
+		receiver.confirmKeyAfter = time.Now()
+
+		require.NoError(t, receiver.Run(&fleet.OrbitConfig{}))
+		require.NoError(t, receiver.Run(&fleet.OrbitConfig{}))
+		require.Equal(t, []string{"rotated-key", volumeKey}, sent)
+	})
+
+	t.Run("reads the key again on the next run while Fleet asks", func(t *testing.T) {
+		sent := 0
+		clientMock := &mockDiskEncryptionKeySetter{
+			SetOrUpdateDiskEncryptionKeyImpl: func(fleet.OrbitHostDiskEncryptionKeyPayload) error { sent++; return nil },
+		}
+		vol := &volume{conversion: bitlocker.ConversionStatusFullyEncrypted, passwords: []string{volumeKey}, readErr: errors.New("WMI unavailable")}
+		receiver := newReceiver(vol, clientMock)
+		require.NoError(t, receiver.Run(cfg))
+		vol.readErr = nil
+		require.NoError(t, receiver.Run(cfg))
+		require.Equal(t, 1, sent)
+	})
+
+	t.Run("adds a boot protector only if none is left", func(t *testing.T) {
+		for _, missing := range []bool{true, false} {
+			clientMock := &mockDiskEncryptionKeySetter{
+				SetOrUpdateDiskEncryptionKeyImpl: func(fleet.OrbitHostDiskEncryptionKeyPayload) error { return nil },
+			}
+			vol := &volume{conversion: bitlocker.ConversionStatusFullyEncrypted, passwords: []string{volumeKey}, noBootProtector: missing}
+			require.NoError(t, newReceiver(vol, clientMock).Run(cfg))
+			require.Equal(t, map[bool]int{true: 1}[missing], vol.protectorAdds)
+			require.Zero(t, vol.rotates)
+		}
 	})
 }

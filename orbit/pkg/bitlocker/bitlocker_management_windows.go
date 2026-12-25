@@ -174,6 +174,7 @@ func (v *Volume) prepareVolume(volType DiscoveryVolumeType, encType ForceEncrypt
 func (v *Volume) protectWithNumericalPassword() (string, error) {
 	var volumeKeyProtectorID ole.VARIANT
 	_ = ole.VariantInit(&volumeKeyProtectorID)
+	defer ole.VariantClear(&volumeKeyProtectorID) //nolint:errcheck
 	var resultRaw *ole.VARIANT
 	var err error
 

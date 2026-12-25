@@ -569,6 +569,10 @@ type windowsMDMBitlockerConfigReceiver struct {
 	// the escrow without rotating again, avoiding orphan protectors.
 	pendingRecoveryKey string
 
+	// confirmKeyAfter is when to retry a failed confirmation of the volume's recovery key if the server has stopped
+	// asking by then. It is zero unless a confirmation failed.
+	confirmKeyAfter time.Time
+
 	// ensures only one script execution runs at a time
 	mu sync.Mutex
 
@@ -629,15 +633,15 @@ func ApplyWindowsMDMBitlockerFetcherMiddleware(
 	}
 }
 
-// NeedsFrequentPolling reports whether a PIN outcome or recovery key is held for retry on later config runs (see
-// client.FrequentPoller).
+// NeedsFrequentPolling reports whether a PIN outcome or recovery key is held for retry on later config runs, or a
+// recovery key confirmation is due (see client.FrequentPoller).
 func (w *windowsMDMBitlockerConfigReceiver) NeedsFrequentPolling() bool {
 	if !w.mu.TryLock() {
 		// Busy with an operation whose result may need retrying.
 		return true
 	}
 	defer w.mu.Unlock()
-	return w.heldPINOutcome != nil || w.pendingRecoveryKey != ""
+	return w.heldPINOutcome != nil || w.pendingRecoveryKey != "" || w.confirmationDue()
 }
 
 // GetConfig calls the wrapped Fetcher's GetConfig method, and if the fleet
@@ -658,6 +662,11 @@ func (w *windowsMDMBitlockerConfigReceiver) Run(cfg *fleet.OrbitConfig) error {
 			w.attemptBitlockerEncryption(cfg.Notifications.BitLockerKeyEscrowed)
 		}
 		return nil
+	}
+
+	if w.mu.TryLock() {
+		w.retryRecoveryKeyConfirmation()
+		w.mu.Unlock()
 	}
 
 	if cfg.Notifications.EnableBitLockerProtection {
@@ -758,6 +767,24 @@ func (w *windowsMDMBitlockerConfigReceiver) retryHeldRecoveryKeyEscrow() {
 	}
 	log.Info().Msg("escrowed a recovery key held from an earlier BitLocker repair")
 	w.pendingRecoveryKey = ""
+}
+
+// retryRecoveryKeyConfirmation finishes a confirmation that failed before the server stopped asking. Without it, a server
+// holding the key from before the volume was encrypted again outside Fleet would keep that key. It never rotates, because
+// the server isn't asking for anything.
+func (w *windowsMDMBitlockerConfigReceiver) retryRecoveryKeyConfirmation() {
+	// A held rotated key goes first, so that it can't overwrite the volume's current key later.
+	if !w.confirmationDue() || w.pendingRecoveryKey != "" {
+		return
+	}
+	w.confirmRecoveryKey("C:")
+	if !w.confirmKeyAfter.IsZero() {
+		w.confirmKeyAfter = time.Now().Add(w.Frequency)
+	}
+}
+
+func (w *windowsMDMBitlockerConfigReceiver) confirmationDue() bool {
+	return !w.confirmKeyAfter.IsZero() && !time.Now().Before(w.confirmKeyAfter)
 }
 
 // protectionSuccessBackoff is how long the agent waits after successfully restoring protection. It only has to outlast
@@ -985,6 +1012,9 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption(keyEscrow
 	if err != nil || encryptionStatus == nil {
 		// An unreadable status is not evidence that the volume is unencrypted.
 		log.Error().Err(err).Msgf("cannot read encryption status for %s, taking no action on the volume", targetVolume)
+		if keyEscrowed {
+			w.confirmKeyAfter = time.Now()
+		}
 		return
 	}
 
@@ -1026,6 +1056,9 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption(keyEscrow
 
 	if encryptionStatus.ConversionStatus == bitlocker.ConversionStatusFullyEncrypted && keyEscrowed &&
 		w.confirmRecoveryKey(targetVolume) {
+		if w.confirmKeyAfter.IsZero() {
+			w.ensureBootProtector(targetVolume)
+		}
 		return
 	}
 
@@ -1088,11 +1121,12 @@ func (w *windowsMDMBitlockerConfigReceiver) attemptBitlockerEncryption(keyEscrow
 	w.encryptionRetryAfter = time.Now().Add(encryptionSuccessBackoff)
 }
 
-// confirmRecoveryKey sends the server the recovery key that a fully encrypted volume already has, for a server that holds
-// a working key but has not seen the encryption finish. The server requests a refetch if that is the key it holds, and
-// stores it if it is not, which happens when the volume was encrypted again outside Fleet. It returns false if the key
-// has to be rotated instead.
+// confirmRecoveryKey sends the server the recovery key that the volume already has. The server requests a refetch if that
+// is the key it holds, and stores it if it is not, which happens when the volume was encrypted again outside Fleet. It
+// returns false if the volume doesn't have exactly one recovery password. A failure sets confirmKeyAfter, and any other
+// result clears it.
 func (w *windowsMDMBitlockerConfigReceiver) confirmRecoveryKey(volume string) bool {
+	w.confirmKeyAfter = time.Now()
 	password, count, err := w.execGetRecoveryPasswordFn(volume)
 	if err == nil && count == 1 && password == "" {
 		// The server would replace the key it holds with an empty one.
@@ -1104,16 +1138,29 @@ func (w *windowsMDMBitlockerConfigReceiver) confirmRecoveryKey(volume string) bo
 		return true
 	}
 	if count != 1 {
-		log.Info().Msgf("%s has %d recovery passwords instead of one, rotating its recovery key", volume, count)
+		log.Info().Msgf("cannot confirm the recovery key of %s, it has %d recovery passwords instead of one", volume, count)
+		w.confirmKeyAfter = time.Time{}
 		return false
 	}
 	if err := w.updateFleetServer(password, nil); err != nil {
 		log.Error().Err(err).Msg("could not send the volume's recovery key to Fleet, will retry")
 		return true
 	}
-	log.Info().Msgf("%s is already encrypted, sent its recovery key to Fleet instead of rotating it", volume)
+	log.Info().Msgf("sent the recovery key that %s already has to Fleet", volume)
+	w.confirmKeyAfter = time.Time{}
 	w.encryptionRetryAfter = time.Now().Add(encryptionSuccessBackoff)
 	return true
+}
+
+// ensureBootProtector adds a TPM protector to a volume that nothing can unseal at boot, as a rotation does.
+func (w *windowsMDMBitlockerConfigReceiver) ensureBootProtector(volume string) {
+	hasProtector, err := w.execHasBootUnsealProtectorFn(volume)
+	if err == nil && !hasProtector {
+		err = w.execAddTPMProtectorFn(volume)
+	}
+	if err != nil {
+		log.Warn().Err(err).Msgf("could not ensure that %s has a boot protector", volume)
+	}
 }
 
 // getEncryptionStatusForVolume retrieves the encryption status for a specific volume.
