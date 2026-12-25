@@ -151,6 +151,153 @@ func TestNatsLogRouter(t *testing.T) {
 	})
 }
 
+func TestNatsLogWriterStreamAcks(t *testing.T) {
+	newWriter := func(t *testing.T, url, subject string) *natsLogWriter {
+		writer, err := NewNatsLogWriter(
+			t.Context(),
+			url,
+			subject,
+			"",
+			"",
+			"",
+			"",
+			"",
+			"",
+			true,
+			natsTestTimeout,
+			slog.New(slog.DiscardHandler),
+		)
+		require.NoError(t, err)
+		t.Cleanup(writer.client.Close)
+
+		return writer
+	}
+
+	ns := makeNatsServer(t)
+	defer ns.Shutdown()
+
+	nc := makeNatsClient(t, ns.ClientURL())
+	defer nc.Close()
+
+	js, err := jetstream.New(nc)
+	require.NoError(t, err)
+
+	t.Run("FullStream", func(t *testing.T) {
+		cfg := jetstream.StreamConfig{
+			Name:     "full",
+			Storage:  jetstream.MemoryStorage,
+			Subjects: []string{"full"},
+			MaxMsgs:  1,
+			Discard:  jetstream.DiscardNew,
+		}
+		st, err := js.CreateStream(t.Context(), cfg)
+		require.NoError(t, err)
+
+		writer := newWriter(t, ns.ClientURL(), "full")
+		first := []json.RawMessage{json.RawMessage(`{"name":"first"}`)}
+		second := []json.RawMessage{json.RawMessage(`{"name":"second"}`)}
+
+		require.NoError(t, writer.Write(t.Context(), first))
+		require.ErrorContains(t, writer.Write(t.Context(), second), "maximum messages exceeded")
+
+		// The host still has the log, so it arrives once the stream has room.
+		cfg.MaxMsgs = -1
+		_, err = js.UpdateStream(t.Context(), cfg)
+		require.NoError(t, err)
+		require.NoError(t, writer.Write(t.Context(), second))
+
+		msg, err := st.GetMsg(t.Context(), 2)
+		require.NoError(t, err)
+		require.JSONEq(t, string(second[0]), string(msg.Data))
+	})
+
+	t.Run("OneLogWithoutStream", func(t *testing.T) {
+		_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
+			Name:     "some",
+			Storage:  jetstream.MemoryStorage,
+			Subjects: []string{"some.stored"},
+		})
+		require.NoError(t, err)
+
+		writer := newWriter(t, ns.ClientURL(), "some.{log.name}")
+		stored := json.RawMessage(`{"name":"stored"}`)
+		unmatched := json.RawMessage(`{"name":"unmatched"}`)
+
+		require.NoError(t, writer.Write(t.Context(), []json.RawMessage{stored, stored}))
+		for _, logs := range [][]json.RawMessage{
+			{unmatched, stored, stored},
+			{stored, unmatched, stored},
+			{stored, stored, unmatched},
+		} {
+			require.ErrorIs(t, writer.Write(t.Context(), logs), nats.ErrNoResponders)
+		}
+	})
+
+	t.Run("SeveralAcksPerLog", func(t *testing.T) {
+		// Answer like streams in two JetStream domains that both take one subject.
+		_, err := nc.Subscribe("domains.*", func(msg *nats.Msg) {
+			if msg.Subject == "domains.rejected" {
+				_ = msg.Respond([]byte(`{"error":{"code":503,"err_code":10077,"description":"maximum messages exceeded"},"stream":"logs","seq":0}`))
+				return
+			}
+			_ = msg.Respond([]byte(`{"stream":"logs","domain":"leaf","seq":1}`))
+			_ = msg.Respond([]byte(`{"stream":"logs","domain":"hub","seq":1}`))
+		})
+		require.NoError(t, err)
+		require.NoError(t, nc.Flush())
+
+		writer := newWriter(t, ns.ClientURL(), "domains.{log.name}")
+		stored := json.RawMessage(`{"name":"stored"}`)
+
+		require.NoError(t, writer.Write(t.Context(), []json.RawMessage{stored, stored}))
+		err = writer.Write(t.Context(), []json.RawMessage{stored, json.RawMessage(`{"name":"rejected"}`)})
+		require.ErrorContains(t, err, "maximum messages exceeded")
+	})
+
+	t.Run("DisconnectedBeforeAck", func(t *testing.T) {
+		ns := makeNatsServer(t)
+		defer ns.Shutdown()
+
+		nc := makeNatsClient(t, ns.ClientURL())
+		defer nc.Close()
+
+		// This subscriber receives the log but never acknowledges it.
+		sub, err := nc.SubscribeSync("unacked")
+		require.NoError(t, err)
+		require.NoError(t, nc.Flush())
+
+		writer := newWriter(t, ns.ClientURL(), "unacked")
+		writer.timeout = 500 * time.Millisecond
+		result := make(chan error, 1)
+		go func() {
+			result <- writer.Write(t.Context(), []json.RawMessage{json.RawMessage(`{"name":"lost"}`)})
+		}()
+
+		_, err = sub.NextMsg(natsTestTimeout)
+		require.NoError(t, err)
+		ns.Shutdown()
+
+		require.Error(t, <-result)
+	})
+
+	t.Run("SubscriptionsDoNotGrow", func(t *testing.T) {
+		_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
+			Name:     "many",
+			Storage:  jetstream.MemoryStorage,
+			Subjects: []string{"many"},
+		})
+		require.NoError(t, err)
+
+		writer := newWriter(t, ns.ClientURL(), "many")
+		before := writer.client.NumSubscriptions()
+
+		for range 10 {
+			require.NoError(t, writer.Write(t.Context(), makeNatsLogs(t)))
+		}
+		require.Equal(t, before, writer.client.NumSubscriptions())
+	})
+}
+
 func TestNatsLogWriter(t *testing.T) {
 	// Create the NATS server and connection.
 	ns := makeNatsServer(t)
