@@ -14,7 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
@@ -67,13 +66,12 @@ jobs:
         run: go test ./ee/maintained-apps/... ./cmd/maintained-apps/...
       - name: Lint icon index
         run: npx --yes prettier@2.2.1 --check frontend/pages/SoftwarePage/components/icons/index.ts
-      - name: Push clean branch
+      - name: Push to the pull request branch
         env:
           TOKEN: ${{ github.token }}
         run: |
           git config user.name "Rayen Mabrouk"
           git config user.email "78177964+RayenMabrouk2@users.noreply.github.com"
-          git checkout -b add-hermes-fma
           git add ee/maintained-apps/inputs/homebrew/hermes-desktop.json \
             ee/maintained-apps/outputs/hermes-desktop \
             ee/maintained-apps/outputs/apps.json \
@@ -83,7 +81,7 @@ jobs:
           git status --short
           git commit -m "Add Hermes Agent as a macOS Fleet-maintained app"
           git diff --stat HEAD~1
-          git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" add-hermes-fma
+          git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:fma-build-hermes
       - name: Real install and uninstall
         continue-on-error: true
         run: |
