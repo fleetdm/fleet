@@ -344,6 +344,9 @@ public partial class ToastWindow : Window
         if (_didFinish) return;
         if (_didDisplay)
         {
+            // Cloaked first, so DWM drops the whole window in one frame. Hide alone takes the page away before the window, and on a slow
+            // device the empty card stays on screen for a moment.
+            SetCloaked(true);
             try { Hide(); } catch { }
         }
         Finish(outcome);

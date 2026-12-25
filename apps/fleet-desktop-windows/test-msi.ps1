@@ -113,6 +113,10 @@ try {
     Assert-True ($result.ExitCode -eq 0) "install succeeds (got $($result.ExitCode))" $result.Log
     Assert-True (Test-Path $Exe) "FleetDesktop.exe is installed"
     Assert-True (Test-Path (Join-Path $InstallDir "WebView2Loader.dll")) "WebView2Loader.dll is installed next to the EXE"
+    # Nothing to close on a first install, and in an interactive install each close action would show a console window.
+    foreach ($action in @("CloseFleetDesktop", "WaitForFleetDesktopExit")) {
+        Assert-True (Test-LogHasText $result.Log "Skipping action: $action (condition is false)") "$action is skipped on a first install" $result.Log
+    }
 
     $command = (Get-ItemProperty -Path "$ProtocolKey\shell\open\command").'(default)'
     Assert-True ($command -eq "`"$Exe`" `"%1`"") "fleet:// opens FleetDesktop.exe (got $command)"
@@ -136,11 +140,13 @@ try {
     $result = Invoke-Msiexec -Arguments @("/i", "`"$MsiPath`"", "REINSTALL=ALL", "REINSTALLMODE=vomus") -Name "repair"
     Assert-True ($result.ExitCode -eq 0) "repair succeeds (got $($result.ExitCode))" $result.Log
     Assert-True ((Test-Path $Exe) -and (Test-Path $Shortcut)) "repair keeps the EXE and shortcut"
+    Assert-True (Test-LogHasText $result.Log "Doing action: CloseFleetDesktop") "repair closes the app first" $result.Log
 
     # 4) Uninstall removes everything it added.
     $result = Invoke-Msiexec -Arguments @("/x", "`"$MsiPath`"") -Name "uninstall"
     Assert-True ($result.ExitCode -eq 0) "uninstall succeeds (got $($result.ExitCode))" $result.Log
     Assert-True (-not (Test-Path $Exe)) "uninstall removes FleetDesktop.exe"
+    Assert-True (Test-LogHasText $result.Log "Doing action: CloseFleetDesktop") "uninstall closes the app first" $result.Log
     Assert-True (-not (Test-Path $ProtocolKey)) "uninstall removes the fleet:// registration"
     Assert-True (-not (Test-Path "$AppKey\Capabilities")) "uninstall removes the capabilities key"
     Assert-True (-not (Test-Path $ShortcutDir)) "uninstall removes the Start Menu folder"
@@ -158,6 +164,12 @@ try {
             Assert-True ($machine -eq (Get-ExpectedMachine $msi)) ("{0} leaves its own FleetDesktop.exe (machine 0x{1:X4})" -f $name, $machine)
             $products = @(Get-InstalledProduct)
             Assert-True ($products.Count -eq 1) "$name leaves one Fleet Desktop installed (got $($products.Count))"
+            if ($i -gt 0) {
+                # The replaced package's uninstall logs its own close action, so a skip line can only be the new package's.
+                $closes = (Test-LogHasText $result.Log "Doing action: CloseFleetDesktop") -and
+                    -not (Test-LogHasText $result.Log "Skipping action: CloseFleetDesktop")
+                Assert-True $closes "$name closes the app before replacing it" $result.Log
+            }
         }
         $result = Invoke-Msiexec -Arguments @("/x", "`"$OtherArchMsiPath`"") -Name "uninstall-other-arch"
         Assert-True ($result.ExitCode -eq 0) "uninstall succeeds (got $($result.ExitCode))" $result.Log

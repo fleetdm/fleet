@@ -404,7 +404,7 @@ internal static class DetachedProcess
             if (!Launch(token, executable, commandLine, baseFlags | CREATE_BREAKAWAY_FROM_JOB, environment, ref startup, out var error) &&
                 !(error == ERROR_ACCESS_DENIED && Launch(token, executable, commandLine, baseFlags, environment, ref startup, out error)))
             {
-                throw new IOException($"CreateProcess failed (error {error}).");
+                throw new IOException(LaunchFailureMessage(error, otherSession: token != IntPtr.Zero));
             }
         }
         finally
@@ -416,6 +416,19 @@ internal static class DetachedProcess
             GC.KeepAlive(inheritedHandle);
             GC.KeepAlive(userToken);
         }
+    }
+
+    /// <summary>The plain launch can't help when the child goes to another session: the job would have to follow it there, and a job can't
+    /// span sessions, so both attempts fail with error 5. PowerShell's <c>Start-Process -Wait</c> runs its child in such a job, and error 5
+    /// alone doesn't tell the script's author why.</summary>
+    private static string LaunchFailureMessage(int error, bool otherSession)
+    {
+        if (error == ERROR_ACCESS_DENIED && otherSession && IsProcessInJob(GetCurrentProcess(), IntPtr.Zero, out var inJob) && inJob)
+        {
+            return "CreateProcess failed (error 5). FleetDesktop is running in a job that doesn't allow breakaway, as under PowerShell's " +
+                "Start-Process -Wait, so it can't start the toast in the user's session. Run FleetDesktop.exe directly instead.";
+        }
+        return $"CreateProcess failed (error {error}).";
     }
 
     private static bool Launch(IntPtr token, string executable, StringBuilder commandLine, uint flags, IntPtr environment,

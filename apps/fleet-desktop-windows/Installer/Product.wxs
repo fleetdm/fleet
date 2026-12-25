@@ -99,6 +99,8 @@
          (about 165 MB), so a second action polls until no FleetDesktop process is left, for up to 30 seconds: on a slow VM the app took
          15 seconds to exit. Not Wait-Process: with the app and a notification both open, it can return while one of them is still
          running. Without PowerShell the install goes on and only the cleanup waits.
+         Skipped on a first install, where there's nothing to close: in an interactive install, each action shows a console window on the
+         user's desktop. Upgrades still run them (WIX_UPGRADE_DETECTED), as do repair and uninstall.
          ================================================================== -->
     <CustomAction Id="CloseFleetDesktop"
                   Directory="System64Folder"
@@ -115,8 +117,8 @@
                   Return="ignore" />
 
     <InstallExecuteSequence>
-      <Custom Action="CloseFleetDesktop" Before="WaitForFleetDesktopExit" />
-      <Custom Action="WaitForFleetDesktopExit" Before="RemoveFiles" />
+      <Custom Action="CloseFleetDesktop" Before="WaitForFleetDesktopExit" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+      <Custom Action="WaitForFleetDesktopExit" Before="RemoveFiles" Condition="Installed OR WIX_UPGRADE_DETECTED" />
     </InstallExecuteSequence>
 
     <!-- ===================================================================
