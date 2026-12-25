@@ -105,20 +105,40 @@ This removes a date, not a password. With the date gone, macOS has no reason to 
 
 You're likely already enforcing the other half. If your Macs lock after 15 idle minutes, every coffee break is a chance to capture the password. The user sees a normal lock screen and types a password they already know.
 
-You can find the Macs that need this with a report on the same file. `LastLoginWindowHarvestDate` is the last time the lock screen captured a password. `FirstInstallTonightDateDictionary` shows when each update was first scheduled:
+You can see where each Mac stands with a report on the same file:
 
 ```sql
-SELECT key, subkey, value
-FROM plist
-WHERE path = '/Library/Preferences/com.apple.SoftwareUpdate.plist'
-  AND key IN (
-    'AutoInstallProductKeys',
-    'FirstInstallTonightDateDictionary',
-    'LastLoginWindowHarvestDate'
-  );
+WITH prefs AS (
+  SELECT key, subkey, value
+  FROM plist
+  WHERE path = '/Library/Preferences/com.apple.SoftwareUpdate.plist'
+),
+queued AS (
+  SELECT DISTINCT split(value, '_', 2) AS build, split(value, '_', 4) AS version
+  FROM prefs
+  WHERE key = 'AutoInstallProductKeys' AND value LIKE 'MSU_UPDATE_%'
+)
+SELECT
+  o.version AS current_version,
+  q.version AS queued_version,
+  (
+    SELECT datetime(MIN(CAST(value AS INTEGER)), 'unixepoch')
+    FROM prefs
+    WHERE key = 'FirstInstallTonightDateDictionary'
+      AND split(subkey, '_', 2) = q.build
+  ) AS first_scheduled_utc,
+  (
+    SELECT datetime(value, 'unixepoch')
+    FROM prefs
+    WHERE key = 'LastLoginWindowHarvestDate'
+  ) AS password_captured_utc
+FROM os_version o
+LEFT JOIN queued q;
 ```
 
-At Fleet, a second policy checks these values and runs [a script that clears the date](https://github.com/fleetdm/fleet/blob/main/it-and-security/lib/macos/scripts/require-password-for-macos-update.sh). The script won't clear it again within a day of a captured password unless the Mac restarted, so nobody gets asked at every unlock.
+If `current_version` matches `queued_version`, the update is installed. If they differ and `first_scheduled_utc` is empty, the Mac hasn't scheduled that update yet. It may still need a typed password, or the update may still be downloading.
+
+At Fleet, a second policy looks for Macs in that state and runs [a script that clears the date](https://github.com/fleetdm/fleet/blob/main/it-and-security/lib/macos/scripts/require-password-for-macos-update.sh). The script won't clear it again within a day of a captured password unless the Mac restarted, so nobody gets asked at every unlock.
 
 ## What can still go wrong
 
