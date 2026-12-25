@@ -71,7 +71,7 @@ jobs:
       - name: Go tests
         run: go test ./ee/maintained-apps/... ./cmd/maintained-apps/...
       - name: Lint icon index
-        run: npx --yes prettier@2.2.1 --check frontend/pages/SoftwarePage/components/icons/index.ts
+        run: npx --yes prettier@2.2.1 --no-config --check frontend/pages/SoftwarePage/components/icons/index.ts
       - name: Push to the pull request branch
         env:
           TOKEN: ${{ github.token }}
