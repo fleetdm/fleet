@@ -11,6 +11,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
+	"github.com/fleetdm/fleet/v4/server/contexts/redact"
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 	kithttp "github.com/go-kit/kit/transport/http"
 	"github.com/go-sql-driver/mysql"
@@ -18,6 +19,8 @@ import (
 
 // ErrBadRoute is used for mux errors
 var ErrBadRoute = errors.New("bad route")
+
+const requestTimeoutReason = "The request timed out."
 
 // DomainErrorEncoder handles domain-specific error encoding.
 // It returns true if it handled the error, false if default handling should be used.
@@ -100,7 +103,10 @@ func EncodeError(ctx context.Context, err error, w http.ResponseWriter, domainEn
 	ctxerr.Handle(ctx, err)
 	origErr := err
 
-	enc := json.NewEncoder(w)
+	// The body is always JSON; without this Go sniffs it as text/plain.
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	// Every encode below, including the domain encoder's, goes through enc.
+	enc := json.NewEncoder(redact.JSONWriter(ctx, w))
 	enc.SetIndent("", "  ")
 
 	err = ctxerr.Cause(err)
@@ -181,10 +187,11 @@ func EncodeError(ctx context.Context, err error, w http.ResponseWriter, domainEn
 	default:
 		// when there's a tcp read timeout, the error is *net.OpError but the cause is an internal
 		// poll.DeadlineExceeded which we cannot match against, so we match against the original error
+		// The OpError text names the server's own bound address, so it stays in the logs only.
 		var opErr *net.OpError
 		if errors.As(origErr, &opErr) {
-			jsonErr.Message = opErr.Error()
-			jsonErr.Errors = baseError(opErr.Error())
+			jsonErr.Message = http.StatusText(http.StatusRequestTimeout)
+			jsonErr.Errors = baseError(requestTimeoutReason)
 			w.WriteHeader(http.StatusRequestTimeout)
 			enc.Encode(jsonErr) //nolint:errcheck
 			return

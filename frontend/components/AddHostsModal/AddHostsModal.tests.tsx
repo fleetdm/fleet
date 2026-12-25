@@ -89,13 +89,18 @@ describe("AddHostsModal", () => {
     await user.click(screen.getByRole("tab", { name: "iOS & iPadOS" }));
     expect(screen.queryByText(/Turn on Apple MDM/i)).toBeInTheDocument();
 
+    await user.click(screen.getByRole("tab", { name: "tvOS" }));
+    expect(
+      screen.getByText("Only tvOS hosts in Apple Business can enroll.")
+    ).toBeInTheDocument();
+
     await user.click(screen.getByRole("tab", { name: "Android" }));
     expect(screen.queryByText(/Turn on Android MDM/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Advanced" }));
     const advancedText = screen.getByText(/--type=YOUR_TYPE/i);
     expect(advancedText).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/--enable-scripts/i)).toBeInTheDocument();
 
     await user.click(screen.getByText(/Plain osquery/i));
     const downloadEnrollSecret = screen.getByText(
@@ -106,8 +111,41 @@ describe("AddHostsModal", () => {
       /osqueryd --flagfile=flagfile.txt --verbose/i
     );
     expect(osquerydCommand).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
+    // Plain osquery reveals extra content inside the Advanced tab; the
+    // fleetctl command above it (with --enable-scripts) stays on screen.
+    expect(screen.queryByText(/--enable-scripts/i)).toBeInTheDocument();
   });
+
+  it.each(["Windows", "Linux"])(
+    "switches the %s host type with the arrow keys",
+    async (platform) => {
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPreviewMode: false,
+            config: createMockConfig(),
+          },
+        },
+      });
+
+      const { user } = render(
+        <AddHostsModal
+          isAnyTeamSelected
+          enrollSecret={ENROLL_SECRET}
+          isLoading={false}
+          onCancel={noop}
+        />
+      );
+
+      await user.click(screen.getByRole("tab", { name: platform }));
+      await user.click(screen.getByLabelText("Workstation"));
+      await user.keyboard("{ArrowDown}");
+
+      expect(screen.getByLabelText("Server")).toBeChecked();
+      expect(screen.getByLabelText("Server")).toHaveFocus();
+    }
+  );
 
   it("renders enroll url input for macOS if mac mdm is enabled", async () => {
     const render = createCustomRenderer({
@@ -263,6 +301,144 @@ describe("AddHostsModal", () => {
       screen.queryByText("To test, scan the QR code:")
     ).not.toBeInTheDocument();
     expect(screen.queryByTestId("enroll-qr-code")).not.toBeInTheDocument();
+  });
+
+  describe("android zero-touch only enrollment", () => {
+    const renderAndroidTab = async ({
+      zeroTouchOnly = true,
+      androidMdmOn = true,
+      isGlobalAdmin = true,
+      tier = "premium",
+    } = {}) => {
+      const baseConfig = createMockConfig();
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isAndroidMdmEnabledAndConfigured: androidMdmOn,
+            isGlobalAdmin,
+            isPreviewMode: false,
+            config: {
+              ...baseConfig,
+              license: { ...baseConfig.license, tier },
+              mdm: {
+                ...baseConfig.mdm,
+                android_enabled_and_configured: androidMdmOn,
+                only_allow_android_zero_touch_enrollment: zeroTouchOnly,
+              },
+            },
+          },
+        },
+      });
+      const { user } = render(
+        <AddHostsModal
+          isAnyTeamSelected
+          enrollSecret={ENROLL_SECRET}
+          isLoading={false}
+          onCancel={noop}
+        />
+      );
+      await user.click(screen.getByRole("tab", { name: "Android" }));
+    };
+
+    const expectNoEnrollLink = () => {
+      expect(
+        screen.queryByText("Share this link with your end users:")
+      ).not.toBeInTheDocument();
+      expect(screen.queryByTestId("enroll-qr-code")).not.toBeInTheDocument();
+    };
+
+    it("shows the empty state with turn-off instructions for global admins", async () => {
+      await renderAndroidTab();
+
+      expect(
+        screen.getByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Allow only Android zero-touch enrollments")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Organization settings > Advanced")
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Contact your administrator to allow manual enrollment."
+        )
+      ).not.toBeInTheDocument();
+      expectNoEnrollLink();
+    });
+
+    it("tells other users to contact their administrator", async () => {
+      await renderAndroidTab({ isGlobalAdmin: false });
+
+      expect(
+        screen.getByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Contact your administrator to allow manual enrollment."
+        )
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("Allow only Android zero-touch enrollments")
+      ).not.toBeInTheDocument();
+      expectNoEnrollLink();
+    });
+
+    it("keeps the Android MDM gate when Android MDM is off", async () => {
+      await renderAndroidTab({ androidMdmOn: false });
+
+      expect(screen.getByText(/Turn on Android MDM/i)).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).not.toBeInTheDocument();
+      expectNoEnrollLink();
+    });
+
+    it("shows the enroll link on Fleet Free when the setting was left on", async () => {
+      await renderAndroidTab({ tier: "free" });
+
+      expect(
+        screen.getByText("Share this link with your end users:")
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("enroll-qr-code")).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).not.toBeInTheDocument();
+    });
+
+    it("keeps the empty state on a trial license", async () => {
+      await renderAndroidTab({ tier: "trial" });
+
+      expect(
+        screen.getByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).toBeInTheDocument();
+      expectNoEnrollLink();
+    });
+
+    it("shows the enroll link when the setting is off", async () => {
+      await renderAndroidTab({ zeroTouchOnly: false });
+
+      expect(
+        screen.getByText("Share this link with your end users:")
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("enroll-qr-code")).toBeInTheDocument();
+      expect(
+        screen.queryByText(
+          "Android hosts can only enroll with zero-touch enrollment."
+        )
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("updates the ios & ipadOS qr code when the enrollment type changes", async () => {
@@ -459,67 +635,5 @@ describe("AddHostsModal", () => {
         screen.getByRole("button", { name: /add enroll secret/i })
       ).toBeInTheDocument();
     });
-  });
-
-  it("excludes `--enable-scripts` flag if `config.server_settings.scripts-disabled` is `true`", async () => {
-    const mockConfig = createMockConfig();
-    mockConfig.server_settings.scripts_disabled = true;
-
-    const render = createCustomRenderer({
-      withBackendMock: true,
-      context: {
-        app: {
-          isPreviewMode: false,
-          config: mockConfig,
-        },
-      },
-    });
-
-    const { user } = render(
-      <AddHostsModal
-        isAnyTeamSelected
-        enrollSecret={ENROLL_SECRET}
-        isLoading={false}
-        onCancel={noop}
-      />
-    );
-
-    await user.click(screen.getByRole("tab", { name: "macOS" }));
-    const macOSText = screen.getByText(/--type=pkg/i);
-    expect(macOSText).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Windows" }));
-    const windowsText = screen.getByText(/--type=msi/i);
-    expect(windowsText).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Linux" }));
-    const linuxRPMText = screen.getByText(/--type=rpm/i);
-    expect(linuxRPMText).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "ChromeOS" }));
-    const extensionId = screen.getByDisplayValue(
-      /fleeedmmihkfkeemmipgmhhjemlljidg/i
-    );
-    expect(extensionId).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: "Advanced" }));
-    const advancedText = screen.getByText(/--type=YOUR_TYPE/i);
-    expect(advancedText).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
-
-    await user.click(screen.getByText(/Plain osquery/i));
-    const downloadEnrollSecret = screen.getByText(
-      /Download your enroll secret/i
-    );
-    expect(downloadEnrollSecret).toBeInTheDocument();
-    const osquerydCommand = screen.getByDisplayValue(
-      /osqueryd --flagfile=flagfile.txt --verbose/i
-    );
-    expect(osquerydCommand).toBeInTheDocument();
-    expect(screen.queryByText(/--enable-scripts/i)).not.toBeInTheDocument();
   });
 });

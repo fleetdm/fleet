@@ -5,24 +5,30 @@ import {
   type ContextInfo,
   type ContextSummary,
   type DetectedProcess,
+  type DockerContainer,
   type EnvVar,
   type GitopsDirScan,
   type NgrokYamlInfo,
-  type ServerPorts,
   type ServerProfile,
   type Settings,
   type ThemePreference,
 } from "../../lib/ipc";
 import {
   activeServer,
+  applyPortMoves,
   canAddServer,
   MAX_SERVERS,
+  PORT_FIELDS,
+  portConflictFixes,
   serverColorVar,
   updateActiveServer,
   updateServer,
 } from "../../lib/servers";
 import { staleNgrokTunnels } from "../../lib/orchestration";
 import { noAutocorrect } from "../../lib/noAutocorrect";
+import { useSlotUsage } from "../../lib/useSlotUsage";
+import { SlotReservedNote } from "../SlotBadges";
+import { WarningBanner } from "../WarningBanner";
 
 export type SettingsSection =
   | "servers"
@@ -464,14 +470,6 @@ function pathBasename(p: string): string {
   return i < 0 ? t : t.slice(i + 1);
 }
 
-const PORT_FIELDS: { key: keyof ServerPorts; label: string }[] = [
-  { key: "server", label: "fleet serve" },
-  { key: "mysql", label: "MySQL" },
-  { key: "redis", label: "Redis" },
-  { key: "s3", label: "S3" },
-  { key: "s3_console", label: "S3 console" },
-];
-
 const COLOR_KEYS = ["green", "purple", "blue"];
 
 /// Finds host ports used by more than one server. Each entry is "two servers
@@ -542,7 +540,12 @@ function ServersSection({
     commit({ ...settings, servers, active_server_id });
   }
 
+  const slotUsage = useSlotUsage();
   const conflicts = portConflicts(settings.servers);
+  const reserved = new Set(Object.keys(slotUsage).filter((id) => slotUsage[id]?.reserved_by));
+  const fixes = portConflictFixes(settings.servers, reserved);
+  const describeMove = (m: (typeof fixes)[number]) =>
+    `${settings.servers.find((s) => s.id === m.serverId)?.name} ${PORT_FIELDS.find((f) => f.key === m.field)?.label} → ${m.to}`;
   const primaryRepo = settings.servers[0]?.worktree_path ?? null;
 
   return (
@@ -558,19 +561,17 @@ function ServersSection({
       </div>
 
       {conflicts.size > 0 && (
-        <div
-          style={{
-            background: "var(--tint-warning-soft)",
-            border: "1px solid var(--ui-warning)",
-            borderRadius: "var(--radius-md)",
-            padding: "8px 12px",
-            fontSize: "var(--fs-xx-small)",
-            color: "var(--ui-on-warning)",
+        <WarningBanner
+          action={{
+            label: fixes.length === 1 ? `Use ${fixes[0].to}` : "Use suggested ports",
+            disabled: fixes.length === 0,
+            onClick: () => commit(applyPortMoves(settings, fixes)),
           }}
         >
           ⚠ Port conflict: {Array.from(conflicts.entries()).map(([port, who]) => `${port} (${who.join(" + ")})`).join("; ")}.
           Give each server a distinct port or the second stack will fail to bind.
-        </div>
+          {fixes.length > 0 && <> Suggested: {fixes.map(describeMove).join(", ")}.</>}
+        </WarningBanner>
       )}
 
       {settings.servers.map((s, i) => (
@@ -641,10 +642,35 @@ function ServerCard({
   onRemove: () => void;
   setError: (e: string | null) => void;
 }) {
+  const slotUsage = useSlotUsage();
   const accent = serverColorVar(server.color);
   const [ref, setRef] = useState("");
   const [creating, setCreating] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const usage = slotUsage[server.id];
+  // A save keeps a reserved slot's worktree, ports and presence, so edits here
+  // would be reverted (and Create worktree would leave a stray checkout).
+  const locked = usage?.reserved_by ? "Reserved by an agent. Release the reservation first." : undefined;
+  // A button disabled while armed may never blur, so disarm both on any change.
+  const jobAction = usage?.job?.action;
+  useEffect(() => {
+    setConfirmRemove(false);
+    setConfirmRelease(false);
+  }, [locked, jobAction, usage?.reserved_by]);
+
+  async function release() {
+    setReleasing(true);
+    setError(null);
+    try {
+      await api.releaseSlot(server.id);
+    } catch (e) {
+      setError(String(e));
+    }
+    setReleasing(false);
+    setConfirmRelease(false);
+  }
 
   async function pickExisting() {
     const result = await api.pickFolder();
@@ -749,7 +775,8 @@ function ServerCard({
               onRemove();
             }}
             onBlur={() => setConfirmRemove(false)}
-            title="Remove this server profile (leaves the worktree on disk)"
+            disabled={!!locked}
+            title={locked ?? "Remove this server profile (leaves the worktree on disk)"}
             style={{ padding: "3px 10px", fontSize: "var(--fs-xx-small)" }}
           >
             {confirmRemove ? "Confirm" : "Remove"}
@@ -781,8 +808,32 @@ function ServerCard({
           >
             {server.worktree_path ?? "not set"}
           </div>
-          <button onClick={pickExisting}>📁 Pick existing</button>
+          <button onClick={pickExisting} disabled={!!locked} title={locked}>
+            📁 Pick existing
+          </button>
         </div>
+        <SlotReservedNote usage={usage}>
+          <button
+            className={confirmRelease ? "danger" : undefined}
+            disabled={releasing || !!usage?.job}
+            onClick={() => {
+              if (!confirmRelease) {
+                setConfirmRelease(true);
+                return;
+              }
+              void release();
+            }}
+            onBlur={() => setConfirmRelease(false)}
+            title={
+              usage?.job
+                ? `Wait for the agent's ${usage.job.action} to finish`
+                : "Drop the agent's reservation. The worktree, containers and data stay as they are."
+            }
+            style={{ padding: "3px 10px", fontSize: "var(--fs-xx-small)", flexShrink: 0 }}
+          >
+            {releasing ? "releasing…" : confirmRelease ? "Confirm release" : "Release"}
+          </button>
+        </SlotReservedNote>
 
         {index > 0 && (
           <div
@@ -800,15 +851,17 @@ function ServerCard({
               {...noAutocorrect}
               className="mono"
               style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-xx-small)" }}
-              disabled={!primaryRepo}
+              disabled={!primaryRepo || !!locked}
+              title={locked}
             />
             <button
               onClick={createWorktree}
-              disabled={!primaryRepo || !ref.trim() || creating}
+              disabled={!primaryRepo || !ref.trim() || creating || !!locked}
               title={
-                primaryRepo
+                locked ??
+                (primaryRepo
                   ? `git worktree add ${pathBasename(primaryRepo)}-${server.id} ${ref || "<ref>"}`
-                  : "Configure server 1's clone first"
+                  : "Configure server 1's clone first")
               }
               style={{ padding: "4px 12px", fontSize: "var(--fs-xx-small)" }}
             >
@@ -836,6 +889,7 @@ function ServerCard({
               key={f.key}
               label={f.label}
               value={server.ports[f.key]}
+              disabledReason={locked}
               onCommit={(n) =>
                 onUpdate((s) => ({ ...s, ports: { ...s.ports, [f.key]: n } }))
               }
@@ -885,16 +939,18 @@ function ColorPicker({
 function PortField({
   label,
   value,
+  disabledReason,
   onCommit,
 }: {
   label: string;
   value: number;
+  disabledReason?: string;
   onCommit: (n: number) => void;
 }) {
   const [draft, setDraft] = useState(String(value));
   useEffect(() => {
     setDraft(String(value));
-  }, [value]);
+  }, [value, disabledReason]);
   function commit() {
     const n = Number(draft);
     if (!Number.isInteger(n) || n < 1 || n > 65535) {
@@ -918,6 +974,8 @@ function PortField({
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
         }}
+        disabled={!!disabledReason}
+        title={disabledReason}
         className="mono"
         style={{ width: 86, fontSize: "var(--fs-xx-small)" }}
       />
@@ -1226,6 +1284,7 @@ function FleetServerSection({
   async function clearConfig() {
     await save({ config_path: null });
   }
+
 
   // Env-var rows. Tracked as local state so a draft row with an empty
   // key isn't persisted until the user types a key. Persisting onChange
@@ -2492,6 +2551,14 @@ function TroubleshootSection({ settings }: { settings: Settings }) {
         mode: { kind: "pattern", pattern: "scepserver" },
       },
       {
+        // Matches both the `go run ./cmd/apple-apns-mock` wrapper and the
+        // compiled binary, which is named after the package dir.
+        id: "apns-mock",
+        title: "Mock APNs servers",
+        subtitle: "any apple-apns-mock process (matches the command line)",
+        mode: { kind: "pattern", pattern: "apple-apns-mock" },
+      },
+      {
         // The local TUF file-server the tools/tuf/test scripts leave running.
         id: "tuf",
         title: "TUF server (port 8081)",
@@ -2517,9 +2584,10 @@ function TroubleshootSection({ settings }: { settings: Settings }) {
         usually the result of a crash, an HMR reload during dev, or an
         external invocation. Scanning queries the OS directly
         (<span className="mono">pgrep</span> /{" "}
-        <span className="mono">lsof</span>), so what shows up here is
-        what's actually there. fleet serve and docker aren't included;
-        manage those via the Server tab or Docker Desktop.
+        <span className="mono">lsof</span> /{" "}
+        <span className="mono">docker ps</span>), so what shows up here is
+        what's actually there. fleet serve isn't included; manage it from
+        the Server tab.
       </div>
 
       <div
@@ -2532,8 +2600,194 @@ function TroubleshootSection({ settings }: { settings: Settings }) {
         {cards.map((c) => (
           <TroubleshootCardView key={c.id} card={c} />
         ))}
+        <DockerCard settings={settings} />
         <TufAssetsCard />
       </div>
+    </div>
+  );
+}
+
+interface DockerGroup {
+  // Compose project; "" for containers started with plain docker run.
+  project: string;
+  server: ServerProfile | undefined;
+  containers: DockerContainer[];
+}
+
+// dockerGroups buckets containers by compose project, Hangar's servers first.
+function dockerGroups(containers: DockerContainer[], settings: Settings): DockerGroup[] {
+  const byProject = new Map<string, DockerContainer[]>();
+  for (const c of containers) {
+    byProject.set(c.project, [...(byProject.get(c.project) ?? []), c]);
+  }
+  return [...byProject]
+    .map(([project, list]) => ({
+      project,
+      server: project ? settings.servers.find((s) => s.compose_project === project) : undefined,
+      containers: list,
+    }))
+    .sort((a, b) => Number(!!b.server) - Number(!!a.server) || a.project.localeCompare(b.project));
+}
+
+// DockerCard lists running containers. Hangar starts each server's stack with
+// `docker compose up -d`, so after a crash or a removed server profile it's
+// containers that linger, and they keep MySQL/Redis ports taken.
+function DockerCard({ settings }: { settings: Settings }) {
+  const [found, setFound] = useState<DockerContainer[] | null>(null);
+  const [scanning, setScanning] = useState(false);
+  // A container id, or "group:<project>" while a group's Stop all runs.
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const scan = useCallback(async () => {
+    setScanning(true);
+    setError(null);
+    try {
+      setFound(await api.troubleshootScanDocker());
+    } catch (e) {
+      setFound(null);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setScanning(false);
+  }, []);
+
+  useEffect(() => {
+    scan();
+  }, [scan]);
+
+  async function stop(key: string, ids: string[]) {
+    setBusy(key);
+    setError(null);
+    setNote(null);
+    let stopErr: string | null = null;
+    try {
+      await api.troubleshootStopContainers(ids);
+      setNote(`${ids.length} container${ids.length === 1 ? "" : "s"} stopped`);
+    } catch (e) {
+      stopErr = e instanceof Error ? e.message : String(e);
+    }
+    setBusy(null);
+    await scan();
+    // The rescan clears errors; a failed Stop must stay on screen.
+    if (stopErr) setError(stopErr);
+  }
+
+  const groups = useMemo(() => dockerGroups(found ?? [], settings), [found, settings]);
+  const portOwners = useMemo(() => {
+    const owners = new Map<number, string>();
+    for (const s of settings.servers) {
+      for (const p of Object.values(s.ports)) {
+        if (p > 0 && !owners.has(p)) owners.set(p, s.name);
+      }
+    }
+    return owners;
+  }, [settings.servers]);
+
+  const small = { fontSize: "var(--fs-xxx-small)" };
+  return (
+    <div className="card" style={{ padding: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8, marginBottom: 10 }}>
+        <div style={{ minWidth: 0 }}>
+          <div className="card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            Docker containers
+            {(found != null || scanning) && <CountBadge count={found?.length ?? 0} scanning={scanning} />}
+          </div>
+          <div className="dim" style={{ ...small, marginTop: 2 }}>
+            running containers by compose project · Stop runs <span className="mono">docker stop</span>, which
+            keeps the containers and their data
+          </div>
+        </div>
+        <button
+          onClick={scan}
+          disabled={scanning || busy != null}
+          style={{ padding: "4px 12px", fontSize: "var(--fs-xx-small)", flexShrink: 0 }}
+        >
+          {scanning ? "scanning…" : "↻ Scan"}
+        </button>
+      </div>
+
+      {found == null ? (
+        !error && <div className="dim" style={{ ...small, padding: "4px 0" }}>scanning…</div>
+      ) : groups.length === 0 ? (
+        <div className="dim" style={{ ...small, padding: "4px 0" }}>no running containers</div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {groups.map((g) => (
+            <div key={g.project} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <span className="mono" style={{ fontWeight: 600, ...small }}>
+                  {g.project || "no compose project"}
+                </span>
+                {g.server ? (
+                  <span className="dim" style={small}>Hangar · {g.server.name}</span>
+                ) : (
+                  <span style={{ ...small, color: "var(--ui-warning)" }}>not from Hangar</span>
+                )}
+                <div style={{ flex: 1 }} />
+                {g.containers.length > 1 && (
+                  <button
+                    className="danger"
+                    disabled={busy != null || scanning}
+                    onClick={() => stop(`group:${g.project}`, g.containers.map((c) => c.id))}
+                    style={{ padding: "2px 10px", fontSize: "var(--fs-xxx-small)" }}
+                  >
+                    {busy === `group:${g.project}` ? "stopping…" : "Stop all"}
+                  </button>
+                )}
+              </div>
+              {g.containers.map((c) => {
+                const clashes = g.server
+                  ? []
+                  : [...portOwners.keys()].filter((p) => c.ports.some((r) => p >= r.from && p <= r.to));
+                return (
+                  <div
+                    key={c.id}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: "6px 10px",
+                      background: "var(--app-surface-2)",
+                      border: "1px solid var(--app-border)",
+                      borderRadius: "var(--radius-md)",
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+                      <span className="mono" style={{ ...small, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={c.name}>
+                        {c.service || c.name}
+                        <span className="dim">
+                          {" · "}
+                          {c.image.startsWith("fleetdm/wix") ? `${c.image} (.msi build from fleetctl package)` : c.image}
+                          {c.ports.length > 0 &&
+                            ` · ${c.ports.map((r) => (r.from === r.to ? `:${r.from}` : `:${r.from}-${r.to}`)).join(" ")}`}
+                          {` · ${c.status}`}
+                        </span>
+                      </span>
+                      {clashes.length > 0 && (
+                        <span style={{ ...small, color: "var(--ui-error)" }}>
+                          holds {clashes.map((p) => `:${p}`).join(" ")}, which {portOwners.get(clashes[0])} uses
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      className="danger"
+                      disabled={busy != null || scanning}
+                      onClick={() => stop(c.id, [c.id])}
+                      style={{ padding: "2px 10px", fontSize: "var(--fs-xxx-small)" }}
+                    >
+                      {busy === c.id ? "stopping…" : "Stop"}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {note && <div style={{ marginTop: 8, ...small, color: "var(--core-fleet-green)" }}>{note}</div>}
+      {error && <div style={{ marginTop: 8, ...small, color: "var(--ui-error)" }}>{error}</div>}
     </div>
   );
 }

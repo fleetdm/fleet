@@ -251,9 +251,7 @@ const WelcomeHost = ({
                 >
                   <div className="policy-block">
                     <Icon
-                      name={
-                        p.response === POLICY_PASS ? "success" : "error-outline"
-                      }
+                      name={p.response === POLICY_PASS ? "success" : "error"}
                     />
                     <span className="info">{p.name}</span>
                     <Icon
@@ -299,7 +297,7 @@ const WelcomeHost = ({
         </div>
         {showPolicyModal && (
           <Modal
-            title={currentPolicyShown?.name || ""}
+            title={currentPolicyShown?.name || "Policy"}
             onExit={() => setShowPolicyModal(false)}
             onEnter={() => setShowPolicyModal(false)}
             className={`${baseClass}__policy-modal`}

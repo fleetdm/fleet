@@ -1,0 +1,28 @@
+{
+  "name": "FluidVoice",
+  "unique_identifier": "com.FluidApp.app",
+  "token": "fluidvoice",
+  "installer_format": "dmg",
+  "slug": "fluidvoice/darwin",
+  "default_categories": [
+    "Productivity"
+  ],
+  "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/fluidvoice-install.sh",
+  "post_uninstall_scripts": [
+    "# Root removes each user's rollback copies from a pinned working directory after",
+    "# checking its real path: the user owns this tree and could swap a symlink in.",
+    "for home in /Users/*; do",
+    "  backups_dir=\"$home/Library/Application Support/Fluid/RollbackBackups\"",
+    "  [[ -e \"$backups_dir/FluidVoice\" ]] || continue",
+    "  real_home=$(cd \"$home\" && /bin/pwd -P) || continue",
+    "  (",
+    "    cd \"$backups_dir\" || exit 1",
+    "    if [[ \"$(/bin/pwd -P)\" != \"$real_home/Library/Application Support/Fluid/RollbackBackups\" ]]; then",
+    "      echo \"refusing to remove $backups_dir/FluidVoice: $backups_dir resolves to $(/bin/pwd -P)\"",
+    "      exit 1",
+    "    fi",
+    "    rm -rf FluidVoice",
+    "  ) || echo \"Failed to remove '$backups_dir/FluidVoice'.\"",
+    "done"
+  ]
+}

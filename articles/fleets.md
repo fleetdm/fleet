@@ -2,7 +2,7 @@
 
 > Fleets are available in Fleet Premium.
 
-In Fleet, you can organize hosts into fleets to apply queries, policies, scripts, and other configurations tailored to their specific risk and compliance requirements.
+In Fleet, you can organize hosts into fleets to apply reports, policies, scripts, and other configurations tailored to their specific risk and compliance requirements.
 
 A host can only belong to one fleet. You can give users access to mutiple fleet.
 
@@ -18,7 +18,7 @@ Fleet's best practice fleets:
 - `☁️ IT servers`: Production servers used to host internal tools like certificate authorities (CAs).
 - `📱🔐 Personal mobile devices`: iPhones, iPads, and Android devices owned by employees that can access company data.
 - `📱🏢 Employee-issued mobile devices`: iPhones, iPads, and Android devices issued to employees that can access company data.
-- `🖥️ Dedicated devices`: iPads or iPhones for dedicated or shared use. If some of your devices have different use cases, break this fleet into separate fleets (ex. `🖥️ Kiosk devices` and `🎥 Zoom room devices`).
+- `🖥️ Dedicated devices`: iPads, iPhones, or Apple TVs for dedicated or shared use. If some of your devices have different use cases, break this fleet into separate fleets (ex. `🖥️ Kiosk devices` and `🎥 Zoom room devices`).
 
 ## Add hosts to a fleet
 
@@ -42,4 +42,4 @@ Changing the host's enroll secret after enrollment will not cause the host to be
 <meta name="authorFullName" value="Noah Talerman">
 <meta name="publishedOn" value="2024-07-11">
 <meta name="articleTitle" value="Fleets">
-<meta name="description" value="Learn how to group hosts in Fleet to apply specific queries, policies, and agent options using fleets.">
+<meta name="description" value="Learn how to group hosts in Fleet to apply specific reports, policies, and agent options using fleets.">

@@ -82,7 +82,7 @@ const WINDOWS_XML = `<Replace><Item><Target><LocURI>./Device/Vendor/MSFT/Policy/
 
 const existingProfile: IMdmProfile = {
   profile_uuid: "w-123",
-  team_id: 0,
+  fleet_id: 0,
   name: "Existing Windows",
   description: "Existing description",
   platform: "windows",
@@ -97,7 +97,7 @@ const existingProfile: IMdmProfile = {
 const mdmConfig = {
   ...createMockConfig().mdm,
   enabled_and_configured: true,
-  windows_enabled_and_configured: true,
+  windows_mdm_enabled: true,
   android_enabled_and_configured: true,
 };
 
@@ -388,8 +388,12 @@ describe("ProfileFormPage", () => {
       makeRenderer({ isGlobalAdmin: false, isGlobalTechnician: true })
     );
     expect(
-      screen.getByText("You don't have permission to edit profiles.")
+      screen.getByText("You don't have permission to edit this profile.")
     ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Something's gone wrong/)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
@@ -397,7 +401,7 @@ describe("ProfileFormPage", () => {
     const noMDM = {
       ...mdmConfig,
       enabled_and_configured: false,
-      windows_enabled_and_configured: false,
+      windows_mdm_enabled: false,
       android_enabled_and_configured: false,
     };
 
@@ -566,12 +570,12 @@ describe("ProfileFormPage", () => {
     it("shows an existing profile's targets read-only when its MDM is off", async () => {
       jest
         .spyOn(configProfileAPI, "getConfigProfile")
-        .mockResolvedValue({ ...existingProfile, team_id: 1 });
+        .mockResolvedValue({ ...existingProfile, fleet_id: 1 });
       const { user } = renderPage(
         existingProfile.profile_uuid,
         makeRenderer({ isPremiumTier: true }, false, {
           ...mdmConfig,
-          windows_enabled_and_configured: false,
+          windows_mdm_enabled: false,
         }),
         { fleet_id: "1" }
       );
@@ -587,7 +591,7 @@ describe("ProfileFormPage", () => {
     it("opens with an existing profile's targets and replaces them on save", async () => {
       jest.spyOn(configProfileAPI, "getConfigProfile").mockResolvedValue({
         ...existingProfile,
-        team_id: 1,
+        fleet_id: 1,
         labels_exclude_any: [{ name: "Contractors", id: 2 }],
       });
       const { user } = renderPage(existingProfile.profile_uuid, premiumRender, {
@@ -615,7 +619,7 @@ describe("ProfileFormPage", () => {
     it("shows the targets read-only in GitOps mode", async () => {
       jest
         .spyOn(configProfileAPI, "getConfigProfile")
-        .mockResolvedValue({ ...existingProfile, team_id: 1 });
+        .mockResolvedValue({ ...existingProfile, fleet_id: 1 });
       const { user } = renderPage(
         existingProfile.profile_uuid,
         makeRenderer({ isPremiumTier: true }, true),
@@ -644,7 +648,7 @@ describe("ProfileFormPage", () => {
       makeRenderer({}, false, {
         ...mdmConfig,
         enabled_and_configured: true,
-        windows_enabled_and_configured: false,
+        windows_mdm_enabled: false,
         android_enabled_and_configured: false,
       })
     );
@@ -670,7 +674,7 @@ describe("ProfileFormPage", () => {
       makeRenderer({}, false, {
         ...mdmConfig,
         enabled_and_configured: true,
-        windows_enabled_and_configured: false,
+        windows_mdm_enabled: false,
         android_enabled_and_configured: false,
       })
     );
@@ -688,7 +692,7 @@ describe("ProfileFormPage", () => {
       makeRenderer({}, false, {
         ...mdmConfig,
         enabled_and_configured: false,
-        windows_enabled_and_configured: true,
+        windows_mdm_enabled: true,
         android_enabled_and_configured: false,
       })
     );
@@ -715,7 +719,7 @@ describe("ProfileFormPage", () => {
     });
     jest
       .spyOn(configProfileAPI, "getConfigProfile")
-      .mockResolvedValue({ ...existingProfile, team_id: 3 });
+      .mockResolvedValue({ ...existingProfile, fleet_id: 3 });
 
     const { router } = renderPage(
       existingProfile.profile_uuid,
@@ -751,7 +755,7 @@ describe("ProfileFormPage", () => {
     });
     jest
       .spyOn(configProfileAPI, "getConfigProfile")
-      .mockResolvedValue({ ...existingProfile, team_id: 3 });
+      .mockResolvedValue({ ...existingProfile, fleet_id: 3 });
 
     const { router } = renderPage(
       existingProfile.profile_uuid,
@@ -767,6 +771,7 @@ describe("ProfileFormPage", () => {
     expect(
       await screen.findByText("You don't have permission to edit this profile.")
     ).toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
     expect(router.replace).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
@@ -882,12 +887,51 @@ describe("ProfileFormPage", () => {
     // a 4xx, as the API client rejects with, so the query doesn't retry
     jest
       .spyOn(configProfileAPI, "getConfigProfile")
-      .mockRejectedValue({ status: 404 });
+      .mockRejectedValue({ status: 400 });
     renderPage(existingProfile.profile_uuid);
 
     expect(
       await screen.findByText("Couldn't load the profile.")
     ).toBeInTheDocument();
+    expect(screen.getByText("file an issue")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("says the user can't edit a profile the API refuses to load", async () => {
+    // an admin of another fleet: the API won't return the profile at all
+    jest
+      .spyOn(configProfileAPI, "getConfigProfile")
+      .mockRejectedValue({ status: 403 });
+    renderPage(existingProfile.profile_uuid);
+
+    expect(
+      await screen.findByText("You don't have permission to edit this profile.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Something's gone wrong/)
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("says a deleted or unknown profile wasn't found", async () => {
+    jest
+      .spyOn(configProfileAPI, "getConfigProfile")
+      .mockRejectedValue({ status: 404 });
+    renderPage(existingProfile.profile_uuid);
+
+    expect(await screen.findByText("Profile not found.")).toBeInTheDocument();
+    expect(screen.getByText("It may have been deleted.")).toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+  });
+
+  it("says the profile wasn't found when only its contents are gone", async () => {
+    jest.spyOn(mdmAPI, "downloadProfile").mockRejectedValue({ status: 404 });
+    renderPage(existingProfile.profile_uuid);
+
+    expect(await screen.findByText("Profile not found.")).toBeInTheDocument();
+    expect(screen.queryByText("file an issue")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
@@ -1195,25 +1239,10 @@ describe("ProfileFormPage", () => {
     const isAIView = () =>
       !!screen.queryByRole("button", { name: "Generate profile" });
 
-    // Built in only on request until the AI features are released.
-    beforeEach(() => {
-      featureFlags.showAIProfileBuilder = "true";
-    });
-    afterEach(() => {
-      delete featureFlags.showAIProfileBuilder;
-    });
-
     it("opens by default when adding", () => {
       renderAt(NEW_PATH);
       expect(isAIView()).toBe(true);
       expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
-    });
-
-    it("isn't shown until the AI features are released, even with Generative AI on", () => {
-      delete featureFlags.showAIProfileBuilder;
-      renderAt(NEW_PATH);
-      expect(isAIView()).toBe(false);
-      expect(screen.getByLabelText("Name")).toBeInTheDocument();
     });
 
     it("isn't shown at the manual view's URL", () => {
@@ -1257,7 +1286,7 @@ describe("ProfileFormPage", () => {
         makeRenderer({}, false, {
           ...mdmConfig,
           enabled_and_configured: false,
-          windows_enabled_and_configured: false,
+          windows_mdm_enabled: false,
         })
       );
       expect(isAIView()).toBe(false);

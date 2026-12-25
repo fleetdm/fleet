@@ -441,6 +441,28 @@
   tier: Free
   jamfProHasFeature: yes
   jamfProtectHasFeature: yes
+#
+# AI governance
+- industryName: AI governance
+  description: See the AI tools installed on each host, such as AI apps, CLI tools, browser and IDE extensions, MCP servers, and skills, and filter software inventory to only AI tools.
+  documentationUrl: https://fleetdm.com/guides/software-inventory-reference#ai-tools
+  productCategories: [Endpoint operations]
+  pricingTableCategories: [Device management]
+  usualDepartment: Security
+  tier: Premium
+  jamfProHasFeature: no
+  jamfProtectHasFeature: no
+#
+# AI sessions
+- industryName: AI sessions
+  description: See the AI coding agent sessions on each host from the last 30 days, such as Claude Code, Codex, and Cursor, including the commands they ran and the files they read or wrote.
+  documentationUrl: https://fleetdm.com/guides/software-inventory-reference#ai-tools
+  productCategories: [Endpoint operations]
+  pricingTableCategories: [Device management]
+  usualDepartment: Security
+  tier: Premium
+  jamfProHasFeature: no
+  jamfProtectHasFeature: no
 #  
 #  ╔╦╗╔═╗╦═╗╔═╗╔═╗╔╦╗╔═╗╔╦╗  ╔╦╗╔═╗╦  ╦╦╔═╗╔═╗  ╔═╗╔═╗╔═╗╔═╗╦╔╗╔╔═╗
 #   ║ ╠═╣╠╦╝║ ╦║╣  ║ ║╣  ║║   ║║║╣ ╚╗╔╝║║  ║╣   ╚═╗║  ║ ║╠═╝║║║║║ ╦
@@ -505,9 +527,8 @@
   pricingTableCategories: [Device management]
   waysToUse:
     - description: Enforce OS updates on macOS, iOS/iPadOS, Windows, and Android (coming soon).
-    - description: Enforce macOS updates via Nudge.
-    - description: Progressively enhance from Nudge to DDM-based OS updates.
-      moreInfoUrl: https://github.com/fleetdm/fleet/issues/17295
+    - description: Remind end users to update macOS with Nudge.
+      moreInfoUrl: https://fleetdm.com/guides/enforce-os-updates-on-macos-with-nudge
     - description: Automatically update Windows after the end user reaches a deadline.
 #  
 #  ╔═╗╔╗╔╔═╗╔═╗╦═╗╔═╗╔═╗  ╔═╗╔═╗  ╔═╗╔═╗╔╦╗╔╦╗╦╔╗╔╔═╗╔═╗
@@ -1198,7 +1219,7 @@
   tier: Free
   jamfProHasFeature: yes
   jamfProtectHasFeature: yes
-  dri: rachaelshaw
+  dri: noahtalerman
 #
 #  ╦ ╦╔═╗╔╗ ╦ ╦╔═╗╔═╗╦╔═╔═╗
 #  ║║║║╣ ╠╩╗╠═╣║ ║║ ║╠╩╗╚═╗

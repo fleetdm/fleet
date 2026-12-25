@@ -31,7 +31,7 @@ import {
   isWindows,
 } from "interfaces/platform";
 import { IHostPolicy } from "interfaces/policy";
-import { ISetupStep } from "interfaces/setup";
+import { IDeviceSetupStatus } from "interfaces/setup";
 import { IHostSoftware } from "interfaces/software";
 import UnsupportedScreenSize from "layouts/UnsupportedScreenSize";
 import shouldShowUnsupportedScreen from "layouts/UnsupportedScreenSize/helpers";
@@ -48,7 +48,7 @@ import {
   HOST_VITALS_DATA,
   HOST_SUMMARY_DATA,
 } from "utilities/constants";
-import { normalizeEmptyValues } from "utilities/helpers";
+import { getHostOSDisplayName, normalizeEmptyValues } from "utilities/helpers";
 import { isDarkMode } from "utilities/theme";
 import { getPathWithQueryParams } from "utilities/url";
 
@@ -90,10 +90,12 @@ import {
   isIPad,
   isRecentlyEnrolled,
   isMismatchedSSOUserError,
+  shouldPollSetupStatus,
   toEndUserIssues,
 } from "./helpers";
 import InfoModal from "./InfoModal";
 import useDeviceSSO from "./useDeviceSSO";
+import useGoogleConditionalAccessSignIn from "./useGoogleConditionalAccessSignIn";
 
 const baseClass = "device-user";
 
@@ -147,6 +149,8 @@ interface IDeviceUserPageProps {
       order_key?: string;
       order_direction?: "asc" | "desc";
       setup_only?: string;
+      /** Set by fleetd when the page shows on the Windows sign-in screen, where links do nothing. */
+      sign_in_screen?: string;
       sso_error?: string;
       create_pin?: string;
       mobile?: string;
@@ -419,17 +423,13 @@ const DeviceUserPage = ({
   const {
     host,
     license,
-    org_logo_url: orgLogoUrl = "",
-    org_logo_url_light_background: orgLogoUrlLightBackground = "",
     org_logo_url_dark_mode: orgLogoUrlDarkMode = "",
     org_logo_url_light_mode: orgLogoUrlLightMode = "",
     org_contact_url: orgContactURL = "",
     global_config: globalConfig = null as IDeviceGlobalConfig | null,
     self_service: hasSelfService = false,
   } = dupDetails || {};
-  const darkLogoURL = orgLogoUrlDarkMode || orgLogoUrl;
-  const lightLogoURL = orgLogoUrlLightMode || orgLogoUrlLightBackground;
-  const orgLogoURL = darkMode ? darkLogoURL : lightLogoURL;
+  const orgLogoURL = darkMode ? orgLogoUrlDarkMode : orgLogoUrlLightMode;
   const isPremiumTier = license?.tier === "premium";
   const diskEncryptionSetting = host?.mdm.os_settings?.disk_encryption;
   const needsBitLockerPIN =
@@ -486,38 +486,45 @@ const DeviceUserPage = ({
 
   const vitalsData = normalizeEmptyValues(pick(host, HOST_VITALS_DATA));
 
+  const onSignInScreen =
+    isWindows(host?.platform) && !!location.query.sign_in_screen;
+
   const {
-    data: setupStepStatuses,
+    data: setupStatus,
     isLoading: isLoadingSetupSteps,
     isError: isErrorSetupSteps,
     error: setupStepsError,
   } = useQuery<
     IGetSetupExperienceStatusesResponse,
     AxiosError,
-    ISetupStep[] | null | undefined
+    IDeviceSetupStatus
   >(
     ["software-setup-statuses", deviceAuthToken],
     () => deviceUserAPI.getSetupExperienceStatuses({ token: deviceAuthToken }),
     {
       ...DEFAULT_USE_QUERY_OPTIONS,
       enabled: checkForSetupExperienceSoftware, // this can only become true once the above `dupResponse` is defined by its associated API call response, ensuring this call only fires once the frontend knows if this is a Fleet Premium instance
-      refetchInterval: (data) => (hasRemainingSetupSteps(data) ? 5000 : false), // refetch every 5s until finished
+      refetchInterval: (data) =>
+        shouldPollSetupStatus(data, onSignInScreen) ? 5000 : false, // refetch every 5s until finished
       refetchIntervalInBackground: true,
       select: (response) => {
         // Marshal the response to include a `type` property so we can differentiate
         // between software, script-only software, and script setup steps in the UI.
-        return [
-          ...(response.setup_experience_results.software ?? []).map((s) => ({
-            ...s,
-            type: isSoftwareScriptSetup(s)
-              ? "software_script_run" // used for script-only software
-              : "software_install",
-          })),
-          ...(response.setup_experience_results.scripts ?? []).map((s) => ({
-            ...s,
-            type: "script_run" as const,
-          })),
-        ];
+        return {
+          steps: [
+            ...(response.setup_experience_results.software ?? []).map((s) => ({
+              ...s,
+              type: isSoftwareScriptSetup(s)
+                ? "software_script_run" // used for script-only software
+                : "software_install",
+            })),
+            ...(response.setup_experience_results.scripts ?? []).map((s) => ({
+              ...s,
+              type: "script_run" as const,
+            })),
+          ],
+          zeroTouchStatus: response.setup_experience_results.zero_touch_status,
+        };
       },
     }
   );
@@ -557,6 +564,16 @@ const DeviceUserPage = ({
     ssoErrorParam: location.query.sso_error,
     isSetupOnly: !!location.query.setup_only,
     hasSession: !!dupDetails,
+  });
+
+  const {
+    isChecking: isCheckingGoogleSignIn,
+    isRedirecting: isRedirectingToGoogle,
+  } = useGoogleConditionalAccessSignIn({
+    deviceAuthToken,
+    isSignInRequired:
+      !!dupDetails?.google_conditional_access_sign_in_required &&
+      !isSSORequired,
   });
 
   const { bypassConditionalAccess } = deviceUserAPI;
@@ -736,7 +753,7 @@ const DeviceUserPage = ({
       !!host &&
       shouldShowControlsTab({
         platform: host.platform,
-        osVersion: host.os_version,
+        osVersion: getHostOSDisplayName(host.os_name, host.os_version),
         enrollmentStatus: host.mdm?.enrollment_status ?? null,
         hasControls: controls.length > 0,
       });
@@ -806,20 +823,34 @@ const DeviceUserPage = ({
     }
     if (
       checkForSetupExperienceSoftware &&
-      (hasRemainingSetupSteps(setupStepStatuses) || location.query.setup_only)
+      (hasRemainingSetupSteps(setupStatus?.steps) || location.query.setup_only)
     ) {
+      // Fleet enforces the Windows setting only during Windows setup; on the desktop, a failed install doesn't stop the others.
+      const requireAllSoftware = isAppleHost
+        ? !!globalConfig?.mdm?.macos_require_all_software
+        : onSignInScreen && !!globalConfig?.mdm?.windows_require_all_software;
       // at this point, softwareSetupStatuses will be non-empty
       return (
         <SettingUpYourDevice
-          setupSteps={setupStepStatuses || []}
-          requireAllSoftware={
-            (isAppleHost && globalConfig?.mdm?.require_all_software_macos) ??
-            false
+          setupSteps={setupStatus?.steps || []}
+          requireAllSoftware={requireAllSoftware}
+          onSignInScreen={onSignInScreen}
+          setupFailed={
+            onSignInScreen && setupStatus?.zeroTouchStatus === "failed"
           }
-          toggleInfoModal={toggleInfoModal}
+          settingUp={
+            onSignInScreen && setupStatus?.zeroTouchStatus === "setting_up"
+          }
+          toggleInfoModal={
+            location.query.sign_in_screen ? undefined : toggleInfoModal
+          }
           platform={host.platform}
         />
       );
+    }
+
+    if (isCheckingGoogleSignIn || isRedirectingToGoogle) {
+      return <Spinner {...(isMobileView && { variant: "mobile" })} />;
     }
 
     // isIOSIPadOS: Fleet platform. isMobile: user agent or ?mobile=1.
@@ -869,7 +900,7 @@ const DeviceUserPage = ({
         <div className={`${baseClass} main-content`}>
           <DeviceUserBanners
             hostPlatform={host.platform}
-            hostOsVersion={host.os_version}
+            hostOsVersion={getHostOSDisplayName(host.os_name, host.os_version)}
             mdmEnrollmentStatus={host.mdm.enrollment_status}
             mdmEnabledAndConfigured={!!globalConfig?.mdm.enabled_and_configured}
             connectedToFleetMdm={!!host.mdm.connected_to_fleet}
@@ -964,6 +995,8 @@ const DeviceUserPage = ({
                   className={fullWidthCardClass}
                   vitalsData={vitalsData}
                   munki={deviceMacAdminsData?.munki}
+                  mdmEnrollment={host.mdm}
+                  onMyDevicePage
                 />
                 <UserCard
                   className={fullWidthCardClass}
@@ -1022,7 +1055,7 @@ const DeviceUserPage = ({
                     isMyDevicePage
                     isPremiumTier={isPremiumTier}
                     platform={host.platform}
-                    hostTeamId={host.team_id || 0}
+                    hostTeamId={host.fleet_id || 0}
                     isSoftwareEnabled={isSoftwareEnabled}
                     onShowInventoryVersions={setHostSWForInventoryVersions}
                   />
@@ -1136,7 +1169,7 @@ const DeviceUserPage = ({
   const renderDeviceSSOState = () => {
     if (isRedirectingToSSO) {
       return (
-        <div className={`${baseClass}__sso-redirect`} role="status">
+        <div className={`${baseClass}__redirect`} role="status">
           <Spinner {...(isMobileView && { variant: "mobile" })} />
           <span>Redirecting to your organization’s sign-in page…</span>
         </div>
@@ -1222,7 +1255,7 @@ const DeviceUserPage = ({
               </div>
             </li>
           </ul>
-          {isMobileView && (
+          {isMobileView && !location.query.sign_in_screen && (
             <div className="site-nav-better-link">
               <CustomLink
                 url={PATHS.DEVICE_TRANSPARENCY(deviceAuthToken)}

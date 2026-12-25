@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.8.3",
+      "version": "4.9.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Electrum' AND publisher = 'Electrum Technologies GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Electrum' AND publisher = 'Electrum Technologies GmbH' AND version_compare(version, '4.8.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Electrum' AND publisher = 'Electrum Technologies GmbH' AND version_compare(version, '4.9.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'electrum.exe');"
       },
-      "installer_url": "https://download.electrum.org/4.8.3/electrum-4.8.3-setup.exe",
+      "installer_url": "https://download.electrum.org/4.9.0/electrum-4.9.0-setup.exe",
       "install_script_ref": "32bde59f",
       "uninstall_script_ref": "8bd5077f",
-      "sha256": "6b3f3e1ffd2c11fca31b1a23f7cb826ad6c5bc1d58f988f17602f3ee6cb9b417",
+      "sha256": "9e2dbaf30bf6b6ac4c13e9c0718ae94484c59d41595f9c6451d2531d54b38100",
       "default_categories": [
         "Productivity"
       ]

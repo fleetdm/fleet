@@ -2,6 +2,7 @@ import React from "react";
 import { CellProps, Column } from "react-table";
 
 import { ISWUninstallDetailsParentState } from "components/ActivityDetails/InstallDetails/SoftwareUninstallDetailsModal/SoftwareUninstallDetailsModal";
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import { IHeaderProps, IStringCellProps } from "interfaces/datatable_config";
@@ -9,6 +10,7 @@ import {
   IDeviceSoftware,
   IDeviceSoftwareWithUiStatus,
   IHostSoftware,
+  isMsStoreApp,
   IVPPHostSoftware,
 } from "interfaces/software";
 import VersionCell, {
@@ -29,7 +31,7 @@ type IStatusCellProps = CellProps<
 >;
 type IAvailableVersionCellProps = CellProps<
   IDeviceSoftwareWithUiStatus,
-  | IDeviceSoftwareWithUiStatus["software_package"]
+  | IDeviceSoftwareWithUiStatus["package"]
   | IDeviceSoftwareWithUiStatus["app_store_app"]
 >;
 type IActionCellProps = CellProps<
@@ -142,11 +144,16 @@ export const generateSoftwareTableHeaders = ({
       id: "available_version",
       disableSortBy: true,
       accessor: (originalRow) =>
-        originalRow.software_package || originalRow.app_store_app,
+        originalRow.package || originalRow.app_store_app,
       Cell: (cellProps: IAvailableVersionCellProps) => {
         const softwareTitle = cellProps.row.original;
+        if (isMsStoreApp(softwareTitle.app_store_app)) {
+          // Skip TextCell wrapping so the tooltip's 1px border-bottom underline
+          // isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
+        }
         const installerData =
-          softwareTitle.software_package ?? softwareTitle.app_store_app;
+          softwareTitle.package ?? softwareTitle.app_store_app;
         return (
           <VersionCell
             versions={[{ version: installerData?.version || "" }]}

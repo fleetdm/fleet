@@ -14,6 +14,9 @@ import (
 // EnrollOrbitRequest is the request Orbit instances use to enroll to Fleet.
 type EnrollOrbitRequest struct {
 	// EnrollSecret is the secret to authenticate the enroll request.
+	//
+	// ⚠️ Keep it the first field: Fleet rejects enroll requests that don't
+	// start with enroll_secret.
 	EnrollSecret string `json:"enroll_secret"`
 	// HardwareUUID is the device's hardware UUID.
 	HardwareUUID string `json:"hardware_uuid"`
@@ -34,8 +37,17 @@ type EnrollOrbitRequest struct {
 	HardwareModel string `json:"hardware_model"`
 	// EUAToken is a Fleet-signed JWT containing the user's UPN and Windows MDM device ID.
 	EUAToken string `json:"eua_token,omitempty"`
+	// EntraIDToken is an Entra-signed ID token for the logged-in user of a Linux host joined to Entra, which
+	// authenticates the end user in place of the browser sign-in.
+	EntraIDToken string `json:"entra_id_token,omitempty"`
 	// AutopilotDeviceID is the Windows Autopilot device ID (ZTDID), if the device has one.
 	AutopilotDeviceID string `json:"autopilot_device_id,omitempty"`
+	// WindowsZeroTouch asks Fleet to hold the host until its end user signs in with the IdP at the Windows sign-in screen. Only
+	// fleetd from the Windows zero-touch package sets it, when Windows setup was running at its first start.
+	WindowsZeroTouch bool `json:"windows_zero_touch,omitempty"`
+	// WindowsZeroTouchInstallKey is a random key the zero-touch fleetd install saved before it first enrolled. While its host waits for
+	// the sign-in, only the install that enrolled last may enroll again, for example after it lost Fleet's response.
+	WindowsZeroTouchInstallKey string `json:"windows_zero_touch_install_key,omitempty"`
 }
 
 // SetOrbitNodeKeyer is the interface implemented by orbit request types that
@@ -49,6 +61,7 @@ type SetOrbitNodeKeyer interface {
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitGetConfigRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 }
 
@@ -83,6 +96,17 @@ type OrbitGetConfigResponse struct {
 
 func (r OrbitGetConfigResponse) Error() error { return r.Err }
 
+// DebugLogValue is what debug logging records for the response: the sign-in URL carries the host's sign-in token.
+func (r OrbitGetConfigResponse) DebugLogValue() any {
+	if r.WindowsZeroTouch == nil || r.WindowsZeroTouch.SignInURL == "" {
+		return r
+	}
+	zt := *r.WindowsZeroTouch
+	zt.SignInURL = "<redacted>"
+	r.WindowsZeroTouch = &zt
+	return r
+}
+
 /////////////////////////////////////////////////////////////////////////////////
 // Enroll Orbit
 /////////////////////////////////////////////////////////////////////////////////
@@ -109,6 +133,7 @@ func (r OrbitPingResponse) Error() error { return nil }
 /////////////////////////////////////////////////////////////////////////////////
 
 type SetOrUpdateDeviceTokenRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey    string `json:"orbit_node_key"`
 	DeviceAuthToken string `json:"device_auth_token"`
 }
@@ -132,6 +157,7 @@ func (r SetOrUpdateDeviceTokenResponse) Error() error { return r.Err }
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitGetScriptRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	ExecutionID  string `json:"execution_id"`
 }
@@ -156,6 +182,7 @@ func (r OrbitGetScriptResponse) Error() error { return r.Err }
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitPostScriptResultRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	*HostScriptResultPayload
 }
@@ -179,6 +206,7 @@ func (r OrbitPostScriptResultResponse) Error() error { return r.Err }
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitPutDeviceMappingRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	Email        string `json:"email"`
 }
@@ -198,10 +226,35 @@ type OrbitPutDeviceMappingResponse struct {
 func (r OrbitPutDeviceMappingResponse) Error() error { return r.Err }
 
 /////////////////////////////////////////////////////////////////////////////////
+// Post Orbit Entra device token
+/////////////////////////////////////////////////////////////////////////////////
+
+type OrbitPostEntraDeviceTokenRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
+	OrbitNodeKey string `json:"orbit_node_key"`
+	IDToken      string `json:"id_token"`
+}
+
+func (r *OrbitPostEntraDeviceTokenRequest) SetOrbitNodeKey(nodeKey string) {
+	r.OrbitNodeKey = nodeKey
+}
+
+func (r *OrbitPostEntraDeviceTokenRequest) OrbitHostNodeKey() string {
+	return r.OrbitNodeKey
+}
+
+type OrbitPostEntraDeviceTokenResponse struct {
+	Err error `json:"error,omitempty"`
+}
+
+func (r OrbitPostEntraDeviceTokenResponse) Error() error { return r.Err }
+
+/////////////////////////////////////////////////////////////////////////////////
 // Post Orbit disk encryption key
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitPostDiskEncryptionKeyRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey  string `json:"orbit_node_key"`
 	EncryptionKey []byte `json:"encryption_key"`
 	ClientError   string `json:"client_error"`
@@ -229,6 +282,7 @@ const (
 
 // OrbitPostDiskEncryptionProtectionRequest reports the outcome of an attempt to restore disk encryption protection.
 type OrbitPostDiskEncryptionProtectionRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string                          `json:"orbit_node_key"`
 	Outcome      DiskEncryptionProtectionOutcome `json:"outcome"`
 	ClientError  string                          `json:"client_error"`
@@ -263,6 +317,7 @@ func (r OrbitPostDiskEncryptionKeyResponse) Status() int  { return http.StatusNo
 // OrbitGetDiskEncryptionPINDetailsRequest collects the BitLocker startup PIN the end user submitted from the My device page.
 // The response is the only place the server ever hands the PIN back out, and it can only be read once.
 type OrbitGetDiskEncryptionPINDetailsRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 }
 
@@ -286,6 +341,7 @@ func (r OrbitGetDiskEncryptionPINDetailsResponse) Error() error { return r.Err }
 // OrbitPostDiskEncryptionPINResultRequest reports whether the agent applied the PIN it collected. Outcome is one of
 // BitLockerPINRequestSet or BitLockerPINRequestFailed; ClientError is required for a failure.
 type OrbitPostDiskEncryptionPINResultRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	// RequestUUID is the id returned with the PIN the agent collected.
 	RequestUUID string                    `json:"request_uuid"`
@@ -327,6 +383,7 @@ const (
 )
 
 type OrbitPostLUKSRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	Passphrase   string `json:"passphrase"`
 	Salt         string `json:"salt"`
@@ -373,6 +430,7 @@ const (
 // the managed local admin account. ClientError, when set, reports a device-side failure so the server can log it without
 // recording a password.
 type OrbitPostManagedLocalAccountRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	Password     string `json:"password"`
 	ClientError  string `json:"client_error"`
@@ -394,10 +452,63 @@ func (r OrbitPostManagedLocalAccountResponse) Error() error { return r.Err }
 func (r OrbitPostManagedLocalAccountResponse) Status() int  { return http.StatusNoContent }
 
 /////////////////////////////////////////////////////////////////////////////////
+// Post Orbit Windows MDM enrollment account
+/////////////////////////////////////////////////////////////////////////////////
+
+// OrbitPostWindowsMDMEnrollmentAccountRequest is sent by fleetd after it moved the host's Windows MDM enrollment to another account.
+type OrbitPostWindowsMDMEnrollmentAccountRequest struct {
+	OrbitNodeKey string `json:"orbit_node_key"`
+	// AccountSID is the SID of the account the enrollment is tied to now.
+	AccountSID string `json:"account_sid"`
+}
+
+func (r *OrbitPostWindowsMDMEnrollmentAccountRequest) SetOrbitNodeKey(nodeKey string) {
+	r.OrbitNodeKey = nodeKey
+}
+
+func (r *OrbitPostWindowsMDMEnrollmentAccountRequest) OrbitHostNodeKey() string {
+	return r.OrbitNodeKey
+}
+
+type OrbitPostWindowsMDMEnrollmentAccountResponse struct {
+	Err error `json:"error,omitempty"`
+}
+
+func (r OrbitPostWindowsMDMEnrollmentAccountResponse) Error() error { return r.Err }
+func (r OrbitPostWindowsMDMEnrollmentAccountResponse) Status() int  { return http.StatusNoContent }
+
+/////////////////////////////////////////////////////////////////////////////////
+// Post Orbit Windows zero-touch result
+/////////////////////////////////////////////////////////////////////////////////
+
+// OrbitPostWindowsZeroTouchResultRequest is sent by fleetd when Windows zero-touch setup ends on the host: WindowsZeroTouchCompleted
+// once the end user signed in to Windows, or WindowsZeroTouchFailed when setup couldn't finish.
+type OrbitPostWindowsZeroTouchResultRequest struct {
+	OrbitNodeKey string                 `json:"orbit_node_key"`
+	Status       WindowsZeroTouchStatus `json:"status"`
+}
+
+func (r *OrbitPostWindowsZeroTouchResultRequest) SetOrbitNodeKey(nodeKey string) {
+	r.OrbitNodeKey = nodeKey
+}
+
+func (r *OrbitPostWindowsZeroTouchResultRequest) OrbitHostNodeKey() string {
+	return r.OrbitNodeKey
+}
+
+type OrbitPostWindowsZeroTouchResultResponse struct {
+	Err error `json:"error,omitempty"`
+}
+
+func (r OrbitPostWindowsZeroTouchResultResponse) Error() error { return r.Err }
+func (r OrbitPostWindowsZeroTouchResultResponse) Status() int  { return http.StatusNoContent }
+
+/////////////////////////////////////////////////////////////////////////////////
 // Get Orbit software install details
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitGetSoftwareInstallRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	OrbotNodeKey string `json:"orbot_node_key"` // legacy typo -- keep for backwards compatibility with orbit <= 1.38.0
 	InstallUUID  string `json:"install_uuid"`
@@ -427,7 +538,8 @@ func (r OrbitGetSoftwareInstallResponse) Error() error { return r.Err }
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitDownloadSoftwareInstallerRequest struct {
-	Alt          string `query:"alt"`
+	Alt string `query:"alt"`
+	// ⚠️ Must stay the first JSON field after Alt: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	InstallerID  uint   `json:"installer_id"`
 }
@@ -445,6 +557,7 @@ func (r *OrbitDownloadSoftwareInstallerRequest) OrbitHostNodeKey() string {
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitPostSoftwareInstallResultRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	*HostSoftwareInstallResultPayload
 }
@@ -469,6 +582,7 @@ func (r OrbitPostSoftwareInstallResultResponse) Status() int  { return http.Stat
 /////////////////////////////////////////////////////////////////////////////////
 
 type GetOrbitSetupExperienceStatusRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 	ForceRelease bool   `json:"force_release"`
 	// Whether to re-enqueue canceled setup experience steps after a previous
@@ -496,6 +610,7 @@ func (r GetOrbitSetupExperienceStatusResponse) Error() error { return r.Err }
 /////////////////////////////////////////////////////////////////////////////////
 
 type OrbitSetupExperienceInitRequest struct {
+	// ⚠️ Must stay the first JSON field: the server reads it before the rest of the body.
 	OrbitNodeKey string `json:"orbit_node_key"`
 }
 

@@ -114,6 +114,17 @@ func (e ConflictError) Conflict() bool {
 	return true
 }
 
+// EndUserAuthRequiredError is ErrEndUserAuthRequired with what the server sent along with it.
+type EndUserAuthRequiredError struct {
+	// EntraTokenRequest is the request for an Entra-signed ID token that authenticates the end user
+	// without the browser.
+	EntraTokenRequest *fleet.OrbitEntraDeviceTokenRequest
+}
+
+func (e *EndUserAuthRequiredError) Error() string { return ErrEndUserAuthRequired.Error() }
+
+func (e *EndUserAuthRequiredError) Is(target error) bool { return target == ErrEndUserAuthRequired }
+
 type serverError struct {
 	Message string `json:"message"`
 	Errors  []struct {
@@ -176,7 +187,10 @@ func ExtractServerErrorNameReason(body io.Reader) (string, string) {
 	errName := ""
 	errReason := serverErr.Message
 	if len(serverErr.Errors) > 0 {
-		errReason += ": " + serverErr.Errors[0].Reason
+		// Generic server errors repeat the message as the reason.
+		if serverErr.Errors[0].Reason != serverErr.Message {
+			errReason += ": " + serverErr.Errors[0].Reason
+		}
 		errName = serverErr.Errors[0].Name
 	}
 

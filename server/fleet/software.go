@@ -3,6 +3,7 @@ package fleet
 import (
 	"crypto/md5" //nolint:gosec // This hash is used as a DB optimization for software row lookup, not security
 	"database/sql/driver"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -79,6 +80,14 @@ func marshalLastOpenedAt(source string, lastOpenedAt *time.Time) any {
 	return lastOpenedAt
 }
 
+func marshalLastInstalledAt(lastInstalledAt *time.Time) any {
+	if lastInstalledAt == nil {
+		return ""
+	}
+	return lastInstalledAt
+}
+
+// unmarshalLastOpenedAt also reads last_installed_at, which uses the same "" for an unknown time.
 func unmarshalLastOpenedAt(data json.RawMessage) (*time.Time, error) {
 	if len(data) == 0 || string(data) == "null" || string(data) == `""` {
 		return nil, nil
@@ -110,8 +119,6 @@ type Software struct {
 	// software's identity (ToUniqueStr, ComputeRawChecksum), so the flag can be set on an existing row.
 	// It's a Premium field: the service clears it on Free so it's omitted from responses.
 	AITool *bool `json:"ai_tool,omitempty" db:"ai_tool"`
-	// Browser is the browser type this extension is for (deprecated, use extension_for instead)
-	Browser string `json:"browser"`
 
 	// Release is the version of the OS this software was released on
 	// (e.g. "30.el7" for a CentOS package), or the Go toolchain version for go_binaries
@@ -143,6 +150,9 @@ type Software struct {
 	// corresponding host. Only filled when the software list is requested for
 	// a specific host (host_id is provided).
 	LastOpenedAt *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
+	// LastInstalledAt is only returned by host endpoints: software outside a host's
+	// inventory has no install time.
+	LastInstalledAt *time.Time `json:"-" db:"last_installed_at"`
 
 	// TitleID is the ID of the associated software title, representing a unique combination of name
 	// and source.
@@ -167,28 +177,25 @@ type Software struct {
 	DisplayName string `json:"display_name"`
 }
 
-// SoftwareMetadata holds per-software data, stored in the software_metadata table, that is the same
-// on every host with that software but is not part of its identity (not in ToUniqueStr or the
-// checksum), so that collecting a new field doesn't create new software rows.
+// SoftwareMetadata holds per-software data stored in the software_metadata table. It is written
+// when the software row is created.
 type SoftwareMetadata struct {
-	// Epoch is the RPM package epoch, only set when greater than 0.
+	// Epoch is the RPM package epoch, only set when greater than 0. It is part of the software's
+	// identity (ToUniqueStr and the checksum), so every host linked to a row reported its epoch.
 	Epoch *uint32 `json:"-" db:"epoch"`
+}
+
+// epochIdentity returns the epoch as it appears in the software's identity, or "" for software
+// without one. Epoch 0 is the same as no epoch, so it keeps the identity of software without one.
+func (m SoftwareMetadata) epochIdentity() string {
+	if m.Epoch == nil || *m.Epoch == 0 {
+		return ""
+	}
+	return "epoch:" + strconv.FormatUint(uint64(*m.Epoch), 10)
 }
 
 func (Software) AuthzType() string {
 	return "software"
-}
-
-// populateBrowserField populates the browser field for backwards compatibility
-// see https://github.com/fleetdm/fleet/pull/31760/files
-func (s *Software) populateBrowserField() {
-	// Only populate browser field for browser extension sources
-	switch s.Source {
-	case "chrome_extensions", "firefox_addons", "ie_extensions", "safari_extensions":
-		s.Browser = s.ExtensionFor
-	default:
-		s.Browser = ""
-	}
 }
 
 // marshalExtensionID hides the Go module path stored in extension_id for go_binaries: it
@@ -200,10 +207,7 @@ func marshalExtensionID(source, extensionID string) string {
 	return extensionID
 }
 
-// MarshalJSON populates the browser field for backwards compatibility then calls the typical
-// MarshalJSON implementation
 func (s *Software) MarshalJSON() ([]byte, error) {
-	s.populateBrowserField()
 	type Alias Software
 	return json.Marshal(&struct {
 		*Alias
@@ -255,6 +259,9 @@ func (s Software) ToUniqueStr() string {
 	if s.UpgradeCode != nil && *s.UpgradeCode != "" {
 		ss = append(ss, *s.UpgradeCode)
 	}
+	if epoch := s.epochIdentity(); epoch != "" {
+		ss = append(ss, epoch)
+	}
 	return strings.Join(ss, SoftwareFieldSeparator)
 }
 
@@ -284,7 +291,19 @@ func (s Software) ComputeRawChecksum() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return h.Sum(nil), nil
+	sum := h.Sum(nil)
+
+	// The epoch is reported by the host and changes vulnerability matching, so it is part of the
+	// identity: a host reporting a different epoch can't change what other hosts are matched with.
+	// It is hashed with the checksum of the other fields, in hex, instead of joined as one more
+	// field. What is hashed then has no NUL, while software without an epoch always hashes
+	// several, so that software can't have the checksum of software with an epoch, whatever its
+	// fields contain.
+	if epoch := s.epochIdentity(); epoch != "" {
+		withEpoch := md5.Sum([]byte(hex.EncodeToString(sum) + epoch)) //nolint:gosec // see above
+		sum = withEpoch[:]
+	}
+	return sum, nil
 }
 
 // SoftwareLite is a lightweight subset of Software, useful for exposing minimal information from a full Software record
@@ -410,7 +429,7 @@ type SoftwareAutoUpdateConfig struct {
 
 type SoftwareAutoUpdateSchedule struct {
 	TitleID      uint `json:"title_id" db:"title_id"`
-	TeamID       uint `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID       uint `json:"fleet_id" db:"team_id"`
 	VPPAppTeamID uint `json:"-" db:"vpp_app_team_id"`
 	SoftwareAutoUpdateConfig
 }
@@ -499,8 +518,6 @@ type SoftwareTitle struct {
 	Source string `json:"source" db:"source"`
 	// ExtensionFor is the host software that this software is an extension for
 	ExtensionFor string `json:"extension_for" db:"extension_for"`
-	// Browser is the browser type this extension is for (deprecated, use extension_for instead)
-	Browser string `json:"browser"`
 	// HostsCount is the number of hosts that use this software title.
 	HostsCount uint `json:"hosts_count" db:"hosts_count"`
 	// VesionsCount is the number of versions that have the same title.
@@ -521,14 +538,10 @@ type SoftwareTitle struct {
 	// InHouseAppsCount is 0 or 1, indicating if the software title has
 	// an in house app (.ipa) installer
 	InHouseAppCount int `json:"-" db:"in_house_apps_count"`
-	// SoftwarePackage is kept for backwards compatibility; it holds the first-added package (nil when none).
-	SoftwarePackage *SoftwareInstaller `json:"software_package" db:"-"`
 	// Packages holds every package, first-added first; nil (marshals to null) when none.
 	Packages []SoftwareInstaller `json:"packages" db:"-"`
-	// AppStoreApp holds the first-added App Store app version for backwards compatibility, nil when there is none.
-	AppStoreApp *VPPAppStoreApp `json:"app_store_app" db:"-"`
 	// AppStoreApps holds every App Store app version, first-added first, nil when there is none.
-	AppStoreApps []AppStoreAppVersion `json:"app_store_apps" db:"-"`
+	AppStoreApps []*VPPAppStoreApp `json:"app_store_apps" db:"-"`
 	// BundleIdentifier is used by Apple installers to uniquely identify
 	// the software installed. It's surfaced in software_titles to match
 	// with existing software entries.
@@ -548,49 +561,8 @@ type SoftwareTitle struct {
 	SoftwareAutoUpdateConfig
 }
 
-// populateBrowserField populates the browser field for backwards compatibility
-// see https://github.com/fleetdm/fleet/pull/31760/files
-func (st *SoftwareTitle) populateBrowserField() {
-	// Only populate browser field for browser extension sources
-	switch st.Source {
-	case "chrome_extensions", "firefox_addons", "ie_extensions", "safari_extensions":
-		st.Browser = st.ExtensionFor
-	default:
-		st.Browser = ""
-	}
-}
-
-// MarshalJSON populates the browser field for backwards compatibility then calls the typical
-// MarshalJSON implementation
-func (st *SoftwareTitle) MarshalJSON() ([]byte, error) {
-	st.populateBrowserField()
-	type Alias SoftwareTitle
-	return json.Marshal((*Alias)(st))
-}
-
-// populateBrowserField populates the browser field for backwards compatibility
-// see https://github.com/fleetdm/fleet/pull/31760/files
-func (st *SoftwareTitleListResult) populateBrowserField() {
-	// Only populate browser field for browser extension sources
-	switch st.Source {
-	case "chrome_extensions", "firefox_addons", "ie_extensions", "safari_extensions":
-		st.Browser = st.ExtensionFor
-	default:
-		st.Browser = ""
-	}
-}
-
-// MarshalJSON populates the browser field for backwards compatibility then calls the typical
-// MarshalJSON implementation
-func (st *SoftwareTitleListResult) MarshalJSON() ([]byte, error) {
-	st.populateBrowserField()
-	type Alias SoftwareTitleListResult
-	return json.Marshal((*Alias)(st))
-}
-
-// This type is essentially the same as the above SoftwareTitle type. The only difference is that
-// SoftwarePackage is a string pointer here. This type is for use when listing out SoftwareTitles;
-// the above type is used when fetching them individually.
+// This type is essentially the same as the above SoftwareTitle type. This type is for use when
+// listing out SoftwareTitles; the above type is used when fetching them individually.
 type SoftwareTitleListResult struct {
 	ID uint `json:"id" db:"id"`
 	// Name is the name reported by osquery.
@@ -601,8 +573,6 @@ type SoftwareTitleListResult struct {
 	Source string `json:"source" db:"source"`
 	// ExtensionFor is the host software that this software is an extension for
 	ExtensionFor string `json:"extension_for" db:"extension_for"`
-	// Browser is the browser type this extension is for (deprecated, use extension_for instead)
-	Browser string `json:"browser"`
 	// HostsCount is the number of hosts that use this software title.
 	HostsCount uint `json:"hosts_count" db:"hosts_count"`
 	// VesionsCount is the number of versions that have the same title.
@@ -613,15 +583,15 @@ type SoftwareTitleListResult struct {
 	// was last updated for that software title
 	CountsUpdatedAt *time.Time `json:"-" db:"counts_updated_at"`
 
-	// SoftwarePackage is kept for backwards compatibility; it holds the first-added package (nil when none).
-	SoftwarePackage *SoftwarePackageOrApp `json:"software_package"`
+	// SoftwarePackage holds the first-added package for the setup experience software list, nil when none.
+	SoftwarePackage *SoftwarePackageOrApp `json:"software_package,omitempty"`
 
 	// Packages holds the trimmed per-package info, first-added first; nil (marshals to null) when none.
 	Packages []SoftwarePackageListItem `json:"packages"`
 
-	// AppStoreApp provides VPP app information, it is only present if a VPP app
-	// is available for the software title.
-	AppStoreApp *SoftwarePackageOrApp `json:"app_store_app"`
+	// AppStoreApp is only set when listing setup experience software, nil otherwise.
+	AppStoreApp  *SoftwarePackageOrApp `json:"app_store_app,omitempty"`
+	AppStoreApps []AppStoreAppListItem `json:"app_store_apps"`
 	// BundleIdentifier is used by Apple installers to uniquely identify
 	// the software installed. It's surfaced in software_titles to match
 	// with existing software entries.
@@ -669,6 +639,7 @@ var softwareTypeFilterSources = map[string][]string{
 	"safari_extensions":   nil,
 	"sh_packages":         nil,
 	"tgz_packages":        nil,
+	"tvos_apps":           nil,
 	"chrome_extensions":   {"chrome", "chromium", "brave", "edge", "edge_beta", "opera", "yandex"},
 	"firefox_addons":      {"firefox"},
 	"vscode_extensions":   {"vscode", "vscode_insiders", "vscodium", "vscodium_insiders", "cursor", "windsurf", "trae"},
@@ -737,7 +708,7 @@ type SoftwareTitleListOptions struct {
 	// ListOptions cannot be embedded in order to unmarshall with validation.
 	ListOptions ListOptions `url:"list_options"`
 
-	TeamID              *uint   `query:"team_id,optional" renameto:"fleet_id"`
+	TeamID              *uint   `query:"fleet_id,optional"`
 	VulnerableOnly      bool    `query:"vulnerable,optional"`
 	AvailableForInstall bool    `query:"available_for_install,optional"`
 	SelfServiceOnly     bool    `query:"self_service,optional"`
@@ -753,13 +724,13 @@ type SoftwareTitleListOptions struct {
 	AITool              bool    `query:"ai_tool,optional"`
 
 	// TypeFilter is the validated form of Source and ExtensionFor, set by the service layer.
-	TypeFilter SoftwareTypeFilter
+	TypeFilter SoftwareTypeFilter `json:"-"`
 
 	// ForSetupExperience is an internal flag set when listing software via the
 	// setup experience endpoint, so that it filters out any software available
 	// for install that is not supported for setup experience. It cannot be set
 	// via the query parameters.
-	ForSetupExperience bool
+	ForSetupExperience bool `json:"-"`
 }
 
 type HostSoftwareTitleListOptions struct {
@@ -776,7 +747,7 @@ type HostSoftwareTitleListOptions struct {
 	// In order not to introduce a breaking change we have to mark this parameter as optional.
 	// However, instead of using *bool and modifying a lot of downstream code and tests
 	// Use this indicator
-	IncludeAvailableForInstallExplicitlySet bool
+	IncludeAvailableForInstallExplicitlySet bool `json:"-"`
 
 	// OnlyAvailableForInstall is set via a query argument that limits the
 	// returned software titles to only those that are available for install on
@@ -788,8 +759,9 @@ type HostSoftwareTitleListOptions struct {
 	MinimumCVSS    float64 `query:"min_cvss_score,optional"`
 	MaximumCVSS    float64 `query:"max_cvss_score,optional"`
 
-	// MacOSApplicationsOnly limits the returned software to apps installed at the
-	// top level of the macOS /Applications folder. Ignored for non-macOS hosts.
+	// MacOSApplicationsOnly limits the returned software to apps installed under
+	// the macOS /Applications folder, excluding apps nested in another app bundle
+	// and apps under /Applications/Utilities. Ignored for non-macOS hosts.
 	MacOSApplicationsOnly bool `query:"macos_applications,optional"`
 
 	Source       string `query:"source,optional"`
@@ -797,16 +769,16 @@ type HostSoftwareTitleListOptions struct {
 	AITool       bool   `query:"ai_tool,optional"`
 
 	// TypeFilter is the validated form of Source and ExtensionFor, set by the service layer.
-	TypeFilter SoftwareTypeFilter
+	TypeFilter SoftwareTypeFilter `json:"-"`
 
 	// Non-MDM-enabled hosts cannot install VPP apps
-	IsMDMEnrolled bool
+	IsMDMEnrolled bool `json:"-"`
 }
 
 // AuthzSoftwareInventory is used for access controls on software inventory.
 type AuthzSoftwareInventory struct {
 	// TeamID is the ID of the team. A value of nil means global scope.
-	TeamID *uint `json:"team_id" renameto:"fleet_id"`
+	TeamID *uint `json:"fleet_id"`
 }
 
 // AuthzType implements authz.AuthzTyper.
@@ -826,17 +798,18 @@ type HostSoftwareEntry struct {
 // MarshalJSON implements custom JSON marshaling for HostSoftwareEntry to ensure
 // all fields (both from embedded Software and the additional fields) are marshaled
 func (hse *HostSoftwareEntry) MarshalJSON() ([]byte, error) {
-	hse.populateBrowserField()
 	type Alias Software
 	return json.Marshal(&struct {
 		*Alias
 		LastOpenedAt             any                        `json:"last_opened_at,omitempty"`
+		LastInstalledAt          any                        `json:"last_installed_at"`
 		ExtensionID              string                     `json:"extension_id,omitempty"`
 		InstalledPaths           []string                   `json:"installed_paths"`
 		PathSignatureInformation []PathSignatureInformation `json:"signature_information"`
 	}{
 		Alias:                    (*Alias)(&hse.Software),
 		LastOpenedAt:             marshalLastOpenedAt(hse.Source, hse.LastOpenedAt),
+		LastInstalledAt:          marshalLastInstalledAt(hse.LastInstalledAt),
 		ExtensionID:              marshalExtensionID(hse.Source, hse.ExtensionID),
 		InstalledPaths:           hse.InstalledPaths,
 		PathSignatureInformation: hse.PathSignatureInformation,
@@ -852,6 +825,7 @@ func (hse *HostSoftwareEntry) UnmarshalJSON(b []byte) error {
 		InstalledPaths           []string                   `json:"installed_paths"`
 		PathSignatureInformation []PathSignatureInformation `json:"signature_information"`
 		LastOpenedAt             json.RawMessage            `json:"last_opened_at"`
+		LastInstalledAt          json.RawMessage            `json:"last_installed_at"`
 	}{}
 	if err := json.Unmarshal(b, &aux); err != nil {
 		return err
@@ -861,7 +835,10 @@ func (hse *HostSoftwareEntry) UnmarshalJSON(b []byte) error {
 	hse.PathSignatureInformation = aux.PathSignatureInformation
 
 	var err error
-	hse.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt)
+	if hse.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
+		return err
+	}
+	hse.LastInstalledAt, err = unmarshalLastOpenedAt(aux.LastInstalledAt)
 	return err
 }
 
@@ -895,11 +872,11 @@ type SoftwareListOptions struct {
 	ListOptions ListOptions `url:"list_options"`
 
 	// HostID filters software to the specified host if not nil.
-	HostID                      *uint
-	TeamID                      *uint `query:"team_id,optional" renameto:"fleet_id"`
-	VulnerableOnly              bool  `query:"vulnerable,optional"`
-	WithoutVulnerabilityDetails bool  `query:"without_vulnerability_details,optional"`
-	IncludeCVEScores            bool
+	HostID                      *uint   `json:"-"`
+	TeamID                      *uint   `query:"fleet_id,optional"`
+	VulnerableOnly              bool    `query:"vulnerable,optional"`
+	WithoutVulnerabilityDetails bool    `query:"without_vulnerability_details,optional"`
+	IncludeCVEScores            bool    `json:"-"`
 	KnownExploit                bool    `query:"exploit,optional"`
 	MinimumCVSS                 float64 `query:"min_cvss_score,optional"`
 	MaximumCVSS                 float64 `query:"max_cvss_score,optional"`
@@ -908,12 +885,12 @@ type SoftwareListOptions struct {
 	AITool                      bool    `query:"ai_tool,optional"`
 
 	// TypeFilter is the validated form of Source and ExtensionFor, set by the service layer.
-	TypeFilter SoftwareTypeFilter
+	TypeFilter SoftwareTypeFilter `json:"-"`
 
 	// WithHostCounts indicates that the list of software should include the
 	// counts of hosts per software, and include only those software that have
 	// a count of hosts > 0.
-	WithHostCounts bool
+	WithHostCounts bool `json:"-"`
 }
 
 type SoftwareIterQueryOptions struct {
@@ -938,6 +915,30 @@ type UpdateHostSoftwareDBResult struct {
 	Deleted []Software
 	// What software was inserted
 	Inserted []Software
+	// Preserved is the software kept as installed although absent from the reported list, see
+	// PreserveSoftwareSources.
+	Preserved []Software
+}
+
+// UpdateHostSoftwareOptions configures UpdateHostSoftware.
+type UpdateHostSoftwareOptions struct {
+	// PreserveSources lists software sources whose absence from the report means "not reported"
+	// rather than "not installed". The host's current rows with these sources are kept, with
+	// their installed paths, as if the report had included them. Rows of these sources the
+	// report does include are ingested as usual, and no row is ever created from the list
+	// alone. The datastore applies this without judgement: the caller passes a source only when
+	// the query that reports it did not run. See preservedSoftwareSources in the service package.
+	PreserveSources []string
+}
+
+// UpdateHostSoftwareOption is a functional option for UpdateHostSoftware.
+type UpdateHostSoftwareOption func(*UpdateHostSoftwareOptions)
+
+// PreserveSoftwareSources keeps the host's current rows with these sources.
+func PreserveSoftwareSources(sources ...string) UpdateHostSoftwareOption {
+	return func(o *UpdateHostSoftwareOptions) {
+		o.PreserveSources = append(o.PreserveSources, sources...)
+	}
 }
 
 // CurrInstalled returns all software that should be currently installed on the host by looking at
@@ -1006,6 +1007,15 @@ func SoftwareFromOsqueryRow(
 	}
 	if source == "" {
 		return nil, errors.New("host reported software with empty source")
+	}
+	// ToUniqueStr and the checksum join fields with a NUL, so a field that contains one reads as
+	// two and can take the identity of different software.
+	for _, field := range []string{
+		name, version, source, vendor, release, arch, bundleIdentifier, extensionId, extensionFor, upgradeCode,
+	} {
+		if strings.Contains(field, SoftwareFieldSeparator) {
+			return nil, errors.New("host reported software with a NUL character")
+		}
 	}
 
 	// We don't fail if only the last_opened_at cannot be parsed.
@@ -1084,14 +1094,11 @@ type VPPBatchPayload struct {
 	AutoUpdateEnabled   *bool                     `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string                   `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string                   `json:"auto_update_window_end,omitempty"`
-}
-
-func (v VPPBatchPayload) GetPlatform() string {
-	return string(v.Platform)
-}
-
-func (v VPPBatchPayload) GetAppStoreID() string {
-	return v.AppStoreID
+	// Microsoft Store apps only. Nil or empty install and uninstall scripts use the defaults.
+	InstallScript     *string `json:"install_script,omitempty"`
+	UninstallScript   *string `json:"uninstall_script,omitempty"`
+	PreInstallQuery   *string `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript *string `json:"post_install_script,omitempty"`
 }
 
 type VPPBatchPayloadWithPlatform struct {
@@ -1105,20 +1112,22 @@ type VPPBatchPayloadWithPlatform struct {
 	LabelsIncludeAny   []string                  `json:"labels_include_any"`
 	LabelsIncludeAll   []string                  `json:"labels_include_all"`
 	// Categories is the list of names of software categories associated with this VPP app.
-	Categories []string `json:"categories"`
-	// CategoryIDs is the list of IDs of software categories associated with this VPP app.
-	CategoryIDs         []uint          `json:"-"`
+	Categories          []string        `json:"categories"`
 	DisplayName         string          `json:"display_name"`
 	Configuration       json.RawMessage `json:"configuration,omitempty"`
 	AutoUpdateEnabled   *bool           `json:"auto_update_enabled,omitempty"`
 	AutoUpdateStartTime *string         `json:"auto_update_window_start,omitempty"`
 	AutoUpdateEndTime   *string         `json:"auto_update_window_end,omitempty"`
+	InstallScript       *string         `json:"install_script,omitempty"`
+	UninstallScript     *string         `json:"uninstall_script,omitempty"`
+	PreInstallQuery     *string         `json:"pre_install_query,omitempty"` //nolint:apiparamcheck // SQL precondition for install
+	PostInstallScript   *string         `json:"post_install_script,omitempty"`
 }
 
 type SoftwareCategory struct {
 	ID     uint   `json:"id" db:"id"`
 	Name   string `json:"name" db:"name"`
-	TeamID uint   `json:"team_id" renameto:"fleet_id" db:"team_id"`
+	TeamID uint   `json:"fleet_id" db:"team_id"`
 	UpdateCreateTimestamps
 }
 

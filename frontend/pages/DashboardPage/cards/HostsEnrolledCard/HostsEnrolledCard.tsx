@@ -16,6 +16,8 @@ import { getBuiltinPlatformLabelId, ILabelSummary } from "interfaces/label";
 import PATHS from "router/paths";
 import { getPathWithQueryParams } from "utilities/url";
 
+import { PLOT_HEIGHT } from "../ChartCard/CheckerboardViz";
+
 const baseClass = "hosts-enrolled-card";
 
 // Use design-system color tokens via CSS custom properties so recharts picks
@@ -23,13 +25,13 @@ const baseClass = "hosts-enrolled-card";
 const BAR_COLOR = "var(--core-fleet-green)";
 const BAR_HOVER_COLOR = "var(--core-fleet-green-over)";
 
-// Match the checkerboard's cell-grid height so the bar plot lines up with the
-// cells next to it (excluding the checkerboard's x-axis labels and legend).
-// Values come from CheckerboardViz: cellH * numRows + CELL_GAP * (numRows - 1)
-// for the 30-day view (numRows = 8).
-const CHART_HEIGHT_NARROW = 190; // 19 * 8 + 2 * 7
-const CHART_HEIGHT_WIDE = 242; // 28.5 * 8 + 2 * 7
-const WIDE_THRESHOLD = 700; // mirror CheckerboardViz
+// Recharts' XAxis reserves space inside the ResponsiveContainer, so add it on
+// top of the heat map's plot height to line the bar plot up with its cells.
+const X_AXIS_HEIGHT = 30;
+
+// ChromeOS is the widest y-axis label and clips at 12px medium weight without
+// the wider gutter. Width concern only, unrelated to cell-grid alignment.
+const WIDE_YAXIS_THRESHOLD = 700;
 
 export interface IHostPlatformCounts {
   darwin: number;
@@ -38,6 +40,7 @@ export interface IHostPlatformCounts {
   chrome: number;
   ios: number;
   ipados: number;
+  tvos: number;
   android: number;
 }
 
@@ -71,6 +74,7 @@ const PLATFORM_ROWS: { platform: PlatformKey; label: string }[] = [
   { platform: "chrome", label: "ChromeOS" },
   { platform: "ios", label: "iOS" },
   { platform: "ipados", label: "iPadOS" },
+  { platform: "tvos", label: "tvOS" },
   { platform: "android", label: "Android" },
 ];
 
@@ -112,6 +116,45 @@ const HostsEnrolledTooltip = ({
         {percentLabel} of fleet
       </div>
     </div>
+  );
+};
+
+interface IXAxisTickProps {
+  x?: number;
+  y?: number;
+  payload?: { value: number };
+  index?: number;
+  visibleTicksCount?: number;
+  className?: string;
+  fontSize: number;
+}
+
+// The plot runs to the card's edges, so the first and last tick labels align
+// to their gridline instead of centering on it and overflowing the card.
+const EdgeAlignedXAxisTick = ({
+  x = 0,
+  y = 0,
+  payload,
+  index = 0,
+  visibleTicksCount = 0,
+  className,
+  fontSize,
+}: IXAxisTickProps): JSX.Element => {
+  if (!payload) return <g />;
+  let textAnchor = "middle";
+  if (index === 0) textAnchor = "start";
+  else if (index === visibleTicksCount - 1) textAnchor = "end";
+  return (
+    <text
+      x={x}
+      y={y}
+      dy="0.71em"
+      textAnchor={textAnchor}
+      fontSize={fontSize}
+      className={className}
+    >
+      {formatTick(payload.value)}
+    </text>
   );
 };
 
@@ -218,38 +261,40 @@ const HostsEnrolledCard = ({
     );
   };
 
-  // Mirror CheckerboardViz's wide-mode detection so the bar chart's plot area
-  // matches the cell grid height in both layouts.
   const containerRef = useRef<HTMLDivElement>(null);
-  const [isWide, setIsWide] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(0);
 
   useEffect(() => {
     const node = containerRef.current;
     if (!node) return undefined;
-    setIsWide(node.getBoundingClientRect().width >= WIDE_THRESHOLD);
+    setContainerWidth(node.getBoundingClientRect().width);
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
-      if (entry) setIsWide(entry.contentRect.width >= WIDE_THRESHOLD);
+      if (entry) setContainerWidth(entry.contentRect.width);
     });
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
-  const chartHeight = isWide ? CHART_HEIGHT_WIDE : CHART_HEIGHT_NARROW;
+  const minChartHeight = PLOT_HEIGHT + X_AXIS_HEIGHT;
+
   const tickFontSize = 12;
-  // ChromeOS is the widest label and clips without this margin at 12px medium
-  // weight.
-  const yAxisWidth = isWide ? 90 : 84;
+  const yAxisWidth = containerWidth >= WIDE_YAXIS_THRESHOLD ? 90 : 84;
 
   return (
     <div className={baseClass} ref={containerRef}>
       <h2 className={`${baseClass}__title`}>Hosts enrolled</h2>
+      <div className={`${baseClass}__axis-title`}>Platforms</div>
       <div className={`${baseClass}__chart-container`}>
-        <ResponsiveContainer width="100%" height={chartHeight}>
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          minHeight={minChartHeight}
+        >
           <BarChart
             data={data}
             layout="vertical"
-            margin={{ top: 0, right: 20, bottom: 0, left: 0 }}
+            margin={{ top: 0, right: 0, bottom: 0, left: 0 }}
             barCategoryGap="25%"
           >
             <CartesianGrid
@@ -270,11 +315,11 @@ const HostsEnrolledCard = ({
             />
             <XAxis
               type="number"
-              tickFormatter={formatTick}
+              height={X_AXIS_HEIGHT}
               axisLine={false}
               tickLine={false}
               tickMargin={6}
-              tick={{ fontSize: tickFontSize, fontWeight: 600 }}
+              tick={<EdgeAlignedXAxisTick fontSize={tickFontSize} />}
               allowDecimals={false}
             />
             <YAxis

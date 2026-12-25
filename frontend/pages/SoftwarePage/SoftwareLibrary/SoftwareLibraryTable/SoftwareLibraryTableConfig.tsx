@@ -2,6 +2,7 @@ import React from "react";
 import { InjectedRouter } from "react-router";
 import { CellProps, Column } from "react-table";
 
+import MsStoreLatestVersionWithTooltip from "components/MDM/MsStoreLatestVersionWithTooltip";
 import HeaderCell from "components/TableContainer/DataTable/HeaderCell";
 import SoftwareNameCell from "components/TableContainer/DataTable/SoftwareNameCell";
 import TextCell from "components/TableContainer/DataTable/TextCell";
@@ -12,7 +13,8 @@ import {
   ISoftwareTitle,
   NO_VERSION_OR_HOST_DATA_SOURCES,
   formatSoftwareType,
-  isIpadOrIphoneSoftwareSource,
+  isAppleMdmOnlySoftwareSource,
+  isMsStoreApp,
 } from "interfaces/software";
 import { getAutomaticInstallPoliciesCount } from "pages/SoftwarePage/helpers";
 import PATHS from "router/paths";
@@ -45,26 +47,25 @@ const getSoftwareNameCellData = (
     { fleet_id: teamId }
   );
 
-  const { software_package, app_store_app } = softwareTitle;
+  const { packages } = softwareTitle;
+  const pkg = packages?.[0];
+  const firstAppStoreApp = softwareTitle.app_store_apps?.[0];
   let hasInstaller = false;
   let isSelfService = false;
   let installType: "manual" | "automatic" | undefined;
   let iconUrl: string | null = null;
-  if (software_package) {
+  if (pkg) {
     hasInstaller = true;
-    isSelfService = software_package.self_service;
-    installType =
-      software_package.automatic_install_policies &&
-      software_package.automatic_install_policies.length > 0
-        ? "automatic"
-        : "manual";
-  } else if (app_store_app) {
+    isSelfService = pkg.self_service;
+    installType = packages?.some((p) => !!p.automatic_install_policies?.length)
+      ? "automatic"
+      : "manual";
+  } else if (firstAppStoreApp) {
     hasInstaller = true;
-    isSelfService = app_store_app.self_service;
-    iconUrl = app_store_app.icon_url;
+    isSelfService = firstAppStoreApp.self_service;
     installType =
-      app_store_app.automatic_install_policies &&
-      app_store_app.automatic_install_policies.length > 0
+      firstAppStoreApp.automatic_install_policies &&
+      firstAppStoreApp.automatic_install_policies.length > 0
         ? "automatic"
         : "manual";
   }
@@ -91,13 +92,20 @@ const getSoftwareNameCellData = (
 
 /**
  * Gets the library version — the version of the installer package or app store app.
+ * Microsoft Store titles show "Latest" rather than the raw store version because
+ * Fleet always installs whatever's current in the Store at install time.
  */
 const getLibraryVersion = (softwareTitle: ISoftwareTitle): string | null => {
-  if (softwareTitle.software_package) {
-    return softwareTitle.software_package.version || null;
+  const pkg = softwareTitle.packages?.[0];
+  if (pkg) {
+    return pkg.version || null;
   }
-  if (softwareTitle.app_store_app) {
-    return softwareTitle.app_store_app.latest_version || null;
+  const appStoreApp = softwareTitle.app_store_apps?.[0];
+  if (appStoreApp) {
+    if (isMsStoreApp(appStoreApp)) {
+      return "Latest";
+    }
+    return appStoreApp.version || null;
   }
   return null;
 };
@@ -119,7 +127,7 @@ const generateTableHeaders = (
           teamId
         );
         const isAndroidPlayStoreApp =
-          !!cellProps.row.original.app_store_app &&
+          !!cellProps.row.original.app_store_apps?.length &&
           cellProps.row.original.source === "android_apps";
 
         return (
@@ -135,9 +143,9 @@ const generateTableHeaders = (
             automaticInstallPoliciesCount={
               nameCellData.automaticInstallPoliciesCount
             }
-            isIosOrIpadosApp={isIpadOrIphoneSoftwareSource(nameCellData.source)}
+            isIosOrIpadosApp={isAppleMdmOnlySoftwareSource(nameCellData.source)}
             isAndroidPlayStoreApp={isAndroidPlayStoreApp}
-            isAppStoreApp={!!cellProps.row.original.app_store_app}
+            isAppStoreApp={!!cellProps.row.original.app_store_apps?.length}
             autoUpdateEnabled={cellProps.row.original.auto_update_enabled}
             autoUpdateWindowStart={
               cellProps.row.original.auto_update_window_start
@@ -160,7 +168,13 @@ const generateTableHeaders = (
       // Use a unique id since we can't use the same accessor twice
       id: "library_version",
       Cell: (cellProps: CellProps<ISoftwareTitle>) => {
-        const version = getLibraryVersion(cellProps.row.original);
+        const softwareTitle = cellProps.row.original;
+        if (isMsStoreApp(softwareTitle.app_store_apps?.[0])) {
+          // Render directly (no TextCell wrap) so the TooltipWrapper's 1px
+          // border-bottom underline isn't clipped by .text-cell { overflow: hidden }.
+          return <MsStoreLatestVersionWithTooltip />;
+        }
+        const version = getLibraryVersion(softwareTitle);
         return <TextCell value={version || "---"} grey={!version} />;
       },
     },

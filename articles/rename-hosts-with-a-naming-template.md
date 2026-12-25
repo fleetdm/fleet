@@ -2,9 +2,9 @@
 
 _Available in Fleet Premium_
 
-Set a naming convention once and Fleet renames every macOS, iOS, and iPadOS host in a fleet to match, both on the device and in Fleet. Instead of building an automation to send a custom MDM command to each host, you save a name template like `iPad $FLEET_VAR_HOST_HARDWARE_SERIAL` and Fleet resolves it per host, renames the device over MDM, and keeps its own record in sync.
+Set a naming convention once and Fleet renames every macOS, iOS, iPadOS, and tvOS host in a fleet to match, both on the device and in Fleet. Instead of building an automation to send a custom MDM command to each host, you save a name template like `iPad $FLEET_VAR_HOST_HARDWARE_SERIAL` and Fleet resolves it per host, renames the device over MDM, and keeps its own record in sync.
 
-This applies to Apple hosts (macOS, iOS, iPadOS) only. Windows and Android hosts are unaffected.
+This applies to Apple hosts (macOS, iOS, iPadOS, tvOS) only. Windows and Android hosts are unaffected.
 
 ## Prerequisites
 
@@ -37,6 +37,7 @@ Use these variables in a template to give each host a unique name:
 | `$FLEET_VAR_HOST_END_USER_IDP_USERNAME_LOCAL_PART` | The local part of the IdP username (before `@`). |
 | `$FLEET_VAR_HOST_END_USER_IDP_GROUPS` | The end user's IdP groups, comma-separated. |
 | `$FLEET_VAR_HOST_END_USER_IDP_DEPARTMENT` | The end user's IdP department. |
+| `$FLEET_VAR_HOST_END_USER_IDP_EXTERNAL_ID` | The end user's immutable IdP user ID (SCIM `externalId`). |
 | `$FLEET_VAR_HOST_END_USER_IDP_FULL_NAME` | The end user's IdP full name. |
 
 Each variable also works in its `${FLEET_VAR_...}` form. For more on built-in variables, see [Built-in variables](https://fleetdm.com/guides/fleet-variables).
@@ -49,6 +50,8 @@ Each variable also works in its `${FLEET_VAR_...}` form. For more on built-in va
 
 You can also use custom (`$FLEET_SECRET_*`) variables in a template, for example `$FLEET_SECRET_SITE-$FLEET_VAR_HOST_HARDWARE_SERIAL`. Custom variables are global, so a variable resolves to the same value for every fleet and host. See [Custom variables](https://fleetdm.com/guides/secrets-in-scripts-and-configuration-profiles).
 
+You can also use [custom host vitals](https://fleetdm.com/guides/custom-host-vitals) (`$FLEET_HOST_VITAL_<id>`), which resolve to a different value for each host.
+
 The custom variable must already exist when you save the template, or the save fails. A custom variable used in a name template can't be deleted until you remove it from the template.
 
 > **Important:** Unlike in scripts and configuration profiles, a custom variable used in a name template isn't kept hidden. Its value becomes the host's name in Fleet and on the device, so only use custom variables for values that are safe to display (for example, a site or location code), not for secrets.
@@ -56,8 +59,6 @@ The custom variable must already exist when you save the template, or the save f
 ### Variables that aren't supported
 
 Certificate authority variables — for example `$FLEET_VAR_NDES_SCEP_CHALLENGE`, `$FLEET_VAR_DIGICERT_DATA_<CA>`, `$FLEET_VAR_CUSTOM_SCEP_CHALLENGE_<CA>`, `$FLEET_VAR_SCEP_WINDOWS_CERTIFICATE_ID`, and `$FLEET_VAR_CERTIFICATE_RENEWAL_ID` — and the Platform SSO device registration token can't be used in a name template. They resolve to one-time challenges, proxy URLs, or certificate data: values that are meaningless as a device name and would expose secrets in a name that's visible on the device, in reports, and in the Fleet UI. Fleet rejects a template that references them.
-
-The deprecated `$FLEET_VAR_HOST_END_USER_EMAIL_IDP` variable also isn't supported; use the `HOST_END_USER_IDP_*` variables above instead.
 
 ### Renaming when a variable's value changes
 
@@ -73,7 +74,7 @@ Fleet tries up to 3 times. After that, the host lands on **Failed** until you se
 
 ## Set a name template with GitOps
 
-Add `name_template` under `controls` in a fleet's YAML, or in `no_team.yml` or `default.yml` controls to apply it to "Unassigned" hosts:
+Add `name_template` under `controls` in a fleet's YAML, or in `fleets/unassigned.yml` or `default.yml` controls to apply it to "Unassigned" hosts:
 
 ```yaml
 controls:
@@ -91,10 +92,10 @@ Removing the key clears the template. For all controls options, see the [YAML fi
 
 ## Verify
 
-Open a host's **OS settings** to see its host name status:
+Open a host's **Controls** tab to see its host name status:
 
 1. Select **Hosts**, then select a host.
-2. Select **Actions > Show details**, then open the **OS settings** modal.
+2. Select the **Controls** tab.
 3. Find the **Host name** row. Its status moves from **Enforcing** to **Verifying** (the device applied the name) to **Verified** (Fleet confirmed the name from the device).
 
 Controls > OS settings also rolls host name statuses into the **Verified**, **Verifying**, **Pending**, and **Failed** aggregate cards.
@@ -103,7 +104,7 @@ Controls > OS settings also rolls host name statuses into the **Verified**, **Ve
 
 **A host's Host name row shows Failed.** The status is Failed when the resolved name was too long, the host is missing IdP data a variable in the template needs, a custom variable in the template is no longer defined, or Fleet used up its 3 automatic retries because the device kept rejecting the command or kept being renamed off-template. The row's tooltip shows the error. Select **Resend** on the row to try again.
 
-**An iPhone or iPad shows Failed with a supervision error.** Apple only applies MDM name changes to supervised iOS and iPadOS hosts. Supervise the host (for example, by enrolling it through Apple Business Manager), then select **Resend**.
+**An iPhone or iPad shows Failed with a supervision error.** Apple only applies MDM name changes to supervised iOS and iPadOS hosts. Supervise the host (for example, by enrolling it through Apple Business), then select **Resend**.
 
 **A host has no Host name row.** Fleet omits the row for hosts it doesn't enforce: hosts whose fleet (or "Unassigned") has no template, non-MDM hosts, and personally enrolled (BYOD) hosts.
 

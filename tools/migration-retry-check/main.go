@@ -15,6 +15,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/migrations/tables"
 	platform_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 )
@@ -24,6 +25,8 @@ const childProcessEnvVar = "MIGRATION_RETRY_CHECK_CHILD"
 func main() {
 	migrations := flag.String("migrations", "", "whitespace-separated migration file paths, as produced by git diff --diff-filter=A")
 	flag.Parse()
+	// Migrations that encrypt data need a server private key; any valid one will do here.
+	tables.SetServerPrivateKey(config.TestConfig().Server.PrivateKey)
 
 	if childUsername := os.Getenv(childProcessEnvVar); childUsername != "" {
 		database, err := openDatabase(childUsername, "migration_retry_check")

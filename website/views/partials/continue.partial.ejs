@@ -8,20 +8,20 @@ if(showStartCta){
   <div purpose="continue-banner" id="start-cta" class="d-flex justify-content-end">
     <div purpose="banner-body" class="d-flex flex-row align-items-center invisible <%- collapseStartCta ? 'collapsed' : ''%>">
       <div purpose="banner-image-background">
-        <div purpose="banner-image" class="<%= typeof me === 'undefined' ? 'stage-one' : ['2 - Aware'].includes(me.psychologicalStage) ? 'stage-two' : ['3 - Intrigued'].includes(me.psychologicalStage) ? 'stage-three' : ['4 - Has use case'].includes(me.psychologicalStage) ? 'stage-four' : ['5 - Personally confident'].includes(me.psychologicalStage) ? 'stage-five' : ['6 - Has team buy-in'].includes(me.psychologicalStage) ? 'stage-six' : ''%>">
+        <div purpose="banner-image" class="<%= typeof me === 'undefined' ? 'stage-one' : ['2 - Aware'].includes(me.psychologicalStage) ? 'stage-two' : ['3 - Skeptical'].includes(me.psychologicalStage) ? 'stage-three' : ['4 - Enthusiastic'].includes(me.psychologicalStage) ? 'stage-four' : ['5 - Serious'].includes(me.psychologicalStage) ? 'stage-five' : ['6 - Proud'].includes(me.psychologicalStage) ? 'stage-six' : ''%>">
         </div>
       </div>
       <div purpose="banner-text" class="d-flex flex-column justify-content-center">
         <% if(typeof me === 'undefined') { %>
           <strong>Tried Fleet yet?</strong>
           <p>Get started with Fleet</p>
-        <% } else if(['2 - Aware', '3 - Intrigued'].includes(me.psychologicalStage)) { %>
+        <% } else if(['2 - Aware', '3 - Skeptical'].includes(me.psychologicalStage)) { %>
           <strong>Tried Fleet yet?</strong>
           <p>Get started with Fleet</p>
-        <% } else if(me.psychologicalStage ===  '4 - Has use case') { %>
+        <% } else if(me.psychologicalStage ===  '4 - Enthusiastic') { %>
           <strong>Feeling confident?</strong>
           <p>Get set up with Fleet</p>
-        <% } else if (['5 - Personally confident', '6 - Has team buy-in'].includes(me.psychologicalStage)) {%>
+        <% } else if (['5 - Serious', '6 - Proud'].includes(me.psychologicalStage)) {%>
           <strong>Talk to the team</strong>
           <p>Let’s get you set up!</p>
         <% } %>

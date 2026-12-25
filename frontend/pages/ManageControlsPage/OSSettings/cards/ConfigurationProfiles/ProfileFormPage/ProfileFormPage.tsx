@@ -1,3 +1,4 @@
+import { AxiosError } from "axios";
 import React, { useContext, useEffect } from "react";
 import { useQuery } from "react-query";
 import { RouteComponentProps } from "react-router";
@@ -6,7 +7,7 @@ import BackButton from "components/BackButton";
 import DataError from "components/DataError";
 import InfoBanner from "components/InfoBanner";
 import MainContent from "components/MainContent";
-import Spinner from "components/Spinner";
+import PageLoadingSpinner from "components/PageLoadingSpinner";
 import { AppContext } from "context/app";
 import useGitOpsMode from "hooks/useGitOpsMode";
 import useTeamIdParam from "hooks/useTeamIdParam";
@@ -77,7 +78,6 @@ const ProfileFormPage = ({
   const isManualPath =
     location.pathname === PATHS.CONTROLS_CUSTOM_SETTINGS_NEW_MANUAL;
   const showAIView =
-    featureFlags.showAIProfileBuilder === "true" &&
     !profileUUID &&
     !isManualPath &&
     !gitOpsModeEnabled &&
@@ -91,7 +91,8 @@ const ProfileFormPage = ({
     data: profile,
     isLoading: isLoadingProfile,
     isError: isErrorProfile,
-  } = useQuery<IMdmProfile, Error>(
+    error: profileError,
+  } = useQuery<IMdmProfile, AxiosError>(
     ["config_profile", profileUUID],
     () => configProfileAPI.getConfigProfile(profileUUID as string),
     // The form is seeded once from this data, so a cached copy from before
@@ -102,7 +103,8 @@ const ProfileFormPage = ({
     data: contents,
     isLoading: isLoadingContents,
     isError: isErrorContents,
-  } = useQuery<string, Error>(
+    error: contentsError,
+  } = useQuery<string, AxiosError>(
     ["config_profile_contents", profileUUID],
     // as text, so JSON profiles are edited byte for byte rather than as a
     // re-serialized copy
@@ -112,7 +114,9 @@ const ProfileFormPage = ({
 
   // The edit URL is shareable, so its fleet_id can disagree with the fleet
   // the profile belongs to; follow the profile so labels and the footer match.
-  const profileTeamId = profile ? profile.team_id ?? API_NO_TEAM_ID : undefined;
+  const profileTeamId = profile
+    ? profile.fleet_id ?? API_NO_TEAM_ID
+    : undefined;
   const isWrongFleet =
     !!isPremiumTier &&
     profileTeamId !== undefined &&
@@ -162,28 +166,47 @@ const ProfileFormPage = ({
     }
   }, [shouldLeaveAddPage, leaveAddPagePath, router]);
 
+  const loadErrorStatuses = [profileError?.status, contentsError?.status];
+
+  // Not a Fleet bug, so no "file an issue" link.
+  const renderNoPermission = () => (
+    <DataError
+      title="You don't have permission to edit this profile."
+      description=""
+      excludeIssueLink
+    />
+  );
+
   const renderContent = () => {
     if (shouldLeaveAddPage) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (!canEditProfiles) {
-      return (
-        <DataError description="You don't have permission to edit profiles." />
-      );
+      return renderNoPermission();
     }
     if (teamId === undefined) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (isWrongFleet && !canManageProfileFleet) {
+      return renderNoPermission();
+    }
+    if (profileUUID && loadErrorStatuses.includes(403)) {
+      return renderNoPermission();
+    }
+    if (profileUUID && loadErrorStatuses.includes(404)) {
       return (
-        <DataError description="You don't have permission to edit this profile." />
+        <DataError
+          title="Profile not found."
+          description="It may have been deleted."
+          excludeIssueLink
+        />
       );
     }
     if (
       profileUUID &&
       (isLoadingProfile || isLoadingContents || isWrongFleet)
     ) {
-      return <Spinner />;
+      return <PageLoadingSpinner />;
     }
     if (profileUUID && (isErrorProfile || isErrorContents || !profile)) {
       return <DataError description="Couldn't load the profile." />;
@@ -201,6 +224,7 @@ const ProfileFormPage = ({
             pathname: PATHS.CONTROLS_CUSTOM_SETTINGS_NEW_MANUAL,
             query: isPremiumTier ? { fleet_id: teamId } : {},
           }}
+          defaultPlatform={location.query.platform}
         />
       );
     }

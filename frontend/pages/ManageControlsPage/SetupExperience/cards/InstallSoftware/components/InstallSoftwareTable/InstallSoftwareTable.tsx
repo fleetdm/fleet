@@ -14,11 +14,12 @@ const baseClass = "select-software-table";
 const generateHelpText = (platform: SetupExperiencePlatform) => {
   switch (platform) {
     case "windows":
-      return "Policies are checked before install. Currently, custom targets (labels) don't apply during setup experience.";
+      return "Policies are checked before install for custom packages and Fleet-maintained apps. Currently, custom targets (labels) don't apply during setup experience, so the first-added version will always be installed.";
     case "linux":
       return "Policies are checked before software is installed on compatible platforms. Currently, custom targets (labels) don't apply during setup experience.";
     case "ios":
     case "ipados":
+    case "tvos":
     case "android":
       // Versioned platforms: disclaim that labels don't apply during setup.
       return "Software will be installed on all hosts. Currently, custom targets (labels) don't apply during setup experience, so the first-added version will always be installed.";
@@ -30,8 +31,8 @@ const generateHelpText = (platform: SetupExperiencePlatform) => {
 const generateSelectedRows = (softwareTitles: ISoftwareTitle[]) => {
   return softwareTitles.reduce<Record<string, boolean>>((acc, software) => {
     if (
-      software.software_package?.install_during_setup ||
-      software.app_store_app?.install_during_setup
+      software.packages?.some((p) => p.install_during_setup) ||
+      software.app_store_apps?.some((v) => v.install_during_setup)
     ) {
       if (software.id != null) {
         acc[String(software.id)] = true; // key must match DataTable getRowId(row) for selection to persist

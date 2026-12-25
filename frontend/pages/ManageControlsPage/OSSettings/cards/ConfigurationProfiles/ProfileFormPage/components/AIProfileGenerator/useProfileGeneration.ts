@@ -7,6 +7,7 @@ import autofillAPI, {
   IAutofillConfigProfileContentResponse,
   IAutofillConfigProfileNameDescriptionResponse,
 } from "services/entities/autofill";
+import { getAIProviderErrorReason } from "utilities/ai_provider_errors";
 
 /** How long "Reading request" shows before the next step, per the design. */
 export const READING_STEP_MS = 1000;
@@ -26,9 +27,16 @@ export const GENERATION_STEP_LABELS: Record<GenerationStep, string> = {
 };
 
 export interface IGenerationError {
-  /** "decline" when the AI couldn't make this profile, "failure" otherwise. */
-  kind: "decline" | "failure";
+  /** "decline" when the AI couldn't make this profile, "limit" when the
+   * monthly prompt limit is reached, "provider" when the customer's AI provider
+   * failed, "failure" otherwise. */
+  kind: "decline" | "limit" | "provider" | "failure";
   reason: string;
+  /** For "limit": whole days until the limit resets, if Fleet said. */
+  retryAfterDays?: number;
+  /** For "limit": the monthly limit fleetdm.com reported, for this license
+   * or registration. */
+  limit?: number;
 }
 
 export type GenerationStatus = "idle" | "generating" | "done" | "error";
@@ -57,12 +65,34 @@ const INITIAL_STATE: IGenerationState = {
   readingDone: false,
 };
 
-/** The UI branches on the field the API reports the error on. */
+const SECONDS_PER_DAY = 24 * 60 * 60;
+
+const isLimitError = (e: unknown) =>
+  (e as AxiosResponse | undefined)?.status === 429;
+
+/** The UI branches on the field the API reports the error on, except for the
+ * limit, which reports on "base" like other failures. */
 export const toGenerationError = (e: unknown): IGenerationError => {
-  const firstError = (e as AxiosResponse<IApiError> | undefined)?.data
-    ?.errors?.[0];
+  const response = e as
+    | AxiosResponse<IApiError & { limit?: number }>
+    | undefined;
+  const firstError = response?.data?.errors?.[0];
+  if (isLimitError(e)) {
+    const seconds = Number(response?.headers?.["retry-after"]);
+    return {
+      kind: "limit",
+      reason: firstError?.reason ?? "",
+      retryAfterDays:
+        seconds > 0 ? Math.ceil(seconds / SECONDS_PER_DAY) : undefined,
+      limit: response?.data?.limit,
+    };
+  }
   if (firstError?.name === "natural_language_instructions") {
     return { kind: "decline", reason: firstError.reason };
+  }
+  const providerReason = getAIProviderErrorReason(e);
+  if (providerReason !== undefined) {
+    return { kind: "provider", reason: providerReason };
   }
   return { kind: "failure", reason: firstError?.reason ?? "" };
 };
@@ -127,10 +157,31 @@ const useProfileGeneration = ({ onTimeout }: IUseProfileGenerationOptions) => {
       const capTimer = setTimeout(timeOut, GENERATION_TIMEOUT_MS);
       timersRef.current.push(capTimer);
 
+      // A failed profile discards any name and description shown.
+      const fail = (e: unknown) => {
+        if (signal.aborted) {
+          return;
+        }
+        update({
+          status: "error",
+          error: toGenerationError(e),
+          nameDescription: undefined,
+        });
+        abortRun();
+      };
+
       autofillAPI
         .getConfigProfileNameDescription({ instructions, platform, signal })
         .then((nameDescription) => update({ nameDescription }))
-        .catch(() => update({ nameDescription: null }));
+        // The limit and a provider error end the run whichever request
+        // reports them, so a Low model setting that isn't found doesn't go
+        // unseen; aborting then keeps the other request's error from showing
+        // twice.
+        .catch((e: unknown) =>
+          isLimitError(e) || getAIProviderErrorReason(e) !== undefined
+            ? fail(e)
+            : update({ nameDescription: null })
+        );
 
       autofillAPI
         .getConfigProfileContent({ instructions, platform, fleetId, signal })
@@ -148,13 +199,7 @@ const useProfileGeneration = ({ onTimeout }: IUseProfileGenerationOptions) => {
             timeOut();
             return;
           }
-          // A failed profile discards any name and description shown.
-          update({
-            status: "error",
-            error: toGenerationError(e),
-            nameDescription: undefined,
-          });
-          abortRun();
+          fail(e);
         });
     },
     [abortRun]

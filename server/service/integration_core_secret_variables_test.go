@@ -25,7 +25,7 @@ func (s *integrationTestSuite) TestSecretVariablesGitOps() {
 	u := &fleet.User{
 		Name:  "GitOps",
 		Email: "gitops1@example.com",
-		// GitOps role is premium only, so we use the global admin role.
+		// The test asserts on activities, which the GitOps role can't read.
 		GlobalRole: new(fleet.RoleAdmin),
 	}
 	require.NoError(t, u.SetPassword(test.GoodPassword, 10, 10))
@@ -89,9 +89,10 @@ func (s *integrationTestSuite) TestSecretVariablesGitOps() {
 	require.NoError(t, err)
 	require.Len(t, secrets, 1)
 	assert.Equal(t, "value", secrets[0].Value)
+	require.NotZero(t, secrets[0].ID)
 	s.lastActivityMatches(
 		fleet.ActivityCreatedCustomVariable{}.ActivityName(),
-		fmt.Sprintf(`{"custom_variable_id":0,"custom_variable_name":%q}`, validName),
+		fmt.Sprintf(`{"custom_variable_id":%d,"custom_variable_name":%q}`, secrets[0].ID, validName),
 		0,
 	)
 
@@ -163,18 +164,6 @@ func (s *integrationTestSuite) TestSecretVariables() {
 		Name:  strings.Repeat("HA ", 255/3+1),
 		Value: "foobar",
 	}, http.StatusUnprocessableEntity, &csvr)
-	// No server private key configured, should fail with 400.
-	testSetEmptyPrivateKey = true
-	defer func() {
-		testSetEmptyPrivateKey = false
-	}()
-	s.DoJSON("POST", "/api/latest/fleet/custom_variables", fleet.CreateSecretVariableRequest{
-		Name:  "NAME2",
-		Value: "foobar",
-	}, http.StatusBadRequest, &csvr)
-
-	testSetEmptyPrivateKey = false
-
 	// Creating a variable with empty value should fail with 422.
 	s.DoJSON("POST", "/api/latest/fleet/custom_variables", fleet.CreateSecretVariableRequest{
 		Name:  "ANOTHER_NAME",

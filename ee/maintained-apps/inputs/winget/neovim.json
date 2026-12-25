@@ -1,0 +1,11 @@
+{
+  "name": "Neovim",
+  "slug": "neovim/windows",
+  "package_identifier": "Neovim.Neovim",
+  "unique_identifier": "Neovim",
+  "open_process_names": ["nvim.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Developer tools"]
+}

@@ -10,29 +10,76 @@ jest.mock("services", () => ({
 
 const mockSendRequest = sendRequest as jest.MockedFunction<typeof sendRequest>;
 
+describe("softwareAPI.addAppStoreApp for Android", () => {
+  const androidFormData = {
+    applicationID: "com.google.android.gm",
+    selfService: true,
+    automaticInstall: false,
+    targetType: "All hosts",
+    customTarget: "labelsIncludeAny",
+    labelTargets: { "Android pilot": true, "Not selected": false },
+    categories: [],
+    platform: "android" as const,
+  };
+
+  beforeEach(() => {
+    mockSendRequest.mockReset();
+    mockSendRequest.mockResolvedValue({ software_title_id: 1 });
+  });
+
+  it("sends no labels when targeting all hosts", async () => {
+    await softwareAPI.addAppStoreApp(3, androidFormData);
+
+    const [, , body] = mockSendRequest.mock.calls[0];
+    expect(body).toMatchObject({
+      app_store_id: "com.google.android.gm",
+      fleet_id: 3,
+      platform: "android",
+    });
+    expect(body).not.toHaveProperty("labels_include_any");
+    expect(body).not.toHaveProperty("labels_include_all");
+    expect(body).not.toHaveProperty("labels_exclude_any");
+  });
+
+  it.each([
+    ["labelsIncludeAny", "labels_include_any"],
+    ["labelsIncludeAll", "labels_include_all"],
+    ["labelsExcludeAny", "labels_exclude_any"],
+  ])("sends the selected labels for %s as %s", async (customTarget, key) => {
+    await softwareAPI.addAppStoreApp(3, {
+      ...androidFormData,
+      targetType: "Custom",
+      customTarget,
+    });
+
+    const [, , body] = mockSendRequest.mock.calls[0];
+    expect(body).toMatchObject({ [key]: ["Android pilot"] });
+  });
+});
+
 describe("softwareAPI.getSoftwarePackageToken", () => {
   beforeEach(() => {
     mockSendRequest.mockReset();
     mockSendRequest.mockResolvedValue({ token: "test-token" });
   });
 
-  it("omits installer_id from the query when undefined (single-package back-compat)", async () => {
-    await softwareAPI.getSoftwarePackageToken(42, 7);
+  it("requests the token for a package from the package's own URL", async () => {
+    await softwareAPI.getSoftwarePackageToken(42, 7, 99);
 
     const [method, path] = mockSendRequest.mock.calls[0];
     expect(method).toBe("POST");
-    expect(path).toContain("/software/titles/42/package/token");
-    expect(path).toContain("alt=media");
-    expect(path).toContain("fleet_id=7");
-    expect(path).not.toContain("installer_id");
+    expect(path).toBe(
+      "/latest/fleet/software/titles/42/packages/99/token?alt=media&fleet_id=7"
+    );
   });
 
-  it("forwards installer_id as a query param when provided (#49239)", async () => {
-    await softwareAPI.getSoftwarePackageToken(42, 7, 99);
+  it("requests the token for a package on Unassigned with fleet_id 0", async () => {
+    await softwareAPI.getSoftwarePackageToken(42, 0, 99);
 
     const [, path] = mockSendRequest.mock.calls[0];
-    expect(path).toContain("installer_id=99");
-    expect(path).toContain("fleet_id=7");
+    expect(path).toBe(
+      "/latest/fleet/software/titles/42/packages/99/token?alt=media&fleet_id=0"
+    );
   });
 });
 

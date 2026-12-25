@@ -14,6 +14,7 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
+	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
@@ -141,13 +142,13 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 			u.api_only as api_only,
 			COALESCE(u.gravatar_url, ua.payload->>'$.user.gravatar_url') as gravatar_url,
 			COALESCE(u.email, ua.payload->>'$.user.email') as user_email,
-			:installed_software_type as activity_type,
+			IF(siua.vpp_app_team_id IS NULL, :installed_software_type, :installed_app_store_app_type) as activity_type,
 			ua.created_at as created_at,
-			JSON_OBJECT(
+			IF(siua.vpp_app_team_id IS NULL, JSON_OBJECT(
 				'host_id', ua.host_id,
 				'host_display_name', COALESCE(hdn.display_name, ''),
 				'software_title', COALESCE(st.name, ua.payload->>'$.software_title_name', ''),
-				'software_display_name', stdn.display_name,
+				'software_display_name', COALESCE(stdn.display_name, ''),
 				'software_package', COALESCE(si.filename, ua.payload->>'$.installer_filename', ''),
 				'install_uuid', ua.execution_id,
 				'status', 'pending_install',
@@ -155,7 +156,20 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 				'source', COALESCE(st.source, ua.payload->>'$.source'),
 				'policy_id', siua.policy_id,
 				'policy_name', p.name
-			) as details,
+			), JSON_OBJECT(
+				'host_id', ua.host_id,
+				'host_display_name', COALESCE(hdn.display_name, ''),
+				'software_title', COALESCE(st.name, ua.payload->>'$.software_title_name', ''),
+				'software_display_name', COALESCE(stdn.display_name, ''),
+				'app_store_id', vat.adam_id,
+				'command_uuid', '',
+				'install_uuid', ua.execution_id,
+				'self_service', ua.payload->'$.self_service' IS TRUE,
+				'status', 'pending_install',
+				'host_platform', h.platform,
+				'policy_id', siua.policy_id,
+				'policy_name', p.name
+			)) as details,
 			IF(ua.activated_at IS NULL, 0, 1) as topmost,
 			ua.priority as priority,
 			ua.fleet_initiated as fleet_initiated
@@ -166,7 +180,11 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 		LEFT OUTER JOIN
 			software_installers si ON si.id = siua.software_installer_id
 		LEFT OUTER JOIN
-			software_titles st ON st.id = si.title_id
+			vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+		LEFT OUTER JOIN
+			vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+		LEFT OUTER JOIN
+			software_titles st ON st.id = COALESCE(si.title_id, vap.title_id)
 		LEFT OUTER JOIN
 			users u ON u.id = ua.user_id
 		LEFT OUTER JOIN
@@ -191,20 +209,30 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 			u.api_only as api_only,
 			COALESCE(u.gravatar_url, ua.payload->>'$.user.gravatar_url') as gravatar_url,
 			COALESCE(u.email, ua.payload->>'$.user.email') as user_email,
-			:uninstalled_software_type as activity_type,
+			IF(siua.vpp_app_team_id IS NULL, :uninstalled_software_type, :uninstalled_app_store_app_type) as activity_type,
 			ua.created_at as created_at,
-			JSON_OBJECT(
+			IF(siua.vpp_app_team_id IS NULL, JSON_OBJECT(
 				'host_id', ua.host_id,
 				'host_display_name', COALESCE(hdn.display_name, ''),
 				'software_title', COALESCE(st.name, ua.payload->>'$.software_title_name', ''),
-				'software_display_name', stdn.display_name,
+				'software_display_name', COALESCE(stdn.display_name, ''),
 				'script_execution_id', ua.execution_id,
 				'status', 'pending_uninstall',
 				'self_service', COALESCE(ua.payload->'$.self_service', FALSE) IS TRUE,
 				'source', COALESCE(st.source, ua.payload->>'$.source'),
 				'policy_id', siua.policy_id,
 				'policy_name', p.name
-			) as details,
+			), JSON_OBJECT(
+				'host_id', ua.host_id,
+				'host_display_name', COALESCE(hdn.display_name, ''),
+				'software_title', COALESCE(st.name, ua.payload->>'$.software_title_name', ''),
+				'software_display_name', COALESCE(stdn.display_name, ''),
+				'app_store_id', vat.adam_id,
+				'script_execution_id', ua.execution_id,
+				'self_service', COALESCE(ua.payload->'$.self_service', FALSE) IS TRUE,
+				'status', 'pending_uninstall',
+				'host_platform', h.platform
+			)) as details,
 			IF(ua.activated_at IS NULL, 0, 1) as topmost,
 			ua.priority as priority,
 			ua.fleet_initiated as fleet_initiated
@@ -215,7 +243,11 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 		LEFT OUTER JOIN
 			software_installers si ON si.id = siua.software_installer_id
 		LEFT OUTER JOIN
-			software_titles st ON st.id = si.title_id
+			vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+		LEFT OUTER JOIN
+			vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+		LEFT OUTER JOIN
+			software_titles st ON st.id = COALESCE(si.title_id, vap.title_id)
 		LEFT OUTER JOIN
 			users u ON u.id = ua.user_id
 		LEFT OUTER JOIN
@@ -246,7 +278,7 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 				'host_id', ua.host_id,
 				'host_display_name', COALESCE(hdn.display_name, ''),
 				'software_title', COALESCE(st.name, ''),
-				'software_display_name', stdn.display_name,
+				'software_display_name', COALESCE(stdn.display_name, ''),
 				'app_store_id', vaua.adam_id,
 				'command_uuid', ua.execution_id,
 				'self_service', ua.payload->'$.self_service' IS TRUE,
@@ -299,7 +331,7 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 				'host_id', ua.host_id,
 				'host_display_name', COALESCE(hdn.display_name, ''),
 				'software_title', COALESCE(st.name, ''),
-				'software_display_name', stdn.display_name,
+				'software_display_name', COALESCE(stdn.display_name, ''),
 				'command_uuid', ua.execution_id,
 				'self_service', ua.payload->'$.self_service' IS TRUE,
 				'status', 'pending_install'
@@ -345,11 +377,12 @@ func (ds *Datastore) ListHostUpcomingActivities(ctx context.Context, hostID uint
 		ORDER BY topmost DESC, priority DESC, created_at ASC`
 
 	listStmt, args, err := sqlx.Named(listStmt, map[string]any{
-		"host_id":                      hostID,
-		"ran_script_type":              fleet.ActivityTypeRanScript{}.ActivityName(),
-		"installed_software_type":      fleet.ActivityTypeInstalledSoftware{}.ActivityName(),
-		"uninstalled_software_type":    fleet.ActivityTypeUninstalledSoftware{}.ActivityName(),
-		"installed_app_store_app_type": fleet.ActivityInstalledAppStoreApp{}.ActivityName(),
+		"host_id":                        hostID,
+		"ran_script_type":                fleet.ActivityTypeRanScript{}.ActivityName(),
+		"installed_software_type":        fleet.ActivityTypeInstalledSoftware{}.ActivityName(),
+		"uninstalled_software_type":      fleet.ActivityTypeUninstalledSoftware{}.ActivityName(),
+		"installed_app_store_app_type":   fleet.ActivityInstalledAppStoreApp{}.ActivityName(),
+		"uninstalled_app_store_app_type": fleet.ActivityUninstalledAppStoreApp{}.ActivityName(),
 	})
 	if err != nil {
 		return nil, nil, ctxerr.Wrap(ctx, err, "build list query from named args")
@@ -533,6 +566,9 @@ type activityToCancel struct {
 	CanceledDisplayName *string `db:"canceled_display_name"`
 	CanceledID          *uint   `db:"canceled_id"`
 	Activated           bool    `db:"activated"`
+	IsStoreApp          bool    `db:"is_store_app"`
+	VersionName         *string `db:"version_name"`
+	HostPlatform        string  `db:"host_platform"`
 }
 
 func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, executionID string, activateNext bool) (fleet.ActivityDetails, error) {
@@ -545,7 +581,10 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		COALESCE(ses.name, scr.name, '') as canceled_name, -- script name in this case
 		NULL as canceled_display_name, -- scripts have no display name override
 		NULL as canceled_id, -- no ID for scripts in the canceled activity
-		IF(ua.activated_at IS NULL, 0, 1) as activated
+		IF(ua.activated_at IS NULL, 0, 1) as activated,
+		0 as is_store_app,
+		NULL as version_name,
+		'' as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -570,7 +609,10 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		COALESCE(st.name, ua.payload->>'$.software_title_name', '') as canceled_name, -- software title name in this case
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
-		IF(ua.activated_at IS NULL, 0, 1) as activated
+		IF(ua.activated_at IS NULL, 0, 1) as activated,
+		siua.vpp_app_team_id IS NOT NULL as is_store_app,
+		vat.name as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -578,7 +620,11 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 	LEFT OUTER JOIN
 		software_installers si ON si.id = siua.software_installer_id
 	LEFT OUTER JOIN
-		software_titles st ON st.id = si.title_id
+		vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+	LEFT OUTER JOIN
+		vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+	LEFT OUTER JOIN
+		software_titles st ON st.id = COALESCE(si.title_id, vap.title_id)
 	LEFT OUTER JOIN
 		host_display_names hdn ON hdn.host_id = ua.host_id
 	LEFT OUTER JOIN
@@ -601,7 +647,10 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		COALESCE(st.name, ua.payload->>'$.software_title_name', '') as canceled_name, -- software title name in this case
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
-		IF(ua.activated_at IS NULL, 0, 1) as activated
+		IF(ua.activated_at IS NULL, 0, 1) as activated,
+		siua.vpp_app_team_id IS NOT NULL as is_store_app,
+		vat.name as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -609,7 +658,11 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 	LEFT OUTER JOIN
 		software_installers si ON si.id = siua.software_installer_id
 	LEFT OUTER JOIN
-		software_titles st ON st.id = si.title_id
+		vpp_apps_teams vat ON vat.id = siua.vpp_app_team_id
+	LEFT OUTER JOIN
+		vpp_apps vap ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
+	LEFT OUTER JOIN
+		software_titles st ON st.id = COALESCE(si.title_id, vap.title_id)
 	LEFT OUTER JOIN
 		host_display_names hdn ON hdn.host_id = ua.host_id
 	LEFT OUTER JOIN
@@ -632,11 +685,16 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		COALESCE(st.name, '') as canceled_name, -- software title name in this case
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
-		IF(ua.activated_at IS NULL, 0, 1) as activated
+		IF(ua.activated_at IS NULL, 0, 1) as activated,
+		0 as is_store_app,
+		vat.name as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
 		vpp_app_upcoming_activities vaua ON vaua.upcoming_activity_id = ua.id
+	LEFT OUTER JOIN
+		vpp_apps_teams vat ON vat.id = vaua.vpp_app_team_id
 	LEFT OUTER JOIN
 		host_display_names hdn ON hdn.host_id = ua.host_id
 	LEFT OUTER JOIN
@@ -663,7 +721,10 @@ func (ds *Datastore) cancelHostUpcomingActivity(ctx context.Context, tx sqlx.Ext
 		COALESCE(st.name, '') as canceled_name, -- software title name in this case
 		stdn.display_name as canceled_display_name,
 		st.id as canceled_id,
-		IF(ua.activated_at IS NULL, 0, 1) as activated
+		IF(ua.activated_at IS NULL, 0, 1) as activated,
+		0 as is_store_app,
+		NULL as version_name,
+		COALESCE(h.platform, '') as host_platform
 	FROM
 		upcoming_activities ua
 	INNER JOIN
@@ -818,7 +879,7 @@ func cancelHostInHouseAppInstallUpcomingActivity(ctx context.Context, tx sqlx.Ex
 		HostID:              act.HostID,
 		HostDisplayName:     act.HostDisplayName,
 		SoftwareTitle:       act.CanceledName,
-		SoftwareDisplayName: act.CanceledDisplayName,
+		SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 		SoftwareTitleID:     titleID,
 	}, nil
 }
@@ -857,8 +918,10 @@ func cancelHostVPPAppInstallUpcomingActivity(ctx context.Context, tx sqlx.ExtCon
 		HostID:              act.HostID,
 		HostDisplayName:     act.HostDisplayName,
 		SoftwareTitle:       act.CanceledName,
-		SoftwareDisplayName: act.CanceledDisplayName,
+		SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 		SoftwareTitleID:     titleID,
+		VersionName:         ptr.ValOrZero(act.VersionName),
+		HostPlatform:        act.HostPlatform,
 	}, nil
 }
 
@@ -884,11 +947,21 @@ func cancelHostSoftwareUninstallUpcomingActivity(ctx context.Context, tx sqlx.Ex
 	if act.CanceledID != nil {
 		titleID = *act.CanceledID
 	}
+	if act.IsStoreApp {
+		return fleet.ActivityCanceledUninstallAppStoreApp{
+			HostID:              act.HostID,
+			HostDisplayName:     act.HostDisplayName,
+			SoftwareTitle:       act.CanceledName,
+			SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
+			SoftwareTitleID:     titleID,
+			VersionName:         ptr.ValOrZero(act.VersionName),
+		}, nil
+	}
 	return fleet.ActivityTypeCanceledUninstallSoftware{
 		HostID:              act.HostID,
 		HostDisplayName:     act.HostDisplayName,
 		SoftwareTitle:       act.CanceledName,
-		SoftwareDisplayName: act.CanceledDisplayName,
+		SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 		SoftwareTitleID:     titleID,
 	}, nil
 }
@@ -913,11 +986,22 @@ func cancelHostSoftwareInstallUpcomingActivity(ctx context.Context, tx sqlx.ExtC
 	if act.CanceledID != nil {
 		titleID = *act.CanceledID
 	}
+	if act.IsStoreApp {
+		return fleet.ActivityTypeCanceledInstallAppStoreApp{
+			HostID:              act.HostID,
+			HostDisplayName:     act.HostDisplayName,
+			SoftwareTitle:       act.CanceledName,
+			SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
+			SoftwareTitleID:     titleID,
+			VersionName:         ptr.ValOrZero(act.VersionName),
+			HostPlatform:        act.HostPlatform,
+		}, nil
+	}
 	return fleet.ActivityTypeCanceledInstallSoftware{
 		HostID:              act.HostID,
 		HostDisplayName:     act.HostDisplayName,
 		SoftwareTitle:       act.CanceledName,
-		SoftwareDisplayName: act.CanceledDisplayName,
+		SoftwareDisplayName: ptr.ValOrZero(act.CanceledDisplayName),
 		SoftwareTitleID:     titleID,
 	}, nil
 }
@@ -1021,7 +1105,7 @@ func (ds *Datastore) GetHostUpcomingActivityMeta(ctx context.Context, hostID uin
 // fleet-initiated activities are the release cron's job, and activating them
 // here would bypass its budget.
 func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxHosts int, skipFleetInitiated bool) (int, error) {
-	const findBlockedHostsStmt = `
+	findBlockedHostsStmt := `
 		SELECT
 			DISTINCT inactive_ua.host_id
 		FROM
@@ -1037,7 +1121,9 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 				SELECT 1 FROM software_install_upcoming_activities siua
 				JOIN software_installers si ON si.id = siua.software_installer_id
 				WHERE siua.upcoming_activity_id = inactive_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
-			)
+			) AND
+			-- activation skips hosts held for Windows zero-touch setup, which would otherwise take a place in every batch
+			` + windowsZeroTouchNotHeld("inactive_ua.host_id") + `
 		%s
 		LIMIT ?`
 
@@ -1064,7 +1150,7 @@ func (ds *Datastore) UnblockHostsUpcomingActivityQueue(ctx context.Context, maxH
 // budget: enqueue is unthrottled, but hosts only start executing
 // fleet-initiated work at the pace this method is called with.
 func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context, maxHosts int) (int, error) {
-	const findGatedHostsStmt = `
+	findGatedHostsStmt := `
 		SELECT
 			gated_ua.host_id
 		FROM
@@ -1081,7 +1167,9 @@ func (ds *Datastore) ReleaseFleetInitiatedUpcomingActivities(ctx context.Context
 				SELECT 1 FROM software_install_upcoming_activities siua
 				JOIN software_installers si ON si.id = siua.software_installer_id
 				WHERE siua.upcoming_activity_id = gated_ua.id AND si.is_active = 0 AND si.fleet_maintained_app_id IS NULL
-			)
+			) AND
+			-- activation skips hosts held for Windows zero-touch setup, which would otherwise take a place in every batch
+			` + windowsZeroTouchNotHeld("gated_ua.host_id") + `
 		GROUP BY
 			gated_ua.host_id
 		ORDER BY
@@ -1488,14 +1576,7 @@ WHERE
 	}
 
 	// next we look for an upcoming activity to activate
-	type nextActivity struct {
-		ExecutionID  string     `db:"execution_id"`
-		ActivityType string     `db:"activity_type"`
-		ActivatedAt  *time.Time `db:"activated_at"`
-		Topmost      bool       `db:"topmost"`
-		Priority     int        `db:"priority"`
-	}
-	var nextActivities []nextActivity
+	var nextActivities []nextUpcomingActivity
 	stmt, args := fmt.Sprintf(findNextStmt, ""), []any{hostID, maxMDMCommandActivations}
 	if len(ds.testActivateSpecificNextActivities) > 0 {
 		stmt, args, err = sqlx.In(fmt.Sprintf(findNextStmt, findNextSpecificExecIDsClause),
@@ -1507,8 +1588,11 @@ WHERE
 	if err := sqlx.SelectContext(ctx, tx, &nextActivities, stmt, args...); err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "find next upcoming activities to activate")
 	}
+	if nextActivities, err = ds.keepOnlyLockOfWindowsZeroTouchHeldHost(ctx, tx, hostID, nextActivities); err != nil {
+		return nil, err
+	}
 
-	var toActivate []nextActivity
+	var toActivate []nextUpcomingActivity
 	for _, act := range nextActivities {
 		if act.ActivatedAt != nil {
 			// there are still activated activities, do not activate more
@@ -1575,6 +1659,53 @@ WHERE
 	return activatedExecIDs, nil
 }
 
+type nextUpcomingActivity struct {
+	ExecutionID  string     `db:"execution_id"`
+	ActivityType string     `db:"activity_type"`
+	ActivatedAt  *time.Time `db:"activated_at"`
+	Topmost      bool       `db:"topmost"`
+	Priority     int        `db:"priority"`
+}
+
+// keepOnlyLockOfWindowsZeroTouchHeldHost returns next unchanged unless the host is held for Windows zero-touch setup. A held host
+// runs nothing until its end user signs in with the IdP, except a lock or unlock, wherever it is in the queue, so that a device lost
+// before anyone signed in can still be locked. Ending the hold activates its next activity.
+func (ds *Datastore) keepOnlyLockOfWindowsZeroTouchHeldHost(ctx context.Context, tx sqlx.ExtContext, hostID uint,
+	next []nextUpcomingActivity,
+) ([]nextUpcomingActivity, error) {
+	if len(next) == 0 {
+		return next, nil
+	}
+	var held bool
+	if err := sqlx.GetContext(ctx, tx, &held,
+		`SELECT EXISTS(SELECT 1 FROM windows_zero_touch_hosts WHERE host_id = ? AND status = ?)`,
+		hostID, fleet.WindowsZeroTouchAwaitingSignIn); err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "check windows zero-touch hold")
+	}
+	if !held {
+		return next, nil
+	}
+	for _, act := range next {
+		if act.ActivatedAt != nil {
+			return nil, nil
+		}
+	}
+	var lock nextUpcomingActivity
+	err := sqlx.GetContext(ctx, tx, &lock, `
+		SELECT ua.execution_id, ua.activity_type, ua.activated_at, 0 AS topmost, ua.priority
+		FROM upcoming_activities ua
+		JOIN host_mdm_actions hma ON hma.host_id = ua.host_id AND ua.execution_id IN (hma.lock_ref, hma.unlock_ref)
+		WHERE ua.host_id = ? AND ua.activity_type = 'script' AND ua.activated_at IS NULL
+		LIMIT 1`, hostID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, ctxerr.Wrap(ctx, err, "find lock script of windows zero-touch host")
+	}
+	return []nextUpcomingActivity{lock}, nil
+}
+
 func (ds *Datastore) activateNextScriptActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
 	const insStmt = `
 INSERT INTO
@@ -1620,12 +1751,13 @@ ORDER BY
 func (ds *Datastore) activateNextSoftwareInstallActivity(ctx context.Context, tx sqlx.ExtContext, hostID uint, execIDs []string) error {
 	const insStmt = `
 INSERT INTO host_software_installs
-	(execution_id, host_id, software_installer_id, user_id, self_service,
+	(execution_id, host_id, software_installer_id, vpp_app_team_id, user_id, self_service,
 		policy_id, patch_when_closed, installer_filename, version, software_title_id, software_title_name, override_pre_install_query, attempt_number)
 SELECT
 	ua.execution_id,
 	ua.host_id,
 	siua.software_installer_id,
+	siua.vpp_app_team_id,
 	ua.user_id,
 	COALESCE(ua.payload->'$.self_service', 0),
 	siua.policy_id,
@@ -1633,13 +1765,13 @@ SELECT
 	-- later toggle or policy delete (policy_id becomes NULL via ON DELETE SET
 	-- NULL) can't retroactively reclassify this row as an ordinary failure.
 	COALESCE(p.patch_when_closed, 0),
-	COALESCE(si.filename, ua.payload->>'$.installer_filename', '[deleted installer]'),
-	COALESCE(si.version, ua.payload->>'$.version', 'unknown'),
-	COALESCE(si.title_id, siua.software_title_id),
+	IF(siua.vpp_app_team_id IS NOT NULL, '', COALESCE(si.filename, ua.payload->>'$.installer_filename', '[deleted installer]')),
+	IF(siua.vpp_app_team_id IS NOT NULL, 'Latest', COALESCE(si.version, ua.payload->>'$.version', 'unknown')),
+	COALESCE(si.title_id, vap.title_id, siua.software_title_id),
 	COALESCE(st.name, ua.payload->>'$.software_title_name', '[deleted title]'),
 	-- Activities queued before the payload carried this key fall back to the
 	-- policy flags so an in-flight patch install keeps its app-open gate.
-	COALESCE(ua.payload->'$.override_pre_install_query', p.patch_when_closed OR p.notify_before_patching, 0),
+	COALESCE(ua.payload->'$.override_pre_install_query', p.patch_when_closed OR p.notify_before_patching OR p.patch_deadline, 0),
 	-- Compute the attempt number for this activation. Each retry creates a
 	-- new upcoming_activity (via InsertSoftwareInstallRequest), so when that
 	-- new activity activates, COUNT(*) of previous completed attempts gives
@@ -1650,7 +1782,10 @@ SELECT
 			SELECT COUNT(*) + 1
 			FROM host_software_installs hsi2
 			WHERE hsi2.host_id = ua.host_id
-			AND hsi2.software_installer_id = siua.software_installer_id
+			AND (
+				hsi2.software_installer_id = siua.software_installer_id OR
+				(siua.software_installer_id IS NULL AND hsi2.vpp_app_team_id = siua.vpp_app_team_id)
+			)
 			AND hsi2.policy_id IS NULL
 			AND hsi2.removed = 0 AND hsi2.canceled = 0 AND hsi2.host_deleted_at IS NULL
 			AND (hsi2.attempt_number > 0 OR hsi2.attempt_number IS NULL)
@@ -1663,8 +1798,12 @@ FROM
 		ON siua.upcoming_activity_id = ua.id
 	LEFT JOIN software_installers si
 		ON si.id = siua.software_installer_id
+	LEFT JOIN vpp_apps_teams vat
+		ON vat.id = siua.vpp_app_team_id
+	LEFT JOIN vpp_apps vap
+		ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
 	LEFT JOIN software_titles st
-		ON st.id = si.title_id
+		ON st.id = COALESCE(si.title_id, vap.title_id)
 	LEFT JOIN policies p
 		ON p.id = siua.policy_id
 WHERE
@@ -1696,7 +1835,7 @@ INSERT INTO
 SELECT
 	ua.host_id,
 	ua.execution_id,
-	si.uninstall_script_content_id,
+	COALESCE(si.uninstall_script_content_id, vat.uninstall_script_content_id),
 	'',
 	ua.user_id,
 	1
@@ -1704,11 +1843,14 @@ FROM
 	upcoming_activities ua
 	INNER JOIN software_install_upcoming_activities siua
 		ON siua.upcoming_activity_id = ua.id
-	INNER JOIN software_installers si
+	LEFT JOIN software_installers si
 		ON si.id = siua.software_installer_id
+	LEFT JOIN vpp_apps_teams vat
+		ON vat.id = siua.vpp_app_team_id
 WHERE
 	ua.host_id = ? AND
-	ua.execution_id IN (?)
+	ua.execution_id IN (?) AND
+	(si.id IS NOT NULL OR vat.id IS NOT NULL)
 ORDER BY
 	ua.priority DESC, ua.created_at ASC
 `
@@ -1716,16 +1858,17 @@ ORDER BY
 	const insSwStmt = `
 INSERT INTO
 	host_software_installs
-(execution_id, host_id, software_installer_id, user_id, uninstall, installer_filename,
+(execution_id, host_id, software_installer_id, vpp_app_team_id, user_id, uninstall, installer_filename,
 	software_title_id, software_title_name, self_service, version)
 SELECT
 	ua.execution_id,
 	ua.host_id,
 	siua.software_installer_id,
+	siua.vpp_app_team_id,
 	ua.user_id,
 	1,  -- uninstall
 	'', -- no installer_filename for uninstalls
-	COALESCE(si.title_id, siua.software_title_id),
+	COALESCE(si.title_id, vap.title_id, siua.software_title_id),
 	COALESCE(st.name, ua.payload->>'$.software_title_name', '[deleted title]'),
 	COALESCE(ua.payload->>'$.self_service', FALSE),
 	'unknown'
@@ -1735,8 +1878,12 @@ FROM
 		ON siua.upcoming_activity_id = ua.id
 	LEFT JOIN software_installers si
 		ON si.id = siua.software_installer_id
+	LEFT JOIN vpp_apps_teams vat
+		ON vat.id = siua.vpp_app_team_id
+	LEFT JOIN vpp_apps vap
+		ON vap.adam_id = vat.adam_id AND vap.platform = vat.platform
 	LEFT JOIN software_titles st
-		ON st.id = si.title_id
+		ON st.id = COALESCE(si.title_id, vap.title_id)
 WHERE
 	ua.host_id = ? AND
 	ua.execution_id IN (?)
@@ -1956,9 +2103,8 @@ WHERE
 	}
 
 	// Bulk-fetch managed configurations for the in-house apps being installed.
-	// In-house Configuration is iOS/iPadOS-only; the builder drops it for
-	// macOS hosts anyway, but in_house_apps are always Apple-mobile so we just
-	// fetch unconditionally.
+	// The builder drops Configuration for macOS hosts, but in_house_apps are
+	// always for iOS, iPadOS or tvOS, so we just fetch unconditionally.
 	ids := make([]uint, 0, len(pending))
 	for _, p := range pending {
 		ids = append(ids, p.InHouseAppID)
@@ -1972,6 +2118,7 @@ WHERE
 	// one batch INSERT into nano_commands. Per-host, per-app build also drives
 	// $FLEET_VAR_* substitution against host context.
 	subHost := apple_mdm.AppConfigSubstitutionHost{
+		HostID:         hostID,
 		UUID:           hostData.UUID,
 		HardwareSerial: hostData.HardwareSerial,
 		Platform:       hostData.Platform,
@@ -1998,13 +2145,16 @@ WHERE
 			}
 			cfg = substituted
 		}
-		cmdBytes := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		cmdBytes, err := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
 			CommandUUID:      p.ExecutionID,
 			HostPlatform:     hostData.Platform,
 			ManifestURL:      manifestURL,
 			Configuration:    cfg,
 			IsUserEnrollment: hostData.IsUserEnrollment,
 		})
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build InstallApplication command for in-house app")
+		}
 		insValues = append(insValues, "(?, 'InstallApplication', ?, ?)")
 		insArgs = append(insArgs, p.ExecutionID, string(cmdBytes), mdm.CommandSubtypeNone)
 	}
@@ -2201,6 +2351,26 @@ var policyAutomationTaskBranches = []policyAutomationTaskBranch{
 		statusCols: statusOutputCols{
 			status: "IF(ap.details->>'$.status' = 'failed_install', 'error', 'success')",
 			output: "NULL",
+		},
+	},
+	{
+		// Microsoft Store apps install through fleetd: their installed_app_store_app activities carry install_uuid
+		// instead of command_uuid, so each activity matches only one of the two App Store branches.
+		activityType:       "installed_app_store_app",
+		policyCond:         "ap.policy_id = ?",
+		countedInRunCounts: true,
+		joins: `
+            INNER JOIN host_software_installs hsi
+                ON  hsi.host_id      = ahp.host_id
+                AND hsi.execution_id = ap.details->>'$.install_uuid'
+                AND hsi.policy_id    = ?`,
+		errorCond:   "ap.details->>'$.status' = 'failed_install'",
+		successCond: "NOT (ap.details->>'$.status' <=> 'failed_install')",
+		statusCols: statusOutputCols{
+			status:            "IF(ap.details->>'$.status' = 'failed_install', 'error', 'success')",
+			output:            "hsi.install_script_output",
+			preInstallOutput:  "hsi.pre_install_query_output",
+			postInstallOutput: "hsi.post_install_script_output",
 		},
 	},
 	{
@@ -2421,6 +2591,79 @@ func incrementHostPolicyAutomationRunCountDB(ctx context.Context, tx sqlx.Execer
 	_, err := tx.ExecContext(ctx, stmt, policyID, activity.ActivityName(), hostID, succeeded, !succeeded)
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "increment host policy automation run count")
+	}
+	return nil
+}
+
+func decrementHostPolicyAutomationRunCountsDB(
+	ctx context.Context,
+	tx sqlx.ExecerContext,
+	activity fleet.ActivityDetails,
+	ids []uint,
+	olderThan time.Time,
+) error {
+	const scriptRunCountsStmt = `
+SELECT ` + deletableHostScriptResultHints + `
+	hsr.policy_id,
+	hsr.host_id,
+	SUM(hsr.exit_code = 0) AS success_count,
+	SUM(hsr.exit_code != 0) AS fail_count
+FROM host_script_results hsr
+WHERE hsr.id IN (?)
+	AND hsr.policy_id IS NOT NULL
+	AND hsr.exit_code IS NOT NULL
+	AND hsr.canceled = 0
+	AND ` + deletableHostScriptResultPredicate + `
+GROUP BY hsr.policy_id, hsr.host_id`
+
+	const installRunCountsStmt = `
+SELECT
+	hsi.policy_id,
+	hsi.host_id,
+	SUM(hsi.execution_status = 'installed') AS success_count,
+	SUM(hsi.execution_status = 'failed_install') AS fail_count
+FROM host_software_installs hsi
+WHERE hsi.id IN (?)
+	AND hsi.policy_id IS NOT NULL
+	AND hsi.execution_status IN ('installed', 'failed_install')
+	AND ` + deletableHostSoftwareInstallPredicate + `
+	AND (` + unreadHostSoftwareInstall + `
+		OR EXISTS (SELECT 1 FROM host_software_installs newer WHERE ` + supersededHostSoftwareInstall + `))
+	-- Microsoft Store installs count under installed_app_store_app, packages under installed_software
+	AND (hsi.vpp_app_team_id IS NOT NULL) = ?
+GROUP BY hsi.policy_id, hsi.host_id`
+
+	var runCountsStmt string
+	args := []any{ids, olderThan, olderThan}
+	switch activity.(type) {
+	case fleet.ActivityTypeRanScript:
+		runCountsStmt = scriptRunCountsStmt
+	case fleet.ActivityTypeInstalledSoftware:
+		runCountsStmt = installRunCountsStmt
+		args = append(args, false)
+	case fleet.ActivityInstalledAppStoreApp:
+		runCountsStmt = installRunCountsStmt
+		args = append(args, true)
+	default:
+		return ctxerr.Errorf(ctx, "decrement host policy automation run counts: unsupported activity %s", activity.ActivityName())
+	}
+
+	decrementStmt := `
+UPDATE host_policy_automation_run_counts c
+JOIN (` + runCountsStmt + `) d
+	ON c.policy_id = d.policy_id
+	AND c.host_id = d.host_id
+	AND c.activity_type = ?
+SET
+	c.success_count = c.success_count - LEAST(c.success_count, d.success_count),
+	c.fail_count = c.fail_count - LEAST(c.fail_count, d.fail_count)`
+	stmt, args, err := sqlx.In(decrementStmt, append(args, activity.ActivityName())...)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build decrement host policy automation run counts")
+	}
+	_, err = tx.ExecContext(ctx, stmt, args...)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "decrement host policy automation run counts")
 	}
 	return nil
 }

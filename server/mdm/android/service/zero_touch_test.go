@@ -25,7 +25,7 @@ func setupZeroTouchService(t *testing.T) (*Service, *AndroidMockDS, *android_moc
 	androidAPIClient.InitCommonMocks()
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 
-	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, "test-private-key", &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
+	svc, err := NewServiceWithClient(logger, fleetDS, &androidAPIClient, &fleetDS.DataStore, noopNewActivity, config.AndroidAgentConfig{})
 	require.NoError(t, err)
 
 	return svc.(*Service), fleetDS, &androidAPIClient
@@ -127,9 +127,7 @@ func TestZeroTouchConfigurationRequestDecode(t *testing.T) {
 	}{
 		{name: "no fleet", query: "", wantTeamID: nil},
 		{name: "fleet_id", query: "?fleet_id=5", wantTeamID: new(uint(5))},
-		{name: "deprecated team_id", query: "?team_id=5", wantTeamID: new(uint(5))},
 		{name: "fleet_id 0", query: "?fleet_id=0", wantTeamID: new(uint(0))},
-		{name: "both names", query: "?fleet_id=5&team_id=6", wantErr: true},
 		{name: "not a number", query: "?fleet_id=abc", wantErr: true},
 	}
 	for _, c := range cases {

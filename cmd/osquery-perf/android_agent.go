@@ -49,6 +49,12 @@ type androidAgent struct {
 	deviceName           string // AMAPI resource name: enterprises/{id}/devices/{id}
 	enterpriseID         string
 	orbitNodeKey         string // obtained from orbit enrollment, used for certificate API auth
+	// agentEnrollSecret is the enroll secret in the Fleet agent's managed configuration, as the proxy last reported it. Orbit
+	// enrolls with it when set, like the real agent; with one-time enroll secrets on, Fleet refuses the shared one.
+	agentEnrollSecret string
+	// proxyReportsAgentSecret is set once the proxy is known to report the managed configuration's enroll secret. An older
+	// proxy doesn't, and then orbit enrolls with the shared secret.
+	proxyReportsAgentSecret bool
 
 	// Hardware details
 	brand        string
@@ -117,6 +123,15 @@ type androidAgent struct {
 
 	// Non-compliance probability (fraction of STATUS_REPORTs that include non-compliance details)
 	nonComplianceProb float64
+
+	// The Fleet agent's own vitals reports to PUT /api/fleetd/vitals, which carry what AMAPI doesn't expose. isRoaming is
+	// the reported value; roamingChangeProb is the chance per interval that it flips, which the real agent reports right
+	// away. agentVitalsUnsupported is set once Fleet answers 404, as an older server does.
+	agentVitalsInterval    time.Duration
+	roamingChangeProb      float64
+	isRoaming              bool
+	privateIP              string
+	agentVitalsUnsupported bool
 }
 
 // androidApp is a simplified app definition for generating realistic ApplicationReports.
@@ -200,6 +215,14 @@ const defaultPolicyEditProb = 0.05
 // are identical — so a fleet whose vitals never move measures none of the write
 // cost a real one generates.
 const defaultVitalsChurnProb = 0.2
+
+// defaultRoamingChangeProb is the chance per agent vitals interval that a device starts or stops roaming, and
+// initialRoamingProb the share of devices roaming when the test starts. Neither changes the load much: every vitals
+// report writes its row, whatever the value.
+const (
+	defaultRoamingChangeProb = 0.01
+	initialRoamingProb       = 0.05
+)
 
 // androidManufacturers maps a brand to the Build.MANUFACTURER value real devices
 // of that brand report, which is not always the brand itself.
@@ -510,6 +533,8 @@ func newAndroidAgent(
 	appCount int,
 	nonComplianceProb float64,
 	vitalsChurnProb float64,
+	agentVitalsInterval time.Duration,
+	roamingChangeProb float64,
 	stats *osquery_perf.Stats,
 ) *androidAgent {
 	enterpriseSpecificID := strings.ToUpper(uuid.New().String())
@@ -576,6 +601,10 @@ func newAndroidAgent(
 		nonComplianceProb:    nonComplianceProb,
 		vitalsChurnProb:      vitalsChurnProb,
 		policyEditProb:       defaultPolicyEditProb,
+		agentVitalsInterval:  agentVitalsInterval,
+		roamingChangeProb:    roamingChangeProb,
+		isRoaming:            rand.Float64() < initialRoamingProb,                                          // #nosec G404 -- load testing only
+		privateIP:            fmt.Sprintf("10.%d.%d.%d", rand.IntN(256), rand.IntN(256), 1+rand.IntN(254)), // #nosec G404 -- load testing only
 	}
 	// Depends on the brand, hardware and Android version picked above.
 	agent.generateStableVitals()
@@ -585,7 +614,8 @@ func newAndroidAgent(
 }
 
 // runLoop is the main loop for the Android agent.
-// It registers with the mock proxy, sends enrollment to Fleet, then periodically sends status reports.
+// It registers with the mock proxy, sends enrollment to Fleet, then periodically sends status reports and the Fleet
+// agent's vitals reports.
 func (a *androidAgent) runLoop() {
 	// Step 1: Register with mock AMAPI proxy (retry with backoff)
 	for attempt := 1; ; attempt++ {
@@ -616,9 +646,17 @@ func (a *androidAgent) runLoop() {
 	}
 	a.stats.IncrementAndroidEnrollments()
 
-	// Step 2b: Orbit enrollment (retry with backoff, non-fatal)
+	// Step 2b: Orbit enrollment (retry with backoff, non-fatal). The status loop keeps trying until it succeeds, since the
+	// agent's managed configuration, and the enroll secret in it, arrives only after Fleet runs the setup experience. Like
+	// the real agent, this waits for that secret rather than presenting the shared one, which Fleet refuses when one-time
+	// enroll secrets are on.
 	for attempt := 1; ; attempt++ {
-		if err := a.orbitEnroll(); err != nil {
+		a.refreshAgentEnrollSecret()
+		err := errors.New("no enroll secret in the agent's managed configuration yet")
+		if a.shouldOrbitEnroll() {
+			err = a.orbitEnroll()
+		}
+		if err != nil {
 			if attempt >= 3 {
 				log.Printf("Android agent %d: orbit enrollment failed after %d attempts: %v", a.agentIndex, attempt, err)
 				break // Non-fatal — certificate flow won't work but status reports will
@@ -637,76 +675,197 @@ func (a *androidAgent) runLoop() {
 	// Track which certificate templates we've already verified so we don't re-verify
 	verifiedCerts := make(map[uint]struct{})
 
-	for range statusTicker.C {
-		// Poll proxy for current state (policy version, pending commands)
-		state, stale, err := a.currentState()
-		if errors.Is(err, errProxyDeviceDeleted) {
-			// Fleet unenrolled this host, so there is nothing left to simulate.
-			log.Printf("Android agent %d: device was deleted, stopping", a.agentIndex)
-			return
+	// The agent's vitals reports run on their own schedule, like the real agent's WorkManager job. A nil channel turns
+	// them off.
+	var vitalsTick <-chan time.Time
+	if a.agentVitalsInterval > 0 {
+		vitalsTicker := time.NewTicker(a.agentVitalsInterval)
+		defer vitalsTicker.Stop()
+		vitalsTick = vitalsTicker.C
+		a.reportAgentVitals()
+	}
+
+	for {
+		select {
+		case <-statusTicker.C:
+			if !a.statusTick(verifiedCerts) {
+				return
+			}
+		case <-vitalsTick:
+			a.agentVitalsTick()
 		}
-		if err != nil {
-			log.Printf("Android agent %d: failed to poll proxy: %v", a.agentIndex, err)
+	}
+}
+
+// statusTick sends a status report, acks pending commands and verifies delivered certificates. It returns false once the
+// device has been deleted and the agent should stop.
+func (a *androidAgent) statusTick(verifiedCerts map[uint]struct{}) bool {
+	// Poll proxy for current state (policy version, pending commands)
+	state, stale, err := a.currentState()
+	if errors.Is(err, errProxyDeviceDeleted) {
+		// Fleet unenrolled this host, so there is nothing left to simulate.
+		log.Printf("Android agent %d: device was deleted, stopping", a.agentIndex)
+		return false
+	}
+	if err != nil {
+		log.Printf("Android agent %d: failed to poll proxy: %v", a.agentIndex, err)
+		a.stats.IncrementAndroidErrors()
+		return true
+	}
+	if stale {
+		// Still report, so the device doesn't look dead to Fleet's reconciler, but count
+		// it: the state being reported is fabricated.
+		a.stats.IncrementAndroidErrors()
+	}
+
+	if !stale {
+		a.noteAgentEnrollSecret(state)
+	}
+	if a.shouldOrbitEnroll() {
+		if err := a.orbitEnroll(); err != nil {
+			log.Printf("Android agent %d: orbit enrollment failed: %v", a.agentIndex, err)
+			a.stats.IncrementAndroidErrors()
+		} else if a.agentVitalsInterval > 0 {
+			// The real agent reports its vitals as soon as it enrolls.
+			a.reportAgentVitals()
+		}
+	}
+
+	// Send STATUS_REPORT
+	if err := a.sendStatusReport(state); err != nil {
+		log.Printf("Android agent %d: status report failed: %v", a.agentIndex, err)
+		a.stats.IncrementAndroidErrors()
+		return true
+	}
+	a.stats.IncrementAndroidStatusReports()
+
+	// Ack any pending commands
+	for _, opName := range state.PendingCommands {
+		if err := a.sendCommandAck(opName); err != nil {
+			log.Printf("Android agent %d: command ack failed for %s: %v", a.agentIndex, opName, err)
 			a.stats.IncrementAndroidErrors()
 			continue
 		}
-		if stale {
-			// Still report, so the device doesn't look dead to Fleet's reconciler, but count
-			// it: the state being reported is fabricated.
-			a.stats.IncrementAndroidErrors()
-		}
+		a.stats.IncrementAndroidCommandAcks()
+	}
 
-		// Send STATUS_REPORT
-		if err := a.sendStatusReport(state); err != nil {
-			log.Printf("Android agent %d: status report failed: %v", a.agentIndex, err)
-			a.stats.IncrementAndroidErrors()
-			continue
-		}
-		a.stats.IncrementAndroidStatusReports()
-
-		// Ack any pending commands
-		for _, opName := range state.PendingCommands {
-			if err := a.sendCommandAck(opName); err != nil {
-				log.Printf("Android agent %d: command ack failed for %s: %v", a.agentIndex, opName, err)
+	// Process certificate templates from the proxy state.
+	if a.orbitNodeKey != "" {
+		for _, certID := range state.PendingCertificates {
+			// Always GET the cert to check its current status — renewals reuse the same template ID
+			cert, err := a.getCertificateTemplate(certID)
+			if err != nil {
+				log.Printf("Android agent %d: get certificate %d failed: %v", a.agentIndex, certID, err)
 				a.stats.IncrementAndroidErrors()
 				continue
 			}
-			a.stats.IncrementAndroidCommandAcks()
-		}
 
-		// Process certificate templates from the proxy state.
-		if a.orbitNodeKey != "" {
-			for _, certID := range state.PendingCertificates {
-				// Always GET the cert to check its current status — renewals reuse the same template ID
-				cert, err := a.getCertificateTemplate(certID)
-				if err != nil {
-					log.Printf("Android agent %d: get certificate %d failed: %v", a.agentIndex, certID, err)
-					a.stats.IncrementAndroidErrors()
-					continue
-				}
-
-				// If status went back to non-delivered (renewal in progress), clear our tracking
-				if cert.Status != "delivered" {
-					delete(verifiedCerts, certID)
-					continue
-				}
-
-				// Skip if we already verified this delivery
-				if _, ok := verifiedCerts[certID]; ok {
-					continue
-				}
-
-				// PUT the certificate status as verified (simulates SCEP enrollment completion)
-				if err := a.updateCertificateStatus(certID, "verified", "install"); err != nil {
-					log.Printf("Android agent %d: update certificate %d status failed: %v", a.agentIndex, certID, err)
-					a.stats.IncrementAndroidErrors()
-					continue
-				}
-
-				verifiedCerts[certID] = struct{}{}
-				a.stats.IncrementAndroidCertVerifications()
+			// If status went back to non-delivered (renewal in progress), clear our tracking
+			if cert.Status != "delivered" {
+				delete(verifiedCerts, certID)
+				continue
 			}
+
+			// Skip if we already verified this delivery
+			if _, ok := verifiedCerts[certID]; ok {
+				continue
+			}
+
+			// PUT the certificate status as verified (simulates SCEP enrollment completion)
+			if err := a.updateCertificateStatus(certID, "verified", "install"); err != nil {
+				log.Printf("Android agent %d: update certificate %d status failed: %v", a.agentIndex, certID, err)
+				a.stats.IncrementAndroidErrors()
+				continue
+			}
+
+			verifiedCerts[certID] = struct{}{}
+			a.stats.IncrementAndroidCertVerifications()
 		}
+	}
+	return true
+}
+
+// agentVitalsTick sends the periodic vitals report. Before it, the device may start or stop roaming, which the real agent
+// reports straight away, so that costs an extra report.
+func (a *androidAgent) agentVitalsTick() {
+	if a.roamingChangeProb > 0 && rand.Float64() < a.roamingChangeProb { // #nosec G404 -- load testing only
+		a.isRoaming = !a.isRoaming
+		a.reportAgentVitals()
+	}
+	a.reportAgentVitals()
+}
+
+// reportAgentVitals sends one vitals report, once orbit has enrolled.
+func (a *androidAgent) reportAgentVitals() {
+	if a.orbitNodeKey == "" || a.agentVitalsUnsupported {
+		return
+	}
+	err := a.sendAgentVitals()
+	switch {
+	case errors.Is(err, errAgentVitalsUnsupported):
+		log.Printf("Android agent %d: Fleet doesn't accept agent vitals reports, stopping them", a.agentIndex)
+		a.agentVitalsUnsupported = true
+	case errors.Is(err, errOrbitNodeKeyRejected):
+		// The real agent enrolls again; the status loop does that once the node key is gone.
+		log.Printf("Android agent %d: agent vitals report rejected the node key, enrolling again", a.agentIndex)
+		a.orbitNodeKey = ""
+		a.stats.IncrementAndroidErrors()
+	case err != nil:
+		log.Printf("Android agent %d: agent vitals report failed: %v", a.agentIndex, err)
+		a.stats.IncrementAndroidErrors()
+	default:
+		a.stats.IncrementAndroidAgentVitalsReports()
+	}
+}
+
+var (
+	errAgentVitalsUnsupported = errors.New("fleet has no agent vitals endpoint")
+	errOrbitNodeKeyRejected   = errors.New("orbit node key rejected")
+)
+
+// sendAgentVitals reports the vitals to PUT /api/fleetd/vitals, authenticated with the orbit node key.
+func (a *androidAgent) sendAgentVitals() error {
+	// The real agent reports the default SIM's carrier, and an empty one for a device without a SIM.
+	var carrier string
+	if len(a.telephonyInfos) > 0 {
+		carrier = a.telephonyInfos[0].CarrierName
+	}
+	// Fleet takes the public IP from the request itself.
+	data, err := json.Marshal(struct {
+		IsRoaming bool   `json:"is_roaming"`
+		Carrier   string `json:"carrier"`
+		PrivateIP string `json:"private_ip"`
+	}{IsRoaming: a.isRoaming, Carrier: carrier, PrivateIP: a.privateIP})
+	if err != nil {
+		return fmt.Errorf("marshal agent vitals: %w", err)
+	}
+
+	url := fmt.Sprintf("%s/api/fleetd/vitals", a.serverAddress)
+	req, err := http.NewRequest("PUT", url, bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Authorization", "Node key "+a.orbitNodeKey)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("report agent vitals: %w", err)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		// Read the body to EOF so the connection is reused on the next report.
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return nil
+	case http.StatusNotFound:
+		return errAgentVitalsUnsupported
+	case http.StatusUnauthorized:
+		return errOrbitNodeKeyRejected
+	default:
+		respBody, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("report agent vitals returned %d: %s", resp.StatusCode, string(respBody))
 	}
 }
 
@@ -716,6 +875,8 @@ type proxyDeviceState struct {
 	PolicyName          string   `json:"policy_name"`
 	PendingCommands     []string `json:"pending_commands"`
 	PendingCertificates []uint   `json:"pending_certificates"`
+	// AgentEnrollSecret is nil when the proxy is too old to report the managed configuration's enroll secret.
+	AgentEnrollSecret *string `json:"agent_enroll_secret"`
 }
 
 // certTemplateResponse is the response from GET /api/fleetd/certificates/{id}
@@ -776,6 +937,27 @@ var errProxyDeviceUnknown = errors.New("device not registered with proxy")
 // unenrolled. Unlike errProxyDeviceUnknown this is terminal: the device is gone on purpose
 // and must not register again.
 var errProxyDeviceDeleted = errors.New("device was deleted from the proxy")
+
+// shouldOrbitEnroll reports whether an agent should try to enroll orbit now: not once it has a node key, and otherwise with
+// the managed configuration's enroll secret, waiting for it, unless the proxy is too old to report one, in which case the
+// shared secret is all there is.
+func (a *androidAgent) shouldOrbitEnroll() bool {
+	if a.orbitNodeKey != "" {
+		return false
+	}
+	return a.agentEnrollSecret != "" || !a.proxyReportsAgentSecret
+}
+
+// noteAgentEnrollSecret records what a freshly polled proxy state says about the managed configuration's enroll secret.
+func (a *androidAgent) noteAgentEnrollSecret(state *proxyDeviceState) {
+	if state.AgentEnrollSecret == nil {
+		return
+	}
+	a.proxyReportsAgentSecret = true
+	if *state.AgentEnrollSecret != "" {
+		a.agentEnrollSecret = *state.AgentEnrollSecret
+	}
+}
 
 // maxStaleStateReports bounds how many consecutive status reports may be sent from a stale
 // cached state, so a permanently broken agent stops looking healthy.
@@ -986,7 +1168,19 @@ func (a *androidAgent) sendCommandAck(operationName string) error {
 	return a.sendPubSubMessage(android.PubSubCommand, op)
 }
 
+// refreshAgentEnrollSecret picks up the enroll secret from the agent's managed configuration, if the proxy has one yet.
+func (a *androidAgent) refreshAgentEnrollSecret() {
+	state, err := a.pollProxyState()
+	if err == nil {
+		a.noteAgentEnrollSecret(state)
+	}
+}
+
 func (a *androidAgent) orbitEnroll() error {
+	enrollSecret := a.enrollSecret
+	if a.agentEnrollSecret != "" {
+		enrollSecret = a.agentEnrollSecret
+	}
 	body := struct {
 		EnrollSecret   string `json:"enroll_secret"`
 		HardwareUUID   string `json:"hardware_uuid"`
@@ -994,7 +1188,7 @@ func (a *androidAgent) orbitEnroll() error {
 		Platform       string `json:"platform"`
 		ComputerName   string `json:"computer_name"`
 	}{
-		EnrollSecret:   a.enrollSecret,
+		EnrollSecret:   enrollSecret,
 		HardwareUUID:   a.enterpriseSpecificID,
 		HardwareSerial: a.serialNumber,
 		Platform:       "android",

@@ -15,7 +15,7 @@ Fleet 4.78.0 is now available. See the complete [changelog](https://github.com/f
 
 ### Self-service software on iOS and Android
 
-You can now offer self-service app access on both iOS/iPadOS and Android. Deploy a web-based self-service portal to iPhones ([learn how](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados)) and surface approved Play Store apps in managed Google Play. 
+You can now offer self-service app access on both iOS/iPadOS and Android. Deploy a web-based self-service portal to iPhones ([learn how](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados)) and surface approved apps in the Google Play Store. 
 
 This means you can now offer self-service software on macOS, Windows, Linux, iOS/iPadOS, and Android hosts. Learn more about [self-service software](https://fleetdm.com/guides/software-self-service).
 
@@ -66,7 +66,7 @@ Fleet now supports [Okta for conditional access](https://fleetdm.com/guides/okta
 - Translated `idp` to `mdm_idp_accounts` on API responses. 
 - Updated `last_restarted_at` property for hosts to be more reliable.
 - Added Mosyle to the list of well-known MDM platforms.
-- Changed where `mdm_enrolled` activity is created so it occures after the inital Token Update command to allowa the webhook to fire after the host can recieve additonal commands from Fleet MDM.
+- Changed where `mdm_enrolled` activity is created so it occurs after the initial Token Update command to allow the webhook to fire after the host can receive additional commands from Fleet MDM.
 - Improved MDM command result endpoint response for pending Windows commands.
 - Switched configurations referencing Redis 5 to Redis 6. Fleet is no longer verified to work with Redis 5 or below.
 - Redacted API tokens in `fleetctl config set` to prevent accidental logging.

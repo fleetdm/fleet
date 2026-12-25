@@ -39,8 +39,7 @@ const DiscardDataOption = ({
               <>
                 A Fleet administrator can enable report results under
                 <strong>
-                  Organization settings &gt; Advanced options &gt; Store report
-                  results
+                  Organization settings &gt; Advanced &gt; Store report results
                 </strong>
                 .
               </>
@@ -59,11 +58,7 @@ const DiscardDataOption = ({
           >
             <>
               Edit anyway
-              <Icon
-                name="chevron-right"
-                color="ui-fleet-black-75"
-                size="small"
-              />
+              <Icon name="chevron-right" color="ui-fleet-black-75" />
             </>
           </Button>
         </>

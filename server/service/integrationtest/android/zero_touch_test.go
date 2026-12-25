@@ -2,7 +2,9 @@ package android
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"testing"
@@ -32,6 +34,7 @@ func TestAndroidZeroTouchPremium(t *testing.T) {
 		{"DestinationFleets", testZeroTouchDestinationFleets},
 		{"NonAdminsRejected", testZeroTouchNonAdminsRejected},
 		{"DeletedFleet", testZeroTouchDeletedFleet},
+		{"ZeroTouchOnlyEnrollment", testZeroTouchOnlyEnrollment},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -52,6 +55,36 @@ func TestAndroidZeroTouchFree(t *testing.T) {
 	s.Do(t, "GET", zeroTouchConfigPath, nil, http.StatusPaymentRequired)
 	s.Do(t, "GET", zeroTouchConfigPath, nil, http.StatusPaymentRequired, "fleet_id", fmt.Sprint(fleetA.ID))
 	assert.Empty(t, *amapiCalls)
+
+	res := s.Do(t, "PATCH", "/api/v1/fleet/config",
+		json.RawMessage(`{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`), http.StatusUnprocessableEntity)
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "mdm.only_allow_android_zero_touch_enrollment")
+	assert.Contains(t, string(body), "missing or invalid license")
+
+	// Left on from before a downgrade to Free: saves still work and manual enrollment isn't blocked.
+	const secret = "zero-touch-free-secret"
+	require.NoError(t, s.DS.ApplyEnrollSecrets(t.Context(), nil, []*fleet.EnrollSecret{{Secret: secret}}))
+	t.Cleanup(func() {
+		require.NoError(t, s.DS.ApplyEnrollSecrets(context.Background(), nil, nil))
+	})
+	appCfg, err := s.DS.AppConfig(t.Context())
+	require.NoError(t, err)
+	appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = true
+	require.NoError(t, s.DS.SaveAppConfig(t.Context(), appCfg))
+
+	var cfg fleet.AppConfig
+	s.DoJSON(t, "PATCH", "/api/v1/fleet/config", json.RawMessage(`{"org_info":{"org_name":"zero-touch-free"}}`), http.StatusOK, &cfg)
+	require.True(t, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	require.Equal(t, "zero-touch-free", cfg.OrgInfo.OrgName)
+
+	s.Do(t, "GET", "/api/v1/fleet/android_enterprise/enrollment_token", nil, http.StatusOK, "enroll_secret", secret)
+	s.Do(t, "GET", "/api/v1/fleet/android_enterprise/enrollment_token", nil, http.StatusOK, "enroll_secret", secret, "fully_managed", "true")
+	assert.Len(t, *amapiCalls, 2)
+
+	s.DoJSON(t, "PATCH", "/api/v1/fleet/config", json.RawMessage(`{"mdm":{"only_allow_android_zero_touch_enrollment":false}}`), http.StatusOK, &cfg)
+	require.False(t, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
 }
 
 // setUpZeroTouch turns on Android MDM, creates an enterprise, and records the
@@ -137,9 +170,8 @@ func testZeroTouchDestinationFleets(t *testing.T, s *Suite) {
 	assert.JSONEq(t, fmt.Sprintf(`{"fleet_id":%d}`, fleetA.ID), (*amapiCalls)[1])
 	assert.NotEqual(t, unassignedToken, fleetAToken)
 
-	// Repeat requests, including via the deprecated team_id name, reuse the stored token.
+	// Repeat requests reuse the stored token.
 	assert.Equal(t, fleetAToken, getZeroTouchToken(t, s, "fleet_id", fleetAID))
-	assert.Equal(t, fleetAToken, getZeroTouchToken(t, s, "team_id", fleetAID))
 	require.Len(t, *amapiCalls, 2)
 
 	fleetBToken := getZeroTouchToken(t, s, "fleet_id", fleetBID)
@@ -156,7 +188,6 @@ func testZeroTouchDestinationFleets(t *testing.T, s *Suite) {
 	// A fleet that doesn't exist is a 404 and never reaches AMAPI.
 	s.Do(t, "GET", zeroTouchConfigPath, nil, http.StatusNotFound, "fleet_id", "999999")
 	s.Do(t, "GET", zeroTouchConfigPath, nil, http.StatusBadRequest, "fleet_id", "abc")
-	s.Do(t, "GET", zeroTouchConfigPath, nil, http.StatusBadRequest, "fleet_id", fleetAID, "team_id", fleetBID)
 	assert.Len(t, *amapiCalls, 3)
 	assert.Equal(t, 3, countZeroTouchTokens(t, s))
 }
@@ -205,4 +236,95 @@ func testZeroTouchDeletedFleet(t *testing.T, s *Suite) {
 	s.Do(t, "GET", zeroTouchConfigPath, nil, http.StatusNotFound, "fleet_id", fmt.Sprint(deletedFleet.ID))
 	assert.Equal(t, keptToken, getZeroTouchToken(t, s, "fleet_id", fmt.Sprint(keptFleet.ID)))
 	assert.Len(t, *amapiCalls, 2)
+}
+
+func testZeroTouchOnlyEnrollment(t *testing.T, s *Suite) {
+	const (
+		enrollPath    = "/api/v1/fleet/android_enterprise/enrollment_token"
+		secret        = "zero-touch-only-secret"
+		zeroTouchOnly = "Android devices can only enroll via Android zero-touch. To enroll your device to Fleet, reach out to your IT admin."
+	)
+	amapiCalls := setUpZeroTouch(t, s)
+	require.NoError(t, s.DS.ApplyEnrollSecrets(t.Context(), nil, []*fleet.EnrollSecret{{Secret: secret}}))
+	t.Cleanup(func() {
+		require.NoError(t, s.DS.ApplyEnrollSecrets(context.Background(), nil, nil))
+	})
+
+	setZeroTouchOnly := func(enabled bool) {
+		t.Helper()
+		var cfg fleet.AppConfig
+		s.DoJSON(t, "PATCH", "/api/v1/fleet/config",
+			json.RawMessage(fmt.Sprintf(`{"mdm":{"only_allow_android_zero_touch_enrollment":%t}}`, enabled)),
+			http.StatusOK, &cfg)
+		require.Equal(t, enabled, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	}
+	t.Cleanup(func() {
+		appCfg, err := s.DS.AppConfig(context.Background())
+		require.NoError(t, err)
+		appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment = false
+		require.NoError(t, s.DS.SaveAppConfig(context.Background(), appCfg))
+	})
+	countActivities := func(activityType string) int {
+		t.Helper()
+		var count int
+		mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(t.Context(), q, &count, `SELECT COUNT(*) FROM activity_past WHERE activity_type = ?`, activityType)
+		})
+		return count
+	}
+	requireForbidden := func(queryParams ...string) {
+		t.Helper()
+		var errResp struct {
+			Message string `json:"message"`
+			Errors  []struct {
+				Reason string `json:"reason"`
+			} `json:"errors"`
+		}
+		s.DoJSON(t, "GET", enrollPath, nil, http.StatusForbidden, &errResp, queryParams...)
+		require.Len(t, errResp.Errors, 1)
+		require.Equal(t, zeroTouchOnly, errResp.Errors[0].Reason)
+	}
+
+	var cfg fleet.AppConfig
+	s.DoJSON(t, "GET", "/api/v1/fleet/config", nil, http.StatusOK, &cfg)
+	require.False(t, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+
+	enabledBefore := countActivities("enabled_android_zero_touch_only_enrollment")
+	setZeroTouchOnly(true)
+	require.Equal(t, enabledBefore+1, countActivities("enabled_android_zero_touch_only_enrollment"))
+	// re-saving the same value creates no activity
+	setZeroTouchOnly(true)
+	require.Equal(t, enabledBefore+1, countActivities("enabled_android_zero_touch_only_enrollment"))
+
+	requireForbidden("enroll_secret", secret, "fully_managed", "true")
+	requireForbidden("enroll_secret", secret)
+	// a bad secret still gets the same auth error
+	s.Do(t, "GET", enrollPath, nil, http.StatusUnauthorized, "enroll_secret", "not-a-secret")
+	require.Empty(t, *amapiCalls)
+
+	// zero-touch itself keeps working
+	require.NotEmpty(t, getZeroTouchToken(t, s))
+	require.Len(t, *amapiCalls, 1)
+
+	// turning Android MDM off keeps the setting and the server keeps its earlier error
+	appCfg, err := s.DS.AppConfig(t.Context())
+	require.NoError(t, err)
+	appCfg.MDM.AndroidEnabledAndConfigured = false
+	require.NoError(t, s.DS.SaveAppConfig(t.Context(), appCfg))
+	s.Do(t, "GET", enrollPath, nil, http.StatusConflict, "enroll_secret", secret)
+	s.DoJSON(t, "GET", "/api/v1/fleet/config", nil, http.StatusOK, &cfg)
+	require.True(t, cfg.MDM.OnlyAllowAndroidZeroTouchEnrollment)
+	appCfg.MDM.AndroidEnabledAndConfigured = true
+	require.NoError(t, s.DS.SaveAppConfig(t.Context(), appCfg))
+
+	disabledBefore := countActivities("disabled_android_zero_touch_only_enrollment")
+	setZeroTouchOnly(false)
+	require.Equal(t, disabledBefore+1, countActivities("disabled_android_zero_touch_only_enrollment"))
+
+	for _, fullyManaged := range []string{"true", "false"} {
+		var resp android.EnrollmentTokenResponse
+		s.DoJSON(t, "GET", enrollPath, nil, http.StatusOK, &resp, "enroll_secret", secret, "fully_managed", fullyManaged)
+		require.NotNil(t, resp.EnrollmentToken)
+	}
+	require.Len(t, *amapiCalls, 3)
 }

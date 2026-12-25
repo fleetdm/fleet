@@ -81,7 +81,7 @@ const QuerySidePanel = ({
           }
         }}
       >
-        <Icon name="close" color="ui-fleet-black-50" size="small" />
+        <Icon name="close" color="ui-fleet-black-50" />
       </div>
       <div className={baseClass}>
         <div className={`${baseClass}__choose-table`}>
@@ -101,7 +101,7 @@ const QuerySidePanel = ({
           <FleetMarkdown markdown={description} />
         </div>
         <QueryTablePlatforms platforms={platforms} />
-        <QueryTableColumns columns={columns} />
+        <QueryTableColumns columns={columns} selectedTableName={name} />
         {examples && <QueryTableExample example={examples} />}
         {notes && <QueryTableNotes notes={notes} />}
         <CustomLink

@@ -34,6 +34,7 @@ import (
 	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/godep"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -78,7 +79,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 				"idp_name": "",
 				"metadata_url": ""
 			},
-			"macos_setup": {
+			"setup_experience": {
 				"enable_end_user_authentication": false
 			}
 		}
@@ -108,7 +109,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 				"idp_name": "",
 				"metadata_url": ""
 			},
-			"macos_setup": {
+			"setup_experience": {
 				"enable_end_user_authentication": false
 			}
 		}
@@ -131,7 +132,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 				"idp_name": "SimpleSAML",
 				"metadata_url": "%s"
 			},
-			"macos_setup": {
+			"setup_experience": {
 				"enable_end_user_authentication": true,
 				"lock_end_user_info": true
 			}
@@ -286,7 +287,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 
 	// report host details for the device
 	var hostResp getHostResponse
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	assert.Len(t, hostResp.Host.EndUsers, 1)
 	assert.Empty(t, hostResp.Host.EndUsers[0].IdpFullName)                         // full name is not recorded for mdm flow until scim sync
 	assert.Equal(t, "sso_user@example.com", hostResp.Host.EndUsers[0].IdpUserName) // email is the same as the one used to enroll
@@ -300,7 +301,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	ac, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
 
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, ac, &ac.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, ac, &ac.Features, nil)
 
 	// simulate osquery reporting mdm information
 	rows := []map[string]string{
@@ -321,7 +322,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	require.NoError(t, err)
 
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	checkEndUser := func() {
 		require.Len(t, hostResp.Host.EndUsers, 1)
 		endUser := hostResp.Host.EndUsers[0]
@@ -352,7 +353,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	require.NoError(t, err)
 
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	checkEndUser = func() {
 		require.Len(t, hostResp.Host.EndUsers, 1)
 		endUser := hostResp.Host.EndUsers[0]
@@ -480,7 +481,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	// without end user authentication, enrolling with the automatic enrollment
 	// token (no account) removes the link
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
-		"mdm": {"macos_setup": {"enable_end_user_authentication": false}}
+		"mdm": {"setup_experience": {"enable_end_user_authentication": false}}
 	}`), http.StatusOK, &appConfigResponse{})
 	s.downloadAndVerifyEnrollmentProfile(t, optsDownloadEnrollProf{
 		basePath: "/api/mdm/apple/enroll",
@@ -493,7 +494,7 @@ func (s *integrationMDMTestSuite) TestSSO() {
 	require.NoError(t, err)
 	require.Nil(t, unlinked)
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
-		"mdm": {"macos_setup": {"enable_end_user_authentication": true}}
+		"mdm": {"setup_experience": {"enable_end_user_authentication": true}}
 	}`), http.StatusOK, &appConfigResponse{})
 
 	// changing the server URL also updates the remote DEP profile
@@ -702,6 +703,110 @@ func (s *integrationMDMTestSuite) TestDeviceSSO() {
 	})
 	assert.Zero(t, idpAssociationCount)
 
+	// Native callback: the Fleet Desktop app runs the IdP sign-in in the system
+	// browser, which holds none of this flow's cookies. The callback hands a
+	// one-time code back to the app instead of setting the session cookie.
+	nativeRes := s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+deviceToken+"/sso", nil, http.StatusOK, "native_callback", "true")
+	require.Empty(t, nativeRes.Cookies(), "a native callback flow has no use for the handshake cookie")
+	var nativeInitiation initiateDeviceSSOResponse
+	require.NoError(t, json.NewDecoder(nativeRes.Body).Decode(&nativeInitiation))
+	nativeIdPURL, err := url.Parse(nativeInitiation.URL)
+	require.NoError(t, err)
+	nativeRelayState := nativeIdPURL.Query().Get("RelayState")
+	_, isNative := fleet.ParseSSONativeRelayState(nativeRelayState)
+	require.True(t, isNative)
+
+	callbackCode := func(res *http.Response) string {
+		t.Helper()
+		require.Empty(t, res.Cookies(), "the system browser must not be handed any of the flow's cookies")
+		loc, err := url.Parse(res.Header.Get("Location"))
+		require.NoError(t, err)
+		require.Equal(t, "fleet", loc.Scheme)
+		require.Equal(t, "sso-callback", loc.Host)
+		require.Empty(t, loc.Query().Get("error"))
+		return loc.Query().Get("code")
+	}
+	// RelayState is visible to whoever sees the IdP URL. Posting a response
+	// that doesn't verify, or one that can't be decoded, must answer the app
+	// and must not cancel the sign-in that is still in progress.
+	for _, badResponse := range []string{base64.StdEncoding.EncodeToString([]byte("<x/>")), "not base64!"} {
+		badRes := s.doWithClient(s.newSSOTestClient(), "POST", "/api/v1/fleet/mdm/sso/callback", nil, http.StatusSeeOther, nil,
+			"SAMLResponse", badResponse, "RelayState", nativeRelayState)
+		require.Equal(t, "fleet://sso-callback?error=error", badRes.Header.Get("Location"))
+		require.Empty(t, badRes.Cookies())
+	}
+
+	code := callbackCode(s.CompleteDeviceSSOWithRelayState(s.newSSOTestClient(), nativeInitiation.URL,
+		"sso_user", "user123#", nativeRelayState))
+	require.NotEmpty(t, code)
+	exchangeBody, err := json.Marshal(map[string]string{"code": code})
+	require.NoError(t, err)
+
+	// the code only works with the device token of the host that started the flow
+	s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+otherDeviceToken+"/sso/exchange", exchangeBody, http.StatusBadRequest)
+	s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+deviceToken+"/sso/exchange", []byte(`{"code":"nope"}`), http.StatusBadRequest)
+
+	exchangeRes := s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+deviceToken+"/sso/exchange", exchangeBody, http.StatusOK)
+	s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+deviceToken+"/sso/exchange", exchangeBody, http.StatusBadRequest)
+	var nativeSessionCookie *http.Cookie
+	for _, c := range exchangeRes.Cookies() {
+		if c.Name == cookieNameDeviceSSOSession {
+			nativeSessionCookie = c
+		}
+	}
+	require.NotNil(t, nativeSessionCookie, "expected the exchange to set the device SSO session cookie")
+	require.True(t, nativeSessionCookie.HttpOnly)
+	require.NotEqual(t, gotSessionCookie.Value, nativeSessionCookie.Value)
+	require.Equal(t, fleetHost.ID, deviceSSOSession(nativeSessionCookie.Value).HostID)
+	s.DoRawWithHeaders("GET", "/api/latest/fleet/device/"+deviceToken, nil, http.StatusOK,
+		map[string]string{"Cookie": cookieNameDeviceSSOSession + "=" + nativeSessionCookie.Value})
+
+	// RelayState must not stand in for the handshake cookie of a flow that
+	// wasn't started for a native callback: the cookie is what ties that
+	// callback to the browser that started it.
+	cookieBoundClient := s.newSSOTestClient()
+	cookieBoundIdPURL := s.InitiateDeviceSSO(cookieBoundClient, deviceToken)
+	var handshakeSessionID string
+	for _, c := range cookieBoundClient.Jar.Cookies(serverURL) {
+		if c.Name == cookieNameSSOSession {
+			handshakeSessionID = c.Value
+		}
+	}
+	forgedNativeRelayState, err := fleet.NewSSONativeRelayState(handshakeSessionID)
+	require.NoError(t, err)
+	forgedNativeRes := s.CompleteDeviceSSOWithRelayState(s.newSSOTestClient(), cookieBoundIdPURL,
+		"sso_user", "user123#", string(forgedNativeRelayState))
+	require.Equal(t, "fleet://sso-callback?error=error", forgedNativeRes.Header.Get("Location"))
+	require.Empty(t, forgedNativeRes.Cookies())
+	// ...and the attempt leaves that flow intact for the browser holding the cookie
+	cookieBoundRes := s.CompleteDeviceSSO(cookieBoundClient, cookieBoundIdPURL, "sso_user", "user123#")
+	require.Equal(t, "https://localhost:8080/device/"+deviceToken, cookieBoundRes.Header.Get("Location"))
+
+	// The reverse: a native session's ID is public in RelayState, so it must not
+	// work as a handshake cookie either, even with a response that verifies.
+	nativeOnlyRes := s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+deviceToken+"/sso", nil, http.StatusOK, "native_callback", "true")
+	var nativeOnlyInitiation initiateDeviceSSOResponse
+	require.NoError(t, json.NewDecoder(nativeOnlyRes.Body).Decode(&nativeOnlyInitiation))
+	nativeOnlyIdPURL, err := url.Parse(nativeOnlyInitiation.URL)
+	require.NoError(t, err)
+	nativeOnlyRelayState := nativeOnlyIdPURL.Query().Get("RelayState")
+	nativeOnlySessionID, isNative := fleet.ParseSSONativeRelayState(nativeOnlyRelayState)
+	require.True(t, isNative)
+	forgedCookieClient := s.newSSOTestClient()
+	forgedCookieClient.Jar.SetCookies(serverURL, []*http.Cookie{
+		// Secure would keep the jar from sending it to the plain-HTTP test server.
+		{Name: cookieNameSSOSession, Value: nativeOnlySessionID, Path: "/"}, //nolint:gosec // G124
+	})
+	forgedCookieRes := s.CompleteDeviceSSOWithRelayState(forgedCookieClient, nativeOnlyInitiation.URL,
+		"sso_user", "user123#", fleet.SSOInitiatorFleetDesktop)
+	require.Equal(t, apple_mdm.FleetUIDeviceSSOError, forgedCookieRes.Header.Get("Location"))
+	for _, c := range forgedCookieRes.Cookies() {
+		require.NotEqual(t, cookieNameDeviceSSOSession, c.Name, "a native session must not mint a session cookie")
+	}
+	// ...and the attempt leaves the native sign-in intact for the app
+	require.NotEmpty(t, callbackCode(s.CompleteDeviceSSOWithRelayState(s.newSSOTestClient(), nativeOnlyInitiation.URL,
+		"sso_user", "user123#", nativeOnlyRelayState)))
+
 	// A failed callback sends the end user back to the device page with a
 	// reason, not to the admin SSO callback route, and mints nothing.
 	requireNoSessionMinted := func(res *http.Response, deviceToken, wantReason, msg string) {
@@ -729,6 +834,12 @@ func (s *integrationMDMTestSuite) TestDeviceSSO() {
 	_, thirdToken := newHostWithToken("-c")
 	disabledClient := s.newSSOTestClient()
 	disabledIdPURL := s.InitiateDeviceSSO(disabledClient, thirdToken)
+	var disabledNativeInitiation initiateDeviceSSOResponse
+	require.NoError(t, json.NewDecoder(s.DoRawNoAuth("POST", "/api/v1/fleet/device/"+thirdToken+"/sso", nil,
+		http.StatusOK, "native_callback", "true").Body).Decode(&disabledNativeInitiation))
+	disabledNativeURL, err := url.Parse(disabledNativeInitiation.URL)
+	require.NoError(t, err)
+	disabledNativeRelayState := disabledNativeURL.Query().Get("RelayState")
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
 		"fleet_desktop": { "sso_enabled": false }
 	}`), http.StatusOK, &appConfigResponse{})
@@ -736,6 +847,11 @@ func (s *integrationMDMTestSuite) TestDeviceSSO() {
 		s.CompleteDeviceSSO(disabledClient, disabledIdPURL, "sso_user", "user123#"),
 		thirdToken, "sso_disabled", "feature disabled mid-flow",
 	)
+	// the native callback reports the same failure to the app instead
+	disabledNativeRes := s.CompleteDeviceSSOWithRelayState(s.newSSOTestClient(), disabledNativeInitiation.URL,
+		"sso_user", "user123#", disabledNativeRelayState)
+	require.Equal(t, "fleet://sso-callback?error=sso_disabled", disabledNativeRes.Header.Get("Location"))
+	require.Empty(t, disabledNativeRes.Cookies())
 
 	s.DoJSON("PATCH", "/api/latest/fleet/config", json.RawMessage(`{
 		"fleet_desktop": { "sso_enabled": true }
@@ -1024,7 +1140,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 		assert.Empty(t, endUser.IdpGroups)
 		assert.Empty(t, endUser.OtherEmails)
 	}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	assert.Len(t, hostResp.Host.EndUsers, 1)
 	checkEndUser()
 
@@ -1041,7 +1157,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 	ac, err := s.ds.AppConfig(context.Background())
 	require.NoError(t, err)
 
-	detailQueries := osquery_utils.GetDetailQueries(context.Background(), config.FleetConfig{}, ac, &ac.Features, osquery_utils.Integrations{}, nil)
+	detailQueries := osquery_utils.GetDetailQueries(t.Context(), config.FleetConfig{}, ac, &ac.Features, nil)
 
 	// simulate osquery reporting mdm information, doesn't change anything
 	rows := []map[string]string{
@@ -1062,7 +1178,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 	require.NoError(t, err)
 
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	checkEndUser()
 	hostResp = getHostResponse{}
 	s.DoJSON("GET", fmt.Sprintf("/api/v1/fleet/hosts/%d", hostID), nil, http.StatusOK, &hostResp)
@@ -1122,7 +1238,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 	require.Contains(t, string(decodedCmd.Command.Payload), "some_other_username")
 
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	require.NotNil(t, hostResp.Host.MDM.Profiles)
 	var expectedCount int
 	for _, prof := range *hostResp.Host.MDM.Profiles {
@@ -1154,7 +1270,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 
 	// this marked profile N2 as pending for the host as the groups changed
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	require.NotNil(t, hostResp.Host.MDM.Profiles)
 	expectedCount = 0
 	for _, prof := range *hostResp.Host.MDM.Profiles {
@@ -1192,7 +1308,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 	require.Contains(t, string(decodedCmd.Command.Payload), "Test Group 1")
 
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 
 	// check that both profiles are now delivered
 	require.NotNil(t, hostResp.Host.MDM.Profiles)
@@ -1279,7 +1395,7 @@ func (s *integrationMDMTestSuite) TestSSOWithSCIM() {
 	require.NoError(t, err)
 
 	hostResp = getHostResponse{}
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	checkEndUser = func() {
 		require.Len(t, hostResp.Host.EndUsers, 1)
 		endUser := hostResp.Host.EndUsers[0]
@@ -1406,7 +1522,7 @@ func (s *integrationMDMTestSuite) checkOneTimeDEPEnrollmentToken(t *testing.T, d
 	// expired
 	token = newToken()
 	mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-		_, err := q.ExecContext(t.Context(), `UPDATE mdm_apple_dep_enrollment_challenges SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE challenge = ?`, token)
+		_, err := q.ExecContext(t.Context(), `UPDATE mdm_apple_dep_enrollment_challenges SET expires_at = NOW(6) - INTERVAL 1 SECOND WHERE challenge_hash = ?`, fleetcrypto.HashToken(token))
 		return err
 	})
 	requireRefused(token, deviceInfo)
@@ -1442,7 +1558,7 @@ func (s *integrationMDMTestSuite) TestReenrollKeepsManuallyMappedIdPUser() {
 	require.NoError(t, mdmDevice.Enroll())
 
 	var hostResp getHostResponse
-	s.DoJSON("GET", "/api/v1/fleet/hosts/identifier/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
+	s.DoJSON("GET", "/api/v1/fleet/hosts/"+mdmDevice.UUID, nil, http.StatusOK, &hostResp)
 	hostID := hostResp.Host.ID
 
 	var putResp putHostDeviceMappingResponse

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,14 @@ type Runner struct {
 	localHashes    map[string][]byte
 	mu             sync.Mutex
 	OsqueryVersion string
+	// actionMu serializes UpdateAction.
+	actionMu sync.Mutex
+	// held reports whether Execute skips its update checks for now, see SetHold.
+	held func() bool
+	// restartPending is set once an update was installed while updates were held, see RestartAfterHold. Guarded by mu.
+	restartPending bool
+	// installedHashes holds the targets this process installed and hasn't restarted for. Guarded by mu.
+	installedHashes map[string][]byte
 }
 
 // AddRunnerOptTarget adds the given target to the RunnerOptions.Targets.
@@ -83,6 +92,11 @@ func (r *Runner) RemoveRunnerOptTarget(target string) {
 		}
 	}
 	r.opt.Targets = targets
+}
+
+// SetTargetInfo sets how the updater downloads and checks a target added with AddRunnerOptTarget.
+func (r *Runner) SetTargetInfo(target string, info TargetInfo) {
+	r.updater.SetTargetInfo(target, info)
 }
 
 func (r *Runner) HasRunnerOptTarget(target string) bool {
@@ -188,6 +202,36 @@ func randomizeDuration(maxTime time.Duration) (time.Duration, error) {
 	return time.Duration(nBig.Int64()), nil
 }
 
+// SetHold sets what tells Execute to skip its update checks for now: an update ends Execute, which restarts orbit. The early
+// update check at orbit's start and direct calls to UpdateAction aren't held.
+func (r *Runner) SetHold(held func() bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.held = held
+}
+
+func (r *Runner) updatesHeld() bool {
+	r.mu.Lock()
+	held := r.held
+	r.mu.Unlock()
+	return held != nil && held()
+}
+
+// RestartAfterHold makes Execute exit at its first check that isn't held, for an update that was installed without
+// restarting fleetd. Checking again instead would install the same target twice: local hashes aren't refreshed after an
+// update, and on Windows moving orbit's link aside a second time can fail.
+func (r *Runner) RestartAfterHold() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.restartPending = true
+}
+
+func (r *Runner) restartIsPending() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.restartPending
+}
+
 // Execute begins a loop checking for updates.
 func (r *Runner) Execute() error {
 	// Randomize the initial interval so that all agents don't synchronize their updates
@@ -212,6 +256,16 @@ func (r *Runner) Execute() error {
 		case <-ticker.C:
 			ticker.Reset(r.opt.CheckInterval)
 
+			if r.updatesHeld() {
+				log.Debug().Msg("update check skipped, updates are held")
+				continue
+			}
+
+			if r.restartIsPending() {
+				log.Info().Msg("exiting due to an update installed earlier")
+				return nil
+			}
+
 			if r.opt.SignaturesExpiredAtStartup {
 				if r.updater.SignaturesExpired() {
 					log.Debug().Msg("signatures still expired")
@@ -224,6 +278,12 @@ func (r *Runner) Execute() error {
 			didUpdate, err := r.UpdateAction()
 			if err != nil {
 				log.Info().Err(err).Msg("update failed")
+			}
+			if didUpdate && r.updatesHeld() {
+				// The hold started while this check ran. The first check after the hold exits for the update.
+				log.Info().Msg("updated, not exiting while updates are held")
+				r.RestartAfterHold()
+				continue
 			}
 			if didUpdate {
 				log.Info().Msg("exiting due to successful update")
@@ -239,6 +299,10 @@ func (r *Runner) Execute() error {
 // NOTE: If it returns (true, non-nil error) then it means some target/s
 // were successfully upgraded and some failed to upgrade.
 func (r *Runner) UpdateAction() (bool, error) {
+	// Callers on other goroutines (Windows zero-touch checks before its sign-in page) mustn't download a target twice at once.
+	r.actionMu.Lock()
+	defer r.actionMu.Unlock()
+
 	if err := r.updater.UpdateMetadata(); err != nil {
 		// Consider this a non-fatal error since it will be common to be offline
 		// or otherwise unable to retrieve the metadata.
@@ -249,7 +313,11 @@ func (r *Runner) UpdateAction() (bool, error) {
 	// used to signal that orbit should restart. Does that make sense when we are dealing with more
 	// loosely coupled components such as swiftDialog?
 	var didUpdate bool
-	for _, target := range r.opt.Targets {
+	// Targets and their hashes are registered from other goroutines.
+	r.mu.Lock()
+	targets := slices.Clone(r.opt.Targets)
+	r.mu.Unlock()
+	for _, target := range targets {
 		meta, err := r.updater.Lookup(target)
 		if err != nil {
 			return didUpdate, fmt.Errorf("lookup failed: %w", err)
@@ -270,16 +338,35 @@ func (r *Runner) UpdateAction() (bool, error) {
 		}
 
 		// Check whether the hash of the repository is different than that of the target local file
-		localBinaryOutdated := !bytes.Equal(r.localHashes[target], metaHash)
+		r.mu.Lock()
+		localHash := r.localHashes[target]
+		r.mu.Unlock()
+		localBinaryOutdated := !bytes.Equal(localHash, metaHash)
 
-		if targetNeedsUpdate(localBinaryOutdated, symlinkStatus, runtime.GOOS) {
+		// A target whose local hash was refreshed after its install (swiftDialog, extensions) needs no restart.
+		r.mu.Lock()
+		installed := localBinaryOutdated && symlinkStatus == orbitSymlinkOK && bytes.Equal(r.installedHashes[target], metaHash)
+		r.mu.Unlock()
+		switch {
+		case installed:
+			// An earlier check of this process installed it, and fleetd hasn't restarted yet: most local hashes are only read
+			// at fleetd's start. Installing again would move orbit's link aside a second time.
+			log.Debug().Str("target", target).Msg("update already installed, waiting for fleetd's restart")
+			didUpdate = true
+		case targetNeedsUpdate(localBinaryOutdated, symlinkStatus, runtime.GOOS):
 			log.Info().Str("target", target).Msg("update detected")
 			if err := r.updateTarget(target); err != nil {
 				return didUpdate, fmt.Errorf("update %s: %w", target, err)
 			}
 			log.Info().Str("target", target).Msg("update completed")
 			didUpdate = true
-		} else {
+			r.mu.Lock()
+			if r.installedHashes == nil {
+				r.installedHashes = make(map[string][]byte)
+			}
+			r.installedHashes[target] = metaHash
+			r.mu.Unlock()
+		default:
 			log.Debug().Str("target", target).Msg("no update")
 		}
 	}
@@ -397,7 +484,7 @@ func (r *Runner) updateTarget(target string) error {
 		return fmt.Errorf("symlink current: %w", err)
 	}
 
-	// oVC == 1 if upgrading or -1 if downgrading, 0 if the same version
+	// oVC == 1 if downgrading or -1 if upgrading, 0 if the same version
 	if oVC != nil && *oVC != 0 && runtime.GOOS == "windows" {
 		if err := updateUninstallFleetdRegistryVersion(newVersion); err != nil {
 			return fmt.Errorf("update orbit version in Windows registry: %w", err)

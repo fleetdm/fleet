@@ -3,7 +3,7 @@
     <div class="px-0 d-flex flex-column justify-content-center pt-5 mx-auto">
       <div purpose="hero-text">
         <h2 class="text-center mb-5">
-          Compare plans and pricing
+          Simple pricing for IT and security teams
         </h2>
       </div>
       <div purpose="pricing-tiers" class="d-flex flex-column flex-lg-row justify-content-center">
@@ -17,9 +17,9 @@
                 <div class="d-flex flex-row justify-content-start">
                   <div class="d-flex flex-column justify-content-between">
                     <h2>Free</h2>
-                    <h3>Basic features, no support</h3>
-                    <div purpose="tier-price" class="d-flex flex-row align-items-center">
-                      <h1><span purpose="price-dollar-sign">$</span>0</h1><strong>/ host <br purpose="premium-price-linebreak">/ month</strong>
+                    <h3>Open source, self-hosted. Unlimited hosts, community support.</h3>
+                    <div purpose="tier-price">
+                      <h1>$0</h1><strong>/ host / mo</strong>
                     </div>
                   </div>
                 </div>
@@ -28,6 +28,14 @@
                 <animated-arrow-button href="/docs">
                   Read the docs
                 </animated-arrow-button>
+              </div>
+              <div purpose="tier-features">
+                <p purpose="tier-features-label">What you get</p>
+                <ul purpose="tier-features-list">
+                  <li>Real-time inventory &amp; reporting</li>
+                  <li>Policies &amp; script execution</li>
+                  <li>GitOps, REST API &amp; webhooks</li>
+                </ul>
               </div>
             </div>
           </div>
@@ -42,14 +50,24 @@
                 <div class="d-flex flex-column justify-content-between">
                   <div class="d-flex flex-column justify-content-start">
                     <h2>Premium</h2>
-                    <h3>Manage and protect endpoints</h3>
-                    <div purpose="tier-price" class="d-flex flex-row align-items-center justify-content-start">
-                      <h1><span purpose="price-dollar-sign">$</span>7.00</h1><strong>/ host <br purpose="premium-price-linebreak">/ month</strong>
+                    <h3>Multi-platform MDM, patching, and AI governance, with dedicated support.</h3>
+                    <div purpose="tier-price">
+                      <h1>$7<span purpose="price-cents">.00</span></h1><strong>/ host / mo, billed annually</strong>
                     </div>
                   </div>
                 </div>
               </div>
               <a purpose="card-button" class="btn btn-block btn-lg btn-primary mx-auto mb-0" href="/new-license">Get started</a>
+              <div purpose="tier-features">
+                <p purpose="tier-features-label">Everything in Free, plus</p>
+                <ul purpose="tier-features-list">
+                  <li>Zero-touch setup (Macs and PCs)</li>
+                  <li>Customizable setup experience</li>
+                  <li>Disk encryption and OS updates</li>
+                  <li>End user self-service</li>
+                </ul>
+                <a purpose="tier-features-more" href="#all-features" @click.prevent="clickScrollToFeatureTable()">What else?</a>
+              </div>
             </div>
           </div>
         </div>
@@ -71,17 +89,119 @@
               <div>
                 <a purpose="card-button" class="btn btn-block btn-lg btn-primary mx-auto mb-0" href="/contact?talkToUs">Talk to sales</a>
               </div>
+              <div purpose="tier-features">
+                <p purpose="tier-features-label">Everything in Premium, plus</p>
+                <ul purpose="tier-features-list">
+                  <li>24/7 emergency support</li>
+                  <li>Data residency in your region</li>
+                  <li>On-site training and services</li>
+                  <li>Custom dashboards</li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>
       </div>
-      <div purpose="logos-container" class="flex-column flex-wrap align-items-center w-100">
-        <logo-carousel></logo-carousel>
+      <div purpose="logo-tiles">
+        <div purpose="logo-tile"><img purpose="nvidia-logo" alt="NVIDIA" src="/images/logo-nvidia-grey-120x22.svg"></div>
+        <div purpose="logo-tile"><img purpose="stripe-logo" alt="Stripe" src="/images/logo-stripe-grey-77x32.svg"></div>
+        <div purpose="logo-tile"><img purpose="reddit-logo" alt="Reddit" src="/images/logo-reddit-grey-80x24.svg"></div>
+        <div purpose="logo-tile"><img purpose="pinterest-logo" alt="Pinterest" src="/images/logo-pinterest-grey-98x18.svg"></div>
+        <div purpose="logo-tile"><img purpose="epic-games-logo" alt="Epic Games" src="/images/logo-epic-games-grey-34x40.svg"></div>
+        <div purpose="logo-tile"><img purpose="mollie-logo" alt="Mollie" src="/images/logo-mollie-grey-82x24.svg"></div>
       </div>
     </div>
+    <%// Path to Fleet %>
+    <div purpose="path-section">
+      <div purpose="path-header">
+        <h2>Join hundreds of other organizations</h2>
+        <p>IT is in the middle of a generational shift. Wherever you are in that journey, start here:</p>
+      </div>
+      <div purpose="path-steps">
+        <svg purpose="path-rail" aria-hidden="true" width="230" height="700" viewBox="0 0 230 700" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <g transform="matrix(-1 0 0 1 230 0)">
+          <g stroke="#009A7D" stroke-width="2">
+            <path d="M127 18C127 73 103 73 103 128S127 183 127 238S103 293 103 348S127 403 127 458S103 513 103 568S127 623 127 678" stroke-dasharray="6 6"/>
+            <path d="M127 18H221M103 128H9M127 238H221M103 348H9M127 458H221M103 568H9"/>
+          </g>
+          <g fill="#009A7D">
+            <circle cx="217" cy="18" r="4"/><circle cx="13" cy="128" r="4"/><circle cx="217" cy="238" r="4"/>
+            <circle cx="13" cy="348" r="4"/><circle cx="217" cy="458" r="4"/><circle cx="13" cy="568" r="4"/>
+          </g>
+          <g fill="#fff" stroke="#009A7D" stroke-width="2">
+            <rect x="110" y="1" width="34" height="34" rx="17"/><rect x="86" y="111" width="34" height="34" rx="17"/>
+            <rect x="110" y="221" width="34" height="34" rx="17"/><rect x="86" y="331" width="34" height="34" rx="17"/>
+            <rect x="110" y="441" width="34" height="34" rx="17"/><rect x="86" y="551" width="34" height="34" rx="17"/>
+          </g>
+          </g>
+          <g fill="#009A7D" font-size="14" font-weight="700" text-anchor="middle">
+            <text x="103" y="23">1</text><text x="127" y="133">2</text><text x="103" y="243">3</text>
+            <text x="127" y="353">4</text><text x="103" y="463">5</text><text x="127" y="573">6</text>
+          </g>
+        </svg>
+        <ol purpose="path-step-list">
+          <li purpose="path-step">
+            <span purpose="path-step-number">1</span>
+            <div>
+              <h4>Bring your messiest problem</h4>
+              <p>If Fleet isn't the right fit, we'll tell you on the call.</p>
+            </div>
+          </li>
+          <li purpose="path-step">
+            <span purpose="path-step-number">2</span>
+            <div>
+              <h4>Map your setup to Fleet</h4>
+              <p>We can help you bring over your profiles, scripts, and apps. Or you can just use Claude.</p>
+            </div>
+          </li>
+          <li purpose="path-step">
+            <span purpose="path-step-number">3</span>
+            <div>
+              <h4>Circle up your wider team</h4>
+              <p>Bring in your director or wider team. We walk them through what you've seen and answer their questions directly.</p>
+            </div>
+          </li>
+          <li purpose="path-step">
+            <span purpose="path-step-number">4</span>
+            <div>
+              <h4>Move at your own pace</h4>
+              <p>Procurement can take days to weeks. Stripe moved 10,000 devices in 10 days.</p>
+            </div>
+          </li>
+          <li purpose="path-step">
+            <span purpose="path-step-number">5</span>
+            <div>
+              <h4>Migrate without disruption</h4>
+              <p>There's no need to wipe anything, so employees keep their files.</p>
+            </div>
+          </li>
+          <li purpose="path-step">
+            <span purpose="path-step-number">6</span>
+            <div>
+              <h4>Get your time back</h4>
+              <p>Customers cut maintenance effort by 50–80% by going AI-native with Fleet.</p>
+            </div>
+          </li>
+        </ol>
+        <img purpose="path-swan" src="/images/pricing-migrating-swan-142x106@2x.png" alt="">
+      </div>
+    </div>
+    <%// Testimonial %>
+    <div purpose="testimonial-section">
+      <div purpose="testimonial-content">
+        <p purpose="testimonial-quote">“We wanted an MDM that delivers the best possible experience for our employees, and keeps security happy.”</p>
+        <div purpose="testimonial-author">
+          <p purpose="testimonial-author-name">Kenny Botelho</p>
+          <p purpose="testimonial-author-title">Lead Client Platform Engineer</p>
+        </div>
+        <img purpose="testimonial-logo" alt="NVIDIA" src="/images/logos/logo-nvidia-color-161x32@2x.png">
+      </div>
+      <img purpose="testimonial-photo" alt="Kenny Botelho" src="/images/testimonial-kenny-botelho-390x485@2x.jpg">
+    </div>
     <%// All features %>
-    <div purpose="features-table" class="d-flex flex-column justify-content-center mx-auto px-0 ">
-      <div class="d-flex flex-column p-0" :class="[showExpandedTable ? '' : 'truncated']">
+    <div id="all-features" purpose="features-table" class="d-flex flex-column justify-content-center mx-auto px-0 ">
+      <h2 purpose="features-table-heading">Compare all features</h2>
+      <div purpose="features-table-body" class="d-flex flex-column p-0" :class="[showExpandedTable ? '' : 'truncated']">
         <%// Desktop features tables %>
         <div class="d-none d-md-block">
           <% for(let category of pricingTable) {%>
@@ -152,97 +272,9 @@
         <div purpose="truncated-features-fade">
         </div>
       </div>
-      <div class="d-flex flex-row justify-content-center"><a :class="[showExpandedTable ? 'expanded' : '']" @click="showExpandedTable = !showExpandedTable" purpose="show-all-features-button">Show all features<span></span></a></div>
+      <div class="d-flex flex-row justify-content-center"><a :class="[showExpandedTable ? 'expanded' : '']" @click="clickToggleFeatureTable()" purpose="show-all-features-button">{{showExpandedTable ? 'Show less' : 'Show all features'}}<span></span></a></div>
     </div>
-    <%// Bottom call to action %>
-    <div purpose="faq" class="d-flex flex-column flex-md-row justify-content-center">
-      <div purpose="faq-header">
-        <h2>Frequently <br>asked questions</h2>
-      </div>
-      <div purpose="accordion" class="d-flex flex-column justify-content-start">
-        <div purpose="accordion-body">
-          <div purpose="accordion-item" class="mt-md-0">
-            <p purpose="accordion-header" id="accordion__header1" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body1" aria-controls="accordion__body1">
-              <%
-              //  ███████╗ █████╗  ██████╗      ██████╗  ██╗
-              //  ██╔════╝██╔══██╗██╔═══██╗    ██╔═══██╗███║
-              //  █████╗  ███████║██║   ██║    ██║   ██║╚██║
-              //  ██╔══╝  ██╔══██║██║▄▄ ██║    ██║▄▄ ██║ ██║
-              //  ██║     ██║  ██║╚██████╔╝    ╚██████╔╝ ██║
-              //  ╚═╝     ╚═╝  ╚═╝ ╚══▀▀═╝      ╚══▀▀═╝  ╚═╝
-              %>
-              Parts of the UI are unfamiliar to us. Is this too far out of my team's comfort zone?
-              <span class="fa fa-angle-down"></span>
-            </p>
-            <p purpose="faq-answer" id="accordion__body1" class="collapse" aria-labelledby="accordion__header1">
-              <%
-              //  ███████╗ █████╗  ██████╗      █████╗  ██╗
-              //  ██╔════╝██╔══██╗██╔═══██╗    ██╔══██╗███║
-              //  █████╗  ███████║██║   ██║    ███████║╚██║
-              //  ██╔══╝  ██╔══██║██║▄▄ ██║    ██╔══██║ ██║
-              //  ██║     ██║  ██║╚██████╔╝    ██║  ██║ ██║
-              //  ╚═╝     ╚═╝  ╚═╝ ╚══▀▀═╝     ╚═╝  ╚═╝ ╚═╝
-              %>
-              You already know how to manage the operating system. In Fleet, you can focus on managing {{ bowser.windows ? 'Windows, Apple' : 'Apple, Windows'}} and Linux; not "Android MDM", "Apple MDM", "config management", etc.<br/><br/>
-              Fleet has run over 50 workshops globally with a certification program that trains admins to be effective using gitops/infrastructure as code (with zero previous experience) in only a few hours.  Check out <a href="/gitops-workshop">upcoming workshops</a> in a city near you, or <a href="/contact">let us know</a> where we should go next!
-            </p>
-          </div>
-          <div purpose="accordion-item">
-            <p purpose="accordion-header" id="accordion__header2" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body2" aria-controls="accordion__body2">
-              <%
-              //  ███████╗ █████╗  ██████╗      ██████╗ ██████╗
-              //  ██╔════╝██╔══██╗██╔═══██╗    ██╔═══██╗╚════██╗
-              //  █████╗  ███████║██║   ██║    ██║   ██║ █████╔╝
-              //  ██╔══╝  ██╔══██║██║▄▄ ██║    ██║▄▄ ██║██╔═══╝
-              //  ██║     ██║  ██║╚██████╔╝    ╚██████╔╝███████╗
-              //  ╚═╝     ╚═╝  ╚═╝ ╚══▀▀═╝      ╚══▀▀═╝ ╚══════╝
-              %>
-              Fleet is perfect, it's just missing this one feature...
-              <span class="fa fa-angle-down"></span>
-            </p>
-            <p purpose="faq-answer" id="accordion__body2" class="collapse" aria-labelledby="accordion__header2">
-              <%
-              //  ███████╗ █████╗  ██████╗      █████╗ ██████╗
-              //  ██╔════╝██╔══██╗██╔═══██╗    ██╔══██╗╚════██╗
-              //  █████╗  ███████║██║   ██║    ███████║ █████╔╝
-              //  ██╔══╝  ██╔══██║██║▄▄ ██║    ██╔══██║██╔═══╝
-              //  ██║     ██║  ██║╚██████╔╝    ██║  ██║███████╗
-              //  ╚═╝     ╚═╝  ╚═╝ ╚══▀▀═╝     ╚═╝  ╚═╝╚══════╝
-              %>
-              If you haven't checked back in a few months, you might take it for a spin.  We're moving <a href="/releases">pretty fast</a>, and at Fleet, <a href="/handbook/company#open-source">everyone can contribute</a>.
-            </p>
-          </div>
-          <div purpose="accordion-item">
-            <p purpose="accordion-header" id="accordion__header3" style="cursor: pointer;" class="accordion" data-toggle="collapse" data-target="#accordion__body3" aria-controls="accordion__body3">
-              <%
-              //  ███████╗ █████╗  ██████╗      ██████╗ ██████╗
-              //  ██╔════╝██╔══██╗██╔═══██╗    ██╔═══██╗╚════██╗
-              //  █████╗  ███████║██║   ██║    ██║   ██║ █████╔╝
-              //  ██╔══╝  ██╔══██║██║▄▄ ██║    ██║▄▄ ██║ ╚═══██╗
-              //  ██║     ██║  ██║╚██████╔╝    ╚██████╔╝██████╔╝
-              //  ╚═╝     ╚═╝  ╚═╝ ╚══▀▀═╝      ╚══▀▀═╝ ╚═════╝
-              %>
-              What actually is Fleet? Was it purpose built for this kind of thing?
-              <span class="fa fa-angle-down"></span>
-            </p>
-            <p purpose="faq-answer" id="accordion__body3" class="collapse" aria-labelledby="accordion__header3">
-              <%
-              //  ███████╗ █████╗  ██████╗      █████╗ ██████╗
-              //  ██╔════╝██╔══██╗██╔═══██╗    ██╔══██╗╚════██╗
-              //  █████╗  ███████║██║   ██║    ███████║ █████╔╝
-              //  ██╔══╝  ██╔══██║██║▄▄ ██║    ██╔══██║ ╚═══██╗
-              //  ██║     ██║  ██║╚██████╔╝    ██║  ██║██████╔╝
-              //  ╚═╝     ╚═╝  ╚═╝ ╚══▀▀═╝     ╚═╝  ╚═╝╚═════╝
-              %>
-              Fleet <a href="https://fleetdm.com/handbook/company#history">started as an osquery management server</a>. After 10 years of production osquery use at scale in huge organizations, Fleet added "write" and "execute" device management capabilities, with all the necessary integrations to be comparable with other device management platforms like Jamf, Omnissa (fka WS1, fka Airwatch), Microsoft Intune, and more. Today, Fleet is used by <a href="/customers">customers in 90 countries</a> and in homelabs all over the world.
-            </p>
-          </div>
-        </div>
-        <div class="d-flex flex-row justify-content-start">
-          <p purpose="contact-note">Couldn’t find an answer? <a href="/docs/get-started/faq">Read the FAQ</a> or <a href="/contact">talk to an engineer</a>.</p>
-        </div>
-      </div>
-    </div>
+    <demo-request-form class="w-100 px-0" style="max-width: none;"></demo-request-form>
   </div>
   <modal purpose="mobile-tooltip" v-if="modal === 'mobileTooltip'" @close="closeModal()">
     <div>

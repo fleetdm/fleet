@@ -44,7 +44,7 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
+    apple_settings:
 `,
 			nil,
 		},
@@ -57,8 +57,8 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
-      custom_settings:
+    apple_settings:
+      configuration_profiles:
 `,
 			[]fleet.MDMProfileSpec{},
 		},
@@ -71,8 +71,8 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
-      custom_settings:
+    apple_settings:
+      configuration_profiles:
         - path: "a"
           labels:
             - "foo"
@@ -82,7 +82,7 @@ spec:
 			[]fleet.MDMProfileSpec{{Path: "a", Labels: []string{"foo", "bar"}}, {Path: "b"}},
 		},
 		{
-			"empty and invalid custom settings",
+			"empty paths are skipped",
 			`
 apiVersion: v1
 kind: config
@@ -90,17 +90,13 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
-      custom_settings:
+    apple_settings:
+      configuration_profiles:
         - path: "a"
           labels:
         - path: ""
           labels:
             - "foo"
-        - path: 4
-          labels:
-            - "foo"
-            - "bar"
         - path: "c"
           labels:
             - baz
@@ -116,8 +112,8 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
-      custom_settings:
+    apple_settings:
+      configuration_profiles:
         - "a"
         - "b"
 `,
@@ -132,8 +128,8 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
-      custom_settings:
+    apple_settings:
+      configuration_profiles:
         - path: "a"
           name: "Wi-Fi"
           description: "Joins the office network"
@@ -142,7 +138,7 @@ spec:
 			[]fleet.MDMProfileSpec{{Path: "a", Name: "Wi-Fi", Description: "Joins the office network"}, {Path: "b"}},
 		},
 		{
-			"old empty and invalid custom settings",
+			"old empty paths are skipped",
 			`
 apiVersion: v1
 kind: config
@@ -150,11 +146,10 @@ spec:
   org_info:
     org_name: "Fleet"
   mdm:
-    macos_settings:
-      custom_settings:
+    apple_settings:
+      configuration_profiles:
         - "a"
         - ""
-        - 4
         - "c"
 `,
 			[]fleet.MDMProfileSpec{{Path: "a"}, {Path: "c"}},
@@ -166,41 +161,44 @@ spec:
 			require.NoError(t, err)
 			if specs.AppConfig != nil {
 				// Legacy fleetctl apply
-				got := extractAppCfgMacOSCustomSettings(specs.AppConfig)
+				got, err := extractAppCfgMacOSCustomSettings(specs.AppConfig)
+				require.NoError(t, err)
 				assert.Equal(t, c.want, got)
 
 				// GitOps
 				mdm, ok := specs.AppConfig.(map[string]interface{})["mdm"].(map[string]interface{})
 				require.True(t, ok)
-				mdm["macos_settings"] = fleet.MacOSSettings{CustomSettings: c.want}
-				got = extractAppCfgMacOSCustomSettings(specs.AppConfig)
-				assert.Equal(t, c.want, got)
+				typed := []fleet.MDMProfileSpec{{Path: "typed"}}
+				mdm["apple_settings"] = fleet.GitOpsMacOSSettings{CustomSettings: typed}
+				got, err = extractAppCfgMacOSCustomSettings(specs.AppConfig)
+				require.NoError(t, err)
+				assert.Equal(t, typed, got)
 			}
 		})
 	}
 }
 
 func TestExtractMacOSAssetSpecs(t *testing.T) {
-	// GitOps decodes macos_settings into a fleet.MacOSSettings struct. Whenever
+	// GitOps decodes apple_settings into a fleet.GitOpsMacOSSettings struct. Whenever
 	// the struct is present, assets must be reconciled (a nil/empty asset set
 	// clears existing assets), so the extractor returns a non-nil slice.
 	t.Run("gitops struct, no assets => non-nil empty (reconcile to empty)", func(t *testing.T) {
-		got := extractMacOSAssetSpecs(fleet.MacOSSettings{CustomSettings: []fleet.MDMProfileSpec{{Path: "a"}}})
+		got := extractMacOSAssetSpecs(fleet.GitOpsMacOSSettings{CustomSettings: []fleet.MDMProfileSpec{{Path: "a"}}})
 		require.NotNil(t, got)
 		assert.Empty(t, got)
 	})
 	t.Run("gitops struct with assets", func(t *testing.T) {
-		got := extractMacOSAssetSpecs(fleet.MacOSSettings{Assets: []fleet.MDMProfileSpec{{Path: "x"}}})
+		got := extractMacOSAssetSpecs(fleet.GitOpsMacOSSettings{Assets: []fleet.MDMProfileSpec{{Path: "x"}}})
 		assert.Equal(t, []fleet.MDMProfileSpec{{Path: "x"}}, got)
 	})
 	t.Run("gitops struct pointer with assets", func(t *testing.T) {
-		got := extractMacOSAssetSpecs(&fleet.MacOSSettings{Assets: []fleet.MDMProfileSpec{{Path: "x"}}})
+		got := extractMacOSAssetSpecs(&fleet.GitOpsMacOSSettings{Assets: []fleet.MDMProfileSpec{{Path: "x"}}})
 		assert.Equal(t, []fleet.MDMProfileSpec{{Path: "x"}}, got)
 	})
 	// Legacy fleetctl apply passes a raw map; there the assets key drives
 	// behavior: absent means "leave untouched" (nil), present means reconcile.
 	t.Run("legacy map, no assets key => nil (leave untouched)", func(t *testing.T) {
-		got := extractMacOSAssetSpecs(map[string]any{"custom_settings": []any{}})
+		got := extractMacOSAssetSpecs(map[string]any{"configuration_profiles": []any{}})
 		assert.Nil(t, got)
 	})
 	t.Run("legacy map, empty assets => non-nil empty", func(t *testing.T) {
@@ -226,28 +224,28 @@ func TestExtractTmSpecsMDMAssets(t *testing.T) {
 		want map[string][]fleet.MDMProfileSpec
 	}{
 		{
-			"macos_settings absent => untouched",
+			"apple_settings absent => untouched",
 			`{"name":"T1","mdm":{}}`,
 			nil,
 		},
 		{
-			"macos_settings present, no assets => reconcile to empty (clear)",
-			`{"name":"T1","mdm":{"macos_settings":{"custom_settings":[]}}}`,
+			"apple_settings present, no assets => reconcile to empty (clear)",
+			`{"name":"T1","mdm":{"apple_settings":{"configuration_profiles":[]}}}`,
 			map[string][]fleet.MDMProfileSpec{"T1": {}},
 		},
 		{
-			"macos_settings present, empty assets => reconcile to empty (clear)",
-			`{"name":"T1","mdm":{"macos_settings":{"assets":[]}}}`,
+			"apple_settings present, empty assets => reconcile to empty (clear)",
+			`{"name":"T1","mdm":{"apple_settings":{"assets":[]}}}`,
 			map[string][]fleet.MDMProfileSpec{"T1": {}},
 		},
 		{
-			"macos_settings present with assets",
-			`{"name":"T1","mdm":{"macos_settings":{"assets":[{"path":"x"}]}}}`,
+			"apple_settings present with assets",
+			`{"name":"T1","mdm":{"apple_settings":{"assets":[{"path":"x"}]}}}`,
 			map[string][]fleet.MDMProfileSpec{"T1": {{Path: "x"}}},
 		},
 		{
 			"empty team name => skipped",
-			`{"name":"","mdm":{"macos_settings":{"assets":[]}}}`,
+			`{"name":"","mdm":{"apple_settings":{"assets":[]}}}`,
 			nil,
 		},
 	}
@@ -297,7 +295,7 @@ spec:
     org_name: "Fleet"
   mdm:
     windows_settings:
-      custom_settings:
+      configuration_profiles:
 `,
 			[]fleet.MDMProfileSpec{},
 		},
@@ -311,7 +309,7 @@ spec:
     org_name: "Fleet"
   mdm:
     windows_settings:
-      custom_settings:
+      configuration_profiles:
         - path: "a"
           labels:
             - "foo"
@@ -321,7 +319,7 @@ spec:
 			[]fleet.MDMProfileSpec{{Path: "a", Labels: []string{"foo", "bar"}}, {Path: "b"}},
 		},
 		{
-			"empty and invalid custom settings",
+			"empty paths are skipped",
 			`
 apiVersion: v1
 kind: config
@@ -330,16 +328,12 @@ spec:
     org_name: "Fleet"
   mdm:
     windows_settings:
-      custom_settings:
+      configuration_profiles:
         - path: "a"
           labels:
         - path: ""
           labels:
             - "foo"
-        - path: 4
-          labels:
-            - "foo"
-            - "bar"
         - path: "c"
           labels:
             - baz
@@ -356,14 +350,14 @@ spec:
     org_name: "Fleet"
   mdm:
     windows_settings:
-      custom_settings:
+      configuration_profiles:
         - "a"
         - "b"
 `,
 			[]fleet.MDMProfileSpec{{Path: "a"}, {Path: "b"}},
 		},
 		{
-			"old empty and invalid custom settings",
+			"old empty paths are skipped",
 			`
 apiVersion: v1
 kind: config
@@ -372,10 +366,9 @@ spec:
     org_name: "Fleet"
   mdm:
     windows_settings:
-      custom_settings:
+      configuration_profiles:
         - "a"
         - ""
-        - 4
         - "c"
 `,
 			[]fleet.MDMProfileSpec{{Path: "a"}, {Path: "c"}},
@@ -387,16 +380,18 @@ spec:
 			require.NoError(t, err)
 			if specs.AppConfig != nil {
 				// Legacy fleetctl apply
-				got := extractAppCfgWindowsCustomSettings(specs.AppConfig)
+				got, err := extractAppCfgWindowsCustomSettings(specs.AppConfig)
+				require.NoError(t, err)
 				assert.Equal(t, c.want, got)
 
 				// GitOps
 				mdm, ok := specs.AppConfig.(map[string]interface{})["mdm"].(map[string]interface{})
 				require.True(t, ok)
-				windowsSettings := fleet.WindowsSettings{}
+				windowsSettings := fleet.GitOpsWindowsSettings{}
 				windowsSettings.CustomSettings = optjson.SetSlice(c.want)
 				mdm["windows_settings"] = windowsSettings
-				got = extractAppCfgWindowsCustomSettings(specs.AppConfig)
+				got, err = extractAppCfgWindowsCustomSettings(specs.AppConfig)
+				require.NoError(t, err)
 				assert.Equal(t, c.want, got)
 			}
 		})
@@ -405,98 +400,102 @@ spec:
 
 func TestExtractTeamSpecsMDMCustomSettings(t *testing.T) {
 	cases := []struct {
-		desc string
-		yaml string
-		want map[string]profileSpecsByPlatform
+		desc    string
+		yaml    string
+		want    map[string]profileSpecsByPlatform
+		wantErr string
 	}{
 		{
 			"no settings",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
 `,
 			nil,
+			"",
 		},
 		{
 			"no custom settings",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: Fleet
     mdm:
-      macos_settings:
+      apple_settings:
       windows_settings:
 ---
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: Fleet2
     mdm:
-      macos_settings:
+      apple_settings:
       windows_settings:
 `,
 			nil,
+			"",
 		},
 		{
 			"empty custom settings",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: "Fleet"
     mdm:
-      macos_settings:
-        custom_settings:
+      apple_settings:
+        configuration_profiles:
       windows_settings:
-        custom_settings:
+        configuration_profiles:
       android_settings:
-        custom_settings:
+        configuration_profiles:
 ---
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: "Fleet2"
     mdm:
-      macos_settings:
-        custom_settings:
+      apple_settings:
+        configuration_profiles:
       windows_settings:
-        custom_settings:
+        configuration_profiles:
       android_settings:
-        custom_settings:
+        configuration_profiles:
 `,
 			map[string]profileSpecsByPlatform{"Fleet": {windows: []fleet.MDMProfileSpec{}, macos: []fleet.MDMProfileSpec{}, android: []fleet.MDMProfileSpec{}}, "Fleet2": {windows: []fleet.MDMProfileSpec{}, macos: []fleet.MDMProfileSpec{}, android: []fleet.MDMProfileSpec{}}},
+			"",
 		},
 		{
 			"custom settings specified",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: "Fleet"
     mdm:
       android_settings:
-        custom_settings:
+        configuration_profiles:
           - path: "e"
             labels:
               - "foo"
           - path: "f"
-      macos_settings:
-        custom_settings:
+      apple_settings:
+        configuration_profiles:
           - path: "a"
             labels:
               - "foo"
               - bar
           - path: "b"
       windows_settings:
-        custom_settings:
+        configuration_profiles:
            - path: "c"
            - path: "d"
              labels:
@@ -517,22 +516,23 @@ spec:
 					{Path: "f"},
 				},
 			}},
+			"",
 		},
 		{
 			"old custom settings specified",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: "Fleet"
     mdm:
-      macos_settings:
-        custom_settings:
+      apple_settings:
+        configuration_profiles:
           - "a"
           - "b"
       windows_settings:
-        custom_settings:
+        configuration_profiles:
           - "c"
           - "d"
 `,
@@ -543,24 +543,25 @@ spec:
 					{Path: "d"},
 				},
 			}},
+			"",
 		},
 		{
 			"invalid custom settings",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: "Fleet"
     mdm:
       android_settings:
-        custom_settings:
+        configuration_profiles:
           - path: "e"
             labels:
               - "y"
           - path: ""
-      macos_settings:
-        custom_settings:
+      apple_settings:
+        configuration_profiles:
           - path: "a"
             labels:
               - "y"
@@ -570,7 +571,7 @@ spec:
               - "x"
           - path: "c"
       windows_settings:
-        custom_settings:
+        configuration_profiles:
           - path: "x"
           - path: ""
             labels:
@@ -578,31 +579,33 @@ spec:
           - path: 24
           - path: "y"
 `,
-			map[string]profileSpecsByPlatform{},
+			nil,
+			`fleet "Fleet": apple_settings.configuration_profiles: invalid value type`,
 		},
 		{
 			"old invalid custom settings",
 			`
 apiVersion: v1
-kind: team
+kind: fleet
 spec:
-  team:
+  fleet:
     name: "Fleet"
     mdm:
-      macos_settings:
-        custom_settings:
+      apple_settings:
+        configuration_profiles:
           - "a"
           - ""
           - 42
           - "c"
       windows_settings:
-        custom_settings:
+        configuration_profiles:
           - "x"
           - ""
           - 24
           - "y"
 `,
-			map[string]profileSpecsByPlatform{},
+			nil,
+			`fleet "Fleet": apple_settings.configuration_profiles: invalid value type`,
 		},
 	}
 	for _, c := range cases {
@@ -610,7 +613,12 @@ spec:
 			specs, err := spec.GroupFromBytes([]byte(c.yaml))
 			require.NoError(t, err)
 			if len(specs.Teams) > 0 {
-				gotSpecs := extractTmSpecsMDMCustomSettings(specs.Teams)
+				gotSpecs, err := extractTmSpecsMDMCustomSettings(specs.Teams)
+				if c.wantErr != "" {
+					require.ErrorContains(t, err, c.wantErr)
+					return
+				}
+				require.NoError(t, err)
 				for k, wantProfs := range c.want {
 					gotProfs, ok := gotSpecs[k]
 					require.True(t, ok)
@@ -855,7 +863,7 @@ func TestGetProfilesContents(t *testing.T) {
 				{"bar.json", string(windowsProfile)},
 			},
 			expectError: true,
-			wantErr:     "Couldn't edit macos_settings.custom_settings (bar.json): Declaration profiles should include valid JSON",
+			wantErr:     "Couldn't edit apple_settings.configuration_profiles (bar.json): Declaration profiles should include valid JSON",
 		},
 		{
 			name:    "with unprocessable xml",
@@ -864,7 +872,7 @@ func TestGetProfilesContents(t *testing.T) {
 				{"bar.xml", string(darwinProfile)},
 			},
 			expectError: true,
-			wantErr:     "Couldn't edit windows_settings.custom_settings (bar.xml): Windows configuration profiles can only have <Replace> or <Add> top level elements",
+			wantErr:     "Couldn't edit windows_settings.configuration_profiles (bar.xml): Windows configuration profiles can only have <Replace> or <Add> top level elements",
 		},
 		{
 			name:    "with unsupported extension",
@@ -873,7 +881,7 @@ func TestGetProfilesContents(t *testing.T) {
 				{"bar.cfg", string(darwinProfile)},
 			},
 			expectError: true,
-			wantErr:     "Couldn't edit macos_settings.custom_settings (bar.cfg): macOS configuration profiles must be .mobileconfig or .json files",
+			wantErr:     "Couldn't edit apple_settings.configuration_profiles (bar.cfg): macOS configuration profiles must be .mobileconfig or .json files",
 		},
 		{
 			name:    "with FLEET_SECRET in data tag",
@@ -1206,6 +1214,8 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 	}
 	byAppStoreID := map[string]uint{
 		"com.example.app": 200,
+		"COM.EXAMPLE.APP": 201,
+		"9PLM9XGG6VKS":    202,
 	}
 	byHash := map[string]uint{
 		"abc123hash":     100, // same title as the URL entry
@@ -1317,6 +1327,20 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 			wantResolved:    true,
 		},
 		{
+			name: "lowercase Store ID finds the uppercase server ID",
+			policy: &spec.GitOpsPolicySpec{
+				InstallSoftware: optjson.BoolOr[*spec.PolicyInstallSoftware]{
+					IsOther: true,
+					Other: &spec.PolicyInstallSoftware{
+						AppStoreID: "9plm9xgg6vks",
+					},
+				},
+			},
+			wantTitleID:     202,
+			wantInstallerID: nil,
+			wantResolved:    true,
+		},
+		{
 			name: "FMA slug lookup succeeds",
 			policy: &spec.GitOpsPolicySpec{
 				InstallSoftware: optjson.BoolOr[*spec.PolicyInstallSoftware]{
@@ -1372,6 +1396,51 @@ func TestResolvePolicySoftwareTitleID(t *testing.T) {
 				require.NotNil(t, installerID)
 				require.Equal(t, *tt.wantInstallerID, *installerID)
 			}
+		})
+	}
+}
+
+func TestGitOpsPoliciesUnresolvedFMAFailsApply(t *testing.T) {
+	const slug = "druva-insync@govcloud/darwin"
+	// The fleet's only installer belongs to another app on the same title.
+	installers := []fleet.SoftwarePackageResponse{{
+		TitleID:     new(uint(1)),
+		InstallerID: 1,
+		URL:         "https://example.com/inSync.dmg",
+		HashSHA256:  "abc",
+		Slug:        "druva-insync/darwin",
+	}}
+
+	tests := []struct {
+		name   string
+		policy *spec.GitOpsPolicySpec
+	}{
+		{
+			name: "install_software",
+			policy: &spec.GitOpsPolicySpec{
+				Name: "Druva",
+				InstallSoftware: optjson.BoolOr[*spec.PolicyInstallSoftware]{
+					IsOther: true,
+					Other:   &spec.PolicyInstallSoftware{FleetMaintainedAppSlug: slug},
+				},
+			},
+		},
+		{
+			name: "patch policy",
+			policy: &spec.GitOpsPolicySpec{
+				Name:                   "Druva",
+				Type:                   fleet.PolicyTypePatch,
+				FleetMaintainedAppSlug: slug,
+				ForcePatch:             true,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := &spec.GitOps{TeamID: new(uint(1)), TeamName: new("Workstations"), Policies: []*spec.GitOpsPolicySpec{tt.policy}}
+			// Fails before the policies are applied, so no server is needed.
+			err := (&Client{}).doGitOpsPolicies(config, installers, nil, nil, func(string, ...any) {}, false)
+			require.ErrorContains(t, err, `policy "Druva": could not resolve software title ID for fleet_maintained_app_slug "`+slug+`"`)
 		})
 	}
 }
@@ -1618,4 +1687,247 @@ func TestGetProfilesContentsNameAndDescription(t *testing.T) {
 	_, err = getProfilesContents(tempDir, nil,
 		[]fleet.MDMProfileSpec{{Path: winPath, Name: "   "}}, nil, false)
 	require.ErrorContains(t, err, "Profile name can't be empty.")
+}
+
+func TestCheckMDMRequirements(t *testing.T) {
+	appConfig := func(premium, appleMDM, windowsMDM bool) *fleet.EnrichedAppConfig {
+		ac := &fleet.EnrichedAppConfig{}
+		ac.License = &fleet.LicenseInfo{Tier: fleet.TierFree}
+		if premium {
+			ac.License.Tier = fleet.TierPremium
+		}
+		ac.MDM.EnabledAndConfigured = appleMDM
+		ac.MDM.WindowsEnabledAndConfigured = windowsMDM
+		return ac
+	}
+	parse := func(t *testing.T, yml string) *spec.Group {
+		specs, err := spec.GroupFromBytes([]byte(yml))
+		require.NoError(t, err)
+		return specs
+	}
+
+	cases := []struct {
+		name    string
+		yml     string
+		config  *fleet.EnrichedAppConfig
+		wantErr string
+	}{
+		{
+			name: "nothing listed doesn't need the config",
+			yml: `
+apiVersion: v1
+kind: config
+spec:
+  org_info:
+    org_name: Fleet
+`,
+		},
+		{
+			name: "apple profiles need apple mdm",
+			yml: `
+apiVersion: v1
+kind: config
+spec:
+  mdm:
+    apple_settings:
+      configuration_profiles: [{path: a.mobileconfig}]
+`,
+			config:  appConfig(true, false, true),
+			wantErr: "Couldn't update apple_settings because MDM features aren't turned on",
+		},
+		{
+			name: "windows profiles need windows mdm",
+			yml: `
+apiVersion: v1
+kind: config
+spec:
+  mdm:
+    windows_settings:
+      configuration_profiles: [{path: a.xml}]
+`,
+			config:  appConfig(true, true, false),
+			wantErr: "Couldn’t edit windows_settings.configuration_profiles",
+		},
+		{
+			name: "windows mdm turned on in the same run",
+			yml: `
+apiVersion: v1
+kind: config
+spec:
+  mdm:
+    windows_mdm_enabled: true
+    windows_settings:
+      configuration_profiles: [{path: a.xml}]
+`,
+			config: appConfig(true, true, false),
+		},
+		{
+			name: "fleet setup assistant needs premium",
+			yml: `
+apiVersion: v1
+kind: fleet
+spec:
+  fleet:
+    name: Workstations
+    mdm:
+      setup_experience:
+        apple_setup_assistant: assistant.json
+`,
+			config:  appConfig(false, true, true),
+			wantErr: `fleet "Workstations": setup_experience.apple_setup_assistant`,
+		},
+		{
+			name: "fleet bootstrap package needs apple mdm",
+			yml: `
+apiVersion: v1
+kind: fleet
+spec:
+  fleet:
+    name: Workstations
+    mdm:
+      setup_experience:
+        macos_bootstrap_package: https://example.com/bootstrap.pkg
+`,
+			config:  appConfig(true, false, true),
+			wantErr: `fleet "Workstations": setup_experience.macos_bootstrap_package: macOS MDM isn't turned on`,
+		},
+		{
+			name: "allowed",
+			yml: `
+apiVersion: v1
+kind: config
+spec:
+  mdm:
+    apple_settings:
+      configuration_profiles: [{path: a.mobileconfig}]
+    setup_experience:
+      macos_bootstrap_package: https://example.com/bootstrap.pkg
+      apple_setup_assistant: assistant.json
+`,
+			config: appConfig(true, true, false),
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var fetched bool
+			err := checkMDMRequirements(parse(t, c.yml), func() (*fleet.EnrichedAppConfig, error) {
+				fetched = true
+				return c.config, nil
+			})
+			if c.wantErr != "" {
+				require.ErrorContains(t, err, c.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.config != nil, fetched)
+		})
+	}
+}
+
+func TestSetAppStoreAppScripts(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+		return p
+	}
+	install := write("install.ps1", "Write-Host install")
+	empty := write("empty.ps1", "")
+	query := write("pre.yml", "- name: pre\n  query: SELECT 1 FROM os_version;\n")
+
+	t.Run("only_keys_set_in_yaml_become_fields", func(t *testing.T) {
+		payload := fleet.VPPBatchPayload{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}
+		require.NoError(t, setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			InstallScript:     fleet.TeamSpecSoftwareAsset{Path: install},
+			PreInstallQuery:   fleet.TeamSpecSoftwareAsset{Path: query},
+			PostInstallScript: fleet.TeamSpecSoftwareAsset{Path: empty},
+		}))
+		require.NotNil(t, payload.InstallScript)
+		assert.Equal(t, "Write-Host install", *payload.InstallScript)
+		require.NotNil(t, payload.PreInstallQuery)
+		assert.Equal(t, "SELECT 1 FROM os_version;", *payload.PreInstallQuery)
+		require.NotNil(t, payload.PostInstallScript)
+		assert.Empty(t, *payload.PostInstallScript)
+		assert.Nil(t, payload.UninstallScript)
+
+		b, err := json.Marshal(payload)
+		require.NoError(t, err)
+		assert.Contains(t, string(b), `"install_script":"Write-Host install"`)
+		assert.Contains(t, string(b), `"post_install_script":""`)
+		assert.NotContains(t, string(b), "uninstall_script")
+	})
+
+	t.Run("no_keys_leave_fields_nil", func(t *testing.T) {
+		payload := fleet.VPPBatchPayload{AppStoreID: "1091189122", Platform: fleet.IOSPlatform}
+		require.NoError(t, setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{}))
+		assert.Nil(t, payload.InstallScript)
+		assert.Nil(t, payload.UninstallScript)
+		assert.Nil(t, payload.PreInstallQuery)
+		assert.Nil(t, payload.PostInstallScript)
+	})
+
+	t.Run("errors_name_the_app_and_path", func(t *testing.T) {
+		missing := filepath.Join(dir, "missing.ps1")
+		payload := fleet.VPPBatchPayload{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform}
+		err := setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			UninstallScript: fleet.TeamSpecSoftwareAsset{Path: missing},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to read uninstall script file %s", missing))
+
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: filepath.Join(dir, "missing.yml")},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to read pre-install query file %s", filepath.Join(dir, "missing.yml")))
+
+		twoQueries := write("two.yml", "- name: a\n  query: SELECT 1;\n- name: b\n  query: SELECT 2;\n")
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: twoQueries},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Pre-install query YAML file %s should have only one query.", twoQueries))
+
+		badYAML := write("bad.yml", "- name: a\n  query: [unclosed\n")
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: badYAML},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to parse pre-install query YAML file %s", badYAML))
+
+		unsetVar := write("unset.yml", "- name: a\n  query: SELECT '$STORE_QUERY_TEST_UNSET_VAR';\n")
+		err = setAppStoreAppScripts(&payload, fleet.TeamSpecAppStoreAppVersion{
+			PreInstallQuery: fleet.TeamSpecSoftwareAsset{Path: unsetVar},
+		})
+		require.ErrorContains(t, err, fmt.Sprintf("Couldn't edit software (9NBLGGH4NNS1). Unable to expand environment variable in YAML file %s", unsetVar))
+	})
+}
+
+func TestMatchAppStoreAppCustomIconsStoreIDCase(t *testing.T) {
+	request := []fleet.VPPBatchPayload{
+		{AppStoreID: "9nblggh4nns1", Platform: fleet.WindowsPlatform, IconPath: "/icons/store.png", IconHash: "storehash"},
+		{AppStoreID: "1091189122", Platform: fleet.IOSPlatform, IconPath: "/icons/ios.png", IconHash: "ioshash"},
+	}
+	response := []fleet.VPPAppResponse{
+		{AppStoreID: "9NBLGGH4NNS1", Platform: fleet.WindowsPlatform},
+		{AppStoreID: "1091189122", Platform: fleet.IOSPlatform},
+	}
+	got := matchAppStoreAppCustomIcons(request, response)
+	assert.Equal(t, "/icons/store.png", got[0].LocalIconPath)
+	assert.Equal(t, "storehash", got[0].LocalIconHash)
+	assert.Equal(t, "/icons/ios.png", got[1].LocalIconPath)
+}
+
+func TestGetAppStoreAppConfigWindows(t *testing.T) {
+	_, err := getAppStoreAppConfig(string(fleet.WindowsPlatform), "")
+	require.NoError(t, err)
+
+	_, err = getAppStoreAppConfig(string(fleet.WindowsPlatform), filepath.Join(t.TempDir(), "config.json"))
+	require.EqualError(t, err, "Microsoft Store apps don't support configurations.")
+}
+
+func TestApplyGroupRejectsWindowsAppStoreAppConfiguration(t *testing.T) {
+	c, err := NewClient("https://127.0.0.1:1", true, "", "")
+	require.NoError(t, err)
+	specs := &spec.Group{Teams: []json.RawMessage{json.RawMessage(`{"name": "Store", "software": {"app_store_apps": [
+		{"app_store_id": "9NBLGGH4NNS1", "platform": "windows", "configuration": {"path": "config.json"}}
+	]}}`)}}
+	_, _, _, _, err = c.ApplyGroup(t.Context(), false, specs, "", nil, nil, fleet.ApplyClientSpecOptions{}, nil, nil, nil, nil, nil)
+	require.EqualError(t, err, "Couldn't edit app store app (9NBLGGH4NNS1). Reading configuration config.json: Microsoft Store apps don't support configurations.")
 }

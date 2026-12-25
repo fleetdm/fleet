@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -679,7 +680,7 @@ func TestTriggerLinuxDiskEncryptionEscrow(t *testing.T) {
 		require.True(t, ds.GetHostEscrowStateFuncInvoked)
 
 		// Linux distributions Fleet does not escrow for, even though they are recognized platforms
-		unsupportedLinux := []string{"arch", "omarchy", "cachyos", "debian", "pop"}
+		unsupportedLinux := []string{"arch", "cachyos", "debian", "pop"}
 		for _, platform := range unsupportedLinux {
 			host.Platform = platform
 			host.OSVersion = platform
@@ -728,6 +729,38 @@ func TestTriggerLinuxDiskEncryptionEscrow(t *testing.T) {
 		require.ErrorContains(t, err, "Your version of fleetd does not support creating disk encryption keys on Linux. Please upgrade fleetd, then click Refetch, then try again.")
 
 		require.Len(t, reportedErrors, 6+len(unsupportedLinux))
+	})
+
+	t.Run("omarchy requires the fleetd that fixed the Hyprland prompt", func(t *testing.T) {
+		ds := new(mock.Store)
+		svc, ctx := newTestService(t, ds, nil, nil, &TestServerOpts{License: &fleet.LicenseInfo{Tier: fleet.TierPremium}, SkipCreateTestUsers: true})
+		ds.GetHostEscrowStateFunc = func(ctx context.Context, hostID uint) (*fleet.HostEscrowState, error) {
+			return &fleet.HostEscrowState{}, nil
+		}
+		ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+			return &fleet.AppConfig{MDM: fleet.MDM{
+				EnableDiskEncryption: optjson.SetBool(true),
+				LinuxSettings:        fleet.LinuxSettings{EnableEscrowDiskEncryptionKey: optjson.SetBool(true)},
+			}}, nil
+		}
+		ds.AssertHasNoEncryptionKeyStoredFunc = func(ctx context.Context, hostID uint) error { return nil }
+		ds.ReportEscrowErrorFunc = func(ctx context.Context, hostID uint, err string) error { return nil }
+		ds.QueueEscrowFunc = func(ctx context.Context, hostID uint) error { return nil }
+		orbitVersion := "1.63.0"
+		ds.GetHostOrbitInfoFunc = func(ctx context.Context, id uint) (*fleet.HostOrbitInfo, error) {
+			return &fleet.HostOrbitInfo{Version: orbitVersion}, nil
+		}
+		host := &fleet.Host{ID: 1, Platform: "omarchy", DiskEncryptionEnabled: new(true)}
+
+		// new enough for every other distribution, but not for Omarchy
+		err := svc.TriggerLinuxDiskEncryptionEscrow(ctx, host)
+		require.ErrorContains(t, err, "Your version of fleetd does not support creating disk encryption keys on Linux.")
+		require.True(t, ds.ReportEscrowErrorFuncInvoked)
+		require.False(t, ds.QueueEscrowFuncInvoked)
+
+		orbitVersion = fleet.MinOrbitOmarchyLUKSVersion
+		require.NoError(t, svc.TriggerLinuxDiskEncryptionEscrow(ctx, host))
+		require.True(t, ds.QueueEscrowFuncInvoked)
 	})
 
 	t.Run("validation success", func(t *testing.T) {
@@ -882,4 +915,43 @@ func TestAuthenticateDeviceRejectsIOSIPadOS(t *testing.T) {
 		require.Equal(t, "ubuntu", host.Platform)
 		require.False(t, debug)
 	})
+}
+
+func TestFleetdErrorRequestInfoDepth(t *testing.T) {
+	objects := func(depth int) string {
+		return strings.Repeat(`{"a":`, depth) + "1" + strings.Repeat("}", depth)
+	}
+	// arrays returns an object holding nested arrays, depth levels in total.
+	arrays := func(depth int) string {
+		return `{"a":` + strings.Repeat("[", depth-1) + "1" + strings.Repeat("]", depth-1) + "}"
+	}
+	const limit = maxFleetdErrorInfoDepth
+
+	for _, tc := range []struct {
+		name    string
+		body    string
+		wantErr bool
+	}{
+		{"no info", `{"error_message": "m"}`, false},
+		{"null info", `{"error_additional_info": null}`, false},
+		{"wide and flat", `{"error_additional_info": {"a": [` + strings.Repeat("1,", 500) + `1]}}`, false},
+		{"objects at the limit", `{"error_additional_info": ` + objects(limit) + `}`, false},
+		{"objects over the limit", `{"error_additional_info": ` + objects(limit+1) + `}`, true},
+		{"arrays at the limit", `{"error_additional_info": ` + arrays(limit) + `}`, false},
+		{"arrays over the limit", `{"error_additional_info": ` + arrays(limit+1) + `}`, true},
+		{"over the limit next to flat values", `{"error_additional_info": {"x": 1, "y": [2, ` + objects(limit) + `]}}`, true},
+		{"over the limit in a later document", `{"error_message": "m"} {"error_additional_info": ` + objects(limit+1) + `}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var req fleetdErrorRequest
+			err := req.DecodeBody(t.Context(), strings.NewReader(tc.body), nil, nil)
+			if !tc.wantErr {
+				require.NoError(t, err)
+				return
+			}
+			var badRequest *fleet.BadRequestError
+			require.ErrorAs(t, err, &badRequest)
+			require.Contains(t, badRequest.Message, "nested too deeply")
+		})
+	}
 }

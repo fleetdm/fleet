@@ -38,14 +38,20 @@ func (ds *Datastore) GetAppStoreAppVersionsByTeamAndTitleID(ctx context.Context,
 	return ds.getAppStoreAppVersionsByTeamAndTitleID(ctx, &teamID, titleID, false)
 }
 
-func (ds *Datastore) getAppStoreAppVersionsByTeamAndTitleID(ctx context.Context, teamID *uint, titleID uint, onlyFirstAdded bool) ([]*fleet.VPPAppStoreApp, error) {
+func (ds *Datastore) getAppStoreAppVersionsForTitles(ctx context.Context, teamID *uint, titleIDs []uint) ([]*fleet.VPPAppStoreApp, error) {
+	if len(titleIDs) == 0 {
+		return nil, nil
+	}
+
 	query := `
 SELECT
+	vap.title_id,
 	vap.adam_id,
 	vap.platform,
 	vap.name,
 	vap.latest_version,
 	vat.self_service,
+	vat.install_during_setup,
 	vat.id vpp_apps_teams_id,
 	vat.vpp_token_id,
 	vat.name version_name,
@@ -55,36 +61,54 @@ SELECT
 	IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.start_time, NULL) AS auto_update_window_start,
 	IF(vat.update_schedule_enabled = 1 OR vat.start_time != '', vat.end_time, NULL) AS auto_update_window_end,
 	NULLIF(vap.icon_url, '') AS icon_url,
-	vap.bundle_identifier AS bundle_identifier
+	vap.bundle_identifier AS bundle_identifier,
+	isc.contents AS install_script,
+	usc.contents AS uninstall_script,
+	IF(vat.platform = 'windows', COALESCE(psc.contents, ''), NULL) AS post_install_script,
+	IF(vat.platform = 'windows', COALESCE(vat.pre_install_query, ''), NULL) AS pre_install_query
 FROM
 	vpp_apps vap
 	INNER JOIN vpp_apps_teams vat ON vat.adam_id = vap.adam_id AND vat.platform = vap.platform
+	LEFT JOIN script_contents isc ON isc.id = vat.install_script_content_id AND vat.platform = 'windows'
+	LEFT JOIN script_contents usc ON usc.id = vat.uninstall_script_content_id AND vat.platform = 'windows'
+	LEFT JOIN script_contents psc ON psc.id = vat.post_install_script_content_id AND vat.platform = 'windows'
 WHERE
-	vap.title_id = ? %s
+	vap.title_id IN (?) %s
 ORDER BY vat.id`
 
-	tmID := ptr.ValOrZero(teamID)
-
 	// when team id is not nil, we need to filter by the global or team id given.
-	args := []any{titleID}
+	args := []any{titleIDs}
 	teamFilter := ""
 	if teamID != nil {
 		args = append(args, *teamID)
 		teamFilter = "AND vat.global_or_team_id = ?"
 	}
 
-	if onlyFirstAdded {
-		query += ` LIMIT 1`
+	query, args, err := sqlx.In(fmt.Sprintf(query, teamFilter), args...)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "build get VPP app metadata query")
 	}
-
 	var versions []*fleet.VPPAppStoreApp
-	err := sqlx.SelectContext(ctx, ds.reader(ctx), &versions, fmt.Sprintf(query, teamFilter), args...)
+	err = sqlx.SelectContext(ctx, ds.reader(ctx), &versions, query, args...)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get VPP app metadata")
+	}
+	return versions, nil
+}
+
+func (ds *Datastore) getAppStoreAppVersionsByTeamAndTitleID(ctx context.Context, teamID *uint, titleID uint, onlyFirstAdded bool) ([]*fleet.VPPAppStoreApp, error) {
+	versions, err := ds.getAppStoreAppVersionsForTitles(ctx, teamID, []uint{titleID})
+	if err != nil {
+		return nil, err
 	}
 	if len(versions) == 0 {
 		return nil, ctxerr.Wrap(ctx, notFound("VPPApp"), "get VPP app metadata")
 	}
+	if onlyFirstAdded {
+		versions = versions[:1]
+	}
+
+	tmID := ptr.ValOrZero(teamID)
 
 	// Read the display name, automatic install policies, and icon once since they are set per title
 	displayName, err := ds.getSoftwareTitleDisplayName(ctx, tmID, titleID)
@@ -93,11 +117,17 @@ ORDER BY vat.id`
 	}
 
 	var policies []fleet.AutomaticInstallPolicy
+	policiesByVersionID := make(map[uint][]fleet.AutomaticInstallPolicy)
 	var iconURL *string
 	if teamID != nil {
 		policies, err = ds.getPoliciesBySoftwareTitleIDs(ctx, []uint{titleID}, *teamID)
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "get policies by software title ID")
+		}
+		for _, p := range policies {
+			if p.VPPAppsTeamsID != nil {
+				policiesByVersionID[*p.VPPAppsTeamsID] = append(policiesByVersionID[*p.VPPAppsTeamsID], p)
+			}
 		}
 
 		icon, err := ds.GetSoftwareTitleIcon(ctx, *teamID, titleID)
@@ -167,7 +197,7 @@ ORDER BY vat.id`
 			app.Configuration = configuration
 		}
 
-		app.AutomaticInstallPolicies = policies
+		app.AutomaticInstallPolicies = policiesByVersionID[app.VPPAppsTeamsID]
 		if iconURL != nil {
 			app.IconURL = iconURL
 		}
@@ -288,6 +318,20 @@ attempts AS (
 	JOIN hosts h ON h.id = li.host_id
 	JOIN vpp_apps_teams vat ON vat.id = li.vpp_app_team_id
 	WHERE COALESCE(h.team_id, 0) = vat.global_or_team_id
+
+	UNION ALL
+
+	-- deleting a version sets its installs' vpp_app_team_id to NULL, select them so they still supersede older installs of the remaining versions
+	SELECT
+		hvsi.host_id,
+		NULL,
+		MAX(IF(hvsi.verification_at IS NOT NULL, hvsi.id, NULL)),
+		MAX(IF(hvsi.verification_at IS NULL AND hvsi.verification_failed_at IS NOT NULL, hvsi.id, NULL)),
+		NULL
+	FROM host_vpp_software_installs hvsi
+	JOIN (SELECT DISTINCT adam_id, platform FROM vpp_apps_teams WHERE id IN (:version_ids)) app ON app.adam_id = hvsi.adam_id AND app.platform = hvsi.platform
+	WHERE hvsi.vpp_app_team_id IS NULL AND hvsi.canceled = 0 AND hvsi.removed = 0
+	GROUP BY hvsi.host_id
 ),
 
 -- keep the version with the latest install of each status on each host
@@ -322,6 +366,7 @@ FROM latest l
 LEFT JOIN latest i ON i.host_id = l.host_id AND i.status = :software_status_installed AND i.rn = 1
 WHERE
 	l.rn = 1
+	AND l.vpp_app_team_id IS NOT NULL
 	AND (l.status != :software_status_failed OR i.host_id IS NULL OR l.install_id > i.install_id)`
 
 func (ds *Datastore) GetSummaryHostVPPAppInstalls(ctx context.Context, versions []*fleet.VPPAppStoreApp) (map[uint]*fleet.VPPAppStatusSummary,
@@ -329,9 +374,48 @@ func (ds *Datastore) GetSummaryHostVPPAppInstalls(ctx context.Context, versions 
 ) {
 	summaries := make(map[uint]*fleet.VPPAppStatusSummary, len(versions))
 	versionIDs := make([]uint, 0, len(versions))
+	var storeVersionIDs []uint
 	for _, version := range versions {
 		summaries[version.VPPAppsTeamsID] = &fleet.VPPAppStatusSummary{}
+		if version.Platform == fleet.WindowsPlatform {
+			storeVersionIDs = append(storeVersionIDs, version.VPPAppsTeamsID)
+			continue
+		}
 		versionIDs = append(versionIDs, version.VPPAppsTeamsID)
+	}
+	if len(storeVersionIDs) > 0 {
+		// Microsoft Store installs count uninstalls with installs, as the host list filters' generic statuses do.
+		query, args, err := sqlx.Named(fmt.Sprintf(`
+SELECT
+	vpp_app_team_id,
+	COALESCE(SUM(status IN (:pending_install, :pending_uninstall)), 0) AS pending,
+	COALESCE(SUM(status IN (:failed_install, :failed_uninstall)), 0) AS failed,
+	COALESCE(SUM(status = :installed), 0) AS installed
+FROM (%s) t
+GROUP BY vpp_app_team_id`, storeAppVersionHostStatusesQuery), map[string]any{
+			"version_ids":       storeVersionIDs,
+			"pending_install":   fleet.SoftwareInstallPending,
+			"pending_uninstall": fleet.SoftwareUninstallPending,
+			"failed_install":    fleet.SoftwareInstallFailed,
+			"failed_uninstall":  fleet.SoftwareUninstallFailed,
+			"installed":         fleet.SoftwareInstalled,
+		})
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get summary host Microsoft Store installs: named query")
+		}
+		if query, args, err = sqlx.In(query, args...); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get summary host Microsoft Store installs: in query")
+		}
+		var storeSummaries []struct {
+			VPPAppTeamID uint `db:"vpp_app_team_id"`
+			fleet.VPPAppStatusSummary
+		}
+		if err := sqlx.SelectContext(ctx, ds.reader(ctx), &storeSummaries, query, args...); err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "get summary host Microsoft Store install status")
+		}
+		for _, s := range storeSummaries {
+			summaries[s.VPPAppTeamID] = &s.VPPAppStatusSummary
+		}
 	}
 	if len(versionIDs) == 0 {
 		return summaries, nil
@@ -503,13 +587,17 @@ func (ds *Datastore) SetTeamVPPApps(ctx context.Context, teamID *uint, incomingA
 SELECT
 	vat.adam_id, vat.platform, vat.self_service, vat.install_during_setup, vat.id, vat.created_at added_at, vat.name version_name,
 	vat.update_schedule_enabled auto_update_enabled, vat.start_time auto_update_window_start, vat.end_time auto_update_window_end,
-	stdn.display_name
+	stdn.display_name,
+	isc.contents install_script, usc.contents uninstall_script, psc.contents post_install_script, vat.pre_install_query
 FROM
 	vpp_apps_teams vat
 LEFT JOIN vpp_apps va
 	ON va.adam_id = vat.adam_id AND va.platform = vat.platform
 LEFT JOIN software_title_display_names stdn
 	ON stdn.software_title_id = va.title_id AND stdn.team_id = vat.global_or_team_id
+LEFT JOIN script_contents isc ON isc.id = vat.install_script_content_id AND vat.platform = 'windows'
+LEFT JOIN script_contents usc ON usc.id = vat.uninstall_script_content_id AND vat.platform = 'windows'
+LEFT JOIN script_contents psc ON psc.id = vat.post_install_script_content_id AND vat.platform = 'windows'
 WHERE
 	vat.global_or_team_id = ?
 ORDER BY vat.id
@@ -587,7 +675,7 @@ ORDER BY vat.id
 	}
 
 	var toAddApps []fleet.VPPAppTeam
-	var toRemoveVersionIDs []uint
+	var toRemoveVersionIDs, toRemoveStoreVersionIDs []uint
 
 	// Install only the first-added version of each app during setup, the first existing version in the list or else the first new version
 	setupIncomingIndexByApp := make(map[fleet.VPPAppID]int)
@@ -603,6 +691,9 @@ ORDER BY vat.id
 			return false, errDeleteInstallerInstalledDuringSetup
 		}
 		toRemoveVersionIDs = append(toRemoveVersionIDs, existingVersion.AppTeamID)
+		if existingVersion.Platform == fleet.WindowsPlatform {
+			toRemoveStoreVersionIDs = append(toRemoveStoreVersionIDs, existingVersion.AppTeamID)
+		}
 	}
 
 	appsWithChangedLabels := make(map[uint]map[uint]struct{})
@@ -645,6 +736,7 @@ ORDER BY vat.id
 		return false, ctxerr.Wrap(ctx, err, "get team name for VPP app conflict error")
 	}
 
+	var affectedHostIDs []uint
 	err = ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		for _, toAdd := range toAddApps {
 			vppAppTeamID, err := insertVPPAppTeams(ctx, tx, toAdd, teamID, toAdd.VPPTokenID, nil)
@@ -685,7 +777,7 @@ ORDER BY vat.id
 						return ctxerr.Wrap(ctx, err, "setting configuration for android app")
 					}
 				}
-			case fleet.IOSPlatform, fleet.IPadOSPlatform:
+			case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 				if len(toAdd.Configuration) > 0 {
 					if err := ds.updateVPPAppConfigurationTx(ctx, tx, vppAppTeamID, toAdd.Configuration); err != nil {
 						return ctxerr.Wrap(ctx, err, "setting configuration for vpp app")
@@ -733,10 +825,19 @@ ORDER BY vat.id
 			}
 		}
 
-		return nil
+		// After the delete, so an install of a removed version can't be queued past the cancel.
+		affectedHostIDs, err = cancelPendingStoreAppInstallsDB(ctx, tx, toRemoveStoreVersionIDs, nil)
+		return err
 	})
+	if err != nil {
+		return setupExperienceChanged, err
+	}
 
-	return setupExperienceChanged, err
+	// The removal is committed, so log activation failures; the unblock cron retries those hosts.
+	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, affectedHostIDs); err != nil {
+		ds.logger.ErrorContext(ctx, "SetTeamVPPApps activate next activities", "err", err)
+	}
+	return setupExperienceChanged, nil
 }
 
 func (ds *Datastore) checkConflictingSoftwareInstallerForVPPApp(
@@ -774,18 +875,14 @@ WHERE
 
 func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp, teamID *uint, existingVPPAppTeamID *uint) (*fleet.VPPApp, error) {
 	var vppTokenID *uint
-	if app.Platform != fleet.AndroidPlatform {
+	// Google Play and Microsoft Store apps have no VPP token.
+	if app.Platform != fleet.AndroidPlatform && app.Platform != fleet.WindowsPlatform {
 		vppTokenID = app.VPPTokenID
-	}
-	if vppTokenID == nil {
-		vppToken, err := ds.GetVPPTokenByTeamID(ctx, teamID)
-		if err != nil {
-			if !fleet.IsNotFound(err) || app.Platform != fleet.AndroidPlatform {
+		if vppTokenID == nil {
+			vppToken, err := ds.GetVPPTokenByTeamID(ctx, teamID)
+			if err != nil {
 				return nil, ctxerr.Wrap(ctx, err, "InsertVPPAppWithTeam unable to get VPP Token ID")
 			}
-		}
-
-		if vppToken != nil && app.Platform != fleet.AndroidPlatform {
 			vppTokenID = &vppToken.ID
 		}
 	}
@@ -860,7 +957,7 @@ func (ds *Datastore) InsertVPPAppWithTeam(ctx context.Context, app *fleet.VPPApp
 				if err := ds.updateAndroidAppConfigurationTx(ctx, tx, vppAppTeamID, app.Configuration); err != nil {
 					return ctxerr.Wrap(ctx, err, "setting configuration for android app")
 				}
-			case fleet.IOSPlatform, fleet.IPadOSPlatform:
+			case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 				// Empty bytes signals a clear (PATCH `"configuration": null`). Non-empty
 				// bytes upsert. Mirrors the batch path above so single-app and batch
 				// flows behave the same way.
@@ -982,17 +1079,39 @@ func insertVPPAppTeams(ctx context.Context, tx sqlx.ExtContext, appID fleet.VPPA
 	// Pass the existing id to update that version on the primary key so its name can change, a NULL id inserts a new version or updates the one with the same name
 	stmt := `
 INSERT INTO vpp_apps_teams
-	(id, adam_id, global_or_team_id, team_id, platform, self_service, vpp_token_id, install_during_setup, name, update_schedule_enabled, start_time, end_time)
+	(id, adam_id, global_or_team_id, team_id, platform, self_service, vpp_token_id, install_during_setup, name, update_schedule_enabled, start_time, end_time,
+	install_script_content_id, uninstall_script_content_id, post_install_script_content_id, pre_install_query)
 VALUES
-	(?, ?, ?, ?, ?, ?, ?, COALESCE(?, false), ?, COALESCE(?, false), ?, ?)
+	(?, ?, ?, ?, ?, ?, ?, COALESCE(?, false), ?, COALESCE(?, false), ?, ?, ?, ?, ?, NULLIF(?, ''))
 ON DUPLICATE KEY UPDATE
 	self_service = VALUES(self_service),
 	install_during_setup = COALESCE(?, install_during_setup),
 	name = VALUES(name),
 	update_schedule_enabled = COALESCE(?, update_schedule_enabled),
 	start_time = IF(? = '', start_time, ?),
-	end_time = IF(? = '', end_time, ?)
+	end_time = IF(? = '', end_time, ?),
+	install_script_content_id = VALUES(install_script_content_id),
+	uninstall_script_content_id = VALUES(uninstall_script_content_id),
+	post_install_script_content_id = VALUES(post_install_script_content_id),
+	pre_install_query = VALUES(pre_install_query)
 `
+
+	// An empty script is stored as no script, like a package's post-install script
+	scriptContentIDs := make([]*int64, 3)
+	for i, script := range []*string{appID.InstallScript, appID.UninstallScript, appID.PostInstallScript} {
+		if ptr.ValOrZero(script) == "" {
+			continue
+		}
+		res, err := insertScriptContents(ctx, tx, *script)
+		if err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "inserting app store app script contents")
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "getting app store app script contents id")
+		}
+		scriptContentIDs[i] = &id
+	}
 
 	var globalOrTmID uint
 	if teamID != nil {
@@ -1018,6 +1137,7 @@ ON DUPLICATE KEY UPDATE
 	res, err := tx.ExecContext(ctx, stmt,
 		existingVPPAppTeamID, appID.AdamID, globalOrTmID, teamID, appID.Platform, appID.SelfService, vppTokenID, appID.InstallDuringSetup, versionName,
 		appID.AutoUpdateEnabled, startTime, endTime,
+		scriptContentIDs[0], scriptContentIDs[1], scriptContentIDs[2], appID.PreInstallQuery,
 		appID.InstallDuringSetup, appID.AutoUpdateEnabled, startTime, startTime, endTime, endTime)
 	if err != nil {
 		if IsDuplicate(err) && existingVPPAppTeamID != nil {
@@ -1076,12 +1196,12 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 	// back by osquery. Since it may change, we're using a variable for the source.
 	var source string
 	switch app.Platform {
-	case fleet.IOSPlatform:
-		source = "ios_apps"
-	case fleet.IPadOSPlatform:
-		source = "ipados_apps"
+	case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
+		source = fleet.AppleSoftwareSourceForPlatform(string(app.Platform))
 	case fleet.AndroidPlatform:
 		source = "android_apps"
+	case fleet.WindowsPlatform:
+		source = "programs"
 	default:
 		source = "apps"
 	}
@@ -1097,7 +1217,7 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 		insertStmt = `INSERT INTO software_titles (name, source, bundle_identifier, extension_for) VALUES (?, ?, ?, '')`
 		insertArgs = append(insertArgs, app.BundleIdentifier)
 		switch source {
-		case "ios_apps", "ipados_apps":
+		case "ios_apps", "ipados_apps", "tvos_apps":
 			selectStmt = `
 				    SELECT id
 				    FROM software_titles
@@ -1112,6 +1232,28 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 				   WHERE application_id = ? AND additional_identifier IS NULL AND source = 'android_apps'`
 			selectArgs = []any{app.BundleIdentifier}
 			insertStmt = `INSERT INTO software_titles (name, source, application_id, extension_for) VALUES (?, ?, ?, '')`
+		case "programs":
+			// The package family name is the title key. bundle_identifier stays NULL, since it would win unique_identifier.
+			selectStmt = `SELECT id FROM software_titles WHERE unique_identifier = ? AND source = 'programs' AND extension_for = ''`
+			selectArgs = []any{app.BundleIdentifier}
+			insertStmt = `INSERT INTO software_titles (name, source, application_id, extension_for) VALUES (?, ?, ?, '')`
+
+			// With no title on the key yet, adopt the name-keyed title a package or inventory created, so both share one title
+			var keyed bool
+			if err := sqlx.GetContext(ctx, tx, &keyed,
+				`SELECT EXISTS (SELECT 1 FROM software_titles WHERE unique_identifier = ? AND source = 'programs' AND extension_for = '')`,
+				app.BundleIdentifier); err != nil {
+				return 0, ctxerr.Wrap(ctx, err, "check microsoft store app title")
+			}
+			if !keyed {
+				if _, err := tx.ExecContext(ctx, `
+					UPDATE software_titles SET application_id = ?
+					WHERE unique_identifier = ? AND source = 'programs' AND extension_for = ''
+						AND bundle_identifier IS NULL AND application_id IS NULL AND COALESCE(upgrade_code, '') = ''`,
+					app.BundleIdentifier, app.Name); err != nil {
+					return 0, ctxerr.Wrap(ctx, err, "adopt software title for microsoft store app")
+				}
+			}
 		default:
 			selectStmt = `
 				    SELECT id
@@ -1136,6 +1278,15 @@ func (ds *Datastore) getOrInsertSoftwareTitleForVPPApp(ctx context.Context, tx s
 		return 0, ctxerr.Wrap(ctx, err, "optimistic get or insert app store app")
 	}
 
+	if source == "programs" && app.BundleIdentifier != "" {
+		// Inventory may have created the keyed title under osquery's name. Ingestion never renames a matched title, so the
+		// Store name sticks. A title without application_id is keyed by its name, which renaming would change.
+		if _, err := tx.ExecContext(ctx, `UPDATE software_titles SET name = ? WHERE id = ? AND application_id IS NOT NULL`,
+			app.Name, titleID); err != nil {
+			return 0, ctxerr.Wrap(ctx, err, "set microsoft store app title name")
+		}
+	}
+
 	return titleID, nil
 }
 
@@ -1155,50 +1306,76 @@ func (ds *Datastore) DeleteVPPAppFromTeam(ctx context.Context, teamID *uint, app
 	// allow delete only if install_during_setup is false
 	stmt := `DELETE vat FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?` + versionFilter + ` AND vat.install_during_setup = 0`
 
-	tx := ds.writer(ctx) // make sure we're looking at a consistent vision of the world when deleting
-	res, err := tx.ExecContext(ctx, stmt, args...)
-	if err != nil {
-		if isMySQLForeignKey(err) {
-			// Check if the app is referenced by a policy automation.
-			var count int
-			if err := sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM policies p JOIN vpp_apps_teams vat
+	var affectedHostIDs []uint
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		affectedHostIDs = nil
+		if appID.Platform == fleet.WindowsPlatform {
+			// No FK clears Microsoft Store queue rows, so cancel them first. The lock keeps a new install of these
+			// versions from being queued before the delete commits.
+			var storeVersionIDs []uint
+			if err := sqlx.SelectContext(ctx, tx, &storeVersionIDs, `SELECT vat.id FROM vpp_apps_teams vat
+				WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?`+versionFilter+` AND vat.install_during_setup = 0
+				FOR UPDATE`, args...); err != nil {
+				return ctxerr.Wrap(ctx, err, "lock Microsoft Store app versions to delete")
+			}
+			var err error
+			if affectedHostIDs, err = cancelPendingStoreAppInstallsDB(ctx, tx, storeVersionIDs, nil); err != nil {
+				return err
+			}
+		}
+
+		res, err := tx.ExecContext(ctx, stmt, args...)
+		if err != nil {
+			if isMySQLForeignKey(err) {
+				// Check if the app is referenced by a policy automation.
+				var count int
+				if err := sqlx.GetContext(ctx, tx, &count, `SELECT COUNT(*) FROM policies p JOIN vpp_apps_teams vat
 					ON vat.id = p.vpp_apps_teams_id AND vat.global_or_team_id = ?
 				    AND vat.adam_id = ? AND vat.platform = ?`+versionFilter, args...); err != nil {
-				return ctxerr.Wrapf(ctx, err, "getting reference from policies")
+					return ctxerr.Wrapf(ctx, err, "getting reference from policies")
+				}
+				if count > 0 {
+					return errDeleteInstallerWithAssociatedInstallPolicy
+				}
+
 			}
-			if count > 0 {
-				return errDeleteInstallerWithAssociatedInstallPolicy
+			return ctxerr.Wrap(ctx, err, "delete VPP app from team")
+		}
+
+		rows, _ := res.RowsAffected()
+		if rows == 0 {
+			// could be that the VPP app does not exist, or it is installed during
+			// setup, do additional check.
+			var installDuringSetup bool
+			if err := sqlx.GetContext(ctx, tx, &installDuringSetup,
+				`SELECT vat.install_during_setup FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?`+versionFilter+` ORDER BY vat.id LIMIT 1`, args...); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, err, "check if vpp app is installed during setup")
 			}
-
+			if installDuringSetup {
+				return errDeleteInstallerInstalledDuringSetup
+			}
+			return notFound("VPPApp").WithMessage(fmt.Sprintf("adam id %s platform %s for fleet id %d", appID.AdamID, appID.Platform,
+				globalOrTeamID))
 		}
-		return ctxerr.Wrap(ctx, err, "delete VPP app from team")
-	}
 
-	rows, _ := res.RowsAffected()
-	if rows == 0 {
-		// could be that the VPP app does not exist, or it is installed during
-		// setup, do additional check.
-		var installDuringSetup bool
-		if err := sqlx.GetContext(ctx, tx, &installDuringSetup,
-			`SELECT vat.install_during_setup FROM vpp_apps_teams vat WHERE vat.global_or_team_id = ? AND vat.adam_id = ? AND vat.platform = ?`+versionFilter+` ORDER BY vat.id LIMIT 1`, args...); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return ctxerr.Wrap(ctx, err, "check if vpp app is installed during setup")
-		}
-		if installDuringSetup {
-			return errDeleteInstallerInstalledDuringSetup
-		}
-		return notFound("VPPApp").WithMessage(fmt.Sprintf("adam id %s platform %s for team id %d", appID.AdamID, appID.Platform,
-			globalOrTeamID))
-	}
-
-	// Delete the display name only after the last version of the app is gone, it is set per title
-	_, err = tx.ExecContext(ctx, `DELETE FROM software_title_display_names 	WHERE team_id = ? AND
+		// Delete the display name only after the last version of the app is gone, it is set per title
+		_, err = tx.ExecContext(ctx, `DELETE FROM software_title_display_names 	WHERE team_id = ? AND
 		software_title_id IN (SELECT title_id FROM vpp_apps WHERE adam_id = ? AND platform = ?) AND
 		NOT EXISTS (SELECT 1 FROM vpp_apps_teams WHERE global_or_team_id = ? AND adam_id = ? AND platform = ?)`,
-		globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform)
+			globalOrTeamID, appID.AdamID, appID.Platform, globalOrTeamID, appID.AdamID, appID.Platform)
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "delete software title display name")
+		}
+		return nil
+	})
 	if err != nil {
-		return ctxerr.Wrap(ctx, err, "delete software title display name")
+		return err
 	}
 
+	// The delete is committed, so log activation failures; the unblock cron retries those hosts.
+	if _, err := ds.activateNextUpcomingActivityForBatchOfHosts(ctx, affectedHostIDs); err != nil {
+		ds.logger.ErrorContext(ctx, "DeleteVPPAppFromTeam activate next activities", "err", err)
+	}
 	return nil
 }
 
@@ -1628,7 +1805,7 @@ WHERE
 		HostID:              res.HostID,
 		HostDisplayName:     res.HostDisplayName,
 		SoftwareTitle:       res.SoftwareTitle,
-		SoftwareDisplayName: res.SoftwareDisplayName,
+		SoftwareDisplayName: ptr.ValOrZero(res.SoftwareDisplayName),
 		AppStoreID:          res.AppStoreID,
 		CommandUUID:         res.CommandUUID,
 		SelfService:         res.SelfService,
@@ -2119,14 +2296,14 @@ TEAMLOOP:
 			// This should only be possible if there are no other teams
 			// Make sure something array is non-nil
 			if len(tokTeams) != 1 {
-				return nil, ctxerr.Errorf(ctx, "team \"%s\" belongs to All teams, and %d other team(s)", tok.OrgName, len(tokTeams)-1)
+				return nil, ctxerr.Errorf(ctx, "fleet \"%s\" belongs to All fleets, and %d other fleet(s)", tok.OrgName, len(tokTeams)-1)
 			}
 			tok.Teams = []fleet.TeamTuple{}
 			break TEAMLOOP
 		case fleet.NullTeamNoTeam:
 			tok.Teams = append(tok.Teams, fleet.TeamTuple{
 				ID:   0,
-				Name: fleet.TeamNameNoTeam,
+				Name: fleet.DisplayNameNoTeam,
 			})
 		case fleet.NullTeamNone:
 			// Regular team
@@ -2293,19 +2470,6 @@ ON DUPLICATE KEY UPDATE
 	return nil
 }
 
-func (ds *Datastore) ListVPPClientUsersForToken(ctx context.Context, tokenID uint) ([]*fleet.VPPClientUser, error) {
-	const stmt = `
-SELECT id, vpp_token_id, managed_apple_id, client_user_id, apple_user_id, status, created_at, updated_at
-FROM vpp_client_users
-WHERE vpp_token_id = ?
-ORDER BY id`
-	var rows []*fleet.VPPClientUser
-	if err := sqlx.SelectContext(ctx, ds.reader(ctx), &rows, stmt, tokenID); err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "list vpp_client_users rows")
-	}
-	return rows, nil
-}
-
 func (ds *Datastore) DeleteVPPToken(ctx context.Context, tokenID uint) error {
 	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
 		_, err := tx.ExecContext(ctx, `UPDATE policies p
@@ -2396,11 +2560,14 @@ func (ds *Datastore) ListVPPTokens(ctx context.Context) ([]*fleet.VPPTokenDB, er
 	}
 
 	for _, team := range teams {
-		token := tokens[team.VPPTokenID]
+		token, ok := tokens[team.VPPTokenID]
+		if !ok {
+			continue // the token was added between the two reads
+		}
 		if token.Teams != nil && len(token.Teams) == 0 {
 			// Token was already assigned to All Teams, we should not
 			// see it again in a loop
-			return nil, fmt.Errorf("vpp token \"%s\" has been assigned to All teams, and another team", token.OrgName)
+			return nil, fmt.Errorf("vpp token \"%s\" has been assigned to All fleets, and another fleet", token.OrgName)
 		}
 		switch team.NullTeam {
 		case fleet.NullTeamAllTeams:
@@ -2409,11 +2576,11 @@ func (ds *Datastore) ListVPPTokens(ctx context.Context) ([]*fleet.VPPTokenDB, er
 			if token.Teams != nil {
 				// This team has already been assigned something, this
 				// should not happen
-				return nil, fmt.Errorf("vpp token \"%s\" has been asssigned to All teams, and another team", token.OrgName)
+				return nil, fmt.Errorf("vpp token \"%s\" has been asssigned to All fleets, and another fleet", token.OrgName)
 			}
 			token.Teams = []fleet.TeamTuple{}
 		case fleet.NullTeamNoTeam:
-			token.Teams = append(token.Teams, fleet.TeamTuple{ID: 0, Name: fleet.TeamNameNoTeam})
+			token.Teams = append(token.Teams, fleet.TeamTuple{ID: 0, Name: fleet.DisplayNameNoTeam})
 		case fleet.NullTeamNone:
 			// Regular team
 			token.Teams = append(token.Teams, fleet.TeamTuple{ID: *team.TeamID, Name: team.TeamName})
@@ -2521,14 +2688,14 @@ TEAMLOOP:
 			// This should only be possible if there are no other teams
 			// Make sure something array is non-nil
 			if len(tokTeams) != 1 {
-				return nil, ctxerr.Errorf(ctx, "team \"%s\" belongs to All teams, and %d other team(s)", tok.OrgName, len(tokTeams)-1)
+				return nil, ctxerr.Errorf(ctx, "fleet \"%s\" belongs to All fleets, and %d other fleet(s)", tok.OrgName, len(tokTeams)-1)
 			}
 			tok.Teams = []fleet.TeamTuple{}
 			break TEAMLOOP
 		case fleet.NullTeamNoTeam:
 			tok.Teams = append(tok.Teams, fleet.TeamTuple{
 				ID:   0,
-				Name: fleet.TeamNameNoTeam,
+				Name: fleet.DisplayNameNoTeam,
 			})
 		case fleet.NullTeamNone:
 			// Regular team
@@ -3107,6 +3274,44 @@ ORDER BY installable_id
 	return apps, nil
 }
 
+func (ds *Datastore) ListAndroidAppsInScopeForHosts(ctx context.Context, hostIDs []uint) (map[uint][]fleet.VPPAppTeam, error) {
+	if len(hostIDs) == 0 {
+		return nil, nil
+	}
+
+	stmt := fmt.Sprintf(`
+		SELECT
+			h.id AS host_id,
+			vat.adam_id,
+			MIN(vat.id) AS id
+		FROM
+			hosts h
+			JOIN vpp_apps_teams vat ON vat.team_id <=> h.team_id AND vat.platform = 'android'
+		WHERE
+			h.id IN (?) AND
+			EXISTS (%s)
+		GROUP BY h.id, vat.adam_id
+		ORDER BY h.id, vat.adam_id
+	`, fmt.Sprintf(labelScopedFilter, softwareTypeVPP, "vat.id"))
+	query, args, err := sqlx.In(stmt, hostIDs)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "build list android apps in scope for hosts query")
+	}
+	var hostApps []struct {
+		HostID uint `db:"host_id"`
+		fleet.VPPAppTeam
+	}
+	err = sqlx.SelectContext(ctx, ds.reader(ctx), &hostApps, query, args...)
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "list android apps in scope for hosts")
+	}
+	appsByHostID := make(map[uint][]fleet.VPPAppTeam)
+	for _, hostApp := range hostApps {
+		appsByHostID[hostApp.HostID] = append(appsByHostID[hostApp.HostID], hostApp.VPPAppTeam)
+	}
+	return appsByHostID, nil
+}
+
 func (ds *Datastore) GetVPPAppsToInstallDuringSetupExperience(ctx context.Context, teamID *uint, platform string) ([]fleet.VPPAppTeam, error) {
 	stmt := `
 SELECT
@@ -3135,18 +3340,15 @@ ORDER BY vat.id
 
 type appStoreAppChanges struct {
 	Any                bool
-	Categories         bool
 	Labels             bool
 	InstallDuringSetup bool
-	DisplayName        bool
-	Configuration      bool
 }
 
 // hasAppStoreAppChanged reports what changed between incomingApp and existingApp.
 // For Android, when the incoming configuration is being cleared, it also rewrites
 // incomingApp.Configuration to `{}` so the caller writes the sentinel downstream.
 func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, incomingApp *fleet.VPPAppTeam, existingApp fleet.VPPAppTeam, isExistingApp bool) (appStoreAppChanges, error) {
-	var categoriesChanged, labelsChanged, installDuringSetupChanged, displayNameChanged, configurationChanged, autoUpdateChanged bool
+	var categoriesChanged, labelsChanged, installDuringSetupChanged, displayNameChanged, configurationChanged, autoUpdateChanged, scriptsChanged bool
 
 	if isExistingApp {
 		existingLabels, err := ds.getExistingLabels(ctx, incomingApp.AppTeamID)
@@ -3177,7 +3379,7 @@ func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, in
 			if configurationChanged && len(incomingApp.Configuration) == 0 {
 				incomingApp.Configuration = json.RawMessage("{}")
 			}
-		case fleet.IOSPlatform, fleet.IPadOSPlatform:
+		case fleet.IOSPlatform, fleet.IPadOSPlatform, fleet.TVOSPlatform:
 			configurationChanged, err = ds.HasVPPAppConfigurationChanged(ctx, incomingApp.Platform, existingApp.AdamID, ptr.ValOrZero(teamID), &existingApp.AppTeamID, incomingApp.Configuration)
 			if err != nil {
 				return appStoreAppChanges{}, ctxerr.Wrap(ctx, err, "getting existing configuration for vpp app")
@@ -3197,6 +3399,14 @@ func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, in
 		installDuringSetupChanged = incomingApp.InstallDuringSetup != nil &&
 			existingApp.InstallDuringSetup != nil &&
 			*incomingApp.InstallDuringSetup != *existingApp.InstallDuringSetup
+
+		if incomingApp.Platform == fleet.WindowsPlatform {
+			// An empty script or query is stored as none, so nil and empty are equal.
+			scriptsChanged = ptr.ValOrZero(incomingApp.InstallScript) != ptr.ValOrZero(existingApp.InstallScript) ||
+				ptr.ValOrZero(incomingApp.UninstallScript) != ptr.ValOrZero(existingApp.UninstallScript) ||
+				ptr.ValOrZero(incomingApp.PostInstallScript) != ptr.ValOrZero(existingApp.PostInstallScript) ||
+				ptr.ValOrZero(incomingApp.PreInstallQuery) != ptr.ValOrZero(existingApp.PreInstallQuery)
+		}
 	}
 
 	// New app added with setup experience enabled
@@ -3205,8 +3415,8 @@ func (ds *Datastore) hasAppStoreAppChanged(ctx context.Context, teamID *uint, in
 	}
 
 	if !isExistingApp || existingApp.VersionName != incomingApp.VersionName || existingApp.SelfService != incomingApp.SelfService || labelsChanged ||
-		categoriesChanged || displayNameChanged || configurationChanged || installDuringSetupChanged || autoUpdateChanged {
-		return appStoreAppChanges{true, categoriesChanged, labelsChanged, installDuringSetupChanged, displayNameChanged, configurationChanged}, nil
+		categoriesChanged || displayNameChanged || configurationChanged || installDuringSetupChanged || autoUpdateChanged || scriptsChanged {
+		return appStoreAppChanges{Any: true, Labels: labelsChanged, InstallDuringSetup: installDuringSetupChanged}, nil
 	}
 
 	return appStoreAppChanges{}, nil
@@ -3229,7 +3439,7 @@ WHERE execution_id = ?
 }
 
 func (ds *Datastore) checkSoftwareConflictsForVPPApp(ctx context.Context, tx sqlx.QueryerContext, teamID *uint, teamName string, appID fleet.VPPAppID) error {
-	if appID.Platform == fleet.MacOSPlatform {
+	if appID.Platform == fleet.MacOSPlatform || appID.Platform == fleet.WindowsPlatform {
 		exists, conflictingTitle, err := ds.checkConflictingSoftwareInstallerForVPPApp(ctx, tx, teamID, appID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "checking if software installer exists")
@@ -3243,7 +3453,7 @@ func (ds *Datastore) checkSoftwareConflictsForVPPApp(ctx context.Context, tx sql
 	}
 
 	// check if the vpp app conflicts with an existing in-house app
-	if appID.Platform == fleet.IOSPlatform || appID.Platform == fleet.IPadOSPlatform {
+	if fleet.IsAppleMDMOnlyPlatform(string(appID.Platform)) {
 		exists, conflictingTitle, err := ds.checkInHouseAppExistsForAdamID(ctx, tx, teamID, appID)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "check if in-house app exists")
@@ -3411,7 +3621,7 @@ WHERE
 	// drop the field at the builder level (and we don't even bother fetching).
 	var vppAppTeamIDs []uint
 	for _, p := range pending {
-		if p.VPPAppTeamID != nil && (p.Platform == string(fleet.IOSPlatform) || p.Platform == string(fleet.IPadOSPlatform)) {
+		if p.VPPAppTeamID != nil && fleet.IsAppleMDMOnlyPlatform(p.Platform) {
 			vppAppTeamIDs = append(vppAppTeamIDs, *p.VPPAppTeamID)
 		}
 	}
@@ -3425,6 +3635,7 @@ WHERE
 	// so the Configuration dict (which varies by team / adam_id) can be
 	// inlined and per-host $FLEET_VAR_* tokens can be substituted.
 	subHost := apple_mdm.AppConfigSubstitutionHost{
+		HostID:         hostID,
 		UUID:           hostData.UUID,
 		HardwareSerial: hostData.HardwareSerial,
 		Platform:       hostData.Platform,
@@ -3443,13 +3654,16 @@ WHERE
 			}
 			cfg = substituted
 		}
-		cmdBytes := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
+		cmdBytes, err := apple_mdm.BuildInstallApplicationCommand(apple_mdm.InstallApplicationParams{
 			CommandUUID:      p.ExecutionID,
 			HostPlatform:     hostData.Platform,
 			ITunesStoreID:    p.AdamID,
 			Configuration:    cfg,
 			IsUserEnrollment: hostData.IsUserEnrollment,
 		})
+		if err != nil {
+			return ctxerr.Wrap(ctx, err, "build InstallApplication command for vpp app")
+		}
 		insValues = append(insValues, "(?, 'InstallApplication', ?, ?)")
 		insArgs = append(insArgs, p.ExecutionID, string(cmdBytes), mdm.CommandSubtypeNone)
 	}
@@ -3616,26 +3830,6 @@ WHERE vat.id IN (?) AND vat.configuration IS NOT NULL
 		m[c.ID] = c.Configuration
 	}
 	return m, nil
-}
-
-func (ds *Datastore) DeleteVPPAppConfiguration(ctx context.Context, platform fleet.InstallableDevicePlatform, adamID string, teamID uint) error {
-	const stmt = `UPDATE vpp_apps_teams SET configuration = NULL WHERE adam_id = ? AND global_or_team_id = ? AND platform = ? AND configuration IS NOT NULL`
-
-	result, err := ds.writer(ctx).ExecContext(ctx, stmt, adamID, teamID, platform)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "delete vpp app configuration")
-	}
-
-	rows, err := result.RowsAffected()
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "delete vpp app configuration rows affected")
-	}
-
-	if rows == 0 {
-		return ctxerr.Wrap(ctx, notFound("VPPAppConfiguration"))
-	}
-
-	return nil
 }
 
 func (ds *Datastore) updateVPPAppConfigurationTx(ctx context.Context, tx sqlx.ExtContext, vppAppTeamID uint, config []byte) error {
@@ -3926,7 +4120,7 @@ FROM
 	hosts h
 WHERE
 	h.id > ? AND
-	h.platform IN ('ios', 'ipados') AND
+	h.platform IN ('ios', 'ipados', 'tvos') AND
 	EXISTS (
 		SELECT 1 FROM nano_enrollments ne
 		WHERE ne.id = h.uuid AND ne.enabled = 1 AND ne.type IN ('Device', 'User Enrollment (Device)')

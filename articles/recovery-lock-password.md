@@ -23,22 +23,18 @@ Fleet automatically generates, encrypts, and stores the password server-side. Ad
 3. Check **Turn on Recovery Lock password**.
 4. Click **Save**
 
-Fleet will begin setting passwords on eligible hosts automatically in the current fleet. Progress appears in each host's **OS settings** status.
+Fleet will begin setting passwords on eligible hosts automatically in the current fleet. Progress appears on each host's **Controls** tab. Fleet logs an activity each time it sets a new password on a host, including when a Mac gets a new password after re-enrolling in MDM.
 
-### fleetctl
+### GitOps
 
-Add `enable_recovery_lock_password: true` under the `mdm` key in your fleet or unassigned (global) YAML config:
+Add `macos_recovery_lock_password_enabled: true` under `controls` in the fleet's YAML file, or in `fleets/unassigned.yml` for hosts that aren't assigned to a fleet:
 
 ```yaml
-mdm:
-  enable_recovery_lock_password: true
+controls:
+  macos_recovery_lock_password_enabled: true
 ```
 
-Then apply:
-
-```sh
-fleetctl apply -f config.yml
-```
+Then run `fleetctl gitops`.
 
 ### API
 
@@ -50,7 +46,7 @@ PATCH /api/latest/fleet/config
 ```json
 {
   "mdm": {
-    "enable_recovery_lock_password": true
+    "macos_recovery_lock_password_enabled": true
   }
 }
 ```
@@ -63,10 +59,8 @@ PATCH /api/latest/fleet/fleets/{fleet_id}
 
 ```json
 {
-  "config": {
-    "mdm": {
-      "enable_recovery_lock_password": true
-    }
+  "mdm": {
+    "macos_recovery_lock_password_enabled": true
   }
 }
 ```
@@ -74,10 +68,12 @@ PATCH /api/latest/fleet/fleets/{fleet_id}
 ## View the password
 
 1. Go to the **Host details** page for a macOS host.
-2. Click **Actions > Show recovery lock password**.
+2. Click **Actions > Show Recovery Lock password**.
 3. The password is displayed in the modal.
 
-This action is logged as a activities visible on the host's and the global activity feed.
+The password is available once the Mac confirms it. If a rotation is pending or fails, Fleet still shows the last password the Mac confirmed.
+
+Viewing the password is logged as an activity on the host's and the global activity feed.
 
 ### API
 
@@ -92,14 +88,14 @@ Rotation generates a new password and pushes it to the device via an MDM command
 
 Then either: 
 
-2. Click **Actions > Show recovery lock password**.
+2. Click **Actions > Show Recovery Lock password**.
 3. Click **Rotate password**.
 
 or:
 
-2. Click on the **OS settings** indicator in the host summary card.
-3. Hover over the Recovery Lock password row
-4. Click "Rotate"
+2. Select the **Controls** tab.
+3. Find the Recovery Lock password row.
+4. Click **Rotate**.
 
 
 Requires maintainer role or higher.
@@ -111,7 +107,7 @@ Use the [Rotate host's Recovery Lock password API](https://fleetdm.com/docs/rest
 
 ## Status tracking
 
-Recovery lock password status appears alongside other OS settings on the host details page. Possible statuses:
+Recovery lock password status appears alongside other OS settings on the host's **Controls** tab. Possible statuses:
 
 | Status | Meaning |
 | --- | --- |
