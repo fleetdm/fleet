@@ -3,17 +3,102 @@ on:
   push:
     branches: [fma-build-hermes]
 permissions:
-  contents: read
+  contents: write
 jobs:
-  inspect:
+  build:
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      OUT: ee/maintained-apps/outputs/hermes-desktop/darwin.json
+      SKILL: .claude/skills/fleet-maintained-apps/scripts
     steps:
       - uses: actions/checkout@v4
-      - name: Inspect the installer
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Tools
         run: |
-          curl -fsS https://formulae.brew.sh/api/cask/hermes-desktop.json > "$RUNNER_TEMP/cask.json"
-          jq '{version, url, sha256}' "$RUNNER_TEMP/cask.json"
-          bash .claude/skills/fleet-maintained-apps/scripts/inspect_mac_installer.sh \
-            "$(jq -r .url "$RUNNER_TEMP/cask.json")" \
-            --sha256 "$(jq -r .sha256 "$RUNNER_TEMP/cask.json")"
+          brew install pngquant
+          brew fetch --cask osquery
+          pkgutil --expand-full "$(brew --cache --cask osquery)" "$RUNNER_TEMP/osq"
+          echo "OSQ=$RUNNER_TEMP/osq/Payload/opt/osquery/lib/osquery.app/Contents/MacOS/osqueryd" >> "$GITHUB_ENV"
+      - name: Input and generated output
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cat > ee/maintained-apps/inputs/homebrew/hermes-desktop.json <<'EOF'
+          {
+            "name": "Hermes Agent",
+            "slug": "hermes-desktop/darwin",
+            "unique_identifier": "com.nousresearch.hermes-bundled",
+            "token": "hermes-desktop",
+            "installer_format": "dmg",
+            "default_categories": ["Developer tools"]
+          }
+          EOF
+          go run cmd/maintained-apps/main.go --slug="hermes-desktop/darwin" --debug
+          python3 - <<'EOF'
+          import re
+          p = "ee/maintained-apps/outputs/apps.json"
+          s = open(p, encoding="utf-8").read()
+          s, n = re.subn(r'("slug": "hermes-desktop/darwin",[^}]*?"description": )""',
+                         r'\1"Hermes Agent is an open-source desktop AI agent."', s)
+          assert n == 1, n
+          open(p, "w", encoding="utf-8").write(s)
+          EOF
+          echo "- Added Hermes Agent as a macOS Fleet-maintained app." > changes/hermes-desktop-fma
+          cat "$OUT"
+      - name: Icon and queries on the mounted app
+        run: |
+          url=$(jq -r '.versions[0].installer_url' "$OUT")
+          sha=$(jq -r '.versions[0].sha256' "$OUT")
+          bash "$SKILL/inspect_mac_installer.sh" "$url" --sha256 "$sha" --keep | tee "$RUNNER_TEMP/inspect.log"
+          work=$(sed -n 's/^Kept: //p' "$RUNNER_TEMP/inspect.log")
+          app="$work/mnt/Hermes Agent.app"
+          bash tools/software/icons/generate-icons.sh -a "$app" -s hermes-desktop/darwin
+          echo "== queries on mounted app"
+          python3 -I "$SKILL/check_queries.py" "$OUT" --app-path "$app"
+          cp "$work"/*.dmg "$RUNNER_TEMP/hermes.dmg"
+          hdiutil detach "$work/mnt" -force
+      - name: Go tests
+        run: go test ./ee/maintained-apps/... ./cmd/maintained-apps/...
+      - name: Lint icon index
+        run: npx --yes prettier@2.2.1 --check frontend/pages/SoftwarePage/components/icons/index.ts
+      - name: Push clean branch
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "Rayen Mabrouk"
+          git config user.email "78177964+RayenMabrouk2@users.noreply.github.com"
+          git checkout -b add-hermes-fma
+          git add ee/maintained-apps/inputs/homebrew/hermes-desktop.json \
+            ee/maintained-apps/outputs/hermes-desktop \
+            ee/maintained-apps/outputs/apps.json \
+            changes/hermes-desktop-fma \
+            frontend/pages/SoftwarePage/components/icons \
+            website/assets/images/app-icon-hermes-desktop-60x60@2x.png
+          git status --short
+          git commit -m "Add Hermes Agent as a macOS Fleet-maintained app"
+          git diff --stat HEAD~1
+          git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" add-hermes-fma
+      - name: Real install and uninstall
+        continue-on-error: true
+        run: |
+          set -x
+          jq -r '.refs[.versions[0].install_script_ref]' "$OUT" > "$RUNNER_TEMP/install.sh"
+          jq -r '.refs[.versions[0].uninstall_script_ref]' "$OUT" > "$RUNNER_TEMP/uninstall.sh"
+          sudo INSTALLER_PATH="$RUNNER_TEMP/hermes.dmg" bash "$RUNNER_TEMP/install.sh"
+          python3 -I "$SKILL/check_queries.py" "$OUT"
+          open -g "/Applications/Hermes Agent.app"
+          sleep 30
+          pgrep -fl "Hermes Agent.app/Contents/MacOS" || echo "app not running"
+          echo "== queries with app open"
+          python3 -I "$SKILL/check_queries.py" "$OUT"
+          sudo bash "$RUNNER_TEMP/uninstall.sh"
+          echo "== queries after uninstall"
+          python3 -I "$SKILL/check_queries.py" "$OUT"
+          ls -d "/Applications/Hermes Agent.app" || echo "app removed"
+          pgrep -fl "Hermes" || echo "no Hermes process left"
