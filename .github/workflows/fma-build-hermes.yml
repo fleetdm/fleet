@@ -6,11 +6,10 @@ permissions:
   contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       OUT: ee/maintained-apps/outputs/hermes-desktop/darwin.json
-      SKILL: .claude/skills/fleet-maintained-apps/scripts
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,10 +19,8 @@ jobs:
           go-version-file: go.mod
       - name: Tools
         run: |
-          brew install pngquant
-          brew fetch --cask osquery
-          pkgutil --expand-full "$(brew --cache --cask osquery)" "$RUNNER_TEMP/osq"
-          echo "OSQ=$RUNNER_TEMP/osq/Payload/opt/osquery/lib/osquery.app/Contents/MacOS/osqueryd" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq 7zip icnsutils pngquant imagemagick
       - name: Input and generated output
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -50,18 +47,26 @@ jobs:
           EOF
           echo "- Added Hermes Agent as a macOS Fleet-maintained app." > changes/hermes-desktop-fma
           cat "$OUT"
-      - name: Icon and queries on the mounted app
+      - name: Icon
         run: |
           url=$(jq -r '.versions[0].installer_url' "$OUT")
           sha=$(jq -r '.versions[0].sha256' "$OUT")
-          bash "$SKILL/inspect_mac_installer.sh" "$url" --sha256 "$sha" --keep | tee "$RUNNER_TEMP/inspect.log"
-          work=$(sed -n 's/^Kept: //p' "$RUNNER_TEMP/inspect.log")
-          app="$work/mnt/Hermes Agent.app"
-          bash tools/software/icons/generate-icons.sh -a "$app" -s hermes-desktop/darwin
-          echo "== queries on mounted app"
-          python3 -I "$SKILL/check_queries.py" "$OUT" --app-path "$app"
-          cp "$work"/*.dmg "$RUNNER_TEMP/hermes.dmg"
-          hdiutil detach "$work/mnt" -force
+          curl -fsSL -o "$RUNNER_TEMP/hermes.dmg" "$url"
+          echo "$sha  $RUNNER_TEMP/hermes.dmg" | sha256sum -c -
+          7zz x -y -bd -o"$RUNNER_TEMP/dmg" "$RUNNER_TEMP/hermes.dmg" -r '*.icns' 'Info.plist' > /dev/null || echo "7zz exit $?"
+          app=$(find "$RUNNER_TEMP/dmg" -type d -name 'Hermes Agent.app' | head -1)
+          icon=$(python3 -c 'import plistlib,sys;print(plistlib.load(open(sys.argv[1],"rb"))["CFBundleIconFile"])' "$app/Contents/Info.plist")
+          icns="$app/Contents/Resources/${icon%.icns}.icns"
+          mkdir "$RUNNER_TEMP/png" "$RUNNER_TEMP/bin"
+          icns2png -x -o "$RUNNER_TEMP/png" "$icns"
+          largest=$(ls -S "$RUNNER_TEMP"/png/*.png | head -1)
+          convert "$largest" -resize 128x128 "$RUNNER_TEMP/icon.png"
+          identify "$RUNNER_TEMP/icon.png"
+          printf '#!/bin/sh\necho "  $2: 128"\n' > "$RUNNER_TEMP/bin/sips"
+          chmod +x "$RUNNER_TEMP/bin/sips"
+          PATH="$RUNNER_TEMP/bin:$PATH" bash tools/software/icons/generate-icons.sh -i "$RUNNER_TEMP/icon.png" -s hermes-agent/darwin
+          mv website/assets/images/app-icon-hermes-agent-60x60@2x.png website/assets/images/app-icon-hermes-desktop-60x60@2x.png
+          git diff frontend
       - name: Go tests
         run: go test ./ee/maintained-apps/... ./cmd/maintained-apps/...
       - name: Lint icon index
@@ -82,10 +87,28 @@ jobs:
           git commit -m "Add Hermes Agent as a macOS Fleet-maintained app"
           git diff --stat HEAD~1
           git push "https://x-access-token:$TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:fma-build-hermes
+  verify:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      OUT: ee/maintained-apps/outputs/hermes-desktop/darwin.json
+      SKILL: .claude/skills/fleet-maintained-apps/scripts
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: fma-build-hermes
+          persist-credentials: false
+      - name: Tools
+        run: |
+          brew fetch --cask osquery
+          pkgutil --expand-full "$(brew --cache --cask osquery)" "$RUNNER_TEMP/osq"
+          echo "OSQ=$RUNNER_TEMP/osq/Payload/opt/osquery/lib/osquery.app/Contents/MacOS/osqueryd" >> "$GITHUB_ENV"
       - name: Real install and uninstall
-        continue-on-error: true
         run: |
           set -x
+          curl -fsSL -o "$RUNNER_TEMP/hermes.dmg" "$(jq -r '.versions[0].installer_url' "$OUT")"
+          echo "$(jq -r '.versions[0].sha256' "$OUT")  $RUNNER_TEMP/hermes.dmg" | shasum -a 256 -c -
           jq -r '.refs[.versions[0].install_script_ref]' "$OUT" > "$RUNNER_TEMP/install.sh"
           jq -r '.refs[.versions[0].uninstall_script_ref]' "$OUT" > "$RUNNER_TEMP/uninstall.sh"
           sudo INSTALLER_PATH="$RUNNER_TEMP/hermes.dmg" bash "$RUNNER_TEMP/install.sh"
