@@ -40,6 +40,7 @@ const (
 	ErrorCodeTBSServiceNotRunning       int32 = -2144845816 // TBS_E_SERVICE_NOT_RUNNING 0x80284008
 	ErrorCodeLockedVolume               int32 = -2144272384 // FVE_E_LOCKED_VOLUME 0x80310000
 	ErrorCodeForeignVolume              int32 = -2144272349 // FVE_E_FOREIGN_VOLUME 0x80310023
+	ErrorCodeNotActivated               int32 = -2144272376 // FVE_E_NOT_ACTIVATED 0x80310008, the volume has no key protectors
 )
 
 // EncryptionError represents an error that occurs during the encryption
@@ -149,6 +150,31 @@ func hasAnyProtector(vol protectorLister, protectorTypes []int32) (bool, error) 
 func isProtectorExists(err error) bool {
 	encErr, ok := errors.AsType[*EncryptionError](err)
 	return ok && encErr.Code() == ErrorCodeProtectorExists
+}
+
+// recoveryPasswordReader is the part of a volume that reads its recovery passwords.
+type recoveryPasswordReader interface {
+	protectorLister
+	getNumericalPassword(protectorID string) (string, error)
+}
+
+// onlyRecoveryPassword returns how many recovery passwords the volume has, and the password if it is the only one.
+func onlyRecoveryPassword(vol recoveryPasswordReader) (string, int, error) {
+	ids, err := vol.getKeyProtectorIDs(KeyProtectorTypeNumericalPassword)
+	if encErr, ok := errors.AsType[*EncryptionError](err); ok && encErr.Code() == ErrorCodeNotActivated {
+		return "", 0, nil
+	}
+	if err != nil {
+		return "", 0, fmt.Errorf("listing recovery password protectors: %w", err)
+	}
+	if len(ids) != 1 {
+		return "", len(ids), nil
+	}
+	password, err := vol.getNumericalPassword(ids[0])
+	if err != nil {
+		return "", 1, fmt.Errorf("reading the recovery password: %w", err)
+	}
+	return password, 1, nil
 }
 
 // ensureBootUnsealProtector adds a TPM-only protector when, and only when, the volume has nothing that can already

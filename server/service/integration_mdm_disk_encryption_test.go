@@ -2041,6 +2041,19 @@ func (s *integrationMDMTestSuite) TestHostDiskEncryptionKey() {
 	require.NoError(t, err)
 	require.Equal(t, "ABC", decrypted)
 
+	// fleetd confirms the key once the disk is encrypted: nothing is escrowed again, and the host is refetched
+	require.NoError(t, s.ds.UpdateHostRefetchRequested(ctx, host.ID, false)) // the MDM enrollment requested one
+	s.Do("POST", "/api/fleet/orbit/disk_encryption_key", fleet.OrbitPostDiskEncryptionKeyRequest{
+		OrbitNodeKey:  *host.OrbitNodeKey,
+		EncryptionKey: []byte("ABC"),
+	}, http.StatusNoContent)
+	confirmed, err := s.ds.GetHostDiskEncryptionKey(ctx, host.ID)
+	require.NoError(t, err)
+	require.Equal(t, hdek, confirmed)
+	s.lastActivityOfTypeMatches(escrowKeyActivity.ActivityName(), "", seenEscrowKeyActivityID)
+	s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID), nil, http.StatusOK, &hostResp)
+	require.True(t, hostResp.Host.RefetchRequested)
+
 	// set it with a client error
 	s.Do("POST", "/api/fleet/orbit/disk_encryption_key", fleet.OrbitPostDiskEncryptionKeyRequest{
 		OrbitNodeKey: *host.OrbitNodeKey,

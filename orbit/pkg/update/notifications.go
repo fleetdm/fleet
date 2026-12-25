@@ -525,6 +525,10 @@ type execHasBootUnsealProtectorFunc func(volumeID string) (bool, error)
 // execHasRecoveryPasswordFunc reports whether the volume has a 48-digit recovery password protector.
 type execHasRecoveryPasswordFunc func(volumeID string) (bool, error)
 
+// execGetRecoveryPasswordFunc returns how many 48-digit recovery passwords the volume has, and the password if it is the
+// only one.
+type execGetRecoveryPasswordFunc func(volumeID string) (password string, count int, err error)
+
 // execAddTPMProtectorFunc adds a TPM-only protector.
 type execAddTPMProtectorFunc func(volumeID string) error
 
@@ -577,6 +581,9 @@ type windowsMDMBitlockerConfigReceiver struct {
 	// execRotateRecoveryKeyFn rotates the recovery key on an already-encrypted volume.
 	execRotateRecoveryKeyFn execRotateRecoveryKeyFunc
 
+	// execGetRecoveryPasswordFn reads the volume's only recovery password. Set by the middleware from the COMWorker, or overridden in tests.
+	execGetRecoveryPasswordFn execGetRecoveryPasswordFunc
+
 	// execResumeConversionFn resumes a paused conversion. Set by the middleware from the COMWorker, or overridden in tests.
 	execResumeConversionFn execResumeConversionFunc
 
@@ -612,6 +619,7 @@ func ApplyWindowsMDMBitlockerFetcherMiddleware(
 		execEncryptVolumeFn:          comWorker.EncryptVolume,
 		execGetEncryptionStatusFn:    comWorker.GetEncryptionStatus,
 		execRotateRecoveryKeyFn:      comWorker.RotateRecoveryKey,
+		execGetRecoveryPasswordFn:    comWorker.GetRecoveryPassword,
 		execResumeConversionFn:       comWorker.ResumeConversion,
 		execHasBootUnsealProtectorFn: comWorker.HasBootUnsealProtector,
 		execHasRecoveryPasswordFn:    comWorker.HasRecoveryPassword,
