@@ -294,8 +294,13 @@ func restrictLogonRights(sid *windows.SID) error {
 }
 
 func logonViewAccount(password string) (windows.Token, error) {
+	return logonAsBatchJob(ViewAccountName, password)
+}
+
+// logonAsBatchJob logs a local account on without a session or a desktop.
+func logonAsBatchJob(name, password string) (windows.Token, error) {
 	var t windows.Token
-	r, _, e := procLogonUserW.Call(uintptr(unsafe.Pointer(utf16Ptr(ViewAccountName))), uintptr(unsafe.Pointer(utf16Ptr("."))),
+	r, _, e := procLogonUserW.Call(uintptr(unsafe.Pointer(utf16Ptr(name))), uintptr(unsafe.Pointer(utf16Ptr("."))),
 		uintptr(unsafe.Pointer(utf16Ptr(password))), logon32LogonBatch, logon32ProviderDflt, uintptr(unsafe.Pointer(&t)))
 	if r == 0 {
 		return 0, fmt.Errorf("LogonUser: %w", e)
@@ -355,22 +360,28 @@ func deleteViewAccount() error {
 // changeSetupAccountPassword sets a random password on the account from unattend.xml that nobody knows. It reports false
 // if there's no such account yet, or the account with its name isn't the one from unattend.xml.
 func changeSetupAccountPassword() (bool, error) {
+	_, changed, err := newSetupAccountPassword()
+	return changed, err
+}
+
+// newSetupAccountPassword is changeSetupAccountPassword for a caller that logs the account on: it also returns the password.
+func newSetupAccountPassword() (string, bool, error) {
 	exists, err := localAccountExists(SetupAccountName)
 	if err != nil || !exists {
-		return false, err
+		return "", false, err
 	}
 	ours, err := isOwnAccount(SetupAccountName, SetupAccountDescription)
 	if err != nil || !ours {
-		return false, err
+		return "", false, err
 	}
 	password, err := newRandomPassword()
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if err := setPassword(SetupAccountName, password); err != nil {
-		return false, err
+		return "", false, err
 	}
-	return true, nil
+	return password, true, nil
 }
 
 // deleteOwnAccount deletes a local account Fleet created, its profile and its hiding entry. A missing account is fine, and

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/assert"
@@ -68,6 +69,14 @@ type fakeSystem struct {
 	setupAccountDeleteErr   error
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
+
+	// mdmEnrollErr fails the MDM enrollment as SYSTEM.
+	mdmEnrollErr error
+	// mdmEnrollments are the MDM enrollments started as the setup account, which fail to start with mdmEnrollStartErr.
+	mdmEnrollments    []*fakeProcess
+	mdmEnrollStartErr error
+	// enrollmentAsSetupAccount is set while the MDM enrollment belongs to the setup account.
+	enrollmentAsSetupAccount bool
 
 	// setupUnknownChecks is how many of the first SetupInProgress calls fail, and setupChecks counts the calls.
 	setupUnknownChecks int
@@ -160,7 +169,25 @@ func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	if s.bindErr != nil {
 		return "", s.bindErr
 	}
+	if s.enrollmentAsSetupAccount {
+		s.enrollmentAsSetupAccount = false
+		s.setupAccountEvents = append(s.setupAccountEvents, "enrollment moved")
+	}
 	return s.enrollmentID, nil
+}
+
+func (s *fakeSystem) EnrollMDM(windowsmdm.EnrollmentArgs) error { return s.mdmEnrollErr }
+func (s *fakeSystem) EnrollMDMAsSetupAccount(windowsmdm.EnrollmentArgs) (Process, error) {
+	if s.mdmEnrollStartErr != nil {
+		return nil, s.mdmEnrollStartErr
+	}
+	p := &fakeProcess{}
+	s.mdmEnrollments = append(s.mdmEnrollments, p)
+	return p, nil
+}
+
+func (s *fakeSystem) FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error) {
+	return s.enrollmentID != "", s.enrollmentAsSetupAccount, nil
 }
 func (s *fakeSystem) AllowShiftF10() error {
 	if s.shiftF10Err != nil {
@@ -1852,6 +1879,118 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, []string{"password", "deleted"}, h.sys.setupAccountEvents)
 		require.Nil(t, h.newRunner())
 	})
+
+	// What Windows answers fleetd's MDM enrollment as SYSTEM at the sign-in screen.
+	noUser := fmt.Errorf("RegisterDeviceWithManagement failed: %w", windowsmdm.ErrNoSignedInUser)
+	enrollArgs := windowsmdm.EnrollmentArgs{DiscoveryURL: "https://fleet.example.com/api/mdm/microsoft/discovery"}
+
+	t.Run("enrolls in mdm at the sign-in screen, and is deleted once the enrollment moved to system", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		require.True(t, h.sys.setupAccount, "kept after windows setup while the device isn't enrolled")
+		// While it's kept, each run of fleetd changes its password, as during windows setup.
+		h.runner = h.mustNewRunner()
+		h.step()
+		require.Equal(t, 2, h.sys.setupAccountPasswordChanges())
+
+		h.sys.mdmEnrollErr = noUser
+		require.ErrorIs(t, h.runner.EnrollInMDM(enrollArgs), windowsmdm.ErrNoSignedInUser)
+		h.step()
+		require.Len(t, h.sys.mdmEnrollments, 1)
+
+		// The device is enrolled, but the call hasn't returned: nothing moves yet, and asking again starts no second one.
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		require.Error(t, h.runner.EnrollInMDM(enrollArgs))
+		h.step()
+		require.Len(t, h.sys.mdmEnrollments, 1)
+		require.Equal(t, []string{"password", "password"}, h.sys.setupAccountEvents)
+
+		h.sys.mdmEnrollments[0].exited = true
+		h.step()
+		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
+		h.step()
+		require.Equal(t, []string{"password", "password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+	})
+
+	for _, tc := range []struct {
+		name      string
+		enrollErr error
+		prepare   func(h *harness)
+	}{
+		{name: "another error", enrollErr: errors.New("RegisterDeviceWithManagement failed"), prepare: func(h *harness) {
+			h.toSignIn()
+			h.held()
+		}},
+		{name: "during windows setup", enrollErr: noUser, prepare: func(h *harness) {
+			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
+			_, _ = h.runner.step(h.now)
+		}},
+		{name: "the account is gone", enrollErr: noUser, prepare: func(h *harness) {
+			h.toSignIn()
+			h.sys.enrollmentID = "ENROLLMENT-1"
+			h.held()
+			require.False(h.t, h.sys.setupAccount)
+			// The device was unenrolled since.
+			h.sys.enrollmentID = ""
+		}},
+	} {
+		t.Run("mdm enrollment isn't made as the setup account: "+tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			tc.prepare(h)
+			h.sys.mdmEnrollErr = tc.enrollErr
+			require.Equal(t, tc.enrollErr, h.runner.EnrollInMDM(enrollArgs))
+			_, _ = h.runner.step(h.now)
+			require.Empty(t, h.sys.mdmEnrollments)
+		})
+	}
+
+	t.Run("failed mdm enrollment is tried again after a growing delay", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.mdmEnrollErr = noUser
+		// The receiver asks at every config, and the step that follows starts the enrollment if it's time.
+		ask := func() {
+			require.Error(t, h.runner.EnrollInMDM(enrollArgs))
+			_, err := h.runner.step(h.now)
+			require.NoError(t, err)
+		}
+		h.sys.mdmEnrollStartErr = errors.New("logon failure")
+		ask()
+		h.sys.mdmEnrollStartErr = nil
+		ask()
+		require.Empty(t, h.sys.mdmEnrollments, "not before the delay")
+		h.now = h.now.Add(mdmEnrollRetryMinDelay)
+		ask()
+		require.Len(t, h.sys.mdmEnrollments, 1)
+
+		// It returns without an enrollment.
+		h.sys.mdmEnrollments[0].exited = true
+		ask()
+		require.Equal(t, 2*mdmEnrollRetryMinDelay, h.runner.mdmEnrollDelay)
+		h.now = h.now.Add(2 * mdmEnrollRetryMinDelay)
+		ask()
+		require.Len(t, h.sys.mdmEnrollments, 2)
+
+		// It doesn't return.
+		h.now = h.now.Add(mdmEnrollTimeLimit + time.Second)
+		ask()
+		require.True(t, h.sys.mdmEnrollments[1].exited, "stopped")
+	})
+
+	t.Run("enrollment that still belongs to it moves to system before the account is deleted", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		// Fleet doesn't hold the host, so nothing else moves the enrollment.
+		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+		h.sys.bindErr = errors.New("access denied")
+		h.step()
+		require.True(t, h.sys.setupAccount)
+		h.sys.bindErr = nil
+		h.step()
+		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
+	})
 }
 
 func TestRunnerRestartResumes(t *testing.T) {
@@ -2121,6 +2260,7 @@ func TestRunnerEndEarlyRestartsFleetd(t *testing.T) {
 
 func TestRunnerSetupInProgressUnknown(t *testing.T) {
 	h := newHarness(t)
+	h.sys.enrollmentID = "ENROLLMENT-1"
 	h.sys.setupInProgressE = errors.New("registry")
 	_, _ = h.runner.step(h.now)
 	h.sys.inSetup = false

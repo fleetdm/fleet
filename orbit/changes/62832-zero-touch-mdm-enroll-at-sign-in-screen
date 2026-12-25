@@ -1,0 +1,1 @@
+- Windows zero-touch: fleetd now turns on Windows MDM at the sign-in screen when the device did not enroll during Windows setup. It enrolls as the account that `unattend.xml` creates, moves the enrollment to the SYSTEM account, and deletes that account after the move.

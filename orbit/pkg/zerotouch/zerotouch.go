@@ -7,7 +7,8 @@
 // the IdP there, Fleet ends the host's hold: fleetd starts the setup experience and shows its progress in the view. When it's
 // done, the credential provider asks the end user to choose a password, creates their local account and signs them in.
 // fleetd then removes the sign-in screen components. From the sign-in screen on, it moves the Windows MDM enrollment to the
-// SYSTEM account, so deleting a user profile can't unenroll the device.
+// SYSTEM account, so deleting a user profile can't unenroll the device. A device that didn't enroll in Windows MDM during Windows
+// setup enrolls at the sign-in screen, as the account from unattend.xml.
 //
 // Ctrl+Shift+X at the sign-in screen takes the gate down for good, so IT can sign in another way after a restart.
 package zerotouch
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/orbit/pkg/windows/windowsmdm"
 	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/rs/zerolog/log"
@@ -91,6 +93,13 @@ const (
 	// A report of the MDM enrollment's account that failed is sent again after a growing delay.
 	reportRetryMinDelay = 10 * time.Second
 	reportRetryMaxDelay = 10 * time.Minute
+
+	// An MDM enrollment as the setup account that failed is tried again after a growing delay.
+	mdmEnrollRetryMinDelay = time.Minute
+	mdmEnrollRetryMaxDelay = 10 * time.Minute
+	// mdmEnrollTimeLimit is how long that enrollment may run. With nobody signed in, Windows returns from the call 2 minutes after
+	// the device is enrolled.
+	mdmEnrollTimeLimit = 10 * time.Minute
 
 	// Before the sign-in page, fleetd's update check is tried again this often until one gets through: the device usually
 	// starts offline, and the end user connects it during Windows setup.
@@ -255,6 +264,13 @@ type System interface {
 	// DeleteSetupAccount deletes the account from unattend.xml, its profile and the registry entry that hides it. An account
 	// that's missing, or that has another description, is left as it is.
 	DeleteSetupAccount() error
+	// EnrollMDM enrolls the device in Fleet's Windows MDM from fleetd's own process, which runs as SYSTEM.
+	EnrollMDM(args windowsmdm.EnrollmentArgs) error
+	// EnrollMDMAsSetupAccount starts the same enrollment in a process that runs as the account from unattend.xml.
+	EnrollMDMAsSetupAccount(args windowsmdm.EnrollmentArgs) (Process, error)
+	// FleetMDMEnrollment reports whether the device has a Fleet MDM enrollment, and whether it belongs to the account from
+	// unattend.xml.
+	FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error)
 }
 
 // Process is a started process.
@@ -267,6 +283,9 @@ type Process interface {
 
 // BrokerCommand is fleetd's hidden command that runs the broker.
 const BrokerCommand = "windows-sign-in-broker"
+
+// MDMEnrollCommand is fleetd's hidden command that enrolls the device in Windows MDM. fleetd starts it as the setup account.
+const MDMEnrollCommand = "windows-mdm-enroll"
 
 // BrokerOptions configure the broker, which runs the view on the sign-in desktop (Windows only).
 type BrokerOptions struct {
@@ -310,6 +329,10 @@ type Runner struct {
 	inReady atomic.Bool
 	// holdsUpdates is set while fleetd's updates wait for setup, see HoldsUpdates.
 	holdsUpdates atomic.Bool
+	// enrollsAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
+	enrollsAsSetupAccount atomic.Bool
+	// mdmEnrollRequest is the MDM enrollment that Windows refused, for the step loop to make as the setup account. Guarded by mu.
+	mdmEnrollRequest *windowsmdm.EnrollmentArgs
 	// updateHoldDeadline is updateHoldUntil in Unix nanoseconds, for HoldsUpdates.
 	updateHoldDeadline atomic.Int64
 
@@ -361,6 +384,12 @@ type Runner struct {
 	// seenEnrollmentID is the MDM enrollment this run last found on the device; enrollmentChecked is whether this run has looked.
 	seenEnrollmentID  string
 	enrollmentChecked bool
+	// mdmEnrollment is the MDM enrollment running as the setup account, and mdmEnrollmentStarted when it started.
+	mdmEnrollment        Process
+	mdmEnrollmentStarted time.Time
+	// mdmEnrollDelay and mdmEnrollNextAttempt pace MDM enrollments as the setup account that failed.
+	mdmEnrollDelay       time.Duration
+	mdmEnrollNextAttempt time.Time
 	// failedReportDelay and failedReportNextAttempt pace reports of a failed setup that Fleet refused or didn't get.
 	failedReportDelay       time.Duration
 	failedReportNextAttempt time.Time
@@ -629,6 +658,20 @@ func (r *Runner) HoldsUpdates() bool {
 	return r.holdsUpdates.Load() && time.Now().UnixNano() < r.updateHoldDeadline.Load()
 }
 
+// EnrollInMDM enrolls the device in Fleet's Windows MDM, for fleetd's config receiver. Windows refuses the call from SYSTEM while
+// nobody is signed in, as at the sign-in screen. The step loop then makes it from a process that runs as the setup account, and
+// the error says so: the receiver asks again on every config until Fleet sees the device enrolled.
+func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
+	err := r.sys.EnrollMDM(args)
+	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
+		return err
+	}
+	r.mu.Lock()
+	r.mdmEnrollRequest = &args
+	r.mu.Unlock()
+	return fmt.Errorf("%w, so fleetd enrolls as the zero-touch setup account", err)
+}
+
 // Start runs setup in a goroutine, from fleetd's start: the sign-in screen's gate goes up even if Fleet can't be reached.
 func (r *Runner) Start() {
 	r.mu.Lock()
@@ -703,6 +746,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.asksForHold.Store(r.wantsHold())
 		r.inReady.Store(r.state.Phase == PhaseReady)
 		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
+		r.enrollsAsSetupAccount.Store(r.canEnrollAsSetupAccount())
 		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
@@ -763,6 +807,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			return false, r.endEarly()
 		}
 	}
+	r.enrollInMDM(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
 	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
 		r.bindMDMEnrollment(cfg, received, now)
@@ -1497,7 +1542,7 @@ func (r *Runner) retireSetupAccount() {
 		log.Error().Err(err).Msg("windows zero-touch: check windows setup")
 		return
 	}
-	if inSetup {
+	if inSetup || r.keepsSetupAccount() {
 		if r.setupAccountPasswordChanged {
 			return
 		}
@@ -1512,7 +1557,7 @@ func (r *Runner) retireSetupAccount() {
 		}
 		return
 	}
-	// As soon as Windows setup ended, also when someone is signed in already.
+	// Once Windows setup ended and MDM enrollment doesn't need it, also when someone is signed in already.
 	if err := r.sys.DeleteSetupAccount(); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: delete the setup account")
 		return
@@ -1521,6 +1566,82 @@ func (r *Runner) retireSetupAccount() {
 	if err := r.writeState(r.state); err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: save state")
 	}
+}
+
+// keepsSetupAccount reports whether the setup account outlives Windows setup for now. Until someone signs in, Windows only enrolls
+// in MDM from a process that runs as a user's account, and this is the only one fleetd can log on.
+func (r *Runner) keepsSetupAccount() bool {
+	if r.mdmEnrollment != nil {
+		return true
+	}
+	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	switch {
+	case err != nil:
+		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment's account")
+		return true
+	case asSetupAccount:
+		// Deleting the account an enrollment belongs to can unenroll the device, so the enrollment moves first.
+		if _, err := r.sys.BindMDMEnrollmentToSystem(); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
+			return true
+		}
+		return false
+	}
+	return !enrolled && r.state.Phase != PhaseDone && r.state.Phase != PhaseInactive
+}
+
+// canEnrollAsSetupAccount reports whether an MDM enrollment that Windows refused can run as the setup account: from the sign-in
+// screen until zero-touch ends, while the account is there.
+func (r *Runner) canEnrollAsSetupAccount() bool {
+	switch r.state.Phase {
+	case PhaseSignIn, PhaseSetup, PhaseSetupFailed, PhaseReady:
+		return !r.state.SetupAccountDeleted
+	}
+	return false
+}
+
+// enrollInMDM makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
+// account. One at a time, and a failed one is tried again after a growing delay.
+func (r *Runner) enrollInMDM(now time.Time) {
+	r.mu.Lock()
+	args := r.mdmEnrollRequest
+	r.mdmEnrollRequest = nil
+	r.mu.Unlock()
+
+	if r.mdmEnrollment != nil {
+		switch {
+		case r.mdmEnrollment.Exited():
+			r.mdmEnrollment = nil
+			if enrolled, _, err := r.sys.FleetMDMEnrollment(); err != nil || !enrolled {
+				r.mdmEnrollFailed(now, err, "windows zero-touch: mdm enrollment as the setup account failed")
+				return
+			}
+			r.mdmEnrollDelay, r.mdmEnrollNextAttempt = 0, time.Time{}
+			log.Info().Msg("windows zero-touch: enrolled in mdm as the setup account")
+		case now.Sub(r.mdmEnrollmentStarted) > mdmEnrollTimeLimit:
+			log.Error().Msg("windows zero-touch: mdm enrollment as the setup account didn't return, stopping it")
+			if err := r.mdmEnrollment.Stop(); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: stop mdm enrollment as the setup account")
+			}
+		}
+		return
+	}
+	if args == nil || !r.canEnrollAsSetupAccount() || now.Before(r.mdmEnrollNextAttempt) {
+		return
+	}
+	p, err := r.sys.EnrollMDMAsSetupAccount(*args)
+	if err != nil {
+		r.mdmEnrollFailed(now, err, "windows zero-touch: start mdm enrollment as the setup account")
+		return
+	}
+	r.mdmEnrollment, r.mdmEnrollmentStarted = p, now
+	log.Info().Msg("windows zero-touch: nobody is signed in, enrolling in mdm as the setup account")
+}
+
+func (r *Runner) mdmEnrollFailed(now time.Time, err error, msg string) {
+	r.mdmEnrollDelay = min(max(2*r.mdmEnrollDelay, mdmEnrollRetryMinDelay), mdmEnrollRetryMaxDelay)
+	r.mdmEnrollNextAttempt = now.Add(r.mdmEnrollDelay)
+	log.Error().Err(err).Dur("retry_in", r.mdmEnrollDelay).Msg(msg)
 }
 
 // keepBroker keeps the broker running on the sign-in desktop, starting it again if it exited. It shows the view, and
@@ -1567,6 +1688,10 @@ func (r *Runner) keepBroker() error {
 // enrollment that can't apply them. Errors are logged and retried.
 func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) {
 	if cfg == nil && (received || !r.state.FleetHeld) {
+		return
+	}
+	// The enrollment moves once the call that made it returned.
+	if r.mdmEnrollment != nil {
 		return
 	}
 	id, err := r.sys.BindMDMEnrollmentToSystem()
