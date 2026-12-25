@@ -1574,28 +1574,25 @@ func (r *Runner) keepsSetupAccount() bool {
 	if r.mdmEnrollment != nil {
 		return true
 	}
-	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
-	switch {
-	case err != nil:
-		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment's account")
-		return true
-	case asSetupAccount:
-		// Deleting the account an enrollment belongs to can unenroll the device, so the enrollment moves first.
-		if _, err := r.sys.BindMDMEnrollmentToSystem(); err != nil {
-			log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
-			return true
-		}
+	if r.state.Phase == PhaseDone || r.state.Phase == PhaseInactive {
 		return false
 	}
-	return !enrolled && r.state.Phase != PhaseDone && r.state.Phase != PhaseInactive
+	enrolled, asSetupAccount, err := r.sys.FleetMDMEnrollment()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check the mdm enrollment's account")
+		return true
+	}
+	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until bindMDMEnrollment moved it.
+	return !enrolled || asSetupAccount
 }
 
 // canEnrollAsSetupAccount reports whether an MDM enrollment that Windows refused can run as the setup account: from the sign-in
-// screen until zero-touch ends, while the account is there.
+// screen until zero-touch ends, while the account is there. Only on a host that Fleet holds, as for bindMDMEnrollment, which
+// moves that enrollment to SYSTEM.
 func (r *Runner) canEnrollAsSetupAccount() bool {
 	switch r.state.Phase {
 	case PhaseSignIn, PhaseSetup, PhaseSetupFailed, PhaseReady:
-		return !r.state.SetupAccountDeleted
+		return r.state.FleetHeld && !r.notHeld && !r.state.SetupAccountDeleted
 	}
 	return false
 }

@@ -1922,6 +1922,13 @@ func TestRunnerSetupAccount(t *testing.T) {
 			h.toSignIn()
 			h.held()
 		}},
+		{name: "fleet doesn't hold the host", enrollErr: noUser, prepare: func(h *harness) { h.toSignIn() }},
+		{name: "fleet no longer holds the host", enrollErr: noUser, prepare: func(h *harness) {
+			h.toSignIn()
+			h.held()
+			h.config(nil)
+			h.step()
+		}},
 		{name: "during windows setup", enrollErr: noUser, prepare: func(h *harness) {
 			h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
 			_, _ = h.runner.step(h.now)
@@ -1979,15 +1986,15 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.True(t, h.sys.mdmEnrollments[1].exited, "stopped")
 	})
 
-	t.Run("enrollment that still belongs to it moves to system before the account is deleted", func(t *testing.T) {
+	t.Run("enrollment that still belongs to it keeps the account until it moved to system", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
-		// Fleet doesn't hold the host, so nothing else moves the enrollment.
+		// Fleet doesn't hold the host yet, so fleetd doesn't move the enrollment.
 		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
-		h.sys.bindErr = errors.New("access denied")
 		h.step()
-		require.True(t, h.sys.setupAccount)
-		h.sys.bindErr = nil
+		require.Equal(t, []string{"password"}, h.sys.setupAccountEvents)
+		h.held()
+		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
 		h.step()
 		require.Equal(t, []string{"password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
 	})

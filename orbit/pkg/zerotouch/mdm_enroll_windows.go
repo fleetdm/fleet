@@ -40,6 +40,15 @@ func (s *WindowsSystem) EnrollMDMAsSetupAccount(args windowsmdm.EnrollmentArgs) 
 	if err != nil {
 		return nil, err
 	}
+	// The process ends with fleetd. A fleetd that restarted wouldn't know of it, and would move the enrollment and delete the
+	// account while the call still runs.
+	if s.mdmEnrollJob == 0 {
+		job, err := newViewJob(false)
+		if err != nil {
+			return nil, fmt.Errorf("mdm enrollment job: %w", err)
+		}
+		s.mdmEnrollJob = job
+	}
 	// Nobody knows the account's password, so it gets a new one to log on with.
 	password, changed, err := newSetupAccountPassword()
 	switch {
@@ -101,12 +110,21 @@ func (s *WindowsSystem) EnrollMDMAsSetupAccount(args windowsmdm.EnrollmentArgs) 
 	pi := &windows.ProcessInformation{}
 	cmdline := windows.ComposeCommandLine([]string{s.OrbitPath, MDMEnrollCommand})
 	if err := windows.CreateProcessAsUser(token, nil, utf16Ptr(cmdline), nil, nil, true,
-		windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW|windows.EXTENDED_STARTUPINFO_PRESENT, env, nil, &si.StartupInfo,
-		pi); err != nil {
+		windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|windows.CREATE_NO_WINDOW|windows.EXTENDED_STARTUPINFO_PRESENT,
+		env, nil, &si.StartupInfo, pi); err != nil {
 		return nil, fmt.Errorf("start mdm enrollment: %w", err)
 	}
+	defer windows.CloseHandle(pi.Thread) //nolint:errcheck
+	err = windows.AssignProcessToJobObject(s.mdmEnrollJob, pi.Process)
+	if err == nil {
+		_, err = windows.ResumeThread(pi.Thread)
+	}
+	if err != nil {
+		_ = windows.TerminateProcess(pi.Process, 1)
+		windows.CloseHandle(pi.Process) //nolint:errcheck
+		return nil, fmt.Errorf("start mdm enrollment in its job: %w", err)
+	}
 	started = true
-	windows.CloseHandle(pi.Thread) //nolint:errcheck
 	// What the process prints says why Windows refused, so it goes to fleetd's log. The read ends when the process does.
 	outputWriter.Close()
 	go func() {
