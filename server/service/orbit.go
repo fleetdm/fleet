@@ -1414,6 +1414,8 @@ func (svc *Service) setDiskEncryptionNotifications(
 		// being asked. The agent's own backoff bounds the retries.
 		hasReportedError := encryptionKey != nil && encryptionKey.ClientError != ""
 		notifs.EnforceBitLockerEncryption = needsEncryption || encryptedWithoutKey || hasReportedError
+		// needsEncryption comes from osquery's last report, which can be older than the end of the encryption.
+		notifs.BitLockerKeyEscrowed = notifs.EnforceBitLockerEncryption && keyWasDecrypted && !hasReportedError
 
 		// A host already being told to encrypt is not also told to restore protection: the encrypt path owns the volume.
 		if !notifs.EnforceBitLockerEncryption {
@@ -1971,6 +1973,27 @@ func (svc *Service) SetOrUpdateDiskEncryptionProtection(ctx context.Context, out
 	return nil
 }
 
+func (svc *Service) holdsDiskEncryptionKey(ctx context.Context, hostID uint, recoveryKey string) (bool, error) {
+	// A lagging replica can still show a key that was just replaced or marked as not decryptable.
+	stored, err := svc.ds.GetHostDiskEncryptionKey(ctxdb.RequirePrimary(ctx, true), hostID)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return false, nil
+		}
+		return false, ctxerr.Wrap(ctx, err, "fetching host disk encryption key")
+	}
+	if stored.ClientError != "" || stored.Decryptable == nil || !*stored.Decryptable {
+		return false, nil
+	}
+	decrypted, err := mdm.DecodeAndDecrypt(stored.Base64Encrypted, svc.config.Server.PrivateKey)
+	if err != nil {
+		// Older releases encrypted keys to the WSTEP certificate. Storing the incoming key replaces such a key.
+		svc.logger.DebugContext(ctx, "stored disk encryption key can't be compared, replacing it", "host_id", hostID, "err", err)
+		return false, nil
+	}
+	return decrypted == recoveryKey, nil
+}
+
 func (svc *Service) SetOrUpdateDiskEncryptionKey(ctx context.Context, encryptionKey, clientError string) error {
 	// this is not a user-authenticated endpoint
 	svc.authz.SkipAuthorization(ctx)
@@ -2006,6 +2029,18 @@ func (svc *Service) SetOrUpdateDiskEncryptionKey(ctx context.Context, encryption
 
 	// only set the encryption key if there was no client error
 	if clientError == "" && encryptionKey != "" {
+		held, err := svc.holdsDiskEncryptionKey(ctx, host.ID, encryptionKey)
+		if err != nil {
+			return err
+		}
+		if held {
+			// fleetd sends the same key again when it finds the disk encrypted while osquery's last report says it isn't.
+			if err := svc.ds.UpdateHostRefetchRequested(ctx, host.ID, true); err != nil {
+				return ctxerr.Wrap(ctx, err, "requesting refetch after confirming disk encryption key")
+			}
+			return nil
+		}
+
 		enc, err := mdm.EncryptAndEncode(encryptionKey, svc.config.Server.PrivateKey)
 		if err != nil {
 			return ctxerr.Wrap(ctx, err, "encrypt the key with the server private key")

@@ -2,13 +2,18 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/host"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/mdm"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -237,4 +242,61 @@ func TestSetOrUpdateDiskEncryptionProtection(t *testing.T) {
 			})
 		}
 	})
+}
+
+// fleetd confirms the key on the disk, but Fleet can't use the one it stored, so it has to store the incoming one.
+func TestSetOrUpdateDiskEncryptionKeyReplacesUnusableKey(t *testing.T) {
+	const (
+		privateKey  = "72414F4A688151F75D032F5CDA095FC4"
+		recoveryKey = "111111-222222-333333-444444-555555-666666-000011-000022"
+	)
+	encrypted, err := mdm.EncryptAndEncode(recoveryKey, privateKey)
+	require.NoError(t, err)
+	otherEncrypted, err := mdm.EncryptAndEncode(recoveryKey, "5FC472414F4A688151F75D032F5CDA09")
+	require.NoError(t, err)
+	svcAuthz, err := authz.NewAuthorizer()
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name   string
+		stored func(ctx context.Context) *fleet.HostDiskEncryptionKey
+	}{
+		{
+			name: "marked as not decryptable, and the replica lags",
+			stored: func(ctx context.Context) *fleet.HostDiskEncryptionKey {
+				return &fleet.HostDiskEncryptionKey{Base64Encrypted: encrypted, Decryptable: new(!ctxdb.IsPrimaryRequired(ctx))}
+			},
+		},
+		{
+			name: "encrypted with another private key",
+			stored: func(context.Context) *fleet.HostDiskEncryptionKey {
+				return &fleet.HostDiskEncryptionKey{Base64Encrypted: otherEncrypted, Decryptable: new(true)}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			svc := &Service{
+				ds: ds, authz: svcAuthz, logger: slog.New(slog.DiscardHandler),
+				config: config.FleetConfig{Server: config.ServerConfig{PrivateKey: privateKey}},
+			}
+			ds.IsHostConnectedToFleetMDMFunc = func(context.Context, *fleet.Host) (bool, error) { return true, nil }
+			ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{MDM: fleet.MDM{WindowsSettings: fleet.WindowsSettings{EnableDiskEncryption: optjson.SetBool(true)}}}, nil
+			}
+			ds.GetHostDiskEncryptionKeyFunc = func(ctx context.Context, _ uint) (*fleet.HostDiskEncryptionKey, error) {
+				return tc.stored(ctx), nil
+			}
+			ds.SetOrUpdateHostDiskEncryptionKeyFunc = func(_ context.Context, _ *fleet.Host, _, clientError string, decryptable *bool) (bool, error) {
+				require.Empty(t, clientError)
+				require.Equal(t, new(true), decryptable)
+				return false, nil
+			}
+
+			ctx := host.NewContext(t.Context(), &fleet.Host{ID: 1, Platform: "windows"})
+			require.NoError(t, svc.SetOrUpdateDiskEncryptionKey(ctx, recoveryKey, ""))
+			require.True(t, ds.SetOrUpdateHostDiskEncryptionKeyFuncInvoked)
+			require.False(t, ds.UpdateHostRefetchRequestedFuncInvoked)
+		})
+	}
 }

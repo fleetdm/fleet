@@ -1,0 +1,1 @@
+- Fixed the disk encryption status of Windows hosts going from "Verifying" back to "Enforcing", and extra "escrowed disk encryption key" activities, after BitLocker finished encrypting the disk. Fleet now tells fleetd when it already has a working recovery key, and refetches the host as soon as fleetd confirms that key on the encrypted disk. Requires the latest version of fleetd.

@@ -124,6 +124,13 @@ Numerical Password protector, removes old recovery key protectors, and escrows t
 is never decrypted. This matches how other MDM platforms handle pre-encrypted disks and avoids issues
 with secondary drives that use BitLocker auto-unlock (which prevents decrypting the OS drive).
 
+The server keeps asking orbit to encrypt until osquery reports the disk as encrypted, which can be up to an hour after encryption finishes. While it asks, it also sets the `bitlocker_key_escrowed` notification if it holds a decryptable key for the host with no client error. Orbit then doesn't rotate the key of an encrypted disk. It sends the recovery password the disk already has to the same endpoint:
+
+- If it's the key the server holds, the server keeps it, logs no activity, and requests a refetch so that osquery reports the disk as encrypted.
+- If it's a different key, for example because the disk was decrypted and encrypted again outside Fleet, the server stores it.
+
+If the disk has no recovery password or more than one, orbit rotates the key as described above. If orbit can't read the recovery password, it changes nothing and tries again on its next config run.
+
 After the disk is encrypted (or the key is rotated), orbit sends the key back to the server using an
 orbit-authenticated endpoint (`POST /api/fleet/orbit/disk_encryption_key`).
 
@@ -160,7 +167,10 @@ sequenceDiagram
         fleetd->>host: Create TPM and Numerical Password protectors
         host->>fleetd: Return recovery key after creating protectors
         fleetd->>host: Encrypt OS volume
-        else Disk already encrypted
+        else Disk already encrypted, Fleet holds a working key
+        fleetd->>host: Read recovery key
+        host->>fleetd: Return recovery key
+        else Disk already encrypted, no working key
         fleetd->>host: Add new Numerical Password protector
         host->>fleetd: Return new recovery key
         fleetd->>host: Remove old recovery key protectors
