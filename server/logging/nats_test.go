@@ -280,6 +280,43 @@ func TestNatsLogWriterStreamAcks(t *testing.T) {
 		require.Error(t, <-result)
 	})
 
+	t.Run("PendingAcksAreLimited", func(t *testing.T) {
+		sub, err := nc.SubscribeSync("pending")
+		require.NoError(t, err)
+		require.NoError(t, nc.Flush())
+
+		writer := newWriter(t, ns.ClientURL(), "pending")
+		logs := make([]json.RawMessage, 2*natsStreamMaxPending+1)
+		for i := range logs {
+			logs[i] = json.RawMessage(`{"name":"pending"}`)
+		}
+		result := make(chan error, 1)
+		go func() {
+			result <- writer.Write(t.Context(), logs)
+		}()
+
+		ack := []byte(`{"stream":"logs","seq":1}`)
+		for range 2 {
+			var pending []*nats.Msg
+			for range natsStreamMaxPending {
+				msg, err := sub.NextMsg(natsTestTimeout)
+				require.NoError(t, err)
+				pending = append(pending, msg)
+			}
+
+			// No more logs arrive until these are acknowledged.
+			_, err = sub.NextMsg(100 * time.Millisecond)
+			require.ErrorIs(t, err, nats.ErrTimeout)
+			for _, msg := range pending {
+				require.NoError(t, msg.Respond(ack))
+			}
+		}
+		last, err := sub.NextMsg(natsTestTimeout)
+		require.NoError(t, err)
+		require.NoError(t, last.Respond(ack))
+		require.NoError(t, <-result)
+	})
+
 	t.Run("SubscriptionsDoNotGrow", func(t *testing.T) {
 		_, err := js.CreateStream(t.Context(), jetstream.StreamConfig{
 			Name:     "many",

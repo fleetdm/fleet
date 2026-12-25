@@ -301,6 +301,11 @@ func (p *natsClientPublisher) Publish(ctx context.Context, msg *nats.Msg) error 
 	return p.nc.PublishMsg(msg)
 }
 
+// natsStreamMaxPending is how many logs of one batch can be waiting for an
+// acknowledgement. A stream refuses logs that arrive faster than it stores them,
+// once its queue is full.
+const natsStreamMaxPending = 4000
+
 // natsStreamPublisher represents a JetStream publisher. It reads the
 // acknowledgements itself because releasing a nats.JetStreamContext, with
 // CleanupPublisher, can panic if the connection drops at the same time.
@@ -315,8 +320,9 @@ type natsStreamPublisher struct {
 	inbox string
 	sub   *nats.Subscription
 
-	// The number of logs published.
-	published int
+	// The number of logs published, and how many acknowledgements were read, in the
+	// order of the logs.
+	published, acked int
 }
 
 // natsStreamAck is JetStream's reply to a published message.
@@ -369,41 +375,59 @@ func (p *natsStreamPublisher) Close() {
 
 // Flush waits for a stream to acknowledge every published log.
 func (p *natsStreamPublisher) Flush(ctx context.Context) error {
-	for _, acks := range p.acks[:p.published] {
-		var msg *nats.Msg
-
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("failed to get JetStream acknowledgement: %w", ctx.Err())
-
-		case msg = <-acks:
-		}
-
-		// The NATS server answers with this status if nothing subscribes to the
-		// subject, not even a stream.
-		if len(msg.Data) == 0 && msg.Header.Get("Status") == "503" {
-			return fmt.Errorf("no stream accepted log: %w", nats.ErrNoResponders)
-		}
-
-		var ack natsStreamAck
-		if err := json.Unmarshal(msg.Data, &ack); err != nil {
-			return fmt.Errorf("failed to parse JetStream acknowledgement: %w", err)
-		}
-
-		if ack.Error != nil {
-			return fmt.Errorf("stream rejected log: %w", ack.Error)
-		}
-
-		if ack.Stream == "" {
-			return nats.ErrInvalidJSAck
+	for p.acked < p.published {
+		if err := p.waitForAck(ctx); err != nil {
+			return err
 		}
 	}
 
 	return nil
 }
 
+// waitForAck waits for a stream to acknowledge the oldest unacknowledged log.
+func (p *natsStreamPublisher) waitForAck(ctx context.Context) error {
+	var msg *nats.Msg
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("failed to get JetStream acknowledgement: %w", ctx.Err())
+
+	case msg = <-p.acks[p.acked]:
+	}
+
+	// The NATS server answers with this status if nothing subscribes to the
+	// subject, not even a stream.
+	if len(msg.Data) == 0 && msg.Header.Get("Status") == "503" {
+		return fmt.Errorf("no stream accepted log: %w", nats.ErrNoResponders)
+	}
+
+	var ack natsStreamAck
+	if err := json.Unmarshal(msg.Data, &ack); err != nil {
+		return fmt.Errorf("failed to parse JetStream acknowledgement: %w", err)
+	}
+
+	if ack.Error != nil {
+		return fmt.Errorf("stream rejected log: %w", ack.Error)
+	}
+
+	if ack.Stream == "" {
+		return nats.ErrInvalidJSAck
+	}
+
+	p.acked++
+
+	return nil
+}
+
 // Publish publishes the message to the NATS server, asking for an acknowledgement.
+// If too many logs are waiting for one, it waits for the oldest first.
 func (p *natsStreamPublisher) Publish(ctx context.Context, msg *nats.Msg) error {
+	if p.published-p.acked >= natsStreamMaxPending {
+		if err := p.waitForAck(ctx); err != nil {
+			return err
+		}
+	}
+
 	msg.Reply = p.inbox + strconv.Itoa(p.published)
 
 	if err := p.nc.PublishMsg(msg); err != nil {
