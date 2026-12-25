@@ -1,0 +1,17 @@
+- name: Overnight macOS update status
+  automations_enabled: false
+  description: Collects the macOS updates queued to install overnight (AutoInstallProductKeys), when each one was first scheduled (FirstInstallTonightDateDictionary), and when the lock screen last captured a password (LastLoginWindowHarvestDate). Apple doesn't document these keys.
+  discard_data: false
+  interval: 28800
+  logging: snapshot
+  observer_can_run: true
+  platform: "darwin"
+  query: |
+    SELECT key, subkey, value
+    FROM plist
+    WHERE path = '/Library/Preferences/com.apple.SoftwareUpdate.plist'
+      AND key IN (
+        'AutoInstallProductKeys',
+        'FirstInstallTonightDateDictionary',
+        'LastLoginWindowHarvestDate'
+      );

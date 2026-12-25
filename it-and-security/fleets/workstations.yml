@@ -241,6 +241,7 @@ reports:
   - path: ../lib/macos/reports/collect-santa-denied-logs.yml
   - path: ../lib/macos/reports/collect-macos-27-incompatible-apps.yml
   - path: ../lib/macos/reports/collect-safari-browser-extensions.yml
+  - path: ../lib/macos/reports/collect-overnight-macos-update-status.yml
   - path: ../lib/all/reports/dex-queries.yml
   - path: ../lib/all/reports/collect-local-user-accounts.yml
   - path: ../lib/all/reports/collect-usb-devices.yml
