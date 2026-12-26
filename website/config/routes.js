@@ -1652,6 +1652,9 @@ module.exports.routes = {
   'GET /learn-more-about/microsoft-store-msix-apps': '/guides/install-app-store-apps#supported-microsoft-store-apps',
   'GET /learn-more-about/fleetctl-trigger': '/guides/trigger-fleet-schedules-on-demand',
   'GET /learn-more-about/os-settings': '/os-settings',
+  'GET /learn-more-about/single-sign-on': '/docs/deploy/single-sign-on-sso',
+  'GET /learn-more-about/windows-managed-local-account': '/guides/windows-linux-setup-experience#managed-local-account-windows',
+  'GET /learn-more-about/windows-zero-touch-package': '/guides/windows-zero-touch-without-entra-or-autopilot#step-2-build-and-copy-the-zero-touch-package',
 
 
   // Sitemap
