@@ -127,6 +127,32 @@ func TestSetupNotRearmedByStaleReplica(t *testing.T) {
 	}
 }
 
+func TestSetupKeepsMDMStateSetAtStartup(t *testing.T) {
+	ds := mysqltest.CreateMySQLDS(t)
+	ctx := ctxdb.RequirePrimary(t.Context(), true)
+
+	// What fleet serve saves at startup when MDM is configured before setup.
+	appCfg, err := ds.AppConfig(ctx)
+	require.NoError(t, err)
+	appCfg.MDM.EnabledAndConfigured = true
+	appCfg.MDM.AppleBMEnabledAndConfigured = true
+	appCfg.MDM.AppleBMTermsExpired = true
+	require.NoError(t, ds.SaveAppConfig(ctx, appCfg))
+
+	srv, _ := newSetupTestServer(t, ds)
+	code, admin := postSetup(t, srv, "admin@example.com", "Legit Org", "https://fleet.example.com")
+	require.Equal(t, http.StatusOK, code)
+	require.NotNil(t, admin)
+
+	appCfg, err = ds.AppConfig(ctx)
+	require.NoError(t, err)
+	assert.True(t, appCfg.MDM.EnabledAndConfigured)
+	assert.True(t, appCfg.MDM.AppleBMEnabledAndConfigured)
+	assert.True(t, appCfg.MDM.AppleBMTermsExpired)
+	assert.Equal(t, "Legit Org", appCfg.OrgInfo.OrgName)
+	assert.Equal(t, "https://fleet.example.com", appCfg.ServerSettings.ServerURL)
+}
+
 func TestSetupConcurrentRequestsCreateSingleAdmin(t *testing.T) {
 	ds := mysqltest.CreateMySQLDS(t)
 	ctx := t.Context()

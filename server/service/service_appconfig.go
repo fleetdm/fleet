@@ -19,6 +19,16 @@ func (svc *Service) NewAppConfig(ctx context.Context, p fleet.AppConfig) (*fleet
 	// skipauth: No user context yet when the app config is first created.
 	svc.authz.SkipAuthorization(ctx)
 
+	// fleet serve sets the MDM state at startup from the MDM assets it finds, and the caller can't set it (as in
+	// ModifyAppConfig), so keep it: otherwise setup turns MDM off on a server whose MDM was configured before setup.
+	current, err := svc.ds.AppConfig(ctxdb.RequirePrimary(ctx, true))
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "load app config before setup")
+	}
+	p.MDM.EnabledAndConfigured = current.MDM.EnabledAndConfigured
+	p.MDM.AppleBMEnabledAndConfigured = current.MDM.AppleBMEnabledAndConfigured
+	p.MDM.AppleBMTermsExpired = current.MDM.AppleBMTermsExpired
+
 	newConfig, err := svc.ds.NewAppConfig(ctx, &p)
 	if err != nil {
 		return nil, err
