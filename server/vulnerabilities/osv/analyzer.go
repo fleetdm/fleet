@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -370,6 +371,9 @@ type RHELOSVArtifact struct {
 	TotalCVEs       int                           `json:"total_cves"`
 	TotalPackages   int                           `json:"total_packages"`
 	Vulnerabilities map[string][]OSVVulnerability `json:"vulnerabilities"`
+	// OtherBuilds has the second fix when Red Hat fixed a CVE in both a module stream and the regular
+	// package. It's nil in feeds generated before it existed.
+	OtherBuilds map[string][]OSVVulnerability `json:"other_builds"`
 }
 
 // extractRHELMajorVersion extracts the major RHEL version from an OSVersion.Version string.
@@ -428,7 +432,13 @@ func matchSoftwareToRHELOSV(software []fleet.Software, artifact *RHELOSVArtifact
 		}
 
 		rpmVer := buildRPMVer(sw)
-		for _, vuln := range vulns {
+		isModule := strings.Contains(sw.Release, ".module")
+		for _, vuln := range append(slices.Clip(vulns), artifact.OtherBuilds[packageName]...) {
+			// A fix only covers its own kind of build. A feed without OtherBuilds may lack the fix for
+			// this kind, so there any fix counts.
+			if vuln.Fixed != "" && artifact.OtherBuilds != nil && isModule != strings.Contains(vuln.Fixed, ".module") {
+				continue
+			}
 			if isVulnerableRPM(rpmVer, vuln) {
 				var resolvedIn *string
 				if vuln.Fixed != "" {
