@@ -732,7 +732,7 @@ func (s *integrationEnterpriseTestSuite) TestDeleteLabels() {
 	// try to delete the label associated with the installer
 	res := s.Do("DELETE", "/api/v1/fleet/labels/id/"+fmt.Sprint(lbl1), nil, http.StatusUnprocessableEntity)
 	errMsg := extractServerErrorText(res.Body)
-	require.Contains(t, errMsg, "foreign key constraint on labels: TestDeleteLabels1")
+	require.Contains(t, errMsg, "foreign key constraint on software labels: TestDeleteLabels1")
 
 	// try to delete a label that does not exist
 	var delLabelResp fleet.DeleteLabelByIDResponse
