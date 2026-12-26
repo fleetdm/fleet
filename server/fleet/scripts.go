@@ -486,7 +486,7 @@ const (
 )
 
 // ShebangInfo inspects the script contents and returns whether it should be
-// executed directly (via the kernel's shebang support), and what kind of
+// executed directly (by the interpreter its shebang names), and what kind of
 // interpreter it declares.
 //
 // Note: for backwards compatibility, scripts without a shebang are allowed and
@@ -496,7 +496,7 @@ func ShebangInfo(contents string) (kind ShebangKind, directExecute bool, err err
 }
 
 // shebangInfo inspects the script contents and returns whether it should be
-// executed directly (via the kernel's shebang support), and what kind of
+// executed directly (by the interpreter its shebang names), and what kind of
 // interpreter it declares.
 //
 // Note: for backwards compatibility, scripts without a shebang are allowed and
