@@ -14,6 +14,73 @@ import (
 func registerInventoryTools(s *server.MCPServer, fleetClient *FleetClient) {
 	registerGetSoftware(s, fleetClient)
 	registerGetHostUsers(s, fleetClient)
+	registerGetOSVersions(s, fleetClient)
+}
+
+func registerGetOSVersions(s *server.MCPServer, fleetClient *FleetClient) {
+	tool := mcp.NewTool("get_os_versions",
+		mcp.WithDescription("List operating system versions in use and how many hosts run each one — the same data as Fleet's OS updates page. Comes from Fleet's stored inventory, so it covers offline hosts too and returns instantly. Use this for 'what macOS versions are we on?', 'how many hosts are on Windows 11 24H2?', or OS adoption breakdowns. Prefer this over run_live_query for any OS version question.\n\nHost counts are aggregated periodically (see counts_updated_at), so very recent upgrades may not be reflected yet. Results are sorted by hosts_count descending, so the most common versions come first; `total` is the number of distinct OS versions and `returned` how many are listed. Narrow with `platform` or use `page` to see the rest. If `truncated` is true, Fleet has more versions than this tool fetches, so narrow with `fleet` or `platform`.\n\nhosts_with_os_version sums the per-version counts across every version, not just the returned ones. It only includes hosts that have reported an OS version. For a total host count, use get_total_system_count across all fleets, or the `total` from get_endpoints with the same `fleet` for one fleet.\n\nWithout `fleet`, a user who has access to several fleets but no global role may get only one fleet's versions. For them, call once per fleet."),
+		mcp.WithString("fleet", mcp.Description("Fleet name (e.g. 'Workstations'), or 'Unassigned' for hosts that aren't in a fleet. Use get_fleets to discover names. Omit for all hosts.")),
+		mcp.WithString("platform", mcp.Description("One of: macos, windows, linux, chrome, ios, ipados, android, or a Linux distribution's platform as Fleet stores it (e.g. 'ubuntu', 'rhel'). 'linux' covers every distribution. Omit for all platforms.")),
+		mcp.WithString("per_page", mcp.Description("Max number of OS versions to return (default 50, max 200)")),
+		mcp.WithString("page", mcp.Description("Page of results to return, starting at 0 (default 0)")),
+		mcp.WithReadOnlyHintAnnotation(true),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(true),
+	)
+	s.AddTool(tool, func(ctx context.Context, request mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		fleetClient.logger.InfoContext(ctx, "tool invoked", "tool", "get_os_versions")
+
+		fleet := getOptionalString(request, "fleet")
+		platform := getOptionalString(request, "platform")
+		perPage := parsePerPageArg(request, defaultEndpointsPerPage)
+		page, _ := strconv.Atoi(strings.TrimSpace(getOptionalString(request, "page")))
+		page = max(page, 0)
+
+		res, err := fleetClient.ListOSVersions(ctx, fleet, platform)
+		if err != nil {
+			return mcp.NewToolResultError(fmt.Sprintf("Failed to get OS versions: %v", err)), nil
+		}
+
+		// A truncated fetch would understate the sum, so omit it rather than mislead.
+		var hostsWithOSVersion *int
+		if !res.Truncated {
+			sum := 0
+			for _, v := range res.OSVersions {
+				sum += v.HostsCount
+			}
+			hostsWithOSVersion = &sum
+		}
+
+		// The fetch is already capped, so page over it instead of asking Fleet again.
+		start := len(res.OSVersions)
+		if page <= start/perPage {
+			start = min(page*perPage, start)
+		}
+		versions := res.OSVersions[start:min(start+perPage, len(res.OSVersions))]
+
+		return jsonResult(struct {
+			Fleet              string      `json:"fleet,omitempty"`
+			Platform           string      `json:"platform,omitempty"`
+			Total              int         `json:"total"`
+			Returned           int         `json:"returned"`
+			Page               int         `json:"page"`
+			Truncated          bool        `json:"truncated,omitempty"`
+			HostsWithOSVersion *int        `json:"hosts_with_os_version,omitempty"`
+			CountsUpdatedAt    string      `json:"counts_updated_at,omitempty"`
+			OSVersions         []OSVersion `json:"os_versions"`
+		}{
+			Fleet:              fleet,
+			Platform:           platform,
+			Total:              res.Total,
+			Returned:           len(versions),
+			Page:               page,
+			Truncated:          res.Truncated,
+			HostsWithOSVersion: hostsWithOSVersion,
+			CountsUpdatedAt:    res.CountsUpdatedAt,
+			OSVersions:         versions,
+		})
+	})
 }
 
 func validateGetSoftwareArgs(perHost bool, fleet, platform, vulnerable, aiTool, source, extensionFor string) error {
