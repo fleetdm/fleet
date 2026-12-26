@@ -1491,6 +1491,21 @@ func configureFMAManifestServer(t *testing.T) {
 	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
 }
 
+func TestGenerateGitopsEntraConditionalAccess(t *testing.T) {
+	cfg, err := (&MockClient{}).GetAppConfig()
+	require.NoError(t, err)
+	cmd := &GenerateGitopsCommand{AppConfig: cfg}
+	integrations := &GlobalOrTeamIntegrations{GlobalIntegrations: &fleet.Integrations{
+		EntraConditionalAccess: fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true},
+	}}
+	result, err := cmd.generateIntegrations("default.yml", integrations)
+	require.NoError(t, err)
+	require.Equal(t, map[string]any{"enable_ios_ipados": true, "require_additional_checks": false}, result["entra_conditional_access"])
+	result, err = cmd.generateIntegrations("fleet.yml", &GlobalOrTeamIntegrations{TeamIntegrations: &fleet.TeamIntegrations{}})
+	require.NoError(t, err)
+	require.NotContains(t, result, "entra_conditional_access")
+}
+
 func TestGenerateGitops(t *testing.T) {
 	configureFMAManifestServer(t)
 	fleetClient := &MockClient{}

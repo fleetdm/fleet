@@ -1,0 +1,112 @@
+import React, { useContext, useState } from "react";
+
+import Button from "components/buttons/Button";
+import CustomLink from "components/CustomLink";
+import Checkbox from "components/forms/fields/Checkbox";
+import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
+import Modal from "components/Modal";
+import { notify } from "components/ToastNotification";
+import { AppContext } from "context/app";
+import useGitOpsMode from "hooks/useGitOpsMode";
+import PATHS from "router/paths";
+import configAPI from "services/entities/config";
+
+const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
+  const { config, setConfig } = useContext(AppContext);
+  const { gitOpsModeEnabled } = useGitOpsMode();
+  const settings = config?.integrations?.entra_conditional_access;
+  const [enabled, setEnabled] = useState(settings?.enable_ios_ipados ?? false);
+  const [additionalChecks, setAdditionalChecks] = useState(
+    settings?.require_additional_checks ?? false
+  );
+  const [isSaving, setIsSaving] = useState(false);
+  const unchanged =
+    enabled === (settings?.enable_ios_ipados ?? false) &&
+    additionalChecks === (settings?.require_additional_checks ?? false);
+
+  const onSubmit = async (evt: React.FormEvent) => {
+    evt.preventDefault();
+    if (!config || gitOpsModeEnabled || isSaving || unchanged) return;
+
+    setIsSaving(true);
+    try {
+      const updated = await configAPI.update({
+        integrations: {
+          entra_conditional_access: {
+            enable_ios_ipados: enabled,
+            require_additional_checks: additionalChecks,
+          },
+        },
+      });
+      // The Entra connection status is only populated by GET /config.
+      setConfig({ ...config, integrations: updated.integrations });
+      notify.success("Successfully updated conditional access settings.");
+      onExit();
+    } catch (e) {
+      notify.error("Could not update conditional access settings.", {
+        response: e,
+      });
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Microsoft Entra conditional access settings" onExit={onExit}>
+      <form onSubmit={onSubmit}>
+        <div className="conditional-access__entra-settings">
+          <GitOpsModeTooltipWrapper
+            renderChildren={(disabled) => (
+              <Checkbox
+                name="enable_ios_ipados"
+                ariaLabel="Enable for iOS/iPadOS"
+                value={enabled}
+                onChange={setEnabled}
+                disabled={disabled || isSaving}
+                helpText="Only iOS/iPadOS hosts enrolled to Fleet can access third-party apps."
+              >
+                Enable for iOS/iPadOS
+              </Checkbox>
+            )}
+          />
+          <GitOpsModeTooltipWrapper
+            renderChildren={(disabled) => (
+              <Checkbox
+                name="require_additional_checks"
+                ariaLabel="Require additional checks"
+                value={additionalChecks}
+                onChange={setAdditionalChecks}
+                disabled={disabled || isSaving || !enabled}
+                helpText="Only iOS/iPadOS hosts that checked in within 24 hours, have Lost Mode off, and run the minimum OS version get access."
+              >
+                Require additional checks
+              </Checkbox>
+            )}
+          />
+          <p>
+            To enable for macOS and Windows hosts and create custom checks, go
+            to{" "}
+            <CustomLink
+              url={`${PATHS.MANAGE_POLICIES}?manage_automations=1`}
+              text="Policies > Manage automations"
+            />
+            .
+          </p>
+        </div>
+        <div className="modal-cta-wrap">
+          <Button
+            type="submit"
+            isLoading={isSaving}
+            disabled={gitOpsModeEnabled || isSaving || unchanged}
+          >
+            Save
+          </Button>
+          <Button variant="secondary" onClick={onExit}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+export default EntraSettingsModal;

@@ -177,6 +177,7 @@ export enum ActivityType {
   DisabledAndroidMdm = "disabled_android_mdm",
   EditedAccountProvisioning = "edited_account_provisioning",
   ConfiguredMSEntraConditionalAccess = "added_conditional_access_integration_microsoft",
+  EditedMSEntraConditionalAccess = "edited_conditional_access_integration_microsoft",
   DeletedMSEntraConditionalAccess = "deleted_conditional_access_integration_microsoft",
   AddedConditionalAccessGoogle = "added_conditional_access_integration_google",
   EditedConditionalAccessGoogle = "edited_conditional_access_integration_google",
@@ -706,6 +707,8 @@ export const ACTIVITY_TYPE_TO_FILTER_LABEL: Record<ActivityType, string> = {
   edited_account_provisioning: "Edited account provisioning",
   added_conditional_access_integration_microsoft:
     "Added conditional access integration: Microsoft",
+  [ActivityType.EditedMSEntraConditionalAccess]:
+    "Edited conditional access integration: Microsoft",
   deleted_conditional_access_integration_microsoft:
     "Deleted conditional access integration: Microsoft",
   [ActivityType.AddedConditionalAccessGoogle]:

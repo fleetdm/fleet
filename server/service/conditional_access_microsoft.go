@@ -3,13 +3,162 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
 	"uuid"
 
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	"golang.org/x/sync/errgroup"
 )
+
+// Desktop policy reports and mobile sync require a current Premium license
+// and a fully provisioned Microsoft connection.
+func (svc *Service) configuredMicrosoftConditionalAccess(ctx context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+	if !license.IsPremium(ctx) {
+		return nil, nil
+	}
+	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
+	if err != nil {
+		if fleet.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, ctxerr.Wrap(ctx, err, "failed to load the integration")
+	}
+	if integration == nil || !integration.SetupDone {
+		return nil, nil
+	}
+	return integration, nil
+}
+
+func appleMobileOSVersion(version string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(version, "iOS "), "iPadOS ")
+}
+
+// Enrolled devices pass by default. With additional checks enabled, missing
+// evidence for any of the three requirements fails compliance.
+func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalChecks bool, mdm *fleet.TeamMDM, now time.Time) bool {
+	if !h.ConnectedToFleet || !additionalChecks {
+		return h.ConnectedToFleet
+	}
+	if h.LastMDMCheckIn == nil || h.LastMDMCheckIn.After(now) || now.Sub(*h.LastMDMCheckIn) > 24*time.Hour {
+		return false
+	}
+	if h.LostModeEnabled == nil || *h.LostModeEnabled || mdm == nil {
+		return false
+	}
+	updates := mdm.IOSUpdates
+	if h.Platform == "ipados" {
+		updates = mdm.IPadOSUpdates
+	}
+	minimum := updates.MinimumVersion.Value
+	if updates.EnforcesLatestVersion() {
+		// The latest eligible version is hardware-specific.
+		minimum = h.TargetOSVersion
+	}
+	if _, err := fleet.VersionToSemverVersion(minimum); err != nil {
+		return false
+	}
+	return fleet.IsAtLeastVersion(appleMobileOSVersion(h.OSVersion), minimum)
+}
+
+// Only the OS update target varies by fleet. Unassigned uses the global targets.
+func (svc *Service) appleMobileOSSettings(ctx context.Context, ac *fleet.AppConfig, hosts []fleet.AppleMobileConditionalAccessHost) (map[uint]*fleet.TeamMDM, error) {
+	if !ac.Integrations.EntraConditionalAccess.RequireAdditionalChecks {
+		return nil, nil
+	}
+	settings := map[uint]*fleet.TeamMDM{
+		0: {IOSUpdates: ac.MDM.IOSUpdates, IPadOSUpdates: ac.MDM.IPadOSUpdates},
+	}
+	var ids []uint
+	for i := range hosts {
+		if id := hosts[i].TeamID; id != nil {
+			if _, ok := settings[*id]; !ok {
+				settings[*id] = nil
+				ids = append(ids, *id)
+			}
+		}
+	}
+	if len(ids) > 0 {
+		teams, err := svc.ds.TeamLitesByIDs(ctx, ids)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "load fleet OS update settings")
+		}
+		for _, team := range teams {
+			settings[team.ID] = &team.Config.MDM
+		}
+	}
+	return settings, nil
+}
+
+// SyncAppleMobileConditionalAccess evaluates every verified registration.
+// A fleet setting or the age of a check-in can change without a device event.
+func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error {
+	ctx = ctxdb.RequirePrimary(ctx, true)
+	const batchSize = 100
+	var after uint
+	var firstErr error
+	for {
+		integration, err := svc.configuredMicrosoftConditionalAccess(ctx)
+		if err != nil || integration == nil {
+			return err
+		}
+		ac, err := svc.ds.AppConfig(ctx)
+		if err != nil {
+			return err
+		}
+		entra := ac.Integrations.EntraConditionalAccess
+		if !entra.EnableIOSIPadOS {
+			return firstErr
+		}
+		hosts, err := svc.ds.ListAppleMobileConditionalAccessHosts(ctx, after, batchSize)
+		if err != nil {
+			return err
+		}
+		settings, err := svc.appleMobileOSSettings(ctx, ac, hosts)
+		if err != nil {
+			return err
+		}
+		// Wait for Microsoft receipts before releasing the schedule lock.
+		var uploads errgroup.Group
+		uploads.SetLimit(10)
+		now := time.Now()
+		for i := range hosts {
+			h := &hosts[i]
+			var teamID uint
+			if h.TeamID != nil {
+				teamID = *h.TeamID
+			}
+			managed := h.ConnectedToFleet
+			compliant := appleMobileCompliant(h, entra.RequireAdditionalChecks, settings[teamID], now)
+			if h.Managed != nil && *h.Managed == managed && h.Compliant != nil && *h.Compliant == compliant {
+				continue
+			}
+			uploads.Go(func() error {
+				ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+				defer cancel()
+				err := svc.setHostConditionalAccess(ctx, integration, h.Platform, &h.HostConditionalAccessStatus, managed, compliant, h.LastCheckInTime, nil)
+				if err != nil {
+					svc.logger.ErrorContext(ctx, "sync Microsoft conditional access", "host_id", h.HostID, "err", err)
+				}
+				return err
+			})
+		}
+		if err := uploads.Wait(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if len(hosts) < batchSize {
+			return firstErr
+		}
+		after = hosts[len(hosts)-1].HostID
+	}
+}
 
 type conditionalAccessMicrosoftCreateRequest struct {
 	// MicrosoftTenantID holds the Entra tenant ID.

@@ -3817,23 +3817,9 @@ func (svc *Service) processScriptsForNewlyFailingPolicies(
 func (svc *Service) conditionalAccessConfiguredAndEnabledForTeam(ctx context.Context, hostTeamID *uint) (
 	integration *fleet.ConditionalAccessMicrosoftIntegration, enabledForTeam bool, err error,
 ) {
-	// Conditional access is a Fleet Premium feature. Gate on the current license
-	// tier so that an integration left over from a previous Premium license
-	// (e.g. after a downgrade or expiry) doesn't keep the feature active.
-	if !license.IsPremium(ctx) {
-		return nil, false, nil
-	}
-
-	// Check if the integration is fully configured.
-	integration, err = svc.ds.ConditionalAccessMicrosoftGet(ctx)
-	if err != nil {
-		if fleet.IsNotFound(err) {
-			return nil, false, nil
-		}
-		return nil, false, ctxerr.Wrap(ctx, err, "failed to load the integration")
-	}
-	if !integration.SetupDone {
-		return nil, false, nil
+	integration, err = svc.configuredMicrosoftConditionalAccess(ctx)
+	if err != nil || integration == nil {
+		return nil, false, err
 	}
 
 	if hostTeamID == nil {
@@ -3943,13 +3929,13 @@ func (svc *Service) processConditionalAccessForNewlyFailingPolicies(
 		return nil
 	}
 
-	svc.setHostConditionalAccessAsync(hostID, hostPlatform, hostConditionalAccessStatus, mdmEnrolled, hostIsCompliantInFleet, failingCAIDs)
+	svc.setHostConditionalAccessAsync(integration, hostPlatform, hostConditionalAccessStatus, mdmEnrolled, hostIsCompliantInFleet, failingCAIDs)
 
 	return nil
 }
 
 func (svc *Service) setHostConditionalAccessAsync(
-	hostID uint,
+	integration *fleet.ConditionalAccessMicrosoftIntegration,
 	hostPlatform string,
 	hostConditionalAccessStatus *fleet.HostConditionalAccessStatus,
 	managed bool,
@@ -3958,13 +3944,13 @@ func (svc *Service) setHostConditionalAccessAsync(
 ) {
 	go func() {
 		logger := svc.logger.With(
-			"host_id", hostID,
+			"host_id", hostConditionalAccessStatus.HostID,
 			"platform", hostPlatform,
 			"managed", managed,
 			"compliant", compliant,
 		)
 		start := time.Now()
-		if err := svc.setHostConditionalAccess(hostID, hostPlatform, hostConditionalAccessStatus, managed, compliant, failingPolicyIDs); err != nil {
+		if err := svc.setHostConditionalAccess(context.Background(), integration, hostPlatform, hostConditionalAccessStatus, managed, compliant, start.UTC(), failingPolicyIDs); err != nil {
 			logger.ErrorContext(context.TODO(), "set host conditional access", "took", time.Since(start), "err", err)
 		}
 		logger.DebugContext(context.TODO(), "set host conditional access", "took", time.Since(start))
@@ -3976,19 +3962,16 @@ func (svc *Service) setHostConditionalAccessAsync(
 var conditionalAccessSetWaitTime = 10 * time.Second
 
 func (svc *Service) setHostConditionalAccess(
-	hostID uint,
+	ctx context.Context,
+	integration *fleet.ConditionalAccessMicrosoftIntegration,
 	hostPlatform string,
 	hostConditionalAccessStatus *fleet.HostConditionalAccessStatus,
 	managed bool,
 	compliant bool,
+	lastCheckInTime time.Time,
 	failingPolicyIDs []uint,
 ) error {
-	ctx := context.Background()
-
-	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
-	if err != nil {
-		return ctxerr.Wrap(ctx, err, "get integration")
-	}
+	hostID := hostConditionalAccessStatus.HostID
 	logger := svc.logger.With(
 		"host_id", hostID,
 		"platform", hostPlatform,
@@ -3997,10 +3980,18 @@ func (svc *Service) setHostConditionalAccess(
 	)
 	logger.DebugContext(ctx, "set compliance status")
 
-	// Currently, only macOS and Windows are supported.
-	osName := "macOS" // "macOS" is what Entra requires for darwin hosts.
-	if hostPlatform == "windows" {
+	osVersion := hostConditionalAccessStatus.OSVersion
+	var osName string
+	switch hostPlatform {
+	case "darwin":
+		osName = "macOS"
+	case "windows":
 		osName = "windows"
+	case "ios", "ipados":
+		osName = "iOS" // Intune groups iOS and iPadOS under one platform.
+		osVersion = appleMobileOSVersion(osVersion)
+	default:
+		return ctxerr.Errorf(ctx, "unsupported Microsoft conditional access platform %q", hostPlatform)
 	}
 
 	response, err := svc.conditionalAccessMicrosoftProxy.SetComplianceStatus(
@@ -4014,16 +4005,16 @@ func (svc *Service) setHostConditionalAccess(
 		managed,
 		hostConditionalAccessStatus.DisplayName,
 		osName,
-		hostConditionalAccessStatus.OSVersion,
+		osVersion,
 		compliant,
-		time.Now().UTC(),
+		lastCheckInTime,
 	)
 	if err != nil {
 		recordConditionalAccessFailureActivity(ctx, svc.activitySvc, hostID, failingPolicyIDs, err, logger)
-		// The proxy answers 404 (with no body) only when the host's UPN doesn't
-		// exist in Entra, which retrying can't fix. Store the attempted state so
-		// the push is retried only when the host's state or UPN changes.
-		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound {
+		// On desktops a missing Entra user suppresses retries until the state
+		// or UPN changes. Mobile hosts stay pending until Microsoft confirms
+		// the upload for the current registration.
+		if se, ok := errors.AsType[*conditional_access_microsoft_proxy.StatusError](err); ok && se.Code == http.StatusNotFound && !fleet.IsAppleMobilePlatform(hostPlatform) {
 			if dsErr := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); dsErr != nil {
 				logger.ErrorContext(ctx, "set conditional access status after entra user not found", "err", dsErr)
 			}
@@ -4031,22 +4022,28 @@ func (svc *Service) setHostConditionalAccess(
 		return ctxerr.Wrap(ctx, err, "failed to set compliance status")
 	}
 
-	//
-	// The macOS API is asynchronous, the Windows API is not.
-	// So we only need to retrieve the status of the "request" for macOS hosts.
-	//
-
-	if hostPlatform == "darwin" {
+	// The Apple partner API is asynchronous. Windows uses a synchronous API.
+	if hostPlatform != "windows" {
+		if response.MessageID == "" {
+			return ctxerr.New(ctx, "missing Microsoft compliance message ID")
+		}
 		const (
 			timeout = 1 * time.Minute
 		)
 		logger.DebugContext(ctx, "set compliance status message sent")
 		startTime := time.Now()
-		for range time.Tick(conditionalAccessSetWaitTime) {
+		ticker := time.NewTicker(conditionalAccessSetWaitTime)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-ticker.C:
+			}
 			if time.Since(startTime) > timeout {
 				// No failure activity is recorded here. SetComplianceStatus
 				// succeeded (we have a MessageID), so the push was accepted by
-				// the remote provider; we just could not confirm completion
+				// the remote provider. We just could not confirm completion
 				// within the expected window. Recording a
 				// failed_automation_conditional_access here would
 				// misrepresent an in-flight async operation as a rejection.
@@ -4061,6 +4058,9 @@ func (svc *Service) setHostConditionalAccess(
 				// Retry again in case of network or transient errors.
 				logger.InfoContext(ctx, "get message status, retrying", "err", err)
 				continue
+			}
+			if messageStatus.MessageID != response.MessageID {
+				return ctxerr.New(ctx, "unexpected Microsoft compliance message ID")
 			}
 			if messageStatus.Status == conditional_access_microsoft_proxy.MessageStatusCompleted {
 				logger.DebugContext(
@@ -4081,6 +4081,9 @@ func (svc *Service) setHostConditionalAccess(
 		}
 	}
 
+	if fleet.IsAppleMobilePlatform(hostPlatform) {
+		return svc.ds.ConfirmAppleMobileConditionalAccess(ctx, hostConditionalAccessStatus, managed, compliant)
+	}
 	if err := svc.ds.SetHostConditionalAccessStatus(ctx, hostID, managed, compliant); err != nil {
 		return ctxerr.Wrap(ctx, err, "set conditional access status on datastore")
 	}
