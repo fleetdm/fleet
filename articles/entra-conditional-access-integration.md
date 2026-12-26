@@ -1,14 +1,14 @@
 # Conditional access: Entra
 
-With Fleet, you can integrate with Microsoft Entra to enforce conditional access on macOS and Windows hosts.
+With Fleet, you can integrate with Microsoft Entra to enforce conditional access on macOS, Windows, iOS, and iPadOS hosts.
 
-When a host fails a policy in Fleet, Fleet can mark it as non-compliant in Entra. This allows IT and Security teams to block access to third-party apps until the issue is resolved.
+When a macOS or Windows host fails a policy in Fleet, Fleet can mark it as non-compliant in Entra. iOS and iPadOS hosts don't have policies, so Fleet marks them compliant if they're enrolled to Fleet, and optionally if they pass a few [built-in checks](https://fleetdm.com/guides/entra-conditional-access-integration#what-fleet-checks-on-ios-and-ipados). This allows IT and Security teams to block access to third-party apps until the issue is resolved.
 
-Entra conditional access is supported even if you're not using MDM features in Fleet.
+On macOS and Windows hosts, Entra conditional access is supported even if you're not using MDM features in Fleet. iOS and iPadOS hosts must be enrolled to Fleet with MDM turned on.
 
 Migrating from your current MDM solution to Fleet? The best practice is to switch to Fleet for Entra conditional access at the same time as your MDM migration. Why? While end users are taking action to migrate from your old MDM solution to Fleet, in the same sitting, they can re-register with Platform SSO. 
 
-Before you switch to Fleet, let your team know that there will be a gap in conditional access coverage. Microsoft only allows one compliance partner to be configured for macOS hosts. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune).
+Before you switch to Fleet, let your team know that there will be a gap in conditional access coverage. Microsoft allows only one compliance partner per platform. [Learn more](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune).
 
 ## Step 1: Create a "Fleet conditional access" group in Entra
 
@@ -27,6 +27,8 @@ For **Platform**, select **macOS**.
 > If you're migrating from your old MDM solution to Fleet, **macOS** won't appear until you delete your old MDM solution in Intune. When you switch to Fleet there will be a gap in conditional access coverage. Specific hosts won't have conditional access enforced until the end user re-registers with Platform SSO (sign in to Entra via Company Portal). 
 
 For **Assignments** add the "Fleet conditional access" group you created to **Included groups**. Don't select **Add all users** or pick a different group. Fleet requires the "Fleet conditional access" group.
+
+To also enforce conditional access on iPhones and iPads, add Fleet as a compliance partner a second time, with **Platform** set to **iOS/iPadOS** and the same group in **Included groups**. Microsoft allows one compliance partner per platform, so remove your old MDM solution's iOS/iPadOS partner first.
 
 After this is done, the "Fleet partner" will be shown with a "Pending activation" status.
 
@@ -50,13 +52,11 @@ After consenting you will be redirected back to Fleet (to `/settings/integration
 
 ## Step 4: Deploy Company Portal and the Platform SSO configuration profile
 
-> For Windows, you can skip this step.
+> For Windows, iOS, and iPadOS, you can skip this step. iPhones and iPads use Microsoft Authenticator instead ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
 
-The following steps need to be configured for fleets you want to enable Microsoft "Conditional Access".
+Configure the following for each fleet with macOS hosts that you want to enable Microsoft "Conditional Access" for.
 
 ### Automatically install Company Portal
-
-> For Windows, you can skip this step.
 
 To enroll macOS devices to Entra for Conditional Access you will need to configure Fleet to automatically install the "Company Portal" macOS application.
 
@@ -68,8 +68,6 @@ You should also configure "Company Portal" as a software package to deploy durin
 Go to **Controls > Setup experience > Install software > Add software**, select **Company Portal** and select **Save**.
 
 ### Add "Company Portal installed" label
-
-> For Windows, you can skip this step.
 
 We will need to create a dynamic label to determine which macOS devices have "Company Portal" installed.
 
@@ -87,8 +85,6 @@ Select the avatar on the right side of the top navigation and select **Labels > 
 - Platform: `macOS`
 
 ### Deploy Platform SSO configuration profile
-
-> For Windows, you can skip this step.
 
 For Entra's "Conditional Access" feature we need to deploy a Platform SSO extension for Company Portal.
 The extension must be deployed via configuration profiles. For more information, see [Microsoft's Platform SSO docs](https://learn.microsoft.com/en-us/intune/intune-service/configuration/platform-sso-macos#step-3---deploy-the-company-portal-app-for-macos).
@@ -179,6 +175,8 @@ The `AppAllowList` entry lets fleetd ask Entra for a token that proves the host'
 
 ## Step 5: Add Fleet policies
 
+> For iOS and iPadOS, you can skip this step. Fleet uses built-in checks instead ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
+
 Next, add policies in Fleet that will determine whether a device is marked as "compliant" or "not compliant" in Entra.
 
 Head to **Policies** and select the fleet that you want to enable conditional access for.
@@ -188,14 +186,53 @@ Head to **Policies** and select the fleet that you want to enable conditional ac
 
 To enforce conditional access only on Windows hosts, select only Windows policies. To enforce it only on macOS hosts, select only macOS policies.
 
-## Step 6: Add Entra policies
+## Step 6: Set up iOS and iPadOS hosts
 
-After you add policies in Fleet, you also need to add an Entra "Conditional Access" policy to block end-users access to specific resources when Fleet reports non-compliance. Follow [this Microsoft guide](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policies) to create the policy.
+> For macOS and Windows, you can skip this step.
+
+iPhones and iPads register with Entra through Microsoft Authenticator. The end user then signs in to Microsoft once from Fleet's **Self-service** web clip, which tells Fleet the device's Entra device ID.
+
+1. Add **Microsoft Authenticator** as an App Store app and install it on your iOS and iPadOS hosts. Learn how to [install App Store apps](https://fleetdm.com/guides/install-app-store-apps).
+2. Head to **Controls > OS settings > Configuration profiles > Add profile** and upload [microsoft-enterprise-sso-plug-in.mobileconfig](https://github.com/fleetdm/fleet/blob/main/docs/solutions/ios-ipados/configuration-profiles/microsoft-enterprise-sso-plug-in.mobileconfig). It turns on Microsoft's Enterprise SSO plug-in, so Safari and the web clip can prove the device's identity to Entra. You don't need to change anything in it.
+3. Make sure the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados) is on your hosts.
+4. Head to **Settings > Integrations > Conditional access**. On the Microsoft Entra card, select **Settings**.
+5. Check **Enable for iOS/iPadOS**. To also require the built-in checks below, check **Require additional checks**. Select **Save**.
+
+These settings apply to all fleets.
+
+### What Fleet checks on iOS and iPadOS
+
+With **Enable for iOS/iPadOS**, Fleet reports a host as compliant if it's enrolled to Fleet with MDM turned on. If the host unenrolls, Fleet reports it as non-compliant.
+
+With **Require additional checks**, the host must also:
+
+- Have checked in with Fleet (MDM) in the last 24 hours.
+- Have Lost Mode turned off.
+- Run at least its fleet's minimum iOS or iPadOS version in **Controls > OS updates**. If the fleet requires the latest version, Fleet uses the latest version that device's hardware supports. If the fleet has no minimum version set, the host passes this check. If the host hasn't reported its version yet, it fails.
+
+These checks aren't configurable.
+
+To see why a host isn't compliant, head to **Hosts**, select the host, and check its **Host details** page:
+
+- **Enrolled to Fleet:** In **Vitals**, **MDM status** shows whether MDM is on. If the host unenrolled, the end user has to re-enroll it. Learn how to [enroll iOS and iPadOS hosts](https://fleetdm.com/guides/apple-mdm-setup).
+- **Checked in within 24 hours:** Hover over the time next to **Last fetched** at the top of the page to see **Last MDM check-in**. Hosts check in when they're on and connected to the internet. Ask the end user to turn on the device, connect it to Wi-Fi or cellular data, and unlock it. To check in right away, select **Refetch**.
+- **Lost Mode off:** In **Vitals**, select **View all** and find **Lost mode**. Fleet turns on Lost Mode when you lock an iOS or iPadOS host. To turn it off, select **Actions > Unlock**. Learn more about [locking hosts](https://fleetdm.com/guides/lock-wipe-hosts).
+- **Minimum OS version:** In **Vitals**, **Operating system** shows the host's version. Compare it to the fleet's minimum version in **Controls > OS updates**. Ask the end user to head to **Settings > General > Software Update** on the device and install the update. Fleet also prompts the end user to update when the deadline in **Controls > OS updates** is near. Learn more about [OS updates](https://fleetdm.com/guides/enforce-os-updates).
+
+To create custom checks for macOS and Windows hosts, use [Fleet policies](https://fleetdm.com/guides/entra-conditional-access-integration#step-5-add-fleet-policies).
+
+## Step 7: Add Entra policies
+
+After you set up Fleet, you also need to add an Entra "Conditional Access" policy to block end-users access to specific resources when Fleet reports non-compliance. Follow [this Microsoft guide](https://learn.microsoft.com/en-us/entra/identity/conditional-access/concept-conditional-access-policies) to create the policy.
 
 As an example, you can create a policy to "block access to Office 365 on macOS devices reported as non-compliant by Fleet":
 ![Entra ID Conditional Access policy example](../website/assets/images/articles/entra-conditional-access-policy-554x506@2x.png)
 
 Make sure to assign the "Fleet conditional access" group to the Entra policy.
+
+Under **Conditions > Device platforms**, include every platform you want to enforce conditional access on, for example **macOS**, **Windows**, and **iOS**. Entra doesn't apply the policy to platforms that aren't included. If you already have a policy for macOS, add your other platforms to it.
+
+Set **Enable policy** to **On**. A policy set to **Report-only** logs what it would do, but doesn't block anyone. If Entra won't let you turn the policy on, turn off security defaults first. In Entra, head to **Entra ID > Overview > Properties > Manage security defaults**. Entra doesn't allow security defaults and conditional access policies at the same time.
 
 ## Troubleshooting
 
@@ -215,9 +252,23 @@ Fleet reports a Mac's compliance only after fleetd sends the Mac's Entra device 
 - The end user is signed in to Platform SSO.
 - No other host in Fleet has the same Entra device ID. An Entra device ID can belong to only one host. If you re-enrolled the device as a new host, delete the old host in Fleet.
 
+### Fleet doesn't report an iPhone or iPad's compliance to Intune
+
+Fleet reports an iPhone or iPad's compliance only after the end user signs in to Microsoft from the **Self-service** web clip. Check that:
+
+- **Enable for iOS/iPadOS** is checked in **Settings > Integrations > Conditional access > Microsoft Entra > Settings**.
+- Fleet is a compliance partner for **iOS/iPadOS** in Intune ([step 2](https://fleetdm.com/guides/entra-conditional-access-integration#step-2-configure-fleet-in-intune)).
+- Microsoft Authenticator is installed and the Enterprise SSO plug-in profile is on the host ([step 6](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-set-up-ios-and-ipados-hosts)).
+
+### A non-compliant host isn't blocked
+
+Entra checks conditional access when an app signs in or refreshes its token, not when Fleet reports a change. Apps that are already signed in keep working until their token expires, which can take about an hour. To test right away, sign in again from a private browser window, or revoke the end user's sessions in Entra (**Users**, select the user, then **Revoke sessions**).
+
+To see whether your Entra policy applied to a sign-in, head to **Monitoring > Sign-in logs** in Entra, select the sign-in, and open the **Conditional Access** tab. If the policy shows **Not applied**, the tab shows which condition didn't match. For example, **Platform excluded** means the policy doesn't include the host's platform under **Device platforms** ([step 7](https://fleetdm.com/guides/entra-conditional-access-integration#step-7-add-entra-policies)). New sign-ins can take about 10 minutes to appear in the log.
+
 ## Disable
 
-If you want to unblock all end users, you can disable conditional access by heading to Entra and turning off the ["Conditional Access" Entra policies](https://fleetdm.com/guides/entra-conditional-access-integration#step-6-add-entra-policies).
+If you want to unblock all end users, you can disable conditional access by heading to Entra and turning off the ["Conditional Access" Entra policies](https://fleetdm.com/guides/entra-conditional-access-integration#step-7-add-entra-policies).
 
 ## End user experience
 
@@ -240,9 +291,13 @@ Fleet also updates Intune on its own once it has verified the host's Entra devic
 Users enroll their hosts to Entra via the [Settings > Access work or school workflow](
 https://support.microsoft.com/en-us/account-billing/join-your-work-device-to-your-work-or-school-network-ef4d6adb-5095-4e51-829e-5457430f3973).
 
+### iOS and iPadOS
+
+End users sign in to Microsoft once from the **Self-service** web clip. If an iPhone or iPad isn't compliant, the web clip shows a red banner that links to [this step-by-step guide](https://fleetdm.com/learn-more-about/entra-conditional-access-ios-blocked) for end users. You can also share it with end users before you turn on blocking.
+
 ### Access blocked experience
 
-When a Fleet policy configured for conditional access starts failing on a host, then the user will be logged out and blocked from logging in to Entra ID.
+When a Fleet policy configured for conditional access starts failing on a macOS or Windows host, the user will be logged out and blocked from logging in to Entra ID.
 
 E.g. here's "Microsoft Teams" message on a macOS blocked host:
 ![Microsoft Teams message user needs to login again](../website/assets/images/articles/entra-conditional-access-microsoft-teams-log-message-1311x111@2x.png)
@@ -260,11 +315,11 @@ On Entra, go to **Protection > Conditional Access > Policies**, then select the 
 
 ### End users turning off MDM in Fleet
 
-If a user turns off MDM by going to **System Settings > Device Management and selecting **Unenroll** on Fleet's enrollment profile then Fleet will report the "MDM turned off" state to Intune and the device will be automatically marked as non-compliant on Entra (even if it's passing all Fleet policies).
+If a user turns off MDM on a Mac by going to **System Settings > Device Management** and selecting **Unenroll** on Fleet's enrollment profile then Fleet will report the "MDM turned off" state to Intune and the device will be automatically marked as non-compliant on Entra (even if it's passing all Fleet policies).
 
 ## GitOps
 
-To manage conditional access with [GitOps](https://fleetdm.com/docs/configuration/yaml-files), set `conditional_access_enabled` in [`integrations`](https://fleetdm.com/docs/configuration/yaml-files#integrations) for each fleet (use `org_settings` in `default.yml` for "Unassigned") and on each [policy](https://fleetdm.com/docs/configuration/yaml-files#policies) that should block access. Deploy Company Portal as a [custom package](https://fleetdm.com/docs/configuration/yaml-files#packages) and the [Platform SSO profile](https://fleetdm.com/guides/entra-conditional-access-integration#step-4-deploy-company-portal-and-the-platform-sso-configuration-profile) as a [configuration profile](https://fleetdm.com/docs/configuration/yaml-files#apple-settings-and-windows-settings).
+To manage conditional access with [GitOps](https://fleetdm.com/docs/configuration/yaml-files), set `conditional_access_enabled` in [`integrations`](https://fleetdm.com/docs/configuration/yaml-files#integrations) for each fleet (use `org_settings` in `default.yml` for "Unassigned") and on each [policy](https://fleetdm.com/docs/configuration/yaml-files#policies) that should block access. Deploy Company Portal as a [custom package](https://fleetdm.com/docs/configuration/yaml-files#packages) and the [Platform SSO profile](https://fleetdm.com/guides/entra-conditional-access-integration#step-4-deploy-company-portal-and-the-platform-sso-configuration-profile) as a [configuration profile](https://fleetdm.com/docs/configuration/yaml-files#apple-settings-and-windows-settings). For iOS and iPadOS hosts, set [`entra_conditional_access`](https://fleetdm.com/docs/configuration/yaml-files#entra-conditional-access) in `org_settings`.
 
 <meta name="articleTitle" value="Conditional access: Entra">
 <meta name="authorFullName" value="Lucas Manuel Rodriguez">
