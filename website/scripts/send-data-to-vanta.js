@@ -67,11 +67,10 @@ module.exports = {
       // Note: this request is in a try-catch block so we can handle errors sent from the retry() method
       let responseFromUserEndpoint;
       try {
-        responseFromUserEndpoint = await sails.helpers.http.get(
-          updatedRecord.fleetInstanceUrl + '/api/v1/fleet/users',
-          {},
-          {'Authorization': 'Bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent }
-        )
+        responseFromUserEndpoint = await sails.helpers.sendRequestToFleetInstance.with({
+          url: updatedRecord.fleetInstanceUrl + '/api/v1/fleet/users',
+          headers: {'Authorization': 'Bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent },
+        })
         .retry()
         .tolerate((err)=>{// If an error occurs while sending a request to the Fleet instance, we'll add the error to the errorReportById object, with this connections ID set as the key.
           errorReportById[connectionIdAsString] = new Error(`When sending a request to the /users endpoint of a Fleet instance for a VantaConnection (id: ${connectionIdAsString}), the Fleet instance returned an Error: ${util.inspect(err.raw)}`);
@@ -146,11 +145,10 @@ module.exports = {
 
       // Start sending requests to the Fleet instance's /hosts endpoint until we have all hosts.
       await sails.helpers.flow.until(async ()=>{
-        let getHostsResponse = await sails.helpers.http.get(
-          `${updatedRecord.fleetInstanceUrl}/api/v1/fleet/hosts?per_page=${numberOfHostsPerRequest}&page=${pageNumberForPossiblePaginatedResults}`,
-          {},
-          {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent},
-        )
+        let getHostsResponse = await sails.helpers.sendRequestToFleetInstance.with({
+          url: `${updatedRecord.fleetInstanceUrl}/api/v1/fleet/hosts?per_page=${numberOfHostsPerRequest}&page=${pageNumberForPossiblePaginatedResults}`,
+          headers: {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent},
+        })
         .retry();
         // Add the results to the allHostsOnThisFleetInstance array.
         allHostsOnThisFleetInstance = allHostsOnThisFleetInstance.concat(getHostsResponse.hosts);
@@ -231,11 +229,10 @@ module.exports = {
           // Note: this section is in a try-catch block so we can handle errors sent from the retry() method.
           let detailedInformationAboutThisHost;
           try {
-            detailedInformationAboutThisHost = await sails.helpers.http.get(
-              updatedRecord.fleetInstanceUrl + '/api/v1/fleet/hosts/'+encodeURIComponent(hostIdAsString),
-              {},
-              {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent}
-            )
+            detailedInformationAboutThisHost = await sails.helpers.sendRequestToFleetInstance.with({
+              url: updatedRecord.fleetInstanceUrl + '/api/v1/fleet/hosts/'+encodeURIComponent(hostIdAsString),
+              headers: {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent},
+            })
             .retry();
           } catch(error) {
             hostApiErrorReportById[connectionIdAsString].push(new Error(`When sending a request to the Fleet instance's /hosts/${host.id} endpoint for a Vanta connection (id: ${connectionIdAsString}), an error occurred: ${util.inspect(error.raw)}`));
@@ -356,11 +353,10 @@ module.exports = {
           // Send a request to this host's API endpoint to get the required information about this host.
           let detailedInformationAboutThisHost;
           try {
-            detailedInformationAboutThisHost = await sails.helpers.http.get(
-              updatedRecord.fleetInstanceUrl + '/api/v1/fleet/hosts/'+encodeURIComponent(hostIdAsString),
-              {},
-              {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent}
-            )
+            detailedInformationAboutThisHost = await sails.helpers.sendRequestToFleetInstance.with({
+              url: updatedRecord.fleetInstanceUrl + '/api/v1/fleet/hosts/'+encodeURIComponent(hostIdAsString),
+              headers: {'Authorization': 'bearer '+updatedRecord.fleetApiKey, 'User-Agent': userAgent},
+            })
             .retry();
           } catch(error) {
             hostApiErrorReportById[connectionIdAsString].push(new Error(`When sending a request to the Fleet instance's /hosts/${host.id} endpoint for a Vanta connection (id: ${connectionIdAsString}), an error occurred: ${util.inspect(error.raw)}`));
