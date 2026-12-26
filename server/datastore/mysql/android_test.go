@@ -79,7 +79,6 @@ func TestAndroid(t *testing.T) {
 		{"AddDeleteAndroidAppWithConfiguration", testAddDeleteAndroidAppWithConfiguration},
 		{"HasAndroidAppConfigurationChanged", testHasAndroidAppConfigurationChanged},
 		{"UpdateTeamIDOnAndroidDevices", testUpdateTeamIDOnAndroidDevices},
-		{"GetAndroidDeviceLastTeamID", testGetAndroidDeviceLastTeamID},
 		{"AndroidResetOnReenrollment", testAndroidResetOnReenrollment},
 		{"ListAndroidHostsForAppReconcile", testListAndroidHostsForAppReconcile},
 		{"HostAndroidSoftwareInstallsLifecycle", testHostAndroidSoftwareInstallsLifecycle},
@@ -5035,43 +5034,6 @@ func testUpdateTeamIDOnAndroidDevices(t *testing.T, ds *Datastore) {
 	// Empty slice is a no-op.
 	err = ds.UpdateTeamIDOnAndroidDevices(ctx, []string{}, &team.ID)
 	require.NoError(t, err)
-}
-
-func testGetAndroidDeviceLastTeamID(t *testing.T, ds *Datastore) {
-	ctx := testCtx()
-	test.AddBuiltinLabels(t, ds)
-
-	// Create a team and a host on that team.
-	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team-last-id-test"})
-	require.NoError(t, err)
-
-	host := createAndroidHost("esid-last-team")
-	host.Host.TeamID = &team.ID
-	h, err := ds.NewAndroidHost(ctx, host, false)
-	require.NoError(t, err)
-
-	// NewAndroidHost syncs team_id, so it should be set.
-	gotTeamID, found, err := ds.GetAndroidDeviceLastTeamID(ctx, "esid-last-team")
-	require.NoError(t, err)
-	require.True(t, found)
-	require.NotNil(t, gotTeamID)
-	require.Equal(t, team.ID, *gotTeamID)
-
-	// Delete the host — android_devices row should survive.
-	err = ds.DeleteHosts(ctx, []uint{h.Host.ID})
-	require.NoError(t, err)
-
-	// Should still find the prior team.
-	gotTeamID, found, err = ds.GetAndroidDeviceLastTeamID(ctx, "esid-last-team")
-	require.NoError(t, err)
-	require.True(t, found)
-	require.NotNil(t, gotTeamID)
-	require.Equal(t, team.ID, *gotTeamID)
-
-	// Non-existent device returns not found.
-	_, found, err = ds.GetAndroidDeviceLastTeamID(ctx, "no-such-device")
-	require.NoError(t, err)
-	require.False(t, found)
 }
 
 func testAndroidResetOnReenrollment(t *testing.T, ds *Datastore) {

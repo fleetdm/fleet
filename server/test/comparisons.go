@@ -68,30 +68,6 @@ func ElementsMatchSkipTimestampsID(t TestingT, listA, listB interface{}, msgAndA
 	return ElementsMatchWithOptions(t, listA, listB, []cmp.Option{opt}, msgAndArgs)
 }
 
-// EqualSkipTimestampsID asserts that the structs are equal, skipping any field
-// with name "ID", "CreatedAt", and "UpdatedAt". This is useful for comparing
-// after DB insertion.
-func EqualSkipTimestampsID(t TestingT, a, b interface{}, msgAndArgs ...interface{}) (ok bool) {
-	t.Helper()
-
-	opt := cmp.FilterPath(func(p cmp.Path) bool {
-		for _, ps := range p {
-			if ps, ok := ps.(cmp.StructField); ok {
-				switch ps.Name() { //nolint:gocritic // ignore singleCaseSwitch
-				case "ID", "UpdateCreateTimestamps", "CreateTimestamp", "UpdateTimestamp", "CreatedAt", "UpdatedAt":
-					return true
-				}
-			}
-		}
-		return false
-	}, cmp.Ignore())
-
-	if !cmp.Equal(a, b, opt) {
-		return assert.Fail(t, cmp.Diff(a, b, opt), msgAndArgs...)
-	}
-	return true
-}
-
 // The below functions adapted from
 // https://github.com/stretchr/testify/blob/v1.7.0/assert/assertions.go#L895 by
 // utilizing the options provided in github.com/google/go-cmp/cmp

@@ -20,7 +20,6 @@ func TestDelete(t *testing.T) {
 		fn   func(t *testing.T, ds *Datastore)
 	}{
 		{"Entity", testDeleteEntity},
-		{"EntityByName", testDeleteEntityByName},
 		{"Entities", testDeleteEntities},
 	}
 	for _, c := range cases {
@@ -53,18 +52,6 @@ func testDeleteEntity(t *testing.T, ds *Datastore) {
 	host, err = ds.Host(context.Background(), host.ID)
 	require.Error(t, err)
 	assert.Nil(t, host)
-}
-
-func testDeleteEntityByName(t *testing.T, ds *Datastore) {
-	defer TruncateTables(t, ds)
-
-	query1 := test.NewQuery(t, ds, nil, t.Name()+"time", "select * from time", 0, true)
-
-	require.NoError(t, ds.deleteEntityByName(context.Background(), queriesTable, query1.Name))
-
-	gotQ, err := ds.Query(context.Background(), query1.ID)
-	require.Error(t, err)
-	assert.Nil(t, gotQ)
 }
 
 func testDeleteEntities(t *testing.T, ds *Datastore) {
