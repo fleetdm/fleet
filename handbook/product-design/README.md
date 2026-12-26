@@ -123,6 +123,8 @@ The EM is responsible for bringing the specified user story to "Ready".
 
 Before assigning an EM, double-check that the "Product" section of the user story [checklist](https://github.com/fleetdm/fleet/issues/new?assignees=&labels=story&projects=&template=story.md&title=) is complete (no TODOs). 
 
+Also check the milestone. If the story only changes the Android agent (the Fleet Android app, in [`android/`](https://github.com/fleetdm/fleet/tree/main/android)), use the `fleetd-android-v1.X.X` [milestone](https://github.com/fleetdm/fleet/milestones) for the next release that doesn't have a release candidate yet, not a Fleet server milestone like `5.1.0`. The Android agent is [released separately](https://fleetdm.com/handbook/engineering/releases#create-a-fleetd-release-candidate) from the Fleet server.
+
 
 ### Revise a draft currently in development
 
