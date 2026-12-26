@@ -171,6 +171,15 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		}
 		// ValidateUserProvided classified the stored form; a secret can supply the BitLocker target.
 		cp.TargetsBitLockerCSP = fleet.SyncMLTargetsBitLockerCSP([]byte(expanded))
+
+		// ValidateUserProvided also ran the BitLocker license check on the stored form, so run it again on the
+		// expanded copy, as the batch path does. Only its license verdict is used here.
+		if !license.IsPremium(ctx) {
+			expandedCP := fleet.MDMWindowsConfigProfile{Name: cp.Name, SyncML: []byte(expanded)}
+			if err := expandedCP.ValidateUserProvided(false); errors.Is(err, fleet.ErrMissingLicense) {
+				return nil, nil, "", ctxerr.Wrap(ctx, err)
+			}
+		}
 	}
 
 	foundVars, err := validateWindowsProfileFleetVariables(expanded, lic, groupedCAs)
