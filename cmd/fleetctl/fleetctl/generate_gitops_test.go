@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/fleetdm/fleet/v4/client"
 	"github.com/fleetdm/fleet/v4/pkg/optjson"
@@ -4753,6 +4754,47 @@ func exportedFleets(t *testing.T, dir string) map[string][2]string {
 		got[filepath.Base(f)] = [2]string{spec.Name, script}
 	}
 	return got
+}
+
+// MockClientLongFleetNames serves two fleets with names too long to be used as
+// file names, which differ only past the point where the file name is cut.
+type MockClientLongFleetNames struct {
+	MockClientCollidingFleets
+}
+
+func (c *MockClientLongFleetNames) ListTeams(string) ([]fleet.Team, error) {
+	return []fleet.Team{{ID: 1, Name: strings.Repeat("l", 254) + "a"}, {ID: 2, Name: strings.Repeat("l", 254) + "b"}}, nil
+}
+
+func TestGenerateGitopsLongFleetNames(t *testing.T) {
+	configureFMAManifestServer(t)
+
+	dir := t.TempDir()
+	runGenerateGitops(t, &MockClientLongFleetNames{}, map[string]string{"dir": dir})
+
+	names := make(map[string]string)
+	for fileName, got := range exportedFleets(t, dir) {
+		if fileName != "unassigned.yml" {
+			require.LessOrEqual(t, len(fileName), maxFileNameBase+len(".yml"))
+			names[got[0]] = got[1]
+		}
+	}
+	require.Equal(t, map[string]string{
+		strings.Repeat("l", 254) + "a": "echo fleet 1",
+		strings.Repeat("l", 254) + "b": "echo fleet 2",
+	}, names)
+}
+
+func TestGenerateFilenameLongName(t *testing.T) {
+	// Multi-byte letters: the cut must not split one.
+	long := strings.Repeat("é", 200)
+	got := generateFilename(long)
+	require.LessOrEqual(t, len(got), maxFileNameBase)
+	require.True(t, utf8.ValidString(got))
+	require.NotEqual(t, got, generateFilename(long+"é"))
+
+	short := strings.Repeat("s", maxFileNameBase)
+	require.Equal(t, short, generateFilename(short))
 }
 
 func TestGenerateGitopsFleetFilenameCollision(t *testing.T) {
