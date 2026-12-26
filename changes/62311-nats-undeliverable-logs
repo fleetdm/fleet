@@ -1,0 +1,1 @@
+- Fixed an issue where one log that the NATS log destination could never deliver, such as one whose subject template produced a subject with a space, kept a host's newer logs from reaching NATS. Fleet now skips such logs, including audit logs, logs an error on the server for each one, and delivers the rest.
