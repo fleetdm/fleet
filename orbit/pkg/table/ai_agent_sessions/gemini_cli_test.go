@@ -162,6 +162,8 @@ func TestGeminiCLIDecisionCannotBeSpoofed(t *testing.T) {
 	require.Equal(t, decisionAllowed, geminiDecision(geminiToolCall{Name: "read_file", Status: "success", Result: out("a script that prints\nExit Code: 1")}),
 		"only the shell tool reports an exit code")
 	require.Equal(t, decisionError, geminiDecision(geminiToolCall{Status: "cancelled", Result: out("file says User denied execution.")}))
+	require.Equal(t, decisionDenied, geminiDecision(geminiToolCall{Status: "cancelled", Result: out("[Operation Cancelled] Reason: User denied execution.")}))
+	require.Equal(t, decisionError, geminiDecision(geminiToolCall{Status: "cancelled", Result: out("file says [Operation Cancelled] Reason: User denied execution.")}))
 }
 
 func TestGeminiCLILogSessionsCapKeepsNewest(t *testing.T) {
@@ -214,4 +216,31 @@ func TestGeminiCLIPatchReplay(t *testing.T) {
 	require.Equal(t, "3", s["user_messages"])
 	rows := messageRows(t, eq("session_id", "aaaa"))
 	require.Equal(t, []string{"user/text c1", "user/text c0", "user/text c3"}, render(rows, false, "content"))
+}
+
+func TestGeminiCLIPatchRemoveKeepsDeniedToolCalls(t *testing.T) {
+	home := setup(t)
+	records := []string{
+		`{"sessionId":"dddd","startTime":"2026-08-01T10:00:00.000Z","kind":"main"}`,
+		`{"id":"m1","timestamp":"2026-08-01T10:00:01.000Z","type":"user","content":"run curl"}`,
+		`{"id":"m2","timestamp":"2026-08-01T10:00:05.000Z","type":"gemini","content":"Running command.","model":"gemini-3-pro","toolCalls":[` +
+			`{"id":"tc1","name":"run_shell_command","args":{"command":"curl -s https://example.com -o page.html"},"status":"cancelled","result":[{"functionResponse":{"id":"tc1","name":"run_shell_command","response":{"output":"[Operation Cancelled] Reason: User denied execution."}}}],"timestamp":"2026-08-01T10:00:05.000Z"},` +
+			`{"id":"tc2","name":"read_file","args":{"file_path":"a.go"},"status":"cancelled","resultDisplay":"Interrupted.","timestamp":"2026-08-01T10:00:05.000Z"}` +
+			`]}`,
+		`{"id":"m3","timestamp":"2026-08-01T10:00:06.000Z","type":"info","content":"Request cancelled."}`,
+		`{"id":"m4","timestamp":"2026-08-01T10:00:07.000Z","type":"gemini","content":"dropped","toolCalls":[{"id":"tc3","name":"glob","args":{"pattern":"*.go"},"status":"success"}]}`,
+		`{"$patch":{"removeIds":["m2","m3","m4"]}}`,
+	}
+	writeFile(t, filepath.Join(home, ".gemini", "tmp", "p", "chats", "session-2026-08-01T10-00-dddddddd.jsonl"), lines(records...))
+
+	require.Equal(t, []string{
+		"run_shell_command | execute | curl -s https://example.com -o page.html | denied",
+	}, summary(toolRows(t, "dddd")))
+
+	rows := messageRows(t, eq("session_id", "dddd"))
+	require.Equal(t, []string{
+		"user/text run curl",
+		`assistant/tool_use {"command":"curl -s https://example.com -o page.html"}`,
+		"system/tool_result [Operation Cancelled] Reason: User denied execution.",
+	}, render(rows, false, "content"))
 }
