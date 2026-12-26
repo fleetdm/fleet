@@ -4383,7 +4383,7 @@ func (s *enterpriseIntegrationGitopsTestSuite) setupDarwinFMA(t *testing.T) (slu
 	})
 
 	installerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("foo"))
+		_, _ = w.Write([]byte(suffix))
 	}))
 	t.Cleanup(installerServer.Close)
 	return slug, installerServer.URL
