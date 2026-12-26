@@ -14,6 +14,17 @@ Fleet is simple enough to [spin up for yourself](https://fleetdm.com/docs/deploy
 Since Fleet is self-managed, some metadata is stored wherever it is deployed (e.g., Amazon, Azure, Google, your own data center, hybrid cloud, anywhere). That's done using a MySQL database, but the bulk of the data flows directly into a tool like Splunk or ElasticSearch. You can send that information to any of Fleet's supported log destinations.
 
 
+## Does Fleet contain AI or generative AI?
+
+Yes. Fleet has optional AI features, and you can turn them off. Fleet is ISO/IEC 42001 certified.
+
+- Generative AI features: Fleet can draft a policy's description and resolution from its SQL, and generate a configuration profile (and its name and description) from plain-language instructions. These features run only when a user selects them. When used, your Fleet server sends the user's input to fleetdm.com, which sends it to Anthropic's Claude models. This applies to Fleet's managed cloud and self-managed Fleet. Fleet does not use your data to train AI models, and Fleet's model provider does not use it to train its models.
+- Turning them off: set [`server_settings.ai_features_disabled`](https://fleetdm.com/docs/configuration/yaml-files#server-settings) to `true`, or clear **Generative AI** under **Settings** > **Organization settings** > **Advanced options**. Fleet then stops sending data for these features.
+- MCP server: Fleet Premium includes a built-in [MCP server](https://fleetdm.com/guides/fleet-mcp) that lets AI tools you choose connect to Fleet. It is on by default. To turn it off, set `server_settings.mcp_disabled` to `true`.
+
+Learn more, including what data each feature sends, in [AI in Fleet](https://fleetdm.com/guides/ai-in-fleet).
+
+
 ## What options do I have for access control?  What about auditing admin activity?
 
 Fleet lets you define [role-based access](https://fleetdm.com/docs/using-fleet/manage-access#manage-access) controls, the ability to assign different admins for different groups of hosts, and rolling deployments. 
