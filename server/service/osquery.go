@@ -901,6 +901,13 @@ func (svc *Service) buildClientConfig(ctx context.Context, bypassTeamPackCache b
 		}
 	}
 
+	// osquery applies these config options (logger_path and its alias) over fleetd's --logger_path, which fleetd keeps on hosts
+	// without scripts. The log directory can still be set in command_line_flags.
+	if opts, ok := config["options"].(map[string]any); ok {
+		delete(opts, "logger_path")
+		delete(opts, "osquery_log_dir")
+	}
+
 	packConfigJSON, err := svc.getPackConfig(ctx, host, bypassTeamPackCache)
 	if err != nil {
 		return nil, newOsqueryError("internal error: build pack config: " + err.Error())

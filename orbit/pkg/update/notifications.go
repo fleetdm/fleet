@@ -376,6 +376,11 @@ type runScriptsConfigReceiver struct {
 	// on macos and only if ScriptsExecutionEnabled is false.
 	dynamicScriptsEnabled              atomic.Bool
 	dynamicScriptsEnabledCheckInterval time.Duration
+	// dynamicScriptsFirstCheckTimeout bounds the wait for the first check, so a stalled profiles command doesn't keep orbit
+	// from starting osqueryd.
+	dynamicScriptsFirstCheckTimeout time.Duration
+	// triggerOrbitRestart is called when the dynamic check's answer changes from the one orbit started osqueryd with.
+	triggerOrbitRestart func(reason string)
 	// for tests, if set will use this instead of profiles.GetFleetdConfig.
 	testGetFleetdConfig func() (*fleet.MDMAppleFleetdConfig, error)
 
@@ -391,12 +396,14 @@ type runScriptsConfigReceiver struct {
 }
 
 func ApplyRunScriptsConfigFetcherMiddleware(
-	scriptsEnabled bool, scriptsClient scripts.Client, rootDirPath string,
+	scriptsEnabled bool, scriptsClient scripts.Client, rootDirPath string, triggerOrbitRestart func(reason string),
 ) (fleet.OrbitConfigReceiver, func() bool) {
 	scriptsFetcher := &runScriptsConfigReceiver{
 		ScriptsExecutionEnabled:            scriptsEnabled,
 		ScriptsClient:                      scriptsClient,
 		dynamicScriptsEnabledCheckInterval: 5 * time.Minute,
+		dynamicScriptsFirstCheckTimeout:    10 * time.Second,
+		triggerOrbitRestart:                triggerOrbitRestart,
 		rootDirPath:                        rootDirPath,
 	}
 	// start the dynamic check for scripts enabled if required
@@ -413,27 +420,45 @@ func (h *runScriptsConfigReceiver) runDynamicScriptsEnabledCheck() {
 	// only run on macos and only if scripts are disabled by default for the
 	// agent (but always run if a test get fleetd config function is set).
 	if (runtime.GOOS == "darwin" && !h.ScriptsExecutionEnabled) || (h.testGetFleetdConfig != nil) {
+		runCheck := func() {
+			cfg, err := getFleetdConfig()
+			if err != nil {
+				if err != profiles.ErrNotImplemented {
+					// note that an unenrolled host will not return an error, it will
+					// return the zero-value struct, so this logging should not be too
+					// noisy unless something goes wrong.
+					log.Info().Err(err).Msg("get fleetd configuration failed")
+				}
+				return
+			}
+			h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
+		}
+
+		// Wait for the first check, so orbit knows whether scripts are enabled when it starts osqueryd.
+		firstCheckDone := make(chan struct{})
 		go func() {
-			runCheck := func() {
-				cfg, err := getFleetdConfig()
-				if err != nil {
-					if err != profiles.ErrNotImplemented {
-						// note that an unenrolled host will not return an error, it will
-						// return the zero-value struct, so this logging should not be too
-						// noisy unless something goes wrong.
-						log.Info().Err(err).Msg("get fleetd configuration failed")
-					}
+			runCheck()
+			close(firstCheckDone)
+		}()
+		select {
+		case <-firstCheckDone:
+		case <-time.After(h.dynamicScriptsFirstCheckTimeout):
+			log.Info().Msg("fleetd configuration profile check is taking long, starting with scripts disabled")
+		}
+
+		go func() {
+			<-firstCheckDone
+			firstAnswer := h.dynamicScriptsEnabled.Load()
+			ticker := time.NewTicker(h.dynamicScriptsEnabledCheckInterval)
+			defer ticker.Stop()
+			for range ticker.C {
+				runCheck()
+				// osqueryd's flags depend on whether scripts are enabled, so a change needs a restart to apply. A first answer that
+				// came after the wait above doesn't restart: on a host where the check is always that slow, it would on every start.
+				if h.triggerOrbitRestart != nil && h.dynamicScriptsEnabled.Load() != firstAnswer {
+					h.triggerOrbitRestart("scripts setting in the fleetd configuration profile changed")
 					return
 				}
-				h.dynamicScriptsEnabled.Store(cfg.EnableScripts)
-			}
-
-			// check immediately at startup, before checking at the interval
-			runCheck()
-
-			// check every minute
-			for range time.Tick(h.dynamicScriptsEnabledCheckInterval) {
-				runCheck()
 			}
 		}()
 	}

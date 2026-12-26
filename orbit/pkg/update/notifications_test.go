@@ -556,6 +556,61 @@ func TestRunScripts(t *testing.T) {
 		require.Contains(t, logBuf.String(), "received notification to run scripts [c]")
 		require.Contains(t, logBuf.String(), "running scripts [c] succeeded")
 	})
+
+	t.Run("dynamic check is done before returning", func(t *testing.T) {
+		var calls atomic.Int32
+		runner := &runScriptsConfigReceiver{
+			testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
+				if calls.Add(1) == 1 {
+					time.Sleep(50 * time.Millisecond)
+				}
+				return &fleet.MDMAppleFleetdConfig{EnableScripts: true}, nil
+			},
+			dynamicScriptsEnabledCheckInterval: 20 * time.Millisecond,
+			dynamicScriptsFirstCheckTimeout:    5 * time.Second,
+			triggerOrbitRestart:                func(reason string) { t.Errorf("unexpected restart: %s", reason) },
+		}
+		runner.runDynamicScriptsEnabledCheck()
+		require.True(t, runner.scriptsEnabled())
+		// A third call means the comparison after the second one ran: a later check with the same answer doesn't restart orbit.
+		require.Eventually(t, func() bool { return calls.Load() >= 3 }, 5*time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("slow dynamic check doesn't block, and a later change restarts orbit", func(t *testing.T) {
+		answers := make(chan bool)
+		restarts := make(chan string, 1)
+		runner := &runScriptsConfigReceiver{
+			testGetFleetdConfig: func() (*fleet.MDMAppleFleetdConfig, error) {
+				return &fleet.MDMAppleFleetdConfig{EnableScripts: <-answers}, nil
+			},
+			dynamicScriptsEnabledCheckInterval: 20 * time.Millisecond,
+			dynamicScriptsFirstCheckTimeout:    50 * time.Millisecond,
+			triggerOrbitRestart:                func(reason string) { restarts <- reason },
+		}
+		// A bounded send, so that a check loop that already restarted orbit and returned fails the test instead of hanging it.
+		sendAnswer := func(answer bool) {
+			select {
+			case answers <- answer:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the dynamic check didn't ask for the profile")
+			}
+		}
+		runner.runDynamicScriptsEnabledCheck()
+		require.False(t, runner.scriptsEnabled())
+
+		// The first answer comes after the wait: it applies to scripts, but doesn't restart orbit.
+		sendAnswer(true)
+		sendAnswer(true)
+		require.True(t, runner.scriptsEnabled())
+		require.Empty(t, restarts)
+
+		sendAnswer(false)
+		select {
+		case <-restarts:
+		case <-time.After(5 * time.Second):
+			t.Fatal("orbit wasn't restarted")
+		}
+	})
 }
 
 type mockDiskEncryptionKeySetter struct {
