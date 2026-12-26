@@ -44,32 +44,45 @@ func Enroll(args EnrollmentArgs) error {
 		// do not enroll, it is a server
 		return ErrWindowsServer
 	}
-	removeUnfinishedEnrollment(args.DiscoveryURL)
+	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
+		return err
+	}
 	return enrollHostToMDM(args)
 }
 
-// removeUnfinishedEnrollment unenrolls the device from an enrollment that Windows never finished, see hasUnfinishedEnrollment. Best
-// effort: if it stays, the enrollment that follows fails as it did before.
-func removeUnfinishedEnrollment(discoveryURL string) {
+var (
+	unfinishedEnrollmentSeen        unfinishedEnrollmentWatch
+	errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
+)
+
+// removeUnfinishedEnrollment unenrolls the device from an enrollment that Windows never finished, see unfinishedEnrollment. It returns
+// an error while that enrollment may still be running. If unenrolling fails, the enrollment that follows fails as it did before.
+func removeUnfinishedEnrollment(discoveryURL string) error {
 	entries, err := readEnrollments()
 	if err != nil {
 		log.Info().Err(err).Msg("reading Windows MDM enrollments failed, not looking for an unfinished one")
-		return
+		return nil
 	}
-	if !hasUnfinishedEnrollment(entries, discoveryURL) {
-		return
+	name := unfinishedEnrollment(entries, discoveryURL)
+	longEnough := unfinishedEnrollmentSeen.seenLongEnough(name, time.Now())
+	switch {
+	case name == "":
+		return nil
+	case !longEnough:
+		return errUnfinishedEnrollmentIsRecent
 	}
-	log.Info().Msg("Windows never finished an earlier MDM enrollment, unenrolling to enroll again")
+	log.Info().Str("enrollment_id", name).Msg("Windows never finished an earlier MDM enrollment, unenrolling to enroll again")
 	unenrollErr := unenrollHostFromMDM()
 	if unenrollErr == nil {
-		return
+		return nil
 	}
 	// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
-	if entries, err = readEnrollments(); err == nil && !hasUnfinishedEnrollment(entries, discoveryURL) {
+	if entries, err = readEnrollments(); err == nil && unfinishedEnrollment(entries, discoveryURL) == "" {
 		log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
-		return
+		return nil
 	}
 	log.Error().Err(unenrollErr).Msg("unenrolling from an unfinished Windows MDM enrollment failed")
+	return nil
 }
 
 // readEnrollments returns the entries under HKLM\SOFTWARE\Microsoft\Enrollments.
@@ -90,18 +103,38 @@ func readEnrollments() ([]enrollmentEntry, error) {
 	}
 	entries := make([]enrollmentEntry, 0, len(names))
 	for _, name := range names {
-		k, err := registry.OpenKey(registry.LOCAL_MACHINE, enrollmentsPath+`\`+name, registry.QUERY_VALUE)
-		if err != nil {
-			continue
+		entry, err := readEnrollment(enrollmentsPath+`\`+name, name)
+		switch {
+		case errors.Is(err, registry.ErrNotExist):
+			// Removed since the names were read.
+		case err != nil:
+			// An entry that can't be read may be another MDM server's.
+			return nil, fmt.Errorf("read enrollment %s: %w", name, err)
+		default:
+			entries = append(entries, entry)
 		}
-		entry := enrollmentEntry{subkeyName: name}
-		entry.discoveryURL, _, _ = k.GetStringValue("DiscoveryServiceFullURL")
-		entry.providerID, _, _ = k.GetStringValue("ProviderID")
-		entry.state, _, _ = k.GetIntegerValue("EnrollmentState")
-		k.Close()
-		entries = append(entries, entry)
 	}
 	return entries, nil
+}
+
+func readEnrollment(path, name string) (enrollmentEntry, error) {
+	entry := enrollmentEntry{subkeyName: name}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+	if err != nil {
+		return entry, err
+	}
+	defer k.Close()
+	var errURL, errProvider, errState error
+	entry.discoveryURL, _, errURL = k.GetStringValue("DiscoveryServiceFullURL")
+	entry.providerID, _, errProvider = k.GetStringValue("ProviderID")
+	entry.state, _, errState = k.GetIntegerValue("EnrollmentState")
+	for _, err := range []error{errURL, errProvider, errState} {
+		// An entry doesn't have every value.
+		if err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return entry, err
+		}
+	}
+	return entry, nil
 }
 
 // Unenroll unenrolls the device from MDM.

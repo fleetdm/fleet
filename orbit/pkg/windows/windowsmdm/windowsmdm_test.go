@@ -3,6 +3,7 @@ package windowsmdm
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -32,7 +33,7 @@ func TestIsActiveFleetEnrollment(t *testing.T) {
 	}
 }
 
-func TestHasUnfinishedEnrollment(t *testing.T) {
+func TestUnfinishedEnrollment(t *testing.T) {
 	const (
 		discoveryURL = "https://fleet.example.com/api/mdm/microsoft/discovery"
 		guid         = "39771ECF-778A-41BD-AD7A-C6DA11E20FC8"
@@ -44,16 +45,17 @@ func TestHasUnfinishedEnrollment(t *testing.T) {
 	testCases := []struct {
 		name    string
 		entries []enrollmentEntry
-		want    bool
+		// want is the entry to unenroll from, empty for none.
+		want string
 	}{
-		{name: "unfinished", entries: []enrollmentEntry{unfinished}, want: true},
-		{name: "unfinished without a state", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL}}, want: true},
+		{name: "unfinished", entries: []enrollmentEntry{unfinished}, want: guid},
+		{name: "unfinished without a state", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL}}, want: guid},
 		{name: "unfinished beside entries that aren't an mdm server's", entries: []enrollmentEntry{
 			unfinished,
 			{subkeyName: otherGUID, state: 1},
 			{subkeyName: otherGUID, providerID: "Local_Management", state: 1},
 			{subkeyName: "Status", discoveryURL: "https://mdm.example.com", providerID: "MS DM Server", state: 1},
-		}, want: true},
+		}, want: guid},
 		{name: "left behind by unenrolling", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL, state: 4}}},
 		{name: "enrolled in fleet", entries: []enrollmentEntry{
 			unfinished, {subkeyName: otherGUID, discoveryURL: discoveryURL, providerID: "Fleet", state: 1},
@@ -71,9 +73,21 @@ func TestHasUnfinishedEnrollment(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, hasUnfinishedEnrollment(tc.entries, discoveryURL))
+			assert.Equal(t, tc.want, unfinishedEnrollment(tc.entries, discoveryURL))
 		})
 	}
+
+	t.Run("only once it has been there long enough", func(t *testing.T) {
+		// An enrollment that Windows is still making looks unfinished for a moment.
+		var watch unfinishedEnrollmentWatch
+		start := time.Now()
+		assert.False(t, watch.seenLongEnough(guid, start))
+		assert.False(t, watch.seenLongEnough(guid, start.Add(unfinishedEnrollmentMinAge-time.Second)))
+		assert.True(t, watch.seenLongEnough(guid, start.Add(unfinishedEnrollmentMinAge)))
+		assert.False(t, watch.seenLongEnough(otherGUID, start.Add(unfinishedEnrollmentMinAge)), "another enrollment starts over")
+		assert.False(t, watch.seenLongEnough("", start.Add(2*unfinishedEnrollmentMinAge)), "none")
+		assert.False(t, watch.seenLongEnough(guid, start.Add(2*unfinishedEnrollmentMinAge)), "back after it was gone")
+	})
 }
 
 func TestEnrollError(t *testing.T) {

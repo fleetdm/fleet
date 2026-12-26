@@ -34,13 +34,10 @@ func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context
 		return
 	}
 	key := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(state.EnrollmentID), 10)
-	requested, err := svc.keyValueStore.Get(ctx, key)
-	if err == nil && requested == nil {
-		// Marked before the refetch, so a failure waits for the next interval instead of retrying on every config.
-		err = svc.keyValueStore.Set(ctx, key, strconv.FormatUint(uint64(host.ID), 10), windowsZeroTouchUnmovedEnrollmentRefetchInterval)
-		if err == nil {
-			err = svc.ds.UpdateHostRefetchRequested(ctx, host.ID, true)
-		}
+	// Reserved before the refetch, so a failure waits for the next interval instead of retrying on every config.
+	reserved, err := reserveKey(ctx, svc.keyValueStore, key, windowsZeroTouchUnmovedEnrollmentRefetchInterval)
+	if err == nil && reserved {
+		err = svc.ds.UpdateHostRefetchRequested(ctx, host.ID, true)
 	}
 	if err != nil {
 		svc.logger.WarnContext(ctx, "windows zero-touch: requesting host refetch for an unmoved mdm enrollment failed", "err", err,

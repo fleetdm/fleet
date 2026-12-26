@@ -5,6 +5,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 )
@@ -68,10 +70,10 @@ type enrollmentEntry struct {
 	state        uint64
 }
 
-// hasUnfinishedEnrollment reports whether the device's only MDM enrollment is one at discoveryURL without a provider ID: Windows never
-// finished it, as after a power cut. Unenrolling is for the whole device, so never beside another MDM server's entry, in any state.
-func hasUnfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) bool {
-	unfinished := false
+// unfinishedEnrollment returns the entry name of the device's only MDM enrollment if it's one at discoveryURL without a provider ID:
+// Windows never finished it, as after a power cut. Unenrolling is for the whole device, so never beside another MDM server's entry.
+func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) string {
+	unfinished := ""
 	for _, e := range entries {
 		if !windowsEnrollmentGUIDRe.MatchString(e.subkeyName) {
 			continue
@@ -81,10 +83,33 @@ func hasUnfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) boo
 			// Not an MDM server's enrollment.
 		case e.providerID == "" && strings.EqualFold(e.discoveryURL, discoveryURL):
 			// Unenrolling leaves the entry behind, in a state that Fleet doesn't count.
-			unfinished = unfinished || e.state <= windowsEnrollmentStateLastCounted
+			if unfinished == "" && e.state <= windowsEnrollmentStateLastCounted {
+				unfinished = e.subkeyName
+			}
 		default:
-			return false
+			return ""
 		}
 	}
 	return unfinished
+}
+
+// unfinishedEnrollmentMinAge is how long fleetd has to see an unfinished enrollment before it unenrolls: one that Windows is still
+// making, for fleetd or for anyone else, looks the same for a moment.
+const unfinishedEnrollmentMinAge = 5 * time.Minute
+
+// unfinishedEnrollmentWatch remembers since when fleetd has seen the same unfinished enrollment.
+type unfinishedEnrollmentWatch struct {
+	mu    sync.Mutex
+	name  string
+	since time.Time
+}
+
+// seenLongEnough reports whether the unfinished enrollment name, empty for none, has been there for unfinishedEnrollmentMinAge.
+func (w *unfinishedEnrollmentWatch) seenLongEnough(name string, now time.Time) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if name != w.name {
+		w.name, w.since = name, now
+	}
+	return name != "" && now.Sub(w.since) >= unfinishedEnrollmentMinAge
 }
