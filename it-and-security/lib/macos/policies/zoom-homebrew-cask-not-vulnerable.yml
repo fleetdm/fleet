@@ -1,0 +1,9 @@
+- name: Zoom Homebrew cask not vulnerable (macOS)
+  query: SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM homebrew_packages WHERE name = 'zoom' AND version_compare(version, '6.4.5') < 0);
+  critical: false
+  description: "The host has a Homebrew cask record for Zoom older than 6.4.5, which Fleet flags for CVE-2025-49462. This is usually a stale record left behind after Zoom.app was updated outside of Homebrew."
+  resolution: "Fleet runs a script that removes the stale Homebrew record for Zoom when this policy fails. Zoom itself is not removed. If this still fails after a refetch, update Zoom from Self-service, then drop a note in #help-it."
+  platform: darwin
+  calendar_events_enabled: false
+  run_script:
+    path: ../scripts/remove-stale-zoom-homebrew-cask.sh
