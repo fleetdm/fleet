@@ -23,6 +23,7 @@ var (
 	procLogonUserW              = modadvapi32.NewProc("LogonUserW")
 	procLsaOpenPolicy           = modadvapi32.NewProc("LsaOpenPolicy")
 	procLsaAddAccountRights     = modadvapi32.NewProc("LsaAddAccountRights")
+	procLsaRemoveAccountRights  = modadvapi32.NewProc("LsaRemoveAccountRights")
 	procLsaClose                = modadvapi32.NewProc("LsaClose")
 	procLsaQueryInformation     = modadvapi32.NewProc("LsaQueryInformationPolicy")
 	procLsaFreeMemory           = modadvapi32.NewProc("LsaFreeMemory")
@@ -48,6 +49,7 @@ const (
 
 	logon32LogonBatch    = 4
 	logon32ProviderDflt  = 0
+	batchLogonRight      = "SeBatchLogonRight"
 	piNoUI               = 1
 	userPrivUser         = 1
 	specialAccountsKey   = `SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList`
@@ -274,6 +276,12 @@ func newLsaUnicodeString(s string) lsaUnicodeString {
 
 // restrictLogonRights denies the account every interactive way in. The broker logs it on as a batch job.
 func restrictLogonRights(sid *windows.SID) error {
+	return changeAccountRights(sid, true,
+		"SeDenyRemoteInteractiveLogonRight", "SeDenyNetworkLogonRight", "SeDenyInteractiveLogonRight", batchLogonRight)
+}
+
+// changeAccountRights gives an account rights in the local security policy, or takes them from it.
+func changeAccountRights(sid *windows.SID, grant bool, names ...string) error {
 	var attrs [48]byte // LSA_OBJECT_ATTRIBUTES, zeroed except its length
 	*(*uint32)(unsafe.Pointer(&attrs[0])) = uint32(len(attrs))
 	var policy uintptr
@@ -282,10 +290,17 @@ func restrictLogonRights(sid *windows.SID) error {
 		return fmt.Errorf("LsaOpenPolicy: 0x%x", st)
 	}
 	defer procLsaClose.Call(policy) //nolint:errcheck
-	names := []string{"SeDenyRemoteInteractiveLogonRight", "SeDenyNetworkLogonRight", "SeDenyInteractiveLogonRight", "SeBatchLogonRight"}
 	rights := make([]lsaUnicodeString, len(names))
 	for i, n := range names {
 		rights[i] = newLsaUnicodeString(n)
+	}
+	if !grant {
+		st, _, _ := procLsaRemoveAccountRights.Call(
+			policy, uintptr(unsafe.Pointer(sid)), 0, uintptr(unsafe.Pointer(&rights[0])), uintptr(len(rights)))
+		if st != 0 {
+			return fmt.Errorf("LsaRemoveAccountRights: 0x%x", st)
+		}
+		return nil
 	}
 	if st, _, _ := procLsaAddAccountRights.Call(policy, uintptr(unsafe.Pointer(sid)), uintptr(unsafe.Pointer(&rights[0])), uintptr(len(rights))); st != 0 {
 		return fmt.Errorf("LsaAddAccountRights: 0x%x", st)
@@ -306,6 +321,23 @@ func logonAsBatchJob(name, password string) (windows.Token, error) {
 		return 0, fmt.Errorf("LogonUser: %w", e)
 	}
 	return t, nil
+}
+
+// logonSetupAccount logs the setup account on as a batch job. It holds that right for the logon: an image may take it from Administrators.
+func logonSetupAccount(password string) (windows.Token, error) {
+	sid, _, _, err := windows.LookupSID("", SetupAccountName)
+	if err != nil {
+		return 0, fmt.Errorf("look up %s: %w", SetupAccountName, err)
+	}
+	if err := changeAccountRights(sid, true, batchLogonRight); err != nil {
+		return 0, err
+	}
+	defer func() {
+		if err := changeAccountRights(sid, false, batchLogonRight); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: take the batch logon right from the setup account")
+		}
+	}()
+	return logonAsBatchJob(SetupAccountName, password)
 }
 
 type profileInfo struct {
