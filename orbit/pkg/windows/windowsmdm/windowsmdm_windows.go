@@ -114,7 +114,7 @@ func enrollHostToMDM(args EnrollmentArgs) error {
 	)
 	log.Debug().Msgf("RegisterDeviceWithManagement returned code: %#x ; message: %v", code, err)
 	if code != uintptr(windows.ERROR_SUCCESS) {
-		return improveWindowsAPIError("RegisterDeviceWithManagement", args.DiscoveryURL, code, err)
+		return enrollError(code, improveWindowsAPIError("RegisterDeviceWithManagement", args.DiscoveryURL, code, err))
 	}
 
 	return nil
@@ -273,6 +273,36 @@ func fleetMDMEnrollmentGUID() (string, error) {
 }
 
 var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found in registry")
+
+// FleetEnrollmentAccount reports whether the device has a Fleet MDM enrollment, and whether it belongs to the account with this
+// SID, see BindFleetEnrollmentToSystem. An enrollment whose move to SYSTEM stopped halfway still belongs to the account.
+func FleetEnrollmentAccount(sid string) (enrolled, belongs bool, err error) {
+	guid, err := fleetMDMEnrollmentGUID()
+	switch {
+	// Without the Enrollments key there is no enrollment either.
+	case errors.Is(err, errNoFleetMDMEnrollment), errors.Is(err, registry.ErrNotExist):
+		return false, false, nil
+	case err != nil:
+		return false, false, fmt.Errorf("find Fleet MDM enrollment: %w", err)
+	}
+	for path, name := range map[string]string{
+		`SOFTWARE\Microsoft\Enrollments\` + guid:                                "SID",
+		`SOFTWARE\Microsoft\Provisioning\OMADM\Accounts\` + guid + `\Protected`: "AcctSid",
+	} {
+		v, err := openEnrollmentAccountValue(path, name)
+		switch {
+		case errors.Is(err, registry.ErrNotExist):
+			continue
+		case err != nil:
+			return true, false, err
+		}
+		v.key.Close()
+		if sid != "" && v.current == sid {
+			return true, true, nil
+		}
+	}
+	return true, false, nil
+}
 
 // BindFleetEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's ID, also
 // when it was already there, or "" if there's nothing to move.

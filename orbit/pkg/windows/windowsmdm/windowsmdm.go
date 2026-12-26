@@ -11,11 +11,31 @@ import (
 // ErrWindowsServer is returned when enrollment is attempted on Windows Server, which Fleet MDM doesn't support.
 var ErrWindowsServer = errors.New("device is a Windows Server")
 
+// ErrNoSignedInUser is what Enroll's error matches when Windows refused the call because the caller is SYSTEM and nobody is signed
+// in. Windows ties the enrollment to a user's account, and SYSTEM has none to offer.
+var ErrNoSignedInUser = errors.New("nobody is signed in")
+
+// noSignedInUserCode is ERROR_NO_SUCH_USER as an HRESULT.
+const noSignedInUserCode = 0x80070525
+
 // EnrollmentArgs are what Enroll needs to enroll the device in Fleet's Windows MDM.
 type EnrollmentArgs struct {
 	DiscoveryURL string
 	HostUUID     string
 	OrbitNodeKey string
+}
+
+// noSignedInUserError matches ErrNoSignedInUser and keeps the API's error text, which IT searches fleetd's logs for.
+type noSignedInUserError struct{ error }
+
+func (noSignedInUserError) Is(target error) bool { return target == ErrNoSignedInUser }
+
+// enrollError returns err, the failure of RegisterDeviceWithManagement with this code, so that callers can match it.
+func enrollError(code uintptr, err error) error {
+	if code == noSignedInUserCode {
+		return noSignedInUserError{err}
+	}
+	return err
 }
 
 // windowsEnrollmentStateUnknown is the EnrollmentState value that means "unknown / not enrolled".
