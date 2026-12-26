@@ -56,9 +56,6 @@ func isActiveFleetEnrollment(providerID string, state uint64, subkeyName string)
 		windowsEnrollmentGUIDRe.MatchString(subkeyName)
 }
 
-// localManagementProviderID is the provider of the entry that Windows' MDM bridge registers, which isn't an MDM server's.
-const localManagementProviderID = "Local_Management"
-
 // windowsEnrollmentStateLastCounted is the highest EnrollmentState that Fleet counts as an enrollment, in its mdm_windows query.
 const windowsEnrollmentStateLastCounted = 3
 
@@ -75,19 +72,19 @@ type enrollmentEntry struct {
 func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) string {
 	unfinished := ""
 	for _, e := range entries {
-		if !windowsEnrollmentGUIDRe.MatchString(e.subkeyName) {
+		// Windows keeps entries of its own here, some with a provider ID. An MDM server's enrollment has a discovery URL.
+		if !windowsEnrollmentGUIDRe.MatchString(e.subkeyName) || e.discoveryURL == "" {
 			continue
 		}
 		switch {
-		case e.providerID == "" && e.discoveryURL == "", e.providerID == localManagementProviderID:
-			// Not an MDM server's enrollment.
-		case e.providerID == "" && strings.EqualFold(e.discoveryURL, discoveryURL):
-			// Unenrolling leaves the entry behind, in a state that Fleet doesn't count.
-			if unfinished == "" && e.state <= windowsEnrollmentStateLastCounted {
-				unfinished = e.subkeyName
-			}
-		default:
+		case !strings.EqualFold(e.discoveryURL, discoveryURL):
 			return ""
+		case e.state > windowsEnrollmentStateLastCounted:
+			// Unenrolling leaves the entry behind, in a state that Fleet doesn't count.
+		case e.providerID != "":
+			return ""
+		case unfinished == "":
+			unfinished = e.subkeyName
 		}
 	}
 	return unfinished

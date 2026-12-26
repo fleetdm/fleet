@@ -3515,6 +3515,10 @@ func deduceMDMNameWindows(data map[string]string) string {
 	return fleet.MDMNameFromServerURL(serverURL)
 }
 
+// WindowsEnrollmentInProgressTimeLimit is how long an enrollment that Fleet recorded may look unfinished on the device: Windows is
+// still making it.
+const WindowsEnrollmentInProgressTimeLimit = 5 * time.Minute
+
 // windowsEnrollmentIsUnfinished reports an enrollment in this Fleet server without the provider ID that Fleet's answer sets: Windows
 // never finished it, as after a power cut during the enrollment.
 func windowsEnrollmentIsUnfinished(ctx context.Context, ds fleet.Datastore, data map[string]string) (bool, error) {
@@ -3557,6 +3561,13 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		return err
 	}
 	if unfinished {
+		device, err := ds.MDMWindowsGetEnrolledDeviceWithHostUUID(ctx, host.UUID)
+		switch {
+		case err != nil && !fleet.IsNotFound(err):
+			return ctxerr.Wrap(ctx, err, "get windows enrolled device for an unfinished enrollment")
+		case device != nil && time.Since(device.CreatedAt) < WindowsEnrollmentInProgressTimeLimit:
+			return nil
+		}
 		// fleetd finds no enrollment on such a device either, so the host isn't enrolled, and Fleet asks fleetd to enroll it again.
 		data = map[string]string{"installation_type": data["installation_type"]}
 	}

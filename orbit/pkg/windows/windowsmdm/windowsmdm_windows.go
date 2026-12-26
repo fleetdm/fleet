@@ -56,7 +56,7 @@ var (
 )
 
 // removeUnfinishedEnrollment unenrolls the device from an enrollment that Windows never finished, see unfinishedEnrollment. It returns
-// an error while that enrollment may still be running. If unenrolling fails, the enrollment that follows fails as it did before.
+// an error while that enrollment may still be running or is still there, so that fleetd doesn't enroll beside it.
 func removeUnfinishedEnrollment(discoveryURL string) error {
 	entries, err := readEnrollments()
 	if err != nil {
@@ -81,8 +81,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 		log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
 		return nil
 	}
-	log.Error().Err(unenrollErr).Msg("unenrolling from an unfinished Windows MDM enrollment failed")
-	return nil
+	return fmt.Errorf("unenroll from an unfinished Windows MDM enrollment: %w", unenrollErr)
 }
 
 // readEnrollments returns the entries under HKLM\SOFTWARE\Microsoft\Enrollments.

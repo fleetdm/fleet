@@ -16,11 +16,13 @@ import (
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/fleetdm/fleet/v4/server/ptr"
+	"github.com/fleetdm/fleet/v4/server/service/osquery_utils"
 	"github.com/fleetdm/fleet/v4/server/sso"
 )
 
 // windowsZeroTouchEnrollmentMoveTimeLimit is how long fleetd has to move an enrollment to SYSTEM, which takes it about 2 minutes.
-const windowsZeroTouchEnrollmentMoveTimeLimit = 5 * time.Minute
+// Host details don't call an enrollment unfinished before that.
+const windowsZeroTouchEnrollmentMoveTimeLimit = osquery_utils.WindowsEnrollmentInProgressTimeLimit
 
 // windowsZeroTouchUnmovedEnrollmentRefetchInterval is how often Fleet asks for the details of a host whose enrollment stays unmoved.
 const windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour

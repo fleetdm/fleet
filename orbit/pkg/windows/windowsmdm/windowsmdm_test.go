@@ -53,10 +53,14 @@ func TestUnfinishedEnrollment(t *testing.T) {
 		{name: "unfinished beside entries that aren't an mdm server's", entries: []enrollmentEntry{
 			unfinished,
 			{subkeyName: otherGUID, state: 1},
-			{subkeyName: otherGUID, providerID: "Local_Management", state: 1},
+			// Windows has such entries of its own.
+			{subkeyName: otherGUID, providerID: "Deploy Authority", state: 1},
 			{subkeyName: "Status", discoveryURL: "https://mdm.example.com", providerID: "MS DM Server", state: 1},
 		}, want: guid},
 		{name: "left behind by unenrolling", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL, state: 4}}},
+		{name: "unfinished beside what unenrolling from fleet left behind", entries: []enrollmentEntry{
+			unfinished, {subkeyName: otherGUID, discoveryURL: discoveryURL, providerID: "Fleet", state: 4},
+		}, want: guid},
 		{name: "enrolled in fleet", entries: []enrollmentEntry{
 			unfinished, {subkeyName: otherGUID, discoveryURL: discoveryURL, providerID: "Fleet", state: 1},
 		}},

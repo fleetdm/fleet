@@ -1536,6 +1536,9 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 		wantIsServer         bool
 		wantServerURL        string
 		wantMDMSolName       string
+		// enrollmentAge is how long ago Fleet recorded the host's enrollment, 0 for no record.
+		enrollmentAge        time.Duration
+		wantMDMDataUnchanged bool
 	}{
 		{
 			name: "off empty server URL",
@@ -1743,6 +1746,17 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			},
 		},
 		{
+			name:                 "unchanged while fleet's record of the unfinished enrollment is recent",
+			data:                 []map[string]string{{"discovery_service_url": "https://fleet.example.com/api/mdm/microsoft/discovery"}},
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:          "off unfinished enrollment that fleet recorded a while ago",
+			data:          []map[string]string{{"discovery_service_url": "https://fleet.example.com/api/mdm/microsoft/discovery"}},
+			enrollmentAge: WindowsEnrollmentInProgressTimeLimit + time.Minute,
+		},
+		{
 			name: "on enrollment without a provider id in another server",
 			data: []map[string]string{
 				{
@@ -1772,14 +1786,17 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 				return nil
 			}
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFunc = func(ctx context.Context, hostUUID string) (*fleet.MDMWindowsEnrolledDevice, error) {
-				return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
+				if c.enrollmentAge == 0 {
+					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
+				}
+				return &fleet.MDMWindowsEnrolledDevice{CreatedAt: time.Now().Add(-c.enrollmentAge)}, nil
 			}
 			ds.SetOrUpdateMDMDataFuncInvoked = false
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFuncInvoked = false
 
 			err := directIngestMDMWindows(t.Context(), slog.New(slog.DiscardHandler), &fleet.Host{}, ds, c.data)
 			require.NoError(t, err)
-			require.True(t, ds.SetOrUpdateMDMDataFuncInvoked)
+			require.Equal(t, !c.wantMDMDataUnchanged, ds.SetOrUpdateMDMDataFuncInvoked)
 		})
 	}
 }
