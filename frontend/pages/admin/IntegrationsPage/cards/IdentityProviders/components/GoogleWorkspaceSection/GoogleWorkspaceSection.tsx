@@ -35,12 +35,14 @@ const isObfuscatedApiKey = (apiKeyJson: Record<string, string>): boolean => {
 
 interface IGoogleWorkspaceFormErrors {
   domain?: string | null;
+  customerId?: string | null;
   impersonatedUserEmail?: string | null;
   apiKeyJson?: string | null;
 }
 
 interface IGoogleWorkspaceFormData {
   domain: string;
+  customerId: string;
   impersonatedUserEmail: string;
   apiKeyJson: string;
 }
@@ -53,6 +55,9 @@ type ErrorWithMessage = {
 const isErrorWithMessage = (error: unknown): error is ErrorWithMessage => {
   return (error as ErrorWithMessage).message !== undefined;
 };
+
+// As the server validates it: the leading "C" and the ID, as the Google Admin console shows it.
+const GOOGLE_CUSTOMER_ID_REGEX = /^C[0-9A-Za-z]{6,32}$/;
 
 const baseClass = "google-workspace-section";
 
@@ -67,6 +72,7 @@ const GoogleWorkspaceSection = ({
 
   const [formData, setFormData] = useState<IGoogleWorkspaceFormData>({
     domain: "",
+    customerId: "",
     impersonatedUserEmail: "",
     apiKeyJson: "",
   });
@@ -77,9 +83,15 @@ const GoogleWorkspaceSection = ({
   useEffect(() => {
     const integrations = appConfig?.integrations.google_workspace;
     if (Array.isArray(integrations) && integrations.length > 0) {
-      const { domain, impersonated_user_email, api_key_json } = integrations[0];
+      const {
+        domain,
+        customer_id,
+        impersonated_user_email,
+        api_key_json,
+      } = integrations[0];
       setFormData({
         domain,
+        customerId: customer_id ?? "",
         impersonatedUserEmail: impersonated_user_email,
         apiKeyJson: isObfuscatedApiKey(api_key_json)
           ? UNCHANGED_PASSWORD_API_RESPONSE
@@ -89,19 +101,32 @@ const GoogleWorkspaceSection = ({
   }, [appConfig]);
 
   const gomEnabled = appConfig.gitops.gitops_mode_enabled;
-  const { apiKeyJson, domain, impersonatedUserEmail } = formData;
+  const { apiKeyJson, domain, customerId, impersonatedUserEmail } = formData;
 
-  const validateForm = (curFormData: IGoogleWorkspaceFormData) => {
+  // The customer ID's format is checked on blur and submit, not while it's typed.
+  const validateForm = (
+    curFormData: IGoogleWorkspaceFormData,
+    checkCustomerIdFormat = true
+  ) => {
     const errors: IGoogleWorkspaceFormErrors = {};
+    const trimmedCustomerId = curFormData.customerId.trim();
+    if (
+      checkCustomerIdFormat &&
+      trimmedCustomerId &&
+      !GOOGLE_CUSTOMER_ID_REGEX.test(trimmedCustomerId)
+    ) {
+      errors.customerId = "Enter a valid Google customer ID";
+    }
     const anyFilled =
       !!curFormData.domain ||
+      !!trimmedCustomerId ||
       !!curFormData.impersonatedUserEmail ||
       !!curFormData.apiKeyJson;
 
-    // All-or-nothing: if any field is set, all are required.
+    // All-or-nothing: if any field is set, all are required, except that a customer ID stands in for the primary domain.
     if (anyFilled) {
-      if (!curFormData.domain) {
-        errors.domain = "Primary domain must be completed";
+      if (!curFormData.domain && !trimmedCustomerId) {
+        errors.domain = "Enter a primary domain or customer ID";
       }
       if (!curFormData.impersonatedUserEmail) {
         errors.impersonatedUserEmail = "Admin email must be completed";
@@ -131,10 +156,14 @@ const GoogleWorkspaceSection = ({
     ({ name, value }: IInputFieldParseTarget) => {
       const newFormData = { ...formData, [name]: value };
       setFormData(newFormData);
-      setFormErrors(validateForm(newFormData));
+      setFormErrors(validateForm(newFormData, name !== "customerId"));
     },
     [formData]
   );
+
+  const onCustomerIdBlur = () => {
+    setFormErrors(validateForm(formData));
+  };
 
   const onFormSubmit = async (evt: React.FormEvent<HTMLFormElement>) => {
     evt.preventDefault();
@@ -149,12 +178,16 @@ const GoogleWorkspaceSection = ({
 
     try {
       // Disconnect: all fields cleared -> send empty array.
-      const isDisconnect = !domain && !impersonatedUserEmail && !apiKeyJson;
+      const trimmedCustomerId = customerId.trim();
+      const isDisconnect =
+        !domain && !trimmedCustomerId && !impersonatedUserEmail && !apiKeyJson;
 
       let googleWorkspace: Record<string, unknown>[] = [];
       if (!isDisconnect) {
+        // customer_id is always sent, so clearing the field removes it.
         const entry: Record<string, unknown> = {
           domain,
+          customer_id: trimmedCustomerId,
           impersonated_user_email: impersonatedUserEmail,
         };
         // Only send api_key_json when it changed (masked value => preserve existing).
@@ -222,7 +255,19 @@ const GoogleWorkspaceSection = ({
             placeholder="example.com"
             error={formErrors.domain}
             disabled={gomEnabled}
-            helpText="Your Google Workspace primary domain."
+            helpText="Your Google Workspace primary domain. Optional when a customer ID is set."
+          />
+          <InputField
+            label="Customer ID"
+            onChange={onInputChange}
+            onBlur={onCustomerIdBlur}
+            name="customerId"
+            value={customerId}
+            parseTarget
+            placeholder="C0123abcd"
+            error={formErrors.customerId}
+            disabled={gomEnabled}
+            helpText="Sync every domain in the Workspace: users and groups in all its domains, not just the primary domain. Find it in the Google Admin console under Account > Account settings."
           />
           <InputField
             label="Admin email to impersonate"

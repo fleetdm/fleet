@@ -2284,6 +2284,8 @@ func (a ActivityTypeDeletedConditionalAccessOkta) ActivityName() string {
 
 type ActivityTypeAddedGoogleWorkspaceIntegration struct {
 	Domain string `json:"domain"`
+	// CustomerID is set when the integration syncs every domain of the Workspace by customer ID, and names it when Domain is empty.
+	CustomerID string `json:"customer_id,omitempty"`
 }
 
 func (a ActivityTypeAddedGoogleWorkspaceIntegration) ActivityName() string {
@@ -2292,6 +2294,8 @@ func (a ActivityTypeAddedGoogleWorkspaceIntegration) ActivityName() string {
 
 type ActivityTypeEditedGoogleWorkspaceIntegration struct {
 	Domain string `json:"domain"`
+	// CustomerID is set when the integration syncs every domain of the Workspace by customer ID, and names it when Domain is empty.
+	CustomerID string `json:"customer_id,omitempty"`
 }
 
 func (a ActivityTypeEditedGoogleWorkspaceIntegration) ActivityName() string {
@@ -2300,6 +2304,8 @@ func (a ActivityTypeEditedGoogleWorkspaceIntegration) ActivityName() string {
 
 type ActivityTypeDeletedGoogleWorkspaceIntegration struct {
 	Domain string `json:"domain"`
+	// CustomerID is set when the integration syncs every domain of the Workspace by customer ID, and names it when Domain is empty.
+	CustomerID string `json:"customer_id,omitempty"`
 }
 
 func (a ActivityTypeDeletedGoogleWorkspaceIntegration) ActivityName() string {

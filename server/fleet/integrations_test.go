@@ -70,6 +70,52 @@ func TestValidateGoogleWorkspaceIntegrations(t *testing.T) {
 			wantField: "integrations.google_workspace.domain",
 		},
 		{
+			name: "customer ID only",
+			intgs: []*GoogleWorkspaceIntegration{{
+				CustomerID:            "C0123abcd",
+				ImpersonatedUserEmail: "admin@example.com",
+				ApiKey:                validKey(),
+			}},
+		},
+		{
+			name: "domain and customer ID",
+			intgs: []*GoogleWorkspaceIntegration{{
+				Domain:                "example.com",
+				CustomerID:            "C0123abcd",
+				ImpersonatedUserEmail: "admin@example.com",
+				ApiKey:                validKey(),
+			}},
+		},
+		{
+			name: "neither domain nor customer ID",
+			intgs: []*GoogleWorkspaceIntegration{{
+				Domain:                " ",
+				CustomerID:            " ",
+				ImpersonatedUserEmail: "admin@example.com",
+				ApiKey:                validKey(),
+			}},
+			wantField: "integrations.google_workspace.domain",
+		},
+		{
+			name: "customer ID without the C",
+			intgs: []*GoogleWorkspaceIntegration{{
+				CustomerID:            "0123abcd",
+				ImpersonatedUserEmail: "admin@example.com",
+				ApiKey:                validKey(),
+			}},
+			wantField: "integrations.google_workspace.customer_id",
+		},
+		{
+			name: "customer ID that isn't one",
+			intgs: []*GoogleWorkspaceIntegration{{
+				Domain:                "example.com",
+				CustomerID:            "my_customer",
+				ImpersonatedUserEmail: "admin@example.com",
+				ApiKey:                validKey(),
+			}},
+			wantField: "integrations.google_workspace.customer_id",
+		},
+		{
 			name: "missing impersonated_user_email",
 			intgs: []*GoogleWorkspaceIntegration{{
 				Domain: "example.com",
@@ -126,6 +172,27 @@ func TestGoogleWorkspaceObfuscateAndClone(t *testing.T) {
 	assert.JSONEq(t, `"`+MaskedPassword+`"`, string(b))
 }
 
+func TestValidateGoogleWorkspaceIntegrationsCustomerID(t *testing.T) {
+	intgs := []*GoogleWorkspaceIntegration{{
+		CustomerID:            " C0123abcd ",
+		ImpersonatedUserEmail: "admin@example.com",
+		ApiKey:                GoogleCalendarApiKey{Values: map[string]string{GoogleCalendarEmail: "svc@x.com", GoogleCalendarPrivateKey: "key"}},
+	}}
+	invalid := &InvalidArgumentError{}
+	ValidateGoogleWorkspaceIntegrations(intgs, invalid)
+	require.False(t, invalid.HasErrors(), invalid.Error())
+	assert.Equal(t, "C0123abcd", intgs[0].CustomerID)
+	assert.Empty(t, intgs[0].Domain)
+
+	invalid = &InvalidArgumentError{}
+	ValidateGoogleWorkspaceIntegrations([]*GoogleWorkspaceIntegration{{ImpersonatedUserEmail: "admin@example.com", ApiKey: intgs[0].ApiKey}}, invalid)
+	assert.Contains(t, invalid.Error(), "domain or customer_id is required")
+
+	invalid = &InvalidArgumentError{}
+	ValidateGoogleWorkspaceIntegrations([]*GoogleWorkspaceIntegration{{CustomerID: "C01", ImpersonatedUserEmail: "admin@example.com", ApiKey: intgs[0].ApiKey}}, invalid)
+	assert.Contains(t, invalid.Error(), "must be a Google customer ID starting with C, for example C01234abc")
+}
+
 func TestIntegrationsIsGoogleWorkspaceConfigured(t *testing.T) {
 	apiKey := GoogleCalendarApiKey{Values: map[string]string{
 		GoogleCalendarEmail:      "svc@project.iam.gserviceaccount.com",
@@ -160,6 +227,13 @@ func TestIntegrationsIsGoogleWorkspaceConfigured(t *testing.T) {
 			name: "fully configured",
 			intg: Integrations{GoogleWorkspace: []*GoogleWorkspaceIntegration{
 				{Domain: "example.com", ImpersonatedUserEmail: "admin@example.com", ApiKey: apiKey},
+			}},
+			expected: true,
+		},
+		{
+			name: "customer ID instead of a domain",
+			intg: Integrations{GoogleWorkspace: []*GoogleWorkspaceIntegration{
+				{CustomerID: "C0123abcd", ImpersonatedUserEmail: "admin@example.com", ApiKey: apiKey},
 			}},
 			expected: true,
 		},
