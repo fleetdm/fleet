@@ -314,6 +314,18 @@ func TestGetKnownNVDBugRules(t *testing.T) {
 		}
 	}
 
+	// Test that the sigstore Go library CVE doesn't match the sigstore npm package.
+	rule, ok = cpeMatchingRules.FindMatch("CVE-2026-24137")
+	require.True(t, ok)
+
+	sigstoreNpm, err := wfn.Parse("cpe:2.3:a:sigstore:sigstore:1.9.0:*:*:*:*:node.js:*:*")
+	require.NoError(t, err)
+	require.False(t, rule.CPEMatches(sigstoreNpm), "CVE-2026-24137 should not match the sigstore npm package")
+
+	sigstoreGo, err := wfn.Parse("cpe:2.3:a:sigstore:sigstore:1.10.3:*:*:*:*:*:*:*")
+	require.NoError(t, err)
+	require.True(t, rule.CPEMatches(sigstoreGo), "CVE-2026-24137 should match the sigstore Go library")
+
 	// Test that gitk CVEs don't match the base git package
 	gitCPEMeta, err := wfn.Parse("cpe:2.3:a:git:git:2.47.1:*:*:*:*:*:*:*")
 	require.NoError(t, err)
