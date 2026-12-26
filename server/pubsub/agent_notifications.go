@@ -31,6 +31,12 @@ const (
 	subscribeRetryMaxInterval  = 30 * time.Second
 )
 
+// subscribePingInterval is how often the subscription connection is pinged.
+// Redis sends nothing on an idle subscription and a receive that times out
+// breaks the connection, so the pongs keep an idle subscription up; a receive
+// that gets nothing for a few intervals means the connection is dead.
+const subscribePingInterval = 1 * time.Minute
+
 // AgentNotification is the payload published on the agent notifications
 // channel: only the notification type, the targeted hosts and the triggering
 // reason (e.g. "live-<campaign ID>") — never query content or results.
@@ -48,14 +54,17 @@ type AgentNotification struct {
 type RedisAgentNotifier struct {
 	pool   fleet.RedisPool
 	logger *slog.Logger
+	// pingInterval is subscribePingInterval; tests shorten it.
+	pingInterval time.Duration
 }
 
 var _ fleet.AgentCheckInNotifier = (*RedisAgentNotifier)(nil)
 
 func NewRedisAgentNotifier(pool fleet.RedisPool, logger *slog.Logger) *RedisAgentNotifier {
 	return &RedisAgentNotifier{
-		pool:   pool,
-		logger: logger,
+		pool:         pool,
+		logger:       logger,
+		pingInterval: subscribePingInterval,
 	}
 }
 
@@ -181,26 +190,36 @@ func (n *RedisAgentNotifier) subscribeOnce(ctx context.Context, deliver func(Age
 	done := make(chan struct{})
 	var wg sync.WaitGroup
 	wg.Add(1)
-	// the conn must not be closed (deferred above) while the unsubscribe may still be writing
+	// the conn must not be closed (deferred above) while a ping or the unsubscribe may still be writing
 	defer wg.Wait()
 	defer close(done)
 	go func() {
 		defer wg.Done()
-		select {
-		case <-ctx.Done():
-			// Unsubscribe when ctx is done to unblock ReceiveWithTimeout: redigo allows one
-			// concurrent sender and one receiver on a conn, but closing a pooled conn while
-			// another goroutine receives on it races. Closing is the fallback if the
-			// unsubscribe itself cannot be sent, as the conn is already broken then.
-			if err := psc.Unsubscribe(agentNotificationsChannel); err != nil {
-				_ = conn.Close()
+		ping := time.NewTicker(n.pingInterval)
+		defer ping.Stop()
+		for {
+			select {
+			case <-ping.C:
+				// A failed ping breaks the conn, which fails the receive below.
+				_ = psc.Ping("")
+			case <-ctx.Done():
+				// Unsubscribe when ctx is done to unblock ReceiveWithTimeout: redigo allows one
+				// concurrent sender and one receiver on a conn, but closing a pooled conn while
+				// another goroutine receives on it races. Closing is the fallback if the
+				// unsubscribe itself cannot be sent, as the conn is already broken then.
+				if err := psc.Unsubscribe(agentNotificationsChannel); err != nil {
+					_ = conn.Close()
+				}
+				return
+			case <-done:
+				return
 			}
-		case <-done:
 		}
 	}()
 
 	for {
-		switch msg := psc.ReceiveWithTimeout(1 * time.Hour).(type) {
+		// A pong matches no case below; it only starts the next receive.
+		switch msg := psc.ReceiveWithTimeout(3 * n.pingInterval).(type) {
 		case redigo.Message:
 			var notification AgentNotification
 			if err := json.Unmarshal(msg.Data, &notification); err != nil {
