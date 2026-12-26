@@ -627,6 +627,30 @@ module.exports.routes = {
     }
   },
 
+  'GET /microsoft-conditional-access/done': {
+    action: 'microsoft-proxy/view-microsoft-conditional-access-done',
+    locals: {
+      showConfigurationProfileLayout: true,
+      disableChatbotAndIndexing: true,
+    }
+  },
+
+  'GET /microsoft-conditional-access/not-allowed': {
+    action: 'microsoft-proxy/view-microsoft-conditional-access-not-allowed',
+    locals: {
+      showConfigurationProfileLayout: true,
+      disableChatbotAndIndexing: true,
+    }
+  },
+
+  'GET /microsoft-conditional-access/error': {
+    action: 'microsoft-proxy/view-microsoft-conditional-access-error',
+    locals: {
+      showConfigurationProfileLayout: true,
+      disableChatbotAndIndexing: true,
+    }
+  },
+
   'GET /legal/terms': {
     action: 'legal/view-terms',
   },
@@ -1771,6 +1795,8 @@ module.exports.routes = {
   'POST /api/v1/microsoft-compliance-partner/compliance-policy': { action: 'microsoft-proxy/create-compliance-policy', csrf: false },
   'GET /api/v1/microsoft-compliance-partner/device/message': { action: 'microsoft-proxy/get-one-compliance-status-result', },
   'GET /api/v1/microsoft-compliance-partner/adminconsent': { action: 'microsoft-proxy/receive-redirect-from-microsoft', },
+  'GET /api/v1/microsoft-compliance-partner/device-sign-in': { action: 'microsoft-proxy/redirect-to-microsoft-device-sign-in' },
+  'GET /api/v1/microsoft-compliance-partner/device-sign-in/callback': { action: 'microsoft-proxy/receive-redirect-from-microsoft-device-sign-in' },
 
   //  ╔═╗╔═╗╔═╗╔═╗╦  ╔═╗  ╔═╗╦═╗╔═╗═╗ ╦╦ ╦  ╔═╗╔╗╔╔╦╗╔═╗╔═╗╦╔╗╔╔╦╗╔═╗
   //  ║ ╦║ ║║ ║║ ╦║  ║╣   ╠═╝╠╦╝║ ║╔╩╦╝╚╦╝  ║╣ ║║║ ║║╠═╝║ ║║║║║ ║ ╚═╗

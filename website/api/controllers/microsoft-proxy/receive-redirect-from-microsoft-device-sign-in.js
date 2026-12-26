@@ -1,0 +1,131 @@
+module.exports = {
+
+
+  friendlyName: 'Receive redirect from Microsoft device sign-in',
+
+
+  description: 'Exchanges the code from an iOS/iPadOS end user\'s Microsoft sign-in for an ID token, sends it to the Fleet server, and redirects to a result page.',
+
+
+  inputs: {
+    code: {
+      type: 'string',
+      description: 'The authorization code from Microsoft sign-in.',
+    },
+    state: {
+      type: 'string',
+      description: 'The values from the start sign-in request, carried through Microsoft sign-in.',
+    },
+    error: {
+      type: 'string',
+      description: 'This value is only present if sign-in failed or the end user cancelled it.',
+    },
+    error_description: {// eslint-disable-line camelcase
+      type: 'string',
+      description: 'This value is only present if sign-in failed or the end user cancelled it.',
+    },
+  },
+
+
+  exits: {
+    success: { description: 'The end user was redirected to a result page.', responseType: 'redirect' },
+    redirect: { responseType: 'redirect' },
+  },
+
+
+  fn: async function ({code, state, error, error_description}) {// eslint-disable-line camelcase
+
+    let errorPageUrl = '/microsoft-conditional-access/error';
+
+    if(error || !code) {
+      // Only Microsoft's AADSTS code is logged: the rest of the description is free text from Microsoft.
+      let aadstsCode = _.isString(error_description) ? (error_description.match(/AADSTS\d+/) || [])[0] : undefined;// eslint-disable-line camelcase
+      sails.log.warn(`A Microsoft device sign-in for Entra conditional access failed. Error: ${_.isString(error) ? error.slice(0, 100) : 'none (no code)'}. AADSTS code: ${aadstsCode || 'none'}`);
+      return errorPageUrl;
+    }
+
+    let valuesFromSignIn;
+    try {
+      valuesFromSignIn = JSON.parse(Buffer.from(state || '', 'base64url').toString());
+    } catch(unusedErr) {
+      return errorPageUrl;
+    }
+    if(!_.isObject(valuesFromSignIn) || !_.isString(valuesFromSignIn.entraTenantId) || !_.isString(valuesFromSignIn.token) || !valuesFromSignIn.token) {
+      return errorPageUrl;
+    }
+
+    let informationAboutThisTenant = await MicrosoftComplianceTenant.findOne({entraTenantId: valuesFromSignIn.entraTenantId.toLowerCase(), setupCompleted: true});
+    if(!informationAboutThisTenant) {
+      return errorPageUrl;
+    }
+
+    // Errors from these requests are logged without inspecting them, because they can carry the code, the ID token, the one-time token, or a secret.
+    let tokenResponse = await sails.helpers.http.sendHttpRequest.with({
+      method: 'POST',
+      url: `https://login.microsoftonline.com/${encodeURIComponent(informationAboutThisTenant.entraTenantId)}/oauth2/v2.0/token`,
+      enctype: 'application/x-www-form-urlencoded',
+      body: {
+        client_id: sails.config.custom.compliancePartnerClientId,// eslint-disable-line camelcase
+        client_secret: sails.config.custom.compliancePartnerClientSecret,// eslint-disable-line camelcase
+        grant_type: 'authorization_code',// eslint-disable-line camelcase
+        code: code,
+        redirect_uri: `${sails.config.custom.baseUrl}/api/v1/microsoft-compliance-partner/device-sign-in/callback`,// eslint-disable-line camelcase
+        scope: 'openid profile',
+        claims: JSON.stringify({id_token: {deviceid: {essential: true}}}),// eslint-disable-line camelcase
+      }
+    }).intercept((err)=>{
+      let aadstsCode;
+      if(err.raw && _.isString(err.raw.body)) {
+        aadstsCode = (err.raw.body.match(/AADSTS\d+/) || [])[0];
+      }
+      sails.log.warn(`When exchanging an authorization code for a Microsoft device sign-in (Entra tenant ID: ${informationAboutThisTenant.entraTenantId}), an error occurred. Exit: ${err.exit}. Status: ${err.raw && err.raw.statusCode}. AADSTS code: ${aadstsCode || 'none'}`);
+      return {redirect: errorPageUrl};
+    });
+
+    let idToken;
+    try {
+      idToken = JSON.parse(tokenResponse.body).id_token;
+    } catch(unusedErr) {
+      sails.log.warn(`Could not parse the response from Microsoft's token endpoint for a Microsoft device sign-in (Entra tenant ID: ${informationAboutThisTenant.entraTenantId}).`);
+      return errorPageUrl;
+    }
+    if(!_.isString(idToken) || !idToken) {
+      sails.log.warn(`Microsoft's token endpoint returned no ID token for a Microsoft device sign-in (Entra tenant ID: ${informationAboutThisTenant.entraTenantId}).`);
+      return errorPageUrl;
+    }
+
+    // The Fleet server verifies the ID token, so it's sent as-is.
+    let registerResponse = await sails.helpers.http.sendHttpRequest.with({
+      method: 'POST',
+      url: `${informationAboutThisTenant.fleetInstanceUrl}/api/v1/fleet/microsoft_conditional_access/register`,
+      headers: {
+        'Authorization': `Bearer ${informationAboutThisTenant.fleetServerSecret}`
+      },
+      body: {
+        token: valuesFromSignIn.token,
+        id_token: idToken,// eslint-disable-line camelcase
+      }
+    }).intercept((err)=>{
+      sails.log.warn(`When sending a Microsoft device sign-in to a Fleet instance (${informationAboutThisTenant.fleetInstanceUrl}), an error occurred. Exit: ${err.exit}. Status: ${err.raw && err.raw.statusCode}. Error code: ${err.raw && err.raw.code}`);
+      return {redirect: errorPageUrl};
+    });
+
+    let registrationResult;
+    try {
+      registrationResult = JSON.parse(registerResponse.body).result;
+    } catch(unusedErr) {
+      return errorPageUrl;
+    }
+
+    if(registrationResult === 'done') {
+      return '/microsoft-conditional-access/done';
+    } else if(registrationResult === 'not_allowed') {
+      return '/microsoft-conditional-access/not-allowed';
+    } else {
+      return errorPageUrl;
+    }
+
+  }
+
+
+};
