@@ -265,6 +265,11 @@ func run(cfg *Config) error {
 			appLogger.ErrorContext(ctx, gatekeeperErr.Error())
 		}
 
+		systemExtensionsErr := checkSystemExtensions(ctx, appLogger, ac, appPaths)
+		if systemExtensionsErr != nil {
+			appLogger.ErrorContext(ctx, fmt.Sprintf("System extension profile check failed: %v", systemExtensionsErr))
+		}
+
 		// A failure here still runs the uninstall below so the next app starts
 		// from a clean runner. When appExists found the app outside programs, no
 		// rows is expected, but the query still runs to catch errors.
@@ -292,7 +297,7 @@ func run(cfg *Config) error {
 
 		// Uninstall
 		uninstalled := ac.uninstallApp(ctx)
-		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil {
+		if !uninstalled || existsQueryFailed || patchedQueryFailed || gatekeeperErr != nil || systemExtensionsErr != nil {
 			appWithError = append(appWithError, ac.Name)
 			cleanupTmpDir()
 			continue
