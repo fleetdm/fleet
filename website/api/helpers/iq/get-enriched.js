@@ -58,6 +58,7 @@ module.exports = {
     require('assert')(sails.config.custom.iqSecret);// FUTURE: Rename this config
     require('assert')(sails.config.custom.RX_PROTOCOL_AND_COMMON_SUBDOMAINS);
     require('assert')(sails.config.custom.bannedEmailDomainsForWebsiteSubmissions);
+    require('assert')(sails.config.custom.bannedEmailDomainsForCSRSigning);
 
     sails.log.verbose('Enriching from…', emailAddress,linkedinUrl,firstName,lastName,organization);
 
@@ -79,8 +80,11 @@ module.exports = {
     }//ﬁ
 
 
-    // If this helper is running for a user who signed up wth a personal email address before we added the work email requirement, Set emailDomain to undefined to remove it from the search criteria.
-    if(sails.config.custom.bannedEmailDomainsForWebsiteSubmissions.includes(emailDomain)){
+    // A personal email domain says nothing about where someone works, so remove it from the search criteria.
+    let isPersonalEmailAddress = false;
+    let personalEmailDomains = sails.config.custom.bannedEmailDomainsForWebsiteSubmissions.concat(sails.config.custom.bannedEmailDomainsForCSRSigning);
+    if(emailDomain && personalEmailDomains.includes(emailDomain.toLowerCase())){
+      isPersonalEmailAddress = true;
       emailDomain = undefined;
     }
 
@@ -90,7 +94,8 @@ module.exports = {
     // [?] Why?  It provides us with a better unique id than an email.  For example, consider
     //     how everyone has more than one email.  This way, we can avoid sending any emails that
     //     people might experience as "spam", even if they unsubscribe from a different email.
-    if (!linkedinPersonIdOrUrlSlug && (firstName || lastName || emailAddress)) {
+    // Don't guess a name from a personal email address: searching on that alone could match a stranger and their employer.
+    if (!linkedinPersonIdOrUrlSlug && (firstName || lastName || (emailAddress && !isPersonalEmailAddress))) {
       let searchBy = {};
       if (firstName && !lastName) {
         searchBy.name = firstName;
