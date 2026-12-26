@@ -146,6 +146,16 @@
   },
   {
     "software": {
+      "name": ["flex"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "product": ["flex"],
+      "vendor": ["westes"]
+    }
+  },
+  {
+    "software": {
       "name": ["pass"],
       "source": ["homebrew_packages"]
     },

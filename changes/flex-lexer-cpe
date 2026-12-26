@@ -1,0 +1,1 @@
+- Fixed false-positive Apache Flex vulnerabilities, such as CVE-2015-1773, being reported for the flex lexical analyzer installed through Homebrew. It now matches its own CPE (westes:flex).
