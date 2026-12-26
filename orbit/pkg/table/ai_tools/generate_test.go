@@ -133,3 +133,19 @@ func TestSharedInputsDropSnapshotOfCancelledQuery(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, c.snaps, "the next query takes a fresh snapshot")
 }
+
+func TestSnapshotFollowsHomeWalk(t *testing.T) {
+	stubSharedInputs(t, []homes.Home{{Dir: t.TempDir()}})
+	var order []string
+	takeSnapshot = func(context.Context) *proc.Snapshot {
+		order = append(order, "snapshot")
+		return proc.NewSnapshot(nil, nil)
+	}
+	walkHome = func(string, []string) []fsutil.WalkedDir { order = append(order, "walk"); return nil }
+	// A snapshot cached by an apps query must be refreshed after a later walk.
+	_, _, _, err := shared.get(t.Context(), true, true, false)
+	require.NoError(t, err)
+	_, _, _, err = shared.get(t.Context(), true, true, true)
+	require.NoError(t, err)
+	require.Equal(t, []string{"snapshot", "walk", "snapshot"}, order)
+}

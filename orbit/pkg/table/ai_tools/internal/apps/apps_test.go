@@ -1,6 +1,9 @@
 package apps
 
 import (
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/fsutil"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
@@ -89,5 +92,75 @@ func TestMarkRunningWordBoundary(t *testing.T) {
 	}})
 	if match.Running != 1 || match.PID != 7 {
 		t.Errorf("dia should match process \"Dia\": Running=%d PID=%d", match.Running, match.PID)
+	}
+}
+
+func TestChatGPTProcessIdentity(t *testing.T) {
+	k, ok := knownByName("chatgpt")
+	if !ok {
+		t.Fatal("missing ChatGPT entry")
+	}
+	const executable = "/Applications/ChatGPT.app/Contents/MacOS/ChatGPT"
+	for _, tc := range []struct {
+		name, exe string
+		running   int
+	}{
+		{"ChatGPT", executable, 1},
+		{"ChatGPT Dot", "/Applications/ChatGPT.app/Contents/Resources/Spot.app/Contents/MacOS/ChatGPT Dot", 0},
+		{"ChatGPT", "/unrelated/ChatGPT", 0},
+	} {
+		a := App{Name: "chatgpt", execPath: executable}
+		markRunning(&a, k, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: tc.name, Exe: tc.exe}}})
+		if a.Running != tc.running || a.PID != 7*tc.running {
+			t.Errorf("%s: got running=%d pid=%d", tc.name, a.Running, a.PID)
+		}
+	}
+	// Platforms without a resolved bundle executable retain name matching.
+	a := App{Name: "chatgpt"}
+	markRunning(&a, k, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: "ChatGPT"}}})
+	if a.Running != 1 || a.PID != 7 {
+		t.Fatalf("name fallback changed: %+v", a)
+	}
+}
+
+func TestSameExecutable(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "ChatGPT"), filepath.Join(dir, "link")
+	if err := os.WriteFile(target, []byte("binary"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if !sameExecutable(link, target) {
+		t.Fatal("same executable through symlink rejected")
+	}
+	if sameExecutable("", "") || sameExecutable(target, filepath.Join(dir, "missing")) {
+		t.Fatal("invalid executable accepted")
+	}
+}
+
+func TestEnrichApps(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "executable")
+	if err := os.WriteFile(path, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wantHash := fsutil.SHA256(path)
+	if wantHash == "" {
+		t.Fatal("fixture must be hashable")
+	}
+	rows := enrichApps([]App{
+		{Name: "skydive", Running: 1, PID: 42, SHA256: "confined-hash", hashHandled: true, execPath: path},
+		{Name: "ollama", execPath: path},
+		{Name: "chatgpt", Path: path},
+	}, &proc.Snapshot{Procs: map[int]proc.Process{7: {Name: "Ollama"}}})
+	if rows[0].DisplayName != "skydive" || rows[0].SHA256 != "confined-hash" || rows[0].Running != 1 || rows[0].PID != 42 {
+		t.Fatalf("platform state overwritten: %+v", rows[0])
+	}
+	if rows[1].ServesLocalAPI != 1 || rows[1].APIPort != 11434 || rows[1].Running != 1 || rows[1].PID != 7 || rows[1].SHA256 != wantHash {
+		t.Fatalf("known app enrichment failed: %+v", rows[1])
+	}
+	if rows[2].SHA256 != wantHash || rows[2].Running != 0 || rows[2].PID != 0 {
+		t.Fatalf("path hash fallback failed: %+v", rows[2])
 	}
 }

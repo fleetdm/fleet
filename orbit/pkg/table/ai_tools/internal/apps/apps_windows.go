@@ -3,6 +3,7 @@
 package apps
 
 import (
+	"github.com/fleetdm/fleet/v4/orbit/pkg/table/ai_tools/internal/proc"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/internal/homes"
 	"golang.org/x/sys/windows/registry"
 )
@@ -76,7 +77,7 @@ func realUserHives() []string {
 	return out
 }
 
-func scanApps(homesList []homes.Home) []App {
+func scanApps(homesList []homes.Home, _ *proc.Snapshot) []App {
 	c := newAppCollector()
 
 	for _, r := range uninstallRoots() {
