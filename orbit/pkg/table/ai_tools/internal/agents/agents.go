@@ -113,6 +113,19 @@ func Scan(h homes.Home, snap *proc.Snapshot, b *evidence.Bundle) []Agent {
 		if a.BinaryPath != "" {
 			a.Evidence += ",binary"
 		}
+		// The pressly migration CLI is also named goose. A process with
+		// that name is no more conclusive than the executable itself.
+		if k.name == "goose" {
+			if !fsutil.Exists(gooseConfigPath(r)) {
+				continue
+			}
+			signals := evidence.Signals{"binary": {}, "tool_home": {}}
+			if a.Running == 1 {
+				signals.Add("running")
+			}
+			a.Confidence = evidence.Score(signals)
+			a.Evidence = signals.CSV()
+		}
 		a.SHA256 = fsutil.SHA256(resolveSystemBinary(a.BinaryPath))
 		enrichPosture(&a, k, h, cmdline)
 		seen[a.Name] = len(out)
@@ -123,7 +136,7 @@ func Scan(h homes.Home, snap *proc.Snapshot, b *evidence.Bundle) []Agent {
 	if b != nil {
 		for _, c := range evidence.AgentCandidates(h, snap, b) {
 			if idx, ok := seen[c.Name]; ok && mergesInto(out[idx], c) {
-				// Merge into catalog row: keep conf 100, union evidence.
+				// Merge into catalog row: keep its confidence, union evidence.
 				out[idx].Evidence = mergeEvidence(out[idx].Evidence, c.Signals.CSV())
 				if c.Running == 1 && out[idx].Running == 0 {
 					out[idx].Running, out[idx].PID = c.Running, c.PID
@@ -264,6 +277,14 @@ func detect(k known, home string, binDirs, nmDirs []string) (Agent, bool) {
 		a.Binary = k.binaries[0]
 	}
 	return a, true
+}
+
+func gooseConfigPath(r paths.Roots) string {
+	// AppData is populated only for Windows homes by paths.For.
+	if r.AppData != "" {
+		return filepath.Join(r.AppData, "Block", "goose", "config", "config.yaml")
+	}
+	return filepath.Join(r.XDGConfig, "goose", "config.yaml")
 }
 
 // systemBinPrefixes are trusted system / package-manager directories where
