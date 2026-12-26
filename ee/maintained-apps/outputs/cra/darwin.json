@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.0.4",
+      "version": "1.0.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'dk.kildahl.cra';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dk.kildahl.cra' AND version_compare(bundle_short_version, '1.0.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dk.kildahl.cra' AND version_compare(bundle_short_version, '1.0.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dk.kildahl.cra' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/VictorKildahl/cra/releases/download/v1.0.4/Cra.dmg",
+      "installer_url": "https://github.com/VictorKildahl/cra/releases/download/v1.0.5/Cra.dmg",
       "install_script_ref": "9ff9f23a",
       "uninstall_script_ref": "d065f452",
-      "sha256": "9d0ce0f6c73acfda0de337b0d3813f67821469d7693acc60daf06ade7a4ca655",
+      "sha256": "1cd67855da02a05e109d35f00404f60aaa432fb8b70cace3bdc6767f479a9485",
       "default_categories": [
         "Browsers"
       ]
