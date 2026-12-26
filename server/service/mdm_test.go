@@ -5818,6 +5818,12 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			assert.Equal(t, testHostID, hostID)
 			return false, nil
 		}
+		// The host was last linked to an enrollment from this hardware, as when its device enrolls again after a wipe.
+		ds.GetWindowsMDMUUIDOwnerHardwareIDFunc = func(_ context.Context, hostID uint, hostUUID string) (string, error) {
+			assert.Equal(t, testHostID, hostID)
+			assert.Equal(t, testHostUUID, hostUUID)
+			return testHardwareID, nil
+		}
 	}
 
 	t.Run("unlinked enrollment: Get for DevDetail SMBIOSSerialNumber is injected", func(t *testing.T) {
@@ -5907,6 +5913,8 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			agentEnrolled        bool
 			agentErr             error
 			staleEnrollment      bool // enrolled longer ago than the refetch window
+			ownerUnknown         bool // no hardware ID is recorded for the host
+			ownerErr             error
 			wantConflictCheck    bool
 			wantLinked           bool
 		}{
@@ -5937,6 +5945,10 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 				agentErr: errors.New("db is down"), wantConflictCheck: true,
 			},
 			{
+				// An enrollment can carry an empty hardware ID, which must not match an empty recorded one.
+				name: "serial, no hardware ID recorded for the host: refused", ownerUnknown: true, wantConflictCheck: true,
+			},
+			{
 				name: "ZTDID, host not held by other hardware: linked", ztdID: testZTDID, hardwareID: testHardwareID,
 				wantConflictCheck: true, wantLinked: true,
 			},
@@ -5951,6 +5963,10 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 			{
 				name: "ZTDID, host an agent enrolled as: refused", ztdID: testZTDID, hardwareID: testHardwareID,
 				agentEnrolled: true, wantConflictCheck: true,
+			},
+			{
+				name: "ZTDID, hardware ID lookup fails: refused", ztdID: testZTDID, hardwareID: testHardwareID,
+				ownerErr: errors.New("db is down"), wantConflictCheck: true,
 			},
 			{
 				name: "ZTDID, pending autopilot host without uuid: deferred before the conflict check", ztdID: testZTDID,
@@ -5996,6 +6012,11 @@ func TestProcessIncomingMDMCmdsDevDetailLinkage(t *testing.T) {
 				ds.HostAgentEnrolledFunc = func(_ context.Context, hostID uint) (bool, error) {
 					assert.Equal(t, testHostID, hostID)
 					return tc.agentEnrolled, tc.agentErr
+				}
+				if tc.ownerUnknown || tc.ownerErr != nil {
+					ds.GetWindowsMDMUUIDOwnerHardwareIDFunc = func(_ context.Context, _ uint, _ string) (string, error) {
+						return "", tc.ownerErr
+					}
 				}
 
 				// Every device reports a serial, so a refused or deferred ZTDID link must not fall through to the serial branch.

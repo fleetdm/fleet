@@ -1498,7 +1498,8 @@ func (s *integrationMDMTestSuite) TestWindowsAutopilotESPCommands() {
 			suffix        string
 			agentEnrolled bool
 		}{
-			// As when the device comes back from a reset, which forgets the host's agent.
+			// As when the device comes back from a reset, which forgets the host's agent, and enrolls again from the hardware the host
+			// was linked to.
 			{name: "host no agent has enrolled as", suffix: "esp-link"},
 			// The serial is only the device's claim, so the host's own agent has to link it instead.
 			{name: "host an agent enrolled as", suffix: "esp-link-agent", agentEnrolled: true},
@@ -1513,6 +1514,13 @@ func (s *integrationMDMTestSuite) TestWindowsAutopilotESPCommands() {
 				}
 				d := mdmtest.NewTestMDMClientWindowsAutomatic(s.server.URL, tc.suffix+"@example.com", mdmtest.TestWindowsMDMClientWithSigningKeyAndTenantID(s.jwtSigningKey, defaultFakeJWTKeyID, tenantID))
 				require.NoError(t, d.Enroll())
+				if !tc.agentEnrolled {
+					mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+						_, err := q.ExecContext(ctx, `INSERT INTO host_mdm_uuid_owners (host_uuid, mdm_platform, host_id, claimed_by, mdm_hardware_id)
+							VALUES (?, 'windows', ?, 'windows_link', ?)`, host.UUID, host.ID, d.HardwareID)
+						return err
+					})
+				}
 
 				cmds, err := d.StartManagementSession()
 				require.NoError(t, err)
@@ -2649,6 +2657,114 @@ func (s *integrationMDMTestSuite) TestWindowsMDMEntraEnrollmentBoundToEntraDevic
 		require.ErrorContains(t, newEntraHost(victim.HardwareID, uuid.NewString()).Enroll(), "SOAP fault")
 		requireEnrollment(t, victim.HardwareID, fleetdDevice.DeviceID, victim.EntraDeviceID)
 	})
+}
+
+// TestWindowsMDMLinkByDeviceReportedIDAfterWipe covers an Entra enrollment reporting the serial or Autopilot device ID of a host whose
+// wipe its device acknowledged, which forgets the host's agent: it links only when it is from the hardware the host was linked to.
+func (s *integrationMDMTestSuite) TestWindowsMDMLinkByDeviceReportedIDAfterWipe() {
+	t := s.T()
+	ctx := t.Context()
+
+	tenantID := uuid.NewString()
+	s.DoJSON("PATCH", "/api/latest/fleet/config",
+		json.RawMessage(`{ "mdm": { "windows_entra_tenant_ids": ["`+tenantID+`"] } }`), http.StatusOK, &appConfigResponse{})
+	entraEnroll := func(t *testing.T, hardwareID string) *mdmtest.TestWindowsMDMClient {
+		d := mdmtest.NewTestMDMClientWindowsAutomatic(s.server.URL, "user-"+uuid.NewString()+"@example.com",
+			mdmtest.TestWindowsMDMClientNotInOOBE(), mdmtest.TestWindowsMDMClientWithSigningKeyAndTenantID(s.jwtSigningKey, defaultFakeJWTKeyID, tenantID))
+		if hardwareID != "" {
+			d.HardwareID = hardwareID
+		}
+		require.NoError(t, d.Enroll())
+		return d
+	}
+	// linkedHostUUID runs a management session that answers the DevDetail serial Get with serial, and returns the host UUID the
+	// enrollment is linked to after it.
+	linkedHostUUID := func(t *testing.T, d *mdmtest.TestWindowsMDMClient, serial string) string {
+		cmds, err := d.StartManagementSession()
+		require.NoError(t, err)
+		msgID, err := d.GetCurrentMsgID()
+		require.NoError(t, err)
+		for _, c := range cmds {
+			if c.Verb == fleet.CmdGet && c.Cmd.GetTargetURI() == devDetailSMBIOSSerialNumberURI {
+				d.AppendResponse(fleet.SyncMLCmd{
+					XMLName: xml.Name{Local: fleet.CmdResults}, MsgRef: &msgID, CmdRef: &c.Cmd.CmdID.Value, Cmd: new(fleet.CmdGet),
+					Items: []fleet.CmdItem{{Source: new(devDetailSMBIOSSerialNumberURI), Data: &fleet.RawXmlData{Content: serial}}},
+					CmdID: fleet.CmdID{Value: uuid.NewString()},
+				})
+			}
+		}
+		_, err = d.SendResponse()
+		require.NoError(t, err)
+		enrollment, err := s.ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, d.DeviceID)
+		require.NoError(t, err)
+		return enrollment.HostUUID
+	}
+
+	for _, tc := range []struct {
+		name          string
+		sameDevice    bool
+		byAutopilotID bool
+		mdmTurnedOff  bool
+	}{
+		{name: "the wiped device links again by serial", sameDevice: true},
+		{name: "the wiped device links again after turning MDM off", sameDevice: true, mdmTurnedOff: true},
+		{name: "another device does not link by serial"},
+		{name: "the wiped device links again by Autopilot device ID", sameDevice: true, byAutopilotID: true},
+		{name: "another device does not link by Autopilot device ID", byAutopilotID: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			host, device := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+			autopilotDeviceID := uuid.NewString()
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `INSERT INTO host_autopilot_devices (host_id, autopilot_device_id, entra_device_id, tenant_id)
+					VALUES (?, ?, ?, ?)`, host.ID, autopilotDeviceID, uuid.NewString(), tenantID)
+				return err
+			})
+
+			s.Do("POST", fmt.Sprintf("/api/latest/fleet/hosts/%d/wipe", host.ID), nil, http.StatusOK)
+			status, err := s.ds.GetHostLockWipeStatus(ctx, host)
+			require.NoError(t, err)
+			_, err = device.StartManagementSession()
+			require.NoError(t, err)
+			msgID, err := device.GetCurrentMsgID()
+			require.NoError(t, err)
+			device.AppendResponse(fleet.SyncMLCmd{
+				XMLName: xml.Name{Local: fleet.CmdStatus}, MsgRef: &msgID, CmdRef: &status.WipeMDMCommand.CommandUUID, Cmd: new(fleet.CmdExec),
+				Data: new("200"), CmdID: fleet.CmdID{Value: uuid.NewString()},
+			})
+			_, err = device.SendResponse()
+			require.NoError(t, err)
+			// The wiped device enrolls again, without linking.
+			reenrolled := entraEnroll(t, device.HardwareID)
+			agentEnrolled, err := s.ds.HostAgentEnrolled(ctx, host.ID)
+			require.NoError(t, err)
+			require.False(t, agentEnrolled, "the acknowledged wipe forgets the host's agent")
+			if tc.mdmTurnedOff {
+				require.NoError(t, reenrolled.Unenroll())
+				reenrolled = entraEnroll(t, device.HardwareID)
+			}
+
+			d := reenrolled
+			if !tc.sameDevice {
+				d = entraEnroll(t, "")
+			}
+			serial := host.HardwareSerial
+			if tc.byAutopilotID {
+				// The device sends its Autopilot device ID at enrollment, which the test client can't, so it's set directly.
+				mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+					_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET ztd_registration_id = ? WHERE mdm_device_id = ?`,
+						autopilotDeviceID, d.DeviceID)
+					return err
+				})
+				serial = "OTHER-" + uuid.NewString()[:8]
+			}
+			if tc.sameDevice {
+				assert.Equal(t, host.UUID, linkedHostUUID(t, d, serial))
+			} else {
+				assert.Empty(t, linkedHostUUID(t, d, serial))
+			}
+		})
+	}
 }
 
 // TestWindowsMDMLinkAtFleetdEnrollment covers the link of an automatic enrollment made before fleetd is installed: fleetd's
