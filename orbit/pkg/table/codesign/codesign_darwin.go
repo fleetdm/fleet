@@ -32,6 +32,9 @@ func Columns() []table.ColumnDefinition {
 		// cdhash_sha256 is the SHA256 hash returned by codesign of the code directory for the macOS app or executable.
 		// It is a unique identifier for the code signature of the app.
 		table.TextColumn("cdhash_sha256"),
+		// authority is the common name of the certificate that signed the app, e.g.
+		// "Developer ID Application: Google LLC (EQHXZ8M8AV)". It's "" for ad hoc signed and unsigned apps.
+		table.TextColumn("authority"),
 	}
 }
 
@@ -57,6 +60,7 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 		row := map[string]string{
 			"path":            path,
 			"team_identifier": "",
+			"authority":       "",
 		}
 		output, err := exec.CommandContext(ctx, "/usr/bin/codesign",
 			// `codesign --display` does not perform any verification of executables/resources,
@@ -75,6 +79,7 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 		info := parseCodesignOutput(output)
 		row["team_identifier"] = info.teamIdentifier
 		row["cdhash_sha256"] = info.cdHash
+		row["authority"] = info.authority
 		rows = append(rows, row)
 	}
 
@@ -84,11 +89,13 @@ func Generate(ctx context.Context, queryContext table.QueryContext) ([]map[strin
 type parsedInfo struct {
 	teamIdentifier string
 	cdHash         string
+	authority      string
 }
 
 func parseCodesignOutput(output []byte) parsedInfo {
 	const teamIdentifierPrefix = "TeamIdentifier="
 	const cdHashPrefix = "CDHash="
+	const authorityPrefix = "Authority="
 
 	scanner := bufio.NewScanner(bytes.NewReader(output))
 	var info parsedInfo
@@ -102,6 +109,9 @@ func parseCodesignOutput(output []byte) parsedInfo {
 			}
 		} else if strings.HasPrefix(line, cdHashPrefix) {
 			info.cdHash = strings.TrimSpace(strings.TrimPrefix(line, cdHashPrefix))
+		} else if strings.HasPrefix(line, authorityPrefix) && info.authority == "" {
+			// codesign prints the certificate chain leaf first, so the first Authority line is the signer.
+			info.authority = strings.TrimSpace(strings.TrimPrefix(line, authorityPrefix))
 		}
 	}
 	return info
