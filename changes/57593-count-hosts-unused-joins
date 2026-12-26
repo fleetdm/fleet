@@ -1,0 +1,1 @@
+- Made `GET /api/v1/fleet/hosts/count` without `label_id` cheaper: it no longer joins the per-host tables (seen times, MDM seen times, software updates, fleets, disks, Fleet agent info, Autopilot, MDM, disk encryption keys, DEP assignments) that none of its filters, sort key or cursor use.
