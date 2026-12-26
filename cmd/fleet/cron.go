@@ -1381,7 +1381,15 @@ func newAppleMDMWorkerSchedule(
 		NewActivityFn:         newActivityFn,
 	}
 
-	w.Register(appleMDM)
+	// This has to be in the same worker as appleMDM, which runs one job at a time. When a setup experience install fails while
+	// appleMDM requests it, its step gets the command UUID that this job looks for only after the request returns.
+	failedAppInstall := &worker.FailedAppInstall{
+		Datastore:     ds,
+		Log:           logger,
+		NewActivityFn: newActivityFn,
+	}
+
+	w.Register(appleMDM, failedAppInstall)
 
 	s := schedule.New(
 		ctx, name, instanceID, scheduleInterval, ds, ds,

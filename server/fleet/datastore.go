@@ -3901,7 +3901,7 @@ type Datastore interface {
 	// RecordFailedInHouseAppInstall is the in-house (.ipa) counterpart of
 	// RecordFailedVPPAppInstall.
 	RecordFailedInHouseAppInstall(ctx context.Context, hostID, inHouseAppID uint, commandUUID, failureReason string, opts HostSoftwareInstallOptions) (*User, *ActivityTypeInstalledSoftware, error)
-	// GetVPPInstallReleaseInfoForCancel looks up the canceled VPP install row
+	// GetVPPInstallReleaseInfoForCancel looks up the canceled or failed VPP install row
 	// to decide whether (and how) to release a reserved VPP license seat.
 	// Returns NotFound if no matching row exists.
 	GetVPPInstallReleaseInfoForCancel(ctx context.Context, hostID uint, executionID string) (*VPPInstallReleaseInfo, error)
@@ -4676,6 +4676,8 @@ type Datastore interface {
 
 	// RetryVPPInstall retries a single VPP install that failed for the host.
 	// It makes sure to queue a new nano command and update the command_uuid in the host_vpp_software_installs table, as well as the execution ID for the activity.
+	// It changes nothing and returns an error that matches apple_mdm.ErrUnresolvableAppConfigVar if the host has no value for something in the app's configuration or its values make the configuration invalid.
+	// It changes nothing and returns a not found error if the install failed for good or was retried since the caller read it.
 	RetryVPPInstall(ctx context.Context, vppInstall *HostVPPSoftwareInstallLite) error
 
 	// MDMWindowsUpdateEnrolledDeviceCredentials updates the credentials hash for the enrolled Windows device.

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mock"
@@ -112,6 +114,9 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 		}
 		ds.InsertHostVPPSoftwareInstallFunc = func(_ context.Context, _ uint, _ fleet.VPPAppID, _ string, _ string, _ fleet.HostSoftwareInstallOptions) error {
 			return nil
+		}
+		ds.GetHostVPPInstallByCommandUUIDFunc = func(_ context.Context, commandUUID string) (*fleet.HostVPPSoftwareInstallLite, error) {
+			return &fleet.HostVPPSoftwareInstallLite{InstallCommandUUID: commandUUID, HostID: hostID}, nil
 		}
 		// No managed app configuration → the pre-flight substitution check is a
 		// no-op and this test exercises the license-assignment routing only.
@@ -433,6 +438,101 @@ func TestInstallVPPAppPostValidation_AssociateAssetsRouting(t *testing.T) {
 		noToken.VPPTokenID = nil
 		_, err = svc.InstallVPPAppPostValidation(context.Background(), host, &noToken, fleet.HostSoftwareInstallOptions{})
 		require.ErrorContains(t, err, "No available VPP Token")
+	})
+
+	t.Run("releases the license only if this request reserved it, the install failed and no other needs it", func(t *testing.T) {
+		insertErr := errors.New("insert failed")
+		cases := []struct {
+			name            string
+			alreadyAssigned bool
+			insertErr       error
+			lookupErr       error
+			releaseInfoErr  error
+			waiting         bool
+			failed          bool
+			otherInstall    bool
+			releases        bool
+		}{
+			{name: "insert error", insertErr: insertErr, releases: true},
+			{name: "failed when activated", failed: true, releases: true},
+			{name: "failed when activated, another install uses the license", failed: true, otherInstall: true},
+			{name: "waiting", waiting: true},
+			{name: "sent"},
+			{name: "lookup error", lookupErr: errors.New("lookup failed")},
+			{name: "failed when activated, release info error", failed: true, releaseInfoErr: errors.New("lookup failed")},
+			{name: "failed when activated, license reserved before", alreadyAssigned: true, failed: true},
+			{name: "insert error, license reserved before", alreadyAssigned: true, insertErr: insertErr},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				var released []string
+				setupFakeVPPServer(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.Path {
+					case "/assignments":
+						if c.alreadyAssigned {
+							_, _ = fmt.Fprintf(w, `{"assignments": [{"adamId":%q,"pricingParam":"STDQ","serialNumber":%q}]}`, adamID, hostSerial)
+							return
+						}
+						_, _ = w.Write([]byte(`{"assignments": []}`))
+					case "/assets":
+						_, _ = fmt.Fprintf(w, `{"assets":[{"adamId":%q,"pricingParam":"STDQ","availableCount":5}]}`, adamID)
+					case "/assets/associate":
+						assert.False(t, c.alreadyAssigned)
+						_, _ = w.Write([]byte(`{"eventId":"associate-evt"}`))
+					case "/assets/disassociate":
+						var got struct {
+							SerialNumbers []string `json:"serialNumbers"`
+						}
+						assert.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+						released = append(released, got.SerialNumbers...)
+						_, _ = w.Write([]byte(`{"eventId":"disassociate-evt"}`))
+					default:
+						t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					}
+				})
+
+				ds := setupDS(t, false)
+				var insertedUUID string
+				ds.InsertHostVPPSoftwareInstallFunc = func(_ context.Context, _ uint, _ fleet.VPPAppID, commandUUID string, _ string, _ fleet.HostSoftwareInstallOptions) error {
+					insertedUUID = commandUUID
+					return c.insertErr
+				}
+				ds.GetHostVPPInstallByCommandUUIDFunc = func(ctx context.Context, commandUUID string) (*fleet.HostVPPSoftwareInstallLite, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx))
+					require.Equal(t, insertedUUID, commandUUID)
+					if c.lookupErr != nil {
+						return nil, c.lookupErr
+					}
+					if c.waiting {
+						return nil, nil
+					}
+					return &fleet.HostVPPSoftwareInstallLite{InstallCommandUUID: commandUUID, HostID: hostID, Failed: c.failed}, nil
+				}
+				ds.GetVPPInstallReleaseInfoForCancelFunc = func(ctx context.Context, gotHostID uint, executionID string) (*fleet.VPPInstallReleaseInfo, error) {
+					require.True(t, ctxdb.IsPrimaryRequired(ctx))
+					require.Equal(t, hostID, gotHostID)
+					require.Equal(t, insertedUUID, executionID)
+					if c.releaseInfoErr != nil {
+						return nil, c.releaseInfoErr
+					}
+					return &fleet.VPPInstallReleaseInfo{AdamID: adamID, HasOtherActiveInstall: c.otherInstall}, nil
+				}
+				svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler)}
+
+				cmdUUID, err := svc.InstallVPPAppPostValidation(t.Context(), host, vppApp, fleet.HostSoftwareInstallOptions{})
+				if c.insertErr != nil {
+					require.ErrorIs(t, err, c.insertErr)
+				} else {
+					require.NoError(t, err)
+					require.Equal(t, insertedUUID, cmdUUID)
+				}
+				if c.releases {
+					require.Equal(t, []string{hostSerial}, released)
+				} else {
+					require.Empty(t, released)
+				}
+			})
+		}
 	})
 
 	// Pin the dev_mode override in scope until t.Cleanup runs — referenced by the

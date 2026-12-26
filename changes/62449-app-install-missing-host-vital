@@ -1,0 +1,1 @@
+- Fixed a host's upcoming activities getting stuck, and canceling an activity returning an error, when an iOS, iPadOS, or tvOS app was waiting to install and the host no longer had a value for a custom host vital or variable in the app's configuration. The app's install now fails with the reason, and the next activity starts.

@@ -5126,6 +5126,91 @@ func TestMDMCommandAndReportResultsInstallApplicationAlreadyInstalled(t *testing
 		// Verification path NOT entered (status was not promoted).
 		require.False(t, ds.IsHostPendingMDMInstallVerificationFuncInvoked)
 	})
+
+	t.Run("retry with an unresolvable configuration fails the install", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+			return true, nil
+		}
+		ds.GetMDMAppleCommandRequestTypeFunc = func(_ context.Context, _ string) (string, error) {
+			return "InstallApplication", nil
+		}
+		var failed bool
+		ds.GetHostVPPInstallByCommandUUIDFunc = func(_ context.Context, _ string) (*fleet.HostVPPSoftwareInstallLite, error) {
+			return &fleet.HostVPPSoftwareInstallLite{HostID: 1, RetryCount: 0, Failed: failed}, nil
+		}
+		const reason = "Couldn't populate the custom host vital Asset tag."
+		retryErr := ctxerr.Wrap(ctx, &apple_mdm.UnresolvableAppConfigVarError{Detail: reason})
+		ds.RetryVPPInstallFunc = func(_ context.Context, _ *fleet.HostVPPSoftwareInstallLite) error {
+			return retryErr
+		}
+		ds.MaybeUpdateSetupExperienceVPPStatusFunc = func(_ context.Context, _ string, _ string, status fleet.SetupExperienceStatusResultStatus) (bool, error) {
+			require.Equal(t, fleet.SetupExperienceStatusFailure, status)
+			return false, nil
+		}
+		ds.GetVPPInstallAutomationReasonsFunc = func(_ context.Context, _ string) (bool, bool, error) {
+			return false, false, nil
+		}
+		ds.GetPastActivityDataForVPPAppInstallFunc = func(_ context.Context, _ *mdm.CommandResults) (*fleet.User, *fleet.ActivityInstalledAppStoreApp, error) {
+			return nil, &fleet.ActivityInstalledAppStoreApp{HostID: 1, Status: string(fleet.SoftwareInstallFailed)}, nil
+		}
+		ds.SetVPPInstallAsFailedFunc = func(_ context.Context, hostID uint, installUUID string, _ string) error {
+			require.Equal(t, uint(1), hostID)
+			require.Equal(t, commandUUID, installUUID)
+			failed = true
+			return nil
+		}
+		var emitted []fleet.ActivityDetails
+		svc := newSvc(ds)
+		svc.newActivityFn = func(_ context.Context, _ *fleet.User, act fleet.ActivityDetails) error {
+			emitted = append(emitted, act)
+			return nil
+		}
+		result := func() *mdm.CommandResults {
+			return &mdm.CommandResults{
+				UDID:        hostUUID,
+				CommandUUID: commandUUID,
+				Status:      fleet.MDMAppleStatusError,
+				ErrorChain: []mdm.ErrorChain{
+					{ErrorCode: 9610, ErrorDomain: "MCMDMErrorDomain", USEnglishDescription: "Cannot establish a connection."},
+				},
+			}
+		}
+
+		_, err := svc.CommandAndReportResults(&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}}, result())
+		require.NoError(t, err)
+		require.True(t, ds.SetVPPInstallAsFailedFuncInvoked)
+		require.Len(t, emitted, 1)
+		act, ok := emitted[0].(*fleet.ActivityInstalledAppStoreApp)
+		require.True(t, ok)
+		require.Equal(t, reason, act.FailureReason)
+
+		// The device repeats its report, and the host has a value again: the install stays failed.
+		retryErr = nil
+		ds.RetryVPPInstallFuncInvoked = false
+		_, err = svc.CommandAndReportResults(&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}}, result())
+		require.NoError(t, err)
+		require.False(t, ds.RetryVPPInstallFuncInvoked)
+		require.Len(t, emitted, 1)
+
+		// Another report's handler ended the install after this one read it.
+		failed = false
+		ds.SetVPPInstallAsFailedFuncInvoked = false
+		retryErr = ctxerr.Wrap(ctx, &notFoundError{}, "retrying vpp install")
+		_, err = svc.CommandAndReportResults(&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}}, result())
+		require.NoError(t, err)
+		require.False(t, ds.SetVPPInstallAsFailedFuncInvoked)
+		require.Len(t, emitted, 1)
+
+		// Any other error leaves the install as it is.
+		failed = false
+		ds.SetVPPInstallAsFailedFuncInvoked = false
+		retryErr = errors.New("connection reset")
+		_, err = svc.CommandAndReportResults(&mdm.Request{Context: ctx, EnrollID: &mdm.EnrollID{}}, result())
+		require.ErrorIs(t, err, retryErr)
+		require.False(t, ds.SetVPPInstallAsFailedFuncInvoked)
+		require.Len(t, emitted, 1)
+	})
 }
 
 // TestMDMCommandAndReportResultsInstallApplicationAutoUpdateFailure covers the

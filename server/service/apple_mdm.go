@@ -5238,18 +5238,32 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			// the non-policy retry feature and is intentionally left as-is.
 			// Exception: the BYOD already-installed case is terminal — retrying
 			// would just hit the same wall.
-			vppInstall, err := svc.ds.GetHostVPPInstallByCommandUUID(r.Context, cmdResult.CommandUUID)
+			vppInstall, err := svc.ds.GetHostVPPInstallByCommandUUID(ctxdb.RequirePrimary(r.Context, true), cmdResult.CommandUUID)
 			if err != nil {
 				return nil, ctxerr.Wrap(r.Context, err, "fetching host vpp install by command uuid")
 			}
+			if vppInstall != nil && vppInstall.Failed {
+				// Its outcome is already recorded. A retry would show it as pending again, but it has left the host's queue.
+				return nil, nil
+			}
+			var retryFailureReason string
 			if !alreadyInstalledBYOD && vppInstall != nil && vppInstall.RetryCount < fleet.MaxSoftwareInstallAttempts {
-				if err := svc.ds.RetryVPPInstall(r.Context, vppInstall); err != nil {
+				err := svc.ds.RetryVPPInstall(r.Context, vppInstall)
+				switch {
+				case err == nil:
+					svc.logger.InfoContext(r.Context, "re-queued VPP app installation",
+						"host_id", vppInstall.HostID, "command_uuid", cmdResult.CommandUUID,
+						"retry_count", vppInstall.RetryCount+1, "error_status", cmdResult.Status)
+					return nil, nil
+				case fleet.IsNotFound(err):
+					// It failed for good, or was retried, since it was read above.
+					return nil, nil
+				case errors.Is(err, apple_mdm.ErrUnresolvableAppConfigVar):
+					// The host can't get the app's configuration anymore, so this failure is final.
+					retryFailureReason = apple_mdm.UnresolvableAppConfigFailureReason(err)
+				default:
 					return nil, ctxerr.Wrap(r.Context, err, "retrying VPP install for host")
 				}
-				svc.logger.InfoContext(r.Context, "re-queued VPP app installation",
-					"host_id", vppInstall.HostID, "command_uuid", cmdResult.CommandUUID,
-					"retry_count", vppInstall.RetryCount+1, "error_status", cmdResult.Status)
-				return nil, nil
 			}
 
 			// this might be a setup experience VPP install, so we'll try to update setup experience status
@@ -5311,6 +5325,7 @@ func (svc *MDMAppleCheckinAndCommandService) CommandAndReportResults(r *mdm.Requ
 			act.FromSetupExperience = fromSetupExperience
 			act.FromAutoUpdate = fromAutoUpdate
 			act.FromConfigurationResend = fromConfigurationResend
+			act.FailureReason = retryFailureReason
 			// Set the install as failed here, verification only runs for acknowledged installs
 			err = svc.ds.SetVPPInstallAsFailed(r.Context, act.HostID, cmdResult.CommandUUID, "")
 			if err != nil {
