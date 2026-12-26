@@ -672,7 +672,7 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 			managed_local_account_escrowed,
 			managed_local_account_rotation_requested,
 			id,
-			updated_at,
+			COALESCE(last_enrolled_at, created_at) AS last_enrolled_at,
 			account_sid
 		FROM mdm_windows_enrollments
 		WHERE host_uuid = ?
@@ -687,7 +687,7 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		ManagedLocalAccountEscrowed          bool                                  `db:"managed_local_account_escrowed"`
 		ManagedLocalAccountRotationRequested bool                                  `db:"managed_local_account_rotation_requested"`
 		EnrollmentID                         uint                                  `db:"id"`
-		EnrollmentUpdatedAt                  time.Time                             `db:"updated_at"`
+		LastEnrolledAt                       time.Time                             `db:"last_enrolled_at"`
 		AccountSID                           string                                `db:"account_sid"`
 	}
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &row, stmt, hostUUID); err != nil {
@@ -705,7 +705,7 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		ManagedLocalAccountEscrowed:          row.ManagedLocalAccountEscrowed,
 		ManagedLocalAccountRotationRequested: row.ManagedLocalAccountRotationRequested,
 		EnrollmentID:                         row.EnrollmentID,
-		EnrollmentUpdatedAt:                  row.EnrollmentUpdatedAt,
+		LastEnrolledAt:                       row.LastEnrolledAt,
 		AccountSID:                           row.AccountSID,
 	}, nil
 }
@@ -806,9 +806,10 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			credentials_hash,
 			credentials_acknowledged,
 			ztd_registration_id,
-			entra_device_id)
+			entra_device_id,
+			last_enrolled_at)
 		VALUES
-			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UUID_TO_BIN(NULLIF(?, '')))
+			(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UUID_TO_BIN(NULLIF(?, '')), NOW(6))
 		ON DUPLICATE KEY UPDATE
 			mdm_device_id         = VALUES(mdm_device_id),
 			device_state          = VALUES(device_state),
@@ -827,6 +828,7 @@ func (ds *Datastore) MDMWindowsInsertEnrolledDevice(ctx context.Context, device 
 			-- A re-enrollment may not have ztd id, so don't overwrite.
 			ztd_registration_id   = IF(VALUES(ztd_registration_id) = '', ztd_registration_id, VALUES(ztd_registration_id)),
 			entra_device_id       = VALUES(entra_device_id),
+			last_enrolled_at      = VALUES(last_enrolled_at),
 			-- Windows ties a new enrollment to the account that made it.
 			account_sid           = '',
 			fleetd_present_at     = NULL

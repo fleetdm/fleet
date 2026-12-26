@@ -935,11 +935,11 @@ type MDMWindowsHostConfigState struct {
 	// It is denormalized from host_bitlocker_pin_requests so the orbit config poll can answer "is a PIN waiting?" from the
 	// enrollment row it already reads. That table is the source of truth; setBitLockerPINPendingFlag keeps this column in step.
 	BitLockerPINRequestPending bool
-	// EnrollmentID is the enrollment row's, and EnrollmentUpdatedAt is when Fleet last changed that row: a device that enrolls again
-	// keeps its row. AccountSID is the account fleetd moved the enrollment to, empty until then.
-	EnrollmentID        uint
-	EnrollmentUpdatedAt time.Time
-	AccountSID          string
+	// EnrollmentID is the enrollment row's, and LastEnrolledAt is when the device last enrolled: a device that enrolls again keeps
+	// its row. AccountSID is the account fleetd moved the enrollment to, empty until then.
+	EnrollmentID   uint
+	LastEnrolledAt time.Time
+	AccountSID     string
 }
 
 type MDMWindowsEnrolledDevice struct {

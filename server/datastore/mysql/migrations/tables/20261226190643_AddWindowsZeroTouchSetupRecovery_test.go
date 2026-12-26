@@ -8,10 +8,17 @@ import (
 
 func TestUp_20261226190643(t *testing.T) {
 	db := applyUpToPrev(t)
+	_, err := db.Exec(`INSERT INTO mdm_windows_enrollments (mdm_device_id, mdm_hardware_id, device_state, device_type, device_name,
+		enroll_type, enroll_user_id, enroll_proto_version, enroll_client_version) VALUES ('device', 'hardware', '', '', '', '', '', '', '')`)
+	require.NoError(t, err)
 	applyNext(t, db)
 
+	var enrolledBeforeTheColumn int
+	require.NoError(t, db.Get(&enrolledBeforeTheColumn, `SELECT COUNT(*) FROM mdm_windows_enrollments WHERE last_enrolled_at IS NULL`))
+	require.Equal(t, 1, enrolledBeforeTheColumn)
+
 	const insertStmt = `INSERT INTO windows_zero_touch_deleted_hosts (host_uuid) VALUES (?)`
-	_, err := db.Exec(insertStmt, "uuid-one")
+	_, err = db.Exec(insertStmt, "uuid-one")
 	require.NoError(t, err)
 	// The UUID compares as the hosts table compares it.
 	_, err = db.Exec(insertStmt, "UUID-ONE")

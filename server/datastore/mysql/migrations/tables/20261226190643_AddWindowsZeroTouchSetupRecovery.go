@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add a table of Windows zero-touch hosts deleted during setup", Up_20261226190643)
+	MigrationClient.AddMigration("Add what Fleet records to recover a Windows zero-touch setup", Up_20261226190643)
 }
 
 func Up_20261226190643(tx *sql.Tx) error {
@@ -18,6 +18,10 @@ CREATE TABLE IF NOT EXISTS windows_zero_touch_deleted_hosts (
 	PRIMARY KEY (host_uuid)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`); err != nil {
 		return fmt.Errorf("creating windows_zero_touch_deleted_hosts: %w", err)
+	}
+	// A device that enrolls again keeps its row and created_at, and updated_at moves on any write.
+	if _, err := tx.Exec(`ALTER TABLE mdm_windows_enrollments ADD COLUMN last_enrolled_at datetime(6) DEFAULT NULL`); err != nil {
+		return fmt.Errorf("adding last_enrolled_at to mdm_windows_enrollments: %w", err)
 	}
 	return nil
 }

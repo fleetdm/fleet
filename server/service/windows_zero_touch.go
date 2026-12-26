@@ -20,8 +20,8 @@ import (
 	"github.com/fleetdm/fleet/v4/server/sso"
 )
 
-// windowsZeroTouchEnrollmentMoveTimeLimit is how long Fleet's record of an enrollment may go unchanged before fleetd has moved the
-// enrollment to SYSTEM. Host details don't call an enrollment unfinished before that.
+// windowsZeroTouchEnrollmentMoveTimeLimit is how long after an enrollment Fleet waits for fleetd to move it to SYSTEM. Host details
+// don't call an enrollment unfinished before that.
 const windowsZeroTouchEnrollmentMoveTimeLimit = osquery_utils.WindowsEnrollmentInProgressTimeLimit
 
 // windowsZeroTouchUnmovedEnrollmentRefetchInterval is how often Fleet asks for the details of a host whose enrollment stays unmoved.
@@ -32,7 +32,7 @@ const windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour
 func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context.Context, host *fleet.Host,
 	state *fleet.MDMWindowsHostConfigState,
 ) {
-	if state.EnrollmentID == 0 || state.AccountSID != "" || time.Since(state.EnrollmentUpdatedAt) < windowsZeroTouchEnrollmentMoveTimeLimit {
+	if state.EnrollmentID == 0 || state.AccountSID != "" || time.Since(state.LastEnrolledAt) < windowsZeroTouchEnrollmentMoveTimeLimit {
 		return
 	}
 	key := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(state.EnrollmentID), 10)
