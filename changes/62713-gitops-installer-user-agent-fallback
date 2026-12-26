@@ -1,0 +1,1 @@
+- Fixed GitOps failing to download software with a 403 error when the vendor's server rejects the Go HTTP client User-Agent, such as GIMP and Crestron AirMedia. Fleet now retries the download once with its own User-Agent.

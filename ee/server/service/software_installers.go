@@ -41,6 +41,7 @@ import (
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/variables"
+	"github.com/fleetdm/fleet/v4/server/version"
 	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 )
@@ -3575,6 +3576,14 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 	}
 
 	resp, err := client.Do(req)
+	if err == nil && resp.StatusCode == http.StatusForbidden {
+		// Some hosts 403 any User-Agent containing "Go-http-client", and others (downloads.tableau.com)
+		// 403 one without it, so keep Go's default first and retry without the token.
+		resp.Body.Close()
+		stall.Reset(timeout)
+		req.Header.Set("User-Agent", "fleet/"+version.Version().Version)
+		resp, err = client.Do(req)
+	}
 	if err != nil {
 		if stallErr := stalledErr(); stallErr != nil {
 			return nil, nil, stallErr
