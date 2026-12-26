@@ -14,7 +14,7 @@ import CustomLink from "components/CustomLink";
 import TableDataError from "components/DataError";
 import EmptyState from "components/EmptyState";
 import PageDescription from "components/PageDescription";
-import TableContainer from "components/TableContainer";
+import { Table } from "components/Table";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -31,11 +31,55 @@ import { getGitOpsModeTipContent } from "utilities/helpers";
 import CreateFleetModal from "./components/CreateFleetModal";
 import DeleteFleetModal from "./components/DeleteFleetModal";
 import RenameFleetModal from "./components/RenameFleetModal";
-import { generateTableHeaders, generateDataSet } from "./FleetTableConfig";
+import {
+  generateFleetsColumns,
+  generateDataSet,
+  IFleetTableData,
+} from "./FleetTableConfig";
 import { getFleetNameError } from "./helpers";
 
 const baseClass = "manage-fleets";
 const noFleetsClass = "no-fleets";
+
+// Primo mode and GitOps mode both disable creation; when either applies,
+// the trigger renders inside a TooltipWrapper that surfaces the reason on
+// hover. `disabledTooltip` is the hover text (or null when the button is
+// enabled). Used both as the Table's actionButton and as the empty-state
+// primary button, where it takes the no-fleets-specific className so the
+// empty-state layout can position it.
+interface IAddFleetButtonProps {
+  disabledTooltip: React.ReactNode;
+  onClick: () => void;
+  className?: string;
+}
+
+const AddFleetButton = ({
+  disabledTooltip,
+  onClick,
+  className,
+}: IAddFleetButtonProps): JSX.Element => {
+  const button = (
+    <Button
+      disabled={!!disabledTooltip}
+      onClick={onClick}
+      className={className}
+    >
+      Add fleet
+    </Button>
+  );
+  if (!disabledTooltip) return button;
+  return (
+    <TooltipWrapper
+      tipContent={disabledTooltip}
+      position="top"
+      underline={false}
+      showArrow
+      tipOffset={8}
+    >
+      {button}
+    </TooltipWrapper>
+  );
+};
 
 interface IManageFleetsPageProps {
   router: InjectedRouter;
@@ -262,7 +306,7 @@ const ManageFleetsPage = ({
     [toggleRenameFleetModal, toggleDeleteFleetModal]
   );
 
-  const tableHeaders = useMemo(() => generateTableHeaders(onActionSelection), [
+  const tableColumns = useMemo(() => generateFleetsColumns(onActionSelection), [
     onActionSelection,
   ]);
   const tableData = useMemo(() => (fleets ? generateDataSet(fleets) : []), [
@@ -297,59 +341,38 @@ const ManageFleetsPage = ({
           </>
         }
       />
-      {loadingFleetsError ? (
-        <TableDataError />
-      ) : (
-        <TableContainer
-          columnConfigs={tableHeaders}
+      {loadingFleetsError && <TableDataError />}
+      {!loadingFleetsError && (
+        <Table<IFleetTableData>
+          ariaLabel="Fleets"
+          columns={tableColumns}
           data={tableData}
+          getRowId={(fleet) => String(fleet.id)}
           isLoading={isFetchingFleets}
-          defaultSortHeader="name"
-          defaultSortDirection="asc"
-          actionButton={{
-            name: "create fleet",
-            buttonText: "Add fleet",
-            variant: "default",
-            onClick: toggleCreateFleetModal,
-            hideButton: false,
-            disabledTooltipContent: disabledPrimaryActionTooltip,
-          }}
-          resultsTitle="fleets"
-          emptyComponent={() => {
-            const rawButton = (
-              <Button
-                disabled={!!disabledPrimaryActionTooltip}
-                onClick={toggleCreateFleetModal}
-                className={`${noFleetsClass}__create-button`}
-              >
-                Add fleet
-              </Button>
-            );
-            const primaryButton = disabledPrimaryActionTooltip ? (
-              <TooltipWrapper
-                tipContent={disabledPrimaryActionTooltip}
-                position="top"
-                underline={false}
-                showArrow
-                tipOffset={8}
-              >
-                {rawButton}
-              </TooltipWrapper>
-            ) : (
-              rawButton
-            );
-            return (
-              <EmptyState
-                header="No fleets yet"
-                info="Add a fleet to add hosts and assign users."
-                primaryButton={primaryButton}
-              />
-            );
-          }}
-          showMarkAllPages={false}
-          isAllPagesSelected={false}
-          isClientSidePagination
-          renderCount={renderFleetCount}
+          // Client-side paging, uncontrolled. All columns are unsortable
+          // today (sort bundle omitted entirely). Name cell carries its
+          // own <Link>, so no row-wide nav.
+          pagination={{ defaultValue: { pageIndex: 0, pageSize: 20 } }}
+          countContent={renderFleetCount()}
+          actionButton={
+            <AddFleetButton
+              disabledTooltip={disabledPrimaryActionTooltip}
+              onClick={toggleCreateFleetModal}
+            />
+          }
+          emptyContent={
+            <EmptyState
+              header="No fleets yet"
+              info="Add a fleet to add hosts and assign users."
+              primaryButton={
+                <AddFleetButton
+                  disabledTooltip={disabledPrimaryActionTooltip}
+                  onClick={toggleCreateFleetModal}
+                  className={`${noFleetsClass}__add-button`}
+                />
+              }
+            />
+          }
         />
       )}
       {showCreateFleetModal && (

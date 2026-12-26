@@ -178,6 +178,13 @@ const ManagePolicyPage = ({
   const [isUpdatingPolicies, setIsUpdatingPolicies] = useState(false);
 
   const [selectedPolicyIds, setSelectedPolicyIds] = useState<number[]>([]);
+  // Display-time selection in the Table's `RowSelectionState` shape.
+  // `selectedPolicyIds` still drives the delete flow; the two coexist so the
+  // modal confirm path stays unchanged while the Table owns what the checkbox
+  // column visually reflects.
+  const [tableSelection, setTableSelection] = useState<
+    import("components/Table").RowSelectionState
+  >({});
   const [showDeletePoliciesModal, setShowDeletePoliciesModal] = useState(false);
   const [showAutomationsModal, setShowAutomationsModal] = useState(false);
   const [
@@ -187,8 +194,10 @@ const ManagePolicyPage = ({
   // Functions to avoid race conditions
   const initialSearchQuery = (() => queryParams.query ?? "")();
   const initialSortHeader = (() =>
-    (queryParams?.order_key as "name" | "failing_host_count") ??
-    DEFAULT_SORT_COLUMN)();
+    (queryParams?.order_key as
+      | "name"
+      | "failing_host_count"
+      | "passing_host_count") ?? DEFAULT_SORT_COLUMN)();
   const initialSortDirection = (() =>
     (queryParams?.order_direction as "asc" | "desc") ??
     DEFAULT_SORT_DIRECTION)();
@@ -589,6 +598,60 @@ const ManagePolicyPage = ({
     setSelectedPolicyIds(selectedTableIds);
   };
 
+  // URL-sync handlers wired through useUrlSyncedTableState's `update`. One
+  // per Table capability (sort / page / search) instead of a single omnibus
+  // onQueryChange.
+  const onTableSortChange = (
+    next: import("components/Table").SortState | null
+  ) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          order_key: next?.id ?? undefined,
+          order_direction: next?.desc ? "desc" : "asc",
+          page: "0",
+        },
+      })
+    );
+  };
+
+  const onTablePageChange = (pageIndex: number) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: { ...queryParams, page: String(pageIndex) },
+      })
+    );
+  };
+
+  const onTableSearchChange = (next: string) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          query: next || undefined,
+          page: "0",
+        },
+      })
+    );
+  };
+
+  const onTablePlatformChange = (next: string) => {
+    router?.push(
+      getNextLocationPath({
+        pathPrefix: PATHS.MANAGE_POLICIES,
+        queryParams: {
+          ...queryParams,
+          page: "0",
+          platform: next === "all" ? undefined : next,
+        },
+      })
+    );
+  };
+
   const onDeletePolicySubmit = useCallback(async () => {
     setIsUpdatingPolicies(true);
     try {
@@ -606,6 +669,7 @@ const ManagePolicyPage = ({
     } finally {
       setResetSelectedRows(true);
       setSelectedPolicyIds([]);
+      setTableSelection({});
       invalidateAllPolicies();
       toggleDeletePoliciesModal();
       setIsUpdatingPolicies(false);
@@ -850,28 +914,26 @@ const ManagePolicyPage = ({
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
           isPremiumTier={isPremiumTier}
-          renderPoliciesCount={() =>
-            renderPoliciesCountAndLastUpdated(
-              globalPoliciesCount,
-              globalPolicies
-            )
-          }
           count={globalPoliciesCount || 0}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
           page={page}
-          onQueryChange={onQueryChange}
-          customControl={renderAutomationFilter}
+          onSortChange={onTableSortChange}
+          onPageChange={onTablePageChange}
+          onSearchChange={onTableSearchChange}
+          onPlatformChange={onTablePlatformChange}
+          additionalHeaderControls={renderAutomationFilter?.() ?? null}
           isFiltered={!!automationFilter || !!targetedPlatformParam}
           router={router}
-          queryParams={queryParams}
           platform={targetedPlatformParam}
           otherAutomationType={otherAutomationType}
           inheritedOtherAutomationType={inheritedOtherAutomationType}
           onOpenManageAutomationsModal={
             canAddOrDeletePolicies ? onOpenManageAutomationsModal : undefined
           }
+          selection={tableSelection}
+          onSelectionChange={setTableSelection}
         />
       );
     }
@@ -896,29 +958,27 @@ const ManagePolicyPage = ({
           canAddOrDeletePolicies={canAddOrDeletePolicies}
           hasPoliciesToDelete={hasPoliciesToDelete}
           currentTeam={currentTeamSummary}
-          renderPoliciesCount={() =>
-            renderPoliciesCountAndLastUpdated(
-              teamPoliciesCountMergeInherited,
-              displayedTeamPolicies
-            )
-          }
           isPremiumTier={isPremiumTier}
           count={teamPoliciesCountMergeInherited || 0}
           searchQuery={searchQuery}
           sortHeader={sortHeader}
           sortDirection={sortDirection}
           page={page}
-          onQueryChange={onQueryChange}
-          customControl={renderAutomationFilter}
+          onSortChange={onTableSortChange}
+          onPageChange={onTablePageChange}
+          onSearchChange={onTableSearchChange}
+          onPlatformChange={onTablePlatformChange}
+          additionalHeaderControls={renderAutomationFilter?.() ?? null}
           isFiltered={!!automationFilter || !!targetedPlatformParam}
           router={router}
-          queryParams={queryParams}
           platform={targetedPlatformParam}
           otherAutomationType={otherAutomationType}
           inheritedOtherAutomationType={inheritedOtherAutomationType}
           onOpenManageAutomationsModal={
             canAddOrDeletePolicies ? onOpenManageAutomationsModal : undefined
           }
+          selection={tableSelection}
+          onSelectionChange={setTableSelection}
         />
       </div>
     );

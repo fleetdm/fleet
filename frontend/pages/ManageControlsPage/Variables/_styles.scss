@@ -41,11 +41,16 @@
   }
 }
 
+// Custom host vitals is migrated to the new Table, which emits BOTH the
+// legacy per-column class names (`actions__cell`, etc.) and `fleet-table__*`
+// aliases. Global variables is still on the legacy TableContainer, which
+// only emits the legacy names. Target the legacy classes here so both tabs
+// get the same styling without duplicating selectors.
 .global-variables,
 .custom-host-vitals-tab {
   .data-table-block .data-table tbody {
-    // The base rule sizes this column for an actions dropdown (99px), which
-    // leaves dead space left of the narrower icon buttons. Shrink to content.
+    // Shrink the actions column to its icon-button content (the base rule
+    // sizes it for a wider dropdown).
     td.actions__cell {
       width: 1%;
     }

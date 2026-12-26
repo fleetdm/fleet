@@ -1,0 +1,232 @@
+// index.scss glob-imports styles/var + styles/helpers into global scope;
+// `@use` would namespace and re-declare them.
+
+@keyframes fleet-table-fetching-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+// Visual styling (card frame, padding, hover, width utilities, cell rules)
+// is inherited from legacy DataTable SCSS: Table.tsx emits the legacy class
+// names (.data-table-block, .data-table, <colId>__cell/__header) alongside
+// .fleet-table. Only rules unique to the new Table live below.
+.fleet-table {
+  display: flex;
+  flex-direction: column;
+  gap: $gap-page-component-inner;
+  position: relative;
+
+  &--fetching::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    overflow: hidden;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      $core-vibrant-blue 50%,
+      transparent 100%
+    );
+    animation: fleet-table-fetching-bar 1.2s linear infinite;
+    pointer-events: none;
+  }
+
+  &__header-row {
+    display: flex;
+    gap: $gap-table-elements;
+    align-items: center;
+    justify-content: space-between;
+
+    &--stacked {
+      flex-direction: column;
+      align-items: stretch;
+    }
+  }
+
+  // Count sits on the left of the header row; controls + search are grouped
+  // on the right side. margin-left:auto on this group pushes it to the end
+  // when count is absent.
+  &__header-right {
+    display: flex;
+    gap: $gap-table-elements;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  &__header-controls {
+    display: flex;
+    gap: $gap-table-elements;
+    align-items: center;
+  }
+
+  // Internal spacing for prefix / value / suffix (e.g. name + "Inherited"
+  // badge). Matches the Fleet "icon + text" convention so a cell that renders
+  // multiple inline pieces gets breathing room between them.
+  &__link-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: $gap-icon-text;
+  }
+
+  // Underline only on the <a> form of LinkCell (set when `path` is passed).
+  // The <span> form sits inside rowLinkTo rows, which underline row-wide.
+  a.fleet-table__link-cell:hover,
+  a.fleet-table__link-cell:hover .data-table__tooltip-truncated-text {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  &__count {
+    display: flex;
+    align-items: center;
+    font-size: $x-small;
+    font-weight: $bold;
+    color: $core-fleet-black;
+    height: 36px;
+  }
+
+  &__search {
+    min-width: 250px;
+  }
+
+  // Narrow viewports: stack search → filters → count → table (full-width
+  // search on top, count closest to the data). Matches legacy at this breakpoint.
+  @media (max-width: $break-sm) {
+    &__header-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    &__header-right {
+      flex-direction: column-reverse;
+      align-items: stretch;
+      margin-left: 0;
+      order: 0;
+    }
+
+    &__count {
+      order: 1;
+    }
+
+    &__search {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  // Fixed width so the selected-value chip can't reflow surrounding controls.
+  &__filter-dropdown {
+    width: 200px;
+    flex-shrink: 0;
+  }
+
+  // Reset native <button> chrome so the header still reads as a header cell
+  // and not a form button. Keep keyboard focus visible via a 1px Fleet-black
+  // outline (matches sortable-header focus treatment elsewhere in Fleet).
+  &__sort-button {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    text-align: left;
+    width: 100%;
+
+    &:focus-visible {
+      outline: 1px solid $core-fleet-black;
+      outline-offset: 2px;
+      border-radius: $border-radius;
+    }
+  }
+
+  &__loading {
+    padding: $pad-xxlarge $pad-medium;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  &__empty {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+
+  // Reserve 50px when the pager slot exists so one-page results don't
+  // jump when the pager activates on load. Legacy parity.
+  &__footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    min-height: 50px;
+  }
+
+  &__help {
+    font-size: $x-small;
+    color: $ui-fleet-black-75;
+  }
+
+  // Bulk-action overlay. Mirrors the legacy host-table look (same classes,
+  // same paddings, same inner flex), but the legacy rules live under
+  // `.data-table-block .data-table .active-selection` (inside <table>); ours
+  // sits as a sibling of `.data-table__wrapper`, so we re-declare the look
+  // at this nesting level.
+  //
+  // Left offset = `.selection__cell` width (0) + its horizontal padding
+  // (2 * $pad-medium = 32px). Leaving that slot uncovered keeps the real
+  // thead's select-all checkbox visible on top of the bar.
+  .data-table-block > .active-selection {
+    position: absolute;
+    top: 1px; // sit under the card's 1px border so edges line up cleanly
+    left: 48px;
+    right: 1px;
+    height: 39px; // thead 40px minus the 1px top offset above
+    background-color: $ui-off-white;
+    border: 0;
+    border-top-right-radius: $border-radius-large;
+    padding: 0 $table-cell-padding;
+    z-index: 1;
+
+    .active-selection__inner {
+      display: flex;
+      align-items: center;
+      gap: $gap-table-elements;
+      height: 100%;
+
+      p {
+        margin: 0;
+        font-weight: $regular;
+        font-size: $x-small;
+
+        span {
+          font-weight: $bold;
+        }
+      }
+    }
+
+    .active-selection__inner-left,
+    .active-selection__inner-right {
+      display: flex;
+      align-items: center;
+      gap: $gap-table-elements;
+    }
+  }
+}
+
+// Portaled popover inherits font-weight from its <a> trigger (globally
+// bold via `a { @include link }`); force body weight to stay readable.
+// `text-wrap: balance` avoids dead space on multi-line tooltips.
+.tooltip-truncated-cell-portal .truncated-tooltip {
+  font-weight: $regular;
+  text-wrap: balance;
+}
