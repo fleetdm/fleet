@@ -891,7 +891,9 @@ func TestRunnerCanceled(t *testing.T) {
 
 	// The gate comes down. Fleet refuses SYSTEM from a host it doesn't hold, so fleetd doesn't wait for an MDM enrollment to
 	// move.
+	binds := h.sys.bindCalls
 	require.True(t, h.step())
+	require.Equal(t, binds, h.sys.bindCalls, "only the setup account's enrollment still moves")
 	require.True(t, h.sys.removed)
 	require.Equal(t, 1, h.componentsRemoved)
 	require.NoDirExists(t, filepath.Join(h.root, dirName, ViewDir))
@@ -2003,13 +2005,21 @@ func TestRunnerSetupAccount(t *testing.T) {
 		name    string
 		prepare func(h *harness)
 		moves   bool
+		reports []string
 	}{
-		{name: "moved first on a host fleet holds", prepare: func(h *harness) { h.held() }, moves: true},
+		{
+			name: "moved first on a host fleet holds", prepare: func(h *harness) { h.held() }, moves: true,
+			reports: []string{fleet.WindowsSystemAccountSID},
+		},
 		{name: "not moved on a host fleet never held", prepare: func(*harness) {}},
-		{name: "not moved on a host fleet no longer sets up", prepare: func(h *harness) {
+		// Deleted in Fleet: the device would lose MDM with the account, and Fleet refuses the report.
+		{name: "moved first on a host fleet no longer sets up, without a report", prepare: func(h *harness) {
 			h.held()
 			h.config(nil)
-		}},
+			h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
+			h.step()
+			require.True(h.t, h.sys.enrollmentAsSetupAccount, "not while it waits at the sign-in screen, where the account stays")
+		}, moves: true},
 	} {
 		t.Run("enrollment that still belongs to it after zero-touch ended is "+tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -2030,6 +2040,7 @@ func TestRunnerSetupAccount(t *testing.T) {
 				events = []string{"password", "enrollment moved", "deleted"}
 			}
 			require.Equal(t, events, h.sys.setupAccountEvents)
+			require.Equal(t, tc.reports, h.client.accountReports)
 		})
 	}
 }
