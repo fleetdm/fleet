@@ -215,6 +215,16 @@ func TestAllowedSetupExperiencePlatforms(t *testing.T) {
 	}
 }
 
+func TestSetupExperiencePlatformExtensions(t *testing.T) {
+	for _, ext := range SetupExperiencePlatformExtensions {
+		require.NotEmpty(t, AllowedSetupExperiencePlatforms(ext, ""), ext)
+	}
+	for _, ext := range []string{"pkg", "dmg", "zip", "msi", "exe", "deb", "rpm", "ps1", "tar.gz"} {
+		require.NotContains(t, SetupExperiencePlatformExtensions, ext)
+		require.Empty(t, AllowedSetupExperiencePlatforms(ext, ""), ext)
+	}
+}
+
 func TestSofwareInstallerSourceFromExtensionAndName(t *testing.T) {
 	testCases := []struct {
 		ext      string
