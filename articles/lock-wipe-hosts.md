@@ -116,7 +116,9 @@ For Windows hosts, Fleet uses the [doWipeProtected](https://learn.microsoft.com/
 
 If the wipe command fails (MDM protocol returns 500 in [MDM command results](https://fleetdm.com/docs/rest-api/rest-api#list-mdm-commands)), you can run a [fallback wipe script](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/scripts/wipe-windows-device.ps1) via Fleet. This script validates and repairs WinRE (the most common cause of wipe failure), suspends BitLocker, and triggers the wipe locally via the WMI-to-CSP bridge, bypassing the MDM command queue.
 
-For macOS hosts, Fleet uses Erase All Content and Settings (EACS) with the [default fallback behavior documented by Apple](https://developer.apple.com/documentation/devicemanagement/erasedevicecommand/command-data.dictionary#:~:text=devices%20always%20obliterate.-,Default,-%3A%20If%20EACS%20preflight).
+For macOS hosts, Fleet uses Erase All Content and Settings (EACS) with Apple's [`Default` fallback behavior](https://developer.apple.com/documentation/devicemanagement/erasedevicecommand/command-data.dictionary#:~:text=devices%20always%20obliterate.-,Default,-%3A%20If%20EACS%20preflight). On Macs with Apple silicon or the T2 chip running macOS 12 or later, if the Mac can't run EACS, it reports an error and then erases itself anyway using obliteration, the older erase method from macOS 11.
+
+> The wipe can show as failed in Fleet even though the Mac was erased. Before you send the wipe again, check whether the host is still checking in to Fleet.
 
 ### Linux wipe behavior
 
