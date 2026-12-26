@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -187,7 +188,7 @@ func ReconcileAppleDeclarationsBatched(
 		// user-scoped install rows in declRowsToWrite before they are written, and
 		// returns any user-scoped removes that can't be delivered (no user channel)
 		// so they can be deleted rather than left pending forever.
-		userEnrollmentIDsToSend, failedUserDecls, userRemovesToDelete, uerr := resolveUserChannelDeliveries(
+		userEnrollmentIDsToSend, userRemovesToDelete, uerr := resolveUserChannelDeliveries(
 			ctx, logger, hosts, changedUserHostUUIDs, declRowsToWrite, getUserEnrollmentID,
 		)
 		if uerr != nil {
@@ -218,15 +219,6 @@ func ReconcileAppleDeclarationsBatched(
 		if derr := ds.BulkDeleteMDMAppleHostDeclarations(ctx, userRemovesToDelete); derr != nil {
 			err = ctxerr.Wrap(ctx, derr, "deleting undeliverable user-scoped declaration removals")
 			return err
-		}
-
-		// The bulk upsert writes status but not detail, so persist the user-facing
-		// detail for user-scoped declarations we failed above.
-		for _, f := range failedUserDecls {
-			if serr := ds.SetHostMDMAppleDeclarationStatus(ctx, f.hostUUID, f.declarationUUID, &fleet.MDMDeliveryFailed, f.detail, nil); serr != nil {
-				err = ctxerr.Wrap(ctx, serr, "setting failed user-scoped declaration detail")
-				return err
-			}
 		}
 
 		deviceSendAccum = append(deviceSendAccum, changedDeviceHostUUIDs...)
@@ -287,22 +279,28 @@ func ReconcileAppleDeclarationsBatched(
 
 	// TODO: Consider a similar approach to profiles where if failed to send the command for the host, reset the status so we resend it again.
 	// now it will just end up in a state where it never retries to send the DeclarativeManagement command.
+	//
+	// Until then, an error on the device channel, which one rejected push is enough to cause, must not stop the user channel's
+	// command: its rows already say pending, so no later run would send it.
+	var sendErrs []error
 	if len(deviceSend) > 0 {
 		if err := commander.DeclarativeManagement(ctx, deviceSend, uuid.NewString()); err != nil {
-			return ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (device channel)")
+			sendErrs = append(sendErrs, ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (device channel)"))
+		} else {
+			logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
+				"channel", "device", "host_count", len(deviceSend))
 		}
-		logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
-			"channel", "device", "host_count", len(deviceSend))
 	}
 	if len(userSend) > 0 {
 		if err := commander.DeclarativeManagement(ctx, userSend, uuid.NewString()); err != nil {
-			return ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (user channel)")
+			sendErrs = append(sendErrs, ctxerr.Wrap(ctx, err, "issuing DeclarativeManagement command (user channel)"))
+		} else {
+			logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
+				"channel", "user", "enrollment_count", len(userSend))
 		}
-		logger.InfoContext(ctx, "ddm batched reconcile: sent DeclarativeManagement command",
-			"channel", "user", "enrollment_count", len(userSend))
 	}
 
-	return nil
+	return errors.Join(sendErrs...)
 }
 
 // declarationHostsWithWork returns the host UUIDs that have at least one device- or user-channel declaration change in this
@@ -348,14 +346,6 @@ func filterDeclarationRowsByHost(rows []*fleet.MDMAppleHostDeclaration, allowed 
 	return out
 }
 
-// failedUserDeclaration records a user-scoped declaration that couldn't be
-// delivered so its user-facing detail can be persisted after the bulk upsert.
-type failedUserDeclaration struct {
-	hostUUID        string
-	declarationUUID string
-	detail          string
-}
-
 // resolveUserChannelDeliveries decides, per host with user-scoped declaration
 // changes, whether to deliver on the user channel now, hold until the user
 // channel materializes (within the grace window), or fail.
@@ -366,11 +356,10 @@ type failedUserDeclaration struct {
 // For hosts with no user channel it mutates the pending user-scoped INSTALL
 // rows in declRowsToWrite in place: held rows get a nil status so the next
 // reconcile tick retries once the user channel exists; failed rows get a failed
-// status (their detail is returned to be persisted separately). User-scoped
-// REMOVE rows for such hosts can't be delivered to a channel that doesn't
-// exist, so they are returned in toDelete to be hard-deleted rather than left
-// as permanent "pending" rows (mirrors how the profile reconciler cleans up
-// undeliverable user-scoped profiles).
+// status and a user-facing detail. User-scoped REMOVE rows for such hosts can't
+// be delivered to a channel that doesn't exist, so they are returned in toDelete
+// to be hard-deleted rather than left as permanent "pending" rows (mirrors how
+// the profile reconciler cleans up undeliverable user-scoped profiles).
 func resolveUserChannelDeliveries(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -378,9 +367,9 @@ func resolveUserChannelDeliveries(
 	changedUserHostUUIDs []string,
 	declRowsToWrite []*fleet.MDMAppleHostDeclaration,
 	getUserEnrollmentID func(hostUUID string) (string, error),
-) (enrollmentIDsToSend []string, failed []failedUserDeclaration, toDelete []*fleet.MDMAppleHostDeclaration, err error) {
+) (enrollmentIDsToSend []string, toDelete []*fleet.MDMAppleHostDeclaration, err error) {
 	if len(changedUserHostUUIDs) == 0 {
-		return nil, nil, nil, nil
+		return nil, nil, nil
 	}
 
 	hostsByUUID := make(map[string]*fleet.AppleHostReconcileInfo, len(hosts))
@@ -405,7 +394,7 @@ func resolveUserChannelDeliveries(
 	for _, hostUUID := range changedUserHostUUIDs {
 		userEnrollmentID, gerr := getUserEnrollmentID(hostUUID)
 		if gerr != nil {
-			return nil, nil, nil, gerr
+			return nil, nil, gerr
 		}
 		if userEnrollmentID != "" {
 			enrollmentIDsToSend = append(enrollmentIDsToSend, userEnrollmentID)
@@ -429,10 +418,7 @@ func resolveUserChannelDeliveries(
 		case host != nil && fleet.IsAppleMDMOnlyPlatform(host.Platform):
 			for _, row := range installRows {
 				row.Status = &fleet.MDMDeliveryFailed
-				failed = append(failed, failedUserDeclaration{
-					hostUUID: hostUUID, declarationUUID: row.DeclarationUUID,
-					detail: "This setting couldn't be enforced because the user channel isn't available on iOS, iPadOS, and tvOS hosts.",
-				})
+				row.Detail = "This setting couldn't be enforced because the user channel isn't available on iOS, iPadOS, and tvOS hosts."
 			}
 
 		case host != nil && host.DeviceEnrolledAt != nil &&
@@ -448,17 +434,14 @@ func resolveUserChannelDeliveries(
 		default:
 			for _, row := range installRows {
 				row.Status = &fleet.MDMDeliveryFailed
-				failed = append(failed, failedUserDeclaration{
-					hostUUID: hostUUID, declarationUUID: row.DeclarationUUID,
-					detail: "This setting couldn't be enforced because the user channel doesn't exist for this host. Currently, Fleet creates the user channel for hosts that automatically enroll.",
-				})
+				row.Detail = apple_mdm.UserChannelMissingDetail
 			}
 			logger.WarnContext(ctx, "ddm batched reconcile: no user channel after grace window, failing user-scoped declarations",
 				"host_uuid", hostUUID, "declaration_count", len(installRows))
 		}
 	}
 
-	return enrollmentIDsToSend, failed, toDelete, nil
+	return enrollmentIDsToSend, toDelete, nil
 }
 
 // dedupeStrings returns the input with duplicates removed, preserving order.

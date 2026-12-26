@@ -3246,7 +3246,7 @@ type Datastore interface {
 	)
 
 	// BulkUpsertMDMAppleHostDeclarations writes the given host declaration
-	// rows directly (per-row Status / OperationType / Token honored),
+	// rows directly (per-row Status / Detail / OperationType / Token honored),
 	// used by ReconcileAppleDeclarationsBatched.
 	BulkUpsertMDMAppleHostDeclarations(ctx context.Context, rows []*MDMAppleHostDeclaration) error
 

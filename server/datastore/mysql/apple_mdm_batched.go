@@ -9,6 +9,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	common_mysql "github.com/fleetdm/fleet/v4/server/platform/mysql"
 	"github.com/jmoiron/sqlx"
 )
@@ -42,7 +43,11 @@ func (ds *Datastore) listAppleMDMHostsForReconcileBatchTransaction(
 			h.team_id         AS team_id,
 			h.platform        AS platform,
 			h.label_updated_at AS label_updated_at,
-			nd.authenticate_at AS device_enrolled_at
+			nd.authenticate_at AS device_enrolled_at,
+			EXISTS (
+				SELECT 1 FROM nano_enrollments une
+				WHERE une.device_id = h.uuid AND une.type = 'User' AND une.enabled = 1
+			) AS has_user_channel
 		FROM hosts h
 		JOIN nano_enrollments ne
 			ON ne.device_id = h.uuid
@@ -111,7 +116,11 @@ func (ds *Datastore) GetAppleMDMHostForReconcile(
 			h.team_id         AS team_id,
 			h.platform        AS platform,
 			h.label_updated_at AS label_updated_at,
-			nd.authenticate_at AS device_enrolled_at
+			nd.authenticate_at AS device_enrolled_at,
+			EXISTS (
+				SELECT 1 FROM nano_enrollments une
+				WHERE une.device_id = h.uuid AND une.type = 'User' AND une.enabled = 1
+			) AS has_user_channel
 		FROM hosts h
 		JOIN nano_enrollments ne
 			ON ne.device_id = h.uuid
@@ -1028,11 +1037,15 @@ func (ds *Datastore) SetMDMAppleDeclarationReconcileCursor(_ context.Context, _ 
 }
 
 // BulkUpsertMDMAppleHostDeclarations writes the given host declaration
-// rows, setting status / operation_type / token / secrets_updated_at.
-// The Status, OperationType and Token fields on each row are used
+// rows, setting status / detail / operation_type / token / secrets_updated_at.
+// The Status, Detail, OperationType and Token fields on each row are used
 // directly (per-row), unlike the legacy
 // mdmAppleBatchSetPendingHostDeclarationsDB which forces a single
 // status across all rows. Used by the batched DDM reconciler.
+//
+// A row that gained a status for the same content after the reconciler read its
+// snapshot, such as a result from the host, keeps it. A failure for a missing
+// user channel is always replaced.
 func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 	ctx context.Context,
 	rows []*fleet.MDMAppleHostDeclaration,
@@ -1041,14 +1054,27 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		return nil
 	}
 
+	// MySQL applies the assignments in order, so the columns keepStored reads come
+	// last. detail is the exception: a replaced row stores NULL for an empty detail,
+	// so keepStored stays false for it and stays true for a failure the host
+	// reported without a reason.
+	const keepStored = `(
+		    status IS NOT NULL AND NOT (status = 'failed' AND (detail IS NULL OR detail = ?))
+		    AND operation_type = VALUES(operation_type) AND token = VALUES(token) AND scope = VALUES(scope)
+		    AND secrets_updated_at <=> VALUES(secrets_updated_at)
+		    AND assets_updated_at <=> VALUES(assets_updated_at)
+		    AND activation_updated_at <=> VALUES(activation_updated_at)
+		    AND variables_updated_at <=> VALUES(variables_updated_at)
+		  )`
 	const baseStmt = `
 		INSERT INTO host_mdm_apple_declarations
 		  (host_uuid, declaration_uuid, declaration_identifier, declaration_name,
 		   status, operation_type, token, secrets_updated_at, variables_updated_at, assets_updated_at,
-		   activation_updated_at, scope)
+		   activation_updated_at, scope, detail)
 		VALUES %s
 		ON DUPLICATE KEY UPDATE
-		  status = VALUES(status),
+		  detail = IF(` + keepStored + `, detail, NULLIF(VALUES(detail), '')),
+		  status = IF(` + keepStored + `, status, VALUES(status)),
 		  operation_type = VALUES(operation_type),
 		  token = VALUES(token),
 		  declaration_identifier = VALUES(declaration_identifier),
@@ -1068,7 +1094,7 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 		valueParts := make([]string, 0, len(batch))
 		// Keep the per-row placeholder count under 60: MySQL caps a prepared
 		// statement at 65535 placeholders, and each batch binds batchSize rows.
-		args := make([]any, 0, len(batch)*12)
+		args := make([]any, 0, len(batch)*13+2)
 		batchByKey := make(map[string]*fleet.MDMAppleHostDeclaration, len(batch))
 		hostUUIDs := make([]string, 0, len(batch))
 		for _, r := range batch {
@@ -1078,15 +1104,16 @@ func (ds *Datastore) BulkUpsertMDMAppleHostDeclarations(
 			if scope == "" {
 				scope = fleet.PayloadScopeSystem
 			}
-			valueParts = append(valueParts, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+			valueParts = append(valueParts, "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 			args = append(
 				args,
 				r.HostUUID, r.DeclarationUUID, r.Identifier, r.Name,
 				r.Status, r.OperationType, r.Token, r.SecretsUpdatedAt, r.VariablesUpdatedAt, r.AssetsUpdatedAt,
-				r.ActivationUpdatedAt, scope,
+				r.ActivationUpdatedAt, scope, r.Detail,
 			)
 			batchByKey[fmt.Sprintf("%s\n%s", r.HostUUID, r.DeclarationUUID)] = r
 		}
+		args = append(args, apple_mdm.UserChannelMissingDetail, apple_mdm.UserChannelMissingDetail)
 
 		stmt := fmt.Sprintf(baseStmt, strings.Join(valueParts, ","))
 		err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
