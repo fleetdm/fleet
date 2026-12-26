@@ -4509,6 +4509,9 @@ type Datastore interface {
 	// If the host already has a different deviceID/userPrincipalName it will override them.
 	// It returns whether the entry was created or changed, and a ConflictError if another host has deviceID.
 	// A verified deviceID (from an Entra-signed token) replaces unverified claims from other hosts.
+	// A deviceID is refused if Microsoft signed it into another host's Windows MDM enrollment, or if
+	// Microsoft signed a different one into this host's, unless one of this host's enrollments has it.
+	// A host whose enrollment has deviceID takes it over, even from a verified claim, when it next reports it.
 	CreateHostConditionalAccessStatus(ctx context.Context, hostID uint, deviceID string, userPrincipalName string, verified bool) (bool, error)
 	// SetHostConditionalAccessStatus sets the "managed" and "compliant" statuses last reported to Entra,
 	// including a report Entra rejected because the user wasn't found.
