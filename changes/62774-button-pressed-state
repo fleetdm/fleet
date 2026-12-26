@@ -1,0 +1,1 @@
+- Buttons, checkboxes and table page numbers now show a clearer pressed state. Buttons also show it when pressed with Space, and their focus outline follows their rounded corners.

@@ -15,7 +15,7 @@ const STATIC_COLORS = {
   "ui-fleet-black-75-over": "#454C66",
   "ui-fleet-black-75-down": "#3A3E59",
   "core-fleet-green-over": "#00886C",
-  "core-fleet-green-down": "#00775F",
+  "core-fleet-green-down": "#006551",
 
   // core colors
   "core-fleet-blue": "#3E4771",
