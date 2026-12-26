@@ -3573,6 +3573,7 @@ func downloadInstallerURL(ctx context.Context, downloadURL string, ifNoneMatch s
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
 	}
+	maintained_apps.AuthorizeInstallerRequest(req)
 
 	resp, err := client.Do(req)
 	if err != nil {

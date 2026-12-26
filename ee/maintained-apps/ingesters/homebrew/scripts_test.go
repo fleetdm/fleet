@@ -2615,6 +2615,68 @@ launchctl() {
 	})
 }
 
+// TestUninstallScriptCLISkipsZapAndExpandsMidWildcardPkgutil uses the .NET SDK
+// cask's stanzas: its uninstall IDs have a "*" before the end, and its zap
+// removes every .NET version and ~/.nuget.
+func TestUninstallScriptCLISkipsZapAndExpandsMidWildcardPkgutil(t *testing.T) {
+	cask := func() *brewCask {
+		return &brewCask{Artifacts: []*brewArtifact{
+			{Uninstall: []*brewUninstall{{PkgUtil: optjson.StringOr[[]string]{IsOther: true, Other: []string{
+				"com.microsoft.dotnet.*11.0*arm64",
+				"com.microsoft.dotnet.sharedhost*arm64",
+				"com.microsoft.netstandard.pack.targeting.*",
+			}}}}},
+			{Zap: []*brewUninstall{{
+				PkgUtil: optjson.StringOr[[]string]{String: "com.microsoft.dotnet.*"},
+				Trash:   optjson.StringOr[[]string]{IsOther: true, Other: []string{"~/.dotnet", "~/.nuget"}},
+			}}},
+		}}
+	}
+
+	// An app with a bundle still gets the zap.
+	appScript := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.example.App"}, cask())
+	require.Contains(t, appScript, `forget_pkg 'com.microsoft.dotnet.*'`)
+	require.Contains(t, appScript, `'~/.nuget'`)
+
+	for name, app := range map[string]inputApp{
+		"receipt": {UniqueIdentifier: "com.microsoft.dotnet.dev", ReceiptID: "com.microsoft.dotnet.dev.%"},
+		"binary":  {UniqueIdentifier: "com.fleetdm.cli.example", Binaries: []string{"example"}},
+	} {
+		script := uninstallScriptForApp(app, cask())
+		require.NotContains(t, script, `forget_pkg 'com.microsoft.dotnet.*'`, name)
+		require.NotContains(t, script, `.nuget`, name)
+		require.NotContains(t, script, `.dotnet'`, name)
+	}
+
+	script := uninstallScriptForApp(inputApp{UniqueIdentifier: "com.microsoft.dotnet.dev", ReceiptID: "com.microsoft.dotnet.dev.%"}, cask())
+	require.Contains(t, script, `expand_pkgid_glob_and_map 'com.microsoft.dotnet.*11.0*arm64' forget_receipt`)
+	require.Contains(t, script, `expand_pkgid_glob_and_map 'com.microsoft.dotnet.sharedhost*arm64' forget_receipt`)
+	// A trailing "*" keeps the prefix expansion other casks use.
+	require.Contains(t, script, `forget_pkg 'com.microsoft.netstandard.pack.targeting.*'`)
+
+	stubs := `pkgutil() {
+  case "$1" in
+    --pkgs) printf '%s\n' \
+      com.microsoft.dotnet.dev.11.0.101.component.osx.arm64 \
+      com.microsoft.dotnet.sharedframework.Microsoft.NETCore.App.11.0.1.component.osx.arm64 \
+      com.microsoft.dotnet.dev.10.0.405.component.osx.arm64 \
+      com.microsoft.dotnet.dev.11.0.101.component.osx.x64 \
+      com.microsoft.dotnet.sharedhost.component.osx.arm64 \
+      com.microsoft.netstandard.pack.targeting.2.1.0.component.osx.arm64 ;;
+    --forget) echo "forgot $2" ;;
+  esac
+}
+`
+	out, code := runStubbedUninstallScript(t, stubs+script, "", "", "")
+	require.Zero(t, code, out)
+	require.Contains(t, out, "forgot com.microsoft.dotnet.dev.11.0.101.component.osx.arm64\n")
+	require.Contains(t, out, "forgot com.microsoft.dotnet.sharedframework.Microsoft.NETCore.App.11.0.1.component.osx.arm64\n")
+	require.Contains(t, out, "forgot com.microsoft.dotnet.sharedhost.component.osx.arm64\n")
+	require.Contains(t, out, "forgot com.microsoft.netstandard.pack.targeting.2.1.0.component.osx.arm64\n")
+	require.NotContains(t, out, "forgot com.microsoft.dotnet.dev.10.0.405")
+	require.NotContains(t, out, "osx.x64")
+}
+
 // TestUninstallScriptExpandsQuitWildcard guards against a regression where a
 // cask quit ID containing a wildcard (e.g. "com.elgato.WaveLink*") was passed
 // straight to quit_application, whose osascript calls reject wildcard IDs, so

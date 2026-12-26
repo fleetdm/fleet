@@ -304,3 +304,21 @@ func TestFoundVersion(t *testing.T) {
 	require.Equal(t, "6.7.0.3 (osquery: v6.7.0.3)", foundVersion("6.7.0.3", "v6.7.0.3"))
 	require.Equal(t, "2025.3.1 (osquery: 253.31033.139)", foundVersion("2025.3.1", "253.31033.139"))
 }
+
+func TestReceiptsExistsWhereClause(t *testing.T) {
+	testCases := []struct {
+		query string
+		want  string
+	}{
+		{"SELECT 1 FROM package_receipts WHERE package_id = 'com.fleetdm.cli.gh';", "package_id = 'com.fleetdm.cli.gh'"},
+		{"SELECT 1 FROM package_receipts WHERE package_id LIKE 'com.microsoft.dotnet.dev.%';", "package_id LIKE 'com.microsoft.dotnet.dev.%'"},
+		{"  select 1 from package_receipts where package_id = 'x'  ", "package_id = 'x'"},
+		{"SELECT 1 FROM apps WHERE bundle_identifier = 'com.example.app';", ""},
+		{"SELECT 1 FROM programs WHERE name = 'Example';", ""},
+		{"SELECT 1 WHERE EXISTS (SELECT 1 FROM package_receipts WHERE package_id = 'x');", ""},
+		{"", ""},
+	}
+	for _, tc := range testCases {
+		require.Equal(t, tc.want, receiptsExistsWhereClause(tc.query), tc.query)
+	}
+}
