@@ -2610,7 +2610,7 @@ func parsePolicies(top map[string]json.RawMessage, result *GitOps, baseDir strin
 	if len(duplicates) > 0 {
 		multiError = multierror.Append(multiError, fmt.Errorf("duplicate policy names: %v", duplicates))
 	}
-	for _, slug := range getDuplicateNames(patchSlugs, func(s string) string { return s }) {
+	for _, slug := range getDuplicateNamesBy(patchSlugs, func(s string) string { return s }, nameCollationKey) {
 		multiError = multierror.Append(multiError, fmt.Errorf(`Couldn't add multiple policies with type "patch" for "fleet_maintained_app_slug": %q.`, slug))
 	}
 	return multiError
@@ -3306,10 +3306,10 @@ func parseSoftware(top map[string]json.RawMessage, result *GitOps, baseDir strin
 			result.Software.FleetMaintainedApps = append(result.Software.FleetMaintainedApps, &resolved)
 		}
 	}
-	if duplicates := getDuplicateNames(
+	if duplicates := getDuplicateNamesBy(
 		result.Software.FleetMaintainedApps, func(a *fleet.MaintainedAppSpec) string {
 			return a.Slug
-		},
+		}, nameCollationKey,
 	); len(duplicates) > 0 {
 		multiError = multierror.Append(multiError, fmt.Errorf("duplicate fleet_maintained_apps slugs: %v", duplicates))
 	}
@@ -3537,8 +3537,8 @@ func getDuplicateNamesBy[T any](slice []T, getName func(T) string, key func(stri
 	return duplicates
 }
 
-// nameCollationKey matches how MySQL compares label and report names (case-insensitive, trailing spaces ignored), so duplicates fail
-// before anything is applied.
+// nameCollationKey matches how MySQL compares label names, report names and Fleet-maintained app slugs (case-insensitive, trailing
+// spaces ignored), so duplicates fail before anything is applied.
 func nameCollationKey(name string) string {
 	return strings.ToLower(strings.TrimRight(name, " "))
 }
