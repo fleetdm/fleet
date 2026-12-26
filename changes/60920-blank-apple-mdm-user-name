@@ -1,0 +1,1 @@
+- Fixed an issue where macOS users whose full name was only whitespace couldn't receive user-scoped configuration profiles.

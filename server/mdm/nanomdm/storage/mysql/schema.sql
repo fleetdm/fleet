@@ -45,8 +45,8 @@ CREATE TABLE nano_users (
     id        VARCHAR(255) NOT NULL,
     device_id VARCHAR(255) NOT NULL,
 
-    user_short_name VARCHAR(255) NULL,
-    user_long_name  VARCHAR(255) NULL,
+    user_short_name VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
+    user_long_name  VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
 
 -- The last raw TokenUpdate for this user
 token_update TEXT NULL, token_update_at TIMESTAMP NULL,
