@@ -81,6 +81,27 @@ module.exports = {
             isItTimeToCreateANewIssue = true;
           }
           nextIssueShouldBeCreatedAt = new Date(now.getUTCFullYear() + 1, monthToCreateIssueOn, dayToCreateIssueOn);
+        } else if(ritual.frequency === 'Quarterly') {
+          // Quarters are three calendar months. A fixed number of days (365 / 4) only lines up with the start date once a year.
+          let ritualStartedOn = new Date(ritual.startedOn);
+          let dayToCreateIssueOn = ritualStartedOn.getUTCDate();
+          let monthsSinceRitualStarted = ((now.getUTCFullYear() - ritualStartedOn.getUTCFullYear()) * 12) + (now.getUTCMonth() - ritualStartedOn.getUTCMonth());
+          let isQuarterMonth = monthsSinceRitualStarted >= 0 && monthsSinceRitualStarted % 3 === 0;
+          // If the ritual was started on a day that doesn't exist in this month, use the last day of the month.
+          let dayToCreateIssueOnThisMonth = Math.min(dayToCreateIssueOn, new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate());
+          if(isQuarterMonth && now.getUTCDate() === dayToCreateIssueOnThisMonth) {
+            isItTimeToCreateANewIssue = true;
+          }
+          let monthsUntilNextIssue;
+          if(monthsSinceRitualStarted < 0) {
+            monthsUntilNextIssue = -monthsSinceRitualStarted;
+          } else if(isQuarterMonth && now.getUTCDate() < dayToCreateIssueOnThisMonth) {
+            monthsUntilNextIssue = 0;
+          } else {
+            monthsUntilNextIssue = 3 - (monthsSinceRitualStarted % 3);
+          }
+          let nextIssueMonth = now.getUTCMonth() + monthsUntilNextIssue;
+          nextIssueShouldBeCreatedAt = new Date(Date.UTC(now.getUTCFullYear(), nextIssueMonth, Math.min(dayToCreateIssueOn, new Date(Date.UTC(now.getUTCFullYear(), nextIssueMonth + 1, 0)).getUTCDate())));
         } else if(ritual.frequency !== 'Monthly') {
           // Get a JS timestamp representing 12 PM UTC of the day this script is running.
           let twelveHoursInMs = 1000 * 60 * 60 * 12;
