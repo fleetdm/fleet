@@ -7,10 +7,10 @@
         "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dev.kdrag0n.MacVirt' AND version_compare(bundle_short_version, '2.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dev.kdrag0n.MacVirt' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.3.1_25406_arm64.dmg",
+      "installer_url": "https://cdn-updates.orbstack.dev/arm64/OrbStack_v2.3.1_25428_arm64.dmg",
       "install_script_ref": "0645ea53",
       "uninstall_script_ref": "c434896f",
-      "sha256": "1180974169df185c8af93ced8eb50cd934657dd3c26c00d141bf1d6c12db2303",
+      "sha256": "468bc1e2912913ab8b231b6698d844adfb0254c8f0cf285ae5642b7402f435c9",
       "default_categories": [
         "Developer tools"
       ]
