@@ -149,7 +149,7 @@ func (t *HostLifecycle) resetWindows(ctx context.Context, opts HostOptions) erro
 		return ctxerr.New(ctx, "UUID option is required for this action")
 	}
 
-	return t.ds.MDMResetEnrollment(ctx, opts.UUID, false)
+	return t.ds.MDMResetEnrollment(ctx, opts.UUID, false, "windows")
 }
 
 func (t *HostLifecycle) resetApple(ctx context.Context, opts HostOptions) error {
@@ -184,7 +184,7 @@ func (t *HostLifecycle) resetApple(ctx context.Context, opts HostOptions) error 
 		}
 	}
 
-	if err := t.ds.MDMResetEnrollment(ctx, opts.UUID, opts.SCEPRenewalInProgress); err != nil {
+	if err := t.ds.MDMResetEnrollment(ctx, opts.UUID, opts.SCEPRenewalInProgress, opts.Platform); err != nil {
 		return ctxerr.Wrap(ctx, err, "reset mdm enrollment")
 	}
 

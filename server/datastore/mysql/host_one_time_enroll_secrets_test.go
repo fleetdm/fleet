@@ -762,7 +762,7 @@ func testOneTimeEnrollSecretResetAndDelete(t *testing.T, ds *Datastore) {
 	unconsumed := mintOneTimeSecret(t, ds, h.UUID)
 	require.NotEqual(t, spent.ID, unconsumed.ID)
 
-	require.NoError(t, ds.MDMResetEnrollment(ctx, h.UUID, false))
+	require.NoError(t, ds.MDMResetEnrollment(ctx, h.UUID, false, h.Platform))
 	_, err = ds.GetHostOneTimeEnrollSecret(ctx, spent.Secret)
 	require.True(t, fleet.IsNotFound(err))
 	_, err = ds.GetHostOneTimeEnrollSecret(ctx, unconsumed.Secret)

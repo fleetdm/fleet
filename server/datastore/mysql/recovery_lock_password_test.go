@@ -1946,7 +1946,7 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		require.NoError(t, ds.SetHostsRecoveryLockPasswords(ctx, []fleet.HostRecoveryLockPasswordPayload{{HostUUID: host.UUID, Password: pw}}))
 		markRecoveryLockVerified(t, ds, host.UUID)
 
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 
 		// Live reader sees nothing.
 		status, err := ds.GetHostRecoveryLockPasswordStatus(ctx, host.UUID)
@@ -1984,7 +1984,7 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		// status is 'pending' after SetHostsRecoveryLockPasswords — simulates the command
 		// that was abandoned by nanomdm's ClearQueue before being acked.
 
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 
 		row := readRaw(t, host.UUID)
 		require.NotNil(t, row)
@@ -2003,7 +2003,7 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		require.NotNil(t, before)
 		require.True(t, before.HasPendingPw)
 
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 
 		after := readRaw(t, host.UUID)
 		require.NotNil(t, after)
@@ -2023,7 +2023,7 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		require.NotNil(t, before)
 		require.NotNil(t, before.AutoRotateAt, "auto_rotate_at set after MarkRecoveryLockPasswordViewed")
 
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 
 		after := readRaw(t, host.UUID)
 		require.NotNil(t, after)
@@ -2042,7 +2042,7 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		require.NoError(t, err)
 
 		// Re-enroll wipes the row.
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, false, "darwin"))
 
 		// Simulate the next recovery-lock cron tick re-enqueuing a fresh SetRecoveryLock.
 		newPw := apple_mdm.GenerateRecoveryLockPassword()
@@ -2076,7 +2076,7 @@ func testRecoveryLockResetOnMDMReEnrollment(t *testing.T, ds *Datastore) {
 		require.NoError(t, ds.SetHostsRecoveryLockPasswords(ctx, []fleet.HostRecoveryLockPasswordPayload{{HostUUID: host.UUID, Password: pw}}))
 		markRecoveryLockVerified(t, ds, host.UUID)
 
-		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, true /* scepRenewalInProgress */))
+		require.NoError(t, ds.MDMResetEnrollment(ctx, host.UUID, true /* scepRenewalInProgress */, "darwin"))
 
 		// Row untouched: still visible to live readers as verified.
 		status, err := ds.GetHostRecoveryLockPasswordStatus(ctx, host.UUID)
