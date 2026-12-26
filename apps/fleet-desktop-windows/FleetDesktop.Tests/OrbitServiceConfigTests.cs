@@ -75,6 +75,10 @@ public class OrbitServiceConfigTests
     [InlineData(@"D:\Orbit ", @"C:\Program Files\Orbit\.", @"C:\Program Files", @"D:\Orbit")]
     [InlineData(" ", @"C:\Program Files\Orbit\.", @"C:\Program Files", @"C:\Program Files\Orbit")]
     [InlineData(null, @"E:\Fleet\Orbit\", @"C:\Program Files", @"E:\Fleet\Orbit")]
+    [InlineData(null, @"D:\", @"C:\Program Files", @"D:\")]
+    [InlineData(null, @"D:\.", @"C:\Program Files", @"D:\")]
+    [InlineData(null, @"D:\Orbit\..", @"C:\Program Files", @"D:\Orbit\..")]
+    [InlineData(null, @"D:\Orbit\\", @"C:\Program Files", @"D:\Orbit")]
     [InlineData(null, " ", @"C:\Program Files", @"C:\Program Files\Orbit")]
     [InlineData(null, null, "", @"C:\Program Files\Orbit")]
     public void ResolveRootDir(string? fromEnvironment, string? fromService, string programFiles, string want)

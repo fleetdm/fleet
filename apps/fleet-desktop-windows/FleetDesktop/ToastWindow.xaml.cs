@@ -88,7 +88,8 @@ public partial class ToastWindow : Window
             window.chrome.webview.postMessage({ v: 1, action: "resize", payload: { height: height } });
           }
           function init() {
-            // Only the page's own lists scroll: the window is sized to the page, so the document has nothing to scroll.
+            // The window is sized to the page, so the document has nothing to scroll, unless the card is capped at the screen's height
+            // (see SetPageScrolls).
             document.documentElement.style.overflow = "hidden";
             if (window.ResizeObserver && document.body) {
               new ResizeObserver(report).observe(document.body);
@@ -135,6 +136,7 @@ public partial class ToastWindow : Window
     private bool _screenChosen;
 
     private double _cardHeightDip = CardHeight;
+    private bool _pageScrolls;
     private int? _pendingStatusCode;
     private string? _pendingNavigationUri;
 
@@ -180,9 +182,11 @@ public partial class ToastWindow : Window
 
         _ = InitializeWebViewAsync();
 
+        // Until displayed, not until painted: sizing the card runs between the two, and a stalled sizing script would otherwise leave
+        // the toast cloaked, holding the notification lock until the watchdog.
         _loadDeadline = After(LoadTimeout, () =>
         {
-            if (_hasPainted) return;
+            if (_didDisplay) return;
             Finish(new ToastOutcome.LoadFailed($"Page did not render within {(int)LoadTimeout.TotalSeconds}s."));
         });
     }
@@ -426,11 +430,29 @@ public partial class ToastWindow : Window
     {
         var (work, scale) = ToastMonitor();
         var height = ToastPolicy.ClampPageHeight(requested, work.Height / scale, ScreenMargin, CardBorderHeight, MinCardHeight);
+        SetPageScrolls(height < requested - 0.5);
         // The observer fires again after we resize the view, so ignoring an unchanged height is what stops that becoming a feedback loop.
         if (Math.Abs(height - _cardHeightDip) <= 0.5) return;
         NotifyLog.Debug($"resizing card to {(int)height}dip (requested {(int)requested})");
         _cardHeightDip = height;
         Anchor();
+    }
+
+    /// <summary>A page taller than the screen gets a capped card, so its document scrolls again; otherwise the rest would be cut
+    /// off.</summary>
+    private async void SetPageScrolls(bool scrolls)
+    {
+        if (scrolls == _pageScrolls) return;
+        _pageScrolls = scrolls;
+        try
+        {
+            await WebView.CoreWebView2.ExecuteScriptAsync(
+                $"document.documentElement.style.overflow = \"{(scrolls ? "auto" : "hidden")}\";").ConfigureAwait(true);
+        }
+        catch
+        {
+            // The page is gone or the toast is closing.
+        }
     }
 
     // ---- JS bridge --------------------------------------------------------------

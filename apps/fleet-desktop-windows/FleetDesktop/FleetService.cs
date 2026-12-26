@@ -126,7 +126,7 @@ internal sealed class FleetService : IDisposable
 
         // Pick up a rotated token before building the link's URL. Otherwise showing the window would reload self-service with the
         // new token, replacing the link's page.
-        UpdateCachedToken();
+        var tokenRotated = UpdateCachedToken();
 
         switch (link.Kind)
         {
@@ -141,6 +141,7 @@ internal sealed class FleetService : IDisposable
                 {
                     _pending.Add(link);
                 }
+                ReloadIfTokenRotated(tokenRotated);
                 ShowWindow();
                 return;
 
@@ -158,6 +159,10 @@ internal sealed class FleetService : IDisposable
                 if (link.Page != null && TryBuildDeviceUrl(link.Page, out var target))
                 {
                     window.Reload(target!);
+                }
+                else
+                {
+                    ReloadIfTokenRotated(tokenRotated);
                 }
                 window.Show();
                 return;
@@ -406,16 +411,22 @@ internal sealed class FleetService : IDisposable
 
     private void RefreshTokenIfNeeded()
     {
-        if (_browserWindow == null || !UpdateCachedToken()) return;
-
-        if (TryBuildDeviceUrl("self-service", out var url))
-        {
-            _browserWindow.Reload(url!);
-        }
+        if (_browserWindow == null) return;
+        ReloadIfTokenRotated(UpdateCachedToken());
     }
 
     /// <summary>Re-reads the token file; returns true when the token changed.</summary>
     private bool UpdateCachedToken() => _token.Update(DeviceToken.Read(_tokenFile));
+
+    /// <summary>For a link that doesn't navigate but picked up a rotated token: once the cache has the new token, the refresh timer
+    /// and showing the window no longer see a change, so reload here or the page keeps the old token.</summary>
+    private void ReloadIfTokenRotated(bool tokenRotated)
+    {
+        if (tokenRotated && _browserWindow != null && TryBuildDeviceUrl("self-service", out var url))
+        {
+            _browserWindow.Reload(url!);
+        }
+    }
 
     private void OnNavigationError()
     {
@@ -435,6 +446,9 @@ internal sealed class FleetService : IDisposable
                     // so nothing else would schedule the remaining attempts.
                     await Application.Current.Dispatcher.InvokeAsync(OnNavigationError);
                 });
+                return;
+            case TokenRecovery.GiveUp:
+                _browserWindow?.OnTokenRecoveryGaveUp();
                 return;
         }
     }

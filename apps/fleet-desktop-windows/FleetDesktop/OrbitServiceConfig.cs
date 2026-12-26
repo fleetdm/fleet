@@ -53,7 +53,11 @@ internal sealed record OrbitServiceConfig(string? FleetUrl, string? RootDir, str
         {
             // fleetd's WiX template writes [ORBITROOT]. so the value ends in "\.". Path.Combine tolerates that, but error messages
             // read better without it.
-            return fromService.Trim().TrimEnd('.', '\\', '/').TrimEnd('\\', '/');
+            var root = fromService.Trim();
+            if (root.EndsWith(@"\.", StringComparison.Ordinal) || root.EndsWith("/.", StringComparison.Ordinal)) root = root[..^1];
+            // A drive root keeps its separator: "D:" alone means the drive's current directory.
+            while (root.Length > 1 && root[^1] is '\\' or '/' && !(root.Length == 3 && root[1] == ':')) root = root[..^1];
+            return root;
         }
         return Path.Combine(string.IsNullOrEmpty(programFiles) ? @"C:\Program Files" : programFiles, "Orbit");
     }

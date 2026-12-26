@@ -63,13 +63,7 @@ public partial class App : Application
         // v2: the pipe name gained a per-user SID suffix and the protocol gained the "reopen" message. Versioning the channel name keeps a
         // leftover pre-upgrade instance from owning the mutex while newer binaries forward messages to a pipe nobody is listening on.
         _singleInstance = new SingleInstance("FleetDesktop.Singleton.v2");
-        if (!_singleInstance.AcquireOrForward(initialUrl))
-        {
-            // Another instance is running; we've forwarded the URL (or a reopen request) to it. Exit quietly.
-            Shutdown(0);
-            return;
-        }
-
+        // Subscribed before AcquireOrForward starts the pipe server, so a message that arrives at once isn't dropped.
         _singleInstance.OnMessageReceived += message =>
         {
             // Forwarded from a second-instance launch — dispatch on the UI thread.
@@ -86,6 +80,13 @@ public partial class App : Application
                 }
             });
         };
+
+        if (!_singleInstance.AcquireOrForward(initialUrl))
+        {
+            // Another instance is running; we've forwarded the URL (or a reopen request) to it. Exit quietly.
+            Shutdown(0);
+            return;
+        }
 
         _fleetService = new FleetService();
         _fleetService.Run(initialUrl);

@@ -328,9 +328,9 @@ The `testing` input uploads to `download-testing.fleetdm.com` instead of product
 
 ### If a release stops partway
 
-The upload writes the MSIs, then `v<version>/meta.json`, then `latest/meta.json`. If a run fails or is cancelled during the upload, `v<version>/` can be left with only some of those files, and every rerun stops at the "already uploaded" check. What to do depends on how far it got:
+The upload writes the MSIs, then `v<version>/meta.json`, then `latest/meta.json`. If a run fails or is cancelled during the upload, `v<version>/` can be left with only some of those files, and every rerun stops at the "already uploaded" check. What to do depends on how far it got. Read `latest/meta.json` with `rclone cat r2:<bucket>/fleet-desktop-windows/latest/meta.json` rather than from its public URL, which the CDN can keep serving from cache. `<bucket>` is `download`, or `download-testing` for a testing run.
 
-- **`latest/meta.json` still lists the previous version:** the catalog never saw the new one. Someone with write access to the `download` R2 bucket deletes `fleet-desktop-windows/v<version>/` (check its contents first with `rclone lsf r2:download/fleet-desktop-windows/v<version>/`), then runs the workflow again. Anyone who downloaded a file by its direct URL in the meantime keeps that copy.
+- **`latest/meta.json` still lists the previous version:** the catalog never saw the new one. Someone with write access to the bucket deletes `fleet-desktop-windows/v<version>/` (check its contents first with `rclone lsf r2:<bucket>/fleet-desktop-windows/v<version>/`), then runs the workflow again. Anyone who downloaded a file by its direct URL in the meantime keeps that copy.
 - **`latest/meta.json` lists the new version:** the upload finished and only the download check after it failed, usually because the CDN was slow. Rerun the failed job from the run page. Don't delete anything, since the catalog may already point at this version.
 
 ## License

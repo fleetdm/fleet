@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     private int? _pendingStatusCode;
     private string? _pendingNavigationUri;
     private string? _failedNavigationUri;
+    private bool _lastLoadRejected;
 
     /// <summary>JavaScript to run the next time a Fleet-host page finishes loading. Consumed once. Used by fleet://update_all and
     /// fleet://install_all to click in-page buttons.</summary>
@@ -96,6 +97,15 @@ public partial class MainWindow : Window
             WebView.CoreWebView2.Navigate(url.AbsoluteUri);
         }
         // else: InitializeWebViewAsync navigates to the latest Home once the core is up, so a Reload during initialization is not lost.
+    }
+
+    /// <summary>Token recovery ran out of retries. Shows the error page with Try again when the rejected load was the first one, which
+    /// leaves the raw response as the window's only content, or a Try again, whose button would stay on a disabled "Connecting...". A
+    /// rejection after a page has loaded, such as an IdP's 403 during sign-in, stays on screen.</summary>
+    public void OnTokenRecoveryGaveUp()
+    {
+        if (!_lastLoadRejected) return;
+        if (LoadingOverlay.Visibility == Visibility.Visible || ErrorOverlay.Visibility == Visibility.Visible) ShowErrorOverlay();
     }
 
     /// <summary>
@@ -253,17 +263,20 @@ public partial class MainWindow : Window
         switch (_policy.OnNavigationCompleted(status, e.IsSuccess, e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled, currentHost))
         {
             case LoadResult.TokenRejected:
-                // An error overlay that's already up stays up.
+                // No error overlay yet: token recovery reloads if the token rotated, and OnTokenRecoveryGaveUp decides if it gives up.
+                _lastLoadRejected = true;
                 NavigationError?.Invoke();
                 return;
             case LoadResult.Cancelled:
                 return;
             case LoadResult.Failed:
+                _lastLoadRejected = false;
                 ShowErrorOverlay();
                 NavigationError?.Invoke();
                 return;
         }
 
+        _lastLoadRejected = false;
         HideErrorOverlay();
 
         Title = WindowTitle;
