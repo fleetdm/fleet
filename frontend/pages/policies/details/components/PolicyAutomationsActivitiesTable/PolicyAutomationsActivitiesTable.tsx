@@ -54,6 +54,8 @@ interface IPolicyAutomationsActivitiesTableProps {
   /** Prefills the host search, e.g. when linked from a host's policy. */
   initialSearchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
+  /** Filters the runs to one host, e.g. when linked from a host's policy. */
+  hostId?: number;
 }
 
 const PolicyAutomationsActivitiesTable = ({
@@ -62,6 +64,7 @@ const PolicyAutomationsActivitiesTable = ({
   canResetPolicy,
   initialSearchQuery = "",
   onSearchQueryChange,
+  hostId,
 }: IPolicyAutomationsActivitiesTableProps): JSX.Element => {
   const { id: policyId } = policy;
   const queryClient = useQueryClient();
@@ -106,6 +109,7 @@ const PolicyAutomationsActivitiesTable = ({
       sortDirection,
       searchQuery,
       statusFilter,
+      hostId,
     ],
     () =>
       policiesAPI.getAutomationActivities({
@@ -114,8 +118,10 @@ const PolicyAutomationsActivitiesTable = ({
         perPage: DEFAULT_PAGE_SIZE,
         orderKey: sortHeader,
         orderDirection: sortDirection,
-        query: searchQuery,
+        // The search only labels the host here; its name may have changed since.
+        query: hostId === undefined ? searchQuery : undefined,
         status: statusFilter,
+        hostId,
       }),
     // A short staleTime lets paging back to a just-visited page reuse its rows
     // instead of refetching behind the loading spinner.
@@ -188,7 +194,8 @@ const PolicyAutomationsActivitiesTable = ({
     setShowResetModal(true);
   }, [selectedActivity]);
 
-  const isFiltered = searchQuery !== "" || statusFilter !== "";
+  const isFiltered =
+    searchQuery !== "" || statusFilter !== "" || hostId !== undefined;
 
   const renderEmptyState = useCallback(() => {
     if (isFiltered) {
