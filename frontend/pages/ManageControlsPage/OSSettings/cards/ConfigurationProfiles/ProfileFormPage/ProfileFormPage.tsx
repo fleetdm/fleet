@@ -22,6 +22,7 @@ import { getPathWithQueryParams } from "utilities/url";
 import AIProfileGenerator, {
   getAIPlatformOptions,
 } from "./components/AIProfileGenerator";
+import ArrowLink from "./components/ArrowLink";
 import ProfileForm from "./components/ProfileForm";
 
 const baseClass = "profile-form-page";
@@ -77,12 +78,11 @@ const ProfileFormPage = ({
   // returns.
   const isManualPath =
     location.pathname === PATHS.CONTROLS_CUSTOM_SETTINGS_NEW_MANUAL;
-  const showAIView =
-    !profileUUID &&
-    !isManualPath &&
+  const isAIAvailable =
     !gitOpsModeEnabled &&
     !config?.server_settings.ai_features_disabled &&
     getAIPlatformOptions(config?.mdm).length > 0;
+  const showAIView = !profileUUID && !isManualPath && isAIAvailable;
   const aiTimedOut =
     isManualPath &&
     !!(location.state as { aiTimedOut?: boolean } | undefined)?.aiTimedOut;
@@ -239,6 +239,24 @@ const ProfileFormPage = ({
         gitOpsModeEnabled={gitOpsModeEnabled}
         listPath={listPath}
         editing={profile ? { profile, contents: contents ?? "" } : undefined}
+        renderBelowEditor={
+          !profileUUID && isAIAvailable
+            ? ({ isSubmitting }) => (
+                <ArrowLink
+                  router={router}
+                  path={getPathWithQueryParams(
+                    PATHS.CONTROLS_CUSTOM_SETTINGS_NEW,
+                    { fleet_id: isPremiumTier ? teamId : undefined }
+                  )}
+                  className={`${baseClass}__generate-with-ai`}
+                  // a save in flight would redirect away from the AI view
+                  disabled={isSubmitting}
+                >
+                  Generate with AI
+                </ArrowLink>
+              )
+            : undefined
+        }
       />
     );
   };
