@@ -1,0 +1,1 @@
+- Fixed an issue where custom software icons were not shown when `FLEET_SERVER_ENABLE_CSP` was on.
