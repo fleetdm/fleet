@@ -1,12 +1,12 @@
 # Enroll hosts
 
-You can enroll macOS, Windows, Linux, iOS, iPadOS, Android, and ChromeOS hosts to Fleet.
+You can enroll macOS, Windows, Linux, iOS, iPadOS, tvOS, Android, and ChromeOS hosts to Fleet.
 
 To manually enroll macOS, Windows, and Linux hosts, install Fleet’s agent (fleetd). You can generate fleetd via the [UI](#ui) or [CLI](#cli). 
 
 For iOS, iPadOS, and Android hosts, share the enrollment link from the [Fleet UI](#ui) with your end users. End users with Apple's [Stolen Device Protection](https://support.apple.com/en-us/120340) enabled may have to wait 1 hour before they can enroll, depending on their current location.
 
-You can also automatically enroll macOS, Windows, iOS, and iPadOS hosts. To automatically enroll Apple (macOS, iOS, and iPadOS) hosts, [connect Fleet to Apple Business (AB)](https://fleetdm.com/guides/macos-mdm-setup#apple-business-manager-abm). To automatically enroll Windows hosts, [connect Fleet to Microsoft Entra](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment).
+You can also automatically enroll macOS, Windows, iOS, iPadOS, and tvOS hosts. Apple TVs (tvOS) can only enroll automatically. To automatically enroll Apple (macOS, iOS, iPadOS, and tvOS) hosts, [connect Fleet to Apple Business (AB)](https://fleetdm.com/guides/apple-mdm-setup#apple-business-ab). To automatically enroll Windows hosts, [connect Fleet to Microsoft Entra](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment).
 
 To learn how to enroll Chromebooks, see the [Enroll Chromebooks guide](#enroll-chromebooks).
 
@@ -177,35 +177,13 @@ To unenroll a personal (BYOD) iOS, iPadOS, or Android host, go to the **Host det
 
 To test MDM features on a macOS host, you can turn MDM off without unenrolling it. On the **Host details** page, select **Actions > Turn off MDM**. The host stays in Fleet.
 
-> Delete the host from Fleet before re-enrolling to clear labels, prevent pending actions, and avoid showing stale vitals. **Apple Business (AB) hosts and Android hosts are the exception**. Fleet automatically clears stale state on re-enrollment, so deletion isn't needed. See the [Apple MDM setup guide](https://fleetdm.com/guides/macos-mdm-setup#re-enrolling-ab-hosts) and the [Android MDM setup guide](https://fleetdm.com/guides/android-mdm-setup#re-enrolling-android-hosts) for details. This functionality is coming soon for [Windows](https://github.com/fleetdm/fleet/issues/49581) and [Linux](https://github.com/fleetdm/fleet/issues/59923).
+> Before you re-enroll a Windows or Linux host after a wipe or OS reinstall, delete it from Fleet. Android hosts, and Apple hosts that re-enroll through automatic enrollment (ADE), don't need to be deleted. Learn more in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts).
 
 ### Delete a host
 
-To keep a host from coming back, follow the [unenroll steps](https://fleetdm.com/guides/enroll-hosts#unenroll) instead.
+Deleting a host doesn't unenroll it, so most hosts come back. To keep a host from coming back, follow the [unenroll steps](https://fleetdm.com/guides/enroll-hosts#unenroll) instead.
 
-Deleting a host doesn't unenroll it, so most hosts come back:
-
-| Platform | Comes back | Which fleet? |
-|---|---|---|
-| macOS | Yes, unless Fleet's agent is uninstalled or its enroll secret is deleted. Hosts assigned to Fleet in Apple Business (AB) come back right away as **Pending**. | Enroll secret's fleet. AB hosts go to AB's default fleet. |
-| Windows | Yes, unless Fleet's agent is uninstalled or its enroll secret is deleted | Enroll secret's fleet. Hosts that got Fleet's agent when they turned on MDM, through [manual enrollment](https://fleetdm.com/guides/windows-mdm-setup#manual-enrollment), [automatic enrollment](https://fleetdm.com/guides/windows-mdm-setup#automatic-enrollment), or [Windows Autopilot](https://fleetdm.com/guides/windows-mdm-setup#windows-autopilot), go to "Unassigned." |
-| Linux | Yes, unless Fleet's agent is uninstalled or its enroll secret is deleted | Enroll secret's fleet |
-| iOS, iPadOS | Yes, at the next MDM check-in, unless you unenroll it first. AB hosts come back right away as **Pending**. | Fleet it was in when it last enrolled, even if you've since transferred it. AB hosts go to AB's default fleet. |
-| Android | Yes, at the next [status report](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices), unless you unenroll it first | Fleet it was in when you deleted it, or "Unassigned" if that fleet was deleted. Coming soon: the enroll secret's fleet ([#53076](https://github.com/fleetdm/fleet/issues/53076)). |
-| ChromeOS | Yes, unless the extension is removed or its enroll secret is deleted | Enroll secret's fleet |
-
-> Google doesn't document when Android hosts send status reports. In testing, deleted Android hosts came back anywhere from less than an hour to several hours later, always within 24 hours.
-
-If [Windows one-time enroll secrets](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-one-time-enroll-secrets) are enabled, a deleted Windows host that has MDM turned on re-enrolls at its next MDM check-in, in the fleet it was in. If that fleet was deleted, it goes to the [default fleet](https://fleetdm.com/guides/windows-mdm-setup#set-a-default-fleet-for-new-hosts), or "Unassigned" if none is set.
-
-With one-time enroll secrets enabled, a re-imaged Windows device, or one disconnected from MDM, can't enroll with a fleetd package built with a global or fleet-level enroll secret, even after you delete its host. To re-enroll it, turn on MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. Or delete its host, wait for `mdm.windows_enrollment_retention` (30 days by default), and then install the package. This includes a Windows host that was [reset](https://fleetdm.com/guides/lock-wipe-hosts#reset-a-host) and comes back only through its provisioning package.
-
-If [macOS one-time enroll secrets](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-apple-one-time-enroll-secrets) are enabled, deleting a macOS host that has MDM turned on also deletes its one-time enroll secret. What happens next depends on how the host was enrolled:
-
-- AB hosts show up as **Pending**. To re-enroll, wipe the host or run `sudo profiles renew -type enrollment`.
-- Other Macs don't show up. To re-enroll, reinstall fleetd.
-
-Deleting a host also cancels its upcoming activities and clears its MDM command history, so Fleet can't report whether an in-progress command, like a wipe, finished. If Fleet can't reach AB, the delete fails.
+Learn what deleting a host removes, which hosts come back, and which fleet they go to in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts#delete-a-host).
 
 ## Debugging
 
@@ -399,6 +377,8 @@ Fleet supports the [latest version of osquery](https://github.com/osquery/osquer
 ### Best practice for dual-boot workstations or VMs with duplicate hardware identifiers
 
 When end users want to have a dual-boot environment (e.g. Windows and Linux on one computer) or have VMs that share hardware identifiers (UUIDs), the best practice is to install fleetd, that uses `--host-identifier=instance`, on both operating systems. This enrolls two hosts, one per operating system, in Fleet.
+
+When Windows hosts share a hardware UUID, only one of them can have Windows MDM turned on. [Learn how Fleet picks it](https://fleetdm.com/guides/windows-mdm-setup#hosts-that-share-a-hardware-uuid).
 
 ### fleetd components
 

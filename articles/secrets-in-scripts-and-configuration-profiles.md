@@ -48,7 +48,7 @@ Profiles with variables aren’t validated during a GitOps dry run because the v
 
 When a custom variable's value changes, Fleet resends the Apple (macOS, iOS, iPadOS) configuration profiles that use it. Automatic resend for Windows profiles is [coming soon](https://github.com/fleetdm/fleet/issues/44852). To see which built-in variables trigger a resend, see the [Variables](https://fleetdm.com/guides/fleet-variables) guide.
 
-To upload a variable to Fleet as a custom variable, prefix it with `FLEET_SECRET_`. Fleet masks its value in the UI and API.
+To upload a variable to Fleet as a custom variable, prefix it with `FLEET_SECRET_`. Fleet masks its value in the UI and API. The `fleetctl` CLI also redacts the values of `FLEET_SECRET_` environment variables from its output, so GitOps errors don't print them to CI logs.
 
 Variables aren't removed on GitOps runs. To remove a variable, delete it on the `Controls` > `Variables` page.
 

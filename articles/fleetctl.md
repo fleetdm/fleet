@@ -134,7 +134,7 @@ You can also create an API-only user with `fleetctl`. First, log in to fleetctl 
 fleetctl user create --name 'API User' --api-only
 ```
 
-`--email` and `--password` are optional when creating an API-only user. If omitted, Fleet generates an email derived from the creator's address; the user authenticates via API token only.
+`--email` is optional when creating an API-only user. If omitted, Fleet generates an email derived from the creator's address. Don't pass `--password`: API-only users authenticate with their API token only, so `fleetctl` returns an error if you include it.
 
 After running the command, you'll receive an API token:
 
