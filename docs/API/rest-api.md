@@ -3910,6 +3910,7 @@ None.
 - [Delete host](#delete-host)
 - [Refetch host](#refetch-host)
 - [Refetch host by Fleet Desktop token](#refetch-host-by-fleet-desktop-token)
+- [Report Android agent vitals](#report-android-agent-vitals)
 - [Update hosts' fleet](#update-hosts-fleet)
 - [Update hosts' fleet by filter](#update-hosts-fleet-by-filter)
 - [Turn off host's MDM](#turn-off-hosts-mdm)
@@ -4562,6 +4563,14 @@ Returns the information of the host specified using its `id`, `hardware_serial`,
 For iOS, iPadOS, and Android hosts, `google_device_id` is the host's device ID in Google. It's `""` until it's set with [Update host's Google device ID](#update-hosts-google-device-id).
 
 For Android hosts, `mdm.unlock_pin_available` is `true` when the host's current enrollment has an acknowledged Fleet lock with an unlock PIN. Use it to tell whether [Unlock host](#unlock-host) can return a PIN. It's only returned for Android hosts.
+
+For Android hosts with the Fleet Android agent, the response includes the vitals the agent reports:
+
+- `is_roaming`: whether the device's cellular radio is registered on a roaming network.
+- `carrier`: the name of the carrier that issued the default SIM. An empty string means the device has no SIM.
+- `agent_vitals_reported_at`: the time the agent last reported vitals.
+
+These fields are omitted until the agent has reported, and `is_roaming` is omitted for hosts that report no roaming state (for example, a device with no SIM). The agent reports them through [Report Android agent vitals](#report-android-agent-vitals).
 
 > If you're hitting this endpoint often (e.g. every hour) for a large number of hosts (e.g. 1k+) the best practice is to set the `exclude_software` to `true` to prevent overloading the Fleet server.
 
@@ -5409,7 +5418,10 @@ A profile with `"status": null` is a self-service profile the host can install b
           "detail": ""
         }
       ]
-    }
+    },
+    "is_roaming": false,
+    "carrier": "Mint",
+    "agent_vitals_reported_at": "2026-12-22T17:16:49.270659Z"
   }
 }
 ```
@@ -5488,6 +5500,8 @@ On a Windows host whose fleet requires a BitLocker startup PIN, `mdm.os_settings
 
 - `fleetd_can_set_pin`: whether the host's fleetd is new enough to be handed a PIN. When it's `false`, the end user has to create the PIN through Windows' **Manage BitLocker** instead.
 - `pin_request`: the end user's most recent BitLocker PIN submission, as `{"status": "pending" | "delivered" | "set" | "failed", "error": ""}`. `error` carries the agent's reason when the status is `failed`. The field is absent when there's no submission.
+
+On an Android host with the Fleet Android agent, the response carries the same agent-reported vitals as [Get host](#get-host): `is_roaming`, `carrier`, and `agent_vitals_reported_at`, omitted until the agent has reported. This includes personally owned (BYOD) hosts.
 
 This endpoint doesn't require API token authentication. Authentication on macOS, Windows, and Linux is enforced by generating a [random UUID that rotates hourly](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). For iOS/iPadOS, this is the host's hardware UUID.
 
@@ -5801,6 +5815,65 @@ Same as [Refetch host](#refetch-host) except with the Fleet Desktop token instea
 ##### Default response
 
 `Status: 200`
+
+### Report Android agent vitals
+
+((Public with valid token))
+
+The Fleet Android agent reports the device's agent vitals with this endpoint. This is the agent-side route behind the `is_roaming`, `carrier`, and `agent_vitals_reported_at` fields returned by [Get host](#get-host) and [Get host by Fleet Desktop token](#get-host-by-fleet-desktop-token).
+
+`PUT /api/fleetd/vitals`
+
+#### Authentication
+
+This endpoint doesn't use API token authentication. The agent authenticates with its orbit node key in the `Authorization` request header, formatted as follows:
+
+```
+Authorization: Node key <node_key>
+```
+
+#### Parameters
+
+Every parameter is optional and lives in the request body. The request must carry at least one of them.
+
+| Name       | Type    | In   | Description                                                                                                                 |
+| ---------- | ------- | ---- | --------------------------------------------------------------------------------------------------------------------------- |
+| is_roaming | boolean | body | Whether the device's cellular radio is registered on a roaming network.                                                     |
+| carrier    | string  | body | The name of the carrier that issued the default SIM. An empty string means the device has no SIM.                           |
+| private_ip | string  | body | The device's private IP address. Fleet stores it as the host's `primary_ip`. Loopback and unspecified addresses are ignored. |
+
+Fields sent by a newer agent that this Fleet server doesn't know are dropped. A report with only `private_ip` still updates `agent_vitals_reported_at` and the host's IPs.
+
+#### Example
+
+`PUT /api/fleetd/vitals`
+
+##### Request body
+
+```json
+{
+  "is_roaming": false,
+  "carrier": "Mint",
+  "private_ip": "192.168.1.20"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{}
+```
+
+#### Errors
+
+| Status | When                                                                                                                           |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | A known field carries the wrong type, for example `"is_roaming": "yes"` or `"carrier": 42`.                                    |
+| 401    | The `Authorization` header is missing or the node key isn't valid.                                                             |
+| 403    | The authenticated host isn't an Android host. Only Android hosts can report Android agent vitals.                              |
+| 422    | The body carries no vital: an empty object, a `null` vital, an unknown field only, or a `private_ip` that isn't an IP address. |
 
 ### Update hosts' fleet
 
