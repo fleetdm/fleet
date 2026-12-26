@@ -308,8 +308,8 @@ func (ds *Datastore) SetUserAdminForcedPasswordReset(ctx context.Context, userID
 }
 
 // lockUserRolesDB locks the users and returns their identity and current roles. Writers that take this lock, including
-// saveUserDB's UPDATE, serialize with it; SaveTeam does not. Call it first in the transaction, because an earlier plain
-// read would fix the snapshot that the role read uses.
+// saveUserDB's UPDATE, serialize with it. Call it first in the transaction, because an earlier plain read would fix the
+// snapshot that the role read uses.
 func lockUserRolesDB(ctx context.Context, tx sqlx.ExtContext, ids []uint) (map[uint]fleet.User, error) {
 	users := make(map[uint]fleet.User, len(ids))
 	if len(ids) == 0 {
