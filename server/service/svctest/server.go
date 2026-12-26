@@ -201,7 +201,6 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 				service.NewMDMAppleDDMService(ds, logger),
 				commander,
 				service.NewMDMAppleGetTokenService(ds, logger),
-				"https://test-url.com",
 				cfg,
 				svc,
 				ds,

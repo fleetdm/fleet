@@ -1255,7 +1255,6 @@ func RegisterAppleMDMProtocolServices(
 	ddmService nanomdm_service.DeclarativeManagement,
 	profileService nanomdm_service.ProfileService,
 	getTokenService nanomdm_service.GetToken,
-	serverURLPrefix string,
 	fleetConfig config.FleetConfig,
 	svc fleet.Service,
 	ds fleet.Datastore,
@@ -1266,7 +1265,7 @@ func RegisterAppleMDMProtocolServices(
 	if err := registerMDM(mux, mdmStorage, checkinAndCommandService, ddmService, profileService, getTokenService, logger, fleetConfig, ds); err != nil {
 		return fmt.Errorf("mdm: %w", err)
 	}
-	if err := registerMDMServiceDiscovery(mux, logger, serverURLPrefix, fleetConfig, ds); err != nil {
+	if err := registerMDMServiceDiscovery(mux, logger, fleetConfig, ds); err != nil {
 		return fmt.Errorf("service discovery: %w", err)
 	}
 	if err := registerPSSO(mux, svc, logger, fleetConfig); err != nil {
@@ -1278,7 +1277,6 @@ func RegisterAppleMDMProtocolServices(
 func registerMDMServiceDiscovery(
 	mux *http.ServeMux,
 	logger *slog.Logger,
-	serverURLPrefix string,
 	fleetConfig config.FleetConfig,
 	appCfgGetter fleet.GetsAppConfig,
 ) error {
@@ -1298,19 +1296,26 @@ func registerMDMServiceDiscovery(
 		token := r.PathValue("token")
 		if token != "" {
 			tokenPath := strings.Replace(apple_mdm.AccountDrivenEnrollTokenPath, "{token}", url.PathEscape(token), 1)
-			mdmEnrollmentURL = serverURLPrefix + tokenPath
+			mdmEnrollmentURL = appCfg.MDMUrl() + tokenPath
 		} else {
-			mdmEnrollmentURL = serverURLPrefix + apple_mdm.AccountDrivenEnrollPath // nolint:staticcheck // deprecated path, kept for backwards compatibility
+			mdmEnrollmentURL = appCfg.MDMUrl() + apple_mdm.AccountDrivenEnrollPath // nolint:staticcheck // deprecated path, kept for backwards compatibility
 		}
 
 		ctx := r.Context()
 		serviceDiscoveryLogger.InfoContext(ctx, "serving MDM service discovery response", "url", mdmEnrollmentURL)
+		type server struct {
+			Version string `json:"Version"`
+			BaseURL string `json:"BaseURL"`
+		}
+		resp := struct {
+			Servers []server `json:"Servers"`
+		}{Servers: []server{{Version: "mdm-byod", BaseURL: mdmEnrollmentURL}}}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, err = fmt.Fprintf(w, `{"Servers":[{"Version": "mdm-byod", "BaseURL": "%s"}]}`, mdmEnrollmentURL)
-		if err != nil {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(resp); err != nil {
 			serviceDiscoveryLogger.ErrorContext(ctx, "error writing service discovery response", "err", err)
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
 	})
 	mux.Handle(apple_mdm.ServiceDiscoveryTokenPath, otel.WrapHandler(serviceDiscoveryHandler, apple_mdm.ServiceDiscoveryTokenPath, fleetConfig))
