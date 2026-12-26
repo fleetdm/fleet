@@ -59,6 +59,7 @@ func TestLabels(t *testing.T) {
 		{"ListHostsInLabel", testLabelsListHostsInLabel},
 		{"ListHostsInLabelAndStatus", testLabelsListHostsInLabelAndStatus},
 		{"ListHostsInLabelInaccessibleFleetSoftwareStatus", testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus},
+		{"ListHostsInLabelSoftwareStatusNoInstaller", testLabelsListHostsInLabelSoftwareStatusNoInstaller},
 		{"ListHostsInLabelAndTeamFilterDeferred", func(t *testing.T, ds *Datastore) { testLabelsListHostsInLabelAndTeamFilter(true, t, ds) }},
 		{"ListHostsInLabelAndTeamFilterNotDeferred", func(t *testing.T, ds *Datastore) { testLabelsListHostsInLabelAndTeamFilter(false, t, ds) }},
 		{"BuiltIn", testLabelsBuiltIn},
@@ -733,6 +734,107 @@ func testLabelsListHostsInLabelInaccessibleFleetSoftwareStatus(t *testing.T, db 
 		SoftwareTitleIDFilter: &titleWithoutInstaller,
 		SoftwareStatusFilter:  &installed,
 	}, 0)
+}
+
+// Regression guard for #61353: a viewer who CAN access opt.TeamFilter got a
+// 404 ("installerAvailableForInstall was not found in the datastore") from
+// the label path when the title had no installer/VPP/in-house app in that
+// fleet, while the same request without label_id (applyHostFilters) returned
+// 200 with 0 hosts. Post-fix the label path returns 200 with an empty result,
+// matching the sibling path. This does not reopen the #56929 leak covered by
+// the inaccessible-fleet test above: here the viewer can already read the
+// fleet's inventory, so the probe result is not a disclosure.
+func testLabelsListHostsInLabelSoftwareStatusNoInstaller(t *testing.T, db *Datastore) {
+	ctx := t.Context()
+
+	team, err := db.NewTeam(ctx, &fleet.Team{Name: "fs-61353-team"})
+	require.NoError(t, err)
+
+	var titleWithInstaller, titleWithoutInstaller uint
+	ExecAdhocSQL(t, db, func(q sqlx.ExtContext) error {
+		res, err := q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-61353-title-installed")
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		titleWithInstaller = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO software_titles (name, source, extension_for) VALUES (?, 'apps', '')`, "fs-61353-title-bare")
+		if err != nil {
+			return err
+		}
+		id, _ = res.LastInsertId()
+		titleWithoutInstaller = uint(id) //nolint:gosec // bounded by test fixture
+
+		res, err = q.ExecContext(ctx,
+			`INSERT INTO script_contents (md5_checksum, contents) VALUES (UNHEX(MD5('fs-61353')), 'echo')`)
+		if err != nil {
+			return err
+		}
+		scriptID, _ := res.LastInsertId()
+
+		_, err = q.ExecContext(ctx,
+			`INSERT INTO software_installers
+				(team_id, global_or_team_id, title_id, filename, version, platform, storage_id, install_script_content_id, uninstall_script_content_id, package_ids, patch_query, pre_install_query, is_active)
+			VALUES (?, ?, ?, 'fs-61353.pkg', '1.0', 'darwin', 'fs-61353-storage', ?, ?, '', '', '', 1)`,
+			team.ID, team.ID, titleWithInstaller, scriptID, scriptID)
+		return err
+	})
+
+	label := &fleet.LabelSpec{ID: 1, Name: "fs-61353-label", Query: "query1"}
+	require.NoError(t, db.ApplyLabelSpecs(ctx, []*fleet.LabelSpec{label}))
+
+	host, err := db.NewHost(ctx, &fleet.Host{
+		DetailUpdatedAt: time.Now(),
+		LabelUpdatedAt:  time.Now(),
+		PolicyUpdatedAt: time.Now(),
+		SeenTime:        time.Now(),
+		OsqueryHostID:   new("fs-61353-host"),
+		NodeKey:         new("fs-61353-host"),
+		UUID:            "fs-61353-host",
+		Hostname:        "fs-61353-host.local",
+		Platform:        "darwin",
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&team.ID, []uint{host.ID})))
+	require.NoError(t, db.RecordLabelQueryExecutions(ctx, host, map[uint]*bool{label.ID: new(true)}, time.Now(), false))
+
+	installed := fleet.SoftwareInstalled
+
+	// Global admin and a fleet-scoped maintainer both pass canAccessTeamFilter,
+	// so both hit the probed (previously 404) branch.
+	adminFilter := fleet.TeamFilter{User: test.UserAdmin}
+	memberFilter := fleet.TeamFilter{
+		User:            &fleet.User{Teams: []fleet.UserTeam{{Team: *team, Role: fleet.RoleMaintainer}}},
+		IncludeObserver: true,
+	}
+
+	for _, filter := range []fleet.TeamFilter{adminFilter, memberFilter} {
+		// The reported case: title with no installer in the fleet. Pre-fix this
+		// returned a notFound error; post-fix it is 200 with 0 hosts.
+		listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+			TeamFilter:            &team.ID,
+			SoftwareTitleIDFilter: &titleWithoutInstaller,
+			SoftwareStatusFilter:  &installed,
+		}, 0)
+
+		// No fleet_id: probes the Unassigned inventory, where neither title has
+		// an installer. Same 404 -> 200/0 change.
+		listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+			SoftwareTitleIDFilter: &titleWithoutInstaller,
+			SoftwareStatusFilter:  &installed,
+		}, 0)
+
+		// Title that does have an installer in the fleet must keep working
+		// (join applies, no error; nothing installed yet so count is 0).
+		listHostsInLabelCheckCount(t, db, filter, label.ID, fleet.HostListOptions{
+			TeamFilter:            &team.ID,
+			SoftwareTitleIDFilter: &titleWithInstaller,
+			SoftwareStatusFilter:  &installed,
+		}, 0)
+	}
 }
 
 func testLabelsListHostsInLabelAndTeamFilter(deferred bool, t *testing.T, db *Datastore) {
