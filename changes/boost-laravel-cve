@@ -1,0 +1,1 @@
+- Fixed CVE-2026-158277, which affects Laravel Boost, being reported for the Boost C++ libraries.
