@@ -1,0 +1,1 @@
+- Fixed the SCEP proxy returning an HTTP 500 instead of an HTTP 400 for an unknown Android host or certificate template, or a malformed identifier in the URL path.
