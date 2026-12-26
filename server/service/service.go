@@ -150,10 +150,13 @@ type ConditionalAccessMicrosoftProxy interface {
 		deviceID string,
 		userPrincipalName string,
 		mdmEnrolled bool,
-		deviceName, osName, osVersion string,
+		deviceName, osName, osVersion, deviceType string,
 		compliant bool,
 		lastCheckInTime time.Time,
 	) (*conditional_access_microsoft_proxy.SetComplianceStatusResponse, error)
+	// CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform,
+	// assigned to the "Fleet conditional access" group.
+	CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error
 	// GetMessageStatusResponse returns the status of a "compliance set" operation.
 	GetMessageStatus(ctx context.Context, tenantID string, secret string, messageID string) (*conditional_access_microsoft_proxy.GetMessageStatusResponse, error)
 }

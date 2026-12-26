@@ -2,6 +2,7 @@ package conditional_access_microsoft_proxy
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,7 +24,7 @@ func TestProxyStatusErrorCapturesBody(t *testing.T) {
 		p, err := New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
 		require.NoError(t, err)
 
-		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", false, time.Now())
+		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", "", false, time.Now())
 		require.Error(t, err)
 
 		se, ok := errors.AsType[interface {
@@ -52,7 +53,7 @@ func TestProxyStatusErrorCapturesBody(t *testing.T) {
 		p, err := New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
 		require.NoError(t, err)
 
-		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", false, time.Now())
+		_, err = p.SetComplianceStatus(t.Context(), "tenant", "secret", "device", "upn", true, "name", "macOS", "14.0", "", false, time.Now())
 		require.Error(t, err)
 
 		be, ok := errors.AsType[interface {
@@ -165,4 +166,29 @@ func TestProxyTransportErrorMasksSecret(t *testing.T) {
 			require.Contains(t, err.Error(), tenantID)
 		})
 	}
+}
+
+func TestCreateCompliancePolicy(t *testing.T) {
+	var gotPath, gotBody string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.Method + " " + r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"policy_id":"p1"}`))
+	}))
+	defer srv.Close()
+	p, err := New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
+	require.NoError(t, err)
+
+	require.NoError(t, p.CreateCompliancePolicy(t.Context(), "tenant", "secret", "iOS"))
+	require.Equal(t, "POST /api/v1/microsoft-compliance-partner/compliance-policy", gotPath)
+	require.JSONEq(t, `{"entraTenantId":"tenant","fleetServerSecret":"secret","platform":"iOS"}`, gotBody)
+
+	status = http.StatusNotFound
+	err = p.CreateCompliancePolicy(t.Context(), "tenant", "secret", "iOS")
+	se, ok := errors.AsType[*StatusError](err)
+	require.True(t, ok)
+	require.Equal(t, http.StatusNotFound, se.Code)
 }

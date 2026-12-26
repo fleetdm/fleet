@@ -2783,6 +2783,9 @@ func (c *Client) DoGitOps(
 		if _, ok := integrations.(map[string]any)["google_conditional_access"]; !ok {
 			integrations.(map[string]any)["google_conditional_access"] = json.RawMessage("null")
 		}
+		if err := ensureEntraConditionalAccessDefaults(integrations.(map[string]any)); err != nil {
+			return nil, fmt.Errorf("org_settings.%w", err)
+		}
 		if conditionalAccessEnabled, ok := integrations.(map[string]interface{})["conditional_access_enabled"]; !ok || conditionalAccessEnabled == nil {
 			integrations.(map[string]interface{})["conditional_access_enabled"] = false
 		}
@@ -4832,6 +4835,27 @@ func ensureHistoricalDataDefaults(features map[string]any) error {
 	}
 	if v, ok := historicalData["vulnerabilities"]; !ok || v == nil {
 		historicalData["vulnerabilities"] = true
+	}
+	return nil
+}
+
+// ensureEntraConditionalAccessDefaults turns off any iOS and iPadOS setting the
+// YAML leaves out. The server keeps saved values for missing keys, which REST
+// PATCH relies on.
+func ensureEntraConditionalAccessDefaults(integrations map[string]any) error {
+	raw, present := integrations["entra_conditional_access"]
+	entra, ok := raw.(map[string]any)
+	switch {
+	case !present || raw == nil:
+		entra = map[string]any{}
+		integrations["entra_conditional_access"] = entra
+	case !ok:
+		return fmt.Errorf("integrations.entra_conditional_access must be a map, got %T", raw)
+	}
+	for _, key := range []string{"enable_ios_ipados", "require_additional_checks"} {
+		if v, ok := entra[key]; !ok || v == nil {
+			entra[key] = false
+		}
 	}
 	return nil
 }

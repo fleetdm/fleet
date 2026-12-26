@@ -445,6 +445,79 @@ org_settings:
 	}
 }
 
+func TestGitOpsGlobalEntraConditionalAccessDefaults(t *testing.T) {
+	// Cannot run t.Parallel() because it sets environment variables.
+	cases := []struct {
+		name         string
+		integrations string
+		want         fleet.EntraConditionalAccessSettings
+	}{
+		{"absent", "  integrations:", fleet.EntraConditionalAccessSettings{}},
+		{"null", "  integrations:\n    entra_conditional_access:", fleet.EntraConditionalAccessSettings{}},
+		{
+			"partial",
+			"  integrations:\n    entra_conditional_access:\n      enable_ios_ipados: true",
+			fleet.EntraConditionalAccessSettings{EnableIOSIPadOS: true},
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
+			_, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+				License:                         license,
+				KeyValueStore:                   testing_utils.NewMemKeyValueStore(),
+				ConditionalAccessMicrosoftProxy: &compliancePolicyProxy{},
+			})
+			setupEmptyGitOpsMocks(ds)
+			ds.ConditionalAccessMicrosoftGetFunc = func(context.Context) (*fleet.ConditionalAccessMicrosoftIntegration, error) {
+				return &fleet.ConditionalAccessMicrosoftIntegration{SetupDone: true}, nil
+			}
+
+			var savedAppConfig *fleet.AppConfig
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				cfg := &fleet.AppConfig{}
+				cfg.Integrations.EntraConditionalAccess = fleet.EntraConditionalAccessSettings{
+					EnableIOSIPadOS: true, RequireAdditionalChecks: true,
+				}
+				return cfg, nil
+			}
+			ds.SaveAppConfigFunc = func(ctx context.Context, config *fleet.AppConfig) error {
+				savedAppConfig = config
+				return nil
+			}
+			ds.ApplyEnrollSecretsFunc = func(ctx context.Context, teamID *uint, secrets []*fleet.EnrollSecret) error {
+				return nil
+			}
+
+			t.Setenv("FLEET_SERVER_URL", "https://fleet.example.com")
+
+			tmpFile, err := os.CreateTemp(t.TempDir(), "*.yml")
+			require.NoError(t, err)
+			_, err = fmt.Fprintf(tmpFile, `
+controls:
+queries:
+policies:
+agent_options:
+org_settings:
+  server_settings:
+    server_url: $FLEET_SERVER_URL
+  org_info:
+    contact_url: https://example.com/contact
+    org_name: GitOps Entra Test
+%s
+  secrets:
+`, c.integrations)
+			require.NoError(t, err)
+
+			_ = runAppForTest(t, []string{"gitops", "-f", tmpFile.Name()})
+
+			require.NotNil(t, savedAppConfig)
+			require.Equal(t, c.want, savedAppConfig.Integrations.EntraConditionalAccess)
+		})
+	}
+}
+
 func TestGitOpsQueryLabelsIncludeAnyRequiresPremium(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 
@@ -3100,14 +3173,26 @@ func (c *mobileSyncCounter) Trigger(context.Context) (*fleet.CronStats, bool, er
 	return nil, true, nil
 }
 
+type compliancePolicyProxy struct {
+	service.ConditionalAccessMicrosoftProxy
+	created atomic.Int32
+}
+
+func (p *compliancePolicyProxy) CreateCompliancePolicy(context.Context, string, string, string) error {
+	p.created.Add(1)
+	return nil
+}
+
 func TestGitOpsBasicGlobalAndTeam(t *testing.T) {
 	// Cannot run t.Parallel() because it sets environment variables
 	license := &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)}
 	syncs := &mobileSyncCounter{}
+	proxy := &compliancePolicyProxy{}
 	_, ds := testing_utils.RunServerWithMockedDS(
 		t, &service.TestServerOpts{
-			License:       license,
-			KeyValueStore: testing_utils.NewMemKeyValueStore(),
+			License:                         license,
+			KeyValueStore:                   testing_utils.NewMemKeyValueStore(),
+			ConditionalAccessMicrosoftProxy: proxy,
 			StartCronSchedules: []service.TestNewScheduleFunc{
 				func(context.Context, fleet.Datastore) fleet.NewCronScheduleFunc {
 					return func() (fleet.CronSchedule, error) { return syncs, nil }
@@ -3429,6 +3514,7 @@ software:
 	require.Zero(t, syncs.calls.Load(), "dry runs must not trigger mobile sync")
 	_ = runAppForTest(t, []string{"gitops", "-f", globalFile.Name(), "-f", teamFile.Name()})
 	require.Equal(t, int32(1), syncs.calls.Load(), "only global settings trigger mobile sync")
+	require.Equal(t, int32(1), proxy.created.Load(), "turning on iOS/iPadOS creates the compliance policy")
 	assert.Equal(t, orgName, savedAppConfig.OrgInfo.OrgName)
 	assert.Equal(t, fleetServerURL, savedAppConfig.ServerSettings.ServerURL)
 	assert.Len(t, enrolledSecrets, 1)

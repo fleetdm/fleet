@@ -3961,6 +3961,10 @@ func (svc *Service) setHostConditionalAccessAsync(
 // It's a global variable to be set in tests.
 var conditionalAccessSetWaitTime = 10 * time.Second
 
+// conditionalAccessSetTimeout is how long to wait for Microsoft to process a report.
+// It's a variable so tests can override it.
+var conditionalAccessSetTimeout = 1 * time.Minute
+
 func (svc *Service) setHostConditionalAccess(
 	ctx context.Context,
 	integration *fleet.ConditionalAccessMicrosoftIntegration,
@@ -3981,7 +3985,7 @@ func (svc *Service) setHostConditionalAccess(
 	logger.DebugContext(ctx, "set compliance status")
 
 	osVersion := hostConditionalAccessStatus.OSVersion
-	var osName string
+	var osName, deviceType string
 	switch hostPlatform {
 	case "darwin":
 		osName = "macOS"
@@ -3990,6 +3994,10 @@ func (svc *Service) setHostConditionalAccess(
 	case "ios", "ipados":
 		osName = "iOS" // Intune groups iOS and iPadOS under one platform.
 		osVersion = appleMobileOSVersion(osVersion)
+		deviceType = conditional_access_microsoft_proxy.DeviceTypeIPhone
+		if hostPlatform == "ipados" {
+			deviceType = conditional_access_microsoft_proxy.DeviceTypeIPad
+		}
 	default:
 		return ctxerr.Errorf(ctx, "unsupported Microsoft conditional access platform %q", hostPlatform)
 	}
@@ -4006,6 +4014,7 @@ func (svc *Service) setHostConditionalAccess(
 		hostConditionalAccessStatus.DisplayName,
 		osName,
 		osVersion,
+		deviceType,
 		compliant,
 		lastCheckInTime,
 	)
@@ -4027,10 +4036,8 @@ func (svc *Service) setHostConditionalAccess(
 		if response.MessageID == "" {
 			return ctxerr.New(ctx, "missing Microsoft compliance message ID")
 		}
-		const (
-			timeout = 1 * time.Minute
-		)
 		logger.DebugContext(ctx, "set compliance status message sent")
+		lastStatus := "unknown"
 		startTime := time.Now()
 		ticker := time.NewTicker(conditionalAccessSetWaitTime)
 		defer ticker.Stop()
@@ -4040,14 +4047,14 @@ func (svc *Service) setHostConditionalAccess(
 				return ctx.Err()
 			case <-ticker.C:
 			}
-			if time.Since(startTime) > timeout {
+			if time.Since(startTime) > conditionalAccessSetTimeout {
 				// No failure activity is recorded here. SetComplianceStatus
 				// succeeded (we have a MessageID), so the push was accepted by
 				// the remote provider. We just could not confirm completion
 				// within the expected window. Recording a
 				// failed_automation_conditional_access here would
 				// misrepresent an in-flight async operation as a rejection.
-				return ctxerr.Errorf(ctx, "timeout waiting for message after %s", time.Since(startTime))
+				return ctxerr.Errorf(ctx, "timeout waiting for message after %s, last status: %s", time.Since(startTime), lastStatus)
 			}
 			logger.DebugContext(ctx, "get compliance status message wait")
 			messageStatus, err := svc.conditionalAccessMicrosoftProxy.GetMessageStatus(
@@ -4073,6 +4080,10 @@ func (svc *Service) setHostConditionalAccess(
 			if messageStatus.Detail != nil {
 				detail = *messageStatus.Detail
 			}
+			if messageStatus.Status == conditional_access_microsoft_proxy.MessageStatusFailed {
+				return ctxerr.Errorf(ctx, "Microsoft failed the compliance report: %s", cmp.Or(detail, "no detail provided"))
+			}
+			lastStatus = messageStatus.Status
 			logger.InfoContext(
 				ctx, "get message status, retrying",
 				"status", messageStatus.Status,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -129,6 +130,7 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 					var body map[string]any
 					assert.NoError(t, json.NewDecoder(req.Body).Decode(&body))
 					assert.Equal(t, "iOS", body["os"])
+					assert.Equal(t, map[string]string{"ios": "iPhone", "ipados": "iPad"}[tc.platform], body["deviceType"])
 					assert.Equal(t, "18.2", body["osVersion"])
 					assert.Equal(t, h.DeviceID, body["deviceId"])
 					assert.Equal(t, h.UserPrincipalName, body["userPrincipalName"])
@@ -207,5 +209,89 @@ func TestSyncAppleMobileConditionalAccess(t *testing.T) {
 			require.NoError(t, svc.SyncAppleMobileConditionalAccess(ctx))
 			require.Equal(t, before, uploads.Load())
 		})
+	}
+}
+
+func TestSetHostConditionalAccessMessageStatus(t *testing.T) {
+	oldWait, oldTimeout := conditionalAccessSetWaitTime, conditionalAccessSetTimeout
+	conditionalAccessSetWaitTime = time.Millisecond
+	t.Cleanup(func() { conditionalAccessSetWaitTime, conditionalAccessSetTimeout = oldWait, oldTimeout })
+
+	const reason = "Missing required property, DeviceType"
+	for _, tc := range []struct {
+		name      string
+		responses []map[string]string // the last one repeats; nil is a proxy error
+		timeout   time.Duration
+		wantErrs  []string
+		wantPolls int32 // 0 means any
+	}{
+		{
+			name:      "failed stops right away",
+			responses: []map[string]string{{"status": "Failed", "detail": reason}},
+			timeout:   time.Minute, wantErrs: []string{"Microsoft failed the compliance report", reason}, wantPolls: 1,
+		},
+		{
+			name:      "failed without a detail",
+			responses: []map[string]string{{"status": "Failed"}},
+			timeout:   time.Minute, wantErrs: []string{"no detail provided"}, wantPolls: 1,
+		},
+		{
+			name:      "keeps checking until completed",
+			responses: []map[string]string{{"status": "Pending"}, nil, {"status": "Completed"}},
+			timeout:   time.Minute, wantPolls: 3,
+		},
+		{
+			name:      "timeout has the last status",
+			responses: []map[string]string{{"status": "Pending"}},
+			timeout:   250 * time.Millisecond, wantErrs: []string{"timeout waiting for message", "last status: Pending"},
+		},
+	} {
+		for _, platform := range []string{"darwin", "ios", "ipados"} {
+			t.Run(tc.name+"/"+platform, func(t *testing.T) {
+				conditionalAccessSetTimeout = tc.timeout
+				var polls atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+					if req.Method == http.MethodPost {
+						var report map[string]any
+						assert.NoError(t, json.NewDecoder(req.Body).Decode(&report))
+						if platform == "darwin" {
+							assert.NotContains(t, report, "deviceType")
+						}
+						_ = json.NewEncoder(w).Encode(map[string]string{"message_id": "receipt"})
+						return
+					}
+					resp := tc.responses[min(int(polls.Add(1)), len(tc.responses))-1]
+					if resp == nil {
+						http.Error(w, "unavailable", http.StatusBadGateway)
+						return
+					}
+					body := map[string]string{"message_id": "receipt"}
+					maps.Copy(body, resp)
+					_ = json.NewEncoder(w).Encode(body)
+				}))
+				defer srv.Close()
+				proxy, err := conditional_access_microsoft_proxy.New(srv.URL, func() (string, error) { return "https://fleet.example.com", nil })
+				require.NoError(t, err)
+
+				ds := new(mock.Store)
+				ds.SetHostConditionalAccessStatusFunc = func(context.Context, uint, bool, bool) error { return nil }
+				ds.ConfirmAppleMobileConditionalAccessFunc = func(context.Context, *fleet.HostConditionalAccessStatus, bool, bool) error { return nil }
+				svc := &Service{ds: ds, logger: slog.New(slog.DiscardHandler), conditionalAccessMicrosoftProxy: proxy}
+
+				err = svc.setHostConditionalAccess(t.Context(), &fleet.ConditionalAccessMicrosoftIntegration{}, platform,
+					&fleet.HostConditionalAccessStatus{HostID: 42}, true, true, time.Now(), nil)
+				saved := ds.SetHostConditionalAccessStatusFuncInvoked || ds.ConfirmAppleMobileConditionalAccessFuncInvoked
+				if len(tc.wantErrs) == 0 {
+					require.NoError(t, err)
+				}
+				for _, want := range tc.wantErrs {
+					require.ErrorContains(t, err, want)
+				}
+				require.Equal(t, len(tc.wantErrs) == 0, saved, "only a completed report is saved")
+				if tc.wantPolls > 0 {
+					require.Equal(t, tc.wantPolls, polls.Load())
+				}
+			})
+		}
 	}
 }

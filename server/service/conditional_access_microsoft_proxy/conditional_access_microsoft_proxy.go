@@ -102,6 +102,31 @@ func (p *Proxy) Delete(ctx context.Context, tenantID string, secret string) (*De
 	return &deleteResponse, nil
 }
 
+type createCompliancePolicyRequest struct {
+	TenantID string `json:"entraTenantId"`
+	Secret   string `json:"fleetServerSecret"`
+	Platform string `json:"platform"`
+}
+
+type createCompliancePolicyResponse struct {
+	PolicyID string `json:"policy_id"`
+}
+
+// CreateCompliancePolicy makes sure the tenant has a partner compliance policy for the platform
+// ("macOS" or "iOS"), assigned to the "Fleet conditional access" group. It is safe to call again.
+// A *StatusError with code 404 means the tenant has no "Fleet conditional access" group.
+func (p *Proxy) CreateCompliancePolicy(ctx context.Context, tenantID, secret, platform string) error {
+	var resp createCompliancePolicyResponse
+	if err := p.post(ctx,
+		"/api/v1/microsoft-compliance-partner/compliance-policy",
+		createCompliancePolicyRequest{TenantID: tenantID, Secret: secret, Platform: platform},
+		&resp,
+	); err != nil {
+		return fmt.Errorf("create %s compliance policy failed: %w", platform, err)
+	}
+	return nil
+}
+
 type setComplianceStatusRequest struct {
 	TenantID string `json:"entraTenantId"`
 	Secret   string `json:"fleetServerSecret"`
@@ -113,9 +138,16 @@ type setComplianceStatusRequest struct {
 	DeviceName            string `json:"deviceName"`
 	OS                    string `json:"os"`
 	OSVersion             string `json:"osVersion"`
+	DeviceType            string `json:"deviceType,omitempty"`
 	Compliant             bool   `json:"compliant"`
 	LastCheckInTime       int    `json:"lastCheckInTime"`
 }
+
+// Device types the proxy requires for iOS and iPadOS hosts, which are both reported as "iOS".
+const (
+	DeviceTypeIPhone = "iPhone"
+	DeviceTypeIPad   = "iPad"
+)
 
 // SetComplianceStatusResponse holds the MessageID to query the status of the "compliance set" operation.
 type SetComplianceStatusResponse struct {
@@ -125,13 +157,14 @@ type SetComplianceStatusResponse struct {
 
 // SetComplianceStatus sets the inventory and compliance status of a host.
 // Returns the message ID to query the status of the operation (MS has an asynchronous API).
+// deviceType is DeviceTypeIPhone or DeviceTypeIPad for iOS and iPadOS hosts, and empty for other platforms.
 func (p *Proxy) SetComplianceStatus(
 	ctx context.Context,
 	tenantID string, secret string,
 	deviceID string,
 	userPrincipalName string,
 	mdmEnrolled bool,
-	deviceName, osName, osVersion string,
+	deviceName, osName, osVersion, deviceType string,
 	compliant bool,
 	lastCheckInTime time.Time,
 ) (*SetComplianceStatusResponse, error) {
@@ -149,6 +182,7 @@ func (p *Proxy) SetComplianceStatus(
 			DeviceName:            deviceName,
 			OS:                    osName,
 			OSVersion:             osVersion,
+			DeviceType:            deviceType,
 			Compliant:             compliant,
 			LastCheckInTime:       int(lastCheckInTime.Unix()),
 		},
@@ -161,6 +195,9 @@ func (p *Proxy) SetComplianceStatus(
 
 // MessageStatusCompleted is the value returned when a "compliance set" operation has been successfully applied.
 const MessageStatusCompleted = "Completed"
+
+// MessageStatusFailed is the value returned when Microsoft rejected a "compliance set" operation. It's final.
+const MessageStatusFailed = "Failed"
 
 // GetMessageStatusResponse returns the status of a "compliance set" operation.
 type GetMessageStatusResponse struct {
