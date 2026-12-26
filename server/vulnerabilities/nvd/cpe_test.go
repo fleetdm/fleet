@@ -1791,6 +1791,23 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 				Version: "0.6",
 			}, cpe: "",
 		},
+		// The "sparkle" Python package is Sparkle, a Programming by Optimisation platform from
+		// ADA Research. NVD has no CPE for it, so it matched sparkle-project:sparkle, the macOS
+		// update framework, and inherited its CVEs (CVE-2026-137938, CVE-2026-115568).
+		{
+			software: fleet.Software{
+				Name:    "sparkle",
+				Source:  "python_packages",
+				Version: "0.6.4",
+			}, cpe: "",
+		},
+		{
+			software: fleet.Software{
+				Name:    "python3-sparkle",
+				Source:  "python_packages",
+				Version: "0.6.4",
+			}, cpe: "",
+		},
 		{ // checks vendor/product matching based on bundle name, including EAPs
 			software: fleet.Software{
 				Name:             "GoLand EAP.app",
