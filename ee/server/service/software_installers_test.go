@@ -35,6 +35,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/s3"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	redismock "github.com/fleetdm/fleet/v4/server/mock/redis"
 	svcmock "github.com/fleetdm/fleet/v4/server/mock/service"
@@ -4305,6 +4306,31 @@ func TestDownloadInstallerURLBlocksPrivateNetworks(t *testing.T) {
 			require.Equal(t, tt.wantReach, hits.Load() > before)
 		})
 	}
+}
+
+func TestDownloadInstallerURLSkipsBadGzipVariant(t *testing.T) {
+	// Mimics a CDN edge that cached an empty body for the gzip variant only.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/empty" || strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		_, _ = io.WriteString(w, "installer")
+	}))
+	t.Cleanup(srv.Close)
+
+	const maxSize = 512 * 1024 * 1024 // 512 MiB, generous for test payloads
+
+	_, tfr, err := downloadInstallerURL(t.Context(), srv.URL+"/installer.exe", "", maxSize)
+	require.NoError(t, err)
+	defer tfr.Close()
+	body, err := io.ReadAll(tfr)
+	require.NoError(t, err)
+	require.Equal(t, "installer", string(body))
+
+	_, tfr, err = downloadInstallerURL(t.Context(), srv.URL+"/empty", "", maxSize)
+	require.ErrorIs(t, err, maintained_apps.ErrEmptyInstaller)
+	require.Nil(t, tfr)
 }
 
 // Not parallel: it shortens the package-level stall timeout.

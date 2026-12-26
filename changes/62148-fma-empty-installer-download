@@ -1,0 +1,1 @@
+- Fixed Fleet-maintained apps and software added by URL failing with a SHA-256 mismatch when a vendor's CDN returned an empty file for compressed requests (for example, Postman for Windows).
