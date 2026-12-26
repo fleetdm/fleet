@@ -517,6 +517,8 @@ public partial class ToastWindow : Window
         {
             case ToastNavigation.Allow:
                 _pendingNavigationUri = e.Uri;
+                // The new document starts with its scrolling off (AutoSizeScript), so a capped card must turn it back on.
+                _pageScrolls = false;
                 return;
             case ToastNavigation.OpenExternal:
                 e.Cancel = true;
