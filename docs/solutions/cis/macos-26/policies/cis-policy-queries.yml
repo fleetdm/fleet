@@ -2295,10 +2295,21 @@
       /usr/bin/sudo /bin/launchctl load -w /Library/Apple/System/Library/LaunchDaemons/com.apple.XprotectFramework.PluginService.plist
       /usr/bin/sudo /usr/bin/xprotect update
   query: |
-    SELECT 1 WHERE (
-      SELECT COUNT(DISTINCT name) FROM processes
-      WHERE name IN ('xprotectd', 'XProtectPluginService') AND uid = 0
-    ) = 2;
+    SELECT 1 WHERE
+      EXISTS (SELECT 1 FROM processes WHERE name = 'xprotectd' AND uid = 0)
+      AND (
+        SELECT COUNT(*) FROM file
+        WHERE path IN (
+          '/Library/Apple/System/Library/LaunchDaemons/com.apple.XProtect.daemon.scan.plist',
+          '/Library/Apple/System/Library/LaunchDaemons/com.apple.XprotectFramework.PluginService.plist'
+        )
+      ) = 2
+      AND NOT EXISTS (
+        SELECT 1 FROM plist
+        WHERE path = '/var/db/com.apple.xpc.launchd/disabled.plist'
+          AND key IN ('com.apple.XProtect.daemon.scan', 'com.apple.XprotectFramework.PluginService')
+          AND value IN ('1', 'true')
+      );
   # purpose: Informational
   # tags: compliance, CIS, CIS_Level1
 
