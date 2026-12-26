@@ -54,6 +54,7 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "numHostsNotResponding": 9,
   "numHostsFleetDesktopEnabled": 999,
   "aiFeaturesDisabled": true,
+  "aiProviderName": "fleet",
   "maintenanceWindowsEnabled": true,
   "maintenanceWindowsConfigured": true,
   "resultLogDestination": "firehose",
@@ -72,6 +73,8 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   "globalActivityWebhookEnabled": true,
   "oktaConditionalAccessConfigured": true,
   "entraConditionalAccessConfigured": true,
+  "entraConditionalAccessIOSIPadOSEnabled": true,
+  "entraConditionalAccessAdditionalChecksRequired": true,
   "googleConditionalAccessConfigured": true,
   "conditionalAccessBypassDisabled": false,
   "conditionalAccessEnabled": true,
@@ -198,6 +201,8 @@ Below is the JSON payload that is sent to Fleet Device Management Inc:
   ]
 }
 ```
+
+<!-- Dev note: `aiProviderName` is `"fleet"` (default, Fleet's built-in AI), `"anthropic"`, or `"openai"`. It reports the configured provider regardless of `aiFeaturesDisabled`. When AI features are off, it still reports the saved provider. -->
 
 Statistics contain no personal information about any particular device or person.
 
