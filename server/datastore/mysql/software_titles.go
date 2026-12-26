@@ -142,6 +142,7 @@ GROUP BY
 	title.AITool = new(isAITool)
 
 	title.VersionsCount = uint(len(title.Versions))
+	title.Vendor = fleet.TitleVendor(title.Versions)
 
 	return &title, nil
 }
@@ -653,6 +654,9 @@ func (ds *Datastore) processSoftwareTitleResults(
 			softwareList[i].VersionsCount++
 			softwareList[i].Versions = append(softwareList[i].Versions, version)
 		}
+	}
+	for i := range softwareList {
+		softwareList[i].Vendor = fleet.TitleVendor(softwareList[i].Versions)
 	}
 
 	// Populate FleetMaintainedVersions for titles that have a fleet-maintained app.
@@ -1472,7 +1476,8 @@ func (ds *Datastore) selectSoftwareVersionsSQL(titleIDs []uint, teamID *uint, tm
 	selectVersionsStmt := `
 SELECT
 	s.title_id,
-	s.id, s.version, s.release,
+	s.id, s.version, s.release, s.vendor,
+	COALESCE(MAX(shc.hosts_count), 0) AS vendor_hosts_count,
 	%s -- placeholder for optional host_counts
 	CONCAT('[', GROUP_CONCAT(JSON_QUOTE(scve.cve) SEPARATOR ','), ']') as vulnerabilities
 FROM software s
