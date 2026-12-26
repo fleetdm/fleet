@@ -65,6 +65,7 @@ func TestAndroid(t *testing.T) {
 		{"ResetMDMAndroidHostProfilesForRedelivery", testResetMDMAndroidHostProfilesForRedelivery},
 		{"BulkUpsertMDMAndroidHostProfilesUnlessResetSince", testBulkUpsertMDMAndroidHostProfilesUnlessResetSince},
 		{"BatchSetMDMAndroidProfiles_Associations", testBatchSetMDMAndroidProfiles_Associations},
+		{"BatchSetMDMAndroidProfilesKeepsUnchangedHostRows", testBatchSetMDMAndroidProfilesKeepsUnchangedHostRows},
 		{"NewAndroidHostWithIdP", testNewAndroidHostWithIdP},
 		{"AndroidBYODDetection", testAndroidBYODDetection},
 		{"SetAndroidHostUnenrolled", testSetAndroidHostUnenrolled},
@@ -792,6 +793,144 @@ func testBatchSetMDMAndroidProfiles_Associations(t *testing.T, ds *Datastore) {
 	err = sqlx.GetContext(testCtx(), ds.writer(testCtx()), &assocCount, query, profName, teamID, fleet.BuiltinLabelNameAndroid)
 	require.NoError(t, err)
 	assert.Equal(t, 1, assocCount, "expected a label association for the inserted android profile")
+}
+
+// Re-applying unchanged Android profiles must not reset their host rows (which
+// would re-send the policy to every host); only rows of edited profiles reset.
+func testBatchSetMDMAndroidProfilesKeepsUnchangedHostRows(t *testing.T, ds *Datastore) {
+	test.AddBuiltinLabels(t, ds)
+	ctx := t.Context()
+
+	tm, err := ds.NewTeam(ctx, &fleet.Team{Name: "team"})
+	require.NoError(t, err)
+
+	teamHostUUIDs := make([]string, 0, 2)
+	noTeamHostUUIDs := make([]string, 0, 2)
+	for i := range 4 {
+		res, err := ds.NewAndroidHost(ctx, createAndroidHost(fmt.Sprintf("batch-set-unchanged-%d", i)), false)
+		require.NoError(t, err)
+		if i < 2 {
+			require.NoError(t, ds.AddHostsToTeam(ctx, fleet.NewAddHostsToTeamParams(&tm.ID, []uint{res.Host.ID})))
+			teamHostUUIDs = append(teamHostUUIDs, res.Host.UUID)
+		} else {
+			noTeamHostUUIDs = append(noTeamHostUUIDs, res.Host.UUID)
+		}
+	}
+
+	teamProfiles := func(firstJSON string) []*fleet.MDMAndroidConfigProfile {
+		return []*fleet.MDMAndroidConfigProfile{
+			{Name: "first", RawJSON: json.RawMessage(firstJSON), TeamID: &tm.ID},
+			{Name: "second", RawJSON: json.RawMessage(`{"screenCaptureDisabled": true}`), TeamID: &tm.ID},
+		}
+	}
+	noTeamProfiles := []*fleet.MDMAndroidConfigProfile{
+		{Name: "unassigned", RawJSON: json.RawMessage(`{"cameraDisabled": true}`)},
+	}
+	_, err = ds.BatchSetMDMProfiles(ctx, &tm.ID, nil, nil, nil, teamProfiles(`{"maximumTimeToLock": "1"}`), nil)
+	require.NoError(t, err)
+	_, err = ds.BatchSetMDMProfiles(ctx, nil, nil, nil, nil, noTeamProfiles, nil)
+	require.NoError(t, err)
+
+	type profileRow struct {
+		ProfileUUID string `db:"profile_uuid"`
+		TeamID      uint   `db:"team_id"`
+		Name        string `db:"name"`
+		Checksum    []byte `db:"checksum"`
+	}
+	var profs []profileRow
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		return sqlx.SelectContext(ctx, q, &profs, `SELECT profile_uuid, team_id, name, checksum FROM mdm_android_configuration_profiles`)
+	})
+	require.Len(t, profs, 3)
+	profByName := make(map[string]profileRow, len(profs))
+	for _, p := range profs {
+		profByName[p.Name] = p
+	}
+
+	policyRequestUUID := uuid.NewString()
+	require.NoError(t, ds.NewAndroidPolicyRequest(ctx, &android.MDMAndroidPolicyRequest{
+		RequestUUID: policyRequestUUID,
+		Payload:     json.RawMessage(`{}`),
+	}))
+
+	// Seed host rows as the reconciler leaves them once delivered.
+	seed := func(hostUUID, profName string, status *fleet.MDMDeliveryStatus, failCount int) {
+		p := profByName[profName]
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `
+				INSERT INTO host_mdm_android_profiles
+					(host_uuid, profile_uuid, profile_name, operation_type, status, detail, policy_request_uuid,
+					device_request_uuid, request_fail_count, included_in_policy_version, checksum)
+				VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, 1, ?)`,
+				hostUUID, p.ProfileUUID, p.Name, fleet.MDMOperationTypeInstall, status, policyRequestUUID,
+				policyRequestUUID, failCount, p.Checksum)
+			return err
+		})
+	}
+	seed(teamHostUUIDs[0], "first", &fleet.MDMDeliveryVerified, 0)
+	seed(teamHostUUIDs[1], "first", &fleet.MDMDeliveryFailed, 3)
+	seed(teamHostUUIDs[0], "second", &fleet.MDMDeliveryVerified, 0)
+	seed(teamHostUUIDs[1], "second", &fleet.MDMDeliveryFailed, 3)
+	for _, h := range noTeamHostUUIDs {
+		seed(h, "unassigned", &fleet.MDMDeliveryVerified, 0)
+	}
+
+	type hostRow struct {
+		HostUUID                string  `db:"host_uuid"`
+		ProfileName             string  `db:"profile_name"`
+		Status                  *string `db:"status"`
+		PolicyRequestUUID       *string `db:"policy_request_uuid"`
+		DeviceRequestUUID       *string `db:"device_request_uuid"`
+		RequestFailCount        int     `db:"request_fail_count"`
+		IncludedInPolicyVersion *int    `db:"included_in_policy_version"`
+	}
+	loadHostRows := func() map[string]hostRow {
+		var rows []hostRow
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &rows, `
+				SELECT host_uuid, profile_name, status, policy_request_uuid, device_request_uuid,
+					request_fail_count, included_in_policy_version
+				FROM host_mdm_android_profiles`)
+		})
+		byKey := make(map[string]hostRow, len(rows))
+		for _, r := range rows {
+			byKey[r.HostUUID+"/"+r.ProfileName] = r
+		}
+		return byKey
+	}
+	seeded := loadHostRows()
+	require.Len(t, seeded, 6)
+
+	t.Run("unchanged re-apply keeps every host row", func(t *testing.T) {
+		_, err := ds.BatchSetMDMProfiles(ctx, &tm.ID, nil, nil, nil, teamProfiles(`{"maximumTimeToLock": "1"}`), nil)
+		require.NoError(t, err)
+		_, err = ds.BatchSetMDMProfiles(ctx, nil, nil, nil, nil, noTeamProfiles, nil)
+		require.NoError(t, err)
+		require.Equal(t, seeded, loadHostRows())
+
+		toInstall, toRemove, err := ds.ListMDMAndroidProfilesToSend(ctx, "", 0)
+		require.NoError(t, err)
+		require.Empty(t, toInstall)
+		require.Empty(t, toRemove)
+	})
+
+	t.Run("edited profile resets only its own rows", func(t *testing.T) {
+		_, err := ds.BatchSetMDMProfiles(ctx, &tm.ID, nil, nil, nil, teamProfiles(`{"maximumTimeToLock": "2"}`), nil)
+		require.NoError(t, err)
+
+		got := loadHostRows()
+		require.Len(t, got, len(seeded))
+		for key, want := range seeded {
+			if got[key].ProfileName == "first" {
+				want.Status = nil
+				want.PolicyRequestUUID = nil
+				want.DeviceRequestUUID = nil
+				want.RequestFailCount = 0
+				want.IncludedInPolicyVersion = nil
+			}
+			assert.Equal(t, want, got[key], key)
+		}
+	})
 }
 
 func testAndroidHostStorageData(t *testing.T, ds *Datastore) {
