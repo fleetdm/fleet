@@ -1,0 +1,334 @@
+name: Build Fleet Desktop (Windows)
+
+# Builds and tests the native Windows Fleet Desktop app (apps/fleet-desktop-windows/). Every run: formatting and PowerShell lint, the C#
+# analyzers (warnings fail the build), unit tests with coverage (uploaded to Codecov on pushes and pull requests), the notify exit-code
+# smoke test, an unsigned MSI per architecture (artifact fleet-desktop-windows-unsigned-msi-<arch>), and install/repair/uninstall tests of
+# both MSIs: x64 on the x64 runner, arm64 on a Windows on ARM runner, which also checks each architecture's MSI replaces the other's.
+#
+# Pushes to main, manual runs on main, and callers of the reusable workflow (release-fleet-desktop-windows.yml) also code sign with Fleet's
+# DigiCert KeyLocker certificate via code-sign-windows.yml and upload the signed MSIs (fleet-desktop-windows-msi-x64,
+# fleet-desktop-windows-msi-arm64). Pull requests never reach the signing secrets. No GitHub Release is created.
+#
+# The EXE is signed before it's packaged, so both the MSI and the installed FleetDesktop.exe carry Fleet's signature:
+#   build-exe -> sign-exe -> build-msi (packages the signed EXE) -> sign-msi
+# Each job runs once per architecture. The installer packages the whole publish directory (the EXE plus the native DLLs it loads), so
+# build-exe hands that directory to build-msi and only FleetDesktop.exe is replaced by its signed copy. The other DLLs come from Microsoft
+# packages and are already Microsoft-signed.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/fleet-desktop-windows/**'
+      - '.github/workflows/fleet-desktop-windows-build.yml'
+  pull_request:
+    paths:
+      - 'apps/fleet-desktop-windows/**'
+      - '.github/workflows/fleet-desktop-windows-build.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sign:
+        description: "Code sign the EXE and MSI."
+        type: boolean
+        default: true
+    secrets:
+      DIGICERT_KEYLOCKER_CERTIFICATE:
+        required: false # only used when signing
+      DIGICERT_KEYLOCKER_PASSWORD:
+        required: false # only used when signing
+      DIGICERT_KEYLOCKER_HOST_URL:
+        required: false # only used when signing
+      DIGICERT_API_KEY:
+        required: false # only used when signing
+      DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT:
+        required: false # only used when signing
+
+# Cancel superseded runs on the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: apps/fleet-desktop-windows
+
+permissions:
+  contents: read
+
+jobs:
+  # Formatting and PowerShell lint. The C# analyzers run in build-exe, where CI turns warnings into errors (Directory.Build.props).
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    env:
+      # Loads the WPF project on Linux; nothing is built for Windows here.
+      EnableWindowsTargeting: 'true'
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: apps/fleet-desktop-windows/global.json
+
+      - name: Check C# formatting
+        run: |
+          dotnet format FleetDesktop/FleetDesktop.csproj --verify-no-changes
+          if ($LASTEXITCODE -ne 0) { throw "Run 'dotnet format FleetDesktop/FleetDesktop.csproj' and commit the result." }
+          dotnet format FleetDesktop.Tests/FleetDesktop.Tests.csproj --verify-no-changes
+          if ($LASTEXITCODE -ne 0) { throw "Run 'dotnet format FleetDesktop.Tests/FleetDesktop.Tests.csproj' and commit the result." }
+
+      - name: Lint PowerShell scripts
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -ErrorAction Stop
+          $findings = @(Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1)
+          $findings | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          if ($findings.Count -gt 0) { throw "PSScriptAnalyzer reported $($findings.Count) finding(s)." }
+
+  build-exe:
+    name: Build FleetDesktop.exe (${{ matrix.arch }})
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    outputs:
+      version: ${{ steps.build.outputs.VERSION }}
+      sign: ${{ steps.mode.outputs.sign }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: apps/fleet-desktop-windows/global.json
+
+      - name: Decide whether to sign
+        id: mode
+        env:
+          SIGN_INPUT: ${{ inputs.sign }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          # inputs.sign is only set when called as a reusable workflow.
+          $sign = ($env:SIGN_INPUT -eq 'true') -or
+            ($env:REF -eq 'refs/heads/main' -and $env:EVENT_NAME -in @('push', 'workflow_dispatch'))
+          "sign=$($sign.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          Write-Host "Signing: $sign"
+
+      - name: Run unit tests
+        if: matrix.arch == 'x64'
+        run: >-
+          dotnet test --project FleetDesktop.Tests -c Release
+          --coverage --coverage-settings FleetDesktop.Tests/coverage.config
+          --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
+          --results-directory ${{ github.workspace }}/fleet-desktop-windows-coverage
+
+      # The release calls this workflow without the Codecov token.
+      - name: Upload coverage to Codecov
+        if: matrix.arch == 'x64' && (github.event_name == 'push' || github.event_name == 'pull_request')
+        uses: codecov/codecov-action@e28ff129e5465c2c0dcc6f003fc735cb6ae0c673 # v4.5.0
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: fleet-desktop-windows-coverage/coverage.cobertura.xml
+          flags: fleet-desktop-windows
+
+      - name: Build EXE and unsigned MSI
+        id: build
+        run: .\build.ps1 -Configuration Release -Runtime win-${{ matrix.arch }}
+
+      # The ARM64 binary can't run on the x64 runner.
+      - name: Smoke-test the notify exit-code contract
+        if: matrix.arch == 'x64'
+        run: .\dev-notify-smoke.ps1 -Runtime win-x64
+
+      - name: Install, repair and uninstall the MSI
+        if: matrix.arch == 'x64'
+        env:
+          MSI_PATH: ${{ steps.build.outputs.MSI_PATH }}
+        run: .\test-msi.ps1 -MsiPath $env:MSI_PATH
+
+      - name: Upload unsigned MSI
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          # Deliberately not matching fleet-desktop-windows-msi-*, the signed artifacts the release workflow publishes.
+          name: fleet-desktop-windows-unsigned-msi-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.MSI_PATH }}
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload publish directory
+        if: steps.mode.outputs.sign == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fleet-desktop-publish-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.PUBLISH_DIR }}
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Upload unsigned EXE
+        if: steps.mode.outputs.sign == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-fleet-desktop-exe-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.EXE_PATH }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # The x64 runner can't install the arm64 MSI. Windows on ARM runs both packages, so this also checks that each replaces the other.
+  test-msi-arm64:
+    name: Test MSIs on Windows on ARM
+    needs: build-exe
+    runs-on: windows-11-arm
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download unsigned MSIs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: fleet-desktop-windows-unsigned-msi-*
+          merge-multiple: true
+          path: ${{ github.workspace }}/msi
+
+      - name: Install, repair and uninstall the arm64 MSI, and swap it with the x64 one
+        env:
+          VERSION: ${{ needs.build-exe.outputs.version }}
+        run: >-
+          .\test-msi.ps1
+          -MsiPath "$env:GITHUB_WORKSPACE\msi\fleet_desktop-v$env:VERSION-arm64.msi"
+          -OtherArchMsiPath "$env:GITHUB_WORKSPACE\msi\fleet_desktop-v$env:VERSION-x64.msi"
+
+  sign-exe:
+    name: Sign FleetDesktop.exe (${{ matrix.arch }})
+    needs: build-exe
+    if: needs.build-exe.outputs.sign == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    uses: ./.github/workflows/code-sign-windows.yml
+    permissions:
+      contents: read
+      id-token: write # required for attestations
+      attestations: write # required for attestations
+    with:
+      filename: FleetDesktop.exe
+      download_name: unsigned-fleet-desktop-exe-${{ matrix.arch }}
+      upload_name: signed-fleet-desktop-exe-${{ matrix.arch }}
+    secrets:
+      DIGICERT_KEYLOCKER_CERTIFICATE: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE }}
+      DIGICERT_KEYLOCKER_PASSWORD: ${{ secrets.DIGICERT_KEYLOCKER_PASSWORD }}
+      DIGICERT_KEYLOCKER_HOST_URL: ${{ secrets.DIGICERT_KEYLOCKER_HOST_URL }}
+      DIGICERT_API_KEY: ${{ secrets.DIGICERT_API_KEY }}
+      DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT }}
+
+  build-msi:
+    name: Build MSI (${{ matrix.arch }})
+    needs: [build-exe, sign-exe]
+    if: needs.build-exe.outputs.sign == 'true'
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      PUBLISH_DIR: apps/fleet-desktop-windows/FleetDesktop/bin/Release/net10.0-windows/win-${{ matrix.arch }}/publish
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: apps/fleet-desktop-windows/global.json
+
+      # build.ps1 -MsiOnly packages whatever is in the publish dir, so the publish output and then the signed EXE must land exactly there.
+      - name: Download publish directory
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: fleet-desktop-publish-${{ matrix.arch }}
+          path: ${{ env.PUBLISH_DIR }}
+
+      - name: Replace EXE with the signed copy
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: signed-fleet-desktop-exe-${{ matrix.arch }}
+          path: ${{ env.PUBLISH_DIR }}
+
+      - name: Verify EXE is signed
+        run: |
+          $sig = Get-AuthenticodeSignature FleetDesktop\bin\Release\net10.0-windows\win-${{ matrix.arch }}\publish\FleetDesktop.exe
+          if ($sig.Status -ne 'Valid') { throw "FleetDesktop.exe signature status is $($sig.Status)" }
+          Write-Host "Signed by: $($sig.SignerCertificate.Subject)"
+
+      - name: Build MSI
+        id: build
+        run: .\build.ps1 -Configuration Release -Runtime win-${{ matrix.arch }} -MsiOnly
+
+      - name: Upload unsigned MSI
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: unsigned-fleet-desktop-msi-${{ matrix.arch }}
+          path: ${{ steps.build.outputs.MSI_PATH }}
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-msi:
+    name: Sign MSI (${{ matrix.arch }})
+    needs: [build-exe, build-msi]
+    if: needs.build-exe.outputs.sign == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    uses: ./.github/workflows/code-sign-windows.yml
+    permissions:
+      contents: read
+      id-token: write # required for attestations
+      attestations: write # required for attestations
+    with:
+      attest: true
+      filename: fleet_desktop-v${{ needs.build-exe.outputs.version }}-${{ matrix.arch }}.msi
+      download_name: unsigned-fleet-desktop-msi-${{ matrix.arch }}
+      upload_name: fleet-desktop-windows-msi-${{ matrix.arch }}
+    secrets:
+      DIGICERT_KEYLOCKER_CERTIFICATE: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE }}
+      DIGICERT_KEYLOCKER_PASSWORD: ${{ secrets.DIGICERT_KEYLOCKER_PASSWORD }}
+      DIGICERT_KEYLOCKER_HOST_URL: ${{ secrets.DIGICERT_KEYLOCKER_HOST_URL }}
+      DIGICERT_API_KEY: ${{ secrets.DIGICERT_API_KEY }}
+      DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT: ${{ secrets.DIGICERT_KEYLOCKER_CERTIFICATE_FINGERPRINT }}

@@ -1,0 +1,27 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,ps1,xaml}]
+indent_style = space
+indent_size = 4
+
+[*.{csproj,wixproj,wxs,props,json}]
+indent_style = space
+indent_size = 2
+
+[*.cs]
+# Fleet Desktop calls only system DLLs through P/Invoke; never search the app or current directory for them.
+dotnet_diagnostic.CA5392.severity = warning
+
+csharp_style_namespace_declarations = file_scoped:warning
+dotnet_sort_system_directives_first = true
+csharp_new_line_before_open_brace = all
+csharp_prefer_braces = when_multiline:silent
+
+[FleetDesktop.Tests/**.cs]
+# Inline argument arrays read better in tests than static fields, and speed doesn't matter here.
+dotnet_diagnostic.CA1861.severity = none

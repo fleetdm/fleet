@@ -1,0 +1,36 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+
+  <PropertyGroup>
+    <!-- One MSI per architecture: fleet_desktop-v1.3.0-x64.msi, fleet_desktop-v1.3.0-arm64.msi. build.ps1 sets Platform from the runtime
+         it published. -->
+    <Platforms>x64;arm64</Platforms>
+    <Platform Condition="'$(Platform)' == ''">x64</Platform>
+    <InstallerPlatform>$(Platform)</InstallerPlatform>
+    <OutputName>fleet_desktop-v$(Version)-$(Platform)</OutputName>
+    <OutputType>Package</OutputType>
+    <!-- ICE38/ICE43/ICE57: the per-machine Start Menu shortcut has an HKLM keypath (see Product.wxs). -->
+    <SuppressIces>ICE61;ICE38;ICE43;ICE57</SuppressIces>
+
+    <!--
+      PublishDir is set by the build script and points at FleetDesktop's self-contained, single-file publish output for the
+      matching runtime:
+          ..\FleetDesktop\bin\Release\net10.0-windows\win-x64\publish\
+      The .wxs file picks it up via $(var.PublishDir) and harvests every file in it.
+    -->
+    <PublishDir Condition="'$(PublishDir)' == ''">..\FleetDesktop\bin\$(Configuration)\net10.0-windows\win-$(Platform)\publish\</PublishDir>
+
+    <!-- Version is plumbed in by CI from FleetDesktop.csproj. -->
+    <Version Condition="'$(Version)' == ''">1.0.0</Version>
+
+    <!-- Microsoft's WebView2 Evergreen bootstrapper. build.ps1 downloads it and checks Microsoft's signature; nothing binary
+         is committed. -->
+    <WebView2Bootstrapper Condition="'$(WebView2Bootstrapper)' == ''">obj\webview2\MicrosoftEdgeWebview2Setup.exe</WebView2Bootstrapper>
+
+    <DefineConstants>$(DefineConstants);PublishDir=$(PublishDir);ProductVersion=$(Version);WebView2Bootstrapper=$(WebView2Bootstrapper)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="5.0.2" />
+  </ItemGroup>
+
+</Project>
