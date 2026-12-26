@@ -4,7 +4,7 @@ module.exports = {
   friendlyName: 'Regenerate Apple profile schemas',
 
 
-  description: 'Read Apple\'s published payload manifests and declaration definitions, and save the keys the configuration profile generator needs to website/profile-generator/schema/apple-payload-manifests.json and website/profile-generator/schema/apple-ddm-declarations.json.',
+  description: 'Read Apple\'s published payload manifests and declaration definitions, and save the keys the configuration profile generator needs to pkg/profilegenerator/schema/apple-payload-manifests.json and pkg/profilegenerator/schema/apple-ddm-declarations.json.',
 
 
   extendedDescription:
@@ -259,7 +259,7 @@ Run this when Apple publishes new payloads or declarations, and read the diff be
     }
 
     for (let {schemaToBuild, sortedEntries} of results) {
-      let outputPath = path.resolve(sails.config.appPath, `profile-generator/schema/${schemaToBuild.outputFilename}`);
+      let outputPath = path.resolve(sails.config.appPath, `../pkg/profilegenerator/schema/${schemaToBuild.outputFilename}`);
       await sails.helpers.fs.writeJson.with({
         destination: outputPath,
         json: {
