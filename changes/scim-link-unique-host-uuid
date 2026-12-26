@@ -1,0 +1,1 @@
+- Linked an end user from the IdP to only the first host that reports a given hardware UUID, so hosts enrolled later with the same UUID no longer get that end user, including after the first host is deleted.
