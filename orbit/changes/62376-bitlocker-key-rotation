@@ -1,0 +1,1 @@
+- Fixed fleetd replacing a Windows host's BitLocker recovery key about every 5 minutes after encryption finished, until osquery reported the disk as encrypted. When Fleet already has a working key, fleetd now confirms the key that is on the disk instead of rotating it. Requires the latest version of the Fleet server.

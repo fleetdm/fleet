@@ -303,3 +303,78 @@ func TestPINAddFailureReason(t *testing.T) {
 		})
 	}
 }
+
+type fakeRecoveryVolume struct {
+	ids       []string
+	listErr   error
+	passwords map[string]string
+}
+
+func (f *fakeRecoveryVolume) getKeyProtectorIDs(protectorType int32) ([]string, error) {
+	if protectorType != KeyProtectorTypeNumericalPassword {
+		return nil, fmt.Errorf("listed protectors of type %d", protectorType)
+	}
+	return f.ids, f.listErr
+}
+
+func (f *fakeRecoveryVolume) getNumericalPassword(protectorID string) (string, error) {
+	password, ok := f.passwords[protectorID]
+	if !ok {
+		return "", errors.New("unreadable protector")
+	}
+	return password, nil
+}
+
+func TestOnlyRecoveryPassword(t *testing.T) {
+	const (
+		idA, idB = "{0E95B1C8-7F3D-4A52-9C61-2D8A4E07B3F1}", "{5B7C20A4-1E96-4D3B-8F02-C61D9A3E5478}"
+		password = "111111-222222-333333-444444-555555-666666-000011-000022"
+	)
+
+	for _, tc := range []struct {
+		name         string
+		vol          fakeRecoveryVolume
+		wantPassword string
+		wantCount    int
+		wantErr      string
+	}{
+		{
+			name:         "one",
+			vol:          fakeRecoveryVolume{ids: []string{idA}, passwords: map[string]string{idA: password}},
+			wantPassword: password,
+			wantCount:    1,
+		},
+		{
+			name:      "several, one of them unreadable",
+			vol:       fakeRecoveryVolume{ids: []string{idA, idB}, passwords: map[string]string{idA: password}},
+			wantCount: 2,
+		},
+		{name: "none"},
+		{
+			name: "no key protector of any type",
+			vol:  fakeRecoveryVolume{listErr: fmt.Errorf("getKeyProtectors(C:, 3): %w", NewEncryptionError("not activated", ErrorCodeNotActivated))},
+		},
+		{
+			name:    "protectors can't be listed",
+			vol:     fakeRecoveryVolume{listErr: NewEncryptionError("locked", ErrorCodeLockedVolume)},
+			wantErr: "listing recovery password protectors: locked",
+		},
+		{
+			name:      "the only one is unreadable",
+			vol:       fakeRecoveryVolume{ids: []string{idA}},
+			wantCount: 1,
+			wantErr:   "reading the recovery password: unreadable protector",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, count, err := onlyRecoveryPassword(&tc.vol)
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantPassword, got)
+			require.Equal(t, tc.wantCount, count)
+		})
+	}
+}

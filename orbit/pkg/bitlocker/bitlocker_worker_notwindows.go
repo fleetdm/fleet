@@ -24,6 +24,8 @@ func (w *COMWorker) HasBootUnsealProtector(string) (bool, error) { return false,
 
 func (w *COMWorker) HasRecoveryPassword(string) (bool, error) { return false, nil }
 
+func (w *COMWorker) GetRecoveryPassword(string) (string, int, error) { return "", 0, nil }
+
 func (w *COMWorker) AddTPMProtector(string) error { return nil }
 
 func (w *COMWorker) EnableProtection(string) error { return nil }

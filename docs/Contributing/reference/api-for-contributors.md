@@ -3305,6 +3305,7 @@ An Entra device ID can belong to only one host. If another host already has it, 
       "a129a440-4cfb-48af-804b-d52224a05e1b"
     ],
     "enforce_bitlocker_encryption": true,
+    "bitlocker_key_escrowed": true,
     "pending_software_installer_ids": [
       "2267a440-4cfb-48af-804b-d52224a05e1b"
     ],
@@ -3632,6 +3633,8 @@ Body: <blob>
 ```
 
 ### Upload disk encryption key
+
+If `encryption_key` is the working key Fleet already holds for the host, and the host has no reported error, Fleet keeps it, logs no activity, and requests a refetch of the host.
 
 `POST /api/fleet/orbit/disk_encryption_key`
 

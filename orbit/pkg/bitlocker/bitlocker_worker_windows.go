@@ -130,6 +130,16 @@ func (w *COMWorker) HasRecoveryPassword(targetVolume string) (bool, error) {
 	return has, r.err
 }
 
+// GetRecoveryPassword returns how many 48-digit recovery passwords the volume has, and the password if it is the only
+// one.
+func (w *COMWorker) GetRecoveryPassword(targetVolume string) (password string, count int, err error) {
+	r := w.exec(func() (_ any, err error) {
+		password, count, err = getRecoveryPasswordOnCOMThread(targetVolume)
+		return nil, err
+	})
+	return password, count, r.err
+}
+
 // AddTPMProtector adds a TPM-only protector, treating "already exists" as success.
 func (w *COMWorker) AddTPMProtector(targetVolume string) error {
 	return w.exec(func() (any, error) { return nil, addTPMProtectorOnCOMThread(targetVolume) }).err
