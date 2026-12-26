@@ -26,6 +26,14 @@ const caseInsensitiveAsc = (a: any, b: any): number => {
 // Parses string representations of dates (e.g., "2021-02-21") and sorts in ascending order (i.e. "2021-02-01"
 // appears before "2021-03-01").
 // Values that are not parsable as dates return NaN and are sorted to appear before date-parsable values.
+// Ignores case and compares runs of digits as numbers, so "label 2" sorts
+// before "Label 10".
+const naturalCaseInsensitiveAsc = (a: unknown, b: unknown): number =>
+  String(a ?? "").localeCompare(String(b ?? ""), undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+
 const dateStringsAsc = (a: string, b: string): number => {
   const parsedA = Date.parse(a);
   const parsedB = Date.parse(b);
@@ -87,5 +95,6 @@ export default {
   dateStringsAsc,
   hasLength,
   hostPolicyStatus,
+  naturalCaseInsensitiveAsc,
   versionAsc,
 };

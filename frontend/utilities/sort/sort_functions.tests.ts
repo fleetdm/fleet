@@ -14,3 +14,22 @@ describe("versionAsc function", () => {
     expect(sort.versionAsc(null, undefined)).toEqual(0);
   });
 });
+
+describe("naturalCaseInsensitiveAsc function", () => {
+  it("ignores letter case", () => {
+    expect(sort.naturalCaseInsensitiveAsc("apple", "Zebra")).toBeLessThan(0);
+    expect(sort.naturalCaseInsensitiveAsc("Zebra", "apple")).toBeGreaterThan(0);
+    expect(sort.naturalCaseInsensitiveAsc("ipad", "iPad")).toEqual(0);
+  });
+
+  it("compares numbers by value", () => {
+    expect(sort.naturalCaseInsensitiveAsc("Label 2", "label 10")).toBeLessThan(
+      0
+    );
+  });
+
+  it("sorts a missing value first", () => {
+    expect(sort.naturalCaseInsensitiveAsc(undefined, "a")).toBeLessThan(0);
+    expect(sort.naturalCaseInsensitiveAsc(null, undefined)).toEqual(0);
+  });
+});
