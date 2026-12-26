@@ -433,6 +433,135 @@ func TestRunAndroidSetupExperienceWithInstallConstraint(t *testing.T) {
 	require.Len(t, installs, 2)
 }
 
+// A setup experience app whose configuration references a value the host can't supply must
+// not keep the other setup apps from installing, and must be saved so it's installed once the
+// value is set.
+func TestRunAndroidSetupExperienceSkipsUnresolvableAppConfig(t *testing.T) {
+	const (
+		hostUUID       = "setup-host-uuid"
+		idpApp         = "com.example.idp"
+		noConfigApp    = "com.example.noconfig"
+		idpUsernameCfg = `{"managedConfiguration":{"username":"$FLEET_VAR_HOST_END_USER_IDP_USERNAME"}}`
+	)
+
+	cases := []struct {
+		name         string
+		setupApps    []fleet.VPPAppTeam
+		idpErr       error
+		wantErr      bool
+		wantSent     []string
+		wantFailed   []string
+		wantEventIDs map[string]string
+	}{
+		{
+			name:         "missing idp username",
+			setupApps:    []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}, {AdamID: noConfigApp, AppTeamID: 2}},
+			wantSent:     []string{noConfigApp},
+			wantFailed:   []string{idpApp},
+			wantEventIDs: map[string]string{idpApp: "", noConfigApp: "5"},
+		},
+		{
+			name:         "every setup app unresolvable",
+			setupApps:    []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}},
+			wantFailed:   []string{idpApp},
+			wantEventIDs: map[string]string{idpApp: ""},
+		},
+		{
+			name:      "other substitution error",
+			setupApps: []fleet.VPPAppTeam{{AdamID: idpApp, AppTeamID: 1}, {AdamID: noConfigApp, AppTeamID: 2}},
+			idpErr:    errors.New("database is down"),
+			wantErr:   true,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ds := new(mock.Store)
+			ds.AndroidHostLiteByHostUUIDFunc = func(ctx context.Context, uuid string) (*fleet.AndroidHost, error) {
+				return &fleet.AndroidHost{Host: &fleet.Host{ID: 1, UUID: hostUUID, Platform: "android"}, Device: &android.Device{AppliedPolicyID: new(hostUUID)}}, nil
+			}
+			ds.GetAndroidAppsInScopeForHostFunc = func(ctx context.Context, hostID uint) ([]fleet.VPPAppTeam, error) {
+				return nil, nil
+			}
+			ds.ReplaceHostAndroidSoftwareInstallsFunc = func(ctx context.Context, hostID uint, installs []fleet.HostAndroidSoftwareInstall) error {
+				return nil
+			}
+			ds.GetVPPAppsToInstallDuringSetupExperienceFunc = func(ctx context.Context, teamID *uint, platform string) ([]fleet.VPPAppTeam, error) {
+				return c.setupApps, nil
+			}
+			ds.BulkGetAndroidAppConfigurationsFunc = func(ctx context.Context, vppAppTeamIDs []uint) (map[string][]byte, error) {
+				return map[string][]byte{idpApp: []byte(idpUsernameCfg)}, nil
+			}
+			ds.HostIDsByIdentifierFunc = func(ctx context.Context, filter fleet.TeamFilter, hostIdentifiers []string) ([]uint, error) {
+				return []uint{1}, nil
+			}
+			// No IdP user is associated with the host yet
+			ds.ScimUserByHostIDFunc = func(ctx context.Context, hostID uint) (*fleet.HostScimUser, error) {
+				return nil, c.idpErr
+			}
+			ds.ListHostDeviceMappingFunc = func(ctx context.Context, id uint) ([]*fleet.HostDeviceMapping, error) {
+				return nil, nil
+			}
+			upsertedByApp := make(map[string]fleet.HostAndroidSoftwareInstall)
+			ds.BulkUpsertHostAndroidSoftwareInstallsFunc = func(ctx context.Context, installs []fleet.HostAndroidSoftwareInstall, removedInstalls []fleet.HostAndroidSoftwareInstall) error {
+				for _, install := range installs {
+					upsertedByApp[install.AdamID] = install
+				}
+				return nil
+			}
+			eventIDsByApp := make(map[string]string)
+			ds.InsertAndroidSetupExperienceSoftwareInstallFunc = func(ctx context.Context, payload *fleet.HostAndroidVPPSoftwareInstall) error {
+				eventIDsByApp[payload.AdamID] = payload.AssociatedEventID
+				return nil
+			}
+
+			var addCalls int
+			var sent []string
+			androidModule := &mockAndroidModule{
+				addAppsToAndroidPolicyFunc: func(ctx context.Context, enterpriseName string, policies []*androidmanagement.ApplicationPolicy, hostUUIDs map[string]string) (map[string]*android.MDMAndroidPolicyRequest, error) {
+					addCalls++
+					for _, p := range policies {
+						sent = append(sent, p.PackageName)
+					}
+					return map[string]*android.MDMAndroidPolicyRequest{hostUUID: {PolicyVersion: sql.Null[int64]{V: 5, Valid: true}}}, nil
+				},
+			}
+			w := &SoftwareWorker{Datastore: ds, AndroidModule: androidModule, Log: slog.New(slog.DiscardHandler)}
+
+			err := w.runAndroidSetupExperience(t.Context(), hostUUID, 0, "enterprises/test")
+			if c.wantErr {
+				require.Error(t, err)
+				require.Zero(t, addCalls)
+				require.Empty(t, upsertedByApp)
+				require.Empty(t, eventIDsByApp)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, c.wantSent, sent)
+			if len(c.wantSent) == 0 {
+				require.Zero(t, addCalls)
+			}
+
+			require.Len(t, upsertedByApp, len(c.wantSent)+len(c.wantFailed))
+			for _, appID := range c.wantSent {
+				install := upsertedByApp[appID]
+				assert.Equal(t, android.AppStatusPreinstalled, install.InstallType, appID)
+				assert.Equal(t, fleet.AndroidSoftwareInstallStatusPending, install.Status, appID)
+				assert.Equal(t, new(int64(5)), install.InPolicyVersion, appID)
+			}
+			for _, appID := range c.wantFailed {
+				install := upsertedByApp[appID]
+				assert.Equal(t, android.AppStatusPreinstalled, install.InstallType, appID)
+				assert.Equal(t, fleet.AndroidSoftwareInstallStatusFailed, install.Status, appID)
+				assert.Nil(t, install.InPolicyVersion, appID)
+			}
+
+			// A skipped app's setup experience install has no policy version, so status reports don't fail it
+			require.Equal(t, c.wantEventIDs, eventIDsByApp)
+		})
+	}
+}
+
 // A re-enrolled host reuses its host-specific policy, so making its fleet's apps available
 // must replace the policy's app list, dropping the apps of the previous enrollment.
 func TestMakeAndroidAppsAvailableForHostReplacesAppList(t *testing.T) {
