@@ -16,6 +16,7 @@ var Funcs = map[string][]func(*maintained_apps.FMAManifestApp) (*maintained_apps
 	"whatsapp/darwin":                   {WhatsAppInstallerURL},
 	"google-chrome/darwin":              {ChromePKGInstaller},
 	"google-drive/darwin":               {GoogleDriveVersionShortener},
+	"google-ads-editor/darwin":          {GoogleAdsEditorVersionTransformer},
 	"1password/darwin":                  {OnePasswordPKGInstaller},
 	"zoom/darwin":                       {ZoomPKGInstaller},
 	"slack/darwin":                      {SlackPKGInstaller},
