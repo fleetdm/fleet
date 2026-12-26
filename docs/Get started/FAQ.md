@@ -323,7 +323,7 @@ For example, let's say you want to retrieve a host's OS version, installed softw
 
 Each host’s OS version is available using the `api/v1/fleet/hosts` API endpoint. [Check out the API documentation for this endpoint](https://fleetdm.com/docs/using-fleet/rest-api#list-hosts).
 
-It’s possible in Fleet to retrieve each host’s kernel version, using the Fleet API, through `additional_queries`. The Fleet configuration options YAML file includes an `additional_queries` property that allows you to append custom query results to the host details returned by the `api/v1/fleet/hosts` endpoint. For more information on setting up `additional_queries`, see the [configuration documentation](https://fleetdm.com/docs/configuration/configuration-files#features-additional-queries).
+It’s possible in Fleet to retrieve each host’s kernel version, using the Fleet API, through `additional_queries`. The Fleet configuration options YAML file includes an `additional_queries` property that allows you to append custom query results to the host details returned by the `api/v1/fleet/hosts` endpoint. For more information on setting up `additional_queries`, see the [configuration documentation](https://fleetdm.com/docs/configuration/yaml-files#host-data-collection).
 
 ### How does Fleet set the `name` attribute in query automations?
 
@@ -515,7 +515,7 @@ A fleetd host could also be offline if there is a connection issue between the o
 
 ### Why aren't "additional queries" being applied to hosts enrolled in a fleet?
 
-Changes were introduced in Fleet v4.20.0 that caused the `features.additional_queries` set in at the global level to no longer apply to hosts assigned to a fleet. If you would like those queries to be applied to hosts assigned to a fleet, you will need to include these queries under `features.additional_queries` in each fleet's [settings](https://fleetdm.com/docs/configuration/yaml-files#features).
+Changes were introduced in Fleet v4.20.0 that caused the `features.additional_queries` set in at the global level to no longer apply to hosts assigned to a fleet. If you would like those queries to be applied to hosts assigned to a fleet, you will need to include these queries under `host_data_collection.additional_queries` in each fleet's [settings](https://fleetdm.com/docs/configuration/yaml-files#host-data-collection).
 
 ### Why am I seeing an error when using the `after` key in `api/v1/fleet/hosts`?
 
@@ -529,7 +529,7 @@ There is a [bug](https://github.com/fleetdm/fleet/issues/8443) in MySQL validati
 
 Depending on your infrastructure capabilities and the number of hosts enrolled in your Fleet instance, Fleet might be slow or unresponsive after globally enabling a feature like [software inventory](https://fleetdm.com/docs/deploying/configuration#software-inventory).
 
-In those cases, we recommend a slow rollout by partially enabling the feature by fleet using the `features` key in each fleet's [settings](https://fleetdm.com/docs/configuration/yaml-files#features).
+In those cases, we recommend a slow rollout by partially enabling the feature by fleet using the `host_data_collection` key in each fleet's [settings](https://fleetdm.com/docs/configuration/yaml-files#host-data-collection).
 
 ### Why am I getting errors when generating a .msi package on my M1 Mac?
 
