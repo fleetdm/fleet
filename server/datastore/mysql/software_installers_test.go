@@ -7883,6 +7883,10 @@ func testGetSoftwareTitlesForInstallAll(t *testing.T, ds *Datastore) {
 	failedUninstallID, _ := newInstaller("failed-uninstall", true, nil, nil, noLabels)
 	pendingID, _ := newInstaller("pending", true, nil, nil, noLabels)
 	newInstaller("inventory", true, nil, nil, noLabels)
+	// inventoried only under /opt/orbit: fleetd's own copy, so the title is still installable
+	newInstaller("fleetd-copy", true, nil, nil, noLabels)
+	// inventoried under /opt/orbit and elsewhere: installed
+	newInstaller("fleetd-and-user-copy", true, nil, nil, noLabels)
 	newInstaller("not-self-service", false, nil, nil, noLabels)
 	// out of scope: host is a member of the exclude-any label
 	newInstaller("label-out", true, nil, nil, fleet.LabelIdentsWithScope{
@@ -7900,11 +7904,23 @@ func testGetSoftwareTitlesForInstallAll(t *testing.T, ds *Datastore) {
 
 	// inventory: one title present but never installed by Fleet, and one Fleet-installed
 	// title whose inventory version is older than the 1.0 installer (update available)
-	_, err = ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{
+	inventory := []fleet.Software{
 		{Name: "inventory", Version: "0.5", Source: "deb_packages"},
 		{Name: "installed-update", Version: "0.5", Source: "deb_packages"},
-	})
+		{Name: "fleetd-copy", Version: "0.5", Source: "deb_packages"},
+		{Name: "fleetd-and-user-copy", Version: "0.5", Source: "deb_packages"},
+	}
+	mutationResults, err := ds.UpdateHostSoftware(ctx, host.ID, inventory)
 	require.NoError(t, err)
+	installedPaths := map[string]fleet.ExecutableHashes{}
+	for _, ip := range []struct{ path, uniqueStr string }{
+		{"/opt/orbit/bin/fleetd-copy", inventory[2].ToUniqueStr()},
+		{"/opt/orbit/bin/fleetd-and-user-copy", inventory[3].ToUniqueStr()},
+		{"/usr/bin/fleetd-and-user-copy", inventory[3].ToUniqueStr()},
+	} {
+		installedPaths[fleet.HostSoftwareInstalledPathKey{InstalledPath: ip.path, SoftwareUniqueStr: ip.uniqueStr}.String()] = nil
+	}
+	require.NoError(t, ds.UpdateHostSoftwareInstalledPaths(ctx, host.ID, installedPaths, mutationResults))
 
 	// pending is last: it keeps the queue head occupied
 	_, err = ds.InsertSoftwareInstallRequest(ctx, host.ID, pendingID, fleet.HostSoftwareInstallOptions{SelfService: true})
@@ -7915,7 +7931,7 @@ func testGetSoftwareTitlesForInstallAll(t *testing.T, ds *Datastore) {
 	got, categoryName, err := ds.GetSoftwareTitlesForInstallAll(ctx, host, nil, "")
 	require.NoError(t, err)
 	require.Nil(t, categoryName)
-	require.Equal(t, []string{"available", "failed", "failed-uninstall", "label-in", "uninstalled"}, names(got))
+	require.Equal(t, []string{"available", "failed", "failed-uninstall", "fleetd-copy", "label-in", "uninstalled"}, names(got))
 
 	// scoped to a category: only the in-category title, and the name is returned
 	got, categoryName, err = ds.GetSoftwareTitlesForInstallAll(ctx, host, &cat.ID, "")
@@ -7934,7 +7950,7 @@ func testGetSoftwareTitlesForInstallAll(t *testing.T, ds *Datastore) {
 	// direct API callers that bypass the UI's normalization).
 	got, _, err = ds.GetSoftwareTitlesForInstallAll(ctx, host, nil, "   ")
 	require.NoError(t, err)
-	require.Equal(t, []string{"available", "failed", "failed-uninstall", "label-in", "uninstalled"}, names(got))
+	require.Equal(t, []string{"available", "failed", "failed-uninstall", "fleetd-copy", "label-in", "uninstalled"}, names(got))
 
 	// category + query stack: only titles that satisfy both
 	got, _, err = ds.GetSoftwareTitlesForInstallAll(ctx, host, &cat.ID, "avail")

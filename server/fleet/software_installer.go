@@ -1290,6 +1290,21 @@ type HostSoftwareInstalledVersion struct {
 	SignatureInformation []PathSignatureInformation `json:"signature_information,omitempty"`
 }
 
+// IsFleetdOwned reports whether every installed path is under /opt/orbit/, where fleetd keeps its
+// own copies of some apps (e.g. swiftDialog). Installing the title never touches those copies, so
+// they don't make the title installed. Matches getUiStatus in the frontend.
+func (hsv *HostSoftwareInstalledVersion) IsFleetdOwned() bool {
+	if len(hsv.InstalledPaths) == 0 {
+		return false
+	}
+	for _, p := range hsv.InstalledPaths {
+		if !strings.HasPrefix(p, "/opt/orbit/") {
+			return false
+		}
+	}
+	return true
+}
+
 // MarshalJSON implements custom JSON marshaling for HostSoftwareInstalledVersion to conditionally
 // handle last_opened_at based on the software source.
 func (hsv *HostSoftwareInstalledVersion) MarshalJSON() ([]byte, error) {

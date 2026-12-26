@@ -33,6 +33,7 @@ import {
 import {
   compareVersions,
   getInstallerVersion,
+  getStatusInstalledVersions,
 } from "pages/hosts/details/cards/Software/helpers";
 import InventoryVersions from "pages/hosts/details/components/InventoryVersions";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
@@ -455,8 +456,13 @@ export const SoftwareInstallDetailsModal = ({
       }
     : undefined;
 
+  // Same versions getUiStatus uses, so the modal agrees with the row's status.
+  const statusInstalledVersions = hostSoftware
+    ? getStatusInstalledVersions(hostSoftware)
+    : null;
+
   // True when host inventory reports at least one installed version for this app.
-  const inventoryReportsInstalled = !!hostSoftware?.installed_versions?.length;
+  const inventoryReportsInstalled = !!statusInstalledVersions?.length;
 
   // True when inventory has a version strictly older than the installer version
   // (i.e. ui_status is `failed_install_update_available`). In that case the row
@@ -466,7 +472,7 @@ export const SoftwareInstallDetailsModal = ({
     : null;
   const hasAvailableUpdate =
     !!installerVersion &&
-    !!hostSoftware?.installed_versions?.some(
+    !!statusInstalledVersions?.some(
       (iv) => compareVersions(iv.version, installerVersion) === -1
     );
 

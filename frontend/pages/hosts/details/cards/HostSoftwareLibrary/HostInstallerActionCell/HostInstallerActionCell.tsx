@@ -27,6 +27,7 @@ import {
 
 import {
   getInstallerActionButtonConfig,
+  getStatusInstalledVersions,
   IButtonDisplayConfig,
 } from "../../Software/helpers";
 
@@ -227,14 +228,7 @@ export const HostInstallerActionCell = ({
   hostMDMEnrolled,
   isMyDevicePage = false,
 }: IHostInstallerActionCellProps) => {
-  const {
-    id,
-    status,
-    package: pkg,
-    app_store_app,
-    ui_status,
-    installed_versions,
-  } = software;
+  const { id, status, package: pkg, app_store_app, ui_status } = software;
 
   // buttonDisplayConfig is used to track the display text and icons of the install and uninstall button
   const [
@@ -270,8 +264,9 @@ export const HostInstallerActionCell = ({
     }
   }, [status, ui_status]);
 
+  const statusInstalledVersions = getStatusInstalledVersions(software);
   const installedVersionsDetected =
-    installed_versions && installed_versions.length > 0;
+    statusInstalledVersions && statusInstalledVersions.length > 0;
 
   const installedTgzPackageDetected =
     software.source === "tgz_packages" &&

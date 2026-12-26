@@ -31,6 +31,7 @@ import {
 import {
   compareVersions,
   getInstallerVersion,
+  getStatusInstalledVersions,
 } from "pages/hosts/details/cards/Software/helpers";
 import InventoryVersions from "pages/hosts/details/components/InventoryVersions";
 import commandAPI, {
@@ -457,9 +458,13 @@ export const VppInstallDetailsModal = ({
   );
 
   // Reconcile "installed" state from inventory vs command results.
+  // Same versions getUiStatus uses, so the modal agrees with the row's status.
+  const statusInstalledVersions = hostSoftware
+    ? getStatusInstalledVersions(hostSoftware)
+    : null;
 
   // True when host inventory reports at least one installed version for this app.
-  const inventoryReportsInstalled = !!hostSoftware?.installed_versions?.length;
+  const inventoryReportsInstalled = !!statusInstalledVersions?.length;
 
   // True when the VPP command result metadata says the app is installed on the host.
   const commandReportsInstalled =
@@ -479,7 +484,7 @@ export const VppInstallDetailsModal = ({
     : null;
   const hasAvailableUpdate =
     !!installerVersion &&
-    !!hostSoftware?.installed_versions?.some(
+    !!statusInstalledVersions?.some(
       (iv) => compareVersions(iv.version, installerVersion) === -1
     );
 
