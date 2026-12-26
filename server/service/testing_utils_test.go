@@ -611,6 +611,7 @@ func RunServerForTestsWithServiceWithDS(t *testing.T, ctx context.Context, ds fl
 		patchNotificationKind := NewPatchNotificationKind(fleet.PatchNotificationKind, ds, svc, notificationsSvc, logger)
 		notificationsSvc.RegisterKind(patchNotificationKind)
 		notificationsSvc.RegisterKind(NewPatchNotificationKind(fleet.PatchDeadlineNotificationKind, ds, svc, notificationsSvc, logger))
+		notificationsSvc.RegisterKind(NewPatchNotificationKind(fleet.PatchDeadlineEarlyNotificationKind, ds, svc, notificationsSvc, logger))
 		notificationsAuthMiddleware := DeviceAuthMiddleware(svc, logger, notifications.NewHostContext)
 		opts[0].FeatureRoutes = append(opts[0].FeatureRoutes, notificationsRoutesFn(notificationsAuthMiddleware))
 		opts[0].NotificationsSvc = notificationsSvc

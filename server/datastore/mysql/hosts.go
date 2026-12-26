@@ -8398,3 +8398,38 @@ var hostIssuesSelect = []hostFieldExpr{
 	{"critical_vulnerabilities_count", "COALESCE(host_issues.critical_vulnerabilities_count, 0) AS critical_vulnerabilities_count"},
 	{"total_issues_count", "COALESCE(host_issues.total_issues_count, 0) AS total_issues_count"},
 }
+
+func hostLockConcurrency(maxOpenConns int) int {
+	if maxOpenConns <= 0 {
+		// Unlimited pools use the same cap as the default 50-connection configuration.
+		maxOpenConns = 50
+	}
+	if maxOpenConns == 1 {
+		// The lock's transaction would hold the only connection fn needs.
+		return 0
+	}
+	return max(1, maxOpenConns/4)
+}
+
+// WithHostLock keeps the host row locked while fn uses separate datastore connections.
+func (ds *Datastore) WithHostLock(ctx context.Context, hostID uint, fn func(context.Context) error) error {
+	if cap(ds.hostLockSlots) == 0 {
+		return ctxerr.New(ctx, "host locks need mysql.max_open_conns of at least 2")
+	}
+	select {
+	case ds.hostLockSlots <- struct{}{}:
+		defer func() { <-ds.hostLockSlots }()
+	case <-ctx.Done():
+		return ctxerr.Wrap(ctx, ctx.Err(), "wait for host lock capacity")
+	}
+	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
+		var id uint
+		if err := sqlx.GetContext(ctx, tx, &id, "SELECT id FROM hosts WHERE id = ? FOR UPDATE", hostID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return notFound("Host").WithID(hostID)
+			}
+			return ctxerr.Wrap(ctx, err, "lock host")
+		}
+		return fn(ctxdb.RequirePrimary(ctx, true))
+	})
+}

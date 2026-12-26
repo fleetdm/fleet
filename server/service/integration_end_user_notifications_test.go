@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -1762,7 +1763,7 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		var rows []notifications_api.EndUserNotification
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			return sqlx.SelectContext(ctx, q, &rows,
-				`SELECT `+endUserNotificationColumns+` FROM notifications_end_user WHERE host_id = ? ORDER BY id`, hostID)
+				`SELECT `+endUserNotificationColumns+` FROM notifications_end_user WHERE host_id = ? AND kind != ? ORDER BY id`, hostID, fleet.PatchDeadlineEarlyNotificationKind)
 		})
 		return rows
 	}
@@ -1772,6 +1773,377 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d", hostID), nil, http.StatusOK, &resp)
 		return resp.Host.PatchDeadlineAt
 	}
+
+	newEarlyDeadlinePolicy := func(t *testing.T, host *fleet.Host, fleetID uint, name string) (uint, uint) {
+		t.Helper()
+		policyID, installerID := newDeadlinePolicy(t, host, fleetID, "UTC", name)
+		deadline := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
+		require.NoError(t, s.ds.SetPatchDeadlineSettings(ctx, fleet.PatchDeadlineSettings{TeamID: fleetID,
+			Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04")}))
+		return policyID, installerID
+	}
+
+	t.Run("an undelivered early notice under two hours closes before the one hour notice displays", func(t *testing.T) {
+		host, fleetID := notifyTeamAndHost(t, "notif-early-cutoff")
+		policyID, _ := newEarlyDeadlinePolicy(t, host, fleetID, "Cutoff App")
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{policyID: new(false)}), http.StatusOK, &distributedResp)
+		executionID, _ := activatedInstallFor(t, host.ID)
+		postSkippedInstall(t, host, executionID)
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 1)
+		require.Equal(t, notifications_api.EndUserNotificationPending, early[0].Status)
+		require.Nil(t, early[0].DisplayedAt)
+		var payload patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(early[0].Payload, &payload))
+		dispatch(t)
+		dispatched := getTestNotification(t, s.ds, early[0].UUID)
+		require.NotNil(t, dispatched.ExecutionID)
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`UPDATE notifications_end_user SET next_attempt_at = NOW(6) + INTERVAL 59 MINUTE WHERE uuid = ?`, payload.TargetUUID)
+			return err
+		})
+		var resp fleet.OrbitGetScriptResponse
+		s.DoJSON("POST", "/api/fleet/orbit/scripts/request",
+			json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q}`, *host.OrbitNodeKey, *dispatched.ExecutionID)),
+			http.StatusOK, &resp)
+		require.NotNil(t, resp.ExitCode)
+		require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *resp.ExitCode)
+		closed := getTestNotification(t, s.ds, early[0].UUID)
+		require.Equal(t, notifications_api.EndUserNotificationFailed, closed.Status)
+		require.Nil(t, closed.DisplayedAt)
+		require.NotNil(t, closed.LastReason)
+		require.Equal(t, notifications_api.EndUserNotificationReasonNothingToShow, *closed.LastReason)
+		require.NoError(t, json.Unmarshal(closed.Payload, &payload))
+		require.True(t, payload.Suppressed)
+		require.WithinDuration(t, time.Now().UTC().Add(time.Hour+59*time.Minute), payload.Deadline, time.Minute)
+		var hostFeed listActivitiesResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/activities", host.ID), nil, http.StatusOK, &hostFeed)
+		for _, activity := range hostFeed.Activities {
+			require.NotEqual(t, "notified_end_user_before_patching", activity.Type)
+		}
+		require.Equal(t, notifications_api.EndUserNotificationPending, getTestNotification(t, s.ds, payload.TargetUUID).Status)
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`UPDATE notifications_end_user SET next_attempt_at = NOW(6) - INTERVAL 1 SECOND WHERE uuid = ?`, payload.TargetUUID)
+			return err
+		})
+		dispatch(t)
+		target := getTestNotification(t, s.ds, payload.TargetUUID)
+		require.NotNil(t, target.ExecutionID)
+		_, token := fetchScript(t, host, *target.ExecutionID)
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, target.UUID), nil, http.StatusOK, &view)
+		require.Equal(t, fleet.PatchDeadlineNotificationKind, view.Type)
+		require.Contains(t, view.Description, "**1 hour**")
+		require.Len(t, view.Items, 1)
+		postScriptResult(host, *target.ExecutionID, 0)
+		require.NotNil(t, getTestNotification(t, s.ds, target.UUID).DisplayedAt)
+	})
+
+	t.Run("notify before patching displays ten minutes before the early deadline notice", func(t *testing.T) {
+		host, fleetID := notifyTeamAndHost(t, "notif-notify-before-early")
+		notifyPolicy, _ := newNotifyPatchPolicy(t, fleetID, "Notify First App")
+		deadlinePolicy, _ := newEarlyDeadlinePolicy(t, host, fleetID, "Deadline Later App")
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{notifyPolicy: new(false), deadlinePolicy: new(false)}), http.StatusOK, &distributedResp)
+		for range 2 {
+			executionID, _ := activatedInstallFor(t, host.ID)
+			postSkippedInstall(t, host, executionID)
+		}
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 1)
+		notifyIDs := patchNotificationsFor(t, host.ID)
+		require.Len(t, notifyIDs, 1)
+		dispatch(t)
+		notify := getTestNotification(t, s.ds, notifyIDs[0])
+		require.NotNil(t, notify.ExecutionID)
+		require.Equal(t, notifications_api.EndUserNotificationPending, getTestNotification(t, s.ds, early[0].UUID).Status)
+		_, token := fetchScript(t, host, *notify.ExecutionID)
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, notify.UUID), nil, http.StatusOK, &view)
+		require.Equal(t, fleet.PatchNotificationKind, view.Type)
+		require.Len(t, view.Items, 1)
+		require.Equal(t, "Notify First App", view.Items[0].Name)
+		postScriptResult(host, *notify.ExecutionID, 0)
+		dispatch(t)
+		require.Equal(t, notifications_api.EndUserNotificationPending, getTestNotification(t, s.ds, early[0].UUID).Status)
+		expireTestToast(t, notify.UUID)
+		dispatch(t)
+		dispatched := getTestNotification(t, s.ds, early[0].UUID)
+		require.NotNil(t, dispatched.ExecutionID)
+		fetchScript(t, host, *dispatched.ExecutionID)
+		s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, dispatched.UUID), nil, http.StatusOK, &view)
+		require.Equal(t, fleet.PatchDeadlineEarlyNotificationKind, view.Type)
+		require.Len(t, view.Items, 1)
+		require.Equal(t, "Deadline Later App", view.Items[0].Name)
+		postScriptResult(host, *dispatched.ExecutionID, 0)
+	})
+
+	t.Run("early deadline notice goes from a skip to both feeds and queues each app once", func(t *testing.T) {
+		host, fleetID := notifyTeamAndHost(t, "notif-early-deadline")
+		firstPolicy, firstInstaller := newDeadlinePolicy(t, host, fleetID, "UTC", "Early First App")
+		secondPolicy, secondInstaller := newDeadlinePolicy(t, host, fleetID, "UTC", "Early Second App")
+		deadline := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
+		require.NoError(t, s.ds.SetPatchDeadlineSettings(ctx, fleet.PatchDeadlineSettings{TeamID: fleetID,
+			Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04")}))
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{firstPolicy: new(false), secondPolicy: new(false)}), http.StatusOK, &distributedResp)
+		for range 2 {
+			executionID, _ := activatedInstallFor(t, host.ID)
+			postSkippedInstall(t, host, executionID)
+		}
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 1)
+		var payload patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(early[0].Payload, &payload))
+		require.True(t, deadline.Equal(payload.Deadline))
+		targetBefore := getTestNotification(t, s.ds, payload.TargetUUID)
+		dispatch(t)
+		dispatched := getTestNotification(t, s.ds, early[0].UUID)
+		require.NotNil(t, dispatched.ExecutionID)
+		_, token := fetchScript(t, host, *dispatched.ExecutionID)
+		url := fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, early[0].UUID)
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", url, nil, http.StatusOK, &view)
+		require.Equal(t, "patch_deadline_early", view.Type)
+		require.Equal(t, "Save your work", view.Title)
+		require.Empty(t, view.Description)
+		require.True(t, deadline.Equal(*view.InstallAt))
+		require.Len(t, view.Items, 2)
+		require.Equal(t, []notifications_api.NotificationAction{{ID: "remind", Label: "Remind me later"}, {ID: "update_now", Label: "Update now"}}, view.Actions)
+		postScriptResult(host, *dispatched.ExecutionID, 0)
+
+		var hostFeed listActivitiesResponse
+		s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/activities", host.ID), nil, http.StatusOK, &hostFeed)
+		found := false
+		for _, activity := range hostFeed.Activities {
+			if activity.Type != "notified_end_user_before_patching" {
+				continue
+			}
+			var details fleet.ActivityTypeNotifiedEndUserBeforePatching
+			require.NoError(t, json.Unmarshal(*activity.Details, &details))
+			if details.PatchNotificationUUID != payload.TargetUUID {
+				continue
+			}
+			found = true
+			require.Nil(t, details.TimeBefore)
+			require.True(t, deadline.Equal(*details.InstallAt))
+			require.Len(t, details.SoftwareTitles, 2)
+			var raw map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(*activity.Details, &raw))
+			require.Equal(t, "null", string(raw["time_before"]))
+		}
+		require.True(t, found)
+		var globalFeed listActivitiesResponse
+		s.DoJSON("GET", "/api/latest/fleet/activities", nil, http.StatusOK, &globalFeed, "order_key", "id", "order_direction", "desc", "per_page", "1")
+		require.Len(t, globalFeed.Activities, 1)
+		require.Contains(t, string(*globalFeed.Activities[0].Details), payload.TargetUUID)
+
+		other := newNotifiableHost(t, "notif-early-other-host")
+		otherToken, err := s.ds.GetDeviceAuthTokenIfFresh(ctx, other.ID, time.Hour)
+		require.NoError(t, err)
+		s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", otherToken, early[0].UUID), nil, http.StatusNotFound, &view)
+		for range 2 {
+			s.DoJSONWithoutAuth("POST", url+"/actions", json.RawMessage(`{"action":"update_now"}`), http.StatusOK, &view)
+			require.Equal(t, "patch_deadline_early", view.Type)
+			require.Len(t, view.Items, 2)
+			for _, item := range view.Items {
+				require.Equal(t, string(fleet.SoftwareInstallPending), item.InstallStatus)
+				require.Equal(t, "Updating...", item.Status)
+			}
+		}
+		var installers []uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &installers, `SELECT siua.software_installer_id
+				FROM upcoming_activities ua JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+				WHERE ua.host_id = ?`, host.ID)
+		})
+		require.ElementsMatch(t, []uint{firstInstaller, secondInstaller}, installers)
+		targetAfter := getTestNotification(t, s.ds, payload.TargetUUID)
+		require.Equal(t, targetBefore.Status, targetAfter.Status)
+		require.Equal(t, targetBefore.NextAttemptAt, targetAfter.NextAttemptAt)
+		require.Nil(t, getTestInstallAt(t, s.ds, payload.TargetUUID))
+		apps, err := s.ds.ListPatchNotificationApps(ctx, payload.TargetUUID)
+		require.NoError(t, err)
+		for _, app := range apps {
+			require.False(t, app.InstallQueued)
+		}
+		var extraRows int
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &extraRows, `SELECT
+				(SELECT COUNT(*) FROM patch_notifications WHERE notification_uuid = ?) +
+				(SELECT COUNT(*) FROM patch_notification_apps WHERE notification_uuid = ?)`, early[0].UUID, early[0].UUID)
+		})
+		require.Zero(t, extraRows)
+	})
+
+	t.Run("early Update now leaves out an app the inventory shows updated after the fetch", func(t *testing.T) {
+		host, fleetID := notifyTeamAndHost(t, "notif-early-inventory")
+		updatedPolicy, updatedInstaller := newDeadlinePolicy(t, host, fleetID, "UTC", "Early Inventory App")
+		pendingPolicy, pendingInstaller := newDeadlinePolicy(t, host, fleetID, "UTC", "Early Pending App")
+		deadline := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
+		require.NoError(t, s.ds.SetPatchDeadlineSettings(ctx, fleet.PatchDeadlineSettings{TeamID: fleetID,
+			Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04")}))
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{updatedPolicy: new(false), pendingPolicy: new(false)}), http.StatusOK, &distributedResp)
+		for range 2 {
+			executionID, _ := activatedInstallFor(t, host.ID)
+			postSkippedInstall(t, host, executionID)
+		}
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 1)
+		dispatch(t)
+		dispatched := getTestNotification(t, s.ds, early[0].UUID)
+		require.NotNil(t, dispatched.ExecutionID)
+		_, token := fetchScript(t, host, *dispatched.ExecutionID)
+		var payload patchDeadlineEarlyPayload
+		require.NoError(t, json.Unmarshal(getTestNotification(t, s.ds, early[0].UUID).Payload, &payload))
+		require.Len(t, payload.TitleIDs, 2)
+
+		_, err = s.ds.UpdateHostSoftware(ctx, host.ID, []fleet.Software{{Name: "Early Inventory App", Version: "2.0.0", Source: "apps"}})
+		require.NoError(t, err)
+		url := fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, early[0].UUID)
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", url, nil, http.StatusOK, &view)
+		require.Len(t, view.Items, 1)
+		require.Equal(t, "Early Pending App", view.Items[0].Name)
+
+		s.DoJSONWithoutAuth("POST", url+"/actions", json.RawMessage(`{"action":"update_now"}`), http.StatusOK, &view)
+		var installers []uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(ctx, q, &installers, `SELECT siua.software_installer_id
+				FROM upcoming_activities ua JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+				WHERE ua.host_id = ?`, host.ID)
+		})
+		require.Equal(t, []uint{pendingInstaller}, installers)
+		require.NotContains(t, installers, updatedInstaller)
+		statuses := make(map[string]string, len(view.Items))
+		for _, item := range view.Items {
+			statuses[item.Name] = item.Status
+		}
+		require.Equal(t, map[string]string{"Early Pending App": "Updating...", "Early Inventory App": "Updated"}, statuses)
+	})
+
+	t.Run("a deadline app that skips while the early notice is on screen gets the next early notice", func(t *testing.T) {
+		host, fleetID := notifyTeamAndHost(t, "notif-early-join-on-screen")
+		firstPolicy, _ := newDeadlinePolicy(t, host, fleetID, "UTC", "Early Shown App")
+		joiningPolicy, joiningInstaller := newDeadlinePolicy(t, host, fleetID, "UTC", "Early Joining App")
+		deadline := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
+		require.NoError(t, s.ds.SetPatchDeadlineSettings(ctx, fleet.PatchDeadlineSettings{TeamID: fleetID,
+			Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04")}))
+		var distributedResp submitDistributedQueryResultsResponse
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{firstPolicy: new(false)}), http.StatusOK, &distributedResp)
+		executionID, _ := activatedInstallFor(t, host.ID)
+		postSkippedInstall(t, host, executionID)
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 1)
+		dispatch(t)
+		shown := getTestNotification(t, s.ds, early[0].UUID)
+		require.NotNil(t, shown.ExecutionID)
+		_, token := fetchScript(t, host, *shown.ExecutionID)
+
+		// The fetched notice's script holds the host's queue, so the joining app's install can't run, or skip, until it ends.
+		s.DoJSON("POST", "/api/osquery/distributed/write",
+			genDistributedReqWithPolicyResults(host, map[uint]*bool{joiningPolicy: new(false)}), http.StatusOK, &distributedResp)
+		var joiningExecutionID string
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &joiningExecutionID, `SELECT ua.execution_id
+				FROM upcoming_activities ua JOIN software_install_upcoming_activities siua ON siua.upcoming_activity_id = ua.id
+				WHERE ua.host_id = ? AND siua.software_installer_id = ? AND ua.activated_at IS NULL`, host.ID, joiningInstaller)
+		})
+		s.Do("POST", "/api/fleet/orbit/software_install/result", fleet.OrbitPostSoftwareInstallResultRequest{
+			OrbitNodeKey: *host.OrbitNodeKey,
+			HostSoftwareInstallResultPayload: &fleet.HostSoftwareInstallResultPayload{
+				HostID: host.ID, InstallUUID: joiningExecutionID, PreInstallConditionOutput: new(""),
+			},
+		}, http.StatusNotFound)
+		postScriptResult(host, *shown.ExecutionID, 0)
+		require.NotNil(t, getTestNotification(t, s.ds, early[0].UUID).DisplayedAt)
+
+		executionID, installerID := activatedInstallFor(t, host.ID)
+		require.Equal(t, joiningInstaller, installerID)
+		postSkippedInstall(t, host, executionID)
+		early, err = s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 2)
+		dispatch(t)
+		var next *notifications_api.EndUserNotification
+		for _, row := range early {
+			if row.UUID != shown.UUID {
+				next = getTestNotification(t, s.ds, row.UUID)
+			}
+		}
+		require.NotNil(t, next)
+		require.NotNil(t, next.ExecutionID)
+		fetchScript(t, host, *next.ExecutionID)
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, next.UUID), nil, http.StatusOK, &view)
+		names := make([]string, 0, len(view.Items))
+		for _, item := range view.Items {
+			names = append(names, item.Name)
+		}
+		require.ElementsMatch(t, []string{"Early Shown App", "Early Joining App"}, names)
+	})
+
+	t.Run("closing an early notice succeeds after its target disappears", func(t *testing.T) {
+		host := newNotifiableHost(t, "notif-early-close-invalid")
+		notificationUUID := newTestNotification(t, s.ds, host.ID, fleet.PatchDeadlineEarlyNotificationKind, `{"target_uuid":"missing"}`)
+		token, err := s.ds.GetDeviceAuthTokenIfFresh(ctx, host.ID, time.Hour)
+		require.NoError(t, err)
+		url := fmt.Sprintf("/api/latest/fleet/device/%s/notifications/%s", token, notificationUUID)
+		for _, action := range []string{"remind", "dismiss", "delay"} {
+			var view notifications_api.NotificationView
+			s.DoJSONWithoutAuth("POST", url+"/actions", json.RawMessage(fmt.Sprintf(`{"action":%q}`, action)), http.StatusOK, &view)
+			require.Equal(t, notificationUUID, view.UUID)
+			require.Equal(t, "patch_deadline_early", view.Type)
+		}
+		var view notifications_api.NotificationView
+		s.DoJSONWithoutAuth("GET", url, nil, http.StatusNotFound, &view)
+	})
+
+	t.Run("concurrent deadline skips join one target and one early notice", func(t *testing.T) {
+		host, fleetID := notifyTeamAndHost(t, "notif-early-concurrent")
+		policyID, installerID := newDeadlinePolicy(t, host, fleetID, "UTC", "Early Concurrent App")
+		deadline := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Minute)
+		require.NoError(t, s.ds.SetPatchDeadlineSettings(ctx, fleet.PatchDeadlineSettings{TeamID: fleetID,
+			Days: []string{strings.ToLower(deadline.Weekday().String())}, Time: deadline.Format("15:04")}))
+		var titleID uint
+		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &titleID, `SELECT title_id FROM software_installers WHERE id = ?`, installerID)
+		})
+		host.TimeZone = new("UTC")
+		svc := &Service{ds: s.ds, notificationsSvc: s.notificationsSvc, logger: slog.New(slog.DiscardHandler)}
+		start := make(chan struct{})
+		results := make(chan error, 2)
+		for range 2 {
+			go func() {
+				<-start
+				results <- svc.createPatchNotificationForEndUser(ctx, host, &fleet.HostSoftwareInstallerResult{
+					SoftwareTitleID: &titleID, SoftwareInstallerID: &installerID, HostTeamID: &fleetID, PolicyID: &policyID, PatchDeadline: true,
+				})
+			}()
+		}
+		close(start)
+		for range 2 {
+			require.NoError(t, <-results)
+		}
+		require.Len(t, notificationsForHost(t, host.ID), 1)
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		require.Len(t, early, 1)
+	})
 
 	t.Run("a deadline policy that skips with the app open notifies an hour before the deadline and installs an hour after the display", func(t *testing.T) {
 		host, teamID := notifyTeamAndHost(t, "notif-deadline-policy")
@@ -1831,6 +2203,15 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 		waiting := getTestNotification(t, s.ds, notification.UUID)
 		require.Equal(t, notifications_api.EndUserNotificationPending, waiting.Status)
 		require.Nil(t, waiting.ExecutionID)
+		early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+		require.NoError(t, err)
+		for _, row := range early {
+			if row.ExecutionID != nil {
+				fetchScript(t, host, *row.ExecutionID)
+				postScriptResult(host, *row.ExecutionID, 0)
+				expireTestToast(t, row.UUID)
+			}
+		}
 
 		mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
 			_, err := q.ExecContext(ctx,
@@ -1987,6 +2368,44 @@ func (s *integrationTestSuite) TestEndUserNotifications() {
 			return installerIDs
 		}
 		const timezone = "America/New_York"
+
+		t.Run("a queued early notice suppresses its toast after the host moves fleets", func(t *testing.T) {
+			host, oldFleetID := notifyTeamAndHost(t, "notif-move-early")
+			newFleet, err := s.ds.NewTeam(ctx, &fleet.Team{Name: "notif-move-early-new"})
+			require.NoError(t, err)
+			policyID, installerID := newEarlyDeadlinePolicy(t, host, oldFleetID, "Move Early App")
+			failPolicyAndSkipInstall(t, host, policyID, installerID)
+			early, err := s.notificationsSvc.ListHostNotifications(ctx, host.ID, fleet.PatchDeadlineEarlyNotificationKind)
+			require.NoError(t, err)
+			require.Len(t, early, 1)
+			var payload patchDeadlineEarlyPayload
+			require.NoError(t, json.Unmarshal(early[0].Payload, &payload))
+			dispatch(t)
+			dispatched := getTestNotification(t, s.ds, early[0].UUID)
+			require.NotNil(t, dispatched.ExecutionID)
+			moveToFleet(host, newFleet.ID)
+			require.Equal(t, notifications_api.EndUserNotificationFailed, getTestNotification(t, s.ds, payload.TargetUUID).Status)
+
+			var resp fleet.OrbitGetScriptResponse
+			s.DoJSON("POST", "/api/fleet/orbit/scripts/request",
+				json.RawMessage(fmt.Sprintf(`{"orbit_node_key": %q, "execution_id": %q}`, *host.OrbitNodeKey, *dispatched.ExecutionID)),
+				http.StatusOK, &resp)
+			require.NotNil(t, resp.ExitCode)
+			require.EqualValues(t, fleet.ExitCodeFleetVarResolutionFailed, *resp.ExitCode)
+			closed := getTestNotification(t, s.ds, early[0].UUID)
+			require.Equal(t, notifications_api.EndUserNotificationFailed, closed.Status)
+			require.Nil(t, closed.DisplayedAt)
+			require.NotNil(t, closed.LastReason)
+			require.Equal(t, notifications_api.EndUserNotificationReasonNothingToShow, *closed.LastReason)
+			require.NoError(t, json.Unmarshal(closed.Payload, &payload))
+			require.True(t, payload.Suppressed)
+			require.Empty(t, installsQueuedFor(t, host.ID))
+			var hostFeed listActivitiesResponse
+			s.DoJSON("GET", fmt.Sprintf("/api/latest/fleet/hosts/%d/activities", host.ID), nil, http.StatusOK, &hostFeed)
+			for _, activity := range hostFeed.Activities {
+				require.NotEqual(t, "notified_end_user_before_patching", activity.Type)
+			}
+		})
 
 		t.Run("before the notice leaves the old fleet's apps behind and the new fleet's skip adds its own", func(t *testing.T) {
 			host, oldFleetID := notifyTeamAndHost(t, "notif-move-before-notice")

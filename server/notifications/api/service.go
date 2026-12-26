@@ -13,6 +13,7 @@ import (
 type Service interface {
 	RecordOutcomeService
 	NotificationLookupService
+	NotificationReadService
 	DelayNotificationService
 	ActOnNotificationService
 	SetNotificationStatusService
@@ -51,6 +52,14 @@ type RecordOutcomeService interface {
 // notifications table themselves.
 type NotificationLookupService interface {
 	NotificationUUIDForExecution(ctx context.Context, executionID string) (string, error)
+}
+
+// NotificationReadService reads notifications directly, for kinds whose
+// notifications refer to another notification.
+type NotificationReadService interface {
+	GetNotification(ctx context.Context, notificationUUID string) (*EndUserNotification, error)
+	// ListHostNotifications returns the host's notifications of this kind in any status, oldest first.
+	ListHostNotifications(ctx context.Context, hostID uint, kind string) ([]*EndUserNotification, error)
 }
 
 type CreateNotificationService interface {

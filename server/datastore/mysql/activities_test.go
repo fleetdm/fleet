@@ -3761,6 +3761,7 @@ func testListPolicyAutomationActivitiesNotifyBeforePatching(t *testing.T, ds *Da
 				"patch_notification_uuid": notificationUUID,
 				"status":                  status,
 				"time_before":             3600,
+				"policy_ids":              policyIDs,
 			},
 			hostIDs: []uint{host.ID},
 		}))
@@ -3798,6 +3799,69 @@ func testListPolicyAutomationActivitiesNotifyBeforePatching(t *testing.T, ds *Da
 		require.NoError(t, err)
 		require.Len(t, displayed, 1)
 		require.Contains(t, string(*displayed[0].Details), bothPolicies)
+	})
+
+	t.Run("early deadline notification appears in the policy feed", func(t *testing.T) {
+		policy := newPatchPolicy(t, "early-deadline-policy")
+		setPolicyPatchDeadline(t, ds, policy.ID, true)
+		notificationUUID := newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationDispatched, 1)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `UPDATE notifications_end_user SET kind = ? WHERE uuid = ?`, fleet.PatchDeadlineNotificationKind, notificationUUID)
+			return err
+		})
+		require.NoError(t, ds.AddPatchNotificationApp(ctx, notificationUUID, fleet.PatchNotificationApp{
+			PolicyID:        new(policy.ID),
+			SoftwareTitleID: newTestSoftwareTitle(t, ds, uuid.NewString()),
+		}))
+		require.NoError(t, activitySvc.NewActivity(ctx, nil, dummyActivity{
+			name: "notified_end_user_before_patching",
+			details: map[string]any{
+				"patch_notification_uuid": notificationUUID,
+				"status":                  "success",
+				"time_before":             nil,
+				"policy_ids":              []uint{policy.ID},
+			},
+			hostIDs: []uint{host.ID},
+		}))
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, policy.ID, adminFilter, listOpts, "")
+		require.NoError(t, err)
+		require.Len(t, activities, 1)
+		require.Equal(t, "notified_end_user_before_patching", activities[0].Type)
+		require.JSONEq(t, fmt.Sprintf(`{"patch_notification_uuid":%q,"status":"success","time_before":null,"policy_ids":[%d]}`, notificationUUID, policy.ID), string(*activities[0].Details))
+	})
+
+	// An early notice records the deadline notification, whose apps keep changing until the 1 hour notice.
+	newEarlyNotice := func(t *testing.T, namedPolicy uint) (notificationUUID string, namedTitleID uint) {
+		notificationUUID = newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0)
+		namedTitleID = newTestSoftwareTitle(t, ds, uuid.NewString())
+		require.NoError(t, ds.AddPatchNotificationApp(ctx, notificationUUID, fleet.PatchNotificationApp{PolicyID: new(namedPolicy), SoftwareTitleID: namedTitleID}))
+		require.NoError(t, activitySvc.NewActivity(ctx, nil, dummyActivity{
+			name:    "notified_end_user_before_patching",
+			details: map[string]any{"patch_notification_uuid": notificationUUID, "status": "success", "time_before": nil, "policy_ids": []uint{namedPolicy}},
+			hostIDs: []uint{host.ID},
+		}))
+		return notificationUUID, namedTitleID
+	}
+
+	t.Run("an app that joins the deadline after the early notice doesn't get it", func(t *testing.T) {
+		named, joined := newPatchPolicy(t, "early-named-1"), newPatchPolicy(t, "early-joined-1")
+		notificationUUID, _ := newEarlyNotice(t, named.ID)
+		require.NoError(t, ds.AddPatchNotificationApp(ctx, notificationUUID, fleet.PatchNotificationApp{PolicyID: new(joined.ID), SoftwareTitleID: newTestSoftwareTitle(t, ds, uuid.NewString())}))
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, joined.ID, adminFilter, listOpts, "")
+		require.NoError(t, err)
+		require.Empty(t, activities)
+	})
+
+	t.Run("an app pruned after the early notice keeps it", func(t *testing.T) {
+		named := newPatchPolicy(t, "early-named-2")
+		notificationUUID, namedTitleID := newEarlyNotice(t, named.ID)
+		// the policy's app on another notification keeps the policy in the feed's patch notification check
+		require.NoError(t, ds.AddPatchNotificationApp(ctx, newPatchNotification(t, ds, host.ID, notifications_api.EndUserNotificationPending, 0),
+			fleet.PatchNotificationApp{PolicyID: new(named.ID), SoftwareTitleID: newTestSoftwareTitle(t, ds, uuid.NewString())}))
+		require.NoError(t, ds.DeletePatchNotificationApps(ctx, notificationUUID, []uint{namedTitleID}))
+		activities, _, err := ds.ListPolicyAutomationActivities(ctx, named.ID, adminFilter, listOpts, "")
+		require.NoError(t, err)
+		require.Len(t, activities, 1)
 	})
 }
 

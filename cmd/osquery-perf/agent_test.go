@@ -433,3 +433,25 @@ func TestWindowsMSIXOmissionsSurviveRestart(t *testing.T) {
 	require.Equal(t, firstOmitted, omitted(restarted))
 	require.NotEqual(t, firstOmitted, omitted(other))
 }
+
+func TestEndUserNotificationFailExitCode(t *testing.T) {
+	a := &agent{endUserNotificationFailProb: 1}
+
+	// Server-generated notification script after URL expansion.
+	notification := `if ! plutil -extract FleetDesktopCapabilities.notify raw -o - "$PLIST"; then exit 101; fi
+"$BIN" notify --url "https://fleet.example.com/device/tok/notifications/6b1f"`
+	for range 20 {
+		code, ok := a.endUserNotificationFailExitCode(notification)
+		require.True(t, ok)
+		require.Contains(t, []int{41, 50}, code)
+	}
+
+	// An admin script that only probes the capability keeps its usual exit codes.
+	admin := `plutil -extract FleetDesktopCapabilities.notify raw -o - /Applications/Fleet\ Desktop.app/Contents/Info.plist`
+	_, ok := a.endUserNotificationFailExitCode(admin)
+	require.False(t, ok)
+
+	a.endUserNotificationFailProb = 0
+	_, ok = a.endUserNotificationFailExitCode(notification)
+	require.False(t, ok)
+}

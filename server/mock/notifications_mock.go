@@ -15,6 +15,10 @@ type RecordOutcomeFunc func(ctx context.Context, executionID string, exitCode in
 
 type NotificationUUIDForExecutionFunc func(ctx context.Context, executionID string) (string, error)
 
+type GetNotificationFunc func(ctx context.Context, notificationUUID string) (*notifications_api.EndUserNotification, error)
+
+type ListHostNotificationsFunc func(ctx context.Context, hostID uint, kind string) ([]*notifications_api.EndUserNotification, error)
+
 type CreateNotificationFunc func(ctx context.Context, notification *notifications_api.EndUserNotification) (*notifications_api.EndUserNotification, error)
 
 type NotificationAwaitingDisplayFunc func(ctx context.Context, hostID uint, kind string) (*notifications_api.EndUserNotification, error)
@@ -42,6 +46,11 @@ var NoopCreateNotificationFunc CreateNotificationFunc = func(_ context.Context, 
 // MockNotificationsService stands in for the notifications bounded context in
 // tests that run on mock.Store rather than MySQL.
 type MockNotificationsService struct {
+	GetNotificationFunc              GetNotificationFunc
+	GetNotificationFuncInvoked       bool
+	ListHostNotificationsFunc        ListHostNotificationsFunc
+	ListHostNotificationsFuncInvoked bool
+
 	RecordOutcomeFunc        RecordOutcomeFunc // defaults to NoopRecordOutcomeFunc if nil
 	RecordOutcomeFuncInvoked bool
 
@@ -157,3 +166,23 @@ type notFoundError struct{}
 
 func (e *notFoundError) Error() string    { return "notification not found" }
 func (e *notFoundError) IsNotFound() bool { return true }
+
+func (m *MockNotificationsService) GetNotification(ctx context.Context, notificationUUID string) (*notifications_api.EndUserNotification, error) {
+	m.mu.Lock()
+	m.GetNotificationFuncInvoked = true
+	m.mu.Unlock()
+	if m.GetNotificationFunc == nil {
+		return nil, &notFoundError{}
+	}
+	return m.GetNotificationFunc(ctx, notificationUUID)
+}
+
+func (m *MockNotificationsService) ListHostNotifications(ctx context.Context, hostID uint, kind string) ([]*notifications_api.EndUserNotification, error) {
+	m.mu.Lock()
+	m.ListHostNotificationsFuncInvoked = true
+	m.mu.Unlock()
+	if m.ListHostNotificationsFunc == nil {
+		return nil, nil
+	}
+	return m.ListHostNotificationsFunc(ctx, hostID, kind)
+}
