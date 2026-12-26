@@ -107,4 +107,20 @@ describe("NotifiedEndUserBeforePatchingActivityItem", () => {
       "Fleet failed to notify end user 1 hour before patching 1Password on this host."
     );
   });
+
+  it.each(["success", "failed"])("renders early notice %s", (status) => {
+    const { container } = render(
+      <NotifiedEndUserBeforePatchingActivityItem
+        activity={createNotifyActivity({ status, time_before: null })}
+        tab="past"
+        onShowDetails={noop}
+      />
+    );
+    expect(container.textContent).toContain(
+      `Fleet ${
+        status === "failed" ? "failed to notify" : "notified"
+      } end user about the patch deadline for 1Password on this host.`
+    );
+    expect(container.textContent).not.toContain("1 hour");
+  });
 });

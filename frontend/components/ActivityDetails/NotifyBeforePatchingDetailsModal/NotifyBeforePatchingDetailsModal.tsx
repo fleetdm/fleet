@@ -54,7 +54,8 @@ const NotifyBeforePatchingDetailsModal = ({
   // legacy flat `software_titles` for pre-override activity rows.
   const titles = software ?? legacyTitles;
 
-  const timeLabel = formatNotifyTimeLabel(timeBefore);
+  const timeLabel =
+    timeBefore === null ? null : formatNotifyTimeLabel(timeBefore);
   const failed = isNotifyFailure(status);
 
   const [showDetails, setShowDetails] = useState(false);
@@ -76,7 +77,8 @@ const NotifyBeforePatchingDetailsModal = ({
   const explanation = getCaveatMessage(
     failed ? "failed" : "success",
     scriptExecutionId,
-    scriptResult?.exit_code
+    scriptResult?.exit_code,
+    timeBefore
   );
 
   const renderContent = () => {
@@ -112,7 +114,10 @@ const NotifyBeforePatchingDetailsModal = ({
           iconName={failed ? "error" : "success"}
           message={
             <span>
-              Fleet {verb} end user {timeLabel} before patching
+              Fleet {verb} end user{" "}
+              {timeBefore === null
+                ? "about the patch deadline for"
+                : `${timeLabel} before patching`}
               {titleList && <> {titleList}</>} on{" "}
               <strong>{hostName || "this host"}</strong>.
             </span>

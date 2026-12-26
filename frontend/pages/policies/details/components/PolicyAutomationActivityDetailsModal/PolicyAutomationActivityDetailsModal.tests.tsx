@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
+import {
+  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
+  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
+} from "components/ActivityDetails/InstallDetails/constants";
 import { ActivityType } from "interfaces/activity";
 import { IPolicyAutomationActivity } from "interfaces/policy";
 import mockServer from "test/mock-server";
@@ -66,6 +70,23 @@ describe("PolicyAutomationActivityDetailsModal", () => {
     expect(
       screen.getByText("Failed installer: Package name is Zoom Workplace")
     ).toBeInTheDocument();
+  });
+
+  it("omits the pre-install section when a failed install has null pre-install output", () => {
+    render(
+      <PolicyAutomationActivityDetailsModal
+        currentPolicyId={123}
+        activity={failedSoftwareActivity}
+        onCancel={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.queryByText("Pre-install query output")
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Query didn't return result or failed/)
+    ).not.toBeInTheDocument();
   });
 
   it("shows the Reset policy action only when provided and invokes it", async () => {
@@ -240,6 +261,26 @@ describe("PolicyAutomationActivityDetailsModal", () => {
       expect(screen.getByText("Notification displayed.")).toBeInTheDocument();
     });
 
+    it("shows early notice copy", async () => {
+      stubScriptResult({ exit_code: 0 });
+      render(
+        <PolicyAutomationActivityDetailsModal
+          currentPolicyId={123}
+          activity={{
+            ...notifyActivity,
+            details: { ...notifyActivity.details, time_before: null },
+          }}
+          onCancel={jest.fn()}
+        />
+      );
+      expect(
+        await screen.findByText(
+          "End user was notified about the patch deadline."
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/1 hour/)).not.toBeInTheDocument();
+    });
+
     it("swaps in the 5-minute copy on the reminder", async () => {
       stubScriptResult({ exit_code: 0 });
       render(
@@ -352,7 +393,7 @@ describe("PolicyAutomationActivityDetailsModal", () => {
         host_display_name: "Rachael's MacBook Pro",
         status: "error",
         output: null,
-        pre_install_output: "",
+        pre_install_output: SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
         post_install_output: null,
       };
 
@@ -366,7 +407,7 @@ describe("PolicyAutomationActivityDetailsModal", () => {
 
       expect(
         screen.getByText(
-          "The app was open. Fleet will notify the end user 1 hour before the patch deadline."
+          "The app was open. Fleet will notify the end user about the patch deadline."
         )
       ).toBeInTheDocument();
       expect(
@@ -376,9 +417,10 @@ describe("PolicyAutomationActivityDetailsModal", () => {
       await userEvent.click(screen.getByRole("button", { name: /Details/ }));
       expect(screen.getByText("Pre-install query output:")).toBeInTheDocument();
       expect(
-        screen.getByText(
-          /Fleet notifies the end user 1 hour before the patch deadline/
-        )
+        screen.getByText(SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE, {
+          exact: true,
+          normalizer: (text) => text,
+        })
       ).toBeInTheDocument();
     });
   });
