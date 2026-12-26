@@ -28,7 +28,6 @@ import AccountPage from "pages/AccountPage";
 import ApiOnlyUser from "pages/ApiOnlyUser";
 import ConfirmInvitePage from "pages/ConfirmInvitePage";
 import ConfirmSSOInvitePage from "pages/ConfirmSSOInvitePage";
-import DeviceNotificationPage from "pages/DeviceNotificationPage";
 import DeviceUserSSOErrorPage from "pages/DeviceUserSSOErrorPage";
 import Fleet403 from "pages/errors/Fleet403";
 import Fleet404 from "pages/errors/Fleet404";
@@ -120,6 +119,12 @@ const lazyPage = (load: () => Promise<{ default: RouteComponent }>) => {
   return LazyPage as RouteComponent;
 };
 
+const LazyDeviceNotificationPage = lazyPage(
+  () =>
+    import(
+      /* webpackChunkName: "device-notification" */ "pages/DeviceNotificationPage"
+    )
+);
 const LazyEditQueryPage = lazyPage(
   () =>
     import(/* webpackChunkName: "queries" */ "pages/queries/edit/EditQueryPage")
@@ -836,7 +841,7 @@ const routes = (
         header, nav, or chrome. */}
         <Route
           path=":device_auth_token/notifications/:notification_uuid"
-          component={DeviceNotificationPage}
+          component={LazyDeviceNotificationPage}
         />
         <Route path="sso-error" component={DeviceUserSSOErrorPage} />
         <Route component={LazyDeviceUserPage}>
