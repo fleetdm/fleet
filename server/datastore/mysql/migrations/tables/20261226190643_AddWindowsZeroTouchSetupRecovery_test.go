@@ -13,6 +13,12 @@ func TestUp_20261226190643(t *testing.T) {
 	require.NoError(t, err)
 	applyNext(t, db)
 
+	// A retry after a partly applied run finds the table and the column there.
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	require.NoError(t, Up_20261226190643(tx))
+	require.NoError(t, tx.Commit())
+
 	var enrolledBeforeTheColumn int
 	require.NoError(t, db.Get(&enrolledBeforeTheColumn, `SELECT COUNT(*) FROM mdm_windows_enrollments WHERE last_enrolled_at IS NULL`))
 	require.Equal(t, 1, enrolledBeforeTheColumn)

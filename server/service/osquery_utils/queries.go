@@ -3561,7 +3561,8 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		return err
 	}
 	if unfinished {
-		state, err := ds.GetMDMWindowsHostConfigState(ctx, host.UUID)
+		// From the primary: a replica may not have an enrollment from seconds ago.
+		state, err := ds.GetMDMWindowsHostConfigState(ctxdb.RequirePrimary(ctx, true), host.UUID)
 		switch {
 		case err != nil && !fleet.IsNotFound(err):
 			return ctxerr.Wrap(ctx, err, "get windows host config state for an unfinished enrollment")
