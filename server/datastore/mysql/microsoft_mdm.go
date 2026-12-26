@@ -672,7 +672,7 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 			managed_local_account_escrowed,
 			managed_local_account_rotation_requested,
 			id,
-			created_at,
+			updated_at,
 			account_sid
 		FROM mdm_windows_enrollments
 		WHERE host_uuid = ?
@@ -687,7 +687,7 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		ManagedLocalAccountEscrowed          bool                                  `db:"managed_local_account_escrowed"`
 		ManagedLocalAccountRotationRequested bool                                  `db:"managed_local_account_rotation_requested"`
 		EnrollmentID                         uint                                  `db:"id"`
-		EnrolledAt                           time.Time                             `db:"created_at"`
+		EnrollmentUpdatedAt                  time.Time                             `db:"updated_at"`
 		AccountSID                           string                                `db:"account_sid"`
 	}
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &row, stmt, hostUUID); err != nil {
@@ -705,7 +705,7 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		ManagedLocalAccountEscrowed:          row.ManagedLocalAccountEscrowed,
 		ManagedLocalAccountRotationRequested: row.ManagedLocalAccountRotationRequested,
 		EnrollmentID:                         row.EnrollmentID,
-		EnrolledAt:                           row.EnrolledAt,
+		EnrollmentUpdatedAt:                  row.EnrollmentUpdatedAt,
 		AccountSID:                           row.AccountSID,
 	}, nil
 }

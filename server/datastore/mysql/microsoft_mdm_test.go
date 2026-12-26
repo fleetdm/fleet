@@ -2544,7 +2544,7 @@ func testMDMWindowsGetHostConfigState(t *testing.T, ds *Datastore) {
 	require.Equal(t, fleet.WindowsMDMAwaitingConfigurationNone, state.AwaitingConfiguration)
 	require.False(t, state.HasPendingCommands)
 	require.NotZero(t, state.EnrollmentID)
-	require.WithinDuration(t, time.Now(), state.EnrolledAt, time.Minute)
+	require.WithinDuration(t, time.Now(), state.EnrollmentUpdatedAt, time.Minute)
 	require.Empty(t, state.AccountSID)
 	require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, state.EnrollmentID, d.MDMEnrollUserID, fleet.WindowsSystemAccountSID))
 

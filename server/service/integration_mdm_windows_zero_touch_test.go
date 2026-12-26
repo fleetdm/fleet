@@ -235,8 +235,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		}
 		recordedLongAgo := func(accountSID string) {
 			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
-				_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET created_at = ?, account_sid = ? WHERE id = ?`,
-					time.Now().Add(-windowsZeroTouchEnrollmentMoveTimeLimit), accountSID, enrollment.ID)
+				_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET updated_at = ?, account_sid = ? WHERE id = ?`,
+					time.Now().Add(-windowsZeroTouchEnrollmentMoveTimeLimit-time.Minute), accountSID, enrollment.ID)
 				return err
 			})
 		}

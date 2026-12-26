@@ -1536,7 +1536,7 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 		wantIsServer         bool
 		wantServerURL        string
 		wantMDMSolName       string
-		// enrollmentAge is how long ago Fleet recorded the host's enrollment, 0 for no record.
+		// enrollmentAge is how long ago Fleet last changed its record of the host's enrollment, 0 for no record.
 		enrollmentAge        time.Duration
 		wantMDMDataUnchanged bool
 	}{
@@ -1789,7 +1789,7 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 				if c.enrollmentAge == 0 {
 					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
 				}
-				return &fleet.MDMWindowsEnrolledDevice{CreatedAt: time.Now().Add(-c.enrollmentAge)}, nil
+				return &fleet.MDMWindowsEnrolledDevice{UpdatedAt: time.Now().Add(-c.enrollmentAge)}, nil
 			}
 			ds.SetOrUpdateMDMDataFuncInvoked = false
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFuncInvoked = false
