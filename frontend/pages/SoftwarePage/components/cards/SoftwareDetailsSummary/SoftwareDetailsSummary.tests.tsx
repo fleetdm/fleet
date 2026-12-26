@@ -348,3 +348,36 @@ describe("SoftwareDetailsSummary title", () => {
     );
   });
 });
+
+describe("SoftwareDetailsSummary publisher", () => {
+  const getLabels = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("dt")).map((dt) => dt.textContent);
+
+  it("renders the publisher between Type and Versions", () => {
+    const { container } = render(
+      <SoftwareDetailsSummary
+        displayName="Firefox"
+        type="App (macOS)"
+        publisher="Mozilla Corporation"
+        versions={2}
+      />
+    );
+
+    expect(screen.getByText("Mozilla Corporation")).toBeInTheDocument();
+    expect(getLabels(container)).toEqual(["Type", "Publisher", "Versions"]);
+  });
+
+  it("renders nothing for an empty publisher", () => {
+    const { container } = render(
+      <SoftwareDetailsSummary
+        displayName="Firefox"
+        type="App (macOS)"
+        publisher=""
+        versions={2}
+      />
+    );
+
+    expect(screen.queryByText("Publisher")).not.toBeInTheDocument();
+    expect(getLabels(container)).toEqual(["Type", "Versions"]);
+  });
+});
