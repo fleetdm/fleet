@@ -898,6 +898,7 @@ func (c *Client) ApplyGroup(
 				}
 			}
 			assumptions.WindowsEnabledAndConfigured = optjson.SetBool(assumeEnabled)
+			assumptions.CertificateAuthorities = specs.CertificateAuthorities
 			profilesSpecOptions := opts.ApplySpecOptions
 			// Since we just updated AppConfig, we don't want to get a stale (cached) AppConfig on the server if
 			// this HTTP request gets routed to another Fleet server.
@@ -1233,6 +1234,10 @@ func (c *Client) ApplyGroup(
 				teamID, ok := teamIDsByName[currentTeamName]
 				if opts.DryRun && (teamID == 0 || !ok) {
 					logfn("[+] would've applied MDM profiles for new fleet %s\n", tmName)
+					// The server can't check the profiles of a fleet that doesn't exist yet, but fleetctl can check their CA names.
+					if err := c.checkDryRunProfileCANames(profs, teamProfilesOpts.DryRunAssumptions); err != nil {
+						return nil, nil, nil, nil, fmt.Errorf("applying custom settings for fleet %q: %w", tmName, err)
+					}
 				} else {
 					if opts.DryRun {
 						logfn("[+] would've applied MDM profiles for new fleet %s\n", tmName)
@@ -2963,6 +2968,11 @@ func (c *Client) DoGitOps(
 				teamAssumptions.AndroidEnabledAndConfigured = optjson.SetBool(androidEnabledAndConfiguredAssumption)
 			}
 		}
+		// A dry run saves no CAs, so fleetctl checks the CA names in fleet files' profiles against these.
+		if teamAssumptions == nil {
+			teamAssumptions = &fleet.TeamSpecsDryRunAssumptions{}
+		}
+		teamAssumptions.CertificateAuthorities = groupedCAs
 
 		// check for the eula in the mdmAppConfig. If it exists we want to assign it
 		// to eulaPath so that it will be applied later. We always delete it from
@@ -3417,18 +3427,12 @@ func (c *Client) DoGitOps(
 				if dryRun {
 					logFn("[+] would've added any policies/reports to new fleet %s\n", *incoming.TeamName)
 
-					numCerts := 0
-					if incoming.Controls.AndroidSettings != nil {
-						if androidSettings, ok := incoming.Controls.AndroidSettings.(fleet.GitOpsAndroidSettings); ok {
-							if androidSettings.Certificates.Valid {
-								numCerts = len(androidSettings.Certificates.Value)
-							}
+					// fleetctl checks the Android certificates of a fleet that doesn't exist yet as a real run would.
+					if err := c.doGitOpsAndroidCertificates(incoming, appConfig, teamDryRunAssumptions, logFn, dryRun); err != nil {
+						if gitOpsErr, ok := errors.AsType[*gitOpsValidationError](err); ok {
+							return nil, gitOpsErr.WithFileContext(baseDir, filename)
 						}
-					}
-					if numCerts > 0 {
-						logFn("[+] would've added %s to new fleet %s\n",
-							numberWithPluralization(numCerts, "Android certificate", "Android certificates"),
-							*incoming.TeamName)
+						return nil, err
 					}
 					if incoming.Software.PatchDeadlineSettings != nil && !exceptions.Software {
 						logFn("[+] would've set patch deadline settings for fleet %s\n", *incoming.TeamName)
@@ -3475,7 +3479,7 @@ func (c *Client) DoGitOps(
 	// prevents a race where the cron fires after profiles are uploaded (by
 	// ApplyGroup above) but before cert templates exist, which would cause ONC
 	// profiles to be sent without waiting for the cert.
-	err = c.doGitOpsAndroidCertificates(incoming, appConfig, logFn, dryRun)
+	err = c.doGitOpsAndroidCertificates(incoming, appConfig, teamDryRunAssumptions, logFn, dryRun)
 	if err != nil {
 		var gitOpsErr *gitOpsValidationError
 		if errors.As(err, &gitOpsErr) {
@@ -4454,7 +4458,9 @@ func (c *Client) doGitOpsQueries(config *spec.GitOps, logFn func(format string, 
 	return nil
 }
 
-func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fleet.EnrichedAppConfig, logFn func(format string, args ...any), dryRun bool) error {
+func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fleet.EnrichedAppConfig,
+	assumptions *fleet.TeamSpecsDryRunAssumptions, logFn func(format string, args ...any), dryRun bool,
+) error {
 	certificates := make([]fleet.CertificateTemplateSpec, 0)
 
 	// Extract Android certificates from config if there are any.
@@ -4473,6 +4479,9 @@ func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fle
 	case config.IsNoTeam():
 		teamName = fleet.DisplayNameNoTeam
 		teamID = "0"
+	case config.TeamID != nil && *config.TeamID == 0:
+		// A fleet that a dry run would create, which has no certificates yet.
+		teamName = *config.TeamName
 	case config.TeamID != nil:
 		teamName = *config.TeamName
 		teamID = fmt.Sprintf("%d", *config.TeamID)
@@ -4482,9 +4491,13 @@ func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fle
 	}
 
 	// existing certificate templates
-	existingCertificates, err := c.GetCertificateTemplates(teamID)
-	if err != nil {
-		return fmt.Errorf("applying Android certificates: getting existing Android certificates: %w", err)
+	var existingCertificates []*fleet.CertificateTemplateResponseSummary
+	if teamID != "" {
+		var err error
+		existingCertificates, err = c.GetCertificateTemplates(teamID)
+		if err != nil {
+			return fmt.Errorf("applying Android certificates: getting existing Android certificates: %w", err)
+		}
 	}
 
 	if numCerts == 0 && len(existingCertificates) == 0 {
@@ -4514,13 +4527,9 @@ func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fle
 	// Skipping the GetCertificateAuthorities call lets delete-only syncs (numCerts == 0,
 	// existingCertificates non-empty) succeed without CA-read access.
 	if numCerts > 0 {
-		cas, err := c.GetCertificateAuthorities()
+		casByName, err := c.androidCertificateCAs(dryRun, assumptions)
 		if err != nil {
-			return fmt.Errorf("getting certificate authorities: %w", err)
-		}
-		casByName := make(map[string]*fleet.CertificateAuthoritySummary)
-		for _, ca := range cas {
-			casByName[ca.Name] = ca
+			return err
 		}
 
 		for i := range certificates {
@@ -4634,6 +4643,38 @@ func (c *Client) doGitOpsAndroidCertificates(config *spec.GitOps, appConfig *fle
 	}
 
 	return nil
+}
+
+// androidCertificateCAs returns the CAs that Android certificates can use, by name. A dry run doesn't save the CAs that the run
+// sets, so it returns those, with the IDs of the ones already saved, which tell whether a certificate's CA changes.
+func (c *Client) androidCertificateCAs(dryRun bool,
+	assumptions *fleet.TeamSpecsDryRunAssumptions,
+) (map[string]*fleet.CertificateAuthoritySummary, error) {
+	saved, err := c.GetCertificateAuthorities()
+	if err != nil {
+		return nil, fmt.Errorf("getting certificate authorities: %w", err)
+	}
+	if !dryRun || assumptions == nil || assumptions.CertificateAuthorities == nil {
+		casByName := make(map[string]*fleet.CertificateAuthoritySummary, len(saved))
+		for _, ca := range saved {
+			casByName[ca.Name] = ca
+		}
+		return casByName, nil
+	}
+	// The server matches the CAs a run sets to the saved ones by type and name, ignoring case, so a CA renamed only in case keeps
+	// its ID.
+	savedIDs := make(map[namedCA]uint, len(saved))
+	for _, ca := range saved {
+		savedIDs[namedCA{caType: fleet.CAType(ca.Type), name: strings.ToLower(ca.Name)}] = ca.ID
+	}
+	runCAs := make(map[string]*fleet.CertificateAuthoritySummary)
+	for _, ca := range assumptions.CertificateAuthorities.Summaries() {
+		// Trimmed and normalized the way the server stores CA names.
+		ca.Name = fleet.Preprocess(ca.Name)
+		ca.ID = savedIDs[namedCA{caType: fleet.CAType(ca.Type), name: strings.ToLower(ca.Name)}]
+		runCAs[ca.Name] = ca
+	}
+	return runCAs, nil
 }
 
 func (c *Client) doGitOpsEULA(eulaPath string, logFn func(format string, args ...interface{}), dryRun bool) error {

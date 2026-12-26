@@ -2735,7 +2735,7 @@ func batchModifyMDMConfigProfilesEndpoint(ctx context.Context, request interface
 			Hidden:           p.Hidden,
 		}
 	}
-	if err := svc.BatchSetMDMProfiles(ctx, req.TeamID, req.TeamName, profiles, req.DryRun, false, nil, nil, false); err != nil {
+	if err := svc.BatchSetMDMProfiles(ctx, req.TeamID, req.TeamName, profiles, req.DryRun, false, nil, nil, false, false); err != nil {
 		return batchSetMDMProfilesResponse{Err: err}, nil
 	}
 	return batchModifyMDMConfigProfilesResponse{}, nil
@@ -2820,7 +2820,8 @@ func batchSetMDMProfilesEndpoint(ctx context.Context, request interface{}, svc f
 		return batchSetMDMProfilesResponse{Err: fleet.NewInvalidArgumentError("profiles", "profiles is required")}, nil
 	}
 	if err := svc.BatchSetMDMProfiles(
-		ctx, req.TeamID, req.TeamName, req.Profiles, req.DryRun, false, req.AssumeEnabled, req.AssumeProfileValidation, req.NoCache,
+		// fleetctl, this endpoint's client, checks the CA names in a dry run's profiles itself.
+		ctx, req.TeamID, req.TeamName, req.Profiles, req.DryRun, false, req.AssumeEnabled, req.AssumeProfileValidation, true, req.NoCache,
 	); err != nil {
 		return batchSetMDMProfilesResponse{Err: err}, nil
 	}
@@ -2836,6 +2837,7 @@ func (svc *Service) BatchSetMDMProfiles(
 	skipBulkPending bool,
 	assumeEnabled *bool,
 	assumeProfileValidation *bool,
+	skipCAExistenceCheckOnDryRun bool,
 	noCache bool,
 ) error {
 	var err error
@@ -3065,7 +3067,8 @@ func (svc *Service) BatchSetMDMProfiles(
 		return ctxerr.Wrap(ctx, err, "validating cross-platform profile names")
 	}
 
-	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, appleProfiles, windowsProfiles, appleDecls, androidProfiles)
+	profilesVariablesByIdentifierMap, err := validateFleetVariables(ctx, svc.ds, appCfg, lic, dryRun && skipCAExistenceCheckOnDryRun,
+		appleProfiles, windowsProfiles, appleDecls, androidProfiles)
 	if err != nil {
 		return err
 	}
@@ -3256,27 +3259,39 @@ func (svc *Service) BatchSetMDMProfiles(
 	return nil
 }
 
-func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *fleet.AppConfig, lic *fleet.LicenseInfo, appleProfiles map[int]*fleet.MDMAppleConfigProfile,
-	windowsProfiles map[int]*fleet.MDMWindowsConfigProfile, appleDecls map[int]*fleet.MDMAppleDeclaration,
-	androidProfiles map[int]*fleet.MDMAndroidConfigProfile,
+func validateFleetVariables(ctx context.Context, ds fleet.Datastore, appConfig *fleet.AppConfig, lic *fleet.LicenseInfo, assumeNamedCAsExist bool,
+	appleProfiles map[int]*fleet.MDMAppleConfigProfile, windowsProfiles map[int]*fleet.MDMWindowsConfigProfile,
+	appleDecls map[int]*fleet.MDMAppleDeclaration, androidProfiles map[int]*fleet.MDMAndroidConfigProfile,
 ) (map[string][]string, error) {
-	var err error
-
-	groupedCAs, err := ds.GetGroupedCertificateAuthorities(ctx, true)
-	if err != nil {
-		return nil, ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
+	var groupedCAs *fleet.GroupedCertificateAuthorities
+	casFor := func(string) *fleet.GroupedCertificateAuthorities { return groupedCAs }
+	if assumeNamedCAsExist {
+		// A GitOps dry run can't see the CAs that the same run adds, so every CA a profile names counts as existing,
+		// the way labels aren't checked on a dry run. fleetctl checks the names against the CAs the run leaves. Each
+		// profile gets only its own names, so the CAs a request names don't add to the work of checking its other profiles.
+		casFor = func(contents string) *fleet.GroupedCertificateAuthorities {
+			cas := &fleet.GroupedCertificateAuthorities{}
+			addCAsNamedIn(cas, contents)
+			return cas
+		}
+	} else {
+		var err error
+		groupedCAs, err = ds.GetGroupedCertificateAuthorities(ctx, true)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "getting grouped certificate authorities")
+		}
 	}
 
 	profileVarsByProfIdentifier := make(map[string][]string)
 	for _, p := range appleProfiles {
-		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, groupedCAs)
+		profileVars, err := validateConfigProfileFleetVariables(string(p.Mobileconfig), lic, casFor(string(p.Mobileconfig)))
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating config profile Fleet variables")
 		}
 		profileVarsByProfIdentifier[fleet.MDMAppleProfileUUIDPrefix+p.Identifier] = profileVars
 	}
 	for _, p := range windowsProfiles {
-		windowsVars, err := validateWindowsProfileFleetVariables(string(p.SyncML), lic, groupedCAs)
+		windowsVars, err := validateWindowsProfileFleetVariables(string(p.SyncML), lic, casFor(string(p.SyncML)))
 		if err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "validating Windows profile Fleet variables")
 		}
