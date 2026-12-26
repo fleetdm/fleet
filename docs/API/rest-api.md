@@ -3928,6 +3928,7 @@ None.
 - [Get host's disk encryption key](#get-hosts-disk-encryption-key)
 - [Rotate host's disk encryption key](#rotate-hosts-disk-encryption-key)
 - [Get host's Recovery Lock password](#get-hosts-recovery-lock-password)
+- [Rotate host's Recovery Lock password](#rotate-hosts-recovery-lock-password)
 - [Get host's certificates](#get-hosts-certificates)
 - [Lock host](#lock-host)
 - [Unlock host](#unlock-host)
@@ -3945,6 +3946,7 @@ None.
 - [Run live report on host (ad hoc)](#run-live-report-on-host-ad-hoc)
 - [Bypass host's conditional access](#bypass-hosts-conditional-access)
 - [Get host's managed account password](#get-hosts-managed-account-password)
+- [Rotate host's managed local account password](#rotate-hosts-managed-local-account-password)
 - [Release host from Apple Business](#release-host-from-apple-business)
 
 
@@ -7169,7 +7171,7 @@ Requirements:
 
 Retrieves the Recovery Lock password for a host.
 
-The host will only return a password if its Recovery Lock password status is "Verified."
+The host will return a password after its Recovery Lock password status is "Verified." While a rotation is in progress, or after a failed rotation, the last password the host accepted is returned.
 
 `GET /api/v1/fleet/hosts/:id/recovery_lock_password`
 
@@ -7212,7 +7214,7 @@ Rotates the Recovery Lock password for a host.
 
 | Name                          | Type    | In    | Description                                                                                        |
 | ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
-| id                            | integer | path  | The host ID to rotate Recovery Lock password for.                                                  |
+| id                            | integer | path  | **Required**. The host ID to rotate Recovery Lock password for.                                    |
 
 #### Example
 
@@ -8150,7 +8152,7 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 | Name                          | Type    | In    | Description                                                                                        |
 | ----------------------------- | ------  | ----  | --------------------------------------------------------------------------------------             |
-| id                            | integer | path  | The host ID to rotate the managed local account password for.                                      |
+| id                            | integer | path  | **Required**. The host ID to rotate the managed local account password for.                        |
 
 #### Example
 
@@ -8164,7 +8166,7 @@ On macOS, Fleet generates the new password and sends it to the host in an MDM co
 
 ((Admin)) ((Maintainer)) ((Technician)) ((Observer+)) ((Observer))
 
-Retrieves the managed account password for a macOS host.
+Retrieves the managed account password for a macOS or Windows host.
 
 On macOS, a password is returned only while its managed account password status is "Verified". On Windows, a password is returned whenever one has been escrowed, including after a failed rotation, in which case it is the last password the host reported.
 
