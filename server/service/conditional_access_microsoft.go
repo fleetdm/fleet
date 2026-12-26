@@ -39,7 +39,8 @@ func appleMobileOSVersion(version string) string {
 }
 
 // Enrolled devices pass by default. With additional checks enabled, missing
-// evidence for any of the three requirements fails compliance.
+// evidence for any of the three requirements fails compliance. The OS version
+// check is skipped when the fleet sets no minimum version.
 func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalChecks bool, mdm *fleet.TeamMDM, now time.Time) bool {
 	if !h.ConnectedToFleet || !additionalChecks {
 		return h.ConnectedToFleet
@@ -55,6 +56,9 @@ func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalC
 		updates = mdm.IPadOSUpdates
 	}
 	minimum := updates.MinimumVersion.Value
+	if minimum == "" {
+		return true
+	}
 	if updates.EnforcesLatestVersion() {
 		// The latest eligible version is hardware-specific.
 		minimum = h.TargetOSVersion
@@ -64,6 +68,8 @@ func appleMobileCompliant(h *fleet.AppleMobileConditionalAccessHost, additionalC
 	}
 	return fleet.IsAtLeastVersion(appleMobileOSVersion(h.OSVersion), minimum)
 }
+
+const maxConcurrentAppleMobileUploads = 10
 
 // Only the OS update target varies by fleet. Unassigned uses the global targets.
 func (svc *Service) appleMobileOSSettings(ctx context.Context, ac *fleet.AppConfig, hosts []fleet.AppleMobileConditionalAccessHost) (map[uint]*fleet.TeamMDM, error) {
@@ -124,7 +130,7 @@ func (svc *Service) SyncAppleMobileConditionalAccess(ctx context.Context) error 
 		}
 		// Wait for Microsoft receipts before releasing the schedule lock.
 		var uploads errgroup.Group
-		uploads.SetLimit(10)
+		uploads.SetLimit(maxConcurrentAppleMobileUploads)
 		now := time.Now()
 		for i := range hosts {
 			h := &hosts[i]

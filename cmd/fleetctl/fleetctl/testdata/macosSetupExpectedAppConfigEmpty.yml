@@ -41,6 +41,9 @@ spec:
     certificates_idp_client_ids: null
     certificates_idp_introspection_urls: null
     conditional_access_enabled: null
+    entra_conditional_access:
+      enable_ios_ipados: false
+      require_additional_checks: false
     google_calendar: null
     jira: null
     zendesk: null

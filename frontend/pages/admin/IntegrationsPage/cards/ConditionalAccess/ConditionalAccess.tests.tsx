@@ -608,7 +608,7 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
       expect(enable).not.toBeChecked();
       expect(additional).not.toBeChecked();
       expect(additional).toHaveAttribute("aria-disabled", "true");
-      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
       await user.click(enable);
       await user.click(additional);
       await user.click(screen.getByRole("button", { name: "Save" }));
@@ -623,6 +623,41 @@ BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX
           entra_conditional_access: settings,
         },
       });
+    });
+
+    it("clears additional checks when iOS/iPadOS is turned off", async () => {
+      const baseConfig = createMockConfig({
+        conditional_access: {
+          ...EMPTY_CONDITIONAL_ACCESS,
+          microsoft_entra_tenant_id: TEST_TENANT_ID,
+          microsoft_entra_connection_configured: true,
+        },
+      });
+      const config = {
+        ...baseConfig,
+        integrations: {
+          ...baseConfig.integrations,
+          entra_conditional_access: {
+            enable_ios_ipados: true,
+            require_additional_checks: true,
+          },
+        },
+      };
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: { app: { isPremiumTier: true, config, setConfig: jest.fn() } },
+      });
+      const { user } = render(<ConditionalAccess />);
+      await user.click(screen.getByRole("button", { name: "Settings" }));
+      const additional = screen.getByRole("checkbox", {
+        name: "Require additional checks",
+      });
+      expect(additional).toBeChecked();
+      await user.click(
+        screen.getByRole("checkbox", { name: "Enable for iOS/iPadOS" })
+      );
+      expect(additional).not.toBeChecked();
+      expect(additional).toHaveAttribute("aria-disabled", "true");
     });
 
     it("Shows Okta as configured when all Okta fields are present", async () => {

@@ -11,6 +11,8 @@ import useGitOpsMode from "hooks/useGitOpsMode";
 import PATHS from "router/paths";
 import configAPI from "services/entities/config";
 
+const baseClass = "conditional-access";
+
 const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
   const { config, setConfig } = useContext(AppContext);
   const { gitOpsModeEnabled } = useGitOpsMode();
@@ -20,13 +22,17 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
     settings?.require_additional_checks ?? false
   );
   const [isSaving, setIsSaving] = useState(false);
-  const unchanged =
-    enabled === (settings?.enable_ios_ipados ?? false) &&
-    additionalChecks === (settings?.require_additional_checks ?? false);
+
+  const onChangeEnabled = (value: boolean) => {
+    setEnabled(value);
+    if (!value) {
+      setAdditionalChecks(false);
+    }
+  };
 
   const onSubmit = async (evt: React.FormEvent) => {
     evt.preventDefault();
-    if (!config || gitOpsModeEnabled || isSaving || unchanged) return;
+    if (!config || gitOpsModeEnabled || isSaving) return;
 
     setIsSaving(true);
     try {
@@ -53,14 +59,14 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
   return (
     <Modal title="Microsoft Entra conditional access settings" onExit={onExit}>
       <form onSubmit={onSubmit}>
-        <div className="conditional-access__entra-settings">
+        <div className={`${baseClass}__entra-settings`}>
           <GitOpsModeTooltipWrapper
             renderChildren={(disabled) => (
               <Checkbox
                 name="enable_ios_ipados"
                 ariaLabel="Enable for iOS/iPadOS"
                 value={enabled}
-                onChange={setEnabled}
+                onChange={onChangeEnabled}
                 disabled={disabled || isSaving}
                 helpText="Only iOS/iPadOS hosts enrolled to Fleet can access third-party apps."
               >
@@ -68,20 +74,22 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
               </Checkbox>
             )}
           />
-          <GitOpsModeTooltipWrapper
-            renderChildren={(disabled) => (
-              <Checkbox
-                name="require_additional_checks"
-                ariaLabel="Require additional checks"
-                value={additionalChecks}
-                onChange={setAdditionalChecks}
-                disabled={disabled || isSaving || !enabled}
-                helpText="Only iOS/iPadOS hosts that checked in within 24 hours, have Lost Mode off, and run the minimum OS version get access."
-              >
-                Require additional checks
-              </Checkbox>
-            )}
-          />
+          <div className={`${baseClass}__entra-additional-checks`}>
+            <GitOpsModeTooltipWrapper
+              renderChildren={(disabled) => (
+                <Checkbox
+                  name="require_additional_checks"
+                  ariaLabel="Require additional checks"
+                  value={additionalChecks}
+                  onChange={setAdditionalChecks}
+                  disabled={disabled || isSaving || !enabled}
+                  helpText="Only iOS/iPadOS hosts that checked in within 24 hours, have Lost Mode off, and run the minimum OS version get access."
+                >
+                  Require additional checks
+                </Checkbox>
+              )}
+            />
+          </div>
           <p>
             To enable for macOS and Windows hosts and create custom checks, go
             to{" "}
@@ -96,7 +104,7 @@ const EntraSettingsModal = ({ onExit }: { onExit: () => void }) => {
           <Button
             type="submit"
             isLoading={isSaving}
-            disabled={gitOpsModeEnabled || isSaving || unchanged}
+            disabled={gitOpsModeEnabled || isSaving}
           >
             Save
           </Button>
