@@ -382,6 +382,117 @@ func (ds *Datastore) BulkGetHostMDMAppleProfilesByUUIDs(
 	return ds.bulkGetHostMDMAppleProfilesByUUIDsTransaction(ctx, ds.reader(ctx), hostUUIDs)
 }
 
+// resetOrphanedPendingAppleProfileInstalls clears the status of pending
+// installs whose command never reached nano_commands (e.g. a crash between the
+// row write and the enqueue), so the reconciler queues them again. The check
+// runs on the primary and requires the row to still track the same command, so
+// a lagging replica cannot make a queued install look unsent. The grace period
+// skips in-flight enqueues, and each reset row is claimed first so that only
+// one reconciler queues the replacement. Only the reconcile snapshot calls this,
+// read-only callers such as the setup status check must not claim rows.
+func (ds *Datastore) resetOrphanedPendingAppleProfileInstalls(
+	ctx context.Context,
+	currentByHost map[string][]*fleet.MDMAppleProfilePayload,
+) error {
+	type rowKey = orphanedAppleProfileKey
+	var candidates []rowKey
+	for _, rows := range currentByHost {
+		for _, r := range rows {
+			if r.Status != nil && *r.Status == fleet.MDMDeliveryPending &&
+				r.OperationType == fleet.MDMOperationTypeInstall && r.CommandUUID != "" {
+				candidates = append(candidates, rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID})
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	const stmt = `
+		SELECT hmap.host_uuid, hmap.profile_uuid, hmap.command_uuid
+		FROM host_mdm_apple_profiles hmap
+		WHERE (hmap.host_uuid, hmap.profile_uuid, hmap.command_uuid) IN (%s)
+			AND hmap.status = 'pending'
+			AND hmap.operation_type = 'install'
+			AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
+			AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
+	`
+
+	orphaned := make(map[rowKey]struct{})
+	const chunk = 1000
+	for i := 0; i < len(candidates); i += chunk {
+		batch := candidates[i:min(i+chunk, len(candidates))]
+		args := make([]any, 0, 3*len(batch))
+		for _, c := range batch {
+			args = append(args, c.hostUUID, c.profileUUID, c.commandUUID)
+		}
+		q := fmt.Sprintf(stmt, strings.TrimSuffix(strings.Repeat("(?,?,?),", len(batch)), ","))
+		var rows []struct {
+			HostUUID    string `db:"host_uuid"`
+			ProfileUUID string `db:"profile_uuid"`
+			CommandUUID string `db:"command_uuid"`
+		}
+		if err := sqlx.SelectContext(ctx, ds.writer(ctx), &rows, q, args...); err != nil {
+			return ctxerr.Wrap(ctx, err, "select orphaned pending apple profiles")
+		}
+		for _, r := range rows {
+			orphaned[rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID}] = struct{}{}
+		}
+	}
+
+	if len(orphaned) == 0 {
+		return nil
+	}
+
+	claimed, err := ds.claimOrphanedPendingAppleProfileInstalls(ctx, orphaned)
+	if err != nil {
+		return err
+	}
+
+	for _, rows := range currentByHost {
+		for _, r := range rows {
+			if _, ok := claimed[rowKey{r.HostUUID, r.ProfileUUID, r.CommandUUID}]; ok {
+				r.Status = nil
+			}
+		}
+	}
+	return nil
+}
+
+type orphanedAppleProfileKey struct{ hostUUID, profileUUID, commandUUID string }
+
+// claimOrphanedPendingAppleProfileInstalls claims each orphaned row by
+// refreshing updated_at under the same conditions used to find it. Of the
+// reconcilers that find the row within the same five minute grace period, only
+// one wins the claim, the others see a fresh row and leave it pending. Once the
+// grace period passes without the command being queued, the row can be claimed
+// again. It returns the rows this call claimed.
+func (ds *Datastore) claimOrphanedPendingAppleProfileInstalls(
+	ctx context.Context,
+	orphaned map[orphanedAppleProfileKey]struct{},
+) (map[orphanedAppleProfileKey]struct{}, error) {
+	const claimStmt = `
+		UPDATE host_mdm_apple_profiles hmap
+		SET hmap.updated_at = NOW(6)
+		WHERE hmap.host_uuid = ? AND hmap.profile_uuid = ? AND hmap.command_uuid = ?
+			AND hmap.status = 'pending'
+			AND hmap.operation_type = 'install'
+			AND hmap.updated_at < NOW(6) - INTERVAL 5 MINUTE
+			AND NOT EXISTS (SELECT 1 FROM nano_commands nc WHERE nc.command_uuid = hmap.command_uuid)
+	`
+	claimed := make(map[orphanedAppleProfileKey]struct{}, len(orphaned))
+	for k := range orphaned {
+		res, err := ds.writer(ctx).ExecContext(ctx, claimStmt, k.hostUUID, k.profileUUID, k.commandUUID)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "claim orphaned pending apple profile")
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			claimed[k] = struct{}{}
+		}
+	}
+	return claimed, nil
+}
+
 func (ds *Datastore) bulkGetHostMDMAppleProfilesByUUIDsTransaction(
 	ctx context.Context,
 	tx common_mysql.DBReadTx,
@@ -512,6 +623,9 @@ func (ds *Datastore) GetAppleProfileReconcileSnapshot(
 		return inner
 	})
 	if err != nil {
+		return nil, nil, nil, nil, nil, false, ctxerr.Wrap(ctx, err, "apple profile reconcile snapshot")
+	}
+	if err := ds.resetOrphanedPendingAppleProfileInstalls(ctx, currentByHost); err != nil {
 		return nil, nil, nil, nil, nil, false, ctxerr.Wrap(ctx, err, "apple profile reconcile snapshot")
 	}
 	return hosts, allProfiles, hostLabels, currentByHost, optInsByHost, pageFull, nil

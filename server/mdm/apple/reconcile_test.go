@@ -2386,6 +2386,92 @@ func TestMDMAppleExecuteReconcileBatchRemovesUnsentInstall(t *testing.T) {
 	})
 }
 
+// A push that fails after the install was queued must leave the host profile row
+// tracking the queued command, otherwise the next run queues a second install.
+func TestMDMAppleExecuteReconcileBatchPushFailureKeepsQueuedInstall(t *testing.T) {
+	const hostUUID = "uuid-A"
+
+	mdmStorage := &mdmmock.MDMAppleStore{}
+	ds := new(mock.Store)
+	kv := new(mock.AdvancedKVStore)
+	cmdr := NewMDMAppleCommander(mdmStorage, &fakePusher{err: errors.New("push cert unavailable")})
+
+	kv.MGetFunc = func(ctx context.Context, keys []string) (map[string]*string, error) {
+		return map[string]*string{}, nil
+	}
+	ds.GetNanoMDMUserEnrollmentFunc = func(ctx context.Context, hostUUID string) (*fleet.NanoEnrollment, error) {
+		return nil, nil
+	}
+	ds.GetMDMAppleProfilesContentsFunc = func(ctx context.Context, uuids []string) (map[string]mobileconfig.Mobileconfig, error) {
+		out := make(map[string]mobileconfig.Mobileconfig, len(uuids))
+		for _, u := range uuids {
+			out[u] = []byte("content")
+		}
+		return out, nil
+	}
+	ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
+		return &fleet.GroupedCertificateAuthorities{}, nil
+	}
+	ds.BulkDeleteMDMAppleHostsConfigProfilesFunc = func(ctx context.Context, payload []*fleet.MDMAppleProfilePayload) error {
+		return nil
+	}
+	var upserts [][]fleet.MDMAppleBulkUpsertHostProfilePayload
+	ds.BulkUpsertMDMAppleHostProfilesFunc = func(ctx context.Context, payload []*fleet.MDMAppleBulkUpsertHostProfilePayload) error {
+		var snapshot []fleet.MDMAppleBulkUpsertHostProfilePayload
+		for _, p := range payload {
+			snapshot = append(snapshot, *p)
+		}
+		upserts = append(upserts, snapshot)
+		return nil
+	}
+	ds.ListMDMManagedCertificatesForHostProfilesFunc = func(ctx context.Context, hostProfiles []fleet.HostProfileUUID) ([]*fleet.MDMManagedCertificate, error) {
+		return nil, nil
+	}
+	mdmStorage.BulkDeleteHostUserCommandsWithoutResultsFunc = func(ctx context.Context, commandToIDs map[string][]string) error {
+		return nil
+	}
+	var enqueued []string
+	var mu sync.Mutex
+	mdmStorage.EnqueueCommandFunc = func(ctx context.Context, id []string, cmd *mdm.CommandWithSubtype) (map[string]error, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		enqueued = append(enqueued, cmd.CommandUUID)
+		return nil, nil
+	}
+	mdmStorage.GetAllMDMConfigAssetsByNameFunc = func(ctx context.Context, names []fleet.MDMAssetName,
+		_ sqlx.QueryerContext,
+	) (map[fleet.MDMAssetName]fleet.MDMConfigAsset, error) {
+		certPEM, err := os.ReadFile("../../service/testdata/server.pem")
+		require.NoError(t, err)
+		keyPEM, err := os.ReadFile("../../service/testdata/server.key")
+		require.NoError(t, err)
+		return map[fleet.MDMAssetName]fleet.MDMConfigAsset{
+			fleet.MDMAssetCACert: {Value: certPEM},
+			fleet.MDMAssetCAKey:  {Value: keyPEM},
+		}, nil
+	}
+
+	appCfg := &fleet.AppConfig{}
+	appCfg.ServerSettings.ServerURL = "https://test.example.com"
+	appCfg.MDM.EnabledAndConfigured = true
+
+	toInstall := []*fleet.MDMAppleProfilePayload{{
+		ProfileUUID: "aProfileUUID", ProfileIdentifier: "com.example.wifi", ProfileName: "Wi-Fi",
+		HostUUID: hostUUID, Scope: fleet.PayloadScopeSystem, Checksum: []byte("aaaa"),
+	}}
+	_, err := ExecuteReconcileBatch(t.Context(), ds, cmdr, kv, slog.New(slog.DiscardHandler), appCfg, nil, toInstall, nil)
+	require.NoError(t, err)
+
+	require.Len(t, enqueued, 1)
+	for _, batch := range upserts {
+		for _, p := range batch {
+			require.Equal(t, enqueued[0], p.CommandUUID, "row must keep tracking the queued command")
+			require.NotNil(t, p.Status)
+			require.Equal(t, fleet.MDMDeliveryPending, *p.Status)
+		}
+	}
+}
+
 // A profile re-added with a different PayloadScope lands on the other channel, so
 // the queued removal on the original channel still has to be delivered: the two are
 // separate installs with separate enrollment IDs.
