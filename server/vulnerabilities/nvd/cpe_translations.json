@@ -37,6 +37,15 @@
   },
   {
     "software": {
+      "name": ["nx"],
+      "source": ["homebrew_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["ninja"],
       "source": ["homebrew_packages", "python_packages", "pacman_packages", "chocolatey_packages"]
     },
