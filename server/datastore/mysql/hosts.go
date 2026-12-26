@@ -3695,6 +3695,12 @@ func (ds *Datastore) LoadHostByDeviceAuthToken(ctx context.Context, authToken st
 	}
 }
 
+// deviceAuthPreviousTokenSlack covers Orbit rotations that reach the server a
+// little after the one-hour device token TTL. Orbit sets the identifier file
+// mtime only after the server accepts the new token, so the next rotation is
+// often a second or more late. Without this slack the previous token is dropped.
+const deviceAuthPreviousTokenSlack = 5 * time.Minute
+
 // SetOrUpdateDeviceAuthToken inserts or updates the auth token for a host.
 func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint, authToken string) error {
 	// Note that by not specifying "updated_at = VALUES(updated_at)" in the UPDATE part
@@ -3705,8 +3711,8 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 	//
 	// When the token changes, the current token is saved to previous_token so that
 	// both the old and new tokens can be used for authentication during the transition
-	// period (see #38351). If the current token is already expired (older than 1 hour,
-	// matching deviceAuthTokenTTL), previous_token is set to NULL to avoid reviving it.
+	// period (see #38351). If the current token is already expired (older than 1 hour
+	// plus deviceAuthPreviousTokenSlack), previous_token is set to NULL to avoid reviving it.
 	//
 	// Tokens are compared by hash. The encrypted copy gets a new nonce on every write, so it is
 	// only replaced when the token changes; otherwise updated_at would move on every check-in.
@@ -3718,7 +3724,7 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 			(?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			previous_token_hash = IF(token_hash = VALUES(token_hash), previous_token_hash,
-				IF(updated_at >= DATE_SUB(NOW(), INTERVAL 3600 SECOND), token_hash, NULL)),
+				IF(updated_at >= DATE_SUB(NOW(), INTERVAL ? SECOND), token_hash, NULL)),
 			token_encrypted = IF(token_hash = VALUES(token_hash), token_encrypted, VALUES(token_encrypted)),
 			token_hash = VALUES(token_hash)
 `
@@ -3726,7 +3732,8 @@ func (ds *Datastore) SetOrUpdateDeviceAuthToken(ctx context.Context, hostID uint
 	if err != nil {
 		return ctxerr.Wrap(ctx, err, "encrypt device auth token")
 	}
-	_, err = ds.writer(ctx).ExecContext(ctx, stmt, hostID, fleetcrypto.HashToken(authToken), encrypted)
+	keepPreviousWithin := int((time.Hour + deviceAuthPreviousTokenSlack).Seconds())
+	_, err = ds.writer(ctx).ExecContext(ctx, stmt, hostID, fleetcrypto.HashToken(authToken), encrypted, keepPreviousWithin)
 	if err != nil {
 		if IsDuplicate(err) {
 			return fleet.ConflictError{Message: "auth token conflicts with another host"}
