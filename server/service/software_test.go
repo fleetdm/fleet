@@ -322,3 +322,76 @@ func (w *failingResponseWriter) Write([]byte) (int, error) {
 	w.writes++
 	return 0, errors.New("connection closed")
 }
+
+func TestGetSoftwareResponseJSON(t *testing.T) {
+	t.Run("includes software_title_id and preserves custom Software marshaling", func(t *testing.T) {
+		resp := getSoftwareResponse{
+			Software: &fleet.Software{
+				ID:          10,
+				TitleID:     new(uint(42)),
+				Name:        "air",
+				Version:     "v1.48.0",
+				Source:      "go_binaries",
+				ExtensionID: "github.com/air-verse/air",
+			},
+		}
+
+		data, err := json.Marshal(resp)
+		require.NoError(t, err)
+
+		var raw struct {
+			Software map[string]json.RawMessage `json:"software"`
+		}
+		require.NoError(t, json.Unmarshal(data, &raw))
+		require.Equal(t, "42", string(raw.Software["software_title_id"]))
+		require.NotContains(t, raw.Software, "extension_id")
+
+		var decoded getSoftwareResponse
+		require.NoError(t, json.Unmarshal(data, &decoded))
+		require.NotNil(t, decoded.Software)
+		require.Equal(t, new(uint(42)), decoded.Software.TitleID)
+	})
+
+	t.Run("omits software_title_id when nil", func(t *testing.T) {
+		resp := getSoftwareResponse{
+			Software: &fleet.Software{
+				ID:   10,
+				Name: "Firefox.app",
+			},
+		}
+
+		data, err := json.Marshal(resp)
+		require.NoError(t, err)
+
+		var raw struct {
+			Software map[string]any `json:"software"`
+		}
+		require.NoError(t, json.Unmarshal(data, &raw))
+		require.NotContains(t, raw.Software, "software_title_id")
+	})
+
+	t.Run("does not expose software_title_id on listSoftwareVersionsResponse", func(t *testing.T) {
+		resp := listSoftwareVersionsResponse{
+			Count: 1,
+			Software: []fleet.Software{
+				{ID: 10, TitleID: new(uint(42)), Name: "Firefox.app"},
+			},
+		}
+
+		data, err := json.Marshal(resp)
+		require.NoError(t, err)
+
+		var raw struct {
+			Software []map[string]any `json:"software"`
+		}
+		require.NoError(t, json.Unmarshal(data, &raw))
+		require.Len(t, raw.Software, 1)
+		require.NotContains(t, raw.Software[0], "software_title_id")
+	})
+
+	t.Run("returns error on invalid JSON or invalid software_title_id", func(t *testing.T) {
+		var decoded getSoftwareResponse
+		require.Error(t, json.Unmarshal([]byte(`{"software":"not-an-object"}`), &decoded))
+		require.Error(t, json.Unmarshal([]byte(`{"software":{"id":1,"software_title_id":"not-a-number"}}`), &decoded))
+	})
+}

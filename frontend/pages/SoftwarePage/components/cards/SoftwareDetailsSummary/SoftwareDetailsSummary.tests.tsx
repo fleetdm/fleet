@@ -347,4 +347,32 @@ describe("SoftwareDetailsSummary title", () => {
       /^Arch Linux rolling$/
     );
   });
+
+  it("renders a subdued View software button when onClickViewSoftware is provided", async () => {
+    const onClickViewSoftware = jest.fn();
+    const { container, user } = renderWithSetup(
+      <SoftwareDetailsSummary
+        displayName="Firefox, 117.0"
+        onClickViewSoftware={onClickViewSoftware}
+      />
+    );
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Firefox, 117.0"
+    );
+    expect(container.querySelector("h1 a")).not.toBeInTheDocument();
+
+    const button = screen.getByRole("button", { name: "View software" });
+    expect(button).toBeInTheDocument();
+    await user.click(button);
+    expect(onClickViewSoftware).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits the View software button when onClickViewSoftware is not provided", () => {
+    render(<SoftwareDetailsSummary displayName="Firefox, 117.0" />);
+
+    expect(
+      screen.queryByRole("button", { name: "View software" })
+    ).not.toBeInTheDocument();
+  });
 });
