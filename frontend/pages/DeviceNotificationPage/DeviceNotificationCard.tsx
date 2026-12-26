@@ -16,6 +16,7 @@ import {
 } from "interfaces/device_notification";
 import SoftwareIcon from "pages/SoftwarePage/components/icons/SoftwareIcon";
 import { getDisplayedSoftwareName } from "pages/SoftwarePage/helpers";
+import { formatEarlyNotificationDeadline } from "utilities/helpers";
 
 const baseClass = "device-notification-page";
 
@@ -93,6 +94,10 @@ const DeviceNotificationCard = ({
   isPostError = false,
   cardRef,
 }: IDeviceNotificationCardProps): JSX.Element => {
+  const deadline =
+    view.type === "patch_deadline_early" && view.install_at
+      ? formatEarlyNotificationDeadline(view.install_at)
+      : null;
   const { actions } = view;
   const primaryAction = actions[actions.length - 1];
   const secondaryAction = actions.length > 1 ? actions[0] : null;
@@ -117,7 +122,15 @@ const DeviceNotificationCard = ({
             {renderBoldMarkup(view.title)}
           </p>
           <p className={`${baseClass}__description`}>
-            {renderBoldMarkup(view.description)}
+            {deadline ? (
+              <>
+                {view.items.length === 1 ? "This app" : "These apps"} will close
+                and update on <strong>{deadline.date}</strong> at{" "}
+                <strong>{deadline.time}</strong>.
+              </>
+            ) : (
+              renderBoldMarkup(view.description)
+            )}
           </p>
         </div>
         <List

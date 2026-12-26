@@ -24,6 +24,7 @@ export interface INotificationAction {
 }
 
 export interface INotificationView {
+  type: string;
   uuid: string;
   org_logo_url_light_mode: string;
   org_logo_url_dark_mode: string;
@@ -34,6 +35,12 @@ export interface INotificationView {
   items: INotificationItem[];
   actions: INotificationAction[];
   install_at: string | null;
+}
+
+export interface INotificationActionResponse
+  extends Omit<INotificationView, "items" | "actions"> {
+  items: INotificationItem[] | null;
+  actions: INotificationAction[] | null;
 }
 
 /** JS → Swift bridge message ids. Distinct from server-side action ids. */

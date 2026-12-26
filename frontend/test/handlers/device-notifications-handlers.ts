@@ -35,6 +35,7 @@ export const createMockNotificationView = (
   overrides?: Partial<INotificationView>
 ): INotificationView => ({
   uuid: "notif-uuid-1",
+  type: "patch_deadline",
   org_logo_url_light_mode: "https://example.com/fleet-logo-light.png",
   org_logo_url_dark_mode: "https://example.com/fleet-logo-dark.png",
   title: "These apps will close and update in **1 hour**",
