@@ -33,10 +33,12 @@ module.exports = {
       throw 'missingOriginHeader';
     }
 
-    // Look for an existing microsoftComplianceTenant record using the provided entraTenantId.
-    let existingComplianceTenant = await MicrosoftComplianceTenant.findOne({entraTenantId});
-    // If we have a record for this entra tenant ID, return a 409 response. (The user will need to delete the existing integration in the Fleet UI before creating a new one.)
-    if(existingComplianceTenant) {
+    // If this entra tenant has a connection that completed setup, return a 409 response. (The user will need to delete the existing integration in the Fleet UI before creating a new one.)
+    // Note: Records that have not completed setup do not block a new one. This endpoint can't tell who controls an Entra tenant,
+    // so if they did, anyone could block a tenant from connecting by registering it first. A tenant can have any number of
+    // incomplete records; the one that completes setup wins (see receive-redirect-from-microsoft), and the send-entra-heartbeat-requests script removes old ones.
+    let completedRecordsForThisTenant = await MicrosoftComplianceTenant.find({entraTenantId, setupCompleted: true}).limit(1);
+    if(completedRecordsForThisTenant.length > 0) {
       throw 'connectionAlreadyExists';
     }
 
@@ -48,6 +50,7 @@ module.exports = {
       setupCompleted: false,
     })
     .fetch()
+    // Note: This only happens while the production database still has its unique index on entraTenantId.
     .intercept('E_UNIQUE', 'connectionAlreadyExists');
 
 
