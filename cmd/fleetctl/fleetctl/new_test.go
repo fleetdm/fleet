@@ -313,6 +313,9 @@ func TestNewOutputMessages(t *testing.T) {
 	assert.Contains(t, output, "Created new Fleet GitOps repository")
 	assert.Contains(t, output, "Organization name: Test Org")
 	assert.Contains(t, output, "Next steps:")
+	// user create rejects --password with --api-only.
+	assert.Contains(t, output, "--global-role gitops --api-only")
+	assert.NotContains(t, output, "--password")
 }
 
 func TestRenderTemplate(t *testing.T) {
