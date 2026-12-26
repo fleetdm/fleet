@@ -1,0 +1,1 @@
+- Added a `podSecurityContext` value to the Helm chart that sets the pod-level `securityContext` on the Fleet Deployment, migration Job, and `fleet-vulnprocessing` CronJob, so a `seccompProfile` can be set for the Pod Security Standards "restricted" profile.
