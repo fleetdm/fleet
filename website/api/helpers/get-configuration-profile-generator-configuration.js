@@ -527,7 +527,10 @@ unlisted preference domain, return the "couldNotGenerateProfile" shape rather th
       If a configuration profile cannot be generated from the provided instructions, respond with this shape instead:
       {
         "couldNotGenerateProfile": true,
-        // Explain why a profile could not be generated, naming the specific setting, node, or key that could not be confirmed. The tone should be informational and brief.
+        // Use one or two short sentences in a consistent, impersonal voice. Name the specific setting,
+        // payload, preference domain, or CSP node that could not be configured and say why.
+        // End with an action the admin can take, such as "Create this profile manually."
+        // Do not use first person or mention AI, network access, references, schemas, confidence, or guessing.
         "reasonWhyAProfileCouldNotBeGenerated": TODO
       }
       `;
@@ -622,14 +625,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
         // Empty string when there is nothing exceptional, which is the common case.
         "deliveryNotes": "",
       }
-
-      If a configuration profile cannot be generated from the provided instructions, respond with this shape instead:
-      {
-        "couldNotGenerateProfile": true,
-        // Explain why a profile could not be generated, naming the specific setting, node, or key that could not be confirmed. The tone should be informational and brief.
-        "reasonWhyAProfileCouldNotBeGenerated": TODO
-      }
-      `;
+${COULD_NOT_GENERATE_SHAPE}`;
     } else {
       RESPONSE_SHAPE = `Respond in JSON with this data shape:
       {
@@ -646,14 +642,7 @@ ${COULD_NOT_GENERATE_SHAPE}`;
           {...}
         ]
       }
-
-      If a configuration profile cannot be generated from the provided instructions, respond with this shape instead:
-      {
-        "couldNotGenerateProfile": true,
-        // Explain why a profile could not be generated, naming the specific setting, node, or key that could not be confirmed. The tone should be informational and brief.
-        "reasonWhyAProfileCouldNotBeGenerated": TODO
-      }
-      `;
+${COULD_NOT_GENERATE_SHAPE}`;
     }
 
     // Rules that apply to every profile type.  Ordered by consequence: a violation of an early rule produces a profile that deploys cleanly and does nothing.
