@@ -279,7 +279,8 @@ var errNoFleetMDMEnrollment = errors.New("no active Fleet MDM enrollment found i
 func FleetEnrollmentAccount(sid string) (enrolled, belongs bool, err error) {
 	guid, err := fleetMDMEnrollmentGUID()
 	switch {
-	case errors.Is(err, errNoFleetMDMEnrollment):
+	// Without the Enrollments key there is no enrollment either.
+	case errors.Is(err, errNoFleetMDMEnrollment), errors.Is(err, registry.ErrNotExist):
 		return false, false, nil
 	case err != nil:
 		return false, false, fmt.Errorf("find Fleet MDM enrollment: %w", err)
