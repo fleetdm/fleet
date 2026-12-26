@@ -1,0 +1,1 @@
+- Fixed the **Live report** modal on the host details page showing "No saved reports" to fleet technicians. It now lists all reports they can run.
