@@ -295,6 +295,15 @@
   },
   {
     "software": {
+      "name": ["zstandard", "python3-zstandard"],
+      "source": ["python_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["flock"],
       "source": ["homebrew_packages"]
     },
