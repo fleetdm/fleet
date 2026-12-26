@@ -1584,8 +1584,9 @@ func (r *Runner) keepsSetupAccount() bool {
 	}
 	// Deleting the account an enrollment belongs to can unenroll the device, so it stays until bindMDMEnrollment moved it.
 	if r.state.Phase == PhaseDone {
-		// Zero-touch ended, so only while that move is still to come: on a host that Fleet held, also if it was deleted there since.
-		return asSetupAccount && r.state.FleetHeld
+		// Zero-touch ended, so only while that move is still to come: on a host that Fleet sets up with zero-touch.
+		cfg, received := r.currentConfig()
+		return asSetupAccount && r.state.FleetHeld && (cfg != nil || !received)
 	}
 	return !enrolled || asSetupAccount
 }
@@ -1688,15 +1689,8 @@ func (r *Runner) keepBroker() error {
 // Fleet sets up with zero-touch: Fleet refuses SYSTEM from any other host, and would keep sending user-scoped profiles to an
 // enrollment that can't apply them. Errors are logged and retried.
 func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) {
-	held := cfg != nil || (!received && r.state.FleetHeld)
-	if !held {
-		// Zero-touch ended on a host that was deleted in Fleet: the setup account is deleted next, so its enrollment moves anyway.
-		if r.state.Phase != PhaseDone || !r.state.FleetHeld {
-			return
-		}
-		if _, asSetupAccount, err := r.sys.FleetMDMEnrollment(); err != nil || !asSetupAccount {
-			return
-		}
+	if cfg == nil && (received || !r.state.FleetHeld) {
+		return
 	}
 	// The enrollment moves once the call that made it returned.
 	if r.mdmEnrollment != nil {
@@ -1705,10 +1699,6 @@ func (r *Runner) bindMDMEnrollment(cfg *fleet.OrbitWindowsZeroTouch, received bo
 	id, err := r.sys.BindMDMEnrollmentToSystem()
 	if err != nil {
 		log.Error().Err(err).Msg("windows zero-touch: move mdm enrollment to system")
-		return
-	}
-	if !held {
-		log.Info().Str("enrollment_id", id).Msg("windows zero-touch: mdm enrollment moved to system, Fleet no longer holds the host")
 		return
 	}
 	r.enrollmentChecked = true
