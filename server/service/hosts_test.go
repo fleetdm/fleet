@@ -7956,3 +7956,42 @@ func TestHostDetailResponseGeolocation(t *testing.T) {
 		})
 	}
 }
+
+type deleteHostsFailingService struct {
+	fleet.Service
+	release chan struct{}
+}
+
+func (s deleteHostsFailingService) DeleteHosts(ctx context.Context, ids []uint, filters *map[string]any) error {
+	<-s.release
+	return errors.New("delete failed after 202")
+}
+
+type logLines chan string
+
+func (l logLines) Write(p []byte) (int, error) {
+	l <- string(p)
+	return len(p), nil
+}
+
+func TestDeleteHostsLogsErrorAfterAccepted(t *testing.T) {
+	originalTimeout := deleteHostsTimeout
+	deleteHostsTimeout = 0
+	t.Cleanup(func() { deleteHostsTimeout = originalTimeout })
+
+	lines := make(logLines, 10)
+	svc := deleteHostsFailingService{release: make(chan struct{})}
+	resp, err := makeDeleteHostsEndpoint(slog.New(slog.NewTextHandler(lines, nil)))(
+		t.Context(), &deleteHostsRequest{IDs: []uint{1}}, svc)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusAccepted, resp.(deleteHostsResponse).Status())
+
+	// The delete fails only after the 202 was sent.
+	close(svc.release)
+	select {
+	case line := <-lines:
+		require.Contains(t, line, "delete failed after 202")
+	case <-time.After(5 * time.Second):
+		t.Fatal("error from the background delete was not logged")
+	}
+}
