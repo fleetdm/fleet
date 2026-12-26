@@ -314,6 +314,26 @@ func TestGetKnownNVDBugRules(t *testing.T) {
 		}
 	}
 
+	// Test that MongoDB server CVEs don't match the VS Code extension, including
+	// the target_sw=visual_studio alias, but still match the server itself.
+	for _, cve := range []string{"CVE-2012-6619", "CVE-2026-9753"} {
+		rule, ok = cpeMatchingRules.FindMatch(cve)
+		require.True(t, ok)
+
+		for _, ext := range []string{
+			"cpe:2.3:a:mongodb:mongodb:1.18.3:*:*:*:*:visual_studio_code:*:*",
+			"cpe:2.3:a:mongodb:mongodb:1.18.3:*:*:*:*:visual_studio:*:*",
+		} {
+			extCPEMeta, err := wfn.Parse(ext)
+			require.NoError(t, err)
+			require.False(t, rule.CPEMatches(extCPEMeta), "%s should not match %s", cve, ext)
+		}
+
+		serverCPEMeta, err := wfn.Parse("cpe:2.3:a:mongodb:mongodb:2.2.0:*:*:*:*:*:*:*")
+		require.NoError(t, err)
+		require.True(t, rule.CPEMatches(serverCPEMeta), "%s should match the MongoDB server", cve)
+	}
+
 	// Test that gitk CVEs don't match the base git package
 	gitCPEMeta, err := wfn.Parse("cpe:2.3:a:git:git:2.47.1:*:*:*:*:*:*:*")
 	require.NoError(t, err)
