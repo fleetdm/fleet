@@ -12241,7 +12241,9 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 
 	ds := new(mock.Store)
 	svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+	var firstDatastoreCall time.Time
 	ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+		firstDatastoreCall = time.Now()
 		return true, nil
 	}
 
@@ -12253,8 +12255,12 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 		return nil
 	}
 	var gotSoftware []fleet.Software
+	var gotOptions fleet.UpdateHostSoftwareOptions
 	ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, opts ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
 		gotSoftware = software
+		for _, opt := range opts {
+			opt(&gotOptions)
+		}
 		return nil, nil
 	}
 
@@ -12263,6 +12269,7 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 		&mdm.CommandResults{
 			UDID:        hostUUID,
 			CommandUUID: commandUUID,
+			Status:      fleet.MDMAppleStatusAcknowledged,
 			Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -12295,6 +12302,62 @@ func TestMDMCommandAndReportResultsTvOSRefetchApps(t *testing.T) {
 	require.Equal(t, "tvos_apps", gotSoftware[0].Source)
 	require.Equal(t, "Netflix", gotSoftware[0].Name)
 	require.Equal(t, "com.netflix.Netflix", gotSoftware[0].BundleIdentifier)
+	// An install can finish while any of the datastore calls is slow.
+	require.NotZero(t, gotOptions.ReportedAt)
+	require.False(t, gotOptions.ReportedAt.After(firstDatastoreCall))
+}
+
+func TestMDMCommandAndReportResultsRefetchAppsStatus(t *testing.T) {
+	const hostUUID = "IOS-APPS-HOST-UUID"
+	for _, tc := range []struct {
+		status      string
+		list        string
+		wantUpdated bool
+	}{
+		{fleet.MDMAppleStatusAcknowledged, "<key>InstalledApplicationList</key><array></array>", true},
+		{fleet.MDMAppleStatusError, "", false},
+		{fleet.MDMAppleStatusCommandFormatError, "", false},
+		{fleet.MDMAppleStatusNotNow, "", false},
+	} {
+		t.Run(tc.status, func(t *testing.T) {
+			commandUUID := fleet.RefetchAppsCommandUUIDPrefix + uuid.NewString()
+			ds := new(mock.Store)
+			svc := MDMAppleCheckinAndCommandService{ds: ds, logger: slog.New(slog.DiscardHandler), notificationsSvc: &mock.MockNotificationsService{}}
+			ds.IsMDMAppleCommandQueuedForEnrollmentFunc = func(ctx context.Context, enrollmentID, commandUUID string) (bool, error) {
+				return true, nil
+			}
+			ds.HostByUUIDFunc = func(ctx context.Context, identifier string) (*fleet.Host, error) {
+				return &fleet.Host{ID: 10, UUID: hostUUID, Platform: "ios"}, nil
+			}
+			ds.RemoveHostMDMCommandFunc = func(ctx context.Context, command fleet.HostMDMCommand) error {
+				require.Equal(t, commandUUID, command.CommandUUID)
+				return nil
+			}
+			ds.CleanupStaleNanoRefetchCommandsFunc = func(ctx context.Context, enrollmentID, commandUUIDPrefix, currentCommandUUID string, olderThan time.Duration) error {
+				return nil
+			}
+			ds.UpdateHostSoftwareFunc = func(ctx context.Context, hostID uint, software []fleet.Software, opts ...fleet.UpdateHostSoftwareOption) (*fleet.UpdateHostSoftwareDBResult, error) {
+				require.Empty(t, software)
+				return nil, nil
+			}
+
+			_, err := svc.CommandAndReportResults(
+				&mdm.Request{Context: t.Context(), EnrollID: &mdm.EnrollID{ID: hostUUID}},
+				&mdm.CommandResults{
+					UDID:        hostUUID,
+					CommandUUID: commandUUID,
+					Status:      tc.status,
+					Raw: []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CommandUUID</key><string>` + commandUUID + `</string>` + tc.list +
+						`<key>Status</key><string>` + tc.status + `</string><key>UDID</key><string>` + hostUUID + `</string></dict></plist>`),
+				},
+			)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantUpdated, ds.UpdateHostSoftwareFuncInvoked)
+			// Otherwise Fleet would not send the host another app refetch.
+			require.True(t, ds.RemoveHostMDMCommandFuncInvoked)
+		})
+	}
 }
 
 func TestIsACMESupportedAppleTV(t *testing.T) {

@@ -929,6 +929,8 @@ type UpdateHostSoftwareOptions struct {
 	// alone. The datastore applies this without judgement: the caller passes a source only when
 	// the query that reports it did not run. See preservedSoftwareSources in the service package.
 	PreserveSources []string
+	// ReportedAt is when Fleet started to process the report, see SoftwareReportedAt.
+	ReportedAt time.Time
 }
 
 // UpdateHostSoftwareOption is a functional option for UpdateHostSoftware.
@@ -938,6 +940,14 @@ type UpdateHostSoftwareOption func(*UpdateHostSoftwareOptions)
 func PreserveSoftwareSources(sources ...string) UpdateHostSoftwareOption {
 	return func(o *UpdateHostSoftwareOptions) {
 		o.PreserveSources = append(o.PreserveSources, sources...)
+	}
+}
+
+// SoftwareReportedAt keeps in-house app installs that finished after t from being marked removed because the report
+// doesn't have the app.
+func SoftwareReportedAt(t time.Time) UpdateHostSoftwareOption {
+	return func(o *UpdateHostSoftwareOptions) {
+		o.ReportedAt = t
 	}
 }
 

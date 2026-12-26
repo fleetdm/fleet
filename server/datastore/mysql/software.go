@@ -887,7 +887,7 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 				return err
 			}
 
-			if err = checkForDeletedInstalledSoftware(ctx, tx, deleted, r.Inserted, hostID); err != nil {
+			if err = checkForDeletedInstalledSoftware(ctx, tx, deleted, r.Inserted, hostID, opts.ReportedAt); err != nil {
 				return err
 			}
 
@@ -915,7 +915,7 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 }
 
 func checkForDeletedInstalledSoftware(ctx context.Context, tx sqlx.ExtContext, deleted []fleet.Software, inserted []fleet.Software,
-	hostID uint,
+	hostID uint, reportedAt time.Time,
 ) error {
 	// Between deleted and inserted software, check which software titles were deleted.
 	// If software titles were deleted, get the software titles of the installed software.
@@ -943,39 +943,39 @@ func checkForDeletedInstalledSoftware(ctx context.Context, tx sqlx.ExtContext, d
 		if err != nil {
 			return err
 		}
-		type deletedValue struct {
-			vpp bool
-		}
-		deletedTitleIDs := make(map[uint]deletedValue, 0)
+		// A host that changed fleets can have installs of more than one kind for the same title.
+		var installerTitleIDs, vppTitleIDs, inHouseTitleIDs []uint
 		for _, title := range installedTitles {
 			bundleIdentifier := ""
 			if title.BundleIdentifier != nil {
 				bundleIdentifier = *title.BundleIdentifier
 			}
 			key := UniqueSoftwareTitleStr(BundleIdentifierOrName(bundleIdentifier, title.Name), title.Source)
-			if _, ok := deletedTitles[key]; ok {
-				deletedTitleIDs[title.ID] = deletedValue{vpp: title.VPPAppsCount > 0}
+			if _, ok := deletedTitles[key]; !ok {
+				continue
+			}
+			switch {
+			case title.VPPAppsCount > 0:
+				vppTitleIDs = append(vppTitleIDs, title.ID)
+			case title.InHouseAppCount > 0:
+				inHouseTitleIDs = append(inHouseTitleIDs, title.ID)
+			default:
+				installerTitleIDs = append(installerTitleIDs, title.ID)
 			}
 		}
-		if len(deletedTitleIDs) > 0 {
-			IDs := make([]uint, 0, len(deletedTitleIDs))
-			vppIDs := make([]uint, 0, len(deletedTitleIDs))
-			for id, value := range deletedTitleIDs {
-				if value.vpp {
-					vppIDs = append(vppIDs, id)
-				} else {
-					IDs = append(IDs, id)
-				}
+		if len(installerTitleIDs) > 0 {
+			if err = markHostSoftwareInstallsRemoved(ctx, tx, hostID, installerTitleIDs); err != nil {
+				return err
 			}
-			if len(IDs) > 0 {
-				if err = markHostSoftwareInstallsRemoved(ctx, tx, hostID, IDs); err != nil {
-					return err
-				}
+		}
+		if len(vppTitleIDs) > 0 {
+			if err = markHostVPPSoftwareInstallsRemoved(ctx, tx, hostID, vppTitleIDs); err != nil {
+				return err
 			}
-			if len(vppIDs) > 0 {
-				if err = markHostVPPSoftwareInstallsRemoved(ctx, tx, hostID, vppIDs); err != nil {
-					return err
-				}
+		}
+		if len(inHouseTitleIDs) > 0 {
+			if err = markHostInHouseSoftwareInstallsRemoved(ctx, tx, hostID, inHouseTitleIDs, reportedAt); err != nil {
+				return err
 			}
 		}
 	}
@@ -8328,7 +8328,8 @@ func (ds *Datastore) CreateIntermediateInstallFailureRecord(ctx context.Context,
 }
 
 func getInstalledByFleetSoftwareTitles(ctx context.Context, qc sqlx.QueryerContext, hostID uint) ([]fleet.SoftwareTitle, error) {
-	// We are overloading vpp_apps_count to indicate whether installed title is a VPP app or not.
+	// We are overloading vpp_apps_count and in_house_apps_count to indicate whether the installed title is a VPP app,
+	// an in-house app or neither.
 	const stmt = `
 SELECT
 	st.id,
@@ -8337,7 +8338,8 @@ SELECT
 	st.extension_for,
 	st.upgrade_code,
 	st.bundle_identifier,
-	0 as vpp_apps_count
+	0 as vpp_apps_count,
+	0 as in_house_apps_count
 FROM software_titles st
 INNER JOIN software_installers si ON si.title_id = st.id
 INNER JOIN host_software_installs hsi ON hsi.host_id = :host_id AND hsi.software_installer_id = si.id
@@ -8352,7 +8354,8 @@ SELECT
 	st.extension_for,
 	st.upgrade_code,
 	st.bundle_identifier,
-	1 as vpp_apps_count
+	1 as vpp_apps_count,
+	0 as in_house_apps_count
 FROM software_titles st
 INNER JOIN vpp_apps vap ON vap.title_id = st.id
 INNER JOIN host_vpp_software_installs hvsi ON hvsi.host_id = :host_id AND hvsi.adam_id = vap.adam_id AND hvsi.platform = vap.platform
@@ -8361,6 +8364,22 @@ WHERE
 	hvsi.removed = 0 AND
 	hvsi.canceled = 0 AND
 	(ncr.status = :mdm_status_acknowledged OR hvsi.verification_at IS NOT NULL)
+
+UNION
+
+SELECT
+	st.id,
+	st.name,
+	st.source,
+	st.extension_for,
+	st.upgrade_code,
+	st.bundle_identifier,
+	0 as vpp_apps_count,
+	1 as in_house_apps_count
+FROM software_titles st
+INNER JOIN in_house_apps iha ON iha.title_id = st.id
+INNER JOIN host_in_house_software_installs hihsi ON hihsi.host_id = :host_id AND hihsi.in_house_app_id = iha.id
+WHERE hihsi.removed = 0 AND hihsi.canceled = 0 AND hihsi.verification_at IS NOT NULL
 `
 	selectStmt, args, err := sqlx.Named(stmt, map[string]interface{}{
 		"host_id":                   hostID,
@@ -8410,6 +8429,45 @@ WHERE hvsi.host_id = ? AND st.id IN (?)
 	}
 	if _, err := ex.ExecContext(ctx, stmtExpanded, args...); err != nil {
 		return ctxerr.Wrap(ctx, err, "mark host vpp software install removed")
+	}
+	return nil
+}
+
+// markHostInHouseSoftwareInstallsRemoved skips pending installs: nothing sets removed back to 0, so a reinstall still
+// in progress when the old copy leaves the inventory would never count as installed after it succeeds. For the same
+// reason it skips installs that finished after reportedAt, if set: a device that reconnects while Fleet still processes
+// its software list can finish a reinstall that the list doesn't have.
+func markHostInHouseSoftwareInstallsRemoved(ctx context.Context, ex sqlx.ExtContext, hostID uint, titleIDs []uint, reportedAt time.Time) error {
+	var finishedByReport string
+	if !reportedAt.IsZero() {
+		finishedByReport = "AND COALESCE(hihsi.verification_at, hihsi.verification_failed_at, hihsi.created_at) <= :reported_at"
+	}
+	stmt := fmt.Sprintf(`
+UPDATE host_in_house_software_installs hihsi
+INNER JOIN in_house_apps iha ON hihsi.in_house_app_id = iha.id
+LEFT JOIN nano_command_results ncr ON ncr.command_uuid = hihsi.command_uuid
+SET hihsi.removed = 1
+WHERE hihsi.host_id = :host_id AND iha.title_id IN (:title_ids) AND (%s) != :software_status_pending %s
+`, inHouseAppHostStatusNamedQuery("hihsi", "ncr", ""), finishedByReport)
+	stmtNamed, args, err := sqlx.Named(stmt, map[string]any{
+		"host_id":                   hostID,
+		"title_ids":                 titleIDs,
+		"reported_at":               reportedAt.UTC(),
+		"software_status_installed": fleet.SoftwareInstalled,
+		"software_status_failed":    fleet.SoftwareInstallFailed,
+		"software_status_pending":   fleet.SoftwareInstallPending,
+		"mdm_status_error":          fleet.MDMAppleStatusError,
+		"mdm_status_format_error":   fleet.MDMAppleStatusCommandFormatError,
+	})
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build named query to mark host in-house software install removed")
+	}
+	stmtExpanded, args, err := sqlx.In(stmtNamed, args...)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build query args to mark host in-house software install removed")
+	}
+	if _, err := ex.ExecContext(ctx, stmtExpanded, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "mark host in-house software install removed")
 	}
 	return nil
 }
