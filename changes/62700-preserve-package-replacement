@@ -1,0 +1,1 @@
+- Fixed a bug where editing a software package's scripts could undo a concurrent file replacement or leave the new package with outdated scripts. Fleet now asks you to refresh and retry conflicting edits.
