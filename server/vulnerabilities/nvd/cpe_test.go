@@ -1878,6 +1878,15 @@ func TestCPEFromSoftwareIntegration(t *testing.T) {
 			},
 			cpe: ``,
 		},
+		{ // skipped because the Scala Syntax extension has no CPE; without the rule it matched scala-lang:scala, the Scala compiler (CVE-2017-15288)
+			software: fleet.Software{
+				Name:    "scala-lang.scala",
+				Source:  "vscode_extensions",
+				Version: "0.5.10",
+				Vendor:  "scala-lang",
+			},
+			cpe: ``,
+		},
 		{
 			software: fleet.Software{
 				Name:    "ms-python.python",
