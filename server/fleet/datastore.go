@@ -1971,7 +1971,9 @@ type Datastore interface {
 
 	// MDMResetEnrollment resets all tables with enrollment-related
 	// information if a matching row for the host exists.
-	MDMResetEnrollment(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error
+	// platform is the platform of the MDM lifecycle doing the reset ("windows", "darwin", ...),
+	// used to pick the right host when several hosts share the hardware UUID.
+	MDMResetEnrollment(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error
 
 	// ClearHostEnrolledFromMigration clears the enrolled from migration status of a host
 	ClearHostEnrolledFromMigration(ctx context.Context, hostUUID string) error

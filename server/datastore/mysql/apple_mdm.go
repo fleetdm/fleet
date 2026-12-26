@@ -5556,12 +5556,12 @@ WHERE
 	return nil
 }
 
-func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 	return ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
 		var hosts []fleet.Host
 		err := sqlx.SelectContext(
 			ctx, tx, &hosts,
-			`SELECT id, platform, team_id FROM hosts WHERE uuid = ?`, hostUUID,
+			`SELECT id, platform, team_id FROM hosts WHERE uuid = ? ORDER BY id`, hostUUID,
 		)
 		switch {
 		case err != nil:
@@ -5571,13 +5571,16 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 		case len(hosts) > 1:
 			// This shouldn't happen, but if it does, we log the IDs of the hosts
 			// with the same UUID for debugging purposes.
-			ids := make([]uint, len(hosts))
+			ids := make([]uint, 0, len(hosts))
 			for _, host := range hosts {
 				ids = append(ids, host.ID)
 			}
 			ds.logger.InfoContext(ctx, "multiple hosts found with the same uuid", "host_ids", fmt.Sprintf("%v", ids))
 		}
-		host := hosts[0]
+		host, err := selectHostForMDMReset(ctx, tx, hosts, hostUUID, platform)
+		if err != nil {
+			return err
+		}
 
 		if !fleet.ClassicMDMSupported(host.Platform) {
 			return ctxerr.Errorf(ctx, "unsupported host platform: %q", host.Platform)
@@ -5733,6 +5736,43 @@ func (ds *Datastore) MDMResetEnrollment(ctx context.Context, hostUUID string, sc
 
 		return nil
 	})
+}
+
+// selectHostForMDMReset picks the host that MDMResetEnrollment resets. Hosts can share a hardware
+// UUID, for example the Linux and Windows sides of a dual-boot machine, so when several hosts have
+// the UUID it returns the one whose platform belongs to the MDM platform being reset. Among several
+// Windows hosts it prefers the owner of the UUID's Windows MDM state, then the newest host, like
+// WindowsHostLiteByUUID. If no host matches, it keeps the lowest ID, as before.
+func selectHostForMDMReset(ctx context.Context, tx sqlx.ExtContext, hosts []fleet.Host, hostUUID, platform string) (fleet.Host, error) {
+	if len(hosts) == 1 {
+		return hosts[0], nil
+	}
+
+	mdmPlatform := fleet.ClassicMDMPlatform(platform)
+	var matches []fleet.Host
+	for _, h := range hosts {
+		if mdmPlatform != "" && fleet.ClassicMDMPlatform(h.Platform) == mdmPlatform {
+			matches = append(matches, h)
+		}
+	}
+	switch {
+	case len(matches) == 0:
+		return hosts[0], nil
+	case len(matches) == 1 || mdmPlatform != "windows":
+		return matches[0], nil
+	}
+
+	var ownerID uint
+	err := sqlx.GetContext(ctx, tx, &ownerID, windowsHostIDOfUUIDOwnerFirst, hostUUID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fleet.Host{}, ctxerr.Wrap(ctx, err, "resetting mdm enrollment: getting windows mdm owner of uuid")
+	}
+	for _, h := range matches {
+		if h.ID == ownerID {
+			return h, nil
+		}
+	}
+	return matches[len(matches)-1], nil
 }
 
 func (ds *Datastore) ClearHostEnrolledFromMigration(ctx context.Context, hostUUID string) error {

@@ -4697,7 +4697,7 @@ func (svc *MDMAppleCheckinAndCommandService) TokenUpdate(r *mdm.Request, m *mdm.
 		}
 
 		svc.logger.InfoContext(r.Context, "resetting mdm enrollment for old SCEP renewal", "host_uuid", r.ID)
-		if err := svc.ds.MDMResetEnrollment(r.Context, r.ID, false); err != nil {
+		if err := svc.ds.MDMResetEnrollment(r.Context, r.ID, false, "darwin"); err != nil {
 			return ctxerr.Wrap(r.Context, err, "failed resetting enrollment for device with old SCEP renewal", "host_uuid", r.ID)
 		}
 

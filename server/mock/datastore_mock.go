@@ -1212,7 +1212,7 @@ type SetHostMDMAppleEnrollmentPermissionsFunc func(ctx context.Context, hostUUID
 
 type RestoreMDMApplePendingDEPHostFunc func(ctx context.Context, host *fleet.Host) error
 
-type MDMResetEnrollmentFunc func(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error
+type MDMResetEnrollmentFunc func(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error
 
 type ClearHostEnrolledFromMigrationFunc func(ctx context.Context, hostUUID string) error
 
@@ -10931,11 +10931,11 @@ func (s *DataStore) RestoreMDMApplePendingDEPHost(ctx context.Context, host *fle
 	return s.RestoreMDMApplePendingDEPHostFunc(ctx, host)
 }
 
-func (s *DataStore) MDMResetEnrollment(ctx context.Context, hostUUID string, scepRenewalInProgress bool) error {
+func (s *DataStore) MDMResetEnrollment(ctx context.Context, hostUUID string, scepRenewalInProgress bool, platform string) error {
 	s.mu.Lock()
 	s.MDMResetEnrollmentFuncInvoked = true
 	s.mu.Unlock()
-	return s.MDMResetEnrollmentFunc(ctx, hostUUID, scepRenewalInProgress)
+	return s.MDMResetEnrollmentFunc(ctx, hostUUID, scepRenewalInProgress, platform)
 }
 
 func (s *DataStore) ClearHostEnrolledFromMigration(ctx context.Context, hostUUID string) error {
