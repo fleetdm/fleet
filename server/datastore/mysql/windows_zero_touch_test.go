@@ -34,6 +34,7 @@ func TestWindowsZeroTouch(t *testing.T) {
 		{"SetupStartsWhenTheHoldEnds", testWindowsZeroTouchSetupStartsWhenTheHoldEnds},
 		{"HoldAllowed", testWindowsZeroTouchHoldAllowed},
 		{"SharedSecretRefusedOnceEnrolled", testWindowsZeroTouchSharedSecretRefusedOnceEnrolled},
+		{"DeletedDuringSetup", testWindowsZeroTouchDeletedDuringSetup},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -977,4 +978,106 @@ func holdTokenOf(t *testing.T, ds *Datastore, hostID uint) string {
 	require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, zt.Status)
 	require.NotNil(t, zt.SignInToken)
 	return *zt.SignInToken
+}
+
+func testWindowsZeroTouchDeletedDuringSetup(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	enrollOsquery := func(hostUUID string) (*fleet.Host, error) {
+		return ds.EnrollOsquery(ctx, fleet.WithEnrollOsqueryHostID(hostUUID), fleet.WithEnrollOsqueryHardwareUUID(hostUUID),
+			fleet.WithEnrollOsqueryNodeKey(uuid.NewString()))
+	}
+	enrollOrbit := func(hostUUID string, hold fleet.WindowsZeroTouchEnrollHold) *fleet.Host {
+		host, err := ds.EnrollOrbit(ctx,
+			fleet.WithEnrollOrbitHostInfo(fleet.OrbitHostInfo{HardwareUUID: hostUUID, OsqueryIdentifier: hostUUID, Platform: "windows"}),
+			fleet.WithEnrollOrbitNodeKey(uuid.NewString()), fleet.WithEnrollOrbitWindowsZeroTouchHold(hold))
+		require.NoError(t, err)
+		return host
+	}
+	recorded := func(hostUUID string) bool {
+		var found bool
+		require.NoError(t, sqlx.GetContext(ctx, ds.writer(ctx), &found,
+			`SELECT EXISTS (SELECT 1 FROM windows_zero_touch_deleted_hosts WHERE host_uuid = ?)`, hostUUID))
+		return found
+	}
+
+	cases := []struct {
+		name string
+		// status is the host's zero-touch status when it's deleted, empty for a host that fleetd never asked to hold.
+		status       fleet.WindowsZeroTouchStatus
+		osqueryWaits bool
+	}{
+		{name: "awaiting the sign-in", status: fleet.WindowsZeroTouchAwaitingSignIn, osqueryWaits: true},
+		{name: "setting up", status: fleet.WindowsZeroTouchSettingUp, osqueryWaits: true},
+		{name: "setup failed", status: fleet.WindowsZeroTouchFailed, osqueryWaits: true},
+		{name: "setup completed", status: fleet.WindowsZeroTouchCompleted},
+		{name: "not a zero-touch host"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			hostUUID := uuid.NewString()
+			hold := fleet.WindowsZeroTouchEnrollHoldNew
+			if c.status == "" {
+				hold = fleet.WindowsZeroTouchEnrollHoldNone
+			}
+			host := enrollOrbit(hostUUID, hold)
+			if c.status != "" && c.status != fleet.WindowsZeroTouchAwaitingSignIn {
+				zt, err := ds.GetWindowsZeroTouchHost(ctx, host.ID)
+				require.NoError(t, err)
+				acct := newZeroTouchTestIdPAccount(t, ds, hostUUID+"@example.com")
+				signedIn, _, err := ds.SignInWindowsZeroTouchHost(ctx, host.ID, *zt.SignInToken, acct.UUID)
+				require.NoError(t, err)
+				require.True(t, signedIn)
+			}
+			if c.status == fleet.WindowsZeroTouchFailed || c.status == fleet.WindowsZeroTouchCompleted {
+				changed, err := ds.SetWindowsZeroTouchHostStatus(ctx, host.ID, c.status)
+				require.NoError(t, err)
+				require.True(t, changed)
+			}
+			require.NoError(t, ds.DeleteHost(ctx, host.ID))
+			require.Equal(t, c.osqueryWaits, recorded(hostUUID))
+
+			_, err := enrollOsquery(hostUUID)
+			if !c.osqueryWaits {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorIs(t, err, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost)
+			_, err = ds.HostLiteByIdentifier(ctx, hostUUID)
+			require.True(t, fleet.IsNotFound(err), "osquery didn't create the host")
+
+			// fleetd's enrollment finds no host, so Fleet holds it as a new one, and osquery then enrolls into it.
+			allowed, refusal, err := ds.WindowsZeroTouchHoldAllowed(ctx,
+				fleet.OrbitHostInfo{HardwareUUID: hostUUID, OsqueryIdentifier: hostUUID, Platform: "windows"}, false, false)
+			require.NoError(t, err)
+			require.True(t, allowed, refusal)
+			heldAgain := enrollOrbit(hostUUID, fleet.WindowsZeroTouchEnrollHoldNew)
+			require.NotEqual(t, host.ID, heldAgain.ID)
+			zt, err := ds.GetWindowsZeroTouchHost(ctx, heldAgain.ID)
+			require.NoError(t, err)
+			require.True(t, zt.Held())
+			require.False(t, recorded(hostUUID))
+			osqueryHost, err := enrollOsquery(hostUUID)
+			require.NoError(t, err)
+			require.Equal(t, heldAgain.ID, osqueryHost.ID)
+		})
+	}
+
+	t.Run("a device that stays away past the retention", func(t *testing.T) {
+		hostUUID := uuid.NewString()
+		require.NoError(t, ds.DeleteHost(ctx, enrollOrbit(hostUUID, fleet.WindowsZeroTouchEnrollHoldNew).ID))
+		recent := uuid.NewString()
+		require.NoError(t, ds.DeleteHost(ctx, enrollOrbit(recent, fleet.WindowsZeroTouchEnrollHoldNew).ID))
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx,
+				`UPDATE windows_zero_touch_deleted_hosts SET deleted_at = NOW(6) - INTERVAL ? DAY WHERE host_uuid = ?`,
+				windowsZeroTouchDeletedHostRetentionDays, hostUUID)
+			return err
+		})
+		_, err := enrollOsquery(hostUUID)
+		require.NoError(t, err)
+		require.True(t, recorded(hostUUID))
+		require.NoError(t, ds.CleanupWindowsZeroTouchDeletedHosts(ctx))
+		require.False(t, recorded(hostUUID))
+		require.True(t, recorded(recent))
+	})
 }

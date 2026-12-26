@@ -620,6 +620,10 @@ func deleteHosts(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error 
 		}
 	}
 
+	if err := recordDeletedWindowsZeroTouchHostsDB(ctx, tx, hostIDs); err != nil {
+		return err
+	}
+
 	stmt, args, err = sqlx.In(`DELETE FROM hosts WHERE id IN (?)`, hostIDs)
 	if err != nil {
 		return ctxerr.Wrapf(ctx, err, "building delete statement for hosts %v", hostIDs)
@@ -3078,6 +3082,11 @@ func (ds *Datastore) EnrollOrbit(ctx context.Context, opts ...fleet.DatastoreEnr
 		if err := sqlx.GetContext(ctx, tx, &host.UUID, `SELECT uuid FROM hosts WHERE id = ?`, host.ID); err != nil {
 			return ctxerr.Wrap(ctx, err, "load persisted host uuid after orbit enroll")
 		}
+		if hostInfo.Platform == "windows" && host.UUID != "" {
+			if err := forgetDeletedWindowsZeroTouchHostDB(ctx, tx, host.UUID); err != nil {
+				return err
+			}
+		}
 
 		return nil
 	})
@@ -3186,6 +3195,13 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 		case errors.Is(err, sql.ErrNoRows):
 			if enrollConfig.RequireOrbitEnrolledHost {
 				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
+			}
+			deletedInSetup, err := windowsZeroTouchDeletedHostDB(ctx, tx, hardwareUUID, osqueryHostID)
+			if err != nil {
+				return err
+			}
+			if deletedInSetup {
+				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost, "no matching host")
 			}
 			// We do not support duplicate host identifiers when using TPM-backed host identity certificates.
 			if enrollConfig.IdentityCert != nil && enrollConfig.IdentityCert.HostID != nil {

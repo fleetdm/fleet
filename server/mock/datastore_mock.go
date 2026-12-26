@@ -1582,6 +1582,8 @@ type SetWindowsZeroTouchHostStatusFunc func(ctx context.Context, hostID uint, st
 
 type SignInWindowsZeroTouchHostFunc func(ctx context.Context, hostID uint, signInToken string, idpAcctUUID string) (signedIn bool, previousAcctUUID string, err error)
 
+type CleanupWindowsZeroTouchDeletedHostsFunc func(ctx context.Context) error
+
 type GetMDMWindowsUserContextByHostUUIDFunc func(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error)
 
 type SetMDMWindowsEnrollmentFleetdSyncCapableFunc func(ctx context.Context, hostUUID string, capable bool) error
@@ -5059,6 +5061,9 @@ type DataStore struct {
 
 	SignInWindowsZeroTouchHostFunc        SignInWindowsZeroTouchHostFunc
 	SignInWindowsZeroTouchHostFuncInvoked bool
+
+	CleanupWindowsZeroTouchDeletedHostsFunc        CleanupWindowsZeroTouchDeletedHostsFunc
+	CleanupWindowsZeroTouchDeletedHostsFuncInvoked bool
 
 	GetMDMWindowsUserContextByHostUUIDFunc        GetMDMWindowsUserContextByHostUUIDFunc
 	GetMDMWindowsUserContextByHostUUIDFuncInvoked bool
@@ -12224,6 +12229,13 @@ func (s *DataStore) SignInWindowsZeroTouchHost(ctx context.Context, hostID uint,
 	s.SignInWindowsZeroTouchHostFuncInvoked = true
 	s.mu.Unlock()
 	return s.SignInWindowsZeroTouchHostFunc(ctx, hostID, signInToken, idpAcctUUID)
+}
+
+func (s *DataStore) CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error {
+	s.mu.Lock()
+	s.CleanupWindowsZeroTouchDeletedHostsFuncInvoked = true
+	s.mu.Unlock()
+	return s.CleanupWindowsZeroTouchDeletedHostsFunc(ctx)
 }
 
 func (s *DataStore) GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]fleet.WindowsEnrollmentUserContext, error) {

@@ -369,6 +369,11 @@ func (svc *Service) EnrollOsquery(ctx context.Context, enrollSecret, hostIdentif
 			)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed: end user authentication required")
 		}
+		if errors.Is(err, fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost) {
+			svc.logger.InfoContext(ctx, "blocking osquery enrollment: host deleted during windows zero-touch setup, fleetd enrolls first",
+				"host_identifier", hostIdentifier, "host_uuid", hardwareUUID)
+			return "", newOsqueryErrorWithInvalidNode("enroll failed: fleetd enrolls this host first")
+		}
 		if rejected, ok := errors.AsType[*fleet.EnrollmentRejectedError](err); ok {
 			svc.recordEnrollmentRejected(ctx, rejected.Reason, rejectedHostID(rejected, resolved.oneTime), attempt)
 			return "", newOsqueryErrorWithInvalidNode("enroll failed")

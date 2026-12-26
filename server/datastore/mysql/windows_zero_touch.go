@@ -6,6 +6,8 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
@@ -33,6 +35,77 @@ const windowsWipeRefAcknowledged = `EXISTS (
 
 // clearAcknowledgedWindowsWipeStmt forgets a reset or wipe the host already acknowledged, and keeps its other MDM actions.
 const clearAcknowledgedWindowsWipeStmt = `UPDATE host_mdm_actions SET wipe_ref = NULL WHERE host_id = ? AND ` + windowsWipeRefAcknowledged
+
+// windowsZeroTouchDeletedHostRetentionDays is how long only fleetd can create a host again that was deleted during zero-touch setup.
+const windowsZeroTouchDeletedHostRetentionDays = 30
+
+// recordDeletedWindowsZeroTouchHostsDB remembers the hosts still in zero-touch setup, before their delete. osquery enrolls again within
+// seconds and fleetd after a minute, and Fleet only holds a host again if fleetd's enrollment creates it.
+func recordDeletedWindowsZeroTouchHostsDB(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
+	// Most deleted hosts have no zero-touch row, and the plain read skips the locking insert for them.
+	stmt, args, err := sqlx.In(`
+SELECT h.uuid FROM hosts h JOIN windows_zero_touch_hosts wzt ON wzt.host_id = h.id
+WHERE h.id IN (?) AND h.uuid <> '' AND wzt.status <> ?`, hostIDs, fleet.WindowsZeroTouchCompleted)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "build select of deleted windows zero-touch hosts")
+	}
+	var hostUUIDs []string
+	if err := sqlx.SelectContext(ctx, tx, &hostUUIDs, stmt, args...); err != nil {
+		return ctxerr.Wrap(ctx, err, "select deleted windows zero-touch hosts")
+	}
+	for _, hostUUID := range hostUUIDs {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO windows_zero_touch_deleted_hosts (host_uuid) VALUES (?) ON DUPLICATE KEY UPDATE deleted_at = NOW(6)`, hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "record deleted windows zero-touch host")
+		}
+	}
+	return nil
+}
+
+// windowsZeroTouchDeletedHostDB reports whether one of these UUIDs was deleted during zero-touch setup and fleetd hasn't enrolled it since.
+func windowsZeroTouchDeletedHostDB(ctx context.Context, tx sqlx.QueryerContext, hostUUIDs ...string) (bool, error) {
+	hostUUIDs = slices.DeleteFunc(slices.Clone(hostUUIDs), func(hostUUID string) bool { return strings.TrimSpace(hostUUID) == "" })
+	if len(hostUUIDs) == 0 {
+		return false, nil
+	}
+	stmt, args, err := sqlx.In(`
+SELECT EXISTS (
+	SELECT 1 FROM windows_zero_touch_deleted_hosts WHERE host_uuid IN (?) AND deleted_at > NOW(6) - INTERVAL ? DAY
+)`, hostUUIDs, windowsZeroTouchDeletedHostRetentionDays)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "build check for deleted windows zero-touch host")
+	}
+	var deleted bool
+	if err := sqlx.GetContext(ctx, tx, &deleted, stmt, args...); err != nil {
+		return false, ctxerr.Wrap(ctx, err, "check for deleted windows zero-touch host")
+	}
+	return deleted, nil
+}
+
+// forgetDeletedWindowsZeroTouchHostDB lets osquery enroll the host again, once fleetd's enrollment created it.
+func forgetDeletedWindowsZeroTouchHostDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
+	// Most hosts have no row, and the plain read skips the locking delete for them.
+	var recorded bool
+	if err := sqlx.GetContext(ctx, tx, &recorded, `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_deleted_hosts WHERE host_uuid = ?)`,
+		hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "check record of deleted windows zero-touch host")
+	}
+	if !recorded {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM windows_zero_touch_deleted_hosts WHERE host_uuid = ?`, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "forget deleted windows zero-touch host")
+	}
+	return nil
+}
+
+func (ds *Datastore) CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error {
+	if _, err := ds.writer(ctx).ExecContext(ctx, `DELETE FROM windows_zero_touch_deleted_hosts WHERE deleted_at <= NOW(6) - INTERVAL ? DAY`,
+		windowsZeroTouchDeletedHostRetentionDays); err != nil {
+		return ctxerr.Wrap(ctx, err, "clean up deleted windows zero-touch hosts")
+	}
+	return nil
+}
 
 // windowsZeroTouchInstallKeyOf is the install key an orbit enrollment proves itself with. Only a Windows enrollment can use the key.
 func windowsZeroTouchInstallKeyOf(hostInfo fleet.OrbitHostInfo) string {

@@ -2802,6 +2802,9 @@ type Datastore interface {
 	SignInWindowsZeroTouchHost(ctx context.Context, hostID uint, signInToken, idpAcctUUID string) (signedIn bool, previousAcctUUID string,
 		err error)
 
+	// CleanupWindowsZeroTouchDeletedHosts forgets hosts deleted during Windows zero-touch setup that fleetd didn't enroll again in time.
+	CleanupWindowsZeroTouchDeletedHosts(ctx context.Context) error
+
 	// GetMDMWindowsUserContextByHostUUID returns the enrollment facts the user-scoped profile gate needs, keyed by host UUID.
 	GetMDMWindowsUserContextByHostUUID(ctx context.Context, hostUUIDs []string) (map[string]WindowsEnrollmentUserContext, error)
 

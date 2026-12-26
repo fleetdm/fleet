@@ -14,6 +14,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
+	"github.com/fleetdm/fleet/v4/server/service/contract"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
@@ -330,6 +331,28 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, token, signInToken(againKey), "it keeps the hold")
 		req.WindowsZeroTouchInstallKey = "install-2"
 		orbitEnroll(req, http.StatusUnauthorized)
+	})
+
+	t.Run("a host deleted during setup is held again", func(t *testing.T) {
+		req := newDevice("deleted", euaSecret, true)
+		host, nodeKey := enrollHeld(req)
+		token := signInToken(nodeKey)
+		osqueryEnroll := func(wantStatus int) {
+			details := map[string]map[string]string{"system_info": {"uuid": req.HardwareUUID, "hardware_serial": req.HardwareSerial}}
+			s.DoRawNoAuth("POST", "/api/osquery/enroll", jsonMustMarshal(t, contract.EnrollOsqueryAgentRequest{
+				EnrollSecret: euaSecret, HostIdentifier: req.HardwareUUID, HostDetails: details,
+			}), wantStatus)
+		}
+		osqueryEnroll(http.StatusOK)
+
+		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID), nil, http.StatusOK)
+		// osquery asks seconds after the delete, long before fleetd does, and Fleet doesn't hold a host that osquery created.
+		osqueryEnroll(http.StatusUnauthorized)
+		heldAgain, heldAgainKey := enrollHeld(req)
+		require.NotEqual(t, host.ID, heldAgain.ID)
+		require.NotEqual(t, token, signInToken(heldAgainKey))
+		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(heldAgain.ID))
+		osqueryEnroll(http.StatusOK)
 	})
 
 	t.Run("a managed host isn't held", func(t *testing.T) {
