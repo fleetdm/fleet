@@ -1970,15 +1970,15 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 		name    string
 		yaml    string
 		wantErr string
-		// expectConfig is the expected value of VPPAppTeam.Configuration the
-		// datastore receives. Empty means SetTeamVPPApps should be called with
-		// no configuration (clear).
-		expectConfig []byte
+		// expectConfigs is the VPPAppTeam.Configuration the datastore receives
+		// for each platform. Nil means SetTeamVPPApps should be called with no
+		// configuration (clear).
+		expectConfigs map[fleet.InstallableDevicePlatform][]byte
 	}{
 		{
-			name:         "valid configuration is read, validated, and stored as raw XML",
-			yaml:         "../../fleetctl/testdata/gitops/team_vpp_ios_with_config.yml",
-			expectConfig: wantXML,
+			name:          "valid configuration is read, validated, and stored as raw XML",
+			yaml:          "../../fleetctl/testdata/gitops/team_vpp_ios_with_config.yml",
+			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{fleet.IOSPlatform: wantXML},
 		},
 		{
 			name:    "invalid Fleet variable is rejected",
@@ -1986,8 +1986,28 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 			wantErr: "unsupported variable $FLEET_VAR_NDES_SCEP_PROXY_URL",
 		},
 		{
-			name: "missing configuration clears any prior configuration",
-			yaml: "../../fleetctl/testdata/gitops/team_vpp_ios_no_config.yml",
+			name:          "missing configuration clears any prior configuration",
+			yaml:          "../../fleetctl/testdata/gitops/team_vpp_ios_no_config.yml",
+			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{fleet.IOSPlatform: nil},
+		},
+		{
+			name: "no platform applies the configuration to iOS and iPadOS but not macOS",
+			yaml: "../../fleetctl/testdata/gitops/team_vpp_no_platform_with_config.yml",
+			expectConfigs: map[fleet.InstallableDevicePlatform][]byte{
+				fleet.MacOSPlatform:  nil,
+				fleet.IOSPlatform:    wantXML,
+				fleet.IPadOSPlatform: wantXML,
+			},
+		},
+		{
+			name:    "no platform with an invalid Fleet variable is rejected",
+			yaml:    "../../fleetctl/testdata/gitops/team_vpp_no_platform_with_invalid_config.yml",
+			wantErr: "unsupported variable $FLEET_VAR_NDES_SCEP_PROXY_URL",
+		},
+		{
+			name:    "macOS is rejected",
+			yaml:    "../../fleetctl/testdata/gitops/team_vpp_darwin_with_config.yml",
+			wantErr: `Couldn't apply (app_store_id "2"). macOS App Store apps don't support configurations.`,
 		},
 	}
 
@@ -2044,8 +2064,12 @@ func TestGitOpsTeamVPPAppleConfiguration(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.True(t, ds.SetTeamVPPAppsFuncInvoked)
-			require.Len(t, capturedApps, 1)
-			require.Equal(t, c.expectConfig, capturedApps[0].Configuration)
+			require.Len(t, capturedApps, len(c.expectConfigs))
+			gotConfigs := make(map[fleet.InstallableDevicePlatform][]byte, len(capturedApps))
+			for _, app := range capturedApps {
+				gotConfigs[app.Platform] = app.Configuration
+			}
+			require.Equal(t, c.expectConfigs, gotConfigs)
 		})
 	}
 }
