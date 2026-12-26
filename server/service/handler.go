@@ -818,6 +818,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	de.WithCustomMiddleware(errorLimiter).POST("/api/_version_/fleet/device/{token}/disk_encryption_pin", submitDiskEncryptionPINEndpoint, submitDiskEncryptionPINRequest{})
 	de.WithCustomMiddleware(errorLimiter).POST("/api/_version_/fleet/device/{token}/bypass_conditional_access", bypassConditionalAccessEndpoint, bypassConditionalAccessRequest{})
 	de.WithCustomMiddleware(errorLimiter).POST("/api/_version_/fleet/device/{token}/conditional_access/google", getDeviceGoogleConditionalAccessEndpoint, getDeviceGoogleConditionalAccessRequest{})
+	de.WithCustomMiddleware(errorLimiter).POST("/api/_version_/fleet/device/{token}/conditional_access/microsoft", startDeviceMicrosoftConditionalAccessSignInEndpoint, startDeviceMicrosoftConditionalAccessSignInRequest{})
 
 	// Endpoints exempt from the Fleet Desktop SSO gate.
 	deNoSSO := newDeviceSSOExemptEndpointer(svc, logger, opts, r, apiVersions...)
@@ -1137,6 +1138,11 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	ne.WithCustomMiddleware(limiter.Limit("google_conditional_access_register",
 		throttled.RateQuota{MaxRate: throttled.PerMin(600), MaxBurst: 100})).
 		POST("/api/_version_/fleet/google_conditional_access/register", registerGoogleConditionalAccessDeviceEndpoint, registerGoogleConditionalAccessDeviceRequest{})
+
+	// Called by fleetdm.com with this server's secret after an end user signs in to Microsoft from the web clip.
+	ne.WithCustomMiddleware(limiter.Limit("microsoft_conditional_access_register",
+		throttled.RateQuota{MaxRate: throttled.PerMin(600), MaxBurst: 100})).
+		POST("/api/_version_/fleet/microsoft_conditional_access/register", registerMicrosoftConditionalAccessDeviceEndpoint, registerMicrosoftConditionalAccessDeviceRequest{})
 
 	// This is a callback endpoint for calendar integration -- it is called to notify an event change in a user calendar
 	ne.POST("/api/_version_/fleet/calendar/webhook/{event_uuid}", calendarWebhookEndpoint, calendarWebhookRequest{})

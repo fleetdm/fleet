@@ -232,6 +232,9 @@ type getDeviceHostResponse struct {
 	// GoogleConditionalAccessSignInRequired tells the Self-service web clip to ask the
 	// Google status route for a sign-in URL.
 	GoogleConditionalAccessSignInRequired bool `json:"google_conditional_access_sign_in_required"`
+	// MicrosoftConditionalAccessSignInRequired tells the Self-service web clip to show the
+	// "Sign in to Microsoft" prompt.
+	MicrosoftConditionalAccessSignInRequired bool `json:"microsoft_conditional_access_sign_in_required"`
 }
 
 func (r getDeviceHostResponse) Error() error { return r.Err }
@@ -354,6 +357,10 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 	if err != nil {
 		return getDeviceHostResponse{Err: ctxerr.Wrap(ctx, err, "getting google conditional access sign-in state")}, nil
 	}
+	microsoftSignInRequired, err := svc.MicrosoftConditionalAccessSignInRequired(ctx, host)
+	if err != nil {
+		return getDeviceHostResponse{Err: ctxerr.Wrap(ctx, err, "getting microsoft conditional access sign-in state")}, nil
+	}
 
 	deviceGlobalConfig := fleet.DeviceGlobalConfig{
 		MDM: fleet.DeviceGlobalMDMConfig{
@@ -393,6 +400,7 @@ func getDeviceHostEndpoint(ctx context.Context, request interface{}, svc fleet.S
 		SelfService:         hasSelfService,
 	}
 	deviceResp.GoogleConditionalAccessSignInRequired = googleSignInRequired
+	deviceResp.MicrosoftConditionalAccessSignInRequired = microsoftSignInRequired
 	return deviceResp, nil
 }
 

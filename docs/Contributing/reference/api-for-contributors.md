@@ -1991,6 +1991,7 @@ Some routes are always exempt from SSO and others are exempt while a host is sti
 - `POST /api/v1/fleet/device/{token}/mdm/linux/trigger_escrow` — *exempt during setup experience*
 - `POST /api/v1/fleet/device/{token}/bypass_conditional_access` — *exempt during setup experience*
 - [Get device's Google conditional access status](#get-devices-google-conditional-access-status) (`POST /api/v1/fleet/device/{token}/conditional_access/google`) — *exempt during setup experience*
+- [Start device's Microsoft conditional access sign-in](#start-devices-microsoft-conditional-access-sign-in) (`POST /api/v1/fleet/device/{token}/conditional_access/microsoft`) — *exempt during setup experience*
 - [Download device's MDM manual enrollment profile](#download-devices-mdm-manual-enrollment-profile) (`GET /api/v1/fleet/device/{token}/mdm/apple/manual_enrollment_profile`) — *exempt during setup experience*
 - [Get device's software MDM command results](#get-devices-software-mdm-command-results) (`GET /api/v1/fleet/device/{token}/software/commands/{command_uuid}/results`) — *exempt during setup experience*
 - `POST /api/v1/fleet/device/{token}/configuration_profiles/{profile_uuid}/resend` — *exempt during setup experience*
@@ -4695,6 +4696,74 @@ Stores the host's Google device users and marks them as managed in Google.
 A wrong or missing secret returns `Status: 401`.
 
 To develop against these endpoints without fleetdm.com or a Google Workspace, use the [mock server](https://github.com/fleetdm/fleet/tree/main/cmd/google-conditional-access-mock).
+
+### Start device's Microsoft conditional access sign-in
+
+Used by the **Self-service** web clip on iOS and iPadOS hosts. The web clip shows a **Sign in to Microsoft** button when [Get host by Fleet Desktop token](https://fleetdm.com/docs/rest-api/rest-api#get-host-by-fleet-desktop-token) returns `microsoft_conditional_access_sign_in_required: true`. Selecting it calls this endpoint and opens `sign_in_url`.
+
+Each call that returns a `sign_in_url` creates a new single-use token, valid for 15 minutes, and counts as a sign-in attempt. Fleet stores only the token's SHA-256 hash. After 3 attempts in 24 hours with no completed sign-in, the response has no `sign_in_url`.
+
+`POST /api/v1/fleet/device/{token}/conditional_access/microsoft`
+
+#### Parameters
+
+| Name  | Type   | In   | Description                        |
+| ----- | ------ | ---- | ---------------------------------- |
+| token | string | path | The device's authentication token. |
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "sign_in_url": "https://fleetdm.com/api/v1/microsoft-compliance-partner/device-sign-in?entraTenantId=...&token=..."
+}
+```
+
+`sign_in_url` is omitted when the host doesn't need to sign in (see `microsoft_conditional_access_sign_in_required`) or has used up its sign-in attempts.
+
+### Register device with Microsoft conditional access
+
+**Note:** This endpoint is called by fleetdm.com after an end user signs in to Microsoft from the **Self-service** web clip on an iOS or iPadOS host. It's authenticated with the per-server secret that fleetdm.com returned when Entra was connected, sent as a bearer token.
+
+Stores the host's Entra device ID and user principal name. Fleet reports the host to Entra on the next iOS/iPadOS sync.
+
+`POST /api/v1/fleet/microsoft_conditional_access/register`
+
+#### Parameters
+
+| Name     | Type   | In   | Description                                                                 |
+| -------- | ------ | ---- | --------------------------------------------------------------------------- |
+| token    | string | body | **Required.** The single-use token from the host's `sign_in_url`. Fleet uses it up on the first call, whatever the result. |
+| id_token | string | body | **Required.** The ID token Microsoft returned to fleetdm.com. Its `nonce` must be the SHA-256 of `token`, in lowercase hex. |
+
+##### Request body
+
+```json
+{
+  "token": "<single-use token>",
+  "id_token": "<Microsoft ID token>"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{
+  "result": "done"
+}
+```
+
+`result` tells fleetdm.com which page to show the end user:
+
+- `done`: the host's Entra device ID is stored.
+- `not_allowed`: the token is unknown, used, or expired, the host isn't an enrolled iOS or iPadOS host, the ID token isn't valid for the connected tenant and Fleet's Microsoft app, its `nonce` doesn't match, or the Entra device ID belongs to another host.
+- `error`: Fleet couldn't register the host. The reason is in the server logs.
+
+A wrong or missing secret returns `Status: 401`.
 
 ### Get Okta conditional access SAML IdP metadata
 

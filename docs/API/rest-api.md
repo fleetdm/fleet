@@ -5569,6 +5569,7 @@ For iOS/iPadOS hosts, Fleet omits identifying details from the response: `uuid`,
     "display_text": "Annas-MacBook-Pro.local",
     "self_service": true,
     "google_conditional_access_sign_in_required": false,
+    "microsoft_conditional_access_sign_in_required": false,
     "org_logo_url_dark_mode": "https://example.com/logo.png",
     "org_logo_url_light_mode": "https://example.com/logo-light.png",
     "conditional_access_bypassed": false,
@@ -5728,6 +5729,8 @@ A profile with `"status": null` is a self-service profile the host can install b
 > `global_config.mdm.enabled_and_configured` only represents Apple MDM, and will return false if Apple MDM is not configured even if other platforms have MDM enabled and configured.
 
 > `google_conditional_access_sign_in_required` is `true` when the host is a company-owned iOS or iPadOS host, [Google conditional access](https://fleetdm.com/guides/google-conditional-access-integration) is connected, and the host isn't registered with Google yet. The **Self-service** web clip then starts the end user's Google sign-in. It's always `false` for other hosts.
+
+> `microsoft_conditional_access_sign_in_required` is `true` when the host is an iOS or iPadOS host enrolled in Fleet's MDM, [Entra conditional access](https://fleetdm.com/guides/entra-conditional-access-integration) is connected with iOS and iPadOS turned on, and Fleet doesn't have the host's Entra device ID yet. The **Self-service** web clip then shows a **Sign in to Microsoft** button. It's always `false` for other hosts.
 
 > Note: Android hosts can't be reached through this endpoint. They don't run Fleet Desktop, so they never get a token, and certificate authentication is limited to iOS and iPadOS. To read an Android host's vitals, use ["Get host"](#get-host).
 

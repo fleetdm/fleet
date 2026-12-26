@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -126,6 +127,9 @@ func (ds *Datastore) ConditionalAccessMicrosoftDelete(ctx context.Context) error
 		// Remove all last reported statuses.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM microsoft_compliance_partner_host_statuses;`); err != nil {
 			return ctxerr.Wrap(ctx, err, "deleting microsoft_compliance_partner_host_statuses")
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM microsoft_conditional_access_registrations;`); err != nil {
+			return ctxerr.Wrap(ctx, err, "deleting microsoft_conditional_access_registrations")
 		}
 		return nil
 	})
@@ -285,6 +289,101 @@ func (ds *Datastore) ListAppleMobileConditionalAccessHosts(ctx context.Context, 
 		return nil, ctxerr.Wrap(ctx, err, "list Apple mobile conditional access hosts")
 	}
 	return hosts, nil
+}
+
+func (ds *Datastore) GetAppleMobileConditionalAccessState(ctx context.Context, hostID uint) (*fleet.AppleMobileConditionalAccessState, error) {
+	var state fleet.AppleMobileConditionalAccessState
+	err := sqlx.GetContext(ctx, ds.reader(ctx), &state, `
+		SELECT (`+appleMobileEnrolled+`) AS enrolled,
+			EXISTS (SELECT 1 FROM microsoft_compliance_partner_host_statuses s WHERE s.host_id = h.id AND s.verified = 1) AS registered
+		FROM hosts h
+		`+appleMobileEnrollmentJoins+`
+		WHERE h.id = ?`, fleet.MDMAppleStatusAcknowledged, hostID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ctxerr.Wrap(ctx, notFound("Host").WithID(hostID))
+	}
+	if err != nil {
+		return nil, ctxerr.Wrap(ctx, err, "get Apple mobile conditional access state")
+	}
+	return &state, nil
+}
+
+const resetMicrosoftRegistrationColumns = `registration_token_hash = NULL, registration_token_expires_at = NULL,
+	registration_attempts = 0, first_registration_attempt_at = NULL`
+
+func (ds *Datastore) StartMicrosoftConditionalAccessRegistration(
+	ctx context.Context, hostUUID, tenantID string, tokenHash []byte, tokenTTL time.Duration,
+) (bool, error) {
+	var started bool
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		started = false
+		// A locking read of a missing row takes a gap lock, and two first sign-ins holding
+		// the same gap deadlock on their inserts, so the row is created before it is read.
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO microsoft_conditional_access_registrations (host_uuid, tenant_id) VALUES (?, ?)
+			ON DUPLICATE KEY UPDATE host_uuid = host_uuid`, hostUUID, tenantID); err != nil {
+			return ctxerr.Wrap(ctx, err, "inserting microsoft_conditional_access_registrations")
+		}
+		var row struct {
+			Attempts uint `db:"registration_attempts"`
+			InWindow bool `db:"in_window"`
+		}
+		if err := sqlx.GetContext(ctx, tx, &row, `
+			SELECT registration_attempts,
+				first_registration_attempt_at IS NOT NULL AND first_registration_attempt_at > NOW(6) - INTERVAL ? SECOND AS in_window
+			FROM microsoft_conditional_access_registrations
+			WHERE host_uuid = ?
+			FOR UPDATE`, int(fleet.MicrosoftConditionalAccessRegistrationWindow.Seconds()), hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "locking microsoft_conditional_access_registrations")
+		}
+		if row.InWindow && row.Attempts >= fleet.MicrosoftConditionalAccessMaxRegistrationAttempts {
+			return nil
+		}
+		// The token expires by the database's clock, the one that checks it when it is consumed.
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE microsoft_conditional_access_registrations
+			SET tenant_id = ?, registration_token_hash = ?, registration_token_expires_at = NOW(6) + INTERVAL ? MICROSECOND,
+				registration_attempts = IF(?, registration_attempts + 1, 1),
+				first_registration_attempt_at = IF(?, first_registration_attempt_at, NOW(6))
+			WHERE host_uuid = ?`, tenantID, tokenHash, tokenTTL.Microseconds(), row.InWindow, row.InWindow, hostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "counting microsoft conditional access registration attempt")
+		}
+		started = true
+		return nil
+	})
+	return started, err
+}
+
+func (ds *Datastore) ConsumeMicrosoftConditionalAccessRegistrationToken(ctx context.Context, tenantID string, tokenHash []byte) (string, error) {
+	var row struct {
+		HostUUID string `db:"host_uuid"`
+		TenantID string `db:"tenant_id"`
+		Valid    bool   `db:"valid"`
+	}
+	err := ds.withRetryTxx(ctx, func(tx sqlx.ExtContext) error {
+		if err := sqlx.GetContext(ctx, tx, &row, `
+			SELECT host_uuid, tenant_id, registration_token_expires_at > NOW(6) AS valid
+			FROM microsoft_conditional_access_registrations
+			WHERE registration_token_hash = ?
+			FOR UPDATE`, tokenHash); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ctxerr.Wrap(ctx, notFound("MicrosoftConditionalAccessRegistrationToken"))
+			}
+			return ctxerr.Wrap(ctx, err, "getting microsoft conditional access registration token")
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE microsoft_conditional_access_registrations SET `+resetMicrosoftRegistrationColumns+`
+			WHERE host_uuid = ?`, row.HostUUID); err != nil {
+			return ctxerr.Wrap(ctx, err, "consuming microsoft conditional access registration token")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if !row.Valid || !strings.EqualFold(row.TenantID, tenantID) {
+		return "", ctxerr.Wrap(ctx, notFound("MicrosoftConditionalAccessRegistrationToken"))
+	}
+	return row.HostUUID, nil
 }
 
 func (ds *Datastore) ConfirmAppleMobileConditionalAccess(ctx context.Context, status *fleet.HostConditionalAccessStatus, managed, compliant bool) error {

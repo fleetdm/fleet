@@ -100,6 +100,14 @@ The **Self-service** web clip, where the end user's Google sign-in starts, also 
 
 Android hosts don't need an endpoint for this. Fleet finds them in Google by itself.
 
+## Conditional access: Microsoft Entra on iOS and iPadOS
+
+If you would like Fleet to report iOS and iPadOS hosts to Microsoft Entra ([Conditional access: Entra](https://fleetdm.com/guides/entra-conditional-access-integration)), the following endpoint needs to be exposed to fleetdm.com:
+
+- `/api/*/fleet/microsoft_conditional_access/*`: Allows fleetdm.com to send Fleet the host's Entra device ID after the end user signs in to Microsoft.
+
+The **Self-service** web clip, where the end user's Microsoft sign-in starts, also needs `/device/*`, `/assets/*`, and `/api/*/fleet/device/*` exposed.
+
 ## Vanta
 
 If you would like to [connect Fleet to Vanta](https://fleetdm.com/guides/connect-fleet-to-vanta), the following endpoints need to be exposed to fleetdm.com:

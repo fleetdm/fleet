@@ -12,6 +12,7 @@ import createMockMacAdmins from "__mocks__/macAdminsMock";
 import { IDUPDetails } from "interfaces/host";
 import {
   IGetDeviceGoogleConditionalAccessResponse,
+  IStartDeviceMicrosoftConditionalAccessSignInResponse,
   IGetDeviceSoftwareResponse,
   IGetSetupExperienceStatusesResponse,
 } from "services/entities/device_user";
@@ -152,6 +153,15 @@ export const googleConditionalAccessHandler = (
 ) =>
   http.post(baseUrl("/device/:token/conditional_access/google"), () =>
     HttpResponse.json<IGetDeviceGoogleConditionalAccessResponse>({
+      ...overrides,
+    })
+  );
+
+export const microsoftConditionalAccessHandler = (
+  overrides?: Partial<IStartDeviceMicrosoftConditionalAccessSignInResponse>
+) =>
+  http.post(baseUrl("/device/:token/conditional_access/microsoft"), () =>
+    HttpResponse.json<IStartDeviceMicrosoftConditionalAccessSignInResponse>({
       ...overrides,
     })
   );

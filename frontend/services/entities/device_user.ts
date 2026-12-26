@@ -74,6 +74,12 @@ export interface IGetDeviceGoogleConditionalAccessResponse {
   sign_in_url?: string;
 }
 
+export interface IStartDeviceMicrosoftConditionalAccessSignInResponse {
+  /** fleetdm.com's Microsoft sign-in page. Absent when no sign-in is required
+   * or the host started too many sign-ins. */
+  sign_in_url?: string;
+}
+
 export default {
   loadHostDetails: ({
     token,
@@ -151,6 +157,16 @@ export default {
     return sendRequest(
       "POST",
       DEVICE_GOOGLE_CONDITIONAL_ACCESS(deviceAuthToken)
+    );
+  },
+
+  startMicrosoftConditionalAccessSignIn: (
+    deviceAuthToken: string
+  ): Promise<IStartDeviceMicrosoftConditionalAccessSignInResponse> => {
+    const { DEVICE_MICROSOFT_CONDITIONAL_ACCESS } = endpoints;
+    return sendRequest(
+      "POST",
+      DEVICE_MICROSOFT_CONDITIONAL_ACCESS(deviceAuthToken)
     );
   },
 

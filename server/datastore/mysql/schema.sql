@@ -2742,6 +2742,21 @@ CREATE TABLE `microsoft_compliance_partner_integrations` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `microsoft_conditional_access_registrations` (
+  `host_uuid` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tenant_id` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `registration_token_hash` binary(32) DEFAULT NULL,
+  `registration_token_expires_at` datetime(6) DEFAULT NULL,
+  `registration_attempts` int unsigned NOT NULL DEFAULT '0',
+  `first_registration_attempt_at` datetime(6) DEFAULT NULL,
+  `created_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6),
+  `updated_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`host_uuid`),
+  UNIQUE KEY `idx_microsoft_ca_registrations_token_hash` (`registration_token_hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `migration_status_tables` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `version_id` bigint NOT NULL,

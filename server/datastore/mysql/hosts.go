@@ -508,6 +508,8 @@ var additionalHostRefsByUUID = map[string]string{
 	"host_mdm_android_device_vitals":        "host_uuid",
 	"host_android_agent_vitals":             "host_uuid",
 	"host_mdm_profile_opt_ins":              "host_uuid",
+
+	"microsoft_conditional_access_registrations": "host_uuid",
 }
 
 // additionalHostRefsSoftDelete are tables that reference a host but for which

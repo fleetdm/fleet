@@ -11053,6 +11053,9 @@ func testHostsDeleteHosts(t *testing.T, ds *Datastore) {
 	err = holdWindowsZeroTouchHostDB(ctx, ds.writer(ctx), host.ID, fleet.WindowsZeroTouchEnrollHoldNew)
 	require.NoError(t, err)
 
+	_, err = ds.StartMicrosoftConditionalAccessRegistration(ctx, host.UUID, "tenant", make([]byte, 32), time.Minute)
+	require.NoError(t, err)
+
 	// Check there's an entry for the host in all the associated tables.
 	for _, hostRef := range hostRefs {
 		var ok bool

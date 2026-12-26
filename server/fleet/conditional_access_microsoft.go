@@ -65,3 +65,44 @@ type AppleMobileConditionalAccessHost struct {
 	LostModeEnabled  *bool      `db:"is_mdm_lost_mode_enabled"`
 	TargetOSVersion  string     `db:"target_os_version"`
 }
+
+const (
+	// MicrosoftConditionalAccessMaxRegistrationAttempts is how many sign-ins an iOS or
+	// iPadOS host can start from the web clip without a register call within
+	// MicrosoftConditionalAccessRegistrationWindow.
+	MicrosoftConditionalAccessMaxRegistrationAttempts = 3
+	MicrosoftConditionalAccessRegistrationWindow      = 24 * time.Hour
+)
+
+// AppleMobileConditionalAccessState is what decides whether an iOS or iPadOS host signs
+// in to Microsoft from the web clip.
+type AppleMobileConditionalAccessState struct {
+	// Enrolled uses the same enrollment check as the iOS/iPadOS sync.
+	Enrolled bool `db:"enrolled"`
+	// Registered is true when the host has a verified Entra device ID.
+	Registered bool `db:"registered"`
+}
+
+// MicrosoftConditionalAccessDeviceStatus is what the Self-service web clip of an iOS or
+// iPadOS host gets when the end user selects "Sign in to Microsoft".
+type MicrosoftConditionalAccessDeviceStatus struct {
+	// SignInURL is fleetdm.com's sign-in page. It is empty when no sign-in is required or
+	// the host started too many sign-ins without finishing one.
+	SignInURL string `json:"sign_in_url,omitempty"`
+}
+
+// MicrosoftConditionalAccessRegistration is what fleetdm.com sends after an end user
+// signed in to Microsoft from the web clip.
+type MicrosoftConditionalAccessRegistration struct {
+	Token   string `json:"token"`
+	IDToken string `json:"id_token"`
+}
+
+// MicrosoftConditionalAccessRegisterResult tells fleetdm.com which result page to show.
+type MicrosoftConditionalAccessRegisterResult string
+
+const (
+	MicrosoftConditionalAccessRegisterDone       MicrosoftConditionalAccessRegisterResult = "done"
+	MicrosoftConditionalAccessRegisterNotAllowed MicrosoftConditionalAccessRegisterResult = "not_allowed"
+	MicrosoftConditionalAccessRegisterError      MicrosoftConditionalAccessRegisterResult = "error"
+)
