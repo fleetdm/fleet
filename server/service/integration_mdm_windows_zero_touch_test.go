@@ -223,6 +223,32 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Nil(t, enrollment.AwaitingConfigurationAt, "fleetd runs setup, not Windows' setup screen")
 		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
 		require.Nil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
+
+		// fleetd moves the enrollment to SYSTEM when the enrollment call returns. A device that lost power during the call never
+		// finished the enrollment, which only the host's details show.
+		refetchRequestedAfterConfig := func() bool {
+			require.NoError(t, s.ds.UpdateHostRefetchRequested(ctx, host.ID, false))
+			orbitConfig(nodeKey)
+			h, err := s.ds.Host(ctx, host.ID)
+			require.NoError(t, err)
+			return h.RefetchRequested
+		}
+		recordedLongAgo := func(accountSID string) {
+			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
+				_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET created_at = ?, account_sid = ? WHERE id = ?`,
+					time.Now().Add(-windowsZeroTouchEnrollmentMoveTimeLimit), accountSID, enrollment.ID)
+				return err
+			})
+		}
+		// Redis outlives the test database, and with it the mark of an earlier run's enrollment with this ID.
+		require.NoError(t, s.keyValueStore.Delete(ctx, fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix+fmt.Sprint(enrollment.ID)))
+		require.False(t, refetchRequestedAfterConfig(), "the enrollment call takes about 2 minutes")
+		recordedLongAgo(fleet.WindowsSystemAccountSID)
+		require.False(t, refetchRequestedAfterConfig(), "fleetd moved the enrollment")
+		recordedLongAgo("")
+		require.True(t, refetchRequestedAfterConfig())
+		require.False(t, refetchRequestedAfterConfig(), "once per enrollment and interval")
+
 		scriptExecID := runScript(host.ID)
 		require.Empty(t, orbitConfig(nodeKey).Notifications.PendingScriptExecutionIDs)
 		var initResp fleet.OrbitSetupExperienceInitResponse

@@ -44,7 +44,64 @@ func Enroll(args EnrollmentArgs) error {
 		// do not enroll, it is a server
 		return ErrWindowsServer
 	}
+	removeUnfinishedEnrollment(args.DiscoveryURL)
 	return enrollHostToMDM(args)
+}
+
+// removeUnfinishedEnrollment unenrolls the device from an enrollment that Windows never finished, see hasUnfinishedEnrollment. Best
+// effort: if it stays, the enrollment that follows fails as it did before.
+func removeUnfinishedEnrollment(discoveryURL string) {
+	entries, err := readEnrollments()
+	if err != nil {
+		log.Info().Err(err).Msg("reading Windows MDM enrollments failed, not looking for an unfinished one")
+		return
+	}
+	if !hasUnfinishedEnrollment(entries, discoveryURL) {
+		return
+	}
+	log.Info().Msg("Windows never finished an earlier MDM enrollment, unenrolling to enroll again")
+	unenrollErr := unenrollHostFromMDM()
+	if unenrollErr == nil {
+		return
+	}
+	// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
+	if entries, err = readEnrollments(); err == nil && !hasUnfinishedEnrollment(entries, discoveryURL) {
+		log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
+		return
+	}
+	log.Error().Err(unenrollErr).Msg("unenrolling from an unfinished Windows MDM enrollment failed")
+}
+
+// readEnrollments returns the entries under HKLM\SOFTWARE\Microsoft\Enrollments.
+func readEnrollments() ([]enrollmentEntry, error) {
+	const enrollmentsPath = `SOFTWARE\Microsoft\Enrollments`
+	root, err := registry.OpenKey(registry.LOCAL_MACHINE, enrollmentsPath, registry.READ)
+	if err != nil {
+		if errors.Is(err, registry.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("open enrollments registry key: %w", err)
+	}
+	defer root.Close()
+
+	names, err := root.ReadSubKeyNames(-1)
+	if err != nil {
+		return nil, fmt.Errorf("read enrollment subkeys: %w", err)
+	}
+	entries := make([]enrollmentEntry, 0, len(names))
+	for _, name := range names {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, enrollmentsPath+`\`+name, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		entry := enrollmentEntry{subkeyName: name}
+		entry.discoveryURL, _, _ = k.GetStringValue("DiscoveryServiceFullURL")
+		entry.providerID, _, _ = k.GetStringValue("ProviderID")
+		entry.state, _, _ = k.GetIntegerValue("EnrollmentState")
+		k.Close()
+		entries = append(entries, entry)
+	}
+	return entries, nil
 }
 
 // Unenroll unenrolls the device from MDM.

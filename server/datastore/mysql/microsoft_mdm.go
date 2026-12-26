@@ -670,7 +670,10 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 			fleetd_bitlocker_pin_capable,
 			bitlocker_pin_request_pending,
 			managed_local_account_escrowed,
-			managed_local_account_rotation_requested
+			managed_local_account_rotation_requested,
+			id,
+			created_at,
+			account_sid
 		FROM mdm_windows_enrollments
 		WHERE host_uuid = ?
 		ORDER BY created_at DESC, id DESC
@@ -683,6 +686,9 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		BitLockerPINRequestPending           bool                                  `db:"bitlocker_pin_request_pending"`
 		ManagedLocalAccountEscrowed          bool                                  `db:"managed_local_account_escrowed"`
 		ManagedLocalAccountRotationRequested bool                                  `db:"managed_local_account_rotation_requested"`
+		EnrollmentID                         uint                                  `db:"id"`
+		EnrolledAt                           time.Time                             `db:"created_at"`
+		AccountSID                           string                                `db:"account_sid"`
 	}
 	if err := sqlx.GetContext(ctx, ds.reader(ctx), &row, stmt, hostUUID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -698,6 +704,9 @@ func (ds *Datastore) GetMDMWindowsHostConfigState(ctx context.Context, hostUUID 
 		BitLockerPINRequestPending:           row.BitLockerPINRequestPending,
 		ManagedLocalAccountEscrowed:          row.ManagedLocalAccountEscrowed,
 		ManagedLocalAccountRotationRequested: row.ManagedLocalAccountRotationRequested,
+		EnrollmentID:                         row.EnrollmentID,
+		EnrolledAt:                           row.EnrolledAt,
+		AccountSID:                           row.AccountSID,
 	}, nil
 }
 

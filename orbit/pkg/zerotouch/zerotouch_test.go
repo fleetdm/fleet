@@ -70,8 +70,9 @@ type fakeSystem struct {
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
 
-	// mdmEnrollErr fails the MDM enrollment as SYSTEM.
-	mdmEnrollErr error
+	// mdmEnrollErr fails the MDM enrollment as SYSTEM, which was asked for mdmEnrollCalls times.
+	mdmEnrollErr   error
+	mdmEnrollCalls int
 	// mdmEnrollments are the MDM enrollments started as the setup account, which fail to start with mdmEnrollStartErr.
 	mdmEnrollments    []*fakeProcess
 	mdmEnrollStartErr error
@@ -176,7 +177,11 @@ func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	return s.enrollmentID, nil
 }
 
-func (s *fakeSystem) EnrollMDM(windowsmdm.EnrollmentArgs) error { return s.mdmEnrollErr }
+func (s *fakeSystem) EnrollMDM(windowsmdm.EnrollmentArgs) error {
+	s.mdmEnrollCalls++
+	return s.mdmEnrollErr
+}
+
 func (s *fakeSystem) EnrollMDMAsSetupAccount(windowsmdm.EnrollmentArgs) (Process, error) {
 	if s.mdmEnrollStartErr != nil {
 		return nil, s.mdmEnrollStartErr
@@ -1899,16 +1904,20 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.step()
 		require.Len(t, h.sys.mdmEnrollments, 1)
 
-		// The device is enrolled, but the call hasn't returned: nothing moves yet, and asking again starts no second one.
+		// The device is enrolled, but the call hasn't returned: nothing moves yet, and asking again starts no second one. Not from
+		// SYSTEM either, which would first remove the enrollment that's being made, as one that Windows never finished.
 		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
 		require.Error(t, h.runner.EnrollInMDM(enrollArgs))
 		h.step()
 		require.Len(t, h.sys.mdmEnrollments, 1)
+		require.Equal(t, 1, h.sys.mdmEnrollCalls)
 		require.Equal(t, []string{"password", "password"}, h.sys.setupAccountEvents)
 
 		h.sys.mdmEnrollments[0].exited = true
 		h.step()
 		require.Equal(t, []string{fleet.WindowsSystemAccountSID}, h.client.accountReports)
+		require.Error(t, h.runner.EnrollInMDM(enrollArgs))
+		require.Equal(t, 2, h.sys.mdmEnrollCalls, "once the call returned, SYSTEM's is made again")
 		h.step()
 		require.Equal(t, []string{"password", "password", "enrollment moved", "deleted"}, h.sys.setupAccountEvents)
 	})

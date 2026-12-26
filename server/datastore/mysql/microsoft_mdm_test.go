@@ -2543,6 +2543,10 @@ func testMDMWindowsGetHostConfigState(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 	require.Equal(t, fleet.WindowsMDMAwaitingConfigurationNone, state.AwaitingConfiguration)
 	require.False(t, state.HasPendingCommands)
+	require.NotZero(t, state.EnrollmentID)
+	require.WithinDuration(t, time.Now(), state.EnrolledAt, time.Minute)
+	require.Empty(t, state.AccountSID)
+	require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, state.EnrollmentID, d.MDMEnrollUserID, fleet.WindowsSystemAccountSID))
 
 	// queue a command -> has pending commands
 	cmd := &fleet.MDMWindowsCommand{CommandUUID: uuid.NewString(), RawCommand: []byte("<Exec></Exec>"), TargetLocURI: "./test/uri"}
@@ -2551,6 +2555,7 @@ func testMDMWindowsGetHostConfigState(t *testing.T, ds *Datastore) {
 	state, err = ds.GetMDMWindowsHostConfigState(ctx, d.HostUUID)
 	require.NoError(t, err)
 	require.True(t, state.HasPendingCommands)
+	require.Equal(t, fleet.WindowsSystemAccountSID, state.AccountSID)
 	// The ack -> not-pending transition (SaveResponse soft-dequeue plus the per-session MDMWindowsRefreshHasPendingCommands) is covered by testSaveResponse.
 
 	// awaiting_configuration is reflected in the combined read

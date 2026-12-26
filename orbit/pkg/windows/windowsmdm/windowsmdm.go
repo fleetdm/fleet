@@ -4,6 +4,7 @@ package windowsmdm
 import (
 	"errors"
 	"regexp"
+	"strings"
 
 	"github.com/fleetdm/fleet/v4/server/mdm/microsoft/syncml"
 )
@@ -51,4 +52,39 @@ func isActiveFleetEnrollment(providerID string, state uint64, subkeyName string)
 	return providerID == syncml.DocProvisioningAppProviderID &&
 		state != windowsEnrollmentStateUnknown &&
 		windowsEnrollmentGUIDRe.MatchString(subkeyName)
+}
+
+// localManagementProviderID is the provider of the entry that Windows' MDM bridge registers, which isn't an MDM server's.
+const localManagementProviderID = "Local_Management"
+
+// windowsEnrollmentStateLastCounted is the highest EnrollmentState that Fleet counts as an enrollment, in its mdm_windows query.
+const windowsEnrollmentStateLastCounted = 3
+
+// enrollmentEntry is an HKLM\SOFTWARE\Microsoft\Enrollments\<subkeyName> entry. A value it doesn't have is empty, or 0 for the state.
+type enrollmentEntry struct {
+	subkeyName   string
+	discoveryURL string
+	providerID   string
+	state        uint64
+}
+
+// hasUnfinishedEnrollment reports whether the device's only MDM enrollment is one at discoveryURL without a provider ID: Windows never
+// finished it, as after a power cut. Unenrolling is for the whole device, so never beside another MDM server's entry, in any state.
+func hasUnfinishedEnrollment(entries []enrollmentEntry, discoveryURL string) bool {
+	unfinished := false
+	for _, e := range entries {
+		if !windowsEnrollmentGUIDRe.MatchString(e.subkeyName) {
+			continue
+		}
+		switch {
+		case e.providerID == "" && e.discoveryURL == "", e.providerID == localManagementProviderID:
+			// Not an MDM server's enrollment.
+		case e.providerID == "" && strings.EqualFold(e.discoveryURL, discoveryURL):
+			// Unenrolling leaves the entry behind, in a state that Fleet doesn't count.
+			unfinished = unfinished || e.state <= windowsEnrollmentStateLastCounted
+		default:
+			return false
+		}
+	}
+	return unfinished
 }

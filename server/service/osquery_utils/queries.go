@@ -3515,6 +3515,24 @@ func deduceMDMNameWindows(data map[string]string) string {
 	return fleet.MDMNameFromServerURL(serverURL)
 }
 
+// windowsEnrollmentIsUnfinished reports an enrollment in this Fleet server without the provider ID that Fleet's answer sets: Windows
+// never finished it, as after a power cut during the enrollment.
+func windowsEnrollmentIsUnfinished(ctx context.Context, ds fleet.Datastore, data map[string]string) (bool, error) {
+	discoveryURL := data["discovery_service_url"]
+	if discoveryURL == "" || data["provider_id"] != "" {
+		return false, nil
+	}
+	appConfig, err := ds.AppConfig(ctx)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "get app config to check the windows mdm discovery url")
+	}
+	fleetDiscoveryURL, err := microsoft_mdm.ResolveWindowsMDMDiscovery(appConfig.ServerSettings.ServerURL)
+	if err != nil {
+		return false, ctxerr.Wrap(ctx, err, "resolve windows mdm discovery url")
+	}
+	return strings.EqualFold(discoveryURL, fleetDiscoveryURL), nil
+}
+
 func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *fleet.Host, ds fleet.Datastore, rows []map[string]string) error {
 	if len(rows) == 0 {
 		// no mdm information in the registry
@@ -3534,6 +3552,14 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 	}
 
 	data := rows[0]
+	unfinished, err := windowsEnrollmentIsUnfinished(ctx, ds, data)
+	if err != nil {
+		return err
+	}
+	if unfinished {
+		// fleetd finds no enrollment on such a device either, so the host isn't enrolled, and Fleet asks fleetd to enroll it again.
+		data = map[string]string{"installation_type": data["installation_type"]}
+	}
 	var enrolled bool
 	var automatic bool
 	serverURL := data["discovery_service_url"]

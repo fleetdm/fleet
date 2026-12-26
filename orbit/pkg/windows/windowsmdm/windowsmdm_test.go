@@ -32,6 +32,50 @@ func TestIsActiveFleetEnrollment(t *testing.T) {
 	}
 }
 
+func TestHasUnfinishedEnrollment(t *testing.T) {
+	const (
+		discoveryURL = "https://fleet.example.com/api/mdm/microsoft/discovery"
+		guid         = "39771ECF-778A-41BD-AD7A-C6DA11E20FC8"
+		otherGUID    = "1AAFDD9F-778A-41BD-AD7A-C6DA11E20FC8"
+	)
+	// What a power cut during the enrollment leaves: Fleet's discovery URL, no provider ID.
+	unfinished := enrollmentEntry{subkeyName: guid, discoveryURL: "https://FLEET.example.com/api/mdm/microsoft/discovery", state: 2}
+
+	testCases := []struct {
+		name    string
+		entries []enrollmentEntry
+		want    bool
+	}{
+		{name: "unfinished", entries: []enrollmentEntry{unfinished}, want: true},
+		{name: "unfinished without a state", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL}}, want: true},
+		{name: "unfinished beside entries that aren't an mdm server's", entries: []enrollmentEntry{
+			unfinished,
+			{subkeyName: otherGUID, state: 1},
+			{subkeyName: otherGUID, providerID: "Local_Management", state: 1},
+			{subkeyName: "Status", discoveryURL: "https://mdm.example.com", providerID: "MS DM Server", state: 1},
+		}, want: true},
+		{name: "left behind by unenrolling", entries: []enrollmentEntry{{subkeyName: guid, discoveryURL: discoveryURL, state: 4}}},
+		{name: "enrolled in fleet", entries: []enrollmentEntry{
+			unfinished, {subkeyName: otherGUID, discoveryURL: discoveryURL, providerID: "Fleet", state: 1},
+		}},
+		{name: "another mdm's entry in a state fleet doesn't count", entries: []enrollmentEntry{
+			unfinished, {subkeyName: otherGUID, discoveryURL: "https://mdm.example.com", providerID: "MS DM Server", state: 5},
+		}},
+		{name: "unfinished in another server", entries: []enrollmentEntry{
+			unfinished, {subkeyName: otherGUID, discoveryURL: "https://other.example.com/api/mdm/microsoft/discovery", state: 2},
+		}},
+		{name: "entry that isn't named as an enrollment", entries: []enrollmentEntry{
+			{subkeyName: "Status", discoveryURL: discoveryURL, state: 2},
+		}},
+		{name: "no enrollments"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, hasUnfinishedEnrollment(tc.entries, discoveryURL))
+		})
+	}
+}
+
 func TestEnrollError(t *testing.T) {
 	apiErr := errors.New("RegisterDeviceWithManagement failed: The specified account does not exist. (0x80070525 - 2147943717)")
 	for _, tc := range []struct {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -17,6 +18,35 @@ import (
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/sso"
 )
+
+// windowsZeroTouchEnrollmentMoveTimeLimit is how long fleetd has to move an enrollment to SYSTEM, which takes it about 2 minutes.
+const windowsZeroTouchEnrollmentMoveTimeLimit = 5 * time.Minute
+
+// windowsZeroTouchUnmovedEnrollmentRefetchInterval is how often Fleet asks for the details of a host whose enrollment stays unmoved.
+const windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour
+
+// refetchWindowsZeroTouchHostWithUnmovedEnrollment asks for the details of a host whose enrollment fleetd didn't move to SYSTEM in time.
+// A device that lost power before Windows applied Fleet's answer has no enrollment to move, and only its details show that.
+func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context.Context, host *fleet.Host,
+	state *fleet.MDMWindowsHostConfigState,
+) {
+	if state.EnrollmentID == 0 || state.AccountSID != "" || time.Since(state.EnrolledAt) < windowsZeroTouchEnrollmentMoveTimeLimit {
+		return
+	}
+	key := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(state.EnrollmentID), 10)
+	requested, err := svc.keyValueStore.Get(ctx, key)
+	if err == nil && requested == nil {
+		// Marked before the refetch, so a failure waits for the next interval instead of retrying on every config.
+		err = svc.keyValueStore.Set(ctx, key, strconv.FormatUint(uint64(host.ID), 10), windowsZeroTouchUnmovedEnrollmentRefetchInterval)
+		if err == nil {
+			err = svc.ds.UpdateHostRefetchRequested(ctx, host.ID, true)
+		}
+	}
+	if err != nil {
+		svc.logger.WarnContext(ctx, "windows zero-touch: requesting host refetch for an unmoved mdm enrollment failed", "err", err,
+			"host_id", host.ID)
+	}
+}
 
 // windowsZeroTouchOrbitConfig returns the zero-touch part of a Windows host's orbit config, or nil for a host that isn't set up with
 // zero-touch. held reports whether Fleet still holds profiles, scripts and software for the host.

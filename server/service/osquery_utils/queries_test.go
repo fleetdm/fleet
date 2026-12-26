@@ -1732,6 +1732,31 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			wantServerURL:        "https://myinstall.local",
 			wantMDMSolName:       fleet.WellKnownMDMFleet,
 		},
+		{
+			// Windows never applied Fleet's answer to the enrollment, as after a power cut during it.
+			name: "off unfinished enrollment in this fleet server",
+			data: []map[string]string{
+				{
+					"discovery_service_url": "https://FLEET.example.com/api/mdm/microsoft/discovery",
+					"installation_type":     "Client",
+				},
+			},
+		},
+		{
+			name: "on enrollment without a provider id in another server",
+			data: []map[string]string{
+				{
+					"discovery_service_url": "https://mdm.example.com/EnrollmentServer/Discovery.svc",
+					"installation_type":     "Client",
+				},
+			},
+			wantEnrolled:   true,
+			wantServerURL:  "https://mdm.example.com/EnrollmentServer/Discovery.svc",
+			wantMDMSolName: fleet.UnknownMDMName,
+		},
+	}
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}, nil
 	}
 
 	for _, c := range cases {

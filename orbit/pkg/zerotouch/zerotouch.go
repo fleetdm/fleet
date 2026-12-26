@@ -333,6 +333,10 @@ type Runner struct {
 	enrollsAsSetupAccount atomic.Bool
 	// mdmEnrollRequest is the MDM enrollment that Windows refused, for the step loop to make as the setup account. Guarded by mu.
 	mdmEnrollRequest *windowsmdm.EnrollmentArgs
+	// mdmEnrollMu is held during SYSTEM's MDM enrollment call and setupAccountEnrolls is set during the setup account's: SYSTEM's
+	// first removes an enrollment that Windows never finished, which is what one that's being made looks like.
+	mdmEnrollMu         sync.Mutex
+	setupAccountEnrolls atomic.Bool
 	// updateHoldDeadline is updateHoldUntil in Unix nanoseconds, for HoldsUpdates.
 	updateHoldDeadline atomic.Int64
 
@@ -662,6 +666,11 @@ func (r *Runner) HoldsUpdates() bool {
 // nobody is signed in, as at the sign-in screen. The step loop then makes it from a process that runs as the setup account, and
 // the error says so: the receiver asks again on every config until Fleet sees the device enrolled.
 func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
+	r.mdmEnrollMu.Lock()
+	defer r.mdmEnrollMu.Unlock()
+	if r.setupAccountEnrolls.Load() {
+		return errors.New("the mdm enrollment as the zero-touch setup account is still running")
+	}
 	err := r.sys.EnrollMDM(args)
 	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
 		return err
@@ -1614,6 +1623,7 @@ func (r *Runner) enrollInMDM(now time.Time) {
 		switch {
 		case r.mdmEnrollment.Exited():
 			r.mdmEnrollment = nil
+			r.setupAccountEnrolls.Store(false)
 			if enrolled, _, err := r.sys.FleetMDMEnrollment(); err != nil || !enrolled {
 				r.mdmEnrollFailed(now, err, "windows zero-touch: mdm enrollment as the setup account failed")
 				return
@@ -1631,8 +1641,15 @@ func (r *Runner) enrollInMDM(now time.Time) {
 	if args == nil || !r.canEnrollAsSetupAccount() || now.Before(r.mdmEnrollNextAttempt) {
 		return
 	}
+	// Not while the receiver's call from SYSTEM runs. If Windows refuses that one too, it asks again.
+	if !r.mdmEnrollMu.TryLock() {
+		return
+	}
+	r.setupAccountEnrolls.Store(true)
+	r.mdmEnrollMu.Unlock()
 	p, err := r.sys.EnrollMDMAsSetupAccount(*args)
 	if err != nil {
+		r.setupAccountEnrolls.Store(false)
 		r.mdmEnrollFailed(now, err, "windows zero-touch: start mdm enrollment as the setup account")
 		return
 	}
