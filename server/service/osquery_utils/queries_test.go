@@ -1793,7 +1793,7 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 				if c.enrollmentAge == 0 {
 					return nil, common_mysql.NotFound("MDMWindowsEnrolledDevice")
 				}
-				return &fleet.MDMWindowsHostConfigState{LastEnrolledAt: time.Now().Add(-c.enrollmentAge)}, nil
+				return &fleet.MDMWindowsHostConfigState{EnrolledAt: time.Now().Add(-c.enrollmentAge)}, nil
 			}
 			ds.SetOrUpdateMDMDataFuncInvoked = false
 			ds.MDMWindowsGetEnrolledDeviceWithHostUUIDFuncInvoked = false

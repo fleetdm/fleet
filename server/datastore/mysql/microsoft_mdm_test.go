@@ -2544,26 +2544,8 @@ func testMDMWindowsGetHostConfigState(t *testing.T, ds *Datastore) {
 	require.Equal(t, fleet.WindowsMDMAwaitingConfigurationNone, state.AwaitingConfiguration)
 	require.False(t, state.HasPendingCommands)
 	require.NotZero(t, state.EnrollmentID)
+	require.WithinDuration(t, time.Now(), state.EnrolledAt, time.Minute)
 	require.Empty(t, state.AccountSID)
-	// Only an enrollment moves the time of the last one. A row from before Fleet recorded it has the row's creation.
-	anHourAgo, createdAt := time.Now().Add(-time.Hour), time.Now().Add(-2*time.Hour)
-	stateWithLastEnrolledAt := func(lastEnrolledAt *time.Time) *fleet.MDMWindowsHostConfigState {
-		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			_, err := q.ExecContext(ctx, `UPDATE mdm_windows_enrollments SET last_enrolled_at = ?, created_at = ? WHERE id = ?`,
-				lastEnrolledAt, createdAt, state.EnrollmentID)
-			return err
-		})
-		state, err := ds.GetMDMWindowsHostConfigState(ctx, d.HostUUID)
-		require.NoError(t, err)
-		return state
-	}
-	require.WithinDuration(t, time.Now(), state.LastEnrolledAt, time.Minute)
-	require.WithinDuration(t, createdAt, stateWithLastEnrolledAt(nil).LastEnrolledAt, time.Minute)
-	require.WithinDuration(t, anHourAgo, stateWithLastEnrolledAt(&anHourAgo).LastEnrolledAt, time.Minute)
-	require.NoError(t, ds.MDMWindowsInsertEnrolledDevice(ctx, d))
-	state, err = ds.GetMDMWindowsHostConfigState(ctx, d.HostUUID)
-	require.NoError(t, err)
-	require.WithinDuration(t, time.Now(), state.LastEnrolledAt, time.Minute)
 	require.NoError(t, ds.SetMDMWindowsEnrollmentAccountSID(ctx, state.EnrollmentID, d.MDMEnrollUserID, fleet.WindowsSystemAccountSID))
 
 	// queue a command -> has pending commands

@@ -3566,7 +3566,7 @@ func directIngestMDMWindows(ctx context.Context, logger *slog.Logger, host *flee
 		switch {
 		case err != nil && !fleet.IsNotFound(err):
 			return ctxerr.Wrap(ctx, err, "get windows host config state for an unfinished enrollment")
-		case state != nil && time.Since(state.LastEnrolledAt) < WindowsEnrollmentInProgressTimeLimit:
+		case state != nil && time.Since(state.EnrolledAt) < WindowsEnrollmentInProgressTimeLimit:
 			return nil
 		}
 		// fleetd finds no enrollment on such a device either, so the host isn't enrolled, and Fleet asks fleetd to enroll it again.

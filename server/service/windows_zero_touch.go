@@ -32,7 +32,7 @@ const windowsZeroTouchUnmovedEnrollmentRefetchInterval = time.Hour
 func (svc *Service) refetchWindowsZeroTouchHostWithUnmovedEnrollment(ctx context.Context, host *fleet.Host,
 	state *fleet.MDMWindowsHostConfigState,
 ) {
-	if state.EnrollmentID == 0 || state.AccountSID != "" || time.Since(state.LastEnrolledAt) < windowsZeroTouchEnrollmentMoveTimeLimit {
+	if state.EnrollmentID == 0 || state.AccountSID != "" || time.Since(state.EnrolledAt) < windowsZeroTouchEnrollmentMoveTimeLimit {
 		return
 	}
 	key := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + strconv.FormatUint(uint64(state.EnrollmentID), 10)
