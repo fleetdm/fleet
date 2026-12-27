@@ -4,21 +4,16 @@
 LOGGED_IN_USER=$(scutil <<< "show State:/Users/ConsoleUser" | awk '/Name :/ { print $3 }')
 # functions
 
+# PKGID is a regular expression that must match the whole receipt ID.
 expand_pkgid_and_map() {
   local PKGID="$1"
   local FUNC="$2"
-  if [[ "$PKGID" == *"*" ]]; then
-    local prefix="${PKGID%\*}"
-    # Convert (.*) to .* for regex matching to handle patterns like (.*).com.example.app
-    local regex_pattern=$(echo "$prefix" | sed 's/(\.\*)/.*/g')
-    echo "Expanding wildcard for PKGID: $PKGID (pattern: ^${regex_pattern})"
-    for receipt in $(pkgutil --pkgs | grep -E "^${regex_pattern}"); do
-      echo "Processing $receipt"
-      "$FUNC" "$receipt"
-    done
-  else
-    "$FUNC" "$PKGID"
-  fi
+  local receipt
+  echo "Finding package receipts that match $PKGID"
+  for receipt in $(pkgutil --pkgs="$PKGID"); do
+    echo "Processing $receipt"
+    "$FUNC" "$receipt"
+  done
 }
 
 forget_pkg() {
@@ -173,7 +168,7 @@ remove_tsh_bin() { # remove_tsh_bin <home directory>
   )
 }
 
-# Remove teleport-suite packages (handles wildcard patterns with (.*))
+# Remove teleport-suite packages. The tctl and tsh receipt IDs start with Teleport's team ID.
 remove_pkg_files '(.*).com.gravitational.teleport.tctl'
 forget_pkg '(.*).com.gravitational.teleport.tctl'
 remove_pkg_files '(.*).com.gravitational.teleport.tsh'
