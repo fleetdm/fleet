@@ -103,9 +103,9 @@ func ProcessAndEnqueueProfiles(ctx context.Context,
 		}
 
 		// Determine whether the command was enqueued (even if push notification failed).
-		var e *NotificationFailedError
+		_, pushFailed := errors.AsType[*NotificationFailedError](err)
 		switch {
-		case errors.As(err, &e):
+		case pushFailed:
 			logger.DebugContext(ctx, "failed sending push notifications, profiles still enqueued", "details", err)
 			ch <- remoteResult{nil, target.CmdUUID}
 			// this is fine to pass as success here, since we have sent the command but just didn't notify the client, but when the client checks back in it will process this profile.
