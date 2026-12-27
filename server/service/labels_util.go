@@ -46,13 +46,8 @@ func loadLabelsFromNames(ctx context.Context, ds fleet.Datastore, labelNames []s
 	return labelsMap, nil
 }
 
-func verifyLabelsToAssociate(ctx context.Context, ds fleet.Datastore, entityTeamID *uint, labelNames []string, user *fleet.User) error {
-	_, err := loadLabelsToAssociate(ctx, ds, entityTeamID, labelNames, user)
-	return err
-}
-
-// loadLabelsToAssociate is verifyLabelsToAssociate that also returns the verified labels by name. Fleets can share
-// label names, so IDs must come from this lookup rather than one across every fleet the user can see.
+// loadLabelsToAssociate verifies that the entity can use the labels and returns them by name. Fleets can share label
+// names, so IDs must come from this lookup rather than one across every fleet the user can see.
 func loadLabelsToAssociate(ctx context.Context, ds fleet.Datastore, entityTeamID *uint, labelNames []string, user *fleet.User) (map[string]*fleet.Label, error) {
 	if len(labelNames) == 0 {
 		return nil, nil

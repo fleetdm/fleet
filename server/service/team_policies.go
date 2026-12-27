@@ -86,8 +86,13 @@ func (svc Service) NewTeamPolicy(ctx context.Context, teamID uint, tp fleet.NewT
 		return nil, fleet.ErrMissingLicense
 	}
 
-	if err := verifyLabelsToAssociate(ctx, svc.ds, &teamID, slices.Concat(tp.LabelsIncludeAny, tp.LabelsIncludeAll, tp.LabelsExcludeAny, tp.LabelsExcludeAll), vc.User); err != nil {
+	labelNames := slices.Concat(tp.LabelsIncludeAny, tp.LabelsIncludeAll, tp.LabelsExcludeAny, tp.LabelsExcludeAll)
+	labels, err := loadLabelsToAssociate(ctx, svc.ds, &teamID, labelNames, vc.User)
+	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "verify labels to associate")
+	}
+	if err := verifyNoBuiltInLabels(ctx, labelNames, labels); err != nil {
+		return nil, err
 	}
 
 	policy, err := svc.ds.NewTeamPolicy(ctx, teamID, ptr.Uint(vc.UserID()), p)
@@ -719,8 +724,18 @@ func (svc *Service) modifyPolicy(ctx context.Context, teamID *uint, id uint, p f
 		return nil, fleet.ErrMissingLicense
 	}
 
-	if err := verifyLabelsToAssociate(ctx, svc.ds, teamID, slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll, p.LabelsExcludeAny, p.LabelsExcludeAll), authz.UserFromContext(ctx)); err != nil {
+	labelNames := slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll, p.LabelsExcludeAny, p.LabelsExcludeAll)
+	labels, err := loadLabelsToAssociate(ctx, svc.ds, teamID, labelNames, authz.UserFromContext(ctx))
+	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "verify labels to associate")
+	}
+	// The UI sends the stored labels back on every save, so policies that already target a built-in label must still save.
+	storedLabels := slices.Concat(policy.LabelsIncludeAny, policy.LabelsIncludeAll, policy.LabelsExcludeAny, policy.LabelsExcludeAll)
+	newLabelNames := slices.DeleteFunc(labelNames, func(name string) bool {
+		return slices.ContainsFunc(storedLabels, func(l fleet.LabelIdent) bool { return l.LabelName == name })
+	})
+	if err := verifyNoBuiltInLabels(ctx, newLabelNames, labels); err != nil {
+		return nil, err
 	}
 
 	var removeAllMemberships bool

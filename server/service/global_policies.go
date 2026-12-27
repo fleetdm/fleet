@@ -57,8 +57,13 @@ func (svc Service) NewGlobalPolicy(ctx context.Context, p fleet.PolicyPayload) (
 		return nil, fleet.ErrMissingLicense
 	}
 
-	if err := verifyLabelsToAssociate(ctx, svc.ds, nil, slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll, p.LabelsExcludeAny, p.LabelsExcludeAll), vc.User); err != nil {
+	labelNames := slices.Concat(p.LabelsIncludeAny, p.LabelsIncludeAll, p.LabelsExcludeAny, p.LabelsExcludeAll)
+	labels, err := loadLabelsToAssociate(ctx, svc.ds, nil, labelNames, vc.User)
+	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "verify labels to associate")
+	}
+	if err := verifyNoBuiltInLabels(ctx, labelNames, labels); err != nil {
+		return nil, err
 	}
 
 	policy, err := svc.ds.NewGlobalPolicy(ctx, ptr.Uint(vc.UserID()), p)
@@ -448,6 +453,9 @@ func (svc *Service) ApplyPolicySpecs(ctx context.Context, policies []*fleet.Poli
 						Message: fmt.Sprintf("label %q does not exist, or cannot be applied to this policy", label),
 					})
 				}
+			}
+			if err := verifyNoBuiltInLabels(ctx, labels, labelsMap); err != nil {
+				return err
 			}
 		}
 

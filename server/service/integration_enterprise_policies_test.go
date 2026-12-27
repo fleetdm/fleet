@@ -896,6 +896,56 @@ func (s *integrationEnterpriseTestSuite) TestPolicyLabelsIncludeAll() {
 	}
 }
 
+func (s *integrationEnterpriseTestSuite) TestPolicyBuiltInLabelsRejected() {
+	t := s.T()
+	const errText = "label is built-in. Only custom labels are supported."
+
+	team, err := s.ds.NewTeam(t.Context(), &fleet.Team{Name: t.Name()})
+	require.NoError(t, err)
+	var lblResp fleet.CreateLabelResponse
+	s.DoJSON("POST", "/api/latest/fleet/labels", fleet.LabelPayload{Name: uuid.NewString(), Query: "SELECT 1"}, http.StatusOK, &lblResp)
+	custom := lblResp.Label.Name
+	withBuiltIn := []string{custom, fleet.BuiltinLabelNameMacOS}
+
+	for _, tm := range []*fleet.Team{nil, team} {
+		var teamID *uint
+		var teamName string
+		if tm != nil {
+			teamID, teamName = &tm.ID, tm.Name
+		}
+		res := s.Do("POST", "/api/latest/fleet/policies", fleet.CreatePolicyRequest{
+			TeamID: teamID, Name: "new-" + t.Name(), Query: "SELECT 1", LabelsIncludeAny: withBuiltIn,
+		}, http.StatusBadRequest)
+		require.Contains(t, extractServerErrorText(res.Body), errText)
+
+		res = s.Do("POST", "/api/latest/fleet/spec/policies", fleet.ApplyPolicySpecsRequest{Specs: []*fleet.PolicySpec{{
+			Name: "spec-" + t.Name(), Query: "SELECT 1", Team: teamName, LabelsExcludeAny: withBuiltIn,
+		}}}, http.StatusBadRequest)
+		require.Contains(t, extractServerErrorText(res.Body), errText)
+
+		// A policy saved with a built-in label before they were rejected.
+		payload := fleet.PolicyPayload{Name: "existing-" + t.Name(), Query: "SELECT 1", LabelsIncludeAny: []string{fleet.BuiltinLabelNameMacOS}}
+		var existing *fleet.Policy
+		if tm == nil {
+			existing, err = s.ds.NewGlobalPolicy(t.Context(), nil, payload)
+		} else {
+			existing, err = s.ds.NewTeamPolicy(t.Context(), tm.ID, nil, payload)
+		}
+		require.NoError(t, err)
+		path := fmt.Sprintf("/api/latest/fleet/policies/%d", existing.ID)
+
+		// It still saves with its own labels, but can't gain another built-in label.
+		s.Do("PATCH", path, map[string]any{"description": "new", "labels_include_any": withBuiltIn}, http.StatusOK)
+		res = s.Do("PATCH", path, map[string]any{
+			"labels_include_any": []string{fleet.BuiltinLabelNameMacOS, fleet.BuiltinLabelNameAllHosts},
+		}, http.StatusBadRequest)
+		require.Contains(t, extractServerErrorText(res.Body), errText)
+		saved, err := s.ds.Policy(t.Context(), existing.ID)
+		require.NoError(t, err)
+		require.Len(t, saved.LabelsIncludeAny, 2)
+	}
+}
+
 // A host authenticates with its node key and fully controls the fleet_policy_query_<id> keys it
 // sends to distributed/write, so results for policies outside its scope must never be persisted.
 func (s *integrationEnterpriseTestSuite) TestPolicyResultsForOutOfScopePoliciesAreDiscarded() {
