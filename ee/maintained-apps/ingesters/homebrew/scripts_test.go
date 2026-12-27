@@ -4129,7 +4129,7 @@ func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
 	require.True(t, ok)
 	_, helpers, ok = strings.Cut(helpers, "# functions\n")
 	require.True(t, ok)
-	calls := regexp.MustCompile(`(?m)^(?:remove_pkg_files|forget_pkg) '.*'$`).FindAllString(string(b), -1)
+	calls := regexp.MustCompile(`(?m)^(?:(?:remove_pkg_files|forget_pkg) '.*'|rm -rf '/Applications/.*')$`).FindAllString(string(b), -1)
 	require.Len(t, calls, 6)
 
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -4157,6 +4157,11 @@ func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
 		require.NoError(t, os.WriteFile(receipt, []byte(file+"\n"), 0o600))
 	}
 
+	// A symlinked bundle is removed without touching what it points to.
+	linked := filepath.Join(root, "linked.app")
+	require.NoError(t, os.Rename(filepath.Join(root, "Applications/tsh.app"), linked))
+	require.NoError(t, os.Symlink(linked, filepath.Join(root, "Applications/tsh.app")))
+
 	// Like the real pkgutil, the stub matches --pkgs=REGEXP against whole IDs
 	// and fails for a receipt that doesn't exist.
 	const stub = `pkgutil() {
@@ -4174,7 +4179,8 @@ func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
   esac
 }
 `
-	cmd := exec.Command("bash", "-c", stub+helpers+"\n"+strings.Join(calls, "\n"))
+	run := strings.ReplaceAll(strings.Join(calls, "\n"), "'/Applications/", "'"+root+"/Applications/")
+	cmd := exec.Command("bash", "-c", stub+helpers+"\n"+run)
 	cmd.Env = append(os.Environ(), "ROOT="+root)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, string(out))
@@ -4190,6 +4196,7 @@ func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
 	}
 	require.ElementsMatch(t, []string{longer, dashed}, names("receipts"), string(out))
 	require.ElementsMatch(t, []string{"dashed.app", "tshd.app"}, names("Applications"), string(out))
+	require.FileExists(t, filepath.Join(linked, "Contents/MacOS/tsh"), string(out))
 }
 
 func TestBrewSignalsUnmarshal(t *testing.T) {
