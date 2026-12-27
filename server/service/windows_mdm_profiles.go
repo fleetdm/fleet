@@ -172,13 +172,11 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 		// ValidateUserProvided classified the stored form; a secret can supply the BitLocker target.
 		cp.TargetsBitLockerCSP = fleet.SyncMLTargetsBitLockerCSP([]byte(expanded))
 
-		// ValidateUserProvided also ran the BitLocker license check on the stored form, so run it again on the
-		// expanded copy, as the batch path does. Only its license verdict is used here.
-		if !license.IsPremium(ctx) {
-			expandedCP := fleet.MDMWindowsConfigProfile{Name: cp.Name, SyncML: []byte(expanded)}
-			if err := expandedCP.ValidateUserProvided(false); errors.Is(err, fleet.ErrMissingLicense) {
-				return nil, nil, "", ctxerr.Wrap(ctx, err)
-			}
+		// ValidateUserProvided also ran the BitLocker license check on the stored form, so check the expanded
+		// copy too, as the batch path does. Scan every <LocURI> instead of re-running ValidateUserProvided,
+		// which stops at the first validation error and would miss a BitLocker LocURI that comes after one.
+		if !license.IsPremium(ctx) && expandedSyncMLHasBitLockerLocURI([]byte(expanded)) {
+			return nil, nil, "", ctxerr.Wrap(ctx, fleet.ErrMissingLicense)
 		}
 	}
 
@@ -210,6 +208,40 @@ func (svc *Service) parseAndValidateWindowsConfigProfile(ctx context.Context, te
 	}
 
 	return &cp, usesFleetVars, teamName, nil
+}
+
+// expandedSyncMLHasBitLockerLocURI reports whether any <LocURI> in a secret-expanded Windows profile targets the
+// BitLocker CSP. It checks every <LocURI>, like ValidateUserProvided does for the license, rather than only
+// Item/Target LocURIs, and it doesn't stop at LocURI format errors. LocURIs read before malformed XML still count.
+func expandedSyncMLHasBitLockerLocURI(syncML []byte) bool {
+	dec := xml.NewDecoder(bytes.NewReader(syncML))
+	dec.Strict = true
+	var inLocURI bool
+	var locURI strings.Builder
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return false
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "LocURI" {
+				inLocURI = true
+				locURI.Reset()
+			}
+		case xml.CharData:
+			if inLocURI {
+				locURI.Write(t)
+			}
+		case xml.EndElement:
+			if t.Name.Local == "LocURI" && inLocURI {
+				inLocURI = false
+				if fleet.LocURITargetsReservedNode(locURI.String(), syncml.FleetBitLockerTargetLocURI) {
+					return true
+				}
+			}
+		}
+	}
 }
 
 // updateMDMWindowsConfigProfile implements the Windows branch of

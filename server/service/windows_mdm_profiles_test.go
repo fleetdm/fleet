@@ -1407,6 +1407,16 @@ func TestWindowsConfigProfileSecretBitLockerLicense(t *testing.T) {
 		return svc, ctx, ds
 	}
 
+	profileWithLocURIs := func(locURIs ...string) []byte {
+		var sb strings.Builder
+		sb.WriteString("<Replace>")
+		for _, locURI := range locURIs {
+			sb.WriteString("<Item><Target><LocURI>" + locURI + "</LocURI></Target><Data>1</Data></Item>")
+		}
+		sb.WriteString("</Replace>")
+		return []byte(sb.String())
+	}
+
 	bitLockerSecret := map[string]string{"BITLOCKER_NODE": bitLockerLocURI}
 
 	uploadCases := []struct {
@@ -1499,6 +1509,68 @@ func TestWindowsConfigProfileSecretBitLockerLicense(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, ds.UpdateMDMWindowsConfigProfileFuncInvoked)
 			require.Equal(t, profile, stored.SyncML, "stored profile keeps the unexpanded variable")
+		})
+	}
+
+	// An earlier expanded LocURI that fails format validation (/invalid) must not hide a later secret-backed
+	// BitLocker LocURI, in either order, on upload and edit.
+	orderSecrets := map[string]string{"BAD_NODE": "/invalid", "BITLOCKER_NODE": bitLockerLocURI, "OTHER_NODE": otherLocURI}
+	orderCases := []struct {
+		name        string
+		tier        string
+		locURIs     []string
+		wantLicense bool
+	}{
+		{name: "free rejects invalid LocURI before secret-backed BitLocker LocURI", tier: fleet.TierFree, locURIs: []string{"$FLEET_SECRET_BAD_NODE", secretVar}, wantLicense: true},
+		{name: "free rejects secret-backed BitLocker LocURI before invalid LocURI", tier: fleet.TierFree, locURIs: []string{secretVar, "$FLEET_SECRET_BAD_NODE"}, wantLicense: true},
+		{name: "free allows invalid LocURI before secret-backed non-BitLocker LocURI", tier: fleet.TierFree, locURIs: []string{"$FLEET_SECRET_BAD_NODE", "$FLEET_SECRET_OTHER_NODE"}},
+		{name: "premium allows invalid LocURI before secret-backed BitLocker LocURI", tier: fleet.TierPremium, locURIs: []string{"$FLEET_SECRET_BAD_NODE", secretVar}},
+	}
+	for _, c := range orderCases {
+		profile := profileWithLocURIs(c.locURIs...)
+
+		t.Run("upload "+c.name, func(t *testing.T) {
+			svc, ctx, ds := setup(t, c.tier, orderSecrets)
+			var stored fleet.MDMWindowsConfigProfile
+			ds.NewMDMWindowsConfigProfileFunc = func(ctx context.Context, cp fleet.MDMWindowsConfigProfile, usesFleetVars []fleet.FleetVarName) (*fleet.MDMWindowsConfigProfile, error) {
+				stored = cp
+				cp.ProfileUUID = "w-profile-uuid"
+				return &cp, nil
+			}
+			_, err := svc.NewMDMWindowsConfigProfile(ctx, 0, "custom-profile", profile, nil, fleet.LabelsIncludeAll, nil, "", false, false)
+			if c.wantLicense {
+				require.ErrorIs(t, err, fleet.ErrMissingLicense)
+				require.False(t, ds.NewMDMWindowsConfigProfileFuncInvoked)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, profile, stored.SyncML, "stored profile keeps the unexpanded variables")
+		})
+
+		t.Run("edit "+c.name, func(t *testing.T) {
+			svc, ctx, ds := setup(t, c.tier, orderSecrets)
+			existing := &fleet.MDMWindowsConfigProfile{
+				ProfileUUID: "w" + uuid.NewString(),
+				Name:        "custom-profile",
+				TeamID:      ptr.UintOrNilIfZero(0),
+				SyncML:      profileWithLocURI(otherLocURI),
+			}
+			ds.GetMDMWindowsConfigProfileFunc = func(ctx context.Context, puid string) (*fleet.MDMWindowsConfigProfile, error) {
+				return existing, nil
+			}
+			var stored fleet.MDMWindowsConfigProfile
+			ds.UpdateMDMWindowsConfigProfileFunc = func(ctx context.Context, p fleet.MDMWindowsConfigProfile, usesFleetVars []fleet.FleetVarName) (*fleet.MDMWindowsConfigProfile, error) {
+				stored = p
+				return &p, nil
+			}
+			err := svc.UpdateMDMConfigProfile(ctx, existing.ProfileUUID, "", profile, nil, fleet.LabelsIncludeAll, nil, optjson.Slice[byte]{}, nil, nil, nil)
+			if c.wantLicense {
+				require.ErrorIs(t, err, fleet.ErrMissingLicense)
+				require.False(t, ds.UpdateMDMWindowsConfigProfileFuncInvoked)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, profile, stored.SyncML, "stored profile keeps the unexpanded variables")
 		})
 	}
 }
