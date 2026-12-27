@@ -4135,16 +4135,19 @@ func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	const (
-		tctl  = "QH8AA5B8UP.com.gravitational.teleport.tctl"
-		tsh   = "QH8AA5B8UP.com.gravitational.teleport.tsh"
-		bins  = "com.gravitational.teleport"
-		other = "QH8AA5B8UP.com.gravitational.teleport.tshd"
+		tctl = "QH8AA5B8UP.com.gravitational.teleport.tctl"
+		tsh  = "QH8AA5B8UP.com.gravitational.teleport.tsh"
+		bins = "com.gravitational.teleport"
+		// Unrelated IDs that a prefix match or an unescaped dot would catch.
+		longer = "QH8AA5B8UP.com.gravitational.teleport.tshd"
+		dashed = "com-gravitational-teleport"
 	)
 	for id, file := range map[string]string{
-		tctl:  "tctl.app/Contents/MacOS/tctl",
-		tsh:   "tsh.app/Contents/MacOS/tsh",
-		bins:  "teleport",
-		other: "tshd.app/Contents/MacOS/tshd",
+		tctl:   "tctl.app/Contents/MacOS/tctl",
+		tsh:    "tsh.app/Contents/MacOS/tsh",
+		bins:   "teleport",
+		longer: "tshd.app/Contents/MacOS/tshd",
+		dashed: "dashed.app/Contents/MacOS/dashed",
 	} {
 		path := filepath.Join(root, "Applications", file)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
@@ -4185,8 +4188,8 @@ func TestTeleportSuiteUninstallRemovesReceipts(t *testing.T) {
 		}
 		return names
 	}
-	require.Equal(t, []string{other}, names("receipts"), string(out))
-	require.Equal(t, []string{"tshd.app"}, names("Applications"), string(out))
+	require.ElementsMatch(t, []string{longer, dashed}, names("receipts"), string(out))
+	require.ElementsMatch(t, []string{"dashed.app", "tshd.app"}, names("Applications"), string(out))
 }
 
 func TestBrewSignalsUnmarshal(t *testing.T) {

@@ -169,12 +169,12 @@ remove_tsh_bin() { # remove_tsh_bin <home directory>
 }
 
 # Remove teleport-suite packages. The tctl and tsh receipt IDs start with Teleport's team ID.
-remove_pkg_files '(.*).com.gravitational.teleport.tctl'
-forget_pkg '(.*).com.gravitational.teleport.tctl'
-remove_pkg_files '(.*).com.gravitational.teleport.tsh'
-forget_pkg '(.*).com.gravitational.teleport.tsh'
-remove_pkg_files 'com.gravitational.teleport'
-forget_pkg 'com.gravitational.teleport'
+remove_pkg_files '(.*)\.com\.gravitational\.teleport\.tctl'
+forget_pkg '(.*)\.com\.gravitational\.teleport\.tctl'
+remove_pkg_files '(.*)\.com\.gravitational\.teleport\.tsh'
+forget_pkg '(.*)\.com\.gravitational\.teleport\.tsh'
+remove_pkg_files 'com\.gravitational\.teleport'
+forget_pkg 'com\.gravitational\.teleport'
 
 # Explicitly remove apps from /Applications (in case pkgutil removal didn't catch them)
 rm -rf '/Applications/tctl.app'
