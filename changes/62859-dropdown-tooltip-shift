@@ -1,0 +1,1 @@
+- Fixed an issue in Safari where the **Actions** menu and other dropdowns shifted when hovering over a disabled option with a tooltip.

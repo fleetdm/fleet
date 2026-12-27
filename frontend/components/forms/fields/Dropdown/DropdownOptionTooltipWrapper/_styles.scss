@@ -9,6 +9,9 @@
     color: $ui-fleet-black-50;
   }
   .dropdown-option-tooltip-wrapper {
+    // Left inline, Safari shrinks the option by the element's negative margin
+    // while the tooltip is mounted, shifting the options below it.
+    display: block;
     width: 100%;
   }
   .dropdown-option-tooltip-wrapper__element {
