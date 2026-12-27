@@ -932,6 +932,7 @@ func (s *integrationEnterpriseTestSuite) TestPolicyBuiltInLabelsRejected() {
 			existing, err = s.ds.NewTeamPolicy(t.Context(), tm.ID, nil, payload)
 		}
 		require.NoError(t, err)
+		require.NotNil(t, existing)
 		path := fmt.Sprintf("/api/latest/fleet/policies/%d", existing.ID)
 
 		// It still saves with its own labels, but can't gain another built-in label.
@@ -942,7 +943,11 @@ func (s *integrationEnterpriseTestSuite) TestPolicyBuiltInLabelsRejected() {
 		require.Contains(t, extractServerErrorText(res.Body), errText)
 		saved, err := s.ds.Policy(t.Context(), existing.ID)
 		require.NoError(t, err)
-		require.Len(t, saved.LabelsIncludeAny, 2)
+		var savedNames []string
+		for _, l := range saved.LabelsIncludeAny {
+			savedNames = append(savedNames, l.LabelName)
+		}
+		require.ElementsMatch(t, withBuiltIn, savedNames)
 	}
 }
 
