@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.6.3",
+      "version": "1.6.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'CMTrace Open' AND publisher = 'Adam Gell';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'CMTrace Open' AND publisher = 'Adam Gell' AND version_compare(version, '1.6.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'CMTrace Open' AND publisher = 'Adam Gell' AND version_compare(version, '1.6.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('cmtrace-open.exe','cmtrace-open-lite.exe'));"
       },
-      "installer_url": "https://github.com/adamgell/cmtraceopen/releases/download/v1.6.3/CMTrace-Open_1.6.3_x64.msi",
+      "installer_url": "https://github.com/adamgell/cmtraceopen/releases/download/v1.6.4/CMTrace-Open_1.6.4_x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "e1ddffbc",
-      "sha256": "c6529792aa13761a432ff93b91e13816ff991ddd53e9e59ffe1d3588d7251b45",
+      "sha256": "ced9d5b6b25398a30e53d5ab48e30f1017c0d68c72c6ccff7758042b3388c1a5",
       "default_categories": [
         "Utilities"
       ],

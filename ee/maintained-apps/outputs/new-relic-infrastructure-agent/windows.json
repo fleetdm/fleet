@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.2.1",
+      "version": "2.3.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'New Relic Infrastructure Agent' AND publisher = 'New Relic, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'New Relic Infrastructure Agent' AND publisher = 'New Relic, Inc.' AND version_compare(version, '2.2.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'New Relic Infrastructure Agent' AND publisher = 'New Relic, Inc.' AND version_compare(version, '2.3.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'new relic infrastructure agent.exe');"
       },
-      "installer_url": "https://download.newrelic.com/infrastructure_agent/windows/newrelic-infra.2.2.1.msi",
+      "installer_url": "https://download.newrelic.com/infrastructure_agent/windows/newrelic-infra.2.3.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "de9f13ee",
-      "sha256": "448409f4468161ad7ab136078af24d9727d40c0c440694d0d6c65872aab21b53",
+      "sha256": "ba78c8eded6c28cff758f1d04101d9324889a0fbe6b8181cb15fcab0e6f64a51",
       "default_categories": [
         "Utilities"
       ],

@@ -5,5 +5,23 @@
   "installer_format": "dmg",
   "slug": "webex/darwin",
   "install_script_path": "ee/maintained-apps/inputs/homebrew/scripts/webex_install.sh",
-  "default_categories": ["Communication"]
+  "default_categories": ["Communication"],
+  "post_uninstall_scripts": [
+    "# Remove every user's staged Webex upgrades. Root works from a pinned working",
+    "# directory after checking its real path: the user owns this tree and could swap",
+    "# a symlink in.",
+    "for home in /Users/*; do",
+    "  spark_dir=\"$home/Library/Application Support/Cisco Spark\"",
+    "  [[ -d \"$spark_dir\" ]] || continue",
+    "  real_home=$(cd \"$home\" && /bin/pwd -P) || continue",
+    "  (",
+    "    cd \"$spark_dir\" || exit 1",
+    "    if [[ \"$(/bin/pwd -P)\" != \"$real_home/Library/Application Support/Cisco Spark\" ]]; then",
+    "      echo \"refusing to remove $spark_dir/Webexteams_upgrades_*: $spark_dir resolves to $(/bin/pwd -P)\"",
+    "      exit 1",
+    "    fi",
+    "    rm -rf Webexteams_upgrades_*",
+    "  ) || echo \"Failed to remove Webex upgrades from '$spark_dir'.\"",
+    "done"
+  ]
 }

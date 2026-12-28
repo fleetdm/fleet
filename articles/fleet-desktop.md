@@ -1,6 +1,6 @@
 # Fleet Desktop
 
-Fleet Desktop is a self-service portal for your end users. On macOS, it's an app. On Windows and [Linux](https://fleetdm.com/docs/get-started/faq#what-host-operating-systems-does-fleet-support), it shows up in the system tray. A Fleet Desktop app for Windows is [coming soon](https://github.com/fleetdm/fleet/issues/50162).
+Fleet Desktop is a self-service portal for your end users. On macOS and Windows, it's an app. On [Linux](https://fleetdm.com/docs/get-started/faq#what-host-operating-systems-does-fleet-support), it shows up in the system tray.
 
 Fleet Desktop unlocks two key benefits:
 
@@ -16,18 +16,29 @@ Fleet Desktop is deployed automatically when you [enroll hosts](https://fleetdm.
 
 The best practice on macOS is to also deploy the [Fleet Desktop app](https://fleetdm.com/software-catalog/fleet-desktop-darwin). The app is required for [patch notifications](https://fleetdm.com/guides/patching-end-user-experience#force-patch-notify-before-patching) and Fleet's [Platform SSO extension](https://fleetdm.com/guides/deploying-apple-account-provisioning-with-fleet). If you want, you can [hide the menu bar icon](#hide-the-menu-bar-icon-on-macos).
 
-1. Add the Fleet Desktop app as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps#add-a-fleet-maintained-app) and select **Automatic**. Fleet creates a policy that installs the app on Macs that don't have it, and reinstalls it if an end user deletes it.
+1. Add the Fleet Desktop app as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps#add-a-fleet-maintained-app) and under **Deploy**, select **Force install**. Fleet creates a policy that installs the app on Macs that don't have it, and reinstalls it if an end user deletes it.
 2. Install it on new Macs during [setup experience](https://fleetdm.com/guides/setup-experience#install-software).
 
-> If your Fleet deployment requires [mTLS client certificates](https://fleetdm.com/guides/fleetd-mtls), Fleet hasn't confirmed yet that the Fleet Desktop app can load the **My device** page. Fleet is testing this in Fleet 5.3 ([#55448](https://github.com/fleetdm/fleet/issues/55448)).
+### Windows
+
+The best practice on Windows is to also deploy the [Fleet Desktop app](https://fleetdm.com/software-catalog/fleet-desktop-windows). It opens **My device** in its own window instead of the web browser, and while it's open, its taskbar icon shows how many policies are failing. End users open it from the Start menu. The Fleet Desktop icon stays in the system tray and still opens **My device** in the web browser.
+
+1. Add the Fleet Desktop app as a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps#add-a-fleet-maintained-app) and under **Deploy**, select **Force install**. Fleet creates a policy that installs the app on Windows hosts that don't have it, and reinstalls it if it's removed.
+2. Install it on new Windows hosts during [setup experience](https://fleetdm.com/guides/windows-linux-setup-experience#install-software).
+
+> On Arm hosts, Windows runs the Fleet Desktop app through its built-in x64 emulation. If a fleet only has Arm hosts, you can add "Fleet Desktop (ARM64)" instead, which runs natively. A fleet can have only one of the two. [Learn more](https://fleetdm.com/guides/fleet-maintained-apps#windows)
+
+> If your Fleet deployment requires [mTLS client certificates](https://fleetdm.com/guides/fleetd-mtls), Fleet hasn't confirmed yet that the Fleet Desktop app on macOS and Windows can load the **My device** page. Fleet is testing this soon ([#55448](https://github.com/fleetdm/fleet/issues/55448)).
 
 ## Update Fleet Desktop
 
 Fleet automatically updates the Fleet Desktop menu bar icon on macOS and the system tray item on Windows and Linux. To learn more, visit: [Self-managed agent updates](https://fleetdm.com/docs/deploying/fleetctl-agent-updates#self-managed-agent-updates).
 
-### macOS
+### macOS and Windows
 
 The Fleet Desktop app is a [Fleet-maintained app](https://fleetdm.com/guides/fleet-maintained-apps#update-apps-automatically). To keep it up to date, add a [patch policy](https://fleetdm.com/guides/patching-end-user-experience) for it.
+
+On Windows, if the app is open when Fleet updates it, Fleet closes the app and reopens it after the update.
 
 ## Custom transparency link
 Organizations with complex security postures can direct end users to a resource of their choice to serve custom content.
@@ -70,14 +81,29 @@ This change is imperceptible to users, as clicking on the "My device" tray item 
 
 Fleet can be configured to require an end user to authenticate via SSO to view the "My Device" page. 
 
-> End users can sign in to the [Fleet Desktop app](https://fleetdm.com/software-catalog/fleet-desktop-darwin) with a hardware security key, like a YubiKey.
+> End users can sign in to the [Fleet Desktop app](#deploy-fleet-desktop) on macOS and Windows with a hardware security key, like a YubiKey.
 
 To require SSO to view the "My Device" page, click on your profile in the top right and select **Settings**.
 On the settings page, go to **Organization Settings > Fleet Desktop > End user authentication**.
 
-> If you deploy the [Fleet Desktop app](https://fleetdm.com/software-catalog/fleet-desktop-darwin), end users have to sign in each time the app is relaunched (for example, after an app update, a restart, or quitting the app). The app doesn't share a session with the Fleet Desktop menu bar icon or the end user's web browser, so signing in to one doesn't sign them in to the others.
+> If you deploy the [Fleet Desktop app](#deploy-fleet-desktop), end users have to sign in each time the app is relaunched (for example, after an app update, a restart, or quitting the app). On Windows, closing the app's window quits the app. The app doesn't share a session with the Fleet Desktop icon in the menu bar or system tray, or with the end user's web browser, so signing in to one doesn't sign them in to the others.
 
 ## Advanced
+
+### Open the Fleet Desktop app from a link
+
+The Fleet Desktop app on macOS and Windows opens `fleet://` links, and starts if it isn't open. Use them in your IT portal, a chat message, or a script to send end users to a page in the app:
+
+| Link | What it does |
+|------|--------------|
+| `fleet://self-service` | Opens **Self-service** |
+| `fleet://software` | Opens **Software** |
+| `fleet://policies` | Opens **Policies** |
+| `fleet://refetch` | Refetches the host's vitals |
+| `fleet://update-all` | Opens **Self-service** and selects **Update all** |
+| `fleet://install-all?category_id=<id>` | Opens **Self-service** filtered to a category and selects **Install all**. The end user still confirms the install. |
+
+To find a category's ID, open **My device** from the Fleet Desktop icon in the menu bar or system tray, go to **Self-service**, select the category, and copy the `category_id` value from the web browser's address bar.
 
 ### Hide the menu bar icon on macOS
 

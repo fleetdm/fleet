@@ -259,7 +259,7 @@ export const StatusMessage = ({
     ) : (
       <>
         {" "}
-        ({software_package}) on {formattedHost}
+        {software_package && `(${software_package}) `}on {formattedHost}
         {status === "pending_install"
           ? " when it comes online"
           : displayTimeStamp}
@@ -359,8 +359,12 @@ export const SoftwareInstallDetailsModal = ({
     setShowInstallDetails((prev) => !prev);
   };
 
+  // Microsoft Store installs ride through app_store_app.last_install with an
+  // install_uuid (script-driven); VPP uses command_uuid there (MDM-driven) and
+  // has its own modal. The install_uuid presence is the discriminator.
   const isInstalledByFleet = hostSoftware
-    ? !!hostSoftware.package?.last_install
+    ? !!hostSoftware.package?.last_install ||
+      !!hostSoftware.app_store_app?.last_install?.install_uuid
     : true; // if no hostSoftware passed in, can assume this is the activity feed, meaning this can only refer to a Fleet-handled install
 
   const { data: swInstallResult, isLoading, isError, error } = useQuery<
@@ -474,14 +478,15 @@ export const SoftwareInstallDetailsModal = ({
 
   // Used only for overriding failed_install/failed_uninstall -> "is installed."
   // - Admin Host -> Software: override only when inventory is on the installer
-  //   version. If an update is still available the row says "Failed" and the
+  //   version. If an update is still available, or there's no installer
+  //   version to compare (Microsoft Store apps), the row says "Failed" and the
   //   modal must mirror that; otherwise keep the installed override.
   // - My device: never override. The end user just triggered Update and needs
   //   to see the failure + Details + Retry.
   // - Activity feed: never override (always show the failure).
   const canOverrideFailureWithInstalled =
     openedFromHostSoftwarePage && !deviceAuthToken
-      ? inventoryReportsInstalled && !hasAvailableUpdate
+      ? inventoryReportsInstalled && !!installerVersion && !hasAvailableUpdate
       : false;
 
   // Treat failed_install / failed_uninstall with installed versions as installed.

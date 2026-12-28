@@ -1,0 +1,1 @@
+- Profile generation and policy autofill now explain failures at your own AI provider, such as an invalid API key or a model that wasn't found.

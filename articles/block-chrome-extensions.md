@@ -221,7 +221,7 @@ The files below work on their own or alongside the blocklist files.
 </plist>
 ```
 
-2. In Fleet, go to **Controls > OS settings > Configuration profiles** and select **Add profile**.
+2. In Fleet, go to **Controls > OS settings > Configuration profiles**, select **Add profile**, then select **Create manually**.
 3. Choose the `.mobileconfig` file and select **Add profile** to upload it.
 
 ### Windows
@@ -253,7 +253,7 @@ The files below work on their own or alongside the blocklist files.
 </Replace>
 ```
 
-3. In Fleet, go to **Controls > OS settings > Configuration profiles** and select **Add profile**.
+3. In Fleet, go to **Controls > OS settings > Configuration profiles**, select **Add profile**, then select **Create manually**.
 4. Choose the `.xml` file and select **Add profile** to upload it.
 
 > **Note:** Keep the JSON on one line. Wrapping the `value` in single quotes means the double quotes in the JSON don't need to be escaped.

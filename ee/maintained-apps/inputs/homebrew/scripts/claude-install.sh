@@ -193,22 +193,25 @@ relaunch_application() {
 unzip "$INSTALLER_PATH" -d "$TMPDIR" || exit 1
 # copy to the applications folder
 rm -rf "$APPDIR/.Claude.app.fleet-new" || exit 1
-quit_and_track_application 'com.anthropic.claudefordesktop' || exit 1
-if ! cp -R "$TMPDIR/Claude.app" "$APPDIR/.Claude.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Claude.app.fleet-new" || ! cp -R "$TMPDIR/Claude.app" "$APPDIR/.Claude.app.fleet-new/Claude.app"; then
 	rm -rf "$APPDIR/.Claude.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'com.anthropic.claudefordesktop' || { rm -rf "$APPDIR/.Claude.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Claude.app" ] && ! mv "$APPDIR/Claude.app" "$TMPDIR/Claude.app.bkp"; then
 	rm -rf "$APPDIR/.Claude.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Claude.app.fleet-new" "$APPDIR/Claude.app"; then
+if ! mv "$APPDIR/.Claude.app.fleet-new/Claude.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Claude.app.fleet-new"
-	if [ -d "$TMPDIR/Claude.app.bkp" ]; then
+	if [ -e "$APPDIR/Claude.app" ]; then
+		echo "Claude.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Claude.app.bkp" ]; then
 		mv "$TMPDIR/Claude.app.bkp" "$APPDIR/Claude.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Claude.app.fleet-new"
 
 target_user=$(stat -f "%Su" /dev/console)
 if [[ -z "$target_user" || "$target_user" == "root" || "$target_user" == "loginwindow" || "$target_user" == "_mbsetupuser" ]]; then

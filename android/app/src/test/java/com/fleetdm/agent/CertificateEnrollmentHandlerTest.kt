@@ -151,14 +151,14 @@ class CertificateEnrollmentHandlerTest {
     @Test
     fun `handler uses custom key length and signature algorithm`() = runTest {
         val template = TestCertificateTemplateFactory.create(
-            keyLength = 4096,
+            keyLength = 3072,
             signatureAlgorithm = "SHA512withRSA",
         )
 
         handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
 
         // Verify config was used correctly
-        assertEquals(4096, mockScepClient.capturedConfig?.keyLength)
+        assertEquals(3072, mockScepClient.capturedConfig?.keyLength)
         assertEquals("SHA512withRSA", mockScepClient.capturedConfig?.signatureAlgorithm)
     }
 
@@ -187,8 +187,43 @@ class CertificateEnrollmentHandlerTest {
         handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
 
         // Verify defaults were used
-        assertEquals(2048, mockScepClient.capturedConfig?.keyLength)
+        assertEquals(4096, mockScepClient.capturedConfig?.keyLength)
         assertEquals("SHA256withRSA", mockScepClient.capturedConfig?.signatureAlgorithm)
+    }
+
+    @Test
+    fun `handler returns details of the issued certificate`() = runTest {
+        mockScepClient.issuerName = "CN=Acme Issuing CA,O=Acme"
+        val template = TestCertificateTemplateFactory.create(subjectName = "CN=device-42,O=FleetDM")
+
+        val result = handler.handleEnrollment(template, TestCertificateTemplateFactory.DEFAULT_SCEP_URL)
+
+        assertTrue(result is CertificateEnrollmentHandler.EnrollmentResult.Success)
+        val details = (result as CertificateEnrollmentHandler.EnrollmentResult.Success).details
+        assertNotNull(details)
+        // The template asks for 4096 bits, but MockScepClient issues a 2048-bit certificate:
+        // the key size must come from the issued certificate.
+        assertEquals("RSA", details!!.keyAlgorithm)
+        assertEquals(2048, details.keySize)
+        assertEquals("SHA256withRSA", details.csrSignatureAlgorithm)
+        assertTrue(
+            "signatureAlgorithm was ${details.signatureAlgorithm}",
+            "SHA256withRSA".equals(details.signatureAlgorithm, ignoreCase = true),
+        )
+        assertEquals("CN=device-42,O=FleetDM", details.subject)
+        assertEquals("CN=Acme Issuing CA,O=Acme", details.issuer)
+    }
+
+    @Test
+    fun `issued certificate details without a certificate keep only the CSR algorithm`() {
+        val details = IssuedCertificateDetails.from(null, "SHA256withRSA")
+
+        assertEquals("SHA256withRSA", details.csrSignatureAlgorithm)
+        assertNull(details.keyAlgorithm)
+        assertNull(details.keySize)
+        assertNull(details.signatureAlgorithm)
+        assertNull(details.subject)
+        assertNull(details.issuer)
     }
 
     @Test

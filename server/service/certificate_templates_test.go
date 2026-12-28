@@ -961,17 +961,12 @@ func TestResendHostCertificateTemplate(t *testing.T) {
 		}, nil
 	}
 
-	ds.GetCertificateTemplateByIdForHostFunc = func(ctx context.Context, id uint, hostUUID string) (*fleet.CertificateTemplateResponseForHost, error) {
-		return &fleet.CertificateTemplateResponseForHost{
-			CertificateTemplateResponse: fleet.CertificateTemplateResponse{
-				CertificateTemplateResponseSummary: fleet.CertificateTemplateResponseSummary{
-					ID:   id,
-					Name: templateName,
-				},
-			},
-			Status: fleet.CertificateTemplateDelivered,
-		}, nil
+	recordWithStatus := func(status fleet.CertificateTemplateStatus, op fleet.MDMOperationType) func(context.Context, string, uint) (*fleet.HostCertificateTemplate, error) {
+		return func(_ context.Context, hostUUID string, id uint) (*fleet.HostCertificateTemplate, error) {
+			return &fleet.HostCertificateTemplate{HostUUID: hostUUID, CertificateTemplateID: id, Status: status, OperationType: op}, nil
+		}
 	}
+	ds.GetHostCertificateTemplateRecordFunc = recordWithStatus(fleet.CertificateTemplateDelivered, fleet.MDMOperationTypeInstall)
 
 	t.Run("succeeds and creates activity", func(t *testing.T) {
 		ds.ResendHostCertificateTemplateFunc = func(ctx context.Context, hID uint, tID uint) error {
@@ -1018,17 +1013,7 @@ func TestResendHostCertificateTemplate(t *testing.T) {
 	})
 
 	t.Run("returns 400 when template is pending for host", func(t *testing.T) {
-		ds.GetCertificateTemplateByIdForHostFunc = func(ctx context.Context, id uint, hostUUID string) (*fleet.CertificateTemplateResponseForHost, error) {
-			return &fleet.CertificateTemplateResponseForHost{
-				CertificateTemplateResponse: fleet.CertificateTemplateResponse{
-					CertificateTemplateResponseSummary: fleet.CertificateTemplateResponseSummary{
-						ID:   id,
-						Name: templateName,
-					},
-				},
-				Status: fleet.CertificateTemplatePending,
-			}, nil
-		}
+		ds.GetHostCertificateTemplateRecordFunc = recordWithStatus(fleet.CertificateTemplatePending, fleet.MDMOperationTypeInstall)
 		ds.ResendHostCertificateTemplateFuncInvoked = false
 
 		err := svc.ResendHostCertificateTemplate(ctx, hostID, templateID)
@@ -1039,6 +1024,15 @@ func TestResendHostCertificateTemplate(t *testing.T) {
 		require.Equal(t, 400, umErr.StatusCode())
 		require.False(t, ds.ResendHostCertificateTemplateFuncInvoked)
 		require.False(t, opts.ActivityMock.NewActivityFuncInvoked)
+	})
+
+	t.Run("returns not found when the host's template is being removed", func(t *testing.T) {
+		ds.GetHostCertificateTemplateRecordFunc = recordWithStatus(fleet.CertificateTemplateVerified, fleet.MDMOperationTypeRemove)
+		ds.ResendHostCertificateTemplateFuncInvoked = false
+
+		err := svc.ResendHostCertificateTemplate(ctx, hostID, templateID)
+		require.True(t, fleet.IsNotFound(err))
+		require.False(t, ds.ResendHostCertificateTemplateFuncInvoked)
 	})
 }
 

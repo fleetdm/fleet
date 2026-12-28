@@ -1,0 +1,1 @@
+- Fixed the edit profile page showing a generic error with a "file an issue" link when the user can't edit the profile or the profile no longer exists.

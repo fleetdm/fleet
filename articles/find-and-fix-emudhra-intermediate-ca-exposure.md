@@ -121,7 +121,7 @@ cat "$TMP" > "$BUNDLE" || exit 1
 echo "Removed $removed certificate(s) from $BUNDLE ($before -> $after). Backup: $BUNDLE.bak-emudhra"
 ```
 
-> **Note:** [fleetdm/fleet#56173](https://github.com/fleetdm/fleet/pull/56173) removes these roots from `certs.pem` in new fleetd packages. Until you build packages with that fix, hosts you enroll get the affected bundle and need the script too.
+> **Note:** Starting with fleetd 1.62.1, Orbit replaces `certs.pem` with a bundle that excludes these roots, unless the host uses `--fleet-certificate`. Hosts on older fleetd, or that don't auto-update fleetd, still need the script.
 
 ## Step 2: Fix the command-line trust store on macOS
 
@@ -340,13 +340,13 @@ For hosts that fail:
    }
    ```
 
-3. For hosts that can't sync, like hosts with automatic root updates turned off by policy, add the [`windows-distrust-emudhra.xml`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/configuration-profiles/windows-distrust-emudhra.xml) configuration profile. It uses the [RootCATrustedCertificates CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/rootcacertificates-csp) to add all 16 certificates to the Untrusted Certificates store. Go to **Controls > OS settings > Configuration profiles** and click **Add profile**, or add it to `controls.windows_settings.configuration_profiles` in GitOps.
+3. For hosts that can't sync, like hosts with automatic root updates turned off by policy, add the [`windows-distrust-emudhra.xml`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/windows/configuration-profiles/windows-distrust-emudhra.xml) configuration profile. It uses the [RootCATrustedCertificates CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/rootcacertificates-csp) to add all 16 certificates to the Untrusted Certificates store. Go to **Controls > OS settings > Configuration profiles** and click **Add profile** > **Create manually**, or add it to `controls.windows_settings.configuration_profiles` in GitOps.
 
 > **Warning:** The profile is well-formed XML, but it hasn't been tested through MDM yet. Deploy it to a test fleet first, and confirm the Windows policy passes on those hosts before you deploy it more widely.
 
 ## Update Fleet and fleetd
 
-Go 1.27.3 blocks the eight compromised intermediates in `crypto/x509`, so Go binaries built with it reject these chains. Fleet 4.93.1 and fleetd's Orbit 1.62.0 were built with Go 1.27.1. When Fleet and fleetd releases built with Go 1.27.3 ship, update your Fleet server and fleetd. Until then, use the policies and scripts in this guide.
+Go 1.27.3 blocks the eight compromised intermediates in `crypto/x509`, so Go binaries built with it reject these chains. Fleet 4.94.0 and fleetd 1.62.1 and later are built with Go 1.27.3 or later. Starting with fleetd 1.62.1, Orbit also removes the emSign roots and replaces `certs.pem` on each host automatically. Update your Fleet server and fleetd, and keep using the policies in this guide to find hosts that haven't updated.
 
 ## Further reading
 

@@ -196,23 +196,25 @@ fi
 
 # copy to the applications folder
 rm -rf "$APPDIR/.Homebrew.app.fleet-new" || exit 1
-quit_and_track_application 'sh.brew.app' || exit 1
-if ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR/.Homebrew.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Homebrew.app.fleet-new" || ! cp -R "$TMPDIR/Homebrew.app" "$APPDIR/.Homebrew.app.fleet-new/Homebrew.app"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
-	relaunch_application 'sh.brew.app'
 	exit 1
 fi
+quit_and_track_application 'sh.brew.app' || { rm -rf "$APPDIR/.Homebrew.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Homebrew.app" ] && ! mv "$APPDIR/Homebrew.app" "$TMPDIR/Homebrew.app.bkp"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
 	relaunch_application 'sh.brew.app'
 	exit 1
 fi
-if ! mv "$APPDIR/.Homebrew.app.fleet-new" "$APPDIR/Homebrew.app"; then
+if ! mv "$APPDIR/.Homebrew.app.fleet-new/Homebrew.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Homebrew.app.fleet-new"
-	if [ -d "$TMPDIR/Homebrew.app.bkp" ]; then
+	if [ -e "$APPDIR/Homebrew.app" ]; then
+		echo "Homebrew.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Homebrew.app.bkp" ]; then
 		mv "$TMPDIR/Homebrew.app.bkp" "$APPDIR/Homebrew.app"
 	fi
 	relaunch_application 'sh.brew.app'
 	exit 1
 fi
+rmdir "$APPDIR/.Homebrew.app.fleet-new"
 relaunch_application 'sh.brew.app'

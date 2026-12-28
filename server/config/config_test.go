@@ -1279,9 +1279,11 @@ func TestServerConfigValidate(t *testing.T) {
 func TestServerConfigValidatePrivateKeyLength(t *testing.T) {
 	t.Parallel()
 
-	t.Run("empty key passes (no key configured)", func(t *testing.T) {
+	t.Run("empty key fails (no key configured)", func(t *testing.T) {
 		cfg := ServerConfig{}
-		cfg.ValidatePrivateKeyLength(func(err error, msg string) { t.Fatalf("unexpected error: %v", err) })
+		called := false
+		cfg.ValidatePrivateKeyLength(func(err error, msg string) { called = true })
+		require.True(t, called)
 	})
 
 	t.Run("32-byte key passes", func(t *testing.T) {
@@ -1379,6 +1381,9 @@ func TestValidateWebSocketConfig(t *testing.T) {
 
 		OsqueryConfigEnabled:      true,
 		OsqueryConfigPollInterval: 10 * time.Minute,
+
+		DesktopEnabled:      true,
+		DesktopPollInterval: 10 * time.Minute,
 	}
 
 	t.Run("valid", func(t *testing.T) {
@@ -1410,6 +1415,12 @@ func TestValidateWebSocketConfig(t *testing.T) {
 			c.OrbitConfigEnabled = false
 			c.OrbitConfigSpread = -time.Second
 		}},
+		{"desktop_enabled without transport", func(c *WebSocketConfig) {
+			c.TransportEnabled = false
+			c.OrbitConfigEnabled = false
+			c.OsqueryConfigEnabled = false
+		}},
+		{"desktop_poll_interval below 5m", func(c *WebSocketConfig) { c.DesktopPollInterval = 4 * time.Minute }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cfg := valid
@@ -1667,4 +1678,21 @@ func TestRemovedConfigKeys(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestServerConfigResolvePrivateKey(t *testing.T) {
+	t.Parallel()
+
+	t.Run("long key is truncated to 32 bytes", func(t *testing.T) {
+		cfg := ServerConfig{PrivateKey: strings.Repeat("a", 32) + strings.Repeat("b", 12)}
+		cfg.ResolvePrivateKey(t.Context(), func(err error, msg string) { t.Fatalf("unexpected error: %v", err) })
+		require.Equal(t, strings.Repeat("a", 32), cfg.PrivateKey)
+	})
+
+	t.Run("missing key is rejected", func(t *testing.T) {
+		cfg := ServerConfig{}
+		called := false
+		cfg.ResolvePrivateKey(t.Context(), func(err error, msg string) { called = true })
+		require.True(t, called)
+	})
 }

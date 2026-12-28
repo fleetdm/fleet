@@ -34,7 +34,6 @@ func newOutOfOrderTestClient(minOutOfOrderVersion int64, versions ...int64) *goo
 				_, err := tx.Exec(fmt.Sprintf("CREATE TABLE IF NOT EXISTS out_of_order_%d (id INT)", version))
 				return err
 			},
-			DownFn: func(tx *sql.Tx) error { return nil },
 		})
 	}
 	return c

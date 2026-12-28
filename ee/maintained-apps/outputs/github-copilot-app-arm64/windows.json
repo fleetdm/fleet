@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.6.2",
+      "version": "1.8.0",
       "queries": {
         "exists": "SELECT 1 WHERE EXISTS (SELECT 1 FROM programs WHERE name = 'GitHub Copilot' AND publisher = 'GitHub Inc.') OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
-        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'GitHub Copilot' AND publisher = 'GitHub Inc.' AND version_compare(version, '1.6.2') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
+        "patched": "SELECT 1 WHERE EXISTS (SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'GitHub Copilot' AND publisher = 'GitHub Inc.' AND version_compare(version, '1.8.0') < 0)) OR NOT EXISTS (SELECT 1 FROM system_info WHERE cpu_type LIKE 'ARM%');",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'github.exe');"
       },
-      "installer_url": "https://github.com/github/app/releases/download/v1.6.2/GitHub-Copilot-windows-arm64.msi",
+      "installer_url": "https://github.com/github/app/releases/download/v1.8.0/GitHub-Copilot-windows-arm64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "bdb65732",
-      "sha256": "25d9b37c2aa5b319f7de869dea35445df2222c2fc9d9b0724fccf955eeb104d5",
+      "sha256": "c7c1f9b0a4c11ad3c6d413dd6d02917525ccf2c98c61ade08267fde40e8c7b31",
       "default_categories": [
         "Developer tools"
       ],

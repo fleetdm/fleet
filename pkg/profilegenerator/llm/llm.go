@@ -53,8 +53,14 @@ type Request struct {
 	// DisableThinking turns thinking off where the model allows it. OpenAI does that with reasoning effort "none",
 	// or "minimal" on models without it, so there it replaces Effort unless the model rejects both.
 	DisableThinking bool
+	// ServiceTier is the OpenAI processing tier to ask for, or empty for DefaultOpenAIServiceTier. Anthropic ignores
+	// it.
+	ServiceTier string
 	// MaxOutputTokens defaults to defaultMaxOutputTokens.
 	MaxOutputTokens int
+	// TextAnswer returns the model's answer as text, without asking for JSON, for a caller that reads the answer
+	// itself.
+	TextAnswer bool
 	// RetryBefore, when set, allows one retry of a rate-limited or failed request if the retry can start before it.
 	// Callers set it so a retry still fits in their deadline.
 	RetryBefore time.Time
@@ -63,8 +69,13 @@ type Request struct {
 // Response is a model's answer.
 type Response struct {
 	// JSON is the JSON value the model answered with.
-	JSON  json.RawMessage
+	JSON json.RawMessage
+	// Text is the model's answer to a TextAnswer request.
+	Text  string
 	Usage Usage
+	// ServiceTier is the processing tier OpenAI says served the request, which isn't always the one asked for. It's
+	// empty from Anthropic.
+	ServiceTier string
 }
 
 // Usage is what a request cost, in tokens.
@@ -110,7 +121,7 @@ const (
 
 	defaultMaxOutputTokens = 8192
 
-	// jsonPromptSuffix is appended to every prompt, as fleetdm.com's prompt helper does.
+	// jsonPromptSuffix is appended to every prompt that expects JSON.
 	jsonPromptSuffix = `
 
 Please do not add any text outside of the JSON or wrap it in a code fence.  Never use newline characters within double quotes.`
@@ -274,6 +285,26 @@ func withRetry(ctx context.Context, retryBefore time.Time, attempt func() (*Resp
 // modelURL is a provider's URL for one model, with the ID escaped.
 func modelURL(baseURL, model string) string {
 	return baseURL + "/v1/models/" + url.PathEscape(model)
+}
+
+// promptText is the prompt as sent, with the request for JSON unless the caller reads the answer itself.
+func promptText(req Request) string {
+	if req.TextAnswer {
+		return req.Prompt
+	}
+	return req.Prompt + jsonPromptSuffix
+}
+
+// answerFrom is the response to a request whose answer is text: the text itself, or the JSON in it.
+func answerFrom(req Request, text string, usage Usage, statusCode int) (*Response, error) {
+	if req.TextAnswer {
+		return &Response{Text: text, Usage: usage}, nil
+	}
+	parsed, ok := extractJSON(text)
+	if !ok {
+		return nil, &Error{Category: CategoryUnreadable, StatusCode: statusCode, ModelAnswered: true}
+	}
+	return &Response{JSON: parsed, Usage: usage}, nil
 }
 
 // extractJSON finds the JSON in a model's text answer: the whole answer, or the answer inside a code fence, or the

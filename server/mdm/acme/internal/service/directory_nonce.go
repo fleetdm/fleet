@@ -43,3 +43,12 @@ func (s *Service) GetDirectory(ctx context.Context, identifier string) (*types.D
 		NewOrder:   urls["new_order"],
 	}, nil
 }
+
+// Small exported helper to authenticate the identifier as preAuth before reaching handlers/decoders
+func (s *Service) AuthenticateEnrollment(ctx context.Context, identifier string) error {
+	if _, err := s.authenticateWithACMEEnrollment(ctx, identifier); err != nil {
+		return err
+	}
+
+	return nil
+}

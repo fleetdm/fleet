@@ -8,7 +8,7 @@ This page details processes specific to working [with](#contact-us) and [within]
 | Role                                    | Contributor(s)
 |:----------------------------------------|:----------------------------------------------------------------------|
 | VP of IT Strategy                 | [Allen Houchins](https://www.linkedin.com/in/allenhouchins/) _([@allenhouchins](https://github.com/allenhouchins))_
-| Content Specialist | [Irena Reedy](https://www.linkedin.com/in/irena-reedy-520ab9354/) _([@irenareedy](https://github.com/irenareedy))_
+| Marketing Coordinator | [Irena Reedy](https://www.linkedin.com/in/irena-reedy-520ab9354/) _([@irenareedy](https://github.com/irenareedy))_
 | IT Support Administrator             | [Andrea Pepper](https://www.linkedin.com/in/lppepper/) _([@lppepper2](https://github.com/lppepper2))_ 
 | Windows Technical Marketing Engineer | [Deelan Sabido](https://www.linkedin.com/in/deelansabido/) _([@d-sabido](https://github.com/d-sabido))_
 | Technical Education Lead | [Dave Siederer](https://www.linkedin.com/in/siederer/) _([@ds0x](https://github.com/ds0x))_
@@ -24,7 +24,7 @@ This page details processes specific to working [with](#contact-us) and [within]
 
 ## Responsibilities
 
-The IT department is directly responsible for dogfooding, internal frameworks and schemas, equipment management, and internal IT support. For Content Specialist responsibilities, see the [Product Marketing](https://fleetdm.com/handbook/marketing#team) page.
+The IT department is directly responsible for dogfooding, internal frameworks and schemas, equipment management, and internal IT support. For Marketing Coordinator responsibilities, see the [Product Marketing](https://fleetdm.com/handbook/marketing#team) page.
 
 
 ### Register a domain for Fleet

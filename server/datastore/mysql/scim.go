@@ -2068,7 +2068,7 @@ func triggerResendProfilesUsingVariables(ctx context.Context, tx sqlx.ExtContext
 	SET
 		hct.status = :cert_pending_status,
 		hct.uuid = UUID_TO_BIN(UUID(), true),
-		hct.fleet_challenge = NULL,
+		hct.fleet_challenge_encrypted = NULL,
 		hct.not_valid_before = NULL,
 		hct.not_valid_after = NULL,
 		hct.serial = NULL,
@@ -2499,11 +2499,14 @@ func queueManagedConfigResendJobs(ctx context.Context, tx sqlx.ExtContext, hostI
 	var androidAppTeamIDs []uint
 	var appleAppTeamIDs []uint
 	for _, app := range affectedApps {
-		if app.Platform.SupportsManagedAppConfiguration() {
+		switch {
+		case app.Platform.SupportsManagedAppConfiguration():
 			appleAppTeamIDs = append(appleAppTeamIDs, app.AppTeamID)
-			continue
+		case app.Platform == fleet.WindowsPlatform:
+			// Microsoft Store apps have no managed configuration.
+		default:
+			androidAppTeamIDs = append(androidAppTeamIDs, app.AppTeamID)
 		}
-		androidAppTeamIDs = append(androidAppTeamIDs, app.AppTeamID)
 	}
 
 	// Flag the hosts' installs of the affected iOS and iPadOS apps for the configuration cron, whatever version they're of, since a

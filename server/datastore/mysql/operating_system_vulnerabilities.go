@@ -169,6 +169,7 @@ func (ds *Datastore) ListVulnsByOsNameAndVersion(ctx context.Context, name, vers
 		if r.CVE != "" { // Skip the count-only row when max=0
 			vulns = append(vulns, fleet.CVE{
 				CVE:               r.CVE,
+				DetailsLink:       fleet.NVDDetailsLink(r.CVE, r.CVEPublished),
 				CreatedAt:         r.CreatedAt,
 				CVSSScore:         &r.CVSSScore,
 				EPSSProbability:   &r.EPSSProbability,
@@ -230,9 +231,10 @@ func (ds *Datastore) listVulnsWithoutCVSS(ctx context.Context, linuxTeamFilter s
 		// Limit with ROW_NUMBER()
 		stmt = baseCTE + `
 			SELECT
-				cve,
-				created_at,
-				total_count
+				ranked.cve,
+				ranked.created_at,
+				cm.published,
+				ranked.total_count
 			FROM (
 				SELECT
 					cve,
@@ -241,6 +243,7 @@ func (ds *Datastore) listVulnsWithoutCVSS(ctx context.Context, linuxTeamFilter s
 					COUNT(*) OVER () as total_count
 				FROM all_vulns
 			) ranked
+			LEFT JOIN cve_meta cm ON cm.cve = ranked.cve
 			WHERE rn <= ?`
 		args = append(args, *maxVulnerabilities)
 
@@ -248,16 +251,19 @@ func (ds *Datastore) listVulnsWithoutCVSS(ctx context.Context, linuxTeamFilter s
 		// Return all with count
 		stmt = baseCTE + `
 			SELECT
-				cve,
-				created_at,
+				av.cve,
+				av.created_at,
+				cm.published,
 				COUNT(*) OVER () as total_count
-			FROM all_vulns`
+			FROM all_vulns av
+			LEFT JOIN cve_meta cm ON cm.cve = av.cve`
 	}
 
 	type simpleResult struct {
-		CVE        string    `db:"cve"`
-		CreatedAt  time.Time `db:"created_at"`
-		TotalCount int       `db:"total_count"`
+		CVE        string     `db:"cve"`
+		CreatedAt  time.Time  `db:"created_at"`
+		Published  *time.Time `db:"published"`
+		TotalCount int        `db:"total_count"`
 	}
 
 	var results []simpleResult
@@ -271,8 +277,9 @@ func (ds *Datastore) listVulnsWithoutCVSS(ctx context.Context, linuxTeamFilter s
 		totalCount = r.TotalCount
 		if r.CVE != "" { // Skip the count-only row when max=0
 			vulns = append(vulns, fleet.CVE{
-				CVE:       r.CVE,
-				CreatedAt: r.CreatedAt,
+				CVE:         r.CVE,
+				DetailsLink: fleet.NVDDetailsLink(r.CVE, r.Published),
+				CreatedAt:   r.CreatedAt,
 			})
 		}
 	}
@@ -1098,8 +1105,9 @@ func (ds *Datastore) ListVulnsByMultipleOSVersions(
 		ds.logger,
 	)
 
-	// Step 3: Fetch CVE metadata for all CVEs
-	if includeCVSS && len(cveSet) > 0 {
+	// Step 3: Fetch CVE metadata for all CVEs. Every tier needs the published date for the NVD
+	// link; the other metadata is Premium-only.
+	if len(cveSet) > 0 {
 		cveList := make([]string, 0, len(cveSet))
 		for cve := range cveSet {
 			cveList = append(cveList, cve)
@@ -1167,7 +1175,12 @@ func (ds *Datastore) ListVulnsByMultipleOSVersions(
 		// Apply metadata to vulnerabilities
 		for _, vulns := range vulnsByKey {
 			for i := range vulns {
-				if meta, ok := metadataMap[vulns[i].CVE]; ok {
+				meta, ok := metadataMap[vulns[i].CVE]
+				if !ok {
+					continue
+				}
+				vulns[i].DetailsLink = fleet.NVDDetailsLink(vulns[i].CVE, meta.CVEPublished)
+				if includeCVSS {
 					if meta.CVSSScore != nil {
 						vulns[i].CVSSScore = &meta.CVSSScore
 					}

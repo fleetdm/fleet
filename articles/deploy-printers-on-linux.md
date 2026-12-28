@@ -30,7 +30,7 @@ PRINTER_URI="ipp://192.0.2.10/ipp/print"
 lpadmin -p "$PRINTER_NAME" -L "$PRINTER_LOCATION" -E -v "$PRINTER_URI" -m everywhere
 ```
 
-`-m everywhere` uses IPP Everywhere's driverless printing, which covers most current network printers without a PPD. If the printer doesn't support it, stage the manufacturer's PPD on the host first: add a second software package containing the PPD as a `.tar.gz` archive, with an install script like `cp "$INSTALLER_PATH"/*.ppd /usr/share/cups/model/printer.ppd`, and deploy it as an automatic install. Then, in the printer script above, replace `-m everywhere` with `-P /usr/share/cups/model/printer.ppd`.
+`-m everywhere` uses IPP Everywhere's driverless printing, which covers most current network printers without a PPD. If the printer doesn't support it, stage the manufacturer's PPD on the host first: add a second software package containing the PPD as a `.tar.gz` archive, with an install script like `cp "$INSTALLER_PATH"/*.ppd /usr/share/cups/model/printer.ppd`. Fleet can't automatically install `.tar.gz` packages, so add a policy that checks for the PPD file and set its automation to **Install software** with that package. Then, in the printer script above, replace `-m everywhere` with `-P /usr/share/cups/model/printer.ppd`.
 
 Uninstall script:
 
@@ -56,7 +56,7 @@ software:
 
 ## Verify
 
-1. On the host's **Host details** page in Fleet, open the **Activity** tab and confirm the script install shows a success status.
+1. On the host's **Host details** page in Fleet, find the **Activity** card and confirm the script install shows a success status.
 2. On the host, check the printer queue with `lpstat -p`, or open your distribution's printer settings panel.
 3. Print a test page from the host to confirm the connection works, not just that the queue was created.
 

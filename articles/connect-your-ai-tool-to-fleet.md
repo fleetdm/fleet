@@ -78,7 +78,7 @@ The AI tool connects as an Observer+ user, so asking questions never changes any
 
 Fleet's MCP server works with other AI tools too, as long as they support remote MCP servers over Streamable HTTP and let you set a request header.
 
-1. Create an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with the Observer+ role and copy its API token.
+1. Create an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user) with the Observer+ role and copy its API token. To limit it to only the API endpoints Fleet's MCP server needs, see [Create an API-only user](https://fleetdm.com/guides/fleet-mcp#create-an-api-only-user).
 
 2. Add Fleet to your tool's MCP configuration. Replace `fleet.example.com` with your Fleet server's host. Many tools use this format:
 

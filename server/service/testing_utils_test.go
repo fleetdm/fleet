@@ -364,6 +364,12 @@ func newTestServiceWithConfig(t *testing.T, ds fleet.Datastore, fleetConfig conf
 	if err != nil {
 		panic(err)
 	}
+	if len(opts) > 0 && opts[0].AIProviderClient != nil {
+		SetAIProviderClientForTests(svc, opts[0].AIProviderClient)
+	}
+	if len(opts) > 0 && opts[0].AIProfileGenerator != nil {
+		svc.SetAIProfileGenerator(opts[0].AIProfileGenerator)
+	}
 	if lic.IsPremium() {
 		if softwareInstallStore == nil {
 			// default to file-based
@@ -1026,6 +1032,11 @@ func mdmConfigurationRequiredEndpoints() []struct {
 		{"GET", "/api/latest/fleet/commands?host_identifier=some-host", false, false},
 		{"POST", "/api/fleet/orbit/disk_encryption_key", false, false},
 		{"POST", "/api/fleet/orbit/disk_encryption_protection", false, false},
+		{"POST", microsoft_mdm.MDE2DiscoveryPath, false, false},
+		{"POST", microsoft_mdm.MDE2PolicyPath, false, false},
+		{"POST", microsoft_mdm.MDE2EnrollPath, false, false},
+		{"POST", microsoft_mdm.MDE2ManagementPath, false, false},
+		{"GET", microsoft_mdm.MDE2TOSPath, false, false},
 		{"GET", "/api/latest/fleet/configuration_profiles/1", false, false},
 		// TODO: those endpoints accept multipart/form data that gets
 		// parsed before the MDM check, we need to refactor this
@@ -1059,6 +1070,11 @@ func windowsMDMConfigurationRequiredEndpoints() []string {
 		"/api/fleet/orbit/disk_encryption_key",
 		"/api/fleet/orbit/disk_encryption_protection",
 		"/api/latest/fleet/setup_experience/eula/metadata?platform=windows",
+		microsoft_mdm.MDE2DiscoveryPath,
+		microsoft_mdm.MDE2PolicyPath,
+		microsoft_mdm.MDE2EnrollPath,
+		microsoft_mdm.MDE2ManagementPath,
+		microsoft_mdm.MDE2TOSPath,
 	}
 }
 

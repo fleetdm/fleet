@@ -1,0 +1,1 @@
+- Fixed macOS hosts enrolling through automatic enrollment (ADE) waiting at Setup Assistant for 15 minutes when a configuration profile was removed from the host before its install command was delivered.

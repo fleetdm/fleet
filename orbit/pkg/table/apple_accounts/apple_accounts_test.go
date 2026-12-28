@@ -4,6 +4,8 @@ package apple_accounts
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -33,11 +35,21 @@ CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGE
 CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER,
   ZACTIVE INTEGER, ZAUTHENTICATED INTEGER, ZACCOUNTTYPE INTEGER, ZPARENTACCOUNT INTEGER,
   ZACCOUNTDESCRIPTION VARCHAR, ZIDENTIFIER VARCHAR, ZUSERNAME VARCHAR);
+CREATE TABLE ZACCOUNTPROPERTY (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, Z_OPT INTEGER,
+  ZOWNER INTEGER, ZKEY VARCHAR, ZVALUE BLOB);
 INSERT INTO ZACCOUNTTYPE (Z_PK, ZACCOUNTTYPEDESCRIPTION, ZIDENTIFIER) VALUES
   (1, 'iCloud', 'com.apple.account.AppleAccount'),
   (2, 'Apple ID Authentication', 'com.apple.account.AppleIDAuthentication'),
   (3, 'iMessage', 'com.apple.account.IdentityServices'),
   (4, 'Google', 'com.apple.account.Google');`
+
+// archivedTrue and archivedFalse are NSKeyedArchiver plists of a boolean, as
+// accountsd stores account properties such as primaryAccount, copied from a
+// macOS 27 Accounts4.sqlite.
+const (
+	archivedTrue  = "X'62706C6973743030D4010203040506070A582476657273696F6E592461726368697665725424746F7058246F626A6563747312000186A05F100F4E534B657965644172636869766572D1080954726F6F748001A20B0C55246E756C6C0908111A24293237494C5153565C0000000000000101000000000000000D0000000000000000000000000000005D'"
+	archivedFalse = "X'62706C6973743030D4010203040506070A582476657273696F6E592461726368697665725424746F7058246F626A6563747312000186A05F100F4E534B657965644172636869766572D1080954726F6F748001A20B0C55246E756C6C0808111A24293237494C5153565C0000000000000101000000000000000D0000000000000000000000000000005D'"
+)
 
 const oneAppleAccount = `
 INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
@@ -146,10 +158,16 @@ func TestGenerate(t *testing.T) {
 	alice := filepath.Join(root, "alice")
 	alicePath := writeAccountsDB(t, alice, `
 INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VALUES
-  (1, 1, 1, 1, 'alice@icloud.com'),
-  (2, 1, 1, 2, 'alice@icloud.com'),
-  (3, 1, 1, 3, 'alice@icloud.com'),
-  (4, 1, 1, 4, 'alice@gmail.com');`, "")
+  (1, 1, 1, 1, 'alice@example.com'),
+  (2, 1, 1, 2, 'alice@example.com'),
+  (3, 1, 1, 3, 'alice@example.com'),
+  (4, 1, 1, 4, 'alice@gmail.com'),
+  (5, 1, 1, 1, 'alice@icloud.com');
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'primaryAccount', `+archivedTrue+`),
+  (1, 'isManagedAppleID', `+archivedTrue+`),
+  (5, 'primaryAccount', `+archivedFalse+`),
+  (5, 'isManagedAppleID', `+archivedFalse+`);`, "")
 
 	// bob signed in while accountsd had the database open, so the account
 	// exists only in the -wal file.
@@ -172,8 +190,9 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
 	rows, err := Generate(t.Context(), table.QueryContext{})
 	require.NoError(t, err)
 	assert.Equal(t, []map[string]string{
-		{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "1", "path": alicePath},
-		{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "0", "path": bobPath},
+		{"uid": me, "username": "alice", "apple_account": "alice@example.com", "active": "1", "authenticated": "1", "is_primary": "1", "is_managed": "1", "path": alicePath},
+		{"uid": me, "username": "alice", "apple_account": "alice@icloud.com", "active": "1", "authenticated": "1", "is_primary": "0", "is_managed": "0", "path": alicePath},
+		{"uid": me, "username": "bob", "apple_account": "bob@example.com", "active": "1", "authenticated": "0", "is_primary": "", "is_managed": "", "path": bobPath},
 	}, rows)
 
 	assert.Equal(t, bobBefore, dirContents(t, filepath.Dir(bobPath)), "querying changed the live database directory")
@@ -586,22 +605,33 @@ func TestReadAppleAccountsRejectsOversizedFile(t *testing.T) {
 // query run SQL of the user's choosing is refused before that query runs.
 func TestReadAppleAccountsRejectsNonOrdinaryTables(t *testing.T) {
 	requireSQLite(t)
+	// Each case has exactly one unsafe or missing object; the others are
+	// ordinary, so a case can't pass because of a table it isn't about.
 	const accountType = `CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, ZIDENTIFIER VARCHAR);
 INSERT INTO ZACCOUNTTYPE VALUES (1, 'com.apple.account.AppleAccount');`
+	const property = `CREATE TABLE ZACCOUNTPROPERTY (Z_PK INTEGER PRIMARY KEY, ZOWNER INTEGER, ZKEY VARCHAR, ZVALUE BLOB);`
 	const endless = `WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n)`
+	const account = `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER, ZAUTHENTICATED INTEGER,
+  ZACCOUNTTYPE INTEGER, ZUSERNAME VARCHAR);
+INSERT INTO ZACCOUNT VALUES (1, 1, 1, 1, 'someone@icloud.com');`
 
 	for name, sql := range map[string]string{
-		"missing tables": `CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);`,
-		"endless view": accountType + `CREATE VIEW ZACCOUNT AS ` + endless + `
+		"missing tables":         `CREATE TABLE ZSOMETHINGELSE (Z_PK INTEGER);`,
+		"missing property table": accountType + account,
+		"endless view": accountType + property + `CREATE VIEW ZACCOUNT AS ` + endless + `
   SELECT x AS Z_PK, 1 AS ZACTIVE, 1 AS ZAUTHENTICATED, 1 AS ZACCOUNTTYPE, 'x' AS ZUSERNAME FROM n;`,
-		"view calling writefile": accountType + `CREATE VIEW ZACCOUNT AS
+		"view calling writefile": accountType + property + `CREATE VIEW ZACCOUNT AS
   SELECT 1 AS Z_PK, 1 AS ZACTIVE, 1 AS ZAUTHENTICATED, 1 AS ZACCOUNTTYPE, writefile('/dev/null', 'x') AS ZUSERNAME;`,
-		"virtual table backed by an endless view": accountType + `CREATE VIEW spin AS ` + endless + `
+		"virtual table backed by an endless view": accountType + property + `CREATE VIEW spin AS ` + endless + `
   SELECT x AS rowid, 1 AS ZACCOUNTTYPE, 'x' AS ZUSERNAME FROM n;
 CREATE VIRTUAL TABLE ZACCOUNT USING fts5(ZACCOUNTTYPE, ZUSERNAME, content='spin');`,
-		"virtual generated column": accountType + `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER,
+		"virtual generated column": accountType + property + `CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACTIVE INTEGER,
   ZAUTHENTICATED INTEGER, ZACCOUNTTYPE INTEGER, ZUSERNAME AS (hex(zeroblob(100000000))));
 INSERT INTO ZACCOUNT (Z_PK, ZACCOUNTTYPE) VALUES (1, 1);`,
+		"endless property view": accountType + account + `CREATE VIEW ZACCOUNTPROPERTY AS ` + endless + `
+  SELECT x AS Z_PK, 1 AS ZOWNER, 'primaryAccount' AS ZKEY, x'00' AS ZVALUE FROM n;`,
+		"property virtual generated column": accountType + account + `CREATE TABLE ZACCOUNTPROPERTY (Z_PK INTEGER PRIMARY KEY,
+  ZOWNER INTEGER, ZKEY VARCHAR, ZVALUE AS (zeroblob(100000000)));`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -630,6 +660,53 @@ INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) VA
 
 	_, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
 	require.ErrorContains(t, err, "output exceeded")
+}
+
+// A property value too large to be a boolean is skipped rather than buffered,
+// and the account is still reported.
+func TestReadAppleAccountsSkipsOversizedProperty(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	writeAccountsDB(t, home, oneAppleAccount+`
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'primaryAccount', zeroblob(`+strconv.Itoa(maxPropertyBytes+1)+`)),
+  (1, 'isManagedAppleID', `+archivedTrue+`);`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	require.NoError(t, err)
+	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1", IsPrimary: "", IsManaged: "1"}}, accounts)
+}
+
+// length() counts characters for TEXT, so a TEXT value short in characters
+// could still be far larger in bytes. Only BLOBs are read.
+func TestReadAppleAccountsSkipsTextProperty(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	writeAccountsDB(t, home, oneAppleAccount+`
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE) VALUES
+  (1, 'primaryAccount', CAST(`+archivedTrue+` AS TEXT)),
+  (1, 'isManagedAppleID', replace(printf('%.`+strconv.Itoa(maxPropertyBytes)+`c', 'x'), 'x', char(128512)));`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	require.NoError(t, err)
+	assert.Equal(t, []appleAccount{{AppleAccount: "someone@icloud.com", Active: "1", Authenticated: "1"}}, accounts)
+}
+
+// Every account the row limit allows can carry both properties at their size
+// limit without exceeding the output cap.
+func TestReadAppleAccountsPropertiesAtLimit(t *testing.T) {
+	requireSQLite(t)
+	home := t.TempDir()
+	writeAccountsDB(t, home, `
+WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n LIMIT `+strconv.Itoa(maxAccounts)+`)
+INSERT INTO ZACCOUNT (Z_PK, ZACTIVE, ZAUTHENTICATED, ZACCOUNTTYPE, ZUSERNAME) SELECT x, 1, 1, 1, 'user' || x || '@icloud.com' FROM n;
+INSERT INTO ZACCOUNTPROPERTY (ZOWNER, ZKEY, ZVALUE)
+  SELECT Z_PK, k.key, zeroblob(`+strconv.Itoa(maxPropertyBytes)+`) FROM ZACCOUNT,
+    (SELECT 'primaryAccount' AS key UNION ALL SELECT 'isManagedAppleID') k;`, "")
+
+	accounts, err := readAppleAccounts(t.Context(), localUser{UID: me, GID: myGID, HomeDir: home})
+	require.NoError(t, err)
+	assert.Len(t, accounts, maxAccounts)
 }
 
 // Near-empty rows are a few bytes each, so the output cap alone would let a
@@ -709,4 +786,109 @@ func TestParseAccounts(t *testing.T) {
 		{"", "odd,name@icloud.com", "1"},
 		{"1", "plain@icloud.com", "0"},
 	}))
+}
+
+// bplist assembles a binary plist from encoded objects, with one-byte
+// offsets and references, and top as the root object. Fixtures are small, so
+// every offset and count fits in a byte.
+//
+//nolint:gosec // see above
+func bplist(top int, objects ...[]byte) []byte {
+	b := []byte("bplist00")
+	var offsets []byte
+	for _, o := range objects {
+		offsets = append(offsets, byte(len(b)))
+		b = append(b, o...)
+	}
+	table := len(b)
+	b = append(b, offsets...)
+	trailer := make([]byte, 32)
+	trailer[6], trailer[7] = 1, 1
+	binary.BigEndian.PutUint64(trailer[8:], uint64(len(objects)))
+	binary.BigEndian.PutUint64(trailer[16:], uint64(top))
+	binary.BigEndian.PutUint64(trailer[24:], uint64(table))
+	return append(b, trailer...)
+}
+
+// ascii encodes a short (under 15 bytes) ASCII string object.
+func ascii(s string) []byte {
+	return append([]byte{0x50 | byte(len(s))}, s...) //nolint:gosec // short fixture strings
+}
+
+// archive builds an NSKeyedArchiver-shaped plist whose $objects are objects
+// (objects 7 onward) and whose root UID is root.
+//
+//nolint:gosec // fixtures have fewer than 16 objects
+func archive(root byte, objects ...[]byte) []byte {
+	refs := make([]byte, len(objects))
+	for i := range objects {
+		refs[i] = byte(7 + i)
+	}
+	return bplist(0, append([][]byte{
+		{0xD2, 3, 4, 1, 2}, // {"$top": 1, "$objects": 2}
+		{0xD1, 5, 6},       // {"root": UID}
+		append([]byte{0xA0 | byte(len(objects))}, refs...),
+		ascii("$top"),
+		ascii("$objects"),
+		ascii("root"),
+		{0x80, root},
+	}, objects...)...)
+}
+
+func TestBoolProperty(t *testing.T) {
+	hexOf := func(sqlLiteral string) string {
+		return strings.TrimSuffix(strings.TrimPrefix(sqlLiteral, "X'"), "'")
+	}
+	enc := hex.EncodeToString
+
+	// Each level is an array referencing the next level twice. A decoder that
+	// expands shared references would build 2^20 values from about 120 bytes.
+	var dag [][]byte
+	for i := 1; i <= 20; i++ {
+		dag = append(dag, []byte{0xA2, byte(i), byte(i)})
+	}
+	dag = append(dag, []byte{0x09})
+
+	truncated := hexOf(archivedTrue)
+	truncated = truncated[:len(truncated)-10]
+
+	for name, tc := range map[string]struct{ value, want string }{
+		"archived true":              {hexOf(archivedTrue), "1"},
+		"archived false":             {hexOf(archivedFalse), "0"},
+		"built archive true":         {enc(archive(1, ascii("$null"), []byte{0x09})), "1"},
+		"plain true":                 {enc(bplist(0, []byte{0x09})), "1"},
+		"plain false":                {enc(bplist(0, []byte{0x08})), "0"},
+		"missing":                    {"", ""},
+		"not hex":                    {"zz", ""},
+		"xml plist":                  {enc([]byte(`<?xml version="1.0"?><plist><true/></plist>`)), ""},
+		"truncated":                  {truncated, ""},
+		"archived string":            {enc(archive(1, ascii("$null"), ascii("yes"))), ""},
+		"root out of range":          {enc(archive(5, ascii("$null"), []byte{0x09})), ""},
+		"root is not a uid":          {enc(bplist(0, []byte{0xD2, 3, 4, 1, 2}, []byte{0xD1, 5, 6}, []byte{0xA1, 7}, ascii("$top"), ascii("$objects"), ascii("root"), []byte{0x09}, []byte{0x09})), ""},
+		"archive without $top":       {enc(bplist(0, []byte{0xD1, 1, 2}, ascii("$objects"), []byte{0xA1, 3}, []byte{0x09})), ""},
+		"plain number":               {enc(bplist(0, []byte{0x10, 1})), ""},
+		"shared references":          {enc(bplist(0, dag...)), ""},
+		"top object out of range":    {enc(bplist(3, []byte{0x09})), ""},
+		"reference past the objects": {enc(bplist(0, []byte{0xA1, 9})), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, boolProperty(tc.value))
+		})
+	}
+}
+
+// boolProperty reads bytes from a user-controlled database as root, so no
+// input may panic it.
+func FuzzBoolProperty(f *testing.F) {
+	for _, seed := range []string{archivedTrue, archivedFalse} {
+		data, err := hex.DecodeString(strings.TrimSuffix(strings.TrimPrefix(seed, "X'"), "'"))
+		require.NoError(f, err)
+		f.Add(data)
+	}
+	f.Add(archive(1, ascii("$null"), []byte{0x09}))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if got := boolProperty(hex.EncodeToString(data)); got != "" && got != "0" && got != "1" {
+			t.Fatalf("unexpected result %q", got)
+		}
+	})
 }

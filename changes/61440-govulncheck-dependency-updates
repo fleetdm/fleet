@@ -1,0 +1,1 @@
+- Updated Go dependencies to fix vulnerabilities reported by govulncheck: `github.com/crewjam/saml` (GO-2026-6909), `github.com/gorilla/websocket` (GO-2026-6278), and `golang.org/x/crypto` (GO-2026-5932). Replaced the unmaintained `github.com/blakesmith/ar` (GO-2026-6905) and `github.com/cavaliergopher/rpm` libraries used to read .deb and .rpm software installers.

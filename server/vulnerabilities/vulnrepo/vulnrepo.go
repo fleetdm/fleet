@@ -21,7 +21,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 )
 
 const (
@@ -119,7 +119,10 @@ func isPlainFileName(name string) bool {
 // DownloadAsset writes a release asset to dstPath, following the redirect GitHub answers asset
 // downloads with. The caller is responsible for removing dstPath if the download fails.
 func DownloadAsset(ctx context.Context, assetID int64, dstPath string) error {
-	client := github.NewClient(fleethttp.NewGithubClient())
+	client, err := github.NewClient(github.WithHTTPClient(fleethttp.NewGithubClient()))
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "creating github client")
+	}
 
 	httpClient := fleethttp.NewClient(fleethttp.WithNoTimeout())
 	rc, redirectURL, err := client.Repositories.DownloadReleaseAsset(ctx, githubOwner, githubRepo, assetID, httpClient)

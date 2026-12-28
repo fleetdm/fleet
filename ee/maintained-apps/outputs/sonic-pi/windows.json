@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.0.0",
+      "version": "5.1.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Sonic Pi' AND publisher = 'Sonic Pi';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Sonic Pi' AND publisher = 'Sonic Pi' AND version_compare(version, '5.0.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Sonic Pi' AND publisher = 'Sonic Pi' AND version_compare(version, '5.1.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'sonic-pi.exe');"
       },
-      "installer_url": "https://sonic-pi.net/files/releases/v5.0.0/Sonic-Pi-for-Win-x64-v5.0.0.msi",
+      "installer_url": "https://sonic-pi.net/files/releases/v5.1.0/Sonic-Pi-for-Win-x64-v5.1.0.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "a5bbb929",
-      "sha256": "58c12ba5f66894dfdde3f62ca12649530b6fe80a6cc4f15af70b9349d76fdb48",
+      "sha256": "1344e2e2316d232ffddb129d7b521f396231e7795558ed1ef051df4919c947ba",
       "default_categories": [
         "Productivity"
       ],

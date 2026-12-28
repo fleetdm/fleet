@@ -643,6 +643,7 @@ This activity contains the following fields:
 
 - [added_conditional_access_integration_microsoft](#added-conditional-access-integration-microsoft)
 - [deleted_conditional_access_integration_microsoft](#deleted-conditional-access-integration-microsoft)
+- [edited_conditional_access_integration_microsoft](#edited-conditional-access-integration-microsoft)
 - [added_conditional_access_okta](#added-conditional-access-okta)
 - [deleted_conditional_access_okta](#deleted-conditional-access-okta)
 - [added_conditional_access_integration_google](#added-conditional-access-integration-google)
@@ -664,6 +665,23 @@ This activity does not contain any detail fields.
 Generated when Microsoft Entra is integration is disconnected.
 
 This activity does not contain any detail fields.
+
+### edited_conditional_access_integration_microsoft
+
+Generated when a user changes the iOS and iPadOS settings for Microsoft Entra conditional access.
+
+This activity contains the following fields:
+- "enable_ios_ipados": Whether Fleet reports iOS and iPadOS hosts to Microsoft Entra.
+- "require_additional_checks": Whether iOS and iPadOS hosts must also pass the additional checks.
+
+#### Example
+
+```json
+{
+  "enable_ios_ipados": true,
+  "require_additional_checks": true
+}
+```
 
 ### added_conditional_access_okta
 
@@ -1034,6 +1052,7 @@ This activity contains the following field:
 - [retrieved_host_my_device_url](#retrieved-host-my-device-url)
 - [locked_host](#locked-host)
 - [unlocked_host](#unlocked-host)
+- [viewed_host_unlock_pin](#viewed-host-unlock-pin)
 - [wiped_host](#wiped-host)
 - [failed_wipe](#failed-wipe)
 - [reset_host](#reset-host)
@@ -1287,7 +1306,7 @@ This activity contains the following fields:
 
 ### unlocked_host
 
-Generated when a user sends a request to unlock a host. For macOS and Android hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
+Generated when a user sends a request to unlock a host. For macOS hosts, Fleet doesn't send an unlock command, so this activity is generated when a user views the host's unlock PIN.
 
 This activity contains the following fields:
 - "host_id": ID of the host.
@@ -1301,6 +1320,25 @@ This activity contains the following fields:
   "host_id": 1,
   "host_display_name": "Anna's MacBook Pro",
   "host_platform": "darwin"
+}
+```
+
+### viewed_host_unlock_pin
+
+Generated when a user views the unlock PIN for a locked Android host. Unlocking an Android host doesn't send a command to the host. Instead, Fleet returns the PIN set when the host was locked, and the end user enters it on the host to unlock.
+
+This activity contains the following fields:
+- "host_id": ID of the host.
+- "host_display_name": Display name of the host.
+- "host_platform": Platform of the host.
+
+#### Example
+
+```json
+{
+  "host_id": 1,
+  "host_display_name": "Anna's Pixel 9",
+  "host_platform": "android"
 }
 ```
 
@@ -2973,6 +3011,41 @@ This activity contains the following fields:
 }
 ```
 
+## AI and MCP
+
+- [changed_ai_provider](#changed-ai-provider)
+- [edited_custom_ai_provider](#edited-custom-ai-provider)
+
+### changed_ai_provider
+
+Generated when the AI provider used for Fleet's AI features is changed, including switching between Fleet's built-in AI and a custom AI provider.
+
+This activity contains the following fields:
+- "provider": The new AI provider. Either `"fleet"`, `"anthropic"`, or `"openai"`.
+
+#### Example
+
+```json
+{
+  "provider": "anthropic"
+}
+```
+
+### edited_custom_ai_provider
+
+Generated when custom AI provider settings, such as the API key or models, are edited.
+
+This activity contains the following fields:
+- "provider": The custom AI provider. Either `"anthropic"` or `"openai"`.
+
+#### Example
+
+```json
+{
+  "provider": "openai"
+}
+```
+
 ## SCIM
 
 - [scim_user_deprovision_skipped](#scim-user-deprovision-skipped)
@@ -3719,7 +3792,7 @@ This activity contains the following fields:
 - "status": Whether notification is displayed or failed.
 - "software": Software titles included in the notification. Each entry has `title` (raw name), `title_id`, and `display_name` (set only when an admin picked a per-fleet override).
 - "policy_ids": IDs of the patch policies included in the notification.
-- "time_before": Either 1 hour or 5 minutes before patch is forced.
+- "time_before": The time remaining before the patch is forced, in seconds (e.g. `3600` for 1 hour, `300` for 5 minutes). `null` for the notification Fleet shows as soon as the apps are outdated, for patch policies with `patch_deadline` set to `true`.
 - "install_at": Timestamp at which the apps will be installed if the end user doesn't update them first.
 - "script_execution_id": Execution ID of the script run that displayed the notification to the end user.
 - "exit_code": Exit code of the notification script. `0` on success; non-zero encodes the failure reason (e.g. `41` for a locked screen).
@@ -3805,6 +3878,7 @@ This activity contains the following fields:
 - "fleet_id": The ID of the fleet to which this software was added. `null` if it was added to no fleet.
 - "self_service": Whether the software is available for installation by the end user.
 - "software_title_id": ID of the added software title.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 
@@ -3818,6 +3892,7 @@ This activity contains the following fields:
   "fleet_id": 123,
   "self_service": true,
   "software_title_id": 2234,
+  "software_display_name": "Crowdstrike Falcon",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -3883,6 +3958,7 @@ This activity contains the following fields:
 - "fleet_name": Name of the fleet to which this software was added. `null` if it was added to no fleet.
 - "fleet_id": The ID of the fleet to which this software was added. `null` if it was added to no fleet.
 - "self_service": Whether the software was available for installation by the end user.
+- "software_display_name": Custom name that's displayed in the UI as of the time of delete. Empty ("") when not set.
 - "labels_include_any": Target hosts that have any label in the array.
 - "labels_exclude_any": Target hosts that don't have any label in the array.
 
@@ -3896,6 +3972,7 @@ This activity contains the following fields:
   "fleet_id": 123,
   "self_service": true,
   "software_icon_url": "",
+  "software_display_name": "Crowdstrike Falcon",
   "labels_include_any": [
     {
       "name": "Engineering",
@@ -3916,6 +3993,7 @@ Generated when an App Store app is added to Fleet.
 This activity contains the following fields:
 - "software_title": Name of the App Store app.
 - "software_title_id": ID of the added software title.
+- "software_display_name": Custom name that's displayed in the UI. Empty ("") when not set.
 - "app_store_id": ID of the app on the Apple App Store or Google Play.
 - "platform": Platform of the app (`android`, `darwin`, `ios`, or `ipados`).
 - "vpp_token": The VPP token the app was added from, at the time of the activity. `null` for Google Play apps.
@@ -3939,6 +4017,7 @@ This activity contains the following fields:
 {
   "software_title": "Slack",
   "software_title_id": 123,
+  "software_display_name": "Slack (work)",
   "app_store_id": "618783545",
   "platform": "ios",
   "vpp_token": {

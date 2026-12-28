@@ -455,6 +455,7 @@ func (ds *Datastore) processSoftwareTitleResults(
 			title.HashSHA256 = title.InHouseAppStorageID
 
 			title.Packages = []fleet.SoftwarePackageListItem{{
+				ID:          ptr.ValOrZero(title.InHouseAppID),
 				InstallerID: ptr.ValOrZero(title.InHouseAppID),
 				HashSHA256:  ptr.ValOrZero(title.InHouseAppStorageID),
 				Name:        *title.InHouseAppName,
@@ -752,6 +753,7 @@ ORDER BY si.id ASC`
 		for _, r := range rows {
 			selfService := r.SelfService
 			ret[r.TitleID] = append(ret[r.TitleID], fleet.SoftwarePackageListItem{
+				ID:                   r.InstallerID,
 				InstallerID:          r.InstallerID,
 				HashSHA256:           r.HashSHA256,
 				Name:                 r.Name,

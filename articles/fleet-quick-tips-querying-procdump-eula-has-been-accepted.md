@@ -9,9 +9,9 @@ While attackers initially flew largely under the radar via an unknown vulnerabil
 As a possible detection method using osquery and Fleet, check out this query from [Recon InfoSec](https://rhq.reconinfosec.com/tactics/credential_access/#procdump) that looks for systems that accepted the ProcDump EULA. This query searches for a registry artifact that indicates ProcDump may have been used in a post-exploitation technique described by [Microsoft’s security blog](https://www.microsoft.com/security/blog/2021/03/02/hafnium-targeting-exchange-servers/).
 
 ```
-SELECT datetime(mtime, ‘unixepoch’, ‘localtime’) AS EULA_accepted,path
+SELECT datetime(mtime, 'unixepoch', 'localtime') AS EULA_accepted,path
 FROM registry
-WHERE path LIKE ‘HKEY_USERS\%\Software\Sysinternals\ProcDump\EulaAccepted’;
+WHERE path LIKE 'HKEY_USERS\%\Software\Sysinternals\ProcDump\EulaAccepted';
 ```
 
 \*mtime = Time that EULA was accepted

@@ -6,6 +6,7 @@ import {
   isSoftwareScriptSetup,
   isSSORequiredError,
   recordDeviceSSOAttempt,
+  shouldPollSetupStatus,
   toEndUserIssues,
 } from "./helpers";
 
@@ -29,6 +30,51 @@ describe("isSoftwareScriptSetup", () => {
 
   it("returns false when source is missing", () => {
     expect(isSoftwareScriptSetup(setupStep(undefined))).toBe(false);
+  });
+});
+
+describe("shouldPollSetupStatus", () => {
+  const done = { steps: [setupStep()] };
+
+  it.each([
+    {
+      when: "a step is pending",
+      status: { steps: [{ ...setupStep(), status: "pending" as const }] },
+      onSignInScreen: false,
+      polls: true,
+    },
+    {
+      when: "zero-touch is setting up on the sign-in screen",
+      status: { ...done, zeroTouchStatus: "setting_up" as const },
+      onSignInScreen: true,
+      polls: true,
+    },
+    {
+      when: "zero-touch is setting up outside the sign-in screen",
+      status: { ...done, zeroTouchStatus: "setting_up" as const },
+      onSignInScreen: false,
+      polls: false,
+    },
+    {
+      when: "zero-touch failed",
+      status: { ...done, zeroTouchStatus: "failed" as const },
+      onSignInScreen: true,
+      polls: false,
+    },
+    {
+      when: "nothing is left",
+      status: done,
+      onSignInScreen: true,
+      polls: false,
+    },
+    {
+      when: "the status isn't known yet",
+      status: undefined,
+      onSignInScreen: true,
+      polls: false,
+    },
+  ])("returns $polls when $when", ({ status, onSignInScreen, polls }) => {
+    expect(shouldPollSetupStatus(status, onSignInScreen)).toBe(polls);
   });
 });
 

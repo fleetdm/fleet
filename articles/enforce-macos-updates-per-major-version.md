@@ -7,11 +7,11 @@ This guide shows how to work around that limitation using custom Apple DDM decla
 ## Prerequisites
 
 - Fleet v4.86 or earlier: enable the `mdm.allow_all_declarations` feature flag on your Fleet server before following these steps. Set the environment variable `FLEET_MDM_ALLOW_ALL_DECLARATIONS=1` and restart your Fleet server. See [Fleet server configuration](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-allow-all-declarations) for details.
-- Fleet v4.87 or later: this flag is enabled by default. No action needed.
+- Fleet v4.87 or later: Fleet accepts `softwareupdate.enforcement.specific` declarations without this flag. No action needed.
 - macOS 14 or later on managed devices (required by Apple for `softwareupdate.enforcement.specific` declarations).
 - Fleet Premium (required for label-scoped profiles).
 
-> **Warning:** Don't use this approach alongside Fleet's built-in minimum OS version enforcement for macOS. Both methods deploy `softwareupdate.enforcement.specific` declarations. Using both at once will result in conflicting declarations on your devices. If you follow this guide, clear the minimum OS version setting in **Controls > OS updates** for macOS.
+> **Warning:** Don't use this approach alongside Fleet's built-in minimum OS version enforcement for macOS. Both methods deploy `softwareupdate.enforcement.specific` declarations. Fleet won't add these declarations while OS updates are set in **Controls > OS updates** for any Apple platform (macOS, iOS, iPadOS, or tvOS) in the fleet. Clear those settings first.
 
 ## How it works
 
@@ -19,7 +19,7 @@ You'll create one DDM declaration per supported major OS version, each targeting
 
 ## Step 1: Create labels for each major OS version
 
-Create a dynamic label for each major macOS version you need to support. In Fleet, go to **Labels** and create a new dynamic label using an osquery query.
+Create a dynamic label for each major macOS version you need to support. In Fleet, select your avatar in the top navigation, select **Labels**, then select **Add label** and create a dynamic label using an osquery query.
 
 For macOS 15 devices, for 15.7.7:
 
@@ -103,7 +103,7 @@ Update `TargetOSVersion` to the minimum patch you want to enforce and `TargetLoc
 
 ### Using the Fleet UI
 
-1. Go to **Controls** > **OS settings**.
+1. Go to **Controls** > **OS settings** > **Configuration profiles**.
 2. Select **Add profile**, then select **Create manually**.
 3. Upload `macos-15-update-enforcement.json`.
 4. Set **Name** to something descriptive, like `macOS 15 update enforcement`.
@@ -134,7 +134,7 @@ Run `fleetctl gitops` to apply.
 After Fleet delivers the declarations, check that each device received the correct one:
 
 1. Go to **Hosts** and filter by the `macOS 15 update` label.
-2. Click a host and go to the **OS settings** tab.
+2. Click a host and go to the **Controls** tab.
 3. Confirm `macOS 15 update enforcement` shows as **Verified**.
 
 Repeat for the `macOS 26 update` label.

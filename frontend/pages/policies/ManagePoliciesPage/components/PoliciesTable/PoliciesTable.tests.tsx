@@ -631,6 +631,46 @@ describe("Policies table", () => {
     expect(screen.getByText("---")).toBeInTheDocument();
   });
 
+  it("Renders the shell script icon for a script automation with an upper-case .SH extension", () => {
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: {
+        app: {
+          isGlobalAdmin: true,
+          currentUser: createMockUser(),
+        },
+      },
+    });
+
+    render(
+      <PoliciesTable
+        policiesList={[
+          createMockPolicy({
+            id: 10,
+            name: "Policy with script",
+            automation_type: "script",
+            run_script: { id: 1, name: "FIX.SH" },
+          }),
+        ]}
+        isLoading={false}
+        onDeletePoliciesClick={noop}
+        onAddPolicyClick={noop}
+        currentTeam={{ id: 1, name: "Fleet 1" }}
+        isPremiumTier
+        searchQuery=""
+        page={0}
+        onQueryChange={noop}
+        router={mockRouter}
+        renderPoliciesCount={() => null}
+        count={1}
+      />
+    );
+
+    expect(screen.getAllByText("FIX.SH")[0]).toBeInTheDocument();
+    expect(screen.getByTestId("file-sh-graphic")).toBeInTheDocument();
+    expect(screen.queryByTestId("file-ps1-graphic")).not.toBeInTheDocument();
+  });
+
   it("Labels each webhook or ticket automation from the scope that owns the policy", () => {
     const render = createCustomRenderer({
       withBackendMock: true,

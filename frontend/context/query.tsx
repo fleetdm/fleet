@@ -1,7 +1,5 @@
-import { find } from "lodash";
 import React, { createContext, useReducer, ReactNode } from "react";
 
-import { DEFAULT_OSQUERY_TABLE, IOsQueryTable } from "interfaces/osquery_table";
 import { CommaSeparatedPlatformString } from "interfaces/platform";
 import { QueryLoggingOption } from "interfaces/schedulable_query";
 import {
@@ -11,14 +9,13 @@ import {
   ITarget,
 } from "interfaces/target";
 import { DEFAULT_QUERY } from "utilities/constants";
-import { osqueryTables } from "utilities/osquery_tables";
 
 type Props = {
   children: ReactNode;
 };
 
 type InitialStateType = {
-  selectedOsqueryTable: IOsQueryTable;
+  selectedOsqueryTableName: string;
   lastEditedQueryId: number | null;
   lastEditedQueryName: string;
   lastEditedQueryDescription: string;
@@ -53,8 +50,7 @@ type InitialStateType = {
 export type IQueryContext = InitialStateType;
 
 const initialState = {
-  selectedOsqueryTable:
-    find(osqueryTables, { name: "users" }) || DEFAULT_OSQUERY_TABLE,
+  selectedOsqueryTableName: "users",
   lastEditedQueryId: null,
   lastEditedQueryName: DEFAULT_QUERY.name,
   lastEditedQueryDescription: DEFAULT_QUERY.description,
@@ -98,9 +94,7 @@ const reducer = (state: InitialStateType, action: any) => {
     case actions.SET_SELECTED_OSQUERY_TABLE:
       return {
         ...state,
-        selectedOsqueryTable:
-          find(osqueryTables, { name: action.tableName }) ||
-          DEFAULT_OSQUERY_TABLE,
+        selectedOsqueryTableName: action.tableName,
       };
     case actions.SET_LAST_EDITED_QUERY_INFO:
       return {
@@ -181,7 +175,7 @@ const QueryProvider = ({ children }: Props) => {
   const [state, dispatch] = useReducer(reducer, initialState);
 
   const value = {
-    selectedOsqueryTable: state.selectedOsqueryTable,
+    selectedOsqueryTableName: state.selectedOsqueryTableName,
     lastEditedQueryId: state.lastEditedQueryId,
     lastEditedQueryName: state.lastEditedQueryName,
     lastEditedQueryDescription: state.lastEditedQueryDescription,

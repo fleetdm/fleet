@@ -1,6 +1,8 @@
 import yaml, { YAMLException } from "js-yaml";
-import { isFQDN, isIP, isPort } from "validator";
 import isEmail from "validator/lib/isEmail";
+import isFQDN from "validator/lib/isFQDN";
+import isIP from "validator/lib/isIP";
+import isPort from "validator/lib/isPort";
 import isURL, { IsURLOptions } from "validator/lib/isURL";
 import isUUID from "validator/lib/isUUID";
 

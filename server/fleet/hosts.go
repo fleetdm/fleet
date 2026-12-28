@@ -552,6 +552,12 @@ type Host struct {
 	// for every other platform, or when a given field wasn't reported by a
 	// particular status report.
 	HostMDMAndroidDeviceVitals
+
+	// HostAndroidAgentVitals holds the vitals the Fleet Android agent reports
+	// itself, flattened like HostMDMAndroidDeviceVitals and loaded alongside it
+	// by LoadHostMDMAndroidDeviceVitals. db:"-" keeps sqlx from mapping its
+	// db-tagged fields onto host queries.
+	HostAndroidAgentVitals `db:"-"`
 }
 
 func (h *Host) EffectiveTeamID() uint {
@@ -789,6 +795,9 @@ type MDMHostData struct {
 	//
 	// It is not filled in by all host-returning datastore methods.
 	MacOSSetup *HostMDMMacOSSetup `json:"setup_experience,omitempty" db:"-" csv:"-"`
+
+	// ZeroTouchStatus is set for a Windows host set up with zero-touch. It's not filled in by all host-returning datastore methods.
+	ZeroTouchStatus *WindowsZeroTouchStatus `json:"zero_touch_status,omitempty" db:"-" csv:"-"`
 
 	// The DeviceStatus and PendingAction fields are not stored in the database
 	// directly, they are read from the GetHostLockWipeStatus datastore method

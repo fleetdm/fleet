@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Row } from "react-table";
 
 import Button from "components/buttons/Button";
@@ -55,11 +55,27 @@ const TargetsInput = ({
 }: ITargetsInputProps): JSX.Element => {
   const searchInputId = useId();
   const isSearching = searchText !== "";
+  const searchRef = useRef<HTMLDivElement | null>(null);
+  const [isDismissed, setIsDismissed] = useState(false);
   const selectedHostIds = useMemo(
     () => new Set(targetedHosts.map((host) => host.id)),
     [targetedHosts]
   );
   const isSelected = (row: Row<IHost>) => selectedHostIds.has(row.original.id);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchRef.current &&
+        !searchRef.current.contains(event.target as Node)
+      ) {
+        setIsDismissed(true);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   // The selected hosts' table remounts after each search, so its sort is kept
   // here, as it was when it stayed mounted under the search results.
@@ -131,6 +147,10 @@ const TargetsInput = ({
       );
     }
 
+    if (isDismissed) {
+      return null;
+    }
+
     // Hidden while a new search loads, so it doesn't flash between keystrokes.
     if (hasFetchError && !isTargetsLoading) {
       return <DataError />;
@@ -167,18 +187,24 @@ const TargetsInput = ({
 
   return (
     <div className={baseClass}>
-      <InputFieldWithIcon
-        autofocus={autofocus}
-        type="search"
-        iconSvg="search"
-        value={searchText}
-        label={label}
-        name={searchInputId}
-        placeholder={placeholder}
-        onChange={setSearchText}
-        inputOptions={{ autoComplete: "off" }}
-      />
-      {table && <div className={`${baseClass}__hosts-table`}>{table}</div>}
+      <div ref={searchRef}>
+        <InputFieldWithIcon
+          autofocus={autofocus}
+          type="search"
+          iconSvg="search"
+          value={searchText}
+          label={label}
+          name={searchInputId}
+          placeholder={placeholder}
+          onFocus={() => setIsDismissed(false)}
+          onChange={(value: string) => {
+            setIsDismissed(false);
+            setSearchText(value);
+          }}
+          inputOptions={{ autoComplete: "off" }}
+        />
+        {table && <div className={`${baseClass}__hosts-table`}>{table}</div>}
+      </div>
     </div>
   );
 };

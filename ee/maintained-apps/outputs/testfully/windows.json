@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.193.0",
+      "version": "1.194.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Testfully' AND publisher = 'testfully';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Testfully' AND publisher = 'testfully' AND version_compare(version, '1.193.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Testfully' AND publisher = 'testfully' AND version_compare(version, '1.194.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'testfully.exe');"
       },
-      "installer_url": "https://releases.testfully.io/desktop/build-554/Testfully_1.193.0_x64_en-US.msi",
+      "installer_url": "https://releases.testfully.io/desktop/build-562/Testfully_1.194.0_x64_en-US.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "28b63475",
-      "sha256": "426f6440ee04caa85255b9b2ae8d86a8b93022ac39abdb96ce94c1498ff921bc",
+      "sha256": "3ecb19fe862d197f387dc807b80b82ecd6b621abfaf257daca59cf2623991ff8",
       "default_categories": [
         "Developer tools"
       ],

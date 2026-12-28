@@ -12,8 +12,8 @@ import (
 	platform_http "github.com/fleetdm/fleet/v4/server/platform/http"
 )
 
-// FleetErrorEncoder handles fleet-specific error encoding for
-// DeviceSSORequiredError, AutofillConfigProfileError, MailError and OsqueryError.
+// FleetErrorEncoder handles fleet-specific error encoding for DeviceSSORequiredError, OrbitError,
+// SSOSignInStartError, AutofillConfigProfileError, MailError and OsqueryError.
 func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, enc *json.Encoder, jsonErr *endpointer.JsonError) bool {
 	switch e := err.(type) {
 	case *fleet.DeviceSSORequiredError:
@@ -30,6 +30,39 @@ func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, en
 		enc.Encode(deviceSSORequiredJSONError{ //nolint:errcheck
 			JsonError:   *jsonErr,
 			SSORequired: true,
+		})
+		return true
+
+	case *fleet.OrbitError:
+		if e.EntraTokenRequest == nil {
+			return false
+		}
+		w.WriteHeader(e.StatusCode())
+		jsonErr.Message = e.Error()
+		jsonErr.Errors = []map[string]string{
+			{
+				"name":   "base",
+				"reason": e.Error(),
+			},
+		}
+		enc.Encode(orbitEntraTokenRequestJSONError{ //nolint:errcheck
+			JsonError:         *jsonErr,
+			EntraTokenRequest: e.EntraTokenRequest,
+		})
+		return true
+
+	case *fleet.SSOSignInStartError:
+		w.WriteHeader(e.StatusCode())
+		jsonErr.Message = e.Error()
+		jsonErr.Errors = []map[string]string{
+			{
+				"name":   "base",
+				"reason": e.Error(),
+			},
+		}
+		enc.Encode(ssoSignInStartJSONError{ //nolint:errcheck
+			JsonError:   *jsonErr,
+			SignInError: e.Reason,
 		})
 		return true
 
@@ -103,6 +136,20 @@ func FleetErrorEncoder(ctx context.Context, err error, w http.ResponseWriter, en
 type deviceSSORequiredJSONError struct {
 	endpointer.JsonError
 	SSORequired bool `json:"sso_required"`
+}
+
+// orbitEntraTokenRequestJSONError is the standard error envelope plus the Entra token request
+// fleetd uses to authenticate the end user without the browser.
+type orbitEntraTokenRequestJSONError struct {
+	endpointer.JsonError
+	EntraTokenRequest *fleet.OrbitEntraDeviceTokenRequest `json:"entra_token_request"`
+}
+
+// ssoSignInStartJSONError is the standard error envelope plus the reason the end
+// user authentication page shows its own text for.
+type ssoSignInStartJSONError struct {
+	endpointer.JsonError
+	SignInError fleet.WindowsZeroTouchSignInError `json:"sign_in_error"`
 }
 
 // autofillLimitJSONError is the standard error envelope plus the monthly limit

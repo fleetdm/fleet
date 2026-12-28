@@ -1,4 +1,5 @@
 import { Ace } from "ace-builds";
+import classnames from "classnames";
 import React, { useContext, useEffect, useState } from "react";
 import { useQuery } from "react-query";
 import { RouteComponentProps } from "react-router";
@@ -45,6 +46,7 @@ import {
   DEFAULT_USE_QUERY_OPTIONS,
   MAX_ENTITY_CHAR_LENGTH,
 } from "utilities/constants";
+import { findOsqueryTable } from "utilities/osquery_tables";
 
 import PlatformField from "../components/PlatformField";
 
@@ -109,7 +111,7 @@ const NewLabelPage = ({
   location,
 }: RouteComponentProps<never, never>) => {
   // page-level state
-  const { selectedOsqueryTable, setSelectedOsqueryTable } = useContext(
+  const { selectedOsqueryTableName, setSelectedOsqueryTable } = useContext(
     QueryContext
   );
   const { isPremiumTier } = useContext(AppContext);
@@ -564,8 +566,16 @@ const NewLabelPage = ({
 
         return (
           <div className={`${baseClass}__host_vitals-fields`}>
-            <label className="form-field__label" htmlFor="criterion-and-value">
-              Label criteria
+            {/* The dropdown and value field have no label of their own, and
+            FormField renders a field's error in its label slot, so the
+            shared label carries the criteria error instead. */}
+            <label
+              className={classnames("form-field__label", {
+                "form-field__label--error": !!formErrors.criteria?.message,
+              })}
+              htmlFor="criterion-and-value"
+            >
+              {formErrors.criteria?.message || "Label criteria"}
             </label>
             <span id="criterion-and-value">
               <Dropdown
@@ -725,7 +735,7 @@ const NewLabelPage = ({
             <QuerySidePanel
               key="query-side-panel"
               onOsqueryTableSelect={onOsqueryTableSelect}
-              selectedOsqueryTable={selectedOsqueryTable}
+              selectedOsqueryTable={findOsqueryTable(selectedOsqueryTableName)}
               onClose={onCloseSidebar}
             />
           </SidePanelContent>

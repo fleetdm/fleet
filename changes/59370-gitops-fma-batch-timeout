@@ -1,0 +1,1 @@
+- Fixed GitOps runs timing out when a fleet has many Fleet-maintained apps.

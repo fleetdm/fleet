@@ -2143,6 +2143,67 @@ func (s *integrationMDMTestSuite) TestWindowsFreshEnrollEmptyQuery() {
 	require.NotEmpty(t, dqResp.Queries, "fleet_detail_query_mdm_device_id_windows")
 }
 
+// TestWindowsMDMXMLDecodeLimits checks that the MS-MDE2 routes reject a body packed with empty elements, which would take far
+// more memory to decode than its size, and still take a large message from an enrolled device.
+func (s *integrationMDMTestSuite) TestWindowsMDMXMLDecodeLimits() {
+	t := s.T()
+
+	// The discovery, policy and enroll routes share one decoder.
+	authPolicies := `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body>` +
+		`<Discover xmlns="http://schemas.microsoft.com/windows/management/2012/01/enrollment"><request><AuthPolicies>` +
+		strings.Repeat(`<AuthPolicy/>`, 160_000) + `</AuthPolicies></request></Discover></s:Body></s:Envelope>`
+	statuses := `<SyncML xmlns="SYNCML:SYNCML1.2"><SyncBody>` + strings.Repeat(`<Status/>`, 232_222) + `</SyncBody></SyncML>`
+	for _, c := range []struct{ path, contentType, body string }{
+		{microsoft_mdm.MDE2DiscoveryPath, syncml.SoapContentType, authPolicies},
+		{microsoft_mdm.MDE2ManagementPath, syncml.SyncMLContentType, statuses},
+	} {
+		require.Less(t, len(c.body), int(fleet.MaxMicrosoftMDMSize))
+		res := s.DoRawWithHeaders("POST", c.path, []byte(c.body), http.StatusBadRequest, map[string]string{"Content-Type": c.contentType})
+		assert.Contains(t, extractServerErrorText(res.Body), "too many elements", c.path)
+	}
+
+	// An enrolled device answers a session with many commands in one message.
+	host, d := createWindowsHostThenEnrollMDM(s.ds, s.server.URL, t)
+	cmdUUIDs := make([]string, 500)
+	for i := range cmdUUIDs {
+		cmdUUIDs[i] = uuid.NewString()
+		require.NoError(t, s.ds.MDMWindowsInsertCommandForHosts(t.Context(), []string{host.UUID}, &fleet.MDMWindowsCommand{
+			CommandUUID: cmdUUIDs[i],
+			RawCommand: fmt.Appendf(nil, `<Get><CmdID>%s</CmdID><Item><Target><LocURI>./DevDetail/SwV</LocURI></Target></Item></Get>`,
+				cmdUUIDs[i]),
+			TargetLocURI: "./DevDetail/SwV",
+		}))
+	}
+	cmds, err := d.StartManagementSession()
+	require.NoError(t, err)
+	msgID, err := d.GetCurrentMsgID()
+	require.NoError(t, err)
+	for _, cmdUUID := range cmdUUIDs {
+		require.Contains(t, cmds, cmdUUID)
+		d.AppendResponse(fleet.SyncMLCmd{
+			XMLName: xml.Name{Local: fleet.CmdStatus}, CmdID: fleet.CmdID{Value: uuid.NewString()}, MsgRef: &msgID, CmdRef: &cmdUUID,
+			Cmd: new(fleet.CmdGet), Data: new("200"),
+		})
+		d.AppendResponse(fleet.SyncMLCmd{
+			XMLName: xml.Name{Local: fleet.CmdResults}, CmdID: fleet.CmdID{Value: uuid.NewString()}, MsgRef: &msgID, CmdRef: &cmdUUID,
+			Cmd: new(fleet.CmdGet), Items: []fleet.CmdItem{{
+				Source: new("./DevDetail/SwV"),
+				Meta:   &fleet.Meta{Format: &fleet.MetaAttr{XMLNS: "syncml:metinf", Content: new("chr")}},
+				Data:   &fleet.RawXmlData{Content: "10.0.26100.1"},
+			}},
+		})
+	}
+	_, err = d.SendResponse()
+	require.NoError(t, err)
+
+	for _, cmdUUID := range []string{cmdUUIDs[0], cmdUUIDs[len(cmdUUIDs)-1]} {
+		results, err := s.ds.GetMDMWindowsCommandResults(t.Context(), cmdUUID, host.UUID)
+		require.NoError(t, err)
+		require.Len(t, results, 1)
+		assert.Equal(t, "200", results[0].Status)
+	}
+}
+
 func (s *integrationMDMTestSuite) TestWindowsMigrationEnabled() {
 	t := s.T()
 

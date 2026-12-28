@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Drop unused tables", Up_20261117171906, Down_20261117171906)
+	MigrationClient.AddMigration("Drop unused tables", Up_20261117171906)
 }
 
 func Up_20261117171906(tx *sql.Tx) error {
@@ -21,9 +21,5 @@ func Up_20261117171906(tx *sql.Tx) error {
 			return fmt.Errorf("dropping %s: %w", table, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261117171906(tx *sql.Tx) error {
 	return nil
 }

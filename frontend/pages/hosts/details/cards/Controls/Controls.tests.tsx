@@ -349,6 +349,29 @@ describe("Controls card", () => {
         screen.queryByRole("button", { name: "Add controls" })
       ).not.toBeInTheDocument();
     });
+
+    it("says no items match when a search filters out every control", async () => {
+      const { user } = renderControls({
+        controls: [control({ name: "FileVault" })],
+        canAddControls: true,
+        isConnectedToFleetMdm: true,
+      });
+
+      await user.type(
+        screen.getByPlaceholderText("Search by name or UUID"),
+        "zzz"
+      );
+
+      await waitFor(() =>
+        expect(
+          screen.getByText("No items match the current search criteria")
+        ).toBeInTheDocument()
+      );
+      expect(screen.queryByText("No controls")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Add controls" })
+      ).not.toBeInTheDocument();
+    });
   });
 
   it("paginates after 20 controls", () => {
@@ -521,7 +544,7 @@ describe("Controls card", () => {
         controls: [installed],
       });
       expect(
-        screen.queryByPlaceholderText("Search by name")
+        screen.queryByPlaceholderText("Search by name or UUID")
       ).not.toBeInTheDocument();
     });
 
@@ -638,5 +661,90 @@ describe("Controls card", () => {
     expect(
       screen.queryByRole("switch", { name: "Show hidden profiles" })
     ).not.toBeInTheDocument();
+  });
+  describe("search", () => {
+    const controls = [
+      control({ profile_uuid: "uuid-filevault", name: "FileVault" }),
+      control({ profile_uuid: "uuid-wifi", name: "Wi-Fi" }),
+    ];
+    const location = (query: Record<string, string> = {}) => ({
+      pathname: "/hosts/1/controls",
+      query: { fleet_id: "2", ...query },
+    });
+
+    it("prefills the search and filters the list from the URL", () => {
+      renderControls({ controls, location: location({ query: "wi-fi" }) });
+
+      expect(screen.getByPlaceholderText("Search by name or UUID")).toHaveValue(
+        "wi-fi"
+      );
+      expect(rowCount()).toBe(1);
+      expect(screen.queryAllByText("FileVault")).toHaveLength(0);
+    });
+
+    it("uses the first value when the query param is repeated", () => {
+      renderControls({
+        controls,
+        location: {
+          pathname: "/hosts/1/controls",
+          query: { query: ["wi-fi", "filevault"] },
+        },
+      });
+
+      expect(screen.getByPlaceholderText("Search by name or UUID")).toHaveValue(
+        "wi-fi"
+      );
+      expect(rowCount()).toBe(1);
+      expect(screen.queryAllByText("FileVault")).toHaveLength(0);
+    });
+
+    it("matches profile UUIDs", () => {
+      renderControls({
+        controls,
+        location: location({ query: "uuid-filevault" }),
+      });
+
+      expect(rowCount()).toBe(1);
+      expect(screen.queryAllByText("Wi-Fi")).toHaveLength(0);
+    });
+
+    it("writes the search to the URL, keeping other params", async () => {
+      const router = createMockRouter();
+      const { user } = renderControls({
+        controls,
+        router,
+        location: location(),
+      });
+
+      await user.type(
+        screen.getByPlaceholderText("Search by name or UUID"),
+        "w"
+      );
+
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenLastCalledWith({
+          pathname: "/hosts/1/controls",
+          query: { fleet_id: "2", query: "w" },
+        })
+      );
+    });
+
+    it("removes the param from the URL when the search is cleared", async () => {
+      const router = createMockRouter();
+      const { user } = renderControls({
+        controls,
+        router,
+        location: location({ query: "wi-fi" }),
+      });
+
+      await user.clear(screen.getByPlaceholderText("Search by name or UUID"));
+
+      await waitFor(() =>
+        expect(router.replace).toHaveBeenLastCalledWith({
+          pathname: "/hosts/1/controls",
+          query: { fleet_id: "2" },
+        })
+      );
+    });
   });
 });

@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Add the policies webhooks and tickets enabled column", Up_20261116102943, Down_20261116102943)
+	MigrationClient.AddMigration("Add the policies webhooks and tickets enabled column", Up_20261116102943)
 }
 
 // Up_20261116102943 copies the webhook or ticket choice from the failing_policies_webhook.policy_ids
@@ -43,9 +43,5 @@ func Up_20261116102943(tx *sql.Tx) error {
 			return fmt.Errorf("copy %s policy_ids to policies: %w", stmt.scope, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261116102943(tx *sql.Tx) error {
 	return nil
 }

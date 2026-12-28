@@ -1,0 +1,14 @@
+{
+  "name": "Microsoft Azure Storage Explorer",
+  "slug": "microsoft-azure-storage-explorer/windows",
+  "package_identifier": "Microsoft.Azure.StorageExplorer",
+  "unique_identifier": "Microsoft Azure Storage Explorer",
+  "fuzzy_match_name": "Microsoft Azure Storage Explorer version %",
+  "open_process_names": ["storageexplorer.exe"],
+  "installer_arch": "x64",
+  "installer_type": "exe",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/microsoft-azure-storage-explorer_install.ps1",
+  "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/microsoft-azure-storage-explorer_uninstall.ps1",
+  "default_categories": ["Developer tools"]
+}

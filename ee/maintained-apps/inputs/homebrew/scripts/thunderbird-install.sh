@@ -214,23 +214,26 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 	exit 1
 fi
 detach_dmg "$MOUNT_POINT"
-quit_and_track_application 'org.mozilla.thunderbird' || exit 1
 rm -rf "$APPDIR/.Thunderbird.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Thunderbird.app" "$APPDIR/.Thunderbird.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Thunderbird.app.fleet-new" || ! cp -R "$TMPDIR/Thunderbird.app" "$APPDIR/.Thunderbird.app.fleet-new/Thunderbird.app"; then
 	rm -rf "$APPDIR/.Thunderbird.app.fleet-new"
 	exit 1
 fi
+quit_and_track_application 'org.mozilla.thunderbird' || { rm -rf "$APPDIR/.Thunderbird.app.fleet-new"; exit 1; }
 if [ -d "$APPDIR/Thunderbird.app" ] && ! mv "$APPDIR/Thunderbird.app" "$TMPDIR/Thunderbird.app.bkp"; then
 	rm -rf "$APPDIR/.Thunderbird.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Thunderbird.app.fleet-new" "$APPDIR/Thunderbird.app"; then
+if ! mv "$APPDIR/.Thunderbird.app.fleet-new/Thunderbird.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Thunderbird.app.fleet-new"
-	if [ -d "$TMPDIR/Thunderbird.app.bkp" ]; then
+	if [ -e "$APPDIR/Thunderbird.app" ]; then
+		echo "Thunderbird.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Thunderbird.app.bkp" ]; then
 		mv "$TMPDIR/Thunderbird.app.bkp" "$APPDIR/Thunderbird.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Thunderbird.app.fleet-new"
 if ! chown -R root:admin "$APPDIR/Thunderbird.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Thunderbird.app"; then
 	echo "Failed to set ownership and permissions on Thunderbird.app; Thunderbird will prompt for its helper tool before it can update."
 fi

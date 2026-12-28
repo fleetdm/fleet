@@ -307,9 +307,8 @@ gke:
 ## Section: Environment Variables
 # All of the environment variables that can be set for Fleet
 environments:
-  # MDM Settings
-  # The following environment variable is required if you are using
-  # Fleet's macOS MDM features.  In a production environment, it is recommended that
+  # The following environment variable is required. 
+  # In a production environment, it is recommended that
   # you store this private key in a secret and use envsFrom to reference the secret below.
   # Leave this as an empty string (the default) when providing the key via
   # envsFrom below -- entries left empty here are omitted from the rendered

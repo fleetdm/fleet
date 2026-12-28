@@ -355,7 +355,16 @@ const PlatformWrapper = ({
     }
 
     if (packageType === "android") {
-      return <AndroidPanel enrollSecret={enrollSecret} />;
+      return (
+        <AndroidPanel
+          enrollSecret={enrollSecret}
+          isZeroTouchOnly={
+            // The server ignores the setting on Fleet Free (trial licenses still enforce it).
+            !!config?.mdm.only_allow_android_zero_touch_enrollment &&
+            config.license.tier !== "free"
+          }
+        />
+      );
     }
 
     if (packageType === "pkg") {

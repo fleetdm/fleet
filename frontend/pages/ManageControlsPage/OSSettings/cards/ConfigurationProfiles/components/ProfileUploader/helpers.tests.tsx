@@ -11,7 +11,6 @@ import {
   DEFAULT_ERROR_MESSAGE,
   generateCustomTargetLabelKey,
   getAcceptedExtensions,
-  getDiskEncryptionSettingsMessage,
   getErrorMessage,
   detectProfileContentType,
   parseFile,
@@ -130,22 +129,41 @@ describe("getErrorMessage", () => {
 
   it.each([
     [
-      "BitLocker",
-      "Couldn't add. The configuration profile can't include BitLocker settings. To control these settings use disk encryption endpoint.",
+      "add",
+      "Couldn't add profile. Disk encryption is already enforced. Turn off disk encryption enforcement first.",
     ],
     [
-      "FileVault",
-      "Couldn't add. The configuration profile can't include FileVault settings. To control these settings use disk encryption endpoint.",
+      "edit",
+      "Couldn't edit profile. Disk encryption is already enforced. Turn off disk encryption enforcement first.",
     ],
-  ])("points %s settings to Disk encryption", (setting, reason) => {
+    [
+      "add",
+      "Couldn't add profile. Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    ],
+    [
+      "edit",
+      "Couldn't edit profile. Disk encryption key escrow is already turned on. Turn off disk encryption key escrow first.",
+    ],
+    // Fleet Free, for a FileVault or BitLocker profile
+    ["add", "Requires Fleet Premium license"],
+  ] as const)(
+    "shows the server's disk encryption reason on %s",
+    (action, reason) => {
+      expect(getErrorMessage(createErrResponse(reason), action)).toBe(reason);
+    }
+  );
+
+  it("bolds the settings page in a profile validation error", () => {
+    // The server's profile validation hint (profileValidationUIHint) names this page.
+    const reason =
+      'Couldn\'t add profile. "allowAirDrop" expects a boolean. To skip validation, an admin can turn it off in Organization settings > Advanced.';
     const { container } = render(
       <div>{getErrorMessage(createErrResponse(reason))}</div>
     );
-    expect(container).toHaveTextContent(
-      `Couldn't add. The configuration profile can't include ${setting} settings. To control these settings, go to Disk encryption.`
+    expect(container).toHaveTextContent(reason);
+    expect(screen.getByText("Organization settings > Advanced").tagName).toBe(
+      "STRONG"
     );
-    expect(screen.getByText("Disk encryption").tagName).toBe("B");
-    expect(container).not.toHaveTextContent("endpoint");
   });
 
   it("returns the api reason verbatim when it isn't specially handled", () => {
@@ -441,28 +459,5 @@ describe("getAcceptedExtensions", () => {
     ["an Android profile", profile("g-1", "android"), [".json"]],
   ])("accepts the right files for %s", (_, p, expected) => {
     expect(getAcceptedExtensions(p)).toEqual(expected);
-  });
-});
-
-describe("getDiskEncryptionSettingsMessage", () => {
-  it("matches with or without the upload's opening", () => {
-    [
-      "The configuration profile can't include BitLocker settings. To control these settings use disk encryption endpoint.",
-      "Couldn't add. The configuration profile can't include BitLocker settings.",
-    ].forEach((reason) => {
-      const { container, unmount } = render(
-        <div>{getDiskEncryptionSettingsMessage(reason)}</div>
-      );
-      expect(container).toHaveTextContent(
-        "The configuration profile can't include BitLocker settings. To control these settings, go to Disk encryption."
-      );
-      unmount();
-    });
-  });
-
-  it("returns null for other reasons", () => {
-    expect(
-      getDiskEncryptionSettingsMessage("AirDrop is a macOS feature.")
-    ).toBeNull();
   });
 });

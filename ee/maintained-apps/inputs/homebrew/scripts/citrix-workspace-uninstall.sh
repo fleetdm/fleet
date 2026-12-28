@@ -346,6 +346,7 @@ trash() {
 }
 
 remove_launchctl_service 'com.citrix.AuthManager_Mac'
+remove_launchctl_service 'com.citrix.CitrixEpaAgent'
 remove_launchctl_service 'com.citrix.ctxusbd'
 remove_launchctl_service 'com.citrix.CtxWorkspaceHelperDaemon'
 remove_launchctl_service 'com.citrix.ctxworkspaceupdater'

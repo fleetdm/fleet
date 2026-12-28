@@ -15,7 +15,7 @@ The tables in this guide summarize what each role can do. To see more granular A
 
 ## User permissions
 
-| **Action**                                                                                                                                 | Observer | Observer+* | Technician* | Maintainer | Admin | GitOps* |
+| **Action**                                                                                                                                 | Observer | Observer+* | Technician* | Maintainer | Admin | GitOps  |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | :------: | :--------: | :--------: | :--------: | :---: | :-----: |
 | View all [activity](https://fleetdm.com/docs/using-fleet/rest-api#activities)                                                              | ✅       | ✅         | ✅         | ✅         | ✅    |         |
 | Cancel [hosts' upcoming activity](https://fleetdm.com/docs/rest-api/rest-api#get-hosts-upcoming-activity)                                  |          |            |            | ✅         | ✅    |         |
@@ -78,12 +78,12 @@ The tables in this guide summarize what each role can do. To see more granular A
 | Edit OS updates for macOS, Windows, iOS, and iPadOS hosts                                                                                  |          |            |            |            | ✅    | ✅      |
 | Create, edit, resend and delete configuration profiles for Apple (macOS/iOS/iPadOS), Windows, and Android hosts                            |          |            |            | ✅         | ✅    | ✅      |
 | View and resend configuration profiles for Apple (macOS/iOS/iPadOS), Windows, and Android hosts                                            |          |            | ✅         | ✅         | ✅    | ✅      |
-| Execute MDM commands\**                                                                                         |          |            |            | ✅         | ✅    | ✅      |
+| Execute MDM commands\**                                                                                         |          |            |            | ✅         | ✅    |         |
 | View results of MDM commands\**                                                                        | ✅       | ✅         | ✅         | ✅         | ✅    |         |
 | Edit [OS settings](https://fleetdm.com/docs/rest-api/rest-api#os-settings)                                                                 |          |            |            | ✅         | ✅    | ✅      |
 | View all [OS settings](https://fleetdm.com/docs/rest-api/rest-api#os-settings)                                                             |          |            | ✅         | ✅         | ✅    | ✅      |
 | Edit [setup experience](https://fleetdm.com/guides/setup-experience)\*                                                                     |          |            |            | ✅         | ✅    | ✅      |
-| Add and edit identity provider for IdP authentication, end user license agreement (EULA), and end user migration workflow\*           |          |            |            |            | ✅    |         |
+| Add and edit identity provider for IdP authentication, end user license agreement (EULA), and end user migration workflow\*                |          |            |            |            | ✅    |         |
 | Add and edit certificate authorities (CA)\*                                                                                                |          |            |            |            | ✅    | ✅      |
 | View certificate authorities (CA)\*                                                                                                        |          |            |            | ✅         | ✅    | ✅      |
 | View certificate authority secrets (CA)\*                                                                                                  |          |            |            |            | ✅    | ✅      |
@@ -105,6 +105,7 @@ The tables in this guide summarize what each role can do. To see more granular A
 | Create, edit, and delete custom host vitals                                                                                                |          |            |            | ✅         | ✅    | ✅      |
 | Set custom host vital values on hosts                                                                                                      |          |            |            | ✅         | ✅    |         |
 | Clear iOS/iPadOS passcodes from hosts                                                                                                      |          |            |✅          | ✅         | ✅    |         |
+| Manage AI provider settings                                                                                                                |          |            |            |            | ✅    | ✅      |
 
 \* Applies only to Fleet Premium
 

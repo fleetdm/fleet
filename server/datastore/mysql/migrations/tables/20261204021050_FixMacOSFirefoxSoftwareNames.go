@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Drop the .app suffix from macOS Firefox software names", Up_20261204021050, Down_20261204021050)
+	MigrationClient.AddMigration("Drop the .app suffix from macOS Firefox software names", Up_20261204021050)
 }
 
 // The macos_firefox software override reported these names until it was changed to drop .app
@@ -158,8 +158,4 @@ func firefoxChecksum20261204021050(r firefoxSoftware20261204021050, name string)
 	}
 	sum := md5.Sum([]byte(strings.Join(cols, "\x00"))) //nolint:gosec // see import
 	return sum[:]
-}
-
-func Down_20261204021050(tx *sql.Tx) error {
-	return nil
 }

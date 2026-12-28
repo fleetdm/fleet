@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	fleetcrypto "github.com/fleetdm/fleet/v4/server/platform/crypto"
 	"github.com/stretchr/testify/require"
 )
 
@@ -57,7 +58,7 @@ func testConsumeChallengeWithoutScope(t *testing.T, ds *Datastore) {
 
 	// A row written before challenges carried a scope.
 	const challenge = "challenge-without-scope-00000000"
-	_, err := ds.writer(ctx).ExecContext(ctx, `INSERT INTO challenges (challenge) VALUES (?)`, challenge)
+	_, err := ds.writer(ctx).ExecContext(ctx, `INSERT INTO challenges (challenge_hash) VALUES (?)`, fleetcrypto.HashToken(challenge))
 	require.NoError(t, err)
 
 	require.ErrorIs(t, ds.ConsumeChallenge(ctx, challenge, fleet.ChallengeScope{}), sql.ErrNoRows)
@@ -71,8 +72,8 @@ func testConsumeChallengeExpired(t *testing.T, ds *Datastore) {
 
 	challenge, err := ds.NewChallenge(ctx, scope)
 	require.NoError(t, err)
-	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE challenges SET created_at = ? WHERE challenge = ?`,
-		time.Now().Add(-2*fleet.OneTimeChallengeTTL), challenge)
+	_, err = ds.writer(ctx).ExecContext(ctx, `UPDATE challenges SET created_at = ? WHERE challenge_hash = ?`,
+		time.Now().Add(-2*fleet.OneTimeChallengeTTL), fleetcrypto.HashToken(challenge))
 	require.NoError(t, err)
 
 	require.ErrorIs(t, ds.ConsumeChallenge(ctx, challenge, scope), sql.ErrNoRows)

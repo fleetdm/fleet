@@ -24,9 +24,9 @@ However, be aware that changing this URL after devices have been enrolled in MDM
 
     Via the Fleet UI:
 
-    * **Access Fleet UI**: Navigate to **Settings > Organization settings > Advanced options > Apple server URL**.
+    * **Access Fleet UI**: Navigate to **Settings > Organization settings > Advanced options > Apple MDM server URL** (shown once Apple MDM is turned on).
     * **Set the URL**: Enter your MDM Apple Server URL.
-    * **Apply changes**: Run the following command to apply your changes:
+    * **Save**: Select **Save**.
   
     Via GitOps:
 
@@ -36,7 +36,7 @@ However, be aware that changing this URL after devices have been enrolled in MDM
         apple_server_url: "https://mdm.example.com"
     ```
 
-    See the [GitOps reference documentation](https://fleetdm.com/docs/configuration/yaml-files#policies) for an example.
+    See the [GitOps reference documentation](https://fleetdm.com/docs/configuration/yaml-files#apple-server-url) for an example.
 
 ## Conclusion
 

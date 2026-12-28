@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.6.29",
+      "version": "26.12.16",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Requestly %' AND publisher = 'BrowserStack Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Requestly %' AND publisher = 'BrowserStack Inc.' AND version_compare(version, '26.6.29') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Requestly %' AND publisher = 'BrowserStack Inc.' AND version_compare(version, '26.12.16') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'requestly.exe');"
       },
-      "installer_url": "https://github.com/requestly/http-interceptor-desktop-app/releases/download/v26.6.29/Requestly-Setup-26.6.29.exe",
+      "installer_url": "https://github.com/requestly/http-interceptor-desktop-app/releases/download/v26.12.16/Requestly-Setup-26.12.16.exe",
       "install_script_ref": "90fc6e37",
       "uninstall_script_ref": "fca835b3",
-      "sha256": "065ee22b54b6c0363aeba3ed758c0eb66ab0b25539d320352de4115ee2889063",
+      "sha256": "05764c2f118e050f075d6e2d5b49dc7738e787b04acd8813b6a26a38b49878d4",
       "default_categories": [
         "Productivity"
       ]

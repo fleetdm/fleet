@@ -90,7 +90,7 @@ SELECT 1 WHERE NOT EXISTS (
 2. Go to **Policies**, select the same fleet, and select **Add policy**.
 3. Enter the prerequisite's query, select the platform, and select **Save**. Enter a name like "Windows - Git installed" and select **Save** again.
 4. Repeat steps 2 and 3 for the app, using the app's query. Name it like "Windows - TortoiseGit installed".
-5. On the **Policies** page, find the prerequisite's policy and select its cell in the **Automations** column.
+5. On the **Policies** page, find the prerequisite's policy and select its cell in the **Automation** column.
 6. In the **Manage automations** dialog, select **Install software**, choose the prerequisite from the dropdown, and select **Save**.
 7. Repeat steps 5 and 6 for the app's policy, choosing the app.
 
@@ -216,7 +216,7 @@ apt-get install --assume-yes -f "$INSTALLER_PATH"
 3. Select **Advanced options**, replace the contents of the **Install script** field with your script, and select **Add software**.
 4. Go to **Policies**, select the same fleet, and select **Add policy**.
 5. Enter a query that passes when the app is installed, for example `SELECT 1 FROM programs WHERE name = 'RStudio' AND publisher = 'Posit Software';` on Windows. Select the platform and select **Save**, then name the policy and select **Save** again.
-6. In the **Automations** column, select the policy's cell. In the **Manage automations** dialog, select **Install software**, choose the app from the dropdown, and select **Save**.
+6. In the **Automation** column, select the policy's cell. In the **Manage automations** dialog, select **Install software**, choose the app from the dropdown, and select **Save**.
 
 To change the script on software you already added, go to the software's details page. Select the edit icon next to the package in the **Library** section, and open **Advanced options**.
 

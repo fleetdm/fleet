@@ -7,7 +7,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Widen the host MDM actions unlock PIN column", Up_20261111220456, Down_20261111220456)
+	MigrationClient.AddMigration("Widen the host MDM actions unlock PIN column", Up_20261111220456)
 }
 
 func Up_20261111220456(tx *sql.Tx) error {
@@ -28,8 +28,4 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'host_mdm_actions' AND COLUMN_N
 ALTER TABLE host_mdm_actions
 	MODIFY COLUMN unlock_pin VARCHAR(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL`)
 	return errors.Wrap(err, "widen host_mdm_actions.unlock_pin")
-}
-
-func Down_20261111220456(tx *sql.Tx) error {
-	return nil
 }
