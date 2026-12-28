@@ -101,6 +101,9 @@ func (v *gitopsApply) mutate(stamp string, edits map[string]int) error {
 	// Policy queries: a new leading comment each time.
 	for _, it := range pickItems(policies, m.policySQL, notPatch) {
 		q := mapValue(it.node, "query")
+		if q == nil {
+			continue
+		}
 		q.Value = marker + sqlMarker.ReplaceAllString(q.Value, "")
 		it.doc.changed = true
 		edits["policy_sql"]++
@@ -160,6 +163,9 @@ func (v *gitopsApply) mutate(stamp string, edits map[string]int) error {
 		switch randIntN(3) {
 		case 0:
 			q := mapValue(it.node, "query")
+			if q == nil {
+				continue
+			}
 			q.Value = marker + sqlMarker.ReplaceAllString(q.Value, "")
 			edits["report_query"]++
 		case 1:
@@ -451,7 +457,7 @@ func listItems(docs []*fleetDoc, keys ...string) []item {
 
 // pickItems returns up to n random items that ok accepts.
 func pickItems(items []item, n int, ok func(item) bool) []item {
-	if n <= 0 {
+	if n <= 0 || len(items) == 0 {
 		return nil
 	}
 	var out []item
@@ -555,6 +561,8 @@ func mapping(kv ...any) *yaml.Node {
 			v = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(x)}
 		case bool:
 			v = boolNode(x)
+		default:
+			continue
 		}
 		mapSet(m, kv[i].(string), v)
 	}

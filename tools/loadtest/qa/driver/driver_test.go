@@ -6,16 +6,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -78,15 +85,18 @@ func TestRegionsSum(t *testing.T) {
 	cfg.Regions = regions
 	cs, err := curves(cfg)
 	require.NoError(t, err)
-	global := cs["business_hours"]
+	global, ok := cs["business_hours"]
+	require.True(t, ok)
 
-	var single []curve
-	for _, r := range regions {
+	single := make([]curve, len(regions))
+	for i, r := range regions {
 		one := defaultCurveConfig()
 		one.Zones = r.Zones
 		c, err := curves(one)
 		require.NoError(t, err)
-		single = append(single, c["business_hours"])
+		b, ok := c["business_hours"]
+		require.True(t, ok)
+		single[i] = b
 	}
 	var sum float64
 	n := 0
@@ -118,7 +128,10 @@ func TestProfileLoads(t *testing.T) {
 	start := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC)
 	r, err := parseRate("1/day")
 	require.NoError(t, err)
-	assert.InDelta(t, 7*float64(len(prof.Curve.Regions)), expected(r, cs["business_hours"], start, start.Add(7*24*time.Hour)), 0.2,
+	c, ok := cs["business_hours"]
+	require.True(t, ok)
+	perWeek := expected(r, c, start, start.Add(7*24*time.Hour))
+	assert.InDelta(t, 7*float64(len(prof.Curve.Regions)), perWeek, 0.2,
 		"the load tests' profile runs every rate in full in each region")
 }
 
@@ -675,6 +688,248 @@ func TestAutoResumeAfterRecovery(t *testing.T) {
 	assert.Equal(t, 3, auto)
 }
 
+// fakeECS answers the driver's ListTasks and DescribeTasks calls with tasks, one per page.
+func fakeECS(t *testing.T, tasks []map[string]any) *awsSources {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			DesiredStatus, NextToken, ServiceName string
+			Tasks                                 []string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		out := map[string]any{}
+		if strings.HasSuffix(r.Header.Get("X-Amz-Target"), ".ListTasks") {
+			var arns []string
+			for _, task := range tasks {
+				if task["desiredStatus"] == in.DesiredStatus && (in.ServiceName == "" || task["group"] == "service:"+in.ServiceName) {
+					arns = append(arns, task["taskArn"].(string))
+				}
+			}
+			page, _ := strconv.Atoi(in.NextToken)
+			if page < len(arns) {
+				out["taskArns"] = arns[page : page+1]
+			}
+			if page+1 < len(arns) {
+				out["nextToken"] = strconv.Itoa(page + 1)
+			}
+		} else {
+			var found []map[string]any
+			for _, task := range tasks {
+				if slices.Contains(in.Tasks, task["taskArn"].(string)) {
+					found = append(found, task)
+				}
+			}
+			out["tasks"] = found
+		}
+		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	return &awsSources{lt: "fleet-lt", ecs: ecs.New(ecs.Options{
+		Region: "us-east-2", BaseEndpoint: aws.String(srv.URL), Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+	})}
+}
+
+func TestOnlineDropExplained(t *testing.T) {
+	now := time.Date(2026, 12, 24, 22, 38, 0, 0, time.UTC)
+	const maintenance = "ECS is performing maintenance on the underlying infrastructure hosting the task"
+	n := 0
+	task := func(service, desired string, more map[string]any) map[string]any {
+		n++
+		out := map[string]any{"taskArn": fmt.Sprintf("arn:%d", n), "group": "service:" + service, "desiredStatus": desired}
+		maps.Copy(out, more)
+		return out
+	}
+	stopped := func(service, field string, ago time.Duration) map[string]any {
+		return task(service, "STOPPED", map[string]any{
+			field: now.Add(-ago).Unix(), "stoppedReason": "Service " + service + ": " + maintenance + ".\n",
+		})
+	}
+	running := []map[string]any{task("fleet", "RUNNING", nil), task("fleet", "RUNNING", nil)}
+	for i := range 5 {
+		running = append(running, task(fmt.Sprintf("osquery_perf_%d", i), "RUNNING", nil))
+	}
+	explain := func(drop float64, tasks ...map[string]any) (string, float64) {
+		s := &onlineDropSource{aws: fakeECS(t, slices.Concat(running, tasks))}
+		b, err := parseBudget("< 5%")
+		require.NoError(t, err)
+		cause, upTo, err := s.explain(t.Context(), reading{value: drop}, b, now.Add(-time.Hour), now)
+		require.NoError(t, err)
+		return cause, upTo
+	}
+
+	// AWS replaced one of the five tasks: 2,000 of 10,000 hosts, and the count wobbles.
+	cause, upTo := explain(21.294, stopped("osquery_perf_1", "stoppedAt", 9*time.Minute))
+	assert.Equal(t, "1 of the 5 tasks that run the simulated hosts stopped: osquery_perf_1 9 min ago ("+maintenance+".)", cause)
+	assert.InDelta(t, 25, upTo, 1e-9)
+	cause, _ = explain(20, stopped("osquery_perf_1", "stoppingAt", 9*time.Minute))
+	assert.Contains(t, cause, "osquery_perf_1 9 min ago", "a task still stopping counts")
+	cause, upTo = explain(40, stopped("osquery_perf_2", "stoppedAt", 9*time.Minute), stopped("osquery_perf_1", "stoppedAt", 40*time.Minute))
+	assert.Contains(t, cause, "2 of the 5 tasks")
+	assert.InDelta(t, 45, upTo, 1e-9)
+
+	// A crash loop is one task's hosts, however often it stopped, and the message stays short.
+	loop := make([]map[string]any, 0, 50)
+	for i := range 50 {
+		loop = append(loop, stopped("osquery_perf_1", "stoppedAt", time.Duration(i+1)*time.Minute))
+	}
+	cause, _ = explain(20, loop...)
+	assert.Contains(t, cause, "1 of the 5 tasks that run the simulated hosts stopped: osquery_perf_1 50 times, last 1 min ago")
+	assert.Less(t, len(cause), 300)
+	cause, _ = explain(40, loop...)
+	assert.Empty(t, cause)
+
+	// Fleet's own trouble stays Fleet's.
+	cause, _ = explain(26, stopped("osquery_perf_1", "stoppedAt", 9*time.Minute))
+	assert.Empty(t, cause, "more hosts are gone than the task runs")
+	cause, _ = explain(20)
+	assert.Empty(t, cause, "nothing stopped")
+	cause, _ = explain(20, stopped("fleet", "stoppedAt", 9*time.Minute))
+	assert.Empty(t, cause, "a Fleet task isn't a simulated-host task")
+	cause, _ = explain(20, stopped("osquery_perf_1", "stoppedAt", 61*time.Minute))
+	assert.Empty(t, cause, "stopped before the window")
+
+	// Without -lt there's nothing to look at.
+	cause, _, err := (&onlineDropSource{}).explain(t.Context(), reading{value: 20}, &budget{value: 5}, now.Add(-time.Hour), now)
+	require.NoError(t, err)
+	assert.Empty(t, cause)
+}
+
+// explainedSource is a fakeSource whose breaches the load test explains up to a value.
+type explainedSource struct {
+	fakeSource
+	cause string
+	upTo  float64
+	err   error
+}
+
+func (s *explainedSource) explain(_ context.Context, rd reading, _ *budget, _, _ time.Time) (string, float64, error) {
+	if s.err != nil || rd.value > s.upTo {
+		return "", 0, s.err
+	}
+	return s.cause, s.upTo, nil
+}
+
+func TestTripsTheLoadTestCaused(t *testing.T) {
+	const cause = "1 of the 5 tasks that run the simulated hosts stopped: osquery_perf_1 9 min ago"
+	type rig struct {
+		g      *guard
+		r      *checkRunner
+		stop   string
+		next   func() string
+		silent func()
+	}
+	setup := func(t *testing.T) *rig {
+		posts := make(chan string, 20)
+		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			posts <- body["text"]
+		}))
+		t.Cleanup(srv.Close)
+		stop := filepath.Join(t.TempDir(), "STOP")
+		events := newEventLog("test", io.Discard)
+		g := &guard{stop: &fileMarker{path: stop}, notifyURL: srv.URL, events: events, logger: slog.New(slog.DiscardHandler),
+			api: &api{base: "https://lt.example.com"}, recoverAfter: 30 * time.Minute, maxTrips: 1}
+		return &rig{g: g, r: &checkRunner{guard: g, events: events, logger: g.logger}, stop: stop,
+			next: func() string {
+				select {
+				case p := <-posts:
+					return p
+				case <-time.After(5 * time.Second):
+					return ""
+				}
+			},
+			silent: func() {
+				select {
+				case p := <-posts:
+					t.Errorf("unexpected post: %s", p)
+				case <-time.After(100 * time.Millisecond):
+				}
+			},
+		}
+	}
+	b, err := parseBudget("< 5%")
+	require.NoError(t, err)
+	check := func(src *explainedSource) *metricCheck {
+		return &metricCheck{checkID: "C-HOST-04", metric: "hosts.online_drop", window: time.Hour, budget: b, breachN: 1, trip: true, src: src}
+	}
+	resume := func(t *testing.T, x *rig) {
+		x.g.mu.Lock()
+		x.g.healthy = time.Now().Add(-time.Hour)
+		x.g.mu.Unlock()
+		x.g.maybeResume(t.Context())
+		assert.NoFileExists(t, x.stop)
+		assert.Contains(t, x.next(), "resumed by itself")
+	}
+
+	t.Run("never counted", func(t *testing.T) {
+		x := setup(t)
+		for range 3 {
+			x.r.evaluate(t.Context(), check(&explainedSource{fakeSource{vals: []float64{20.271}}, cause, 25, nil}), time.Now())
+			text := x.next()
+			assert.Contains(t, text, "This is the load test, not Fleet: "+cause)
+			assert.Contains(t, text, "resumes by itself once Fleet has been healthy for 30m0s (it doesn't count toward the limit of 1 trips in 24 h)")
+			assert.FileExists(t, x.stop)
+			resume(t, x)
+		}
+		// They used up none of the limit. A cause that can't be read counts as Fleet's.
+		x.g.trip(t.Context(), "healthz failing")
+		text := x.next()
+		assert.Contains(t, text, "trip 1 of 1 allowed in 24 h")
+		assert.NotContains(t, text, "not Fleet")
+		resume(t, x)
+		x.r.evaluate(t.Context(), check(&explainedSource{fakeSource{vals: []float64{20.271}}, cause, 25, errors.New("access denied")}), time.Now())
+		assert.Contains(t, x.next(), "That's 2 trips in 24 h, so it stays paused until someone removes "+x.stop)
+	})
+
+	t.Run("Fleet trips during the pause", func(t *testing.T) {
+		x := setup(t)
+		x.g.tripWithCause(t.Context(), "online drop", cause)
+		assert.Contains(t, x.next(), "not Fleet")
+		x.g.tripWithCause(t.Context(), "online drop", cause)
+		x.silent()
+		x.g.trip(t.Context(), "healthz failing")
+		text := x.next()
+		assert.Contains(t, text, "tripped on https://lt.example.com: healthz failing.")
+		assert.Contains(t, text, "trip 1 of 1 allowed in 24 h")
+		x.g.trip(t.Context(), "healthz failing")
+		x.silent()
+		resume(t, x)
+		x.g.trip(t.Context(), "healthz failing")
+		assert.Contains(t, x.next(), "That's 2 trips in 24 h", "the trip during the pause was counted")
+	})
+
+	t.Run("the drop outgrows the cause", func(t *testing.T) {
+		x := setup(t)
+		src := &explainedSource{fakeSource{vals: []float64{20, 23, 60, 61}}, cause, 25, nil}
+		mc := check(src)
+		x.r.evaluate(t.Context(), mc, time.Now())
+		assert.Contains(t, x.next(), "not Fleet")
+		src.upTo = 0 // ECS forgets a stopped task after an hour; what it explained stays explained
+		x.r.evaluate(t.Context(), mc, time.Now())
+		x.silent()
+		x.r.evaluate(t.Context(), mc, time.Now())
+		text := x.next()
+		assert.Contains(t, text, "hosts.online_drop = 60")
+		assert.Contains(t, text, "trip 1 of 1 allowed in 24 h")
+		x.r.evaluate(t.Context(), mc, time.Now())
+		x.silent()
+	})
+
+	t.Run("someone took over the marker", func(t *testing.T) {
+		x := setup(t)
+		x.g.tripWithCause(t.Context(), "online drop", cause)
+		assert.Contains(t, x.next(), "not Fleet")
+		require.NoError(t, os.WriteFile(x.stop, []byte("redeploy\n"), 0o600))
+		x.g.trip(t.Context(), "healthz failing")
+		x.silent()
+		assert.Empty(t, x.g.trips)
+	})
+}
+
 func TestGitopsMutations(t *testing.T) {
 	repo := t.TempDir()
 	write := func(rel, content string) {
@@ -757,7 +1012,7 @@ software:
 
 		scoped := policy(d, "scoped")
 		inc, exc := mapValue(scoped, "labels_include_any"), mapValue(scoped, "labels_exclude_any")
-		assert.True(t, (inc == nil) != (exc == nil), "the scope is flipped, never doubled or lost")
+		assert.NotEqual(t, inc == nil, exc == nil, "the scope is flipped, never doubled or lost")
 
 		st, err := g.loadState()
 		require.NoError(t, err)
@@ -765,7 +1020,7 @@ software:
 		_, kept := st.Detached["fleets/a.yml"]["automated"]
 		assert.NotEqual(t, kept, mapValue(auto, "run_script") != nil, "the automation is either on the policy or kept")
 		assert.Equal(t, mapValue(auto, "run_script") != nil, mapValue(auto, "install_software") != nil)
-		assert.NotContains(t, mapValue(policy(d, "plain"), "query").Value, sqlMarkerText+sqlMarkerText, "one marker at most")
+		assert.NotContains(t, scalarValue(mapValue(policy(d, "plain"), "query")), sqlMarkerText+sqlMarkerText, "one marker at most")
 
 		own := 0
 		for _, it := range listItems([]*fleetDoc{d}, "policies") {
@@ -838,6 +1093,7 @@ func TestAPIReadPagesAndWholeList(t *testing.T) {
 		assert.Equal(t, want.rows, r.detail["rows"])
 		assert.Positive(t, r.detail["bytes"])
 	}
+	require.Len(t, queries, 3)
 	assert.Equal(t, "/api/latest/fleet/vulnerabilities?page=0&per_page=3", queries[0])
 
 	busy := filepath.Join(t.TempDir(), "gitops.busy")

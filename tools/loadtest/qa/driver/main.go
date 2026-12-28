@@ -224,7 +224,7 @@ func run() error {
 	}
 
 	go g.watchHealthz(ctx)
-	ids := make([]string, 0, len(ready)+len(checks))
+	ids := make([]string, 0, len(ready))
 	for _, s := range ready {
 		ids = append(ids, s.ID)
 	}

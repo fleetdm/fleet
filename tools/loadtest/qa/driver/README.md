@@ -195,6 +195,12 @@ holds the line the trip wrote, so to keep the workload paused, write your own re
 waits for a person; a person removing the marker starts the count over. `-auto_resume 0` turns it off: only removing
 the marker resumes.
 
+AWS replaces ECS tasks for its own maintenance, and a replaced `osquery_perf` task takes its simulated hosts offline
+until their ramp ends. So when `hosts.online_drop` trips, the driver (with `-lt`) looks for `osquery_perf` tasks that
+stopped in the window. If the drop is no more than their share of the hosts plus the budget, the notification names
+them and ECS's reason, and the trip doesn't count toward `-auto_resume_trips`. A bigger drop counts as Fleet's, and so
+does any other wire that fires during that pause: it's counted and posted like any trip.
+
 A wire that fires while the workload is already paused by someone else's marker (a redeploy, say) doesn't trip: it's
 one `warn` event, with no `-on_trip` run and no notification. With `-notify_url_env`, a trip posts its reason and
 whether it will resume by itself, and the resume after it (by itself or by hand) posts too.

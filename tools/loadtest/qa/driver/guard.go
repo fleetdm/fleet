@@ -26,7 +26,8 @@ import (
 // After its own trip the driver resumes by itself once Fleet has been healthy for recoverAfter (every healthz reading
 // fine, no tripping check over budget), so an instance that recovers keeps its workload while nobody's watching. It
 // removes the marker only if it still holds the line the trip wrote: a person's marker is a person's to remove. More
-// than maxTrips trips in tripWindow means the workload itself may be what breaks Fleet, so it waits for a person.
+// than maxTrips trips in tripWindow means the workload itself may be what breaks Fleet, so it waits for a person. A
+// trip the load test caused (simulated hosts restarting) says nothing about the workload, so it doesn't count.
 type guard struct {
 	stop      stopMarker // nil: no marker, trips pause until the driver restarts
 	onTrip    string     // shell command run once per trip
@@ -41,11 +42,12 @@ type guard struct {
 
 	mu         sync.Mutex
 	tripped    string
+	cause      string // what in the load test caused the current trip ("": nothing known, so it's Fleet's)
 	isPaused   bool
 	pausedAt   time.Time
 	notified   string      // the trip reason the webhook was told about, so the resume is announced too
 	suppressed bool        // a wire fired during this pause and was logged, not tripped
-	trips      []time.Time // this driver's trips in the last tripWindow
+	trips      []time.Time // this driver's trips in the last tripWindow, without those the load test caused
 	tripLine   string      // the line the last trip wrote to the marker
 	held       bool        // too many trips, or someone changed the marker: only a person resumes
 	healthy    time.Time   // since when Fleet has looked healthy (zero: it doesn't now)
@@ -89,6 +91,8 @@ const (
 	healthzSlow  = 2 * time.Second
 	healthzTrip  = 3
 	tripWindow   = 24 * time.Hour
+
+	stopFilePrefix = "stop file: "
 )
 
 // paused reports whether actions should be skipped now, and why. It writes pause and resume events on changes. A
@@ -114,9 +118,9 @@ func (g *guard) paused(ctx context.Context) (bool, string) {
 	case g.stop != nil && !readOK && g.isPaused:
 		return true, "stop marker unreadable, still paused"
 	case exists:
-		reason = "stop file: " + line
+		reason = stopFilePrefix + line
 	case g.stop != nil && readOK && !g.unmarked:
-		g.tripped = "" // the marker was removed: recovered by hand
+		g.tripped, g.cause = "", "" // the marker was removed: recovered by hand
 	}
 	if reason == "" && g.tripped != "" {
 		reason = g.tripped
@@ -307,7 +311,7 @@ func (g *guard) maybeResume(ctx context.Context) {
 	}
 	paused := time.Since(g.pausedAt).Round(time.Minute)
 	notified := g.notified
-	g.tripped, g.unmarked, g.tripLine, g.healthy = "", false, "", time.Time{}
+	g.tripped, g.cause, g.unmarked, g.tripLine, g.healthy = "", "", false, "", time.Time{}
 	g.isPaused, g.recent, g.hzFails, g.notified, g.suppressed = false, nil, 0, "", false
 	g.mu.Unlock()
 	g.events.write(event{Kind: "resume", Error: "tripped on: " + reason, Detail: map[string]any{
@@ -320,14 +324,21 @@ func (g *guard) maybeResume(ctx context.Context) {
 	}
 }
 
-func (g *guard) trip(ctx context.Context, reason string) {
+func (g *guard) trip(ctx context.Context, reason string) { g.tripWithCause(ctx, reason, "") }
+
+// tripWithCause trips on reason. A cause names what in the load test itself, not Fleet, explains it; such a trip always
+// resumes by itself and doesn't count toward maxTrips. A trip without a cause during that pause takes it over, so
+// Fleet's own trouble is still counted and announced.
+func (g *guard) tripWithCause(ctx context.Context, reason, cause string) {
 	paused, why := g.paused(ctx)
 	g.mu.Lock()
-	if g.tripped != "" {
+	if g.tripped != "" && (g.cause == "" || cause != "") {
 		g.mu.Unlock()
 		return
 	}
-	if paused {
+	theirs := g.held || (strings.HasPrefix(why, stopFilePrefix) && why != stopFilePrefix+g.tripLine) // someone changed the marker
+	takeover := g.tripped != "" && !theirs
+	if paused && !takeover {
 		first := !g.suppressed
 		g.suppressed = true
 		g.mu.Unlock()
@@ -336,16 +347,28 @@ func (g *guard) trip(ctx context.Context, reason string) {
 		}
 		return
 	}
-	g.tripped, g.healthy = reason, time.Time{}
+	g.tripped, g.cause, g.healthy = reason, cause, time.Time{}
 	now := time.Now()
-	g.trips = append(slices.DeleteFunc(g.trips, func(t time.Time) bool { return now.Sub(t) > tripWindow }), now)
+	g.trips = slices.DeleteFunc(g.trips, func(t time.Time) bool { return now.Sub(t) > tripWindow })
+	if cause == "" {
+		g.trips = append(g.trips, now)
+	}
 	n := len(g.trips)
-	auto := g.recoverAfter > 0 && n <= g.maxTrips
+	auto := g.recoverAfter > 0 && (cause != "" || n <= g.maxTrips)
 	g.held = g.recoverAfter > 0 && !auto
 	g.mu.Unlock()
 
-	g.events.write(event{Kind: "trip", Error: reason, Detail: map[string]any{"trips_24h": n, "auto_resume": auto}})
-	if g.stop != nil {
+	detail := map[string]any{"trips_24h": n, "auto_resume": auto}
+	what := reason
+	if cause != "" {
+		detail["cause"] = cause
+		what = fmt.Sprintf("%s. This is the load test, not Fleet: %s", reason, cause)
+	}
+	if takeover {
+		detail["during_pause"] = true
+	}
+	g.events.write(event{Kind: "trip", Error: reason, Detail: detail})
+	if g.stop != nil && !takeover { // a takeover keeps the marker (and its line) that is there
 		line := fmt.Sprintf("%s driver: %s", now.UTC().Format("2006-01-02T15:04Z"), reason)
 		g.mu.Lock()
 		g.tripLine = line
@@ -359,7 +382,7 @@ func (g *guard) trip(ctx context.Context, reason string) {
 	}
 	g.paused(ctx) // record the pause now, so its length and the resume after it are measured from the trip
 	where := g.markerName()
-	g.logger.ErrorContext(ctx, "trip: workload paused until the stop marker is removed", "reason", reason, "stop_marker", where)
+	g.logger.ErrorContext(ctx, "trip: workload paused until the stop marker is removed", "reason", reason, "cause", cause, "stop_marker", where)
 	if g.onTrip != "" {
 		go g.runOnTrip(ctx, reason)
 	}
@@ -367,11 +390,15 @@ func (g *guard) trip(ctx context.Context, reason string) {
 		g.mu.Lock()
 		g.notified = reason
 		g.mu.Unlock()
-		text := fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused until %s is removed.", g.api.base, reason, where)
+		text := fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused until %s is removed.", g.api.base, what, where)
 		switch {
 		case auto:
-			text = fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused; it resumes by itself once Fleet has been healthy for %s (trip %d of %d allowed in 24 h), or when %s is removed.",
-				g.api.base, reason, g.recoverAfter.Round(time.Minute), n, g.maxTrips, where)
+			count := fmt.Sprintf("trip %d of %d allowed in 24 h", n, g.maxTrips)
+			if cause != "" {
+				count = fmt.Sprintf("it doesn't count toward the limit of %d trips in 24 h", g.maxTrips)
+			}
+			text = fmt.Sprintf("Load-test activity driver tripped on %s: %s. The workload is paused; it resumes by itself once Fleet has been healthy for %s (%s), or when %s is removed.",
+				g.api.base, what, g.recoverAfter.Round(time.Minute), count, where)
 		case g.recoverAfter > 0:
 			text = fmt.Sprintf("Load-test activity driver tripped on %s: %s. That's %d trips in 24 h, so it stays paused until someone removes %s.",
 				g.api.base, reason, n, where)

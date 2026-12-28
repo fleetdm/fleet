@@ -166,37 +166,50 @@ type taskStopsSource struct{ a *awsSources }
 func (s *taskStopsSource) lag() time.Duration { return 0 }
 
 func (s *taskStopsSource) read(ctx context.Context, from, to time.Time) (reading, error) {
-	var arns []string
-	p := ecs.NewListTasksPaginator(s.a.ecs, &ecs.ListTasksInput{
-		Cluster: aws.String(s.a.lt), ServiceName: aws.String("fleet"), DesiredStatus: ecstypes.DesiredStatusStopped,
-	})
-	for p.HasMorePages() {
-		page, err := p.NextPage(ctx)
-		if err != nil {
-			return reading{}, fmt.Errorf("list stopped tasks: %w", err)
-		}
-		arns = append(arns, page.TaskArns...)
+	tasks, err := s.a.tasks(ctx, "fleet", ecstypes.DesiredStatusStopped)
+	if err != nil {
+		return reading{}, err
 	}
 	n := 0
 	reasons := map[string]int{}
-	for chunk := range slices.Chunk(arns, 100) {
-		out, err := s.a.ecs.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: aws.String(s.a.lt), Tasks: chunk})
-		if err != nil {
-			return reading{}, fmt.Errorf("describe stopped tasks: %w", err)
+	for _, t := range tasks {
+		if t.StoppedAt == nil || t.StoppedAt.Before(from) || !t.StoppedAt.Before(to) {
+			continue
 		}
-		for _, t := range out.Tasks {
-			if t.StoppedAt == nil || t.StoppedAt.Before(from) || !t.StoppedAt.Before(to) {
-				continue
-			}
-			n++
-			reasons[stopReason(t)]++
-		}
+		n++
+		reasons[stopReason(t)]++
 	}
 	r := reading{value: float64(n)}
 	if n > 0 {
 		r.detail = map[string]any{"reasons": reasons}
 	}
 	return r, nil
+}
+
+// tasks describes the cluster's tasks with the desired status, of one service or ("") of all.
+func (a *awsSources) tasks(ctx context.Context, service string, desired ecstypes.DesiredStatus) ([]ecstypes.Task, error) {
+	in := &ecs.ListTasksInput{Cluster: aws.String(a.lt), DesiredStatus: desired}
+	if service != "" {
+		in.ServiceName = aws.String(service)
+	}
+	var arns []string
+	p := ecs.NewListTasksPaginator(a.ecs, in)
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list %s tasks: %w", desired, err)
+		}
+		arns = append(arns, page.TaskArns...)
+	}
+	var tasks []ecstypes.Task
+	for chunk := range slices.Chunk(arns, 100) {
+		out, err := a.ecs.DescribeTasks(ctx, &ecs.DescribeTasksInput{Cluster: aws.String(a.lt), Tasks: chunk})
+		if err != nil {
+			return nil, fmt.Errorf("describe %s tasks: %w", desired, err)
+		}
+		tasks = append(tasks, out.Tasks...)
+	}
+	return tasks, nil
 }
 
 func stopReason(t ecstypes.Task) string {

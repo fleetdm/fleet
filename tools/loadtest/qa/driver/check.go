@@ -53,6 +53,8 @@ type metricCheck struct {
 	src     source
 
 	streak int
+	// excused is the value up to which the load test explains the current breach (0: it doesn't).
+	excused float64
 }
 
 // budget is "<op> <value><unit>": "<= 2s", "< 60%", "== 0".
@@ -279,13 +281,27 @@ func (r *checkRunner) evaluate(ctx context.Context, mc *metricCheck, now time.Ti
 		r.guard.unhealthy() // not recovered yet, even before the breach holds
 	}
 
-	if ev.Verdict != "breach" || mc.streak != mc.breachN {
+	if ev.Verdict != "breach" || mc.streak < mc.breachN {
+		return
+	}
+	// A held breach is judged once, and again when it outgrows what the load test explained: Fleet may have joined in.
+	again := mc.streak > mc.breachN
+	if again && (mc.excused == 0 || rd.value <= mc.excused) {
 		return
 	}
 	why := fmt.Sprintf("%s %s = %v, budget %s, %d window(s) of %s in a row", mc.checkID, mc.metric, round3(rd.value),
 		mc.budget.raw, mc.streak, mc.window)
 	if mc.trip {
-		r.guard.trip(ctx, why)
+		cause := ""
+		mc.excused = 0
+		if x, ok := mc.src.(explainer); ok {
+			if cause, mc.excused, err = x.explain(ctx, rd, mc.budget, from, to); err != nil {
+				r.logger.WarnContext(ctx, "can't tell whether the load test caused the breach, counting it as Fleet's", "metric", mc.metric, "err", err)
+			}
+		}
+		if !again || cause == "" {
+			r.guard.tripWithCause(ctx, why, cause)
+		}
 		return
 	}
 	r.logger.WarnContext(ctx, "check breach", "check", mc.checkID, "metric", mc.metric, "value", round3(rd.value), "budget", mc.budget.raw)

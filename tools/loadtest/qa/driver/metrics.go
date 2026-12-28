@@ -26,6 +26,12 @@ type source interface {
 	lag() time.Duration
 }
 
+// explainer is a source that can tell when the load test itself, not Fleet, put a reading over budget.
+type explainer interface {
+	// explain names what outside Fleet accounts for rd and up to what value it would, or returns "".
+	explain(ctx context.Context, rd reading, b *budget, from, to time.Time) (cause string, upTo float64, err error)
+}
+
 var errSourceUnavailable = errors.New("not available")
 
 // metricSources builds the source for a metric name. The names follow FORMAT.md's shared metric names where one
@@ -57,7 +63,7 @@ func (ms *metricSources) source(name string) (source, unit, error) {
 	case "healthz.p99":
 		return &healthzSource{g: ms.guard}, unitSeconds, nil
 	case "hosts.online_drop":
-		return &onlineDropSource{api: ms.api}, unitPercent, nil
+		return &onlineDropSource{api: ms.api, aws: ms.aws}, unitPercent, nil
 	}
 	if !slices.Contains(metricNames(), name) {
 		return nil, 0, fmt.Errorf("unknown metric %q (known: %s)", name, strings.Join(metricNames(), ", "))
@@ -100,6 +106,7 @@ func quantile(sorted []float64, q float64) float64 {
 // dropping off is the first sign of an agent-facing outage that healthz doesn't show.
 type onlineDropSource struct {
 	api *api
+	aws *awsSources // nil without -lt: a drop can't be explained
 
 	mu   sync.Mutex
 	seen []countAt
@@ -111,6 +118,20 @@ type countAt struct {
 }
 
 func (s *onlineDropSource) lag() time.Duration { return 0 }
+
+// explain blames the drop on the simulated hosts when tasks that run them stopped (AWS replaces tasks for its own
+// maintenance) and account for it. Their hosts come back over the ramp, hours after the task does.
+func (s *onlineDropSource) explain(ctx context.Context, rd reading, b *budget, from, to time.Time) (string, float64, error) {
+	if s.aws == nil {
+		return "", 0, nil
+	}
+	st, err := s.aws.simHostTasks(ctx, from, to)
+	if err != nil {
+		return "", 0, err
+	}
+	cause, upTo := st.explainDrop(rd.value, b.value, to)
+	return cause, upTo, nil
+}
 
 func (s *onlineDropSource) read(ctx context.Context, from, to time.Time) (reading, error) {
 	var resp struct {
