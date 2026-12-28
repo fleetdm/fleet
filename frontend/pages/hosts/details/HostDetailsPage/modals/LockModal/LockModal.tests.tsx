@@ -115,6 +115,35 @@ describe("LockModal", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["darwin", undefined, "lock-macos"],
+    ["windows", undefined, "lock-windows"],
+    ["ubuntu", undefined, "lock-linux"],
+    ["ios", undefined, "lock-ios-ipados"],
+    ["ipados", undefined, "lock-ios-ipados"],
+    ["android", "On (automatic)", "lock-android"],
+    ["android", "On (personal)", "lock-android"],
+  ] as const)(
+    "links %s (%s) to the %s learn more page",
+    (platform, hostMdmEnrollmentStatus, slug) => {
+      const render = createCustomRenderer({ withBackendMock: true });
+      render(
+        <LockModal
+          {...MOCK_PROPS}
+          platform={platform}
+          hostMdmEnrollmentStatus={hostMdmEnrollmentStatus}
+        />
+      );
+
+      const links = screen.getAllByRole("link", { name: /Learn more/i });
+      expect(
+        links.some((link) =>
+          link.getAttribute("href")?.endsWith(`/learn-more-about/${slug}`)
+        )
+      ).toBe(true);
+    }
+  );
+
   it("renders WiFi warning for iOS/iPadOS platforms", () => {
     const render = createCustomRenderer({ withBackendMock: true });
     render(<LockModal {...MOCK_PROPS} platform="ios" hostName="iphone-1" />);

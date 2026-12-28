@@ -8,7 +8,12 @@ import Modal from "components/Modal";
 import { notify } from "components/ToastNotification";
 import { getErrorReason } from "interfaces/errors";
 import { MdmEnrollmentStatus, isAndroidBYO } from "interfaces/mdm";
-import { isAndroid, isIPadOrIPhone } from "interfaces/platform";
+import {
+  isAndroid,
+  isIPadOrIPhone,
+  isMacOS,
+  isWindows,
+} from "interfaces/platform";
 import PATHS from "router/paths";
 import hostAPI from "services/entities/hosts";
 import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
@@ -17,6 +22,16 @@ import IpadLockPreview from "../../../../../../assets/images/ipad-lock-preview.p
 import IphoneLockPreview from "../../../../../../assets/images/iphone-lock-preview.png";
 
 const baseClass = "lock-modal";
+
+// Each platform gets its own redirect so it can point at that platform's
+// end user experience video once one exists, without a Fleet release.
+const getLockLearnMoreSlug = (platform: string) => {
+  if (isAndroid(platform)) return "lock-android";
+  if (isIPadOrIPhone(platform)) return "lock-ios-ipados";
+  if (isMacOS(platform)) return "lock-macos";
+  if (isWindows(platform)) return "lock-windows";
+  return "lock-linux";
+};
 
 const IosOrIpadLockPreview = ({ platform }: { platform: string }) => {
   const isIPad = platform === "ipados";
@@ -92,10 +107,18 @@ const LockModal = ({
   };
 
   const renderDescription = () => {
+    const learnMoreLink = (
+      <CustomLink
+        newTab
+        text="Learn more"
+        url={`${LEARN_MORE_ABOUT_BASE_LINK}/${getLockLearnMoreSlug(platform)}`}
+      />
+    );
+
     const offboardingText = (
       <p>
         During offboarding, lock a host when it needs to be returned to your
-        organization.
+        organization. {learnMoreLink}
       </p>
     );
 
@@ -109,7 +132,7 @@ const LockModal = ({
       return (
         <>
           {isAndroidBYO(hostMdmEnrollmentStatus) ? (
-            <p>Lock the end user out of the work profile.</p>
+            <p>Lock the end user out of the work profile. {learnMoreLink}</p>
           ) : (
             offboardingText
           )}
