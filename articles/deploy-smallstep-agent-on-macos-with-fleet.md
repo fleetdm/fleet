@@ -13,6 +13,16 @@ Check these before you start:
 - Devices that can reach `smallstep.com`, `api.smallstep.com`, `gateway.smallstep.com`, `control.infra.smallstep.com`, `*.<team-slug>.ca.smallstep.com`, `auth.smallstep.com`, `att.smallstep.com`, and `tel.smallstep.com`.
 - A Fleet API token for an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user). The default **Observer** role is enough for Smallstep's device sync.
 
+## Deploy the osquery extension
+
+Deploy Smallstep's osquery extension before creating the report. It supplies the `smallstep_enrollment` table that the report reads.
+
+1. Download the macOS `step-agent-osquery` package from the [v0.73.1 release on GitHub](https://github.com/smallstep/step-agent/releases/tag/v0.73.1). The macOS package isn't on [Smallstep's releases page](https://releases.smallstep.com) yet.
+2. In Fleet, go to **Software**, select **Add software > Custom package**, and upload the package.
+3. Enable **Deploy**, then select **Add software**.
+
+Fleet creates a policy that automatically triggers installation on hosts that don't have the package yet. See [deploying custom osquery extensions in Fleet](https://fleetdm.com/guides/deploying-custom-osquery-extensions-in-fleet-a-step-by-step-guide) for more detail and troubleshooting.
+
 ## Create a Smallstep enrollment report in Fleet
 
 Smallstep reads this report during device sync to pull in device identity details alongside Fleet's standard inventory.
@@ -27,7 +37,9 @@ Smallstep reads this report during device sync to pull in device identity detail
 3. In the save modal, name the report (for example, "Smallstep enrollment"), set **Interval** to **Every hour**, and set **Target** to **macOS** and **All hosts**.
 4. Select **Save**, then note the report's numeric ID. You'll need it in the next step.
 
-> **Note:** If you already created this report while setting up Windows or Linux, enable **macOS** as an additional target on that report instead of creating a new one.
+> **Note:** On hosts without the extension, the report fails with `no such table: smallstep_enrollment`.
+
+If you already created this report while setting up Windows or Linux, enable **macOS** as an additional target on that report instead of creating a new one.
 
 ## Connect Fleet to Smallstep
 
@@ -59,6 +71,12 @@ Fleet keeps the Fleet-maintained **Smallstep Agent** package up to date, so you 
 The agent picks up the configuration from the profile Fleet already deployed and uses it to register the device with Smallstep.
 
 > **Note:** You can deploy the agent with a different software management tool, such as Munki, instead of Fleet's software feature. See Smallstep's [manual installation guide](https://smallstep.com/docs/platform/smallstep-agent/#macos-installation).
+
+## Sync and approve your hosts
+
+1. In Fleet, open the Smallstep enrollment report and confirm it has a row for the Mac. The report runs on the interval you set, so the first row might not appear right away.
+2. In the Smallstep console, go to **Settings > Device Management** and select **Sync** on your Fleet connection.
+3. Go to **Devices** and approve the Mac if it's pending.
 
 ## Verify
 
