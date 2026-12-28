@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -13,11 +15,13 @@ import (
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
+	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mail"
 	"github.com/fleetdm/fleet/v4/server/mock"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/test"
+	fleet_httptest "github.com/fleetdm/fleet/v4/server/test/httptest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/guregu/null.v3"
@@ -228,6 +232,82 @@ func TestConsoleOIDCInvitations(t *testing.T) {
 	require.NotNil(t, pending.Invite)
 	require.Equal(t, uint(42), pending.Invite.ID)
 	require.False(t, pending.Invite.SSOEnabled)
+}
+
+func TestConsoleOIDCInviteCutover(t *testing.T) {
+	ds, conns := mysqltest.CreateNamedMySQLDSWithConns(t, "consoleOIDCInviteCutover")
+	email := make(chan string, 1)
+	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+		email <- e.Mailer.(*mail.InviteMailer).Token
+		return nil
+	}}
+	request := func(server *httptest.Server, token, method, path string, body any, status int, result any) {
+		t.Helper()
+		data, err := json.Marshal(body)
+		require.NoError(t, err)
+		headers := map[string]string{"Content-Type": "application/json"}
+		if token != "" {
+			headers["Authorization"] = "Bearer " + token
+		}
+		resp := fleet_httptest.DoHTTPReq(t, server.Client(), decodeJSON, method, data, server.URL+"/api/v1/fleet/"+path, headers, status)
+		defer resp.Body.Close()
+		if result != nil {
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(result))
+		}
+	}
+
+	cfg := config.TestConfig()
+	_, saml := RunServerForTestsWithDS(t, ds, &TestServerOpts{FleetConfig: &cfg, DBConns: conns, MailService: mailer})
+	defer saml.Close()
+	admin := testUsers["admin1"]
+	adminToken := GetToken(t, admin.Email, admin.PlaintextPassword, saml.URL)
+	const invitee = "invitee@example.test"
+	var created createInviteResponse
+	request(saml, adminToken, http.MethodPost, "invites", fleet.InvitePayload{
+		Email: new(invitee), GlobalRole: null.StringFrom(fleet.RoleObserver), SSOEnabled: new(true),
+	}, http.StatusOK, &created)
+	require.NotNil(t, created.Invite)
+	var token string
+	select {
+	case token = <-email:
+	default:
+		t.Fatal("invitation email was not sent")
+	}
+	require.NotEmpty(t, token)
+	verifyPath := "invites/" + token
+	var pending verifyInviteResponse
+	request(saml, "", http.MethodGet, verifyPath, nil, http.StatusOK, &pending)
+	require.NotNil(t, pending.Invite)
+	require.True(t, pending.Invite.SSOEnabled)
+	saml.Close()
+
+	cfg.Auth.OIDCIssuer = "https://idp.example.test"
+	cfg.Auth.OIDCClientID = "fleet-console"
+	_, oidc := RunServerForTestsWithDS(t, ds, &TestServerOpts{FleetConfig: &cfg, DBConns: conns, SkipCreateTestUsers: true})
+	defer oidc.Close()
+	adminToken = GetToken(t, admin.Email, admin.PlaintextPassword, oidc.URL)
+	request(oidc, "", http.MethodGet, verifyPath, nil, http.StatusUnprocessableEntity, nil)
+	request(oidc, "", http.MethodPost, "users", fleet.UserPayload{
+		Email: new(invitee), Name: new("Invitee"), InviteToken: &token, SSOInvite: new(true),
+	}, http.StatusUnprocessableEntity, nil)
+	request(oidc, adminToken, http.MethodPatch, fmt.Sprintf("invites/%d", created.Invite.ID), fleet.InvitePayload{
+		SSOEnabled: new(false),
+	}, http.StatusOK, nil)
+
+	pending = verifyInviteResponse{}
+	request(oidc, "", http.MethodGet, verifyPath, nil, http.StatusOK, &pending)
+	require.NotNil(t, pending.Invite)
+	require.Equal(t, created.Invite.ID, pending.Invite.ID)
+	require.False(t, pending.Invite.SSOEnabled)
+	var accepted createUserResponse
+	request(oidc, "", http.MethodPost, "users", fleet.UserPayload{
+		Email: new(invitee), Name: new("Invitee"), InviteToken: &token, Password: &test.GoodPassword,
+	}, http.StatusOK, &accepted)
+	require.NotNil(t, accepted.User)
+	require.False(t, accepted.User.SSOEnabled)
+	require.Equal(t, new(fleet.RoleObserver), accepted.User.GlobalRole)
+	require.NotEmpty(t, GetToken(t, invitee, test.GoodPassword, oidc.URL))
+	request(oidc, "", http.MethodGet, verifyPath, nil, http.StatusNotFound, nil)
 }
 
 func TestVerifyInvite(t *testing.T) {

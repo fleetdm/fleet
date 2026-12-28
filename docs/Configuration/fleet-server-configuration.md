@@ -1004,11 +1004,16 @@ When changing subject assignments, take replicas with the old mapping out of rot
 
 The start and callback URLs require HTTPS. If a reverse proxy terminates TLS, include its IP address or CIDR in `server.trusted_proxies` and configure it to overwrite `X-Forwarded-Proto` with a single `https` value for HTTPS requests. A proxy count alone cannot identify the TLS terminator.
 
-Setting the issuer selects OpenID Connect for the console SSO button. Fleet uses `sso_settings.sso_server_url` for the start and callback URLs when it is set. Otherwise, Fleet uses `server_settings.server_url`. The chosen host must serve the Fleet console and its API. Fleet sends the browser to that host before setting the sign-in cookie. After switching from SAML to OpenID Connect, direct users to the Fleet login page to start sign-in.
+Setting the issuer selects OpenID Connect for the console SSO button. Fleet uses `sso_settings.sso_server_url` for the start and callback URLs when it is set. Otherwise, Fleet uses `server_settings.server_url`. The chosen host must serve the Fleet console and its API. Fleet sends the browser to that host before setting the sign-in cookie.
 
-Create the Fleet user directly or use a password invitation before assigning the subject mapping. Fleet blocks SSO invitations while OpenID Connect is configured. Convert pending SSO invitations to password invitations before onboarding. Recipients can use the links from their original invitations.
+#### Switch from SAML to OpenID Connect
 
-Keep a password-based administrator account for recovery. To turn off OpenID Connect and restore the saved SAML settings, remove the three OpenID Connect settings from every Fleet server and restart the servers.
+1. Back up `sso_settings` and keep the SAML app registered at your identity provider. Verify that a password-based Fleet administrator can sign in from a separate browser session and that automation can still use its Fleet API credentials.
+2. Before switching, let recipients accept their SAML invitations or turn off SSO on each pending invitation. To do this through the API, send `{"sso_enabled": false}` to `PATCH /api/v1/fleet/invites/:id`. Recipients can set a password using their original links while those invitations are valid. While OpenID Connect is configured, Fleet blocks new SSO invitations and shows "Invitation unavailable" for pending SSO invitations until you convert them.
+3. Before routing console sign-ins to the new configuration, take replicas using SAML out of rotation. Create users directly with SSO enabled before mapping their subjects, or have them accept password invitations and then enable SSO for their accounts. Ask users to start a new sign-in from the Fleet login page. SAML bookmarks and sign-ins already in progress cannot complete console sign-in under OpenID Connect.
+4. Verify that a mapped user can sign in with their existing Fleet role and that an unmapped subject gets no Fleet session. Check password login and automation again before ending the maintenance window.
+
+Fleet keeps the saved SAML configuration when console OpenID Connect is enabled. To return to SAML, remove the three OpenID Connect settings from every Fleet server and restart them. Start a fresh SAML sign-in from the Fleet login page and verify the recovery administrator can still sign in. Converted invitations remain password invitations. Review any account changes made during the cutover separately.
 
 ### auth_sso_session_validity_period
 
