@@ -19,10 +19,16 @@ const ROUTES = path.join(ROOT, '.github', 'community-pr-routes.json');
 
 const BOT_AUTHORS = ['dependabot[bot]', 'kiloconnect[bot]', 'kilo-code-bot[bot]'];
 
+// Removes HTML comments. Like on GitHub, an unclosed comment hides the rest of the text.
+function stripComments(markdown) {
+  const [first, ...rest] = markdown.split('<!--');
+  return first + rest.map((part) => part.split('-->').slice(1).join('-->')).join('');
+}
+
 // Returns { '#g-orchestration': 'sharon-fdm', ... }.
 function parseManagers(markdown) {
   const managers = {};
-  const text = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const text = stripComments(markdown);
   for (const section of text.split(/^### /m).slice(1)) {
     const em = section.match(/^\|\s*Engineering Manager\s*\|.*?\[@([A-Za-z0-9-]+)\]/m);
     const label = section.match(/for this product group is `(#g-[a-z0-9-]+)`/);
@@ -58,7 +64,7 @@ function loadRoutes(json, managers) {
 
 // Issue numbers the PR says it closes or relates to, in the order they appear.
 function linkedIssues(body) {
-  const text = (body || '').replace(/<!--[\s\S]*?-->/g, '');
+  const text = stripComments(body || '');
   const link =
     /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|related issue)\b[\s:*]*(?:https:\/\/github\.com\/fleetdm\/fleet\/issues\/|fleetdm\/fleet#|#)(\d+)\b/gi;
   return [...new Set([...text.matchAll(link)].map((match) => Number(match[1])))];

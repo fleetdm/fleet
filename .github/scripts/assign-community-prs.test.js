@@ -64,6 +64,7 @@ test('linkedIssues reads closing keywords and related issues, and skips template
   const body = '<!-- Resolves #123 -->\n**Related issue:** Resolves #10\nFixes https://github.com/fleetdm/fleet/issues/11, see #12';
   assert.deepEqual(linkedIssues(body), [10, 11]);
   assert.deepEqual(linkedIssues(null), []);
+  assert.deepEqual(linkedIssues('Fixes #1 <!-- a <!-- Fixes #2 --> Fixes #3 <!-- Fixes #4'), [1, 3]);
 });
 
 test('ownerFromFiles uses the most common owner and ignores tests and changes files', () => {
