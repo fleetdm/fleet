@@ -78,10 +78,16 @@ func (svc *Service) oidcProvider(ctx context.Context) (*oidc.Provider, error) {
 
 func (svc *Service) oidcRedirect(app *fleet.AppConfig) string {
 	base := app.ServerSettings.ServerURL
+	if app.SSOSettings != nil && app.SSOSettings.SSOServerURL != "" {
+		base = app.SSOSettings.SSOServerURL
+	}
 	if !oidcHTTPS(base) || strings.ContainsAny(base, "?#") {
 		return ""
 	}
-	u, _ := url.Parse(base)
+	u, err := url.Parse(base)
+	if err != nil || u == nil {
+		return ""
+	}
 	return sso.CallbackURL(u, svc.config.Server.URLPrefix, oidcCallbackPath).String()
 }
 

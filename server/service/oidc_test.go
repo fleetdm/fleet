@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -24,7 +25,7 @@ import (
 )
 
 func TestConsoleOIDC(t *testing.T) {
-	testConsoleOIDC(t, redistest.NopRedis(), nil)
+	testConsoleOIDC(t, redistest.NopRedis(), nil, "")
 }
 
 func TestConsoleOIDCCallback(t *testing.T) {
@@ -37,11 +38,16 @@ func TestConsoleOIDCCallback(t *testing.T) {
 		{"api-only", "sso-disabled"}, {"deleted"}, {"empty-azp", "null-azp"}, {"shadowed-azp"},
 		{"uppercase-subject", "ambiguous-nonce"},
 	} {
-		t.Run(codes[0], func(t *testing.T) { testConsoleOIDC(t, pool, codes) })
+		t.Run(codes[0], func(t *testing.T) { testConsoleOIDC(t, pool, codes, "") })
+	}
+	for _, ssoURL := range []string{
+		"https://login.example.com", "https://login.example.com/fleet", "http://login.example.com",
+	} {
+		t.Run(ssoURL, func(t *testing.T) { testConsoleOIDC(t, pool, []string{"wrong-callback-host"}, ssoURL) })
 	}
 }
 
-func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) {
+func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, ssoURL string) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
@@ -158,10 +164,16 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	cfg.Auth.OIDCIssuer = issuer.URL
 	cfg.Auth.OIDCClientID = "fleet"
 	cfg.Auth.OIDCUserIDs = map[string]uint{"subject": 1, "api-only": 2, "sso-disabled": 3, "deleted": 4}
+	host := "fleet.example.com"
+	if ssoURL != "" {
+		host = "login.example.com"
+		cfg.Server.URLPrefix = "/fleet"
+	}
 	ds := new(mock.Store)
 	ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
 		return &fleet.AppConfig{
 			ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+			SSOSettings:    &fleet.SSOSettings{SSOServerURL: ssoURL},
 		}, nil
 	}
 	ds.UserByIDFunc = func(_ context.Context, id uint) (*fleet.User, error) {
@@ -190,7 +202,11 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	}
 	_, server := RunServerForTestsWithServiceWithDS(t, ctx, ds, svc, opts)
 	defer server.Close()
-	secure := httptest.NewTLSServer(server.Config.Handler)
+	handler := server.Config.Handler
+	if cfg.Server.URLPrefix != "" {
+		handler = http.StripPrefix(cfg.Server.URLPrefix, handler)
+	}
+	secure := httptest.NewTLSServer(handler)
 	defer secure.Close()
 	settings, err := server.Client().Get(server.URL + "/api/v1/fleet/sso")
 	require.NoError(t, err)
@@ -200,9 +216,33 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	}
 	require.NoError(t, json.NewDecoder(settings.Body).Decode(&public))
 	require.True(t, public.Settings.SSOEnabled)
-	start := func() []*http.Cookie {
-		resp, err := server.Client().Post(server.URL+"/api/v1/fleet/sso", "application/json", strings.NewReader("{}"))
+	initiationBody := "{}"
+	landingPath := cfg.Server.URLPrefix + "/"
+	if strings.HasSuffix(ssoURL, "/fleet") {
+		initiationBody = `{"relay_url":"/fleet/settings/users"}`
+		landingPath = "/fleet/settings/users"
+	}
+	initiate := func() *http.Response {
+		req, err := http.NewRequest(http.MethodPost, secure.URL+cfg.Server.URLPrefix+"/api/v1/fleet/sso", strings.NewReader(initiationBody))
 		require.NoError(t, err)
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := secure.Client().Do(req)
+		require.NoError(t, err)
+		return resp
+	}
+	if strings.HasPrefix(ssoURL, "http://") {
+		resp := initiate()
+		require.NoError(t, resp.Body.Close())
+		require.NotEqual(t, http.StatusOK, resp.StatusCode)
+		for _, cookie := range resp.Cookies() {
+			require.Empty(t, cookie.Value)
+		}
+		require.Zero(t, exchanges.Load())
+		return
+	}
+	start := func() []*http.Cookie {
+		resp := initiate()
 		defer resp.Body.Close()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		var result struct{ URL string }
@@ -227,7 +267,16 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	require.True(t, cookies[0].HttpOnly)
 	require.True(t, cookies[0].Secure)
 	require.Equal(t, 30, cookies[0].MaxAge)
-	require.Equal(t, "https://fleet.example.com/api/v1/fleet/sso/oidc/callback", authorize.Get("redirect_uri"))
+	callback, err := url.Parse(authorize.Get("redirect_uri"))
+	require.NoError(t, err)
+	require.Equal(t, "https://"+host+cfg.Server.URLPrefix+oidcCallbackPath, callback.String())
+	if ssoURL != "" {
+		jar, err := cookiejar.New(nil)
+		require.NoError(t, err)
+		jar.SetCookies(callback, cookies)
+		require.Len(t, jar.Cookies(callback), 1)
+		require.Empty(t, jar.Cookies(&url.URL{Scheme: "https", Host: "fleet.example.com"}))
+	}
 	request := func(state, code string) *http.Request {
 		params := url.Values{"state": {state}, "code": {code}, "iss": {issuer.URL}}
 		if code == "missing-issuer" {
@@ -237,14 +286,17 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 			params.Del("code")
 			params.Set("error", "access_denied")
 		}
-		req, err := http.NewRequest(http.MethodGet, secure.URL+oidcCallbackPath+"?"+params.Encode(), nil)
+		req, err := http.NewRequest(http.MethodGet, secure.URL+cfg.Server.URLPrefix+oidcCallbackPath+"?"+params.Encode(), nil)
 		require.NoError(t, err)
 		if behindProxy {
 			req.URL.Scheme = "http"
 			req.URL.Host = strings.TrimPrefix(server.URL, "http://")
 			req.Header.Set("X-Forwarded-Proto", "https")
 		}
-		req.Host = "fleet.example.com"
+		req.Host = host
+		if code == "wrong-callback-host" {
+			req.Host = "fleet.example.com"
+		}
 		req.AddCookie(cookies[0])
 		return req
 	}
@@ -288,7 +340,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	closeErr := cancelled.Body.Close()
 	require.NoError(t, err)
 	require.NoError(t, closeErr)
-	require.Contains(t, string(body), `href="/login"`)
+	require.Contains(t, string(body), `href="`+cfg.Server.URLPrefix+`/login"`)
 	require.Len(t, cancelled.Cookies(), 1)
 	require.Equal(t, cookies[0].Name, cancelled.Cookies()[0].Name)
 	require.Equal(t, -1, cancelled.Cookies()[0].MaxAge)
@@ -313,8 +365,6 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 			resp, err := secure.Client().Do(req)
 			if err != nil {
 				t.Error(err)
-			} else {
-				resp.Body.Close()
 			}
 			results <- resp
 		}()
@@ -328,9 +378,24 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	if second.StatusCode == http.StatusOK {
 		success = second
 	}
+	successPage, err := io.ReadAll(success.Body)
+	require.NoError(t, first.Body.Close())
+	require.NoError(t, second.Body.Close())
+	require.NoError(t, err)
+	require.Contains(t, string(successPage), `content="0;url=`+landingPath+`"`)
 	require.Len(t, success.Cookies(), 2)
 	require.Equal(t, -1, success.Cookies()[0].MaxAge)
 	require.Equal(t, "__Host-token", success.Cookies()[1].Name)
+	if ssoURL != "" {
+		landing := callback.ResolveReference(&url.URL{Path: landingPath})
+		jar, err := cookiejar.New(nil)
+		require.NoError(t, err)
+		jar.SetCookies(callback, success.Cookies())
+		require.Equal(t, "https://login.example.com"+landingPath, landing.String())
+		require.Len(t, jar.Cookies(landing), 1)
+		require.Equal(t, "__Host-token", jar.Cookies(landing)[0].Name)
+		require.Empty(t, jar.Cookies(&url.URL{Scheme: "https", Host: "fleet.example.com"}))
+	}
 	require.Equal(t, int32(1), exchanges.Load())
 	require.Equal(t, int32(1), sessions.Load())
 	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "code").StatusCode)
@@ -341,7 +406,12 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 		before := exchanges.Load()
 		failed := call(authorize.Get("state"), code)
 		require.NotEqual(t, http.StatusOK, failed.StatusCode, code)
-		require.Equal(t, before+1, exchanges.Load())
+		if code == "wrong-callback-host" {
+			require.Equal(t, before, exchanges.Load())
+		} else {
+			require.Equal(t, before+1, exchanges.Load())
+		}
+		require.Equal(t, int32(1), sessions.Load())
 		for _, cookie := range failed.Cookies() {
 			require.NotEqual(t, "__Host-token", cookie.Name)
 		}

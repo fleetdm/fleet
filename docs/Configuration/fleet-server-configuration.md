@@ -1002,7 +1002,7 @@ The corresponding environment variables are `FLEET_AUTH_OIDC_ISSUER`, `FLEET_AUT
 
 The callback requires HTTPS. If a reverse proxy terminates TLS, include its IP address or CIDR in `server.trusted_proxies` and configure it to overwrite `X-Forwarded-Proto` with a single `https` value for HTTPS requests. A proxy count alone cannot identify the TLS terminator.
 
-Setting the issuer selects OpenID Connect for the console SSO button. Start the sign-in from the host in the Fleet server URL so the browser can return the sign-in cookie. Keep a password-based administrator account for recovery. To restore the previous console SSO configuration, remove the three settings and restart the servers.
+Setting the issuer selects OpenID Connect for the console SSO button. When `sso_settings.sso_server_url` is set, Fleet uses it as the base URL for the callback. Otherwise Fleet uses `server_settings.server_url`. Use HTTPS for the selected URL and start sign-in on that host so the browser can return the sign-in cookie. Keep a password-based administrator account for recovery. To restore the previous console SSO configuration, remove the three settings and restart the servers.
 
 ### auth_sso_session_validity_period
 
