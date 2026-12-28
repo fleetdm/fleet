@@ -173,7 +173,7 @@ The level allows a device that any third-party service marks as managed (iPhones
 | Company-owned iPhone, iPad, or Android, registered | Sign-in succeeds |
 | Company-owned iPhone or iPad, **Self-service** not opened yet | Sign-in blocked |
 | Personal (BYOD) iPhone, iPad, or Android | Sign-in blocked |
-| Computer that passes your Fleet policies, in Chrome | Sign-in succeeds |
+| Company-owned or personal (BYOD) computer that passes your Fleet policies, in Chrome | Sign-in succeeds |
 | Computer that fails a policy you selected | Sign-in blocked |
 | Any device that isn't enrolled to Fleet | Sign-in blocked |
 
@@ -207,7 +207,7 @@ End users don't need to do anything.
 
 ## macOS, Windows, and Linux
 
-On macOS, Windows, and Linux, Google blocks sign-in from hosts that are failing your Fleet policies. Fleet marks every macOS, Windows, and Linux host, not only company-owned hosts.
+On macOS, Windows, and Linux, Google blocks sign-in from hosts that are failing your Fleet policies. Personal (BYOD) computers are supported too, as long as they're enrolled to Fleet. This is different from iPhones, iPads, and Android devices, which have to be company-owned.
 
 How it works:
 
