@@ -217,7 +217,7 @@ func signInAccountExists() (bool, error) {
 }
 
 // joinedToDirectory reports whether the device is joined to a domain or to Entra ID, whose accounts can sign in at Windows' own
-// sign-in screen.
+// sign-in screen. Fleet's zero-touch flow never joins a device: this is in case something Fleet doesn't control did.
 func joinedToDirectory() (bool, error) {
 	var name *uint16
 	var status uint32
