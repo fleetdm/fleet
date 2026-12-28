@@ -528,6 +528,7 @@ import Headlamp from "./png/Headlamp.png";
 import Heidisql from "./png/Heidisql.png";
 import Helium from "./png/Helium.png";
 import Herdr from "./png/Herdr.png";
+import HermesAgent from "./png/HermesAgent.png";
 import HexFiend from "./png/HexFiend.png";
 import HeyDesktop from "./png/HeyDesktop.png";
 import Hiddenbar from "./png/Hiddenbar.png";
@@ -1867,6 +1868,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
+  "hermes agent": HermesAgent,
   hex: AnomalyHex,
   "hex fiend": HexFiend,
   hey: HeyDesktop,
