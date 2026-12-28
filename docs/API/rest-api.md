@@ -6842,7 +6842,7 @@ Registers a macOS, Windows, or Linux host, or a company-owned iOS, iPadOS, or An
 
 You usually don't need this endpoint: Fleet registers hosts when the end user signs in to Google (iOS and iPadOS), automatically after enrollment (Android), and after Endpoint Verification adds the host's device to Google (macOS, Windows, and Linux).
 
-Requires [Google to be connected](#connect-google) and a host with the **On (automatic)** MDM status. Setting the same ID again does nothing. Fleet refuses a different ID than the one already saved, and a device that's registered to another host. Once set, the ID stays until you remove it with [Delete host's Google device ID](#delete-hosts-google-device-id), or the host is deleted or unenrolled.
+Requires [Google to be connected](#connect-google). iOS, iPadOS, and Android hosts also need the **On (automatic)** MDM status. Setting the same ID again does nothing. Fleet refuses a different ID than the one already saved, and a device that's registered to another host. Once set, the ID stays until you remove it with [Delete host's Google device ID](#delete-hosts-google-device-id), or the host is deleted or unenrolled.
 
 #### Parameters
 
