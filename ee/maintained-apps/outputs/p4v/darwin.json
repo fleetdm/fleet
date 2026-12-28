@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3",
+      "version": "2026.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.perforce.p4v';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.perforce.p4v' AND version_compare(bundle_short_version, '2026.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.perforce.p4v' AND version_compare(bundle_short_version, '2026.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.perforce.p4v' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://filehost.perforce.com/perforce/r26.3/bin.macosx12u/P4V.dmg",
+      "installer_url": "https://filehost.perforce.com/perforce/r26.4/bin.macosx12u/P4V.dmg",
       "install_script_ref": "23b2c660",
       "uninstall_script_ref": "991d96de",
-      "sha256": "f48db2796df5ebba0c1afdaed41b3c927c01ea6e0acd3aff33655c0289ab285e",
+      "sha256": "13834b6027bcd283ed517cdc2d4bd7d4591da56e86f96ea02d769724168974a9",
       "default_categories": [
         "Developer tools"
       ]

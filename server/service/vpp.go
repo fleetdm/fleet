@@ -166,8 +166,8 @@ func updateAppStoreAppEndpoint(ctx context.Context, request interface{}, svc fle
 	versionID := req.PathVersionID
 	if versionID == nil {
 		versionID = req.VersionID
-		logDeprecatedSoftwarePath(ctx, "PATCH /api/v1/fleet/software/titles/:title_id/app_store_app",
-			"PATCH /api/v1/fleet/software/titles/:software_title_id/app_store_apps/:version_id")
+		logDeprecatedSoftwarePath(ctx, "PATCH /software/titles/:title_id/app_store_app",
+			"PATCH /software/titles/:software_title_id/app_store_apps/:version_id")
 	}
 	updatedApp, activity, err := svc.UpdateAppStoreApp(ctx, req.TitleID, req.TeamID, fleet.AppStoreAppUpdatePayload{
 		VersionID:        versionID,

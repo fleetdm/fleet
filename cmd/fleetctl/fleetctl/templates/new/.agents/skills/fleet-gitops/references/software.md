@@ -91,11 +91,13 @@ app_store_apps:
     auto_update_window_end: "05:00"
     categories:
       - Communication
+    configuration:
+      path: ../platforms/ios/managed-app-configurations/zoom.xml
   - app_store_id: "us.zoom.videomeetings"
     platform: android
     self_service: true
     configuration:
-      path: ../software/zoom-config.json
+      path: ../platforms/android/managed-app-configurations/zoom.json
 ```
 
 - `app_store_id` is the numeric id from the App Store URL (quoted, no `id` prefix) or the Play Store package name. `platform` is `darwin`, `ios`, `ipados`, or `android`; without it, an Apple id adds every platform the app supports.

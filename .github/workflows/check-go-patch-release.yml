@@ -31,8 +31,7 @@ jobs:
     if: github.repository == 'fleetdm/fleet' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # for peter-evans/create-pull-request to create branch
-      pull-requests: write # for peter-evans/create-pull-request to create a PR
+      contents: read # The PAT below pushes the branch and opens the PR, not GITHUB_TOKEN
       issues: write # to create the tracking issues
     steps:
       - name: Harden Runner
@@ -117,6 +116,8 @@ jobs:
         if: steps.check.outputs.update_needed == 'true'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         with:
+          # A PAT, not GITHUB_TOKEN, so CI runs on the PR.
+          token: ${{ secrets.FLEET_RELEASE_GITHUB_PAT }}
           base: main
           branch: update-go-${{ steps.check.outputs.new_version }}
           delete-branch: true

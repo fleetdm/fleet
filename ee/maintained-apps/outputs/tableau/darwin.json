@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.2",
+      "version": "2026.3.3",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableaudesktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableaudesktop') OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableaudesktop' AND version_compare(bundle_short_version, '2026.3.2') >= 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableaudesktop') OR EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.tableausoftware.tableaudesktop' AND version_compare(bundle_short_version, '2026.3.3') >= 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.tableausoftware.tableaudesktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://downloads.tableau.com/esdalt/2026.3.2/TableauDesktop-2026-3-2-arm64.dmg",
+      "installer_url": "https://downloads.tableau.com/esdalt/2026.3.3/TableauDesktop-2026-3-3-arm64.dmg",
       "install_script_ref": "1cb4643c",
       "uninstall_script_ref": "c7789a5b",
-      "sha256": "843b6952786cd6cb95134e596f6a40cd63c3db532ccac142ca000a80e1b9dbb9",
+      "sha256": "bf5e472404c3f290dffdbc9aac1fb6cfa6f986fdd26ad62b2c3cfa9a6fe4bd8f",
       "default_categories": [
         "Productivity"
       ]

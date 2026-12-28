@@ -6568,7 +6568,6 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 			return err
 		})
 		for name, opts := range map[string][]fleet.DatastoreEnrollOrbitOption{
-			"shared secret for an MDM host":        orbitOpts(fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(true)),
 			"another enrollment's one-time secret": orbitOpts(fleet.WithEnrollOrbitOneTimeEnrollSecret(otherSecretRow.ID)),
 			"another host's identity certificate": orbitOpts(fleet.WithEnrollOrbitIdentityCert(
 				&types.HostIdentityCertificate{SerialNumber: 1, HostID: &otherHost.ID},
@@ -6583,7 +6582,8 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 		emails, idpAccounts, scim = endUserRows(t)
 		assert.Equal(t, []int{2, 1, 1}, []int{emails, idpAccounts, scim})
 
-		reset, err = ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts()...)
+		// The device comes back with a shared secret, which the acknowledged reset lets in.
+		reset, err = ds.ClearEndUserAfterWindowsReset(ctx, orbitOpts(fleet.WithEnrollOrbitRejectSharedSecretForWindowsMDMHosts(true))...)
 		require.NoError(t, err)
 		assert.True(t, reset)
 		emails, idpAccounts, scim = endUserRows(t)
@@ -6625,8 +6625,8 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 		assert.True(t, reEnroll(t, otherHost, otherEnrolled))
 	})
 
-	t.Run("re-enrollment after an acknowledged wipe or reset forgets the agent", func(t *testing.T) {
-		// The device comes back without its agent, so it can claim its host again by the identifiers it reports.
+	t.Run("re-enrollment after an acknowledged wipe or reset forgets the agent and the end user", func(t *testing.T) {
+		// The device comes back without its agent or end user, so it can claim its host again by the identifiers it reports.
 		for _, tc := range []struct {
 			name              string
 			locURI            string
@@ -6643,6 +6643,8 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 					_, err := q.ExecContext(ctx, `UPDATE hosts SET orbit_node_key = ? WHERE id = ?`, uuid.NewString(), host.ID)
 					return err
 				})
+				_, err := ds.SetOrUpdateIDPHostDeviceMapping(ctx, host.ID, "previous@example.com")
+				require.NoError(t, err)
 				cmdUUID, err := enqueue(t, host, tc.locURI)
 				require.NoError(t, err)
 				ack(t, enrolled, cmdUUID, tc.statusCode)
@@ -6655,6 +6657,9 @@ func testMDMWindowsReset(t *testing.T, ds *Datastore) {
 				agentEnrolled, err = ds.HostAgentEnrolled(ctx, host.ID)
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantAgentEnrolled, agentEnrolled)
+				emails, err := ds.GetHostEmails(ctx, host.UUID, fleet.DeviceMappingIDP)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantAgentEnrolled, len(emails) == 1, "the end user is cleared with the agent")
 			})
 		}
 	})

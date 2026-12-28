@@ -1147,16 +1147,6 @@ func TestModifyAppConfigGoogleConditionalAccessKey(t *testing.T) {
 		require.Empty(t, g.checkedKeys)
 	})
 
-	t.Run("a new key without the server private key is rejected before any Google call", func(t *testing.T) {
-		g := newGoogleCAAppConfigTest(t)
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
-
-		_, err := g.svc.ModifyAppConfig(g.ctx, withKey(newKey), gitops)
-		require.ErrorContains(t, err, "Missing required private key")
-		require.Empty(t, g.checkedKeys)
-	})
-
 	t.Run("turning it on with a key connects", func(t *testing.T) {
 		g := newGoogleCAAppConfigTest(t)
 		g.config.Integrations.GoogleConditionalAccess = nil

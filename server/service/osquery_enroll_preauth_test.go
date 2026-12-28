@@ -130,12 +130,12 @@ func TestEnrollOsqueryReusesPreAuthSecret(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, lookups)
 
-	s, err := svc.(validationMiddleware).Service.(*Service).lookupOsqueryEnrollSecret(ctx, "good")
+	s, err := svc.(validationMiddleware).Service.(*Service).lookupEnrollSecret(ctx, "good")
 	require.NoError(t, err)
 	assert.Equal(t, "good", s.secret)
 	assert.Equal(t, 1, lookups, "same secret reuses the pre-auth result")
 
-	_, err = svc.(validationMiddleware).Service.(*Service).lookupOsqueryEnrollSecret(ctx, "bad")
+	_, err = svc.(validationMiddleware).Service.(*Service).lookupEnrollSecret(ctx, "bad")
 	require.Error(t, err)
 	assert.Equal(t, 2, lookups, "a different secret is looked up again")
 }

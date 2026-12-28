@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.5.1",
+      "version": "10.6.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'YACReader %';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'YACReader %' AND version_compare(version, '10.5.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'YACReader %' AND version_compare(version, '10.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('yacreader.exe','yacreaderlibrary.exe'));"
       },
-      "installer_url": "https://github.com/YACReader/yacreader/releases/download/10.5.1/YACReader-v10.5.1.261113516-winx64-7z-qt6.exe",
+      "installer_url": "https://github.com/YACReader/yacreader/releases/download/10.6.0/YACReader-v10.6.0.261216547-winx64-7z-qt6.exe",
       "install_script_ref": "7d870260",
       "uninstall_script_ref": "ff48db76",
-      "sha256": "116ec6ad760c2df52a028b42f729929c852508bbf3d00a353178c676eff20409",
+      "sha256": "21700059297ec7609c860a293eb94750bda8f660e0b6b1951676865609396cab",
       "default_categories": [
         "Productivity"
       ]

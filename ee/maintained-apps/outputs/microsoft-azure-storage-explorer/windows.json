@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.47.1",
+      "version": "1.48.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Microsoft Azure Storage Explorer version %' AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Microsoft Azure Storage Explorer version %' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.47.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Microsoft Azure Storage Explorer version %' AND publisher = 'Microsoft Corporation' AND version_compare(version, '1.48.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'storageexplorer.exe');"
       },
-      "installer_url": "https://github.com/microsoft/AzureStorageExplorer/releases/download/v1.47.1/StorageExplorer-windows-x64.exe",
+      "installer_url": "https://github.com/microsoft/AzureStorageExplorer/releases/download/v1.48.0/StorageExplorer-windows-x64.exe",
       "install_script_ref": "086657d8",
       "uninstall_script_ref": "e1cb5031",
-      "sha256": "6c248ed66b69ff8867ebd07bb0f86f741cd91ca4a9caeb01b755ed0656abebce",
+      "sha256": "27cd31e5d511c3b55fb5bb25bf7a85c7584952a3f144b48dd9b53ea9a72a6022",
       "default_categories": [
         "Developer tools"
       ]

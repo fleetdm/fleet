@@ -429,6 +429,7 @@ const VITALS: IVital[] = [
     key: "udid",
     label: "UDID",
     render: (host) => renderText(host.udid),
+    tooltip: "On company-owned devices, UDID is the same as UUID.",
   },
   {
     key: "wifi_mac",

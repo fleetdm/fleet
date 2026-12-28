@@ -3,8 +3,12 @@ name = "fleet-sign-in-view"
 description = "Fleet's web view on the Windows sign-in screen for Windows zero-touch setup"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[lints]
+workspace = true
 
 [[bin]]
 name = "fleet-sign-in-view"

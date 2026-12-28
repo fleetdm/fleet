@@ -1,0 +1,125 @@
+name: mcp_servers
+notes: |-
+  This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).
+
+  - Reads each client's MCP configuration files for every user: Claude Code (including plugins), Claude Desktop, Cursor, Windsurf, Gemini CLI, GitHub Copilot, Codex, VS Code, and others, plus project-level configuration in the projects those clients record. See the [table's README](https://github.com/macadmins/osquery-extension/blob/main/tables/mcp_servers/README.md) for the full list of sources.
+
+  - Leaves out the places credentials are usually found: command arguments and environment variable values aren't reported (`env_keys` lists variable names only), `url_endpoint` has the scheme and host only, and known token formats are replaced with `[REDACTED]`. Directory names in `source_path` aren't redacted, so a directory named after a secret appears there.
+
+  - Returns diagnostic rows (with `scan_complete` = `0` and a `warning`) for anything it couldn't read, such as a malformed configuration file or one reached through a symbolic link. Use `WHERE scan_complete = 1` to return only fully read configurations.
+
+  - Differs from the `ai_tools` and `mcp_listening_servers` tables:
+    - Use `mcp_servers` to find which package and version each client is configured to run, and whether the user approved it. It reads each client's configuration files.
+    - Use `ai_tools` (`type = 'mcp_server'`) to find which configured MCP servers are running now and which have risk flags, like `unpinned_dependency` or `plaintext_secret`.
+    - Use `mcp_listening_servers` to find MCP servers listening over HTTP, including ones that no configuration file declares.
+
+  - Fleet's software inventory doesn't use this table. MCP servers in software inventory (`source`: `mcp_servers`) come from the `ai_tools` table. Learn more in the [software inventory reference](https://fleetdm.com/guides/software-inventory-reference).
+description: Model Context Protocol (MCP) servers configured per user and client, read from each client's configuration files.
+platforms:
+  - darwin
+  - windows
+  - linux
+evented: false
+examples: |-
+  List the MCP servers configured on the host, with the user and client they're configured for.
+
+  ```
+  SELECT user, client, server_name, transport, package_name, pinned_version, url_endpoint FROM mcp_servers WHERE scan_complete = 1;
+  ```
+
+  Find hosts where a specific MCP server package is configured.
+
+  ```
+  SELECT user, client, package_name, requested_spec FROM mcp_servers WHERE package_name = '@modelcontextprotocol/server-filesystem';
+  ```
+
+  List configurations that couldn't be fully read, and why.
+
+  ```
+  SELECT user, client, source_path, warning FROM mcp_servers WHERE scan_complete = 0;
+  ```
+columns:
+  - name: server_name
+    description: The name the configuration gives the server.
+    required: false
+    type: text
+  - name: client
+    description: The client that owns the configuration, such as `claude_code`, `cursor`, or `vscode`.
+    required: false
+    type: text
+  - name: transport
+    description: The server's transport (`stdio`, `http`, `sse`, or `unknown`).
+    required: false
+    type: text
+  - name: package_manager
+    description: The launcher that installs the server, such as `npx`, `uvx`, `docker`, or `mcp-remote`.
+    required: false
+    type: text
+  - name: package_name
+    description: The package the launcher installs.
+    required: false
+    type: text
+  - name: requested_spec
+    description: The package spec as written in the configuration, including any pinned version.
+    required: false
+    type: text
+  - name: pinned_version
+    description: The version the configuration pins, if any.
+    required: false
+    type: text
+  - name: confidence
+    description: How confident the table is in the package it identified (`low`, `medium`, or `high`).
+    required: false
+    type: text
+  - name: command_basename
+    description: The name of the executable that starts the server, without its directory or arguments.
+    required: false
+    type: text
+  - name: args_count
+    description: The number of arguments passed to the command.
+    required: false
+    type: integer
+  - name: url_endpoint
+    description: The scheme and host of a remote server's URL. The path, query, and credentials are removed.
+    required: false
+    type: text
+  - name: env_keys
+    description: JSON array of the names of the environment variables set for the server. Values are never read.
+    required: false
+    type: text
+  - name: disabled
+    description: "`1` if the configuration file marks the server as disabled."
+    required: false
+    type: integer
+  - name: approval_state
+    description: Whether the user approved the server in its client (`enabled`, `not_approved`, `disabled`, `unknown`, or `not_applicable`).
+    required: false
+    type: text
+  - name: source_path
+    description: Absolute path of the configuration file the row came from.
+    required: false
+    type: text
+  - name: source_context
+    description: Where in the configuration file the server is declared.
+    required: false
+    type: text
+  - name: user
+    description: The username of the account the configuration belongs to. Use `WHERE user = '...'` to read only one account.
+    required: false
+    type: text
+  - name: uid
+    description: The account's `uid`, to join with the `users` table. On Windows, this is the last part of the SID, which two accounts can share.
+    required: false
+    type: bigint
+  - name: user_id
+    description: The account's uid on macOS and Linux, or its full SID on Windows.
+    required: false
+    type: text
+  - name: scan_complete
+    description: "`1` if every server declared in the row's source was listed, `0` otherwise and on diagnostic rows."
+    required: false
+    type: integer
+  - name: warning
+    description: Empty on a server row. On a diagnostic row, what wasn't listed and why.
+    required: false
+    type: text

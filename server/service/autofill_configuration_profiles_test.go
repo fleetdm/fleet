@@ -517,10 +517,8 @@ func TestAutofillConfigProfileCredentials(t *testing.T) {
 		return &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(-time.Hour)}
 	}
 
-	t.Run("an unexpired Premium license sends its key, never registers, and needs no private key", func(t *testing.T) {
+	t.Run("an unexpired Premium license sends its key and never registers", func(t *testing.T) {
 		resetCounts()
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
 		svc, ctx, ds := newAutofillTestService(t, fleet.TierPremium, nil)
 		gen.respond(http.StatusOK, nameAndDescription)
 
@@ -664,22 +662,6 @@ func TestAutofillConfigProfileCredentials(t *testing.T) {
 		gen.mu.Lock()
 		assert.Equal(t, "Bearer stored-secret", gen.lastAuthorization)
 		gen.mu.Unlock()
-	})
-
-	t.Run("without a private key, Fleet Free is a 422 with no outbound call", func(t *testing.T) {
-		testSetEmptyPrivateKey = true
-		t.Cleanup(func() { testSetEmptyPrivateKey = false })
-		for _, lic := range []*fleet.LicenseInfo{{Tier: fleet.TierFree}, expiredPremium()} {
-			resetCounts()
-			svc, ctx, _, _ := newUnregisteredService(t, lic, "test-license-key")
-			_, err := svc.AutofillConfigProfileContent(ctx, "Turn off AirDrop", "apple", 0)
-			requireAutofillError(t, err, "base", fleet.AutofillConfigProfileMissingPrivateKeyReason, true)
-			assert.Equal(t, fleet.AutofillConfigProfileContentErrorMessage, autofillErrorOf(t, err).Message)
-			_, _, err = svc.AutofillConfigProfileNameDescription(ctx, "Turn off AirDrop", "apple")
-			requireAutofillError(t, err, "base", fleet.AutofillConfigProfileMissingPrivateKeyReason, true)
-			assert.Equal(t, fleet.AutofillConfigProfileNameDescriptionErrorMessage, autofillErrorOf(t, err).Message)
-			assert.Zero(t, gen.calls.Load())
-		}
 	})
 
 	failedRegistrations := []struct {

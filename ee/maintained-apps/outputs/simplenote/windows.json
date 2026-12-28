@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.27.2",
+      "version": "2.27.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Simplenote %' AND publisher = 'Automattic, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Simplenote %' AND publisher = 'Automattic, Inc.' AND version_compare(version, '2.27.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Simplenote %' AND publisher = 'Automattic, Inc.' AND version_compare(version, '2.27.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'simplenote.exe');"
       },
-      "installer_url": "https://github.com/Automattic/simplenote-electron/releases/download/v2.27.2/Simplenote-win-2.27.2-x64.exe",
+      "installer_url": "https://github.com/Automattic/simplenote-electron/releases/download/v2.27.3/Simplenote-win-2.27.3-x64.exe",
       "install_script_ref": "d8cf74b6",
       "uninstall_script_ref": "4eb52184",
-      "sha256": "df8a62b921d87ba502fb7b2206a83272a8aeb76236ba9b8964f118253efb25b0",
+      "sha256": "62fcec32d8f62ae53eb6cc73828e6af1d82d98297e3e8d044a444eb256f35d5d",
       "default_categories": [
         "Productivity"
       ]

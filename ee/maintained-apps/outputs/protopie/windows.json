@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "8.3.1",
+      "version": "10.7.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'ProtoPie' AND publisher = 'Studio XID, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ProtoPie' AND publisher = 'Studio XID, Inc.' AND version_compare(version, '8.3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'ProtoPie' AND publisher = 'Studio XID, Inc.' AND version_compare(version, '10.7.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'protopie.exe');"
       },
-      "installer_url": "https://release.protopie.io/ProtoPie-8.3.1-x64-Setup.exe",
+      "installer_url": "https://release.protopie.io/ProtoPie-10.7.0-x64-Setup.exe",
       "install_script_ref": "5e8b03d5",
       "uninstall_script_ref": "2fc86551",
-      "sha256": "ae933a5a8f63fd18734936e80c06aac9cd0ec37171085ff21ea7a87117a32aac",
+      "sha256": "6f7e9c03bc7d9e5b785737edad2a816361cdb9f5f941529be2a10c457a65424f",
       "default_categories": [
         "Productivity"
       ]

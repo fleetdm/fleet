@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "10.0.8",
+      "version": "10.0.9",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad') OR EXISTS (SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad' AND version_compare(version, '10.0.8') >= 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad') OR EXISTS (SELECT 1 FROM programs WHERE name LIKE 'KiCad %' AND publisher = 'KiCad' AND version_compare(version, '10.0.9') >= 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('kicad.exe','eeschema.exe','pcbnew.exe','gerbview.exe','pl_editor.exe','pcb_calculator.exe','bitmap2component.exe'));"
       },
-      "installer_url": "https://github.com/KiCad/kicad-source-mirror/releases/download/10.0.8/kicad-10.0.8-x86_64.exe",
+      "installer_url": "https://github.com/KiCad/kicad-source-mirror/releases/download/10.0.9/kicad-10.0.9-x86_64.exe",
       "install_script_ref": "4efb45f9",
       "uninstall_script_ref": "1e8cea71",
-      "sha256": "5652b9ed52fca4aa63ec2ec61c8bfd4fab4f6a2fbfdb441def2972b0e9b2dfc7",
+      "sha256": "57fbbddd41a2a5b9d12d7c650bb159033d508396088582be2e79ac9c1286130a",
       "default_categories": [
         "Productivity"
       ]

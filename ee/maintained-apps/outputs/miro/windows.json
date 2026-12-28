@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.11.213",
+      "version": "0.11.215",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Miro %' AND publisher = 'Miro';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Miro %' AND publisher = 'Miro' AND version_compare(version, '0.11.213') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Miro %' AND publisher = 'Miro' AND version_compare(version, '0.11.215') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'miro.exe');"
       },
       "installer_url": "https://desktop.miro.com/platforms/win32-nsis-pu/Miro-setup.exe",
       "install_script_ref": "52a89024",
       "uninstall_script_ref": "dad2371b",
-      "sha256": "c5027d0bb6f3358ad02bee6b95ebe89c737c5c4a44cb2817a0265405fc919a72",
+      "sha256": "1ec0a953b26e0b61c9540028789a8ddc270dc281ac9a19ef346548bdb767472f",
       "default_categories": [
         "Productivity"
       ]

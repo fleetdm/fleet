@@ -5,6 +5,7 @@ import {
   createMockAppStoreApp,
   createMockSoftwarePackage,
 } from "__mocks__/softwareMock";
+import { notify } from "components/ToastNotification";
 import softwareAPI from "services/entities/software";
 import { emptySelfServiceCategoriesHandler } from "test/handlers/self-service-categories-handlers";
 import mockServer from "test/mock-server";
@@ -17,6 +18,15 @@ jest.mock("services/entities/software", () => ({
   default: {
     editSoftwarePackage: jest.fn().mockResolvedValue({}),
     editAppStoreApp: jest.fn().mockResolvedValue({}),
+  },
+}));
+
+jest.mock("components/ToastNotification", () => ({
+  notify: {
+    success: jest.fn(),
+    error: jest.fn(),
+    batch: jest.fn(),
+    dismiss: jest.fn(),
   },
 }));
 
@@ -215,5 +225,28 @@ describe("EditSoftwareModal — multi-package title", () => {
     await waitFor(() => {
       expect(softwareAPI.editSoftwarePackage).toHaveBeenCalled();
     });
+  });
+
+  it("renders the display name override in the Successfully edited toast on VPP save", async () => {
+    const { user } = renderModal({
+      installerType: "app-store",
+      softwareInstaller: createMockAppStoreApp({ name: "Slack" }),
+      name: "Slack",
+      displayName: "Slack (renamed by admin)",
+    });
+
+    await user.click(screen.getByRole("switch"));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(softwareAPI.editAppStoreApp).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(notify.success).toHaveBeenCalled();
+    });
+    const toastNode = (notify.success as jest.Mock).mock.calls[0][0];
+    const { container } = createCustomRenderer()(toastNode);
+    expect(container).toHaveTextContent("Slack (renamed by admin)");
+    expect(container).not.toHaveTextContent(/^Slack\.$/);
   });
 });

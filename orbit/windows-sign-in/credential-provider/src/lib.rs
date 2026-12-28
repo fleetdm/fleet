@@ -871,17 +871,15 @@ impl ICredentialProvider_Impl for Provider_Impl {
             return Err(E_INVALIDARG.into());
         }
         let mut slot = self.credential.borrow_mut();
-        if slot.is_none() {
-            *slot = Some(
-                Credential {
-                    password: RefCell::new(String::new()),
-                    confirm: RefCell::new(String::new()),
-                    submitted: RefCell::new(String::new()),
-                }
-                .into(),
-            );
-        }
-        Ok(slot.as_ref().unwrap().clone())
+        let credential = slot.get_or_insert_with(|| {
+            Credential {
+                password: RefCell::new(String::new()),
+                confirm: RefCell::new(String::new()),
+                submitted: RefCell::new(String::new()),
+            }
+            .into()
+        });
+        Ok(credential.clone())
     }
 }
 

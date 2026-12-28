@@ -57,11 +57,13 @@ jobs:
         # rust-toolchain.toml pins the version, components and targets.
         run: rustup show active-toolchain || rustup toolchain install
 
-      - name: Check formatting and lints
+      - name: Check formatting
         if: matrix.arch == 'amd64'
-        run: |
-          cargo fmt --check
-          cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
+        run: cargo fmt --check
+
+      # Both targets: code behind a target cfg is only linted where it compiles.
+      - name: Check lints
+        run: cargo clippy --locked --all-targets --target ${{ matrix.target }} -- -D warnings
 
       # The runner is x64, so the arm64 build is checked by compiling it.
       - name: Test

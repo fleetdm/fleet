@@ -909,6 +909,9 @@ type Datastore interface {
 	// DeletePatchNotificationApps drops apps from a notification, so the reminder
 	// stops naming an app the end user already updated.
 	DeletePatchNotificationApps(ctx context.Context, notificationUUID string, softwareTitleIDs []uint) error
+	// FailPatchNotificationWithNoApps fails a pending or dispatched notification as nothing_to_show
+	// unless it has an app to show. It also replaces url_unresolved on one that already failed.
+	FailPatchNotificationWithNoApps(ctx context.Context, notificationUUID string) error
 	// GetPatchNotification returns a notification's patch row, or nil when it has none.
 	GetPatchNotification(ctx context.Context, notificationUUID string) (*PatchNotification, error)
 	// SetPatchNotificationInstallAt moves when the patch is forced out to installAt,
@@ -4722,6 +4725,10 @@ type Datastore interface {
 
 	// HasWindowsUpdateConfigProfileConfigured checks if a profile for the team already exists in the update_settings table.
 	HasWindowsUpdateConfigProfileConfigured(ctx context.Context, teamID uint) (bool, error)
+
+	// GetCustomDiskEncryptionProfiles returns the disk encryption flags of the user profiles of a fleet, or Unassigned
+	// (fleetID 0), with the SyncML of its Windows profiles that target the BitLocker CSP.
+	GetCustomDiskEncryptionProfiles(ctx context.Context, fleetID uint) (*CustomDiskEncryptionProfiles, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// TraceSamplerStore

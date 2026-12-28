@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.6.0.46406",
+      "version": "9.7.0.46636",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Cyberduck' AND publisher = 'iterate GmbH';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cyberduck' AND publisher = 'iterate GmbH' AND version_compare(version, '9.6.0.46406') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Cyberduck' AND publisher = 'iterate GmbH' AND version_compare(version, '9.7.0.46636') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'cyberduck.exe');"
       },
-      "installer_url": "https://update.cyberduck.io/release/Cyberduck-Installer-9.6.0.46406.msi",
+      "installer_url": "https://update.cyberduck.io/release/Cyberduck-Installer-9.7.0.46636.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "e4325641",
-      "sha256": "a59c54fb56957c2451222b0f6ba5584ba159a4c2c75cfe89633856a64ba15aac",
+      "sha256": "4f1fb675fec20594c7c5ac91069456d77f4ed918ca2597c0aa035bff7a106ba7",
       "default_categories": [
         "Productivity"
       ],

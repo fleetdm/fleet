@@ -227,10 +227,6 @@ func (svc *Service) validatePayload(p *fleet.CertificateAuthorityPayload, errPre
 	if casToCreate > 1 {
 		return &fleet.BadRequestError{Message: fmt.Sprintf("%sOnly one certificate authority can be created at a time", errPrefix)}
 	}
-
-	if len(svc.config.Server.PrivateKey) == 0 {
-		return &fleet.BadRequestError{Message: fmt.Sprintf("%sPrivate key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key", errPrefix)}
-	}
 	return nil
 }
 
@@ -535,12 +531,6 @@ func (svc *Service) BatchApplyCertificateAuthorities(ctx context.Context, incomi
 		// Note: This check is here primarily for future reference to help make the usage intent
 		// clear and to differentiate behavior from dual-use endpoints that support patch semantics (e.g., app config)
 		return fleet.CertificateAuthorityChanges{}, fleet.NewInvalidArgumentError("gitops", "certificate_authorities: batch apply is intended only for use with gitops")
-	}
-
-	// The private key is only needed to encrypt CA secrets, so don't require it when
-	// no CAs are configured (the common case for GitOps users without CAs).
-	if !incoming.IsEmpty() && len(svc.config.Server.PrivateKey) == 0 {
-		return fleet.CertificateAuthorityChanges{}, &fleet.BadRequestError{Message: "Server private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key"}
 	}
 
 	ops, err := svc.getCertificateAuthoritiesBatchOperations(ctx, incoming)
@@ -1292,7 +1282,7 @@ func (svc *Service) UpdateCertificateAuthority(ctx context.Context, id uint, p f
 
 	errPrefix := "Couldn't edit certificate authority. "
 
-	if err := p.ValidatePayload(svc.config.Server.PrivateKey, errPrefix); err != nil {
+	if err := p.ValidatePayload(errPrefix); err != nil {
 		return err
 	}
 
