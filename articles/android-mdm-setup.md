@@ -47,6 +47,8 @@ Now you have managed Google domain with an Android Enterprise subscription. Opti
 
 Learn how to enroll Android hosts in the [enroll hosts guide](https://fleetdm.com/guides/enroll-hosts#ui).
 
+To enroll company-owned hosts automatically on first boot, use [Android zero-touch enrollment](https://fleetdm.com/guides/android-zero-touch-enrollment). You can also [allow only zero-touch enrollments](https://fleetdm.com/guides/android-zero-touch-enrollment#allow-only-android-zero-touch-enrollments) to block all other Android enrollment methods.
+
 ### Re-enrolling Android hosts
 
 You don't need to delete an Android host from Fleet before re-enrolling it. Fleet clears data from the previous enrollment automatically. Learn what's cleared and what's kept in the [delete and re-enroll hosts guide](https://fleetdm.com/guides/delete-and-re-enroll-hosts#android-hosts).
