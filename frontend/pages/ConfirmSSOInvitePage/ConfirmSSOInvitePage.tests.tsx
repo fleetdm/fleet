@@ -118,6 +118,33 @@ describe("ConfirmSSOInvitePage", () => {
     expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
   });
 
+  it("asks the invitee to contact an administrator when Fleet has switched to OIDC", async () => {
+    mockServer.use(
+      http.get(baseUrl("/invites/pending-sso-token"), () =>
+        HttpResponse.json(
+          {
+            errors: [
+              {
+                name: "sso_enabled",
+                reason:
+                  "OpenID Connect requires an existing Fleet user with a subject mapping. Use a password invitation or create the user directly.",
+              },
+            ],
+          },
+          { status: 422 }
+        )
+      )
+    );
+    const router = createMockRouter({ replace: jest.fn() });
+    renderPage("pending-sso-token", router);
+
+    expect(
+      await screen.findByText(/contact your fleet administrator/i)
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Submit" })).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
   it("renders the invalid invite token message when verification fails", async () => {
     // Reject with a 4xx-shaped error so DEFAULT_USE_QUERY_OPTIONS does not
     // trigger retries.

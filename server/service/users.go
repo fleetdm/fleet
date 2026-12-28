@@ -433,10 +433,6 @@ func (svc *Service) CreateUserFromInvite(ctx context.Context, p fleet.UserPayloa
 		return nil, fleet.NewInvalidArgumentError("invite_token", "Invite Token does not match Email Address.")
 	}
 
-	if err := svc.validateOIDCInvite(*invite); err != nil {
-		return nil, err
-	}
-
 	// set the payload role property based on an existing invite.
 	p.GlobalRole = invite.GlobalRole.Ptr()
 	p.Teams = &invite.Teams

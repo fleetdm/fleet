@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -179,7 +181,8 @@ func TestConsoleOIDCInvitations(t *testing.T) {
 		invite = *updated
 		return updated, nil
 	}
-	svc, ctx := NewTestService(t, ds, cfg)
+	opts := &TestServerOpts{FleetConfig: &cfg, SkipCreateTestUsers: true}
+	svc, ctx := NewTestService(t, ds, cfg, opts)
 	admin := test.UserContext(ctx, test.UserAdmin)
 	const message = "OpenID Connect requires an existing Fleet user with a subject mapping"
 	payload := fleet.InvitePayload{Email: new(invite.Email), SSOEnabled: new(true)}
@@ -194,13 +197,37 @@ func TestConsoleOIDCInvitations(t *testing.T) {
 	})
 	require.ErrorContains(t, err, message)
 
+	_, server := RunServerForTestsWithServiceWithDS(t, ctx, ds, svc, opts)
+	defer server.Close()
+	verifyURL := server.URL + "/api/v1/fleet/invites/test-token"
+	blocked, err := server.Client().Get(verifyURL)
+	require.NoError(t, err)
+	defer blocked.Body.Close()
+	require.Equal(t, http.StatusUnprocessableEntity, blocked.StatusCode)
+	var failure struct {
+		Errors []struct {
+			Name   string
+			Reason string
+		}
+	}
+	require.NoError(t, json.NewDecoder(blocked.Body).Decode(&failure))
+	require.Len(t, failure.Errors, 1)
+	require.Equal(t, "sso_enabled", failure.Errors[0].Name)
+	require.Contains(t, failure.Errors[0].Reason, message)
+
 	// A pending SSO invitation can be converted to a password invitation.
 	updated, err := svc.UpdateInvite(admin, invite.ID, fleet.InvitePayload{SSOEnabled: new(false)})
 	require.NoError(t, err)
 	require.False(t, updated.SSOEnabled)
-	pending, err := svc.VerifyInvite(ctx, "test-token")
+	converted, err := server.Client().Get(verifyURL)
 	require.NoError(t, err)
-	require.Equal(t, uint(42), pending.ID)
+	defer converted.Body.Close()
+	require.Equal(t, http.StatusOK, converted.StatusCode)
+	var pending verifyInviteResponse
+	require.NoError(t, json.NewDecoder(converted.Body).Decode(&pending))
+	require.NotNil(t, pending.Invite)
+	require.Equal(t, uint(42), pending.Invite.ID)
+	require.False(t, pending.Invite.SSOEnabled)
 }
 
 func TestVerifyInvite(t *testing.T) {

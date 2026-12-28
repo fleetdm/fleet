@@ -85,10 +85,25 @@ const ConfirmSSOInvitePage = ({
 
   const isInvalidInvite =
     !isVerifyingInvite && (!!validateInviteError || !validInvite);
+  const isBlockedSSOInvite = !!getErrorReason(validateInviteError, {
+    nameEquals: "sso_enabled",
+  });
+  const inviteHeader = isInvalidInvite
+    ? "Invalid invite token"
+    : "Welcome to Fleet";
 
   const renderContent = () => {
     if (isVerifyingInvite || usePasswordInvite) {
       return <Spinner />;
+    }
+
+    if (isBlockedSSOInvite) {
+      return (
+        <p className={`${baseClass}__description`}>
+          Fleet has switched to a new sign-in method. Contact your Fleet
+          administrator to set up access.
+        </p>
+      );
     }
 
     if (isInvalidInvite) {
@@ -115,7 +130,7 @@ const ConfirmSSOInvitePage = ({
 
   return (
     <AuthenticationFormWrapper
-      header={isInvalidInvite ? "Invalid invite token" : "Welcome to Fleet"}
+      header={isBlockedSSOInvite ? "Invitation unavailable" : inviteHeader}
       className={baseClass}
     >
       {renderContent()}

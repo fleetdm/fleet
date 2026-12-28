@@ -353,5 +353,9 @@ func (svc *Service) VerifyInvite(ctx context.Context, token string) (*fleet.Invi
 		return nil, fleet.NewInvalidArgumentError("invite_token", "Invite token has expired.")
 	}
 
+	if err := svc.validateOIDCInvite(*invite); err != nil {
+		return nil, err
+	}
+
 	return invite, nil
 }
