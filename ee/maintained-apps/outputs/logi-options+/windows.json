@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.0.1033036",
+      "version": "3.10.1050079",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Logi Options+' AND publisher = 'Logitech';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Logi Options+' AND publisher = 'Logitech' AND version_compare(version, '3.0.1033036') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Logi Options+' AND publisher = 'Logitech' AND version_compare(version, '3.10.1050079') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'logi options+.exe');"
       },
       "installer_url": "https://download01.logi.com/web/ftp/pub/techsupport/optionsplus/logioptionsplus_installer.exe",
       "install_script_ref": "ca441859",
       "uninstall_script_ref": "f957f3f8",
-      "sha256": "76ceef2c2e1d6f5a7fac12f9b578065b59c766c12f6340acc32c1129f2685fc9",
+      "sha256": "no_check",
       "default_categories": [
         "Productivity"
       ]

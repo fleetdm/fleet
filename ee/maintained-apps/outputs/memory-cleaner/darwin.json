@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.5.5",
+      "version": "5.5.6",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.nektony.Memory-Cleaner-SIII';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nektony.Memory-Cleaner-SIII' AND version_compare(bundle_short_version, '5.5.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nektony.Memory-Cleaner-SIII' AND version_compare(bundle_short_version, '5.5.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.nektony.Memory-Cleaner-SIII' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.nektony.com/download/memory-cleaner/dmg/memory-cleaner.dmg?build=280",
+      "installer_url": "https://download.nektony.com/download/memory-cleaner/dmg/memory-cleaner.dmg?build=285",
       "install_script_ref": "c8d465ef",
       "uninstall_script_ref": "ac0f2faf",
-      "sha256": "315abffee4aed44c6d901052dab1c823360d68f396e2a348929a1f8ea96db968",
+      "sha256": "90fc441d11083bb3160ac22f7e6fb82627b11f8a1243b0bbdf04a07365100b69",
       "default_categories": [
         "Utilities"
       ]

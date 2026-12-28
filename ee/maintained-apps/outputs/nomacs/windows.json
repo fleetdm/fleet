@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "3.22.5",
+      "version": "3.22.6",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'nomacs - Image Lounge' AND publisher = 'TU Wien';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'nomacs - Image Lounge' AND publisher = 'TU Wien' AND version_compare(version, '3.22.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'nomacs - Image Lounge' AND publisher = 'TU Wien' AND version_compare(version, '3.22.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'nomacs.exe');"
       },
-      "installer_url": "https://github.com/nomacs/nomacs/releases/download/3.22.5/nomacs-setup-x64.msi",
+      "installer_url": "https://github.com/nomacs/nomacs/releases/download/3.22.6/nomacs-setup-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "41ba8152",
-      "sha256": "3ba0af4ca851de8497bc096df835b262653346db4c836c605f344f778d95ccf2",
+      "sha256": "c244fc9386447446cf7e82cd91e7f889a149a777edd991df2759fc7ea22687f3",
       "default_categories": [
         "Productivity"
       ]

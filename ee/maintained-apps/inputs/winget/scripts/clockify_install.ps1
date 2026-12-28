@@ -1,34 +1,53 @@
 # Learn more about .msi install scripts:
 # http://fleetdm.com/learn-more-about/msi-install-scripts
 #
-# Clockify's installer creates its shortcuts in the profile of the account that
-# runs it, so a Fleet install would leave them in the Default user profile. This
-# script adds a Start Menu shortcut for all users and removes those copies.
+# Clockify's MSI installs per user by default, so under Fleet's SYSTEM context it
+# would land in the SYSTEM account's profile, where no one can open it. This
+# script forces an install into Program Files for all users. It first closes
+# Clockify and removes any copy registered only to the SYSTEM account, because
+# the MSI can't upgrade that copy to an all-users install.
 
 $logFile = "${env:TEMP}/fleet-install-software.log"
 $msiFilePath = "${env:INSTALLER_PATH}"
-$exePath = Join-Path $env:ProgramFiles "Clockify\ClockifyWindows.exe"
+$installDir = Join-Path $env:ProgramFiles "Clockify"
+$exePath = Join-Path $installDir "ClockifyWindows.exe"
+$upgradeCode = '{A17CEE88-470D-49D0-A58D-40D503A0BEBF}'
 $timeoutSeconds = 600
+
+# Runs msiexec, returning its exit code. Reboot-required codes count as success.
+function Invoke-Msiexec([string]$arguments) {
+  $process = Start-Process msiexec.exe -ArgumentList $arguments -PassThru
+  # Reading Handle now keeps ExitCode available after WaitForExit(timeout).
+  $null = $process.Handle
+  if (-not $process.WaitForExit($timeoutSeconds * 1000)) {
+    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    Write-Host "Timed out after $timeoutSeconds seconds waiting for msiexec."
+    return 1460  # ERROR_TIMEOUT
+  }
+  Write-Host "msiexec exit code: $($process.ExitCode)"
+  if ($process.ExitCode -eq 3010 -or $process.ExitCode -eq 1641) { return 0 }
+  return $process.ExitCode
+}
 
 try {
 
-$process = Start-Process msiexec.exe `
-  -ArgumentList "/i `"$msiFilePath`" /quiet /norestart /lv `"$logFile`"" `
-  -PassThru
-# Reading Handle now keeps ExitCode available after WaitForExit(timeout).
-$null = $process.Handle
-if ($process.WaitForExit($timeoutSeconds * 1000)) {
-  $exitCode = $process.ExitCode
-} else {
-  Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-  Write-Host "Timed out after $timeoutSeconds seconds waiting for the installer."
-  $exitCode = 1460  # ERROR_TIMEOUT
+$installer = New-Object -ComObject "WindowsInstaller.Installer"
+foreach ($productCode in @($installer.RelatedProducts($upgradeCode))) {
+  # 0 = installed for this account only; 1 = installed machine-wide
+  if ($installer.ProductInfo($productCode, "AssignmentType") -ne "0") { continue }
+
+  Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$installDir\", [System.StringComparison]::OrdinalIgnoreCase) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+
+  Write-Host "Removing the copy of Clockify registered to the SYSTEM account ($productCode)"
+  $exitCode = Invoke-Msiexec "/x $productCode /quiet /norestart"
+  if ($exitCode -ne 0) { Exit $exitCode }
 }
-Write-Host "Install exit code: $exitCode"
 
-# MSI reboot-required success codes.
-if ($exitCode -eq 3010 -or $exitCode -eq 1641) { $exitCode = 0 }
-
+# PREVIOUSINSTALLDIR keeps the MSI from opening Clockify as SYSTEM after an upgrade.
+$exitCode = Invoke-Msiexec ("/i `"$msiFilePath`" /quiet /norestart /lv `"$logFile`" " +
+  "ALLUSERS=1 INSTALLFOLDER=`"$installDir`" PREVIOUSINSTALLDIR=`"$installDir`" INSTALLDESKTOPSHORTCUT=0")
 if ($exitCode -ne 0) {
   Get-Content $logFile -Tail 500
   Exit $exitCode
@@ -38,14 +57,9 @@ if (-not (Test-Path -LiteralPath $exePath)) {
   Throw "Clockify installed, but $exePath was not found."
 }
 
+# Earlier Clockify versions left shortcuts in the Default user profile, which
+# new accounts would inherit.
 $shell = New-Object -ComObject WScript.Shell
-$startMenuShortcut = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\Clockify.lnk"
-$shortcut = $shell.CreateShortcut($startMenuShortcut)
-$shortcut.TargetPath = $exePath
-$shortcut.WorkingDirectory = Split-Path $exePath -Parent
-$shortcut.Save()
-Write-Host "Created $startMenuShortcut"
-
 $defaultProfile = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList').Default
 foreach ($stray in @(
   (Join-Path $defaultProfile "AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Clockify.lnk"),

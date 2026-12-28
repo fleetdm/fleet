@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.3.1",
+      "version": "2026.3.2",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.datagrip';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.datagrip' AND version_compare(bundle_short_version, '2026.3.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.jetbrains.datagrip' AND version_compare(bundle_short_version, '2026.3.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.jetbrains.datagrip' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.jetbrains.com/datagrip/datagrip-2026.3.1-aarch64.dmg",
+      "installer_url": "https://download.jetbrains.com/datagrip/datagrip-2026.3.2-aarch64.dmg",
       "install_script_ref": "e267fa43",
       "uninstall_script_ref": "20b079f5",
-      "sha256": "7daf495068c745d423df5f55da69ed8b19734d7ea9b6b32e4b4b51b8e785fc53",
+      "sha256": "9bda617e1162f734b9f5ecc5c60ea89014dcf9d261844f8c3a76ee6678320d02",
       "default_categories": [
         "Developer tools"
       ]

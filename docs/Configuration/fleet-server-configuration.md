@@ -1539,7 +1539,8 @@ Whether or not to log the welcome banner.
 
 The amount of time to keep an error. Unique instances of errors are stored temporarily to help
 with troubleshooting, this setting controls that duration. Set to 0 to keep them without expiration,
-and a negative value to disable storage of errors in Redis.
+and a negative value to disable storage of errors in Redis. When set to 0, errors reported by `fleetd`
+are still removed after 24 hours.
 
 - Default value: `24h` (1 day)
 - Environment variable: `FLEET_LOGGING_ERROR_RETENTION_PERIOD`
@@ -4059,9 +4060,15 @@ See the [Custom disk encryption profiles guide](https://fleetdm.com/guides/custo
 
 ### mdm.allow_all_declarations
 
-> Enable this feature flag to deploy any device-scoped, configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Assets and user-scoped declarations are [coming in Fleet 4.90](https://github.com/fleetdm/fleet/issues/38986). At the same time, Fleet will enable this feature flag out-of-the-box. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
+> Enable this feature flag to deploy any device-scoped or user-scoped configuration [declaration (DDM profile)](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations) with Fleet. Custom activations require [`mdm.allow_custom_activations`](#mdm-allow-custom-activations).
 
-If disabled (default), Fleet doesn't allow [these configurations](https://github.com/fleetdm/fleet/blob/9589631a7f25a342ed24571c08deffbc959661ec/server/fleet/apple_mdm.go#L704-L717).
+If disabled (default), Fleet blocks these configurations:
+
+- `com.apple.configuration.watch.enrollment`
+- `com.apple.configuration.account.google`
+- `com.apple.management.server-capabilities`
+- `com.apple.configuration.management.status-subscriptions`
+- `com.apple.configuration.package`
 
 [Asset](https://developer.apple.com/documentation/devicemanagement/devicemanagement-declarations#Assets) declarations require additional infrastructure. You need to self-host the asset and include the URL in the [declaration](https://developer.apple.com/documentation/devicemanagement/assetdata#Asset-example).
 

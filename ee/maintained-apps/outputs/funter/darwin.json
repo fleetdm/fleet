@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "7.1.4",
+      "version": "7.1.5",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.nektony.Funter-SIII';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nektony.Funter-SIII' AND version_compare(bundle_short_version, '7.1.4') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.nektony.Funter-SIII' AND version_compare(bundle_short_version, '7.1.5') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.nektony.Funter-SIII' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://download.nektony.com/download/funter/Funter.dmg?build=386",
+      "installer_url": "https://download.nektony.com/download/funter/Funter.dmg?build=393",
       "install_script_ref": "73c5bea7",
       "uninstall_script_ref": "b7ca94e4",
-      "sha256": "b25254e3e596c7d5ca53f58894756a2b4ae2da5bf4247b7edf3b0bc36e9829cb",
+      "sha256": "c8e857e070300debbdfa3b8f54afd57a3470e4f88a369d2774589d8eeb67f8ef",
       "default_categories": [
         "Productivity"
       ]

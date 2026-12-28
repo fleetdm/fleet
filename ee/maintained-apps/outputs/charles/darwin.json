@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "5.2.3",
+      "version": "5.2.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.xk72.Charles';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.xk72.Charles' AND version_compare(bundle_short_version, '5.2.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.xk72.Charles' AND version_compare(bundle_short_version, '5.2.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.xk72.Charles' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.charlesproxy.com/assets/release/5.2.3/charles-proxy-5.2.3.dmg",
+      "installer_url": "https://www.charlesproxy.com/assets/release/5.2.4/charles-proxy-5.2.4.dmg",
       "install_script_ref": "8c06e8e4",
       "uninstall_script_ref": "ae8c3798",
-      "sha256": "c6f08d40d39fc865b0d4e4989f89c428f43ba25b0e5404c7943bd981317ff0d2",
+      "sha256": "e8a6a54b60fdd9fd8b60adae8007487edd98bcdb51c90e97d07694ff84a29e8d",
       "default_categories": [
         "Developer tools"
       ]

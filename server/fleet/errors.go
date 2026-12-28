@@ -584,7 +584,10 @@ func (fe FleetdError) ToMap() map[string]any {
 // with a failed request's response.
 type OrbitError struct {
 	Message string
-	code    int
+	// EntraTokenRequest, when set, is returned with END_USER_AUTH_REQUIRED so fleetd can
+	// authenticate the end user with an Entra-signed ID token instead of the browser.
+	EntraTokenRequest *OrbitEntraDeviceTokenRequest
+	code              int
 }
 
 // Error implements the error interface for the OrbitError.

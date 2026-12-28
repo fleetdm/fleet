@@ -173,8 +173,25 @@ promote_edge_to_stable () {
     fi
 }
 
+# Prints the commit a full ref (refs/tags/... or refs/heads/...) points to, used to pin downloads to that commit's build.
+# Fails if the local ref doesn't match origin's, so that a stale checkout can't select a superseded build.
+resolve_commit () {
+    local ref=$1 local_sha remote_sha
+    if ! local_sha=$(git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify --quiet "$ref"); then
+        echo "$ref isn't in $GIT_REPOSITORY_DIRECTORY, run 'git fetch origin $ref:$ref' first." >&2
+        return 1
+    fi
+    remote_sha=$(git -C "$GIT_REPOSITORY_DIRECTORY" ls-remote origin "$ref" | cut -f1)
+    if [[ "$local_sha" != "$remote_sha" ]]; then
+        echo "$ref is $local_sha in $GIT_REPOSITORY_DIRECTORY but '$remote_sha' in origin, they must match." >&2
+        return 1
+    fi
+    git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify "$ref^{commit}"
+}
+
 release_fleetd_to_edge () {
     echo "Releasing fleetd to edge..."
+    local commit
     ORBIT_TAG="orbit-v$VERSION"
     if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
         prompt "A tag will be pushed to trigger a Github Action to build desktop and orbit."
@@ -183,10 +200,12 @@ release_fleetd_to_edge () {
         git push origin "$ORBIT_TAG"
         popd
     fi
+    commit=$(resolve_commit "refs/tags/$ORBIT_TAG")
     DESKTOP_ARTIFACT_DOWNLOAD_DIRECTORY="$ARTIFACTS_DOWNLOAD_DIRECTORY/desktop"
     mkdir -p "$DESKTOP_ARTIFACT_DOWNLOAD_DIRECTORY"
     "$GO_TOOLS_DIRECTORY/download-artifacts" desktop \
         --git-tag "$ORBIT_TAG" \
+        --git-commit "$commit" \
         --output-directory "$DESKTOP_ARTIFACT_DOWNLOAD_DIRECTORY" \
         --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
         --retry
@@ -194,6 +213,7 @@ release_fleetd_to_edge () {
     mkdir -p "$ORBIT_ARTIFACT_DOWNLOAD_DIRECTORY"
     "$GO_TOOLS_DIRECTORY/download-artifacts" orbit \
         --git-tag "$ORBIT_TAG" \
+        --git-commit "$commit" \
         --output-directory "$ORBIT_ARTIFACT_DOWNLOAD_DIRECTORY" \
         --github-username "$GITHUB_USERNAME" --github-api-token "$GITHUB_TOKEN" \
         --retry
@@ -236,6 +256,7 @@ create_fleetd_release_pr () {
 
 release_osqueryd_to_edge () {
     echo "Releasing osqueryd to edge..."
+    local commit
     BRANCH_NAME=release-osqueryd-v$VERSION
     if [[ "$SKIP_PR_AND_TAG_PUSH" != "1" ]]; then
         prompt "A branch and PR for bumping the osquery version will be created."
@@ -252,10 +273,12 @@ release_osqueryd_to_edge () {
         gh pr create -f -B main -t "Release osqueryd $VERSION"
         popd
     fi
+    commit=$(resolve_commit "refs/heads/$BRANCH_NAME")
     OSQUERYD_ARTIFACT_DOWNLOAD_DIRECTORY="$ARTIFACTS_DOWNLOAD_DIRECTORY/osqueryd"
     mkdir -p "$OSQUERYD_ARTIFACT_DOWNLOAD_DIRECTORY"
     "$GO_TOOLS_DIRECTORY/download-artifacts" osqueryd \
         --git-branch "$BRANCH_NAME" \
+        --git-commit "$commit" \
         --output-directory "$OSQUERYD_ARTIFACT_DOWNLOAD_DIRECTORY" \
         --github-username "$GITHUB_USERNAME" \
         --github-api-token "$GITHUB_TOKEN" \
@@ -438,10 +461,7 @@ release_windows_sign_in_to_stable () {
         git push origin "$tag"
         popd
     fi
-    if ! commit=$(git -C "$GIT_REPOSITORY_DIRECTORY" rev-parse --verify "$tag^{commit}"); then
-        echo "Tag $tag isn't in $GIT_REPOSITORY_DIRECTORY, fetch it first."
-        exit 1
-    fi
+    commit=$(resolve_commit "refs/tags/$tag")
     dir="$ARTIFACTS_DOWNLOAD_DIRECTORY/windows-sign-in"
     mkdir -p "$dir"
     "$GO_TOOLS_DIRECTORY/download-artifacts" windows-sign-in \

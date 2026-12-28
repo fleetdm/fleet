@@ -1,0 +1,1 @@
+- Fixed false-positive ONLYOFFICE server vulnerabilities, such as CVE-2023-34939 for Community Server, being reported for ONLYOFFICE Desktop Editors on macOS.
