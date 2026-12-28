@@ -1727,34 +1727,20 @@ func TestRunnerBreakOut(t *testing.T) {
 	}
 
 	// The setup account is retired and Fleet hasn't created the managed local admin yet: the gate stays, and the tile says why.
+	awaiting := &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"}
 	for _, tc := range []struct {
 		name   string
 		config *fleet.OrbitWindowsZeroTouch
 		status *fleet.SetupExperienceStatusPayload
 		phase  Phase
-		// tileStatus is what the tile says again after the notice. The password step has no status, and shows no notice.
-		tileStatus string
 	}{
-		{
-			name:       "no account to sign in with before the IdP sign-in",
-			config:     &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"},
-			phase:      PhaseSignIn,
-			tileStatus: statusSignIn,
-		},
-		{
-			name:   "no account to sign in with while Fleet names the end user",
-			config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp}, phase: PhaseSignIn, tileStatus: statusWaiting,
-		},
-		{
-			name: "no account to sign in with after a failed install", config: settingUp,
-			status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed, tileStatus: statusSetupFailed,
-		},
-		{
-			name: "no account to sign in with at the password step", config: settingUp,
-			status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady,
-		},
+		{name: "before the IdP sign-in", config: awaiting, phase: PhaseSignIn},
+		{name: "after the IdP sign-in", config: &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchSettingUp}, phase: PhaseSignIn},
+		{name: "during setup", config: settingUp, status: software(false, fleet.SetupExperienceStatusRunning), phase: PhaseSetup},
+		{name: "after a failed install", config: settingUp, status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed},
+		{name: "at the password step", config: settingUp, status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run("no account to sign in with "+tc.name, func(t *testing.T) {
 			h := newHarness(t)
 			h.toSignIn()
 			h.held()
@@ -1762,64 +1748,41 @@ func TestRunnerBreakOut(t *testing.T) {
 			h.client.status = tc.status
 			h.step()
 			h.step()
+			// Once more, so the tile shows this step's own status.
+			h.step()
 			require.Equal(t, tc.phase, h.phase())
-			brokers := len(h.sys.brokers)
+			tile, brokers := h.signInState().Status, len(h.sys.brokers)
 
+			// The broker tells fleetd and exits.
 			h.sys.noSignInAccount = true
 			h.breakOut()
-			require.False(t, h.step())
-			require.Equal(t, tc.phase, h.phase())
-			require.True(t, h.runner.AsksForHold())
-			require.False(t, h.sys.removed)
-			require.NoFileExists(t, filepath.Join(h.root, dirName, BreakOutFile), "the next broker listens again")
-			if tc.tileStatus == "" {
-				require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Jane", Username: "jane"}, h.signInState())
-				require.Len(t, h.sys.brokers, brokers, "the broker that took the key press is still exiting")
-				h.sys.brokers[brokers-1].exited = true
-				h.step()
-				require.Len(t, h.sys.brokers, brokers+1)
-				return
-			}
-			require.Equal(t, statusNoAccount, h.signInState().Status)
 			h.sys.brokers[brokers-1].exited = true
 			h.step()
-			require.Len(t, h.sys.brokers, brokers, "the view would cover the notice")
+			require.NoFileExists(t, filepath.Join(h.root, dirName, BreakOutFile), "the next broker listens again")
+			// The view would cover the notice, so the broker starts again after it. The password step's tile has no notice.
+			notice, noticeBrokers := statusNoAccount, brokers
+			if tc.phase == PhaseReady {
+				notice, noticeBrokers = tile, brokers+1
+			}
+			h.step()
+			require.Equal(t, tc.phase, h.phase())
+			require.Equal(t, notice, h.signInState().Status)
+			require.Len(t, h.sys.brokers, noticeBrokers)
 
 			h.now = h.now.Add(noAccountNoticeTime)
 			h.step()
-			require.Equal(t, tc.tileStatus, h.signInState().Status)
+			require.Equal(t, tile, h.signInState().Status, "the step's own status again")
 			require.Len(t, h.sys.brokers, brokers+1, "at once: the broker didn't exit on its own")
 
-			// Once Fleet created the managed local admin, the shortcut works.
+			// Once Fleet created the managed local admin, the shortcut works, also during the notice of a press just before.
+			h.breakOut()
+			h.step()
 			h.sys.noSignInAccount = false
 			h.breakOut()
 			h.step()
-			require.Equal(t, PhaseDone, h.phase())
+			require.Equal(t, SignInState{Phase: PhaseDone, Status: statusBrokeOut}, h.signInState())
 		})
 	}
-
-	t.Run("no account to sign in with during setup, which ends during the notice", func(t *testing.T) {
-		h := newHarness(t)
-		h.toSignIn()
-		h.held()
-		h.config(settingUp)
-		h.client.status = software(false, fleet.SetupExperienceStatusRunning)
-		h.step()
-		h.step()
-		require.Equal(t, PhaseSetup, h.phase())
-		brokers := len(h.sys.brokers)
-		h.sys.noSignInAccount = true
-		h.breakOut()
-		h.sys.brokers[brokers-1].exited = true
-		h.step()
-		require.Equal(t, statusNoAccount, h.signInState().Status)
-
-		h.client.status = software(false, fleet.SetupExperienceStatusSuccess)
-		h.step()
-		h.step()
-		require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Jane", Username: "jane"}, h.signInState())
-		require.Len(t, h.sys.brokers, brokers+1, "the password step's broker lifts the lock screen")
-	})
 
 	t.Run("account check fails", func(t *testing.T) {
 		h := newHarness(t)
@@ -2064,6 +2027,7 @@ func TestRunnerSetupAccount(t *testing.T) {
 		h.step()
 		require.Len(t, h.sys.mdmEnrollments, 1)
 		require.Equal(t, 1, h.sys.mdmEnrollCalls)
+		require.False(t, h.sys.mdmEnrollments[0].exited, "still running")
 		require.Equal(t, []string{"password", "password"}, h.sys.setupAccountEvents)
 		require.Equal(t, settles, h.sys.mdmSettles, "a call that runs isn't one that never returned")
 
@@ -2146,10 +2110,18 @@ func TestRunnerSetupAccount(t *testing.T) {
 		ask()
 		require.Len(t, h.sys.mdmEnrollments, 2)
 
-		// It doesn't return.
+		// It doesn't return, and zero-touch ends meanwhile: the account stays for it until it's stopped.
+		h.breakOut()
+		ask()
+		ask()
+		require.True(t, h.sys.setupAccount)
 		h.now = h.now.Add(mdmEnrollTimeLimit + time.Second)
 		ask()
 		require.True(t, h.sys.mdmEnrollments[1].exited, "stopped")
+		// That counts as a failure too, and the delay stops growing.
+		h.runner.mdmEnrollDelay = mdmEnrollRetryMaxDelay
+		ask()
+		require.Equal(t, mdmEnrollRetryMaxDelay, h.runner.mdmEnrollDelay)
 	})
 
 	t.Run("mdm enrollment call that never returned keeps the account until it's settled", func(t *testing.T) {

@@ -65,7 +65,7 @@ func TestLogonSetupAccountWithoutBatchLogonRight(t *testing.T) {
 	_, err = logonAsBatchJob(SetupAccountName, password)
 	require.ErrorIs(t, err, windows.ERROR_LOGON_TYPE_NOT_GRANTED)
 
-	token, err := logonSetupAccount(password)
+	token, err := logonSetupAccountAsBatchJob(password)
 	require.NoError(t, err)
 	require.NoError(t, token.Close())
 

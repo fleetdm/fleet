@@ -217,7 +217,7 @@ func signInAccountExists() (bool, error) {
 }
 
 // joinedToDirectory reports whether the device is joined to a domain or to Entra ID, whose accounts can sign in at Windows' own
-// sign-in screen.
+// sign-in screen. Fleet's zero-touch flow never joins a device: this is in case something Fleet doesn't control did.
 func joinedToDirectory() (bool, error) {
 	var name *uint16
 	var status uint32
@@ -394,8 +394,8 @@ func logonAsBatchJob(name, password string) (windows.Token, error) {
 	return t, nil
 }
 
-// logonSetupAccount logs the setup account on as a batch job. It holds that right for the logon: an image may take it from Administrators.
-func logonSetupAccount(password string) (windows.Token, error) {
+// logonSetupAccountAsBatchJob holds the batch logon right only for the logon: an image may take that right from Administrators.
+func logonSetupAccountAsBatchJob(password string) (windows.Token, error) {
 	sid, _, _, err := windows.LookupSID("", SetupAccountName)
 	if err != nil {
 		return 0, fmt.Errorf("look up %s: %w", SetupAccountName, err)

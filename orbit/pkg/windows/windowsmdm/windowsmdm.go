@@ -50,7 +50,7 @@ func enrollError(code uintptr, err error) error {
 // windowsEnrollmentStateUnknown is the EnrollmentState value that means "unknown / not enrolled".
 const windowsEnrollmentStateUnknown = 0
 
-// windowsEnrollmentStateLastCounted is the highest EnrollmentState that Fleet counts as an enrollment, in its mdm_windows query.
+// windowsEnrollmentStateLastCounted is the highest EnrollmentState that Fleet counts as an MDM enrollment, in its mdm_windows query.
 // Unenrolling leaves the entry behind in a higher one, also when Windows unenrolls because the enrollment's account was deleted.
 const windowsEnrollmentStateLastCounted = 3
 

@@ -342,9 +342,10 @@ type Runner struct {
 	inReady atomic.Bool
 	// holdsUpdates is set while fleetd's updates wait for setup, see HoldsUpdates.
 	holdsUpdates atomic.Bool
-	// enrollsAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
-	enrollsAsSetupAccount atomic.Bool
-	// mdmEnrollRequest is the MDM enrollment that Windows refused, for the step loop to make as the setup account. Guarded by mu.
+	// mayEnrollAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
+	mayEnrollAsSetupAccount atomic.Bool
+	// mdmEnrollRequest is the MDM enrollment that Windows refused. EnrollInMDM leaves it here for the runner's goroutine (see loop),
+	// which makes it as the setup account. Guarded by mu.
 	mdmEnrollRequest *windowsmdm.EnrollmentArgs
 	// mdmEnrollMu is held during SYSTEM's MDM enrollment call and setupAccountEnrolls is set during the setup account's: SYSTEM's
 	// first removes an enrollment that Windows never finished, which is what one that's being made looks like.
@@ -689,8 +690,9 @@ func (r *Runner) HoldsUpdates() bool {
 }
 
 // EnrollInMDM enrolls the device in Fleet's Windows MDM, for fleetd's config receiver. Windows refuses the call from SYSTEM while
-// nobody is signed in, as at the sign-in screen. The step loop then makes it from a process that runs as the setup account, and
-// the error says so: the receiver asks again on every config until Fleet sees the device enrolled.
+// nobody is signed in, as at the sign-in screen. Then the runner's own goroutine (see loop) makes the same call from a process
+// that runs as the setup account. This still returns an error, so the receiver calls again on every config until Fleet sees the
+// device enrolled.
 func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
 	r.mdmEnrollMu.Lock()
 	defer r.mdmEnrollMu.Unlock()
@@ -699,7 +701,7 @@ func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
 	}
 	args.CallRecordPath = filepath.Join(r.dir, mdmEnrollCallFile)
 	err := r.sys.EnrollMDM(args)
-	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
+	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.mayEnrollAsSetupAccount.Load() {
 		return err
 	}
 	r.mu.Lock()
@@ -782,7 +784,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.asksForHold.Store(r.wantsHold())
 		r.inReady.Store(r.state.Phase == PhaseReady)
 		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
-		r.enrollsAsSetupAccount.Store(r.canEnrollAsSetupAccount())
+		r.mayEnrollAsSetupAccount.Store(r.canEnrollAsSetupAccount())
 		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
@@ -849,7 +851,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			return false, r.endEarly()
 		}
 	}
-	r.enrollInMDM(now)
+	r.enrollAsSetupAccount(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
 	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
 		r.bindMDMEnrollment(cfg, received, now)
@@ -879,7 +881,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
 		// Fleet holds it again, which the checks above handle.
 		r.reportSetupFailed(now)
-		// On every step: the notice of a refused Ctrl+Shift+X takes the status's place for a while.
+		// On every step: the notice of a refused Ctrl+Shift+X (due to lack of accounts that can sign in) takes the status's place for a while.
 		if err := r.writeSignInState(SignInState{Phase: PhaseSetupFailed, Status: statusSetupFailed}); err != nil {
 			return false, errors.Join(err, r.keepBroker())
 		}
@@ -1714,9 +1716,9 @@ func (r *Runner) settleInterruptedMDMEnrollCallLocked(now time.Time) {
 	r.mdmCallPending = pending
 }
 
-// enrollInMDM makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
+// enrollAsSetupAccount makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
 // account. One at a time, and a failed one is tried again after a growing delay.
-func (r *Runner) enrollInMDM(now time.Time) {
+func (r *Runner) enrollAsSetupAccount(now time.Time) {
 	r.mu.Lock()
 	args := r.mdmEnrollRequest
 	r.mdmEnrollRequest = nil
@@ -2057,5 +2059,5 @@ const (
 	statusEndedEarly = "This computer's setup was canceled. Restart it to sign in."
 	statusBrokeOut   = "Fleet's sign-in is turned off. Restart this computer to sign in with a Windows account."
 	// statusNoAccount is the notice after a Ctrl+Shift+X that didn't take the gate down.
-	statusNoAccount = "Fleet's sign-in can't be turned off: this computer has no Windows account to sign in with. Contact your IT team."
+	statusNoAccount = "This computer doesn't have an account to sign in with. Contact your IT team."
 )
