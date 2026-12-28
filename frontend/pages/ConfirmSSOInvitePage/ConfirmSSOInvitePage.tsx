@@ -50,6 +50,16 @@ const ConfirmSSOInvitePage = ({
     }
   );
 
+  const usePasswordInvite = validInvite?.sso_enabled === false;
+
+  useEffect(() => {
+    if (!currentUser && usePasswordInvite) {
+      router.replace(
+        `${paths.LOGIN}/invites/${encodeURIComponent(invite_token)}`
+      );
+    }
+  }, [currentUser, invite_token, router, usePasswordInvite]);
+
   const onSubmit = useCallback(
     async (name: string) => {
       // The form is only rendered once the invite has been verified, so
@@ -77,7 +87,7 @@ const ConfirmSSOInvitePage = ({
     !isVerifyingInvite && (!!validateInviteError || !validInvite);
 
   const renderContent = () => {
-    if (isVerifyingInvite) {
+    if (isVerifyingInvite || usePasswordInvite) {
       return <Spinner />;
     }
 

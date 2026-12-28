@@ -1102,9 +1102,12 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 
 	if config.Auth.OIDCIssuer != "" {
 		oidcStartLimiter := limiter.Limit("oidc_start", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9})
-		oidcStart := ne.WithCustomMiddleware(oidcStartLimiter)
-		oidcStart.POST("/api/v1/fleet/sso", initiateSSOEndpoint, initiateSSORequest{})
-		oidcStart.GET(oidcStartPath, makeOIDCStartEndpoint(config.Server.URLPrefix), oidcStartRequest{})
+		// Cap the work of receiving POSTs separately from the shared discovery budget.
+		oidcPOSTLimiter := limiter.Limit("oidc_start_post", throttled.RateQuota{MaxRate: throttled.PerMin(120), MaxBurst: 29})
+		ne.WithCustomMiddleware(oidcPOSTLimiter, deferOIDCPOSTDiscoveryLimit(oidcStartLimiter)).
+			POST("/api/v1/fleet/sso", initiateSSOEndpoint, initiateSSORequest{})
+		ne.WithCustomMiddleware(oidcStartLimiter).
+			GET(oidcStartPath, makeOIDCStartEndpoint(config.Server.URLPrefix), oidcStartRequest{})
 	} else {
 		ne.POST("/api/v1/fleet/sso", initiateSSOEndpoint, initiateSSORequest{})
 	}

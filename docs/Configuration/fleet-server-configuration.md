@@ -989,7 +989,7 @@ Minimum time since a certificate was removed from a host before Fleet's hourly c
 
 Console sign-in requires Redis 6.2 or later for atomic consumption of login attempts. Register a public client with your OpenID Provider. Enable the authorization code flow, require PKCE with S256, and use RS256 for ID tokens. The discovery document must advertise S256. Each sign-in attempt expires after five minutes or the configured SSO timeout, whichever comes first. Fleet requests the `openid` scope. Register the exact HTTPS callback URL, including any server URL prefix. For example, use `https://fleet.example.com/api/v1/fleet/sso/oidc/callback` for a console at `https://fleet.example.com`.
 
-Set these options on every Fleet server and restart them together.
+Use identical settings and subject mappings on every Fleet server that serves console sign-in.
 
 ```yaml
 auth:
@@ -1000,11 +1000,13 @@ auth:
 
 The corresponding environment variables are `FLEET_AUTH_OIDC_ISSUER`, `FLEET_AUTH_OIDC_CLIENT_ID`, and `FLEET_AUTH_OIDC_SUBJECTS`. Use the exact issuer from discovery, including any path. Map each subject from this issuer to the numeric ID of an existing Fleet user with SSO enabled. Verify each assignment before deploying it. Changing issuers requires a new mapping. Fleet uses the user's existing roles and rejects unassigned subjects.
 
+When changing subject assignments, take replicas with the old mapping out of rotation before serving sign-in with the new mapping. Changing the mapping leaves existing Fleet sessions active. Revoke affected sessions if the user's access must end immediately.
+
 The start and callback URLs require HTTPS. If a reverse proxy terminates TLS, include its IP address or CIDR in `server.trusted_proxies` and configure it to overwrite `X-Forwarded-Proto` with a single `https` value for HTTPS requests. A proxy count alone cannot identify the TLS terminator.
 
-Setting the issuer selects OpenID Connect for the console SSO button. Fleet uses `sso_settings.sso_server_url` for the start and callback URLs when it is set. Otherwise, Fleet uses `server_settings.server_url`. The chosen host must serve the Fleet console and its API. Fleet sends the browser to that host before setting the sign-in cookie.
+Setting the issuer selects OpenID Connect for the console SSO button. Fleet uses `sso_settings.sso_server_url` for the start and callback URLs when it is set. Otherwise, Fleet uses `server_settings.server_url`. The chosen host must serve the Fleet console and its API. Fleet sends the browser to that host before setting the sign-in cookie. After switching from SAML to OpenID Connect, direct users to the Fleet login page to start sign-in.
 
-Create the Fleet user directly or use a password invitation before assigning the subject mapping. Fleet blocks SSO invitations while OpenID Connect is configured. Replace pending SSO invitations with password invitations before onboarding.
+Create the Fleet user directly or use a password invitation before assigning the subject mapping. Fleet blocks SSO invitations while OpenID Connect is configured. Convert pending SSO invitations to password invitations before onboarding. Recipients can use the links from their original invitations.
 
 Keep a password-based administrator account for recovery. To turn off OpenID Connect and restore the saved SAML settings, remove the three OpenID Connect settings from every Fleet server and restart the servers.
 

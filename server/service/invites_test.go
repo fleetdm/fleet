@@ -163,15 +163,18 @@ func TestConsoleOIDCInvitations(t *testing.T) {
 	invite := fleet.Invite{
 		ID: 42, Email: "invitee@example.test", SSOEnabled: true,
 		GlobalRole: null.StringFrom(fleet.RoleObserver),
-		UpdateCreateTimestamps: fleet.UpdateCreateTimestamps{
-			CreateTimestamp: fleet.CreateTimestamp{CreatedAt: time.Now()},
-		},
+		CreatedAt:  time.Now(),
 	}
 	ds.InviteFunc = func(context.Context, uint) (*fleet.Invite, error) {
-		copy := invite
-		return &copy, nil
+		storedInvite := invite
+		return &storedInvite, nil
 	}
-	ds.InviteByTokenFunc = func(context.Context, string) (*fleet.Invite, error) { return &invite, nil }
+	ds.InviteByTokenFunc = func(_ context.Context, token string) (*fleet.Invite, error) {
+		if token != "test-token" {
+			return nil, sql.ErrNoRows
+		}
+		return &invite, nil
+	}
 	ds.UpdateInviteFunc = func(_ context.Context, _ uint, updated *fleet.Invite) (*fleet.Invite, error) {
 		invite = *updated
 		return updated, nil

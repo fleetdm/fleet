@@ -516,17 +516,10 @@ func (svc *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessio
 	logging.WithLevel(logging.WithNoUser(ctx), slog.LevelInfo)
 
 	oidcEnabled := svc.config.Auth.OIDCIssuer != ""
-	if oidcEnabled {
-		defer func() {
-			if err != nil {
-				recordOIDCFailedLogin(ctx, svc)
-			}
-		}()
-	}
-
 	appConfig, err := svc.ds.AppConfig(ctx)
 	if err != nil {
 		if oidcEnabled {
+			recordOIDCFailedLogin(ctx, svc, "")
 			return "", 0, "", oidcFailure(ctx, "read Fleet settings", err)
 		}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "InitiateSSO getting app config")

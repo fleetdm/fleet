@@ -24,6 +24,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/sso"
+	"github.com/go-kit/kit/endpoint"
 	kithttp "github.com/go-kit/kit/transport/http"
 	"github.com/realclientip/realclientip-go"
 	"golang.org/x/oauth2"
@@ -58,11 +59,12 @@ func oidcFailure(ctx context.Context, stage string, err error) error {
 	return errOIDC
 }
 
-func recordOIDCFailedLogin(ctx context.Context, svc fleet.Service) {
+func recordOIDCFailedLogin(ctx context.Context, svc fleet.Service, email string) {
 	if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeUserFailedLogin{
+		Email:    email,
 		PublicIP: publicip.FromContext(ctx),
 	}); err != nil {
-		oidcFailure(ctx, "record failed login activity", err)
+		_ = oidcFailure(ctx, "record failed login activity", err)
 	}
 }
 
@@ -126,12 +128,27 @@ func (svc *Service) oidcBaseURL(app *fleet.AppConfig) *url.URL {
 	return u
 }
 
-func (svc *Service) initiateOIDC(ctx context.Context, app *fleet.AppConfig, relay string) (string, int, string, error) {
+type oidcPOSTDiscoveryLimitKey struct{}
+
+// A POST on another hostname only hands the browser to the configured host.
+// Defer its charge to the point where Fleet will actually contact the issuer.
+func deferOIDCPOSTDiscoveryLimit(limit endpoint.Middleware) endpoint.Middleware {
+	check := limit(func(context.Context, any) (any, error) { return nil, nil })
+	return func(next endpoint.Endpoint) endpoint.Endpoint {
+		return func(ctx context.Context, req any) (any, error) {
+			return next(context.WithValue(ctx, oidcPOSTDiscoveryLimitKey{}, check), req)
+		}
+	}
+}
+
+func (svc *Service) initiateOIDC(ctx context.Context, app *fleet.AppConfig, relay string) (sessionID string, validity int, providerURL string, err error) {
 	if err := validateSSORelayURL(relay); err != nil {
+		recordOIDCFailedLogin(ctx, svc, "")
 		return "", 0, "", err
 	}
 	base := svc.oidcBaseURL(app)
 	if base == nil {
+		recordOIDCFailedLogin(ctx, svc, "")
 		return "", 0, "", errOIDC
 	}
 	host, _ := ctx.Value(kithttp.ContextKeyRequestHost).(string)
@@ -142,6 +159,16 @@ func (svc *Service) initiateOIDC(ctx context.Context, app *fleet.AppConfig, rela
 		}
 		return "", 0, target.String(), nil
 	}
+	if check, ok := ctx.Value(oidcPOSTDiscoveryLimitKey{}).(endpoint.Endpoint); ok {
+		if _, err := check(ctx, nil); err != nil {
+			return "", 0, "", err
+		}
+	}
+	defer func() {
+		if err != nil {
+			recordOIDCFailedLogin(ctx, svc, "")
+		}
+	}()
 	redirect := sso.CallbackURL(base, svc.config.Server.URLPrefix, oidcCallbackPath).String()
 	providerCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -218,7 +245,7 @@ func makeOIDCStartEndpoint(urlPrefix string) handlerFunc {
 		// A navigation only starts a session on the configured host. If the host
 		// changed since the POST, let the user restart on Fleet's login page.
 		if err == nil && sessionID == "" {
-			recordOIDCFailedLogin(ctx, svc)
+			recordOIDCFailedLogin(ctx, svc, "")
 		}
 		if err != nil || sessionID == "" {
 			return oidcResponse{
@@ -245,16 +272,31 @@ func (oidcCallbackRequest) DecodeRequest(_ context.Context, r *http.Request) (an
 	if _, err := base64.RawURLEncoding.Strict().DecodeString(state); err != nil || len(state) != 43 {
 		return nil, badRequest("invalid OpenID Connect response")
 	}
-	cookies := r.CookiesNamed(oidcCookiePrefix + state)
-	if len(cookies) != 1 || len(cookies[0].Value) != 43 {
-		return nil, badRequest("invalid OpenID Connect response")
+	cookieName := oidcCookiePrefix + state
+	var binding string
+	// CookiesNamed drops malformed entries, which must not look like a missing binding.
+	for _, header := range r.Header.Values("Cookie") {
+		for entry := range strings.SplitSeq(header, ";") {
+			name, _, _ := strings.Cut(entry, "=")
+			if strings.TrimSpace(name) != cookieName {
+				continue
+			}
+			cookies, err := http.ParseCookie(entry)
+			if err != nil || len(cookies) != 1 || binding != "" {
+				return nil, badRequest("invalid OpenID Connect response")
+			}
+			binding = cookies[0].Value
+			if _, err := base64.RawURLEncoding.Strict().DecodeString(binding); err != nil || len(binding) != 43 {
+				return nil, badRequest("invalid OpenID Connect response")
+			}
+		}
 	}
 	code := q.Get("code")
 	if err != nil || len(q["code"]) != 1 || len(q["iss"]) > 1 || (q.Has("iss") && q.Get("iss") == "") ||
 		q.Has("error") || q.Has("error_description") || q.Has("error_uri") {
 		code = ""
 	}
-	return &oidcCallbackRequest{state, cookies[0].Value, code, q.Get("iss"), r.Host}, nil
+	return &oidcCallbackRequest{state, binding, code, q.Get("iss"), r.Host}, nil
 }
 
 func makeOIDCCallbackEndpoint(urlPrefix string) func(context.Context, any, fleet.Service) (fleet.Errorer, error) {
@@ -262,7 +304,6 @@ func makeOIDCCallbackEndpoint(urlPrefix string) func(context.Context, any, fleet
 		req := request.(*oidcCallbackRequest)
 		session, err := svc.LoginOIDC(ctx, req.state, req.binding, req.code, req.issuer, req.host)
 		if err != nil {
-			recordOIDCFailedLogin(ctx, svc)
 			return oidcResponse{
 				state: req.state, loginURL: urlPrefix + "/login",
 				err: fleet.NewAuthRequiredError("OpenID Connect sign-in failed"),
@@ -299,9 +340,19 @@ func (r oidcResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
 	}
 }
 
-func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer, host string) (*fleet.SSOSession, error) {
+func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer, host string) (session *fleet.SSOSession, err error) {
 	// skipauth: The user is authenticated by the verified ID token below.
 	svc.authz.SkipAuthorization(ctx)
+	var email string
+	auditCtx := ctx
+	defer func() {
+		if err != nil {
+			recordOIDCFailedLogin(auditCtx, svc, email)
+		}
+	}()
+	if binding == "" {
+		return nil, errOIDC
+	}
 	attempt, err := svc.ssoSessionStore.TakeOIDC(oidcKey(state, binding))
 	if err != nil && !errors.Is(err, sso.ErrSessionNotFound) {
 		return nil, oidcFailure(ctx, "claim attempt", err)
@@ -384,10 +435,11 @@ func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer,
 	if user.APIOnly || user.Deleted || user.ID != subjects[verified.Subject] {
 		return nil, errOIDC
 	}
+	email = user.Email
 	if attempt.RelayURL == "" {
 		attempt.RelayURL = svc.config.Server.URLPrefix + "/"
 	}
-	session, err := svc.LoginSSOUser(ctx, user, attempt.RelayURL)
+	session, err = svc.LoginSSOUser(ctx, user, attempt.RelayURL)
 	if err != nil {
 		return nil, oidcFailure(ctx, "create Fleet session", err)
 	}

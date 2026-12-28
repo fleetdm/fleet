@@ -29,7 +29,9 @@ import (
 )
 
 func TestConsoleOIDC(t *testing.T) {
-	testConsoleOIDC(t, redistest.NopRedis(), nil, "")
+	for _, ssoURL := range []string{"", "https://login.example.com"} {
+		t.Run(ssoURL, func(t *testing.T) { testConsoleOIDC(t, redistest.NopRedis(), nil, ssoURL) })
+	}
 }
 
 func TestConsoleOIDCStartFailure(t *testing.T) {
@@ -133,7 +135,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 	require.NoError(t, err)
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
 	require.NoError(t, err)
-	var discoveries, exchanges, sessions, failures atomic.Int32
+	var discoveries, exchanges, sessions, failures, attributedFailures atomic.Int32
 	var authorize url.Values
 	var issuer *httptest.Server
 	issuer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +200,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 				claims["sub"] = r.FormValue("code")
 			case "unassigned":
 				claims["sub"] = "other"
+				claims["email"] = "unassigned@example.test"
 			}
 			tokenSigner := signer
 			if r.FormValue("code") == "wrong-key" {
@@ -268,7 +271,11 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 		}, nil
 	}
 	ds.UserByIDFunc = func(_ context.Context, id uint) (*fleet.User, error) {
-		return &fleet.User{ID: id, SSOEnabled: id != 3, APIOnly: id == 2, Deleted: id == 4}, nil
+		user := &fleet.User{ID: id, SSOEnabled: id != 3, APIOnly: id == 2, Deleted: id == 4}
+		if id == 3 {
+			user.Email = "sso-disabled@example.test"
+		}
+		return user, nil
 	}
 	ds.NewSessionFunc = func(_ context.Context, id uint, _ int) (*fleet.Session, error) {
 		sessions.Add(1)
@@ -289,8 +296,15 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 	svc, ctx := NewTestService(t, ds, cfg, opts)
 	opts.ActivityMock.NewActivityFunc = func(_ context.Context, user *activity_api.User, activity activity_api.ActivityDetails) error {
 		if failed, ok := activity.(fleet.ActivityTypeUserFailedLogin); ok {
-			if user != nil || failed.Email != "" {
+			switch failed.Email {
+			case "sso-disabled@example.test":
+				attributedFailures.Add(1)
+			case "":
+			default:
 				t.Error("OIDC failure recorded an unverified identity")
+			}
+			if user != nil {
+				t.Error("OIDC failure recorded an authenticated actor")
 			}
 			failures.Add(1)
 		}
@@ -401,7 +415,28 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 		resp := initiate(host)
 		require.NoError(t, resp.Body.Close())
 		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+		if ssoURL != "" {
+			handoff := initiate("fleet.example.com")
+			require.NoError(t, handoff.Body.Close())
+			require.Equal(t, http.StatusOK, handoff.StatusCode)
+			require.Empty(t, handoff.Cookies())
+		}
 		require.EqualValues(t, 10, discoveries.Load())
+		for _, header := range []string{
+			cookies[0].Name + `="unclosed`,
+			cookies[0].Name + "=" + cookies[0].Value + "; " + cookies[0].Name + `="unclosed`,
+		} {
+			callbackURL := secure.URL + cfg.Server.URLPrefix + oidcCallbackPath + "?state=" + authorize.Get("state")
+			req, err := http.NewRequest(http.MethodGet, callbackURL, nil)
+			require.NoError(t, err)
+			req.Host = host
+			req.Header.Set("Cookie", header)
+			resp, err := secure.Client().Do(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+		}
+		require.Zero(t, failures.Load())
 		return
 	}
 	require.Len(t, cookies, 1)
@@ -486,6 +521,24 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 	require.Equal(t, cookies[0].Name, cancelled.Cookies()[0].Name)
 	require.Equal(t, -1, cancelled.Cookies()[0].MaxAge)
 	require.EqualValues(t, 2, failures.Load())
+	if invalidCodes[0] == "expired" {
+		t.Run("expired browser binding", func(t *testing.T) {
+			req := request(authorize.Get("state"), "cancel")
+			req.Header.Del("Cookie")
+			resp, err := secure.Client().Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Contains(t, string(body), `href="`+cfg.Server.URLPrefix+`/login"`)
+			for _, cookie := range resp.Cookies() {
+				require.NotEqual(t, "__Host-token", cookie.Name)
+			}
+			require.Zero(t, exchanges.Load())
+			require.EqualValues(t, 3, failures.Load())
+		})
+	}
 	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "code").StatusCode)
 	require.Zero(t, exchanges.Load())
 	cookies = start()
@@ -560,6 +613,11 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 			require.Equal(t, before+1, exchanges.Load())
 		}
 		require.Equal(t, int32(1), sessions.Load())
+		if code == "sso-disabled" {
+			require.EqualValues(t, 1, attributedFailures.Load())
+		} else {
+			require.Zero(t, attributedFailures.Load())
+		}
 		for _, cookie := range failed.Cookies() {
 			require.NotEqual(t, "__Host-token", cookie.Name)
 		}
