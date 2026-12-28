@@ -1,14 +1,55 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import React from "react";
 
 import { createMockFleetMaintainedAppDetails } from "__mocks__/softwareMock";
+import { notify } from "components/ToastNotification";
 import policiesAPI from "services/entities/policies";
 import softwareAPI from "services/entities/software";
+import { getLabelsSummaryHandler } from "test/handlers/label-handlers";
 import { getPatchDeadlineSettingsHandler } from "test/handlers/patch-deadline-settings-handlers";
 import mockServer from "test/mock-server";
 import { createCustomRenderer, createMockRouter } from "test/test-utils";
 
 import FleetMaintainedAppDetailsPage from "./FleetMaintainedAppDetailsPage";
+
+const renderPage = () => {
+  mockServer.use(getLabelsSummaryHandler([]));
+  const render = createCustomRenderer({
+    withBackendMock: true,
+    context: { app: { isPremiumTier: true } },
+  });
+  const router = createMockRouter({ push: jest.fn() });
+  const utils = render(
+    <FleetMaintainedAppDetailsPage
+      location={
+        ({ query: { fleet_id: "3" } } as unknown) as React.ComponentProps<
+          typeof FleetMaintainedAppDetailsPage
+        >["location"]
+      }
+      router={router}
+      routeParams={{ id: "1" }}
+    />
+  );
+  return { ...utils, router };
+};
+
+// Holds the add request open until the test lets it finish.
+const holdAddRequest = () => {
+  let finishAdd: () => void = () => undefined;
+  (softwareAPI.addFleetMaintainedApp as jest.Mock).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishAdd = () => resolve({ software_title_id: 99 });
+    })
+  );
+  return () => act(async () => finishAdd());
+};
+
+// True while the browser would ask before closing or reloading the tab.
+const isLeaveWarningOn = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
 
 describe("FleetMaintainedAppDetailsPage", () => {
   beforeEach(() => {
@@ -144,6 +185,82 @@ describe("FleetMaintainedAppDetailsPage", () => {
         expect.stringMatching(/\/software\/titles\/99.*fleet_id=3/)
       );
     });
+  });
+
+  it("goes to the added software when the add finishes on the page", async () => {
+    const success = jest.spyOn(notify, "success").mockReturnValue("toast-id");
+    const { user, router } = renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add software" })
+    );
+
+    await waitFor(() => {
+      expect(router.push).toHaveBeenCalledWith(
+        expect.stringMatching(/\/software\/titles\/99.*fleet_id=3/)
+      );
+    });
+    expect(success).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays where the user is when the add finishes after they left the page", async () => {
+    const success = jest.spyOn(notify, "success").mockReturnValue("toast-id");
+    const finishAdd = holdAddRequest();
+    const { user, router, unmount } = renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add software" })
+    );
+    await waitFor(() =>
+      expect(softwareAPI.addFleetMaintainedApp).toHaveBeenCalledTimes(1)
+    );
+    unmount();
+    await finishAdd();
+
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(1));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("stays where the user is when patch policy creation fails after they left the page", async () => {
+    (policiesAPI.create as jest.Mock).mockRejectedValueOnce(
+      new Error("Patch failed")
+    );
+    const error = jest.spyOn(notify, "error").mockReturnValue("toast-id");
+    const finishAdd = holdAddRequest();
+    const { user, router, unmount } = renderPage();
+
+    await user.click(await screen.findByRole("checkbox", { name: "patch" }));
+    await user.click(screen.getByRole("button", { name: "Add software" }));
+    await waitFor(() =>
+      expect(softwareAPI.addFleetMaintainedApp).toHaveBeenCalledTimes(1)
+    );
+    unmount();
+    await finishAdd();
+
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining("Software was added"),
+        expect.anything()
+      )
+    );
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("warns before the tab is closed or reloaded while the add is in progress", async () => {
+    const finishAdd = holdAddRequest();
+    const { user, router } = renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Add software" })
+    );
+    await waitFor(() =>
+      expect(softwareAPI.addFleetMaintainedApp).toHaveBeenCalledTimes(1)
+    );
+    expect(isLeaveWarningOn()).toBe(true);
+
+    await finishAdd();
+    await waitFor(() => expect(router.push).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(isLeaveWarningOn()).toBe(false));
   });
 
   it("shows the server's message on the page when Fleet can't reach the Fleet-maintained app manifest", async () => {

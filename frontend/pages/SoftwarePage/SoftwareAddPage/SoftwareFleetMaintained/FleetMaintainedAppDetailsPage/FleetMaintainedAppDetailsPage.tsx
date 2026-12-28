@@ -1,6 +1,6 @@
 import { AxiosResponse } from "axios";
 import { Location } from "history";
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useErrorHandler } from "react-error-boundary";
 import { useQuery, useQueryClient } from "react-query";
 import { InjectedRouter } from "react-router";
@@ -16,6 +16,7 @@ import PremiumFeatureMessage from "components/PremiumFeatureMessage";
 import SidePanelPage from "components/SidePanelPage";
 import { notify } from "components/ToastNotification";
 import { AppContext } from "context/app";
+import useBlockNavigation from "hooks/useBlockNavigation";
 import { getErrorReason, hasStatusKey } from "interfaces/errors";
 import { Platform, PLATFORM_DISPLAY_NAMES } from "interfaces/platform";
 import { getPatchPolicyFlags } from "pages/SoftwarePage/components/forms/SoftwareDeploySelector";
@@ -138,6 +139,19 @@ const FleetMaintainedAppDetailsPage = ({
   ] = useState(false);
   const [showAppDetailsModal, setShowAppDetailsModal] = useState(false);
 
+  // Leaving the page doesn't stop the add, so a result that arrives after the
+  // user left must not take them away from where they are now.
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Block tab close / hard navigation while the add is in progress.
+  useBlockNavigation(showAddFleetAppSoftwareModal);
+
   const {
     data: fleetApp,
     isLoading: isLoadingFleetApp,
@@ -180,9 +194,10 @@ const FleetMaintainedAppDetailsPage = ({
 
     setShowAddFleetAppSoftwareModal(true);
 
-    // Refresh the software caches and land on the new title's details. Shared
-    // by the success path and the partial-success path (title added, but the
-    // patch policy failed) so the two can't drift apart.
+    // Refresh the software caches and, if the user is still on this page,
+    // land on the new title's details. Shared by the success path and the
+    // partial-success path (title added, but the patch policy failed) so the
+    // two can't drift apart.
     const refreshAndGoToTitle = (titleId: number) => {
       queryClient.invalidateQueries({
         queryKey: [{ scope: "software-titles" }],
@@ -193,6 +208,7 @@ const FleetMaintainedAppDetailsPage = ({
       queryClient.invalidateQueries({
         queryKey: [{ scope: "fleet-maintained-apps" }],
       });
+      if (!isMountedRef.current) return;
       router.push(
         getPathWithQueryParams(
           PATHS.SOFTWARE_TITLE_DETAILS(titleId.toString()),

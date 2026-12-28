@@ -1,4 +1,4 @@
-import React, { useContext, useState } from "react";
+import React, { useContext, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { InjectedRouter } from "react-router";
 
@@ -92,6 +92,16 @@ const SoftwareCustomPackage = ({
   // Block tab close / hard navigation while an upload is in flight.
   useBlockNavigation(!!uploadDetails);
 
+  // Leaving the page doesn't stop the upload, so a result that arrives after
+  // the user left must not take them away from where they are now.
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const onClickPreviewEndUserExperience = (isIosOrIpadosApp = false) => {
     setShowPreviewEndUserExperience(!showPreviewEndUserExperience);
     setIsIpadOrIphoneSoftwareSource(isIosOrIpadosApp);
@@ -148,15 +158,17 @@ const SoftwareCustomPackage = ({
         queryKey: [{ scope: "software-library" }],
       });
 
-      const newQueryParams: QueryParams = {
-        fleet_id: currentTeamId,
-      };
-      router.push(
-        getPathWithQueryParams(
-          PATHS.SOFTWARE_TITLE_DETAILS(softwarePackageTitleId.toString()),
-          newQueryParams
-        )
-      );
+      if (isMountedRef.current) {
+        const newQueryParams: QueryParams = {
+          fleet_id: currentTeamId,
+        };
+        router.push(
+          getPathWithQueryParams(
+            PATHS.SOFTWARE_TITLE_DETAILS(softwarePackageTitleId.toString()),
+            newQueryParams
+          )
+        );
+      }
     } catch (e) {
       notify.error(getErrorMessage(e, formData.software?.name), {
         response: e,
