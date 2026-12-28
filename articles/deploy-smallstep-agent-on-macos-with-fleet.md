@@ -17,9 +17,19 @@ Check these before you start:
 
 Deploy Smallstep's osquery extension before creating the report. It supplies the `smallstep_enrollment` table that the report reads.
 
+> **Note:** This setup doesn't work if your agent options use the [`extensions`](https://fleetdm.com/docs/configuration/agent-configuration#extensions) key to deploy an extension to macOS. Fleet then loads only the extensions it manages and ignores Smallstep's.
+
 1. Download the macOS `step-agent-osquery` package from the [v0.73.1 release on GitHub](https://github.com/smallstep/step-agent/releases/tag/v0.73.1). The macOS package isn't on [Smallstep's releases page](https://releases.smallstep.com) yet.
 2. In Fleet, go to **Software**, select **Add software > Custom package**, and upload the package.
 3. Enable **Deploy**, then select **Add software**.
+4. Check whether your [agent options](https://fleetdm.com/docs/configuration/agent-configuration#options-and-command-line-flags) include `command_line_flags`. If they do, Fleet replaces the osquery flags on the host, including the one that loads the extension. Confirm that `/opt/orbit/extensions-smallstep.load` exists on a host with the extension installed, then add `extensions_autoload` alongside the flags you already set:
+
+   ```yaml
+   command_line_flags:
+     extensions_autoload: /opt/orbit/extensions-smallstep.load
+   ```
+
+> **Warning:** `command_line_flags` applies to every host in the fleet, so only add this path in a macOS-only fleet. If `extensions_autoload` is already set, make sure the extensions it loads still load after your change.
 
 Fleet creates a policy that automatically triggers installation on hosts that don't have the package yet. See [deploying custom osquery extensions in Fleet](https://fleetdm.com/guides/deploying-custom-osquery-extensions-in-fleet-a-step-by-step-guide) for more detail and troubleshooting.
 
