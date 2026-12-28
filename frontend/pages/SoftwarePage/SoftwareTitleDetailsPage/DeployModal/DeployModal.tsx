@@ -216,8 +216,8 @@ const DeployModal = ({
       isContentDisabled={isSaving}
     >
       <>
+        {/* No entityType: Deploy writes policies, which the software exception doesn't cover. */}
         <GitOpsModeTooltipWrapper
-          entityType="software"
           renderChildren={(disableChildren) => (
             <SoftwareDeploySelector
               forceInstall={forceInstall}
@@ -243,7 +243,6 @@ const DeployModal = ({
         />
         <div className="modal-cta-wrap">
           <GitOpsModeTooltipWrapper
-            entityType="software"
             position="top"
             tipOffset={8}
             renderChildren={(disableChildren) => (

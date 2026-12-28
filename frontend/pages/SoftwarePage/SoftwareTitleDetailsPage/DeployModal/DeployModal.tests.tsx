@@ -17,11 +17,13 @@ import DeployModal from "./DeployModal";
 const renderModal = ({
   softwarePackage = createMockSoftwarePackage({ fleet_maintained_app_id: 1 }),
   gitOpsModeEnabled = false,
+  softwareExcepted = false,
   onExit = noop,
   onSuccess = noop,
 }: {
   softwarePackage?: ReturnType<typeof createMockSoftwarePackage>;
   gitOpsModeEnabled?: boolean;
+  softwareExcepted?: boolean;
   onExit?: () => void;
   onSuccess?: () => void;
 } = {}) => {
@@ -30,7 +32,10 @@ const renderModal = ({
     context: {
       app: {
         config: {
-          gitops: { gitops_mode_enabled: gitOpsModeEnabled },
+          gitops: {
+            gitops_mode_enabled: gitOpsModeEnabled,
+            exceptions: { software: softwareExcepted },
+          },
         },
       },
     },
@@ -530,6 +535,19 @@ describe("DeployModal", () => {
 
   it("disables the Deploy control and Save in GitOps mode", () => {
     renderModal({ gitOpsModeEnabled: true });
+
+    expect(
+      screen.getByRole("checkbox", { name: "force-install" })
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("checkbox", { name: "patch" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("keeps Deploy disabled in GitOps mode when software is excepted", () => {
+    renderModal({ gitOpsModeEnabled: true, softwareExcepted: true });
 
     expect(
       screen.getByRole("checkbox", { name: "force-install" })
