@@ -5555,8 +5555,11 @@ func testCustomAttributesHostAndLabel(t *testing.T, s *Suite) {
 	var names contract.ScimCustomAttributesResponse
 	s.DoJSON(t, "GET", namesPath, nil, http.StatusOK, &names)
 	assert.Equal(t, []fleet.ScimCustomAttribute{{Name: "costCenter"}, {Name: "title"}}, names.CustomAttributes)
-	s.Token = s.GetTestToken(t, service.TestObserverUserEmail, test.GoodPassword)
-	s.DoJSON(t, "GET", namesPath, nil, http.StatusForbidden, &names)
+	// Like the other IdP settings, the names are for global admins only.
+	for _, email := range []string{service.TestMaintainerUserEmail, service.TestObserverUserEmail} {
+		s.Token = s.GetTestToken(t, email, test.GoodPassword)
+		s.DoJSON(t, "GET", namesPath, nil, http.StatusForbidden, &names)
+	}
 	s.Token = s.GetTestAdminToken(t)
 
 	type customAttributes = []fleet.HostEndUserIdpCustomAttribute
