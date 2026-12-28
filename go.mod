@@ -415,3 +415,5 @@ ignore (
 )
 
 replace github.com/remitly-oss/httpsig-go => ./third_party/httpsig-go
+
+replace github.com/elimity-com/scim => ./third_party/scim

@@ -1,0 +1,46 @@
+These are instructions for pulling in the latest changes from the upstream version of this library.
+The `UPSTREAM_COMMIT` file tracks the upstream version that we last synced with.
+
+Fleet changes: none yet. This is the same commit the root go.mod pinned before the library was vendored
+(v0.0.0-20240320110924-172bf2aee9c8). List every Fleet change here when you make one.
+
+_Notes:_
+- Update `/path/to/your/monorepo` below to your fleet repo location
+- Upstream moved its dependencies to github.com/q-uint and requires a newer filter-parser after this commit. Update
+  the root go.mod to match when merging past that change.
+
+```bash
+export FLEET_REPO=/path/to/your/monorepo
+# Clone upstream
+git clone https://github.com/elimity-com/scim.git ~/scim-merge
+cd ~/scim-merge
+
+# Check out the last upstream commit we vendored
+git checkout $(cat "$FLEET_REPO"/third_party/scim/UPSTREAM_COMMIT)
+
+# Create a branch for our downstream changes
+git checkout -b internal-changes
+
+# Copy current vendored version into this working repo
+rsync -a --delete "$FLEET_REPO"/third_party/scim/ ./ --exclude .git --exclude UPSTREAM_COMMIT --exclude UPDATE_INSTRUCTIONS
+git add .
+git commit -m "Apply downstream changes"
+
+# Fetch upstream updates and merge them
+git fetch origin
+git checkout master
+git merge origin/master
+git checkout internal-changes
+git merge master   # resolve conflicts
+
+# Copy merged result back into monorepo
+rsync -a --delete ./ "$FLEET_REPO"/third_party/scim/ --exclude .git --exclude UPSTREAM_COMMIT --exclude UPDATE_INSTRUCTIONS
+
+# Record the new upstream commit. Manually double check that it matches the upstream commit.
+git rev-parse origin/master > "$FLEET_REPO"/third_party/scim/UPSTREAM_COMMIT
+
+# Commit to monorepo
+cd "$FLEET_REPO"
+git add third_party/scim
+git commit -m "Update scim with latest upstream changes"
+```
