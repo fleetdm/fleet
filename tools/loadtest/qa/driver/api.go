@@ -235,7 +235,11 @@ func (c *hostCache) refresh(ctx context.Context) error {
 		if _, err := c.api.do(ctx, http.MethodGet, "/api/latest/fleet/hosts", q, nil, &resp); err != nil {
 			return err
 		}
-		all = append(all, resp.Hosts...)
+		for _, h := range resp.Hosts {
+			if !strings.HasPrefix(h.Hostname, probePrefix) { // the driver's own: they run nothing an admin sends
+				all = append(all, h)
+			}
+		}
 		if len(resp.Hosts) < 500 {
 			break
 		}
@@ -262,6 +266,19 @@ func (c *hostCache) moved(ids []uint, fleetID uint) {
 		}
 	}
 	c.hosts = hosts
+}
+
+// uuids returns the known hosts' UUIDs.
+func (c *hostCache) uuids() map[string]struct{} {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make(map[string]struct{}, len(c.hosts))
+	for _, h := range c.hosts {
+		if h.UUID != "" {
+			out[h.UUID] = struct{}{}
+		}
+	}
+	return out
 }
 
 // pick returns up to n distinct random hosts, only online ones when online is set.

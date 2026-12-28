@@ -79,6 +79,7 @@ curve:
 | `scripts.run` | Runs one of a fleet's saved scripts in a batch (`POST /scripts/run/batch`): on a few online hosts that can run it, or with `target: label` on every host of the fleet in the platform's built-in label (macOS for `.sh`, MS Windows for `.ps1`) | `target: hosts\|label`, `hosts: 1-20` |
 | `hosts.refetch` | Asks an online host to refetch its vitals | |
 | `api.read` | Reads list endpoints as an integration polls them, one path per run in turn: the next page at `per_page`, or with `per_page: 0` the whole list in one response. Rows and bytes are counted as the body streams in | `paths: {path: rows field}`, `per_page: 100`, `skip_while` (a marker file to wait out), `skip_for: 45m` |
+| `probes.change` | Swaps the fleets of two probe hosts, or moves one in or out of a label that scopes a report of its fleet | `change: fleet` or `label`, `prefix` |
 | `gitops.apply` | A CI run on a GitOps repo: a small real change, then the repo's apply command (see below) | `repo`, `command`, `pause_file`, `busy_file`, `timeout: 45m`, `scripts: 3`, `profiles`, `profiles_glob`, `agent_options`, `agent_option`, `agent_option_values: 3,4`, `global_agent_options_file`, `labels`, `labels_file`, `label_hosts: 200`, `label_change: 2` |
 
 Verdicts per action: `ok`, `slow` (over `check.request.took`, or a late outcome such as a live query that some
@@ -104,7 +105,8 @@ each run it changes a few files with markers the next run replaces, so the repo 
   so does `global_agent_options_file` (e.g. `default.yml`) on every run. Only the global change writes an
   `edited_agent_options` activity; a GitOps fleet apply changes a fleet's agent options without one.
 - `labels` manual labels in `labels_file` (include it from `default.yml` with `labels: [{path: ...}]`) of about
-  `label_hosts` hosts each (UUIDs), with `label_change` hosts swapped on each label every run. This is the GitOps
+  `label_hosts` hosts each (UUIDs), with `label_change` hosts swapped on each label every run. Hosts Fleet no longer
+  has are dropped and replaced, so a repo whose list went stale fills up again on the first run. This is the GitOps
   route to `edited_label`; give the repo's other manual labels no `hosts` key so GitOps leaves their membership alone.
 
 The wider diff (all off by default; counts are per run):
@@ -139,8 +141,26 @@ It creates them on first use and reuses them after:
   logged; a pool user whose password the state file doesn't have is deleted and created again.
 - Manual labels `<prefix>NN` (default `driver-api-label-`). If GitOps owns the instance's global labels, list them
   in `default.yml` without a `hosts` key, so GitOps keeps them and leaves their membership to the driver.
+- With `-probe_fleets`, one Linux host per listed fleet, `driver-probe-N` (see Probe hosts). A restarted driver enrolls
+  the same hosts again.
 
-To clean up, delete the users and labels with those prefixes.
+To clean up, delete the users, labels and hosts with those prefixes.
+
+## Probe hosts
+
+`-probe_fleets "Fleet A,Fleet B"` enrolls one host in each listed fleet, with the fleet's own enroll secret, to see what
+Fleet serves an agent. A probe host asks for its osquery config once a minute the way osquery does: it sends the ETag
+of the config it holds, and keeps that config when Fleet answers that it's unchanged. `config.staleness` compares what it
+holds with what the admin API says about its fleet, its labels, the agent options and the reports, and is the age of
+the oldest difference. A host that can't get a config is still compared, by the one it holds. Each report and the agent
+options have their own clock, which starts over when the API's value changes again.
+
+List a fleet whose reports are scoped to labels and one whose reports aren't: Fleet caches the config per host for the
+first and per fleet for the second. GitOps runs put each probe host in half of the driver's labels and change
+`label_change` of them every run, and `probes.change` moves the hosts between their fleets and in and out of those labels.
+
+The hosts count as online, answer live queries with no rows, and report nothing else (no details, software or
+policies). The driver's other actions never pick them. Only one driver per Fleet server can use them.
 
 ## Checks
 
@@ -166,6 +186,7 @@ FORMAT.md's single-metric shape (`metric`, `window`, `budget`, `breach` at the t
 |---|---|---|
 | `healthz.p99` | seconds | the driver's own `/healthz` readings, one a minute |
 | `hosts.online_drop` | percent | online hosts below their highest count in the window (`/host_summary`) |
+| `config.staleness` | seconds | how long a probe host has held osquery config the API says is out of date (needs `-probe_fleets`) |
 | `fleet.memory.max`, `fleet.cpu.max` | percent | ECS service metrics, highest minute |
 | `fleet.tasks_missing` | count | the Fleet service's desired minus running tasks |
 | `fleet.task_stops` | count | Fleet tasks stopped in the window, with their reasons |
@@ -174,7 +195,7 @@ FORMAT.md's single-metric shape (`metric`, `window`, `budget`, `breach` at the t
 | `host.distributed_write.p99`, `osquery.config.p99`, `orbit.config.p99` | seconds | Fleet's request log (`took`), through Logs Insights |
 | `checkin.errors` | count | the busiest minute's `context canceled` errors in Fleet's log |
 
-Every metric but the first two reads AWS, so it needs `-lt fleet-<workspace>` (the load-test terraform names the ECS
+Every metric but the first three reads AWS, so it needs `-lt fleet-<workspace>` (the load-test terraform names the ECS
 cluster, the Aurora cluster and the log group after it) and credentials from the default chain that can read ECS,
 CloudWatch metrics and Logs Insights; without `-lt` those metrics are dropped at start. The log-based metrics cost a
 few cents a day in Logs Insights scans at 10k hosts.

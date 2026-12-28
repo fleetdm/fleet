@@ -37,14 +37,15 @@ var errSourceUnavailable = errors.New("not available")
 // metricSources builds the source for a metric name. The names follow FORMAT.md's shared metric names where one
 // exists.
 type metricSources struct {
-	guard *guard
-	api   *api
-	aws   *awsSources // nil without -lt
+	guard  *guard
+	api    *api
+	aws    *awsSources // nil without -lt
+	probes *probeHosts // nil without -probe_fleets
 }
 
 func metricNames() []string {
 	return []string{
-		"healthz.p99", "hosts.online_drop",
+		"healthz.p99", "hosts.online_drop", "config.staleness",
 		"fleet.memory.max", "fleet.cpu.max", "fleet.tasks_missing", "fleet.task_stops", "alb.5xx_pct",
 		"writer.cpu", "reader.cpu",
 		"host.distributed_write.p99", "osquery.config.p99", "orbit.config.p99", "checkin.errors",
@@ -64,6 +65,11 @@ func (ms *metricSources) source(name string) (source, unit, error) {
 		return &healthzSource{g: ms.guard}, unitSeconds, nil
 	case "hosts.online_drop":
 		return &onlineDropSource{api: ms.api, aws: ms.aws}, unitPercent, nil
+	case "config.staleness":
+		if ms.probes == nil {
+			return nil, 0, fmt.Errorf("%w without -probe_fleets (it enrolls hosts)", errSourceUnavailable)
+		}
+		return ms.probes, unitSeconds, nil
 	}
 	if !slices.Contains(metricNames(), name) {
 		return nil, 0, fmt.Errorf("unknown metric %q (known: %s)", name, strings.Join(metricNames(), ", "))

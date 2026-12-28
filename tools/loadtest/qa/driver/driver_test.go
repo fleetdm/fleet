@@ -175,7 +175,7 @@ func TestLoadAndResolveScenarios(t *testing.T) {
 	}
 
 	require.NotEmpty(t, checks)
-	mcs, dropped, err := resolveChecks(checks, &metricSources{guard: &guard{}, aws: &awsSources{lt: "fleet-test"}})
+	mcs, dropped, err := resolveChecks(checks, &metricSources{guard: &guard{}, aws: &awsSources{lt: "fleet-test"}, probes: &probeHosts{}})
 	require.NoError(t, err)
 	assert.Empty(t, dropped)
 	assert.NotEmpty(t, mcs)

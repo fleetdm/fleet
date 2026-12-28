@@ -46,6 +46,7 @@ var verbs = map[string]verbFactory{
 	"scripts.run":          newScriptsRun,
 	"hosts.refetch":        newHostsRefetch,
 	"api.read":             newAPIRead,
+	"probes.change":        newProbesChange,
 }
 
 // env is what verbs share: the instance, its host list and the driver's own objects.
@@ -57,6 +58,7 @@ type env struct {
 	hosts    *hostCache
 	logger   *slog.Logger
 	net      *netProbe
+	probes   *probeHosts // nil without -probe_fleets
 
 	userPrefix  string
 	userCount   int

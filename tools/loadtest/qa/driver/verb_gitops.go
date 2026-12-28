@@ -49,6 +49,7 @@ type gitopsApply struct {
 	labelsPrefix string
 	labelHosts   int
 	labelChange  int
+	probes       []string // UUIDs of the driver's probe hosts
 	dynPrefix    string
 	mut          gitopsMutations
 }
@@ -131,7 +132,8 @@ func newGitopsApply(p *params) (verb, error) {
 	return v, nil
 }
 
-func (v *gitopsApply) setup(context.Context, *env) error {
+func (v *gitopsApply) setup(_ context.Context, e *env) error {
+	v.probes = e.probes.uuids()
 	if v.repo == "" || v.command == "" {
 		return errors.New("with.repo and with.command are required (set the env vars the spec names)")
 	}
@@ -291,7 +293,9 @@ func (v *gitopsApply) edit(stamp string, hosts *hostCache) (map[string]int, erro
 }
 
 // editLabels keeps labels_file at `labels` manual labels of about label_hosts hosts each, and swaps label_change
-// hosts out and in on each of them, so every one is edited. It also keeps `dynamic_labels` dynamic labels there,
+// hosts out and in on each of them, so every one is edited. Hosts Fleet no longer has make room for new ones: the
+// repo's own list goes stale when simulated hosts are replaced. Probe hosts start in half of the labels and join or
+// leave label_change of them a run. It also keeps `dynamic_labels` dynamic labels there,
 // creating dynamic_label_churn new ones each run and deleting the oldest past the pool: Fleet runs a new label's
 // query on every host and deletes a removed label's membership rows.
 func (v *gitopsApply) editLabels(stamp string, hosts *hostCache) (int, int, error) {
@@ -308,14 +312,22 @@ func (v *gitopsApply) editLabels(stamp string, hosts *hostCache) (int, int, erro
 	for _, l := range cur {
 		byName[l.Name] = l
 	}
-	uuids := func(n int) []string {
-		var out []string
-		for _, h := range hosts.pick(n, false) {
-			if h.UUID != "" {
-				out = append(out, h.UUID)
+	known := hosts.uuids()
+	// With fewer hosts than a label needs, the host list may be short rather than the hosts gone (a database reset, a
+	// ramp still going): keep what the file has.
+	drop := len(known) >= v.labelHosts
+	// fill adds random hosts that aren't in members or out until members has n.
+	fill := func(members, out map[string]struct{}, n int) {
+		for _, h := range hosts.pick(n+len(members)+len(out), false) {
+			if len(members) >= n {
+				return
+			}
+			_, in := members[h.UUID]
+			_, left := out[h.UUID]
+			if h.UUID != "" && !in && !left {
+				members[h.UUID] = struct{}{}
 			}
 		}
-		return out
 	}
 	labels := make([]gitopsLabel, 0, v.labels)
 	for i := 1; i <= v.labels; i++ {
@@ -326,26 +338,46 @@ func (v *gitopsApply) editLabels(stamp string, hosts *hostCache) (int, int, erro
 				Name:                name,
 				Description:         "Manual label the load-test activity driver edits through GitOps host lists.",
 				LabelMembershipType: "manual",
-				Hosts:               uuids(v.labelHosts),
 			}
-		} else {
-			members := make(map[string]struct{}, len(l.Hosts))
-			for _, h := range l.Hosts {
+		}
+		members := make(map[string]struct{}, len(l.Hosts))
+		for _, h := range l.Hosts {
+			if _, ok := known[h]; (ok || !drop) && !slices.Contains(v.probes, h) {
 				members[h] = struct{}{}
 			}
-			for _, j := range randPerm(len(l.Hosts))[:min(v.labelChange, len(l.Hosts))] {
-				delete(members, l.Hosts[j])
-			}
-			added := 0
-			for _, u := range uuids(4 * v.labelChange) {
-				if _, in := members[u]; !in && added < v.labelChange {
-					members[u] = struct{}{}
-					added++
-				}
-			}
-			l.Hosts = slices.Sorted(maps.Keys(members))
 		}
+		size := max(v.labelHosts, len(members))
+		out := make(map[string]struct{}, v.labelChange)
+		current := slices.Sorted(maps.Keys(members))
+		for _, j := range randPerm(len(current))[:min(v.labelChange, len(current))] {
+			delete(members, current[j])
+			out[current[j]] = struct{}{}
+		}
+		fill(members, out, size)
+		l.Hosts = slices.Sorted(maps.Keys(members))
 		labels = append(labels, l)
+	}
+	for i, p := range v.probes {
+		in := make([]bool, len(labels))
+		started := false
+		for j, l := range labels {
+			in[j] = slices.Contains(byName[l.Name].Hosts, p)
+			started = started || in[j]
+		}
+		if started {
+			for _, j := range randPerm(len(labels))[:min(v.labelChange, len(labels))] {
+				in[j] = !in[j]
+			}
+		} else {
+			for j := range in {
+				in[j] = j%2 == i%2
+			}
+		}
+		for j := range labels {
+			if in[j] {
+				labels[j].Hosts = append(labels[j].Hosts, p)
+			}
+		}
 	}
 	manual := len(labels)
 

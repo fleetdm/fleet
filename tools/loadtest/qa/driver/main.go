@@ -55,6 +55,7 @@ func run() error {
 		flLT         = flag.String("lt", "", "load-test instance, fleet-<terraform workspace>: its ECS cluster, Aurora cluster and log group carry this name; enables the checks that read AWS")
 		flRegion     = flag.String("aws_region", "us-east-2", "AWS region of the load test")
 		flLogJSON    = flag.Bool("log_json", false, "log as JSON lines on stderr (for CloudWatch Logs Insights)")
+		flProbes     = flag.String("probe_fleets", "", "comma-separated fleet names: enroll one driver-owned host in each, to check the osquery config Fleet serves (config.staleness)")
 		flNetProbe   = flag.String("net_probe_url", "https://sts.amazonaws.com/", "a non-Fleet URL that tells a lost network from Fleet not answering (empty: off)")
 		flRecover    = flag.Duration("auto_resume", 30*time.Minute, "after its own trip, resume once Fleet has been healthy this long (0: only when someone removes the stop marker)")
 		flMaxTrips   = flag.Int("auto_resume_trips", 3, "trips within 24 h that still resume by themselves; one more waits for a person")
@@ -178,7 +179,17 @@ func run() error {
 			return fmt.Errorf("-notify_url_env: $%s is empty", *flNotifyEnv)
 		}
 	}
-	ms := &metricSources{guard: g, api: a}
+	if *flProbes != "" {
+		fleets := splitList(*flProbes)
+		if len(fleets) == 0 {
+			return fmt.Errorf("-probe_fleets %q: no fleet names", *flProbes)
+		}
+		e.probes = newProbeHosts(a, fleets, logger)
+	} else {
+		// Nobody opted in to the probe hosts, so their actions aren't a failed setup.
+		specs = slices.DeleteFunc(specs, func(s *spec) bool { return s.Verb == "probes.change" })
+	}
+	ms := &metricSources{guard: g, api: a, probes: e.probes}
 	if *flLT != "" {
 		if ms.aws, err = newAWSSources(ctx, *flLT, *flRegion); err != nil {
 			return err
@@ -224,6 +235,9 @@ func run() error {
 	}
 
 	go g.watchHealthz(ctx)
+	if e.probes != nil {
+		go e.probes.answerLiveQueries(ctx)
+	}
 	ids := make([]string, 0, len(ready))
 	for _, s := range ready {
 		ids = append(ids, s.ID)
@@ -244,4 +258,14 @@ func run() error {
 	<-done
 	events.write(event{Kind: "stop"})
 	return nil
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }
