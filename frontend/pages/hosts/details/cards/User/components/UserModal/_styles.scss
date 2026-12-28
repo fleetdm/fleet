@@ -1,29 +1,28 @@
 .user-modal {
+  // One grid for both sections, so that the label column fits the longest
+  // name and the values of both sections stay aligned.
   &__sections {
-    display: flex;
-    flex-direction: column;
-    gap: $pad-xxlarge;
+    display: grid;
+    grid-template-columns: minmax(160px, max-content) 1fr;
   }
 
-  &__section {
-    display: flex;
-    flex-direction: column;
-    gap: $pad-medium;
+  &__section,
+  &__list {
+    display: contents;
   }
 
   &__section-title {
+    grid-column: 1 / -1;
     font-size: $small;
     font-weight: $bold;
-    margin: 0;
+    margin: 0 0 $pad-medium;
+  }
+
+  &__section + &__section &__section-title {
+    margin-top: $pad-xxlarge;
   }
 
   &__list {
-    display: grid;
-    // A fixed label column keeps the values of both sections aligned.
-    grid-template-columns: 160px 1fr;
-    gap: 0;
-    margin: 0;
-
     // Let each row's dt/dd become direct children of the grid above,
     // instead of being laid out inside their own .data-set flex box.
     .data-set {
@@ -38,7 +37,10 @@
       overflow-wrap: anywhere;
     }
 
+    // IdPs choose the custom attribute names, so only a very long one wraps.
     .data-set dt {
+      box-sizing: content-box;
+      max-width: 320px;
       padding-right: $pad-large;
     }
 
