@@ -400,7 +400,7 @@ Navigate to the account you would like to label as a "Top target". Edit the acco
 
 > Want to stack rank your target accounts?
 >
-> Once you check the "Top target" box, the "Target tier" field will appear. You can split your target accounts into 3 different tiers. "Tier 1" being the best, "Tier 3" being the least priority but still worth calling out.
+> Once you check the "Top target" box, the "Target tier" field will appear. You can split your target accounts into 3 different tiers. "Tier 1" being the best, "Tier 3" being the lowest priority but still worth calling out.
 
 
 ### Fill out the "Pre-meeting context" field
