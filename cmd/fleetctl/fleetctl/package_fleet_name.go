@@ -36,57 +36,26 @@ type packageFleet struct {
 // Free, a global (Unassigned) secret, a role that can't read enroll secrets (Fleet masks them), no matching context, or
 // any error. Only an invalid or expired token prints a note, to errWriter.
 func fleetForPackage(configPath, fleetURL, enrollSecret string, errWriter io.Writer) packageFleet {
-	target, ok := normalizeServerURL(fleetURL)
-	if !ok || enrollSecret == "" {
+	if enrollSecret == "" {
 		return packageFleet{}
 	}
-	// Read the config directly: `package` must not create ~/.fleet/config as a side effect.
-	b, err := os.ReadFile(configPath)
-	if err != nil {
-		zlog.Debug().Err(err).Msg("fleet name lookup: read fleetctl config")
-		return packageFleet{}
-	}
-	var config configFile
-	if err := yaml.Unmarshal(b, &config); err != nil {
-		zlog.Debug().Err(err).Msg("fleet name lookup: parse fleetctl config")
-		return packageFleet{}
-	}
-
-	var names []string
-	for name, cc := range config.Contexts {
-		if address, ok := normalizeServerURL(joinURLPrefix(cc.Address, cc.URLPrefix)); ok && address == target && cc.Token != "" {
-			names = append(names, name)
-		}
-	}
-	slices.SortFunc(names, func(a, b string) int {
-		switch {
-		case a == b:
-			return 0
-		case a == "default":
-			return -1
-		case b == "default":
-			return 1
-		}
-		return strings.Compare(a, b)
-	})
-
 	deadline := time.Now().Add(fleetNameLookupTimeout)
 	listed, unauthenticated := false, false
-	for _, name := range names {
+	for _, cc := range packageContexts(configPath, fleetURL) {
 		timeout := time.Until(deadline)
 		if timeout <= 0 {
 			break
 		}
-		found, err := fleetFromServer(config.Contexts[name], enrollSecret, timeout)
+		found, err := fleetFromServer(cc.Context, enrollSecret, timeout)
 		switch {
 		case err == nil && found.Name != "":
 			return found
 		case err == nil:
 			listed = true
-			zlog.Debug().Str("context", name).Msg("fleet name lookup: no fleet visible to this user has the enroll secret")
+			zlog.Debug().Str("context", cc.name).Msg("fleet name lookup: no fleet visible to this user has the enroll secret")
 		default:
 			unauthenticated = unauthenticated || errors.Is(err, service.ErrUnauthenticated)
-			zlog.Debug().Err(err).Str("context", name).Msg("fleet name lookup: list fleets")
+			zlog.Debug().Err(err).Str("context", cc.name).Msg("fleet name lookup: list fleets")
 		}
 	}
 	if unauthenticated && !listed {
@@ -96,43 +65,110 @@ func fleetForPackage(configPath, fleetURL, enrollSecret string, errWriter io.Wri
 	return packageFleet{}
 }
 
-// fleetFromServer lists the fleets visible to the context's user and returns the one with enrollSecret, or the zero
-// value if none has it.
-func fleetFromServer(cc Context, enrollSecret string, timeout time.Duration) (packageFleet, error) {
+type namedContext struct {
+	name string
+	Context
+}
+
+// packageContexts returns the fleetctl config contexts logged in to fleetURL, "default" first, or none on any error.
+func packageContexts(configPath, fleetURL string) []namedContext {
+	target, ok := normalizeServerURL(fleetURL)
+	if !ok {
+		return nil
+	}
+	// Read the config directly: `package` must not create ~/.fleet/config as a side effect.
+	b, err := os.ReadFile(configPath)
+	if err != nil {
+		zlog.Debug().Err(err).Msg("package: read fleetctl config")
+		return nil
+	}
+	var config configFile
+	if err := yaml.Unmarshal(b, &config); err != nil {
+		zlog.Debug().Err(err).Msg("package: parse fleetctl config")
+		return nil
+	}
+
+	var contexts []namedContext
+	for name, cc := range config.Contexts {
+		if address, ok := normalizeServerURL(joinURLPrefix(cc.Address, cc.URLPrefix)); ok && address == target && cc.Token != "" {
+			contexts = append(contexts, namedContext{name: name, Context: cc})
+		}
+	}
+	slices.SortFunc(contexts, func(a, b namedContext) int {
+		switch {
+		case a.name == b.name:
+			return 0
+		case a.name == "default":
+			return -1
+		case b.name == "default":
+			return 1
+		}
+		return strings.Compare(a.name, b.name)
+	})
+	return contexts
+}
+
+// packageClient returns an API client logged in as the context's user, whose requests give up after timeout.
+func packageClient(cc Context, timeout time.Duration) (*service.Client, error) {
 	options := []service.ClientOption{service.SetClientErrorWriter(io.Discard)}
 	if len(cc.CustomHeaders) > 0 {
 		options = append(options, service.WithCustomHeaders(cc.CustomHeaders))
 	}
 	client, err := service.NewClient(cc.Address, cc.TLSSkipVerify, cc.RootCA, cc.URLPrefix, options...)
 	if err != nil {
-		return packageFleet{}, err
+		return nil, err
 	}
 	httpClient, ok := client.HTTP.(*http.Client)
 	if !ok {
-		return packageFleet{}, errors.New("unexpected HTTP client type")
+		return nil, errors.New("unexpected HTTP client type")
 	}
 	httpClient.Timeout = timeout
 	client.SetToken(cc.Token)
+	return client, nil
+}
 
+// fleetFromServer lists the fleets visible to the context's user and returns the one with enrollSecret, or the zero
+// value if none has it.
+func fleetFromServer(cc Context, enrollSecret string, timeout time.Duration) (packageFleet, error) {
+	client, err := packageClient(cc, timeout)
+	if err != nil {
+		return packageFleet{}, err
+	}
 	fleets, err := client.ListTeams("")
 	if err != nil {
 		return packageFleet{}, err
 	}
-	for _, f := range fleets {
-		for _, s := range f.Secrets {
-			// Fleet masks the secrets the user can't read, so a masked one never identifies the fleet.
-			if s != nil && s.Secret != fleet.MaskedPassword && s.Secret == enrollSecret {
-				match := packageFleet{Name: f.Name, ID: f.ID}
-				for _, other := range fleets {
-					if other.ID != f.ID {
-						match.Others = append(match.Others, packaging.Fleet{ID: other.ID, Name: other.Name})
-					}
-				}
-				return match, nil
-			}
+	f := fleetWithSecret(fleets, enrollSecret)
+	if f == nil {
+		return packageFleet{}, nil
+	}
+	match := packageFleet{Name: f.Name, ID: f.ID}
+	for _, other := range fleets {
+		if other.ID != f.ID {
+			match.Others = append(match.Others, packaging.Fleet{ID: other.ID, Name: other.Name})
 		}
 	}
-	return packageFleet{}, nil
+	return match, nil
+}
+
+// fleetWithSecret returns the fleet with enrollSecret, or nil.
+func fleetWithSecret(fleets []fleet.Team, enrollSecret string) *fleet.Team {
+	for i, f := range fleets {
+		if hasSecret(f.Secrets, enrollSecret) {
+			return &fleets[i]
+		}
+	}
+	return nil
+}
+
+func hasSecret(secrets []*fleet.EnrollSecret, enrollSecret string) bool {
+	for _, s := range secrets {
+		// Fleet masks the secrets the user can't read, so a masked one never identifies the fleet.
+		if s != nil && s.Secret != fleet.MaskedPassword && s.Secret == enrollSecret {
+			return true
+		}
+	}
+	return false
 }
 
 func joinURLPrefix(address, prefix string) string {

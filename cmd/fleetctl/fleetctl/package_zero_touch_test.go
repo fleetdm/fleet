@@ -1,0 +1,156 @@
+package fleetctl
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/cmd/fleetctl/fleetctl/testing_utils"
+	"github.com/fleetdm/fleet/v4/pkg/optjson"
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestCheckZeroTouchServer(t *testing.T) {
+	premium, ds := testing_utils.RunServerWithMockedDS(t, &service.TestServerOpts{
+		License: &fleet.LicenseInfo{Tier: fleet.TierPremium, Expiration: time.Now().Add(24 * time.Hour)},
+		// Each case changes the settings.
+		NoCacheDatastore: true,
+	})
+	var mdm fleet.MDM
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{MDM: mdm}, nil
+	}
+	withManagedLocalAccount := func(on bool) fleet.TeamConfig {
+		var c fleet.TeamConfig
+		c.MDM.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(on)
+		return c
+	}
+	ds.ListTeamsFunc = func(ctx context.Context, filter fleet.TeamFilter, opt fleet.ListOptions) ([]*fleet.Team, error) {
+		return []*fleet.Team{
+			{ID: 1, Name: "Servers", Secrets: []*fleet.EnrollSecret{{Secret: "servers-secret"}}, Config: withManagedLocalAccount(false)},
+			{ID: 2, Name: "Workstations", Secrets: []*fleet.EnrollSecret{{Secret: "workstations-secret"}}, Config: withManagedLocalAccount(true)},
+		}, nil
+	}
+	ds.GetEnrollSecretsFunc = func(ctx context.Context, teamID *uint) ([]*fleet.EnrollSecret, error) {
+		return []*fleet.EnrollSecret{{Secret: "global-secret"}}, nil
+	}
+	mockObserverAndExpiredTokens(ds)
+
+	free, _ := testing_utils.RunServerWithMockedDS(t)
+	// Something other than Fleet that answers every request, like a proxy's catch-all.
+	notFleet := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("{}")) }))
+	t.Cleanup(notFleet.Close)
+
+	// A server that never answers, as when --fleet-url points to the wrong host.
+	stuck := make(chan struct{})
+	hung := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-stuck }))
+	t.Cleanup(func() { close(stuck); hung.Close() })
+
+	ready := fleet.MDM{
+		WindowsEnabledAndConfigured: true,
+		EndUserAuthentication: fleet.MDMEndUserAuthentication{
+			SSOProviderSettings: fleet.SSOProviderSettings{IDPName: "IdP", EntityID: "fleet", MetadataURL: "https://idp.example.com/metadata"},
+		},
+	}
+	withoutMDM, withoutSSO, unassignedOn := ready, ready, ready
+	withoutMDM.WindowsEnabledAndConfigured = false
+	withoutSSO.EndUserAuthentication = fleet.MDMEndUserAuthentication{}
+	unassignedOn.MacOSSetup.EnableManagedLocalAccountWindows = optjson.SetBool(true)
+
+	for _, tc := range []struct {
+		name        string
+		server      string
+		tokens      []string
+		fleetURL    string
+		secret      string
+		mdm         fleet.MDM
+		err         string
+		wantWarning bool
+	}{
+		{name: "fleet with the managed local account on", server: premium.URL, secret: "workstations-secret", mdm: ready},
+		{name: "fleet with the managed local account off", server: premium.URL, secret: "servers-secret", mdm: unassignedOn, wantWarning: true},
+		{name: "global secret with it off for Unassigned", server: premium.URL, secret: "global-secret", mdm: ready, wantWarning: true},
+		{name: "global secret with it on for Unassigned", server: premium.URL, secret: "global-secret", mdm: unassignedOn},
+		{name: "Fleet Free", server: free.URL, secret: "global-secret", mdm: ready, err: zeroTouchPremiumMessage},
+		{name: "Windows MDM off", server: premium.URL, secret: "workstations-secret", mdm: withoutMDM, err: zeroTouchMDMMessage},
+		{name: "end user SSO not set up", server: premium.URL, secret: "workstations-secret", mdm: withoutSSO, err: zeroTouchSSOMessage},
+		{
+			name: "role that can't read enroll secrets", server: premium.URL, tokens: []string{"observer-token"}, secret: "servers-secret",
+			mdm: ready,
+		},
+		{name: "expired token", server: premium.URL, tokens: []string{"expired-token"}, secret: "servers-secret", mdm: withoutMDM},
+		{
+			name: "expired token in one context, valid in another", server: premium.URL, tokens: []string{"expired-token", "admin-token"},
+			secret: "servers-secret", mdm: withoutMDM, err: zeroTouchMDMMessage,
+		},
+		{name: "settings without a license", server: notFleet.URL, secret: "servers-secret", mdm: withoutMDM},
+		{
+			name: "no context for the server", server: premium.URL, fleetURL: "https://fleet.example.com", secret: "servers-secret",
+			mdm: withoutMDM,
+		},
+		{name: "server that never answers", server: hung.URL, secret: "servers-secret", mdm: withoutMDM},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.tokens == nil {
+				tc.tokens = []string{"admin-token"}
+			}
+			if tc.fleetURL == "" {
+				tc.fleetURL = tc.server
+			}
+			mdm = tc.mdm
+			// "default" is tried first, then the other contexts by name.
+			var config strings.Builder
+			config.WriteString("contexts:\n")
+			for i, token := range tc.tokens {
+				name := "default"
+				if i > 0 {
+					name = fmt.Sprintf("other%d", i)
+				}
+				fmt.Fprintf(&config, "  %s:\n    address: %s\n    token: %q\n    tls-skip-verify: true\n", name, tc.server, token)
+			}
+			configPath := filepath.Join(t.TempDir(), "config")
+			require.NoError(t, os.WriteFile(configPath, []byte(config.String()), configFilePerms))
+
+			oldTimeout := fleetNameLookupTimeout
+			fleetNameLookupTimeout = 500 * time.Millisecond
+			t.Cleanup(func() { fleetNameLookupTimeout = oldTimeout })
+
+			var errOut bytes.Buffer
+			start := time.Now()
+			err := checkZeroTouchServer(configPath, tc.fleetURL, tc.secret, &errOut)
+			assert.Less(t, time.Since(start), 5*time.Second)
+			if tc.err != "" {
+				require.EqualError(t, err, tc.err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tc.wantWarning {
+				assert.Equal(t, zeroTouchLocalAccountWarning+"\n", errOut.String())
+			} else {
+				assert.Empty(t, strings.TrimSpace(errOut.String()))
+			}
+		})
+	}
+
+	t.Run("fleetctl package checks before building", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		mdm = withoutMDM
+		config := fmt.Sprintf("contexts:\n  default:\n    address: %s\n    token: admin-token\n    tls-skip-verify: true\n", premium.URL)
+		configPath := filepath.Join(t.TempDir(), "config")
+		require.NoError(t, os.WriteFile(configPath, []byte(config), configFilePerms))
+		runAppCheckErr(t, []string{
+			"package", "--type=msi", "--zero-touch", "--fleet-url=" + premium.URL, "--enroll-secret=servers-secret",
+			"--config=" + configPath, "--outfile=kit",
+		}, zeroTouchMDMMessage)
+	})
+}

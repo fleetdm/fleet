@@ -1,0 +1,78 @@
+package fleetctl
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/fleetdm/fleet/v4/server/fleet"
+	"github.com/fleetdm/fleet/v4/server/service"
+	zlog "github.com/rs/zerolog/log"
+)
+
+const (
+	zeroTouchPremiumMessage = "Zero-touch requires Fleet Premium."
+	zeroTouchMDMMessage     = "--zero-touch requires Windows MDM to be turned on in Fleet. For more information about setting up MDM, " +
+		"please visit https://fleetdm.com/learn-more-about/windows-mdm"
+	zeroTouchSSOMessage = "--zero-touch requires single sign-on (SSO) to be set up for end users in Fleet. For more information about " +
+		"setting up SSO, please visit https://fleetdm.com/learn-more-about/single-sign-on"
+	zeroTouchLocalAccountWarning = "Warning: Enable the managed local account in Fleet. Without it, there isn't an account that can log " +
+		"in for troubleshooting during enrollment. Learn how: https://fleetdm.com/learn-more-about/windows-managed-local-account"
+)
+
+// checkZeroTouchServer checks the Fleet server at fleetURL through the first fleetctl config context logged in to it that
+// can read its settings. It fails on Fleet Free, Windows MDM off or no end user SSO, and warns when the managed local
+// account is off for the enroll secret's fleet. Without such a context, or on any error, it checks nothing: only what the
+// server says fails the build.
+func checkZeroTouchServer(configPath, fleetURL, enrollSecret string, errWriter io.Writer) error {
+	deadline := time.Now().Add(fleetNameLookupTimeout)
+	for _, cc := range packageContexts(configPath, fleetURL) {
+		timeout := time.Until(deadline)
+		if timeout <= 0 {
+			break
+		}
+		client, err := packageClient(cc.Context, timeout)
+		if err != nil {
+			zlog.Debug().Err(err).Str("context", cc.name).Msg("zero-touch checks: create client")
+			continue
+		}
+		appConfig, err := client.GetAppConfig()
+		if err != nil {
+			zlog.Debug().Err(err).Str("context", cc.name).Msg("zero-touch checks: read settings")
+			continue
+		}
+		if appConfig == nil || appConfig.License == nil {
+			// Fleet always sends its license, so this answer didn't come from Fleet.
+			zlog.Debug().Str("context", cc.name).Msg("zero-touch checks: settings without a license")
+			continue
+		}
+		switch {
+		case !appConfig.License.IsPremium():
+			return errors.New(zeroTouchPremiumMessage)
+		case !appConfig.MDM.WindowsEnabledAndConfigured:
+			return errors.New(zeroTouchMDMMessage)
+		case appConfig.MDM.EndUserAuthentication.IsEmpty():
+			return errors.New(zeroTouchSSOMessage)
+		}
+		if enabled, ok := managedLocalAccountWindows(client, appConfig, enrollSecret); ok && !enabled {
+			fmt.Fprintln(errWriter, zeroTouchLocalAccountWarning)
+		}
+		return nil
+	}
+	return nil
+}
+
+// managedLocalAccountWindows reports whether the Windows managed local account is on for the enroll secret's fleet, or
+// for Unassigned when it's a global secret. ok is false when the user can't see which fleet the secret belongs to.
+func managedLocalAccountWindows(client *service.Client, appConfig *fleet.EnrichedAppConfig, enrollSecret string) (enabled, ok bool) {
+	if fleets, err := client.ListTeams(""); err == nil {
+		if f := fleetWithSecret(fleets, enrollSecret); f != nil {
+			return f.Config.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
+		}
+	}
+	if spec, err := client.GetEnrollSecretSpec(); err == nil && spec != nil && hasSecret(spec.Secrets, enrollSecret) {
+		return appConfig.MDM.MacOSSetup.EnableManagedLocalAccountWindows.Value, true
+	}
+	return false, false
+}

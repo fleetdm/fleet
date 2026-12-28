@@ -510,6 +510,11 @@ func packageCommand() *cli.Command {
 			}
 
 			fmt.Println("Generating your fleetd agent...")
+			if opt.WindowsZeroTouch {
+				if err := checkZeroTouchServer(c.String("config"), opt.FleetURL, opt.EnrollSecret, c.App.ErrWriter); err != nil {
+					return err
+				}
+			}
 			// opt is package-level, so reset what no flag sets.
 			opt.FleetName, opt.FleetID, opt.OtherFleets = "", 0, nil
 			if opt.CustomOutfile == "" {
