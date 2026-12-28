@@ -6,8 +6,6 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"errors"
-	"slices"
-	"strings"
 
 	"github.com/fleetdm/fleet/v4/server"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
@@ -39,8 +37,7 @@ const clearAcknowledgedWindowsWipeStmt = `UPDATE host_mdm_actions SET wipe_ref =
 // windowsZeroTouchDeletedHostRetentionDays is how long only fleetd can create a host again that was deleted during zero-touch setup.
 const windowsZeroTouchDeletedHostRetentionDays = 30
 
-// recordDeletedWindowsZeroTouchHostsDB remembers the hosts still in zero-touch setup, before their delete. osquery enrolls again within
-// seconds and fleetd after a minute, and Fleet only holds a host again if fleetd's enrollment creates it.
+// recordDeletedWindowsZeroTouchHostsDB remembers the hosts still in zero-touch setup, before their delete.
 func recordDeletedWindowsZeroTouchHostsDB(ctx context.Context, tx sqlx.ExtContext, hostIDs []uint) error {
 	// Most deleted hosts have no zero-touch row, and the plain read skips the locking insert for them.
 	stmt, args, err := sqlx.In(`
@@ -62,21 +59,16 @@ INSERT INTO windows_zero_touch_deleted_hosts (host_uuid) VALUES (?) ON DUPLICATE
 	return nil
 }
 
-// windowsZeroTouchDeletedHostDB reports whether one of these UUIDs was deleted during zero-touch setup and fleetd hasn't enrolled it since.
-func windowsZeroTouchDeletedHostDB(ctx context.Context, tx sqlx.QueryerContext, hostUUIDs ...string) (bool, error) {
-	hostUUIDs = slices.DeleteFunc(slices.Clone(hostUUIDs), func(hostUUID string) bool { return strings.TrimSpace(hostUUID) == "" })
-	if len(hostUUIDs) == 0 {
+// windowsZeroTouchDeletedHostDB reports whether the host was deleted during zero-touch setup and fleetd hasn't enrolled it since.
+func windowsZeroTouchDeletedHostDB(ctx context.Context, tx sqlx.QueryerContext, hostUUID string) (bool, error) {
+	if hostUUID == "" {
 		return false, nil
 	}
-	stmt, args, err := sqlx.In(`
-SELECT EXISTS (
-	SELECT 1 FROM windows_zero_touch_deleted_hosts WHERE host_uuid IN (?) AND deleted_at > NOW(6) - INTERVAL ? DAY
-)`, hostUUIDs, windowsZeroTouchDeletedHostRetentionDays)
-	if err != nil {
-		return false, ctxerr.Wrap(ctx, err, "build check for deleted windows zero-touch host")
-	}
 	var deleted bool
-	if err := sqlx.GetContext(ctx, tx, &deleted, stmt, args...); err != nil {
+	if err := sqlx.GetContext(ctx, tx, &deleted, `
+SELECT EXISTS (
+	SELECT 1 FROM windows_zero_touch_deleted_hosts WHERE host_uuid = ? AND deleted_at > NOW(6) - INTERVAL ? DAY
+)`, hostUUID, windowsZeroTouchDeletedHostRetentionDays); err != nil {
 		return false, ctxerr.Wrap(ctx, err, "check for deleted windows zero-touch host")
 	}
 	return deleted, nil

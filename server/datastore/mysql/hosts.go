@@ -3196,7 +3196,7 @@ func (ds *Datastore) EnrollOsquery(ctx context.Context, opts ...fleet.DatastoreE
 			if enrollConfig.RequireOrbitEnrolledHost {
 				return ctxerr.Wrap(ctx, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost, "no matching host")
 			}
-			deletedInSetup, err := windowsZeroTouchDeletedHostDB(ctx, tx, hardwareUUID, osqueryHostID)
+			deletedInSetup, err := windowsZeroTouchDeletedHostDB(ctx, tx, hardwareUUID)
 			if err != nil {
 				return err
 			}
