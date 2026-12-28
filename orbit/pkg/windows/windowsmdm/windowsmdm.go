@@ -30,8 +30,8 @@ type EnrollmentArgs struct {
 	DiscoveryURL string
 	HostUUID     string
 	OrbitNodeKey string
-	// CallRecordPath is a file that Enroll keeps while its call to Windows runs, see SettleInterruptedCall. Empty for none.
-	CallRecordPath string `json:",omitempty"`
+	// AttemptRecordPath is a file that Enroll keeps while its enrollment attempt runs, see SettleInterruptedAttempt. Empty for none.
+	AttemptRecordPath string `json:",omitempty"`
 }
 
 // noSignedInUserError matches ErrNoSignedInUser and keeps the API's error text, which IT searches fleetd's logs for.
@@ -75,11 +75,11 @@ type enrollmentEntry struct {
 }
 
 // windowsEnrollmentStateBeingMade is the EnrollmentState while Windows makes an enrollment: from before it applies Fleet's answer
-// until about a minute after the call that enrolls returned.
+// until about a minute after RegisterDeviceWithManagement returned.
 const windowsEnrollmentStateBeingMade = 2
 
-// interruptedCall is what fleetd knows of an enrollment call that never returned, see SettleInterruptedCall.
-type interruptedCall struct {
+// interruptedAttempt is what fleetd knows of an enrollment attempt that was cut off, see SettleInterruptedAttempt.
+type interruptedAttempt struct {
 	recordPath   string
 	discoveryURL string
 	// unenrolled are the entries that fleetd unenrolled for it. Windows takes such an entry through states that Fleet counts before
@@ -87,12 +87,12 @@ type interruptedCall struct {
 	unenrolled []string
 }
 
-// interruptedCallState is nil while no enrollment call is known to have stopped before it returned.
-var interruptedCallState atomic.Pointer[interruptedCall]
+// interruptedAttemptState is nil while no enrollment attempt is known to have been cut off.
+var interruptedAttemptState atomic.Pointer[interruptedAttempt]
 
-// left reports whether the entry is what the call left and not the device's enrollment: Windows was still making it when the call
-// stopped (it finishes some of those and leaves others dead, with Fleet's provider ID), or fleetd unenrolled it since.
-func (c *interruptedCall) left(e enrollmentEntry) bool {
+// left reports whether the entry is what the attempt left and not the device's enrollment: Windows was still making it when the
+// attempt was cut off (it finishes some of those and leaves others dead, with Fleet's provider ID), or fleetd unenrolled it since.
+func (c *interruptedAttempt) left(e enrollmentEntry) bool {
 	if c == nil || !strings.EqualFold(e.discoveryURL, c.discoveryURL) {
 		return false
 	}
@@ -100,25 +100,25 @@ func (c *interruptedCall) left(e enrollmentEntry) bool {
 		slices.ContainsFunc(c.unenrolled, func(name string) bool { return strings.EqualFold(name, e.subkeyName) }))
 }
 
-// noteUnenrolling notes, before fleetd unenrolls the entry name for the interrupted call, that it never is the device's enrollment
-// again. In the call's record first: fleetd may restart while Windows removes the entry.
+// noteUnenrolling notes, before fleetd unenrolls the entry name for the interrupted attempt, that it never is the device's
+// enrollment again. In the attempt's record first: fleetd may restart while Windows removes the entry.
 func noteUnenrolling(name string) error {
-	call := interruptedCallState.Load()
-	if call == nil || slices.Contains(call.unenrolled, name) {
+	attempt := interruptedAttemptState.Load()
+	if attempt == nil || slices.Contains(attempt.unenrolled, name) {
 		return nil
 	}
-	noted := *call
-	noted.unenrolled = append(slices.Clone(call.unenrolled), name)
-	if err := writeCallRecord(noted.recordPath, noted.discoveryURL, noted.unenrolled...); err != nil {
+	noted := *attempt
+	noted.unenrolled = append(slices.Clone(attempt.unenrolled), name)
+	if err := writeAttemptRecord(noted.recordPath, noted.discoveryURL, noted.unenrolled...); err != nil {
 		return err
 	}
-	interruptedCallState.Store(&noted)
+	interruptedAttemptState.Store(&noted)
 	return nil
 }
 
-// writeCallRecord notes at path that an enrollment call for discoveryURL is about to run, or which entries fleetd unenrolled for
-// one that never returned. Flushed before it replaces the record and after: a power cut leaves the old record or the new one.
-func writeCallRecord(path, discoveryURL string, unenrolled ...string) error {
+// writeAttemptRecord notes at path that an enrollment attempt for discoveryURL is about to run, or which entries fleetd unenrolled
+// for one that was cut off. Flushed before it replaces the record and after: a power cut leaves the old record or the new one.
+func writeAttemptRecord(path, discoveryURL string, unenrolled ...string) error {
 	record := strings.Join(append([]string{discoveryURL}, unenrolled...), "\n")
 	if old, err := os.ReadFile(path); err == nil && string(old) == record {
 		return nil
@@ -148,8 +148,8 @@ func writeCallRecord(path, discoveryURL string, unenrolled ...string) error {
 	return nil
 }
 
-// readCallRecord returns the enrollment call noted at path: its discovery URL, empty for none, and the entries fleetd unenrolled.
-func readCallRecord(path string) (discoveryURL string, unenrolled []string, err error) {
+// readAttemptRecord returns the attempt noted at path: its discovery URL, empty for none, and the entries fleetd unenrolled.
+func readAttemptRecord(path string) (discoveryURL string, unenrolled []string, err error) {
 	b, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return "", nil, fmt.Errorf("read %s: %w", path, err)
@@ -163,7 +163,7 @@ func readCallRecord(path string) (discoveryURL string, unenrolled []string, err 
 	return strings.TrimSpace(lines[0]), unenrolled, nil
 }
 
-func removeCallRecord(path string) error {
+func removeAttemptRecord(path string) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove %s: %w", path, err)
 	}
@@ -173,49 +173,49 @@ func removeCallRecord(path string) error {
 var (
 	// errUnfinishedEnrollmentIsRecent is returned while an unfinished enrollment hasn't been there for unfinishedEnrollmentMinAge.
 	errUnfinishedEnrollmentIsRecent = errors.New("an earlier Windows MDM enrollment is unfinished and may still be running")
-	errInterruptedEnrollmentRemains = errors.New("the Windows MDM enrollment that an interrupted call was making is still unfinished")
+	errInterruptedEnrollmentRemains = errors.New("the Windows MDM enrollment that an interrupted attempt was making is still unfinished")
 )
 
-// settleInterruptedCall looks after an enrollment call that never returned: its record at recordPath is still there, though no
-// call runs. Until fleetd knows what became of the enrollment that Windows was making, that entry isn't the device's Fleet
+// settleInterruptedAttempt looks after an enrollment attempt that was cut off: its record at recordPath is still there, though no
+// attempt runs. Until fleetd knows what became of the enrollment that Windows was making, that entry isn't the device's Fleet
 // enrollment: it isn't moved to SYSTEM or asked to sync. One that Windows finished counts again. One that stays unfinished for
 // unfinishedEnrollmentMinAge is removed by removeUnfinished, and Fleet then sees a device that isn't enrolled. pending reports that
 // fleetd doesn't know yet, also when it can't find out.
-func settleInterruptedCall(recordPath string, removeUnfinished func(discoveryURL string) error,
+func settleInterruptedAttempt(recordPath string, removeUnfinished func(discoveryURL string) error,
 	readEntries func() ([]enrollmentEntry, error),
 ) (pending bool, err error) {
-	discoveryURL, unenrolled, err := readCallRecord(recordPath)
+	discoveryURL, unenrolled, err := readAttemptRecord(recordPath)
 	if err != nil {
-		// What's known of the call stays as it is.
+		// What's known of the attempt stays as it is.
 		return true, err
 	}
 	if discoveryURL == "" {
-		interruptedCallState.Store(nil)
+		interruptedAttemptState.Store(nil)
 		return false, nil
 	}
-	interruptedCallState.Store(&interruptedCall{recordPath: recordPath, discoveryURL: discoveryURL, unenrolled: unenrolled})
+	interruptedAttemptState.Store(&interruptedAttempt{recordPath: recordPath, discoveryURL: discoveryURL, unenrolled: unenrolled})
 	switch err := removeUnfinished(discoveryURL); {
 	case errors.Is(err, errUnfinishedEnrollmentIsRecent):
 		return true, nil
 	case err != nil:
 		return true, err
 	}
-	// Settled once nothing is left as the call left it: fleetd doesn't unenroll beside another MDM server's enrollment.
+	// Settled once nothing is left as the attempt left it: fleetd doesn't unenroll beside another MDM server's enrollment.
 	entries, err := readEntries()
 	if err != nil {
 		return true, err
 	}
-	if slices.ContainsFunc(entries, interruptedCallState.Load().left) {
+	if slices.ContainsFunc(entries, interruptedAttemptState.Load().left) {
 		return true, errInterruptedEnrollmentRemains
 	}
-	interruptedCallState.Store(nil)
-	return false, removeCallRecord(recordPath)
+	interruptedAttemptState.Store(nil)
+	return false, removeAttemptRecord(recordPath)
 }
 
 // unfinishedEnrollment returns the entry name of the device's only MDM enrollment if Windows never finished it, as after a power
-// cut: one at discoveryURL without a provider ID, or one left by the interrupted call. Unenrolling is for the whole device, so
+// cut: one at discoveryURL without a provider ID, or one left by the interrupted attempt. Unenrolling is for the whole device, so
 // never beside another MDM server's entry.
-func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string, call *interruptedCall) string {
+func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string, attempt *interruptedAttempt) string {
 	unfinished := ""
 	for _, e := range entries {
 		// Windows keeps entries of its own here, some with a provider ID. An MDM server's enrollment has a discovery URL.
@@ -227,7 +227,7 @@ func unfinishedEnrollment(entries []enrollmentEntry, discoveryURL string, call *
 			return ""
 		case e.state > windowsEnrollmentStateLastCounted:
 			// Unenrolling leaves the entry behind, in a state that Fleet doesn't count.
-		case e.providerID != "" && !call.left(e):
+		case e.providerID != "" && !attempt.left(e):
 			return ""
 		case unfinished == "":
 			unfinished = e.subkeyName

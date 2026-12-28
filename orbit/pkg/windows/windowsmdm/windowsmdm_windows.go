@@ -44,9 +44,9 @@ func Enroll(args EnrollmentArgs) error {
 		// do not enroll, it is a server
 		return ErrWindowsServer
 	}
-	if args.CallRecordPath != "" {
-		// An earlier call that never returned comes first: this call's record would replace its record.
-		switch pending, err := SettleInterruptedCall(args.CallRecordPath); {
+	if args.AttemptRecordPath != "" {
+		// An earlier attempt that was cut off comes first: this attempt's record would replace its record.
+		switch pending, err := SettleInterruptedAttempt(args.AttemptRecordPath); {
 		case err != nil:
 			return err
 		case pending:
@@ -56,23 +56,23 @@ func Enroll(args EnrollmentArgs) error {
 	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
 		return err
 	}
-	if args.CallRecordPath != "" {
+	if args.AttemptRecordPath != "" {
 		// It stays if the process is stopped or the device loses power before Windows returns.
-		if err := writeCallRecord(args.CallRecordPath, args.DiscoveryURL); err != nil {
-			log.Error().Err(err).Msg("noting that the Windows MDM enrollment call runs failed")
+		if err := writeAttemptRecord(args.AttemptRecordPath, args.DiscoveryURL); err != nil {
+			log.Error().Err(err).Msg("writing the record of the Windows MDM enrollment attempt failed")
 		}
 		defer func() {
-			if err := removeCallRecord(args.CallRecordPath); err != nil {
-				log.Error().Err(err).Msg("removing the note of the Windows MDM enrollment call failed")
+			if err := removeAttemptRecord(args.AttemptRecordPath); err != nil {
+				log.Error().Err(err).Msg("removing the record of the Windows MDM enrollment attempt failed")
 			}
 		}()
 	}
 	return enrollHostToMDM(args)
 }
 
-// SettleInterruptedCall is settleInterruptedCall for this device. It must not be called while an enrollment call runs.
-func SettleInterruptedCall(recordPath string) (pending bool, err error) {
-	return settleInterruptedCall(recordPath, removeUnfinishedEnrollment, readEnrollments)
+// SettleInterruptedAttempt is settleInterruptedAttempt for this device. It must not be called while an enrollment attempt runs.
+func SettleInterruptedAttempt(recordPath string) (pending bool, err error) {
+	return settleInterruptedAttempt(recordPath, removeUnfinishedEnrollment, readEnrollments)
 }
 
 var unfinishedEnrollmentSeen unfinishedEnrollmentWatch
@@ -85,7 +85,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 		log.Info().Err(err).Msg("reading Windows MDM enrollments failed, not looking for an unfinished one")
 		return nil
 	}
-	name := unfinishedEnrollment(entries, discoveryURL, interruptedCallState.Load())
+	name := unfinishedEnrollment(entries, discoveryURL, interruptedAttemptState.Load())
 	longEnough := unfinishedEnrollmentSeen.seenLongEnough(name, time.Now())
 	switch {
 	case name == "":
@@ -100,7 +100,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 	unenrollErr := unenrollHostFromMDM()
 	entries, err = readEnrollments()
 	switch {
-	case err == nil && unfinishedEnrollment(entries, discoveryURL, interruptedCallState.Load()) == "":
+	case err == nil && unfinishedEnrollment(entries, discoveryURL, interruptedAttemptState.Load()) == "":
 		// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
 		if unenrollErr != nil {
 			log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
@@ -384,13 +384,13 @@ func fleetMDMEnrollmentGUID() (string, error) {
 		state, _, stateErr := k.GetIntegerValue("EnrollmentState")
 		discoveryURL, _, urlErr := k.GetStringValue("DiscoveryServiceFullURL")
 		k.Close()
-		if interruptedCallState.Load().left(enrollmentEntry{subkeyName: name, discoveryURL: discoveryURL, state: state}) {
+		if interruptedAttemptState.Load().left(enrollmentEntry{subkeyName: name, discoveryURL: discoveryURL, state: state}) {
 			continue
 		}
 		// A malformed subkey name (not a valid GUID) makes isActiveFleetEnrollment return false, so we keep scanning for a well-formed one.
 		if providerErr == nil && stateErr == nil && isActiveFleetEnrollment(providerID, state, name) {
-			if urlErr != nil && !errors.Is(urlErr, registry.ErrNotExist) && interruptedCallState.Load() != nil {
-				// It can't be told from what the interrupted call left.
+			if urlErr != nil && !errors.Is(urlErr, registry.ErrNotExist) && interruptedAttemptState.Load() != nil {
+				// It can't be told from what the interrupted attempt left.
 				return "", fmt.Errorf("read the discovery URL of enrollment %s: %w", name, urlErr)
 			}
 			return name, nil

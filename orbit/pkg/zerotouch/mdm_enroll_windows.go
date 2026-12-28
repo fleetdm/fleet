@@ -21,8 +21,8 @@ func (s *WindowsSystem) EnrollMDM(args windowsmdm.EnrollmentArgs) error {
 	return windowsmdm.Enroll(args)
 }
 
-func (s *WindowsSystem) SettleInterruptedMDMEnrollCall(recordPath string) (bool, error) {
-	return windowsmdm.SettleInterruptedCall(recordPath)
+func (s *WindowsSystem) SettleInterruptedMDMEnrollAttempt(recordPath string) (bool, error) {
+	return windowsmdm.SettleInterruptedAttempt(recordPath)
 }
 
 func (s *WindowsSystem) FleetMDMEnrollment() (enrolled, asSetupAccount bool, err error) {

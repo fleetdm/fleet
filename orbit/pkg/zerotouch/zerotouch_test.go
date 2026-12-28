@@ -77,11 +77,11 @@ type fakeSystem struct {
 	mdmEnrollErr   error
 	mdmEnrollCalls int
 	mdmEnrollArgs  windowsmdm.EnrollmentArgs
-	// mdmCallPending is an enrollment call that never returned, whose enrollment Windows may still finish. mdmSettleErr fails
+	// mdmAttemptPending is an enrollment attempt that was cut off, whose enrollment Windows may still finish. mdmSettleErr fails
 	// looking after it, and mdmSettles counts the looks.
-	mdmCallPending bool
-	mdmSettleErr   error
-	mdmSettles     int
+	mdmAttemptPending bool
+	mdmSettleErr      error
+	mdmSettles        int
 	// mdmEnrollments are the MDM enrollments started as the setup account, which fail to start with mdmEnrollStartErr.
 	mdmEnrollments    []*fakeProcess
 	mdmEnrollStartErr error
@@ -196,9 +196,9 @@ func (s *fakeSystem) EnrollMDM(args windowsmdm.EnrollmentArgs) error {
 	return s.mdmEnrollErr
 }
 
-func (s *fakeSystem) SettleInterruptedMDMEnrollCall(string) (bool, error) {
+func (s *fakeSystem) SettleInterruptedMDMEnrollAttempt(string) (bool, error) {
 	s.mdmSettles++
-	return s.mdmCallPending, s.mdmSettleErr
+	return s.mdmAttemptPending, s.mdmSettleErr
 }
 
 func (s *fakeSystem) EnrollMDMAsSetupAccount(args windowsmdm.EnrollmentArgs) (Process, error) {
@@ -2023,15 +2023,15 @@ func TestRunnerSetupAccount(t *testing.T) {
 
 		h.sys.mdmEnrollErr = noUser
 		require.ErrorIs(t, h.runner.EnrollInMDM(enrollArgs), windowsmdm.ErrNoSignedInUser)
-		callRecord := filepath.Join(h.root, dirName, mdmEnrollCallFile)
-		require.Equal(t, callRecord, h.sys.mdmEnrollArgs.CallRecordPath)
+		attemptRecord := filepath.Join(h.root, dirName, mdmEnrollAttemptFile)
+		require.Equal(t, attemptRecord, h.sys.mdmEnrollArgs.AttemptRecordPath)
 		h.sys.mdmEnrollArgs = windowsmdm.EnrollmentArgs{}
 		h.step()
 		require.Len(t, h.sys.mdmEnrollments, 1)
-		require.Equal(t, callRecord, h.sys.mdmEnrollArgs.CallRecordPath, "the setup account's call is noted too")
+		require.Equal(t, attemptRecord, h.sys.mdmEnrollArgs.AttemptRecordPath, "the setup account's attempt is noted too")
 		settles := h.sys.mdmSettles
 
-		// The device is enrolled, but the call hasn't returned: nothing moves yet, and asking again starts no second one. Not from
+		// The device is enrolled, but the attempt hasn't ended: nothing moves yet, and asking again starts no second one. Not from
 		// SYSTEM either, which would first remove the enrollment that's being made, as one that Windows never finished.
 		h.sys.enrollmentID, h.sys.enrollmentAsSetupAccount = "ENROLLMENT-1", true
 		require.Error(t, h.runner.EnrollInMDM(enrollArgs))
@@ -2040,9 +2040,9 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, 1, h.sys.mdmEnrollCalls)
 		require.False(t, h.sys.mdmEnrollments[0].exited, "still running")
 		require.Equal(t, []string{"password", "password"}, h.sys.setupAccountEvents)
-		require.Equal(t, settles, h.sys.mdmSettles, "a call that runs isn't one that never returned")
+		require.Equal(t, settles, h.sys.mdmSettles, "an attempt that runs isn't one that was cut off")
 
-		// A failed look at an earlier call doesn't delay the look when this one ends.
+		// A failed look at an earlier attempt doesn't delay the look when this one ends.
 		h.runner.mdmSettleNextAttempt = h.now.Add(time.Minute)
 		h.sys.mdmEnrollments[0].exited = true
 		h.step()
@@ -2135,11 +2135,11 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, mdmEnrollRetryMaxDelay, h.runner.mdmEnrollDelay)
 	})
 
-	t.Run("mdm enrollment call that never returned keeps the account until it's settled", func(t *testing.T) {
+	t.Run("mdm enrollment attempt that was cut off keeps the account until it's settled", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
-		// fleetd starts after a power cut during the call. Windows may still finish the enrollment it was making.
-		h.sys.mdmCallPending, h.sys.mdmSettles = true, 0
+		// fleetd starts after a power cut during the attempt. Windows may still finish the enrollment it was making.
+		h.sys.mdmAttemptPending, h.sys.mdmSettles = true, 0
 		h.runner = h.mustNewRunner()
 		require.Equal(t, 1, h.sys.mdmSettles, "before fleetd can enroll again")
 		h.sys.enrollmentID = "ENROLLMENT-1"
@@ -2147,7 +2147,7 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.True(t, h.sys.setupAccount, "it may have to enroll again")
 		require.Zero(t, h.sys.bindCalls, "what the call left isn't moved to SYSTEM")
 
-		// Looking after the call fails: it's tried again after a growing delay, and the account stays.
+		// Looking after the attempt fails: it's tried again after a growing delay, and the account stays.
 		h.sys.mdmSettleErr = errors.New("access denied")
 		h.step()
 		settles := h.sys.mdmSettles
@@ -2161,9 +2161,9 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, settles+1, h.sys.mdmSettles, "the delay grows")
 		require.True(t, h.sys.setupAccount)
 
-		h.sys.mdmCallPending, h.sys.mdmSettleErr = false, nil
+		h.sys.mdmAttemptPending, h.sys.mdmSettleErr = false, nil
 		h.now = h.now.Add(mdmEnrollRetryMinDelay)
-		// Not during SYSTEM's call either.
+		// Not during SYSTEM's attempt either.
 		h.runner.mdmEnrollMu.Lock()
 		h.step()
 		h.runner.mdmEnrollMu.Unlock()

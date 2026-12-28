@@ -224,7 +224,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		linkWindowsHostToMDMEnrollment(t, s.ds, s.server.URL, host, d)
 		require.Nil(t, findWindowsCmdForURI(syncProfiles(d), fleet.CmdReplace, deviceLocURI))
 
-		// fleetd moves the enrollment to SYSTEM when the enrollment call returns. A device that lost power during the call never
+		// fleetd moves the enrollment to SYSTEM when the enrollment attempt ends. A device that lost power during the attempt never
 		// finished the enrollment, which only the host's MDM status shows.
 		refetchRequestedAfterConfig := func() bool {
 			require.NoError(t, s.ds.UpdateHostRefetchCriticalQueriesUntil(ctx, host.ID, nil))
@@ -243,7 +243,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		// Redis outlives the test database, and with it the mark of an earlier run's enrollment with this ID.
 		refetchKey := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + fmt.Sprint(enrollment.ID)
 		require.NoError(t, s.keyValueStore.Delete(ctx, refetchKey))
-		require.False(t, refetchRequestedAfterConfig(), "the enrollment call takes about 2 minutes")
+		require.False(t, refetchRequestedAfterConfig(), "the enrollment attempt takes about 2 minutes")
 		recordedLongAgo(fleet.WindowsSystemAccountSID)
 		require.False(t, refetchRequestedAfterConfig(), "fleetd moved the enrollment")
 		recordedLongAgo("")

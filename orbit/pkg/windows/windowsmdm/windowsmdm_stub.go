@@ -26,6 +26,6 @@ func BindFleetEnrollmentToSystem() (string, error) {
 	return "", nil
 }
 
-func SettleInterruptedCall(string) (pending bool, err error) {
+func SettleInterruptedAttempt(string) (pending bool, err error) {
 	return false, nil
 }
