@@ -4101,4 +4101,23 @@ describe("viewed_host_unlock_pin activity", () => {
     );
     expect(container.textContent).not.toContain("1 hour");
   });
+
+  it("renders an early notice without titles", () => {
+    const activity = createMockActivity({
+      type: ActivityType.NotifiedEndUserBeforePatching,
+      fleet_initiated: true,
+      details: {
+        host_display_name: "Mac",
+        software_titles: [],
+        status: "success",
+        time_before: null,
+      },
+    });
+    const { container } = render(
+      <GlobalActivityItem activity={activity} isPremiumTier />
+    );
+    expect(container.textContent).toContain(
+      "notified end user about the patch deadline on Mac."
+    );
+  });
 });

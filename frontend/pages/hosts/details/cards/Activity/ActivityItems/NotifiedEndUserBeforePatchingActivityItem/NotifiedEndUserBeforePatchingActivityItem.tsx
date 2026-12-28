@@ -44,9 +44,14 @@ const NotifiedEndUserBeforePatchingActivityItem = ({
     >
       <strong>Fleet</strong> {verb} end user{" "}
       {timeBefore === null
-        ? "about the patch deadline for"
+        ? "about the patch deadline"
         : `${timeLabel} before patching`}
-      {titleList && <> {titleList}</>} on this host.
+      {titleList && (
+        <>
+          {timeBefore === null && " for"} {titleList}
+        </>
+      )}{" "}
+      on this host.
     </ActivityItem>
   );
 };

@@ -123,4 +123,20 @@ describe("NotifiedEndUserBeforePatchingActivityItem", () => {
     );
     expect(container.textContent).not.toContain("1 hour");
   });
+
+  it("renders an early notice without titles", () => {
+    const { container } = render(
+      <NotifiedEndUserBeforePatchingActivityItem
+        activity={createNotifyActivity({
+          software_titles: [],
+          time_before: null,
+        })}
+        tab="past"
+        onShowDetails={noop}
+      />
+    );
+    expect(container.textContent).toContain(
+      "Fleet notified end user about the patch deadline on this host."
+    );
+  });
 });

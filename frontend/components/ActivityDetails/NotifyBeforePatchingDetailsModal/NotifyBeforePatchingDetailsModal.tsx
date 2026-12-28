@@ -116,10 +116,14 @@ const NotifyBeforePatchingDetailsModal = ({
             <span>
               Fleet {verb} end user{" "}
               {timeBefore === null
-                ? "about the patch deadline for"
+                ? "about the patch deadline"
                 : `${timeLabel} before patching`}
-              {titleList && <> {titleList}</>} on{" "}
-              <strong>{hostName || "this host"}</strong>.
+              {titleList && (
+                <>
+                  {timeBefore === null && " for"} {titleList}
+                </>
+              )}{" "}
+              on <strong>{hostName || "this host"}</strong>.
             </span>
           }
         />

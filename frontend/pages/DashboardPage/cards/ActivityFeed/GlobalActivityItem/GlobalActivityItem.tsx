@@ -2793,10 +2793,14 @@ const TAGGED_TEMPLATES = {
         {" "}
         {verb} end user{" "}
         {timeBefore === null
-          ? "about the patch deadline for"
+          ? "about the patch deadline"
           : `${timeLabel} before patching`}
-        {titleList && <> {titleList}</>} on{" "}
-        <strong>{hostName || "the host"}</strong>.
+        {titleList && (
+          <>
+            {timeBefore === null && " for"} {titleList}
+          </>
+        )}{" "}
+        on <strong>{hostName || "the host"}</strong>.
       </>
     );
   },

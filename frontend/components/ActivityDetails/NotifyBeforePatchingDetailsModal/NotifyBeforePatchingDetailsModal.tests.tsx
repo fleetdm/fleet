@@ -412,4 +412,12 @@ describe("NotifyBeforePatchingDetailsModal", () => {
         ).toBeInTheDocument();
     }
   );
+
+  it("renders an early notice without titles", async () => {
+    useScriptResultHandler({ exit_code: 0 });
+    renderModal({ software_titles: [], time_before: null });
+    expect(
+      await screen.findByText(/end user about the patch deadline on/)
+    ).toBeInTheDocument();
+  });
 });
