@@ -1458,6 +1458,25 @@ func TestIngestPortableZip(t *testing.T) {
 		require.Equal(t, "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'foo.exe');", out.Queries.Open)
 	}
 
+	// The script that closes and reopens the app wraps the pre-processed install script.
+	input.CloseAndReopenPaths = []string{`%ProgramFiles%\Foo\foo.exe`}
+	input.ReopenArguments = "--restore"
+	out, err := i.ingestOne(ctx, input)
+	require.NoError(t, err)
+	require.Contains(t, out.InstallScript, `$appPaths = @('%ProgramFiles%\Foo\foo.exe')`)
+	require.Contains(t, out.InstallScript, "$appReopenArguments = '--restore'\n")
+	require.Contains(t, out.InstallScript, "try {\n\n$version = '2.43.0'\n\n} finally {\n")
+	require.Equal(t, maintained_apps.GetScriptRef(out.InstallScript), out.InstallScriptRef)
+
+	input.CloseAndReopenPaths = []string{"foo.exe"}
+	_, err = i.ingestOne(ctx, input)
+	require.ErrorContains(t, err, "must be the full path of an .exe file")
+
+	input.CloseAndReopenPaths = nil
+	_, err = i.ingestOne(ctx, input)
+	require.ErrorContains(t, err, "reopen_arguments requires close_and_reopen_paths")
+	input.ReopenArguments = ""
+
 	// A zip that wraps an installer still defaults to user scope when the manifest has none.
 	mu.Lock()
 	manifest.NestedInstallerType = "wix"
