@@ -85,6 +85,9 @@ const (
 	signInScreenCheckMaxWaits = 10
 	// setupElapsedSaveInterval is how often the time setup has run is saved, for the next run after a restart.
 	setupElapsedSaveInterval = time.Minute
+	// webViewWaitLimit is how long the sign-in page waits for a usable WebView2 runtime once Fleet holds the host: for Edge
+	// Update to update it, or for fleetd to install it.
+	webViewWaitLimit = 20 * time.Minute
 
 	// A broker that exits soon after it started (the view keeps crashing) is started again after a growing delay.
 	brokerQuickExit     = time.Minute
@@ -134,6 +137,8 @@ type State struct {
 	// SetupElapsed is how long setup had run when last saved. Each run counts on its monotonic clock, not the wall clock,
 	// which can jump on a new device, for example at its first time sync after a restart.
 	SetupElapsed time.Duration `json:"setup_elapsed,omitempty"`
+	// WebViewWait is how long the sign-in page had waited for a usable WebView2 runtime, counted like SetupElapsed.
+	WebViewWait time.Duration `json:"webview_wait,omitempty"`
 	// EndedEarly is set when setup ended before the end user's first sign-in, without Ctrl+Shift+X: the host was deleted in Fleet
 	// after the IdP sign-in, Fleet doesn't hold a host someone already signed in to, or the sign-in screen can't work on this
 	// device.
@@ -233,8 +238,8 @@ type System interface {
 	// RunsEmulated reports whether fleetd is an x64 build running on an Arm device, where the sign-in screen can't load the x64
 	// credential provider the package bundles.
 	RunsEmulated() (bool, error)
-	// WebViewRuntimeInstalled reports whether the WebView2 runtime the view needs is installed.
-	WebViewRuntimeInstalled() bool
+	// WebViewRuntimeVersion is the installed WebView2 runtime's version, or "" if there's none or it can't be read.
+	WebViewRuntimeVersion() string
 	// SignInScreenUp reports whether Windows setup finished and the sign-in screen is up with nobody signed in.
 	SignInScreenUp() bool
 	// ConsoleUser is the user signed in at the console, or "".
@@ -382,8 +387,13 @@ type Runner struct {
 	cleanedUp        bool
 	leftoversRemoved bool
 	shiftF10Allowed  bool
-	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
-	webViewChecked, webViewAbsent bool
+	// webViewReady is set once this run found a usable WebView2 runtime: a registry read failing later mustn't take the sign-in
+	// page away. webViewWaitLogged is set once this run logged that it waits for one.
+	webViewReady, webViewWaitLogged bool
+	// webViewClock is when this run started counting the wait for a usable WebView2 runtime, and webViewClockBase how long
+	// it had waited by then.
+	webViewClock     time.Time
+	webViewClockBase time.Duration
 	// noAccountNoticeUntil is until when the tile says why Ctrl+Shift+X didn't take the gate down, and noAccountNotice whether it
 	// does in this step.
 	noAccountNoticeUntil time.Time
@@ -717,13 +727,50 @@ func (r *Runner) FleetWontHold() {
 	r.config, r.configReceived = nil, true
 }
 
-// webViewMissing reports whether the WebView2 runtime is missing, looking once per fleetd start. The answer is kept, so a step
-// that ends zero-touch for it and fails is retried.
-func (r *Runner) webViewMissing() bool {
-	if !r.webViewChecked {
-		r.webViewChecked, r.webViewAbsent = true, !r.sys.WebViewRuntimeInstalled()
+// webViewUsable reports whether the WebView2 runtime is new enough for the sign-in view. Once it is, it stays so for this run.
+func (r *Runner) webViewUsable() bool {
+	if r.webViewReady {
+		return true
 	}
-	return r.webViewAbsent
+	version := r.sys.WebViewRuntimeVersion()
+	if !webViewVersionUsable(version) {
+		if !r.webViewWaitLogged {
+			log.Info().Str("version", version).Str("minimum", minWebViewVersion).
+				Msg("windows zero-touch: the WebView2 runtime is missing or too old for the sign-in page, waiting for it")
+			r.webViewWaitLogged = true
+		}
+		return false
+	}
+	if r.webViewWaitLogged {
+		log.Info().Str("version", version).Msg("windows zero-touch: the WebView2 runtime is usable now")
+	}
+	r.webViewReady = true
+	return true
+}
+
+// waitForWebView keeps the sign-in page back while the WebView2 runtime is missing or too old. There's no time limit until
+// Fleet holds the host, as at the sign-in page while the device is offline. From then on, zero-touch ends early once
+// webViewWaitLimit passed, counted across restarts.
+func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
+	if cfg == nil {
+		return nil
+	}
+	if r.webViewClock.IsZero() {
+		r.webViewClock, r.webViewClockBase = now, r.state.WebViewWait
+	}
+	waited := r.webViewClockBase + now.Sub(r.webViewClock)
+	if waited >= webViewWaitLimit {
+		log.Error().Str("minimum", minWebViewVersion).Stringer("waited", waited).
+			Msg("windows zero-touch: no usable WebView2 runtime, setting up without the sign-in screen")
+		return r.endEarly()
+	}
+	if waited-r.state.WebViewWait >= setupElapsedSaveInterval {
+		r.state.WebViewWait = waited
+		if err := r.writeState(r.state); err != nil {
+			log.Error().Err(err).Msg("windows zero-touch: save state")
+		}
+	}
+	return nil
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {
@@ -848,7 +895,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 
 	switch r.state.Phase {
 	case PhasePreparing:
-		return false, r.prepare()
+		return false, r.prepare(cfg, now)
 	case PhaseSignIn:
 		return false, r.signIn(cfg, now)
 	case PhaseSetup:
@@ -876,7 +923,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 	}
 }
 
-func (r *Runner) prepare() error {
+func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
 	// Again here after a reset, in case the kept accounts' profiles show up only after fleetd's first start: before the gate goes
 	// up. Not a live check for fleetd's answer file: this start writes it while prepare is still retried.
 	if r.state.AfterReset {
@@ -900,12 +947,6 @@ func (r *Runner) prepare() error {
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
-	}
-	if r.webViewMissing() {
-		// The sign-in page can't show, and the gate would lock everyone out. Fleet keeps the host held, as after
-		// Ctrl+Shift+X before the IdP sign-in.
-		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
-		return r.endEarly()
 	}
 	// Until the sign-in state says otherwise, the credential provider keeps the password fields hidden.
 	if err := r.writeSignInState(SignInState{Phase: PhasePreparing}); err != nil {
@@ -935,7 +976,9 @@ func (r *Runner) prepare() error {
 	if installErr != nil {
 		return fmt.Errorf("install credential provider: %w", installErr)
 	}
-	if !r.prewarmed {
+	// Without a usable runtime the gate still goes up (password fields hidden, Ctrl+Shift+X working), but no view starts.
+	usable := r.webViewUsable()
+	if usable && !r.prewarmed {
 		// Best effort: without it the sign-in page shows up later.
 		if p, err := r.sys.StartBroker(true); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: prewarm the sign-in view")
@@ -945,6 +988,9 @@ func (r *Runner) prepare() error {
 		r.prewarmed = true
 	}
 	if !r.sys.SignInScreenUp() {
+		if !usable {
+			return r.waitForWebView(cfg, now)
+		}
 		return nil
 	}
 	if !r.signInScreenChecked {
@@ -969,6 +1015,9 @@ func (r *Runner) prepare() error {
 		default:
 			r.signInScreenChecked = true
 		}
+	}
+	if !usable {
+		return r.waitForWebView(cfg, now)
 	}
 	if r.prewarm != nil && !r.prewarm.Exited() {
 		// The prewarm's browser holds the view's profile until it exits.
@@ -1070,10 +1119,9 @@ func (r *Runner) wantsUpdatesHeld(now time.Time) bool {
 }
 
 func (r *Runner) signIn(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
-	// prepare() checked it, but a restart resumes here.
-	if r.webViewMissing() {
-		log.Error().Msg("windows zero-touch: the WebView2 runtime isn't installed, setting up without the sign-in screen")
-		return r.endEarly()
+	// prepare() checked it, but a restart while the end user had the sign-in page resumes here.
+	if !r.webViewUsable() {
+		return r.setPhase(PhasePreparing)
 	}
 	switch {
 	case cfg == nil || cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn:
@@ -1320,7 +1368,7 @@ func (r *Runner) signInAgain() error {
 	st := r.state
 	st.Phase = PhaseSignIn
 	st.Username, st.FullName = "", ""
-	st.SetupStarted, st.SetupEnabled, st.SetupElapsed, st.FailedReported = false, false, 0, false
+	st.SetupStarted, st.SetupEnabled, st.SetupElapsed, st.FailedReported, st.WebViewWait = false, false, 0, false, 0
 	if err := r.writeState(st); err != nil {
 		return err
 	}

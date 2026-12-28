@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,48 @@ const (
 	SetupAccountName        = "_fleetsetup"
 	SetupAccountDescription = "Temporary account for Fleet zero-touch setup"
 )
+
+// minWebViewVersion is the first WebView2 runtime with every interface the sign-in view needs (ICoreWebView2_18).
+const minWebViewVersion = "114.0.1823.32"
+
+// webViewVersionUsable reports whether a WebView2 runtime version, as its EdgeUpdate registration records it, is new enough
+// for the sign-in view.
+func webViewVersionUsable(version string) bool {
+	have, ok := parseWebViewVersion(version)
+	if !ok {
+		return false
+	}
+	want, _ := parseWebViewVersion(minWebViewVersion)
+	return slices.Compare(have[:], want[:]) >= 0
+}
+
+// newestWebViewVersion is the newest of the versions that parse, or "".
+func newestWebViewVersion(versions []string) string {
+	var newest string
+	var newestParsed [4]int
+	for _, version := range versions {
+		if v, ok := parseWebViewVersion(version); ok && (newest == "" || slices.Compare(v[:], newestParsed[:]) > 0) {
+			newest, newestParsed = version, v
+		}
+	}
+	return newest
+}
+
+func parseWebViewVersion(version string) ([4]int, bool) {
+	var v [4]int
+	parts := strings.Split(version, ".")
+	if len(parts) != len(v) {
+		return v, false
+	}
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return v, false
+		}
+		v[i] = n
+	}
+	return v, true
+}
 
 // UsernameFromIdPUsername derives a local account name from the IdP username (often an email address): the part before
 // the @, lowercased, with only letters, digits, dots, dashes and underscores, at most 20 characters.

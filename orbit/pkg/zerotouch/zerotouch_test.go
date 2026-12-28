@@ -27,8 +27,10 @@ func (p *fakeProcess) Stop() error  { p.exited = true; return nil }
 
 type fakeSystem struct {
 	// nameTakenHook runs at each NameTaken call, before the answer.
-	nameTakenHook    func(name string)
-	noWebView        bool
+	nameTakenHook func(name string)
+	noWebView     bool
+	// webViewVersion is the WebView2 runtime's version, a current one if empty.
+	webViewVersion   string
 	inSetup          bool
 	signInScreenUp   bool
 	consoleUser      string
@@ -287,7 +289,15 @@ type harness struct {
 	checkForUpdates func() (bool, error)
 }
 
-func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
+func (s *fakeSystem) WebViewRuntimeVersion() string {
+	switch {
+	case s.noWebView:
+		return ""
+	case s.webViewVersion != "":
+		return s.webViewVersion
+	}
+	return "131.0.2903.70"
+}
 
 func newHarness(t *testing.T) *harness {
 	// The fake broker doesn't exit on its own when setup ends.
@@ -1089,54 +1099,173 @@ func TestRunnerUnreadableState(t *testing.T) {
 	}
 }
 
-func TestRunnerNoWebViewRuntime(t *testing.T) {
-	t.Run("before the gate", func(t *testing.T) {
+func TestWebViewVersionUsable(t *testing.T) {
+	for _, c := range []struct {
+		version string
+		usable  bool
+	}{
+		{"", false},
+		{"0.0.0.0", false},
+		{"113.0.1774.57", false},
+		{"114.0.1823.31", false},
+		{minWebViewVersion, true},
+		{"114.0.1823.43", true},
+		{"131.0.2903.70", true},
+		{"114.0.1823", false},
+		{"114.0.1823.32.1", false},
+		{"114.0.x.32", false},
+		{"114.0.-1.32", false},
+	} {
+		require.Equal(t, c.usable, webViewVersionUsable(c.version), c.version)
+	}
+	require.Equal(t, "131.0.2903.70", newestWebViewVersion([]string{"113.0.1774.57", "131.0.2903.70", "114.0.1823.32", "bad"}))
+	require.Equal(t, "0.0.0.0", newestWebViewVersion([]string{"", "0.0.0.0"}))
+	require.Empty(t, newestWebViewVersion(nil))
+}
+
+func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
+	t.Run("no time limit before Fleet holds the host", func(t *testing.T) {
 		h := newHarness(t)
 		h.sys.noWebView = true
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.step()
-		require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
-		require.Empty(t, h.sys.brokers)
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.now = h.now.Add(2 * webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.Equal(t, PhasePreparing, h.signInState().Phase, "the password fields stay hidden")
+		require.True(t, h.sys.installed, "the gate is up")
+		require.NotEmpty(t, h.sys.brokers, "Ctrl+Shift+X works")
+		require.Equal(t, 1, h.sys.reloads, "LogonUI loads Fleet's tile during the wait")
+		require.Zero(t, h.sys.prewarms, "no view without a usable runtime")
+		require.False(t, h.runner.SignInScreenReleased())
+	})
+
+	t.Run("too old once Fleet holds the host ends early after the limit", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.webViewVersion = "113.0.1774.57"
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.Zero(t, h.sys.prewarms)
+		h.now = h.now.Add(time.Minute)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
 		require.True(t, h.runner.SignInScreenReleased())
 	})
 
-	t.Run("gone when fleetd restarts at the sign-in", func(t *testing.T) {
+	t.Run("usable while waiting", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		require.Zero(t, h.sys.prewarms)
+		h.sys.noWebView = false
+		h.step()
+		require.Equal(t, 1, h.sys.prewarms)
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+	})
+
+	t.Run("Fleet holding the host again starts the wait over", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit - time.Minute)
+		h.step()
+		h.sys.noWebView = false
+		h.step()
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		h.config(&fleet.OrbitWindowsZeroTouch{
+			Status:  fleet.WindowsZeroTouchSettingUp,
+			EndUser: &fleet.OrbitWindowsZeroTouchEndUser{IdPUsername: "jane@acme.example"},
+		})
+		h.step()
+		h.client.status = &fleet.SetupExperienceStatusPayload{RequireAllSoftware: true, Software: []*fleet.SetupExperienceStatusResult{
+			{Name: "7-Zip", Status: fleet.SetupExperienceStatusFailure},
+		}}
+		h.step()
+		h.step()
+		require.Equal(t, PhaseSetupFailed, h.phase())
+		h.held()
+		require.Equal(t, PhaseSignIn, h.phase())
+
+		// A restart without a usable runtime gets the whole limit for the new hold.
+		h.sys.noWebView = true
+		h.runner = h.mustNewRunner()
+		h.held()
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		h.now = h.now.Add(webViewWaitLimit - 2*time.Minute)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase(), "the wait before the new hold doesn't count")
+	})
+
+	t.Run("the wait goes on across restarts", func(t *testing.T) {
+		h := newHarness(t)
+		h.sys.noWebView = true
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit / 2)
+		h.step()
+		h.runner = h.mustNewRunner()
+		h.held()
+		h.now = h.now.Add(webViewWaitLimit/2 - time.Minute)
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		h.now = h.now.Add(time.Minute)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "the time waited before the restart counts")
+	})
+
+	t.Run("a restart at the sign-in page waits for it again", func(t *testing.T) {
 		h := newHarness(t)
 		h.toSignIn()
 		h.held()
 		h.sys.noWebView = true
 		h.runner = h.mustNewRunner()
-		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"})
+		h.held()
+		h.step()
+		require.Equal(t, PhasePreparing, h.phase())
+		require.Equal(t, PhasePreparing, h.signInState().Phase, "the sign-in page is held back")
+		require.False(t, h.runner.SignInScreenReleased())
+		h.now = h.now.Add(webViewWaitLimit)
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 		require.True(t, h.runner.SignInScreenReleased())
+	})
+
+	t.Run("a failed read later doesn't take the sign-in page away", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.noWebView = true
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		require.Equal(t, PhaseSignIn, h.signInState().Phase)
+		require.False(t, h.runner.SignInScreenReleased())
 	})
 
 	t.Run("ending early is retried after a failed save", func(t *testing.T) {
 		h := newHarness(t)
 		h.sys.noWebView = true
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
 		tmp := filepath.Join(h.root, dirName, SignInStateFile+".tmp")
 		require.NoError(t, os.MkdirAll(tmp, 0o700))
-		_, err := h.runner.step(h.now.Add(statusCheckInterval))
+		h.now = h.now.Add(webViewWaitLimit)
+		_, err := h.runner.step(h.now)
 		require.Error(t, err)
+		require.True(t, h.sys.removed, "the gate doesn't stay up while ending early isn't saved")
 		require.NoError(t, os.RemoveAll(tmp))
 		h.step()
-		h.sys.inSetup, h.sys.signInScreenUp = false, true
-		h.step()
-		require.Equal(t, PhaseDone, h.phase(), "no gate without a sign-in page")
-		require.False(t, h.sys.installed)
-	})
-
-	t.Run("checked once per fleetd start", func(t *testing.T) {
-		h := newHarness(t)
-		h.toSignIn()
-		h.held()
-		// A registry read failing while the end user signs in.
-		h.sys.noWebView = true
-		h.step()
-		require.Equal(t, PhaseSignIn, h.phase())
-		require.False(t, h.runner.SignInScreenReleased())
+		require.Equal(t, PhaseDone, h.phase())
 	})
 }
 
@@ -1955,6 +2084,8 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
 		h.config(&fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn})
 		h.sys.enrollmentID = "ENROLLMENT-1"
+		h.step()
+		h.now = h.now.Add(webViewWaitLimit)
 		h.step()
 		require.Equal(t, PhaseDone, h.phase())
 		require.False(t, h.step())

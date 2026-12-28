@@ -1,0 +1,1 @@
+- On Windows zero-touch, a device whose WebView2 runtime is missing or too old for the sign-in page now waits for it at the sign-in screen, instead of skipping the sign-in page right away. It skips the page only if the runtime still isn't usable 20 minutes after Fleet holds the host.

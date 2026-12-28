@@ -88,19 +88,19 @@ var _ System = (*WindowsSystem)(nil)
 // webView2ClientKey is the WebView2 runtime's EdgeUpdate registration (Microsoft's documented way to detect it).
 const webView2ClientKey = `SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`
 
-func (s *WindowsSystem) WebViewRuntimeInstalled() bool {
+func (s *WindowsSystem) WebViewRuntimeVersion() string {
+	var versions []string
 	for _, view := range []uint32{registry.WOW64_32KEY, registry.WOW64_64KEY} {
 		k, err := registry.OpenKey(registry.LOCAL_MACHINE, webView2ClientKey, registry.QUERY_VALUE|view)
 		if err != nil {
 			continue
 		}
-		pv, _, err := k.GetStringValue("pv")
-		k.Close()
-		if err == nil && pv != "" && pv != "0.0.0.0" {
-			return true
+		if pv, _, err := k.GetStringValue("pv"); err == nil {
+			versions = append(versions, pv)
 		}
+		k.Close()
 	}
-	return false
+	return newestWebViewVersion(versions)
 }
 
 func (s *WindowsSystem) RunsEmulated() (bool, error) {

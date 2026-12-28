@@ -72,7 +72,7 @@ func newViewGuard(job windows.Handle, token windows.Token) (*viewGuard, error) {
 	return g, nil
 }
 
-// webViewRuntimeRoots are the folders of the per-machine WebView2 runtime fleetd requires (see WebViewRuntimeInstalled).
+// webViewRuntimeRoots are the folders of the per-machine WebView2 runtime fleetd requires (see WebViewRuntimeVersion).
 // Only administrators can write there, so the view account can't plant a program named like WebView2's.
 func webViewRuntimeRoots() ([]string, error) {
 	var roots []string
