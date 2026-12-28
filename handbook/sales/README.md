@@ -148,10 +148,12 @@ Account Executives (AEs) are responsible for the project management and completi
 To complete a security questionnaire, the AE assigned to the account will:
 
 1. Create an issue linking the questionnaire and any other context needed. 
-2. [Use the handbook](https://fleetdm.com/handbook/it/security#vendor-questionnaires) to answer the questions with links to appropriate sections in the handbook.
+2. [Use the handbook](https://fleetdm.com/handbook/it/security#vendor-questionnaires) to answer the questions with links to appropriate sections in the handbook. For questions about the use of AI in Fleet or at Fleet as a company, check the AI folder in [Fleet's vendor collateral](https://fleetdm.com/handbook/company/go-to-market-operations#fleets-vendor-collateral) first. Common questions have usually already been answered there.
 3. If there are outstanding questions, the AE will assign the issue to the Solutions Consultant (SC) associated with the opportunity.
 4. The SC will search for unanswered questions and confirm again that nothing was missed from the handbook. Content missing from the handbook will need to be added via PR by the AE.
 5. If there are still unanswered questions, the AE will route the issue to the relevant department. Once complete, the team will leave a comment in the issue, @`mentioning the AE with the requested information. Any questions answered by other departments will be added to the handbook by the AE.
+
+Security and AI questionnaires are routed to Luke Heath _([@lukeheath](https://github.com/lukeheath))_, who is the DRI for answering them. If an answer is missing from the vendor collateral, let Dhruv Majumdar _([@karmine05](https://github.com/karmine05))_, the DRI for maintaining the vendor collateral, know so it can be added. Customer security teams read these answers closely, so keep them accurate, specific, and measured: describe what Fleet does today, and don't overstate. If you'd like a second pair of eyes on a draft, ask Dhruv to review it.
 
 
 ### Update Salesforce “Attributed to” field on an opportunity
@@ -171,13 +173,13 @@ The Solutions Specialist is responsible for recording partner and prospect meeti
 
 To record first meetings related to opportunities [attributed to](#update-salesforce-attributed-to-field-on-an-opportunity) a Solutions Specialist, the Specialist will: 
 
-1. Navigate to the relavent opportunity and record the date and time of the first meeting in the "First meeting date" field.
+1. Navigate to the relevant opportunity and record the date and time of the first meeting in the "First meeting date" field.
 
 2. If the prospect attends the meeting, check the "First meeting attended?" checkbox on the Salesforce opportunity. 
 
 To record Partner meetings:
 
-1. Navigate to the relavent partner account and record the date and time of the first meeting in the "Partner meeting date" field.
+1. Navigate to the relevant partner account and record the date and time of the first meeting in the "Partner meeting date" field.
 
 2. Add the contact that booked the meeting to the "Converting attendee" field.
 
@@ -244,6 +246,10 @@ _*All other agreements*_
 
 - Email to deal desk and cc CFO
 - Nate or Tina will either ok it for signature or send to outside counsel if necessary.
+
+- ### Complete customer contact forms
+
+- When needing to provide information to customers for billing, legal, business and data privacy contacts, reference the contact information in the [Contacts for Customer Forms](https://docs.google.com/document/d/1n1OXXRnobc4q8WT8UzXf6HFdY_9LQkAehSIZAbsPFEo/edit?usp=sharing) file in Google Drive.  
 
 ## Rituals
 

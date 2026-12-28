@@ -85,7 +85,7 @@ https://www.googleapis.com/auth/cloud-identity.devices,https://www.googleapis.co
 
 With the first scope, the service account can list your devices and mark them as managed or unmanaged. The second is read-only. Fleet uses it when you connect, to prove your Google Workspace approved this Fleet server. Neither scope can read mail, files, or users.
 
-> **Note:** If you connected Google before Fleet 5.1, it keeps working. Before you connect again (delete and set it up again, change the customer ID, or change your Fleet server URL), add the second scope to the client ID's delegation.
+> **Note:** If you connected Google before Fleet 5.0.1, it keeps working. Before you connect again (delete and set it up again, for example after changing your Fleet server URL, or change the customer ID), add the second scope to the client ID's delegation.
 
 > **Note:** Delegation can take a few minutes to become active. In rare cases, Google takes up to 24 hours.
 
@@ -146,15 +146,17 @@ If Google doesn't list the device yet, Fleet tries again every 5 minutes for the
 ## Step 7: Turn on blocking
 
 1. In the Google Admin console, head to **Security > Access and data control > Context-Aware Access**. If it's off, select **Turn on**.
-2. Select **Access levels > Create access level**. Name it `Fleet managed device`, choose **Advanced**, and add this condition. Replace both instances of `CUSTOMER_ID` with your customer ID without the leading `C`. For customer ID `C01234abc`, the key is `01234abc-fleet`.
+2. Select **Context conditions**, Google's name for access levels, and create one. Name it `Fleet managed device`, choose **Advanced**, and add this condition:
 
 ```
-"CUSTOMER_ID-fleet" in device.vendors && device.vendors["CUSTOMER_ID-fleet"].is_managed_device == true
+device.vendors.exists(k, device.vendors[k].is_managed_device == true)
 ```
 
-3. Select **Assign access levels**, choose your end users' organizational units and the apps to protect, and assign the level. Select **Block users from accessing Google desktop and mobile apps if access levels aren't met**.
+The level allows a device that any third-party service marks as managed in your Google Workspace. Fleet marks devices under the key `<customer ID>-fleet`, which you can see in [Verify](#verify).
+
+3. Select **Create policy**, choose your end users' organizational units and the apps to protect, and assign the level. In **Policy settings**, select **Apply to Google desktop and mobile apps**.
 4. Choose **Monitor** first.
-5. After your devices show as managed, head to **Reporting > Audit and investigation > Context-Aware Access log events** and check which sign-ins the level would have blocked. Then switch to **Active**.
+5. After your devices show as managed, head to **Security > Investigation tool**, choose the **Context Aware Access log events** data source, and check which sign-ins the level would have blocked. Then switch to **Active**.
 
 > **Warning:** Don't assign the level to the Google Admin console, or to the organizational unit of the user from Step 1. You could lock yourself and Fleet out.
 
@@ -243,12 +245,12 @@ To connect again with the same settings, select **Edit** and **Save** on the **G
 - **"Couldn't connect to Google with the read-only devices scope"**: The delegation from Step 3 is missing the `cloud-identity.devices.readonly` scope, or the change isn't active yet. Add the scope, wait a few minutes, and try again.
 - **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com stopped answering. Try again.
 - **"This Google customer ID is already connected to another Fleet server."**: Delete the integration on the other server first. If that server is gone, contact [Fleet support](https://fleetdm.com/support).
-- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again.
+- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again. GitOps runs don't try again after this error.
 - **"fleetdm.com couldn't use this server's proof."**: Check that your Fleet server's clock is correct and connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"The connection attempt expired."**: Connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Prerequisites](#prerequisites).
 - **"fleetdm.com couldn't reach Google to check this server's proof."**: Try again in a few minutes.
-- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com. Nothing changed. Try again.
+- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com refused the request. Nothing changed. Try again.
 - **The Google card shows an error after it was connected**: Google refused Fleet's service account when Fleet last had a device to mark or unmark. The key was deleted in Google Cloud, the delegation was removed, or the admin user lost its role. Fix it in Google, or select **Edit** to upload a new key. Fleet checks again every 5 minutes and clears the error once Google accepts the service account. Devices stay managed in the meantime.
 - **iPhone or iPad: "Sign in to Gmail on this device, then open this page again."** although Gmail is signed in: Gmail doesn't have the configuration from Step 5. Check that Fleet installed Gmail and that `partner` is spelled as shown. Then ask the end user to quit and reopen Gmail.
 - **iPhone or iPad: Self-service opens with no sign-in**: The host is already registered, isn't **On (automatic)**, or the end user closed the Google page 3 times in 24 hours. A company iPhone or iPad enrolled without Apple Business shows as **On (manual)**, and Fleet doesn't register it.
@@ -260,7 +262,7 @@ To connect again with the same settings, select **Edit** and **Save** on the **G
     -H "Authorization: Bearer <your API token>"
   ```
 - **Android host has no Google device ID**: Check that the host's MDM status is **On (automatic)** and that the end user's Google Workspace account is on the device. Google adds the device the first time that account checks in. Fleet tries again once an hour.
-- **Device blocked although Fleet shows a Google device ID**: The end user is signed in with a second Google Workspace account that Fleet didn't mark, or the access level's key doesn't match your customer ID. Check the device's **Third-party services** panel in the Google Admin console.
+- **Device blocked although Fleet shows a Google device ID**: The end user is signed in with a second Google Workspace account that Fleet didn't mark, or the access level's condition doesn't match the one in [Step 7](#step-7-turn-on-blocking). Check the device's **Third-party services** panel in the Google Admin console.
 - **Device blocked after a wipe**: Google creates a new device after a factory reset or a wipe. Remove the host's Google device ID as described in [Remove a device](#remove-a-device). On an iPhone or iPad, ask the end user to sign in to Gmail and open **Self-service** again.
 
 ## Advanced
@@ -293,7 +295,7 @@ If you deployed the page before Fleet 4.96:
 
 Devices that are already registered stay marked as managed. Within 5 minutes of connecting, Fleet takes over the company-owned hosts whose saved Google device ID matches a device in Google, and their end users don't sign in again.
 
-Your access level keeps working. To only trust Fleet's mark, replace its condition with the one in [Step 7](#step-7-turn-on-blocking).
+Your access level keeps working.
 
 #### Additional prerequisites
 

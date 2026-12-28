@@ -882,13 +882,18 @@ const windowsWipeAcknowledged = `EXISTS (
 	WHERE hma.host_id = h.id AND wmcr.status_code LIKE '2%'
 )`
 
-// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, before that
-// status goes, since the device lost its agent. The device can then claim the host again like one no agent has enrolled as, and
-// end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper of
-// MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
+// forgetAgentAfterWindowsWipeDB clears the node keys of a host coming back from a wipe or reset it acknowledged, and the install key
+// of its zero-touch fleetd install, before that status goes, since the device lost its agent. The device can then claim the host
+// again like one no agent has enrolled as, and end user authentication treats fleetd's next enrollment as new. The mysqlredis wrapper
+// of MDMWindowsDeleteEnrolledDeviceOnReenrollment invalidates the host cache.
 func forgetAgentAfterWindowsWipeDB(ctx context.Context, tx sqlx.ExtContext, hostUUID string) error {
 	if hostUUID == "" {
 		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id SET wzt.install_key_hash = NULL
+		WHERE h.uuid = ? AND `+windowsWipeAcknowledged, hostUUID); err != nil {
+		return ctxerr.Wrap(ctx, err, "clear windows zero-touch install key after wipe")
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE hosts h SET h.orbit_node_key = NULL, h.node_key = NULL
@@ -3619,8 +3624,8 @@ func (ds *Datastore) NewMDMWindowsConfigProfile(ctx context.Context, cp fleet.MD
 	profileUUID := "w" + uuid.New().String()
 	insertProfileStmt := `
 INSERT INTO
-    mdm_windows_configuration_profiles (profile_uuid, team_id, name, description, syncml, hidden, uploaded_at)
-(SELECT ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() FROM DUAL WHERE
+    mdm_windows_configuration_profiles (profile_uuid, team_id, name, description, syncml, hidden, targets_bitlocker_csp, uploaded_at)
+(SELECT ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() FROM DUAL WHERE
 	NOT EXISTS (
 		SELECT 1 FROM mdm_apple_configuration_profiles WHERE name = ? AND team_id = ?
 	) AND NOT EXISTS (
@@ -3636,7 +3641,7 @@ INSERT INTO
 	}
 
 	err := ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		res, err := tx.ExecContext(ctx, insertProfileStmt, profileUUID, teamID, cp.Name, cp.Description, cp.SyncML, cp.Hidden, cp.Name, teamID, cp.Name, teamID, cp.Name, teamID)
+		res, err := tx.ExecContext(ctx, insertProfileStmt, profileUUID, teamID, cp.Name, cp.Description, cp.SyncML, cp.Hidden, cp.TargetsBitLockerCSP, cp.Name, teamID, cp.Name, teamID, cp.Name, teamID)
 		if err != nil {
 			switch {
 			case IsDuplicate(err):
@@ -3767,11 +3772,11 @@ func (ds *Datastore) UpdateMDMWindowsConfigProfile(ctx context.Context, cp fleet
 			// Only new contents count as a new upload, so a rename doesn't
 			// re-send the profile.
 			const setClause = `UPDATE mdm_windows_configuration_profiles
-SET syncml = ?, name = ?, description = ?, hidden = ?, uploaded_at = IF(?, CURRENT_TIMESTAMP(), uploaded_at)
+SET syncml = ?, name = ?, description = ?, hidden = ?, targets_bitlocker_csp = ?, uploaded_at = IF(?, CURRENT_TIMESTAMP(), uploaded_at)
 WHERE profile_uuid = ?`
 
 			stmt := setClause
-			args := []any{cp.SyncML, cp.Name, cp.Description, cp.Hidden, contentChanged, cp.ProfileUUID}
+			args := []any{cp.SyncML, cp.Name, cp.Description, cp.Hidden, cp.TargetsBitLockerCSP, contentChanged, cp.ProfileUUID}
 			if nameChanged {
 				guard, guardArgs := profileRenameGuard(windowsProfileNameTables.profileTable, cp.Name, teamID)
 				stmt += guard
@@ -4045,17 +4050,18 @@ WHERE
 	const insertNewOrEditedProfile = `
 INSERT INTO
   mdm_windows_configuration_profiles (
-    profile_uuid, team_id, name, description, syncml, hidden, uploaded_at
+    profile_uuid, team_id, name, description, syncml, hidden, targets_bitlocker_csp, uploaded_at
   )
 VALUES
   -- see https://stackoverflow.com/a/51393124/1094941
-  ( CONCAT('` + fleet.MDMWindowsProfileUUIDPrefix + `', CONVERT(UUID() USING utf8mb4)), ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() )
+  ( CONCAT('` + fleet.MDMWindowsProfileUUIDPrefix + `', CONVERT(UUID() USING utf8mb4)), ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP() )
 ON DUPLICATE KEY UPDATE
   uploaded_at = IF(syncml = VALUES(syncml) AND name = VALUES(name), uploaded_at, CURRENT_TIMESTAMP()),
   name = VALUES(name),
   description = VALUES(description),
   syncml = VALUES(syncml),
-  hidden = VALUES(hidden)
+  hidden = VALUES(hidden),
+  targets_bitlocker_csp = VALUES(targets_bitlocker_csp)
 `
 
 	// use a profile team id of 0 if no-team
@@ -4187,7 +4193,7 @@ ON DUPLICATE KEY UPDATE
 	// insert the new profiles and the ones that have changed
 	for _, p := range incomingProfs {
 		if result, err = tx.ExecContext(ctx, insertNewOrEditedProfile, profTeamID, p.Name, p.Description,
-			p.SyncML, p.Hidden); err != nil {
+			p.SyncML, p.Hidden, p.TargetsBitLockerCSP); err != nil {
 			return false, nil, ctxerr.Wrapf(ctx, err, "insert new/edited profile with name %q", p.Name)
 		}
 		updatedDB = updatedDB || insertOnDuplicateDidInsertOrUpdate(result)

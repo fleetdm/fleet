@@ -19,6 +19,8 @@ This guide is for devices that don't join Microsoft Entra ID during setup. If yo
 - A USB drive.
 - Target devices running Windows 10 or 11, before their first boot.
 
+> **Note:** If you use Okta, make sure the [app sign-in policy](https://help.okta.com/oie/en-us/content/topics/identity-engine/policies/about-app-sign-on-policies.htm) on your Fleet SAML app allows an Okta Verify code or push. A policy that only allows phishing-resistant factors can't be completed during setup, because Okta Verify isn't installed on the computer yet, so Okta Verify FastPass isn't available.
+
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
 
 

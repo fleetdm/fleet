@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -370,6 +371,13 @@ func TestInstalledApplicationListHandler(t *testing.T) {
 // in enqueued, keyed by RequestType.
 func newRecoveryLockTestCommander(t *testing.T) (*apple_mdm.MDMAppleCommander, map[string]*mdm.CommandWithSubtype) {
 	t.Helper()
+	return newRecoveryLockTestCommanderWithPushErr(t, nil)
+}
+
+// newRecoveryLockTestCommanderWithPushErr is newRecoveryLockTestCommander, but every push
+// fails as a whole with pushErr after the command is enqueued.
+func newRecoveryLockTestCommanderWithPushErr(t *testing.T, pushErr error) (*apple_mdm.MDMAppleCommander, map[string]*mdm.CommandWithSubtype) {
+	t.Helper()
 	enqueued := make(map[string]*mdm.CommandWithSubtype)
 	mdmStorage := &mdmmock.MDMAppleStore{}
 	mdmStorage.EnqueueCommandFunc = func(_ context.Context, _ []string, cmd *mdm.CommandWithSubtype) (map[string]error, error) {
@@ -377,6 +385,9 @@ func newRecoveryLockTestCommander(t *testing.T) (*apple_mdm.MDMAppleCommander, m
 		return nil, nil
 	}
 	mdmStorage.RetrievePushInfoFunc = func(_ context.Context, ids []string) (map[string]*mdm.Push, error) {
+		if pushErr != nil {
+			return nil, pushErr
+		}
 		return map[string]*mdm.Push{}, nil
 	}
 	pushFactory, _ := newMockAPNSPushProviderFactory()
@@ -607,6 +618,57 @@ func TestSetRecoveryLockResultsHandler(t *testing.T) {
 
 		err := handler(ctx, newResult(fleet.MDMAppleStatusAcknowledged, nil))
 		require.NoError(t, err)
+	})
+
+	// The verify is enqueued before its push fails, so the device still answers it.
+	// Retrying would drop the verify UUID that answer has to match.
+	t.Run("a failed push after the verify is enqueued keeps it pending", func(t *testing.T) {
+		mismatch := []mdm.ErrorChain{{ErrorCode: 70, ErrorDomain: "MDMClientError"}}
+		cases := []struct {
+			name     string
+			pending  fleet.HostRecoveryLockPending
+			status   string
+			errChain []mdm.ErrorChain
+		}{
+			{"set", fleet.HostRecoveryLockPending{OperationType: fleet.MDMOperationTypeInstall}, fleet.MDMAppleStatusAcknowledged, nil},
+			{"clear", fleet.HostRecoveryLockPending{OperationType: fleet.MDMOperationTypeRemove}, fleet.MDMAppleStatusAcknowledged, nil},
+			{
+				"last known password",
+				fleet.HostRecoveryLockPending{OperationType: fleet.MDMOperationTypeInstall, HasCurrentPassword: true},
+				fleet.MDMAppleStatusError, mismatch,
+			},
+		}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				ds := new(mock.DataStore)
+				ds.GetPendingRecoveryLockFunc = func(_ context.Context, _ string) (*fleet.HostRecoveryLockPending, error) {
+					p := c.pending
+					p.PendingSetCommandUUID = new(cmdUUID)
+					return &p, nil
+				}
+				var pendingVerifyUUID string
+				ds.SetRecoveryLockVerifyingFunc = func(_ context.Context, _, _, verifyUUID string) error {
+					pendingVerifyUUID = verifyUUID
+					return nil
+				}
+				ds.SetRecoveryLockVerifyingLastKnownPasswordFunc = func(_ context.Context, _, _, verifyUUID string) error {
+					pendingVerifyUUID = verifyUUID
+					return nil
+				}
+				ds.RetryRecoveryLockFunc = func(_ context.Context, _, _ string) error {
+					t.Fatal("RetryRecoveryLock must not be called when only the push failed")
+					return nil
+				}
+
+				commander, enqueued := newRecoveryLockTestCommanderWithPushErr(t, errors.New("push provider unavailable"))
+				handler := NewSetRecoveryLockResultsHandler(ds, logger, commander)
+
+				require.NoError(t, handler(ctx, newResult(c.status, c.errChain)))
+				verifyCmd, ok := enqueued[fleet.VerifyRecoveryLockCmdName]
+				require.True(t, ok, "VerifyRecoveryLock should be enqueued")
+				assert.Equal(t, pendingVerifyUUID, verifyCmd.CommandUUID)
+			})
+		}
 	})
 }
 
@@ -928,6 +990,26 @@ func TestVerifyRecoveryLockResultsHandler(t *testing.T) {
 		assert.Equal(t, capturedNewUUID, cmd.CommandUUID)
 		assert.NotContains(t, enqueued, fleet.SetRecoveryLockCmdName,
 			"a verify retry must never re-run the set")
+	})
+
+	t.Run("a failed push for the re-issued verify doesn't fail the result", func(t *testing.T) {
+		ds := new(mock.DataStore)
+		ds.GetPendingRecoveryLockFunc = pendingFn(fleet.MDMOperationTypeInstall, false, 0)
+		var newVerifyUUID string
+		ds.RetryRecoveryLockVerifyFunc = func(_ context.Context, _, _, newUUID string) error {
+			newVerifyUUID = newUUID
+			return nil
+		}
+
+		commander, enqueued := newRecoveryLockTestCommanderWithPushErr(t, errors.New("push provider unavailable"))
+		handler := NewVerifyRecoveryLockResultsHandler(ds, logger, commander, nil)
+
+		err := handler(ctx, newResult(fleet.MDMAppleStatusError,
+			[]mdm.ErrorChain{{ErrorCode: 12345, ErrorDomain: "SomeTransientError", LocalizedDescription: "Network timeout"}}))
+		require.NoError(t, err)
+		cmd, ok := enqueued[fleet.VerifyRecoveryLockCmdName]
+		require.True(t, ok, "a replacement VerifyRecoveryLock should be enqueued")
+		assert.Equal(t, newVerifyUUID, cmd.CommandUUID)
 	})
 
 	t.Run("result for a stale command UUID is ignored", func(t *testing.T) {

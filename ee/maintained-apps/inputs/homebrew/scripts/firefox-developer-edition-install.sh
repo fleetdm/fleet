@@ -245,7 +245,7 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Firefox Developer Edition.app" "$APPDIR/.Firefox Developer Edition.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Firefox Developer Edition.app.fleet-new" || ! cp -R "$TMPDIR/Firefox Developer Edition.app" "$APPDIR/.Firefox Developer Edition.app.fleet-new/Firefox Developer Edition.app"; then
 	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
 	exit 1
 fi
@@ -256,13 +256,16 @@ if [ -d "$APPDIR/Firefox Developer Edition.app" ] && ! mv "$APPDIR/Firefox Devel
 	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Firefox Developer Edition.app.fleet-new" "$APPDIR/Firefox Developer Edition.app"; then
+if ! mv "$APPDIR/.Firefox Developer Edition.app.fleet-new/Firefox Developer Edition.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Firefox Developer Edition.app.fleet-new"
-	if [ -d "$TMPDIR/Firefox Developer Edition.app.bkp" ]; then
+	if [ -e "$APPDIR/Firefox Developer Edition.app" ]; then
+		echo "Firefox Developer Edition.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Firefox Developer Edition.app.bkp" ]; then
 		mv "$TMPDIR/Firefox Developer Edition.app.bkp" "$APPDIR/Firefox Developer Edition.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Firefox Developer Edition.app.fleet-new"
 if ! chown -R root:admin "$APPDIR/Firefox Developer Edition.app" || ! chmod -R a+rX,a-st,ug+w,o-w "$APPDIR/Firefox Developer Edition.app"; then
 	echo "Failed to set ownership and permissions on Firefox Developer Edition.app; Firefox will prompt for its helper tool before it can update."
 fi

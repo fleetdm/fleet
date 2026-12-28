@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.46.0",
+      "version": "0.47.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Headlamp (Machine)' AND publisher = 'Kinvolk';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Headlamp (Machine)' AND publisher = 'Kinvolk' AND version_compare(version, '0.46.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Headlamp (Machine)' AND publisher = 'Kinvolk' AND version_compare(version, '0.47.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'headlamp.exe');"
       },
-      "installer_url": "https://github.com/kubernetes-sigs/headlamp/releases/download/v0.46.0/Headlamp-0.46.0-win-x64.msi",
+      "installer_url": "https://github.com/kubernetes-sigs/headlamp/releases/download/v0.47.0/Headlamp-0.47.0-win-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "ba4a453c",
-      "sha256": "595e97a2046bd29faba0c2ffdab6679e030d6b44e1bba79f1d24120a989d8667",
+      "sha256": "968fdc4a879e7947a79b69bf2b0a775034cd34e08a143fe56169e3b8f6781ab4",
       "default_categories": [
         "Developer tools"
       ],

@@ -1068,9 +1068,11 @@ type AutomaticInstallPolicy struct {
 type PatchPolicyData struct {
 	ID                           uint   `json:"id" db:"id"`
 	Name                         string `json:"name" db:"name"`
+	SoftwareInstallerID          *uint  `json:"-" db:"software_installer_id"`
 	PatchWhenClosed              bool   `json:"patch_when_closed" db:"patch_when_closed"`
 	NotifyBeforePatching         bool   `json:"notify_before_patching" db:"notify_before_patching"`
 	PatchDeadline                bool   `json:"patch_deadline" db:"patch_deadline"`
+	ForcePatch                   bool   `json:"force_patch" db:"-"`
 	ContinuousAutomationsEnabled bool   `json:"continuous_automations_enabled" db:"continuous_automations_enabled"`
 }
 
@@ -1281,6 +1283,7 @@ type HostSoftwareInstalledVersion struct {
 	Release          string     `json:"release,omitempty" db:"release"`
 	BundleIdentifier string     `json:"bundle_identifier,omitempty" db:"bundle_identifier"`
 	LastOpenedAt     *time.Time `json:"last_opened_at,omitempty" db:"last_opened_at"`
+	LastInstalledAt  *time.Time `json:"-" db:"last_installed_at"`
 
 	Vulnerabilities      []string                   `json:"vulnerabilities" db:"vulnerabilities"`
 	InstalledPaths       []string                   `json:"installed_paths"`
@@ -1293,10 +1296,12 @@ func (hsv *HostSoftwareInstalledVersion) MarshalJSON() ([]byte, error) {
 	type Alias HostSoftwareInstalledVersion
 	return json.Marshal(&struct {
 		*Alias
-		LastOpenedAt any `json:"last_opened_at,omitempty"`
+		LastOpenedAt    any `json:"last_opened_at,omitempty"`
+		LastInstalledAt any `json:"last_installed_at"`
 	}{
-		Alias:        (*Alias)(hsv),
-		LastOpenedAt: marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
+		Alias:           (*Alias)(hsv),
+		LastOpenedAt:    marshalLastOpenedAt(hsv.Source, hsv.LastOpenedAt),
+		LastInstalledAt: marshalLastInstalledAt(hsv.LastInstalledAt),
 	})
 }
 
@@ -1306,7 +1311,8 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 	type Alias HostSoftwareInstalledVersion
 	aux := &struct {
 		*Alias
-		LastOpenedAt json.RawMessage `json:"last_opened_at"`
+		LastOpenedAt    json.RawMessage `json:"last_opened_at"`
+		LastInstalledAt json.RawMessage `json:"last_installed_at"`
 	}{
 		Alias: (*Alias)(hsv),
 	}
@@ -1314,7 +1320,10 @@ func (hsv *HostSoftwareInstalledVersion) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	var err error
-	hsv.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt)
+	if hsv.LastOpenedAt, err = unmarshalLastOpenedAt(aux.LastOpenedAt); err != nil {
+		return err
+	}
+	hsv.LastInstalledAt, err = unmarshalLastOpenedAt(aux.LastInstalledAt)
 	return err
 }
 

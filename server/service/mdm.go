@@ -3074,9 +3074,9 @@ func (svc *Service) BatchSetMDMProfiles(
 	if tmID != nil {
 		batchTeamID = *tmID
 	}
-	if err := svc.validateBatchProfileSchemas(ctx, appCfg, batchTeamID, profilesWithSecrets, profiles,
+	if err := svc.validateBatchChangedProfiles(ctx, appCfg, batchTeamID, profilesWithSecrets, profiles,
 		appleProfiles, appleDecls, windowsProfiles); err != nil {
-		return ctxerr.Wrap(ctx, err, "validating profile schemas")
+		return ctxerr.Wrap(ctx, err, "validating changed profiles")
 	}
 
 	// Now that validation is done, we remove the exposed secret variables from the profiles

@@ -995,6 +995,7 @@ const DeviceUserPage = ({
                   className={fullWidthCardClass}
                   vitalsData={vitalsData}
                   munki={deviceMacAdminsData?.munki}
+                  mdmEnrollment={host.mdm}
                   onMyDevicePage
                 />
                 <UserCard

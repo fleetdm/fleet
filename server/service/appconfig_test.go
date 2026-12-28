@@ -4420,6 +4420,22 @@ func TestModifyAppConfigAndroidZeroTouchOnlyEnrollment(t *testing.T) {
 			expectErr:         "mdm.only_allow_android_zero_touch_enrollment",
 		},
 		{
+			name:              "free keeps it on an unrelated change",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"org_info":{"org_name":"Test2"}}`,
+			expectStored:      true,
+		},
+		{
+			name:              "free can re-save the stored value",
+			tier:              fleet.TierFree,
+			oldZeroTouchOnly:  true,
+			androidConfigured: true,
+			payload:           `{"mdm":{"only_allow_android_zero_touch_enrollment":true}}`,
+			expectStored:      true,
+		},
+		{
 			name:              "free can turn it off",
 			tier:              fleet.TierFree,
 			oldZeroTouchOnly:  true,
@@ -4556,6 +4572,9 @@ func TestDiskEncryptionPrecedence(t *testing.T) {
 				OrgInfo:        fleet.OrgInfo{OrgName: "Test"},
 				ServerSettings: fleet.ServerSettings{ServerURL: "https://example.org"},
 				MDM:            tc.stored,
+			}
+			ds.GetCustomDiskEncryptionProfilesFunc = func(context.Context, uint) (*fleet.CustomDiskEncryptionProfiles, error) {
+				return &fleet.CustomDiskEncryptionProfiles{}, nil
 			}
 			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
 				return dsAppConfig, nil

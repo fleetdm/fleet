@@ -23,13 +23,18 @@ jobs:
         run: mkdir -p /tmp/scorecard-results
 
       - name: Install Scorecard
+        env:
+          # Pinned so the install doesn't depend on the rate-limited releases API.
+          # To upgrade, update both values from the release's scorecard_checksums.txt.
+          SCORECARD_VERSION: v5.7.0
+          SCORECARD_SHA256: 3b08ec0a8681806c3e744ec9210742a502c7d66f06f25523b70f7128738235d3
         run: |
-          SCORECARD_VERSION=$(curl -s https://api.github.com/repos/ossf/scorecard/releases/latest | jq -r '.tag_name')
           echo "Installing Scorecard $SCORECARD_VERSION"
           SCORECARD_URL="https://github.com/ossf/scorecard/releases/download/${SCORECARD_VERSION}/scorecard_${SCORECARD_VERSION#v}_linux_amd64.tar.gz"
           echo "Downloading from: $SCORECARD_URL"
           mkdir -p /tmp/scorecard-install
-          curl -sSfL "$SCORECARD_URL" -o /tmp/scorecard-install/scorecard.tar.gz
+          curl -sSfL --retry 3 "$SCORECARD_URL" -o /tmp/scorecard-install/scorecard.tar.gz
+          echo "${SCORECARD_SHA256}  /tmp/scorecard-install/scorecard.tar.gz" | sha256sum --check --strict -
           tar -xz -C /tmp/scorecard-install -f /tmp/scorecard-install/scorecard.tar.gz
           chmod +x /tmp/scorecard-install/scorecard
           ln -s /tmp/scorecard-install/scorecard /usr/local/bin/scorecard

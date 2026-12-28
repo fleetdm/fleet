@@ -12,11 +12,13 @@ package ioreg
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/fleetdm/fleet/v4/orbit/pkg/dataflatten"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/dataflattentable"
 	"github.com/fleetdm/fleet/v4/orbit/pkg/table/tablehelpers"
+	"github.com/micromdm/plist"
 	"github.com/osquery/osquery-go/plugin/table"
 	"github.com/rs/zerolog"
 )
@@ -139,5 +141,11 @@ func (t *Table) flattenOutput(dataQuery string, systemOutput []byte) ([]dataflat
 		dataflatten.WithQuery(strings.Split(dataQuery, "/")),
 	}
 
-	return dataflatten.Plist(systemOutput, flattenOpts...)
+	// ioreg's output mirrors the I/O Registry, so it can exceed plist.DefaultLimits
+	// legitimately; micromdm's own limits and dataflatten's row limit still apply.
+	var data any
+	if err := plist.Unmarshal(systemOutput, &data); err != nil {
+		return nil, fmt.Errorf("unmarshalling ioreg output: %w", err)
+	}
+	return dataflatten.Flatten(data, flattenOpts...)
 }

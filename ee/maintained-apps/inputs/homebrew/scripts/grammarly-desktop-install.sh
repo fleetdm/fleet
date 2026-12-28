@@ -222,25 +222,31 @@ detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 # Homebrew uses: app "Grammarly Installer.app", target: "Grammarly Desktop.app"
 # This means we extract "Grammarly Installer.app" and copy it to "/Applications/Grammarly Desktop.app"
-quit_and_track_application 'com.grammarly.ProjectLlama' || exit 1
-
-# Remove existing app if present
-if [ -d "$APPDIR/Grammarly Desktop.app" ]; then
-	rm -rf "$APPDIR/Grammarly Desktop.app"
-fi
-
-# Copy Grammarly Installer.app from temp directory to Applications as Grammarly Desktop.app
-if [ -d "$TMPDIR/Grammarly Installer.app" ]; then
-	if ! cp -R "$TMPDIR/Grammarly Installer.app" "$APPDIR/Grammarly Desktop.app"; then
-		# remove the partial copy so a failed install isn't inventoried as the new version
-		rm -rf "$APPDIR/Grammarly Desktop.app"
-		echo "Installation failed"
-		exit 1
-	fi
-	echo "Installation verified"
-else
+if [ ! -d "$TMPDIR/Grammarly Installer.app" ]; then
 	echo "Error: Grammarly Installer.app not found in extracted files"
 	exit 1
 fi
+rm -rf "$APPDIR/.Grammarly Desktop.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.Grammarly Desktop.app.fleet-new" || ! cp -R "$TMPDIR/Grammarly Installer.app" "$APPDIR/.Grammarly Desktop.app.fleet-new/Grammarly Desktop.app"; then
+	rm -rf "$APPDIR/.Grammarly Desktop.app.fleet-new"
+	echo "Installation failed"
+	exit 1
+fi
+quit_and_track_application 'com.grammarly.ProjectLlama' || { rm -rf "$APPDIR/.Grammarly Desktop.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Grammarly Desktop.app" ] && ! mv "$APPDIR/Grammarly Desktop.app" "$TMPDIR/Grammarly Desktop.app.bkp"; then
+	rm -rf "$APPDIR/.Grammarly Desktop.app.fleet-new"
+	exit 1
+fi
+if ! mv "$APPDIR/.Grammarly Desktop.app.fleet-new/Grammarly Desktop.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.Grammarly Desktop.app.fleet-new"
+	if [ -e "$APPDIR/Grammarly Desktop.app" ]; then
+		echo "Grammarly Desktop.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Grammarly Desktop.app.bkp" ]; then
+		mv "$TMPDIR/Grammarly Desktop.app.bkp" "$APPDIR/Grammarly Desktop.app"
+	fi
+	exit 1
+fi
+rmdir "$APPDIR/.Grammarly Desktop.app.fleet-new"
+echo "Installation verified"
 
 relaunch_application 'com.grammarly.ProjectLlama' "$APPDIR/Grammarly Desktop.app"

@@ -258,7 +258,9 @@ func TestInstallScriptPkgWithChoicesPropagatesExitCode(t *testing.T) {
 // done so it can't be reopened during it, and every failure must exit
 // non-zero, leave the previous version in place, and remove the staged copy,
 // so a failed install neither reports success nor leaves the host without a
-// working app.
+// working app. An app that's back at its path when the new copy is moved in
+// (its own updater installed a pending update when it quit) must be left as it
+// is, with nothing nested inside it, and fail the install.
 func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires bash")
@@ -281,11 +283,12 @@ func TestInstallScriptAppSwapKeepsAppInPlace(t *testing.T) {
 	require.Less(t, strings.Index(block, "cp -R"), strings.Index(block, "quit_and_track_application '"))
 	require.Less(t, strings.Index(block, "quit_and_track_application '"), strings.Index(block, `mv "$APPDIR/Foo Bar.app"`))
 
-	// fail names the command (rm, cp, quit, aside or swap) that fails. cp
+	// fail names the command (rm, mkdir, cp, quit, aside or swap) that fails. cp
 	// records whether the installed app was still in place when the copy ran, a
 	// failing cp leaves a partial copy behind, as an interrupted copy would, and
 	// a failing rm leaves the staged copy it couldn't remove. quit records
-	// whether the copy was already staged.
+	// whether the copy was already staged. "reappears" puts an app back at the
+	// path just before the staged copy is moved in.
 	run := func(t *testing.T, installed, leftover bool, fail string) (appDir, tmpDir, out string, err error) {
 		dir := t.TempDir()
 		appDir = filepath.Join(dir, "Applications")
@@ -320,10 +323,20 @@ rm() {
   fi
   command rm "$@"
 }
+mkdir() {
+  if [[ "$FAIL" == mkdir && "$1" == *.fleet-new ]]; then
+    echo "mkdir: $1: Operation not permitted" >&2
+    return 1
+  fi
+  command mkdir "$@"
+}
 mv() {
-  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new ]]; then
+  if [[ "$FAIL" == aside && "$1" == "$APPDIR/Foo Bar.app" ]] || [[ "$FAIL" == swap && "$1" == *.fleet-new/* ]]; then
     echo "mv: rename $1 to $2: Operation not permitted" >&2
     return 1
+  fi
+  if [[ "$FAIL" == reappears && "$1" == *.fleet-new/* ]]; then
+    command mkdir "$APPDIR/Foo Bar.app" && echo -n updater > "$APPDIR/Foo Bar.app/version"
   fi
   command mv "$@"
 }
@@ -366,7 +379,7 @@ mv() {
 				require.Equal(t, "old", string(b))
 			}
 
-			for _, fail := range []string{"cp", "quit", "aside", "swap"} {
+			for _, fail := range []string{"mkdir", "cp", "quit", "aside", "swap"} {
 				if fail == "aside" && !installed {
 					continue
 				}
@@ -381,6 +394,19 @@ mv() {
 				} else {
 					require.Empty(t, entries(t, appDir), fail)
 				}
+			}
+
+			appDir, tmpDir, out, err = run(t, installed, false, "reappears")
+			var reappearedErr *exec.ExitError
+			require.ErrorAs(t, err, &reappearedErr, out)
+			require.Equal(t, 1, reappearedErr.ExitCode(), out)
+			require.Contains(t, out, "Foo Bar.app was put back while it was being replaced")
+			require.NotContains(t, out, "relaunched")
+			require.Equal(t, "updater", version(t, appDir))
+			require.Equal(t, []string{"Foo Bar.app"}, entries(t, appDir))
+			require.Equal(t, []string{"version"}, entries(t, filepath.Join(appDir, "Foo Bar.app")), "nothing is nested in the app")
+			if installed {
+				require.DirExists(t, filepath.Join(tmpDir, "Foo Bar.app.bkp"), "the previous version isn't moved into the app either")
 			}
 
 			// A leftover that can't be removed must stop the install before the
@@ -2843,6 +2869,7 @@ func TestQuitHelpersPassBundleIDAsData(t *testing.T) {
 const rootCommandStubs = `cp() { echo "cp $*"; }
 mv() { echo "mv $*"; }
 rm() { echo "rm $*"; }
+mkdir() { echo "mkdir $*"; }
 rmdir() { echo "rmdir $*"; }
 installer() { echo "installer $*"; }
 pkgutil() { :; }

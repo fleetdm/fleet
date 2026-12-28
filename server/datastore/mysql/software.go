@@ -758,6 +758,7 @@ SELECT
     s.ai_tool,
     s.checksum,
     hs.last_opened_at,
+    hs.last_installed_at,
     sm.epoch
 FROM
     software s
@@ -876,7 +877,7 @@ func (ds *Datastore) applyChangesForNewSoftwareDB(
 
 			// Link the pre-inserted software to this host
 			// Software inventory entries were already created in Phase 1
-			inserted, err := ds.linkSoftwareToHost(ctx, tx, hostID, incomingSoftwareByChecksum)
+			inserted, err := ds.linkSoftwareToHost(ctx, tx, hostID, incomingSoftwareByChecksum, deleted)
 			if err != nil {
 				return err
 			}
@@ -2038,14 +2039,24 @@ func correctStoredEpochsDB(ctx context.Context, tx sqlx.ExtContext, deleted, ins
 
 // linkSoftwareToHost links pre-inserted software to a host.
 // This assumes software inventory entries already exist.
+//
+// Software the same report unlinked the host from (unlinked) and links it back to keeps the
+// last_installed_at it had: it is the same software, so Fleet didn't see it anew.
 func (ds *Datastore) linkSoftwareToHost(
 	ctx context.Context,
 	tx sqlx.ExtContext,
 	hostID uint,
 	softwareChecksums map[string]fleet.Software,
+	unlinked []fleet.Software,
 ) ([]fleet.Software, error) {
 	var insertsHostSoftware []interface{}
 	var insertedSoftware []fleet.Software
+	var values strings.Builder
+
+	unlinkedLastInstalledAt := make(map[uint]*time.Time, len(unlinked))
+	for _, sw := range unlinked {
+		unlinkedLastInstalledAt[sw.ID] = sw.LastInstalledAt
+	}
 
 	// Build map of all checksums we need to link
 	allChecksums := make([]string, 0, len(softwareChecksums))
@@ -2071,7 +2082,16 @@ func (ds *Datastore) linkSoftwareToHost(
 	for checksum, sw := range softwareChecksums {
 		if existing, ok := softwareSummaryByChecksum[checksum]; ok {
 			sw.ID = existing.ID
+			if values.Len() > 0 {
+				values.WriteString(",")
+			}
 			insertsHostSoftware = append(insertsHostSoftware, hostID, sw.ID, sw.LastOpenedAt)
+			if lastInstalledAt, ok := unlinkedLastInstalledAt[sw.ID]; ok {
+				values.WriteString("(?,?,?,?)")
+				insertsHostSoftware = append(insertsHostSoftware, lastInstalledAt)
+			} else {
+				values.WriteString("(?,?,?,CURRENT_TIMESTAMP)")
+			}
 			insertedSoftware = append(insertedSoftware, sw)
 		} else {
 			// Log missing software but continue
@@ -2087,8 +2107,7 @@ func (ds *Datastore) linkSoftwareToHost(
 	// Insert host_software links
 	// INSERT IGNORE handles duplicate key errors for idempotency.
 	if len(insertsHostSoftware) > 0 {
-		values := strings.TrimSuffix(strings.Repeat("(?,?,?),", len(insertsHostSoftware)/3), ",")
-		stmt := fmt.Sprintf(`INSERT IGNORE INTO host_software (host_id, software_id, last_opened_at) VALUES %s`, values)
+		stmt := fmt.Sprintf(`INSERT IGNORE INTO host_software (host_id, software_id, last_opened_at, last_installed_at) VALUES %s`, values.String())
 		if _, err := tx.ExecContext(ctx, stmt, insertsHostSoftware...); err != nil {
 			return nil, ctxerr.Wrap(ctx, err, "insert host software")
 		}
@@ -2835,7 +2854,7 @@ func selectSoftwareSQL(opts fleet.SoftwareListOptions) (string, []interface{}, e
 					goqu.I("hs.host_id").Eq(opts.HostID),
 				),
 			).
-			SelectAppend("hs.last_opened_at")
+			SelectAppend("hs.last_opened_at", "hs.last_installed_at")
 		if opts.TeamID != nil {
 			ds = ds.
 				Join(
@@ -3043,6 +3062,7 @@ func selectSoftwareSQL(opts fleet.SoftwareListOptions) (string, []interface{}, e
 	if opts.HostID != nil {
 		ds = ds.SelectAppend(
 			goqu.I("s.last_opened_at"),
+			goqu.I("s.last_installed_at"),
 		)
 	}
 
@@ -4341,6 +4361,7 @@ type hostSoftware struct {
 
 	ExitCode                  *int       `db:"exit_code"`
 	LastOpenedAt              *time.Time `db:"last_opened_at"`
+	LastInstalledAt           *time.Time `db:"last_installed_at"`
 	BundleIdentifier          *string    `db:"bundle_identifier"`
 	TitleBundleIdentifier     *string    `db:"title_bundle_identifier"`
 	Version                   *string    `db:"version"`
@@ -4385,6 +4406,7 @@ func hostInstalledSoftware(ds *Datastore, ctx context.Context, hostID uint) ([]*
 			software_titles.id AS id,
 			host_software.software_id AS software_id,
 			host_software.last_opened_at,
+			host_software.last_installed_at,
 			software.source AS software_source,
 			software.extension_for AS software_extension_for,
 			software.version AS version,
@@ -5857,6 +5879,7 @@ func (a *hostSoftwareTitleAssembler) addRecord(
 			Source:           ptr.ValOrZero(software.SoftwareSource),
 			Release:          ptr.ValOrZero(software.SoftwareRelease),
 			LastOpenedAt:     software.LastOpenedAt,
+			LastInstalledAt:  software.LastInstalledAt,
 			SoftwareID:       softwareID,
 			SoftwareTitleID:  softwareTitleRecord.ID,
 			InstalledPaths:   a.installedPathBySoftwareId[softwareID],

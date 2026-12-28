@@ -13,6 +13,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/profilevalidation"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 )
 
@@ -219,8 +220,17 @@ func (svc *Service) validateProfileSchemaWith(ctx context.Context, schema *profi
 }
 
 // profileValidationUserError turns a *profileValidationError from the single
-// add/edit paths into the 422 the UI shows as its toast; other errors pass through.
+// add/edit paths into the 422 the UI shows as its toast, and rewords the disk
+// encryption conflict for an edit; other errors pass through.
 func profileValidationUserError(err error, edit bool) error {
+	if bre, ok := errors.AsType[*fleet.BadRequestError](err); ok && edit {
+		switch bre.Message {
+		case fleet.DiskEncryptionAlreadyEnforcedErrorMessage:
+			return &fleet.BadRequestError{Message: fleet.DiskEncryptionAlreadyEnforcedEditErrorMessage}
+		case fleet.DiskEncryptionEscrowAlreadyOnErrorMessage:
+			return &fleet.BadRequestError{Message: fleet.DiskEncryptionEscrowAlreadyOnEditErrorMessage}
+		}
+	}
 	pvErr, ok := errors.AsType[*profileValidationError](err)
 	if !ok {
 		return err
@@ -232,11 +242,12 @@ func profileValidationUserError(err error, edit bool) error {
 	return fleet.NewInvalidArgumentError("profile", msg)
 }
 
-// validateBatchProfileSchemas runs lenient validation over a batch's new or
-// changed profiles when the setting is on, in payload order and against one
-// schema snapshot, and returns the first finding with the GitOps copy. Content
-// is validated secret-expanded and compared unexpanded.
-func (svc *Service) validateBatchProfileSchemas(
+// validateBatchChangedProfiles checks a batch's new or changed profiles, in
+// payload order: the disk encryption conflict on Premium, and lenient schema
+// validation against one schema snapshot when the setting is on. It returns the
+// first failure with the GitOps copy. Content is checked secret-expanded and
+// compared unexpanded, so re-sending a stored profile is never rejected.
+func (svc *Service) validateBatchChangedProfiles(
 	ctx context.Context,
 	appCfg *fleet.AppConfig,
 	teamID uint,
@@ -246,7 +257,29 @@ func (svc *Service) validateBatchProfileSchemas(
 	appleDecls map[int]*fleet.MDMAppleDeclaration,
 	windowsProfiles map[int]*fleet.MDMWindowsConfigProfile,
 ) error {
-	if !appCfg.MDM.EnableProfileValidation {
+	var diskEncryption fleet.DiskEncryptionConfig
+	// HasFileVaultPayload includes the escrow payload; the verdicts decide what conflicts.
+	var checkDiskEncryption bool
+	if license.IsPremium(ctx) {
+		for _, p := range appleProfiles {
+			checkDiskEncryption = checkDiskEncryption || p.HasFileVaultPayload
+		}
+		for _, p := range windowsProfiles {
+			checkDiskEncryption = checkDiskEncryption || p.TargetsBitLockerCSP
+		}
+	}
+	if checkDiskEncryption {
+		// Read like the rest of the batch: Unassigned from its app config (no_cache honored), fleets from the replica.
+		diskEncryption = appCfg.MDM.DiskEncryptionConfig()
+		if teamID > 0 {
+			tc, err := svc.ds.TeamMDMConfig(ctx, teamID)
+			if err != nil {
+				return ctxerr.Wrap(ctx, err, "getting fleet disk encryption settings")
+			}
+			diskEncryption = tc.DiskEncryptionConfig()
+		}
+	}
+	if !appCfg.MDM.EnableProfileValidation && !checkDiskEncryption {
 		return nil
 	}
 	// Only new or changed content is validated, compared unexpanded against what
@@ -268,6 +301,25 @@ func (svc *Service) validateBatchProfileSchemas(
 			storedSum = stored.WindowsByName[strings.ToLower(windowsProfiles[i].Name)]
 		}
 		if bytes.Equal(storedSum, sum[:]) {
+			continue
+		}
+
+		if checkDiskEncryption {
+			var reason, name string
+			switch {
+			case appleProfiles[i] != nil:
+				reason, name = appleProfiles[i].DiskEncryptionConflictReason(diskEncryption), appleProfiles[i].Name
+			case windowsProfiles[i] != nil:
+				if windowsProfiles[i].TargetsBitLockerCSP && fleet.SyncMLConflictsWithDiskEncryption(expanded[i].Contents, diskEncryption) {
+					reason = fleet.DiskEncryptionAlreadyEnforcedReason
+				}
+				name = windowsProfiles[i].Name
+			}
+			if reason != "" {
+				return fleet.NewInvalidArgumentError("profiles", fmt.Sprintf("Couldn't edit configuration_profiles. %q: %s", name, reason))
+			}
+		}
+		if !appCfg.MDM.EnableProfileValidation {
 			continue
 		}
 
