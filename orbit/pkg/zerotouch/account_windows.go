@@ -6,6 +6,7 @@ package zerotouch
 import (
 	"errors"
 	"fmt"
+	"io"
 	"unicode/utf16"
 	"unsafe"
 
@@ -63,6 +64,12 @@ type userInfo1 struct {
 	homeDir, comment  *uint16
 	flags             uint32
 	scriptPath        *uint16
+}
+
+// userInfo20 mirrors USER_INFO_20 (lmaccess.h).
+type userInfo20 struct {
+	name, fullName, comment *uint16
+	flags, userID           uint32
 }
 
 func utf16Ptr(s string) *uint16 {
@@ -172,6 +179,70 @@ func keptUser(logAll bool) (bool, error) {
 		log.Info().Int("profiles", len(sids)).Int("kept", kept).Msg("windows zero-touch: checked user profiles")
 	}
 	return kept > 0, nil
+}
+
+// signInAccountExists reports whether someone could sign in to Windows without zero-touch: with a local account (see
+// signInAccount), with an Entra ID or domain account that signed in here before, or on a device joined to either.
+func signInAccountExists() (bool, error) {
+	const (
+		filterNormalAccount = 0x2
+		maxPreferredLength  = 0xFFFFFFFF
+	)
+	var resume uint32
+	for {
+		var buf *byte
+		var read, total uint32
+		err := windows.NetUserEnum(nil, 20, filterNormalAccount, &buf, maxPreferredLength, &read, &total, &resume)
+		if err != nil && !errors.Is(err, windows.ERROR_MORE_DATA) {
+			return false, fmt.Errorf("NetUserEnum: %w", err)
+		}
+		var found bool
+		if buf != nil {
+			for _, u := range unsafe.Slice((*userInfo20)(unsafe.Pointer(buf)), read) {
+				found = found || signInAccount(windows.UTF16PtrToString(u.name), u.userID, u.flags&ufAccountDisable == 0)
+			}
+			_ = windows.NetApiBufferFree(buf)
+		}
+		if found {
+			return true, nil
+		}
+		if err == nil {
+			break
+		}
+	}
+	if joined, err := joinedToDirectory(); err != nil || joined {
+		return joined, err
+	}
+	return keptUser(false)
+}
+
+// joinedToDirectory reports whether the device is joined to a domain or to Entra ID, whose accounts can sign in at Windows' own
+// sign-in screen.
+func joinedToDirectory() (bool, error) {
+	var name *uint16
+	var status uint32
+	if err := windows.NetGetJoinInformation(nil, &name, &status); err != nil {
+		return false, fmt.Errorf("NetGetJoinInformation: %w", err)
+	}
+	_ = windows.NetApiBufferFree((*byte)(unsafe.Pointer(name)))
+	if status == windows.NetSetupDomainName {
+		return true, nil
+	}
+	// Windows keeps one subkey per Entra ID join.
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo`,
+		registry.ENUMERATE_SUB_KEYS)
+	if errors.Is(err, registry.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("open the Entra ID join information: %w", err)
+	}
+	defer k.Close()
+	joins, err := k.ReadSubKeyNames(1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, fmt.Errorf("read the Entra ID join information: %w", err)
+	}
+	return len(joins) > 0, nil
 }
 
 // localAccountBySID returns a local account's name, "" if it's gone, and whether it's enabled.

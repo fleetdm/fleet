@@ -10,7 +10,8 @@
 // SYSTEM account, so deleting a user profile can't unenroll the device. A device that didn't enroll in Windows MDM during Windows
 // setup enrolls at the sign-in screen, as the account from unattend.xml.
 //
-// Ctrl+Shift+X at the sign-in screen takes the gate down for good, so IT can sign in another way after a restart.
+// Ctrl+Shift+X at the sign-in screen takes the gate down for good, so IT can sign in another way after a restart. Not while the
+// device has no other way: the gate stays, and the tile says why.
 package zerotouch
 
 import (
@@ -100,6 +101,9 @@ const (
 	// mdmEnrollTimeLimit is how long that enrollment may run. With nobody signed in, Windows returns from the call 2 minutes after
 	// the device is enrolled.
 	mdmEnrollTimeLimit = 10 * time.Minute
+
+	// noAccountNoticeTime is how long the tile says why Ctrl+Shift+X didn't take the gate down, before the view comes back.
+	noAccountNoticeTime = 30 * time.Second
 
 	// Before the sign-in page, fleetd's update check is tried again this often until one gets through: the device usually
 	// starts offline, and the end user connects it during Windows setup.
@@ -253,6 +257,9 @@ type System interface {
 	// NameTaken reports whether a local user, group or well-known account has this name: Windows refuses a new user
 	// with any of those names.
 	NameTaken(name string) (bool, error)
+	// SignInAccountExists reports whether someone could sign in to Windows without zero-touch: with an enabled local account that
+	// isn't Windows' own or zero-touch's, or on a device joined to a domain or to Entra ID.
+	SignInAccountExists() (bool, error)
 	// BindMDMEnrollmentToSystem moves Fleet's Windows MDM enrollment to the SYSTEM account. It returns the enrollment's
 	// ID, or "" if the device has no Fleet MDM enrollment yet.
 	BindMDMEnrollmentToSystem() (enrollmentID string, err error)
@@ -376,6 +383,10 @@ type Runner struct {
 	shiftF10Allowed  bool
 	// webViewChecked is set once this run looked for the WebView2 runtime: a registry read failing later mustn't end zero-touch.
 	webViewChecked, webViewAbsent bool
+	// noAccountNoticeUntil is until when the tile says why Ctrl+Shift+X didn't take the gate down, and noAccountNotice whether it
+	// does in this step.
+	noAccountNoticeUntil time.Time
+	noAccountNotice      bool
 	// reportDelay and reportNextAttempt pace reports of the MDM enrollment's account that Fleet refused or didn't get.
 	reportDelay       time.Duration
 	reportNextAttempt time.Time
@@ -778,10 +789,15 @@ func (r *Runner) step(now time.Time) (bool, error) {
 				Msg("windows zero-touch: Fleet doesn't hold this host, waiting at the sign-in screen")
 		}
 		r.notHeld = notHeld
+		r.noAccountNotice = now.Before(r.noAccountNoticeUntil)
+		if r.breakOutRequested() && !r.endUserSignedIn() {
+			if !r.nobodyCanSignIn() {
+				log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
+				return false, r.breakOut()
+			}
+			r.refuseBreakOut(now)
+		}
 		switch {
-		case r.breakOutRequested() && !r.endUserSignedIn():
-			log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, taking the sign-in screen gate down")
-			return false, r.breakOut()
 		case cfg != nil && (cfg.Status == fleet.WindowsZeroTouchAwaitingSignIn || canceled) && r.heldAgain():
 			// Fleet sends canceled only to a host it holds, so this is a hold again, while nobody can sign in. The sign-in step
 			// waits for it to come back.
@@ -837,6 +853,10 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		// The end user is told to contact IT. It stays until someone presses Ctrl+Shift+X, or IT deletes the host in Fleet and
 		// Fleet holds it again, which the checks above handle.
 		r.reportSetupFailed(now)
+		// On every step: the notice of a refused Ctrl+Shift+X takes the status's place for a while.
+		if err := r.writeSignInState(SignInState{Phase: PhaseSetupFailed, Status: statusSetupFailed}); err != nil {
+			return false, errors.Join(err, r.keepBroker())
+		}
 		return false, r.keepBroker()
 	case PhaseReady:
 		return false, r.ready()
@@ -1322,6 +1342,35 @@ func (r *Runner) endEarly() error {
 	return r.takeGateDown(st, !st.SetupStarted)
 }
 
+// nobodyCanSignIn reports whether taking the gate down would leave a device that nobody can sign in to: the setup account is
+// retired, and the managed local admin exists only once Fleet created it over MDM. A check that fails doesn't count, so that
+// Ctrl+Shift+X keeps working.
+func (r *Runner) nobodyCanSignIn() bool {
+	exists, err := r.sys.SignInAccountExists()
+	if err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: check for an account to sign in with")
+		return false
+	}
+	return !exists
+}
+
+// refuseBreakOut keeps the gate up after Ctrl+Shift+X, and has the tile say why for a while. The broker exited on the key press,
+// which closed the view over the tile; it starts again after the notice.
+func (r *Runner) refuseBreakOut(now time.Time) {
+	if err := os.Remove(filepath.Join(r.dir, BreakOutFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Error().Err(err).Msg("windows zero-touch: remove the break-out file")
+		return
+	}
+	log.Info().Msg("windows zero-touch: Ctrl+Shift+X pressed, but this device has no account to sign in with, keeping the sign-in " +
+		"screen gate")
+	// A new broker waits for this one to exit.
+	r.broker, r.brokerDelay, r.brokerNextStart = nil, 0, time.Time{}
+	// The password step shows no status, and its broker lifts the lock screen.
+	if r.state.Phase != PhaseReady {
+		r.noAccountNoticeUntil, r.noAccountNotice = now.Add(noAccountNoticeTime), true
+	}
+}
+
 // breakOut takes the gate down for good after Ctrl+Shift+X. Fleet isn't told, and the host stays as it is there. Windows
 // offers its other sign-in options again after a restart, which the tile asks for.
 func (r *Runner) breakOut() error {
@@ -1660,6 +1709,10 @@ func (r *Runner) keepBroker() error {
 	if r.breakOutRequested() {
 		return nil
 	}
+	// The view would cover the tile's notice.
+	if r.noAccountNotice {
+		return nil
+	}
 	now := time.Now()
 	if r.broker != nil {
 		// It exited on its own while it should show the view.
@@ -1837,6 +1890,10 @@ func (r *Runner) writeState(st State) error {
 }
 
 func (r *Runner) writeSignInState(st SignInState) error {
+	// The password step and a gate that's down have their own tile.
+	if r.noAccountNotice && st.Phase != PhaseReady && st.Phase != PhaseDone {
+		st.Status = statusNoAccount
+	}
 	return writeJSON(filepath.Join(r.dir, SignInStateFile), st)
 }
 
@@ -1918,4 +1975,6 @@ const (
 	// Shown once the gate is down, until a restart brings back Windows' own sign-in options.
 	statusEndedEarly = "This computer's setup was canceled. Restart it to sign in."
 	statusBrokeOut   = "Fleet's sign-in is turned off. Restart this computer to sign in with a Windows account."
+	// statusNoAccount is the notice after a Ctrl+Shift+X that didn't take the gate down.
+	statusNoAccount = "Fleet's sign-in can't be turned off: this computer has no Windows account to sign in with. Contact your IT team."
 )

@@ -407,6 +407,8 @@ func (s *WindowsSystem) NameTaken(name string) (bool, error) {
 	return true, nil
 }
 
+func (s *WindowsSystem) SignInAccountExists() (bool, error) { return signInAccountExists() }
+
 func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
 	return windowsmdm.BindFleetEnrollmentToSystem()
 }
