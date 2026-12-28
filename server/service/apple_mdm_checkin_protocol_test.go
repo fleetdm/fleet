@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
@@ -250,7 +251,9 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 		enrolled      bool
 		// hostSerial is the serial of the device's existing host, empty if it has none
 		hostSerial string
-		allowed    bool
+		// userEnrollmentID means the ID last authenticated as a user enrollment
+		userEnrollmentID bool
+		allowed          bool
 	}{
 		{name: "ade matching", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device(udid, serial), allowed: true},
 		{name: "ade other udid", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: device("other", serial)},
@@ -310,6 +313,21 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 		{name: "adue resend of associated cert", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADUE, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
 			b.IDPAccountUUID = new(idpAccount)
 		})), msg: userEnrollment(enrollmentID), associated: true, enrolled: true, allowed: true},
+		{name: "adue associated as device enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADUE, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.IDPAccountUUID = new(idpAccount)
+		})), msg: device(enrollmentID, serial), associated: true},
+		{name: "ade associated as user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeADE, deviceIdentity)), msg: userEnrollment(udid), associated: true},
+		{name: "renewal associated as user enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeSCEPRenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(enrollmentID)
+		})), msg: userEnrollment(enrollmentID), associated: true, userEnrollmentID: true, allowed: true},
+		{name: "renewal of a user enrollment as device enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeSCEPRenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(enrollmentID)
+		})), msg: device(enrollmentID, serial), userEnrollmentID: true},
+		{name: "renewal of a user enrollment associated as device enrollment", cert: newBindingCert(t, bind(fleet.AppleMDMCertPurposeSCEPRenewal, func(b *apple_mdm.AppleMDMCertificateBindingExtension) {
+			b.EnrollmentID = new(enrollmentID)
+		})), msg: device(enrollmentID, serial), associated: true, userEnrollmentID: true},
+		{name: "unbound user enrollment associated as device enrollment", cert: newBindingCert(t, nil), msg: device(enrollmentID, serial), associated: true, userEnrollmentID: true},
+		{name: "unbound user enrollment as device enrollment with static on", cert: newBindingCert(t, nil), msg: device(enrollmentID, serial), static: true, userEnrollmentID: true},
 
 		{name: "unknown purpose", cert: newBindingCert(t, bind("future", deviceIdentity)), msg: device(udid, serial)},
 
@@ -347,6 +365,9 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 				}
 				return &fleet.HostMDMCheckinInfo{HardwareSerial: c.hostSerial}, nil
 			}
+			ds.IsAppleUserEnrollmentIDFunc = func(ctx context.Context, id string) (bool, error) {
+				return c.userEnrollmentID && id == enrollmentID, nil
+			}
 			ds.GetADUEEnrollmentChallengeFunc = func(ctx context.Context, challenge string) (*fleet.ADUEEnrollmentChallenge, error) {
 				if challenge != adueToken {
 					return nil, newNotFoundError()
@@ -372,6 +393,21 @@ func TestCertVerifierEnrollmentCheckinServiceAuthenticate(t *testing.T) {
 			require.False(t, next.authenticated)
 		})
 	}
+
+	t.Run("user enrollment lookup error", func(t *testing.T) {
+		ds := new(mock.Store)
+		ds.GetHostMDMCheckinInfoFunc = func(ctx context.Context, hostUUID string) (*fleet.HostMDMCheckinInfo, error) {
+			return nil, newNotFoundError()
+		}
+		ds.IsAppleUserEnrollmentIDFunc = func(ctx context.Context, id string) (bool, error) {
+			return false, errors.New("lookup failed")
+		}
+		next := &recordingCheckinService{}
+		svc := newCertVerifierEnrollmentCheckinService(next, ds, &fakeCertAssocStore{associated: true}, config.MDMConfig{}, slog.New(slog.DiscardHandler))
+		err := svc.Authenticate(&mdm.Request{Context: t.Context(), Certificate: newBindingCert(t, nil)}, device(udid, serial))
+		require.ErrorContains(t, err, "lookup failed")
+		require.False(t, next.authenticated)
+	})
 
 	t.Run("missing certificate is left to certauth", func(t *testing.T) {
 		next := &recordingCheckinService{}

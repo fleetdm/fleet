@@ -1234,6 +1234,8 @@ type ReconcileDuplicateDEPHostOnDeleteFunc func(ctx context.Context, serial stri
 
 type GetNanoMDMEnrollmentFunc func(ctx context.Context, id string) (*fleet.NanoEnrollment, error)
 
+type IsAppleUserEnrollmentIDFunc func(ctx context.Context, id string) (bool, error)
+
 type GetNanoMDMUserEnrollmentFunc func(ctx context.Context, id string) (*fleet.NanoEnrollment, error)
 
 type GetNanoMDMUserEnrollmentUsernameAndUUIDFunc func(ctx context.Context, deviceID string) (string, string, error)
@@ -4537,6 +4539,9 @@ type DataStore struct {
 
 	GetNanoMDMEnrollmentFunc        GetNanoMDMEnrollmentFunc
 	GetNanoMDMEnrollmentFuncInvoked bool
+
+	IsAppleUserEnrollmentIDFunc        IsAppleUserEnrollmentIDFunc
+	IsAppleUserEnrollmentIDFuncInvoked bool
 
 	GetNanoMDMUserEnrollmentFunc        GetNanoMDMUserEnrollmentFunc
 	GetNanoMDMUserEnrollmentFuncInvoked bool
@@ -11006,6 +11011,13 @@ func (s *DataStore) GetNanoMDMEnrollment(ctx context.Context, id string) (*fleet
 	s.GetNanoMDMEnrollmentFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetNanoMDMEnrollmentFunc(ctx, id)
+}
+
+func (s *DataStore) IsAppleUserEnrollmentID(ctx context.Context, id string) (bool, error) {
+	s.mu.Lock()
+	s.IsAppleUserEnrollmentIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.IsAppleUserEnrollmentIDFunc(ctx, id)
 }
 
 func (s *DataStore) GetNanoMDMUserEnrollment(ctx context.Context, id string) (*fleet.NanoEnrollment, error) {

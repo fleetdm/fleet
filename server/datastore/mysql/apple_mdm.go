@@ -3233,6 +3233,26 @@ func (ds *Datastore) GetNanoMDMEnrollment(ctx context.Context, id string) (*flee
 	return &nanoEnroll, nil
 }
 
+func (ds *Datastore) IsAppleUserEnrollmentID(ctx context.Context, id string) (bool, error) {
+	var raw string
+	// the authenticate is read on the primary as it may have been stored moments ago
+	err := sqlx.GetContext(ctx, ds.writer(ctx), &raw, `SELECT authenticate FROM nano_devices WHERE id = ?`, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, ctxerr.Wrap(ctx, err, "getting nano device authenticate")
+	}
+	// nanomdm only stores an Authenticate it decoded, so one that doesn't decode wasn't stored by a user enrollment
+	msg, err := mdm.DecodeCheckin([]byte(raw))
+	auth, ok := msg.(*mdm.Authenticate)
+	if err != nil || !ok {
+		return false, nil
+	}
+	resolved := auth.Enrollment.Resolved()
+	return resolved != nil && resolved.Type == mdm.UserEnrollmentDevice, nil
+}
+
 func (ds *Datastore) GetNanoMDMUserEnrollment(ctx context.Context, deviceId string) (*fleet.NanoEnrollment, error) {
 	var nanoEnroll fleet.NanoEnrollment
 	// use writer as it is used just after creation in some cases

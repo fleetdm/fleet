@@ -168,6 +168,7 @@ func TestMDMApple(t *testing.T) {
 		{"SetMDMAppleProfilesWithVariables", testSetMDMAppleProfilesWithVariables},
 		{"GetNanoMDMEnrollmentDetails", testGetNanoMDMEnrollmentDetails},
 		{"GetNanoMDMUserEnrollment", testGetNanoMDMUserEnrollment},
+		{"IsAppleUserEnrollmentID", testIsAppleUserEnrollmentID},
 		{"TestDeleteMDMAppleDeclarationWithPendingInstalls", testDeleteMDMAppleDeclarationWithPendingInstalls},
 		{"TestUpdateNanoMDMUserEnrollmentUsername", testUpdateNanoMDMUserEnrollmentUsername},
 		{"TestLockUnlockWipeIphone", testLockUnlockWipeIphone},
@@ -16425,4 +16426,36 @@ func testAppleStatusRollupReconcileBatching(t *testing.T, ds *Datastore) {
 		"batch-host-b": "failed",
 		"batch-host-c": "pending",
 	}, decls)
+}
+
+func testIsAppleUserEnrollmentID(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	authenticate := func(idKey, id string) string {
+		return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>MessageType</key><string>Authenticate</string>
+<key>Topic</key><string>com.apple.mgmt.test</string>
+<key>` + idKey + `</key><string>` + id + `</string>
+</dict></plist>`
+	}
+	ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+		_, err := q.ExecContext(ctx, `INSERT INTO nano_devices (id, authenticate) VALUES (?, ?), (?, ?), (?, ?)`,
+			"device-udid", authenticate("UDID", "device-udid"),
+			"user-enrollment-id", authenticate("EnrollmentID", "user-enrollment-id"),
+			"undecodable", "test",
+		)
+		return err
+	})
+
+	for id, want := range map[string]bool{
+		"device-udid":        false,
+		"user-enrollment-id": true,
+		"undecodable":        false,
+		"unknown":            false,
+	} {
+		got, err := ds.IsAppleUserEnrollmentID(ctx, id)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, id)
+	}
 }

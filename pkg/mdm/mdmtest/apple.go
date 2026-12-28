@@ -1070,6 +1070,21 @@ func (c *TestAppleMDMClient) Authenticate() error {
 	return err
 }
 
+// AuthenticateAsDevice sends a device Authenticate with the given UDID and serial instead of the client's own
+// identity.
+func (c *TestAppleMDMClient) AuthenticateAsDevice(udid, serial string) error {
+	payload := map[string]any{
+		"MessageType":  "Authenticate",
+		"Model":        c.Model,
+		"Topic":        c.PushTopic(),
+		"UDID":         udid,
+		"SerialNumber": serial,
+		"DeviceName":   "testdevice" + serial,
+	}
+	_, err := c.request("application/x-apple-aspen-mdm-checkin", payload)
+	return err
+}
+
 // TokenUpdate sends the TokenUpdate message to the MDM server (Check In protocol).
 func (c *TestAppleMDMClient) TokenUpdate(awaitingConfiguration bool) error {
 	pushMagic := "pushmagic" + c.SerialNumber
