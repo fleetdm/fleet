@@ -1,8 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
+import { INotificationView } from "interfaces/device_notification";
 import {
   createMockNotificationView,
   customDeviceNotificationHandler,
@@ -53,6 +54,18 @@ describe("DeviceNotificationPage", () => {
     // and take every test after it down with it.
     jest.useRealTimers();
   });
+
+  // MSW handles a request a few event loop turns after the fetch starts, so
+  // let those turns run before reading a request count.
+  const advanceAndDrain = async (ms: number) => {
+    jest.advanceTimersByTime(ms);
+    await act(async () => {
+      for (let i = 0; i < 10; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    });
+  };
 
   const earlyView = () =>
     createMockNotificationView({
@@ -106,7 +119,7 @@ describe("DeviceNotificationPage", () => {
     expect(formatter.mock.calls.every((args) => args.length === 1)).toBe(true);
   });
 
-  it.each([
+  it.each<[INotificationView["type"] | undefined, string | null, string]>([
     [undefined, "2026-12-04T22:00:00Z", "1 hour"],
     ["patch", "2026-12-04T22:00:00Z", "1 hour"],
     ["patch_deadline", "2026-12-04T22:00:00Z", "5 minutes"],
@@ -145,7 +158,7 @@ describe("DeviceNotificationPage", () => {
   });
 
   it("keeps an idle early notice unpolled and dismisses after remind", async () => {
-    jest.useFakeTimers();
+    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick"] });
     let count = 0;
     const actions: string[] = [];
     mockServer.use(
@@ -175,7 +188,7 @@ describe("DeviceNotificationPage", () => {
     const remind = await screen.findByRole("button", {
       name: "Remind me later",
     });
-    jest.advanceTimersByTime(120000);
+    await advanceAndDrain(120000);
     expect(count).toBe(1);
     jest.useRealTimers();
     await user.click(remind);
@@ -188,7 +201,7 @@ describe("DeviceNotificationPage", () => {
   });
 
   it("updates early apps, polls pending installs, and stops after results", async () => {
-    jest.useFakeTimers();
+    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick"] });
     let updated = false;
     let count = 0;
     const view = earlyView();
@@ -239,14 +252,14 @@ describe("DeviceNotificationPage", () => {
         ["primary", "dismiss"].includes(msg.action)
       )
     ).toHaveLength(0);
-    jest.advanceTimersByTime(4999);
+    await advanceAndDrain(4999);
     expect(count).toBe(1);
     jest.advanceTimersByTime(1);
     expect(await screen.findAllByText("Updated")).toHaveLength(
       view.items.length
     );
     const settledCount = count;
-    jest.advanceTimersByTime(15000);
+    await advanceAndDrain(15000);
     expect(count).toBe(settledCount);
   });
 
