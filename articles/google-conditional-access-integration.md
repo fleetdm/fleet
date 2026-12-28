@@ -227,6 +227,12 @@ In the Google Admin console, create an access level like in [Step 7](#step-7-tur
 device.vendors.exists(k, device.vendors[k].is_compliant_device == true)
 ```
 
+As a best practice, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) to Google's blocked screen that tells end users how to restore access:
+
+```
+Your organization has blocked sign-in because your device is failing some security checks. To restore access on a computer, select the Fleet icon > My device, and follow the instructions for policies marked "Action required". Then select Refetch.
+```
+
 ### End user experience
 
 Fleet sends each host's compliance to Google ahead of time, and Google decides whether to allow access, like with [Entra](https://fleetdm.com/guides/entra-conditional-access-integration#end-user-experience). The blocked screen is Google's, not Fleet's. There's no [bypass](https://fleetdm.com/guides/okta-conditional-access-integration#bypassing-conditional-access) like with Okta.
@@ -235,9 +241,7 @@ Fleet updates Google when it checks policies on the host, about once an hour. To
 
 1. **First time:** After the end user signs in to Chrome with their work account, Google blocks access until Fleet finds the device and marks it as compliant. This can take up to 10 minutes.
 2. **Blocked:** When a policy with conditional access starts failing, Google blocks its own apps, like Gmail and Drive, even if the end user is already signed in. SAML apps are [only blocked at the next sign-in](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access).
-3. **Message:** Google's blocked screen shows a default message. To tell end users to open **My device** from Fleet Desktop, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) in the Google Admin console.
-4. **Fix:** The end user opens **My device** from Fleet Desktop, fixes the failing policy, and selects **Refetch**.
-5. **Access restored:** After Fleet marks the device as compliant, the end user tries again.
+3. **Restore access:** The end user selects **Fleet icon > My device**, follows the instructions for policies marked **Action required**, and selects **Refetch**. Once those policies pass and Fleet updates Google, they can try again.
 
 ## Google device ID and Google accounts
 
