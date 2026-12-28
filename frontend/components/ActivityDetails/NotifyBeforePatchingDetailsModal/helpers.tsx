@@ -117,8 +117,9 @@ export const EXIT_CODES_NEEDING_EUE_LINK: ReadonlySet<number> = new Set([
 
 // Single-install-result path only (SoftwareInstallDetailsModal). That endpoint
 // runs EnhanceOutputDetails before serializing, so pre_install_query_output
-// carries the full "The app was open..." copy. The deadline marker matches
-// both current and legacy server copy.
+// carries the full "The app was open..." copy. Both deadline and notify
+// variants include "Fleet notifies the end user"; the deadline marker is
+// strictly more specific, so check it first.
 //
 // Activity-feed consumers must NOT use these — the automation activities
 // endpoint returns raw pre_install_output (empty on skips). Use the dedicated

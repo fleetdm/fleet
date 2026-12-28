@@ -171,7 +171,8 @@ export const StatusMessage = ({
   // reason the row is flagged.
   if (skippedInstall && status === "failed_install") {
     // Three skip variants share the same payload shape; the pre_install_query_output
-    // substring distinguishes deadline and notify skips, including legacy copy.
+    // substring is the only reliable discriminator today. Check deadline first
+    // because the notify marker is a strict substring of the deadline copy.
     const isDeadlineVariant = isPatchDeadlineSkip(
       installResult.pre_install_query_output
     );
