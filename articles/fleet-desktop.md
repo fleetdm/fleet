@@ -28,7 +28,7 @@ The best practice on Windows is to also deploy the [Fleet Desktop app](https://f
 
 > On Arm hosts, Windows runs the Fleet Desktop app through its built-in x64 emulation. If a fleet only has Arm hosts, you can add "Fleet Desktop (ARM64)" instead, which runs natively. A fleet can have only one of the two. [Learn more](https://fleetdm.com/guides/fleet-maintained-apps#windows)
 
-> If your Fleet deployment requires [mTLS client certificates](https://fleetdm.com/guides/fleetd-mtls), Fleet hasn't confirmed yet that the Fleet Desktop app on macOS and Windows can load the **My device** page. Fleet is testing this in Fleet 5.3 ([#55448](https://github.com/fleetdm/fleet/issues/55448)).
+> If your Fleet deployment requires [mTLS client certificates](https://fleetdm.com/guides/fleetd-mtls), Fleet hasn't confirmed yet that the Fleet Desktop app on macOS and Windows can load the **My device** page. Fleet is testing this soon ([#55448](https://github.com/fleetdm/fleet/issues/55448)).
 
 ## Update Fleet Desktop
 
