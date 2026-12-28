@@ -150,15 +150,6 @@ type MDMAppleDEPKeyPair struct {
 	PrivateKey []byte `json:"private_key"`
 }
 
-// These following types are copied from nanomdm.
-
-// EnrolledAPIResult is a per-enrollment API result.
-type EnrolledAPIResult struct {
-	PushError    string `json:"push_error,omitempty"`
-	PushResult   string `json:"push_result,omitempty"`
-	CommandError string `json:"command_error,omitempty"`
-}
-
 type PayloadScope string
 
 const (

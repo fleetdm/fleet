@@ -367,11 +367,6 @@ const (
 	ReportKind = "report"
 )
 
-type QueryObject struct {
-	ObjectMetadata
-	Spec QuerySpec `json:"spec"`
-}
-
 // QuerySpec allows creating/editing queries using "specs".
 type QuerySpec struct {
 	// Name is the name of the query (which is unique in its team or globally).
