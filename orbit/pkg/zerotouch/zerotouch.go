@@ -827,7 +827,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 			return false, r.endEarly()
 		}
 	}
-	r.enrollInMDM(now)
+	r.enrollAsSetupAccount(now)
 	// From the sign-in screen on. Ending setup early doesn't turn MDM off, so a host that broke out is moved too.
 	if r.state.Phase != PhasePreparing && r.state.Phase != PhaseInactive {
 		r.bindMDMEnrollment(cfg, received, now)
@@ -1656,9 +1656,9 @@ func (r *Runner) canEnrollAsSetupAccount() bool {
 	return false
 }
 
-// enrollInMDM makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
+// enrollAsSetupAccount makes the MDM enrollment that Windows refused from SYSTEM, see EnrollInMDM, in a process that runs as the setup
 // account. One at a time, and a failed one is tried again after a growing delay.
-func (r *Runner) enrollInMDM(now time.Time) {
+func (r *Runner) enrollAsSetupAccount(now time.Time) {
 	r.mu.Lock()
 	args := r.mdmEnrollRequest
 	r.mdmEnrollRequest = nil
