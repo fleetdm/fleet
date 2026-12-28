@@ -247,13 +247,10 @@ func isInGitDir(realPath string) bool {
 			return true
 		}
 		// .git can have another name, as a link to a directory in the repo or on file systems that ignore some characters.
-		entry := filepath.Join(dir, part)
-		if gitInfo, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			if info, err := os.Stat(entry); err == nil && os.SameFile(info, gitInfo) {
-				return true
-			}
+		if isSameOrAbove(filepath.Join(dir, ".git"), realPath) {
+			return true
 		}
-		dir = entry
+		dir = filepath.Join(dir, part)
 	}
 	return false
 }

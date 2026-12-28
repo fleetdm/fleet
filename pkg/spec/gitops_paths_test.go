@@ -164,11 +164,20 @@ func TestPathResolver(t *testing.T) {
 	})
 
 	t.Run(".git is a link", func(t *testing.T) {
-		repo := realTempDir(t)
-		writeTestFile(t, filepath.Join(repo, "gitdata", "config"), "token")
-		symlink(t, "gitdata", filepath.Join(repo, ".git"))
-		_, err := testPathResolver(t, repo).resolve(repo, "gitdata/config")
-		require.ErrorContains(t, err, inGit)
+		for _, target := range []string{"gitdata", "lib/gitdata"} {
+			repo := realTempDir(t)
+			writeTestFile(t, filepath.Join(repo, target, "config"), "token")
+			writeTestFile(t, filepath.Join(repo, target, "hooks", "x.sh"), "token")
+			writeTestFile(t, filepath.Join(repo, "lib", "x.sh"), "inside")
+			symlink(t, target, filepath.Join(repo, ".git"))
+			resolver := testPathResolver(t, repo)
+			for _, path := range []string{target, target + "/config", target + "/hooks/x.sh", target + "/missing", ".git/config"} {
+				_, err := resolver.resolve(repo, path)
+				require.ErrorContains(t, err, inGit, path)
+			}
+			_, err := resolver.resolve(repo, "lib/x.sh")
+			require.NoError(t, err)
+		}
 	})
 
 	t.Run("root in .git", func(t *testing.T) {
