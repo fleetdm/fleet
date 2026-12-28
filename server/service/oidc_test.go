@@ -1,11 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -15,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/datastore/redis/redistest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -28,6 +32,82 @@ func TestConsoleOIDC(t *testing.T) {
 	testConsoleOIDC(t, redistest.NopRedis(), nil, "")
 }
 
+func TestConsoleOIDCStartFailure(t *testing.T) {
+	var discoveries, failures atomic.Int32
+	var configUnavailable atomic.Bool
+	issuer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		discoveries.Add(1)
+		http.Error(w, "provider-private-detail", http.StatusServiceUnavailable)
+	}))
+	defer issuer.Close()
+	cfg := config.TestConfig()
+	cfg.Auth.OIDCIssuer = issuer.URL
+	cfg.Auth.OIDCClientID = "fleet"
+	ds := new(mock.Store)
+	ds.AppConfigFunc = func(context.Context) (*fleet.AppConfig, error) {
+		if configUnavailable.Load() {
+			return nil, errors.New("datastore-private-detail")
+		}
+		return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.test"}}, nil
+	}
+	opts := &TestServerOpts{FleetConfig: &cfg, SkipCreateTestUsers: true}
+	svc, ctx := NewTestService(t, ds, cfg, opts)
+	svc.(validationMiddleware).Service.(*Service).oidcHTTPClient = issuer.Client()
+	opts.ActivityMock.NewActivityFunc = func(_ context.Context, _ *activity_api.User, activity activity_api.ActivityDetails) error {
+		if _, ok := activity.(fleet.ActivityTypeUserFailedLogin); ok {
+			failures.Add(1)
+		}
+		return nil
+	}
+	_, server := RunServerForTestsWithServiceWithDS(t, ctx, ds, svc, opts)
+	defer server.Close()
+	secure := httptest.NewTLSServer(server.Config.Handler)
+	defer secure.Close()
+
+	start := func(server *httptest.Server, method, path, host string) *http.Response {
+		req, err := http.NewRequest(method, server.URL+path, strings.NewReader("{}"))
+		require.NoError(t, err)
+		req.Host = host
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := server.Client().Do(req)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = resp.Body.Close() })
+		return resp
+	}
+	plain := start(server, http.MethodPost, "/api/v1/fleet/sso", "fleet.example.test")
+	require.Equal(t, http.StatusBadRequest, plain.StatusCode)
+	require.Zero(t, discoveries.Load())
+	require.Zero(t, failures.Load())
+
+	for _, route := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/fleet/sso"},
+		{http.MethodGet, oidcStartPath},
+	} {
+		resp := start(secure, route.method, route.path, "fleet.example.test")
+		require.GreaterOrEqual(t, resp.StatusCode, 400)
+		require.Empty(t, resp.Cookies())
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.NotContains(t, string(body), "provider-private-detail")
+	}
+	require.EqualValues(t, 2, discoveries.Load())
+	require.EqualValues(t, 2, failures.Load())
+
+	mismatch := start(secure, http.MethodGet, oidcStartPath, "base.example.test")
+	require.Equal(t, http.StatusUnauthorized, mismatch.StatusCode)
+	require.Empty(t, mismatch.Cookies())
+	require.EqualValues(t, 3, failures.Load())
+
+	configUnavailable.Store(true)
+	failed := start(secure, http.MethodPost, "/api/v1/fleet/sso", "fleet.example.test")
+	require.GreaterOrEqual(t, failed.StatusCode, 400)
+	body, err := io.ReadAll(failed.Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), "datastore-private-detail")
+	require.EqualValues(t, 4, failures.Load())
+	require.EqualValues(t, 2, discoveries.Load())
+}
+
 func TestConsoleOIDCCallback(t *testing.T) {
 	pool := redistest.SetupRedis(t, "sso:oidc:", false, false, false)
 	// The HTTP test server allows nine requests per burst.
@@ -36,6 +116,7 @@ func TestConsoleOIDCCallback(t *testing.T) {
 		{"extra-audience", "wrong-azp"}, {"expired", "unassigned"},
 		{"missing-iat", "future-iat"}, {"wrong-key", "missing-nonce"},
 		{"api-only", "sso-disabled"}, {"deleted"}, {"empty-azp", "null-azp"}, {"shadowed-azp"},
+		{"token-error", "missing-id-token"},
 		{"uppercase-subject", "ambiguous-nonce"},
 	} {
 		t.Run(codes[0], func(t *testing.T) { testConsoleOIDC(t, pool, codes, "") })
@@ -52,7 +133,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 	require.NoError(t, err)
 	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
 	require.NoError(t, err)
-	var exchanges, sessions atomic.Int32
+	var discoveries, exchanges, sessions, failures atomic.Int32
 	var authorize url.Values
 	var issuer *httptest.Server
 	issuer = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +146,15 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 			return
 		case "/token":
 			exchanges.Add(1)
+			switch r.FormValue("code") {
+			case "token-error":
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"error":"invalid_grant","error_description":"provider-private-detail"}`)
+				return
+			case "missing-id-token":
+				_, _ = io.WriteString(w, `{"access_token":"access","token_type":"Bearer"}`)
+				return
+			}
 			if r.FormValue("redirect_uri") != authorize.Get("redirect_uri") ||
 				oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != authorize.Get("code_challenge") {
 				http.Error(w, "invalid grant", http.StatusBadRequest)
@@ -149,6 +239,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 			}
 			return
 		}
+		discoveries.Add(1)
 		if err := json.NewEncoder(w).Encode(map[string]any{
 			"issuer": issuer.URL, "authorization_endpoint": issuer.URL + "/authorize",
 			"token_endpoint": issuer.URL + "/token", "jwks_uri": issuer.URL + "/keys",
@@ -190,16 +281,25 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 	if behindProxy {
 		cfg.Server.TrustedProxies = "127.0.0.1/32"
 	}
+	var requestLog bytes.Buffer
 	opts := &TestServerOpts{
 		FleetConfig: &cfg, SkipCreateTestUsers: true, Pool: pool,
+		Logger: slog.New(slog.NewTextHandler(&requestLog, nil)),
 	}
 	svc, ctx := NewTestService(t, ds, cfg, opts)
-	svc.(validationMiddleware).Service.(*Service).oidcHTTPClient = issuer.Client()
-	if invalidCodes != nil {
-		// Use a fresh HTTP rate limiter for each group, while the service
-		// keeps its Redis-backed store for one-time attempts.
-		opts.Pool = nil
+	opts.ActivityMock.NewActivityFunc = func(_ context.Context, user *activity_api.User, activity activity_api.ActivityDetails) error {
+		if failed, ok := activity.(fleet.ActivityTypeUserFailedLogin); ok {
+			if user != nil || failed.Email != "" {
+				t.Error("OIDC failure recorded an unverified identity")
+			}
+			failures.Add(1)
+		}
+		return nil
 	}
+	svc.(validationMiddleware).Service.(*Service).oidcHTTPClient = issuer.Client()
+	// Use a fresh HTTP rate limiter for each group, while the service keeps
+	// its own store for one-time attempts.
+	opts.Pool = nil
 	_, server := RunServerForTestsWithServiceWithDS(t, ctx, ds, svc, opts)
 	defer server.Close()
 	handler := server.Config.Handler
@@ -222,17 +322,17 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 		initiationBody = `{"relay_url":"/fleet/settings/users"}`
 		landingPath = "/fleet/settings/users"
 	}
-	initiate := func() *http.Response {
+	initiate := func(requestHost string) *http.Response {
 		req, err := http.NewRequest(http.MethodPost, secure.URL+cfg.Server.URLPrefix+"/api/v1/fleet/sso", strings.NewReader(initiationBody))
 		require.NoError(t, err)
-		req.Host = host
+		req.Host = requestHost
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := secure.Client().Do(req)
 		require.NoError(t, err)
 		return resp
 	}
 	if strings.HasPrefix(ssoURL, "http://") {
-		resp := initiate()
+		resp := initiate(host)
 		require.NoError(t, resp.Body.Close())
 		require.NotEqual(t, http.StatusOK, resp.StatusCode)
 		for _, cookie := range resp.Cookies() {
@@ -242,7 +342,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 		return
 	}
 	start := func() []*http.Cookie {
-		resp := initiate()
+		resp := initiate(host)
 		defer resp.Body.Close()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 		var result struct{ URL string }
@@ -259,8 +359,49 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 		require.Empty(t, authorize.Get("code_verifier"))
 		return resp.Cookies()
 	}
-	cookies := start()
+	var cookies []*http.Cookie
+	if ssoURL != "" {
+		resp := initiate("fleet.example.com")
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Empty(t, resp.Cookies())
+		var handoff struct{ URL string }
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&handoff))
+		require.NoError(t, resp.Body.Close())
+		require.Zero(t, discoveries.Load())
+		target, err := url.Parse(handoff.URL)
+		require.NoError(t, err)
+		require.Equal(t, "https", target.Scheme)
+		require.Equal(t, "login.example.com", target.Host)
+		require.Equal(t, cfg.Server.URLPrefix+"/api/v1/fleet/sso/oidc/start", target.Path)
+		req, err := http.NewRequest(http.MethodGet, secure.URL+target.RequestURI(), nil)
+		require.NoError(t, err)
+		req.Host = target.Host
+		client := secure.Client()
+		noRedirect := *client
+		noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err = noRedirect.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, http.StatusFound, resp.StatusCode)
+		authorizeURL, err := resp.Location()
+		require.NoError(t, err)
+		require.Equal(t, issuer.URL+"/authorize", authorizeURL.Scheme+"://"+authorizeURL.Host+authorizeURL.Path)
+		authorize = authorizeURL.Query()
+		require.Equal(t, "S256", authorize.Get("code_challenge_method"))
+		cookies = resp.Cookies()
+	} else {
+		cookies = start()
+	}
 	if invalidCodes == nil {
+		for range 9 {
+			resp := initiate(host)
+			require.NoError(t, resp.Body.Close())
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+		}
+		resp := initiate(host)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+		require.EqualValues(t, 10, discoveries.Load())
 		return
 	}
 	require.Len(t, cookies, 1)
@@ -344,6 +485,7 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 	require.Len(t, cancelled.Cookies(), 1)
 	require.Equal(t, cookies[0].Name, cancelled.Cookies()[0].Name)
 	require.Equal(t, -1, cancelled.Cookies()[0].MaxAge)
+	require.EqualValues(t, 2, failures.Load())
 	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "code").StatusCode)
 	require.Zero(t, exchanges.Load())
 	cookies = start()
@@ -406,6 +548,12 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string, 
 		before := exchanges.Load()
 		failed := call(authorize.Get("state"), code)
 		require.NotEqual(t, http.StatusOK, failed.StatusCode, code)
+		require.NotContains(t, requestLog.String(), "code="+code)
+		if code == "token-error" {
+			require.Contains(t, requestLog.String(), `oidc_stage="exchange authorization code"`)
+			require.Contains(t, requestLog.String(), `oidc_reason="Bad Request"`)
+			require.NotContains(t, requestLog.String(), "provider-private-detail")
+		}
 		if code == "wrong-callback-host" {
 			require.Equal(t, before, exchanges.Load())
 		} else {

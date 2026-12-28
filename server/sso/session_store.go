@@ -244,6 +244,9 @@ func (s *store) TakeOIDC(key string) (*OIDCAttempt, error) {
 	conn := redis.ConfigureDoer(s.pool, s.pool.Get())
 	defer conn.Close()
 	data, err := redigo.Bytes(conn.Do("GETDEL", "sso:oidc:"+key))
+	if errors.Is(err, redigo.ErrNil) {
+		return nil, ErrSessionNotFound
+	}
 	if err != nil {
 		return nil, err
 	}

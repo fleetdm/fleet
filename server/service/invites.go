@@ -134,7 +134,17 @@ func (svc *Service) InviteNewUser(ctx context.Context, payload fleet.InvitePaylo
 	return invite, nil
 }
 
+func (svc *Service) validateOIDCInvite(invite fleet.Invite) error {
+	if invite.SSOEnabled && svc.config.Auth.OIDCIssuer != "" {
+		return fleet.NewInvalidArgumentError("sso_enabled", "OpenID Connect requires an existing Fleet user with a subject mapping. Use a password invitation or create the user directly.")
+	}
+	return nil
+}
+
 func (svc *Service) ValidateInvite(ctx context.Context, invite fleet.Invite) error {
+	if err := svc.validateOIDCInvite(invite); err != nil {
+		return err
+	}
 	if !invite.MFAEnabled {
 		return nil
 	}

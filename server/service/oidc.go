@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"html"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,19 +20,55 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/fleetdm/fleet/v4/pkg/fleethttp"
 	"github.com/fleetdm/fleet/v4/server/config"
+	"github.com/fleetdm/fleet/v4/server/contexts/logging"
+	"github.com/fleetdm/fleet/v4/server/contexts/publicip"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/sso"
+	kithttp "github.com/go-kit/kit/transport/http"
 	"github.com/realclientip/realclientip-go"
 	"golang.org/x/oauth2"
 )
 
 const (
+	oidcStartPath    = "/api/v1/fleet/sso/oidc/start"
 	oidcCallbackPath = "/api/v1/fleet/sso/oidc/callback"
 	oidcCookiePrefix = "__Host-FLEETOIDC-"
 	oidcLifetime     = 300
 )
 
 var errOIDC = errors.New("OpenID Connect sign-in failed")
+
+// Provider and datastore errors can contain credentials, request URLs, or
+// response bodies. Record the stage and a safe classification only.
+func oidcFailure(ctx context.Context, stage string, err error) error {
+	reason := "unexpected error"
+	var certErr *tls.CertificateVerificationError
+	var netErr net.Error
+	var exchangeErr *oauth2.RetrieveError
+	switch {
+	case errors.As(err, &certErr):
+		reason = "TLS certificate verification failed"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		reason = "timeout"
+	case errors.As(err, &exchangeErr) && exchangeErr.Response != nil:
+		reason = http.StatusText(exchangeErr.Response.StatusCode)
+	}
+	logging.WithLevel(logging.WithExtras(logging.WithNoUser(ctx), "msg", errOIDC.Error(),
+		"oidc_stage", stage, "oidc_reason", reason), slog.LevelInfo)
+	return errOIDC
+}
+
+func recordOIDCFailedLogin(ctx context.Context, svc fleet.Service) {
+	if err := svc.NewActivity(ctx, nil, fleet.ActivityTypeUserFailedLogin{
+		PublicIP: publicip.FromContext(ctx),
+	}); err != nil {
+		oidcFailure(ctx, "record failed login activity", err)
+	}
+}
+
+func sameOIDCHost(a, b string) bool {
+	return strings.EqualFold(strings.TrimSuffix(a, ":443"), strings.TrimSuffix(b, ":443"))
+}
 
 func oidcKey(state, binding string) string {
 	sum := sha256.Sum256([]byte(state + "." + binding))
@@ -58,7 +96,7 @@ func (svc *Service) oidcProvider(ctx context.Context) (*oidc.Provider, error) {
 	}
 	provider, err := oidc.NewProvider(ctx, issuer)
 	if err != nil {
-		return nil, errOIDC
+		return nil, oidcFailure(ctx, "discover provider", err)
 	}
 	var metadata struct {
 		Issuer  string   `json:"issuer"`
@@ -76,33 +114,38 @@ func (svc *Service) oidcProvider(ctx context.Context) (*oidc.Provider, error) {
 	return provider, nil
 }
 
-func (svc *Service) oidcRedirect(app *fleet.AppConfig) string {
+func (svc *Service) oidcBaseURL(app *fleet.AppConfig) *url.URL {
 	base := app.ServerSettings.ServerURL
 	if app.SSOSettings != nil && app.SSOSettings.SSOServerURL != "" {
 		base = app.SSOSettings.SSOServerURL
 	}
 	if !oidcHTTPS(base) || strings.ContainsAny(base, "?#") {
-		return ""
+		return nil
 	}
-	u, err := url.Parse(base)
-	if err != nil || u == nil {
-		return ""
-	}
-	return sso.CallbackURL(u, svc.config.Server.URLPrefix, oidcCallbackPath).String()
+	u, _ := url.Parse(base) // oidcHTTPS already validated the URL.
+	return u
 }
 
 func (svc *Service) initiateOIDC(ctx context.Context, app *fleet.AppConfig, relay string) (string, int, string, error) {
 	if err := validateSSORelayURL(relay); err != nil {
 		return "", 0, "", err
 	}
-	redirect := svc.oidcRedirect(app)
-	if redirect == "" {
+	base := svc.oidcBaseURL(app)
+	if base == nil {
 		return "", 0, "", errOIDC
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	host, _ := ctx.Value(kithttp.ContextKeyRequestHost).(string)
+	if !sameOIDCHost(host, base.Host) {
+		target := sso.URLWithPrefix(base, svc.config.Server.URLPrefix, oidcStartPath)
+		if relay != "" {
+			target.RawQuery = url.Values{"relay_url": {relay}}.Encode()
+		}
+		return "", 0, target.String(), nil
+	}
+	redirect := sso.CallbackURL(base, svc.config.Server.URLPrefix, oidcCallbackPath).String()
+	providerCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	ctx = svc.oidcContext(ctx)
-	provider, err := svc.oidcProvider(ctx)
+	provider, err := svc.oidcProvider(svc.oidcContext(providerCtx))
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -117,7 +160,7 @@ func (svc *Service) initiateOIDC(ctx context.Context, app *fleet.AppConfig, rela
 		return "", 0, "", errOIDC
 	}
 	if err := svc.ssoSessionStore.SaveOIDC(oidcKey(state, binding), attempt, ttl); err != nil {
-		return "", 0, "", errOIDC
+		return "", 0, "", oidcFailure(ctx, "store attempt", err)
 	}
 	client := oauth2.Config{ClientID: attempt.ClientID, Endpoint: provider.Endpoint(),
 		RedirectURL: redirect, Scopes: []string{oidc.ScopeOpenID}}
@@ -134,7 +177,8 @@ func requireOIDCTransport(next http.Handler, trustedProxies string) http.Handler
 	// Empty settings and hop counts cannot identify a trusted TLS terminator.
 	proxies, err := realclientip.AddressesAndRangesToIPNets(ranges...)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != oidcCallbackPath || r.TLS != nil {
+		isOIDCPost := r.Method == http.MethodPost && r.URL.Path == "/api/v1/fleet/sso"
+		if (!isOIDCPost && r.URL.Path != oidcCallbackPath && r.URL.Path != oidcStartPath) || r.TLS != nil {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -151,6 +195,41 @@ func requireOIDCTransport(next http.Handler, trustedProxies string) http.Handler
 		}
 		http.Error(w, "OpenID Connect requires HTTPS", http.StatusBadRequest)
 	})
+}
+
+type oidcStartRequest struct {
+	RelayURL string `query:"relay_url,optional"`
+}
+
+type oidcStartResponse struct {
+	initiateSSOResponse
+}
+
+func (r oidcStartResponse) HijackRender(_ context.Context, w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Location", r.URL)
+	w.WriteHeader(http.StatusFound)
+}
+
+func makeOIDCStartEndpoint(urlPrefix string) handlerFunc {
+	return func(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+		req := request.(*oidcStartRequest)
+		sessionID, ttl, target, err := svc.InitiateSSO(ctx, req.RelayURL)
+		// A navigation only starts a session on the configured host. If the host
+		// changed since the POST, let the user restart on Fleet's login page.
+		if err == nil && sessionID == "" {
+			recordOIDCFailedLogin(ctx, svc)
+		}
+		if err != nil || sessionID == "" {
+			return oidcResponse{
+				loginURL: urlPrefix + "/login",
+				err:      fleet.NewAuthRequiredError(errOIDC.Error()),
+			}, nil
+		}
+		return oidcStartResponse{initiateSSOResponse{
+			URL: target, sessionID: sessionID, sessionDurationSeconds: ttl,
+		}}, nil
+	}
 }
 
 type oidcCallbackRequest struct {
@@ -183,6 +262,7 @@ func makeOIDCCallbackEndpoint(urlPrefix string) func(context.Context, any, fleet
 		req := request.(*oidcCallbackRequest)
 		session, err := svc.LoginOIDC(ctx, req.state, req.binding, req.code, req.issuer, req.host)
 		if err != nil {
+			recordOIDCFailedLogin(ctx, svc)
 			return oidcResponse{
 				state: req.state, loginURL: urlPrefix + "/login",
 				err: fleet.NewAuthRequiredError("OpenID Connect sign-in failed"),
@@ -209,7 +289,11 @@ func (r oidcResponse) Html() string {
 	return `<html><head><meta http-equiv="refresh" content="0;url=` + html.EscapeString(r.session.RedirectURL) + `"></head></html>`
 }
 func (r oidcResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
-	setHostPrefixedCookie(w, oidcCookiePrefix+r.state, "", -1)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if r.state != "" {
+		setHostPrefixedCookie(w, oidcCookiePrefix+r.state, "", -1)
+	}
 	if r.session != nil {
 		setSSOSessionToken(w, r.session.Token, r.expires)
 	}
@@ -219,16 +303,20 @@ func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer,
 	// skipauth: The user is authenticated by the verified ID token below.
 	svc.authz.SkipAuthorization(ctx)
 	attempt, err := svc.ssoSessionStore.TakeOIDC(oidcKey(state, binding))
+	if err != nil && !errors.Is(err, sso.ErrSessionNotFound) {
+		return nil, oidcFailure(ctx, "claim attempt", err)
+	}
 	if err != nil || code == "" || attempt.Issuer != svc.config.Auth.OIDCIssuer || attempt.ClientID != svc.config.Auth.OIDCClientID ||
 		(issuer != "" && issuer != attempt.Issuer) {
 		return nil, errOIDC
 	}
 	app, err := svc.ds.AppConfig(ctx)
-	if err != nil || svc.oidcRedirect(app) != attempt.RedirectURI {
-		return nil, errOIDC
+	if err != nil {
+		return nil, oidcFailure(ctx, "read Fleet settings", err)
 	}
-	redirect, err := url.Parse(attempt.RedirectURI)
-	if err != nil || redirect == nil || !strings.EqualFold(strings.TrimSuffix(redirect.Host, ":443"), strings.TrimSuffix(host, ":443")) {
+	base := svc.oidcBaseURL(app)
+	if base == nil || !sameOIDCHost(base.Host, host) ||
+		sso.CallbackURL(base, svc.config.Server.URLPrefix, oidcCallbackPath).String() != attempt.RedirectURI {
 		return nil, errOIDC
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -248,7 +336,7 @@ func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer,
 	client.Endpoint.AuthStyle = oauth2.AuthStyleInParams
 	token, err := client.Exchange(ctx, code, oauth2.VerifierOption(attempt.Verifier))
 	if err != nil {
-		return nil, errOIDC
+		return nil, oidcFailure(ctx, "exchange authorization code", err)
 	}
 	raw, ok := token.Extra("id_token").(string)
 	if !ok {
@@ -257,7 +345,10 @@ func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer,
 	verified, err := provider.VerifierContext(ctx, &oidc.Config{
 		ClientID: attempt.ClientID, SupportedSigningAlgs: []string{oidc.RS256},
 	}).Verify(ctx, raw)
-	if err != nil || verified.Issuer != attempt.Issuer || !config.ValidOIDCSubject(verified.Subject) || verified.Nonce != attempt.Nonce ||
+	if err != nil {
+		return nil, oidcFailure(ctx, "verify ID token", err)
+	}
+	if verified.Issuer != attempt.Issuer || !config.ValidOIDCSubject(verified.Subject) || verified.Nonce != attempt.Nonce ||
 		verified.IssuedAt.IsZero() || verified.IssuedAt.After(time.Now().Add(time.Minute)) {
 		return nil, errOIDC
 	}
@@ -287,11 +378,18 @@ func (svc *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer,
 		return nil, errOIDC
 	}
 	user, err := svc.ds.UserByID(ctx, subjects[verified.Subject])
-	if err != nil || user.APIOnly || user.Deleted || user.ID != subjects[verified.Subject] {
+	if err != nil {
+		return nil, oidcFailure(ctx, "load mapped user", err)
+	}
+	if user.APIOnly || user.Deleted || user.ID != subjects[verified.Subject] {
 		return nil, errOIDC
 	}
 	if attempt.RelayURL == "" {
 		attempt.RelayURL = svc.config.Server.URLPrefix + "/"
 	}
-	return svc.LoginSSOUser(ctx, user, attempt.RelayURL)
+	session, err := svc.LoginSSOUser(ctx, user, attempt.RelayURL)
+	if err != nil {
+		return nil, oidcFailure(ctx, "create Fleet session", err)
+	}
+	return session, nil
 }

@@ -461,6 +461,9 @@ func setBYODCookie(w http.ResponseWriter, value string, cookieDurationSeconds in
 }
 
 func (r initiateSSOResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
+	if r.sessionID == "" {
+		return
+	}
 	if state, binding, ok := strings.Cut(r.sessionID, "."); ok {
 		setHostPrefixedCookie(w, oidcCookiePrefix+state, binding, r.sessionDurationSeconds)
 		return
@@ -512,12 +515,24 @@ func (svc *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessio
 
 	logging.WithLevel(logging.WithNoUser(ctx), slog.LevelInfo)
 
+	oidcEnabled := svc.config.Auth.OIDCIssuer != ""
+	if oidcEnabled {
+		defer func() {
+			if err != nil {
+				recordOIDCFailedLogin(ctx, svc)
+			}
+		}()
+	}
+
 	appConfig, err := svc.ds.AppConfig(ctx)
 	if err != nil {
+		if oidcEnabled {
+			return "", 0, "", oidcFailure(ctx, "read Fleet settings", err)
+		}
 		return "", 0, "", ctxerr.Wrap(ctx, err, "InitiateSSO getting app config")
 	}
 
-	if svc.config.Auth.OIDCIssuer != "" {
+	if oidcEnabled {
 		return svc.initiateOIDC(ctx, appConfig, redirectURL)
 	}
 	if appConfig.SSOSettings == nil || !appConfig.SSOSettings.EnableSSO {

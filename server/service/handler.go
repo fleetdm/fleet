@@ -169,7 +169,14 @@ func MakeHandler(
 
 	fleetAPIOptions := []kithttp.ServerOption{
 		kithttp.ServerBefore(
-			kithttp.PopulateRequestContext, // populate the request context with common fields
+			func(ctx context.Context, r *http.Request) context.Context {
+				ctx = kithttp.PopulateRequestContext(ctx, r)
+				if r.URL.Path == oidcCallbackPath {
+					// Keep authorization codes and state out of request logs.
+					ctx = context.WithValue(ctx, kithttp.ContextKeyRequestURI, r.URL.Path)
+				}
+				return ctx
+			},
 			func(ctx context.Context, _ *http.Request) context.Context { return redact.NewContext(ctx) },
 			auth.SetRequestsContexts(svc),
 			setCarveStoreInRequestContext(carveStore),
@@ -1093,7 +1100,14 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 	ne.WithCustomMiddleware(orgLogoLimiter).
 		GET("/api/_version_/fleet/logo", getOrgLogoEndpoint, getOrgLogoRequest{})
 
-	ne.POST("/api/v1/fleet/sso", initiateSSOEndpoint, initiateSSORequest{})
+	if config.Auth.OIDCIssuer != "" {
+		oidcStartLimiter := limiter.Limit("oidc_start", throttled.RateQuota{MaxRate: ssoRateLimit, MaxBurst: 9})
+		oidcStart := ne.WithCustomMiddleware(oidcStartLimiter)
+		oidcStart.POST("/api/v1/fleet/sso", initiateSSOEndpoint, initiateSSORequest{})
+		oidcStart.GET(oidcStartPath, makeOIDCStartEndpoint(config.Server.URLPrefix), oidcStartRequest{})
+	} else {
+		ne.POST("/api/v1/fleet/sso", initiateSSOEndpoint, initiateSSORequest{})
+	}
 	// The SSO callback is unauthenticated and internet-reachable. Rate-limit it
 	// (dedicated bucket) and cap the body to keep pre-auth attacks surface small.
 	ne.WithCustomMiddleware(ssoLimiter).

@@ -207,3 +207,26 @@ func TestSessionNotFoundErrorSatisfiesBothCallers(t *testing.T) {
 	// Callers that surface the message must not see it change.
 	require.Equal(t, authRequired.Error(), err.Error())
 }
+
+func TestOIDCAttemptStore(t *testing.T) {
+	pool := redistest.SetupRedis(t, "sso:oidc:", false, false, false)
+	store := NewSessionStore(pool)
+	attempt := OIDCAttempt{Issuer: "https://idp.example.test", ClientID: "fleet"}
+	require.NoError(t, store.SaveOIDC("test-attempt", attempt, 30))
+	got, err := store.TakeOIDC("test-attempt")
+	require.NoError(t, err)
+	require.Equal(t, attempt, *got)
+	_, err = store.TakeOIDC("test-attempt")
+	require.ErrorIs(t, err, ErrSessionNotFound)
+
+	// A corrupt value is consumed and rejected, without becoming a valid attempt.
+	conn := pool.Get()
+	defer conn.Close()
+	_, err = conn.Do("SETEX", "sso:oidc:test-corrupt", 30, "invalid JSON")
+	require.NoError(t, err)
+	_, err = store.TakeOIDC("test-corrupt")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrSessionNotFound)
+	_, err = store.TakeOIDC("test-corrupt")
+	require.ErrorIs(t, err, ErrSessionNotFound)
+}

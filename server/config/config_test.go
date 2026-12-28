@@ -1704,6 +1704,7 @@ func TestServerConfigResolvePrivateKey(t *testing.T) {
 
 func TestOIDCConfiguration(t *testing.T) {
 	for _, raw := range []string{
+		`{"https://idp.example.com":{"subject":42}}`,
 		`{"https://idp.example.com":{"subject":1,"subject":2}}`,
 		`{"https://other.example.com":{"subject":1}}`,
 		`{"https://idp.example.com":{"subject":0}}`,
@@ -1711,7 +1712,10 @@ func TestOIDCConfiguration(t *testing.T) {
 		`{"https://idp.example.com":{"é":42}}`,
 		`{"https://idp.example.com":{"` + strings.Repeat("x", 256) + `":42}}`,
 		`{"https://idp.example.com":{}}`,
+		`{"https://idp.example.com":{"subject":1},"https://other.example.com":{"other":2}}`,
+		`{"https://idp.example.com":{"subject":1}} {}`,
 		`{}`,
+		string([]byte{0xff}),
 	} {
 		var cmd cobra.Command
 		cmd.PersistentFlags().StringP("config", "c", "", "Path to a configuration file")
@@ -1719,7 +1723,12 @@ func TestOIDCConfiguration(t *testing.T) {
 		t.Setenv("FLEET_AUTH_OIDC_ISSUER", "https://idp.example.com")
 		t.Setenv("FLEET_AUTH_OIDC_CLIENT_ID", "fleet")
 		t.Setenv("FLEET_AUTH_OIDC_SUBJECTS", raw)
-		_, err := man.LoadConfig()
-		require.Error(t, err)
+		cfg, err := man.LoadConfig()
+		if raw == `{"https://idp.example.com":{"subject":42}}` {
+			require.NoError(t, err)
+			require.Equal(t, map[string]uint{"subject": 42}, cfg.Auth.OIDCUserIDs)
+		} else {
+			require.Error(t, err)
+		}
 	}
 }

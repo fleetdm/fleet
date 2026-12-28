@@ -21,7 +21,7 @@ describe("Console SSO availability on user management pages", () => {
   ];
 
   const defaultConfig = createMockConfig();
-  const renderPage = (oidc: boolean, saml: boolean) =>
+  const renderPage = (oidc: boolean, saml: boolean, smtp = false) =>
     createCustomRenderer({
       withBackendMock: true,
       context: {
@@ -29,6 +29,7 @@ describe("Console SSO availability on user management pages", () => {
           config: {
             ...defaultConfig,
             auth: oidc ? { console_oidc_enabled: true } : undefined,
+            smtp_settings: { ...defaultConfig.smtp_settings, configured: smtp },
             sso_settings: { ...defaultConfig.sso_settings, enable_sso: saml },
           },
         },
@@ -50,6 +51,35 @@ describe("Console SSO availability on user management pages", () => {
       expect(sso).not.toBeChecked();
     }
   });
+
+  it.each([
+    { name: "OpenID Connect", oidc: true, saml: false },
+    { name: "SAML", oidc: false, saml: true },
+  ])(
+    "switches from direct creation to an invitation with $name",
+    async ({ oidc, saml }) => {
+      const { user } = renderPage(
+        oidc,
+        saml,
+        true
+      )(<CreateUserPage router={createMockRouter()} />);
+      const sso = screen.getByRole("radio", { name: "Single sign-on" });
+      await user.click(sso);
+      expect(sso).toBeChecked();
+      await user.click(screen.getByRole("radio", { name: "Invite user" }));
+      if (oidc) {
+        expect(sso).toBeDisabled();
+        expect(screen.getByRole("radio", { name: "Password" })).toBeChecked();
+      } else {
+        expect(sso).toBeEnabled();
+        expect(sso).toBeChecked();
+      }
+      await user.click(screen.getByRole("radio", { name: "Add user" }));
+      expect(sso).toBeEnabled();
+      await user.click(sso);
+      expect(sso).toBeChecked();
+    }
+  );
 
   it.each(cases)("shows the edit form with $name", async ({ oidc, saml }) => {
     mockServer.use(
@@ -83,6 +113,46 @@ describe("Console SSO availability on user management pages", () => {
     } else {
       expect(sso).toBeDisabled();
       expect(sso).not.toBeChecked();
+    }
+  });
+
+  it.each([
+    { name: "OpenID Connect overrides SAML", oidc: true, saml: true },
+    { name: "SAML only", oidc: false, saml: true },
+  ])("shows the invitation form when $name", async ({ oidc, saml }) => {
+    mockServer.use(
+      http.get(baseUrl("/invites"), () =>
+        HttpResponse.json({
+          invites: [
+            {
+              id: 42,
+              name: "Demo User",
+              email: "demo@example.test",
+              global_role: "observer",
+              fleets: [],
+              sso_enabled: true,
+            },
+          ],
+        })
+      )
+    );
+    renderPage(
+      oidc,
+      saml
+    )(
+      <EditUserPage
+        router={createMockRouter()}
+        params={{ user_id: "42" }}
+        location={{ query: { type: "invite" } }}
+      />
+    );
+    const sso = await screen.findByRole("radio", { name: "Single sign-on" });
+    if (oidc) {
+      expect(sso).toBeDisabled();
+      expect(screen.getByRole("radio", { name: "Password" })).toBeChecked();
+    } else {
+      expect(sso).toBeEnabled();
+      expect(sso).toBeChecked();
     }
   });
 });

@@ -13,7 +13,11 @@ const createTestRenderer = () =>
     context: { app: { isPremiumTier: true } },
   });
 
-const renderSso = (subsection = "fleet-users", gitOpsModeEnabled = false) => {
+const renderSso = (
+  subsection = "fleet-users",
+  gitOpsModeEnabled = false,
+  oidcEnabled = false
+) => {
   const router = ({ push: jest.fn() } as unknown) as InjectedRouter;
   const config = createMockConfig();
   const handleSubmit = jest.fn().mockResolvedValue(true);
@@ -22,6 +26,7 @@ const renderSso = (subsection = "fleet-users", gitOpsModeEnabled = false) => {
     <Sso
       appConfig={{
         ...config,
+        auth: { ...config.auth, console_oidc_enabled: oidcEnabled },
         gitops: { ...config.gitops, gitops_mode_enabled: gitOpsModeEnabled },
       }}
       handleSubmit={handleSubmit}
@@ -47,6 +52,16 @@ afterAll(() => {
 });
 
 describe("Sso - Fleet users", () => {
+  it("shows where to turn off OpenID Connect when it controls Fleet sign-in", () => {
+    renderSso("fleet-users", false, true);
+
+    expect(screen.getByText(/restart all Fleet servers/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /OpenID Connect settings/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "enableSso" })).toBeNull();
+  });
+
   it("does not prompt on tab switch when a checkbox is toggled back to its original state", async () => {
     const { user, router } = renderSso();
 

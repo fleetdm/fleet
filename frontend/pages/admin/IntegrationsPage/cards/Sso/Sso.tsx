@@ -13,7 +13,10 @@ import TabText from "components/TabText";
 import useFormValidation, { trimFormData } from "hooks/useFormValidation";
 import SettingsSection from "pages/admin/components/SettingsSection";
 import PATHS from "router/paths";
-import { LEARN_MORE_ABOUT_BASE_LINK } from "utilities/constants";
+import {
+  FLEET_WEBSITE_URL,
+  LEARN_MORE_ABOUT_BASE_LINK,
+} from "utilities/constants";
 
 import { IAppConfigFormProps } from "../../../OrgSettingsPage/cards/constants";
 import EndUserAuthSection from "../IdentityProviders/components/EndUserAuthSection";
@@ -32,6 +35,7 @@ const Sso = ({
 }: IAppConfigFormProps): JSX.Element => {
   const gitOpsModeEnabled = appConfig.gitops.gitops_mode_enabled;
   const selectedAuthTarget = subsection as string;
+  const oidcEnabled = appConfig.auth?.console_oidc_enabled;
 
   const {
     formData,
@@ -53,7 +57,7 @@ const Sso = ({
   const onValidSubmit = async (submitData: ISsoFormData) => {
     // The fields and the button are disabled in GitOps mode, but the form
     // element itself can still be submitted.
-    if (gitOpsModeEnabled) {
+    if (gitOpsModeEnabled || oidcEnabled) {
       return;
     }
 
@@ -110,6 +114,20 @@ const Sso = ({
   );
 
   const renderFleetSsoTab = () => {
+    if (oidcEnabled) {
+      return (
+        <p>
+          Fleet users sign in with OpenID Connect. To turn it off, remove its
+          settings from the Fleet server configuration and restart all Fleet
+          servers.{" "}
+          <CustomLink
+            text="OpenID Connect settings"
+            url={`${FLEET_WEBSITE_URL}/docs/configuration/fleet-server-configuration#openid-connect-for-console-sign-in`}
+            newTab
+          />
+        </p>
+      );
+    }
     return (
       <form onSubmit={onFormSubmit(onValidSubmit)} autoComplete="off">
         {/* "form" class applies global form styling to fields for free */}

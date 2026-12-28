@@ -155,6 +155,51 @@ func TestUpdateInvite(t *testing.T) {
 	require.True(t, ms.UpdateInviteFuncInvoked)
 }
 
+func TestConsoleOIDCInvitations(t *testing.T) {
+	cfg := config.TestConfig()
+	cfg.Auth.OIDCIssuer = "https://idp.example.test"
+	ds := new(mock.Store)
+	ds.UserByEmailFunc = mock.UserWithEmailNotFound()
+	invite := fleet.Invite{
+		ID: 42, Email: "invitee@example.test", SSOEnabled: true,
+		GlobalRole: null.StringFrom(fleet.RoleObserver),
+		UpdateCreateTimestamps: fleet.UpdateCreateTimestamps{
+			CreateTimestamp: fleet.CreateTimestamp{CreatedAt: time.Now()},
+		},
+	}
+	ds.InviteFunc = func(context.Context, uint) (*fleet.Invite, error) {
+		copy := invite
+		return &copy, nil
+	}
+	ds.InviteByTokenFunc = func(context.Context, string) (*fleet.Invite, error) { return &invite, nil }
+	ds.UpdateInviteFunc = func(_ context.Context, _ uint, updated *fleet.Invite) (*fleet.Invite, error) {
+		invite = *updated
+		return updated, nil
+	}
+	svc, ctx := NewTestService(t, ds, cfg)
+	admin := test.UserContext(ctx, test.UserAdmin)
+	const message = "OpenID Connect requires an existing Fleet user with a subject mapping"
+	payload := fleet.InvitePayload{Email: new(invite.Email), SSOEnabled: new(true)}
+	_, err := svc.InviteNewUser(admin, payload)
+	require.ErrorContains(t, err, message)
+
+	_, err = svc.UpdateInvite(admin, invite.ID, fleet.InvitePayload{SSOEnabled: new(true)})
+	require.ErrorContains(t, err, message)
+	_, err = svc.CreateUserFromInvite(ctx, fleet.UserPayload{
+		Email: new(invite.Email), InviteToken: new("test-token"), Name: new("Invitee"),
+		SSOInvite: new(true),
+	})
+	require.ErrorContains(t, err, message)
+
+	// A pending SSO invitation can be converted to a password invitation.
+	updated, err := svc.UpdateInvite(admin, invite.ID, fleet.InvitePayload{SSOEnabled: new(false)})
+	require.NoError(t, err)
+	require.False(t, updated.SSOEnabled)
+	pending, err := svc.VerifyInvite(ctx, "test-token")
+	require.NoError(t, err)
+	require.Equal(t, uint(42), pending.ID)
+}
+
 func TestVerifyInvite(t *testing.T) {
 	ms := new(mock.Store)
 	svc, ctx := newTestService(t, ms, nil, nil)

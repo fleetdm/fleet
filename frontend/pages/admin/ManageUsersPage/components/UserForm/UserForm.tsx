@@ -153,6 +153,11 @@ const UserForm = ({
   });
 
   const isGlobalUser = formData.global_role !== null;
+  const oidcEnabled = !!config?.auth?.console_oidc_enabled;
+  const isOIDCInvite =
+    oidcEnabled &&
+    (isInvitePending || formData.newUserType === NewUserType.AdminInvited);
+  const canSelectSso = canUseSso && !isOIDCInvite;
 
   // Context-driven population, not user input. commitFields flips isDirty; if
   // we ever add an unsaved-changes guard, consider extending the hook with a
@@ -166,7 +171,7 @@ const UserForm = ({
   useEffect(() => {
     // If SSO is globally disabled but user previously signed in via SSO,
     // require password is automatically selected on first render
-    if (!canUseSso && !isNewUser && isSsoEnabled) {
+    if (!canSelectSso && !isNewUser && isSsoEnabled) {
       commitFields({ sso_enabled: false });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -362,8 +367,11 @@ const UserForm = ({
             checked={formData.newUserType === NewUserType.AdminInvited}
             value={NewUserType.AdminInvited}
             name="new-user-type"
-            onChange={(value: string) =>
-              commitFields({ newUserType: value as NewUserType })
+            onChange={() =>
+              commitFields({
+                newUserType: NewUserType.AdminInvited,
+                ...(oidcEnabled && { sso_enabled: false }),
+              })
             }
             tooltip={
               smtpConfigured || sesConfigured ? (
@@ -430,15 +438,14 @@ const UserForm = ({
       <Radio
         className={`${baseClass}__radio-input`}
         label={
-          canUseSso ? (
+          canSelectSso ? (
             "Single sign-on"
           ) : (
             <TooltipWrapper
               tipContent={
-                <>
-                  SSO is not enabled in organization settings. User must sign in
-                  with a password.
-                </>
+                isOIDCInvite
+                  ? "OpenID Connect requires an existing Fleet user with a subject mapping."
+                  : "SSO is not enabled in organization settings. User must sign in with a password."
               }
             >
               Single sign-on
@@ -450,7 +457,7 @@ const UserForm = ({
         value="true"
         name="authentication-type"
         onChange={() => commitFields({ sso_enabled: true })}
-        disabled={isSubmitting || !canUseSso}
+        disabled={isSubmitting || !canSelectSso}
       />
       <Radio
         className={`${baseClass}__radio-input`}

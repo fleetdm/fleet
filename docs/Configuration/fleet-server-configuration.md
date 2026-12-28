@@ -1000,9 +1000,13 @@ auth:
 
 The corresponding environment variables are `FLEET_AUTH_OIDC_ISSUER`, `FLEET_AUTH_OIDC_CLIENT_ID`, and `FLEET_AUTH_OIDC_SUBJECTS`. Use the exact issuer from discovery, including any path. Map each subject from this issuer to the numeric ID of an existing Fleet user with SSO enabled. Verify each assignment before deploying it. Changing issuers requires a new mapping. Fleet uses the user's existing roles and rejects unassigned subjects.
 
-The callback requires HTTPS. If a reverse proxy terminates TLS, include its IP address or CIDR in `server.trusted_proxies` and configure it to overwrite `X-Forwarded-Proto` with a single `https` value for HTTPS requests. A proxy count alone cannot identify the TLS terminator.
+The start and callback URLs require HTTPS. If a reverse proxy terminates TLS, include its IP address or CIDR in `server.trusted_proxies` and configure it to overwrite `X-Forwarded-Proto` with a single `https` value for HTTPS requests. A proxy count alone cannot identify the TLS terminator.
 
-Setting the issuer selects OpenID Connect for the console SSO button. When `sso_settings.sso_server_url` is set, Fleet uses it as the base URL for the callback. Otherwise Fleet uses `server_settings.server_url`. Use HTTPS for the selected URL and start sign-in on that host so the browser can return the sign-in cookie. Keep a password-based administrator account for recovery. To restore the previous console SSO configuration, remove the three settings and restart the servers.
+Setting the issuer selects OpenID Connect for the console SSO button. Fleet uses `sso_settings.sso_server_url` for the start and callback URLs when it is set. Otherwise, Fleet uses `server_settings.server_url`. The chosen host must serve the Fleet console and its API. Fleet sends the browser to that host before setting the sign-in cookie.
+
+Create the Fleet user directly or use a password invitation before assigning the subject mapping. Fleet blocks SSO invitations while OpenID Connect is configured. Replace pending SSO invitations with password invitations before onboarding.
+
+Keep a password-based administrator account for recovery. To turn off OpenID Connect and restore the saved SAML settings, remove the three OpenID Connect settings from every Fleet server and restart the servers.
 
 ### auth_sso_session_validity_period
 
