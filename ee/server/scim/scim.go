@@ -73,6 +73,12 @@ func RegisterSCIM(
 						Name:        "givenName",
 						Required:    true,
 					}),
+					// Fleet doesn't store the rest of the name. They are declared so that a request an IdP sends
+					// with one of them isn't rejected.
+					schema.SimpleStringParams(schema.StringParams{Name: "formatted"}),
+					schema.SimpleStringParams(schema.StringParams{Name: "middleName"}),
+					schema.SimpleStringParams(schema.StringParams{Name: "honorificPrefix"}),
+					schema.SimpleStringParams(schema.StringParams{Name: "honorificSuffix"}),
 				},
 			}),
 			schema.ComplexCoreAttribute(schema.ComplexParams{

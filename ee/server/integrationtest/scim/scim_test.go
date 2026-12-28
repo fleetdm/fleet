@@ -51,6 +51,7 @@ func TestSCIM(t *testing.T) {
 		{"GroupsPagination", testGroupsPagination},
 		{"UsersAndGroups", testUsersAndGroups},
 		{"UserCustomAttributes", testUserCustomAttributes},
+		{"UserNameSubAttributes", testUserNameSubAttributes},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -5403,4 +5404,55 @@ func testUserCustomAttributes(t *testing.T, s *Suite) {
 
 	s.Do(t, "DELETE", scimPath("/Users/"+id), nil, http.StatusNoContent)
 	require.Empty(t, stored(t, id))
+}
+
+// testUserNameSubAttributes checks that the sub-attributes of name that Fleet doesn't store are accepted and
+// ignored. Entra sends name.formatted next to the given name when the display name is mapped.
+func testUserNameSubAttributes(t *testing.T, s *Suite) {
+	const patchURN = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+	id, _ := createTestUser(t, s, "name-sub-attributes@example.com")
+	patch := func(t *testing.T, ops ...map[string]any) map[string]any {
+		var resp map[string]any
+		s.DoJSON(t, "PATCH", scimPath("/Users/"+id), map[string]any{"schemas": []string{patchURN}, "Operations": ops}, http.StatusOK, &resp)
+		return resp
+	}
+
+	// The request as Entra sent it.
+	var resp map[string]any
+	s.DoJSON(t, "PATCH", scimPath("/Users/"+id), json.RawMessage(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"add","path":"name.formatted","value":"Foosh Barh"},{"op":"replace","path":"name.givenName","value":"Foosh"}]}`), http.StatusOK, &resp)
+	assert.Equal(t, map[string]any{"givenName": "Foosh", "familyName": "User"}, resp["name"])
+
+	// Every form, alone and next to a name Fleet stores.
+	resp = patch(t,
+		map[string]any{"op": "replace", "path": "name.middleName", "value": "Q"},
+		map[string]any{"op": "remove", "path": "name.honorificPrefix"},
+		map[string]any{"op": "replace", "value": map[string]any{"name.honorificSuffix": "III", "name.familyName": "Barh"}},
+		map[string]any{"op": "replace", "path": "name", "value": map[string]any{"formatted": "Foosh Q Barh III", "givenName": "Fooshy", "familyName": "Barh"}},
+	)
+	assert.Equal(t, map[string]any{"givenName": "Fooshy", "familyName": "Barh"}, resp["name"])
+	resp = patch(t, map[string]any{"op": "add", "path": "name.formatted", "value": "Someone Else"})
+	assert.Equal(t, map[string]any{"givenName": "Fooshy", "familyName": "Barh"}, resp["name"])
+
+	// PUT with the full name object.
+	resp = nil
+	s.DoJSON(t, "PUT", scimPath("/Users/"+id), map[string]any{
+		"schemas":  []string{"urn:ietf:params:scim:schemas:core:2.0:User"},
+		"userName": "name-sub-attributes@example.com",
+		"name": map[string]any{
+			"formatted": "Dr Foosh Q Barh III", "givenName": "Foosh", "familyName": "Barh",
+			"middleName": "Q", "honorificPrefix": "Dr", "honorificSuffix": "III",
+		},
+	}, http.StatusOK, &resp)
+	assert.Equal(t, map[string]any{"givenName": "Foosh", "familyName": "Barh"}, resp["name"])
+
+	// None of it is collected as a custom attribute, and a sub-attribute that doesn't exist is still rejected.
+	var count int
+	mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+		return sqlx.GetContext(t.Context(), q, &count, `SELECT COUNT(*) FROM scim_user_custom_attributes WHERE scim_user_id = ?`, id)
+	})
+	assert.Zero(t, count)
+	s.DoJSON(t, "PATCH", scimPath("/Users/"+id), map[string]any{
+		"schemas":    []string{patchURN},
+		"Operations": []map[string]any{{"op": "add", "path": "name.nonExistentAttribute", "value": "x"}},
+	}, http.StatusBadRequest, &resp)
 }
