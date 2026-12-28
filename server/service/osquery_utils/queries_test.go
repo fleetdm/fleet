@@ -1538,6 +1538,7 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 		wantMDMSolName       string
 		// enrollmentAge is how long ago the host last enrolled, 0 for no record of an enrollment.
 		enrollmentAge        time.Duration
+		windowsMDMOff        bool
 		wantMDMDataUnchanged bool
 	}{
 		{
@@ -1757,6 +1758,23 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			enrollmentAge: WindowsEnrollmentInProgressTimeLimit + time.Minute,
 		},
 		{
+			// A report collected before Windows made the enrollment, arriving after the device enrolled.
+			name:                 "unchanged without an enrollment in the registry right after the host enrolled",
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:                 "unchanged with an empty server URL right after the host enrolled",
+			data:                 []map[string]string{{"discovery_service_url": "", "installation_type": "Client"}},
+			enrollmentAge:        WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			wantMDMDataUnchanged: true,
+		},
+		{
+			name:          "off without an enrollment in the registry once windows mdm is turned off",
+			enrollmentAge: WindowsEnrollmentInProgressTimeLimit - time.Minute,
+			windowsMDMOff: true,
+		},
+		{
 			name: "on enrollment without a provider id in another server",
 			data: []map[string]string{
 				{
@@ -1769,12 +1787,14 @@ func TestDirectIngestMDMWindows(t *testing.T) {
 			wantMDMSolName: fleet.UnknownMDMName,
 		},
 	}
-	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
-		return &fleet.AppConfig{ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"}}, nil
-	}
-
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+				return &fleet.AppConfig{
+					ServerSettings: fleet.ServerSettings{ServerURL: "https://fleet.example.com"},
+					MDM:            fleet.MDM{WindowsEnabledAndConfigured: !c.windowsMDMOff},
+				}, nil
+			}
 			ds.SetOrUpdateMDMDataFunc = func(ctx context.Context, hostID uint, isServer, enrolled bool, serverURL string, installedFromDep bool, name string, fleetEnrollmentRef string, personalType fleet.PersonalEnrollmentType) error {
 				require.Equal(t, c.wantEnrolled, enrolled)
 				require.Equal(t, c.wantInstalledFromDep, installedFromDep)
