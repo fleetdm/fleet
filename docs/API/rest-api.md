@@ -9994,9 +9994,9 @@ The summary can optionally be filtered by fleet ID.
 
 _Available in Fleet Premium_
 
-Signals the Fleet server to queue up the LUKS disk encryption escrow process (LUKS passphrase and slot key). If validation succeeds (disk encryption must be enforced for the fleet, the host's platform must be supported, the host's disk must already be encrypted, and the host's Orbit version must be new enough), this adds a notification flag for Orbit that triggers escrow from the Orbit side.
+Prompts the end user for their LUKS passphrase so fleetd can escrow the host's disk encryption key. Disk encryption must be turned on for the host's fleet, the host must run a supported Linux distribution, its disk must already be encrypted, and its fleetd version must be new enough. If a request is already queued and fleetd hasn't picked it up yet, Fleet returns `204` without queuing another.
 
-Returns `400` if a key is already escrowed for the host or validation fails, and `409` if fleetd is already handling an earlier request for the host (for example, the end user has a passphrase prompt open). Fleet accepts a new request as soon as fleetd reports that the prompt was cancelled or timed out. Older fleetd versions don't report this, so Fleet waits up to 5 minutes.
+Returns `400` if a key is already escrowed for the host or one of these conditions isn't met, and `409` if fleetd is already handling an earlier request for the host (for example, the end user has a passphrase prompt open). Fleet accepts a new request as soon as fleetd reports that the prompt was cancelled or timed out. Older fleetd versions don't report this, so Fleet waits up to 5 minutes.
 
 `POST /api/v1/fleet/device/:token/mdm/linux/trigger_escrow`
 
