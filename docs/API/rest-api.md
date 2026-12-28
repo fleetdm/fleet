@@ -5348,6 +5348,9 @@ A profile with `"status": null` is a self-service profile the host can install b
         "config_mode": "ADMIN_CONFIGURED"
       }
     ],
+    "is_roaming": false,
+    "carrier": "Verizon",
+    "agent_vitals_reported_at": "2026-12-22T17:16:49.270659Z",
     "status": "online",
     "display_text": "Anna Chao's Google Pixel 9",
     "issues": {
@@ -5482,8 +5485,12 @@ The `extension_for` field is included when set and when empty. It shows the brow
 > - These iOS/iPadOS vitals are collected via Apple's [`DeviceInformation`](https://developer.apple.com/documentation/devicemanagement/deviceinformationcommand/command-data.dictionary/queries-data.dictionary) MDM command. A property the device doesn't report is omitted from the response rather than returned as `null`. The exception is `mdm_options`, which is returned as an empty object when the device reports it with nothing set.
 > - `cellular_technology` is one of `None`, `GSM`, `CDMA`, or `GSM and CDMA`. This will be `unknown` if Apple adds a value in the future that Fleet doesn't recognize.
 > - `device_properties_attestation` is an array of base64-encoded DER certificates forming a chain, leaf first. The chain is anchored to Apple's Enterprise Attestation Root CA, which is not itself included in the array.
-> - Currently, the following are supported only for Android: `adb_enabled`, `api_level`, `bootloader_version`, `device_kernel_version`, `encryption_type`, `imei`, `manufacturer`, `meid`, `passcode_protected`, `play_protect_enabled`, `security_posture`, `security_posture_details`, `security_update_version`, `system_update_status`, and `telephony_infos`.
-> - These Android vitals are collected from the status reports Fleet receives from the [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices) (AMAPI). A vital the device doesn't report is omitted from the response rather than returned as `null`. A host that hasn't sent a status report yet returns none of them, and a device whose Android version doesn't report a given vital omits just that one.
+> - Currently, the following are supported only for Android: `adb_enabled`, `agent_vitals_reported_at`, `api_level`, `bootloader_version`, `carrier`, `device_kernel_version`, `encryption_type`, `imei`, `is_roaming`, `manufacturer`, `meid`, `passcode_protected`, `play_protect_enabled`, `security_posture`, `security_posture_details`, `security_update_version`, `system_update_status`, and `telephony_infos`.
+> - Except for `is_roaming`, `carrier`, and `agent_vitals_reported_at`, these Android vitals are collected from the status reports Fleet receives from the [Android Management API](https://developers.google.com/android/management/reference/rest/v1/enterprises.devices) (AMAPI). A vital the device doesn't report is omitted from the response rather than returned as `null`. A host that hasn't sent a status report yet returns none of them, and a device whose Android version doesn't report a given vital omits just that one.
+> - `is_roaming`, `carrier`, and `agent_vitals_reported_at` come from the Fleet Android agent. They're returned for company-owned and personal (BYOD) hosts, and omitted until the agent reports them. If the agent can't read a vital, Fleet keeps the last reported value.
+> - `is_roaming` is `true` when the host is registered on a roaming network, even if it's using Wi-Fi for data. It doesn't reflect the host's **Data roaming** setting. It's omitted for hosts that have never reported it, such as Wi-Fi-only tablets.
+> - `carrier` is the name of the carrier that issued the host's default SIM. It's `""` when the host has no SIM.
+> - `agent_vitals_reported_at` is when the Fleet Android agent last reported vitals.
 > - `telephony_infos`, `imei`, and `meid` are never returned for a personal (BYOD) enrollment. AMAPI only reports them for fully managed devices in the first place, and Fleet gates the response on its own enrollment record so they stay hidden after a BYOD host unenrolls. `telephony_infos` holds one entry per SIM card, so a dual-SIM host reports more than one, and it requires Android 6 or above. Its `activation_state` and `config_mode` describe eSIMs on Android 15 and above only. A host reports either `imei` or `meid` depending on its radio, never both.
 > - `security_posture_details[].advice` holds AMAPI's default, non-localized admin-facing message for each risk. Fleet has no device locale to select a localized variant with, so the localized messages aren't returned.
 > - `encryption_type`, `security_posture`, `system_update_status`, `security_posture_details[].security_risk`, `telephony_infos[].activation_state`, and `telephony_infos[].config_mode` carry AMAPI's raw enum values, such as `ACTIVE`, `AT_RISK`, `UP_TO_DATE`, `UNKNOWN_OS`, `ACTIVATED`, and `ADMIN_CONFIGURED`. AMAPI's "no data" sentinels (`*_UNSPECIFIED` and `UPDATE_STATUS_UNKNOWN`) are omitted from the response instead of being returned.
@@ -5534,6 +5541,8 @@ On a Windows host whose fleet requires a BitLocker startup PIN, `mdm.os_settings
 
 - `fleetd_can_set_pin`: whether the host's fleetd is new enough to be handed a PIN. When it's `false`, the end user has to create the PIN through Windows' **Manage BitLocker** instead.
 - `pin_request`: the end user's most recent BitLocker PIN submission, as `{"status": "pending" | "delivered" | "set" | "failed", "error": ""}`. `error` carries the agent's reason when the status is `failed`. The field is absent when there's no submission.
+
+For Android hosts, the response includes `is_roaming`, `carrier`, and `agent_vitals_reported_at`. See [Get host](#get-host) for details.
 
 This endpoint doesn't require API token authentication. Authentication on macOS, Windows, and Linux is enforced by generating a [random UUID that rotates hourly](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop). For iOS/iPadOS, this is the host's hardware UUID.
 

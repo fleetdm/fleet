@@ -3036,6 +3036,7 @@ Each host can send 10 reports at once, then one per minute. All hosts together c
 - [Download software installer](#download-software-installer)
 - [Get orbit software install details](#get-orbit-software-install-details)
 - [Post disk encryption key](#post-disk-encryption-key)
+- [Report Android agent vitals](#report-android-agent-vitals)
 
 ---
 
@@ -3790,6 +3791,53 @@ This endpoint never touches the escrowed recovery key. It records what happened 
 ##### Default response
 
 `Status: 204`
+
+### Report Android agent vitals
+
+Used by the Fleet Android agent to report the vitals that the Android Management API (AMAPI) doesn't provide. [Get host](https://fleetdm.com/docs/rest-api/rest-api#get-host) returns them as `is_roaming`, `carrier`, and `agent_vitals_reported_at`.
+
+`PUT /api/fleetd/vitals`
+
+This endpoint authenticates with the host's Orbit node key in the `Authorization` header: `Authorization: Node key <orbit_node_key>`.
+
+##### Parameters
+
+| Name       | Type    | In   | Description |
+| ---------- | ------- | ---- | ----------- |
+| is_roaming | boolean | body | Whether the host is registered on a roaming network. |
+| carrier    | string  | body | The name of the carrier that issued the host's default SIM. An empty string means the host has no SIM. Fleet truncates values longer than 255 characters. |
+| private_ip | string  | body | The host's private IP address. Fleet stores it as the host's `primary_ip`. Loopback and unspecified addresses are ignored. |
+
+Every parameter is optional, but the request must include at least one. Fleet keeps the last value of any parameter that's left out, and ignores parameters it doesn't recognize. Fleet also updates the host's `public_ip` from the request's IP address.
+
+##### Example
+
+`PUT /api/fleetd/vitals`
+
+##### Request body
+
+```json
+{
+  "is_roaming": false,
+  "carrier": "Verizon",
+  "private_ip": "192.168.1.20"
+}
+```
+
+##### Default response
+
+`Status: 200`
+
+```json
+{}
+```
+
+##### Errors
+
+- `400`: A parameter has the wrong type, such as `"is_roaming": "yes"`.
+- `401`: The node key is missing or invalid.
+- `403`: The host isn't an Android host.
+- `422`: The request has no recognized parameters with a value, or `private_ip` isn't an IP address.
 
 ---
 
