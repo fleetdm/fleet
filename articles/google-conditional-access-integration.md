@@ -1,5 +1,7 @@
 # Conditional access: Google
 
+_Available in Fleet Premium_
+
 With Fleet's [conditional access](https://fleetdm.com/guides/conditional-access), Google blocks sign-in from iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet. Google calls this Context-Aware Access.
 
 > **Note:** Before you connect Google, [reach out to Fleet](https://fleetdm.com/contact) with your Fleet server's URL. Google conditional access only works after Fleet adds your server to the fleetdm.com allowlist.
@@ -11,23 +13,9 @@ How it works:
 3. A Context-Aware Access level blocks sign-in from devices that aren't marked as managed.
 4. When a host is deleted or unenrolled, Fleet unmarks its device.
 
-## Prerequisites
-
-- Fleet Premium, with a [server private key](https://fleetdm.com/learn-more-about/fleet-server-private-key) configured. Fleet uses it to encrypt your service account key.
-- Google Workspace Enterprise Standard, Enterprise Plus, or Enterprise for Education, or Cloud Identity Premium.
-- A Google super admin account, to delegate access to the service account in [Step 3](#step-3-delegate-access-to-the-service-account).
-- A Google Cloud project, or permission to create one in your organization.
-- For iOS, iPadOS, and Android, company-owned hosts. Fleet only marks hosts with the **On (automatic)** MDM status:
-  - iPhones and iPads enrolled through [Apple Business](https://fleetdm.com/guides/apple-mdm-setup#apple-business-ab), with the [Self-service web clip](https://fleetdm.com/guides/software-self-service#deploy-self-service-on-ios-and-ipados).
-  - Android hosts enrolled as [company-owned](https://fleetdm.com/guides/enroll-hosts#ui) (fully managed).
-- For Linux, hosts running Debian or Ubuntu. Google doesn't support Endpoint Verification on other distributions.
-- Network access:
-  - Your Fleet server can reach `fleetdm.com`, `oauth2.googleapis.com`, and `cloudidentity.googleapis.com`. See [using a proxy](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access).
-  - fleetdm.com can reach `/api/*/fleet/google_conditional_access/*` on your Fleet server. See [which API endpoints to expose](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
-
-> **Note:** Personal (BYOD) iOS, iPadOS, and Android hosts are never marked as managed, so Google blocks them once you turn on blocking in [Step 7](#step-7-turn-on-blocking).
-
 ## Step 1: Set up Google Workspace
+
+You need Google Workspace Enterprise Standard, Enterprise Plus, or Enterprise for Education, or Cloud Identity Premium.
 
 In the [Google Admin console](https://admin.google.com):
 
@@ -91,12 +79,14 @@ With this scope, the service account can list your devices and mark them as mana
 
 ## Step 4: Connect Fleet to Google
 
-1. In Fleet, head to **Settings > Integrations > Conditional access**.
-2. On the **Google** card, select **Connect**.
-3. For **Google customer ID**, paste the customer ID from Step 1, with its leading `C`.
-4. For **Admin email**, enter the user from Step 1.
-5. For **Service account JSON**, paste the full contents of the key file from Step 2.
-6. Select **Save**.
+1. Make sure your Fleet server has a [server private key](https://fleetdm.com/learn-more-about/fleet-server-private-key).
+2. Allow network access [from your Fleet server](https://fleetdm.com/docs/deploy/reference-architectures#conditional-access) and [from fleetdm.com to your Fleet server](https://fleetdm.com/guides/what-api-endpoints-to-expose-to-the-public-internet#conditional-access-google).
+3. In Fleet, head to **Settings > Integrations > Conditional access**.
+4. On the **Google** card, select **Connect**.
+5. For **Google customer ID**, paste the customer ID from Step 1, with its leading `C`.
+6. For **Admin email**, enter the user from Step 1.
+7. For **Service account JSON**, paste the full contents of the key file from Step 2.
+8. Select **Save**.
 
 Fleet checks the delegation with Google before it saves anything. When it works, Fleet says "Successfully connected to Google." and the card reads **Google conditional access connected**.
 
@@ -107,6 +97,8 @@ To change the customer ID or the admin email later, or to replace the key, selec
 You can also connect with [GitOps](https://fleetdm.com/docs/configuration/yaml-files#google-conditional-access) or the [API](https://fleetdm.com/docs/rest-api/rest-api#connect-google).
 
 ## Step 5: Set up iPhones and iPads
+
+These steps are for company-owned iPhones and iPads, enrolled through [Apple Business](https://fleetdm.com/guides/apple-mdm-setup#apple-business-ab).
 
 Google only tells Fleet which device an end user is on when Gmail is installed by Fleet with two settings. One names Fleet, and the other carries the host's UUID.
 
@@ -135,7 +127,7 @@ Learn more about [managed configuration for App Store apps](https://fleetdm.com/
 
 ## Step 6: Set up Android hosts
 
-There's nothing to deploy on Android. Fleet registers each company-owned Android host by itself, with no sign-in and no step in the Fleet app.
+There's nothing to deploy on Android. Fleet registers each [company-owned](https://fleetdm.com/guides/enroll-hosts#ui) Android host by itself, with no sign-in and no step in the Fleet app.
 
 The end user's Google Workspace account has to be on the device. Fleet registers the host within minutes of that account's first check-in with Google.
 
@@ -212,6 +204,8 @@ First, follow [Steps 1 through 4](#step-1-set-up-google-workspace) to connect Fl
 
 1. In the Google Admin console, [force-install the Endpoint Verification extension](https://docs.cloud.google.com/endpoint-verification/docs/deploying-with-admin-console) in Chrome for your end users. You don't need Google's helper app.
 2. Ask end users to sign in to Chrome with their work account.
+
+> **Note:** On Linux, Google supports Endpoint Verification only on Debian and Ubuntu.
 
 ### Turn on conditional access
 
@@ -326,7 +320,7 @@ Devices that are already registered stay marked as managed. Within 5 minutes of 
 
 Your access level keeps working. To only trust Fleet's mark, replace its condition with the one in [Step 7](#step-7-turn-on-blocking).
 
-#### Additional prerequisites
+#### Before you start
 
 - Google is connected in Fleet ([Steps 1 to 4](#step-1-set-up-google-workspace)), and blocking is set up ([Step 7](#step-7-turn-on-blocking)).
 - A Chrome Enterprise Premium license for each end user. Without it, IAP doesn't include the device ID.
