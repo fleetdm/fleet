@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +54,7 @@ func TestSCIM(t *testing.T) {
 		{"UsersAndGroups", testUsersAndGroups},
 		{"UserCustomAttributes", testUserCustomAttributes},
 		{"UserNameSubAttributes", testUserNameSubAttributes},
+		{"EntraCapturedPayloads", testEntraCapturedPayloads},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -5455,4 +5458,25 @@ func testUserNameSubAttributes(t *testing.T, s *Suite) {
 		"schemas":    []string{patchURN},
 		"Operations": []map[string]any{{"op": "add", "path": "name.nonExistentAttribute", "value": "x"}},
 	}, http.StatusBadRequest, &resp)
+}
+
+// testEntraCapturedPayloads replays requests captured from Microsoft Entra ID with FLEET_DEBUG_SCIM_PAYLOADS. The
+// files in testdata/entra are the request bodies as Entra sent them.
+func testEntraCapturedPayloads(t *testing.T, s *Suite) {
+	id, _ := createTestUser(t, s, "foobar@fleettest.onmicrosoft.com")
+
+	// Sent after a job title was set on the user. Entra puts both attributes in one operation without a path.
+	body, err := os.ReadFile(filepath.Join("testdata", "entra", "patch_add_title_and_name_formatted.json"))
+	require.NoError(t, err)
+	var resp map[string]any
+	s.DoJSON(t, "PATCH", scimPath("/Users/"+id), json.RawMessage(body), http.StatusOK, &resp)
+	assert.Equal(t, "Accountant", resp["title"])
+	assert.Equal(t, map[string]any{"givenName": "Test", "familyName": "User"}, resp["name"])
+
+	var attrs []fleet.ScimUserCustomAttribute
+	mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+		return sqlx.SelectContext(t.Context(), q, &attrs,
+			`SELECT schema_urn, name, value FROM scim_user_custom_attributes WHERE scim_user_id = ?`, id)
+	})
+	require.Equal(t, []fleet.ScimUserCustomAttribute{{Name: "title", Value: "Accountant"}}, attrs)
 }
