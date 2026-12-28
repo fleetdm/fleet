@@ -36,6 +36,16 @@ type ResourceType struct {
 
 	// Handler is the set of callback method that connect the SCIM server with a provider of the resource type.
 	Handler ResourceHandler
+
+	// PassUnknownAttributes makes the server give the Handler the attributes that no schema of the resource type
+	// defines, with the values as they were sent. Without it they are dropped from POST and PUT requests, and a
+	// PATCH request with an operation on one of them is rejected.
+	//
+	// In a POST or PUT, an unknown attribute of the resource is added to the attributes under its own name, and an
+	// unknown attribute of a schema extension to the attributes of that extension. An extension that is not one of
+	// the SchemaExtensions is an unknown attribute of the resource, named by its URI. In a PATCH, an operation on an
+	// unknown attribute has its path parsed but not validated, and its value is the one sent, which may be nil.
+	PassUnknownAttributes bool
 }
 
 func (t ResourceType) getRaw() map[string]interface{} {
@@ -110,11 +120,41 @@ func (t ResourceType) validate(raw []byte) (ResourceAttributes, *errors.ScimErro
 		if scimErr != nil {
 			return ResourceAttributes{}, scimErr
 		}
+		if t.PassUnknownAttributes {
+			// Validate has checked that the extension is an object.
+			addUnknownAttributes(extensionAttributes, extensionField.(map[string]interface{}), extension.Schema.Attributes)
+		}
 
 		attributes[extension.Schema.ID] = extensionAttributes
 	}
 
+	if t.PassUnknownAttributes {
+		known := append(schema.Attributes{}, t.schemaWithCommon().Attributes...)
+		// The server sets these.
+		for _, name := range []string{"schemas", schema.CommonAttributeID, schema.CommonAttributeMeta} {
+			known = append(known, schema.SimpleCoreAttribute(schema.SimpleStringParams(schema.StringParams{Name: name})))
+		}
+		unknown := make(map[string]interface{}, len(m))
+		for k, v := range m {
+			unknown[k] = v
+		}
+		// Extensions were handled above. Their IDs are matched exactly there, so they are here too.
+		for _, extension := range t.SchemaExtensions {
+			delete(unknown, extension.Schema.ID)
+		}
+		addUnknownAttributes(attributes, unknown, known)
+	}
+
 	return attributes, nil
+}
+
+// addUnknownAttributes copies to attributes the members of resource that are not one of the known attributes.
+func addUnknownAttributes(attributes, resource map[string]interface{}, known schema.Attributes) {
+	for k, v := range resource {
+		if _, ok := known.ContainsAttribute(k); !ok {
+			attributes[k] = v
+		}
+	}
 }
 
 // validatePatch parse and validate PATCH request.
@@ -147,7 +187,11 @@ func (t ResourceType) validatePatch(r *http.Request) ([]PatchOperation, *errors.
 	// Evaluation continues until all operations are successfully applied or until an error condition is encountered.
 	var operations []PatchOperation
 	for _, v := range req.Operations {
-		validator, err := patch.NewValidator(
+		newValidator := patch.NewValidator
+		if t.PassUnknownAttributes {
+			newValidator = patch.NewValidatorPassingUnknown
+		}
+		validator, err := newValidator(
 			v,
 			t.schemaWithCommon(),
 			t.getSchemaExtensions()...,
