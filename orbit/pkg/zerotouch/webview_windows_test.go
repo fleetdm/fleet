@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"fmt"
 	"math/big"
 	"os"
 	"os/exec"
@@ -22,14 +23,24 @@ import (
 )
 
 func TestVerifyWebViewBootstrapper(t *testing.T) {
-	// Edge Update's own executable, on any Windows with Edge, has an embedded Microsoft signature like the bootstrapper's, so
-	// it passes the signature checks and fails only at the file name, the last check.
-	edgeUpdate := filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "EdgeUpdate", "MicrosoftEdgeUpdate.exe")
-	if _, err := os.Stat(edgeUpdate); err == nil {
-		_, err := openVerifiedWebViewBootstrapper(edgeUpdate)
-		require.ErrorContains(t, err, `original file name "MicrosoftEdgeUpdate.exe"`)
-	} else {
-		t.Logf("no %s to check: %v", edgeUpdate, err)
+	// Edge's own executables have an embedded Microsoft signature like the bootstrapper's, so they pass the signature checks
+	// and fail only at the file name, the last check. GitHub's Windows runners have Edge but not Edge Update.
+	var checked int
+	for _, path := range []string{
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "EdgeUpdate", "MicrosoftEdgeUpdate.exe"),
+		filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"),
+		filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"),
+	} {
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		_, err := openVerifiedWebViewBootstrapper(path)
+		require.ErrorContains(t, err, fmt.Sprintf("original file name %q", filepath.Base(path)), path)
+		checked++
+	}
+	if checked == 0 {
+		require.Empty(t, os.Getenv("CI"), "no Edge executable to check: CI must run the signature checks")
+		t.Log("no Edge executable to check")
 	}
 	// The test binary isn't signed.
 	self, err := os.Executable()
