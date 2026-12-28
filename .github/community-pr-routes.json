@@ -1,0 +1,23 @@
+{
+  "comment": "Used by .github/scripts/assign-community-prs.js when a community PR has no linked issue with a product group label. First matching pattern wins for each changed file, and the group with the most changed files gets the PR. Patterns are case-insensitive regular expressions. A group's Engineering Manager isn't listed here: it's read from handbook/company/product-groups.md. Use \"assignee\" instead of \"group\" for paths that no product group owns.",
+  "ignore": [
+    "^(orbit/|ee/fleetd-chrome/|android/)?changes/",
+    "(^|/)mocks?/",
+    "(^|/)testdata/",
+    "_test\\.go$",
+    "\\.tests?\\.[jt]sx?$",
+    "^go\\.(mod|sum)$"
+  ],
+  "routes": [
+    { "assignee": "lukeheath", "pattern": "^(handbook/engineering/|handbook/company/product-groups\\.md|docs/Contributing/)" },
+    { "assignee": "georgekarrv", "pattern": "^(charts|tools/ci/helm-values)/" },
+    { "group": "#g-first-impressions", "pattern": "^(website|ee/fleet-agent-downloader)/" },
+    { "group": "#g-byod", "pattern": "android" },
+    { "group": "#g-supply-chain", "pattern": "^(server/vulnerabilities|cmd/(cpe|cve|osv-processor|osquery-perf/software|msrc)|ee/cis|docs/solutions/cis)|conditional_?access|vulnerabilit|disk_?encryption|luks|filevault" },
+    { "group": "#g-power-to-pc", "pattern": "windows|microsoft|bitlocker|autopilot|scep|certificate_?authorit|digicert|ndes|smallstep" },
+    { "group": "#g-auto-patching", "pattern": "maintained[-_]?apps?|software_?(installer|title|package|add|install)|vpp|in_house|self_?service|scripts?(\\.go|page|/)|setup_?experience|installer" },
+    { "group": "#g-apple-at-work", "pattern": "^server/mdm/|apple|macos|ios|ddm|(^|/)mdm|profilevalidation|profilegenerator|configuration_?profile|OSSettings|OSUpdates|ManageControlsPage" },
+    { "group": "#g-supply-chain", "pattern": "software" },
+    { "group": "#g-orchestration", "pattern": "^(orbit|cmd|pkg|server|ee/server|ee/fleetctl|frontend|schema|tools|infrastructure|charts|terraform|\\.github|\\.goreleaser)" }
+  ]
+}

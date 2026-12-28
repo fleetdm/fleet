@@ -1,6 +1,6 @@
 name: Test stale Fleetie-issue scripts
 
-# Runs the unit tests for the stale-issue scripts (shared core plus the eng-initiated and
+# Runs the unit tests for the community PR assignment script and the stale-issue scripts (shared core plus the eng-initiated and
 # Fleetie-initiated wrappers) on PRs that change any script (or its tests), a closer workflow, or
 # this workflow. Handbook edits are deliberately excluded: the scripts are resilient to any
 # handle-shaped content the handbook can realistically contain (denylist, length cap, trailing-hyphen
@@ -12,6 +12,9 @@ on:
     branches:
       - main
     paths:
+      - '.github/community-pr-routes.json'
+      - '.github/scripts/assign-community-prs.js'
+      - '.github/scripts/assign-community-prs.test.js'
       - '.github/scripts/build-fleetie-handles.js'
       - '.github/scripts/build-fleetie-handles.test.js'
       - '.github/scripts/stale-issues-core.js'
@@ -25,6 +28,9 @@ on:
       - '.github/workflows/test-stale-fleetie-issue-scripts.yml'
   pull_request:
     paths:
+      - '.github/community-pr-routes.json'
+      - '.github/scripts/assign-community-prs.js'
+      - '.github/scripts/assign-community-prs.test.js'
       - '.github/scripts/build-fleetie-handles.js'
       - '.github/scripts/build-fleetie-handles.test.js'
       - '.github/scripts/stale-issues-core.js'
@@ -74,4 +80,4 @@ jobs:
           node-version: '24'
 
       - name: Run tests
-        run: node --test .github/scripts/build-fleetie-handles.test.js .github/scripts/stale-eng-issues.test.js .github/scripts/stale-fleetie-issues.test.js
+        run: node --test .github/scripts/assign-community-prs.test.js .github/scripts/build-fleetie-handles.test.js .github/scripts/stale-eng-issues.test.js .github/scripts/stale-fleetie-issues.test.js

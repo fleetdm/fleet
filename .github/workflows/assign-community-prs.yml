@@ -1,0 +1,77 @@
+name: Assign community PRs
+
+# Every hour, assigns new PRs from outside contributors to the Engineering Manager of the product
+# group that owns them. See .github/scripts/assign-community-prs.js for how a PR gets its group.
+#
+# This runs on a schedule instead of on pull_request_target, so nothing a fork PR contains is ever
+# checked out or run while a write token is around.
+
+on:
+  schedule:
+    - cron: '23 * * * *' # Every hour
+  workflow_dispatch: # Manual
+    inputs:
+      dry_run:
+        description: 'If true, log who each PR would go to without assigning anyone.'
+        type: boolean
+        default: true
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # fail-fast using bash -eo pipefail. See https://docs.github.com/en/actions/using-workflows/workflow-syntax-for-github-actions#exit-codes-and-error-action-preference
+    shell: bash
+
+permissions: {}
+
+jobs:
+  assign-community-prs:
+    if: github.repository == 'fleetdm/fleet'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read # labels on linked issues
+      pull-requests: write # assign PRs
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Assign community PRs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          # GITHUB_TOKEN can only see public org members, so private members would look like outside contributors.
+          MEMBERS_READ_TOKEN: ${{ secrets.FLEET_GITHUB_TOKEN_MEMBERS_READ }}
+          # Scheduled runs always assign. Manual runs honor the dry_run input (default true).
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        with:
+          script: |
+            const run = require('./.github/scripts/assign-community-prs.js');
+            if (!process.env.MEMBERS_READ_TOKEN) {
+              throw new Error('FLEET_GITHUB_TOKEN_MEMBERS_READ secret is not set or is empty.');
+            }
+            await run({
+              github,
+              orgReader: getOctokit(process.env.MEMBERS_READ_TOKEN),
+              core,
+              dryRun: process.env.DRY_RUN === 'true',
+            });
+
+      - name: Slack notification on failure
+        if: ${{ failure() }}
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_G_HELP_ENGINEERING_WEBHOOK_URL }}
+          RUN_URL: https://github.com/fleetdm/fleet/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg text "❌ The assign community PRs workflow failed"$'\n'"$RUN_URL" '{text: $text}' |
+            curl -sfS -X POST "$SLACK_WEBHOOK_URL" -H 'Content-Type: application/json' --data @-
