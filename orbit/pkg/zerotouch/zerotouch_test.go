@@ -58,6 +58,9 @@ type fakeSystem struct {
 	resetArmedErr    error
 	keptUser         bool
 	keptUserErr      error
+	// noSignInAccount is a device that nobody could sign in to without zero-touch, and signInAccountErr fails that check.
+	noSignInAccount  bool
+	signInAccountErr error
 	prepareViewErr   error
 	// prewarmRunning keeps the prewarm running until the test sets it to exited.
 	prewarmRunning bool
@@ -165,6 +168,10 @@ func (s *fakeSystem) NameTaken(name string) (bool, error) {
 	}
 	return s.accounts[name], nil
 }
+func (s *fakeSystem) SignInAccountExists() (bool, error) {
+	return !s.noSignInAccount, s.signInAccountErr
+}
+
 func (s *fakeSystem) BindMDMEnrollmentToSystem() (string, error) {
 	s.bindCalls++
 	if s.bindErr != nil {
@@ -1319,6 +1326,29 @@ func TestKeptProfile(t *testing.T) {
 	require.ErrorContains(t, err, "rpc")
 }
 
+func TestSignInAccount(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		account string
+		rid     uint32
+		enabled bool
+		want    bool
+	}{
+		{name: "local account", account: "jane", rid: 1001, enabled: true, want: true},
+		{name: "managed local admin", account: "_fleetadmin", rid: 1002, enabled: true, want: true},
+		{name: "disabled account", account: "jane", rid: 1001},
+		{name: "built-in administrator turned on", account: "Administrator", rid: 500, enabled: true, want: true},
+		{name: "another built-in account", account: "Guest", rid: 501, enabled: true},
+		{name: "setup account", account: SetupAccountName, rid: 1003, enabled: true},
+		{name: "view account", account: ViewAccountName, rid: 1004, enabled: true},
+		{name: "Windows setup's account", account: "defaultuser0", rid: 1000, enabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, signInAccount(tc.account, tc.rid, tc.enabled))
+		})
+	}
+}
+
 func TestUsernameFromIdPUsername(t *testing.T) {
 	for in, want := range map[string]string{
 		"jane.doe@acme.example":                "jane.doe",
@@ -1682,6 +1712,80 @@ func TestRunnerBreakOut(t *testing.T) {
 			requireResetArmed(t, h)
 		})
 	}
+
+	// The setup account is retired and Fleet hasn't created the managed local admin yet: the gate stays, and the tile says why.
+	for _, tc := range []struct {
+		name   string
+		config *fleet.OrbitWindowsZeroTouch
+		status *fleet.SetupExperienceStatusPayload
+		phase  Phase
+		// tileStatus is what the tile says again after the notice. The password step has no status, and shows no notice.
+		tileStatus string
+	}{
+		{
+			name:       "no account to sign in with before the IdP sign-in",
+			config:     &fleet.OrbitWindowsZeroTouch{Status: fleet.WindowsZeroTouchAwaitingSignIn, SignInURL: "https://fleet.example.com/mdm/sso"},
+			phase:      PhaseSignIn,
+			tileStatus: statusSignIn,
+		},
+		{
+			name: "no account to sign in with after a failed install", config: settingUp,
+			status: software(true, fleet.SetupExperienceStatusFailure), phase: PhaseSetupFailed, tileStatus: statusSetupFailed,
+		},
+		{
+			name: "no account to sign in with at the password step", config: settingUp,
+			status: software(false, fleet.SetupExperienceStatusSuccess), phase: PhaseReady,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.toSignIn()
+			h.held()
+			h.config(tc.config)
+			h.client.status = tc.status
+			h.step()
+			h.step()
+			require.Equal(t, tc.phase, h.phase())
+			brokers := len(h.sys.brokers)
+
+			h.sys.noSignInAccount = true
+			h.breakOut()
+			h.sys.brokers[brokers-1].exited = true
+			require.False(t, h.step())
+			require.Equal(t, tc.phase, h.phase())
+			require.True(t, h.runner.AsksForHold())
+			require.False(t, h.sys.removed)
+			require.NoFileExists(t, filepath.Join(h.root, dirName, BreakOutFile), "the next broker listens again")
+			if tc.tileStatus == "" {
+				require.Equal(t, SignInState{Phase: PhaseReady, FullName: "Jane", Username: "jane"}, h.signInState())
+				require.Len(t, h.sys.brokers, brokers+1)
+				return
+			}
+			require.Equal(t, statusNoAccount, h.signInState().Status)
+			require.Len(t, h.sys.brokers, brokers, "the view would cover the notice")
+
+			h.now = h.now.Add(noAccountNoticeTime)
+			h.step()
+			require.Equal(t, tc.tileStatus, h.signInState().Status)
+			require.Len(t, h.sys.brokers, brokers+1)
+
+			// Once Fleet created the managed local admin, the shortcut works.
+			h.sys.noSignInAccount = false
+			h.breakOut()
+			h.step()
+			require.Equal(t, PhaseDone, h.phase())
+		})
+	}
+
+	t.Run("account check fails", func(t *testing.T) {
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		h.sys.noSignInAccount, h.sys.signInAccountErr = true, errors.New("rpc")
+		h.breakOut()
+		h.step()
+		require.Equal(t, PhaseDone, h.phase(), "the way out stays when fleetd can't tell")
+	})
 
 	t.Run("offline", func(t *testing.T) {
 		h := newHarness(t)
