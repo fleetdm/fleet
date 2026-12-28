@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.3",
+      "version": "26.4",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.stellarium.Stellarium';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.stellarium.Stellarium' AND version_compare(bundle_short_version, '26.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.stellarium.Stellarium' AND version_compare(bundle_short_version, '26.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.stellarium.Stellarium' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/Stellarium/stellarium/releases/download/v26.3/Stellarium-26.3-qt6-macOS.zip",
+      "installer_url": "https://github.com/Stellarium/stellarium/releases/download/v26.4/Stellarium-26.4-qt6-macOS.zip",
       "install_script_ref": "2fb4b170",
       "uninstall_script_ref": "147257b5",
-      "sha256": "919579d2e5537089796e7fb925d8f2d07926dae657a147b60cb756cb391aba8b",
+      "sha256": "a4c117f020afc3754bb7ae8383c7c63719d01bca6c21841a8ee971d59c911c27",
       "default_categories": [
         "Productivity"
       ]
