@@ -58,7 +58,7 @@ After a device is factory reset or unboxed and connected to a network: The devic
 
 ## Allow only Android zero-touch enrollments
 
-To allow only devices provisioned with your zero-touch configuration to enroll, turn on **Allow only Android zero-touch enrollments** in **Settings > Organization settings > Advanced options**. This setting applies to all fleets.
+To allow only devices provisioned with your zero-touch configuration to enroll, turn on **Allow only Android zero-touch enrollments** in **Settings > Organization settings > Advanced**. This setting applies to all fleets.
 
 If you use GitOps, set `only_allow_android_zero_touch_enrollment: true` under [`controls`](https://fleetdm.com/docs/configuration/yaml-files#controls) in `default.yml`. You can't set it in a specific fleet's YAML file.
 
