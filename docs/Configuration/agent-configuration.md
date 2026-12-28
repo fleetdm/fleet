@@ -42,7 +42,7 @@ command_line_flags:
   verbose: true
   disable_watchdog: false
   disable_tables: chrome_extensions
-  logger_path: /path/to/logger
+  logger_path: /path/to/logger # requires scripts to be enabled on the host
 ```
 
 ### options and command_line_flags
@@ -56,6 +56,8 @@ Setting `command_line_flags` to an empty value (`{}` or `null`) is not the same 
 - If `command_line_flags` is set to `{}` or `null`, Fleet clears all local osquery flags on your hosts. On each host, fleetd empties the `osquery.flags` file and restarts osquery without those flags.
 
 The `host_identifier` and `database_path` flags can't be set in `command_line_flags` because fleetd manages them. The `extensions_autoload` flag can be set, but not together with the [`extensions`](#extensions) key, because fleetd uses that flag to load the extensions it manages.
+
+The `logger_path` flag sets the directory for osquery's local logs. Set it in `command_line_flags`. Fleet ignores it in `options`, including `options` in [`overrides`](#overrides). It only applies to hosts with [scripts enabled](https://fleetdm.com/guides/scripts#enable-scripts). On other hosts, fleetd uses the directory in the host's `ORBIT_OSQUERY_LOG_PATH` environment variable or, if that's not set, its [default log directory](https://fleetdm.com/guides/fleet-troubleshooting-for-it-admins#locating-logs-locally).
 
 To see a description for all available settings, first [enroll your host](https://fleetdm.com/guides/enroll-hosts) to Fleet. Then, open your **Terminal** app and run `sudo orbit shell` to open an interactive osquery shell. Then run the following osquery query:
 
