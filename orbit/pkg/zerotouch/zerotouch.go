@@ -672,8 +672,8 @@ func (r *Runner) HoldsUpdates() bool {
 }
 
 // EnrollInMDM enrolls the device in Fleet's Windows MDM, for fleetd's config receiver. Windows refuses the call from SYSTEM while
-// nobody is signed in, as at the sign-in screen. The step loop then makes it from a process that runs as the setup account, and
-// the error says so: the receiver asks again on every config until Fleet sees the device enrolled.
+// nobody is signed in, as at the sign-in screen. Then the step loop makes the same call from a process that runs as the setup
+// account. This still returns an error, so the receiver calls again on every config until Fleet sees the device enrolled.
 func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
 	err := r.sys.EnrollMDM(args)
 	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
