@@ -763,9 +763,20 @@ func (r *Runner) webViewUsable() bool {
 
 // waitForWebView keeps the sign-in page back while the WebView2 runtime is missing or too old. There's no time limit until
 // Fleet holds the host, as at the sign-in page while the device is offline. From then on, fleetd installs the runtime and
-// zero-touch ends early once webViewWaitLimit passed, counted across restarts.
-func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error {
-	if cfg == nil {
+// zero-touch ends early once webViewWaitLimit passed, counted across restarts and, after one, until Fleet answers. Fleet no
+// longer holding the host starts the wait over.
+func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, received bool, now time.Time) error {
+	if cfg == nil && received {
+		r.webViewClock = time.Time{}
+		if r.state.WebViewWait != 0 || r.state.WebViewInstalls != 0 {
+			r.state.WebViewWait, r.state.WebViewInstalls, r.state.WebViewInstallAt = 0, 0, 0
+			if err := r.writeState(r.state); err != nil {
+				log.Error().Err(err).Msg("windows zero-touch: save state")
+			}
+		}
+		return nil
+	}
+	if cfg == nil && !r.state.FleetHeld {
 		return nil
 	}
 	if r.webViewClock.IsZero() {
@@ -981,6 +992,15 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 			return nil
 		}
 	}
+	// Before the steps that can keep failing, so the wait ends on time. Without a usable runtime the gate still goes up
+	// (password fields hidden, Ctrl+Shift+X working), but no view starts.
+	usable := r.webViewUsable()
+	if !usable {
+		_, received := r.currentConfig()
+		if err := r.waitForWebView(cfg, received, now); err != nil || r.state.Phase != PhasePreparing {
+			return err
+		}
+	}
 	componentsDir, err := r.componentsDir()
 	if err != nil {
 		return fmt.Errorf("sign-in screen components not available yet: %w", err)
@@ -1013,8 +1033,6 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 	if installErr != nil {
 		return fmt.Errorf("install credential provider: %w", installErr)
 	}
-	// Without a usable runtime the gate still goes up (password fields hidden, Ctrl+Shift+X working), but no view starts.
-	usable := r.webViewUsable()
 	if usable && !r.prewarmed {
 		// Best effort: without it the sign-in page shows up later.
 		if p, err := r.sys.StartBroker(true); err != nil {
@@ -1025,9 +1043,6 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 		r.prewarmed = true
 	}
 	if !r.sys.SignInScreenUp() {
-		if !usable {
-			return r.waitForWebView(cfg, now)
-		}
 		return nil
 	}
 	if !r.signInScreenChecked {
@@ -1054,7 +1069,7 @@ func (r *Runner) prepare(cfg *fleet.OrbitWindowsZeroTouch, now time.Time) error 
 		}
 	}
 	if !usable {
-		return r.waitForWebView(cfg, now)
+		return nil
 	}
 	if r.prewarm != nil && !r.prewarm.Exited() {
 		// The prewarm's browser holds the view's profile until it exits.
