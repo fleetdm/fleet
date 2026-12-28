@@ -3,10 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import React from "react";
 
-import {
-  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
-  SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
-} from "components/ActivityDetails/InstallDetails/constants";
+import { SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE } from "components/ActivityDetails/InstallDetails/constants";
 import { ActivityType } from "interfaces/activity";
 import { IPolicyAutomationActivity } from "interfaces/policy";
 import mockServer from "test/mock-server";
@@ -393,7 +390,7 @@ describe("PolicyAutomationActivityDetailsModal", () => {
         host_display_name: "Rachael's MacBook Pro",
         status: "error",
         output: null,
-        pre_install_output: SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE_API,
+        pre_install_output: "",
         post_install_output: null,
       };
 

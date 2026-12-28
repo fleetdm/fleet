@@ -4,7 +4,6 @@ import { useQuery } from "react-query";
 
 import {
   PRE_INSTALL_QUERY_FAIL_OUTPUT,
-  formatPreInstallQueryOutput,
   SKIPPED_PRE_INSTALL_OUTPUT,
   SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE,
   SKIPPED_PRE_INSTALL_OUTPUT_NOTIFY,
@@ -124,11 +123,7 @@ const PolicyAutomationActivityDetailsModal = ({
   })();
   const detailsContent = (() => {
     if (isNotify) return scriptResult?.output || activity.output || null;
-    if (isSkippedDeadlineVariant)
-      return (
-        formatPreInstallQueryOutput(activity.pre_install_output ?? "") ||
-        SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE
-      );
+    if (isSkippedDeadlineVariant) return SKIPPED_PRE_INSTALL_OUTPUT_DEADLINE;
     if (isSkippedNotifyVariant) return SKIPPED_PRE_INSTALL_OUTPUT_NOTIFY;
     return null;
   })();
@@ -206,10 +201,8 @@ const PolicyAutomationActivityDetailsModal = ({
       );
     }
     if (isSoftwareInstall) {
-      let preInstallOutput =
-        activity.pre_install_output &&
-        formatPreInstallQueryOutput(activity.pre_install_output);
-      if (isSkippedInstall && !preInstallOutput) {
+      let preInstallOutput = activity.pre_install_output;
+      if (isSkippedInstall) {
         preInstallOutput = SKIPPED_PRE_INSTALL_OUTPUT;
       } else if (activity.status === "error" && preInstallOutput === "") {
         preInstallOutput = PRE_INSTALL_QUERY_FAIL_OUTPUT;
