@@ -1085,15 +1085,34 @@ func (c *TestAppleMDMClient) AuthenticateAsDevice(udid, serial string) error {
 	return err
 }
 
-// TokenUpdateAsDevice sends a device TokenUpdate with the given UDID instead of the client's own identity.
-func (c *TestAppleMDMClient) TokenUpdateAsDevice(udid string) error {
+// AuthenticateAsUserEnrollment sends a user enrollment Authenticate with the given enrollment ID instead of the
+// client's own identity.
+func (c *TestAppleMDMClient) AuthenticateAsUserEnrollment(enrollmentID string) error {
+	payload := map[string]any{
+		"MessageType":  "Authenticate",
+		"Model":        c.Model,
+		"Topic":        c.PushTopic(),
+		"EnrollmentID": enrollmentID,
+	}
+	_, err := c.request("application/x-apple-aspen-mdm-checkin", payload)
+	return err
+}
+
+// TokenUpdateAs sends a TokenUpdate with the given identifiers, each left out when empty, instead of the client's
+// own identity.
+func (c *TestAppleMDMClient) TokenUpdateAs(udid, enrollmentID, userID string) error {
+	id := udid + enrollmentID
 	payload := map[string]any{
 		"MessageType":  "TokenUpdate",
 		"Topic":        c.PushTopic(),
-		"UDID":         udid,
 		"NotOnConsole": "false",
-		"PushMagic":    "pushmagic" + udid,
-		"Token":        []byte("token" + udid),
+		"PushMagic":    "pushmagic" + id,
+		"Token":        []byte("token" + id),
+	}
+	for key, value := range map[string]string{"UDID": udid, "EnrollmentID": enrollmentID, "UserID": userID} {
+		if value != "" {
+			payload[key] = value
+		}
 	}
 	_, err := c.request("application/x-apple-aspen-mdm-checkin", payload)
 	return err

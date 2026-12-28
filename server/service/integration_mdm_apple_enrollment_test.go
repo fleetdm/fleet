@@ -2409,12 +2409,16 @@ func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
 		renewal     bool
 		// asTokenUpdate claims the device type with a TokenUpdate instead of an Authenticate
 		asTokenUpdate bool
+		// asUserChannel claims a user channel of the enrollment ID with a TokenUpdate
+		asUserChannel bool
 	}{
 		{name: "enrollment certificate", tokenUpdate: true},
 		{name: "enrollment certificate without token update"},
 		{name: "renewal certificate", tokenUpdate: true, renewal: true},
 		{name: "enrollment certificate token update", tokenUpdate: true, asTokenUpdate: true},
 		{name: "renewal certificate token update", tokenUpdate: true, renewal: true, asTokenUpdate: true},
+		{name: "enrollment certificate user channel", tokenUpdate: true, asUserChannel: true},
+		{name: "renewal certificate user channel", tokenUpdate: true, renewal: true, asUserChannel: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -2449,14 +2453,14 @@ func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
 				require.NoError(t, err)
 				device.EnrollInfo.SCEPChallenge = challenge
 				require.NoError(t, device.SCEPEnroll())
-				if c.asTokenUpdate {
+				if c.asTokenUpdate || c.asUserChannel {
 					// a renewed device authenticates its new certificate before sending TokenUpdates with it
 					require.NoError(t, device.Authenticate())
 				}
 			}
 
 			if c.asTokenUpdate {
-				require.ErrorContains(t, device.TokenUpdateAsDevice(device.EnrollmentID()), "403")
+				require.ErrorContains(t, device.TokenUpdateAs(device.EnrollmentID(), "", ""), "403")
 				enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, device.EnrollmentID())
 				require.NoError(t, err)
 				require.NotNil(t, enrollment)
@@ -2464,9 +2468,49 @@ func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
 				return
 			}
 
+			if c.asUserChannel {
+				require.ErrorContains(t, device.TokenUpdateAs(device.EnrollmentID(), "", "user-id"), "403")
+				userEnrollment, err := s.ds.GetNanoMDMUserEnrollment(ctx, device.EnrollmentID())
+				require.NoError(t, err)
+				assert.Nil(t, userEnrollment)
+				return
+			}
+
 			device.Model = "iPhone14,5"
 			require.ErrorContains(t, device.AuthenticateAsDevice(device.EnrollmentID(), serial), "403")
 			assert.Equal(t, pending, hostsWithSerial(serial))
+		})
+	}
+}
+
+// A device enrollment can't check in again as a user enrollment, whichever of its certificates it presents.
+func (s *integrationMDMTestSuite) TestDeviceCertificateCheckinAsUserEnrollment() {
+	t := s.T()
+	ctx := t.Context()
+
+	for _, renewal := range []bool{false, true} {
+		t.Run(fmt.Sprintf("renewal %t", renewal), func(t *testing.T) {
+			host, device := createHostThenEnrollMDM(s.ds, s.server.URL, t)
+			if renewal {
+				challenge, err := s.ds.NewAppleSCEPChallenge(ctx, fleet.AppleSCEPChallengeInfo{
+					Purpose: fleet.AppleMDMCertPurposeSCEPRenewal, UUID: &host.UUID,
+				}, time.Hour)
+				require.NoError(t, err)
+				device.EnrollInfo.SCEPChallenge = challenge
+				require.NoError(t, device.SCEPEnroll())
+				require.NoError(t, device.Authenticate())
+			}
+
+			require.ErrorContains(t, device.AuthenticateAsUserEnrollment(host.UUID), "403")
+			require.ErrorContains(t, device.TokenUpdateAs("", host.UUID, ""), "403")
+
+			storedType, err := s.ds.GetAppleAuthenticateEnrollType(ctx, host.UUID)
+			require.NoError(t, err)
+			assert.Equal(t, mdm.EnrollType(mdm.Device), storedType)
+			enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, host.UUID)
+			require.NoError(t, err)
+			require.NotNil(t, enrollment)
+			assert.Equal(t, mdm.EnrollType(mdm.Device).String(), enrollment.Type)
 		})
 	}
 }

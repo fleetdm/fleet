@@ -168,7 +168,7 @@ func TestMDMApple(t *testing.T) {
 		{"SetMDMAppleProfilesWithVariables", testSetMDMAppleProfilesWithVariables},
 		{"GetNanoMDMEnrollmentDetails", testGetNanoMDMEnrollmentDetails},
 		{"GetNanoMDMUserEnrollment", testGetNanoMDMUserEnrollment},
-		{"IsAppleUserEnrollmentID", testIsAppleUserEnrollmentID},
+		{"GetAppleAuthenticateEnrollType", testGetAppleAuthenticateEnrollType},
 		{"TestDeleteMDMAppleDeclarationWithPendingInstalls", testDeleteMDMAppleDeclarationWithPendingInstalls},
 		{"TestUpdateNanoMDMUserEnrollmentUsername", testUpdateNanoMDMUserEnrollmentUsername},
 		{"TestLockUnlockWipeIphone", testLockUnlockWipeIphone},
@@ -16428,7 +16428,7 @@ func testAppleStatusRollupReconcileBatching(t *testing.T, ds *Datastore) {
 	}, decls)
 }
 
-func testIsAppleUserEnrollmentID(t *testing.T, ds *Datastore) {
+func testGetAppleAuthenticateEnrollType(t *testing.T, ds *Datastore) {
 	ctx := t.Context()
 	authenticate := func(idKey, id string) string {
 		return `<?xml version="1.0" encoding="UTF-8"?>
@@ -16448,13 +16448,13 @@ func testIsAppleUserEnrollmentID(t *testing.T, ds *Datastore) {
 		return err
 	})
 
-	for id, want := range map[string]bool{
-		"device-udid":        false,
-		"user-enrollment-id": true,
-		"undecodable":        false,
-		"unknown":            false,
+	for id, want := range map[string]mdm.EnrollType{
+		"device-udid":        mdm.Device,
+		"user-enrollment-id": mdm.UserEnrollmentDevice,
+		"undecodable":        0,
+		"unknown":            0,
 	} {
-		got, err := ds.IsAppleUserEnrollmentID(ctx, id)
+		got, err := ds.GetAppleAuthenticateEnrollType(ctx, id)
 		require.NoError(t, err)
 		assert.Equal(t, want, got, id)
 	}
