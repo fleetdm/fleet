@@ -788,8 +788,8 @@ func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, received bool,
 			Msg("windows zero-touch: no usable WebView2 runtime, setting up without the sign-in screen")
 		return r.endEarly()
 	}
-	started := r.installWebView(waited)
-	if started || waited-r.state.WebViewWait >= setupElapsedSaveInterval {
+	r.installWebView(waited)
+	if waited-r.state.WebViewWait >= setupElapsedSaveInterval {
 		r.state.WebViewWait = waited
 		if err := r.writeState(r.state); err != nil {
 			log.Error().Err(err).Msg("windows zero-touch: save state")
@@ -799,26 +799,31 @@ func (r *Runner) waitForWebView(cfg *fleet.OrbitWindowsZeroTouch, received bool,
 }
 
 // installWebView starts a WebView2 install, unless one runs, and again every webViewInstallRetry while the runtime stays
-// missing or too old, also across restarts. It runs once Fleet holds the host: the network is up then. It reports whether
-// it started one, or tried to.
-func (r *Runner) installWebView(waited time.Duration) bool {
+// missing or too old, also across restarts. It runs once Fleet holds the host: the network is up then.
+func (r *Runner) installWebView(waited time.Duration) {
 	if r.webViewInstall != nil && !r.webViewInstall.Exited() {
-		return false
+		return
 	}
 	if r.state.WebViewInstalls > 0 && waited-r.state.WebViewInstallAt < webViewInstallRetry {
-		return false
+		return
 	}
-	// Counted even if it doesn't start, so a failing start is retried at the same pace.
-	r.state.WebViewInstalls++
-	r.state.WebViewInstallAt = waited
+	// Saved before it starts, so a restart doesn't start another one sooner, and counted even if it doesn't start, so a failing
+	// start is retried at the same pace.
+	st := r.state
+	st.WebViewInstalls++
+	st.WebViewInstallAt, st.WebViewWait = waited, waited
+	if err := r.writeState(st); err != nil {
+		log.Error().Err(err).Msg("windows zero-touch: save state before the WebView2 install")
+		return
+	}
+	r.state = st
 	p, err := r.sys.StartWebViewInstall()
 	if err != nil {
 		log.Error().Err(err).Int("attempt", r.state.WebViewInstalls).Msg("windows zero-touch: start the WebView2 install")
-		return true
+		return
 	}
 	log.Info().Int("attempt", r.state.WebViewInstalls).Msg("windows zero-touch: installing the WebView2 runtime")
 	r.webViewInstall = p
-	return true
 }
 
 func (r *Runner) currentConfig() (*fleet.OrbitWindowsZeroTouch, bool) {

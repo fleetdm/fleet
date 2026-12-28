@@ -1228,6 +1228,20 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.NoDirExists(t, bootstrapperDir)
 	})
 
+	t.Run("an install starts only once it's saved", func(t *testing.T) {
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.step()
+		tmp := filepath.Join(h.root, dirName, stateFile+".tmp")
+		require.NoError(t, os.MkdirAll(tmp, 0o700))
+		h.held()
+		require.Zero(t, h.sys.webViewStarts, "after a restart, one that started unsaved would start again at once")
+		require.NoError(t, os.RemoveAll(tmp))
+		h.step()
+		require.Equal(t, 1, h.sys.webViewStarts)
+	})
+
 	t.Run("an install that doesn't start is tried again later", func(t *testing.T) {
 		h := newHarness(t)
 		require.NoError(t, os.MkdirAll(h.components, 0o700))
