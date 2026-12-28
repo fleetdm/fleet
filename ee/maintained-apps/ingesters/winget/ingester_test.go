@@ -954,20 +954,23 @@ func TestWindowsOpenQuery(t *testing.T) {
 }
 
 func TestWrapCloseAndReopen(t *testing.T) {
-	installScript := "$msg = @'\n__PROCESS_NAMES__\n'@\nExit 0\n"
+	installScript := "$msg = @'\n__APP_PATHS__\n'@\nExit 0\n"
 
-	got, err := wrapCloseAndReopen(installScript, []string{" Notepad++.exe", "o'reilly.exe"}, "--restore 'x'")
+	got, err := wrapCloseAndReopen(installScript, []string{`%ProgramFiles(x86)%\Notepad++\notepad++.exe`, `C:\Apps\App_*\o'reilly.exe`}, "--restore 'x\u2019")
 	require.NoError(t, err)
-	require.Contains(t, got, "$appProcessNames = @('notepad++', 'o''reilly')\n")
-	require.Contains(t, got, "$appReopenArguments = '--restore ''x'''\n")
+	require.Contains(t, got, `$appPaths = @('%ProgramFiles(x86)%\Notepad++\notepad++.exe', 'C:\Apps\App_*\o''reilly.exe') | ForEach-Object`)
+	require.Contains(t, got, "$appReopenArguments = '--restore ''x\u2019\u2019'\n")
 	require.NotContains(t, got, "__REOPEN_ARGUMENTS__")
 	require.NotContains(t, got, "__INSTALL_SCRIPT__")
 	// The install script is embedded as is, between closing the app and reopening it.
 	require.Contains(t, got, "try {\n\n"+strings.TrimSpace(installScript)+"\n\n} finally {\n")
 
-	for _, name := range []string{"", "slack", "sl*ck.exe", "sl?ck.exe", "[s]lack.exe", `a".exe`, `dir\slack.exe`} {
-		_, err := wrapCloseAndReopen(installScript, []string{name}, "")
-		require.ErrorContains(t, err, "must be a filename that ends in .exe", name)
+	for _, appPath := range []string{
+		"", "slack.exe", `Slack\slack.exe`, `*\slack.exe`, `C:\Slack\*.exe`, `C:\Slack\sl?ck.exe`,
+		`C:\[S]lack\slack.exe`, `C:\Slack\a".exe`, `C:\Slack\slack`, `C:/Slack/slack.exe`,
+	} {
+		_, err := wrapCloseAndReopen(installScript, []string{appPath}, "")
+		require.ErrorContains(t, err, "must be the full path of an .exe file", appPath)
 	}
 }
 

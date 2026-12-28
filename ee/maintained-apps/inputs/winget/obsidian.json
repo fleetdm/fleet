@@ -6,7 +6,7 @@
   "exists_query": "SELECT 1 FROM programs WHERE (name = 'Obsidian' OR name LIKE 'Obsidian %') AND publisher = 'Obsidian';",
   "install_script_path": "ee/maintained-apps/inputs/winget/scripts/obsidian_install.ps1",
   "uninstall_script_path": "ee/maintained-apps/inputs/winget/scripts/obsidian_uninstall.ps1",
-  "close_and_reopen": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\Obsidian\\Obsidian.exe"],
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "machine",

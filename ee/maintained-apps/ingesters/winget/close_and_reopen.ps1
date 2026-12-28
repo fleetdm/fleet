@@ -1,11 +1,19 @@
 # If the app is open, this script closes it, installs the update, then reopens the app
 # for the same user. Unsaved changes are lost if the app doesn't close within 10 seconds.
-$appProcessNames = @(__PROCESS_NAMES__)
+$appPaths = @(__APP_PATHS__) | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
 $appReopenArguments = __REOPEN_ARGUMENTS__
 
 function Get-OpenApp {
-    # Session 0 only runs services.
-    @(Get-Process -Name $appProcessNames -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 })
+    # Other apps can use the same process name, so match the full path. Session 0 only
+    # runs services.
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $process = $_
+        $process.SessionId -ne 0 -and $process.Path -and ($appPaths | Where-Object { $process.Path -like $_ })
+    })
+}
+
+function Test-AppOpen([int]$SessionId) {
+    @(Get-OpenApp | Where-Object { $_.SessionId -eq $SessionId }).Count -gt 0
 }
 
 function Get-AppFolderProcess([string[]]$Folders) {
@@ -34,6 +42,9 @@ function Start-ProgramAsUser([string]$UserName, [string]$FilePath, [string]$Argu
         for ($i = 0; $i -lt 20 -and (Get-ScheduledTaskInfo -TaskName $name).LastTaskResult -eq $notRunYet; $i++) {
             Start-Sleep -Milliseconds 500
         }
+        if ((Get-ScheduledTaskInfo -TaskName $name).LastTaskResult -eq $notRunYet) {
+            throw "Windows didn't run the task for $UserName."
+        }
     } finally {
         Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
     }
@@ -42,8 +53,7 @@ function Start-ProgramAsUser([string]$UserName, [string]$FilePath, [string]$Argu
 # Closes the app and returns what's needed to reopen it, one entry for each user.
 function Close-OpenApp {
     $apps = @(foreach ($session in (Get-OpenApp | Group-Object SessionId)) {
-        $main = $session.Group | Where-Object { $_.Path } | Sort-Object StartTime | Select-Object -First 1
-        if (-not $main) { continue }
+        $main = $session.Group | Sort-Object StartTime | Select-Object -First 1
         $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($main.Id)" -ErrorAction SilentlyContinue |
             Invoke-CimMethod -MethodName GetOwner -ErrorAction SilentlyContinue
         $userName = $null
@@ -52,6 +62,7 @@ function Close-OpenApp {
             SessionId = [int]$session.Name
             UserName  = $userName
             Path      = $main.Path
+            Ids       = $session.Group.Id
             AppId     = $null
         }
         # Store-style (MSIX) apps move to a new folder with each version, so they're
@@ -71,12 +82,11 @@ function Close-OpenApp {
     })
     if ($apps.Count -eq 0) { return }
 
-    $images = ($appProcessNames | ForEach-Object { "/IM `"$_.exe`"" }) -join ' '
     foreach ($app in $apps) {
         Write-Host "Closing $($app.Path) for $($app.UserName)."
         if (-not $app.UserName) { continue }
         # Without /F, taskkill asks the app to close. conhost hides its window.
-        try { Start-ProgramAsUser $app.UserName 'conhost.exe' "--headless taskkill.exe $images" }
+        try { Start-ProgramAsUser $app.UserName 'conhost.exe' "--headless taskkill.exe $(($app.Ids | ForEach-Object { "/PID $_" }) -join ' ')" }
         catch { Write-Host "Couldn't ask the app to close: $_" }
     }
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -91,6 +101,7 @@ function Close-OpenApp {
         if ($left.Count -eq 0) { break }
         if ($timer.Elapsed.TotalSeconds -gt 30) {
             Write-Host "Error: The app couldn't be closed, so the update wasn't installed."
+            Open-ClosedApp $apps
             Exit 1
         }
         $left | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -102,7 +113,7 @@ function Close-OpenApp {
 function Open-ClosedApp($Apps) {
     foreach ($app in $Apps) {
         try {
-            if (@(Get-OpenApp | Where-Object { $_.SessionId -eq $app.SessionId }).Count -gt 0) { continue }
+            if (Test-AppOpen $app.SessionId) { continue }
             if (-not $app.UserName) { throw "its user is unknown." }
             if ($app.AppId) {
                 Start-ProgramAsUser $app.UserName 'explorer.exe' "shell:AppsFolder\$($app.AppId)"
@@ -111,6 +122,8 @@ function Open-ClosedApp($Apps) {
             } else {
                 throw "$($app.Path) no longer exists."
             }
+            for ($i = 0; $i -lt 30 -and -not (Test-AppOpen $app.SessionId); $i++) { Start-Sleep -Milliseconds 500 }
+            if (-not (Test-AppOpen $app.SessionId)) { throw "it didn't start within 15 seconds." }
             Write-Host "Reopened the app for $($app.UserName)."
         } catch {
             Write-Host "Couldn't reopen the app: $_"

@@ -3,7 +3,7 @@
   "slug": "slack/windows",
   "package_identifier": "SlackTechnologies.Slack",
   "unique_identifier": "Slack",
-  "close_and_reopen": true,
+  "close_and_reopen_paths": ["%ProgramFiles%\\WindowsApps\\com.tinyspeck.slackdesktop_*\\app\\Slack.exe"],
   "installer_arch": "x64",
   "installer_type": "msix",
   "installer_scope": "user",
