@@ -1438,9 +1438,9 @@ org_settings:
 
 `/fleets/fleet-name.yml`
 
-At the fleet level, there is the additional option to enable conditional access, which blocks third party app sign-ins on hosts failing policies. (Available in Fleet Premium. Must have Okta or Microsoft Entra connected.)
+At the fleet level, there is the additional option to enable conditional access, which blocks third party app sign-ins on hosts failing policies. It applies to every connected provider: Okta, Microsoft Entra, and Google (macOS, Windows, and Linux hosts). (Available in Fleet Premium. Must have Okta, Microsoft Entra, or Google connected.)
 
-`conditional_access_enabled` only applies to the [Okta](https://fleetdm.com/guides/okta-conditional-access-integration) and [Microsoft Entra](https://fleetdm.com/guides/entra-conditional-access-integration) integrations. Google conditional access (`google_conditional_access`) doesn't use it.
+`conditional_access_enabled` applies to the [Okta](https://fleetdm.com/guides/okta-conditional-access-integration), [Microsoft Entra](https://fleetdm.com/guides/entra-conditional-access-integration), and [Google](https://fleetdm.com/guides/google-conditional-access-integration#macos-windows-and-linux) (macOS, Windows, and Linux) integrations. Google conditional access for iOS, iPadOS, and Android doesn't use it.
 
 ```yaml
 integrations:
@@ -1475,7 +1475,7 @@ Can be configured for "All fleets" (`org_settings`).
 
 _Available in Fleet Premium._
 
-Turning on Google conditional access marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
+Turning on Google conditional access marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. It also marks macOS, Windows, and Linux hosts as compliant or non-compliant, based on the fleet's conditional access policies. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
 
 - `customer_id` is your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings** (default: `""`).
 - `admin_email` is the email of the Google Workspace admin Fleet uses to mark hosts as managed (default: `""`).
