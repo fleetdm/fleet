@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.3.6",
+      "version": "6.3.7",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Beekeeper Studio %' AND publisher = 'Beekeeper Studio Team';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Beekeeper Studio %' AND publisher = 'Beekeeper Studio Team' AND version_compare(version, '6.3.6') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Beekeeper Studio %' AND publisher = 'Beekeeper Studio Team' AND version_compare(version, '6.3.7') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'beekeeper studio.exe');"
       },
-      "installer_url": "https://github.com/beekeeper-studio/beekeeper-studio/releases/download/v6.3.6/Beekeeper-Studio-Setup-6.3.6.exe",
+      "installer_url": "https://github.com/beekeeper-studio/beekeeper-studio/releases/download/v6.3.7/Beekeeper-Studio-Setup-6.3.7.exe",
       "install_script_ref": "13334753",
       "uninstall_script_ref": "44e6f772",
-      "sha256": "40845b410b0b5ce9c8e070a72ff98088054bd48109835101c7bc6a738c2d0f27",
+      "sha256": "ab6ef81927c03de13c858fe4de49dbd09b5b1c7a89762e5d103c0b088a0b7793",
       "default_categories": [
         "Developer tools"
       ]
