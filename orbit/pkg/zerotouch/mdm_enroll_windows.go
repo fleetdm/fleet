@@ -57,7 +57,7 @@ func (s *WindowsSystem) EnrollMDMAsSetupAccount(args windowsmdm.EnrollmentArgs) 
 	case !changed:
 		return nil, errors.New("the setup account is gone")
 	}
-	token, err := logonSetupAccount(password)
+	token, err := logonSetupAccountAsBatchJob(password)
 	if err != nil {
 		return nil, err
 	}

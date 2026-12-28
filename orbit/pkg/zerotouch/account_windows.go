@@ -394,8 +394,8 @@ func logonAsBatchJob(name, password string) (windows.Token, error) {
 	return t, nil
 }
 
-// logonSetupAccount logs the setup account on as a batch job. It holds that right for the logon: an image may take it from Administrators.
-func logonSetupAccount(password string) (windows.Token, error) {
+// logonSetupAccountAsBatchJob holds the batch logon right only for the logon: an image may take that right from Administrators.
+func logonSetupAccountAsBatchJob(password string) (windows.Token, error) {
 	sid, _, _, err := windows.LookupSID("", SetupAccountName)
 	if err != nil {
 		return 0, fmt.Errorf("look up %s: %w", SetupAccountName, err)
