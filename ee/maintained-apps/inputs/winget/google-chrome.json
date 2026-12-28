@@ -4,6 +4,8 @@
   "package_identifier": "Google.Chrome",
   "unique_identifier": "Google Chrome",
   "open_process_names": ["chrome.exe"],
+  "close_and_reopen": true,
+  "reopen_arguments": "--restore-last-session",
   "installer_arch": "x64",
   "installer_type": "msi",
   "installer_scope": "machine",

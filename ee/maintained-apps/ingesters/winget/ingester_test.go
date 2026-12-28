@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"strings"
 	"sync"
 	"testing"
 
@@ -949,6 +950,24 @@ func TestWindowsOpenQuery(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, c.want, got)
 		})
+	}
+}
+
+func TestWrapCloseAndReopen(t *testing.T) {
+	installScript := "$msg = @'\n__PROCESS_NAMES__\n'@\nExit 0\n"
+
+	got, err := wrapCloseAndReopen(installScript, []string{" Notepad++.exe", "o'reilly.exe"}, "--restore 'x'")
+	require.NoError(t, err)
+	require.Contains(t, got, "$appProcessNames = @('notepad++', 'o''reilly')\n")
+	require.Contains(t, got, "$appReopenArguments = '--restore ''x'''\n")
+	require.NotContains(t, got, "__REOPEN_ARGUMENTS__")
+	require.NotContains(t, got, "__INSTALL_SCRIPT__")
+	// The install script is embedded as is, between closing the app and reopening it.
+	require.Contains(t, got, "try {\n\n"+strings.TrimSpace(installScript)+"\n\n} finally {\n")
+
+	for _, name := range []string{"", "slack", "sl*ck.exe", "sl?ck.exe", "[s]lack.exe", `a".exe`, `dir\slack.exe`} {
+		_, err := wrapCloseAndReopen(installScript, []string{name}, "")
+		require.ErrorContains(t, err, "must be a filename that ends in .exe", name)
 	}
 }
 

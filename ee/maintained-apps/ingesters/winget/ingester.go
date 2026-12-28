@@ -529,6 +529,21 @@ func (i *wingetIngester) ingestOne(ctx context.Context, input inputApp) (*mainta
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "pre-processing install script")
 	}
+	if input.CloseAndReopen {
+		if input.OpenProcessNamePrefix != "" {
+			return nil, ctxerr.New(ctx, "close_and_reopen doesn't support open_process_name_prefix, use open_process_names")
+		}
+		processNames := input.OpenProcessNames
+		if len(processNames) == 0 {
+			processNames = []string{input.Name + ".exe"}
+		}
+		out.InstallScript, err = wrapCloseAndReopen(out.InstallScript, processNames, input.ReopenArguments)
+		if err != nil {
+			return nil, ctxerr.Wrap(ctx, err, "wrapping install script to close and reopen the app")
+		}
+	} else if input.ReopenArguments != "" {
+		return nil, ctxerr.New(ctx, "reopen_arguments requires close_and_reopen")
+	}
 	out.InstallScriptRef = maintained_apps.GetScriptRef(out.InstallScript)
 
 	// create patch policy
@@ -697,6 +712,35 @@ func preProcessInstallScript(installScript, version string) (string, error) {
 	return packageVersionRegex.ReplaceAllLiteralString(installScript, "'"+version+"'"), nil
 }
 
+//go:embed close_and_reopen.ps1
+var closeAndReopenScript string
+
+// processNameRegex rejects the characters that Get-Process -Name reads as wildcards, and
+// quotes, which would end the argument passed to taskkill.
+var processNameRegex = regexp.MustCompile(`^[^*?\[\]"\\/]+\.exe$`)
+
+// wrapCloseAndReopen returns installScript wrapped in a script that closes the app if it's
+// open, and reopens it for the same user after the install.
+func wrapCloseAndReopen(installScript string, processNames []string, reopenArguments string) (string, error) {
+	quoted := make([]string, 0, len(processNames))
+	for _, n := range processNames {
+		n = strings.ToLower(strings.TrimSpace(n))
+		if !processNameRegex.MatchString(n) {
+			return "", fmt.Errorf("process name %q must be a filename that ends in .exe", n)
+		}
+		quoted = append(quoted, quotePowerShell(strings.TrimSuffix(n, ".exe")))
+	}
+	return strings.NewReplacer(
+		"__PROCESS_NAMES__", strings.Join(quoted, ", "),
+		"__REOPEN_ARGUMENTS__", quotePowerShell(reopenArguments),
+		"__INSTALL_SCRIPT__", strings.TrimSpace(installScript),
+	).Replace(closeAndReopenScript), nil
+}
+
+func quotePowerShell(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
 // these are installer types that correspond to software vendors, not the actual installer type
 // (like exe or msi).
 var vendorTypes = map[string]struct{}{
@@ -838,6 +882,12 @@ type inputApp struct {
 	// instead matches any process whose name starts with it (e.g. "onedrive"). Set at most one.
 	OpenProcessNames      []string `json:"open_process_names"`
 	OpenProcessNamePrefix string   `json:"open_process_name_prefix"`
+	// CloseAndReopen makes the install script close the app if it's open and reopen it for
+	// the same user afterward. It finds the app by OpenProcessNames, or "<name>.exe".
+	CloseAndReopen bool `json:"close_and_reopen"`
+	// ReopenArguments are the command-line arguments to reopen the app with. MSIX apps
+	// ignore them.
+	ReopenArguments string `json:"reopen_arguments"`
 	// UseDisplayVersionForPatch makes the patch policy compare against the
 	// installer's registry DisplayVersion (from AppsAndFeaturesEntries) instead of
 	// the winget PackageVersion. Needed when the registry version format differs

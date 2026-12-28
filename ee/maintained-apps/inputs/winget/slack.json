@@ -3,6 +3,7 @@
   "slug": "slack/windows",
   "package_identifier": "SlackTechnologies.Slack",
   "unique_identifier": "Slack",
+  "close_and_reopen": true,
   "installer_arch": "x64",
   "installer_type": "msix",
   "installer_scope": "user",

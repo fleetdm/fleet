@@ -5,6 +5,7 @@
   "unique_identifier": "Microsoft Teams",
   "open_process_names": ["teams.exe", "ms-teams.exe"],
   "program_publisher": "Microsoft",
+  "close_and_reopen": true,
   "installer_arch": "arm64",
   "installer_type": "msix",
   "installer_scope": "user",
