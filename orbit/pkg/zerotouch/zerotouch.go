@@ -1727,8 +1727,9 @@ func (r *Runner) enrollInMDM(now time.Time) {
 		case r.mdmEnrollment.Exited():
 			r.mdmEnrollment = nil
 			// A call that was stopped left its record, and maybe an enrollment that Windows never finished. SYSTEM's call stays
-			// out until that's looked after: it would remove the record.
+			// out until that's looked after: it would remove the record. A failed look at an earlier call doesn't delay this one.
 			r.mdmEnrollMu.Lock()
+			r.mdmSettleNextAttempt = time.Time{}
 			r.settleInterruptedMDMEnrollCallLocked(now)
 			r.setupAccountEnrolls.Store(false)
 			r.mdmEnrollMu.Unlock()

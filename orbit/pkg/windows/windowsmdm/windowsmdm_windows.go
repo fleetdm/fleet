@@ -56,6 +56,8 @@ func Enroll(args EnrollmentArgs) error {
 			if err := removeCallRecord(args.CallRecordPath); err != nil {
 				log.Error().Err(err).Msg("removing the note of the Windows MDM enrollment call failed")
 			}
+			// This call returned, and nothing was left of an earlier one when it started.
+			interruptedCallState.Store(nil)
 		}()
 	}
 	return enrollHostToMDM(args)
@@ -76,7 +78,7 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 		log.Info().Err(err).Msg("reading Windows MDM enrollments failed, not looking for an unfinished one")
 		return nil
 	}
-	name := unfinishedEnrollment(entries, discoveryURL, interruptedCall())
+	name := unfinishedEnrollment(entries, discoveryURL, interruptedCallState.Load())
 	longEnough := unfinishedEnrollmentSeen.seenLongEnough(name, time.Now())
 	switch {
 	case name == "":
@@ -85,16 +87,24 @@ func removeUnfinishedEnrollment(discoveryURL string) error {
 		return errUnfinishedEnrollmentIsRecent
 	}
 	log.Info().Str("enrollment_id", name).Msg("Windows never finished an earlier MDM enrollment, unenrolling to enroll again")
+	if err := noteUnenrolling(name); err != nil {
+		log.Error().Err(err).Msg("noting the unenrolled Windows MDM enrollment failed")
+	}
 	unenrollErr := unenrollHostFromMDM()
-	if unenrollErr == nil {
+	entries, err = readEnrollments()
+	switch {
+	case err == nil && unfinishedEnrollment(entries, discoveryURL, interruptedCallState.Load()) == "":
+		// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
+		if unenrollErr != nil {
+			log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
+		}
 		return nil
+	case unenrollErr != nil:
+		return fmt.Errorf("unenroll from an unfinished Windows MDM enrollment: %w", unenrollErr)
 	}
-	// The call can fail and still unenroll the device, as it does from SYSTEM while nobody is signed in.
-	if entries, err = readEnrollments(); err == nil && unfinishedEnrollment(entries, discoveryURL, interruptedCall()) == "" {
-		log.Info().Err(unenrollErr).Msg("unenrolling failed, and the unfinished Windows MDM enrollment is gone")
-		return nil
-	}
-	return fmt.Errorf("unenroll from an unfinished Windows MDM enrollment: %w", unenrollErr)
+	// Windows is still removing it. No second call for the same entry until it had its time.
+	unfinishedEnrollmentSeen.restart(time.Now())
+	return errUnfinishedEnrollmentIsRecent
 }
 
 // readEnrollments returns the entries under HKLM\SOFTWARE\Microsoft\Enrollments.
@@ -367,7 +377,7 @@ func fleetMDMEnrollmentGUID() (string, error) {
 		state, _, stateErr := k.GetIntegerValue("EnrollmentState")
 		discoveryURL, _, _ := k.GetStringValue("DiscoveryServiceFullURL")
 		k.Close()
-		if leftByInterruptedCall(enrollmentEntry{discoveryURL: discoveryURL, state: state}, interruptedCall()) {
+		if interruptedCallState.Load().left(enrollmentEntry{subkeyName: name, discoveryURL: discoveryURL, state: state}) {
 			continue
 		}
 		// A malformed subkey name (not a valid GUID) makes isActiveFleetEnrollment return false, so we keep scanning for a well-formed one.

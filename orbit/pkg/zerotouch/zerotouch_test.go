@@ -2067,6 +2067,8 @@ func TestRunnerSetupAccount(t *testing.T) {
 		require.Equal(t, []string{"password", "password"}, h.sys.setupAccountEvents)
 		require.Equal(t, settles, h.sys.mdmSettles, "a call that runs isn't one that never returned")
 
+		// A failed look at an earlier call doesn't delay the look when this one ends.
+		h.runner.mdmSettleNextAttempt = h.now.Add(time.Minute)
 		h.sys.mdmEnrollments[0].exited = true
 		h.step()
 		require.Greater(t, h.sys.mdmSettles, settles)
