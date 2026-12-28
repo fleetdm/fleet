@@ -23,13 +23,15 @@ var WindowsZeroTouchWritesMSI = false
 const (
 	windowsZeroTouchPackageFile = "fleet-zero-touch.ppkg"
 	windowsZeroTouchAnswerFile  = "Unattend.xml"
+	windowsZeroTouchScriptFile  = "easy-install.cmd"
 )
 
 // windowsZeroTouchSetupGroup is the setup account's group in the first-boot answer file, as in the zero-touch guide.
 const windowsZeroTouchSetupGroup = "Administrators"
 
-// BuildWindowsZeroTouch writes the zero-touch folder: a provisioning package that installs fleetd and the answer file for
-// Windows setup. It returns the folder's path. Files already in the folder are kept, apart from the ones it writes.
+// BuildWindowsZeroTouch writes the zero-touch folder: a provisioning package that installs fleetd, the answer file for Windows
+// setup, and a script that copies both onto a device from WinPE. It returns the folder's path. Files already in the folder are
+// kept, apart from the ones it writes.
 func BuildWindowsZeroTouch(opt Options) (string, error) {
 	if opt.Architecture == "" {
 		opt.Architecture = ArchAmd64
@@ -136,6 +138,13 @@ func writeWindowsZeroTouchFolder(folder string, msi []byte, arch string) error {
 	}
 	if err := replaceFile(filepath.Join(folder, windowsZeroTouchAnswerFile), bytesWriter(answerFile)); err != nil {
 		return fmt.Errorf("write %s: %w", windowsZeroTouchAnswerFile, err)
+	}
+	script, err := windowsZeroTouchScript(arch)
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(filepath.Join(folder, windowsZeroTouchScriptFile), bytesWriter(script)); err != nil {
+		return fmt.Errorf("write %s: %w", windowsZeroTouchScriptFile, err)
 	}
 	return nil
 }

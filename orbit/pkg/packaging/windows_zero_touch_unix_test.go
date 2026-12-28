@@ -21,9 +21,10 @@ func TestWriteWindowsZeroTouchFolderReplacesFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(outside, []byte("not ours"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(folder, windowsZeroTouchPackageFile), []byte("old"), 0o644))
 	require.NoError(t, os.Symlink(outside, filepath.Join(folder, windowsZeroTouchAnswerFile)))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, windowsZeroTouchScriptFile), []byte("old"), 0o644))
 
 	require.NoError(t, writeWindowsZeroTouchFolder(folder, []byte("not a real msi"), ArchAmd64))
-	for _, name := range []string{windowsZeroTouchPackageFile, windowsZeroTouchAnswerFile} {
+	for _, name := range []string{windowsZeroTouchPackageFile, windowsZeroTouchAnswerFile, windowsZeroTouchScriptFile} {
 		info, err := os.Lstat(filepath.Join(folder, name))
 		require.NoError(t, err)
 		assert.True(t, info.Mode().IsRegular(), name)

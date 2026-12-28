@@ -4,8 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/fleetdm/fleet/v4/orbit/pkg/zerotouch/unattend"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,13 +57,23 @@ func TestWriteWindowsZeroTouchFolder(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(first), `processorArchitecture="arm64"`)
 	assert.Contains(t, string(first), "<Group>Administrators</Group>")
+	script, err := os.ReadFile(filepath.Join(folder, windowsZeroTouchScriptFile))
+	require.NoError(t, err)
+	want, err := windowsZeroTouchScript(ArchArm64)
+	require.NoError(t, err)
+	assert.Equal(t, want, script)
 
-	// Writing again replaces both files and leaves IT's own alone.
+	// Writing again replaces the generated files and leaves IT's own alone.
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "notes.txt"), []byte("mine"), 0o600))
 	require.NoError(t, writeWindowsZeroTouchFolder(folder, msi, ArchAmd64))
 	second, err := os.ReadFile(filepath.Join(folder, windowsZeroTouchAnswerFile))
 	require.NoError(t, err)
 	assert.Contains(t, string(second), `processorArchitecture="amd64"`)
+	script, err = os.ReadFile(filepath.Join(folder, windowsZeroTouchScriptFile))
+	require.NoError(t, err)
+	want, err = windowsZeroTouchScript(ArchAmd64)
+	require.NoError(t, err)
+	assert.Equal(t, want, script)
 	password := regexp.MustCompile(`<Value>[^<]+</Value>`)
 	require.Regexp(t, password, string(first))
 	assert.NotEqual(t, password.FindString(string(first)), password.FindString(string(second)),
@@ -70,5 +83,94 @@ func TestWriteWindowsZeroTouchFolder(t *testing.T) {
 	assert.Equal(t, "mine", string(notes))
 	entries, err := os.ReadDir(folder)
 	require.NoError(t, err)
-	assert.Len(t, entries, 3)
+	assert.Len(t, entries, 4)
+}
+
+func TestWindowsZeroTouchScript(t *testing.T) {
+	for _, tc := range []struct{ arch, processor, wrongArch string }{
+		{ArchAmd64, "AMD64", "These zero-touch files are for x64 computers, but this computer is Arm. Build them again with --arch=arm64"},
+		{ArchArm64, "ARM64", "These zero-touch files are for Arm computers, but this computer is x64. Build them again with --arch=amd64"},
+	} {
+		t.Run(tc.arch, func(t *testing.T) {
+			b, err := windowsZeroTouchScript(tc.arch)
+			require.NoError(t, err)
+			script := string(b)
+
+			// cmd needs CRLF to find labels reliably, and WinPE's console shows only ASCII as written.
+			require.True(t, strings.HasSuffix(script, "\r\n"))
+			assert.NotContains(t, strings.ReplaceAll(script, "\r\n", ""), "\n")
+			assert.NotContains(t, strings.ReplaceAll(script, "\r\n", ""), "\r")
+			for i, c := range []byte(script) {
+				require.Less(t, c, byte(0x80), "non-ASCII byte at %d", i)
+			}
+			assert.NotContains(t, script, "{{")
+			assert.Contains(t, script, `"%SOURCE%`+windowsZeroTouchPackageFile+`"`)
+			assert.Contains(t, script, `"%SOURCE%`+windowsZeroTouchAnswerFile+`"`)
+
+			// WinPE without optional components doesn't have these.
+			for _, tool := range []string{"powershell", "choice", "timeout", "findstr"} {
+				assert.NotContains(t, strings.ToLower(script), tool)
+			}
+
+			// The story's messages, then the provisional ones. The drive is %TARGET% in the script, and the drive
+			// list is built at run time.
+			for _, line := range []string{
+				"echo Welcome to Fleet's zero-touch installer.",
+				"echo Windows is installed on multiple drives. Which should zero-touch be installed on?",
+				`set /p "PICK=Enter a number or the drive letter to select: "`,
+				"echo Copying zero-touch files to the %TARGET%: drive...",
+				"echo Success!",
+				"echo Powering off in 15 seconds. Press any key to stop this.",
+				"echo Couldn't find zero-touch files. Copy them to the same folder as this script, then try again.",
+				"echo No internal drive found. WinPE may be missing the drive's storage driver.",
+				"echo No Windows installation found. Install Windows first, then try again.",
+				"echo This computer has already booted in Windows. Zero-touch requires a computer that hasn't been turned on.",
+				"echo Failed to copy zero-touch files to %TARGET%:.",
+				"echo " + tc.wrongArch + ", then try again.",
+				"echo " + windowsZeroTouchSpecializedMessage,
+			} {
+				assert.Contains(t, script, line+"\r\n")
+			}
+
+			// What can be checked without WinPE: the architecture is checked before any drive is read; only drives
+			// sealed with /generalize are offered, and the accepted state is in one place; a drive sealed without
+			// it gets its own message before "already booted"; a failed copy removes both files, but an answer file
+			// that isn't Fleet's only if this run started replacing it.
+			lines := strings.Split(script, "\r\n")
+			index := func(line string) int {
+				i := slices.Index(lines, line)
+				require.GreaterOrEqual(t, i, 0, line)
+				return i
+			}
+			assert.Less(t, index(`if /i not "%PROCESSOR_ARCHITECTURE%"=="`+tc.processor+`" goto wrong_arch`),
+				slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "for %%D in (C D") }))
+			assert.Equal(t, []string{
+				":sealed",
+				"rem The image states that still apply the package and the answer file at the first boot.",
+				`type "%1:\Windows\Setup\State\State.ini" 2>nul | find /i "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE" >nul`,
+			}, lines[index(":sealed"):][:3])
+			assert.Equal(t, 1, strings.Count(script, "IMAGE_STATE_GENERALIZE_RESEAL_TO_OOBE"))
+			assert.Equal(t, []string{"call :sealed %1", "if errorlevel 1 goto :eof"}, lines[index("call :sealed %1"):][:2])
+			assert.Contains(t, script, `find /i "IMAGE_STATE_SPECIALIZE_RESEAL_TO_OOBE" >nul && set /a SPECIALIZED+=1`+"\r\n")
+			assert.Less(t, index("if %COUNT%==0 if not %SPECIALIZED%==0 goto specialized"), index("if %COUNT%==0 goto booted"))
+			assert.Equal(t, 2, strings.Count(script, `" > "%LOG%" 2>&1 || goto copy_failed`+"\r\n"))
+			answer := `"%TARGET%:\Windows\Panther\Unattend\` + windowsZeroTouchAnswerFile + `"`
+			assert.Equal(t, []string{
+				`del /f /q "%TARGET%:\ProgramData\Microsoft\Provisioning\` + windowsZeroTouchPackageFile + `" >nul 2>&1`,
+				`if %COPYING_ANSWER%==0 find "` + unattend.SetupAccountName + `" ` + answer + ` >nul 2>&1 || goto copy_failed_log`,
+				"del /f /q " + answer + " >nul 2>&1",
+				":copy_failed_log",
+				"echo Failed to copy zero-touch files to %TARGET%:.",
+			}, lines[index(":copy_failed")+3:][:5])
+			assert.Less(t, index("set COPYING_ANSWER=0"), index("set COPYING_ANSWER=1"))
+			assert.True(t, strings.HasPrefix(lines[index("set COPYING_ANSWER=1")+1], `copy /y "%SOURCE%`+windowsZeroTouchAnswerFile+`"`))
+			assert.Less(t, index(`reg unload HKLM\FleetZeroTouch >nul 2>&1`), slices.IndexFunc(lines, func(l string) bool {
+				return strings.HasPrefix(l, `reg load HKLM\FleetZeroTouch`)
+			}))
+			assert.Contains(t, lines, `set "CANCEL=X:\fleet-zt-cancel-%RANDOM%%RANDOM%.flag"`)
+		})
+	}
+
+	_, err := windowsZeroTouchScript("386")
+	require.Error(t, err)
 }
