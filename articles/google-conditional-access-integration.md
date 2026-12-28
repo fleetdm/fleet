@@ -199,13 +199,13 @@ End users don't need to do anything.
 
 ## macOS, Windows, and Linux
 
-On macOS, Windows, and Linux, Google blocks sign-in from hosts that are failing your Fleet policies. Fleet marks every macOS, Windows, and Linux host in a fleet with conditional access turned on, not only company-owned hosts.
+On macOS, Windows, and Linux, Google blocks sign-in from hosts that are failing your Fleet policies. Fleet marks every macOS, Windows, and Linux host, not only company-owned hosts.
 
 How it works:
 
 1. You turn on conditional access for a fleet and choose the policies that decide access. These are the same settings Okta and Entra use.
 2. Endpoint Verification tells Google about the host. Fleet finds the host's device in Google and saves its **Google device ID**.
-3. Fleet marks the device as compliant in Google when the host passes every policy with conditional access turned on, and as non-compliant when it fails one.
+3. Fleet marks the device as non-compliant in Google when conditional access is turned on for the host's fleet and the host fails a policy you selected. Otherwise, Fleet marks it as compliant.
 4. A Context-Aware Access level blocks sign-in from devices that aren't compliant.
 
 First, follow [Steps 1 through 4](#step-1-set-up-google-workspace) to connect Fleet to Google.
