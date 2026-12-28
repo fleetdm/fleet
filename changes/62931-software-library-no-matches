@@ -1,0 +1,1 @@
+- Updated the empty state in **Software > Library** to say that no software matches your filters, with an **Add software** button, when a search or the **Self service only** toggle has no matches.

@@ -228,6 +228,20 @@ const SoftwareLibraryTable = ({
     </div>
   );
 
+  const addSoftwareButton = canAddSoftware ? (
+    <Button
+      onClick={() =>
+        router.push(
+          getPathWithQueryParams(PATHS.SOFTWARE_ADD_FLEET_MAINTAINED, {
+            fleet_id: teamId,
+          })
+        )
+      }
+    >
+      Add software
+    </Button>
+  ) : undefined;
+
   return (
     <div className={baseClass}>
       <TableContainer
@@ -242,8 +256,9 @@ const SoftwareLibraryTable = ({
           if (query !== "" || selfServiceOnly) {
             return (
               <EmptyState
-                header="No items match the current search criteria"
-                info="Expecting to see software? Check back later."
+                header="No software matches your filters"
+                info="Software added to your library shows up here."
+                primaryButton={addSoftwareButton}
               />
             );
           }
@@ -255,22 +270,7 @@ const SoftwareLibraryTable = ({
                   ? "Add software to your library to get started."
                   : "Software added to this fleet's library will appear here."
               }
-              primaryButton={
-                canAddSoftware ? (
-                  <Button
-                    onClick={() =>
-                      router.push(
-                        getPathWithQueryParams(
-                          PATHS.SOFTWARE_ADD_FLEET_MAINTAINED,
-                          { fleet_id: teamId }
-                        )
-                      )
-                    }
-                  >
-                    Add software
-                  </Button>
-                ) : undefined
-              }
+              primaryButton={addSoftwareButton}
             />
           );
         }}
