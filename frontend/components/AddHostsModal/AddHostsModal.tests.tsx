@@ -303,6 +303,67 @@ describe("AddHostsModal", () => {
     expect(screen.queryByTestId("enroll-qr-code")).not.toBeInTheDocument();
   });
 
+  describe("windows zero-touch help text", () => {
+    const renderWindowsTab = async (tier: string) => {
+      const baseConfig = createMockConfig();
+      const render = createCustomRenderer({
+        withBackendMock: true,
+        context: {
+          app: {
+            isPreviewMode: false,
+            config: { ...baseConfig, license: { ...baseConfig.license, tier } },
+          },
+        },
+      });
+      const { user } = render(
+        <AddHostsModal
+          isAnyTeamSelected
+          enrollSecret={ENROLL_SECRET}
+          isLoading={false}
+          onCancel={noop}
+        />
+      );
+      await user.click(screen.getByRole("tab", { name: "Windows" }));
+      return user;
+    };
+
+    it.each(["premium", "trial"])(
+      "shows the zero-touch flag for workstations on %s",
+      async (tier) => {
+        await renderWindowsTab(tier);
+
+        expect(screen.getByText("--zero-touch")).toBeInTheDocument();
+        expect(
+          screen.getByRole("link", { name: /Learn more/ })
+        ).toHaveAttribute(
+          "href",
+          "https://fleetdm.com/learn-more-about/windows-zero-touch-package"
+        );
+      }
+    );
+
+    it("hides the zero-touch flag for servers", async () => {
+      const user = await renderWindowsTab("premium");
+      await user.click(screen.getByLabelText("Server"));
+
+      expect(screen.getByText("--arch=arm64")).toBeInTheDocument();
+      expect(screen.queryByText("--zero-touch")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: /Learn more/ })
+      ).not.toBeInTheDocument();
+    });
+
+    it("hides the zero-touch flag on Fleet Free", async () => {
+      await renderWindowsTab("free");
+
+      expect(screen.getByText("--arch=arm64")).toBeInTheDocument();
+      expect(screen.queryByText("--zero-touch")).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: /Learn more/ })
+      ).not.toBeInTheDocument();
+    });
+  });
+
   describe("android zero-touch only enrollment", () => {
     const renderAndroidTab = async ({
       zeroTouchOnly = true,
