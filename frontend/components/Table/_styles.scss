@@ -83,6 +83,14 @@
     text-underline-offset: 3px;
   }
 
+  // Name-cell link styling: bold + muted-black (not the global link blue).
+  // Scoped to the visible truncated text so the portaled tooltip (which
+  // inherits `font: inherit` otherwise) keeps body weight.
+  a.fleet-table__link-cell .data-table__tooltip-truncated-text {
+    font-weight: $bold;
+    color: $ui-fleet-black-75;
+  }
+
   &__count {
     display: flex;
     align-items: center;

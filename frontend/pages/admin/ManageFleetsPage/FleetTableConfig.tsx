@@ -21,8 +21,7 @@ export const generateFleetsColumns = (
     helper.accessor("name", {
       header: "Name",
       enableSorting: false,
-      // Cell-level link (not row-wide nav): the fleet's name is the only
-      // clickable surface; the Actions dropdown lives in its own column.
+      // Cell-level nav: name links; Actions dropdown owns its column.
       cell: ({ getValue, row }) => (
         <LinkCell
           path={PATHS.FLEET_DETAILS_USERS(row.original.id)}
@@ -78,11 +77,7 @@ const generateActionDropdownOptions = (): IDropdownOption[] => [
 ];
 
 export const generateDataSet = (fleets: IFleet[]): IFleetTableData[] =>
-  Object.values(fleets).map((fleet) => ({
-    description: fleet.description,
-    name: fleet.name,
-    host_count: fleet.host_count,
-    user_count: fleet.user_count,
+  fleets.map((fleet) => ({
+    ...fleet,
     actions: generateActionDropdownOptions(),
-    id: fleet.id,
   }));

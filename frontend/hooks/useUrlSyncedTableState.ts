@@ -101,12 +101,19 @@ export const useUrlSyncedTableState = <
   const update = useCallback(
     (patch: Partial<TableUrlState<TExtras>>) => {
       const curState = stateRef.current;
-      const next = { ...curState, ...patch };
+      // Merge `patch.extras` into `curState.extras` so a partial update
+      // (e.g. only `platform`) doesn't drop the user's other extras from
+      // the URL. Also makes the extrasChanged diff compare final vs prior
+      // state rather than partial-vs-full, avoiding spurious page resets.
+      const nextExtras = ("extras" in patch
+        ? { ...curState.extras, ...patch.extras }
+        : curState.extras) as TExtras;
+      const next = { ...curState, ...patch, extras: nextExtras };
       const searchChanged =
         "search" in patch && patch.search !== curState.search;
       const extrasChanged =
         "extras" in patch &&
-        extraKeys.some((k) => patch.extras?.[k] !== curState.extras[k]);
+        extraKeys.some((k) => nextExtras[k] !== curState.extras[k]);
       const sortChanged =
         "sort" in patch &&
         (patch.sort?.id !== curState.sort?.id ||

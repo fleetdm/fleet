@@ -41,12 +41,9 @@ import { getFleetNameError } from "./helpers";
 const baseClass = "manage-fleets";
 const noFleetsClass = "no-fleets";
 
-// Primo mode and GitOps mode both disable creation; when either applies,
-// the trigger renders inside a TooltipWrapper that surfaces the reason on
-// hover. `disabledTooltip` is the hover text (or null when the button is
-// enabled). Used both as the Table's actionButton and as the empty-state
-// primary button, where it takes the no-fleets-specific className so the
-// empty-state layout can position it.
+// Primo and GitOps modes both disable creation; `disabledTooltip` carries
+// the reason copy (null when enabled). Used as both the Table's
+// actionButton and the empty-state primaryButton (with a layout className).
 interface IAddFleetButtonProps {
   disabledTooltip: React.ReactNode;
   onClick: () => void;
@@ -111,11 +108,9 @@ const ManageFleetsPage = ({
     !!config?.partnerships?.enable_primo ||
     !!(config?.gitops?.gitops_mode_enabled && config?.gitops?.repository_url);
 
-  // Open the create modal when arriving with ?create_fleet=1 (e.g., from
-  // the command palette). Gate on the same predicate as the in-page
-  // button — the param alone must not bypass Primo/GitOps restrictions.
-  // Wait for config to load before evaluating so the deep link can't
-  // slip through while isCreateFleetDisabled is still a stale false.
+  // Open the create modal when arriving with ?create_fleet=1 (e.g., from the
+  // command palette). Gate on the same predicate as the in-page button, and
+  // wait for config so a stale false can't slip through.
   useEffect(() => {
     if (location.query.create_fleet !== "1") return;
     if (!config) return;
@@ -163,36 +158,21 @@ const ManageFleetsPage = ({
     }
   );
 
-  // TODO: Cleanup useCallbacks, add missing dependencies, use state setter functions, e.g.,
-  // `setShowCreateFleetModal((prevState) => !prevState)`, instead of including state
-  // variables as dependencies for toggles, etc.
-
   const toggleCreateFleetModal = useCallback(() => {
-    setShowCreateFleetModal(!showCreateFleetModal);
+    setShowCreateFleetModal((v) => !v);
     setBackendValidators({});
-  }, [showCreateFleetModal, setShowCreateFleetModal, setBackendValidators]);
+  }, []);
 
-  const toggleDeleteFleetModal = useCallback(
-    (fleet?: IFleet) => {
-      setShowDeleteFleetModal(!showDeleteFleetModal);
-      fleet ? setFleetEditing(fleet) : setFleetEditing(undefined);
-    },
-    [showDeleteFleetModal, setShowDeleteFleetModal, setFleetEditing]
-  );
+  const toggleDeleteFleetModal = useCallback((fleet?: IFleet) => {
+    setShowDeleteFleetModal((v) => !v);
+    setFleetEditing(fleet);
+  }, []);
 
-  const toggleRenameFleetModal = useCallback(
-    (fleet?: IFleet) => {
-      setShowRenameFleetModal(!showRenameFleetModal);
-      setBackendValidators({});
-      fleet ? setFleetEditing(fleet) : setFleetEditing(undefined);
-    },
-    [
-      showRenameFleetModal,
-      setShowRenameFleetModal,
-      setFleetEditing,
-      setBackendValidators,
-    ]
-  );
+  const toggleRenameFleetModal = useCallback((fleet?: IFleet) => {
+    setShowRenameFleetModal((v) => !v);
+    setBackendValidators({});
+    setFleetEditing(fleet);
+  }, []);
 
   const onCreateSubmit = useCallback(
     (formData: IFleetFormData) => {
@@ -313,18 +293,15 @@ const ManageFleetsPage = ({
     fleets,
   ]);
 
-  const renderFleetCount = useCallback(() => {
-    return <TableCount name="fleets" count={fleets?.length} />;
-  }, [fleets]);
-
-  const disabledPrimaryActionTooltip = (() => {
+  const getDisabledPrimaryActionTooltip = (): React.ReactNode => {
     if (!isCreateFleetDisabled) return null;
     if (config?.partnerships?.enable_primo) return PRIMO_TOOLTIP;
     if (config?.gitops?.repository_url) {
       return getGitOpsModeTipContent(config.gitops.repository_url);
     }
     return null;
-  })();
+  };
+  const disabledPrimaryActionTooltip = getDisabledPrimaryActionTooltip();
 
   return (
     <div className={baseClass}>
@@ -349,11 +326,10 @@ const ManageFleetsPage = ({
           data={tableData}
           getRowId={(fleet) => String(fleet.id)}
           isLoading={isFetchingFleets}
-          // Client-side paging, uncontrolled. All columns are unsortable
-          // today (sort bundle omitted entirely). Name cell carries its
-          // own <Link>, so no row-wide nav.
+          // Client-side pagination, uncontrolled. All columns unsortable today
+          // (sort bundle omitted). Name cell has its own <Link>; no row-wide nav.
           pagination={{ defaultValue: { pageIndex: 0, pageSize: 20 } }}
-          countContent={renderFleetCount()}
+          countContent={<TableCount name="fleets" count={fleets?.length} />}
           actionButton={
             <AddFleetButton
               disabledTooltip={disabledPrimaryActionTooltip}

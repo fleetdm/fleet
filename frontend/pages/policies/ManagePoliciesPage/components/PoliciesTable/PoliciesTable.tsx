@@ -1,13 +1,16 @@
-import React, { useContext, useMemo } from "react";
+import React, { useCallback, useContext, useMemo } from "react";
 import { InjectedRouter } from "react-router";
 
 import Button from "components/buttons/Button";
 import EmptyState from "components/EmptyState";
-import { RowSelectionState, SortState, Table } from "components/Table";
-import TableFilterDropdown from "components/Table/controls/TableFilterDropdown";
+import {
+  RowSelectionState,
+  SortState,
+  Table,
+  TableFilterDropdown,
+} from "components/Table";
 import TableCount from "components/TableContainer/TableCount";
 import { AppContext } from "context/app";
-import { IEmptyStateProps } from "interfaces/empty_state";
 import { SelectedPlatform } from "interfaces/platform";
 import { IPolicyStats, OtherAutomationType } from "interfaces/policy";
 import { ITeamSummary, APP_CONTEXT_ALL_TEAMS_ID } from "interfaces/team";
@@ -93,7 +96,7 @@ const PoliciesTable = ({
 }: IPoliciesTableProps): JSX.Element => {
   const { config } = useContext(AppContext);
 
-  const isPrimoMode = config?.partnerships?.enable_primo || false;
+  const isPrimoMode = !!config?.partnerships?.enable_primo;
   const selectedTeamId = currentTeam?.id;
   const viewingTeamPolicies =
     selectedTeamId !== undefined &&
@@ -127,12 +130,11 @@ const PoliciesTable = ({
   );
 
   // Empty-state copy varies by tier + fleet selection + whether filters are active.
-  const isAllFleets =
-    isPremiumTier &&
-    (currentTeam?.id === null || currentTeam?.id === APP_CONTEXT_ALL_TEAMS_ID);
-
   const getEmptyHeader = (): string => {
     if (isPremiumTier && !isPrimoMode) {
+      const isAllFleets =
+        currentTeam?.id === null ||
+        currentTeam?.id === APP_CONTEXT_ALL_TEAMS_ID;
       return isAllFleets
         ? "No policies apply to all fleets"
         : "No policies for this fleet";
@@ -140,24 +142,19 @@ const PoliciesTable = ({
     return "No policies yet";
   };
 
-  const emptyState: IEmptyStateProps = {
-    header: getEmptyHeader(),
-    info:
-      "Policies are queries that return a pass or fail result. Failures trigger fixes or prompt end users to solve them on their own.",
-    primaryButton: canAddOrDeletePolicies ? (
-      <Button onClick={onAddPolicyClick} type="button">
-        Add policy
-      </Button>
-    ) : undefined,
-  };
-
   const isSearchingOrFiltered = !!searchQuery || !!isFiltered;
 
   const emptyContent = (
     <EmptyState
-      header={emptyState.header}
-      info={emptyState.info}
-      primaryButton={emptyState.primaryButton}
+      header={getEmptyHeader()}
+      info="Policies are queries that return a pass or fail result. Failures trigger fixes or prompt end users to solve them on their own."
+      primaryButton={
+        canAddOrDeletePolicies ? (
+          <Button onClick={onAddPolicyClick} type="button">
+            Add policy
+          </Button>
+        ) : undefined
+      }
     />
   );
   const emptyOnSearchContent = (
@@ -176,12 +173,20 @@ const PoliciesTable = ({
   const selectionEnabled =
     canAddOrDeletePolicies && hasPoliciesToDelete && pageHasSelectableRows;
 
-  // Delete handler reads selection to produce row IDs.
-  // Note: this prototype does NOT wire the Hosts-style allPages branch because
-  // Policies' delete endpoint doesn't accept filter-based delete today.
-  const handleDeleteClick = (rows: IPolicyStats[]) => {
-    onDeletePoliciesClick(rows.map((r) => r.id));
-  };
+  // Memoized so v9's state memos don't invalidate per render of the parent.
+  const sortValue = useMemo(
+    () =>
+      sortHeader ? { id: sortHeader, desc: sortDirection === "desc" } : null,
+    [sortHeader, sortDirection]
+  );
+  const paginationValue = useMemo(
+    () => ({ pageIndex: page, pageSize: DEFAULT_PAGE_SIZE }),
+    [page]
+  );
+  const handlePaginationChange = useCallback(
+    ({ pageIndex }: { pageIndex: number }) => onPageChange(pageIndex),
+    [onPageChange]
+  );
 
   const headerControls = (
     <>
@@ -205,15 +210,13 @@ const PoliciesTable = ({
         // Name cell carries its own <Link>; no row-wide nav.
         isLoading={isLoading}
         sort={{
-          value: sortHeader
-            ? { id: sortHeader, desc: sortDirection === "desc" }
-            : null,
+          value: sortValue,
           onChange: onSortChange,
           manual: true,
         }}
         pagination={{
-          value: { pageIndex: page, pageSize: DEFAULT_PAGE_SIZE },
-          onChange: ({ pageIndex }) => onPageChange(pageIndex),
+          value: paginationValue,
+          onChange: handlePaginationChange,
           manual: true,
           totalCount: count,
         }}
@@ -234,16 +237,23 @@ const PoliciesTable = ({
                 // policies (fleet_id === null) are still selectable.
                 canSelectRow: (p) =>
                   isPrimoMode || !viewingTeamPolicies || p.fleet_id !== null,
+                // Pilot does NOT wire the Hosts-style allPages branch because
+                // Policies' delete endpoint doesn't accept filter-based delete
+                // today.
                 primaryAction: {
                   label: "Delete",
                   icon: "trash",
                   variant: "destructive",
-                  onClick: (rows) => handleDeleteClick(rows),
+                  onClick: (rows) =>
+                    onDeletePoliciesClick(rows.map((r) => r.id)),
                 },
               }
             : undefined
         }
         headerControls={headerControls}
+        // Pass filter-aware "no results" as emptyContent (Table's own
+        // isSearching logic only tracks search, not filter dropdowns);
+        // emptyOnSearchContent is the fallback for search-driven empties.
         emptyContent={
           isSearchingOrFiltered ? emptyOnSearchContent : emptyContent
         }

@@ -263,8 +263,7 @@ export const generatePoliciesColumns = ({
             )}
           </>
         );
-        // Cell-level link (not row-wide nav): name is the only clickable
-        // surface; the Automations column has its own interactive content.
+        // Cell-level nav: name links; Automations column has its own click targets.
         const detailsPath = getPathWithQueryParams(
           PATHS.POLICY_DETAILS(row.original.id),
           {

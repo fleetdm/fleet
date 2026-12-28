@@ -81,11 +81,19 @@ module.exports = {
     // with eslint-config-airbnb, so we will just turn off for now.
     "jsx-a11y/heading-has-content": "off",
     "jsx-a11y/anchor-has-content": "off",
-    // Blocks new uses of the old `TableContainer` component. Migrate the page
+    // Blocks new uses of the old `TableContainer` wrapper. Migrate the page
     // to the new `components/Table` instead. Files that still import the old
     // component are listed in the override below; delete your file's entry
     // when its migration PR lands. When the list reaches zero, the rule can
     // come out entirely and `components/TableContainer` can be deleted.
+    //
+    // Scope: exact `components/TableContainer` name only. Subpath imports
+    // (shared cells like `TextCell`, `TooltipTruncatedTextCell`, and utils
+    // like `TableCount`, `TableLayoutContext`) are NOT blocked because the
+    // new Table re-exports them from `components/Table`; callers should
+    // migrate to the new barrel at their own pace. The final cleanup PR
+    // will need to lift any remaining shared cells out of the legacy tree
+    // before the folder can be deleted.
     "no-restricted-imports": [
       "error",
       {

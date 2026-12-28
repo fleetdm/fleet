@@ -1,6 +1,5 @@
 // TODO: make 'queryParams', 'router', and 'tableQueryData' dependencies stable (aka, memoized)
 
-import { isEqual } from "lodash";
 import React, {
   useCallback,
   useContext,
@@ -22,7 +21,6 @@ import LastUpdatedText from "components/LastUpdatedText";
 import MainContent from "components/MainContent";
 import PageDescription from "components/PageDescription";
 import PageLoadingSpinner from "components/PageLoadingSpinner";
-import { ITableQueryData } from "components/TableContainer/TableContainer";
 import TableCount from "components/TableContainer/TableCount";
 import { notify } from "components/ToastNotification";
 import TooltipWrapper from "components/TooltipWrapper";
@@ -224,10 +222,6 @@ const ManagePolicyPage = ({
 
   // Needs update on location change or table state might not match URL
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
-  const [
-    tableQueryDataForApi,
-    setTableQueryDataForApi,
-  ] = useState<ITableQueryData>();
   const [sortHeader, setSortHeader] = useState(initialSortHeader);
   const [sortDirection, setSortDirection] = useState<
     "asc" | "desc" | undefined
@@ -498,67 +492,6 @@ const ManagePolicyPage = ({
       handleTeamChange(teamId);
     },
     [handleTeamChange]
-  );
-
-  // TODO: Look into useDebounceCallback with dependencies
-  const onQueryChange = useCallback(
-    async (newTableQuery: ITableQueryData) => {
-      if (!isRouteOk || isEqual(newTableQuery, tableQueryDataForApi)) {
-        return;
-      }
-
-      setTableQueryDataForApi({ ...newTableQuery });
-
-      const {
-        pageIndex: newPageIndex,
-        searchQuery: newSearchQuery,
-        sortDirection: newSortDirection,
-        sortHeader: newSortHeader,
-      } = newTableQuery;
-      // Rebuild queryParams to dispatch new browser location to react-router
-      const newQueryParams: { [key: string]: string | number | undefined } = {};
-
-      newQueryParams.query = newSearchQuery;
-
-      newQueryParams.order_key = newSortHeader;
-      newQueryParams.order_direction = newSortDirection;
-      newQueryParams.page = newPageIndex.toString();
-
-      // Reset page number to 0 for new filters
-      if (
-        newSortDirection !== sortDirection ||
-        newSortHeader !== sortHeader ||
-        newSearchQuery !== searchQuery
-      ) {
-        newQueryParams.page = "0";
-      }
-
-      if (isRouteOk && teamIdForApi !== undefined) {
-        newQueryParams.fleet_id = teamIdForApi;
-      }
-
-      const locationPath = getNextLocationPath({
-        pathPrefix: PATHS.MANAGE_POLICIES,
-        queryParams: { ...queryParams, ...newQueryParams },
-      });
-
-      if (isFirstNavigation.current) {
-        isFirstNavigation.current = false;
-        router?.replace(locationPath);
-      } else {
-        router?.push(locationPath);
-      }
-    },
-    [
-      isRouteOk,
-      tableQueryDataForApi,
-      sortDirection,
-      sortHeader,
-      searchQuery,
-      teamIdForApi,
-      queryParams,
-      router,
-    ] // Other dependencies can cause infinite re-renders as URL is source of truth
   );
 
   const toggleDeletePoliciesModal = () =>
