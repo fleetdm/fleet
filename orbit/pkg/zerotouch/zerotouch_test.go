@@ -1242,6 +1242,35 @@ func TestRunnerWaitsForWebViewRuntime(t *testing.T) {
 		require.Equal(t, 1, h.sys.webViewStarts)
 	})
 
+	t.Run("a bootstrapper folder that stays locked doesn't hold up the end", func(t *testing.T) {
+		if os.Geteuid() == 0 || runtime.GOOS == "windows" {
+			t.Skip("root, and anyone on Windows, can write a read-only directory")
+		}
+		h := newHarness(t)
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.sys.noWebView = true
+		h.held()
+		// As a bootstrapper started before a fleetd restart keeps it.
+		locked := filepath.Join(h.root, dirName, webViewDir, "locked")
+		require.NoError(t, os.MkdirAll(locked, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(locked, webViewBootstrapper), []byte("MZ"), 0o600))
+		require.NoError(t, os.Chmod(locked, 0o500))       //nolint:gosec // a directory needs its execute bit
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // a directory needs its execute bit
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.now = h.now.Add(webViewWaitLimit)
+		h.step()
+		require.Equal(t, PhaseDone, h.phase())
+		h.config(nil)
+		require.True(t, h.step(), "finished")
+		require.DirExists(t, locked)
+
+		require.NoError(t, os.Chmod(locked, 0o700)) //nolint:gosec // a directory needs its execute bit
+		r, err := NewRunner(Options{RootDir: h.root}, h.client, h.sys)
+		require.NoError(t, err)
+		require.Nil(t, r)
+		require.NoDirExists(t, filepath.Join(h.root, dirName, webViewDir), "a later fleetd start removes it")
+	})
+
 	t.Run("an install that doesn't start is tried again later", func(t *testing.T) {
 		h := newHarness(t)
 		require.NoError(t, os.MkdirAll(h.components, 0o700))

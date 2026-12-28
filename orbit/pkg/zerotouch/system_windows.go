@@ -491,9 +491,10 @@ func runWebViewBootstrapper(ctx context.Context, dir string) error {
 	if err != nil {
 		return fmt.Errorf("start the WebView2 bootstrapper: %w", err)
 	}
-	err = cmd.Wait()
-	log.Info().Err(err).Int("exit_code", cmd.ProcessState.ExitCode()).Bool("stopped", ctx.Err() != nil).
-		Msg("windows zero-touch: the WebView2 bootstrapper exited")
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("the WebView2 bootstrapper exited with code %d: %w", cmd.ProcessState.ExitCode(), err)
+	}
+	log.Info().Msg("windows zero-touch: the WebView2 bootstrapper finished")
 	return nil
 }
 

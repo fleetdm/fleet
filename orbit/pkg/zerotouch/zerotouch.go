@@ -637,6 +637,9 @@ func NewRunner(opts Options, client Client, sys System) (*Runner, error) {
 		return nil, err
 	}
 	if st.Phase == "" || (st.Phase == PhaseInactive && !st.KeptUser) || st.Finished {
+		if st.Finished {
+			removeWebViewDir(r.dir)
+		}
 		return nil, nil
 	}
 	r.state = st
@@ -1674,16 +1677,21 @@ func (r *Runner) removeLeftovers() error {
 	if err := os.Remove(filepath.Join(r.dir, AccountFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		errs = append(errs, fmt.Errorf("remove %s: %w", AccountFile, err))
 	}
-	// Also what a restart or a stopped download left there. A bootstrapper still running keeps it until a later step.
-	if err := os.RemoveAll(filepath.Join(r.dir, webViewDir)); err != nil {
-		errs = append(errs, fmt.Errorf("remove WebView2 bootstrapper directory: %w", err))
-	}
+	// Also what a restart or a stopped download left there. A bootstrapper started before a restart keeps it until it exits,
+	// and mustn't hold up the end of setup: a later fleetd start removes it.
+	removeWebViewDir(r.dir)
 	if r.removeDownloadedComponents != nil {
 		if err := r.removeDownloadedComponents(); err != nil {
 			errs = append(errs, fmt.Errorf("remove downloaded sign-in screen components: %w", err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func removeWebViewDir(dir string) {
+	if err := os.RemoveAll(filepath.Join(dir, webViewDir)); err != nil {
+		log.Warn().Err(err).Msg("windows zero-touch: remove the WebView2 bootstrapper directory, a later fleetd start tries again")
+	}
 }
 
 // keepBrokerWithoutViewConfig keeps Ctrl+Shift+X working when the view's configuration can't be written. Without one the view
