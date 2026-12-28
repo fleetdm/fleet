@@ -16,6 +16,7 @@ import (
 )
 
 type fakeSessionStore struct {
+	SessionStore
 	sessions map[string]*Session
 }
 

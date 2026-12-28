@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -282,12 +284,16 @@ func (s ServerConfig) ValidateURLPrefix(initFatal func(err error, msg string)) {
 
 // AuthConfig defines configs related to user or host authorization
 type AuthConfig struct {
-	BcryptCost                           int           `yaml:"bcrypt_cost"`
-	SaltKeySize                          int           `yaml:"salt_key_size"`
-	SsoSessionValidityPeriod             time.Duration `yaml:"sso_session_validity_period"`
-	RequireHTTPMessageSignature          bool          `yaml:"require_http_message_signature"`
-	SSORateLimitPerMinute                int           `yaml:"sso_rate_limit_per_minute"`
-	RequireHostIdentityRenewalKeyBinding bool          `yaml:"require_host_identity_renewal_key_binding"`
+	OIDCIssuer                           string          `yaml:"oidc_issuer"`
+	OIDCClientID                         string          `yaml:"oidc_client_id"`
+	OIDCSubjects                         string          `yaml:"oidc_subjects"`
+	OIDCUserIDs                          map[string]uint `yaml:"-"`
+	BcryptCost                           int             `yaml:"bcrypt_cost"`
+	SaltKeySize                          int             `yaml:"salt_key_size"`
+	SsoSessionValidityPeriod             time.Duration   `yaml:"sso_session_validity_period"`
+	RequireHTTPMessageSignature          bool            `yaml:"require_http_message_signature"`
+	SSORateLimitPerMinute                int             `yaml:"sso_rate_limit_per_minute"`
+	RequireHostIdentityRenewalKeyBinding bool            `yaml:"require_host_identity_renewal_key_binding"`
 }
 
 // AppConfig defines configs related to HTTP
@@ -1935,6 +1941,9 @@ func (man Manager) addConfigs() {
 	man.hideConfig("server.sandbox_enabled")
 
 	// Auth
+	man.addConfigString("auth.oidc_issuer", "", "HTTPS issuer for console OpenID Connect sign-in")
+	man.addConfigString("auth.oidc_client_id", "", "Public OpenID Connect client ID for console sign-in")
+	man.addConfigString("auth.oidc_subjects", "", "JSON object mapping OpenID Connect subjects to Fleet user IDs")
 	man.addConfigInt("auth.bcrypt_cost", 12,
 		"Bcrypt iterations")
 	man.addConfigInt("auth.salt_key_size", 24,
@@ -2548,6 +2557,9 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 			EndpointRequestSizeOverrides:     man.getConfigEndpointRequestSizeOverrides(),
 		},
 		Auth: AuthConfig{
+			OIDCIssuer:                           man.getConfigString("auth.oidc_issuer"),
+			OIDCClientID:                         man.getConfigString("auth.oidc_client_id"),
+			OIDCSubjects:                         man.getConfigString("auth.oidc_subjects"),
 			BcryptCost:                           man.getConfigInt("auth.bcrypt_cost"),
 			SaltKeySize:                          man.getConfigInt("auth.salt_key_size"),
 			SsoSessionValidityPeriod:             man.getConfigDuration("auth.sso_session_validity_period"),
@@ -2836,7 +2848,64 @@ func (man Manager) LoadConfig() (FleetConfig, error) {
 		},
 	}
 
+	if err := cfg.Auth.loadOIDCSubjects(); err != nil {
+		return FleetConfig{}, err
+	}
 	return cfg, nil
+}
+
+// ValidOIDCSubject enforces the OIDC Core limit of 255 ASCII characters.
+func ValidOIDCSubject(subject string) bool {
+	return subject != "" && len(subject) <= 255 && strings.IndexFunc(subject, func(r rune) bool {
+		return r > 127
+	}) == -1
+}
+
+// Bind the assignments to the exact issuer, including its path. Reject
+// duplicate keys instead of silently assigning the last listed account.
+func (a *AuthConfig) loadOIDCSubjects() error {
+	raw := a.OIDCSubjects
+	if a.OIDCIssuer == "" && a.OIDCClientID == "" && raw == "" {
+		return nil
+	}
+	invalid := errors.New("invalid auth OIDC configuration: require an HTTPS issuer, client ID and unique subjects mapped to Fleet user IDs for that issuer")
+	if !utf8.ValidString(raw) {
+		return invalid
+	}
+	issuer, err := url.Parse(a.OIDCIssuer)
+	if err != nil || issuer.Scheme != "https" || issuer.Hostname() == "" || issuer.User != nil ||
+		strings.ContainsAny(a.OIDCIssuer, "?#") || strings.TrimSpace(a.OIDCClientID) == "" {
+		return invalid
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return invalid
+	}
+	if token, err := decoder.Token(); err != nil || token != a.OIDCIssuer {
+		return invalid
+	}
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return invalid
+	}
+	a.OIDCUserIDs = make(map[string]uint)
+	for decoder.More() {
+		token, err := decoder.Token()
+		subject, ok := token.(string)
+		var id uint
+		if err != nil || !ok || !ValidOIDCSubject(subject) || a.OIDCUserIDs[subject] != 0 || decoder.Decode(&id) != nil || id == 0 {
+			return invalid
+		}
+		a.OIDCUserIDs[subject] = id
+	}
+	for range 2 {
+		if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+			return invalid
+		}
+	}
+	if _, err := decoder.Token(); err != io.EOF || len(a.OIDCUserIDs) == 0 {
+		return invalid
+	}
+	return nil
 }
 
 func (man Manager) loadS3Config() S3Config {

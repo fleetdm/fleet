@@ -985,6 +985,25 @@ Minimum time since a certificate was removed from a host before Fleet's hourly c
 
 ## Auth
 
+### OpenID Connect for console sign-in
+
+Console sign-in requires Redis 6.2 or later for atomic consumption of login attempts. Register a public client with your OpenID Provider. Enable the authorization code flow, require PKCE with S256, and use RS256 for ID tokens. The discovery document must advertise S256. Each sign-in attempt expires after five minutes or the configured SSO timeout, whichever comes first. Fleet requests the `openid` scope. Register the exact HTTPS callback URL, including any server URL prefix. For example, use `https://fleet.example.com/api/v1/fleet/sso/oidc/callback` for a console at `https://fleet.example.com`.
+
+Set these options on every Fleet server and restart them together.
+
+```yaml
+auth:
+  oidc_issuer: https://idp.example.com
+  oidc_client_id: fleet-console
+  oidc_subjects: '{"https://idp.example.com": {"operator-subject": 42}}'
+```
+
+The corresponding environment variables are `FLEET_AUTH_OIDC_ISSUER`, `FLEET_AUTH_OIDC_CLIENT_ID`, and `FLEET_AUTH_OIDC_SUBJECTS`. Use the exact issuer from discovery, including any path. Map each subject from this issuer to the numeric ID of an existing Fleet user with SSO enabled. Verify each assignment before deploying it. Changing issuers requires a new mapping. Fleet uses the user's existing roles and rejects unassigned subjects.
+
+The callback requires HTTPS. If a reverse proxy terminates TLS, include its IP address or CIDR in `server.trusted_proxies` and configure it to overwrite `X-Forwarded-Proto` with a single `https` value for HTTPS requests. A proxy count alone cannot identify the TLS terminator.
+
+Setting the issuer selects OpenID Connect for the console SSO button. Start the sign-in from the host in the Fleet server URL so the browser can return the sign-in cookie. Keep a password-based administrator account for recovery. To restore the previous console SSO configuration, remove the three settings and restart the servers.
+
 ### auth_sso_session_validity_period
 
 How long an SSO authentication process can take between initiation and callback. Applies to both users logging into the Fleet web UI and end users during MDM enrollment.

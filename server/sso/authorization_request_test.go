@@ -111,6 +111,7 @@ func inflate(t *testing.T, s string) *saml.AuthnRequest {
 }
 
 type mockStore struct {
+	SessionStore
 	session         *Session
 	sessionLifetime time.Duration
 }

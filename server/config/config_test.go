@@ -64,6 +64,10 @@ func TestConfigRoundtrip(t *testing.T) {
 			switch key_v.Interface().(type) {
 			case string:
 				switch conf_t.Field(key_index).Name {
+				case "OIDCIssuer":
+					key_v.SetString("https://idp.example.com")
+				case "OIDCSubjects":
+					key_v.SetString(`{"https://idp.example.com":{"subject":1}}`)
 				case "TLSProfile":
 					// we have to explicitly set value for this key as it will only
 					// accept intermediate or modern
@@ -100,6 +104,7 @@ func TestConfigRoundtrip(t *testing.T) {
 		populate(v.Elem().Field(conf_index), v.Elem().Type().Field(conf_index).Name, conf_index)
 	}
 
+	original.Auth.OIDCUserIDs = map[string]uint{"subject": 1}
 	// Marshal the generated config
 	buf, err := yaml.Marshal(original)
 	require.NoError(t, err)
@@ -1695,4 +1700,26 @@ func TestServerConfigResolvePrivateKey(t *testing.T) {
 		cfg.ResolvePrivateKey(t.Context(), func(err error, msg string) { called = true })
 		require.True(t, called)
 	})
+}
+
+func TestOIDCConfiguration(t *testing.T) {
+	for _, raw := range []string{
+		`{"https://idp.example.com":{"subject":1,"subject":2}}`,
+		`{"https://other.example.com":{"subject":1}}`,
+		`{"https://idp.example.com":{"subject":0}}`,
+		`{"https://idp.example.com":{"\ud800":42}}`,
+		`{"https://idp.example.com":{"é":42}}`,
+		`{"https://idp.example.com":{"` + strings.Repeat("x", 256) + `":42}}`,
+		`{"https://idp.example.com":{}}`,
+		`{}`,
+	} {
+		var cmd cobra.Command
+		cmd.PersistentFlags().StringP("config", "c", "", "Path to a configuration file")
+		man := NewManager(&cmd)
+		t.Setenv("FLEET_AUTH_OIDC_ISSUER", "https://idp.example.com")
+		t.Setenv("FLEET_AUTH_OIDC_CLIENT_ID", "fleet")
+		t.Setenv("FLEET_AUTH_OIDC_SUBJECTS", raw)
+		_, err := man.LoadConfig()
+		require.Error(t, err)
+	}
 }

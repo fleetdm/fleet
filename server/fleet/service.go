@@ -300,6 +300,9 @@ type Service interface {
 	// prompted to log in.
 	InitiateSSO(ctx context.Context, redirectURL string) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
+	// LoginOIDC verifies an OpenID Connect callback and creates a console session.
+	LoginOIDC(ctx context.Context, state, binding, code, issuer, host string) (*SSOSession, error)
+
 	// InitiateMDMSSO initiates SSO for MDM flows, this method is
 	// different from InitiateSSO because it receives a different
 	// configuration and only supports a subset of the features (eg: we

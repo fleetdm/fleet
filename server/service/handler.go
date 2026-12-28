@@ -184,6 +184,11 @@ func MakeHandler(
 	}
 
 	r := endpointer.NewRouter()
+	if config.Auth.OIDCIssuer != "" {
+		r.Use(func(_ endpointer.Route, next http.Handler) http.Handler {
+			return requireOIDCTransport(next, config.Server.TrustedProxies)
+		})
+	}
 	useRouteMiddleware(r, config, ipStrategy, eopts.httpSigVerifier)
 
 	if eopts.mcpConn == nil {
@@ -1095,6 +1100,9 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 		WithRequestBodySizeLimit(fleet.MaxSSOCallbackSize).
 		POST("/api/v1/fleet/sso/callback", makeCallbackSSOEndpoint(config.Server.URLPrefix), callbackSSORequest{})
 	ne.GET("/api/v1/fleet/sso", settingsSSOEndpoint, nil)
+	if config.Auth.OIDCIssuer != "" {
+		ne.WithCustomMiddleware(ssoLimiter).GET(oidcCallbackPath, oidcCallbackEndpoint, oidcCallbackRequest{})
+	}
 
 	// the websocket distributed query results endpoint is a bit different - the
 	// provided path is a prefix, not an exact match, and it is not a go-kit

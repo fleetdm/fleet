@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -48,6 +49,7 @@ type Service struct {
 
 	mailService     fleet.MailService
 	ssoSessionStore sso.SessionStore
+	oidcHTTPClient  *http.Client
 
 	failingPolicySet  fleet.FailingPolicySet
 	enrollHostLimiter fleet.EnrollHostLimiter

@@ -123,6 +123,7 @@ type InitiateSSOFunc func(ctx context.Context, redirectURL string) (sessionID st
 
 type InitiateMDMSSOFunc func(ctx context.Context, initiator string, customOriginalURL string, hostUUID string, signInToken string, deviceInfo *fleet.MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
+type LoginOIDCFunc func(ctx context.Context, state, binding, code, issuer, host string) (*fleet.SSOSession, error)
 type InitSSOCallbackFunc func(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error)
 
 type MDMSSOCallbackFunc func(ctx context.Context, sessionID string, samlResponse []byte) (redirectURL string, byodCookieValue string, deviceSSOSessionID string, deviceSSOSessionDurationSeconds int)
@@ -1173,6 +1174,8 @@ type Service struct {
 	InitiateMDMSSOFunc        InitiateMDMSSOFunc
 	InitiateMDMSSOFuncInvoked bool
 
+	LoginOIDCFunc              LoginOIDCFunc
+	LoginOIDCFuncInvoked       bool
 	InitSSOCallbackFunc        InitSSOCallbackFunc
 	InitSSOCallbackFuncInvoked bool
 
@@ -2875,6 +2878,13 @@ func (s *Service) InitiateMDMSSO(ctx context.Context, initiator string, customOr
 	s.InitiateMDMSSOFuncInvoked = true
 	s.mu.Unlock()
 	return s.InitiateMDMSSOFunc(ctx, initiator, customOriginalURL, hostUUID, signInToken, deviceInfo)
+}
+
+func (s *Service) LoginOIDC(ctx context.Context, state, binding, code, issuer, host string) (*fleet.SSOSession, error) {
+	s.mu.Lock()
+	s.LoginOIDCFuncInvoked = true
+	s.mu.Unlock()
+	return s.LoginOIDCFunc(ctx, state, binding, code, issuer, host)
 }
 
 func (s *Service) InitSSOCallback(ctx context.Context, sessionID string, samlResponse []byte) (auth fleet.Auth, redirectURL string, err error) {

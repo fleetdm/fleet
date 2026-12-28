@@ -101,6 +101,8 @@ type SessionStore interface {
 	// Get loads a session without consuming it.
 	Get(sessionID string) (*Session, error)
 	expire(sessionID string) error
+	SaveOIDC(key string, attempt OIDCAttempt, ttl int) error
+	TakeOIDC(key string) (*OIDCAttempt, error)
 	// Fullfill loads a session with the given session ID, deletes it and returns it.
 	Fullfill(sessionID string) (*Session, error)
 	// ConsumeAssertion marks a verified SAML assertion as used until it expires,
@@ -219,4 +221,35 @@ func (s *store) ConsumeAssertion(assertionID string, notOnOrAfter time.Time) err
 		return fmt.Errorf("mark assertion as used: %w", err)
 	}
 	return nil
+}
+
+// OIDCAttempt is stored separately from SAML sessions. The key binds the
+// authorization response to a secret held in the initiating browser.
+type OIDCAttempt struct {
+	Issuer, ClientID, RedirectURI, RelayURL, Nonce, Verifier string
+}
+
+func (s *store) SaveOIDC(key string, attempt OIDCAttempt, ttl int) error {
+	data, err := json.Marshal(attempt)
+	if err != nil {
+		return err
+	}
+	conn := redis.ConfigureDoer(s.pool, s.pool.Get())
+	defer conn.Close()
+	_, err = conn.Do("SETEX", "sso:oidc:"+key, ttl, data)
+	return err
+}
+
+func (s *store) TakeOIDC(key string) (*OIDCAttempt, error) {
+	conn := redis.ConfigureDoer(s.pool, s.pool.Get())
+	defer conn.Close()
+	data, err := redigo.Bytes(conn.Do("GETDEL", "sso:oidc:"+key))
+	if err != nil {
+		return nil, err
+	}
+	var attempt OIDCAttempt
+	if err := json.Unmarshal(data, &attempt); err != nil {
+		return nil, err
+	}
+	return &attempt, nil
 }

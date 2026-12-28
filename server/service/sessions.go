@@ -461,6 +461,10 @@ func setBYODCookie(w http.ResponseWriter, value string, cookieDurationSeconds in
 }
 
 func (r initiateSSOResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
+	if state, binding, ok := strings.Cut(r.sessionID, "."); ok {
+		setHostPrefixedCookie(w, oidcCookiePrefix+state, binding, r.sessionDurationSeconds)
+		return
+	}
 	setSSOCookie(w, r.sessionID, r.sessionDurationSeconds)
 }
 
@@ -513,6 +517,9 @@ func (svc *Service) InitiateSSO(ctx context.Context, redirectURL string) (sessio
 		return "", 0, "", ctxerr.Wrap(ctx, err, "InitiateSSO getting app config")
 	}
 
+	if svc.config.Auth.OIDCIssuer != "" {
+		return svc.initiateOIDC(ctx, appConfig, redirectURL)
+	}
 	if appConfig.SSOSettings == nil || !appConfig.SSOSettings.EnableSSO {
 		err := &fleet.BadRequestError{Message: "organization not configured to use sso"}
 		return "", 0, "", ctxerr.Wrap(ctx, newSSOError(err, ssoOrgDisabled), "initiate sso")
@@ -660,16 +667,20 @@ func (r callbackSSOResponse) Html() string { return r.content }
 
 func (r callbackSSOResponse) SetCookies(_ context.Context, w http.ResponseWriter) {
 	deleteSSOCookie(w)
-	if r.token != "" {
+	setSSOSessionToken(w, r.token, r.expires)
+}
+
+func setSSOSessionToken(w http.ResponseWriter, token string, expires time.Duration) {
+	if token != "" {
 		cookie := &http.Cookie{
 			Name:     "__Host-token",
-			Value:    r.token,
+			Value:    token,
 			Path:     "/",
 			Secure:   cookieSecure,
 			SameSite: http.SameSiteLaxMode,
 		}
-		if r.expires > 0 {
-			cookie.Expires = time.Now().Add(r.expires).UTC()
+		if expires > 0 {
+			cookie.Expires = time.Now().Add(expires).UTC()
 		}
 		http.SetCookie(w, cookie)
 	}
@@ -771,7 +782,7 @@ func (svc *Service) InitSSOCallback(
 		return nil, "", ctxerr.Wrap(ctx, err, "get config for sso")
 	}
 
-	if appConfig.SSOSettings == nil || !appConfig.SSOSettings.EnableSSO {
+	if svc.config.Auth.OIDCIssuer != "" || appConfig.SSOSettings == nil || !appConfig.SSOSettings.EnableSSO {
 		err := ctxerr.New(ctx, "organization not configured to use sso")
 		return nil, "", ctxerr.Wrap(ctx, newSSOError(err, ssoOrgDisabled), "callback sso")
 	}
@@ -919,6 +930,10 @@ func (svc *Service) SSOSettings(ctx context.Context) (*fleet.SessionSSOSettings,
 		IDPName:     ssoSettings.IDPName,
 		IDPImageURL: ssoSettings.IDPImageURL,
 		SSOEnabled:  ssoSettings.EnableSSO,
+	}
+	if svc.config.Auth.OIDCIssuer != "" {
+		settings.SSOEnabled = true
+		settings.IDPName = "OpenID Connect"
 	}
 	return settings, nil
 }
