@@ -186,7 +186,6 @@ var (
 	FleetVarNDESSCEPProxyURLRegexp                = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarNDESSCEPProxyURL))
 	FleetVarHostEndUserIDPFullnameRegexp          = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostEndUserIDPFullname))
 	FleetVarHostEndUserIDPExternalIDRegexp        = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarHostEndUserIDPExternalID))
-	FleetVarCertificateRenewalIDRegexp            = regexp.MustCompile(fmt.Sprintf(`(\$FLEET_VAR_%s)|(\${FLEET_VAR_%[1]s})`, FleetVarCertificateRenewalID))
 	// FleetVarRenewalIDRegexp matches either the preferred CERTIFICATE_RENEWAL_ID
 	// or the legacy SCEP_RENEWAL_ID name. Use this for validation checks where
 	// either form satisfies the requirement.
@@ -1374,15 +1373,6 @@ func RefetchAppsCommandUUID() string {
 	return RefetchAppsCommandUUIDPrefix + uuid.NewString()
 }
 
-func ListAppleRefetchCommandPrefixes() []string {
-	return []string{
-		RefetchBaseCommandUUIDPrefix,
-		RefetchDeviceCommandUUIDPrefix,
-		RefetchAppsCommandUUIDPrefix,
-		RefetchCertsCommandUUIDPrefix,
-	}
-}
-
 // VerifySoftwareInstallVPPPrefix is the prefix used for MDM commands used to verify VPP app installs.
 const VerifySoftwareInstallVPPPrefix = "VERIFY-VPP-INSTALLS-"
 
@@ -1428,13 +1418,6 @@ var AppleMDMStandardRetentionRequestTypes = []string{
 // purge must skip them even at active = 0.
 var AppleMDMInactivePurgeDenylist = []string{
 	"DeviceLock", "EraseDevice", EnableLostModeCmdName, DisableLostModeCmdName, AccountConfigurationCmdName,
-}
-
-// VPPTokenInfo is the representation of the VPP token that we send out via API.
-type VPPTokenInfo struct {
-	OrgName   string `json:"org_name"`
-	RenewDate string `json:"renew_date"`
-	Location  string `json:"location"`
 }
 
 // VPPTokenRaw is the representation of the decoded JSON object that is downloaded from ABM.

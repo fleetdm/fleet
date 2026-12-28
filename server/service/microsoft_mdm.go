@@ -4281,15 +4281,6 @@ func createSyncMLMessage(sessionID string, msgID string, deviceID string, source
 	return &msg, nil
 }
 
-// newSyncMLCmdWithNoItem creates a new SyncML command
-func newSyncMLCmdWithNoItem(cmdVerb *string, cmdData *string) *mdm_types.SyncMLCmd {
-	return &mdm_types.SyncMLCmd{
-		XMLName: xml.Name{Local: *cmdVerb},
-		Data:    cmdData,
-		Items:   nil,
-	}
-}
-
 // newSyncMLCmdWithItem creates a new SyncML command
 func newSyncMLCmdWithItem(cmdVerb *string, cmdData *string, cmdItem *mdm_types.CmdItem) *mdm_types.SyncMLCmd {
 	return &mdm_types.SyncMLCmd{
@@ -4341,128 +4332,8 @@ func newSyncMLItem(cmdSource *string, cmdTarget *string, cmdDataType *string, cm
 	}
 }
 
-// NewSyncMLCmd creates a new SyncML command
-func NewSyncMLCmd(cmdVerb string, cmdSource string, cmdTarget string, cmdDataType string, cmdDataFormat string, cmdDataValue string) *mdm_types.SyncMLCmd {
-	var workCmdVerb *string
-	var workCmdSource *string
-	var workCmdTarget *string
-	var workCmdDataType *string
-	var workCmdDataFormat *string
-	var workCmdDataValue *string
-
-	if len(cmdVerb) > 0 {
-		workCmdVerb = &cmdVerb
-	}
-
-	if len(cmdSource) > 0 {
-		workCmdSource = &cmdSource
-	}
-
-	if len(cmdTarget) > 0 {
-		workCmdTarget = &cmdTarget
-	}
-
-	if len(cmdDataType) > 0 {
-		workCmdDataType = &cmdDataType
-	}
-
-	if len(cmdDataFormat) > 0 {
-		workCmdDataFormat = &cmdDataFormat
-	}
-
-	if len(cmdDataValue) > 0 {
-		workCmdDataValue = &cmdDataValue
-	}
-
-	item := newSyncMLItem(workCmdSource, workCmdTarget, workCmdDataType, workCmdDataFormat, workCmdDataValue)
-	return newSyncMLCmdWithItem(workCmdVerb, nil, item)
-}
-
-func NewTypedSyncMLCmd(dataType mdm_types.SyncMLDataType, cmdVerb string, cmdTarget string, cmdData string) (*mdm_types.SyncMLCmd, error) {
-	errInvalidParameters := errors.New("invalid parameters")
-
-	// Checking if command verb is present
-	if cmdVerb == "" {
-		return nil, errInvalidParameters
-	}
-
-	// Returning command based on input command data type
-	switch dataType {
-	case mdm_types.SFEmpty:
-		if len(cmdData) > 0 {
-			rawCmd := newSyncMLNoItem(cmdVerb, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFNoFormat:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLNoFormat(cmdVerb, cmdTarget)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFText:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdText(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFXml:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdXml(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFInteger:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdInt(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFBase64:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdBase64(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-
-	case mdm_types.SFBoolean:
-		if len(cmdData) > 0 && len(cmdTarget) > 0 {
-			rawCmd := newSyncMLCmdBool(cmdVerb, cmdTarget, cmdData)
-			return rawCmd, nil
-		}
-
-		return nil, errInvalidParameters
-	}
-
-	return nil, errInvalidParameters
-}
-
-// newSyncMLNoItem creates a new SyncML command with no item
-// This is used for commands that do not have any items such as Alerts
-func newSyncMLNoItem(cmdVerb string, cmdData string) *mdm_types.SyncMLCmd {
-	return newSyncMLCmdWithNoItem(&cmdVerb, &cmdData)
-}
-
-// newSyncMLNoFormat creates a new SyncML command with no format
-// This is used for commands that do not have any data such as Get
-func newSyncMLNoFormat(cmdVerb string, cmdTarget string) *mdm_types.SyncMLCmd {
-	item := newSyncMLItem(nil, &cmdTarget, nil, nil, nil)
-	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
-}
-
-// newSyncMLCmdText creates a new SyncML command with text data. The value is XML-escaped (matching
-// newSyncMLCmdXml/newSyncMLCmdBase64) because SyncML <Data> is serialized as innerxml (written raw); without
+// newSyncMLCmdText creates a new SyncML command with text data. The value is XML-escaped
+// because SyncML <Data> is serialized as innerxml (written raw); without
 // escaping, a value containing &, <, or > -- e.g. a software title like "AT&T" surfaced in CustomErrorText --
 // would produce malformed SyncML that the device rejects.
 func newSyncMLCmdText(cmdVerb string, cmdTarget string, cmdDataValue string) *mdm_types.SyncMLCmd {
@@ -4470,23 +4341,6 @@ func newSyncMLCmdText(cmdVerb string, cmdTarget string, cmdDataValue string) *md
 	cmdFormat := "chr"
 	escapedData := html.EscapeString(cmdDataValue)
 	item := newSyncMLItem(nil, &cmdTarget, &cmdType, &cmdFormat, &escapedData)
-	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
-}
-
-// newSyncMLCmdXml creates a new SyncML command with XML data
-func newSyncMLCmdXml(cmdVerb string, cmdTarget string, cmdDataValue string) *mdm_types.SyncMLCmd {
-	cmdType := "text/plain"
-	cmdFormat := "xml"
-	escapedXML := html.EscapeString(cmdDataValue)
-	item := newSyncMLItem(nil, &cmdTarget, &cmdType, &cmdFormat, &escapedXML)
-	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
-}
-
-// newSyncMLCmdBase64 creates a new SyncML command with Base64 encoded data
-func newSyncMLCmdBase64(cmdVerb string, cmdTarget string, cmdDataValue string) *mdm_types.SyncMLCmd {
-	cmdFormat := "b64"
-	escapedXML := html.EscapeString(cmdDataValue)
-	item := newSyncMLItem(nil, &cmdTarget, nil, &cmdFormat, &escapedXML)
 	return newSyncMLCmdWithItem(&cmdVerb, nil, item)
 }
 
