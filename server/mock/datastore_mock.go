@@ -1630,6 +1630,8 @@ type UpdateMDMWindowsEnrollmentsHostUUIDFunc func(ctx context.Context, hostID ui
 
 type GetWindowsMDMUUIDOwnerFunc func(ctx context.Context, hostUUID string) (uint, error)
 
+type GetWindowsMDMUUIDOwnerHardwareIDFunc func(ctx context.Context, hostID uint, hostUUID string) (string, error)
+
 type MDMWindowsClearDeletedHostTeamFunc func(ctx context.Context, mdmDeviceID string) error
 
 type SetMDMWindowsAwaitingConfigurationFunc func(ctx context.Context, mdmDeviceID string, expectFrom fleet.WindowsMDMAwaitingConfiguration, to fleet.WindowsMDMAwaitingConfiguration) (bool, error)
@@ -5109,6 +5111,9 @@ type DataStore struct {
 
 	GetWindowsMDMUUIDOwnerFunc        GetWindowsMDMUUIDOwnerFunc
 	GetWindowsMDMUUIDOwnerFuncInvoked bool
+
+	GetWindowsMDMUUIDOwnerHardwareIDFunc        GetWindowsMDMUUIDOwnerHardwareIDFunc
+	GetWindowsMDMUUIDOwnerHardwareIDFuncInvoked bool
 
 	MDMWindowsClearDeletedHostTeamFunc        MDMWindowsClearDeletedHostTeamFunc
 	MDMWindowsClearDeletedHostTeamFuncInvoked bool
@@ -12337,6 +12342,13 @@ func (s *DataStore) GetWindowsMDMUUIDOwner(ctx context.Context, hostUUID string)
 	s.GetWindowsMDMUUIDOwnerFuncInvoked = true
 	s.mu.Unlock()
 	return s.GetWindowsMDMUUIDOwnerFunc(ctx, hostUUID)
+}
+
+func (s *DataStore) GetWindowsMDMUUIDOwnerHardwareID(ctx context.Context, hostID uint, hostUUID string) (string, error) {
+	s.mu.Lock()
+	s.GetWindowsMDMUUIDOwnerHardwareIDFuncInvoked = true
+	s.mu.Unlock()
+	return s.GetWindowsMDMUUIDOwnerHardwareIDFunc(ctx, hostID, hostUUID)
 }
 
 func (s *DataStore) MDMWindowsClearDeletedHostTeam(ctx context.Context, mdmDeviceID string) error {

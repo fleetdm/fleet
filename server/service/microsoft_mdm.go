@@ -2078,6 +2078,9 @@ scan:
 	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, host.ID, "hardware_serial", serial) {
 		return false
 	}
+	if svc.windowsHostOwnedByOtherHardware(ctx, enrolledDevice, host.ID, host.UUID, "hardware_serial", serial) {
+		return false
+	}
 
 	updated, err := osquery_utils.LinkWindowsHostMDMEnrollment(ctx, svc.logger, svc.ds, host.ID, host.UUID, enrolledDevice.MDMDeviceID, false)
 	if osquery_utils.IsWindowsMDMLinkRefused(err) {
@@ -2153,6 +2156,31 @@ func (svc *Service) windowsHostEnrolledByAgent(ctx context.Context, enrolledDevi
 	return enrolled
 }
 
+// windowsHostOwnedByOtherHardware reports whether linking the enrollment to the host, which no agent is enrolled as, by an identifier
+// the device asserts must be refused because the host was last linked to an enrollment from other hardware, failing closed when that
+// cannot be determined. Such a host is back from a wipe or reset, and its device enrolls again with the MDM hardware ID Fleet recorded
+// for it, while any device can report the host's serial or Autopilot device ID. A refused enrollment is linked by the host's agent once
+// fleetd is on the device, like one an agent enrolled as.
+func (svc *Service) windowsHostOwnedByOtherHardware(ctx context.Context, enrolledDevice *fleet.MDMWindowsEnrolledDevice, hostID uint,
+	hostUUID string, logAttrs ...any,
+) bool {
+	// The replica is enough: the hardware ID was recorded when the host was last linked, before the wipe that left it without an agent.
+	hardwareID, err := svc.ds.GetWindowsMDMUUIDOwnerHardwareID(ctx, hostID, hostUUID)
+	if err != nil {
+		svc.logger.ErrorContext(ctx, "windows mdm: host hardware id lookup failed",
+			"err", err, "device_id", enrolledDevice.MDMDeviceID, "host_id", hostID)
+		ctxerr.Handle(ctx, err)
+		return true
+	}
+	if hardwareID != "" && strings.EqualFold(hardwareID, enrolledDevice.MDMHardwareID) {
+		return false
+	}
+	// Debug, since an unlinked enrollment comes through here on every message until fleetd links it.
+	svc.logger.DebugContext(ctx, "windows mdm: not linking enrollment by a device-reported identifier to a host linked from other hardware",
+		append([]any{"device_id", enrolledDevice.MDMDeviceID, "host_id", hostID, "host_hardware_id_known", hardwareID != ""}, logAttrs...)...)
+	return true
+}
+
 // requestRefetchToLinkWindowsEnrollment requests one refetch per enrollment, since the identifier naming the host is unverified and
 // every message of an unlinked enrollment comes through here. The key is per enrollment row, not per MDM device ID: a device keeps
 // its MDM device ID when it enrolls again, and its new enrollment needs its own refetch.
@@ -2194,6 +2222,9 @@ func (svc *Service) linkWindowsHostMDMEnrollmentByHostID(ctx context.Context, en
 		return false
 	}
 	if svc.windowsHostEnrolledByAgent(ctx, enrolledDevice, hostID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
+		return false
+	}
+	if svc.windowsHostOwnedByOtherHardware(ctx, enrolledDevice, hostID, host.UUID, "ztd_registration_id", enrolledDevice.ZTDRegistrationID) {
 		return false
 	}
 
