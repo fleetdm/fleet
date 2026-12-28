@@ -244,22 +244,22 @@ const FleetMaintainedAppDetailsPage = ({
         });
       }
 
-      refreshAndGoToTitle(addedSoftwareTitleId);
-
+      // Toast first, then navigate, so the toast lands on the next page.
       notify.success(
         <>
           <b>{fleetApp?.name}</b> successfully added.
         </>
       );
+      refreshAndGoToTitle(addedSoftwareTitleId);
     } catch (error) {
       const ae = (typeof error === "object" ? error : {}) as AxiosResponse;
 
       if (softwareFmaTitleId) {
-        refreshAndGoToTitle(softwareFmaTitleId);
         notify.error(
           "Software was added, but the deployment settings couldn't be saved. Try again from Actions > Deploy.",
           { response: error }
         );
+        refreshAndGoToTitle(softwareFmaTitleId);
       } else {
         notify.error(getErrorMessage(ae), { response: error });
       }

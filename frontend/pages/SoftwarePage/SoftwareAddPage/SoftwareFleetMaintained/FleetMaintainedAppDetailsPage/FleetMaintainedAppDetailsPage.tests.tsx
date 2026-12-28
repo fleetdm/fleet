@@ -201,6 +201,10 @@ describe("FleetMaintainedAppDetailsPage", () => {
       );
     });
     expect(success).toHaveBeenCalledTimes(1);
+    // Toast before navigation, so it lands on the destination page.
+    expect(success.mock.invocationCallOrder[0]).toBeLessThan(
+      (router.push as jest.Mock).mock.invocationCallOrder[0]
+    );
   });
 
   it("stays where the user is when the add finishes after they left the page", async () => {
