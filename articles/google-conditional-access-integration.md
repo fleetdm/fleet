@@ -147,14 +147,18 @@ If Google doesn't list the device yet, Fleet tries again every 5 minutes for the
 2. Select **Context conditions**, Google's name for access levels, and create one. Name it `Fleet managed device`, choose **Advanced**, and add this condition:
 
 ```
-device.vendors.exists(k, device.vendors[k].is_managed_device == true)
+(!(device.os_type in [OsType.IOS, OsType.ANDROID]) || device.vendors.exists(k, device.vendors[k].is_managed_device == true)) &&
+(device.os_type in [OsType.IOS, OsType.ANDROID] || device.vendors.exists(k, device.vendors[k].is_compliant_device == true))
 ```
 
-The level allows a device that any third-party service marks as managed in your Google Workspace. Fleet marks devices under the key `<customer ID>-fleet`, which you can see in [Verify](#verify).
+The first line covers iPhones, iPads, and Android devices. The second line covers computers. If you only want to block iPhones, iPads, and Android devices, use the first line without the `&&` at the end.
+
+The level allows a device that any third-party service marks as managed (iPhones, iPads, and Android) or compliant (computers) in your Google Workspace. Fleet marks devices under the key `<customer ID>-fleet`, which you can see in [Verify](#verify).
 
 3. Select **Create policy**, choose your end users' organizational units and the apps to protect, and assign the level. In **Policy settings**, select **Apply to Google desktop and mobile apps**.
 4. Choose **Monitor** first.
-5. After your devices show as managed, head to **Security > Investigation tool**, choose the **Context Aware Access log events** data source, and check which sign-ins the level would have blocked. Then switch to **Active**.
+5. If you use both lines, set up your computers as described in [macOS, Windows, and Linux](#macos-windows-and-linux) first. Otherwise, Google blocks them.
+6. After your devices show as managed or compliant, head to **Security > Investigation tool**, choose the **Context Aware Access log events** data source, and check which sign-ins the level would have blocked. Then switch to **Active**.
 
 > **Warning:** Don't assign the level to the Google Admin console, or to the organizational unit of the user from Step 1. You could lock yourself and Fleet out.
 
@@ -226,11 +230,7 @@ If Okta or Entra is also connected, the same policies apply to them.
 
 ### Turn on blocking
 
-In the Google Admin console, create an access level like in [Step 7](#step-7-turn-on-blocking), with this condition:
-
-```
-device.vendors.exists(k, device.vendors[k].is_compliant_device == true)
-```
+Follow [Step 7](#step-7-turn-on-blocking), and use both lines of the condition.
 
 As a best practice, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) to Google's blocked screen that tells end users how to restore access:
 
