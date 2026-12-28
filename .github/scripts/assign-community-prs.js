@@ -17,8 +17,6 @@ const ROOT = path.join(__dirname, '..', '..');
 const HANDBOOK = path.join(ROOT, 'handbook', 'company', 'product-groups.md');
 const ROUTES = path.join(ROOT, '.github', 'community-pr-routes.json');
 
-const BOT_AUTHORS = ['dependabot[bot]', 'kiloconnect[bot]', 'kilo-code-bot[bot]'];
-
 // Removes HTML comments. Like on GitHub, an unclosed comment hides the rest of the text.
 function stripComments(markdown) {
   const [first, ...rest] = markdown.split('<!--');
@@ -127,8 +125,8 @@ async function run({ github, orgReader, core, dryRun }) {
       !pr.draft &&
       pr.assignees.length === 0 &&
       pr.user &&
-      !members.has(pr.user.login) &&
-      !BOT_AUTHORS.includes(pr.user.login)
+      pr.user.type !== 'Bot' &&
+      !members.has(pr.user.login)
   );
 
   // Unmatched PRs stay unassigned, so they still show up first in the Monday Slack post (oncall-community-prs.yml).
@@ -175,6 +173,12 @@ async function run({ github, orgReader, core, dryRun }) {
       }
       core.info(`#${pr.number}: ${dryRun ? 'would assign' : 'assigning'} ${result.assignee} (${result.owner}, ${result.reason})`);
       if (!dryRun) {
+        // Someone may have picked up the PR while this run was working through the list.
+        const { data: current } = await github.rest.pulls.get({ ...repo, pull_number: pr.number });
+        if (current.state !== 'open' || current.draft || current.assignees.length > 0) {
+          core.info(`#${pr.number}: skipped, it changed during this run`);
+          continue;
+        }
         const { data } = await github.rest.issues.addAssignees({
           ...repo,
           issue_number: pr.number,

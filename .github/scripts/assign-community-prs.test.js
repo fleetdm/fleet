@@ -13,14 +13,16 @@ const managers = parseManagers(fs.readFileSync(path.join(ROOT, 'handbook/company
 const rules = loadRoutes(fs.readFileSync(path.join(ROOT, '.github/community-pr-routes.json'), 'utf8'), managers);
 
 // Runs the script against a fake GitHub and returns the assignments it made.
-async function runWith({ prs, issueLabels = {}, files = {}, events = {}, members, dryRun = false, ignoreAssign = false }) {
+async function runWith({ prs, issueLabels = {}, files = {}, events = {}, members, dryRun = false, ignoreAssign = false, changed = {} }) {
   const assigned = [];
   const failures = [];
+  const all = prs.map((pr) => ({ state: 'open', draft: false, assignees: [], labels: [], body: '', user: { login: 'outsider', type: 'User' }, ...pr }));
   const api = {
     rest: {
       orgs: { listMembers: () => members || Array.from({ length: 80 }, (_, i) => ({ login: `fleetie${i}` })) },
       pulls: {
-        list: () => prs.map((pr) => ({ draft: false, assignees: [], labels: [], body: '', user: { login: 'outsider' }, ...pr })),
+        list: () => all,
+        get: async ({ pull_number: n }) => ({ data: { ...all.find((pr) => pr.number === n), ...changed[n] } }),
         listFiles: ({ pull_number: n }) => (files[n] || []).map((filename) => ({ filename })),
       },
       issues: {
@@ -92,7 +94,7 @@ test('skips drafts, Fleeties, bots, assigned PRs, and PRs that had an assignee b
     prs: [
       { number: 1, draft: true },
       { number: 2, user: { login: 'fleetie1' } },
-      { number: 3, user: { login: 'dependabot[bot]' } },
+      { number: 3, user: { login: 'renovate[bot]', type: 'Bot' } },
       { number: 4, assignees: [{ login: 'x' }] },
       { number: 5 },
     ],
@@ -100,6 +102,16 @@ test('skips drafts, Fleeties, bots, assigned PRs, and PRs that had an assignee b
     files: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, ['orbit/a.go']])),
   });
   assert.deepEqual(assigned, []);
+  assert.deepEqual(failures, []);
+});
+
+test('skips a PR that someone picks up, closes, or drafts during the run', async () => {
+  const { assigned, failures } = await runWith({
+    prs: [{ number: 1 }, { number: 2 }, { number: 3 }, { number: 4 }],
+    files: Object.fromEntries([1, 2, 3, 4].map((n) => [n, ['orbit/a.go']])),
+    changed: { 1: { assignees: [{ login: 'x' }] }, 2: { state: 'closed' }, 3: { draft: true } },
+  });
+  assert.deepEqual(assigned, [[4, managers['#g-orchestration']]]);
   assert.deepEqual(failures, []);
 });
 
