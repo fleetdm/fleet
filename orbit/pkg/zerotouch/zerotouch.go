@@ -336,8 +336,8 @@ type Runner struct {
 	inReady atomic.Bool
 	// holdsUpdates is set while fleetd's updates wait for setup, see HoldsUpdates.
 	holdsUpdates atomic.Bool
-	// enrollsAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
-	enrollsAsSetupAccount atomic.Bool
+	// mayEnrollAsSetupAccount is set while an MDM enrollment that Windows refused can run as the setup account, see EnrollInMDM.
+	mayEnrollAsSetupAccount atomic.Bool
 	// mdmEnrollRequest is the MDM enrollment that Windows refused. EnrollInMDM leaves it here for the runner's goroutine (see loop),
 	// which makes it as the setup account. Guarded by mu.
 	mdmEnrollRequest *windowsmdm.EnrollmentArgs
@@ -678,7 +678,7 @@ func (r *Runner) HoldsUpdates() bool {
 // device enrolled.
 func (r *Runner) EnrollInMDM(args windowsmdm.EnrollmentArgs) error {
 	err := r.sys.EnrollMDM(args)
-	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.enrollsAsSetupAccount.Load() {
+	if !errors.Is(err, windowsmdm.ErrNoSignedInUser) || !r.mayEnrollAsSetupAccount.Load() {
 		return err
 	}
 	r.mu.Lock()
@@ -761,7 +761,7 @@ func (r *Runner) step(now time.Time) (bool, error) {
 		r.asksForHold.Store(r.wantsHold())
 		r.inReady.Store(r.state.Phase == PhaseReady)
 		r.holdsUpdates.Store(r.wantsUpdatesHeld(now))
-		r.enrollsAsSetupAccount.Store(r.canEnrollAsSetupAccount())
+		r.mayEnrollAsSetupAccount.Store(r.canEnrollAsSetupAccount())
 		r.saveSignInPageShown()
 	}()
 	cfg, received := r.currentConfig()
