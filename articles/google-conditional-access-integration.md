@@ -2,9 +2,14 @@
 
 _Available in Fleet Premium_
 
-With Fleet's [conditional access](https://fleetdm.com/guides/conditional-access), Google blocks sign-in from iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet. Google calls this Context-Aware Access.
+With Fleet's [conditional access](https://fleetdm.com/guides/conditional-access), Google blocks sign-in from:
 
-How it works:
+- iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet.
+- [macOS, Windows, and Linux](#macos-windows-and-linux) hosts that are failing your Fleet policies.
+
+Google calls this Context-Aware Access.
+
+How it works on iPhones, iPads, and Android:
 
 1. You connect Fleet to Google with a service account that you create and own.
 2. Fleet finds each company-owned host's device in Google and marks it as managed. On Android, this happens by itself after enrollment. On iPhones and iPads, the end user signs in to Google once, from the **Self-service** web clip.
@@ -774,4 +779,4 @@ The page says "You're done!" Check the result as described in [Verify](#verify).
 <meta name="authorGitHubUsername" value="juan-fdz-hawa">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-10-20">
-<meta name="description" value="Use Google for conditional access, blocking sign-in from iPhones, iPads, and Android devices that aren't company-owned and managed by Fleet.">
+<meta name="description" value="Use Google for conditional access, blocking sign-in from iPhones, iPads, and Android devices that aren't managed by Fleet, and from macOS, Windows, and Linux hosts that fail policies.">
