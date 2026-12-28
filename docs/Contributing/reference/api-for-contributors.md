@@ -3828,10 +3828,6 @@ Every parameter is optional, but the request must include at least one. Fleet ke
 
 `Status: 200`
 
-```json
-{}
-```
-
 ##### Errors
 
 - `400`: A parameter has the wrong type, such as `"is_roaming": "yes"`.
