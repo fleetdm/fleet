@@ -8,14 +8,17 @@
 
 $base-class: "button";
 
-@mixin button-focus-outline() {
+// Drawn 1px outside a borderless button, so its corners need 1px more radius to follow the button's.
+$borderless-focus-radius: $border-radius + 1px;
+
+@mixin button-focus-outline($radius: $border-radius) {
   &::after {
     content: "";
     width: 100%;
     height: 100%;
     position: absolute;
     border: 1px solid $core-focused-outline;
-    border-radius: $border-radius;
+    border-radius: $radius;
   }
 }
 
@@ -62,10 +65,10 @@ $base-class: "button";
 
     &:hover {
       background-color: $ui-fleet-black-5;
+    }
 
-      &:active {
-        background-color: $ui-fleet-black-5-down;
-      }
+    &:active:not(.button--disabled) {
+      background-color: $ui-fleet-black-10;
     }
 
     &:focus-visible {
@@ -74,10 +77,11 @@ $base-class: "button";
   } @else if $unstyled {
     &:hover:not(.button--disabled) {
       background-color: $hover;
+    }
 
-      &:active {
-        background-color: $active;
-      }
+    // Not nested in :hover, so pressing with the keyboard shows it too.
+    &:active:not(.button--disabled) {
+      background-color: $active;
     }
 
     &:focus-visible {
@@ -86,14 +90,15 @@ $base-class: "button";
   } @else {
     &:hover:not(.button--disabled) {
       background-color: $hover;
+    }
 
-      &:active {
-        background-color: $active;
-      }
+    // Not nested in :hover, so pressing with the keyboard shows it too.
+    &:active:not(.button--disabled) {
+      background-color: $active;
     }
 
     &:focus-visible {
-      @include button-focus-outline();
+      @include button-focus-outline($borderless-focus-radius);
     }
   }
 }
@@ -122,6 +127,11 @@ $base-class: "button";
 
   &:focus {
     outline: none;
+  }
+
+  // Show the press at once. Easing into it hides a quick click.
+  &:active {
+    transition: none;
   }
 
   .transparent-text {
@@ -202,7 +212,9 @@ $base-class: "button";
     padding: $pad-xsmall 10px;
     height: 24px;
 
-    &:active {
+    // The darker shared gray leaves too little contrast with the green text.
+    &:active:not(.button--disabled) {
+      background-color: $ui-fleet-black-5-down;
       box-shadow: inset 2px 2px 2px rgba(0, 0, 0, 0.25);
     }
 
@@ -265,10 +277,10 @@ $base-class: "button";
 
     &:hover:not(.button--disabled) {
       background-color: $ui-fleet-black-5;
+    }
 
-      &:active {
-        background-color: $ui-fleet-black-10;
-      }
+    &:active:not(.button--disabled) {
+      background-color: $ui-fleet-black-10;
     }
 
     // Spacing between an icon and the label (icon before/after)
@@ -291,6 +303,10 @@ $base-class: "button";
     background-color: transparent;
     color: $ui-fleet-black-75;
     box-sizing: border-box;
+
+    &:focus-visible {
+      @include button-focus-outline($borderless-focus-radius);
+    }
 
     // Spacing between an icon and the label (icon before/after)
     .children-wrapper {

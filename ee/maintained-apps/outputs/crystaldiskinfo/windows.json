@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.9.5",
+      "version": "9.9.6",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'CrystalDiskInfo %' AND publisher = 'Crystal Dew World';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CrystalDiskInfo %' AND publisher = 'Crystal Dew World' AND version_compare(version, '9.9.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'CrystalDiskInfo %' AND publisher = 'Crystal Dew World' AND version_compare(version, '9.9.6') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) IN ('diskinfo64.exe','diskinfo32.exe','diskinfoa64.exe'));"
       },
-      "installer_url": "https://sourceforge.net/projects/crystaldiskinfo/files/9.9.5/CrystalDiskInfo9_9_5.exe/download",
+      "installer_url": "https://sourceforge.net/projects/crystaldiskinfo/files/9.9.6/CrystalDiskInfo9_9_6.exe/download",
       "install_script_ref": "a14887fd",
       "uninstall_script_ref": "05b2db62",
-      "sha256": "17cf38131d89003c666d499ccb62b5b9418b0127d7f362aeefeaa048481a8912",
+      "sha256": "85debcd404e7670f686247c9a0e5e9c41c36ba54b63742b6a7ed0469c25a1514",
       "default_categories": [
         "Utilities"
       ]

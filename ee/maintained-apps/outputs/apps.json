@@ -1220,13 +1220,6 @@
       "description": "Binance is a cryptocurrency exchange app."
     },
     {
-      "name": "Binance",
-      "slug": "binance/windows",
-      "platform": "windows",
-      "unique_identifier": "Binance",
-      "description": "Binance is a cryptocurrency exchange app."
-    },
-    {
       "name": "Biscuit",
       "slug": "biscuit/darwin",
       "platform": "darwin",
@@ -3922,13 +3915,6 @@
       "description": "Franz is a messaging app for WhatsApp, Facebook Messenger, Slack, Telegram, and more."
     },
     {
-      "name": "Franz",
-      "slug": "franz/windows",
-      "platform": "windows",
-      "unique_identifier": "Franz",
-      "description": "Franz is a messaging app for WhatsApp, Facebook Messenger, Slack, Telegram, and more."
-    },
-    {
       "name": "Free Download Manager",
       "slug": "free-download-manager/darwin",
       "platform": "darwin",
@@ -4655,6 +4641,13 @@
       "platform": "darwin",
       "unique_identifier": "dev.herdr.app",
       "description": "Herdr is a desktop app for running terminals and coding agents."
+    },
+    {
+      "name": "Hermes Agent",
+      "slug": "hermes-desktop/darwin",
+      "platform": "darwin",
+      "unique_identifier": "com.nousresearch.hermes-bundled",
+      "description": "Hermes Agent is an open-source desktop AI agent."
     },
     {
       "name": "Hex Fiend",
@@ -9092,13 +9085,6 @@
       "slug": "scribus/darwin",
       "platform": "darwin",
       "unique_identifier": "net.scribus",
-      "description": "Scribus is a free and open-source page layout program."
-    },
-    {
-      "name": "Scribus",
-      "slug": "scribus/windows",
-      "platform": "windows",
-      "unique_identifier": "Scribus",
       "description": "Scribus is a free and open-source page layout program."
     },
     {

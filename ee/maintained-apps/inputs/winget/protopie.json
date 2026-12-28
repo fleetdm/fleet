@@ -1,8 +1,9 @@
 {
   "name": "ProtoPie",
   "slug": "protopie/windows",
-  "package_identifier": "StudioXID.ProtoPie",
+  "latest_installer_url": "https://download.protopie.io/win64/latest",
   "unique_identifier": "ProtoPie",
+  "program_publisher": "Studio XID, Inc.",
   "installer_arch": "x64",
   "installer_type": "exe",
   "installer_scope": "",
