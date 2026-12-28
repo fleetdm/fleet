@@ -33,6 +33,15 @@ const wixDownload = "https://github.com/wixtoolset/wix3/releases/download/wix314
 // BuildMSI builds a Windows .msi.
 // Note: this function is not safe for concurrent use
 func BuildMSI(opt Options) (string, error) {
+	filename := msiFilename(opt)
+	if opt.NativeTooling {
+		filename = filepath.Join("build", filename)
+	}
+	return buildMSI(opt, filename)
+}
+
+// buildMSI builds a Windows .msi at filename and returns filename.
+func buildMSI(opt Options, filename string) (string, error) {
 	// fleetctl's default, so the update targets below and the file name agree.
 	if opt.Architecture == "" {
 		opt.Architecture = ArchAmd64
@@ -243,10 +252,6 @@ func BuildMSI(opt Options) (string, error) {
 		return "", fmt.Errorf("build package: %w", err)
 	}
 
-	filename := msiFilename(opt)
-	if opt.NativeTooling {
-		filename = filepath.Join("build", filename)
-	}
 	if err := file.Copy(filepath.Join(tmpDir, "orbit.msi"), filename, constant.DefaultFileMode); err != nil {
 		return "", fmt.Errorf("rename msi: %w", err)
 	}

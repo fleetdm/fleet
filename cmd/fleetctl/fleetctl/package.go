@@ -139,7 +139,7 @@ func packageCommand() *cli.Command {
 			},
 			&cli.BoolFlag{
 				Name:        "zero-touch",
-				Usage:       "Bundles components for Windows zero-touch",
+				Usage:       "Generates a folder with the files for Windows zero-touch, named like the MSI or by '--outfile' (only available with '--type msi')",
 				Destination: &opt.WindowsZeroTouch,
 			},
 			&cli.StringFlag{
@@ -430,7 +430,14 @@ func packageCommand() *cli.Command {
 						return errors.New("output file must end with .pkg.tar.zst for pkg.tar.zst packages")
 					}
 				case "msi":
-					if !strings.HasSuffix(opt.CustomOutfile, ".msi") {
+					if opt.WindowsZeroTouch && !packaging.WindowsZeroTouchWritesMSI {
+						switch name := filepath.Base(opt.CustomOutfile); {
+						case name == "." || name == ".." || name == string(filepath.Separator):
+							return errors.New("--zero-touch generates a folder, so --outfile must be the folder's name")
+						case strings.HasSuffix(strings.ToLower(name), ".msi"):
+							return errors.New("--zero-touch generates a folder, so --outfile is the folder's name and can't end with .msi")
+						}
+					} else if !strings.HasSuffix(opt.CustomOutfile, ".msi") {
 						return errors.New("output file must end with .msi for msi packages")
 					}
 				case "pkg":
@@ -490,6 +497,9 @@ func packageCommand() *cli.Command {
 					opt.NativePlatform = "windows-arm64"
 				}
 				buildFunc = packaging.BuildMSI
+				if opt.WindowsZeroTouch {
+					buildFunc = packaging.BuildWindowsZeroTouch
+				}
 			default:
 				return errors.New("type must be one of ('pkg', 'deb', 'rpm', 'msi', 'pkg.tar.zst')")
 			}
@@ -512,6 +522,18 @@ func packageCommand() *cli.Command {
 			}
 
 			path, _ = filepath.Abs(path)
+			if opt.WindowsZeroTouch {
+				fmt.Printf(`
+Success! You generated the zero-touch folder at %s
+
+To set up new Windows hosts with it, follow the guide.
+Learn how: https://fleetdm.com/learn-more-about/windows-zero-touch-package
+`, path)
+				if !disableOpenFolder {
+					open.Start(path) //nolint:errcheck
+				}
+				return nil
+			}
 			fmt.Printf(`
 Success! You generated fleetd at %s
 
