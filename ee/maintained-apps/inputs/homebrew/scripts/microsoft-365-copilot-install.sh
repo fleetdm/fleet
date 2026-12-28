@@ -187,12 +187,56 @@ installer -pkg "$INSTALLER_PATH" -target / || exit $?
 # Copilot.app replaces "Microsoft 365 Copilot.app" (same bundle ID). Microsoft's
 # postinstall keeps the old app if it can't register Copilot with EdgeUpdater,
 # which leaves the old version on the host and the patch policy failing.
-legacy_status=0
+cleanup_status=0
 legacy_app="/Applications/Microsoft 365 Copilot.app"
 if [[ -d "/Applications/Copilot.app" && -d "$legacy_app" && ! -L "$legacy_app" ]] &&
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$legacy_app/Contents/Info.plist" 2>/dev/null)" == "com.microsoft.m365copilot" ]]; then
   echo "Removing $legacy_app."
-  rm -rf "$legacy_app" || legacy_status=$?
+  rm -rf "$legacy_app" || cleanup_status=$?
 fi
+
+# False unless both versions are complete dotted numbers, so a missing or
+# malformed version never counts as older.
+version_lt() {
+  local re='^[0-9]+(\.[0-9]+)*$' a b i
+  [[ "$1" =~ $re && "$2" =~ $re ]] || return 1
+  IFS=. read -ra a <<< "$1"
+  IFS=. read -ra b <<< "$2"
+  for ((i = 0; i < ${#a[@]} || i < ${#b[@]}; i++)); do
+    ((10#${a[i]:-0} < 10#${b[i]:-0})) && return 0
+    ((10#${a[i]:-0} > 10#${b[i]:-0})) && return 1
+  done
+  return 1
+}
+
+# rm -rf follows a symlinked parent folder, so pin the real mscopilot-* folder
+# and delete relative to it only if no folder below /Library is a symlink.
+remove_edgeupdater_version() {
+  local version_dir="$1" channel_dir expected
+  channel_dir="${version_dir%/*}"
+  expected="$(cd -P /Library 2>/dev/null && /bin/pwd -P)${channel_dir#/Library}"
+  (
+    cd -P "$channel_dir" 2>/dev/null || exit 1
+    if [[ "$(/bin/pwd -P)" != "$expected" ]]; then
+      echo "Skipped $version_dir: a folder in its path is a symlink."
+      exit 0
+    fi
+    rm -rf "./${version_dir##*/}"
+  )
+}
+
+# EdgeUpdater keeps a version folder with a full Copilot.app for every update
+# it applies and never removes the older ones. Remove folders older than the
+# installed app; the current one, and any newer one EdgeUpdater is applying, stay.
+installed_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "/Applications/Copilot.app/Contents/Info.plist" 2>/dev/null)
+for copy in "/Library/Application Support/Microsoft/EdgeUpdater/apps"/mscopilot-*/*/Copilot.app; do
+  version_dir="${copy%/Copilot.app}"
+  [[ -d "$version_dir" && ! -L "$version_dir" && -d "$copy" && ! -L "$copy" ]] || continue
+  [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$copy/Contents/Info.plist" 2>/dev/null)" == "com.microsoft.m365copilot" ]] || continue
+  version_lt "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$copy/Contents/Info.plist" 2>/dev/null)" "$installed_version" || continue
+  echo "Removing $version_dir."
+  remove_edgeupdater_version "$version_dir" || { cleanup_status=1; echo "Failed to remove $version_dir."; }
+done
+
 relaunch_application 'com.microsoft.m365copilot' "/Applications/Copilot.app"
-exit "$legacy_status"
+exit "$cleanup_status"

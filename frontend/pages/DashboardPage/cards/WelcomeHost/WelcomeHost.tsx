@@ -297,7 +297,7 @@ const WelcomeHost = ({
         </div>
         {showPolicyModal && (
           <Modal
-            title={currentPolicyShown?.name || ""}
+            title={currentPolicyShown?.name || "Policy"}
             onExit={() => setShowPolicyModal(false)}
             onEnter={() => setShowPolicyModal(false)}
             className={`${baseClass}__policy-modal`}

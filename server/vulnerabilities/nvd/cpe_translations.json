@@ -19,6 +19,15 @@
   },
   {
     "software": {
+      "bundle_identifier": ["asc.onlyoffice.ONLYOFFICE"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
       "name": ["codex"],
       "source": ["homebrew_packages"]
     },
@@ -33,6 +42,75 @@
     },
     "filter": {
       "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["orc"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["orc"],
+      "vendor": ["gstreamer"]
+    }
+  },
+  {
+    "software": {
+      "name": ["libnotify"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["snappy"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["snappy"],
+      "vendor": ["google"]
+    }
+  },
+  {
+    "software": {
+      "name": ["unicorn"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["unicorn_engine"],
+      "vendor": ["unicorn-engine"]
+    }
+  },
+  {
+    "software": {
+      "name": ["wrangler"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["wrangler"],
+      "vendor": ["cloudflare"]
+    }
+  },
+  {
+    "software": {
+      "name": ["vim"],
+      "source": ["pacman_packages"]
+    },
+    "filter": {
+      "product": ["vim"],
+      "vendor": ["vim"]
+    }
+  },
+  {
+    "software": {
+      "name": ["Microsoft Teams.app", "Microsoft Teams classic.app"],
+      "source": ["apps"]
+    },
+    "filter": {
+      "product": ["teams"],
+      "vendor": ["microsoft"]
     }
   },
   {
@@ -623,6 +701,24 @@
     "software": {
       "name": ["docker.docker"],
       "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["tryghost.ghost"],
+      "source": ["vscode_extensions"]
+    },
+    "filter": {
+      "skip": true
+    }
+  },
+  {
+    "software": {
+      "name": ["Safari"],
+      "source": ["safari_extensions"]
     },
     "filter": {
       "skip": true

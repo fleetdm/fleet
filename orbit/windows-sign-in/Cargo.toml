@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["credential-provider", "sign-in-view"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+windows = "0.62.2"
+windows-core = "0.62"
+
+# Both binaries run in the Windows sign-in process or on its desktop, where a panic can lock people out: production code
+# returns errors instead of unwrapping, and tests may still unwrap (clippy.toml).
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+# Unwinding, so the catch_unwind around code LogonUI calls can keep a panic from taking LogonUI down.
+panic = "unwind"
+# An overflow panics (and is caught) instead of wrapping into a wrong length or offset passed to a Win32 call.
+overflow-checks = true

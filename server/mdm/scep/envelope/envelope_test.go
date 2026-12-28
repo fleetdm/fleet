@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/fleetdm/fleet/v4/pkg/mdm/mdmtest"
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/depot"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/enrollment"
 	"github.com/fleetdm/fleet/v4/server/mdm/scep/envelope"
@@ -79,7 +80,7 @@ func TestDecryptUndecryptable(t *testing.T) {
 	msg, err := scep.ParsePKIMessage(req.Raw)
 	require.NoError(t, err)
 
-	require.ErrorIs(t, msg.DecryptPKIEnvelope(caCert, caKey), rsa.ErrDecryption)
+	require.ErrorAs(t, msg.DecryptPKIEnvelope(caCert, caKey), new(*scep.PKIEnvelopeError))
 	err = envelope.Decrypt(msg, caCert, caKey)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, rsa.ErrDecryption)
@@ -216,7 +217,7 @@ func TestDecryptCertRep(t *testing.T) {
 	)
 
 	require.NoError(t, parsePKIMessage(t, raw).DecryptPKIEnvelope(caCert, caKey))
-	require.Error(t, envelope.Decrypt(parsePKIMessage(t, raw), caCert, caKey))
+	require.EqualError(t, envelope.Decrypt(parsePKIMessage(t, raw), caCert, caKey), "PKI message is not a certificate request")
 }
 
 func TestDecryptBER(t *testing.T) {
@@ -239,6 +240,29 @@ func TestDecryptBER(t *testing.T) {
 			require.Equal(t, r.csr.Raw, msg.CSRReqMessage.CSR.Raw)
 		})
 	}
+}
+
+func TestDecryptEnvelopeStructure(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	setPKCS7Algorithms(t, pkcs7.EncryptionAlgorithmAES128CBC, pkcs7.OIDEncryptionAlgorithmRSA)
+	env := r.envelope(t, caCert, nil)
+
+	nested := append(bytes.Repeat([]byte{0x30, 0x80}, cryptoutil.MaxBERDepth+1), 0x02, 0x01, 0x01)
+	nested = append(nested, bytes.Repeat([]byte{0x00, 0x00}, cryptoutil.MaxBERDepth+1)...)
+	repeated := append([]byte{0x30, 0x80}, bytes.Repeat([]byte{0x02, 0x01, 0x00}, 1000)...)
+	repeated = append(repeated, 0x00, 0x00)
+
+	msg := parsePKIMessage(t, r.sign(t, appendToSequence(t, env, nil)))
+	require.NoError(t, envelope.Decrypt(msg, caCert, caKey))
+	require.Equal(t, r.csr.Raw, msg.CSRReqMessage.CSR.Raw)
+
+	msg = parsePKIMessage(t, r.sign(t, appendToSequence(t, env, nested)))
+	require.ErrorIs(t, envelope.Decrypt(msg, caCert, caKey), cryptoutil.ErrBERTooDeep)
+
+	msg = parsePKIMessage(t, r.sign(t, appendToSequence(t, env, repeated)))
+	require.ErrorIs(t, envelope.Decrypt(msg, caCert, caKey), cryptoutil.ErrBERTooWide)
 }
 
 func TestDecryptCASerialNumber(t *testing.T) {
@@ -264,6 +288,33 @@ func TestDecryptCASerialNumber(t *testing.T) {
 			require.Equal(t, r.csr.Raw, msg.CSRReqMessage.CSR.Raw)
 		})
 	}
+}
+
+func TestDecryptLargeCSRKey(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	n := new(big.Int).Lsh(big.NewInt(1), cryptoutil.MaxRSAKeyBits)
+	r.csr = withPublicKey(t, r.csr, &rsa.PublicKey{N: n.Add(n, big.NewInt(1)), E: 65537})
+	msg := r.pkcsReq(t, caCert, nil)
+
+	err = envelope.Decrypt(msg, caCert, caKey)
+	require.ErrorContains(t, err, "larger than supported")
+	require.NotErrorAs(t, err, new(*scep.PKIEnvelopeError))
+	require.Nil(t, msg.CSRReqMessage)
+}
+
+func TestDecryptInvalidCSRSignature(t *testing.T) {
+	caCert, caKey, err := depot.NewSCEPCACertKey()
+	require.NoError(t, err)
+	r := newRequester(t)
+	otherKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	r.csr = withPublicKey(t, r.csr, otherKey.Public())
+
+	err = envelope.Decrypt(r.pkcsReq(t, caCert, nil), caCert, caKey)
+	require.ErrorAs(t, err, new(*scep.PKIEnvelopeError))
+	require.ErrorContains(t, err, "invalid CSR signature")
 }
 
 type issuerAndSerial struct {
@@ -362,6 +413,31 @@ func (r requester) signAs(t *testing.T, envelope []byte, messageType scep.Messag
 	return raw
 }
 
+// withPublicKey returns csr with its public key replaced by pub and its signature left as it is.
+func withPublicKey(t *testing.T, csr *x509.CertificateRequest, pub crypto.PublicKey) *x509.CertificateRequest {
+	t.Helper()
+	var req struct {
+		Info struct {
+			Version    int
+			Subject    asn1.RawValue
+			PublicKey  asn1.RawValue
+			Attributes asn1.RawValue
+		}
+		SignatureAlgorithm asn1.RawValue
+		Signature          asn1.RawValue
+	}
+	_, err := asn1.Unmarshal(csr.Raw, &req)
+	require.NoError(t, err)
+	spki, err := x509.MarshalPKIXPublicKey(pub)
+	require.NoError(t, err)
+	req.Info.PublicKey = asn1.RawValue{FullBytes: spki}
+	der, err := asn1.Marshal(req)
+	require.NoError(t, err)
+	modified, err := x509.ParseCertificateRequest(der)
+	require.NoError(t, err)
+	return modified
+}
+
 // scepOID returns the object identifier of a SCEP attribute: 2 messageType, 3 pkiStatus, 5 senderNonce,
 // 6 recipientNonce, 7 transactionID.
 func scepOID(n int) asn1.ObjectIdentifier {
@@ -409,6 +485,18 @@ func randomBelow(t *testing.T, n *big.Int) []byte {
 func padDES(b []byte) []byte {
 	n := des.BlockSize - len(b)%des.BlockSize
 	return append(bytes.Clone(b), bytes.Repeat([]byte{byte(n)}, n)...) //nolint:gosec // n is between 1 and des.BlockSize.
+}
+
+// appendToSequence re-encodes the DER SEQUENCE seq with an indefinite length and element appended to its contents.
+func appendToSequence(t *testing.T, seq, element []byte) []byte {
+	t.Helper()
+	var raw asn1.RawValue
+	rest, err := asn1.Unmarshal(seq, &raw)
+	require.NoError(t, err)
+	require.Empty(t, rest)
+	out := append([]byte{0x30, 0x80}, raw.Bytes...)
+	out = append(out, element...)
+	return append(out, 0x00, 0x00)
 }
 
 // toBER re-encodes a DER element with indefinite lengths for constructed elements and long-form lengths for object

@@ -243,26 +243,7 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 		require.Nil(t, createdCA)
 	})
 
-	t.Run("Batch apply errors when CAs are configured but no private key is configured", func(t *testing.T) {
-		ds := new(mock.Store)
-		authorizer, err := authz.NewAuthorizer()
-		require.NoError(t, err)
-		svc := &Service{
-			logger: slog.New(slog.NewTextHandler(os.Stdout, nil)),
-			ds:     ds,
-			authz:  authorizer,
-		}
-		svc.config.Server.PrivateKey = ""
-		ctx := viewer.NewContext(context.Background(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
-
-		incoming := fleet.GroupedCertificateAuthorities{
-			DigiCert: []fleet.DigiCertCA{{Name: "DigicertWIFI", URL: digicertURL}},
-		}
-		_, err = svc.BatchApplyCertificateAuthorities(ctx, incoming, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})
-		require.EqualError(t, err, "Server private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key")
-	})
-
-	t.Run("Batch apply with no CAs succeeds when no private key is configured", func(t *testing.T) {
+	t.Run("Batch apply with no CAs succeeds", func(t *testing.T) {
 		ds := new(mock.Store)
 		ds.GetGroupedCertificateAuthoritiesFunc = func(ctx context.Context, includeSecrets bool) (*fleet.GroupedCertificateAuthorities, error) {
 			return &fleet.GroupedCertificateAuthorities{}, nil
@@ -280,7 +261,6 @@ func TestCreatingCertificateAuthorities(t *testing.T) {
 			ds:     ds,
 			authz:  authorizer,
 		}
-		svc.config.Server.PrivateKey = ""
 		ctx := viewer.NewContext(context.Background(), viewer.Viewer{User: &fleet.User{GlobalRole: new(fleet.RoleAdmin)}})
 
 		_, err = svc.BatchApplyCertificateAuthorities(ctx, fleet.GroupedCertificateAuthorities{}, fleet.BatchApplyCertificateAuthoritiesOpts{ViaGitOps: true})

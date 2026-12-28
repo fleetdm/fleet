@@ -270,7 +270,7 @@ describe("EJBCA server errors", () => {
     );
   });
 
-  it("shows the errors of the fields without the prefix, and the rest in a toast with the link to configure the private key", () => {
+  it("shows the errors of the fields without the prefix, and the rest in a toast", () => {
     const prefix = "Couldn't add certificate authority. ";
     const setFieldErrors = jest.fn();
     const notifyError = jest.spyOn(notify, "error").mockImplementation();
@@ -283,7 +283,7 @@ describe("EJBCA server errors", () => {
           },
           {
             name: "base",
-            reason: `${prefix}Private key must be configured. Learn more: https://fleetdm.com/learn-more-about/fleet-server-private-key`,
+            reason: `${prefix}Couldn't connect to EJBCA.`,
           },
         ],
       },
@@ -298,10 +298,7 @@ describe("EJBCA server errors", () => {
     const { container } = render(
       React.createElement("div", null, notifyError.mock.calls[0][0])
     );
-    expect(container).toHaveTextContent(
-      `${prefix}Private key must be configured. Learn more`
-    );
-    expect(screen.getByRole("link", { name: /Learn more/ })).toBeVisible();
+    expect(container).toHaveTextContent(`${prefix}Couldn't connect to EJBCA.`);
   });
 
   it("shows a Fleet 5 removed variable error next to the field that uses it", () => {

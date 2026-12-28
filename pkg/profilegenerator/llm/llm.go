@@ -53,6 +53,9 @@ type Request struct {
 	// DisableThinking turns thinking off where the model allows it. OpenAI does that with reasoning effort "none",
 	// or "minimal" on models without it, so there it replaces Effort unless the model rejects both.
 	DisableThinking bool
+	// ServiceTier is the OpenAI processing tier to ask for, or empty for DefaultOpenAIServiceTier. Anthropic ignores
+	// it.
+	ServiceTier string
 	// MaxOutputTokens defaults to defaultMaxOutputTokens.
 	MaxOutputTokens int
 	// TextAnswer returns the model's answer as text, without asking for JSON, for a caller that reads the answer
@@ -70,6 +73,9 @@ type Response struct {
 	// Text is the model's answer to a TextAnswer request.
 	Text  string
 	Usage Usage
+	// ServiceTier is the processing tier OpenAI says served the request, which isn't always the one asked for. It's
+	// empty from Anthropic.
+	ServiceTier string
 }
 
 // Usage is what a request cost, in tokens.

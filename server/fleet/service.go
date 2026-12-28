@@ -173,6 +173,10 @@ type Service interface {
 	//	- If an entry for the host exists (osquery enrolled first) then it will update the host's orbit node key and team.
 	//	- If an entry for the host doesn't exist (osquery enrolls later) then it will create a new entry in the hosts table.
 	EnrollOrbit(ctx context.Context, hostInfo OrbitHostInfo, enrollSecret string, euaToken string) (orbitNodeKey string, err error)
+	// PreAuthOrbitEnroll verifies an orbit enroll secret before the rest of the
+	// enroll request body is decoded. It returns ctx carrying the result, which
+	// EnrollOrbit reuses for the same secret.
+	PreAuthOrbitEnroll(ctx context.Context, enrollSecret string) (context.Context, error)
 	// GetOrbitConfig returns team specific flags and extensions in agent options
 	// if the team id is not nil for host, otherwise it returns flags from global
 	// agent options. It also returns any notifications that fleet wants to surface
@@ -196,7 +200,23 @@ type Service interface {
 	// InitiateDeviceSSO starts the SAML authentication flow for the Fleet
 	// Desktop "My device" page, bound to the host resolved from the
 	// initiating device token.
-	InitiateDeviceSSO(ctx context.Context, deviceURL string) (*DeviceSSOInitiation, error)
+	//
+	// nativeCallback is set when the IdP sign-in runs in the system browser on
+	// behalf of a native app, whose own web view is the one that needs the
+	// session: the flow then ends in DeviceSSONativeCallback and
+	// ExchangeDeviceSSOCode instead of a session cookie on the callback.
+	InitiateDeviceSSO(ctx context.Context, deviceURL string, nativeCallback bool) (*DeviceSSOInitiation, error)
+
+	// DeviceSSONativeCallback handles the IdP SAMLResponse of a Fleet Desktop
+	// flow started with nativeCallback, and returns the URL that hands the
+	// result back to the app: a one-time code on success, an error reason
+	// otherwise.
+	DeviceSSONativeCallback(ctx context.Context, sessionID string, samlResponse []byte) (redirectURL string)
+
+	// ExchangeDeviceSSOCode trades the one-time code from
+	// DeviceSSONativeCallback for the device SSO session it stands for. The
+	// session must belong to the host that authenticated the request.
+	ExchangeDeviceSSOCode(ctx context.Context, code string) (sessionID string, sessionDuration time.Duration, err error)
 
 	// RequireDeviceSSOSession enforces the Fleet Desktop SSO gate for the given host.
 	// When fleet_desktop.sso_enabled is off it allows the request; when it is on,
@@ -288,7 +308,7 @@ type Service interface {
 	// session to a specific host. deviceInfo is the parsed deviceinfo of the
 	// device that started automatic enrollment, and is required for the
 	// mdm_sso initiator.
-	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
+	InitiateMDMSSO(ctx context.Context, initiator, customOriginalURL string, hostUUID, signInToken string, deviceInfo *MDMAppleMachineInfo) (sessionID string, sessionDurationSeconds int, idpURL string, err error)
 
 	// InitSSOCallback handles the IdP SAMLResponse and ensures the credentials are valid.
 	// The sessionID is used to identify the SSO session and samlResponse is the raw SAMLResponse.
@@ -526,6 +546,12 @@ type Service interface {
 	// and the device-reported reason is recorded on it.
 	EscrowWindowsManagedLocalAccountPassword(ctx context.Context, password string, clientError string) error
 
+	// SetOrbitWindowsMDMEnrollmentAccount records the account that fleetd moved the host's Windows MDM enrollment to.
+	SetOrbitWindowsMDMEnrollmentAccount(ctx context.Context, accountSID string) error
+
+	// SetOrbitWindowsZeroTouchResult records how Windows zero-touch setup ended on the host: completed or failed.
+	SetOrbitWindowsZeroTouchResult(ctx context.Context, status WindowsZeroTouchStatus) error
+
 	// AddLabelsToHost adds the given label names to the host's label membership.
 	//
 	// If a host is already a member of one of the labels then this operation will only
@@ -744,6 +770,10 @@ type Service interface {
 	// connected over the WebSocket transport. This should be called after
 	// service creation when the transport is enabled.
 	SetAgentCheckInNotifier(notifier AgentCheckInNotifier)
+
+	// SetAIProfileGenerator sets how the service generates with the customer's AI provider.  The Fleet server calls it
+	// after creating the service; without it, a configured provider fails generation.
+	SetAIProfileGenerator(newGenerator NewAIProfileGeneratorFunc)
 
 	// NewACMEEnrollment forwards to the ACME service module (see ACMEWriteService). Production wires the module into
 	// the renewal cron directly; integration tests reach it through the Fleet service.
@@ -1554,6 +1584,10 @@ type Service interface {
 	MaybeCancelPendingSetupExperienceSteps(ctx context.Context, host *Host) error
 
 	IsAllSetupExperienceSoftwareRequired(ctx context.Context, host *Host) (bool, error)
+
+	// WindowsZeroTouchSetupProfiles returns the status of the device profiles that Windows zero-touch setup waits for, for a host
+	// signed in within the last WindowsZeroTouchSetupWindow. Profiles that aren't queued yet are queued first.
+	WindowsZeroTouchSetupProfiles(ctx context.Context, host *Host) ([]*SetupExperienceConfigurationProfileResult, error)
 
 	///////////////////////////////////////////////////////////////////////////////
 	// Fleet-maintained apps

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "17.14.46",
+      "version": "17.14.47",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE (name = 'Visual Studio Professional 2022' OR name LIKE 'Visual Studio Professional 2022 (%') AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'Visual Studio Professional 2022' OR name LIKE 'Visual Studio Professional 2022 (%') AND publisher = 'Microsoft Corporation') AND version_compare(version, '17.14.46') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE ((name = 'Visual Studio Professional 2022' OR name LIKE 'Visual Studio Professional 2022 (%') AND publisher = 'Microsoft Corporation') AND version_compare(version, '17.14.47') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'devenv.exe');"
       },
-      "installer_url": "https://download.microsoft.com/download/f3f04bbe-7fdf-4462-9a07-dc3fb104a498/493fc6f4-0430-4aca-a63e-edd2be60ab13/vs_Professional.exe",
+      "installer_url": "https://download.microsoft.com/download/8a6bab7a-9b95-4f2e-a959-007365cb3d37/7a0ee8bc-f9f8-4abd-a5be-0f0f7d4781a3/vs_Professional.exe",
       "install_script_ref": "d7f33fd3",
       "uninstall_script_ref": "ea7440c0",
-      "sha256": "2fe91ca2546be25f2df8718b964abdbbc14004850b151c14414fa85eafdedcab",
+      "sha256": "be40efe393aa6b9c632cebddaf10e97cf7b4aea7af59a475a80b00905ffa84c8",
       "default_categories": [
         "Developer tools"
       ]

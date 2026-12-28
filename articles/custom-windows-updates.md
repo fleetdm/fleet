@@ -193,7 +193,7 @@ This profile implements the workstation ring described above.
 </Replace>
 ```
 
-2. In Fleet, go to **Controls > OS settings > Custom settings**.
+2. In Fleet, go to **Controls > OS settings > Configuration profiles**.
 3. Select the fleet you want to target.
 4. Select **Add profile**, select **Create manually**, and upload `windows-updates.xml`.
 

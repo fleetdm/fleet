@@ -12,7 +12,7 @@ export const renderAppleManualEnrollmentDisabled = (
           <>
             To allow manual enrollment, turn off the{" "}
             <b>Allow only Apple Business enrollments</b> setting in{" "}
-            <b>Organization settings &gt; Advanced options</b>.
+            <b>Organization settings &gt; Advanced</b>.
           </>
         ) : (
           "Contact your administrator to allow manual enrollment."
@@ -33,7 +33,7 @@ export const renderAndroidManualEnrollmentDisabled = (
           <>
             To allow manual enrollment, turn off the{" "}
             <b>Allow only Android zero-touch enrollments</b> setting in{" "}
-            <b>Organization settings &gt; Advanced options</b>.
+            <b>Organization settings &gt; Advanced</b>.
           </>
         ) : (
           "Contact your administrator to allow manual enrollment."

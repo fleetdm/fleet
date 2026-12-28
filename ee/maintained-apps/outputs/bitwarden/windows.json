@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2026.11.1",
+      "version": "2026.11.2",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Bitwarden' AND publisher = 'Bitwarden Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Bitwarden' AND publisher = 'Bitwarden Inc.' AND version_compare(version, '2026.11.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Bitwarden' AND publisher = 'Bitwarden Inc.' AND version_compare(version, '2026.11.2') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'bitwarden.exe');"
       },
-      "installer_url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.11.1/bit-Bitwarden-Installer-2026.11.1.exe",
+      "installer_url": "https://github.com/bitwarden/clients/releases/download/desktop-v2026.11.2/bit-Bitwarden-Installer-2026.11.2.exe",
       "install_script_ref": "234a3679",
       "uninstall_script_ref": "365a2ac0",
-      "sha256": "371b83d99a8351b1ff3ab017b464c822947b39f2d49e6518734cd37d2c85953b",
+      "sha256": "65157dea2e151991def58700d8ccd0728d10873c84867c9d4a54319403cb81ca",
       "default_categories": [
         "Productivity"
       ]

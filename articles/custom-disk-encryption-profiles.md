@@ -29,7 +29,7 @@ FLEET_MDM_ENABLE_CUSTOM_DISK_ENCRYPTION=true
 
 See the [server configuration reference](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-enable-custom-disk-encryption) for more on applying server configuration changes.
 
-> **Warning:** Custom disk encryption configuration profiles can conflict with the profiles Fleet manages when [Fleet's disk encryption enforcement](https://fleetdm.com/guides/enforce-disk-encryption) is also turned on for the same hosts. Test your profile on a team with Fleet's disk encryption enforcement turned off before rolling it out more broadly.
+> **Warning:** Custom disk encryption configuration profiles can conflict with the profiles Fleet manages when [Fleet's disk encryption enforcement](https://fleetdm.com/guides/enforce-disk-encryption) is also turned on for the same hosts. Test your profile on a fleet with Fleet's disk encryption enforcement turned off before rolling it out more broadly.
 
 ## Upload a custom FileVault profile
 
@@ -48,6 +48,8 @@ With custom disk encryption profiles turned on, you can upload a Windows configu
 1. In the Fleet UI, head to **Controls > OS settings > Configuration profiles**.
 2. Select the fleet you want to add the profile to.
 3. Select **Add profile**, select **Create manually**, and choose your Windows configuration profile XML file.
+
+To enforce used space only or full disk encryption, see [Enforce BitLocker encryption type with a custom profile](https://fleetdm.com/guides/enforce-bitlocker-encryption-type).
 
 For the full upload workflow, including the API and GitOps, see [Configuration profiles](https://fleetdm.com/guides/custom-os-settings).
 

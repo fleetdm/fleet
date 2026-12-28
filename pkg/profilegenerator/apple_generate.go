@@ -106,6 +106,7 @@ func (g *Generator) generateApple(ctx context.Context, instructions string) (*Re
 		}
 	}
 	generated.DeliveryNotes = joinNotes(append([]string{generated.DeliveryNotes}, lifecycleNotes(schemas, forNotes)...)...)
+	generated.DeliveryNotes = joinNotes(generated.DeliveryNotes, secretDataNote(profileType, generated.Profile))
 	// First, since it is the one note that costs data.
 	generated.DeliveryNotes = joinNotes(eraseWarning(profileType, generated.Profile), generated.DeliveryNotes)
 	result.Profile = generated

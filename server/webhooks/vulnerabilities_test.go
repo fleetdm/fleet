@@ -101,6 +101,12 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 		jsonCVE2 := fmt.Sprintf(`{"timestamp":"%s","vulnerability":{"cve":%q,"details_link":"https://nvd.nist.gov/vuln/detail/%[2]s","hosts_affected":`,
 			now.Format(time.RFC3339Nano), cves[1])
 
+		// The cron only passes CVEs NVD has published.
+		published := map[string]fleet.CVEMeta{
+			cves[0]: {CVE: cves[0], Published: &now},
+			cves[1]: {CVE: cves[1], Published: &now},
+		}
+
 		cases := []struct {
 			name  string
 			vulns []fleet.SoftwareVulnerability
@@ -111,7 +117,7 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 			{
 				"1 vuln, 1 host",
 				[]fleet.SoftwareVulnerability{{CVE: cves[0], SoftwareID: 1}},
-				nil,
+				published,
 				hosts[:1],
 				fmt.Sprintf("%s[%s]}}", jsonCVE1, jsonH1),
 			},
@@ -122,7 +128,7 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 					{CVE: cves[0], SoftwareID: 1},
 					{CVE: cves[0], SoftwareID: 2},
 				},
-				nil,
+				published,
 				hosts[:1],
 				fmt.Sprintf("%s[%s]}}", jsonCVE1, jsonH1),
 			},
@@ -131,7 +137,7 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 				[]fleet.SoftwareVulnerability{
 					{CVE: cves[0], SoftwareID: 1},
 				},
-				nil,
+				published,
 				hosts[:2],
 				fmt.Sprintf("%s[%s,%s]}}", jsonCVE1, jsonH1, jsonH2),
 			},
@@ -140,7 +146,7 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 				[]fleet.SoftwareVulnerability{
 					{CVE: cves[0], SoftwareID: 1},
 				},
-				nil,
+				published,
 				hosts[:3],
 				fmt.Sprintf("%s[%s,%s]}}\n%s[%s]}}", jsonCVE1, jsonH1, jsonH2, jsonCVE1, jsonH3), // 2 requests, batch of 2 max
 			},
@@ -149,7 +155,7 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 				[]fleet.SoftwareVulnerability{
 					{CVE: cves[0], SoftwareID: 1},
 				},
-				nil,
+				published,
 				hosts[:4],
 				fmt.Sprintf("%s[%s,%s]}}\n%s[%s,%s]}}", jsonCVE1, jsonH1, jsonH2, jsonCVE1, jsonH3, jsonH4), // 2 requests, batch of 2 max
 			},
@@ -159,7 +165,7 @@ func TestTriggerVulnerabilitiesWebhook(t *testing.T) {
 					{CVE: cves[0], SoftwareID: 1},
 					{CVE: cves[1], SoftwareID: 2},
 				},
-				nil,
+				published,
 				hosts[:1],
 				fmt.Sprintf("%s[%s]}}\n%s[%s]}}", jsonCVE1, jsonH1, jsonCVE2, jsonH1),
 			},

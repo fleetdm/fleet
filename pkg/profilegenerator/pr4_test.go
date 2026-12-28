@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -163,6 +164,25 @@ func TestNameAndDescribeGivesUpOnASlowModel(t *testing.T) {
 	assert.False(t, llmErr.ModelAnswered)
 }
 
+// A caller that waits longer than Fleet gives the router and naming proportionally longer, and never less.
+func TestSetLatencyBudget(t *testing.T) {
+	generator := testGenerator(&answerClient{})
+	for budget, want := range map[time.Duration]time.Duration{0: 5 * time.Second, 9500 * time.Millisecond: 5 * time.Second, 10 * time.Second: 5 * time.Second, 20 * time.Second: 10 * time.Second, 15 * time.Second: 7500 * time.Millisecond} {
+		generator.SetLatencyBudget(budget)
+		assert.Equal(t, want, generator.deadline(5*time.Second), budget)
+	}
+
+	timeout := namingTimeout
+	namingTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { namingTimeout = timeout })
+	generator = testGenerator(&answerClient{answer: neverAnswers})
+	generator.SetLatencyBudget(30 * time.Second)
+	startedAt := time.Now()
+	_, err := generator.NameAndDescribe(t.Context(), PlatformApple, "Turn off AirDrop")
+	require.ErrorIs(t, err, ErrNamingTimedOut)
+	assert.GreaterOrEqual(t, time.Since(startedAt), 150*time.Millisecond)
+}
+
 func TestInterpretPolicy(t *testing.T) {
 	client := &answerClient{answer: map[string]string{"risks": "Outdated macOS.", "whatWillHappenDuringMaintenance": "We will update macOS."}}
 	interpretation, err := testGenerator(client).InterpretPolicy(t.Context(), "SELECT 1 FROM os_version WHERE major >= 14;")
@@ -207,5 +227,19 @@ func TestBYOModels(t *testing.T) {
 	// Thinking is on or off as in FleetdmComModels: on only for declarations and policy autofill, which don't turn it off.
 	for _, settings := range slices.Concat(low, high) {
 		assert.Equal(t, settings != models.DDM && settings != models.PolicyAutofill, settings.DisableThinking, settings)
+	}
+	assert.Equal(t, "claude-sonnet-5-5", FleetdmComModels.Windows.Model, "the tuned models are left alone")
+}
+
+// Every kind of call belongs to exactly one of a customer's two models.
+func TestModelCallsCoverEveryCall(t *testing.T) {
+	var models Models
+	seen := map[*ModelSettings]int{}
+	for _, settings := range slices.Concat(models.LowModelCalls(), models.HighModelCalls()) {
+		seen[settings]++
+	}
+	fields := reflect.ValueOf(&models).Elem()
+	for i := range fields.NumField() {
+		assert.Equal(t, 1, seen[fields.Field(i).Addr().Interface().(*ModelSettings)], fields.Type().Field(i).Name)
 	}
 }

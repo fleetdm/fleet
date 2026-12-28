@@ -1,6 +1,6 @@
 # Convert osquery packs to Fleet reports
 
-Many osquery packs shared by the community use the JSON pack format from 2017. Fleet still supports packs, but reports are the simpler way to schedule queries and to import and export them. This guide shows how to use an AI assistant to convert a pack into report YAML, then check the result and apply it with GitOps.
+Many osquery packs shared by the community use the JSON pack format from 2017. Fleet no longer supports packs. Use reports to schedule queries and to import and export them. This guide shows how to use an AI assistant to convert a pack into report YAML, then check the result and apply it with GitOps.
 
 ## Prerequisites
 

@@ -483,6 +483,33 @@ module.exports = {
         });
 
         //
+        //  ╔═╗╔╗╔╔═╗╔╗ ╦  ╔═╗  ╔╦╗╔═╗╦╔╗╔╔╦╗╔═╗╔╗╔╔═╗╔╗╔╔═╗╔═╗  ╔╦╗╔═╗╔╦╗╔═╗
+        //  ║╣ ║║║╠═╣╠╩╗║  ║╣   ║║║╠═╣║║║║ ║ ║╣ ║║║╠═╣║║║║  ║╣   ║║║║ ║ ║║║╣
+        //  ╚═╝╝╚╝╩ ╩╚═╝╩═╝╚═╝  ╩ ╩╩ ╩╩╝╚╝ ╩ ╚═╝╝╚╝╩ ╩╝╚╝╚═╝╚═╝  ╩ ╩╚═╝═╩╝╚═╝
+        // Put the Fleet service in maintenance mode so Render blocks all public requests to it (including requests to Fleet's unauthenticated setup endpoint) until it is assigned to a user.
+        // Maintenance mode is disabled when this instance is assigned (see api/controllers/entrance/signup.js).
+        await sails.helpers.http.patch.with({
+          url: `https://api.render.com/v1/services/${renderFleetServiceId}`,
+          data: {
+            serviceDetails: {
+              maintenanceMode: {
+                enabled: true,
+                uri: '',
+              }
+            }
+          },
+          headers: {
+            authorization: `Bearer ${sails.config.custom.renderApiToken}`
+          },
+        }).timeout(10000).tolerate((err)=>{
+          errorReportById[instanceIdAsString] = new Error(`Could not enable maintenance mode on the Fleet service created for a new Render POV. Error from Render API: ${util.inspect(err)}`);
+        });
+
+        if(errorReportById[instanceIdAsString]){
+          return;
+        }
+
+        //
         //  ╔═╗╔╦╗╔╦╗  ╔═╗╦ ╦╔═╗╔╦╗╔═╗╔╦╗  ╔╦╗╔═╗╔╦╗╔═╗╦╔╗╔
         //  ╠═╣ ║║ ║║  ║  ║ ║╚═╗ ║ ║ ║║║║   ║║║ ║║║║╠═╣║║║║
         //  ╩ ╩═╩╝═╩╝  ╚═╝╚═╝╚═╝ ╩ ╚═╝╩ ╩  ═╩╝╚═╝╩ ╩╩ ╩╩╝╚╝

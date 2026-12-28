@@ -218,7 +218,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 rm -rf "$APPDIR/.Etcher.app.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/Etcher.app" "$APPDIR/.Etcher.app.fleet-new"; then
+if ! mkdir "$APPDIR/.Etcher.app.fleet-new" || ! cp -R "$TMPDIR/Etcher.app" "$APPDIR/.Etcher.app.fleet-new/Etcher.app"; then
 	rm -rf "$APPDIR/.Etcher.app.fleet-new"
 	exit 1
 fi
@@ -227,13 +227,16 @@ if [ -d "$APPDIR/Etcher.app" ] && ! mv "$APPDIR/Etcher.app" "$TMPDIR/Etcher.app.
 	rm -rf "$APPDIR/.Etcher.app.fleet-new"
 	exit 1
 fi
-if ! mv "$APPDIR/.Etcher.app.fleet-new" "$APPDIR/Etcher.app"; then
+if ! mv "$APPDIR/.Etcher.app.fleet-new/Etcher.app" "$APPDIR"; then
 	rm -rf "$APPDIR/.Etcher.app.fleet-new"
-	if [ -d "$TMPDIR/Etcher.app.bkp" ]; then
+	if [ -e "$APPDIR/Etcher.app" ]; then
+		echo "Etcher.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Etcher.app.bkp" ]; then
 		mv "$TMPDIR/Etcher.app.bkp" "$APPDIR/Etcher.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Etcher.app.fleet-new"
 # Versions before 2.1.12 installed as "balenaEtcher.app" with the same bundle ID.
 # Remove it so the host doesn't keep reporting the old version.
 rm -rf "$APPDIR/balenaEtcher.app"

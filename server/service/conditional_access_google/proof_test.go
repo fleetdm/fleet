@@ -83,8 +83,10 @@ func TestSignDevicesProofRefusesUnusableInput(t *testing.T) {
 		"no nonce":   {marshalKey(t, key), "admin@example.com", ""},
 		"no issuer":  {marshalKey(t, map[string]string{"private_key": key["private_key"]}), "admin@example.com", "n0nce"},
 	} {
-		_, err := SignDevicesProof(c.key, c.adminEmail, c.nonce)
-		require.Error(t, err, name)
-		require.NotContains(t, err.Error(), keyLine, name)
+		t.Run(name, func(t *testing.T) {
+			_, err := SignDevicesProof(c.key, c.adminEmail, c.nonce)
+			require.Error(t, err)
+			require.NotContains(t, err.Error(), keyLine)
+		})
 	}
 }

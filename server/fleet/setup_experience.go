@@ -88,7 +88,10 @@ func (s *SetupExperienceStatusResult) IsValid() error {
 	}
 	if s.VPPAppTeamID != nil {
 		colsSet++
-		if s.HostSoftwareInstallsExecutionID != nil || s.ScriptExecutionID != nil {
+		// Microsoft Store (Windows) versions install through fleetd and pair with the install execution ID; Apple and
+		// Android versions pair with the MDM command.
+		isWindows := s.VPPAppPlatform != nil && *s.VPPAppPlatform == string(WindowsPlatform)
+		if s.ScriptExecutionID != nil || (isWindows && s.NanoCommandUUID != nil) || (!isWindows && s.HostSoftwareInstallsExecutionID != nil) {
 			return fmt.Errorf("invalid setup experience status row, vpp_app_team set with incorrect secondary value column: %d", s.ID)
 		}
 	}
@@ -254,6 +257,9 @@ type DeviceSetupExperienceStatusPayload struct {
 	Software []*SetupExperienceStatusResult `json:"software,omitempty"`
 	// Scripts holds the status of the scripts to run on the device.
 	Scripts []*SetupExperienceStatusResult `json:"scripts,omitempty"`
+	// ZeroTouchStatus is set for a Windows host set up with zero-touch. fleetd can fail setup for a reason no step shows,
+	// such as a device profile still pending at the time limit, and the setup page on the sign-in screen needs to know.
+	ZeroTouchStatus WindowsZeroTouchStatus `json:"zero_touch_status,omitempty"`
 }
 
 // HostUUIDForSetupExperience returns the host "UUID" to use during the "Setup experience"

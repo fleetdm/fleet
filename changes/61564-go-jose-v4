@@ -1,0 +1,1 @@
+- Updated `go.step.sm/crypto` to v0.94.0, which moves Fleet's ACME server from `go-jose` v3 to v4 to fix GO-2026-6810, GO-2026-6812, and GO-2026-6813.

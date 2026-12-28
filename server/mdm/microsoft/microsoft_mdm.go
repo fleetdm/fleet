@@ -123,20 +123,28 @@ func WindowsUserContextStateFromDevice(device *fleet.MDMWindowsEnrolledDevice) f
 	if device == nil {
 		return fleet.WindowsUserContextUnknown
 	}
-	return WindowsUserContextStateFor(device.MDMEnrollUserID, device.LastLoginStatus)
+	return WindowsUserContextStateFor(fleet.WindowsEnrollmentUserContext{
+		EnrollUserID:    device.MDMEnrollUserID,
+		LastLoginStatus: device.LastLoginStatus,
+		AccountSID:      device.AccountSID,
+	})
 }
 
-// WindowsUserContextStateFor is WindowsUserContextStateFromDevice over the two fields it actually needs.
-func WindowsUserContextStateFor(enrollUserID string, lastLoginStatus *fleet.WindowsMDMLoginStatus) fleet.WindowsUserContextState {
-	if lastLoginStatus != nil && *lastLoginStatus == fleet.WindowsMDMLoginStatusUser {
+// WindowsUserContextStateFor is WindowsUserContextStateFromDevice over the fields it actually needs.
+func WindowsUserContextStateFor(uc fleet.WindowsEnrollmentUserContext) fleet.WindowsUserContextState {
+	if uc.AccountSID == fleet.WindowsSystemAccountSID {
+		// Checked first: the reported login status is about SYSTEM, not about a person.
+		return fleet.WindowsUserContextSystem
+	}
+	if uc.LastLoginStatus != nil && *uc.LastLoginStatus == fleet.WindowsMDMLoginStatusUser {
 		// The device reported a usable user context.
 		return fleet.WindowsUserContextPresent
 	}
-	if IsValidUPN(enrollUserID) {
+	if IsValidUPN(uc.EnrollUserID) {
 		// A user-bound enrollment holds until its enrolled user signs in: "others", "none", and never-observed alike.
 		return fleet.WindowsUserContextCanArrive
 	}
-	if lastLoginStatus != nil {
+	if uc.LastLoginStatus != nil {
 		// A device-bound enrollment that positively reported no usable user context.
 		return fleet.WindowsUserContextCanArrive
 	}

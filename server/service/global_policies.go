@@ -572,6 +572,9 @@ func (svc *Service) AutofillPolicySql(ctx context.Context, sql string) (descript
 	if sql == "" {
 		return "", "", ctxerr.Wrap(ctx, &fleet.BadRequestError{Message: "'sql' cannot be empty"})
 	}
+	if appConfig.AIProvider.Configured() {
+		return svc.interpretPolicyWithAIProvider(ctx, appConfig.AIProvider, sql)
+	}
 
 	// Using a timeout smaller than the Fleet server's WriteTimeout
 	client := fleethttp.NewClient(fleethttp.WithTimeout(getHumanInterpretationFromOsquerySqlTimeout))
@@ -626,14 +629,44 @@ func (svc *Service) AutofillPolicySql(ctx context.Context, sql string) (descript
 			},
 		)
 	}
+	return truncatePolicyAutofill(result["risks"]), truncatePolicyAutofill(result["whatWillProbablyHappenDuringMaintenance"]), nil
+}
+
+// truncatePolicyAutofill cuts an autofilled policy field to what the policies table holds.
+func truncatePolicyAutofill(text string) string {
 	const maxLength = 1<<16 - 1
-	descriptionTrimmed := result["risks"]
-	if len(descriptionTrimmed) > maxLength {
-		descriptionTrimmed = descriptionTrimmed[:maxLength]
+	if len(text) > maxLength {
+		return text[:maxLength]
 	}
-	resolutionTrimmed := result["whatWillProbablyHappenDuringMaintenance"]
-	if len(resolutionTrimmed) > maxLength {
-		resolutionTrimmed = resolutionTrimmed[:maxLength]
+	return text
+}
+
+// interpretPolicyWithAIProvider autofills a policy with the customer's AI provider.  A timeout or an answer Fleet
+// can't use fails as policy autofill with fleetdm.com does.
+func (svc *Service) interpretPolicyWithAIProvider(ctx context.Context, settings fleet.AIProviderSettings, sql string) (string, string, error) {
+	callCtx, cancel := context.WithTimeout(ctx, getHumanInterpretationFromOsquerySqlTimeout)
+	defer cancel()
+	generator, err := svc.aiProfileGenerator(callCtx, settings, fleet.AutofillPolicyErrorMessage)
+	if err != nil {
+		return "", "", err
 	}
-	return descriptionTrimmed, resolutionTrimmed, nil
+	risks, resolution, err := generator.InterpretPolicy(callCtx, sql)
+	switch {
+	case err == nil:
+		return truncatePolicyAutofill(risks), truncatePolicyAutofill(resolution), nil
+	case errors.Is(ctx.Err(), context.Canceled):
+		return "", "", ctxerr.Wrap(ctx, ctx.Err(), "policy autofill canceled")
+	case callCtx.Err() != nil, errors.Is(err, context.DeadlineExceeded):
+		return "", "", ctxerr.Wrap(ctx, AutofillError{
+			Message:     "the AI provider timed out getting a human interpretation of osquery sql",
+			InternalErr: err,
+		})
+	}
+	if reason := aiProviderFailureReason(err); reason != "" {
+		return "", "", aiProviderFailure(ctx, fleet.AutofillPolicyErrorMessage, reason, err)
+	}
+	return "", "", ctxerr.Wrap(ctx, AutofillError{
+		Message:     "error reading the AI provider's human interpretation of osquery sql",
+		InternalErr: err,
+	})
 }

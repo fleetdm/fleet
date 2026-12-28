@@ -647,7 +647,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 		}, nil
 	}
 	payload := fleet.SoftwareInstallerPayload{Slug: ptr.String("1password/darwin")}
-	err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+	err = svc.maintainedAppFromSlug(context.Background(), &payload)
 	require.NoError(t, err)
 	err = svc.softwareInstallerPayloadFromMaintainedApp(context.Background(), &payload, nil)
 	require.NoError(t, err)
@@ -667,7 +667,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 		}, nil
 	}
 	payload = fleet.SoftwareInstallerPayload{Slug: ptr.String("google-chrome/darwin")}
-	err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+	err = svc.maintainedAppFromSlug(context.Background(), &payload)
 	require.NoError(t, err)
 	err = svc.softwareInstallerPayloadFromMaintainedApp(context.Background(), &payload, nil)
 	require.NoError(t, err)
@@ -678,7 +678,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 	assert.True(t, payload.FleetMaintained)
 
 	payload = fleet.SoftwareInstallerPayload{URL: "https://fleetdm.com"}
-	err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+	err = svc.maintainedAppFromSlug(context.Background(), &payload)
 	require.NoError(t, err)
 	assert.Nil(t, payload.Slug)
 	assert.Nil(t, payload.MaintainedApp)
@@ -739,7 +739,7 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 	for _, vt := range versionPinValidationTests {
 		t.Run(vt.name, func(t *testing.T) {
 			payload := fleet.SoftwareInstallerPayload{Slug: ptr.String("1password/darwin"), RollbackVersion: vt.version}
-			err = svc.maintainedAppFromSlug(context.Background(), &payload, nil)
+			err = svc.maintainedAppFromSlug(context.Background(), &payload)
 			if vt.wantErr != "" {
 				require.Error(t, err)
 				require.ErrorContains(t, err, vt.wantErr)
@@ -755,6 +755,106 @@ func TestSoftwareInstallerPayloadFromSlug(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFMASlugLookupSkipsFleetJoin(t *testing.T) {
+	ds := new(mock.Store)
+	svc := newTestService(t, ds)
+
+	manifestServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := json.NewEncoder(w).Encode(ma.FMAManifestFile{
+			Versions: []*ma.FMAManifestApp{{
+				Version:            "27.0.0",
+				Queries:            ma.FMAQueries{Exists: "SELECT 1 FROM osquery_info;"},
+				InstallerURL:       "/installer.zip",
+				SHA256:             "no_check",
+				InstallScriptRef:   "installscript",
+				UninstallScriptRef: "uninstallscript",
+			}},
+			Refs: map[string]string{"installscript": "echo 'installing'", "uninstallscript": "echo 'uninstalling'"},
+		})
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(manifestServer.Close)
+	dev_mode.SetOverride("FLEET_DEV_MAINTAINED_APPS_BASE_URL", manifestServer.URL, t)
+
+	var lookups []*uint
+	hasTitle := true
+	var fleetLookupErr error
+	ds.GetMaintainedAppBySlugFunc = func(ctx context.Context, slug string, teamID *uint) (*fleet.MaintainedApp, error) {
+		lookups = append(lookups, teamID)
+		app := &fleet.MaintainedApp{ID: 1, Name: "1Password", Platform: "darwin", Slug: slug, UniqueIdentifier: "com.1password.1password"}
+		if teamID != nil && fleetLookupErr != nil {
+			return nil, fleetLookupErr
+		}
+		if teamID != nil && hasTitle {
+			app.TitleID = new(uint(1))
+		}
+		return app, nil
+	}
+	ds.GetFleetMaintainedVersionsByTitleIDFunc = func(ctx context.Context, teamID *uint, titleID uint) ([]fleet.FleetMaintainedVersion, error) {
+		return []fleet.FleetMaintainedVersion{{ID: 1, Version: "27.0.0"}, {ID: 2, Version: "26.1.0"}}, nil
+	}
+	ds.GetCachedFMAInstallerMetadataFunc = func(ctx context.Context, teamID *uint, fmaID uint, version string) (*fleet.MaintainedApp, error) {
+		return &fleet.MaintainedApp{ID: 1, Version: version}, nil
+	}
+
+	newPayload := func(t *testing.T, pin string) *fleet.SoftwareInstallerPayload {
+		lookups = nil
+		payload := &fleet.SoftwareInstallerPayload{Slug: new("1password/darwin"), RollbackVersion: pin}
+		require.NoError(t, svc.maintainedAppFromSlug(t.Context(), payload))
+		require.Equal(t, []*uint{nil}, lookups)
+		return payload
+	}
+
+	for name, fleetID := range map[string]*uint{"unassigned": nil, "fleet 5": new(uint(5))} {
+		t.Run("caret pin resolves title once, "+name, func(t *testing.T) {
+			hasTitle = true
+			payload := newPayload(t, "^26")
+			require.NoError(t, svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, fleetID))
+			require.Len(t, lookups, 2)
+			require.NotNil(t, lookups[1])
+			require.Equal(t, ptr.ValOrZero(fleetID), *lookups[1])
+			require.Equal(t, "26.1.0", payload.MaintainedApp.Version)
+		})
+	}
+
+	t.Run("caret pin without a title", func(t *testing.T) {
+		hasTitle = false
+		payload := newPayload(t, "^26")
+		err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5)))
+		require.ErrorContains(t, err, errMajorVersionNotFound.Error())
+		require.Len(t, lookups, 2)
+	})
+
+	t.Run("fleet lookup not found", func(t *testing.T) {
+		fleetLookupErr = &notFoundError{}
+		t.Cleanup(func() { fleetLookupErr = nil })
+		payload := newPayload(t, "^26")
+		err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5)))
+		require.ErrorContains(t, err, errMajorVersionNotFound.Error())
+	})
+
+	t.Run("fleet lookup fails", func(t *testing.T) {
+		sentinel := errors.New("db down")
+		fleetLookupErr = sentinel
+		t.Cleanup(func() { fleetLookupErr = nil })
+		payload := newPayload(t, "^26")
+		err := svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5)))
+		require.ErrorIs(t, err, sentinel)
+	})
+
+	t.Run("caret pin on the downloaded major", func(t *testing.T) {
+		payload := newPayload(t, "^27")
+		require.NoError(t, svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5))))
+		require.Len(t, lookups, 1)
+	})
+
+	t.Run("no pin", func(t *testing.T) {
+		payload := newPayload(t, "")
+		require.NoError(t, svc.softwareInstallerPayloadFromMaintainedApp(t.Context(), payload, new(uint(5))))
+		require.Len(t, lookups, 1)
+	})
 }
 
 func TestGetInHouseAppManifest(t *testing.T) {
@@ -4483,7 +4583,7 @@ func TestSoftwareBatchUploadWindowsFMAKeepsManifestUninstallScript(t *testing.T)
 	}
 
 	payload := &fleet.SoftwareInstallerPayload{Slug: new("app/windows")}
-	require.NoError(t, svc.maintainedAppFromSlug(t.Context(), payload, new(uint(1))))
+	require.NoError(t, svc.maintainedAppFromSlug(t.Context(), payload))
 	svc.softwareBatchUpload("req-uuid", new(uint(1)), 1, []*fleet.SoftwareInstallerPayload{payload}, false)
 
 	status, err := svc.keyValueStore.Get(t.Context(), batchSoftwarePrefix+"req-uuid")

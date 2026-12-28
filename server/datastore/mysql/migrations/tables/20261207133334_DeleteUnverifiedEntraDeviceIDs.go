@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Delete unverified Entra device IDs", Up_20261207133334, Down_20261207133334)
+	MigrationClient.AddMigration("Delete unverified Entra device IDs", Up_20261207133334)
 }
 
 // Up_20261207133334 deletes the Entra device IDs Windows hosts reported from their certificate stores,
@@ -17,9 +17,5 @@ func Up_20261207133334(tx *sql.Tx) error {
 	if _, err := tx.Exec(`DELETE FROM microsoft_compliance_partner_host_statuses WHERE verified = 0`); err != nil {
 		return fmt.Errorf("delete unverified host conditional access statuses: %w", err)
 	}
-	return nil
-}
-
-func Down_20261207133334(tx *sql.Tx) error {
 	return nil
 }

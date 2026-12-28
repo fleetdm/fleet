@@ -47,14 +47,22 @@ func TestOpenAIPrompt(t *testing.T) {
 	require.Len(t, posts, 1)
 	assert.Equal(t, "/v1/responses", posts[0].path)
 	assert.Equal(t, "Bearer "+testAPIKey, posts[0].header.Get("Authorization"))
+	// The stable part ends in an explicit cache breakpoint, which top-level instructions can't hold.
 	assert.JSONEq(t, `{
 		"model": "gpt-6-mini",
-		"instructions": "Stable instructions.\n\nPer-request instructions.",
-		"input": `+jsonString(testPrompt+jsonPromptSuffix)+`,
+		"input": [
+			{"type": "message", "role": "developer", "content": [
+				{"type": "input_text", "text": "Stable instructions.", "prompt_cache_breakpoint": {"mode": "explicit"}},
+				{"type": "input_text", "text": "Per-request instructions."}
+			]},
+			{"type": "message", "role": "user", "content": [{"type": "input_text", "text": `+jsonString(testPrompt+jsonPromptSuffix)+`}]}
+		],
 		"max_output_tokens": 8192,
 		"prompt_cache_key": "fleet-7ddecd0cd360558157060fcc1b96bbe4",
+		"prompt_cache_options": {"mode": "explicit"},
 		"store": false,
-		"reasoning": {"effort": "low"}
+		"reasoning": {"effort": "low"},
+		"service_tier": "fast"
 	}`, toJSON(t, posts[0].body))
 
 	// The cache key depends only on the cached part, so requests that share it share a cache.
@@ -63,6 +71,71 @@ func TestOpenAIPrompt(t *testing.T) {
 	posts = fake.posts()
 	require.Len(t, posts, 2)
 	assert.Equal(t, posts[0].body["prompt_cache_key"], posts[1].body["prompt_cache_key"])
+
+	// A system prompt with nothing to cache is sent as instructions, without caching settings.
+	_, err = newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-6-mini", SystemPrompt: "Per-request instructions.", Prompt: testPrompt})
+	require.NoError(t, err)
+	posts = fake.posts()
+	require.Len(t, posts, 3)
+	assert.Equal(t, "Per-request instructions.", posts[2].body["instructions"])
+	assert.Equal(t, testPrompt+jsonPromptSuffix, posts[2].body["input"])
+	assert.NotContains(t, posts[2].body, "prompt_cache_options")
+	assert.NotContains(t, posts[2].body, "prompt_cache_key")
+}
+
+// A model before GPT-5.6 that rejects explicit cache breakpoints still answers, with the stable part sent first as
+// instructions, and later requests don't send breakpoints again.  OpenAI doesn't document this rejection, so it's
+// written in the shape of its other unsupported-parameter errors.
+func TestOpenAIUnsupportedExplicitCache(t *testing.T) {
+	answered := recorded(t, "200-answer")
+	for name, rejection := range map[string]string{
+		"named parameter":   `{"error": {"message": "Unsupported parameter: 'prompt_cache_options' is not supported with this model.", "type": "invalid_request_error", "param": "prompt_cache_options", "code": "unsupported_parameter"}}`,
+		"breakpoint":        `{"error": {"message": "Unknown parameter: 'input[0].content[0].prompt_cache_breakpoint'.", "type": "invalid_request_error", "param": "input[0].content[0].prompt_cache_breakpoint", "code": "unknown_parameter"}}`,
+		"only in a message": `{"error": {"message": "Explicit prompt_cache breakpoints are not supported with this model.", "type": "invalid_request_error", "param": null, "code": null}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetCaches(t)
+			fake, srv := newFakeProvider(t, fakeResponse{status: http.StatusBadRequest, body: rejection}, answered)
+			client := newTestClient(ProviderOpenAI, srv.URL)
+			req := Request{Model: "gpt-5", CachedSystemPrompt: "Stable instructions.", SystemPrompt: "Per-request instructions.", Prompt: testPrompt}
+			_, err := client.Prompt(t.Context(), req)
+			require.NoError(t, err)
+			posts := fake.posts()
+			require.Len(t, posts, 2)
+			assert.Contains(t, posts[0].body, "prompt_cache_options")
+			assert.NotContains(t, posts[1].body, "prompt_cache_options")
+			assert.Equal(t, "Stable instructions.\n\nPer-request instructions.", posts[1].body["instructions"])
+			assert.Equal(t, testPrompt+jsonPromptSuffix, posts[1].body["input"])
+			assert.Equal(t, posts[0].body["prompt_cache_key"], posts[1].body["prompt_cache_key"])
+
+			_, err = client.Prompt(t.Context(), req)
+			require.NoError(t, err)
+			posts = fake.posts()
+			require.Len(t, posts, 3, "breakpoints aren't sent again")
+			assert.NotContains(t, posts[2].body, "prompt_cache_options")
+		})
+	}
+
+	t.Run("a rejection without breakpoints sent is an error", func(t *testing.T) {
+		resetCaches(t)
+		rejection := `{"error": {"message": "Unsupported parameter: 'prompt_cache_options'.", "type": "invalid_request_error", "param": "prompt_cache_options", "code": "unsupported_parameter"}}`
+		fake, srv := newFakeProvider(t, fakeResponse{status: http.StatusBadRequest, body: rejection})
+		_, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-5", Prompt: testPrompt})
+		requireCategory(t, err, CategoryUnreadable)
+		assert.Len(t, fake.posts(), 1)
+	})
+
+	t.Run("a model that rejects both learns both", func(t *testing.T) {
+		resetCaches(t)
+		rejection := fakeResponse{status: http.StatusBadRequest, body: `{"error": {"message": "x", "type": "invalid_request_error", "param": "prompt_cache_options", "code": "unsupported_parameter"}}`}
+		fake, srv := newFakeProvider(t, rejection, recorded(t, "400-reasoning-unsupported-parameter"), recorded(t, "200-answer-non-reasoning-model"))
+		_, err := newTestClient(ProviderOpenAI, srv.URL).Prompt(t.Context(), Request{Model: "gpt-4.1-mini", CachedSystemPrompt: "Stable instructions.", Prompt: testPrompt, Effort: EffortLow})
+		require.NoError(t, err)
+		posts := fake.posts()
+		require.Len(t, posts, 3)
+		assert.NotContains(t, posts[2].body, "prompt_cache_options")
+		assert.NotContains(t, posts[2].body, "reasoning")
+	})
 }
 
 func TestOpenAIStoreIsAlwaysSent(t *testing.T) {
@@ -77,6 +150,52 @@ func TestOpenAIStoreIsAlwaysSent(t *testing.T) {
 	assert.NotContains(t, body, "reasoning")
 	assert.NotContains(t, body, "instructions")
 	assert.NotContains(t, body, "prompt_cache_key")
+}
+
+func TestOpenAIServiceTier(t *testing.T) {
+	resetCaches(t)
+	answer := fakeResponse{status: http.StatusOK, body: `{
+		"status": "completed",
+		"service_tier": "default",
+		"output": [{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "{}"}]}]
+	}`}
+	fake, srv := newFakeProvider(t, answer, answer)
+	client := newTestClient(ProviderOpenAI, srv.URL)
+	resp, err := client.Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt})
+	require.NoError(t, err)
+	_, err = client.Prompt(t.Context(), Request{Model: "gpt-6", Prompt: testPrompt, ServiceTier: "default"})
+	require.NoError(t, err)
+	posts := fake.posts()
+	require.Len(t, posts, 2)
+	assert.Equal(t, DefaultOpenAIServiceTier, posts[0].body["service_tier"])
+	assert.Equal(t, "default", posts[1].body["service_tier"])
+	// OpenAI can serve a request at a tier other than the one asked for, and says so.
+	assert.Equal(t, "default", resp.ServiceTier)
+}
+
+func TestOpenAIUnsupportedServiceTier(t *testing.T) {
+	for name, rejection := range map[string]string{
+		"named parameter":   `{"error": {"message": "Unsupported value: 'service_tier' does not support 'fast' with this model.", "type": "invalid_request_error", "param": "service_tier", "code": "unsupported_value"}}`,
+		"only in a message": `{"error": {"message": "The requested service_tier is not available for this model.", "type": "invalid_request_error", "param": null, "code": null}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetCaches(t)
+			fake, srv := newFakeProvider(t, fakeResponse{status: http.StatusBadRequest, body: rejection}, recorded(t, "200-answer"), recorded(t, "200-answer"))
+			client := newTestClient(ProviderOpenAI, srv.URL)
+			_, err := client.Prompt(t.Context(), Request{Model: "gpt-5", Prompt: testPrompt})
+			require.NoError(t, err)
+			posts := fake.posts()
+			require.Len(t, posts, 2)
+			assert.Equal(t, DefaultOpenAIServiceTier, posts[0].body["service_tier"])
+			assert.NotContains(t, posts[1].body, "service_tier")
+
+			_, err = client.Prompt(t.Context(), Request{Model: "gpt-5", Prompt: testPrompt})
+			require.NoError(t, err)
+			posts = fake.posts()
+			require.Len(t, posts, 3, "the tier isn't sent again")
+			assert.NotContains(t, posts[2].body, "service_tier")
+		})
+	}
 }
 
 // A model that rejects a reasoning setting still answers, and later requests don't send that setting again.
@@ -181,6 +300,7 @@ func TestOpenAIRecordedResponses(t *testing.T) {
 		require.NoError(t, err, fixture)
 		assert.JSONEq(t, `{"ok": true}`, string(resp.JSON), fixture)
 		assert.Positive(t, resp.Usage.InputTokens, fixture)
+		assert.Equal(t, "default", resp.ServiceTier, fixture)
 	}
 
 	mux := http.NewServeMux()
@@ -338,23 +458,27 @@ func TestOpenAINonTextModels(t *testing.T) {
 }
 
 // A slower request that learned less must not erase what a faster one learned about the same model.
-func TestOpenAIReasoningLimitsMerge(t *testing.T) {
+func TestOpenAIModelLimitsMerge(t *testing.T) {
 	resetCaches(t)
-	rememberReasoningLimits("gpt-6", openAIReasoningLimits{noNone: true})
-	rememberReasoningLimits("gpt-6", openAIReasoningLimits{noMinimal: true})
-	rememberReasoningLimits("gpt-6", openAIReasoningLimits{noNone: true})
-	cached, ok := openAIReasoningSupport.Load("gpt-6")
+	rememberModelLimits("gpt-6", openAIModelLimits{noNone: true})
+	rememberModelLimits("gpt-6", openAIModelLimits{noMinimal: true})
+	rememberModelLimits("gpt-6", openAIModelLimits{noNone: true})
+	cached, ok := openAIModelSupport.Load("gpt-6")
 	require.True(t, ok)
-	assert.Equal(t, openAIReasoningLimits{noNone: true, noMinimal: true}, cached)
+	assert.Equal(t, openAIModelLimits{noNone: true, noMinimal: true}, cached)
 
 	resetCaches(t)
 	var wg sync.WaitGroup
 	for i := range 50 {
-		learned := []openAIReasoningLimits{{noNone: true}, {noMinimal: true}, {noReasoning: true}}[i%3]
-		wg.Go(func() { rememberReasoningLimits("gpt-6", learned) })
+		learned := []openAIModelLimits{{noNone: true}, {noMinimal: true}, {noReasoning: true}}[i%3]
+		wg.Go(func() { rememberModelLimits("gpt-6", learned) })
 	}
 	wg.Wait()
-	cached, ok = openAIReasoningSupport.Load("gpt-6")
+	cached, ok = openAIModelSupport.Load("gpt-6")
 	require.True(t, ok)
-	assert.Equal(t, openAIReasoningLimits{noNone: true, noMinimal: true, noReasoning: true}, cached)
+	assert.Equal(t, openAIModelLimits{noNone: true, noMinimal: true, noReasoning: true}, cached)
+	rememberModelLimits("gpt-6", openAIModelLimits{noExplicitCache: true})
+	cached, ok = openAIModelSupport.Load("gpt-6")
+	require.True(t, ok)
+	assert.Equal(t, openAIModelLimits{noNone: true, noMinimal: true, noReasoning: true, noExplicitCache: true}, cached)
 }

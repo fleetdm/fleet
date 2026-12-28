@@ -1,6 +1,8 @@
 name: crowdstrike_falcon
 notes: |-
   This table is from the [Mac Admins osquery extension](https://github.com/macadmins/osquery-extension).
+
+  On macOS, if the Falcon system extension is active but the sensor isn't loaded (for example, after `falconctl unload`), the table returns a row with `sensor_loaded` = `false` and `reduced_functionality_mode` = `false`.
 description: Information about Crowdstrike Falcon, collected via the falconctl utility.
 platforms:
   - darwin
@@ -17,6 +19,12 @@ examples: |-
 
   ```
   SELECT agent_id, LENGTH(cid), falcon_version, reduced_functionality_mode, sensor_loaded FROM crowdstrike_falcon;
+  ```
+
+  Find hosts where CrowdStrike Falcon is installed but the sensor isn't loaded.
+
+  ```
+  SELECT agent_id, falcon_version FROM crowdstrike_falcon WHERE sensor_loaded = 'false';
   ```
 columns:
   - name: agent_id

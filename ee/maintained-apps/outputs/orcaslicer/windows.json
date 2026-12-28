@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "2.5.3",
+      "version": "2.5.4",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'OrcaSlicer' AND publisher = 'SoftFever';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'OrcaSlicer' AND publisher = 'SoftFever' AND version_compare(version, '2.5.3') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'OrcaSlicer' AND publisher = 'SoftFever' AND version_compare(version, '2.5.4') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'orca-slicer.exe');"
       },
-      "installer_url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/OrcaSlicer_Windows_Installer_V2.5.3_x64.exe",
+      "installer_url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.4/OrcaSlicer_Windows_Installer_V2.5.4_x64.exe",
       "install_script_ref": "e9d64951",
       "uninstall_script_ref": "7e1e815e",
-      "sha256": "ea19b629da6b115e71ad2c0fc100dfe8ae3839207dadb596834cd9daa945be8b",
+      "sha256": "c2e259bbc4500e050a91f567492d3c7b0f02091be73811d111ff55a3670519d4",
       "default_categories": [
         "Productivity"
       ]

@@ -60,6 +60,7 @@ module.exports = {
     missingUserPrincipalName: { description: 'A request to update a macOS device\'s complaince status was missing a userPrincipalName value.', responseType: 'badRequest'},
     unauthorized: { description: 'A request contained an invalid entraTenantId/fleetServerSecret combination.', responseType: 'unauthorized'},
     userNotFound: {description: 'No user matching the provided userPrincipalName was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
+    deviceNotFound: {description: 'No device matching the provided deviceId was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
     microsoftApiRequestFailed: {description: 'An error occurred when sending a request to the Microsoft API.'},
     microsoftApiError: {description: 'The Microsoft API returned an unexpected response.'},
     setupNotCompleted: {description: 'This Microsoft complaince tenant has an incomplete setup.', responseType: 'badRequest'},
@@ -104,7 +105,9 @@ module.exports = {
           isManaged: deviceManagementState,
           isCompliant: compliant
         }
-      }).intercept({raw: {statusCode: 401}}, async (err)=>{
+      })
+      .intercept({raw: {statusCode: 404}}, 'deviceNotFound')
+      .intercept({raw: {statusCode: 401}}, async (err)=>{
         // If the Microsoft API rejected the cached access token, clear this tenant's cached tokens and URLs to force re-authentication on the next request.
         await sails.helpers.microsoftProxy.clearCacheForTenant.with({entraTenantId});
         sails.log.warn(`When sending a request to sync a Windows device's compliance status for a Microsoft compliance tenant, the cached access token was rejected. Full error: ${require('util').inspect(err, {depth: 3})}`);

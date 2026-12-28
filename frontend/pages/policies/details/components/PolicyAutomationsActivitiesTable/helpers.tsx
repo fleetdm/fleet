@@ -31,23 +31,34 @@ export const isNotifySkip = (activity: IPolicyAutomationActivity): boolean =>
 
 // One notify activity can cover several policies (bundled toast). The row is
 // scoped to a single policy, so pick the title paired with currentPolicyId
-// from the parallel software_titles / policy_ids arrays. Pairing is only safe
-// when the two arrays are the same length (the BE skips policy_ids entries
-// for deleted policies, which desyncs indexing).
+// from the parallel software / software_titles / policy_ids arrays. Pairing
+// is only safe when the array used and policy_ids have the same length (the
+// BE skips policy_ids entries for deleted policies, which desyncs indexing).
+// Prefer `software` so admin display-name overrides win; fall back to the
+// legacy flat `software_titles` for pre-override activity rows.
 const getNotifySoftwareName = (
   details: IPolicyAutomationActivity["details"] | undefined,
   currentPolicyId?: number
 ): string | undefined => {
+  const software = details?.software;
   const titles = details?.software_titles;
   const policyIds = details?.policy_ids;
-  if (
-    currentPolicyId !== undefined &&
-    titles &&
-    policyIds &&
-    titles.length === policyIds.length
-  ) {
+  const pickIndex = (len: number): number | undefined => {
+    if (currentPolicyId === undefined || !policyIds) return undefined;
+    if (policyIds.length !== len) return undefined;
     const i = policyIds.indexOf(currentPolicyId);
-    if (i !== -1) return titles[i];
+    return i === -1 ? undefined : i;
+  };
+  if (software && software.length > 0) {
+    const i = pickIndex(software.length) ?? 0;
+    return getDisplayedSoftwareName(
+      software[i].title,
+      software[i].display_name
+    );
+  }
+  if (titles && titles.length > 0) {
+    const i = pickIndex(titles.length);
+    if (i !== undefined) return titles[i];
   }
   return details?.software_title || titles?.[0];
 };

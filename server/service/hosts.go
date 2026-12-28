@@ -2256,6 +2256,16 @@ func (svc *Service) getHostDetails(ctx context.Context, host *fleet.Host, opts f
 	}
 	host.MDM.MacOSSetup = macOSSetup
 
+	if host.Platform == "windows" {
+		zt, err := svc.ds.GetWindowsZeroTouchHost(ctx, host.ID)
+		if err != nil && !fleet.IsNotFound(err) {
+			return nil, ctxerr.Wrap(ctx, err, "get windows zero-touch host")
+		}
+		if zt != nil {
+			host.MDM.ZeroTouchStatus = &zt.Status
+		}
+	}
+
 	mdmActions, err := svc.ds.GetHostLockWipeStatus(ctx, host)
 	if err != nil {
 		return nil, ctxerr.Wrap(ctx, err, "get host mdm lock/wipe status")
@@ -4244,10 +4254,7 @@ func (svc *Service) OSVersions(
 		key := fmt.Sprintf("%s-%s", osV.NameOnly, osV.Version)
 		if vulnData, ok := vulnsMap[key]; ok {
 			osV.VulnerabilitiesCount = vulnData.Count
-			for _, v := range vulnData.Vulnerabilities {
-				v.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", v.CVE)
-				osV.Vulnerabilities = append(osV.Vulnerabilities, v)
-			}
+			osV.Vulnerabilities = append(osV.Vulnerabilities, vulnData.Vulnerabilities...)
 		}
 	}
 
@@ -4487,10 +4494,7 @@ func (svc *Service) populateOSVersionDetails(ctx context.Context, osVersion *fle
 
 	osVersion.Vulnerabilities = make(fleet.Vulnerabilities, 0) // avoid null in JSON
 	osVersion.VulnerabilitiesCount = vulnData.Count
-	for _, vuln := range vulnData.Vulnerabilities {
-		vuln.DetailsLink = fmt.Sprintf("https://nvd.nist.gov/vuln/detail/%s", vuln.CVE)
-		osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vuln)
-	}
+	osVersion.Vulnerabilities = append(osVersion.Vulnerabilities, vulnData.Vulnerabilities...)
 
 	if fleet.IsLinux(osVersion.Platform) && includeKernels {
 		emptyKernels := make([]*fleet.Kernel, 0)
@@ -4608,25 +4612,15 @@ func (svc *Service) getHostDiskEncryptionKey(ctx context.Context, host *fleet.Ho
 	var decryptFn func(b64 string) (string, error)
 	switch {
 	case host.IsLUKSSupported():
-		if svc.config.Server.PrivateKey == "" {
-			return nil, errors.New("private key is unavailable")
-		}
 		decryptFn = func(b64 string) (string, error) {
 			return mdm.DecodeAndDecrypt(b64, svc.config.Server.PrivateKey)
 		}
 	case host.FleetPlatform() == "windows":
 		// The server private key is tried first: it reads every key escrowed by this release and is cheap to try. Keys
 		// escrowed by older releases are encrypted to the WSTEP certificate until the hourly job re-encrypts them, so
-		// the certificate is the fallback, loaded only then. Older releases needed no private key, so a deployment
-		// without one still reads its legacy keys. Windows MDM does not need to be on to read a key.
-		if svc.config.Server.PrivateKey == "" && !svc.config.MDM.IsMicrosoftWSTEPSet() {
-			return nil, errors.New("private key is unavailable")
-		}
+		// the certificate is the fallback, loaded only then. Windows MDM does not need to be on to read a key.
 		decryptFn = func(b64 string) (string, error) {
-			plain, err := "", errors.New("private key is unavailable")
-			if svc.config.Server.PrivateKey != "" {
-				plain, err = mdm.DecodeAndDecrypt(b64, svc.config.Server.PrivateKey)
-			}
+			plain, err := mdm.DecodeAndDecrypt(b64, svc.config.Server.PrivateKey)
 			if err == nil || !svc.config.MDM.IsMicrosoftWSTEPSet() {
 				return plain, err
 			}

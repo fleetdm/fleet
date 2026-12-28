@@ -21,7 +21,10 @@ const DELETE_SW_INSTALLED_DURING_SETUP_ERROR_MSG = (
   </>
 );
 
-const getPlatformMessage = (isAppStoreApp: boolean, isAndroidApp: boolean) => {
+const getPlatformMessage = (
+  isAppleAppStoreApp: boolean,
+  isAndroidApp: boolean
+) => {
   // Android apps do not have pending installs/uninstalls as they are initiated through setup experience or by user
   if (isAndroidApp) {
     return (
@@ -32,7 +35,7 @@ const getPlatformMessage = (isAppStoreApp: boolean, isAndroidApp: boolean) => {
   }
 
   // VPP apps pending installs/uninstalls commands are not cancelled (future story #25912) but results only show in activity feed, as software is removed from host's software library
-  if (isAppStoreApp) {
+  if (isAppleAppStoreApp) {
     return (
       <>
         <p>
@@ -78,7 +81,7 @@ interface IDeleteSoftwareModalProps {
   onExit: () => void;
   onSuccess: () => void;
   gitOpsModeEnabled?: boolean;
-  isAppStoreApp?: boolean;
+  isAppleAppStoreApp?: boolean;
   isAndroidApp?: boolean;
   /** When true, the modal title reads "Delete version" instead of "Delete
    * software" and the title-level metadata warning is suppressed — we're
@@ -100,7 +103,7 @@ const DeleteSoftwareModal = ({
   onExit,
   onSuccess,
   gitOpsModeEnabled,
-  isAppStoreApp = false,
+  isAppleAppStoreApp = false,
   isAndroidApp = false,
   canActivateMultiplePackages = false,
   packageName,
@@ -188,7 +191,7 @@ const DeleteSoftwareModal = ({
           it will reappear when GitOps runs.
         </InfoBanner>
       )}
-      {getPlatformMessage(isAppStoreApp, isAndroidApp)}
+      {getPlatformMessage(isAppleAppStoreApp, isAndroidApp)}
       {isDeletingCustomMetaData && (
         <p>Custom icon and display name will be deleted.</p>
       )}

@@ -218,7 +218,7 @@ fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
 sudo rm -rf "$APPDIR/.Paradev.app.fleet-new" || exit 1
-if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new"; then
+if ! sudo mkdir "$APPDIR/.Paradev.app.fleet-new" || ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new/Paradev.app"; then
 	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	exit 1
 fi
@@ -227,13 +227,16 @@ if [ -d "$APPDIR/Paradev.app" ] && ! sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Para
 	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
 	exit 1
 fi
-if ! sudo mv "$APPDIR/.Paradev.app.fleet-new" "$APPDIR/Paradev.app"; then
+if ! sudo mv "$APPDIR/.Paradev.app.fleet-new/Paradev.app" "$APPDIR"; then
 	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
-	if [ -d "$TMPDIR/Paradev.app.bkp" ]; then
+	if [ -e "$APPDIR/Paradev.app" ]; then
+		echo "Paradev.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Paradev.app.bkp" ]; then
 		sudo mv "$TMPDIR/Paradev.app.bkp" "$APPDIR/Paradev.app"
 	fi
 	exit 1
 fi
+sudo rmdir "$APPDIR/.Paradev.app.fleet-new"
 # Versions before 2.0.12 installed as "Superset.app" with the same bundle ID.
 # Remove it so the host doesn't keep reporting the old version.
 sudo rm -rf "$APPDIR/Superset.app"

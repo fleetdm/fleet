@@ -11,7 +11,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Merge duplicate software that kept an old checksum", Up_20261201175537, Down_20261201175537)
+	MigrationClient.AddMigration("Merge duplicate software that kept an old checksum", Up_20261201175537)
 }
 
 // Vars so tests can lower them to exercise the batching.
@@ -334,8 +334,4 @@ func queryRows20261201175537(tx *sql.Tx, stmt string, args []any, scan func(rows
 
 func placeholders20261201175537(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
-}
-
-func Down_20261201175537(tx *sql.Tx) error {
-	return nil
 }

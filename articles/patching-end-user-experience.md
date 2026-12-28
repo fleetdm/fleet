@@ -139,7 +139,7 @@ Fleet doesn't show a notification, and ignores the pre-install query, when the i
 
 Fleet creates the patch policy with no software automation, so nothing installs on its own. The policy tells you which hosts run an outdated version.
 
-End users update the app when they choose. If the app is available in [self-service](https://fleetdm.com/guides/software-self-service), they select the Fleet icon in the menu bar, select **Self-service**, and update the app from there.
+End users update the app when they choose. If the app is available in [self-service](https://fleetdm.com/guides/software-self-service), they select the Fleet icon in the menu bar, select **Self service**, and update the app from there.
 
 
 ## Hide the Fleet Desktop app in Finder

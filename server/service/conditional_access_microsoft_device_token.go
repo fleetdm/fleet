@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -15,8 +16,10 @@ import (
 	"github.com/MicahParks/jwkset"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	hostctx "github.com/fleetdm/fleet/v4/server/contexts/host"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	microsoft_mdm "github.com/fleetdm/fleet/v4/server/mdm/microsoft"
 	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 )
@@ -34,6 +37,107 @@ func entraDeviceNonce(secret, hostUUID string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte("entra-device-nonce|" + hostUUID))
 	return hostUUID + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// entraEUANonce is entraDeviceNonce for end user authentication at enrollment. The label
+// differs so a token for one purpose can't be replayed for the other.
+func entraEUANonce(secret, hostUUID string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("entra-eua-nonce|" + hostUUID))
+	return hostUUID + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// entraEUATokenRequest returns the token request to send with END_USER_AUTH_REQUIRED, or nil.
+// It only needs Fleet to be connected to Entra: Linux has no conditional access to turn on.
+func (svc *Service) entraEUATokenRequest(ctx context.Context, platform, hardwareUUID string) *fleet.OrbitEntraDeviceTokenRequest {
+	clientID := svc.config.MicrosoftCompliancePartner.ClientID
+	if platform != "linux" || clientID == "" || !hostUUIDRe.MatchString(hardwareUUID) || !license.IsPremium(ctx) {
+		return nil
+	}
+	integration, err := svc.ds.ConditionalAccessMicrosoftGet(ctx)
+	if err != nil {
+		if !fleet.IsNotFound(err) {
+			// The token request is optional: without it the end user signs in with the browser.
+			svc.logger.ErrorContext(ctx, "get conditional access integration, skipping Entra token request for end user authentication",
+				"host_uuid", hardwareUUID, "err", err)
+		}
+		return nil
+	}
+	if integration == nil || !integration.SetupDone {
+		return nil
+	}
+	return &fleet.OrbitEntraDeviceTokenRequest{
+		TenantID: integration.TenantID,
+		ClientID: clientID,
+		Nonce:    entraEUANonce(integration.ProxyServerSecret, hardwareUUID),
+	}
+}
+
+// entraEUATokenMaxSize is well above the ~1.5 KB of an Entra ID token.
+const entraEUATokenMaxSize = 8 << 10
+
+// entraTokenLooksValid is a cheap check that a token could be an Entra ID token. Orbit enroll
+// only needs the enroll secret, so a bad token mustn't cost a signing key fetch.
+func entraTokenLooksValid(rawToken string) bool {
+	if len(rawToken) > entraEUATokenMaxSize {
+		return false
+	}
+	parts := strings.Split(rawToken, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	headerJSON, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return false
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return false
+	}
+	return header.Alg == jwt.SigningMethodRS256.Alg() && header.Kid != ""
+}
+
+// processLinuxEntraIDToken authenticates the end user of a Linux host from an Entra-signed ID
+// token fleetd got for the logged-in user, and returns the UUID of the user's IdP account. Any
+// account of the connected tenant passes, whatever IdP end user authentication uses. A token
+// Fleet can't accept gets the same response as no token, so fleetd falls back to the browser.
+func (svc *Service) processLinuxEntraIDToken(ctx context.Context, hostUUID, idToken string) (string, error) {
+	req := svc.entraEUATokenRequest(ctx, "linux", hostUUID)
+	if req == nil {
+		return "", fleet.NewOrbitIDPAuthRequiredError()
+	}
+	reject := func(reason string) (string, error) {
+		svc.logger.WarnContext(ctx, "Entra ID token rejected, falling back to end user auth prompt",
+			"host_uuid", hostUUID, "reason", reason)
+		authErr := fleet.NewOrbitIDPAuthRequiredError()
+		authErr.EntraTokenRequest = req
+		return "", authErr
+	}
+	if !entraTokenLooksValid(idToken) {
+		return reject("malformed token")
+	}
+	claims, err := verifyEntraDeviceToken(ctx, idToken, req.TenantID, req.ClientID, svc.clock.Now())
+	if err != nil {
+		return reject(err.Error())
+	}
+	if !hmac.Equal([]byte(claims.Nonce), []byte(req.Nonce)) {
+		return reject("nonce mismatch")
+	}
+	upn := claims.PreferredUsername
+	if !microsoft_mdm.IsValidUPN(upn) {
+		return reject("invalid preferred_username")
+	}
+	idpAcctUUID, err := svc.ensureMDMIdPAccountForUPN(ctx, upn)
+	if err != nil {
+		return "", err
+	}
+	// The object ID stays the same when the user's UPN is renamed.
+	svc.logger.InfoContext(ctx, "end user authenticated with Entra ID token at orbit enroll",
+		"host_uuid", hostUUID, "entra_oid", claims.ObjectID, "entra_tid", claims.TenantID)
+	return idpAcctUUID, nil
 }
 
 // conditionalAccessMicrosoftForHost returns the integration if the host must report its Entra
@@ -139,6 +243,7 @@ type entraDeviceTokenClaims struct {
 	DeviceID          string `json:"deviceid"`
 	Nonce             string `json:"nonce"`
 	PreferredUsername string `json:"preferred_username"`
+	ObjectID          string `json:"oid"`
 }
 
 // entraSigningKeysError is a failure to get Entra's signing keys, a server-side problem

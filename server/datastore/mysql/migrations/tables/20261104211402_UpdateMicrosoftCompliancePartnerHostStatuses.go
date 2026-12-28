@@ -6,7 +6,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Clean up Microsoft compliance partner host statuses and add the verified column", Up_20261104211402, Down_20261104211402)
+	MigrationClient.AddMigration("Clean up Microsoft compliance partner host statuses and add the verified column", Up_20261104211402)
 }
 
 // Up_20261104211402 prepares the Entra device IDs for one owner per device ID:
@@ -51,9 +51,5 @@ func Up_20261104211402(tx *sql.Tx) error {
 			return fmt.Errorf("add device_id index to microsoft_compliance_partner_host_statuses: %w", err)
 		}
 	}
-	return nil
-}
-
-func Down_20261104211402(tx *sql.Tx) error {
 	return nil
 }

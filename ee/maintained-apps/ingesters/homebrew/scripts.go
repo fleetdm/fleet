@@ -74,8 +74,10 @@ func installScriptForApp(app inputApp, cask *brewCask) (string, error) {
 				// ownership and umask instead of whatever the extraction left.
 				// A leftover staging dir that can't be removed would make cp -R
 				// nest the new bundle inside it, so stop there.
+				// It's staged under its final name inside a folder, so the swap can
+				// rename it into $APPDIR instead of onto the app's path.
 				sb.Writef(`rm -rf "$APPDIR/.%[2]s.fleet-new" || exit 1
-if ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new"; then
+if ! mkdir "$APPDIR/.%[2]s.fleet-new" || ! cp -R "$TMPDIR/%[1]s" "$APPDIR/.%[2]s.fleet-new/%[2]s"; then
 	rm -rf "$APPDIR/.%[2]s.fleet-new"
 	exit 1
 fi`, appPath, appBase)
@@ -94,18 +96,25 @@ fi`, appPath, appBase)
 			} else {
 				sb.Writef("quit_and_track_application '%s' || exit 1", app.UniqueIdentifier)
 			}
+			// An updater that runs when the app quits (ShipIt, Sparkle) can put the
+			// app back before the swap. mv onto an existing bundle nests the copy
+			// inside it and exits 0; renaming into $APPDIR fails instead, and the
+			// app that's there is left in place.
 			for _, appBase := range appBases {
 				sb.Writef(`if [ -d "$APPDIR/%[1]s" ] && ! mv "$APPDIR/%[1]s" "$TMPDIR/%[1]s.bkp"; then
 	%[2]s
 	exit 1
 fi
-if ! mv "$APPDIR/.%[1]s.fleet-new" "$APPDIR/%[1]s"; then
+if ! mv "$APPDIR/.%[1]s.fleet-new/%[1]s" "$APPDIR"; then
 	%[2]s
-	if [ -d "$TMPDIR/%[1]s.bkp" ]; then
+	if [ -e "$APPDIR/%[1]s" ]; then
+		echo "%[1]s was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/%[1]s.bkp" ]; then
 		mv "$TMPDIR/%[1]s.bkp" "$APPDIR/%[1]s"
 	fi
 	exit 1
-fi`, appBase, removeStaged)
+fi
+rmdir "$APPDIR/.%[1]s.fleet-new"`, appBase, removeStaged)
 			}
 			// Relaunch the app if it was running before installation. Open it by
 			// path when the cask installs a single app; with several, which one has
@@ -140,7 +149,7 @@ fi`, appBase, removeStaged)
 				source := artifact.Binary[0].String
 				target := artifact.Binary[1].Other.Target
 
-				if !strings.Contains(target, "$HOMEBREW_PREFIX") &&
+				if binaryTargetOnHost(target) &&
 					!strings.Contains(source, "$HOMEBREW_PREFIX") {
 					sb.Symlink(source, target)
 				}
@@ -209,13 +218,8 @@ func uninstallScriptForApp(app inputApp, cask *brewCask) string {
 		case len(artifact.Binary) > 0:
 			if len(artifact.Binary) == 2 {
 				target := artifact.Binary[1].Other.Target
-				switch {
-				case strings.Contains(target, "$HOMEBREW_PREFIX"):
-				case strings.HasPrefix(target, "$APPDIR/"):
-					// Single quotes would stop $APPDIR from expanding, so rm got a literal path.
-					sb.RemoveFile(fmt.Sprintf(`"%s"`, escapeCaskPath(target)))
-				default:
-					sb.RemoveFile(shellSingleQuote(target))
+				if binaryTargetOnHost(target) {
+					sb.RemoveFile(caskShellWord(target))
 				}
 			}
 		case len(artifact.Uninstall) > 0:
@@ -291,7 +295,7 @@ func uninstallArtifactOrder(artifact *brewUninstall) int {
 		return PriorityLaunchctl
 	case len(artifact.Quit.String)+len(artifact.Quit.Other) > 0:
 		return PriorityQuit
-	case len(artifact.Signal.String)+len(artifact.Signal.Other) > 0:
+	case len(artifact.Signal) > 0:
 		return PrioritySignal
 	case len(artifact.LoginItem.String)+len(artifact.LoginItem.Other) > 0:
 		return PriorityLoginItem
@@ -367,6 +371,27 @@ func escapeCaskPath(s string) string {
 	return shellDoubleQuoteEscape(s)
 }
 
+// caskShellWord quotes a cask-supplied path or argument as one shell word.
+// Single quotes would stop a leading $APPDIR from expanding, so those paths are
+// double-quoted with everything after the prefix escaped.
+func caskShellWord(s string) string {
+	if strings.HasPrefix(s, "$APPDIR/") {
+		return `"` + escapeCaskPath(s) + `"`
+	}
+	return shellSingleQuote(s)
+}
+
+// binaryTargetOnHost reports whether a cask binary target is a path the
+// generated scripts can manage. brew resolves a bare name (no leading "/") to
+// $HOMEBREW_PREFIX/bin, and $HOMEBREW_PREFIX paths only exist where Homebrew is
+// installed; written as-is, either would land in fleetd's working directory.
+func binaryTargetOnHost(target string) bool {
+	if strings.Contains(target, "$HOMEBREW_PREFIX") {
+		return false
+	}
+	return strings.HasPrefix(target, "/") || strings.HasPrefix(target, "$APPDIR/")
+}
+
 var inertBareword = regexp.MustCompile(`^[A-Za-z0-9_./+][A-Za-z0-9_./+-]*$`)
 
 // inertShellWord reports whether s is safe to emit as a single unquoted shell
@@ -408,9 +433,12 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 			panic("executable not found or not a string in script")
 		}
 
-		// Build the command with arguments if present
+		inAppBundle := strings.HasPrefix(executable, "$APPDIR/")
+		if inAppBundle {
+			sb.AddVariable("APPDIR", `"/Applications/"`)
+		}
 		var cmdParts []string
-		cmdParts = append(cmdParts, shellSingleQuote(executable))
+		cmdParts = append(cmdParts, caskShellWord(executable))
 
 		// Handle args if present
 		if argsVal, hasArgs := script.Other["args"]; hasArgs {
@@ -423,7 +451,7 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 				if !ok {
 					panic("all args must be strings")
 				}
-				cmdParts = append(cmdParts, shellSingleQuote(argStr))
+				cmdParts = append(cmdParts, caskShellWord(argStr))
 			}
 		}
 
@@ -436,6 +464,9 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 		}
 
 		addUserVar()
+		if slices.ContainsFunc(cmdParts, func(p string) bool { return strings.HasPrefix(p, `"$APPDIR/`) }) {
+			sb.AddVariable("APPDIR", `"/Applications/"`)
+		}
 
 		cmd := strings.Join(cmdParts, " ")
 
@@ -462,11 +493,22 @@ func processScript(script optjson.StringOr[map[string]any], sb *scriptBuilder, a
 		if needsSudo {
 			cmd = "sudo " + cmd
 		}
-		line := fmt.Sprintf(`(%s; %s)`, cdConsoleUserHome, cmd)
+		var orTrue string
 		if !mustSucceed {
-			line += " || true"
+			orTrue = " || true"
 		}
-		sb.Write(line)
+		// Homebrew runs a script without sudo as the user, and an app's own CLI
+		// acts on that user's state (e.g. a daemon under their home), so run it as
+		// the console user with their HOME rather than as root.
+		if inAppBundle && !needsSudo {
+			sb.Writef(`if [[ -n "$LOGGED_IN_USER" && "$LOGGED_IN_USER" != "root" && "$LOGGED_IN_USER" != "loginwindow" ]]; then
+  (%s; sudo -u "$LOGGED_IN_USER" -H %s)%s
+else
+  printf 'Not logged into a non-root GUI; skipping %%s.\n' %s
+fi`, cdConsoleUserHome, cmd, orTrue, shellSingleQuote(executable))
+			return
+		}
+		sb.Writef(`(%s; %s)%s`, cdConsoleUserHome, cmd, orTrue)
 	} else if len(script.String) > 0 {
 		if strings.Contains(script.String, "$HOMEBREW_PREFIX") {
 			return
@@ -554,11 +596,14 @@ func processUninstallArtifact(u *brewUninstall, sb *scriptBuilder, bundleID stri
 	// per the spec, signals can't have a different format. In the homebrew
 	// source code an error is raised when the format is different.
 	var signalsApp bool
-	if u.Signal.IsOther && len(u.Signal.Other) == 2 {
+	for _, pair := range u.Signal {
+		if len(pair) != 2 {
+			continue
+		}
 		addUserVar()
 		sb.AddFunction("send_signal", sendSignalFunc)
-		sb.Writef(`send_signal %s %s "$LOGGED_IN_USER"`, shellSingleQuote(u.Signal.Other[0]), shellSingleQuote(u.Signal.Other[1]))
-		signalsApp = quitTargetsApp(u.Signal.Other[1], bundleID)
+		sb.Writef(`send_signal %s %s "$LOGGED_IN_USER"`, shellSingleQuote(pair[0]), shellSingleQuote(pair[1]))
+		signalsApp = signalsApp || quitTargetsApp(pair[1], bundleID)
 	}
 
 	// brew runs early_script ahead of every other directive; keep that order so
@@ -681,8 +726,10 @@ func uninstallQuitsApp(cask *brewCask, bundleID string) bool {
 func uninstallSignalsApp(cask *brewCask, bundleID string) bool {
 	for _, artifact := range cask.Artifacts {
 		for _, u := range artifact.Uninstall {
-			if u.Signal.IsOther && len(u.Signal.Other) == 2 && quitTargetsApp(u.Signal.Other[1], bundleID) {
-				return true
+			for _, pair := range u.Signal {
+				if len(pair) == 2 && quitTargetsApp(pair[1], bundleID) {
+					return true
+				}
 			}
 		}
 	}

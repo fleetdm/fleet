@@ -30,7 +30,7 @@ controls:
 
 ## Verify
 
-1. On the host's **Host details** page in Fleet, open the **OS settings** tab and confirm the profile shows as **Verified**.
+1. On the host's **Host details** page in Fleet, open the **Controls** tab and confirm the profile shows as **Verified**.
 2. On the host, open the **Print** dialog from any app and confirm the printer appears under **Printer**.
 3. Print a test page from the host to confirm the connection works, not just that the profile installed.
 

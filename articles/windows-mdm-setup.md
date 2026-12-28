@@ -42,7 +42,7 @@ How to generate a certificate and key:
 
 1. With [OpenSSL](https://www.openssl.org/) installed, open your Terminal (macOS) or PowerShell (Windows) and run the following command to create a key: `openssl genrsa --traditional -out fleet-mdm-win-wstep.key 4096`.
 
-2. Create a certificate: `openssl req -x509 -new -nodes -key fleet-mdm-win-wstep.key -sha256 -days 3652 -out fleet-mdm-win-wstep.crt -subj '/CN=Fleet Root CA/C=US/O=Fleet.'`.
+2. Create a certificate: `openssl req -x509 -new -nodes -key fleet-mdm-win-wstep.key -sha384 -days 3652 -out fleet-mdm-win-wstep.crt -subj '/CN=Fleet Root CA/C=US/O=Fleet.'`.
 
 > Note: The default `openssl` binary installed on macOS is actually `LibreSSL`, which doesn't support the `--traditional` flag. To successfully generate these files, make sure you're using `OpenSSL` and not `LibreSSL`. You can check what your `openssl` command points to by running `openssl version`.
 
@@ -404,7 +404,7 @@ A host is assigned to the default fleet only when it enrolls in MDM before Fleet
 
 _Available in Fleet Premium_
 
-Fleet can read your tenant's Windows Autopilot registry and show every registered device as a **Pending** host before anyone unboxes it. Fleet also records each device's Autopilot group tag and returns it on the hosts API. When a device enrolls, Fleet reuses the pending host instead of creating a second one, and the host keeps the fleet you put it in.
+Fleet can read your tenant's Windows Autopilot devices and show each one as a **Pending** host before anyone unboxes it. Devices that use Autopilot device preparation (v2) show up too, if Intune knows about them before they enroll. Fleet also records the Autopilot group tag of devices that have one and returns it on the hosts API. When a device enrolls, Fleet reuses the pending host instead of creating a second one, and the host keeps the fleet you put it in.
 
 Fleet reads the registry through the Microsoft Graph API, which needs its own Entra app registration. This is not the same as the tenant IDs and client IDs from [automatic enrollment](#step-2-connect-fleet-to-microsoft-entra-id). Those authorize your Windows hosts to enroll into Fleet. This credential is what Fleet authenticates as when it calls Microsoft.
 
@@ -464,7 +464,7 @@ Fleet syncs every 5 minutes, so give it a cycle before your devices appear. To c
 
 2. Filter by **Status** > **Pending**, or search for the serial number of a device you registered with Autopilot.
 
-> **Note:** Fleet matches Autopilot devices to hosts by hardware serial number. It skips any device whose serial is a factory placeholder, such as `Default string` or `To be filled by O.E.M.`. Those devices stay visible in Intune but won't appear in Fleet. Support for them is [planned](https://github.com/fleetdm/fleet/issues/51180).
+> **Note:** When a device enrolls, Fleet matches it to its pending host by the Autopilot device ID that Microsoft assigns, and falls back to the hardware serial number. Devices with a factory placeholder serial, such as `Default string` or `To be filled by O.E.M.`, still show as **Pending** hosts.
 
 New pending hosts land in the fleet set as **Default fleet** in **Settings** > **Integrations** > **MDM** > **Windows MDM**. If you haven't set one, they land in "Unassigned". Enrolling the device doesn't move it, so a fleet you assign now survives enrollment.
 
@@ -477,6 +477,23 @@ Fleet can automatically migrate your Windows hosts from another MDM solution to 
 Follow the [steps above](#turn-on-windows-mdm) to turn on Windows MDM in Fleet.
 
 ### Step 2: Install Fleet's agent on the hosts
+
+> **Warning:** When a host leaves your current MDM solution, Windows uninstalls every app that solution installed as a line-of-business (MSI) app. If you deployed Fleet's agent (fleetd) this way, the host loses it about 5 minutes later (during Fleet testing), before MDM is turned on. You'll need another remote access tool or help from the end user to reinstall it. Apps installed by the MDM solution's own agent, like Intune Win32 apps, stay installed.
+>
+> Before you turn on automatic migration:
+> - Run the report below on the hosts you plan to migrate.
+> - If fleetd is on the list, uninstall it with your current MDM solution (in Intune, change the app's assignment to **Uninstall**). Then reinstall it with a method Windows doesn't remove, such as Group Policy, a script, or an Intune Win32 app.
+> - Plan to reinstall the other apps on the list that your end users need, like web browsers, with Fleet.
+
+To find line-of-business apps on your hosts, run this as a live report:
+
+```sql
+SELECT p.name, p.version, p.identifying_number
+FROM registry r
+JOIN programs p ON upper(p.identifying_number) = upper(r.name)
+WHERE r.key LIKE 'HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\EnterpriseDesktopAppManagement\%\MSI'
+  AND r.type = 'subkey';
+```
 
 1. [Enroll](https://fleetdm.com/docs/using-fleet/enroll-hosts) the Windows hosts you want to migrate to Fleet.
 

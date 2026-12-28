@@ -55,7 +55,7 @@ Then set the option:
 - Environment variable: `FLEET_MDM_WINDOWS_ONE_TIME_ENROLL_SECRETS=true`
 - YAML key: `mdm.windows_one_time_enroll_secrets: true`
 
-The setting only affects Windows hosts that have MDM turned on. If fleetd was already installed when a host turned on MDM, the host keeps its original enroll secret and stays enrolled. If it has to enroll again, resend the "Fleetd enroll secret" profile from **Host details > OS settings**.
+The setting only affects Windows hosts that have MDM turned on. If fleetd was already installed when a host turned on MDM, the host keeps its original enroll secret and stays enrolled. If it has to enroll again, resend the "Fleetd enroll secret" profile from **Host details > Controls**.
 
 > **Warning:** Fleet isn't notified when MDM is turned off on a device, for example when the device is re-imaged. That device can't enroll fleetd with a package. To bring it back, enroll it in MDM again with Windows Autopilot, Microsoft Entra, or **Settings > Accounts > Access work or school**. If it can't enroll in MDM again, delete its host in Fleet. Fleet removes the old enrollment after the [`mdm.windows_enrollment_retention`](https://fleetdm.com/docs/configuration/fleet-server-configuration#mdm-windows-enrollment-retention) period, which is 30 days by default. Then fleetd can enroll with a package.
 
@@ -178,7 +178,7 @@ Some settings relax a security check to make testing or a migration easier. In a
 
 ## Verify
 
-1. In Fleet, open a Windows host that has MDM turned on and go to **Host details > OS settings**. With Windows one-time enroll secrets on, the "Fleetd enroll secret" profile is in the list.
+1. In Fleet, open a Windows host that has MDM turned on and go to **Host details > Controls**. With Windows one-time enroll secrets on, the "Fleetd enroll secret" profile is in the list.
 2. Enroll a test device on each platform you changed, and confirm that it shows up in Fleet.
 3. Check the activity feed for `host_enrollment_rejected` activities. Fleet records one when it refuses an enrollment, at most once per host and reason every 12 hours.
 
@@ -186,7 +186,7 @@ Some settings relax a security check to make testing or a migration easier. In a
 
 **A host can't enroll again after its node key was deleted**
 
-The host already used its one-time enroll secret, so it needs a new one. For a Windows host, select **Resend** on the "Fleetd enroll secret" profile in **Host details > OS settings**. The host enrolls again at its next MDM check-in. If the host runs a fleetd version older than 1.63.0, reinstall fleetd instead. For a Mac, resend the "Fleetd configuration" profile from the host's **Controls** tab, then restart fleetd. End users can't resend these profiles from the **My device** page.
+The host already used its one-time enroll secret, so it needs a new one. For a Windows host, select **Resend** on the "Fleetd enroll secret" profile in **Host details > Controls**. The host enrolls again at its next MDM check-in. If the host runs a fleetd version older than 1.63.0, reinstall fleetd instead. For a Mac, resend the "Fleetd configuration" profile from the host's **Controls** tab, then restart fleetd. End users can't resend these profiles from the **My device** page.
 
 **A re-imaged Windows device can't enroll with a fleetd package**
 

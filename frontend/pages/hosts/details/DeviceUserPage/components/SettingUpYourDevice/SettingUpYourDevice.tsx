@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import RevealButton from "components/buttons/RevealButton";
 import Card from "components/Card";
 import Icon from "components/Icon";
+import Spinner from "components/Spinner";
 import Textarea from "components/Textarea";
 import TooltipWrapper from "components/TooltipWrapper";
 import { ISetupStep } from "interfaces/setup";
@@ -19,24 +20,36 @@ import SetupStatusTable from "./SetupStatusTable";
 const baseClass = "setting-up-your-device";
 
 interface ISettingUpYourDevice {
-  setupSteps: ISetupStep[];
-  toggleInfoModal: () => void;
-  requireAllSoftware: boolean;
-  platform: string;
+  /** Undefined until the steps are known: the in-progress message shows with a spinner. */
+  setupSteps?: ISetupStep[];
+  toggleInfoModal?: () => void;
+  requireAllSoftware?: boolean;
+  platform?: string;
+  /** Windows sign-in screen during zero-touch setup, where a restart doesn't retry setup. */
+  onSignInScreen?: boolean;
+  /** Zero-touch setup failed, which can happen with no failed step. */
+  setupFailed?: boolean;
+  /** Zero-touch setup is still running, which can be after every step finished. */
+  settingUp?: boolean;
 }
 
 const SettingUpYourDevice = ({
   setupSteps,
   toggleInfoModal,
-  requireAllSoftware,
+  requireAllSoftware = false,
   platform,
+  onSignInScreen = false,
+  setupFailed = false,
+  settingUp = false,
 }: ISettingUpYourDevice) => {
   const [showError, setShowError] = useState(false);
   let title;
   let message;
-  const failedSoftware = requireAllSoftware
-    ? getFailedSoftwareInstall(setupSteps)
-    : null;
+  const failedSoftware =
+    setupSteps && requireAllSoftware
+      ? getFailedSoftwareInstall(setupSteps)
+      : null;
+  const isFailed = !!failedSoftware || setupFailed;
   if (failedSoftware) {
     title = "Device setup failed";
     message = (
@@ -52,18 +65,32 @@ const SettingUpYourDevice = ({
           </b>{" "}
           failed to install.
         </p>
-        <p>
-          <Icon name="error" color="status-error" />{" "}
-          <TooltipWrapper
-            tipContent={<>Hold down power button/Touch ID for 5 seconds</>}
-          >
-            Restart your device
-          </TooltipWrapper>{" "}
-          to try again. If this keeps happening, please contact your IT admin.
-        </p>
+        {onSignInScreen ? (
+          <p>
+            <Icon name="error" color="status-error" /> Please contact your IT
+            admin.
+          </p>
+        ) : (
+          <p>
+            <Icon name="error" color="status-error" />{" "}
+            <TooltipWrapper
+              tipContent={<>Hold down power button/Touch ID for 5 seconds</>}
+            >
+              Restart your device
+            </TooltipWrapper>{" "}
+            to try again. If this keeps happening, please contact your IT admin.
+          </p>
+        )}
       </>
     );
-  } else if (hasRemainingSetupSteps(setupSteps)) {
+  } else if (setupFailed) {
+    title = "Device setup failed";
+    message = (
+      <p>
+        <Icon name="error" color="status-error" /> Please contact your IT admin.
+      </p>
+    );
+  } else if (!setupSteps || hasRemainingSetupSteps(setupSteps) || settingUp) {
     title = "Setting up your device...";
     message = (
       <p>
@@ -87,13 +114,14 @@ const SettingUpYourDevice = ({
       <Card paddingSize="xlarge">
         <div className={`${baseClass}__header`}>
           <h2>{title}</h2>
-          {!failedSoftware && platform !== "darwin" && (
+          {!isFailed && toggleInfoModal && platform !== "darwin" && (
             <InfoButton onClick={toggleInfoModal} />
           )}
         </div>
         {message}
-        {!failedSoftware && <SetupStatusTable statuses={setupSteps} />}
-        {failedSoftware && (
+        {!setupSteps && <Spinner delay={0} verticalPadding="small" />}
+        {setupSteps && !isFailed && <SetupStatusTable statuses={setupSteps} />}
+        {!!failedSoftware?.error && (
           <div className={`${baseClass}__failure-state`}>
             <RevealButton
               className={`${baseClass}__accordion-title`}

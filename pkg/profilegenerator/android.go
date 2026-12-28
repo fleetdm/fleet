@@ -124,7 +124,7 @@ func androidPrompts(instructions string) (system, user string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	rules := slices.Concat(sharedRules, []string{sharedRuleEscapeNewlines}, androidRules, fleetRules, deliveryNotesRules)
+	rules := slices.Concat(sharedRules, []string{sharedRuleEscapeNewlines}, androidRules, fleetRules, androidFleetRules, deliveryNotesRules)
 	system = systemPromptFor(androidProfileDescription, androidReferences, androidSchemaDescription, rendered, rules, lighterResponseShape)
 	return system, userPromptFor(androidProfileDescription, instructions, nil), nil
 }

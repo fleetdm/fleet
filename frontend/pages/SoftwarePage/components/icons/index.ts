@@ -28,6 +28,7 @@ import iPadOS from "./iPadOS";
 import LinuxOS from "./LinuxOS";
 import MacOS from "./MacOS";
 import { TMatchedIcon } from "./MatchedIcon";
+import MicrosoftStore from "./MicrosoftStore";
 import OnePassword from "./OnePassword";
 import Package from "./Package";
 import ZeroOneZeroEditor from "./png/010Editor.png";
@@ -89,6 +90,8 @@ import Amie from "./png/Amie.png";
 import AndroidStudio from "./png/AndroidStudio.png";
 import AngryIpScanner from "./png/AngryIpScanner.png";
 import Anka from "./png/Anka.png";
+import Anki from "./png/Anki.png";
+import AnomalyHex from "./png/AnomalyHex.png";
 import AnotherRedisDesktopManager from "./png/AnotherRedisDesktopManager.png";
 import Antigravity from "./png/Antigravity.png";
 import AntigravityIde from "./png/AntigravityIde.png";
@@ -240,6 +243,7 @@ import Cmux from "./png/Cmux.png";
 import Coconutbattery from "./png/Coconutbattery.png";
 import Codeedit from "./png/Codeedit.png";
 import CodemeterRuntimeKit from "./png/CodemeterRuntimeKit.png";
+import CoderDesktop from "./png/CoderDesktop.png";
 import Coderunner from "./png/Coderunner.png";
 import CodexApp from "./png/CodexApp.png";
 import Codexbar from "./png/Codexbar.png";
@@ -257,9 +261,11 @@ import Copyq from "./png/Copyq.png";
 import Cork from "./png/Cork.png";
 import CotEditor from "./png/CotEditor.png";
 import CpuZ from "./png/CpuZ.png";
+import Cra from "./png/Cra.png";
 import CrashPlan from "./png/CrashPlan.png";
 import CreativeForceKelvin from "./png/CreativeForceKelvin.png";
 import CreativeForceTriad from "./png/CreativeForceTriad.png";
+import Crest from "./png/Crest.png";
 import CrestronAirmedia from "./png/CrestronAirmedia.png";
 import CrestronAirmediaPeripherals from "./png/CrestronAirmediaPeripherals.png";
 import CriblEdge from "./png/CriblEdge.png";
@@ -302,6 +308,7 @@ import DefaultFolderX from "./png/DefaultFolderX.png";
 import DelineaConnectionManager from "./png/DelineaConnectionManager.png";
 import DellCommandUpdate from "./png/DellCommandUpdate.png";
 import DellDisplayAndPeripheralManager from "./png/DellDisplayAndPeripheralManager.png";
+import DellOptimizer from "./png/DellOptimizer.png";
 import Descript from "./png/Descript.png";
 import Deskflow from "./png/Deskflow.png";
 import Deskpad from "./png/Deskpad.png";
@@ -519,6 +526,7 @@ import Hazel from "./png/Hazel.png";
 import Hazeover from "./png/Hazeover.png";
 import Headlamp from "./png/Headlamp.png";
 import Heidisql from "./png/Heidisql.png";
+import Helium from "./png/Helium.png";
 import Herdr from "./png/Herdr.png";
 import HexFiend from "./png/HexFiend.png";
 import HeyDesktop from "./png/HeyDesktop.png";
@@ -535,6 +543,7 @@ import Hot from "./png/Hot.png";
 import Houdahspot from "./png/Houdahspot.png";
 import HpEasyAdmin from "./png/HpEasyAdmin.png";
 import HpPrimeVirtualCalculator from "./png/HpPrimeVirtualCalculator.png";
+import HTTPToolkit from "./png/HTTPToolkit.png";
 import Hubstaff from "./png/Hubstaff.png";
 import Hwmonitor from "./png/Hwmonitor.png";
 import Hyper from "./png/Hyper.png";
@@ -581,6 +590,7 @@ import Jami from "./png/Jami.png";
 import Jamovi from "./png/Jamovi.png";
 import Jasp from "./png/Jasp.png";
 import Jellyfin from "./png/Jellyfin.png";
+import JetBrainsGateway from "./png/JetBrainsGateway.png";
 import JetBrainsToolbox from "./png/JetBrainsToolbox.png";
 import Jiggler from "./png/Jiggler.png";
 import JitsiMeet from "./png/JitsiMeet.png";
@@ -592,6 +602,7 @@ import JumpDesktop from "./png/JumpDesktop.png";
 import K6 from "./png/K6.png";
 import Kaleidoscope from "./png/Kaleidoscope.png";
 import Kap from "./png/Kap.png";
+import KarabinerElements from "./png/KarabinerElements.png";
 import Kdenlive from "./png/Kdenlive.png";
 import Keepass from "./png/Keepass.png";
 import KeePassXc from "./png/KeePassXc.png";
@@ -847,6 +858,7 @@ import Pandoc from "./png/Pandoc.png";
 import ParallelsClient from "./png/ParallelsClient.png";
 import ParallelsDesktop from "./png/ParallelsDesktop.png";
 import Parsec from "./png/Parsec.png";
+import Paseo from "./png/Paseo.png";
 import PasswordSafe from "./png/PasswordSafe.png";
 import Pastebot from "./png/Pastebot.png";
 import Pcoipclient from "./png/Pcoipclient.png";
@@ -1213,6 +1225,7 @@ import VirtualBuddy from "./png/VirtualBuddy.png";
 import Viscosity from "./png/Viscosity.png";
 import VisualParadigm from "./png/VisualParadigm.png";
 import VisualStudio2022 from "./png/VisualStudio2022.png";
+import VisualStudioCodeInsiders from "./png/VisualStudioCodeInsiders.png";
 import Vivaldi from "./png/Vivaldi.png";
 import VividApp from "./png/VividApp.png";
 import Viz from "./png/Viz.png";
@@ -1392,6 +1405,8 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   androidPlayStore: AndroidPlayStore,
   "angry ip scanner": AngryIpScanner,
   anka: Anka,
+  anki: Anki,
+  "anomaly hex": AnomalyHex,
   "another redis desktop manager": AnotherRedisDesktopManager,
   antigravity: Antigravity,
   "antigravity ide": AntigravityIde,
@@ -1552,8 +1567,10 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cmux: Cmux,
   coconutbattery: Coconutbattery,
   code: VisualStudioCode,
+  "code - insiders": VisualStudioCodeInsiders,
   codeedit: Codeedit,
   "codemeter runtime kit": CodemeterRuntimeKit,
+  "coder desktop": CoderDesktop,
   coderunner: Coderunner,
   codex: CodexApp,
   codexbar: Codexbar,
@@ -1571,9 +1588,11 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   cork: Cork,
   coteditor: CotEditor,
   "cpu-z": CpuZ,
+  cra: Cra,
   crashplan: CrashPlan,
   "creative force kelvin": CreativeForceKelvin,
   "creative force triad": CreativeForceTriad,
+  crest: Crest,
   "crestron airmedia": CrestronAirmedia,
   "crestron airmedia peripherals": CrestronAirmediaPeripherals,
   "cribl edge": CriblEdge,
@@ -1620,6 +1639,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "delinea connection manager": DelineaConnectionManager,
   "dell command update": DellCommandUpdate,
   "dell display and peripheral manager": DellDisplayAndPeripheralManager,
+  "dell optimizer": DellOptimizer,
   descript: Descript,
   deskflow: Deskflow,
   deskpad: Deskpad,
@@ -1847,6 +1867,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   headlamp: Headlamp,
   heidisql: Heidisql,
   herdr: Herdr,
+  hex: AnomalyHex,
   "hex fiend": HexFiend,
   hey: HeyDesktop,
   "hidden bar": Hiddenbar,
@@ -1862,6 +1883,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   houdahspot: Houdahspot,
   "hp easy admin": HpEasyAdmin,
   "hp prime virtual calculator": HpPrimeVirtualCalculator,
+  "http toolkit": HTTPToolkit,
   hubstaff: Hubstaff,
   hwmonitor: Hwmonitor,
   hyper: Hyper,
@@ -1911,6 +1933,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   jamovi: Jamovi,
   jasp: Jasp,
   jellyfin: Jellyfin,
+  "jetbrains gateway": JetBrainsGateway,
   "jetbrains toolbox": JetBrainsToolbox,
   jiggler: Jiggler,
   "jitsi meet": JitsiMeet,
@@ -1921,6 +1944,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   k6: K6,
   kaleidoscope: Kaleidoscope,
   kap: Kap,
+  "karabiner-elements": KarabinerElements,
   kdenlive: Kdenlive,
   keepass: Keepass,
   keepassxc: KeePassXc,
@@ -2028,6 +2052,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "menubar stats": MenubarStats,
   menubarx: Menubarx,
   "merlin project": MerlinProject,
+  microsoftStore: MicrosoftStore,
   "microsoft .net desktop runtime": MicrosoftDotnetRuntime,
   "microsoft .net runtime": MicrosoftDotnetRuntime,
   "microsoft .net sdk": MicrosoftDotnetRuntime,
@@ -2054,6 +2079,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "microsoft teams": Teams,
   "microsoft visual c++": VcRedistX64,
   "microsoft visual studio code": VisualStudioCode,
+  "microsoft visual studio code insiders": VisualStudioCodeInsiders,
   "microsoft word": Word,
   "microsoft.companyportal": IntuneCompanyPortal,
   middle: Middle,
@@ -2196,6 +2222,7 @@ export const SOFTWARE_NAME_TO_ICON_MAP = {
   "parallels client": ParallelsClient,
   "parallels desktop": ParallelsDesktop,
   parsec: Parsec,
+  paseo: Paseo,
   "password safe": PasswordSafe,
   pastebot: Pastebot,
   pd: Pd,
@@ -2757,6 +2784,9 @@ const matchStrictNameSourceToIcon = ({
     // Lightshot registers as "Lightshot-<version>", which the loose match can't key on.
     case name.startsWith("lightshot-") && source === "programs":
       return Lightshot;
+    // A loose key would also match unrelated software like "Helium 10" and "Helium Backup".
+    case name === "helium" || name.startsWith("helium helper"):
+      return Helium;
     default:
       return null;
   }

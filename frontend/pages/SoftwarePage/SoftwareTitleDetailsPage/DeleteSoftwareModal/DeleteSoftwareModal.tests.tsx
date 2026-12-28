@@ -58,8 +58,8 @@ describe("DeleteSoftwareModal", () => {
     ).toBeVisible();
   });
 
-  it("renders App Store message when isAppStoreApp is true", () => {
-    renderModal({ isAppStoreApp: true });
+  it("renders App Store message when isAppleAppStoreApp is true", () => {
+    renderModal({ isAppleAppStoreApp: true });
 
     expect(screen.getByText(/won't be uninstalled/i)).toBeVisible();
     expect(
@@ -145,7 +145,7 @@ describe("DeleteSoftwareModal", () => {
       renderModal({
         versionId: 7,
         isVersionDelete: false,
-        isAppStoreApp: true,
+        isAppleAppStoreApp: true,
       });
 
       expect(screen.getByText("Delete software")).toBeInTheDocument();

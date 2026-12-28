@@ -22,6 +22,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxdb"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
+	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/logging"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
@@ -33,9 +34,6 @@ import (
 	"google.golang.org/api/androidmanagement/v1"
 	"google.golang.org/api/googleapi"
 )
-
-// Used for overriding the private key validation in testing
-var testSetEmptyPrivateKey bool
 
 const (
 	DefaultSignupSSEInterval = 3 * time.Second
@@ -51,7 +49,6 @@ type Service struct {
 	fleetDS          fleet.Datastore
 	androidAPIClient androidmgmt.Client
 	newActivity      fleet.NewActivityFunc
-	serverPrivateKey string
 
 	// Android agent configuration
 	androidAgentConfig config.AndroidAgentConfig
@@ -73,7 +70,6 @@ func NewService(
 	logger *slog.Logger,
 	ds fleet.AndroidDatastore,
 	licenseKey string,
-	serverPrivateKey string,
 	fleetDS fleet.Datastore,
 	newActivity fleet.NewActivityFunc,
 	androidAgentConfig config.AndroidAgentConfig,
@@ -82,7 +78,7 @@ func NewService(
 ) (android.Service, error) {
 	client := NewAMAPIClient(ctx, logger, licenseKey)
 	opts = append([]ServiceOption{WithKeyValueStore(keyValueStore)}, opts...)
-	return NewServiceWithClient(logger, ds, client, serverPrivateKey, fleetDS, newActivity, androidAgentConfig, opts...)
+	return NewServiceWithClient(logger, ds, client, fleetDS, newActivity, androidAgentConfig, opts...)
 }
 
 // ServiceOption configures optional dependencies of the android service.
@@ -113,7 +109,6 @@ func NewServiceWithClient(
 	logger *slog.Logger,
 	ds fleet.AndroidDatastore,
 	client androidmgmt.Client,
-	serverPrivateKey string,
 	fleetDS fleet.Datastore,
 	newActivity fleet.NewActivityFunc,
 	androidAgentConfig config.AndroidAgentConfig,
@@ -130,7 +125,6 @@ func NewServiceWithClient(
 		authz:              authorizer,
 		ds:                 ds,
 		androidAPIClient:   client,
-		serverPrivateKey:   serverPrivateKey,
 		SignupSSEInterval:  DefaultSignupSSEInterval,
 		fleetDS:            fleetDS,
 		newActivity:        newActivity,
@@ -179,11 +173,6 @@ func enterpriseSignupEndpoint(ctx context.Context, _ interface{}, svc android.Se
 
 func (svc *Service) EnterpriseSignup(ctx context.Context) (*android.SignupDetails, error) {
 	if err := svc.authz.Authorize(ctx, &android.Enterprise{}, fleet.ActionWrite); err != nil {
-		return nil, err
-	}
-
-	// Check if server private key is configured (required for Android MDM)
-	if err := svc.checkServerPrivateKey(ctx); err != nil {
 		return nil, err
 	}
 
@@ -247,22 +236,6 @@ func (svc *Service) EnterpriseSignup(ctx context.Context) (*android.SignupDetail
 	}
 
 	return signupDetails, nil
-}
-
-func (svc *Service) checkServerPrivateKey(ctx context.Context) error {
-	if testSetEmptyPrivateKey {
-		return &fleet.BadRequestError{
-			Message: "missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key",
-		}
-	}
-
-	if svc.serverPrivateKey == "" {
-		return &fleet.BadRequestError{
-			Message: "missing required private key. Learn how to configure the private key here: https://fleetdm.com/learn-more-about/fleet-server-private-key",
-		}
-	}
-
-	return nil
 }
 
 func (svc *Service) checkIfAndroidAlreadyConfigured(ctx context.Context) (*fleet.AppConfig, error) {
@@ -650,7 +623,8 @@ func (svc *Service) CreateEnrollmentToken(ctx context.Context, enrollSecret, idp
 	if err != nil {
 		return nil, err
 	}
-	if appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment {
+	// The setting is Premium-only; a value left on after a downgrade to Free is ignored.
+	if appCfg.MDM.OnlyAllowAndroidZeroTouchEnrollment && license.IsPremium(ctx) {
 		return nil, &fleet.ZeroTouchOnlyEnrollmentForbiddenError{}
 	}
 

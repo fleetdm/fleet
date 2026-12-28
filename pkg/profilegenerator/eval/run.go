@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator"
 	"github.com/fleetdm/fleet/v4/pkg/profilegenerator/llm"
+	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 )
 
 const (
@@ -23,6 +25,12 @@ const (
 	DefaultRepeats = 3
 	// MaxRepeats keeps a mistyped repeat count from costing hundreds of real model calls.
 	MaxRepeats = 10
+	// DefaultLatencyBudget is how long Fleet waits for fleetdm.com.  A profile the admin waits half a minute for is a
+	// broken feature even when it's right, so latency is checked like content, declines included.
+	DefaultLatencyBudget = 10 * time.Second
+	// BYOLatencyBudget is how long Fleet waits for a customer's own models.  It covers the whole request, which Fleet
+	// sends to the provider itself.
+	BYOLatencyBudget = 9500 * time.Millisecond
 	// passRate is the share of generations each profile type, and the router, must get right.  A run is judged on its
 	// success rate rather than on one generation out of hundreds coming back wrong.
 	passRate = 0.95
@@ -32,14 +40,11 @@ const (
 )
 
 var (
-	// maxElapsed is how long Fleet waits.  A profile the admin waits half a minute for is a broken feature even when
-	// it's right, so latency is checked like content, declines included.
-	maxElapsed = 10 * time.Second
 	// retryPause is how long a generation the API rate-limited or couldn't serve waits before its one retry, so the
 	// API's trouble doesn't count against a case.
 	retryPause = 3 * time.Second
-	// attemptTimeout is how long one generation is waited for, well past the latency budget so a slow one is reported
-	// as slow, while a stalled one doesn't hold up the cases after it.
+	// attemptTimeout is how long one generation is waited for, or twice the latency budget when that's longer: well past
+	// the budget so a slow one is reported as slow, while a stalled one doesn't hold up the cases after it.
 	attemptTimeout = 60 * time.Second
 )
 
@@ -50,8 +55,16 @@ type Options struct {
 	// RoutingOnly asks only where each Apple case with a route is routed, which makes the router's call alone, for
 	// working on the router.
 	RoutingOnly bool
+	// Naming names and describes each Apple and Windows case rather than generating it.
+	Naming bool
 	// LogAll prints every generated profile, passing ones included, so what no assertion covers can be read.
 	LogAll bool
+	// LatencyBudget is how long a generation may take, DefaultLatencyBudget when zero.  Naming has its own deadline.
+	LatencyBudget time.Duration
+	// Usage, when set, is the generator's client, and its tally is added to the summary.
+	Usage *UsageCounter
+	// Label says what was evaluated, such as the provider and models, at the top of the summary.
+	Label string
 	// Output is where the results and the summary are written.
 	Output io.Writer
 }
@@ -63,6 +76,11 @@ type Summary struct {
 	Routing      RoutingTally
 	// Errors is runs that failed without a generation to tally, such as a router call that errored.
 	Errors int
+	// Latencies is how long each run that didn't error took, by what it was tallied under: a profile type, a naming
+	// platform, or "routing" for a routing-only run.
+	Latencies map[string][]time.Duration
+	// OverBudget is how many runs failed for taking longer than the latency budget, whatever else was wrong.
+	OverBudget int
 }
 
 // Tally is how many of one profile type's generations passed.  An Apple case is tallied under the profile type it
@@ -98,29 +116,59 @@ func (s Summary) Passes() bool {
 type outcome struct {
 	result  *profilegenerator.Result
 	route   *profilegenerator.AppleRoute
+	named   *profilegenerator.NameAndDescription
 	err     error
 	elapsed time.Duration
 }
 
+const routingTally = "routing"
+
 // Run runs each case opts.Repeats times and writes each result and a summary to opts.Output.  Cases run one after
 // another, and a case's repeats together, so a run measures the prompt rather than the API's rate limit.
 func Run(ctx context.Context, generator *profilegenerator.Generator, cases []Case, opts Options) Summary {
-	summary := Summary{Routing: RoutingTally{Wrong: map[string]int{}}}
+	opts.LatencyBudget = cmp.Or(opts.LatencyBudget, DefaultLatencyBudget)
+	summary := Summary{Routing: RoutingTally{Wrong: map[string]int{}}, Latencies: map[string][]time.Duration{}}
 	tallies := map[string]Tally{}
 	var profileTypes []string
+	tally := func(name string, passed bool) {
+		t, ok := tallies[name]
+		if !ok {
+			t.ProfileType = name
+			profileTypes = append(profileTypes, name)
+		}
+		t.Ran++
+		if passed {
+			t.Passed++
+		}
+		tallies[name] = t
+	}
 	for _, c := range cases {
-		if opts.RoutingOnly && (c.Platform != profilegenerator.PlatformApple || c.RoutesTo == "") {
+		if opts.RoutingOnly && (c.Platform != profilegenerator.PlatformApple || c.RoutesTo == "") ||
+			opts.Naming && !CanBeNamed(c) {
 			continue
 		}
 		outcomes := make([]outcome, opts.Repeats)
 		var wg sync.WaitGroup
 		for i := range outcomes {
-			wg.Go(func() { outcomes[i] = runOnce(ctx, generator, c, opts.RoutingOnly) })
+			wg.Go(func() { outcomes[i] = runOnce(ctx, generator, c, opts) })
 		}
 		wg.Wait()
 
 		for i, out := range outcomes {
-			failures, routedTo := assess(c, out, opts.RoutingOnly)
+			if opts.Naming {
+				failures := assessNaming(c, out)
+				name := "naming " + string(c.Platform)
+				tally(name, len(failures) == 0)
+				if out.err == nil {
+					summary.Latencies[name] = append(summary.Latencies[name], out.elapsed)
+				}
+				writeResult(opts, c, i, out, failures)
+				continue
+			}
+			failures, routedTo := assess(c, out, opts.RoutingOnly, opts.LatencyBudget)
+			if out.err == nil && !opts.RoutingOnly && out.elapsed > opts.LatencyBudget {
+				summary.OverBudget++
+			}
 			// A route is tallied apart from the platforms, since a request routed the wrong way already fails as a
 			// generation.
 			if c.RoutesTo != "" && out.err == nil {
@@ -134,18 +182,14 @@ func Run(ctx context.Context, generator *profilegenerator.Generator, cases []Cas
 			switch {
 			case opts.RoutingOnly && out.err != nil:
 				summary.Errors++
-			case !opts.RoutingOnly:
+			case opts.RoutingOnly:
+				summary.Latencies[routingTally] = append(summary.Latencies[routingTally], out.elapsed)
+			default:
 				profileType := expectedProfileType(c)
-				tally, ok := tallies[profileType]
-				if !ok {
-					tally.ProfileType = profileType
-					profileTypes = append(profileTypes, profileType)
+				tally(profileType, len(failures) == 0)
+				if out.err == nil {
+					summary.Latencies[profileType] = append(summary.Latencies[profileType], out.elapsed)
 				}
-				tally.Ran++
-				if len(failures) == 0 {
-					tally.Passed++
-				}
-				tallies[profileType] = tally
 			}
 			writeResult(opts, c, i, out, failures)
 		}
@@ -153,8 +197,26 @@ func Run(ctx context.Context, generator *profilegenerator.Generator, cases []Cas
 	for _, profileType := range profileTypes {
 		summary.ProfileTypes = append(summary.ProfileTypes, tallies[profileType])
 	}
-	writeSummary(opts.Output, summary)
+	writeSummary(opts, summary)
 	return summary
+}
+
+// CanBeNamed is whether a case's platform is one a profile can be named and described for.
+func CanBeNamed(c Case) bool {
+	return c.Platform == profilegenerator.PlatformApple || c.Platform == profilegenerator.PlatformWindows
+}
+
+// assessNaming is what went wrong with one naming run.  NameAndDescribe gives up at its own deadline, so a slow answer
+// is an error.  A request the generator should decline may be named or declined, since its profile is declined either
+// way.
+func assessNaming(c Case, out outcome) []string {
+	switch {
+	case out.err != nil:
+		return []string{"unexpected error: " + out.err.Error()}
+	case out.named.Declined && !c.Expect.ExpectFailure:
+		return []string{"declined to name a profile the case expects"}
+	}
+	return nil
 }
 
 // expectedProfileType is the profile type a case's generation is tallied under.
@@ -170,21 +232,25 @@ func expectedProfileType(c Case) string {
 	return appleDeclines
 }
 
-// runOnce generates a case once, or routes it, and times it.  A generation the API rate-limited or couldn't serve is
+// runOnce generates, routes, or names a case once, and times it.  A generation the API rate-limited or couldn't serve is
 // retried once after a pause, and timed from the retry.
-func runOnce(ctx context.Context, generator *profilegenerator.Generator, c Case, routingOnly bool) outcome {
+func runOnce(ctx context.Context, generator *profilegenerator.Generator, c Case, opts Options) outcome {
 	for attempt := 1; ; attempt++ {
 		startedAt := time.Now()
-		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		timeout := max(attemptTimeout, 2*opts.LatencyBudget)
+		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 		var out outcome
-		if routingOnly {
+		switch {
+		case opts.RoutingOnly:
 			out.route, out.err = generator.RouteApple(attemptCtx, c.Instructions)
-		} else {
+		case opts.Naming:
+			out.named, out.err = generator.NameAndDescribe(attemptCtx, c.Platform, c.Instructions)
+		default:
 			out.result, out.err = generator.Generate(attemptCtx, c.Platform, c.Instructions)
 		}
 		out.elapsed = time.Since(startedAt)
 		if out.err != nil && errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			out.err = fmt.Errorf("gave up after %s: %w", attemptTimeout, out.err)
+			out.err = ctxerr.Wrapf(ctx, out.err, "gave up after %s", timeout)
 		}
 		cancel()
 		if attempt == 1 && isWorthRetryingAfterAPause(out.err) {
@@ -205,7 +271,7 @@ func isWorthRetryingAfterAPause(err error) bool {
 
 // assess is what went wrong with one run of a case, and where an Apple request was routed: a profile type,
 // RouteDecline, or empty when it wasn't routed.
-func assess(c Case, out outcome, routingOnly bool) (failures []string, routedTo profilegenerator.ProfileType) {
+func assess(c Case, out outcome, routingOnly bool, latencyBudget time.Duration) (failures []string, routedTo profilegenerator.ProfileType) {
 	if out.err != nil {
 		return []string{"unexpected error: " + out.err.Error()}, ""
 	}
@@ -242,8 +308,8 @@ func assess(c Case, out outcome, routingOnly bool) (failures []string, routedTo 
 		failures = append(failures, Check(c.Expect, Generated{Profile: result.Profile.Profile, DeliveryNotes: result.Profile.DeliveryNotes}, result.ProfileType)...)
 	}
 	// Checked after the content, so a case that is both wrong and slow reports the wrong part first.
-	if out.elapsed > maxElapsed {
-		failures = append(failures, fmt.Sprintf("took %s%s, over the %s budget", out.elapsed.Round(time.Millisecond), timings(result), maxElapsed))
+	if out.elapsed > latencyBudget {
+		failures = append(failures, fmt.Sprintf("took %s%s, over the %s budget", out.elapsed.Round(time.Millisecond), timings(result), latencyBudget))
 	}
 	return failures, routedTo
 }
@@ -289,6 +355,9 @@ func writeResult(opts Options, c Case, repeat int, out outcome, failures []strin
 	if route != nil {
 		details.WriteString(describeRoute(route))
 	}
+	if named := out.named; named != nil {
+		fmt.Fprintf(&details, "  Name: %s\n  Description: %s\n", named.Name, named.Description)
+	}
 	if result := out.result; result != nil {
 		switch {
 		case result.ProfileType == profilegenerator.ProfileTypeCSP:
@@ -331,29 +400,50 @@ func listOr(values []string, empty string) string {
 	return strings.Join(values, ", ")
 }
 
-func writeSummary(w io.Writer, summary Summary) {
+func writeSummary(opts Options, summary Summary) {
+	w := opts.Output
 	percent := func(passed, ran int) string {
 		if ran == 0 {
 			return "n/a"
 		}
 		return fmt.Sprintf("%.1f%%", 100*float64(passed)/float64(ran))
 	}
+	latency := func(name string) string {
+		durations := summary.Latencies[name]
+		if len(durations) == 0 {
+			return ""
+		}
+		return fmt.Sprintf("  p50 %6s  p95 %6s", roundForSummary(percentile(durations, 0.5)), roundForSummary(percentile(durations, 0.95)))
+	}
 	fmt.Fprintln(w, "\n==== Profile generator summary ====")
+	if opts.Label != "" {
+		fmt.Fprintln(w, "  "+opts.Label)
+	}
 	var below []string
 	for _, tally := range summary.ProfileTypes {
-		fmt.Fprintf(w, "  %-14s %4d ran  %4d passed  %6s\n", tally.ProfileType, tally.Ran, tally.Passed, percent(tally.Passed, tally.Ran))
+		fmt.Fprintf(w, "  %-14s %4d ran  %4d passed  %6s%s\n", tally.ProfileType, tally.Ran, tally.Passed, percent(tally.Passed, tally.Ran), latency(tally.ProfileType))
 		if float64(tally.Passed) < passRate*float64(tally.Ran) {
 			below = append(below, tally.ProfileType)
 		}
 	}
 	if summary.Routing.Ran > 0 {
-		fmt.Fprintf(w, "  %-14s %4d ran  %4d correct %6s\n", "routing", summary.Routing.Ran, summary.Routing.Correct, percent(summary.Routing.Correct, summary.Routing.Ran))
+		fmt.Fprintf(w, "  %-14s %4d ran  %4d correct %6s%s\n", "routing", summary.Routing.Ran, summary.Routing.Correct, percent(summary.Routing.Correct, summary.Routing.Ran), latency(routingTally))
 		for _, route := range slices.Sorted(maps.Keys(summary.Routing.Wrong)) {
 			fmt.Fprintf(w, "    expected %s: %d\n", route, summary.Routing.Wrong[route])
 		}
 		if float64(summary.Routing.Correct) < passRate*float64(summary.Routing.Ran) {
 			below = append(below, "routing")
 		}
+	}
+	if all := slices.Concat(slices.Collect(maps.Values(summary.Latencies))...); len(all) > 0 {
+		fmt.Fprintf(w, "\n  Latency of the %d runs without an error: p50 %s, p95 %s, max %s", len(all), roundForSummary(percentile(all, 0.5)), roundForSummary(percentile(all, 0.95)), roundForSummary(slices.Max(all)))
+		if !opts.Naming && !opts.RoutingOnly {
+			fmt.Fprintf(w, "; %d over the %s budget", summary.OverBudget, opts.LatencyBudget)
+		}
+		fmt.Fprintln(w, ".")
+	}
+	if opts.Usage != nil {
+		opts.Usage.write(w)
 	}
 	switch {
 	case len(summary.ProfileTypes) == 0 && summary.Routing.Ran == 0:
@@ -366,4 +456,15 @@ func writeSummary(w io.Writer, summary Summary) {
 	if summary.Errors > 0 {
 		fmt.Fprintf(w, "%d run(s) failed without a generation.\n", summary.Errors)
 	}
+}
+
+// percentile is the nearest-rank percentile, p from 0 to 1, of one or more durations.
+func percentile(durations []time.Duration, p float64) time.Duration {
+	sorted := slices.Sorted(slices.Values(durations))
+	rank := int(math.Ceil(p * float64(len(sorted))))
+	return sorted[max(rank, 1)-1]
+}
+
+func roundForSummary(d time.Duration) time.Duration {
+	return d.Round(100 * time.Millisecond)
 }

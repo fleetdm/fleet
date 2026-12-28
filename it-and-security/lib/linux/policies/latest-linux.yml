@@ -16,7 +16,7 @@
         )
         -- AMD's Debian-based platform stays at VERSION_ID 1 and ships platform updates through its own base-files (debs.ryai.dev).
         WHEN platform = 'amd-ryzen-ai-developer-platform' THEN (major >= 1 AND EXISTS (
-          SELECT 1 FROM deb_packages d WHERE d.name = 'base-files' AND version_compare(d.version, '2026.06bvdebian13.1', 'DPKG') >= 0
+          SELECT 1 FROM deb_packages d WHERE d.name = 'base-files' AND version_compare(d.version, '2026.08bvdebian13.1', 'DPKG') >= 0
         ))
         -- Fedora reports platform 'rhel' because /etc/redhat-release exists, so match on name.
         WHEN name = 'Fedora Linux' THEN major >= 45

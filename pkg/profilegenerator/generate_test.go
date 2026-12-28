@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,8 @@ type fakeClient struct {
 	// routerReply is the Apple router's answer: text, an error, or routerNeverAnswers.
 	routerReply any
 	routerReqs  []llm.Request
+	// endRequest, when set, is called during the area lookup or the router call, to end the request while it runs.
+	endRequest func()
 }
 
 // routerNeverAnswers is a router that's still thinking when it's given up on.
@@ -36,6 +39,9 @@ var routerNeverAnswers = struct{}{}
 func (c *fakeClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response, error) {
 	if req.TextAnswer {
 		c.routerReqs = append(c.routerReqs, req)
+		if c.endRequest != nil {
+			c.endRequest()
+		}
 		switch reply := c.routerReply.(type) {
 		case error:
 			return nil, reply
@@ -49,6 +55,9 @@ func (c *fakeClient) Prompt(ctx context.Context, req llm.Request) (*llm.Response
 	}
 	if strings.Contains(req.CachedSystemPrompt, "Windows CSP node a profile can set") {
 		c.lookups = append(c.lookups, req)
+		if c.endRequest != nil {
+			c.endRequest()
+		}
 		if c.lookupErr != nil {
 			return nil, c.lookupErr
 		}
@@ -341,6 +350,62 @@ func TestGenerateWindowsNotesAWindowsHelloTenant(t *testing.T) {
 	assert.Empty(t, result.Profile.DeliveryNotes)
 }
 
+func TestGenerateWindowsNotesARemovableStorageBlockBlocksMoreThanUSB(t *testing.T) {
+	notesFor := func(profile string) string {
+		result := generateWindows(t, &fakeClient{generations: []any{responseWith(profile)}}, "block usb storage")
+		require.NotNil(t, result.Profile, result.Reason)
+		return result.Profile.DeliveryNotes
+	}
+	denyAll := func(data string) string {
+		return policy("./Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/RemovableStorageClasses_DenyAll_Access_2", "chr", "<![CDATA["+data+"]]>")
+	}
+
+	assert.Regexp(t, `This blocks all removable storage, not only USB drives: CD/DVD drives`, notesFor(denyAll("<enabled/>")))
+	// But not when the policy is turned off, nor when only writing is blocked.
+	assert.NotContains(t, notesFor(denyAll("<disabled/>")), "removable storage")
+	assert.NotContains(t, notesFor(policy("./Device/Vendor/MSFT/Policy/Config/Storage/RemovableDiskDenyWriteAccess", "int", 1)), "removable storage")
+}
+
+func TestWindowsPromptAlwaysShowsRemovableStorageForUSB(t *testing.T) {
+	// Matched as a node line, since the USB storage rule names the node too.
+	nodeLine := `(?m)^ {2}RemovableStorageClasses_DenyAll_Access_2 `
+	assert.Regexp(t, nodeLine, windowsSystemPromptFor(t, []string{"Storage"}, "block usb storage"))
+	assert.NotRegexp(t, nodeLine, windowsSystemPromptFor(t, []string{"DeviceLock"}, "Require a password"))
+}
+
+func TestWindowsPromptShowsTheBluetoothRadioSwitch(t *testing.T) {
+	// Matched as a node line, since the Bluetooth rule names the node too.
+	nodeLine := `(?m)^ {2}AllowBluetooth int 0=Disallow Bluetooth`
+	const rule = "sets Connectivity/AllowBluetooth to 0"
+
+	for name, tc := range map[string]struct {
+		areas        []string
+		instructions string
+	}{
+		"the lookup only finds discovery and pairing": {[]string{"Bluetooth"}, "block usb storage and disable bluetooth so nobody can exfiltrate data"},
+		"the lookup only finds the other settings":    {[]string{"DeviceLock"}, "lock after 5 minutes and turn off Bluetooth"},
+		"the request abbreviates it":                  {[]string{"DeviceLock"}, "firewall:on; bt:off; idle-lock:600s"},
+		"the request doesn't name it":                 {[]string{"Bluetooth"}, "stop wireless headsets from connecting"},
+		"the lookup finds both":                       {[]string{"Bluetooth", "Connectivity"}, "Turn off Bluetooth"},
+		"only the USB storage area was added":         {[]string{}, "block usb storage and disable bluetooth"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			prompt := windowsSystemPromptFor(t, tc.areas, tc.instructions)
+			assert.Len(t, regexp.MustCompile(nodeLine).FindAllString(prompt, -1), 1)
+			assert.Contains(t, prompt, rule)
+		})
+	}
+
+	assert.NotRegexp(t, nodeLine, windowsSystemPromptFor(t, []string{"DeviceLock"}, "Require a password"))
+
+	// With no areas found, the model isn't held to a list, and one that only covers Bluetooth would make it decline the
+	// request's other settings.
+	prompt := windowsSystemPromptFor(t, []string{}, "Disable Bluetooth and turn off the camera")
+	assert.Contains(t, prompt, windowsReferenceWithoutNodes)
+	assert.NotRegexp(t, nodeLine, prompt)
+	assert.Contains(t, prompt, rule)
+}
+
 func TestGenerateWindowsNotesAWallpaperLockNeedsAnImage(t *testing.T) {
 	userPolicy := func(area, name, data string) string {
 		return policy("./User/Vendor/MSFT/Policy/Config/"+area+"/"+name, "chr", "<![CDATA["+data+"]]>")
@@ -397,16 +462,23 @@ func TestGenerateWindowsRetries(t *testing.T) {
 }
 
 func TestGenerateWindowsFailures(t *testing.T) {
-	// A failed lookup still generates, without the node reference.
+	// A failed lookup still generates, from the keyword search's areas: none for this request.
 	client := &fakeClient{lookupErr: &llm.Error{Category: llm.CategoryUnreachable}, generations: []any{commandsResponse("camera.xml", "", replace("./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera", 0))}}
 	result := generateWindows(t, client, "Turn off the camera")
 	assert.NotNil(t, result.Profile)
 	assert.Empty(t, result.WindowsCSPAreasProvided)
 	assert.Contains(t, client.generateReqs[0].SystemPrompt, windowsReferenceWithoutNodes)
 
+	// A lookup that fails because the request is over doesn't go on to generate.
+	ctx, cancel := context.WithCancel(t.Context())
+	client = &fakeClient{lookupErr: &llm.Error{Category: llm.CategoryUnreachable}, endRequest: cancel}
+	_, err := New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(ctx, PlatformWindows, "Turn off the camera")
+	require.Error(t, err)
+	assert.Empty(t, client.generateReqs)
+
 	// A failed generation is an error that says whether the model answered.
 	client = &fakeClient{lookupAreas: []string{"Camera"}, generations: []any{&llm.Error{Category: llm.CategoryNoCredits, StatusCode: 400}}}
-	_, err := New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(t.Context(), PlatformWindows, "Turn off the camera")
+	_, err = New(client, FleetdmComModels, slog.New(slog.NewTextHandler(io.Discard, nil))).Generate(t.Context(), PlatformWindows, "Turn off the camera")
 	llmErr, ok := errors.AsType[*llm.Error](err)
 	require.True(t, ok, err)
 	assert.Equal(t, llm.CategoryNoCredits, llmErr.Category)

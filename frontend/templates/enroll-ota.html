@@ -159,6 +159,10 @@
         gap: 64px;
       }
 
+      .content-with-sidebar--sidebar-hidden {
+        justify-content: center;
+      }
+
       .mobile-enroll-sidebar p {
         max-width: 208px;
         font-weight: bold;
@@ -642,6 +646,10 @@
         "fully_managed",
         true
       );
+      // Lets admins share a link that doesn't invite end users to enroll a
+      // personal phone, e.g. for contractors enrolling company-owned Macs.
+      const HIDE_MOBILE_ENROLL_QR_CODE =
+        new URLSearchParams(window.location.search).get("mobile") === "false";
 
       const getPlatform = () => {
         const userAgent = navigator.userAgent;
@@ -749,6 +757,9 @@
         if (options) {
           QROptions = { ...QROptions, ...options };
         }
+        if (!element) {
+          return;
+        }
         QRCode.toCanvas(element, text, QROptions, function (error) {
           if (error) console.error("problem with rendering QR code", error);
         });
@@ -774,6 +785,16 @@
           document
             .getElementById("main-content")
             .appendChild(template.content.cloneNode(true));
+        }
+        if (HIDE_MOBILE_ENROLL_QR_CODE) {
+          document
+            .querySelectorAll("#main-content .mobile-enroll-sidebar")
+            .forEach((el) => {
+              el.parentElement.classList.add(
+                "content-with-sidebar--sidebar-hidden"
+              );
+              el.remove();
+            });
         }
       };
 
