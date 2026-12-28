@@ -499,14 +499,11 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 			require.NoError(t, err)
 		}
 		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
-			stepExecutionID := uuid.NewString()
-			if _, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
-				VALUES (?, 'software_install', ?, '{}'), (?, 'script', ?, '{}'), (?, 'script', ?, '{}')`,
-				settingUp.ID, stepExecutionID, settingUp.ID, uuid.NewString(), settingUp.ID, uuid.NewString()); err != nil {
-				return err
-			}
-			_, err := q.ExecContext(ctx, `UPDATE setup_experience_status_results SET host_software_installs_execution_id = ?
-				WHERE host_uuid IN (?, ?)`, stepExecutionID, settingUp.UUID, settingUp.OsqueryHostID)
+			// The setup's step is queued and its setup result doesn't name it yet: that is a second write.
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, priority, activity_type, execution_id, payload)
+				VALUES (?, ?, 'software_install', ?, '{}'), (?, ?, 'script', ?, '{}'), (?, 0, 'script', ?, '{}')`,
+				settingUp.ID, fleet.SetupExperienceActivityPriority, uuid.NewString(),
+				settingUp.ID, fleet.UserInitiatedActivityPriority, uuid.NewString(), settingUp.ID, uuid.NewString())
 			return err
 		})
 		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, enrolled.MDMHardwareID)

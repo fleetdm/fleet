@@ -950,10 +950,9 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 		delSetupExpStmt = `DELETE ser FROM setup_experience_status_results ser
 			JOIN hosts h ON ser.host_uuid = h.osquery_host_id OR ser.host_uuid = h.uuid
 			WHERE h.uuid = ?`
-		// The steps of a setup that goes on (see setupRunsStmt) stay.
-		delUpcomingStmt = `DELETE ua FROM upcoming_activities ua JOIN hosts h ON h.id = ua.host_id WHERE h.uuid = ? AND NOT EXISTS (
-			SELECT 1 FROM setup_experience_status_results ser WHERE (ser.host_uuid = h.osquery_host_id OR ser.host_uuid = h.uuid)
-				AND ser.host_software_installs_execution_id = ua.execution_id)`
+		// The steps of a setup that goes on (see setupRunsStmt) stay. Their priority tells them apart from the moment they're queued.
+		delUpcomingStmt = `DELETE ua FROM upcoming_activities ua JOIN hosts h ON h.id = ua.host_id
+			WHERE h.uuid = ? AND NOT (? AND ua.priority = ?)`
 		// The device enrolls again while its zero-touch setup runs and without a wipe: the same install, as when fleetd unenrolls
 		// from an enrollment that Windows never finished. Nothing would queue the setup's steps again.
 		setupRunsStmt = `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
@@ -1002,7 +1001,8 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 					}
 				}
 				// Clear ALL stale upcoming activities (any activity_type) so they don't block new activities on re-enrollment.
-				if _, err := tx.ExecContext(ctx, delUpcomingStmt, hostUUID.String); err != nil {
+				if _, err := tx.ExecContext(ctx, delUpcomingStmt, hostUUID.String, setupRuns,
+					fleet.SetupExperienceActivityPriority); err != nil {
 					return ctxerr.Wrap(ctx, err, "delete upcoming_activities for host")
 				}
 				// Retire the escrowed managed local account password.
