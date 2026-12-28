@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4.3.2612110552",
+      "version": "4.3.2612201844",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.workflowy.desktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.workflowy.desktop' AND version_compare(bundle_short_version, '4.3.2612110552') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.workflowy.desktop' AND version_compare(bundle_short_version, '4.3.2612201844') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.workflowy.desktop' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://github.com/workflowy/desktop/releases/download/v4.3.2612110552/WorkFlowy.zip",
+      "installer_url": "https://github.com/workflowy/desktop/releases/download/v4.3.2612201844/WorkFlowy.zip",
       "install_script_ref": "b4ed0a15",
       "uninstall_script_ref": "782b380c",
-      "sha256": "ea63c895a1bccf026a9e937d1eda9bc34097893663c57679c4865ead1818fe21",
+      "sha256": "607fdeee4bd78f4690ef216a1ee71975e3651fdaec36a19e5d2aec9d67def076",
       "default_categories": [
         "Productivity"
       ]

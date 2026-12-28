@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.4.5",
+      "version": "26.0.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.lemonmojo.RoyalTSX.App';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lemonmojo.RoyalTSX.App' AND version_compare(bundle_short_version, '6.4.5') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.lemonmojo.RoyalTSX.App' AND version_compare(bundle_version, '26.0.1001.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.lemonmojo.RoyalTSX.App' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://royaltsx-v6.royalapps.com/updates/royaltsx_6.4.5.1000.dmg",
+      "installer_url": "https://royaltsx-v26.royalapps.com/app/updates/dl/royaltsx_26.0.1001.0.dmg",
       "install_script_ref": "a70fa16c",
       "uninstall_script_ref": "e0f94968",
-      "sha256": "aea06877ff32bba0c9627b162e3bb44473551936708e6a931b95a1ece4127454",
+      "sha256": "b977d19213b685c762645f6d61750d5e0c257c764a029878b65e2ffd0175394f",
       "default_categories": [
         "Productivity"
       ]

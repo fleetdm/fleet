@@ -413,3 +413,5 @@ ignore (
 	./it-and-security
 	./node_modules
 )
+
+replace github.com/remitly-oss/httpsig-go => ./third_party/httpsig-go

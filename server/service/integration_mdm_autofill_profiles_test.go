@@ -417,7 +417,7 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 
 	t.Run("checks run against the requested fleet", func(t *testing.T) {
 		// Premium accepts custom FileVault profiles.
-		generate("mobileconfig", fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+		fileVault := fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 	<key>PayloadContent</key><array><dict>
 		<key>PayloadDisplayName</key><string>FileVault</string>
@@ -432,7 +432,8 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 	<key>PayloadType</key><string>Configuration</string>
 	<key>PayloadUUID</key><string>3B2C3D4E-5F60-4718-8293-A4B5C6D7E8F9</string>
 	<key>PayloadVersion</key><integer>1</integer>
-</dict></plist>`, mobileconfig.FleetFileVaultPayloadType))
+</dict></plist>`, mobileconfig.FleetFileVaultPayloadType)
+		generate("mobileconfig", fileVault)
 		s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content",
 			map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple"}, http.StatusOK)
 
@@ -459,6 +460,34 @@ func (s *integrationMDMTestSuite) TestAutofillConfigProfiles() {
 		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/Policy/Config/Update/DeferFeatureUpdatesPeriodInDays</LocURI></Target><Data>90</Data></Item></Replace>`)
 		requireContentError(t, map[string]any{"natural_language_instructions": "Defer feature updates by 90 days", "platform": "windows", "fleet_id": team.ID},
 			"natural_language_instructions", strings.TrimPrefix(fleet.OSUpdatesAlreadyConfiguredErrorMessage, "Couldn't add profile. "))
+
+		// FileVault enforced on one fleet: a setting the builder can't produce there, but fine for the other.
+		team.Config.MDM.MacOSSettings.EnableDiskEncryption = optjson.SetBool(true)
+		_, err = s.ds.SaveTeam(ctx, team)
+		require.NoError(t, err)
+		generate("mobileconfig", fileVault)
+		s.Do("POST", "/api/latest/fleet/autofill/configuration_profile/content", map[string]any{
+			"natural_language_instructions": "Turn on FileVault", "platform": "apple", "fleet_id": otherTeam.ID,
+		}, http.StatusOK)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Turn on FileVault", "platform": "apple", "fleet_id": team.ID},
+			"natural_language_instructions", fleet.DiskEncryptionAlreadyEnforcedReason)
+
+		// Escrow alone rules out only an escrow payload, with its own reason.
+		team.Config.MDM.MacOSSettings.EnableDiskEncryption = optjson.SetBool(false)
+		team.Config.MDM.MacOSSettings.EnableEscrowDiskEncryptionKey = optjson.SetBool(true)
+		_, err = s.ds.SaveTeam(ctx, team)
+		require.NoError(t, err)
+		escrow := strings.Replace(fileVault, "<key>Enable</key><string>On</string>", "<key>Location</key><string>Fleet</string>", 1)
+		generate("mobileconfig", strings.ReplaceAll(escrow, mobileconfig.FleetFileVaultPayloadType, mobileconfig.FleetRecoveryKeyEscrowPayloadType))
+		requireContentError(t, map[string]any{"natural_language_instructions": "Escrow FileVault keys", "platform": "apple", "fleet_id": team.ID},
+			"natural_language_instructions", fleet.DiskEncryptionEscrowAlreadyOnReason)
+
+		team.Config.MDM.WindowsSettings.EnableDiskEncryption = optjson.SetBool(true)
+		_, err = s.ds.SaveTeam(ctx, team)
+		require.NoError(t, err)
+		generate("csp", `<Replace><Item><Meta><Format xmlns="syncml:metinf">int</Format></Meta><Target><LocURI>./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption</LocURI></Target><Data>1</Data></Item></Replace>`)
+		requireContentError(t, map[string]any{"natural_language_instructions": "Require BitLocker", "platform": "windows", "fleet_id": team.ID},
+			"natural_language_instructions", fleet.DiskEncryptionAlreadyEnforcedReason)
 
 		// A declaration can't reference an asset that doesn't exist.
 		generate("ddm", `{"Type": "com.apple.configuration.account.caldav", "Identifier": "com.example.caldav", "Payload": {"HostName": "cal.example.com", "AuthenticationCredentialsAssetReference": "com.example.missing-asset"}}`)

@@ -85,7 +85,7 @@ https://www.googleapis.com/auth/cloud-identity.devices,https://www.googleapis.co
 
 With the first scope, the service account can list your devices and mark them as managed or unmanaged. The second is read-only. Fleet uses it when you connect, to prove your Google Workspace approved this Fleet server. Neither scope can read mail, files, or users.
 
-> **Note:** If you connected Google before Fleet 5.1, it keeps working. Before you connect again (delete and set it up again, change the customer ID, or change your Fleet server URL), add the second scope to the client ID's delegation.
+> **Note:** If you connected Google before Fleet 5.0.1, it keeps working. Before you connect again (delete and set it up again, for example after changing your Fleet server URL, or change the customer ID), add the second scope to the client ID's delegation.
 
 > **Note:** Delegation can take a few minutes to become active. In rare cases, Google takes up to 24 hours.
 
@@ -245,12 +245,12 @@ To connect again with the same settings, select **Edit** and **Save** on the **G
 - **"Couldn't connect to Google with the read-only devices scope"**: The delegation from Step 3 is missing the `cloud-identity.devices.readonly` scope, or the change isn't active yet. Add the scope, wait a few minutes, and try again.
 - **"Couldn't register with fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com stopped answering. Try again.
 - **"This Google customer ID is already connected to another Fleet server."**: Delete the integration on the other server first. If that server is gone, contact [Fleet support](https://fleetdm.com/support).
-- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again.
+- **"Google didn't accept this service account for the customer ID."**: The customer ID isn't the Google Workspace that delegated the service account, or the delegation is missing the `cloud-identity.devices.readonly` scope. Check both and connect again. GitOps runs don't try again after this error.
 - **"fleetdm.com couldn't use this server's proof."**: Check that your Fleet server's clock is correct and connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"The connection attempt expired."**: Connect again. Trying again with GitOps is [coming soon](https://github.com/fleetdm/fleet/issues/61309).
 - **"fleetdm.com didn't accept this Fleet server's URL."**: Your Fleet server URL has to use HTTPS and a lowercase public hostname. See [Prerequisites](#prerequisites).
 - **"fleetdm.com couldn't reach Google to check this server's proof."**: Try again in a few minutes.
-- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com. Nothing changed. Try again.
+- **"Couldn't delete the registration on fleetdm.com"**: Your Fleet server can't reach fleetdm.com, or fleetdm.com refused the request. Nothing changed. Try again.
 - **The Google card shows an error after it was connected**: Google refused Fleet's service account when Fleet last had a device to mark or unmark. The key was deleted in Google Cloud, the delegation was removed, or the admin user lost its role. Fix it in Google, or select **Edit** to upload a new key. Fleet checks again every 5 minutes and clears the error once Google accepts the service account. Devices stay managed in the meantime.
 - **iPhone or iPad: "Sign in to Gmail on this device, then open this page again."** although Gmail is signed in: Gmail doesn't have the configuration from Step 5. Check that Fleet installed Gmail and that `partner` is spelled as shown. Then ask the end user to quit and reopen Gmail.
 - **iPhone or iPad: Self-service opens with no sign-in**: The host is already registered, isn't **On (automatic)**, or the end user closed the Google page 3 times in 24 hours. A company iPhone or iPad enrolled without Apple Business shows as **On (manual)**, and Fleet doesn't register it.

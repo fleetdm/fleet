@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	setupexperience "github.com/fleetdm/fleet/v4/orbit/pkg/setup_experience"
+	"github.com/fleetdm/fleet/v4/pkg/retry"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,14 +69,24 @@ type fakeSystem struct {
 	// setupAccountEvents records each change to the setup account, in order.
 	setupAccountEvents []string
 
+	// setupUnknownChecks is how many of the first SetupInProgress calls fail, and setupChecks counts the calls.
+	setupUnknownChecks int
+	setupChecks        int
+
 	reloads int
 	// reloadResults are the results of the next sign-in screen checks, in order. Then the sign-in screen is ready.
 	reloadResults []reloadResult
 }
 
-func (s *fakeSystem) SetupInProgress() (bool, error) { return s.inSetup, s.setupInProgressE }
-func (s *fakeSystem) RunsEmulated() (bool, error)    { return s.emulated, s.emulatedErr }
-func (s *fakeSystem) ResetPending() (bool, error)    { return s.resetPending, s.resetPendingErr }
+func (s *fakeSystem) SetupInProgress() (bool, error) {
+	s.setupChecks++
+	if s.setupChecks <= s.setupUnknownChecks {
+		return false, errors.New("NetUserGetInfo defaultuser0: not ready")
+	}
+	return s.inSetup, s.setupInProgressE
+}
+func (s *fakeSystem) RunsEmulated() (bool, error) { return s.emulated, s.emulatedErr }
+func (s *fakeSystem) ResetPending() (bool, error) { return s.resetPending, s.resetPendingErr }
 func (s *fakeSystem) ResetArmed() (bool, error) {
 	return s.resetArmed || s.resetPending, s.resetArmedErr
 }
@@ -231,10 +243,14 @@ type harness struct {
 	runner     *Runner
 	now        time.Time
 	restarts   int
+	// restartsAfterHold counts zero-touch asking for fleetd's restart once updates are no longer held.
+	restartsAfterHold int
 	// componentsRemoved counts the removals of the downloaded sign-in screen components, which fail with componentsRemoveErr.
 	componentsRemoved   int
 	componentsRemoveErr error
 	setupPageErr        error
+	// checkForUpdates is fleetd's update check.
+	checkForUpdates func() (bool, error)
 }
 
 func (s *fakeSystem) WebViewRuntimeInstalled() bool { return !s.noWebView }
@@ -278,7 +294,9 @@ func (h *harness) newRunner() *Runner {
 			}
 			return "https://fleet.example.com/device/token?setup_only=1", nil
 		},
-		Restart: func(string) { h.restarts++ },
+		Restart:          func(string) { h.restarts++ },
+		CheckForUpdates:  h.checkForUpdates,
+		RestartAfterHold: func() { h.restartsAfterHold++ },
 		RemoveDownloadedComponents: func() error {
 			if h.componentsRemoveErr != nil {
 				return h.componentsRemoveErr
@@ -397,6 +415,7 @@ func TestDecide(t *testing.T) {
 
 		_, err = Decide(t.TempDir(), true, &fakeSystem{resetPendingErr: errors.New("access denied")})
 		require.ErrorContains(t, err, "access denied")
+		require.ErrorIs(t, err, errSetupUnknown)
 	})
 
 	t.Run("reset kept the device's accounts", func(t *testing.T) {
@@ -502,7 +521,88 @@ func TestDecide(t *testing.T) {
 
 	t.Run("windows setup check fails", func(t *testing.T) {
 		_, err := Decide(t.TempDir(), true, &fakeSystem{setupInProgressE: errors.New("registry")})
-		require.Error(t, err)
+		require.ErrorIs(t, err, errSetupUnknown)
+	})
+
+	t.Run("waits until windows knows whether its setup is in progress", func(t *testing.T) {
+		for _, c := range []struct {
+			name       string
+			requested  bool
+			wantChecks int
+		}{
+			{name: "zero-touch package", requested: true, wantChecks: 4},
+			{name: "regular package never checks"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				sys := &fakeSystem{inSetup: true, setupUnknownChecks: 3}
+				active, err := DecideWhenKnown(t.TempDir(), c.requested, sys, time.Millisecond, time.Hour, nil)
+				require.NoError(t, err)
+				require.Equal(t, c.requested, active)
+				require.Equal(t, c.wantChecks, sys.setupChecks)
+			})
+		}
+	})
+
+	t.Run("goes on with zero-touch once the wait ends", func(t *testing.T) {
+		const neverAnswers = 1 << 30
+		for name, c := range map[string]struct {
+			sys  *fakeSystem
+			want bool
+		}{
+			"setup check fails":       {sys: &fakeSystem{setupUnknownChecks: neverAnswers}, want: true},
+			"reset check fails":       {sys: &fakeSystem{resetPendingErr: errors.New("access denied")}, want: true},
+			"reset kept the accounts": {sys: &fakeSystem{setupUnknownChecks: neverAnswers, resetArmed: true, keptUser: true}},
+			"x64 package on arm":      {sys: &fakeSystem{setupUnknownChecks: neverAnswers, emulated: true}},
+		} {
+			t.Run(name, func(t *testing.T) {
+				root := t.TempDir()
+				active, err := DecideWhenKnown(root, true, c.sys, time.Hour, time.Millisecond, nil)
+				require.NoError(t, err)
+				require.Equal(t, c.want, active)
+				_, known := SetUpWithZeroTouch(root)
+				require.True(t, known, "the decision is saved, so a later start can't change it after enrolling")
+			})
+		}
+	})
+
+	t.Run("stops waiting when fleetd is told to stop", func(t *testing.T) {
+		root := t.TempDir()
+		stop := make(chan struct{})
+		close(stop)
+		_, err := DecideWhenKnown(root, true, &fakeSystem{inSetup: true, setupUnknownChecks: 1}, time.Hour, time.Hour, stop)
+		require.ErrorIs(t, err, ErrStopped)
+		_, known := SetUpWithZeroTouch(root)
+		require.False(t, known, "nothing is decided, so the next start asks again")
+	})
+
+	t.Run("windows setup signals", func(t *testing.T) {
+		lookupFails := errors.New("NetUserGetInfo defaultuser0: not ready")
+		registryFails := errors.New("open key: access denied")
+		answer := func(value bool, err error) func() (bool, error) {
+			return func() (bool, error) { return value, err }
+		}
+		for _, c := range []struct {
+			name           string
+			imageState     string
+			flagSet        bool
+			flagsErr       error
+			accountEnabled bool
+			accountErr     error
+			want           bool
+			wantErr        error
+		}{
+			{name: "specialize, account lookup fails", flagSet: true, accountErr: lookupFails, want: true},
+			{name: "oobe, flags clear", imageState: "IMAGE_STATE_COMPLETE", accountEnabled: true, want: true},
+			{name: "flags clear, account lookup fails", imageState: "IMAGE_STATE_COMPLETE", accountErr: lookupFails, wantErr: lookupFails},
+			{name: "setup ended", imageState: "IMAGE_STATE_COMPLETE"},
+			{name: "flags unreadable, oobe account disabled", flagsErr: registryFails, wantErr: registryFails},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				got, err := setupInProgress(c.imageState, answer(c.flagSet, c.flagsErr), answer(c.accountEnabled, c.accountErr))
+				require.ErrorIs(t, err, c.wantErr)
+				require.Equal(t, c.want, got)
+			})
+		}
 	})
 
 	t.Run("during windows setup", func(t *testing.T) {
@@ -2475,4 +2575,261 @@ func TestRunnerReadyViewCloseFails(t *testing.T) {
 	h.sys.consoleUser = `DESKTOP-1\jane`
 	h.step()
 	require.Equal(t, PhaseDone, h.phase(), "the end user's sign-in is still noticed")
+}
+
+// fakeUpdateCheck is fleetd's update check, with the answer the test sets.
+type fakeUpdateCheck struct {
+	mu      sync.Mutex
+	calls   int
+	updated bool
+	err     error
+	// block, if set, holds a check until the test closes it.
+	block chan struct{}
+}
+
+func (c *fakeUpdateCheck) check() (bool, error) {
+	c.mu.Lock()
+	c.calls++
+	updated, err, block := c.updated, c.err, c.block
+	c.mu.Unlock()
+	if block != nil {
+		<-block
+	}
+	return updated, err
+}
+
+// answer sets what the checks that start from now on return, without blocking.
+func (c *fakeUpdateCheck) answer(updated bool, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.updated, c.err, c.block = updated, err, nil
+}
+
+func (c *fakeUpdateCheck) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
+}
+
+// stepAfterUpdateCheck runs a step once the update check under way, if any, has its answer.
+func (h *harness) stepAfterUpdateCheck() {
+	require.Eventually(h.t, func() bool { return h.runner.updateCheck == nil || len(h.runner.updateCheck) == 1 },
+		5*time.Second, time.Millisecond)
+	h.step()
+}
+
+// retryUpdateCheck runs a whole update check that starts from now on: fleetd starts one updateCheckInterval after a failed one.
+func (h *harness) retryUpdateCheck() {
+	h.stepAfterUpdateCheck()
+	h.now = h.now.Add(updateCheckInterval)
+	h.step()
+	h.stepAfterUpdateCheck()
+}
+
+func TestRunnerUpdateBeforeSignIn(t *testing.T) {
+	const signInURL = "https://fleet.example.com/mdm/sso"
+	offline := errors.New("update metadata: no such host")
+	// start returns a device at the sign-in screen, with fleetd's first update check under way.
+	start := func(t *testing.T, updateCheck *fakeUpdateCheck) *harness {
+		h := newHarness(t)
+		h.checkForUpdates = updateCheck.check
+		h.runner = h.mustNewRunner()
+		h.toSignIn()
+		require.Eventually(t, func() bool { return updateCheck.count() > 0 }, 5*time.Second, time.Millisecond,
+			"checked from fleetd's start, during Windows setup")
+		return h
+	}
+	requireUpdatingPage := func(t *testing.T, h *harness) {
+		view := h.viewConfig()
+		require.True(t, view.Updating)
+		require.Empty(t, view.URL)
+		require.Equal(t, statusUpdating, h.signInState().Status)
+		require.False(t, h.runner.HoldsUpdates(), "an update may still restart fleetd")
+	}
+	requireSignInPage := func(t *testing.T, h *harness) {
+		view := h.viewConfig()
+		require.False(t, view.Updating)
+		require.Equal(t, signInURL, view.URL)
+		require.Equal(t, statusSignIn, h.signInState().Status)
+		require.True(t, h.runner.HoldsUpdates())
+	}
+
+	t.Run("up to date", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{}
+		h := start(t, updateCheck)
+		h.stepAfterUpdateCheck()
+		h.held()
+		requireSignInPage(t, h)
+		require.Equal(t, 1, updateCheck.count())
+	})
+
+	t.Run("offline, then up to date", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: offline}
+		h := start(t, updateCheck)
+		h.stepAfterUpdateCheck()
+		require.False(t, h.viewConfig().Updating, "Fleet hasn't answered: the waiting page stays")
+
+		h.held()
+		requireUpdatingPage(t, h)
+		calls := updateCheck.count()
+		h.retryUpdateCheck()
+		require.Greater(t, updateCheck.count(), calls, "tried again")
+		requireUpdatingPage(t, h)
+
+		updateCheck.answer(false, nil)
+		h.retryUpdateCheck()
+		requireSignInPage(t, h)
+		require.Zero(t, h.restarts)
+	})
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "an update restarts fleetd before the sign-in page"},
+		{name: "an update that also failed in part restarts fleetd", err: errors.New("update desktop: timeout")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The update lands once the device is at the sign-in screen.
+			updateCheck := &fakeUpdateCheck{updated: true, err: tc.err, block: make(chan struct{})}
+			h := start(t, updateCheck)
+			h.held()
+			requireUpdatingPage(t, h)
+			close(updateCheck.block)
+			h.stepAfterUpdateCheck()
+			require.Equal(t, 1, h.restarts)
+			require.Zero(t, h.restartsAfterHold, "a periodic check mustn't exit fleetd before the phase is saved")
+			require.Equal(t, 1, updateCheck.count())
+			require.False(t, h.runner.HoldsUpdates())
+
+			// The updated fleetd prepares again, whichever update check restarted it: it registers the updated credential
+			// provider. Then it finds nothing newer, and shows the sign-in page.
+			updateCheck.answer(false, nil)
+			installs := h.sys.installs
+			h.runner = h.mustNewRunner()
+			h.held()
+			h.stepAfterUpdateCheck()
+			h.step()
+			require.Equal(t, installs+1, h.sys.installs)
+			requireSignInPage(t, h)
+			require.Equal(t, 1, h.restarts)
+		})
+	}
+
+	t.Run("a download fleetd gave up on ends the wait", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: fmt.Errorf("update orbit: skipped getting target: %w", &retry.ExcessRetriesError{})}
+		h := start(t, updateCheck)
+		h.held()
+		h.stepAfterUpdateCheck()
+		h.step()
+		requireSignInPage(t, h)
+		require.Equal(t, 1, updateCheck.count(), "no retry for a target fleetd skips for a day")
+		require.Zero(t, h.restarts)
+	})
+
+	t.Run("the time limit", func(t *testing.T) {
+		// The update is still downloading when the limit passes.
+		updateCheck := &fakeUpdateCheck{updated: true, block: make(chan struct{})}
+		h := start(t, updateCheck)
+		h.held()
+		requireUpdatingPage(t, h)
+		h.now = h.now.Add(updateGateLimit - 2*statusCheckInterval)
+		h.step()
+		requireUpdatingPage(t, h)
+		h.step()
+		requireSignInPage(t, h)
+
+		close(updateCheck.block)
+		h.stepAfterUpdateCheck()
+		require.Zero(t, h.restarts, "an update that lands during the sign-in doesn't restart fleetd")
+		require.Equal(t, 1, h.restartsAfterHold, "fleetd restarts for it once setup is done")
+		requireSignInPage(t, h)
+		h.now = h.now.Add(time.Minute)
+		h.step()
+		require.Equal(t, 1, updateCheck.count(), "no check during the sign-in")
+	})
+
+	t.Run("the time limit counts from Fleet's first answer during Windows setup", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: offline}
+		h := newHarness(t)
+		h.checkForUpdates = updateCheck.check
+		h.runner = h.mustNewRunner()
+		require.NoError(t, os.MkdirAll(h.components, 0o700))
+		h.held()
+		require.Equal(t, PhasePreparing, h.phase())
+
+		h.now = h.now.Add(updateGateLimit)
+		h.sys.inSetup, h.sys.signInScreenUp = false, true
+		h.step()
+		require.Equal(t, PhaseSignIn, h.phase())
+		h.step()
+		requireSignInPage(t, h)
+	})
+
+	t.Run("a restart at the sign-in page keeps the page", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: offline}
+		h := newHarness(t)
+		h.toSignIn()
+		h.held()
+		require.Equal(t, signInURL, h.viewConfig().URL)
+
+		h.checkForUpdates = updateCheck.check
+		installs := h.sys.installs
+		// Twice while Fleet can't be reached: the view's config loses the URL, and the view keeps its page.
+		for range 2 {
+			h.runner = h.mustNewRunner()
+			h.step()
+			require.Empty(t, h.viewConfig().URL)
+			require.True(t, h.runner.HoldsUpdates(), "the view keeps its page until Fleet answers")
+		}
+		h.held()
+		h.step()
+		requireSignInPage(t, h)
+		require.Zero(t, updateCheck.count())
+		require.Equal(t, installs, h.sys.installs, "the sign-in screen isn't prepared again under the end user")
+	})
+
+	t.Run("a host Fleet doesn't hold keeps taking updates", func(t *testing.T) {
+		updateCheck := &fakeUpdateCheck{err: offline}
+		h := start(t, updateCheck)
+		h.config(nil)
+		h.step()
+		h.step()
+		require.True(t, h.viewConfig().Waiting)
+		require.False(t, h.runner.HoldsUpdates())
+	})
+}
+
+func TestRunnerHoldsUpdates(t *testing.T) {
+	h := newHarness(t)
+	require.False(t, h.runner.HoldsUpdates())
+	h.toSignIn()
+	h.step()
+	require.False(t, h.runner.HoldsUpdates(), "waiting for Fleet")
+	h.held()
+	require.True(t, h.runner.HoldsUpdates(), "at the sign-in page")
+
+	h.now = h.now.Add(updateHoldLimit / 2)
+	h.step()
+	require.True(t, h.runner.HoldsUpdates())
+	// The hold lapses for a moment: the limit doesn't start again.
+	h.runner.signInPageShown = false
+	require.False(t, h.runner.wantsUpdatesHeld(h.now))
+	h.step()
+	require.True(t, h.runner.HoldsUpdates())
+	h.now = h.now.Add(updateHoldLimit / 2)
+	h.step()
+	require.False(t, h.runner.HoldsUpdates(), "a device left at the sign-in page takes updates again")
+
+	h.runner = h.mustNewRunner()
+	h.held()
+	require.True(t, h.runner.HoldsUpdates(), "each run of fleetd holds them again")
+	h.runner.updateHoldDeadline.Store(time.Now().UnixNano())
+	require.False(t, h.runner.HoldsUpdates(), "the limit ends the hold even if the steps stopped running")
+	for phase, held := range map[Phase]bool{
+		PhasePreparing: false, PhaseSetup: true, PhaseSetupFailed: false, PhaseReady: true, PhaseDone: false,
+	} {
+		h.runner.state.Phase = phase
+		require.Equal(t, held, h.runner.wantsUpdatesHeld(h.now), phase)
+	}
 }

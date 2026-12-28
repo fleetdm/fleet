@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.6.1882",
+      "version": "1.6.1948",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.wispr-flow';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.wispr-flow' AND version_compare(bundle_short_version, '1.6.1882') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.electron.wispr-flow' AND version_compare(bundle_short_version, '1.6.1948') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.electron.wispr-flow' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dl.wisprflow.com/wispr-flow/darwin/arm64/dmgs/Flow-v1.6.1882.dmg",
+      "installer_url": "https://dl.wisprflow.com/wispr-flow/darwin/arm64/dmgs/Flow-v1.6.1948.dmg",
       "install_script_ref": "c4413a47",
       "uninstall_script_ref": "e0fe6ef7",
-      "sha256": "9bfba698cd9b27caa7f438832bb1dcd9afe5298771ea0f95607870d7c16be6ac",
+      "sha256": "252389a5e0835ee330510ebf77b760344f2e7847a450fc74e97a7b27af16ca79",
       "default_categories": [
         "Productivity"
       ]

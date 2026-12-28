@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "1.13.1",
+      "version": "1.14.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE TRIM(name) = 'Langflow' AND publisher = 'LangflowDesktop';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'Langflow' AND publisher = 'LangflowDesktop' AND version_compare(version, '1.13.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE TRIM(name) = 'Langflow' AND publisher = 'LangflowDesktop' AND version_compare(version, '1.14.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'langflow .exe');"
       },
-      "installer_url": "https://github.com/langflow-ai/langflow/releases/download/v1.13.1/Langflow_1.13.1_x64_en-US.msi",
+      "installer_url": "https://github.com/langflow-ai/langflow/releases/download/v1.14.0/Langflow_1.14.0_x64_en-US.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "9fa69882",
-      "sha256": "cbe8ba2a02a82c39c02eade8067586445b73b5c9179b32d18c72c6bfc712867e",
+      "sha256": "6ac84605cc6dc226fcc291540e5614094b6d34c54469559560df372fcad92f6c",
       "default_categories": [
         "Developer tools"
       ],

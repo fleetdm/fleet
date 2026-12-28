@@ -1,13 +1,13 @@
 {
   "versions": [
     {
-      "version": "5.4.2",
+      "version": "5.6.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'dk.FIrstForm.DockFix';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dk.FIrstForm.DockFix' AND version_compare(bundle_short_version, '5.4.2') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'dk.FIrstForm.DockFix' AND version_compare(bundle_short_version, '5.6.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'dk.FIrstForm.DockFix' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://www.dockfix.app/downloads/DockFix.dmg",
+      "installer_url": "https://api.dockfix.app/downloads/DockFix.dmg",
       "install_script_ref": "91e8f7e0",
       "uninstall_script_ref": "7a5d6358",
       "sha256": "no_check",

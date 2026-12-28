@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.3.0",
+      "version": "26.3.1",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.jkiss.dbeaver.core.product';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.jkiss.dbeaver.core.product' AND version_compare(bundle_short_version, '26.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.jkiss.dbeaver.core.product' AND version_compare(bundle_short_version, '26.3.1') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.jkiss.dbeaver.core.product' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://dbeaver.io/files/26.3.0/dbeaver-ce-26.3.0-macos-aarch64.dmg",
+      "installer_url": "https://dbeaver.io/files/26.3.1/dbeaver-ce-26.3.1-macos-aarch64.dmg",
       "install_script_ref": "45ea61d8",
       "uninstall_script_ref": "8c17e9e8",
-      "sha256": "039e17ab96283211c8a649da4612036f305fe51978c84e4f7bf171cc95ec7eda",
+      "sha256": "e05a8c547893919976edf3b0db167d7d977befbf9af9a352cdb24ba4721e5552",
       "default_categories": [
         "Developer tools"
       ]

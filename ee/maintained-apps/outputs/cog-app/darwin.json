@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "4070",
+      "version": "4084",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'org.cogx.cog';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.cogx.cog' AND version_compare(bundle_short_version, '4070') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'org.cogx.cog' AND version_compare(bundle_short_version, '4084') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'org.cogx.cog' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://cogcdn.cog.losno.co/Cog-7832e7303.zip",
+      "installer_url": "https://cogcdn.cog.losno.co/Cog-c23434fe8.zip",
       "install_script_ref": "09cdbe35",
       "uninstall_script_ref": "faf20c88",
-      "sha256": "7bb0be3a663a4661cd8d863ef28151ea39d4a59349a746ca5c29652268f2b0c2",
+      "sha256": "4ba13abe95e24b1ad294806129dc6b75c4457606b7faccf251645fefe0bbdfd8",
       "default_categories": [
         "Productivity"
       ]

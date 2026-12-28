@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "26.11.15",
+      "version": "26.12.18",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'NETworkManager %' AND publisher = 'BornToBeRoot';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'NETworkManager %' AND publisher = 'BornToBeRoot' AND version_compare(version, '26.11.15') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'NETworkManager %' AND publisher = 'BornToBeRoot' AND version_compare(version, '26.12.18') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'networkmanager.exe');"
       },
-      "installer_url": "https://github.com/BornToBeRoot/NETworkManager/releases/download/2026.11.15.0/NETworkManager_2026.11.15.0_Setup_win-x64.msi",
+      "installer_url": "https://github.com/BornToBeRoot/NETworkManager/releases/download/2026.12.18.0/NETworkManager_2026.12.18.0_Setup_win-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "39308e8d",
-      "sha256": "4e6189c2f877ead8225a32b2f4e1d97d0075a5c5347d0ce5055344f5e894925c",
+      "sha256": "3d2fff1fe193d799374fb19a99d059491825ca417873a4772237cbfdca6e1b2d",
       "default_categories": [
         "Utilities"
       ],

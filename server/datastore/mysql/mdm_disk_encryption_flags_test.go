@@ -128,3 +128,61 @@ func TestMDMDiskEncryptionFlagsWritePaths(t *testing.T) {
 		require.False(t, windowsFlag(windowsUUID("BW")))
 	})
 }
+
+func TestGetCustomDiskEncryptionProfiles(t *testing.T) {
+	ds := CreateMySQLDS(t)
+	ctx := t.Context()
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "custom disk encryption profiles"})
+	require.NoError(t, err)
+
+	get := func(teamID uint) *fleet.CustomDiskEncryptionProfiles {
+		got, err := ds.GetCustomDiskEncryptionProfiles(ctx, teamID)
+		require.NoError(t, err)
+		return got
+	}
+	require.Equal(t, &fleet.CustomDiskEncryptionProfiles{}, get(0))
+
+	// unflagged profiles don't count
+	_, err = ds.NewMDMAppleConfigProfile(ctx, *configProfileForTest(t, "plain", "plain", "plain-uuid"), nil)
+	require.NoError(t, err)
+	_, err = ds.NewMDMWindowsConfigProfile(ctx, *windowsConfigProfileForTest(t, "plain-win", "./Device/Vendor/MSFT/Policy/Config/Camera/AllowCamera"), nil)
+	require.NoError(t, err)
+	require.Equal(t, &fleet.CustomDiskEncryptionProfiles{}, get(0))
+
+	fv := configProfileForTest(t, "fv", "fv", "fv-uuid")
+	fv.HasFileVaultPayload = true
+	_, err = ds.NewMDMAppleConfigProfile(ctx, *fv, nil)
+	require.NoError(t, err)
+	got := get(0)
+	require.True(t, got.AppleFileVault)
+	require.False(t, got.AppleEscrow)
+
+	esc := configProfileForTest(t, "esc", "esc", "esc-uuid")
+	esc.TeamID = &team.ID
+	esc.HasFileVaultPayload, esc.HasFDERecoveryKeyEscrowPayload = true, true
+	_, err = ds.NewMDMAppleConfigProfile(ctx, *esc, nil)
+	require.NoError(t, err)
+	win := windowsConfigProfileForTest(t, "bl", "./Device/Vendor/MSFT/BitLocker/RequireDeviceEncryption")
+	win.TeamID = &team.ID
+	win.TargetsBitLockerCSP = true
+	_, err = ds.NewMDMWindowsConfigProfile(ctx, *win, nil)
+	require.NoError(t, err)
+
+	got = get(team.ID)
+	require.True(t, got.AppleFileVault)
+	require.True(t, got.AppleEscrow)
+	require.Len(t, got.WindowsBitLocker, 1)
+	require.Contains(t, string(got.WindowsBitLocker[0]), "BitLocker/RequireDeviceEncryption")
+	// fleets are separate
+	require.Empty(t, get(0).WindowsBitLocker)
+
+	// stored content is returned unexpanded; the caller expands secrets
+	secret := windowsConfigProfileForTest(t, "bl-secret", "$FLEET_SECRET_X")
+	secret.TeamID = &team.ID
+	secret.TargetsBitLockerCSP = true
+	_, err = ds.NewMDMWindowsConfigProfile(ctx, *secret, nil)
+	require.NoError(t, err)
+	got = get(team.ID)
+	require.Len(t, got.WindowsBitLocker, 2)
+	require.Contains(t, string(got.WindowsBitLocker[0])+string(got.WindowsBitLocker[1]), "$FLEET_SECRET_X")
+}
