@@ -208,8 +208,8 @@ How it works:
 ### Prerequisites
 
 - Google is connected in Fleet. See [Connect Fleet to Google](https://fleetdm.com/guides/google-conditional-access-integration#step-4-connect-fleet-to-google).
-- [Endpoint Verification](https://support.google.com/a/answer/9007320) on each host, with the end user signed in to Chrome with their work account. TODO: Can Fleet deploy Endpoint Verification, for example as a Chrome extension policy plus the helper app?
-- TODO: Google Workspace edition. Confirm whether Chrome Enterprise Premium is needed to use Fleet's compliance in an access level.
+- [Endpoint Verification](https://support.google.com/a/answer/9007320) on each host, with the end user signed in to Chrome with their work account. To deploy it, [force-install the Chrome extension](https://docs.cloud.google.com/endpoint-verification/docs/deploying-with-admin-console) from the Google Admin console. You don't need Google's helper app. On Linux, Google supports Endpoint Verification on Debian and Ubuntu.
+- A Google Workspace edition from the [prerequisites](#prerequisites) above.
 
 ### Turn on conditional access
 
@@ -228,13 +228,13 @@ In the Google Admin console, create an access level like in [Step 7](#step-7-tur
 
 ### End user experience
 
-Fleet sends each host's compliance to Google ahead of time, and Google decides at sign-in, like with [Entra](https://fleetdm.com/guides/entra-conditional-access-integration#end-user-experience). The blocked screen is Google's, not Fleet's. There's no [bypass](https://fleetdm.com/guides/okta-conditional-access-integration#bypassing-conditional-access) like with Okta.
+Fleet sends each host's compliance to Google ahead of time, and Google decides whether to allow access, like with [Entra](https://fleetdm.com/guides/entra-conditional-access-integration#end-user-experience). The blocked screen is Google's, not Fleet's. There's no [bypass](https://fleetdm.com/guides/okta-conditional-access-integration#bypassing-conditional-access) like with Okta.
 
-1. **First time:** TODO: How long after Endpoint Verification is installed until the end user can sign in, and what they see in the meantime. Add a screenshot.
-2. **Blocked:** When a policy with conditional access starts failing, Google blocks the next sign-in. TODO: Screenshots of Google's blocked screen in a browser and in a desktop app. Whether the end user is signed out of a session they already have, and how quickly.
-3. **Message:** TODO: Whether you can add your own message and a link to **My device** to Google's blocked screen, and how.
+1. **First time:** The end user signs in to the Endpoint Verification extension in Chrome with their work account. Google blocks access until Fleet marks the device as compliant.
+2. **Blocked:** When a policy with conditional access starts failing, Google blocks access. Google [checks access continuously](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access) for its own apps, like Gmail and Drive, and only at sign-in for SAML apps.
+3. **Message:** Google's blocked screen shows a default message. To tell end users to open **My device** from Fleet Desktop, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) in the Google Admin console.
 4. **Fix:** The end user opens **My device** from Fleet Desktop, fixes the failing policy, and selects **Refetch**.
-5. **Access restored:** TODO: How long until Google lets the end user sign in again.
+5. **Access restored:** After Fleet marks the device as compliant, the end user tries again.
 
 ## Google device ID and Google accounts
 
