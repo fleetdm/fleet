@@ -1475,7 +1475,7 @@ Can be configured for "All fleets" (`org_settings`).
 
 _Available in Fleet Premium._
 
-Turning on Google conditional access marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
+Turning on Google conditional access marks company-owned iOS, iPadOS, and Android hosts as managed in Google, so Google Context-Aware Access can block sign-in from hosts that aren't managed by Fleet. It also marks macOS, Windows, and Linux hosts as compliant or non-compliant, based on the fleet's conditional access policies. Learn more in the [Conditional access: Google](https://fleetdm.com/guides/google-conditional-access-integration) guide.
 
 - `customer_id` is your Google customer ID (for example, `C01234abc`). Find it in the Google Admin console under **Account > Account settings** (default: `""`).
 - `admin_email` is the email of the Google Workspace admin Fleet uses to mark hosts as managed (default: `""`).
