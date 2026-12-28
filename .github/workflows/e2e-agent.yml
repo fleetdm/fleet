@@ -207,6 +207,45 @@ jobs:
       env:
         GH_TOKEN: ${{ secrets.FLEET_RELEASE_GITHUB_PAT }}
 
+  # Host jobs start only after this job, so none of them looks up the tunnel hostname before
+  # its DNS record exists: resolvers cache the negative answer and the host never recovers.
+  wait-for-server:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    needs: gen
+    steps:
+    - name: Harden Runner
+      uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      with:
+        egress-policy: audit
+
+    - name: Wait until fleet address is reachable and fleet responds
+      run: |
+        # Query Cloudflare's DoH endpoint over HTTPS so the wait doesn't go through the
+        # runner's resolver cache or rely on UDP/53 to 1.1.1.1, which may be blocked on runners.
+        HOSTNAME=$(echo "${{ needs.gen.outputs.address }}" | sed 's|https://||')
+        echo "Waiting for DNS propagation..."
+        DNS_START=$(date +%s)
+        until curl -sf "https://1.1.1.1/dns-query?name=${HOSTNAME}&type=A" \
+            -H 'accept: application/dns-json' | jq -e '.Status == 0' > /dev/null; do
+          ELAPSED=$(( $(date +%s) - DNS_START ))
+          echo "DNS not yet propagated... (${ELAPSED}s)"
+          sleep 2
+        done
+        echo "DNS propagated."
+
+        for iface in $(ip -o link show | awk -F': ' '{print $2}' | grep -v lo); do
+          sudo resolvectl dns "$iface" 1.1.1.1 2>/dev/null || true
+        done
+        echo "Waiting for Fleet server to pass health check..."
+        HEALTH_CHECK_START=$(date +%s)
+        until curl -s -o /dev/null -w "%{http_code}" ${{ needs.gen.outputs.address }}/healthz | grep -q "200"; do
+          ELAPSED=$(( $(date +%s) - HEALTH_CHECK_START ))
+          echo "Health check failed... (${ELAPSED}s)"
+          sleep 1
+        done
+        echo "Fleet server is responding."
+
   fleetd-macos:
     permissions:
       contents: read
@@ -220,7 +259,7 @@ jobs:
         desktop-channel: [ 'stable', 'edge' ]
         disable-updates: [ true, false ]
     runs-on: ${{ matrix.runner }}
-    needs: gen
+    needs: [gen, wait-for-server]
     steps:
     - name: Checkout fleetctl install script
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -253,7 +292,7 @@ jobs:
         # runners, so one successful lookup doesn't guarantee the next one succeeds.
         up=0
         until [ "$up" -ge 3 ]; do
-          if curl --fail --connect-timeout 10 -s -o /dev/null ${{ needs.gen.outputs.address }}/healthz; then
+          if curl --fail --connect-timeout 10 -sS -o /dev/null ${{ needs.gen.outputs.address }}/healthz; then
             up=$((up + 1))
           else
             up=0
@@ -332,7 +371,7 @@ jobs:
         desktop-channel: [ 'stable', 'edge' ]
         disable-updates: [ true, false ]
     runs-on: ${{ matrix.runner }}
-    needs: gen
+    needs: [gen, wait-for-server]
     steps:
     - name: Harden Runner
       uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -368,7 +407,7 @@ jobs:
         # runners, so one successful lookup doesn't guarantee the next one succeeds.
         up=0
         until [ "$up" -ge 3 ]; do
-          if curl --fail --connect-timeout 10 -s -o /dev/null ${{ needs.gen.outputs.address }}/healthz; then
+          if curl --fail --connect-timeout 10 -sS -o /dev/null ${{ needs.gen.outputs.address }}/healthz; then
             up=$((up + 1))
           else
             up=0
@@ -435,7 +474,7 @@ jobs:
         osqueryd-channel: [ 'stable', 'edge' ]
         desktop-channel: [ 'stable', 'edge' ]
         disable-updates: [ true, false ]
-    needs: gen
+    needs: [gen, wait-for-server]
     runs-on: ${{ matrix.runner }}
     steps:
     # We need to use some shenanigans to rename the Windows computer without restarting. Note: Windows computers should not get names longer than 15 characters (confirmed this breaks networking).
@@ -499,7 +538,7 @@ jobs:
         # runners, so one successful lookup doesn't guarantee the next one succeeds.
         up=0
         until [ "$up" -ge 3 ]; do
-          if curl --fail --connect-timeout 10 -s -o /dev/null ${{ needs.gen.outputs.address }}/healthz; then
+          if curl --fail --connect-timeout 10 -sS -o /dev/null ${{ needs.gen.outputs.address }}/healthz; then
             up=$((up + 1))
           else
             up=0
