@@ -483,10 +483,41 @@ func testWindowsZeroTouchSetupStartsWhenTheHoldEnds(t *testing.T, ds *Datastore)
 
 	settingUp, token := newHeldHost("zt-setup-signed-in")
 	require.False(t, enqueue(settingUp))
+	// A device that enrolls in MDM again while its setup runs keeps the setup's steps: the same install, as when fleetd unenrolls
+	// from an enrollment that Windows never finished. Before the sign-in, and for a device back from a wipe, what's queued goes.
+	stepsAfterEnrollingAgain := func(wiped bool) (steps int) {
+		enrolled, err := ds.MDMWindowsGetEnrolledDeviceWithDeviceID(ctx, windowsEnroll(t, ds, settingUp))
+		require.NoError(t, err)
+		if wiped {
+			cmdUUID := uuid.NewString()
+			require.NoError(t, ds.WipeHostViaWindowsMDM(ctx, settingUp, &fleet.MDMWindowsCommand{
+				CommandUUID: cmdUUID, RawCommand: []byte(`<Exec></Exec>`),
+				TargetLocURI: fleet.WindowsRemoteWipeLocURI(fleet.WindowsRemoteWipeProtected),
+			}))
+			_, err = ds.MDMWindowsSaveResponse(ctx, enrolled, buildWipeResponse(t, enrolled, cmdUUID, "200"), []string{})
+			require.NoError(t, err)
+		}
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			_, err := q.ExecContext(ctx, `INSERT INTO upcoming_activities (host_id, activity_type, execution_id, payload)
+				VALUES (?, 'script', ?, '{}')`, settingUp.ID, uuid.NewString())
+			return err
+		})
+		_, err = ds.MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx, enrolled.MDMHardwareID)
+		require.NoError(t, err)
+		ExecAdhocSQL(t, ds, func(q sqlx.ExtContext) error {
+			return sqlx.GetContext(ctx, q, &steps, `SELECT
+				(SELECT COUNT(*) FROM setup_experience_status_results WHERE host_uuid IN (?, ?)) +
+				(SELECT COUNT(*) FROM upcoming_activities WHERE host_id = ?)`, settingUp.UUID, settingUp.OsqueryHostID, settingUp.ID)
+		})
+		return steps
+	}
+	require.Zero(t, stepsAfterEnrollingAgain(false))
 	ok, _, err := ds.SignInWindowsZeroTouchHost(ctx, settingUp.ID, token, acct.UUID)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.True(t, enqueue(settingUp))
+	require.Equal(t, 2, stepsAfterEnrollingAgain(false))
+	require.Zero(t, stepsAfterEnrollingAgain(true))
 
 	signedInLongAgo, signedInLongAgoToken := newHeldHost("zt-setup-signed-in-long-ago")
 	ok, _, err = ds.SignInWindowsZeroTouchHost(ctx, signedInLongAgo.ID, signedInLongAgoToken, acct.UUID)

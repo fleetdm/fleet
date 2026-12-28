@@ -951,6 +951,10 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 			JOIN hosts h ON ser.host_uuid = h.osquery_host_id OR ser.host_uuid = h.uuid
 			WHERE h.uuid = ?`
 		delUpcomingStmt = `DELETE ua FROM upcoming_activities ua JOIN hosts h ON h.id = ua.host_id WHERE h.uuid = ?`
+		// The device enrolls again while its zero-touch setup runs and without a wipe: the same install, as when fleetd unenrolls
+		// from an enrollment that Windows never finished. Nothing would queue the setup's steps again.
+		setupRunsStmt = `SELECT EXISTS (SELECT 1 FROM windows_zero_touch_hosts wzt JOIN hosts h ON h.id = wzt.host_id
+			WHERE h.uuid = ? AND wzt.status = ? AND NOT ` + windowsWipeAcknowledged + `)`
 	)
 
 	// Assigned inside the transaction, which withRetryTxx may run more than once, so it is reset on every attempt.
@@ -964,6 +968,11 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 			if hostUUID.Valid {
 				deletedHostUUID = hostUUID.String
 
+				var setupRuns bool
+				if err := sqlx.GetContext(ctx, tx, &setupRuns, setupRunsStmt, hostUUID.String,
+					fleet.WindowsZeroTouchSettingUp); err != nil {
+					return ctxerr.Wrap(ctx, err, "check windows zero-touch setup on re-enrollment")
+				}
 				if err := forgetEndUserAfterWindowsResetDB(ctx, tx, hostUUID.String); err != nil {
 					return err
 				}
@@ -983,13 +992,15 @@ func (ds *Datastore) MDMWindowsDeleteEnrolledDeviceOnReenrollment(ctx context.Co
 				if err := updateWindowsProfilesStatusRollupDB(ctx, tx, []string{hostUUID.String}, false); err != nil {
 					return ctxerr.Wrap(ctx, err, "clearing windows profiles status rollup on re-enrollment")
 				}
-				// Clear setup experience results so they get re-enqueued on the new enrollment.
-				if _, err := tx.ExecContext(ctx, delSetupExpStmt, hostUUID.String); err != nil {
-					return ctxerr.Wrap(ctx, err, "delete setup_experience_status_results for host")
-				}
-				// Clear ALL stale upcoming activities (any activity_type) so they don't block new activities on re-enrollment.
-				if _, err := tx.ExecContext(ctx, delUpcomingStmt, hostUUID.String); err != nil {
-					return ctxerr.Wrap(ctx, err, "delete upcoming_activities for host")
+				if !setupRuns {
+					// Clear setup experience results so they get re-enqueued on the new enrollment.
+					if _, err := tx.ExecContext(ctx, delSetupExpStmt, hostUUID.String); err != nil {
+						return ctxerr.Wrap(ctx, err, "delete setup_experience_status_results for host")
+					}
+					// Clear ALL stale upcoming activities (any activity_type) so they don't block new activities on re-enrollment.
+					if _, err := tx.ExecContext(ctx, delUpcomingStmt, hostUUID.String); err != nil {
+						return ctxerr.Wrap(ctx, err, "delete upcoming_activities for host")
+					}
 				}
 				// Retire the escrowed managed local account password.
 				if err := softDeleteManagedLocalAccountPasswordDB(ctx, tx, hostUUID.String); err != nil {

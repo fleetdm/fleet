@@ -384,15 +384,15 @@ func fleetMDMEnrollmentGUID() (string, error) {
 		state, _, stateErr := k.GetIntegerValue("EnrollmentState")
 		discoveryURL, _, urlErr := k.GetStringValue("DiscoveryServiceFullURL")
 		k.Close()
-		if urlErr != nil && !errors.Is(urlErr, registry.ErrNotExist) {
-			// It can't be told from what an interrupted call left.
-			continue
-		}
 		if interruptedCallState.Load().left(enrollmentEntry{subkeyName: name, discoveryURL: discoveryURL, state: state}) {
 			continue
 		}
 		// A malformed subkey name (not a valid GUID) makes isActiveFleetEnrollment return false, so we keep scanning for a well-formed one.
 		if providerErr == nil && stateErr == nil && isActiveFleetEnrollment(providerID, state, name) {
+			if urlErr != nil && !errors.Is(urlErr, registry.ErrNotExist) && interruptedCallState.Load() != nil {
+				// It can't be told from what the interrupted call left.
+				return "", fmt.Errorf("read the discovery URL of enrollment %s: %w", name, urlErr)
+			}
 			return name, nil
 		}
 	}
