@@ -164,16 +164,20 @@ The level allows a device that any third-party service marks as managed (iPhones
 
 ## Verify
 
-1. In Fleet, open a company-owned host's **Host details** page. It shows the **Google device ID**.
-2. In the Google Admin console, head to **Devices > Mobile & endpoints > Devices** and select the device. Its **Third-party services** panel shows `<customer ID>-fleet` as **Managed**.
-3. In Fleet's activity feed, each registration shows up as "marked [host] as company-owned in Google."
+1. In Fleet, open the host's **Host details** page. It shows the **Google device ID**.
+2. In the Google Admin console, head to **Devices > Mobile & endpoints > Devices** and select the device. Its **Third-party services** panel shows `<customer ID>-fleet` as managed (iPhones, iPads, and Android) or compliant (computers).
+3. For iPhones, iPads, and Android, check Fleet's activity feed. Each registration shows up as "marked [host] as company-owned in Google."
 
 | Device | Expected result |
 |---|---|
-| Company-owned, enrolled to Fleet, and registered | Sign-in succeeds |
+| Company-owned iPhone, iPad, or Android, registered | Sign-in succeeds |
 | Company-owned iPhone or iPad, **Self-service** not opened yet | Sign-in blocked |
-| Personal (BYOD) | Sign-in blocked |
-| Not enrolled to Fleet | Sign-in blocked |
+| Personal (BYOD) iPhone, iPad, or Android | Sign-in blocked |
+| Computer that passes your Fleet policies, in Chrome | Sign-in succeeds |
+| Computer that fails a policy you selected | Sign-in blocked |
+| Any device that isn't enrolled to Fleet | Sign-in blocked |
+
+If you only use the first line of the condition in Step 7, computers aren't blocked.
 
 ## End user experience
 
@@ -219,8 +223,6 @@ First, follow [Steps 1 through 4](#step-1-set-up-google-workspace) to connect Fl
 1. In the Google Admin console, [force-install the Endpoint Verification extension](https://docs.cloud.google.com/endpoint-verification/docs/deploying-with-admin-console) in Chrome for your end users. You don't need Google's helper app.
 2. Ask end users to sign in to Chrome with their work account.
 
-> **Note:** On Linux, Google supports Endpoint Verification only on Debian and Ubuntu.
-
 ### Turn on conditional access
 
 1. In Fleet, head to **Policies**, select your fleet, and select **Manage automations > Conditional access**.
@@ -231,6 +233,11 @@ If Okta or Entra is also connected, the same policies apply to them.
 ### Turn on blocking
 
 Follow [Step 7](#step-7-turn-on-blocking), and use both lines of the condition.
+
+> **Warning:** Google also blocks these, even if the host passes your Fleet policies:
+> - Browsers other than Chrome, like Safari, Edge, and Firefox. [Google can't check the device](https://knowledge.workspace.google.com/admin/security/protect-your-business-with-context-aware-access) in other browsers.
+> - Linux hosts that don't run Debian or Ubuntu. Endpoint Verification doesn't support them.
+> - Chromebooks. Fleet doesn't mark them as compliant.
 
 As a best practice, [add a custom message](https://knowledge.workspace.google.com/admin/security/allow-users-to-unblock-apps-with-remediation-messages-in-context-aware-access) to Google's blocked screen that tells end users how to restore access:
 
