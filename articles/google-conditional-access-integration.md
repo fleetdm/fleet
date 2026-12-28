@@ -221,10 +221,10 @@ If Okta or Entra is also connected, the same policies apply to them.
 
 ### Turn on blocking
 
-In the Google Admin console, create an access level like in [Step 7](#step-7-turn-on-blocking), with this condition. Replace both instances of `CUSTOMER_ID` with your customer ID without the leading `C`:
+In the Google Admin console, create an access level like in [Step 7](#step-7-turn-on-blocking), with this condition:
 
 ```
-"CUSTOMER_ID-fleet" in device.vendors && device.vendors["CUSTOMER_ID-fleet"].is_compliant_device == true
+device.vendors.exists(k, device.vendors[k].is_compliant_device == true)
 ```
 
 ### End user experience
