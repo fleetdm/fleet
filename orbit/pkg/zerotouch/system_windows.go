@@ -64,6 +64,8 @@ type WindowsSystem struct {
 	// staleLogonUI holds the console's LogonUI processes that were already running when this process registered the credential
 	// provider. Only they may have missed it. Kept by process ID and start time, so no clock is compared.
 	staleLogonUI map[uint32]*staleLogonUI
+	// mdmEnrollJob ends an MDM enrollment as the setup account when fleetd exits.
+	mdmEnrollJob windows.Handle
 }
 
 type staleLogonUI struct {
@@ -404,6 +406,8 @@ func (s *WindowsSystem) NameTaken(name string) (bool, error) {
 	}
 	return true, nil
 }
+
+func (s *WindowsSystem) SignInAccountExists() (bool, error) { return signInAccountExists() }
 
 func (s *WindowsSystem) BindMDMEnrollmentToSystem() (string, error) {
 	return windowsmdm.BindFleetEnrollmentToSystem()
