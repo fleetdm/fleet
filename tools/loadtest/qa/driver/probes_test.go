@@ -212,24 +212,41 @@ func TestProbeHoldsConfigLikeAnAgent(t *testing.T) {
 func TestProbeStalenessPerItem(t *testing.T) {
 	t0 := time.Now()
 	p := &probe{served: map[string]string{"a": "1", "b": "1", "gone": "1"}}
-	_, age, n := p.staleness(map[string]string{"a": "2", "b": "1", "gone": "1"}, t0)
+	_, age, n, _ := p.staleness(map[string]string{"a": "2", "b": "1", "gone": "1"}, t0)
 	assert.Zero(t, age)
 	assert.Equal(t, 1, n)
 
 	// a changes again: its clock starts over. b's difference is new, too.
-	oldest, age, n := p.staleness(map[string]string{"a": "3", "b": "2", "gone": "1"}, t0.Add(3*time.Minute))
+	oldest, age, n, _ := p.staleness(map[string]string{"a": "3", "b": "2", "gone": "1"}, t0.Add(3*time.Minute))
 	assert.Zero(t, age, oldest)
 	assert.Equal(t, 2, n)
 
 	// b is delivered, a isn't, and a report that Fleet deleted is still held.
 	p.served["b"] = "2"
-	oldest, age, n = p.staleness(map[string]string{"a": "3", "b": "2"}, t0.Add(5*time.Minute))
+	oldest, age, n, _ = p.staleness(map[string]string{"a": "3", "b": "2"}, t0.Add(5*time.Minute))
 	assert.Equal(t, "a", oldest)
 	assert.Equal(t, 2*time.Minute, age)
 	assert.Equal(t, 2, n)
-	oldest, age, _ = p.staleness(map[string]string{"a": "1", "b": "2"}, t0.Add(9*time.Minute))
+	oldest, age, _, _ = p.staleness(map[string]string{"a": "1", "b": "2"}, t0.Add(9*time.Minute))
 	assert.Equal(t, "gone", oldest)
 	assert.Equal(t, 4*time.Minute, age)
+}
+
+func TestProbeNoticesARevertedConfig(t *testing.T) {
+	p := &probe{served: map[string]string{"a": "1", "b": "1"}}
+	reverted := func(want map[string]string) int {
+		_, _, _, n := p.staleness(want, time.Now())
+		return n
+	}
+	assert.Zero(t, reverted(map[string]string{"a": "1", "b": "1"}))
+	assert.Zero(t, reverted(map[string]string{"a": "2", "b": "1"}), "an edit that hasn't arrived isn't a step back")
+	p.served["a"] = "2"
+	assert.Zero(t, reverted(map[string]string{"a": "2", "b": "1"}))
+	p.served["a"] = "1" // the old config again
+	assert.Equal(t, 1, reverted(map[string]string{"a": "2", "b": "1"}))
+	assert.Zero(t, reverted(map[string]string{"a": "2", "b": "1"}), "counted once")
+	p.served["a"] = "2"
+	assert.Zero(t, reverted(map[string]string{"a": "2", "b": "1"}))
 }
 
 func TestProbeExpectedConfig(t *testing.T) {

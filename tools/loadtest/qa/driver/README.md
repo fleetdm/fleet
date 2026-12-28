@@ -155,6 +155,10 @@ holds with what the admin API says about its fleet, its labels, the agent option
 the oldest difference. A host that can't get a config is still compared, by the one it holds. Each report and the agent
 options have their own clock, which starts over when the API's value changes again.
 
+`reverted` in the reading counts items that were right a minute ago and are out of date again without an edit. After an edit
+that can be Fleet's caches: each server keeps its own for up to a minute, so a host can get the new config, the old one,
+and the new one again. The budget leaves room for it.
+
 List a fleet whose reports are scoped to labels and one whose reports aren't: Fleet caches the config per host for the
 first and per fleet for the second. GitOps runs put each probe host in half of the driver's labels and change
 `label_change` of them every run, and `probes.change` moves the hosts between their fleets and in and out of those labels.

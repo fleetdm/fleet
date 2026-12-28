@@ -48,6 +48,7 @@ type probe struct {
 	etag       string
 	served     map[string]string    // the config it holds, by item
 	since      map[string]time.Time // when a missing item value was first noticed
+	right      map[string]string    // the item values that matched the API at the last comparison
 }
 
 func newProbeHosts(a *api, fleets []string, logger *slog.Logger) *probeHosts {
@@ -355,8 +356,10 @@ func (ps *probeHosts) expected(ctx context.Context, p *probe) (map[string]string
 
 // staleness compares the config the probe holds with want and returns the item that has been wrong the longest. An
 // item's clock starts when a value is first missed and starts over when the API's value changes again, so a steady
-// stream of edits doesn't add up to one long delay.
-func (p *probe) staleness(want map[string]string, now time.Time) (oldest string, age time.Duration, stale int) {
+// stream of edits doesn't add up to one long delay. reverted counts the items that were right and now aren't, though the
+// API's value is the same: Fleet served the new config and then the old one again, as servers whose caches expire at
+// different times can for a minute after an edit.
+func (p *probe) staleness(want map[string]string, now time.Time) (oldest string, age time.Duration, stale, reverted int) {
 	missed := map[string]time.Time{}
 	miss := func(item, value string) {
 		key := item + "\x00" + value
@@ -369,9 +372,15 @@ func (p *probe) staleness(want map[string]string, now time.Time) (oldest string,
 			oldest, age = item, d
 		}
 	}
+	right := make(map[string]string, len(want))
 	for item, value := range want {
-		if got, ok := p.served[item]; !ok || got != value {
-			miss(item, value)
+		if got, ok := p.served[item]; ok && got == value {
+			right[item] = value
+			continue
+		}
+		miss(item, value)
+		if was, ok := p.right[item]; ok && was == value {
+			reverted++
 		}
 	}
 	for item := range p.served {
@@ -379,8 +388,8 @@ func (p *probe) staleness(want map[string]string, now time.Time) (oldest string,
 			miss(item, "gone")
 		}
 	}
-	p.since = missed
-	return oldest, age, len(missed)
+	p.since, p.right = missed, right
+	return oldest, age, len(missed), reverted
 }
 
 type probeReading struct {
@@ -390,6 +399,7 @@ type probeReading struct {
 	Unchanged bool   `json:"unchanged"` // Fleet answered that the held config is current
 	Items     int    `json:"items"`
 	Stale     int    `json:"stale"`
+	Reverted  int    `json:"reverted,omitempty"` // served right before, wrong again now
 	Oldest    string `json:"oldest,omitempty"`
 	AgeS      int    `json:"age_s,omitempty"`
 	Error     string `json:"error,omitempty"`
@@ -424,7 +434,7 @@ func (ps *probeHosts) check(ctx context.Context, p *probe) probeReading {
 	}
 	r.judged = true
 	r.HostID, r.FleetID, r.Items = host.ID, host.FleetID, len(want)
-	r.Oldest, r.age, r.Stale = p.staleness(want, time.Now())
+	r.Oldest, r.age, r.Stale, r.Reverted = p.staleness(want, time.Now())
 	r.AgeS = int(r.age.Seconds())
 	return r
 }
