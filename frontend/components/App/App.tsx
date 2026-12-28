@@ -19,6 +19,7 @@ import QueryProvider from "context/query";
 import TableProvider from "context/table";
 import useDeepEffect from "hooks/useDeepEffect";
 import { ICertificateAuthorityPartial } from "interfaces/certificates";
+import { IMdmVppToken } from "interfaces/mdm";
 import ErrorPageLayout from "layouts/ErrorPageLayout";
 // @ts-ignore
 import Fleet403 from "pages/errors/Fleet403";
@@ -87,6 +88,14 @@ export const getEarliestEJBCACertExpiry = (
     .map((ca) => ({ renew_date: ca.mtls_cert_expires_at as string }));
   return records.length ? getEarliestExpiry(records) : "";
 };
+
+/** Organization units of the expired VPP tokens. Organization names aren't unique across tokens, so they can't tell tokens apart. */
+export const getExpiredVppTokenOrgUnits = (
+  vppTokens: Pick<IMdmVppToken, "location" | "renew_date">[]
+): string[] =>
+  vppTokens
+    .filter((token) => hasLicenseExpired(token.renew_date))
+    .map((token) => token.location);
 
 const baseClass = "app";
 
@@ -217,9 +226,7 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
         }
         setVppExpiry(
           getEarliestExpiry(vpp_tokens),
-          vpp_tokens
-            .filter((token) => hasLicenseExpired(token.renew_date))
-            .map((token) => token.org_name)
+          getExpiredVppTokenOrgUnits(vpp_tokens)
         );
       },
     }

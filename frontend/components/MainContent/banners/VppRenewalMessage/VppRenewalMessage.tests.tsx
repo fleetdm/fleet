@@ -4,8 +4,8 @@ import React from "react";
 import VppRenewalMessage from "./VppRenewalMessage";
 
 describe("VppRenewalMessage", () => {
-  it("names the organization when one token has expired", () => {
-    render(<VppRenewalMessage expired expiredOrgNames={["Acme Inc."]} />);
+  it("names the organization unit when one token has expired", () => {
+    render(<VppRenewalMessage expired expiredOrgUnits={["Acme Inc."]} />);
     expect(
       screen.getByText(
         "The Volume Purchasing Program (VPP) token for Acme Inc. has expired. You can’t add or install App Store apps from this token. Users with admin role can renew it."
@@ -13,11 +13,11 @@ describe("VppRenewalMessage", () => {
     ).toBeInTheDocument();
   });
 
-  it("joins two expired organizations with 'and'", () => {
+  it("joins two expired organization units with 'and'", () => {
     render(
       <VppRenewalMessage
         expired
-        expiredOrgNames={["Acme Inc.", "Globex Corp."]}
+        expiredOrgUnits={["Acme Inc.", "Globex Corp."]}
       />
     );
     expect(
@@ -27,11 +27,11 @@ describe("VppRenewalMessage", () => {
     ).toBeInTheDocument();
   });
 
-  it("joins three or more expired organizations with an Oxford comma", () => {
+  it("joins three or more expired organization units with an Oxford comma", () => {
     render(
       <VppRenewalMessage
         expired
-        expiredOrgNames={["Acme Inc.", "Globex Corp.", "Initech"]}
+        expiredOrgUnits={["Acme Inc.", "Globex Corp.", "Initech"]}
       />
     );
     expect(
@@ -41,11 +41,11 @@ describe("VppRenewalMessage", () => {
     ).toBeInTheDocument();
   });
 
-  it("lists every organization when four or more tokens have expired", () => {
+  it("lists every organization unit when four or more tokens have expired", () => {
     render(
       <VppRenewalMessage
         expired
-        expiredOrgNames={["Acme Inc.", "Globex Corp.", "Initech", "Umbrella"]}
+        expiredOrgUnits={["Acme Inc.", "Globex Corp.", "Initech", "Umbrella"]}
       />
     );
     expect(

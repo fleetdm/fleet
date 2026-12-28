@@ -105,7 +105,7 @@ const MainContent = ({
     isApplePnsExpired,
     isAppleBmExpired,
     isVppExpired,
-    expiredVppTokenOrgNames,
+    expiredVppTokenOrgUnits,
     isEJBCACertExpired,
     needsAbmTermsRenewal,
     hasInvalidABMToken,
@@ -146,7 +146,7 @@ const MainContent = ({
         banner = (
           <VppRenewalMessage
             expired={isVppExpired}
-            expiredOrgNames={expiredVppTokenOrgNames}
+            expiredOrgUnits={expiredVppTokenOrgUnits}
           />
         );
       } else if (isEJBCACertExpired || willEJBCACertExpire) {

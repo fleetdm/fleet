@@ -3,6 +3,7 @@ import { delay, http, HttpResponse } from "msw";
 import React from "react";
 
 import { createMockCertificateAuthorityPartial } from "__mocks__/certificatesMock";
+import { createMockVppToken } from "__mocks__/mdmMock";
 import createMockUser from "__mocks__/userMock";
 import AppProvider from "context/app";
 import { IUser } from "interfaces/user";
@@ -17,7 +18,10 @@ import {
 import authToken from "utilities/auth_token";
 import * as permissions from "utilities/permissions/permissions";
 
-import App, { getEarliestEJBCACertExpiry } from "./App";
+import App, {
+  getEarliestEJBCACertExpiry,
+  getExpiredVppTokenOrgUnits,
+} from "./App";
 
 describe("getEarliestEJBCACertExpiry", () => {
   const ejbca = (mtls_cert_expires_at: string) =>
@@ -51,6 +55,32 @@ describe("getEarliestEJBCACertExpiry", () => {
         createMockCertificateAuthorityPartial({ type: "digicert" }),
       ])
     ).toBe("");
+  });
+});
+
+describe("getExpiredVppTokenOrgUnits", () => {
+  it("names expired tokens by organization unit, which tells apart tokens from the same organization", () => {
+    const tokens = [
+      createMockVppToken({
+        org_name: "Acme Inc.",
+        location: "Engineering",
+        renew_date: "2020-01-01T00:00:00Z",
+      }),
+      createMockVppToken({
+        org_name: "Acme Inc.",
+        location: "Sales",
+        renew_date: "2021-01-01T00:00:00Z",
+      }),
+      createMockVppToken({
+        org_name: "Acme Inc.",
+        location: "Marketing",
+        renew_date: "2099-01-01T00:00:00Z",
+      }),
+    ];
+    expect(getExpiredVppTokenOrgUnits(tokens)).toEqual([
+      "Engineering",
+      "Sales",
+    ]);
   });
 });
 
