@@ -38,6 +38,7 @@ const (
 	typeAttr       = "type"
 	primaryAttr    = "primary"
 
+	userSchemaID                      = "urn:ietf:params:scim:schemas:core:2.0:User"
 	extensionEnterpriseUserAttributes = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
 	departmentAttr                    = "department"
 )
@@ -198,6 +199,7 @@ func (u *UserHandler) createUserFromAttributes(
 	// Attempt to get extension enterprise user attributes.
 	extendedAttributes := u.getExtensionEnterpriseUserAttributes(ctx, user.UserName, attributes)
 	user.Department = extendedAttributes.department
+	user.CustomAttributes = u.customAttributesFromResource(ctx, user.UserName, attributes)
 
 	return &user, nil
 }
@@ -371,6 +373,7 @@ func createUserResource(user *fleet.ScimUser) scim.Resource {
 		extensionEnterpriseUserAttributesMap[departmentAttr] = *user.Department
 		userResource.Attributes[extensionEnterpriseUserAttributes] = extensionEnterpriseUserAttributesMap
 	}
+	userResource.Schemas = addCustomAttributesToResource(userResource.Attributes, user.CustomAttributes)
 	return userResource
 }
 
@@ -760,6 +763,8 @@ func (u *UserHandler) Patch(r *http.Request, id string, operations []scim.PatchO
 	prePatchUser := *user
 	prePatchUser.Emails = slices.Clone(user.Emails)
 
+	redactPasswords(operations)
+	customAttributes := customAttributesPatch{u: u, user: user}
 	allUnknown := true
 	for _, op := range operations {
 		if op.Op != scim.PatchOperationAdd && op.Op != scim.PatchOperationReplace && op.Op != scim.PatchOperationRemove {
@@ -803,8 +808,10 @@ func (u *UserHandler) Patch(r *http.Request, id string, operations []scim.PatchO
 				case extensionEnterpriseUserAttributes + ":" + departmentAttr:
 					err = u.patchDepartment(ctx, op.Op, v, user)
 				default:
-					keyRecognized = false
-					u.logger.InfoContext(ctx, "unsupported patch value field", "field", k)
+					keyRecognized, err = customAttributes.applyKey(ctx, op.Op, k, v)
+					if !keyRecognized {
+						u.logger.InfoContext(ctx, "unsupported patch value field", "field", k)
+					}
 				}
 				if err != nil {
 					return scim.Resource{}, err
@@ -832,8 +839,10 @@ func (u *UserHandler) Patch(r *http.Request, id string, operations []scim.PatchO
 		case op.Path.AttributePath.String() == extensionEnterpriseUserAttributes+":"+departmentAttr:
 			err = u.patchDepartment(ctx, op.Op, op.Value, user)
 		default:
-			pathRecognized = false
-			u.logger.InfoContext(ctx, "unsupported patch path", "path", op.Path)
+			pathRecognized, err = customAttributes.applyPath(ctx, op.Op, *op.Path, op.Value)
+			if !pathRecognized {
+				u.logger.InfoContext(ctx, "unsupported patch path", "path", op.Path)
+			}
 		}
 		if err != nil {
 			return scim.Resource{}, err

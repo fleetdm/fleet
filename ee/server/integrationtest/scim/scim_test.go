@@ -3,7 +3,9 @@ package scim
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,12 +50,13 @@ func TestSCIM(t *testing.T) {
 		{"UsersPagination", testUsersPagination},
 		{"GroupsPagination", testGroupsPagination},
 		{"UsersAndGroups", testUsersAndGroups},
+		{"UserCustomAttributes", testUserCustomAttributes},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			defer mysqltest.TruncateTables(t, s.DS, []string{
 				"host_scim_user", "scim_users", "scim_user_emails", "scim_groups",
-				"scim_user_group", "scim_group_group", "scim_last_request",
+				"scim_user_group", "scim_group_group", "scim_last_request", "scim_user_custom_attributes",
 			}...)
 			c.fn(t, s)
 		})
@@ -3637,16 +3640,14 @@ func testPatchUserAttributes(t *testing.T, s *Suite) {
 		ext, ok := resp[enterpriseURN].(map[string]any)
 		require.True(t, ok, "enterprise extension should be present in response")
 		assert.Equal(t, "Internal Tools", ext["department"])
-		// Fleet does not store employeeNumber/costCenter — they must not appear in the response.
-		_, hasEmp := ext["employeeNumber"]
-		assert.False(t, hasEmp, "employeeNumber should not be stored")
-		_, hasCC := ext["costCenter"]
-		assert.False(t, hasCC, "costCenter should not be stored")
+		// The other enterprise attributes are stored as custom attributes.
+		assert.Equal(t, "EMP-12345", ext["employeeNumber"])
+		assert.Equal(t, "CC-90", ext["costCenter"])
 	})
 
-	t.Run("Patch with explicit path on extra enterprise attribute is silently skipped", func(t *testing.T) {
+	t.Run("Patch with explicit path on extra enterprise attribute leaves department alone", func(t *testing.T) {
 		const enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
-		// Set a known department first so we can prove the no-op PATCH below leaves
+		// Set a known department first so we can prove the PATCH below leaves
 		// it untouched (this subtest is therefore self-contained — it does not rely
 		// on state established by an earlier subtest).
 		const knownDept = "BeforeNoOp"
@@ -3659,7 +3660,7 @@ func testPatchUserAttributes(t *testing.T, s *Suite) {
 		var setResp map[string]any
 		s.DoJSON(t, "PATCH", scimPath("/Users/"+userID), setDeptPayload, http.StatusOK, &setResp)
 
-		// Now PATCH only an unrecognized enterprise attribute.
+		// Now PATCH only an enterprise attribute that Fleet stores as a custom attribute.
 		patchPayload := map[string]any{
 			"schemas": []string{"urn:ietf:params:scim:api:messages:2.0:PatchOp"},
 			"Operations": []map[string]any{
@@ -3674,20 +3675,13 @@ func testPatchUserAttributes(t *testing.T, s *Suite) {
 		var resp map[string]any
 		s.DoJSON(t, "PATCH", scimPath("/Users/"+userID), patchPayload, http.StatusOK, &resp)
 		ext, ok := resp[enterpriseURN].(map[string]any)
-		require.True(t, ok, "enterprise extension should still be present after the no-op PATCH")
-		assert.Equal(t, knownDept, ext["department"], "department must be unchanged by a no-op PATCH on an extra attribute")
-		_, hasEmp := ext["employeeNumber"]
-		assert.False(t, hasEmp, "employeeNumber must not be stored")
+		require.True(t, ok, "enterprise extension should still be present after the PATCH")
+		assert.Equal(t, knownDept, ext["department"], "department must be unchanged by a PATCH on an extra attribute")
+		assert.Equal(t, "EMP-OTHER", ext["employeeNumber"])
 	})
 
-	t.Run("Patch with nested enterprise extension map is rejected by SCIM library", func(t *testing.T) {
-		// The nested form below — where the enterprise URN is the top-level key and the
-		// value is a sub-object — is not accepted by the elimity SCIM library because
-		// validateEmptyPath parses each top-level key as a SCIM path, and a URI alone
-		// (no attribute name after it) fails to parse. This test pins down that
-		// behavior so a future library bump that quietly starts to accept the nested
-		// form will be caught: Fleet only handles the flat
-		// form (urn:...:User:department), and that assumption is load-bearing here.
+	t.Run("Patch with nested enterprise extension map", func(t *testing.T) {
+		// The enterprise URN is the key and its attributes are in a sub-object.
 		const enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
 		patchPayload := map[string]any{
 			"schemas": []string{"urn:ietf:params:scim:api:messages:2.0:PatchOp"},
@@ -3704,6 +3698,15 @@ func testPatchUserAttributes(t *testing.T, s *Suite) {
 			},
 		}
 
+		var resp map[string]any
+		s.DoJSON(t, "PATCH", scimPath("/Users/"+userID), patchPayload, http.StatusOK, &resp)
+		ext, ok := resp[enterpriseURN].(map[string]any)
+		require.True(t, ok, "enterprise extension should be present in response")
+		assert.Equal(t, "Sales", ext["department"])
+		assert.Equal(t, "EMP-99", ext["employeeNumber"])
+
+		// A department of the wrong type is still rejected.
+		patchPayload["Operations"].([]map[string]any)[0]["value"] = map[string]any{enterpriseURN: map[string]any{"department": 1}}
 		var errResp map[string]any
 		s.DoJSON(t, "PATCH", scimPath("/Users/"+userID), patchPayload, http.StatusBadRequest, &errResp)
 		assert.EqualValues(t, []any{"urn:ietf:params:scim:api:messages:2.0:Error"}, errResp["schemas"])
@@ -4186,7 +4189,7 @@ func testPatchUserAttributes(t *testing.T, s *Suite) {
 					"Operations": []map[string]interface{}{
 						{
 							"op":    "add",
-							"path":  "nonExistentAttribute",
+							"path":  "name.nonExistentAttribute",
 							"value": "some value",
 						},
 					},
@@ -5182,4 +5185,222 @@ func testUnknownGroupMembers(t *testing.T, s *Suite) {
 		s.DoJSON(t, "PUT", scimPath("/Groups/group-4294967295"), groupPayload("Missing group", unknownUserID),
 			http.StatusNotFound, &resp)
 	})
+}
+
+func testUserCustomAttributes(t *testing.T, s *Suite) {
+	const (
+		coreURN       = "urn:ietf:params:scim:schemas:core:2.0:User"
+		enterpriseURN = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+		customURN     = "urn:ietf:params:scim:schemas:extension:CustomExtensionName:2.0:User"
+		patchURN      = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+	)
+	stored := func(t *testing.T, id string) map[string]string {
+		var rows []struct {
+			SchemaURN string `db:"schema_urn"`
+			Name      string `db:"name"`
+			Value     string `db:"value"`
+		}
+		mysqltest.ExecAdhocSQL(t, s.DS, func(q sqlx.ExtContext) error {
+			return sqlx.SelectContext(t.Context(), q, &rows,
+				`SELECT schema_urn, name, value FROM scim_user_custom_attributes WHERE scim_user_id = ?`, id)
+		})
+		got := make(map[string]string, len(rows))
+		for _, row := range rows {
+			key := row.Name
+			if row.SchemaURN != "" {
+				key = row.SchemaURN + ":" + row.Name
+			}
+			got[key] = row.Value
+		}
+		return got
+	}
+	user := func(extra map[string]any) map[string]any {
+		payload := map[string]any{
+			"schemas":  []string{coreURN, enterpriseURN, customURN},
+			"userName": "custom@example.com",
+			"name":     map[string]any{"givenName": "Ada", "familyName": "Lovelace"},
+			"emails":   []map[string]any{{"value": "custom@example.com", "type": "work", "primary": true}},
+			"active":   true,
+		}
+		maps.Copy(payload, extra)
+		return payload
+	}
+
+	var resp map[string]any
+	s.DoJSON(t, "POST", scimPath("/Users"), user(map[string]any{
+		"title":    "Engineer",
+		"password": "secret",
+		enterpriseURN: map[string]any{
+			"department": "Eng",
+			"costCenter": 4410,
+			"manager":    map[string]any{"value": "26118915-6090", "displayName": "The Boss"},
+		},
+		customURN: map[string]any{"badgeId": "B-1", "remote": true},
+	}), http.StatusCreated, &resp)
+	id := resp["id"].(string)
+	want := map[string]string{
+		"title":                       "Engineer",
+		enterpriseURN + ":costCenter": "4410",
+		enterpriseURN + ":manager":    "The Boss",
+		customURN + ":badgeId":        "B-1",
+		customURN + ":remote":         "true",
+	}
+	require.Equal(t, want, stored(t, id))
+
+	// The response gives the attributes back under the schema they were sent in, and lists that schema.
+	checkResponse := func(t *testing.T, resp map[string]any) {
+		assert.Equal(t, "Engineer", resp["title"])
+		assert.NotContains(t, resp, "password")
+		assert.Equal(t, map[string]any{"badgeId": "B-1", "remote": "true"}, resp[customURN])
+		assert.Equal(t, map[string]any{"department": "Eng", "costCenter": "4410"}, resp[enterpriseURN])
+		assert.Equal(t, []any{coreURN, enterpriseURN, customURN}, resp["schemas"])
+	}
+	checkResponse(t, resp)
+	resp = nil
+	s.DoJSON(t, "GET", scimPath("/Users/"+id), nil, http.StatusOK, &resp)
+	checkResponse(t, resp)
+	resp = nil
+	s.DoJSON(t, "GET", scimPath("/Users"), nil, http.StatusOK, &resp)
+	resources := resp["Resources"].([]any)
+	require.Len(t, resources, 1)
+	checkResponse(t, resources[0].(map[string]any))
+
+	// PUT, as Okta updates users: the attributes sent are the whole set.
+	resp = nil
+	s.DoJSON(t, "PUT", scimPath("/Users/"+id), user(map[string]any{
+		enterpriseURN: map[string]any{"department": "Eng", "manager": "boss-id"},
+		customURN:     map[string]any{"badgeId": "B-2", "site": "Lisbon"},
+	}), http.StatusOK, &resp)
+	require.Equal(t, map[string]string{
+		enterpriseURN + ":manager": "boss-id",
+		customURN + ":badgeId":     "B-2",
+		customURN + ":site":        "Lisbon",
+	}, stored(t, id))
+	assert.NotContains(t, resp, "title")
+
+	patch := func(t *testing.T, status int, ops ...map[string]any) map[string]any {
+		var resp map[string]any
+		s.DoJSON(t, "PATCH", scimPath("/Users/"+id), map[string]any{"schemas": []string{patchURN}, "Operations": ops}, status, &resp)
+		return resp
+	}
+
+	// PATCH, as Entra updates users: a request with only custom attributes, including the manager as a string.
+	resp = patch(t, http.StatusOK,
+		map[string]any{"op": "Add", "path": customURN + ":badgeId", "value": "B-3"},
+		map[string]any{"op": "Replace", "path": enterpriseURN + ":manager", "value": "other-boss-id"},
+		map[string]any{"op": "Add", "path": enterpriseURN + ":employeeNumber", "value": "7"},
+		map[string]any{"op": "Add", "path": "title", "value": "Director"},
+		map[string]any{"op": "Remove", "path": customURN + ":site"},
+	)
+	want = map[string]string{
+		"title":                           "Director",
+		enterpriseURN + ":manager":        "other-boss-id",
+		enterpriseURN + ":employeeNumber": "7",
+		customURN + ":badgeId":            "B-3",
+	}
+	require.Equal(t, want, stored(t, id))
+	assert.Equal(t, "Director", resp["title"])
+	assert.Equal(t, map[string]any{"badgeId": "B-3"}, resp[customURN])
+
+	// Custom and built-in attributes in one request, with and without paths.
+	resp = patch(t, http.StatusOK,
+		map[string]any{"op": "Replace", "path": "active", "value": false},
+		map[string]any{"op": "Replace", "value": map[string]any{
+			"name.givenName":               "Augusta",
+			customURN + ":badgeId":         "B-4",
+			enterpriseURN + ":department":  "Ops",
+			enterpriseURN + ":costCenter":  "5520",
+			enterpriseURN + ":manager":     nil,
+			enterpriseURN + ":division":    "",
+			customURN + ":doesNotExistYet": nil,
+		}},
+	)
+	want = map[string]string{
+		"title":                           "Director",
+		enterpriseURN + ":employeeNumber": "7",
+		enterpriseURN + ":costCenter":     "5520",
+		customURN + ":badgeId":            "B-4",
+	}
+	require.Equal(t, want, stored(t, id))
+	assert.Equal(t, false, resp["active"])
+	assert.Equal(t, map[string]any{"givenName": "Augusta", "familyName": "Lovelace"}, resp["name"])
+	assert.Equal(t, map[string]any{"department": "Ops", "costCenter": "5520", "employeeNumber": "7"}, resp[enterpriseURN])
+
+	// Schemas sent as objects in an operation without a path.
+	patch(t, http.StatusOK, map[string]any{"op": "Add", "value": map[string]any{
+		enterpriseURN: map[string]any{"department": "Eng", "organization": "Fleet"},
+		customURN:     map[string]any{"site": "Porto"},
+	}})
+	want[enterpriseURN+":organization"] = "Fleet"
+	want[customURN+":site"] = "Porto"
+	require.Equal(t, want, stored(t, id))
+	resp = nil
+	s.DoJSON(t, "GET", scimPath("/Users/"+id), nil, http.StatusOK, &resp)
+	assert.Equal(t, "Eng", resp[enterpriseURN].(map[string]any)["department"])
+
+	// Values Fleet can't store are skipped without failing the request, and built-in attributes are still validated.
+	patch(t, http.StatusOK,
+		map[string]any{"op": "Add", "path": customURN + ":tooLong", "value": strings.Repeat("v", fleet.SCIMMaxFieldLength+1)},
+		map[string]any{"op": "Add", "path": customURN + ":nested", "value": map[string]any{"a": "b"}},
+		map[string]any{"op": "Add", "path": "phoneNumbers", "value": []map[string]any{{"value": "555", "type": "work"}}},
+	)
+	require.Equal(t, want, stored(t, id))
+	patch(t, http.StatusBadRequest,
+		map[string]any{"op": "Add", "path": customURN + ":badgeId", "value": "B-5"},
+		map[string]any{"op": "Replace", "path": "active", "value": "not a boolean"},
+	)
+	require.Equal(t, want, stored(t, id))
+
+	// Passwords and built-in attributes are never collected, whatever schema they are sent under, and a schema
+	// that isn't a URN can't shadow a built-in attribute in the response.
+	resp = patch(t, http.StatusOK,
+		map[string]any{"op": "Replace", "path": coreURN + ":password", "value": "s3cret"},
+		map[string]any{"op": "Replace", "path": customURN + ":password", "value": "s3cret"},
+		map[string]any{"op": "Replace", "path": "userName:x", "value": "boom"},
+		map[string]any{"op": "Replace", "value": map[string]any{
+			"password":            "s3cret",
+			coreURN + ":userName": "other@example.com",
+			coreURN:               map[string]any{"password": "s3cret"},
+		}},
+	)
+	require.Equal(t, want, stored(t, id))
+	assert.Equal(t, "custom@example.com", resp["userName"])
+	raw, err := json.Marshal(resp)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "s3cret")
+
+	// A rejected request doesn't put the password it carried in the error or in the last request details.
+	resp = patch(t, http.StatusBadRequest, map[string]any{"op": "Replace", "value": map[string]any{
+		"password": "s3cret",
+		"emails":   []map[string]any{{"value": "not an email"}},
+	}})
+	raw, err = json.Marshal(resp)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "s3cret")
+	lastRequest, err := s.DS.ScimLastRequest(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, lastRequest)
+	assert.Equal(t, "error", lastRequest.Status)
+	assert.NotContains(t, lastRequest.Details, "s3cret")
+
+	// The enterprise schema in another case still sets the department, and its attributes are stored under the
+	// standard URN.
+	resp = patch(t, http.StatusOK,
+		map[string]any{"op": "Replace", "path": strings.ToLower(enterpriseURN) + ":department", "value": "Support"},
+		map[string]any{"op": "Replace", "path": strings.ToLower(enterpriseURN) + ":division", "value": "EMEA"},
+	)
+	want[enterpriseURN+":division"] = "EMEA"
+	require.Equal(t, want, stored(t, id))
+	assert.Equal(t, "Support", resp[enterpriseURN].(map[string]any)["department"])
+	assert.NotContains(t, resp, strings.ToLower(enterpriseURN))
+
+	// Groups stay strict.
+	groupID, _ := createTestGroup(t, s, "Custom attributes group", nil)
+	s.DoJSON(t, "PATCH", scimPath("/Groups/"+groupID), map[string]any{
+		"schemas":    []string{patchURN},
+		"Operations": []map[string]any{{"op": "Add", "path": customURN + ":badgeId", "value": "B-1"}},
+	}, http.StatusBadRequest, &resp)
+
+	s.Do(t, "DELETE", scimPath("/Users/"+id), nil, http.StatusNoContent)
+	require.Empty(t, stored(t, id))
 }

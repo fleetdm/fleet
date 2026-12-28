@@ -171,53 +171,14 @@ func RegisterSCIM(
 			SchemaExtensions: []scim.SchemaExtension{
 				{
 					Schema: schema.Schema{
-						// Fleet stores only `department`, but we declare the full RFC 7643
-						// §4.3 enterprise attribute set so the elimity SCIM library accepts
-						// (rather than 400s) PATCH payloads from IdPs that bundle these
-						// alongside `department`. The handler reads only what it needs and
-						// silently drops the rest — see the `default` branches in
-						// UserHandler.Patch.
+						// Only `department` is declared. The other enterprise attributes are collected as
+						// custom attributes, so they must reach the handler as the IdP sent them, not
+						// validated against a type (Entra sends `manager` as a string, for example).
 						Attributes: []schema.CoreAttribute{
 							schema.SimpleCoreAttribute(schema.SimpleStringParams(schema.StringParams{
 								Name:     "department",
 								Required: false,
 							})),
-							schema.SimpleCoreAttribute(schema.SimpleStringParams(schema.StringParams{
-								Name:     "employeeNumber",
-								Required: false,
-							})),
-							schema.SimpleCoreAttribute(schema.SimpleStringParams(schema.StringParams{
-								Name:     "costCenter",
-								Required: false,
-							})),
-							schema.SimpleCoreAttribute(schema.SimpleStringParams(schema.StringParams{
-								Name:     "organization",
-								Required: false,
-							})),
-							schema.SimpleCoreAttribute(schema.SimpleStringParams(schema.StringParams{
-								Name:     "division",
-								Required: false,
-							})),
-							schema.ComplexCoreAttribute(schema.ComplexParams{
-								Name:        "manager",
-								Description: optional.NewString("The User's manager. A complex type that optionally allows service providers to represent organizational hierarchy by referencing the 'id' attribute of another User."),
-								SubAttributes: []schema.SimpleParams{
-									schema.SimpleStringParams(schema.StringParams{
-										Name: "value",
-									}),
-									schema.SimpleReferenceParams(schema.ReferenceParams{
-										Name:           "$ref",
-										ReferenceTypes: []schema.AttributeReferenceType{"User"},
-									}),
-									// `displayName` is ReadOnly per RFC 7643 §4.3. The elimity
-									// library silently strips ReadOnly sub-attrs from client
-									// input, so we don't need to tolerate it in the handler.
-									schema.SimpleStringParams(schema.StringParams{
-										Name:       "displayName",
-										Mutability: schema.AttributeMutabilityReadOnly(),
-									}),
-								},
-							}),
 						},
 						Description: optional.NewString("Enterprise User"),
 						ID:          "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
@@ -227,6 +188,8 @@ func RegisterSCIM(
 				},
 			},
 			Handler: newSanitizedResourceHandler(NewUserHandler(ds, svc.NewActivity, scimLogger), scimLogger),
+			// Custom IdP attributes have no schema in Fleet.
+			PassUnknownAttributes: true,
 		},
 		{
 			ID:          optional.NewString("Group"),
