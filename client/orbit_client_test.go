@@ -252,7 +252,45 @@ func TestOpenSSOWindowIfDue(t *testing.T) {
 	require.True(t, oc.openSSOWindowIfDue())
 	require.True(t, oc.openSSOWindowIfDue())
 	require.Equal(t, 4, opened, "not opened again within the interval")
-	oc.lastSSOWindowOpen = time.Now().Add(-ssoWindowReopenInterval)
-	require.True(t, oc.openSSOWindowIfDue())
-	require.Equal(t, 5, opened)
+}
+
+func TestSSOWindowReopenSchedule(t *testing.T) {
+	var opened int
+	oc := &OrbitClient{}
+	oc.SetOpenSSOWindowFunc(func() error { opened++; return nil })
+	openAfter := func(elapsed time.Duration) bool {
+		before := opened
+		oc.lastSSOWindowOpen = time.Now().Round(0).Add(-elapsed)
+		require.True(t, oc.openSSOWindowIfDue())
+		return opened > before
+	}
+
+	require.True(t, openAfter(0), "opens right away")
+	for i := range 3 {
+		require.False(t, openAfter(59*time.Minute), "hourly reopen %d", i+1)
+		require.True(t, openAfter(time.Hour), "hourly reopen %d", i+1)
+	}
+	for i := range 3 {
+		require.False(t, openAfter(23*time.Hour), "daily reopen %d", i+1)
+		require.True(t, openAfter(24*time.Hour), "daily reopen %d", i+1)
+	}
+
+	require.True(t, openAfter(-time.Hour), "clock set back")
+}
+
+func TestSSOWindowScheduleResetsOnEnroll(t *testing.T) {
+	_, nodeKeyPath := newNodeKeyFile(t, "")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeEnrollResponse(t, w, "new-key")
+	}))
+	t.Cleanup(srv.Close)
+
+	oc := newReenrollTestClient(t, srv.URL, nodeKeyPath)
+	oc.lastSSOWindowOpen = time.Now()
+	oc.ssoWindowOpens = 4
+	require.False(t, oc.ssoWindowDue())
+
+	_, err := oc.getNodeKeyOrEnroll()
+	require.NoError(t, err)
+	require.True(t, oc.ssoWindowDue())
 }
