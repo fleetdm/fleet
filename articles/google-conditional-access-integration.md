@@ -779,4 +779,4 @@ The page says "You're done!" Check the result as described in [Verify](#verify).
 <meta name="authorGitHubUsername" value="juan-fdz-hawa">
 <meta name="category" value="guides">
 <meta name="publishedOn" value="2026-10-20">
-<meta name="description" value="Use Google for conditional access, blocking sign-in from iPhones, iPads, and Android devices that aren't managed by Fleet, and from macOS, Windows, and Linux hosts that fail policies.">
+<meta name="description" value="Use Google to block sign-in from iPhones, iPads, and Android devices that Fleet doesn't manage, and from computers that fail Fleet policies.">
