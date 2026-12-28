@@ -7,7 +7,7 @@ Fleet's built-in Smallstep certificate authority integration currently covers ma
 Check these before you start:
 
 - A Smallstep team with Pro features enabled.
-- Windows hosts enrolled in Fleet's MDM, running Windows 10 or later Pro or Enterprise (Windows Home isn't supported).
+- Windows hosts enrolled in Fleet's MDM, with a TPM, running Windows 10 or later Pro or Enterprise (Windows Home isn't supported).
 - Devices that can reach `smallstep.com`, `api.smallstep.com`, `gateway.smallstep.com`, `control.infra.smallstep.com`, `*.<team-slug>.ca.smallstep.com`, `auth.smallstep.com`, `att.smallstep.com`, and `tel.smallstep.com`.
 - A Fleet API token for an [API-only user](https://fleetdm.com/guides/fleetctl#create-api-only-user). The default **Observer** role is enough for Smallstep's device sync.
 
@@ -94,9 +94,11 @@ The Windows Smallstep agent reads its team and certificate authority from the re
 
 On startup, the agent reads the registry values from the previous step, then attests with the host's TPM. Smallstep matches that attestation to the device inventory synced from Fleet.
 
+In the Smallstep console, go to **Devices**. Approve the host if it's pending. Automatic approval depends on your team's enrollment policy.
+
 ## Optional: approve devices automatically
 
-By default, devices synced from Fleet need manual approval in Smallstep: hosts show as pending in the Smallstep console until you approve them. To skip that step, add `Fleet` to `autoApproveSources` in your team's device enrollment policy. This isn't exposed in the Smallstep console, so use the [device enrollment policy API](https://gateway.smallstep.com/v2026-05-01/operations/PutDeviceEnrollmentPolicy) with a token scoped to `get-device-enrollment-policy` and `put-device-enrollment-policy`.
+To skip manual approval, add `Fleet` to `autoApproveSources` in your team's device enrollment policy. This isn't exposed in the Smallstep console, so use the [device enrollment policy API](https://gateway.smallstep.com/v2026-05-01/operations/PutDeviceEnrollmentPolicy) with a token scoped to `get-device-enrollment-policy` and `put-device-enrollment-policy`.
 
 > **Warning:** The update replaces the whole policy. Any source you leave out is removed, so always start from the policy you fetched.
 
@@ -152,7 +154,7 @@ On a Fleet-enrolled Windows test host:
 
 **Host stays pending in the Smallstep console**
 
-Devices synced from Fleet need manual approval by default. Approve the host in the Smallstep console, or set up automatic approval (see [Optional: approve devices automatically](https://fleetdm.com/guides/deploy-smallstep-agent-on-windows-with-fleet#optional-approve-devices-automatically)).
+Approve the host in the Smallstep console. Automatic approval depends on your team's enrollment policy. To change the policy, see [Optional: approve devices automatically](https://fleetdm.com/guides/deploy-smallstep-agent-on-windows-with-fleet#optional-approve-devices-automatically).
 
 **Registry values are empty or missing**
 
@@ -168,7 +170,13 @@ Confirm the software install succeeded on the host's **Software** tab in Fleet. 
 
 **Agent log shows `failed attesting AK ... 404 Not Found`**
 
-Smallstep doesn't know about the device yet. Confirm the host appears in the **Devices** tab in Smallstep and approve it if it's pending. The service stops with this error, then retries and connects once Smallstep knows about the device.
+Smallstep can't match the agent to a device yet. The host can already appear in **Devices** and still return this error.
+
+1. Verify that the enrollment report has a current row with the host's TPM endorsement key fingerprint (`tpm_ek_fingerprint`).
+2. In the Smallstep console, select **Sync** on the Fleet connection.
+3. Approve the host if it's pending.
+
+The service stops with this error, then retries and connects once Smallstep has the device's identity.
 
 ## Further reading
 
