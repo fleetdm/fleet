@@ -15,7 +15,7 @@
 - **Or IT can do it in a few minutes per device.** Apply the package from a USB drive, confirm the host shows up in Fleet, power the device off, and ship it.
 - **The trade-offs are real, and manageable.** Devices aren't joined to Entra ID, Windows MDM turns on at the first sign-in, and the package carries your enroll secret, so plan for each.
 
-<a purpose="cta-button" href="https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package">Read the step-by-step guide</a>
+<a purpose="cta-button" href="https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot">Read the step-by-step guide</a>
 
 Windows Autopilot is Microsoft's answer to a question every IT team asks: how do you ship a laptop straight to a new hire and still have it managed from the first boot? The end user signs in with their work account, Windows joins Microsoft Entra ID, and the device enrolls in your MDM before they reach the desktop.
 
@@ -59,7 +59,7 @@ Because the package contains your enroll secret, consider building the partner's
 
 You don't need a partner to get most of the benefit. If devices already pass through IT before they go out, applying the package takes a few minutes per device: insert the USB drive, enter the package password, wait for fleetd to install and enroll, then power the device off and ship it.
 
-Doing it in-house has one advantage: you can confirm each host has enrolled in Fleet before it leaves the building. The [step-by-step guide](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package) walks through building fleetd, creating the package in Windows Configuration Designer, and applying it.
+Doing it in-house has one advantage: you can confirm each host has enrolled in Fleet before it leaves the building. The [step-by-step guide](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot) walks through building the package and applying it.
 
 ## Know the trade-offs
 
@@ -78,7 +78,7 @@ Autopilot is a good fit if you already pay for Entra ID P1 and want Entra-joined
 
 ## See it live
 
-- Follow the guide: [Preinstall Fleet's agent on Windows with a provisioning package](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package)
+- Follow the guide: [Windows zero touch without Entra or Autopilot](https://fleetdm.com/guides/windows-zero-touch-without-entra-or-autopilot)
 - **Get a demo:** [talk to Fleet](https://fleetdm.com/contact) about zero-touch Windows deployment.
 
 <meta name="articleTitle" value="Autopilot without Autopilot: zero-touch Windows deployment with Fleet">
