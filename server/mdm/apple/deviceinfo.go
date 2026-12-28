@@ -43,11 +43,12 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/docker/go-units"
+	"github.com/fleetdm/fleet/v4/pkg/plist"
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/rootcert"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
-	"github.com/micromdm/plist"
 	"github.com/smallstep/pkcs7"
 )
 
@@ -430,6 +431,10 @@ func ParseDeviceinfo(b64 string) (*fleet.MDMAppleMachineInfo, *pkcs7.PKCS7, erro
 	return ParseMachineInfoFromPKCS7(buf)
 }
 
+// DeviceInfoPlistLimits bound the enrollment device info plist, a single flat
+// dictionary.
+var DeviceInfoPlistLimits = plist.Limits{MaxDepth: 16, MaxNodes: 65_536, MaxBytes: units.MiB}
+
 // ParseMachineInfoFromPKCS7 parses a MachineInfo plist from a PKCS7 payload without verifying
 // its signature. Callers must pass the returned PKCS7 payload to VerifyMachineInfoSignature.
 func ParseMachineInfoFromPKCS7(buf []byte) (info *fleet.MDMAppleMachineInfo, p7 *pkcs7.PKCS7, err error) {
@@ -446,9 +451,12 @@ func ParseMachineInfoFromPKCS7(buf []byte) (info *fleet.MDMAppleMachineInfo, p7 
 	if err != nil {
 		return nil, nil, fmt.Errorf("could not decode pkcs7: %w", err)
 	}
+	if err = cryptoutil.ValidateCertPublicKeys(p7.Certificates); err != nil {
+		return nil, nil, fmt.Errorf("invalid pkcs7: %w", err)
+	}
 
 	info = new(fleet.MDMAppleMachineInfo)
-	if err = plist.Unmarshal(p7.Content, info); err != nil {
+	if err = plist.Unmarshal(p7.Content, info, DeviceInfoPlistLimits); err != nil {
 		return nil, nil, fmt.Errorf("could not decode plist: %w", err)
 	}
 

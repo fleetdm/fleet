@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/WatchBeam/clock"
 	activity_api "github.com/fleetdm/fleet/v4/server/activity/api"
 	"github.com/fleetdm/fleet/v4/server/authz"
+	"github.com/fleetdm/fleet/v4/server/config"
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/contexts/license"
 	"github.com/fleetdm/fleet/v4/server/contexts/viewer"
@@ -41,7 +43,6 @@ func TestUserAuth(t *testing.T) {
 	ds.InviteByTokenFunc = func(ctx context.Context, token string) (*fleet.Invite, error) {
 		return &fleet.Invite{
 			Email: "some@email.com",
-			Token: "ABCD",
 			UpdateCreateTimestamps: fleet.UpdateCreateTimestamps{
 				CreateTimestamp: fleet.CreateTimestamp{CreatedAt: time.Now()},
 				UpdateTimestamp: fleet.UpdateTimestamp{UpdatedAt: time.Now()},
@@ -91,6 +92,9 @@ func TestUserAuth(t *testing.T) {
 	}
 
 	ds.SaveUserFunc = func(ctx context.Context, user *fleet.User) error {
+		return nil
+	}
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
 		return nil
 	}
 	ds.ListUsersFunc = func(ctx context.Context, opts fleet.UserListOptions) ([]*fleet.User, error) {
@@ -854,6 +858,63 @@ func testUsersChangePassword(t *testing.T, ds *mysql.Datastore) {
 	}
 }
 
+// The user RequirePasswordReset loads may be stale (read from a replica), and saving it back could restore an old role.
+func TestRequirePasswordResetDoesNotSaveLoadedUser(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		return &fleet.User{ID: id, GlobalRole: new(fleet.RoleAdmin)}, nil
+	}
+	ds.SaveUserFunc = func(ctx context.Context, user *fleet.User) error {
+		t.Error("SaveUser must not be called")
+		return nil
+	}
+	var gotID uint
+	var gotRequired bool
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
+		gotID, gotRequired = userID, required
+		return nil
+	}
+	ds.DestroyAllSessionsForUserFunc = func(ctx context.Context, id uint) error { return nil }
+	ds.DeletePasswordResetRequestsForUserFunc = func(ctx context.Context, userID uint) error { return nil }
+	ds.DeletePendingEmailChangesFunc = func(ctx context.Context, userID uint) error { return nil }
+
+	for _, required := range []bool{true, false} {
+		user, err := svc.RequirePasswordReset(test.UserContext(ctx, test.UserAdmin), 42, required)
+		require.NoError(t, err)
+		assert.Equal(t, required, user.AdminForcedPasswordReset)
+		assert.Equal(t, uint(42), gotID)
+		assert.Equal(t, required, gotRequired)
+	}
+	assert.False(t, ds.SaveUserFuncInvoked)
+}
+
+func TestRequirePasswordResetRejectsAPIOnlyUser(t *testing.T) {
+	ds := new(mock.Store)
+	svc, ctx := newTestService(t, ds, nil, nil)
+	ds.UserByIDFunc = func(ctx context.Context, id uint) (*fleet.User, error) {
+		return &fleet.User{ID: id, APIOnly: true, GlobalRole: new(fleet.RoleAdmin)}, nil
+	}
+
+	var setTo []bool
+	ds.SetUserAdminForcedPasswordResetFunc = func(ctx context.Context, userID uint, required bool) error {
+		setTo = append(setTo, required)
+		return nil
+	}
+	adminCtx := test.UserContext(ctx, test.UserAdmin)
+
+	_, err := svc.RequirePasswordReset(adminCtx, 42, true)
+	var invalid *fleet.InvalidArgumentError
+	require.ErrorAs(t, err, &invalid)
+	assert.Empty(t, setTo)
+
+	user, err := svc.RequirePasswordReset(adminCtx, 42, false)
+	require.NoError(t, err)
+	assert.False(t, user.AdminForcedPasswordReset)
+	assert.Equal(t, []bool{false}, setTo)
+}
+
 func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {
 	svc, ctx := newTestService(t, ds, nil, nil)
 	createTestUsers(t, ds)
@@ -892,6 +953,41 @@ func testUsersRequirePasswordReset(t *testing.T, ds *mysql.Datastore) {
 			assert.False(t, checkUser.AdminForcedPasswordReset)
 		})
 	}
+}
+
+func TestRequestPasswordResetStoresEmailedToken(t *testing.T) {
+	ds := new(mock.Store)
+	ds.AppConfigFunc = func(ctx context.Context) (*fleet.AppConfig, error) {
+		return &fleet.AppConfig{
+			ServerSettings: fleet.ServerSettings{ServerURL: "https://acme.co"},
+			SMTPSettings:   &fleet.SMTPSettings{SMTPConfigured: true},
+		}, nil
+	}
+	ds.UserByEmailFunc = func(ctx context.Context, email string) (*fleet.User, error) {
+		return &fleet.User{ID: 1, Email: email}, nil
+	}
+	var storedToken string
+	ds.NewPasswordResetRequestFunc = func(ctx context.Context, req *fleet.PasswordResetRequest) (*fleet.PasswordResetRequest, error) {
+		storedToken = req.Token
+		return req, nil
+	}
+	var emailedToken string
+	mailer := &mockMailService{SendEmailFn: func(e fleet.Email) error {
+		emailedToken = e.Mailer.(*mail.PasswordResetMailer).Token
+		return nil
+	}}
+	svc := &Service{
+		ds:          ds,
+		config:      config.TestConfig(),
+		mailService: mailer,
+		clock:       clock.NewMockClock(),
+		authz:       authz.Must(),
+		logger:      discardLogger(),
+	}
+
+	require.NoError(t, svc.RequestPasswordReset(t.Context(), "user@acme.co"))
+	require.NotEmpty(t, emailedToken)
+	assert.Equal(t, emailedToken, storedToken)
 }
 
 func TestPerformRequiredPasswordReset(t *testing.T) {

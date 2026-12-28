@@ -6,6 +6,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 	"math/big"
 	"unicode"
 
+	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/cryptoutil"
 	"github.com/smallstep/pkcs7"
 )
 
@@ -39,12 +41,12 @@ func DecryptBase64CMS(p7Base64 string, cert *x509.Certificate, key crypto.Privat
 		return nil, err
 	}
 
-	p7, err := pkcs7.Parse(p7Bytes)
+	p7, err := parsePKCS7(p7Bytes)
 	if err != nil {
 		return nil, err
 	}
 
-	return p7.Decrypt(cert, key)
+	return decryptPKCS7(p7, cert, key)
 }
 
 // DecryptBase64CMSWithCerts tries each candidate certificate in order and
@@ -66,14 +68,14 @@ func DecryptBase64CMSWithCerts(p7Base64 string, key crypto.PrivateKey, certs []*
 	if err != nil {
 		return nil, err
 	}
-	p7, err := pkcs7.Parse(p7Bytes)
+	p7, err := parsePKCS7(p7Bytes)
 	if err != nil {
 		return nil, err
 	}
 
 	var errs []error
 	for _, cert := range certs {
-		decrypted, err := p7.Decrypt(cert, key)
+		decrypted, err := decryptPKCS7(p7, cert, key)
 		if err == nil {
 			return decrypted, nil
 		}
@@ -110,15 +112,7 @@ type cmsIssuerAndSerial struct {
 // CMS matches the recipient by issuer and serial number, so a renewed certificate with the same key and a new serial
 // no longer matches what the message names. Fleet encrypts to exactly one certificate, so the recipient named in the
 // message is used as the match and the private key does the rest.
-func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) (plain []byte, err error) {
-	// The pkcs7 package panics on some malformed inputs instead of returning an error, and a stored blob is data a host
-	// sent, so a bad one must not take down the caller.
-	defer func() {
-		if r := recover(); r != nil {
-			plain, err = nil, fmt.Errorf("parse CMS message: %v", r)
-		}
-	}()
-
+func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) ([]byte, error) {
 	p7Bytes, err := base64.StdEncoding.DecodeString(p7Base64)
 	if err != nil {
 		return nil, err
@@ -149,15 +143,80 @@ func DecryptBase64CMSWithKey(p7Base64 string, key crypto.PrivateKey) (plain []by
 		return nil, fmt.Errorf("CMS message has %d recipients, expected 1", len(env.RecipientInfos))
 	}
 
-	p7, err := pkcs7.Parse(p7Bytes)
+	p7, err := parsePKCS7(p7Bytes)
 	if err != nil {
 		return nil, err
 	}
 	recipient := env.RecipientInfos[0].IssuerAndSerialNumber
-	return p7.Decrypt(&x509.Certificate{
+	return decryptPKCS7(p7, &x509.Certificate{
 		RawIssuer:    recipient.IssuerName.FullBytes,
 		SerialNumber: recipient.SerialNumber,
 	}, key)
+}
+
+var errContentKeyNotDecrypted = errors.New("decrypt CMS message: content key does not decrypt with the private key")
+
+// decryptPKCS7 decrypts p7 like p7.Decrypt, except that it is an error when a content key wrapped with PKCS #1 v1.5
+// doesn't decrypt with key. p7.Decrypt continues with a random content key instead, and CBC content then sometimes
+// decrypts to garbage without an error. The content is still decrypted with the random key, so that both cases do the
+// same work, and the error is returned after that. Messages can come from hosts, so a panic in p7.Decrypt is returned
+// as an error.
+func decryptPKCS7(p7 *pkcs7.PKCS7, cert *x509.Certificate, key crypto.PrivateKey) (plain []byte, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			plain, err = nil, fmt.Errorf("decrypt CMS message: %v", r)
+		}
+	}()
+
+	decrypter, ok := key.(crypto.Decrypter)
+	if !ok {
+		return p7.Decrypt(cert, key)
+	}
+	d := &contentKeyDecrypter{Decrypter: decrypter}
+	plain, err = p7.Decrypt(cert, d)
+	if d.failed {
+		return nil, errContentKeyNotDecrypted
+	}
+	return plain, err
+}
+
+// contentKeyDecrypter returns a random key of rsa.PKCS1v15DecryptOptions.SessionKeyLen bytes when a PKCS #1 v1.5
+// ciphertext doesn't decrypt to a key of that length, as crypto/rsa does, and records that it did.
+type contentKeyDecrypter struct {
+	crypto.Decrypter
+	failed bool
+}
+
+func (d *contentKeyDecrypter) Decrypt(rand io.Reader, ciphertext []byte, opts crypto.DecrypterOpts) ([]byte, error) {
+	v15, ok := opts.(*rsa.PKCS1v15DecryptOptions) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
+	if !ok || v15.SessionKeyLen == 0 {
+		return d.Decrypter.Decrypt(rand, ciphertext, opts)
+	}
+	contentKey := make([]byte, v15.SessionKeyLen)
+	if _, err := io.ReadFull(rand, contentKey); err != nil {
+		return nil, err
+	}
+	unwrapped, err := d.Decrypter.Decrypt(rand, ciphertext, &rsa.PKCS1v15DecryptOptions{}) //nolint:staticcheck // CMS messages from hosts wrap content keys with PKCS #1 v1.5.
+	d.failed = err != nil || len(unwrapped) != len(contentKey)
+	if !d.failed {
+		copy(contentKey, unwrapped)
+	}
+	return contentKey, nil
+}
+
+// maxCMSMessageSize is far above the size of an escrowed disk encryption key, which is a few hundred bytes.
+const maxCMSMessageSize = 64 << 10
+
+var errCMSMessageTooLarge = fmt.Errorf("CMS message exceeds %d bytes", maxCMSMessageSize)
+
+func parsePKCS7(p7Bytes []byte) (*pkcs7.PKCS7, error) {
+	if len(p7Bytes) > maxCMSMessageSize {
+		return nil, errCMSMessageTooLarge
+	}
+	if err := cryptoutil.ValidateBERDepth(p7Bytes, cryptoutil.MaxBERDepth); err != nil {
+		return nil, err
+	}
+	return pkcs7.Parse(p7Bytes)
 }
 
 func prefixMatches(val []byte, prefix string) bool {

@@ -46,6 +46,7 @@ func TestSoftwareInstallers(t *testing.T) {
 		{"GetSoftwareInstallerMetadataByTeamAndTitleID", testGetSoftwareInstallerMetadataByTeamAndTitleID},
 		{"GetSoftwarePackagesByTeamAndTitleID", testGetSoftwarePackagesByTeamAndTitleID},
 		{"HasSelfServiceSoftwareInstallers", testHasSelfServiceSoftwareInstallers},
+		{"HasSelfServiceIncludesMicrosoftStoreApps", testHasSelfServiceIncludesMicrosoftStoreApps},
 		{"DeleteSoftwareInstallers", testDeleteSoftwareInstallers},
 		{"DeleteSoftwareInstallerRepointsPolicies", testDeleteSoftwareInstallerRepointsPolicies},
 		{"testDeletePendingSoftwareInstallsForPolicy", testDeletePendingSoftwareInstallsForPolicy},
@@ -1367,6 +1368,10 @@ func testBatchSetSoftwareInstallers(t *testing.T, ds *Datastore) {
 	require.NotNil(t, softwareInstallers[0].TitleID)
 	require.Equal(t, "https://example.com", softwareInstallers[0].URL)
 	require.Equal(t, maintainedApp.ID, *softwareInstallers[0].FleetMaintainedAppID)
+	// package_id alias is hydrated on the batch result. Removing the loop in
+	// GetSoftwareInstallers would leave PackageID at 0 while InstallerID is set.
+	require.NotZero(t, softwareInstallers[0].InstallerID)
+	require.Equal(t, softwareInstallers[0].InstallerID, softwareInstallers[0].PackageID, "PackageID alias should mirror InstallerID")
 	assertSoftware([]fleet.SoftwareTitle{
 		{Name: ins0, Source: "apps", ExtensionFor: ""},
 	})
@@ -4281,6 +4286,34 @@ Software won't be installed on Linux hosts with Debian-based distributions becau
 	require.NoError(t, err)
 	require.Len(t, team3Policies, 3)
 	require.Equal(t, "[Install software] Something2 (msi) 3", team3Policies[2].Name)
+
+	// A deleted policy's name is free right away, before the cleanup removes its row.
+	deleted, err := ds.NewTeamPolicy(ctx, team3.ID, &user1.ID, fleet.PolicyPayload{
+		Name:  "[Install software] Something3 (msi)",
+		Query: "SELECT 1;",
+	})
+	require.NoError(t, err)
+	_, err = ds.DeleteTeamPolicies(ctx, team3.ID, []uint{deleted.ID})
+	require.NoError(t, err)
+	_, _, err = ds.MatchOrCreateSoftwareInstaller(ctx, &fleet.UploadSoftwareInstallerPayload{
+		InstallerFile:    tfr1,
+		Extension:        "msi",
+		StorageID:        "storage7",
+		Filename:         "foobar7",
+		Title:            "Something3",
+		PackageIDs:       []string{"id3"},
+		Version:          "1.0",
+		Source:           "programs",
+		UserID:           user1.ID,
+		TeamID:           &team3.ID,
+		AutomaticInstall: true,
+		ValidatedLabels:  &fleet.LabelIdentsWithScope{},
+	})
+	require.NoError(t, err)
+	team3Policies, _, err = ds.ListTeamPolicies(ctx, team3.ID, fleet.ListOptions{}, fleet.ListOptions{}, "", "")
+	require.NoError(t, err)
+	require.Len(t, team3Policies, 4)
+	require.Equal(t, "[Install software] Something3 (msi)", team3Policies[3].Name)
 }
 
 func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
@@ -4322,7 +4355,7 @@ func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
 	require.NoError(t, err)
 
 	// get software title for unknown exec id
-	title, displayName, selfService, err := ds.GetDetailsForUninstallFromExecutionID(ctx, "unknown")
+	title, displayName, selfService, _, _, err := ds.GetDetailsForUninstallFromExecutionID(ctx, "unknown")
 	require.ErrorIs(t, err, sql.ErrNoRows)
 	require.Empty(t, title)
 	require.Nil(t, displayName)
@@ -4335,7 +4368,7 @@ func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
 	req2, err := ds.InsertSoftwareInstallRequest(ctx, host.ID, installer2, fleet.HostSoftwareInstallOptions{})
 	require.NoError(t, err)
 
-	_, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req1)
+	_, _, _, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req1)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	// record a result for req1, will be deleted from upcoming_activities
@@ -4346,7 +4379,7 @@ func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
 	}, nil)
 	require.NoError(t, err)
 
-	_, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req1)
+	_, _, _, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req1)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 
 	// create an uninstall request for installer1
@@ -4354,7 +4387,7 @@ func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
 	err = ds.InsertSoftwareUninstallRequest(ctx, req3, host.ID, installer1, true)
 	require.NoError(t, err)
 
-	title, displayName, selfService, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req3)
+	title, displayName, selfService, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req3)
 	require.NoError(t, err)
 	require.Equal(t, "foobar", title)
 	require.Nil(t, displayName)
@@ -4368,7 +4401,7 @@ func testGetDetailsForUninstallFromExecutionID(t *testing.T, ds *Datastore) {
 	}, nil)
 	require.NoError(t, err)
 
-	title, displayName, selfService, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req3)
+	title, displayName, selfService, _, _, err = ds.GetDetailsForUninstallFromExecutionID(ctx, req3)
 	require.NoError(t, err)
 	require.Equal(t, "foobar", title)
 	require.Nil(t, displayName)
@@ -10534,4 +10567,28 @@ func testBatchSetSoftwareInstallersSwapFMASharingTitle(t *testing.T, ds *Datasto
 	// Add Firefox ESR to Unassigned, which has no Firefox, it should be allowed.
 	_, err = ds.BatchSetSoftwareInstallers(ctx, nil, []*fleet.UploadSoftwareInstallerPayload{mkFMA(nil, firefoxESR, "ff-154", "154.0")})
 	require.NoError(t, err)
+}
+
+func testHasSelfServiceIncludesMicrosoftStoreApps(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+
+	team, err := ds.NewTeam(ctx, &fleet.Team{Name: "team"})
+	require.NoError(t, err)
+	_, err = ds.InsertVPPAppWithTeam(ctx, &fleet.VPPApp{
+		Name: "ChatGPT", BundleIdentifier: "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", AdamID: "9PLM9XGG6VKS", Platform: fleet.WindowsPlatform, SelfService: true,
+	}, &team.ID, nil)
+	require.NoError(t, err)
+
+	hasSelfService, err := ds.HasSelfServiceSoftwareInstallers(ctx, "windows", &team.ID)
+	require.NoError(t, err)
+	require.True(t, hasSelfService)
+
+	// another fleet and Unassigned don't see it
+	otherTeam, err := ds.NewTeam(ctx, &fleet.Team{Name: "other team"})
+	require.NoError(t, err)
+	for _, teamID := range []*uint{&otherTeam.ID, nil} {
+		hasSelfService, err = ds.HasSelfServiceSoftwareInstallers(ctx, "windows", teamID)
+		require.NoError(t, err)
+		require.False(t, hasSelfService)
+	}
 }

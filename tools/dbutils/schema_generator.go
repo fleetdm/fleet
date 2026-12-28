@@ -62,6 +62,9 @@ func main() {
 	_, err = db.Exec("DROP DATABASE IF EXISTS schemadb; CREATE DATABASE schemadb;")
 	panicif(err)
 
+	// Migrations that encrypt need a server private key, as they do in production.
+	fleetConfig := config.FleetConfig{Server: config.ServerConfig{PrivateKey: "0123456789abcdef0123456789abcdef"}}
+
 	// Create a datastore client in order to run migrations as usual
 	config := config.MysqlConfig{
 		Username: testUsername,
@@ -69,7 +72,7 @@ func main() {
 		Address:  testAddress,
 		Database: "schemadb",
 	}
-	ds, err := mysql.New(config, clock.NewMockClock(), mysql.Logger(slog.New(slog.DiscardHandler)), mysql.LimitAttempts(1))
+	ds, err := mysql.New(config, clock.NewMockClock(), mysql.Logger(slog.New(slog.DiscardHandler)), mysql.LimitAttempts(1), mysql.WithFleetConfig(&fleetConfig))
 	panicif(err)
 	defer ds.Close()
 	var migrationStart string

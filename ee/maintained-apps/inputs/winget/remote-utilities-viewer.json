@@ -1,0 +1,12 @@
+{
+  "name": "Remote Utilities Viewer",
+  "slug": "remote-utilities-viewer/windows",
+  "package_identifier": "RemoteUtilities.Viewer",
+  "unique_identifier": "Remote Utilities - Viewer",
+  "open_process_names": ["rutview.exe"],
+  "installer_arch": "x86",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/remote-utilities-viewer_install.ps1",
+  "default_categories": ["Utilities"]
+}

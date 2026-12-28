@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "156.0.4314.58",
+      "version": "159.0.4402.70",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Microsoft Edge' AND publisher = 'Microsoft Corporation';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Edge' AND publisher = 'Microsoft Corporation' AND version_compare(version, '156.0.4314.58') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Microsoft Edge' AND publisher = 'Microsoft Corporation' AND version_compare(version, '159.0.4402.70') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'msedge.exe');"
       },
-      "installer_url": "https://download.microsoft.com/download/6a05dff7-d4e0-4e1f-a773-efe3f9c17341/MicrosoftEdgeEnterpriseX64.msi",
+      "installer_url": "https://download.microsoft.com/download/95817642-04c6-4382-ac01-c00310522ce2/MicrosoftEdgeEnterpriseX64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "f651e530",
-      "sha256": "784051ebfcc8b28569127f381d515766866c4925312d35c52293382b97eef2fb",
+      "sha256": "6c6096d6b599bc4d1b7b4b7eadc6ff8b727c7b3f31f2c01fe153e4467b9df261",
       "default_categories": [
         "Browsers"
       ],

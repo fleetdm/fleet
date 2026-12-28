@@ -142,7 +142,7 @@ func (ds *Datastore) LoadHostConditionalAccessStatus(ctx context.Context, hostID
 		FROM microsoft_compliance_partner_host_statuses mcphs
 		JOIN host_display_names hdn ON hdn.host_id=mcphs.host_id
 		JOIN hosts h ON h.id=mcphs.host_id
-		WHERE mcphs.host_id = ?`,
+		WHERE mcphs.host_id = ? AND mcphs.verified = 1`,
 		hostID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

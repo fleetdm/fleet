@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "9.5.7",
+      "version": "9.6.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name LIKE 'Beats filebeat % (x86_64)' AND publisher = 'Elastic';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Beats filebeat % (x86_64)' AND publisher = 'Elastic' AND version_compare(version, '9.5.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name LIKE 'Beats filebeat % (x86_64)' AND publisher = 'Elastic' AND version_compare(version, '9.6.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'filebeat.exe');"
       },
-      "installer_url": "https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-9.5.7-windows-x86_64.msi",
+      "installer_url": "https://artifacts.elastic.co/downloads/beats/filebeat/filebeat-9.6.0-windows-x86_64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "131c1234",
-      "sha256": "757b961fe89eff65a3b1500c9be8332f15d1374481dcb11155487231ee9513a2",
+      "sha256": "527eed40ff3502e34c00cb421c8245f2adf59a20b3d737b30ed0aaf1674d44d9",
       "default_categories": [
         "Developer tools"
       ],

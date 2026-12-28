@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -244,4 +245,58 @@ func TestSudoCommand(t *testing.T) {
 
 	nixosSudoPath = filepath.Join(dir, "missing-sudo")
 	require.Equal(t, "sudo", sudoCommand(), "NixOS without the wrapper falls back to PATH")
+}
+
+func TestGetUserXAuthority(t *testing.T) {
+	procRoot := t.TempDir()
+	cookieDir := t.TempDir()
+	uid := strconv.Itoa(os.Getuid())
+
+	writeCookie := func(name string) string {
+		p := filepath.Join(cookieDir, name)
+		require.NoError(t, os.WriteFile(p, []byte("cookie"), 0o600))
+		return p
+	}
+	writeProc := func(pid string, environ string) {
+		require.NoError(t, os.MkdirAll(filepath.Join(procRoot, pid), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(procRoot, pid, "environ"), []byte(environ), 0o644))
+	}
+
+	sddmCookie := writeCookie("xauth_AbCdEf")
+	otherCookie := writeCookie("other")
+
+	t.Run("not found", func(t *testing.T) {
+		writeProc("10", "HOME=/home/foo\x00DISPLAY=:0")
+		_, err := getUserXAuthority(procRoot, uid, ":0")
+		require.Error(t, err)
+	})
+
+	t.Run("skips relative and missing paths", func(t *testing.T) {
+		writeProc("11", "DISPLAY=:0\x00XAUTHORITY=relative/xauth")
+		writeProc("12", "DISPLAY=:0\x00XAUTHORITY="+filepath.Join(cookieDir, "gone"))
+		_, err := getUserXAuthority(procRoot, uid, ":0")
+		require.Error(t, err)
+	})
+
+	t.Run("ignores other displays", func(t *testing.T) {
+		// A nested session's cookie must not override the default ~/.Xauthority of :0.
+		writeProc("13", "DISPLAY=:1\x00XAUTHORITY="+otherCookie)
+		writeProc("15", "XAUTHORITY="+otherCookie)
+		_, err := getUserXAuthority(procRoot, uid, ":0")
+		require.Error(t, err)
+	})
+
+	t.Run("uses matching display", func(t *testing.T) {
+		writeProc("14", "DISPLAY=:0\x00XAUTHORITY="+sddmCookie)
+		// Non-PID entries are ignored.
+		writeProc("self", "DISPLAY=:0\x00XAUTHORITY="+otherCookie)
+		got, err := getUserXAuthority(procRoot, uid, ":0")
+		require.NoError(t, err)
+		require.Equal(t, sddmCookie, got)
+	})
+
+	t.Run("other users' processes are ignored", func(t *testing.T) {
+		_, err := getUserXAuthority(procRoot, strconv.Itoa(os.Getuid()+1), ":0")
+		require.Error(t, err)
+	})
 }

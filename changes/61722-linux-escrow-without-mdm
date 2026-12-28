@@ -1,0 +1,1 @@
+- Fixed `PATCH /fleets/:id` rejecting a change to Linux disk encryption key escrow when neither Apple nor Windows MDM is turned on.

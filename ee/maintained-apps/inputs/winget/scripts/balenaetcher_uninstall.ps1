@@ -5,10 +5,15 @@
 # uninstaller as the user who owns the entry. A copy belonging to a user who
 # isn't signed in can't be removed and fails the uninstall.
 
-$displayNamePattern = '^balenaEtcher$'
+# Version 2.1.12 renamed the app from balenaEtcher to Etcher and installs it in a
+# new folder, so remove copies under either name.
+$displayNamePattern = '^(Etcher|balenaEtcher)$'
 $publisher = "Balena Ltd. <hello@balena.io>"
 $taskName = "fleet-uninstall-balenaetcher"
-$appDir = "AppData\Local\balena_etcher"  # in each user's profile
+$appDirByName = @{  # in each user's profile
+    'Etcher'       = 'AppData\Local\Etcher'
+    'balenaEtcher' = 'AppData\Local\balena_etcher'
+}
 $taskRunning = 267009  # SCHED_S_TASK_RUNNING
 $timeoutSeconds = 300
 $exitCode = 0
@@ -45,6 +50,7 @@ function Get-AppEntries {
                 DisplayName = $name
                 KeyPath     = $sub.PSPath
                 Sid         = $sid
+                AppDir      = $appDirByName[$name]
                 Command     = if ($key.QuietUninstallString) { $key.QuietUninstallString } else { $key.UninstallString }
             }
         }
@@ -60,8 +66,10 @@ function Get-SignedOutInstalls {
         if ($sid -notmatch '^S-1-(5-21|12-1)-[\d-]+$' -or (Test-Path "Registry::HKEY_USERS\$sid")) { continue }
         $profilePath = (Get-ItemProperty $profileKey.PSPath -ErrorAction SilentlyContinue).ProfileImagePath
         if (-not $profilePath) { continue }
-        $appDirs = @(Get-ChildItem -LiteralPath (Join-Path $profilePath $appDir) -Directory -Filter "app-*" -ErrorAction SilentlyContinue)
-        if ($appDirs.Count -eq 0) { continue }
+        $versionDirs = @($appDirByName.Values | ForEach-Object {
+            Get-ChildItem -LiteralPath (Join-Path $profilePath $_) -Directory -Filter "app-*" -ErrorAction SilentlyContinue
+        })
+        if ($versionDirs.Count -eq 0) { continue }
         try {
             (New-Object System.Security.Principal.SecurityIdentifier($sid)).Translate([System.Security.Principal.NTAccount]).Value
         } catch {
@@ -237,11 +245,11 @@ try {
             $redirected = $installDir -replace '(?i)\\system32\\', '\SysWOW64\'
             if (Test-Path -LiteralPath $redirected) { $installDir = $redirected }
         }
-        $isAppDir = $installDir -and (Split-Path $installDir -Leaf) -eq (Split-Path $appDir -Leaf)
+        $isAppDir = $installDir -and (Split-Path $installDir -Leaf) -eq (Split-Path $entry.AppDir -Leaf)
         $profilePath = $null
         if ($entry.Sid) {
             $profilePath = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($entry.Sid)" -ErrorAction SilentlyContinue).ProfileImagePath
-            $userAppDir = if ($profilePath) { Join-Path $profilePath $appDir } else { "" }
+            $userAppDir = if ($profilePath) { Join-Path $profilePath $entry.AppDir } else { "" }
             if (-not $hasUninstaller) { $installDir = $userAppDir }
             $isAppDir = $userAppDir -and $installDir -eq $userAppDir
         }

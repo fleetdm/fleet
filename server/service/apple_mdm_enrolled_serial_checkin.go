@@ -1,56 +1,67 @@
 package service
 
 import (
-	"log/slog"
+	"crypto/x509"
+	"errors"
 	"net/http"
 
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
+	apple_mdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanomdm/mdm"
 	nano_service "github.com/fleetdm/fleet/v4/server/mdm/nanomdm/service"
 )
 
-// enrolledSerialCheckinService refuses an Authenticate whose serial belongs to a host enrolled under another UUID.
-// Fleet's checkin service refuses the host update too, but it runs as a multi.New sub service whose errors never
+// enrolledSerialCheckinService refuses an Authenticate that may not land on the host it matches (see
+// RejectAppleMDMCheckin). Fleet's checkin service refuses the host update too, but it runs as a multi.New sub service whose errors never
 // reach the device, so this wraps the whole chain like abOnlyEnrollmentCheckinService and refuses before nanomdm
 // stores the enrollment.
 type enrolledSerialCheckinService struct {
 	nano_service.CheckinAndCommandService
-	ds     fleet.Datastore
-	logger *slog.Logger
+	ds fleet.Datastore
 }
 
-func newEnrolledSerialCheckinService(next nano_service.CheckinAndCommandService, ds fleet.Datastore, logger *slog.Logger) nano_service.CheckinAndCommandService {
-	return &enrolledSerialCheckinService{CheckinAndCommandService: next, ds: ds, logger: logger}
+func newEnrolledSerialCheckinService(next nano_service.CheckinAndCommandService, ds fleet.Datastore) nano_service.CheckinAndCommandService {
+	return &enrolledSerialCheckinService{CheckinAndCommandService: next, ds: ds}
+}
+
+// appleSerialAttestedByCert reports whether the identity certificate binds the Authenticate's serial to a value Apple
+// vouched for. ADE and OTA certificates bind the serial and UDID from Apple-signed MachineInfo, which is only trusted
+// while its signature verification is enforced. ACME certificates bind the serial from Apple's hardware attestation,
+// and no UDID, which doesn't matter: a device claiming another host's UDID matches that host, not one an agent took
+// with its serial. It reads the certificate itself rather than relying on the check-in verifier, which lets some
+// certificates through without a matching binding (resends, static challenges, renewals).
+func appleSerialAttestedByCert(cert *x509.Certificate, m *mdm.Authenticate) bool {
+	if cert == nil || m.SerialNumber == "" || m.UDID == "" {
+		return false
+	}
+	binding, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(cert)
+	if err != nil || binding == nil || binding.Serial == nil || *binding.Serial != m.SerialNumber {
+		return false
+	}
+	switch binding.Purpose {
+	case fleet.AppleMDMCertPurposeADE, fleet.AppleMDMCertPurposeOTAPhaseTwo:
+		return apple_mdm.MachineInfoVerificationEnabled() && binding.UDID != nil && *binding.UDID == m.UDID
+	case fleet.AppleMDMCertPurposeACME:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s *enrolledSerialCheckinService) Authenticate(r *mdm.Request, m *mdm.Authenticate) error {
-	// Without a UDID, nanomdm stores the enrollment under the device-chosen enrollment ID (see
-	// mdm.Enrollment.Resolved) whatever serial is claimed, so the ID mustn't be another host's UUID.
-	if m.UDID == "" && m.EnrollmentID != "" {
-		taken, err := s.ds.GetAppleAccountDrivenEnrollmentIDTaken(r.Context, m.EnrollmentID)
-		if err != nil {
-			return ctxerr.Wrap(r.Context, err, "checking for a host with the enrollment ID")
-		}
-		if taken {
-			s.logger.WarnContext(r.Context, "refusing MDM check-in: enrollment ID matches another host", "enrollment_id", m.EnrollmentID)
-			return nano_service.NewHTTPStatusError(http.StatusConflict, &fleet.ConflictError{
-				Message: "This enrollment ID belongs to another host.",
-			})
-		}
+	// Without a UDID, nanomdm stores the enrollment under the device-chosen enrollment ID (see mdm.Enrollment.Resolved)
+	// whatever serial is claimed.
+	uuid, accountDriven := m.UDID, false
+	if uuid == "" {
+		uuid, accountDriven = m.EnrollmentID, true
 	}
-	if m.UDID != "" && m.SerialNumber != "" {
-		enrolledUUID, err := s.ds.GetAppleSerialEnrolledUnderAnotherUUID(r.Context, m.SerialNumber, m.UDID)
-		if err != nil {
-			return ctxerr.Wrap(r.Context, err, "checking for a host enrolled with the serial")
-		}
-		if enrolledUUID != "" {
-			s.logger.InfoContext(r.Context, "refusing MDM check-in: serial is enrolled under another UUID",
-				"serial", m.SerialNumber, "claimed_uuid", m.UDID, "enrolled_uuid", enrolledUUID)
-			return nano_service.NewHTTPStatusError(http.StatusConflict, &fleet.ConflictError{
-				Message: "This device's serial number belongs to a host that's already enrolled. Delete the host or turn off MDM, then try again.",
-			})
-		}
+	err := s.ds.RejectAppleMDMCheckin(r.Context, uuid, m.SerialNumber, accountDriven, appleSerialAttestedByCert(r.Certificate, m))
+	if conflict, ok := errors.AsType[*fleet.ConflictError](err); ok {
+		return nano_service.NewHTTPStatusError(http.StatusConflict, conflict)
+	}
+	if err != nil {
+		return ctxerr.Wrap(r.Context, err, "checking apple mdm check-in")
 	}
 	return s.CheckinAndCommandService.Authenticate(r, m)
 }

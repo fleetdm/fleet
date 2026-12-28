@@ -624,7 +624,7 @@ function withoutLinks(reason) {
   return reason
   .replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)]*\)/gi, '$1')
   .replace(/\s*\(?(?:https?:\/\/|www\.)[^\s)]+\)?/gi, '')
-  .replace(/\s+([.,;:])/g, '$1')
+  .replace(/\s+([.,;:])(?=\s|$)/g, '$1')
   .replace(/\s{2,}/g, ' ')
   .trim();
 }

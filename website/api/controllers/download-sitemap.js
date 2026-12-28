@@ -40,6 +40,8 @@ module.exports = {
       throw {badConfig: 'builtStaticContent.appLibrary'};
     } else if (!_.isArray(sails.config.builtStaticContent.integrations) || !_.isArray(sails.config.builtStaticContent.integrationCategories)) {
       throw {badConfig: 'builtStaticContent.integrations'};
+    } else if (!_.isObject(sails.config.builtStaticContent.hardware)) {
+      throw {badConfig: 'builtStaticContent.hardware'};
     }
 
     // Start with sitemap.xml preamble + the root relative URLs of other webpages that aren't being generated from markdown
@@ -55,6 +57,7 @@ module.exports = {
       '/contact',
       '/support',
       '/integrations',
+      '/hardware',
       '/logos',// « brand usage guidelines
       '/articles',// « overview page (individual article pages are dynamic)
       '/releases',// « article category page
@@ -163,6 +166,15 @@ module.exports = {
     }//∞
     for (let command of sails.config.builtStaticContent.mdmCommands) {
       sitemapXml +=`<url><loc>${_.escape(sails.config.custom.baseUrl+`/mdm-commands/${command.slug}`)}</loc></url>`;// note we omit lastmod for some sitemap entries. This is ok, to mix w/ other entries that do have lastmod. Why? See https://docs.google.com/document/d/1SbpSlyZVXWXVA_xRTaYbgs3750jn252oXyMFLEQxMeU/edit
+    }//∞
+    for (let formFactor of _.where(sails.config.builtStaticContent.hardware.formFactors, {hasPage: true})) {
+      sitemapXml +=`<url><loc>${_.escape(sails.config.custom.baseUrl+formFactor.url)}</loc></url>`;
+    }//∞
+    for (let maker of _.where(sails.config.builtStaticContent.hardware.makers, {hasPage: true})) {
+      sitemapXml +=`<url><loc>${_.escape(sails.config.custom.baseUrl+maker.url)}</loc></url>`;
+    }//∞
+    for (let productLine of _.values(sails.config.builtStaticContent.hardware.productLines)) {
+      sitemapXml +=`<url><loc>${_.escape(sails.config.custom.baseUrl+`/hardware/${productLine.key}`)}</loc></url>`;
     }//∞
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     sitemapXml += '</urlset>';

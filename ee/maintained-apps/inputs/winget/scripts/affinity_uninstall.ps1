@@ -1,30 +1,16 @@
 $timeoutSeconds = 300  # 5 minute timeout
 
-# Match only Affinity (published by Canva). We deliberately do NOT rely on
-# $PACKAGE_ID or on a PackageFamilyName property: Get-AppxProvisionedPackage
-# objects don't expose PackageFamilyName, so an "-eq" match against it is $null
-# on every package and would select unrelated packages (e.g. DesktopAppInstaller).
-function ShouldRemoveAffinityPackage {
-  param([Parameter(Mandatory=$true)]$pkg)
-  try {
-    $name = [string]$pkg.Name
-    $family = [string]$pkg.PackageFamilyName
-    $publisher = [string]$pkg.Publisher
-
-    if ($name -and ($name -like "*Affinity*")) { return $true }
-    if ($family -and ($family -like "*Affinity*")) { return $true }
-    if ($publisher -and ($publisher -like "*Canva*") -and $name -and ($name -like "*Affinity*")) { return $true }
-  } catch {}
-  return $false
-}
+$packageFamilyName = 'Canva.Affinity_8a0j1tnjnt4a4'
+# Get-AppxProvisionedPackage objects have no PackageFamilyName. Their PackageName is
+# <Name>_<Version>_<Arch>_<ResourceId>_<PublisherId>, and a package name can't contain "_".
+$provisionedNameLike = $packageFamilyName -replace '_', '_*_'
 
 try {
 
   $start = Get-Date
 
   $provisioned = Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {
-    ($_.DisplayName -and ($_.DisplayName -like "*Affinity*")) -or
-    ($_.PackageName -and ($_.PackageName -like "*Affinity*"))
+    $_.PackageName -like $provisionedNameLike
   }
   foreach ($pkg in $provisioned) {
     Write-Host "Removing provisioned package: $($pkg.PackageName)"
@@ -36,7 +22,7 @@ try {
   }
 
   $installed = Get-AppxPackage -AllUsers -PackageTypeFilter Main -ErrorAction SilentlyContinue | Where-Object {
-    ShouldRemoveAffinityPackage $_
+    $_.PackageFamilyName -eq $packageFamilyName
   }
   foreach ($app in $installed) {
     Write-Host "Removing installed package: $($app.PackageFullName)"

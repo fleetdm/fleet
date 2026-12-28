@@ -1,0 +1,1 @@
+- Software installer downloads now lift the response time limit only after the download request is authorized.

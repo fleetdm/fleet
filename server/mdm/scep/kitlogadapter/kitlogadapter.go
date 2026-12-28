@@ -11,12 +11,19 @@ import (
 
 // Logger wraps a *slog.Logger to implement the kitlog.Logger interface.
 type Logger struct {
-	logger *slog.Logger
+	logger       *slog.Logger
+	defaultLevel slog.Level
 }
 
-// NewLogger creates a new kitlog adapter using the provided slog.Logger.
+// NewLogger creates a new kitlog adapter using the provided slog.Logger. Entries without a "level" key are logged at
+// info level.
 func NewLogger(logger *slog.Logger) *Logger {
-	return &Logger{logger: logger}
+	return &Logger{logger: logger, defaultLevel: slog.LevelInfo}
+}
+
+// NewDebugLogger is like NewLogger, except that entries without a "level" key are logged at debug level.
+func NewDebugLogger(logger *slog.Logger) *Logger {
+	return &Logger{logger: logger, defaultLevel: slog.LevelDebug}
 }
 
 // Log implements kitlog.Logger. It converts key-value pairs to slog attributes
@@ -26,7 +33,7 @@ func (a *Logger) Log(keyvals ...any) error {
 		return nil
 	}
 
-	level := slog.LevelInfo
+	level := a.defaultLevel
 	msg := ""
 	attrs := make([]slog.Attr, 0, len(keyvals)/2)
 
@@ -58,7 +65,7 @@ func (a *Logger) Log(keyvals ...any) error {
 
 // With returns a new Logger with the given key-value pairs added to every log entry.
 func (a *Logger) With(keyvals ...any) *Logger {
-	return &Logger{logger: a.logger.With(keyvals...)}
+	return &Logger{logger: a.logger.With(keyvals...), defaultLevel: a.defaultLevel}
 }
 
 // levelToSlog converts a kitlog level value to slog.Level.

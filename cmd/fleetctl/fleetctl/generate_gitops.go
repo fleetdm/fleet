@@ -23,6 +23,7 @@ import (
 	"github.com/fleetdm/fleet/v4/pkg/spec"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	maintained_apps "github.com/fleetdm/fleet/v4/server/mdm/maintainedapps"
+	"github.com/fleetdm/fleet/v4/server/mdm/msstore"
 	"github.com/fleetdm/fleet/v4/server/ptr"
 	"github.com/fleetdm/fleet/v4/server/service"
 	"github.com/ghodss/yaml"
@@ -747,6 +748,11 @@ func (cmd *GenerateGitopsCommand) Run() error {
 		return nil
 	}
 
+	if err := validateOutputPaths(cmd.FilesToWrite); err != nil {
+		fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error: %s\n", err)
+		return ErrGeneric
+	}
+
 	emptyVal := regexp.MustCompile(`(?m):\s*(null|""|\[\]|\{\})\s*$`)
 	softwareVersion := regexp.MustCompile(`(?m)^([ \t]+version: )([^"\n].*)$`)
 	// Add comments to the result.
@@ -854,6 +860,46 @@ func (cmd *GenerateGitopsCommand) AddComment(filename, comment string) string {
 		Token:    token,
 	})
 	return token
+}
+
+// validateOutputPaths checks that each path is one filepath.IsLocal accepts on this OS and has no backslash.
+func validateOutputPaths(files map[string]any) error {
+	for path := range files {
+		if !filepath.IsLocal(path) || strings.Contains(path, `\`) {
+			return fmt.Errorf("%q is not a valid path in the output directory", path)
+		}
+	}
+	return nil
+}
+
+// singleFileNames returns the file name each script or asset name is exported under. Path separators become "-", and a
+// name changed that way is numbered when it matches another, ignoring case as macOS and Windows do; other characters are
+// kept, because fleetctl gitops reads the name back from the file name.
+func singleFileNames(names []string) []string {
+	taken := make(map[string]struct{}, len(names))
+	for _, name := range names {
+		taken[strings.ToLower(name)] = struct{}{}
+	}
+	separators := strings.NewReplacer("/", "-", `\`, "-")
+	fileNames := make([]string, len(names))
+	for i, name := range names {
+		fileNames[i] = name
+		mapped := separators.Replace(name)
+		if mapped == name {
+			continue
+		}
+		ext := filepath.Ext(mapped)
+		base := strings.TrimSuffix(mapped, ext)
+		for n := 2; ; n++ {
+			if _, ok := taken[strings.ToLower(mapped)]; !ok {
+				break
+			}
+			mapped = fmt.Sprintf("%s-%d%s", base, n, ext)
+		}
+		taken[strings.ToLower(mapped)] = struct{}{}
+		fileNames[i] = mapped
+	}
+	return fileNames
 }
 
 var footguns = []rune{'/', '\\', ':', '*', '?', '"', '<', '>', '|'}
@@ -1012,6 +1058,20 @@ func (cmd *GenerateGitopsCommand) generateOrgSettings() (orgSettings map[string]
 			})
 		}
 		orgSettings["microsoft_graph_credentials"] = creds
+	}
+
+	if aiProvider := cmd.AppConfig.AIProvider; aiProvider.Configured() {
+		aiT := reflect.TypeFor[fleet.AIProviderSettings]()
+		orgSettings[jsonFieldName(t, "AIProvider")] = map[string]any{
+			jsonFieldName(aiT, "Provider"):  aiProvider.Provider,
+			jsonFieldName(aiT, "APIKey"):    cmd.AddComment("default.yml", "TODO: Add your AI provider API key here"),
+			jsonFieldName(aiT, "LowModel"):  aiProvider.LowModel,
+			jsonFieldName(aiT, "HighModel"): aiProvider.HighModel,
+		}
+		cmd.Messages.SecretWarnings = append(cmd.Messages.SecretWarnings, SecretWarning{
+			Filename: "default.yml",
+			Key:      "ai_provider.api_key",
+		})
 	}
 
 	mdm, err := cmd.generateMDM(&cmd.AppConfig.MDM)
@@ -1672,7 +1732,8 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 	t := reflect.TypeFor[spec.GitOpsControls]()
 	result := map[string]any{}
 
-	if teamId != nil {
+	// Premium keeps unassigned scripts in unassigned.yml; Free has no fleets, so they go in default.yml.
+	if teamId != nil || !cmd.AppConfig.License.IsPremium() {
 		scripts, err := cmd.generateScripts(teamId, teamName)
 		if err != nil {
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error generating scripts: %s\n", err)
@@ -1804,6 +1865,7 @@ func (cmd *GenerateGitopsCommand) generateControls(teamId *uint, teamName string
 			}
 			result[jsonFieldName(mdmT, "AppleRequireHardwareAttestation")] = cmd.AppConfig.MDM.AppleRequireHardwareAttestation
 			result[jsonFieldName(mdmT, "OnlyAllowAppleBusinessEnrollment")] = cmd.AppConfig.MDM.OnlyAllowAppleBusinessEnrollment
+			result[jsonFieldName(mdmT, "OnlyAllowAndroidZeroTouchEnrollment")] = cmd.AppConfig.MDM.OnlyAllowAndroidZeroTouchEnrollment
 
 			// apple_account_provisioning is a global-only MDM setting. The IdP
 			// client secret is masked/non-exportable from the API, so emit a TODO
@@ -2044,15 +2106,21 @@ func (cmd *GenerateGitopsCommand) generateAssets(teamId *uint, teamName string) 
 		return nil, nil
 	}
 
+	assetFileNames := make([]string, len(assets))
+	for i, asset := range assets {
+		assetFileNames[i] = asset.Name + ".json"
+	}
+	assetFileNames = singleFileNames(assetFileNames)
+
 	result := make([]map[string]any, 0, len(assets))
-	for _, asset := range assets {
+	for i, asset := range assets {
 		contents, err := cmd.Client.DownloadDDMAsset(asset.AssetUUID)
 		if err != nil {
 			fmt.Fprintf(cmd.CLI.App.ErrWriter, "Error getting asset contents: %s\n", err)
 			return nil, err
 		}
 
-		fileName := fmt.Sprintf("assets/%s.json", asset.Name)
+		fileName := "assets/" + assetFileNames[i]
 		if teamId == nil {
 			fileName = fmt.Sprintf("lib/%s", fileName)
 		} else {
@@ -2085,10 +2153,16 @@ func (cmd *GenerateGitopsCommand) generateScripts(teamId *uint, teamName string)
 		return nil, nil
 	}
 
+	scriptFileNames := make([]string, len(scripts))
+	for i, script := range scripts {
+		scriptFileNames[i] = script.Name
+	}
+	scriptFileNames = singleFileNames(scriptFileNames)
+
 	scriptSlice := make([]map[string]interface{}, len(scripts))
 	// For each script, get the contents and add a new file for output.
 	for i, script := range scripts {
-		fileName := fmt.Sprintf("scripts/%s", script.Name)
+		fileName := "scripts/" + scriptFileNames[i]
 		if teamId == nil {
 			fileName = fmt.Sprintf("lib/%s", fileName)
 		} else {
@@ -2391,6 +2465,7 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 					InstallerID: pkg.InstallerID,
 					HashSHA256:  pkg.HashSHA256,
 				}
+				installer.HydrateIDAlias()
 				if pkg.PackageURL != nil {
 					installer.URL = *pkg.PackageURL
 				}
@@ -2415,7 +2490,10 @@ func generateSoftwareForValidation(client generateGitopsClient, appConfig *fleet
 			}
 
 		case len(sw.AppStoreApps) > 0:
-			appStoreApps = append(appStoreApps, map[string]any{"app_store_id": sw.AppStoreApps[0].AppStoreID})
+			appStoreApps = append(appStoreApps, map[string]any{
+				"app_store_id": sw.AppStoreApps[0].AppStoreID,
+				"platform":     sw.AppStoreApps[0].Platform,
+			})
 			vppApps = append(vppApps, fleet.VPPAppResponse{
 				TitleID:    &titleID,
 				AppStoreID: sw.AppStoreApps[0].AppStoreID,
@@ -2864,8 +2942,9 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 				if versionSpecs != nil {
 					versionSpec = map[string]any{"name": version.VersionName}
 					versionFilenamePrefix = filenamePrefix + "-" + generateFilename(version.VersionName)
-					// Add the version id when two version names map to the same file name
-					if _, ok := usedVersionFilenamePrefixes[versionFilenamePrefix]; ok {
+					// Add the version id when two version names map to the same file name. Repeat,
+					// since the suffixed name can match another version's name.
+					for _, ok := usedVersionFilenamePrefixes[versionFilenamePrefix]; ok; _, ok = usedVersionFilenamePrefixes[versionFilenamePrefix] {
 						versionFilenamePrefix += fmt.Sprintf("-%d", version.VPPAppsTeamsID)
 					}
 					usedVersionFilenamePrefixes[versionFilenamePrefix] = struct{}{}
@@ -2935,6 +3014,33 @@ func (cmd *GenerateGitopsCommand) generateSoftware(filePath string, teamID uint,
 						if version.AutoUpdateEndTime != nil {
 							versionSpec["auto_update_window_end"] = *version.AutoUpdateEndTime
 						}
+					}
+				}
+
+				if version.Platform == fleet.WindowsPlatform {
+					// App Store entries live in the fleet file, so paths take the ../lib/<fleet>/ form.
+					// Default scripts are left out so re-apply fills the same default.
+					// The store ID keeps names apart from a same-named package or Store title.
+					scriptPrefix := filenamePrefix + "-" + strings.ToLower(version.AdamID) + strings.TrimPrefix(versionFilenamePrefix, filenamePrefix)
+					for _, s := range []struct {
+						key, suffix, def string
+						contents         *string
+					}{
+						{"install_script", "-install", msstore.DefaultInstallScript, version.InstallScript},
+						{"uninstall_script", "-uninstall", msstore.DefaultUninstallScript, version.UninstallScript},
+						{"post_install_script", "-postinstall", "", version.PostInstallScript},
+					} {
+						if s.contents == nil || *s.contents == "" || *s.contents == s.def {
+							continue
+						}
+						fileName := fmt.Sprintf("lib/%s/scripts/%s", teamFilename, scriptPrefix+s.suffix+".ps1")
+						versionSpec[s.key] = map[string]any{"path": "../" + fileName}
+						cmd.FilesToWrite[fileName] = *s.contents
+					}
+					if version.PreInstallQuery != nil && *version.PreInstallQuery != "" {
+						fileName := fmt.Sprintf("lib/%s/queries/%s", teamFilename, scriptPrefix+"-preinstallquery.yml")
+						versionSpec["pre_install_query"] = map[string]any{"path": "../" + fileName}
+						cmd.FilesToWrite[fileName] = []map[string]any{{"query": *version.PreInstallQuery}}
 					}
 				}
 

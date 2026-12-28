@@ -1,10 +1,7 @@
-# Fleet extracts name from installer (EXE) and saves it to PACKAGE_ID
-# variable
-# Directory Opus is an Inno Setup app registering DisplayName "Directory Opus";
-# its unins000.exe takes /VERYSILENT for a silent uninstall.
+# Directory Opus is an Inno Setup app; its unins000.exe takes /VERYSILENT.
 $softwareName = "Directory Opus"
+$installDir = Join-Path $env:ProgramFiles "GPSoftware\Directory Opus"
 
-# Match the DisplayName exactly to avoid uninstalling unintended software.
 $uninstallArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 
 $machineKey = `
@@ -60,22 +57,22 @@ foreach ($key in $uninstallKeys) {
             $processOptions.ArgumentList = "$uninstallArgs"
         }
 
-        # Start process and track exit code
         $process = Start-Process @processOptions
         $exitCode = $process.ExitCode
 
-        # Prints the exit code
         Write-Host "Uninstall exit code: $exitCode"
-        # Exit the loop once the software is found and uninstalled.
         break
     }
 }
 
 if (-not $foundUninstaller) {
     Write-Host "Uninstaller for '$softwareName' not found."
-    # Change exit code to 0 if you don't want to fail if uninstaller is not
-    # found. This could happen if program was already uninstalled.
     $exitCode = 1
+} elseif ($exitCode -eq 0 -and (Test-Path -LiteralPath $installDir)) {
+    $leftovers = Get-ChildItem -LiteralPath $installDir -Recurse -File -ErrorAction SilentlyContinue
+    if ($leftovers) {
+        Write-Host "Files still in use are removed when the host restarts: $($leftovers.FullName -join ', '). Installing Directory Opus again doesn't need a restart."
+    }
 }
 
 } catch {

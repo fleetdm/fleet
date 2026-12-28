@@ -33,7 +33,7 @@ func newVerifyTestService(t *testing.T, opts ...ServiceOption) (*Service, *Andro
 	mockDS.Store.GetEnterpriseFunc = func(ctx context.Context) (*android.Enterprise, error) {
 		return &android.Enterprise{EnterpriseID: "mock-enterprise-id"}, nil
 	}
-	svc, err := NewServiceWithClient(slog.New(slog.NewTextHandler(os.Stdout, nil)), mockDS, client, "test-private-key",
+	svc, err := NewServiceWithClient(slog.New(slog.NewTextHandler(os.Stdout, nil)), mockDS, client,
 		&mockDS.DataStore, noopNewActivity, config.AndroidAgentConfig{}, opts...)
 	require.NoError(t, err)
 	return svc.(*Service), mockDS, client

@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "11.3.0",
+      "version": "11.4.0",
       "queries": {
         "exists": "SELECT 1 FROM apps WHERE bundle_identifier = 'com.gyazo.menu';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gyazo.menu' AND version_compare(bundle_short_version, '11.3.0') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps WHERE bundle_identifier = 'com.gyazo.menu' AND version_compare(bundle_short_version, '11.4.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM apps a JOIN processes p ON p.path = concat(a.path, '/Contents/MacOS/', a.bundle_executable) WHERE a.bundle_identifier = 'com.gyazo.menu' AND a.bundle_executable != '');"
       },
-      "installer_url": "https://files.gyazo.com/setup/Gyazo-11.3.0.pkg",
+      "installer_url": "https://files.gyazo.com/setup/Gyazo-11.4.0.pkg",
       "install_script_ref": "c5f2df7e",
       "uninstall_script_ref": "008925f1",
-      "sha256": "cbca800af9d40f838d4c2b40676c63a754bcd2703d39fc12e91b3746115413e4",
+      "sha256": "dd5d66f47ce51d8ed572d26aa38eb3263283507679d5b3a12ed93af56fc4ff47",
       "default_categories": [
         "Productivity"
       ]

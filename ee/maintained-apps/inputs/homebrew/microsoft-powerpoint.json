@@ -1,6 +1,7 @@
 {
   "name": "Microsoft PowerPoint",
   "unique_identifier": "com.microsoft.Powerpoint",
+  "uninstall_script_path": "ee/maintained-apps/inputs/homebrew/scripts/microsoft-powerpoint-uninstall.sh",
   "token": "microsoft-powerpoint",
   "installer_format": "pkg",
   "slug": "microsoft-powerpoint/darwin",

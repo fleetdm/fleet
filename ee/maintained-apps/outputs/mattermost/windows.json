@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "6.4.1",
+      "version": "6.4.3",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Mattermost' AND publisher = 'Mattermost, Inc.';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mattermost' AND publisher = 'Mattermost, Inc.' AND version_compare(version, '6.4.1') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Mattermost' AND publisher = 'Mattermost, Inc.' AND version_compare(version, '6.4.3') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'mattermost.exe');"
       },
-      "installer_url": "https://github.com/mattermost/desktop/releases/download/v6.4.1/mattermost-desktop-6.4.1-win-x64.msi",
+      "installer_url": "https://github.com/mattermost/desktop/releases/download/v6.4.3/mattermost-desktop-6.4.3-win-x64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "9be31a29",
-      "sha256": "ead655b5a4968b5aeaeb767576de1fd9db30983b403ab2999623640ba031177f",
+      "sha256": "58071accbfcd0a504f269b34e9adfc05243122570b4d9b44b03308010a53af1a",
       "default_categories": [
         "Communication"
       ],

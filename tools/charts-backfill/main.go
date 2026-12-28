@@ -48,7 +48,7 @@ var snapshotDatasets = map[string]struct{}{
 
 // scdOpenSentinel mirrors the constant in server/chart/internal/mysql/data.go.
 // Used as valid_to to mark rows as currently open; the live collector closes
-// these on the next state change or extends them by leaving them alone.
+// them at its next collection and continues in host_scd_refs.
 var scdOpenSentinel = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 
 // snapshotFlipsPerDayPerEntity is the per-entity probability of a state
@@ -214,9 +214,9 @@ func backfillHourly(db *sql.DB, dataset string, days int, start time.Time, hostI
 //   - Walk day by day; on each day, with probability snapshotFlipsPerDayPerEntity,
 //     churn the set (drop ~churn% / add ~churn% of new hosts).
 //   - Each contiguous run of unchanged days is written as a single row.
-//   - The final segment per entity leaves valid_to at the sentinel (open), so
-//     the live collector compares against it on its next tick rather than
-//     opening a fresh row over the top.
+//   - The final segment per entity leaves valid_to at the sentinel (open). The
+//     live collector closes it at its next collection and continues in
+//     host_scd_refs.
 func backfillSnapshot(db *sql.DB, dataset string, days int, start time.Time, hostIDs []uint, entityIDs []string) int {
 	totalRows := 0
 

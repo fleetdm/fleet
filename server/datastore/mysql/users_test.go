@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/fleetdm/fleet/v4/server"
-	"github.com/fleetdm/fleet/v4/server/test"
 	"github.com/jmoiron/sqlx"
 
 	"github.com/fleetdm/fleet/v4/server/fleet"
@@ -34,7 +32,7 @@ func TestUsers(t *testing.T) {
 		{"List", testUsersList},
 		{"Teams", testUsersTeams},
 		{"CreateWithTeams", testUsersCreateWithTeams},
-		{"SaveMany", testUsersSaveMany},
+		{"SetAdminForcedPasswordReset", testUsersSetAdminForcedPasswordReset},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -471,26 +469,28 @@ func testUsersCreateWithTeams(t *testing.T, ds *Datastore) {
 	assert.Equal(t, "maintainer", user.Teams[2].Role)
 }
 
-func testUsersSaveMany(t *testing.T, ds *Datastore) {
-	u1 := test.NewUser(t, ds, t.Name()+"Admin1", t.Name()+"admin1@fleet.co", true)
-	u2 := test.NewUser(t, ds, t.Name()+"Admin2", t.Name()+"admin2@fleet.co", true)
-	u3 := test.NewUser(t, ds, t.Name()+"Admin3", t.Name()+"admin3@fleet.co", true)
-
-	u1.Email += "m"
-	u2.Email += "m"
-	u3.Email += "m"
-
-	require.NoError(t, ds.SaveUsers(context.Background(), []*fleet.User{u1, u2, u3}))
-
-	gotU1, err := ds.UserByID(context.Background(), u1.ID)
+func testUsersSetAdminForcedPasswordReset(t *testing.T, ds *Datastore) {
+	ctx := t.Context()
+	endpoints := []fleet.APIEndpointRef{{Method: "GET", Path: "/api/v1/fleet/version"}}
+	user, err := ds.NewUser(ctx, &fleet.User{
+		Name:         "api-only",
+		Email:        "api-only@example.com",
+		Password:     []byte("foobar"),
+		GlobalRole:   new(fleet.RoleObserver),
+		APIOnly:      true,
+		APIEndpoints: endpoints,
+	})
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(gotU1.Email, "fleet.com"))
 
-	gotU2, err := ds.UserByID(context.Background(), u3.ID)
-	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(gotU2.Email, "fleet.com"))
+	for _, required := range []bool{true, true, false} {
+		require.NoError(t, ds.SetUserAdminForcedPasswordReset(ctx, user.ID, required))
+		got, err := ds.UserByID(ctx, user.ID)
+		require.NoError(t, err)
+		assert.Equal(t, required, got.AdminForcedPasswordReset)
+		assert.Equal(t, fleet.RoleObserver, *got.GlobalRole)
+		assert.Equal(t, endpoints, got.APIEndpoints)
+	}
 
-	gotU3, err := ds.UserByID(context.Background(), u3.ID)
-	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(gotU3.Email, "fleet.com"))
+	err = ds.SetUserAdminForcedPasswordReset(ctx, user.ID+1000, true)
+	require.True(t, fleet.IsNotFound(err), err)
 }

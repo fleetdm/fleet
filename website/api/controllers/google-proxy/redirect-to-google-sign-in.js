@@ -37,12 +37,13 @@ module.exports = {
     // Google's device APIs use the customer ID without the leading "C", so accept either form and match it with one.
     googleCustomerId = 'C' + googleCustomerId.replace(/^C/, '');
 
-    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId});
+    let informationAboutThisCustomer = await GoogleConditionalAccessServer.findOne({googleCustomerId, status: 'connected'});
     if(!informationAboutThisCustomer) {
       throw 'customerNotFound';
     }
-    // Return a fleetInstanceNotOnAllowlist response if this server url has not been added to sails.config.custom.googleConditionalAccessAllowedOrigins
-    if(!sails.config.custom.googleConditionalAccessAllowedOrigins.includes(informationAboutThisCustomer.fleetInstanceUrl)) {
+    // Return a fleetInstanceNotOnAllowlist response if this server url has not been added to sails.config.custom.googleConditionalAccessAllowedOrigins.
+    // Registrations created on a checked proof (with a service account client ID) don't need to be on the allowlist.
+    if(!informationAboutThisCustomer.serviceAccountClientId && !sails.config.custom.googleConditionalAccessAllowedOrigins.includes(informationAboutThisCustomer.fleetInstanceUrl)) {
       throw 'fleetInstanceNotOnAllowlist';
     }
 

@@ -19,10 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fleetdm/fleet/v4/server/datastore/mysql/mysqltest"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/test"
-	"github.com/jmoiron/sqlx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -206,6 +204,7 @@ func (s *integrationEnterpriseTestSuite) TestListDevicePolicies() {
 	require.NotNil(t, getDeviceHostResp.Host.HostIssues.HiddenPoliciesCount)
 	require.Equal(t, uint64(1), *getDeviceHostResp.Host.HostIssues.HiddenPoliciesCount)
 	require.False(t, getDeviceHostResp.GlobalConfig.Features.EnableSoftwareInventory)
+	require.False(t, getDeviceHostResp.GlobalConfig.MDM.RequireAllSoftwareWindows)
 	// the host's policies must not leak the policy author's identity nor the
 	// raw SQL query
 	var rawHostResp struct {
@@ -249,8 +248,10 @@ func (s *integrationEnterpriseTestSuite) TestListDevicePolicies() {
 	require.Equal(t, uint(1), *getDesktopResp.FailingUnhiddenPolicies)
 	require.False(t, getDesktopResp.Notifications.NeedsMDMMigration)
 
-	// update the team to enable software inventory
+	// update the team to enable software inventory and require all Windows software,
+	// which is off globally
 	team.Config.Features.EnableSoftwareInventory = true
+	team.Config.MDM.MacOSSetup.RequireAllSoftwareWindows = true
 	_, err = s.ds.SaveTeam(ctx, team)
 	require.NoError(t, err)
 
@@ -259,6 +260,7 @@ func (s *integrationEnterpriseTestSuite) TestListDevicePolicies() {
 	err = json.NewDecoder(res.Body).Decode(&getDeviceHostResp)
 	require.NoError(t, err)
 	require.True(t, getDeviceHostResp.GlobalConfig.Features.EnableSoftwareInventory)
+	require.True(t, getDeviceHostResp.GlobalConfig.MDM.RequireAllSoftwareWindows)
 
 	// Transferring the host drops the old team's hidden failure from both device
 	// endpoints right away; only the global failure remains.
@@ -570,10 +572,7 @@ func (s *integrationEnterpriseTestSuite) TestDeviceAuthenticationMethods() {
 	require.NoError(t, err)
 
 	macToken := "valid-mac-token"
-	mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-		_, err := db.ExecContext(ctx, `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, macHost.ID, macToken)
-		return err
-	})
+	require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(ctx, macHost.ID, macToken))
 
 	t.Run("iOS device authenticates by UUID in the URL", func(t *testing.T) {
 		var getHostResp getDeviceHostResponse
@@ -605,10 +604,7 @@ func (s *integrationEnterpriseTestSuite) TestDeviceAuthenticationMethods() {
 
 	t.Run("iOS device with token auth should be rejected", func(t *testing.T) {
 		iosToken := "ios-device-token"
-		mysqltest.ExecAdhocSQL(t, s.ds, func(db sqlx.ExtContext) error {
-			_, err := db.ExecContext(ctx, `INSERT INTO host_device_auth (host_id, token) VALUES (?, ?)`, iosHost.ID, iosToken)
-			return err
-		})
+		require.NoError(t, s.ds.SetOrUpdateDeviceAuthToken(ctx, iosHost.ID, iosToken))
 
 		res := s.DoRawNoAuth("GET", fmt.Sprintf("/api/latest/fleet/device/%s", iosToken), nil, http.StatusUnauthorized)
 		errMsg := extractServerErrorText(res.Body)
@@ -646,10 +642,14 @@ func (s *integrationEnterpriseTestSuite) TestDeviceAuthenticationMethods() {
 
 	t.Run("X-Client-Cert-Serial does not unlock token-only routes", func(t *testing.T) {
 		headers := map[string]string{"X-Client-Cert-Serial": "1"}
+		clearErrorReportLimits(t, s.redisPool, iosHost.ID)
 
 		res := s.DoRawWithHeaders("POST", fmt.Sprintf("/api/latest/fleet/device/%s/debug/errors", iosHost.UUID),
 			jsonMustMarshal(t, fleet.FleetdError{ErrorSource: "test", ErrorMessage: "test"}), http.StatusForbidden, headers)
 		res.Body.Close()
+		// refused before the error report limits, so it uses no quota
+		require.False(t, redisKeyExists(t, s.redisPool, fmt.Sprintf("ratelimit::device_error_report:%d", iosHost.ID)))
+		require.False(t, redisKeyExists(t, s.redisPool, "ratelimit::device_error_report_total"))
 
 		res = s.DoRawWithHeaders("POST", fmt.Sprintf("/api/latest/fleet/device/%s/bypass_conditional_access", iosHost.UUID),
 			nil, http.StatusForbidden, headers)

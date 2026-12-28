@@ -479,6 +479,11 @@ func populateClientCert(sn *big.Int, subject string, issuerCert *x509.Certificat
 	return tmpl, nil
 }
 
+// maxPKCS7TokenSize is far above the size of a Windows enrollment token, which is a few KB.
+const maxPKCS7TokenSize = 64 << 10
+
+var errPKCS7TokenTooLarge = fmt.Errorf("token exceeds %d bytes", maxPKCS7TokenSize)
+
 // GetClientCSR returns the client certificate signing request from the BinarySecurityToken
 func GetClientCSR(binSecTokenData string, tokenType string) (*x509.CertificateRequest, error) {
 	// Checking if this is a valid enroll security token (CSR)
@@ -495,6 +500,9 @@ func GetClientCSR(binSecTokenData string, tokenType string) (*x509.CertificateRe
 	// Sanity checks on binary signature token
 	// Sanity checks are done on PKCS10 for the moment
 	if tokenType == syncml.EnrollReqTypePKCS7 {
+		if len(rawCSR) > maxPKCS7TokenSize {
+			return nil, fmt.Errorf("parsing the binary security token: %w", errPKCS7TokenTooLarge)
+		}
 		// pkcs7.Parse recurses without a depth limit on nested BER, so reject deep nesting before parsing.
 		if err := cryptoutil.ValidateBERDepth(rawCSR, cryptoutil.MaxBERDepth); err != nil {
 			return nil, fmt.Errorf("parsing the binary security token: %w", err)
@@ -504,6 +512,9 @@ func GetClientCSR(binSecTokenData string, tokenType string) (*x509.CertificateRe
 		pk7CSR, err := pkcs7.Parse(rawCSR)
 		if err != nil {
 			return nil, fmt.Errorf("parsing the binary security token: %v", err)
+		}
+		if err := cryptoutil.ValidateCertPublicKeys(pk7CSR.Certificates); err != nil {
+			return nil, fmt.Errorf("parsing the binary security token: %w", err)
 		}
 
 		// Verify the signatures of the CSR PKCS7 object

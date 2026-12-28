@@ -34,6 +34,7 @@ import PATHS from "router/paths";
 import queryAPI from "services/entities/queries";
 import queryReportAPI, { ISortOption } from "services/entities/query_report";
 import {
+  DEFAULT_USE_QUERY_OPTIONS,
   DOCUMENT_TITLE_SUFFIX,
   FREQUENCY_DROPDOWN_OPTIONS,
   SUPPORT_LINK,
@@ -145,6 +146,8 @@ const QueryDetailsPage = ({
     {
       enabled: !!queryId,
       select: (data) => data.report,
+      // No retries on 4xx, so a missing report shows the 404 page right away.
+      retry: DEFAULT_USE_QUERY_OPTIONS.retry,
       onError: (error) => handlePageError(error),
     }
   );

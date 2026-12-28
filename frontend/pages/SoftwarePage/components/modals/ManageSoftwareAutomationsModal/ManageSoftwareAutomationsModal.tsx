@@ -68,7 +68,7 @@ const validateWebhookURL = (url: string) => {
   if (!url) {
     errors.url = "Please add a destination URL";
   } else if (!isValidURL({ url })) {
-    errors.url = "Destination URL is not a valid URL";
+    errors.url = "Enter a valid destination URL";
   } else {
     delete errors.url;
   }

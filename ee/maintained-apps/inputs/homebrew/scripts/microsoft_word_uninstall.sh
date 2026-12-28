@@ -345,15 +345,34 @@ trash() {
   fi
 }
 
-remove_launchctl_service 'com.microsoft.office.licensingV2.helper'
-remove_launchctl_service 'com.microsoft.office.licensingV3.helper'
+# Every Office app installs and uses the same licensing helper, so it's only
+# removed with the last one. The pkg receipts don't list the helper: the
+# licensing package's postinstall moves it into place.
+remove_office_licensing_helper() {
+  local app label
+  for app in 'Microsoft Word' 'Microsoft Excel' 'Microsoft PowerPoint' 'Microsoft Outlook' 'Microsoft OneNote'; do
+    if [[ -e "/Applications/${app}.app" ]]; then
+      echo "Keeping the Office licensing helper: ${app} is still installed."
+      return
+    fi
+  done
+  for label in com.microsoft.office.licensingV2.helper com.microsoft.office.licensingV3.helper; do
+    remove_launchctl_service "$label"
+    if [[ -e "/Library/PrivilegedHelperTools/${label}" ]]; then
+      echo "removing /Library/PrivilegedHelperTools/${label}."
+      remove_system_path "/Library/PrivilegedHelperTools/${label}"
+    fi
+  done
+  remove_pkg_files 'com.microsoft.pkg.licensing'
+  forget_pkg 'com.microsoft.pkg.licensing'
+  remove_pkg_files 'com.microsoft.pkg.licensing.v3'
+  forget_pkg 'com.microsoft.pkg.licensing.v3'
+}
+
 quit_application 'com.microsoft.autoupdate2'
 remove_pkg_files 'com.microsoft.package.Microsoft_Word.app'
 forget_pkg 'com.microsoft.package.Microsoft_Word.app'
-remove_pkg_files 'com.microsoft.pkg.licensing'
-forget_pkg 'com.microsoft.pkg.licensing'
-remove_pkg_files 'com.microsoft.pkg.licensing.v3'
-forget_pkg 'com.microsoft.pkg.licensing.v3'
+remove_office_licensing_helper
 trash "$LOGGED_IN_USER" '~/Library/Application Scripts/com.microsoft.Word'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/com.apple.sharedfilelist/com.apple.LSSharedFileList.ApplicationRecentDocuments/com.microsoft.word.sfl*'
 trash "$LOGGED_IN_USER" '~/Library/Application Support/CrashReporter/Microsoft Word_*.plist'

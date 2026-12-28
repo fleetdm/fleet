@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Package the dashboard code into one file for the daily routine.
+"""Package the dashboard code into one file for the routine.
 
-  bundle.py --out DIR
+  bundle.py --out DIR [--artifact URL]
 
 Writes:
-  DIR/dex-dashboards.json         publish on the Hardware lifecycle artifact as src/dex-dashboards.json
-  DIR/placeholder-<page>.html     first version of each artifact, shown until the routine's first run
-  DIR/empty-history.json          publish as data/history.json on a dashboard added to an existing setup
+  DIR/dex-dashboards.json   publish on the artifact as src/dex-dashboards.json
+  DIR/placeholder.html      the artifact's first version, shown until the routine's first run
 and prints the bundle's sha256, which goes in the routine prompt. The routine
 refuses to run a bundle whose hash doesn't match.
+
+With --artifact (the combined artifact's URL), also writes DIR/moved-<page>.html for each
+page of a setup from before the pages were combined: publish each on that page's old
+artifact so its link points to the same page in the new one.
 """
 import argparse
 import hashlib
+import html
 import json
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = [
@@ -23,6 +28,7 @@ FILES = [
     "templates/connectivity.html", "templates/analytics.html", "templates/sustainability.html",
     "templates/policies.html", "templates/experience.html", "templates/overview.html",
 ]
+# Each page's old artifact link opens it in the combined artifact with "#<page>".
 TITLES = {"lifecycle": "Hardware lifecycle", "software": "Software usage", "patch": "Patch velocity", "ai": "AI governance",
           "connectivity": "Connectivity", "analytics": "Analytics", "sustainability": "Sustainability", "policies": "Policies",
           "experience": "Experience score", "overview": "Overview"}
@@ -38,9 +44,12 @@ p {{ color: var(--muted); }}
 </style>
 <main>
   <h1>{title}</h1>
-  <p>This dashboard fills in after the routine's first run. Each run rebuilds it from your Fleet data.</p>
+  <p>{body}</p>
 </main>
 """
+WAITING = "These dashboards fill in after the routine's first run. Each run rebuilds them from your Fleet data."
+MOVED = ('This dashboard is now part of <a href="{url}#{page}" target="_top">{name}</a>, '
+         "with its history and settings. Update your bookmark.")
 
 
 def bundle_hash(files):
@@ -50,6 +59,7 @@ def bundle_hash(files):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
+    ap.add_argument("--artifact", help="the combined artifact's URL, for the moved-<page>.html pages")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
     files = {}
@@ -58,13 +68,15 @@ def main():
             files[rel] = f.read()
     with open(os.path.join(args.out, "dex-dashboards.json"), "w") as f:
         json.dump({"name": "dex-dashboards", "files": files}, f)
-    for page, title in TITLES.items():
-        with open(os.path.join(args.out, f"placeholder-{page}.html"), "w") as f:
-            f.write(PLACEHOLDER.format(title=title))
-    # The routine stops when some pages have history and others don't, so a
-    # page added later starts from an empty history instead of a missing one.
-    with open(os.path.join(args.out, "empty-history.json"), "w") as f:
-        f.write("{}")
+    name = html.escape(os.environ.get("DEX_TITLE") or "DEX dashboards")
+    with open(os.path.join(args.out, "placeholder.html"), "w") as f:
+        f.write(PLACEHOLDER.format(title=name, body=WAITING))
+    if args.artifact:
+        if not re.fullmatch(r"https://claude\.ai/[A-Za-z0-9/_-]+", args.artifact):
+            raise SystemExit("--artifact must be the artifact's claude.ai link")
+        for page, title in TITLES.items():
+            with open(os.path.join(args.out, f"moved-{page}.html"), "w") as f:
+                f.write(PLACEHOLDER.format(title=title, body=MOVED.format(url=args.artifact, page=page, name=name)))
     print(bundle_hash(files))
 
 

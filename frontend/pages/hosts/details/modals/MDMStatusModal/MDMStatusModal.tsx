@@ -380,7 +380,9 @@ const MDMStatusModal = ({
       },
     ];
 
-    if (lastMDMCheckIn !== null || connectedToFleet) {
+    // The server only reports MDM check-ins for Apple hosts, so on other
+    // platforms this row would always read "Never".
+    if (isAppleDevice && (lastMDMCheckIn !== null || connectedToFleet)) {
       data.push({
         id: "mdm-checkin",
         value: lastMDMCheckIn ?? "",

@@ -40,8 +40,115 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 | [Apple @ Work](#apple-work-group)         | Empower Apple users to fully leverage Fleet as an MDM. Measured by Apple devices enrolled with MDM turned on.                                                     |
 | [Auto Patching](#auto-patching-group)      | Reduce the amount of time before software is patched after vulnerabilities are discovered. Measured by number of policies with software automations enabled. |
 | [Power to the PC](#power-to-the-pc-group)  | Empower Windows users to fully leverage Fleet as an MDM. Measured by Windows devices enrolled with MDM turned on. |
-| [BYOD](#byod-group)                        | The goal of BYOD product group is to increase enrollment of Android devices in Fleet. Measured by Android devices enrolled. |
+| [BYOD](#byod-group)                        | The goal of the BYOD product group is to increase enrollment of Android devices in Fleet. Measured by Android devices enrolled. |
 | [First impressions](#first-impressions) | Improve first impressions of Fleet and increase and exceed Fleet's product maturity goals for fleetdm.com. Measured by new ICP logo opportunities created. |
+
+
+### Q1 2027
+
+By the end of Q1 2027, Fleet will have ten product groups. Six stay the same, Orchestration becomes DEX (Digital Employee Experience), and three are new: AI Native, Remote Control, and Ultra Rugged.
+
+| Product group | Q1 2027 goal |
+|:--------------|:-------------|
+| [Apple @ Work](https://fleetdm.com/handbook/company/product-groups#apple-work-group) | Apple devices enrolled with MDM turned on (target TBD). |
+| [Auto Patching](https://fleetdm.com/handbook/company/product-groups#auto-patching-group) | Customers fully off their old patching (target TBD). |
+| [BYOD](https://fleetdm.com/handbook/company/product-groups#byod-group) | Android devices enrolled (target TBD). |
+| [Power to the PC](https://fleetdm.com/handbook/company/product-groups#power-to-the-pc-group) | Customers in production on Fleet Factory Direct for Windows and Linux (target TBD). |
+| [Supply Chain](https://fleetdm.com/handbook/company/product-groups#supply-chain-group) | Number of software types supported (target TBD). |
+| [First Impressions](https://fleetdm.com/handbook/company/product-groups#first-impressions) | 16 new logo opportunities per week, on average, by the end of the quarter. |
+| AI Native | Make IT admins AI-native engineers (measure TBD). |
+| Remote Control | TBD |
+| DEX | TBD |
+| Ultra Rugged | TBD |
+
+#### Areas of expertise
+
+Use these lists to route work to the right product group. Each group starts Q1 2027 with the areas below. Areas for the new groups, and any areas that move between groups, are still being decided.
+
+**Apple @ Work**
+- Apple MDM protocol & configuration
+- Apple configuration profiles
+- Apple device onboarding (ADE/DEP)
+- Apple setup experience
+- macOS, iOS, and iPadOS configuration & updates
+
+**Auto Patching**
+- Software install / uninstall / patch
+- Fleet-maintained apps (FMAs)
+- Apple Volume Purchasing Program (VPP) apps
+- Google Play apps
+- In-house apps (IPAs)
+- End user self-service
+- Scripts
+
+**BYOD**
+- Android MDM (Android Management API) & configuration
+- Android configuration profiles
+- Android device onboarding (zero-touch)
+- Android setup experience
+- Personal (BYOD) enrollment (work profile)
+- Android agent (app)
+- Android OS updates
+
+**Power to the PC**
+- Windows MDM protocol & configuration
+- Windows device onboarding (Autopilot)
+- Windows & Linux setup experience
+- Certificate Authorities (CAs)
+- Certificate delivery & renewal (except Apple)
+- Windows configuration profiles
+
+**Supply Chain**
+- Software inventory ingestion
+- CVE/CPE ingestion & matching
+- Vulnerability reporting
+- Conditional access
+- Host disk encryption
+- CIS benchmarks
+
+**First Impressions**
+- Fleet website (fleetdm.com)
+- Landing pages
+- Marketing operations
+- Go-To-Market (GTM) systems
+
+**DEX**
+- Fleetd
+- Authn / authz
+- Host data ingestion
+- Foreign vitals / IdP vitals
+- Automations
+- Policies
+- Reports
+- Labels
+- GitOps engine
+
+**AI Native**
+- MCP server
+- Slackbot
+- Configuration profile generator
+- AI-assisted policy descriptions and resolutions
+
+**Remote Control**
+- Remote desktop
+
+**Ultra Rugged**
+- Rugged Android devices (Zebra and similar)
+- Point of sale systems
+- Frontline devices, like those used by emergency responders
+
+#### Open positions
+
+AI Native, Remote Control, and Ultra Rugged will each be staffed with the standard [product group roles](https://fleetdm.com/handbook/company/product-groups#product-group-roles). First Impressions is also hiring a GTM Engineer:
+
+| Responsibility      | Open position |
+|:--------------------|:--------------|
+| Product Designer    | [Product Designer](https://fleetdm.com/handbook/company/open-positions/product-designer) |
+| Engineering Manager | [Engineering Manager](https://fleetdm.com/handbook/company/open-positions/engineering-manager) |
+| Tech Lead           | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
+| Quality Assurance   | [Quality Assurance Engineer](https://fleetdm.com/handbook/company/open-positions/quality-assurance-engineer) |
+| Software Engineer   | [Software Engineer](https://fleetdm.com/handbook/company/open-positions/software-engineer) |
+| GTM Engineer        | [GTM Engineer](https://fleetdm.com/handbook/company/open-positions/gtm-engineer) |
 
 
 ### Orchestration group
@@ -52,7 +159,7 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 | Engineering Manager               | [Sharon Katz](https://www.linkedin.com/in/sharon-katz-45b1b3a/) _([@sharon-fdm](https://github.com/sharon-fdm))_
 | Tech Lead                         | [Lucas Rodriguez](https://www.linkedin.com/in/lukmr/) _([@lucasmrod](https://github.com/lucasmrod))_
 | Quality Assurance                 | [Reed Haynes](https://www.linkedin.com/in/reed-haynes-633a69a3/) _([@xpkoala](https://github.com/xpkoala))_
-| Software Engineer                 | [Nicolás Ulmete](https://www.linkedin.com/in/nicolasulmete/) _([@nulmete](https://github.com/nulmete))_
+| Software Engineer                 | [Nicolás Ulmete](https://www.linkedin.com/in/nicolasulmete/) _([@nulmete](https://github.com/nulmete))_, [Andre Smith](https://www.linkedin.com/in/teandre-smith) _([@teandresmith](https://github.com/teandresmith))_
 
 **Areas of expertise**:
 - Fleetd
@@ -161,7 +268,7 @@ At Fleet, [anyone can contribute](https://fleetdm.com/handbook/company#openness)
 | Engineering Manager               | [George Karr](https://www.linkedin.com/in/george-karr-4977b441/) _([@georgekarrv](https://github.com/georgekarrv))_
 | Tech Lead                         | [Dante Catalfamo](https://www.linkedin.com/in/dante-catalfamo-a6330412b/) _([@dantecatalfamo](https://github.com/dantecatalfamo))_
 | Quality Assurance                 | [Andrey Kizimenko](https://www.linkedin.com/in/andrey-kizimenko-988900214/) _([@AndreyKizimenko](https://github.com/AndreyKizimenko))_ [Terry Kwok](https://www.linkedin.com/in/terry-kwok) _([@terry-kwok-code](https://github.com/terry-kwok-code))_
-| Software Engineer                 | [Dante Catalfamo](https://www.linkedin.com/in/dante-catalfamo-a6330412b/) _([@dantecatalfamo](https://github.com/dantecatalfamo))_
+| Software Engineer                 | [Dante Catalfamo](https://www.linkedin.com/in/dante-catalfamo-a6330412b/) _([@dantecatalfamo](https://github.com/dantecatalfamo))_, [Gary Holtz](https://www.linkedin.com/in/gholtz/) _([@garymh](https://github.com/garymh))_ |
 
 **Areas of expertise**:
 - Android MDM (Android Management API) & configuration
@@ -689,7 +796,7 @@ Anyone in the company is invited to submit requests or simply listen in on the �
 
 ### Making a request
 
-To make a feature request or advocate for a feature request from a customer or community member, [create an issue](https://github.com/fleetdm/fleet/issues/new/choose) using the feature request template. If you found that an issue already exists, add the `:product` label to it.
+To make a feature request or advocate for a feature request from a customer or community member, [create an issue](https://github.com/fleetdm/fleet/issues/new/choose) using the feature request template. Create a new issue even if you think the same request already exists. It's up to the Product Designer to decide if it's the same problem during [unpacking](https://fleetdm.com/handbook/product-design#unpacking-the-why). Why? It's easy to assume two problems are the same. It's hard to walk that assumption back so we really understand the problem.
 
 New requests are reviewed daily by the Head of Product Design and [unpacked](https://fleetdm.com/handbook/product-design#unpacking-the-why) within one week. To expedite a request, @mention the Head of Product Design in [#help-design](https://fleetdm.slack.com/archives/C02A8BRABB5). If the Head of Product Design is out of office, @mention the [VP of IT Strategy](https://fleetdm.com/handbook/it#team). 
 
@@ -719,7 +826,7 @@ At the **🎁🗣 Feature Fest** meeting, the Feature prioritization DRI weighs 
 - A request is _prioritized_ when the Feature prioritization DRI decides it is a priority.
 - A request is _put to the side_ when the business perceives competing priorities as more pressing in the immediate moment.
 
-If a feature is not prioritized during a 🎁🗣 Feature Fest meeting, it only means the feature has been rejected _at that time_. Requestors will be notified by the Feature prioritization DRI, and they can add their request back to the feature fest board (`~feature fest` label) to bring it back to a future meeting.
+If a feature is not prioritized during a 🎁🗣 Feature Fest meeting, it only means the feature has been rejected _at that time_. Requestors will be notified by the Feature prioritization DRI. To have it reconsidered, add a comment explaining why, with new evidence like an updated Gong snippet, and then add the `:product` label back.
 
 > If a feature request has an urgent Fleet need and can't wait until the next feature fest, @ mention the Head of Product Design in the relevant [product group's](https://fleetdm.com/handbook/company/product-groups#current-product-groups) Slack channel with a link to the request's GitHub issue. It's up to the HPD to decide whether it is immediately prioritized to go through drafting or put to the side. If prioritized, the HPD will decide to de-prioritize one or more feature requests to make room in the current design cycle and notify requesters.
 
@@ -1128,7 +1235,7 @@ The Account Executive (AE) or Customer Success Manager (CSM) schedules this meet
 
 If the buyer (aka the "Santa") hasn't reviewed the price in the first order form or we don't have a date attached to the promise(s), then we're not ready for this call.
 
-On the order form, customer promises are represented as [customer request](https://fleetdm.com/handbook/product-design#unpacking-the-why) issues and not [user stories](https://fleetdm.com/handbook/company/product-groups#work-items). CSM's must reserve customer promise requests for issues that are required for a renewal to close or for an expansion to close. 
+CSM's must reserve customer promise requests for issues that are required for a renewal to close or for an expansion to close. 
 
 **Participants:** AE or CSM, SC, CEO, CTO, VP of Customer Success, Head of Product Design, and relevant EM (+ temporarily: SVP of Global Sales).
 
@@ -1160,7 +1267,7 @@ Start off cross-platform for every option, setting, and feature. If we **prove**
 - **Bridge the gap.** Implement enough help text, links, guides, gifs, etc that a reasonably persistent human being can figure it out just by trying to use the UI.
    Even if that means we have fewer features or slightly lower granularity (we can iterate and add more granularity later), make it easy enough to understand. Whether they're experienced Mac admins people or career Windows folks (even if someone has never used a Windows tool) they should _"get it"_.
 
-- **Control the noise.** Bring the needs surface level, tuck away things you don't need by default (when possible, given time). For example, hide Windows controls if there are no Windows devices (based on number of Windows hosts).
+- **Control the noise.** Bring the needs to the surface, tuck away things you don't need by default (when possible, given time). For example, hide Windows controls if there are no Windows devices (based on number of Windows hosts).
 
 
 ## Work items
@@ -1173,7 +1280,7 @@ Product group boards are exclusively composed of the following types of work ite
 
 3. **Timeboxes**: Tasks that are specified to complete within a pre-defined amount of time are marked with the `~timebox` label. Timeboxes are research or investigation tasks necessary to move a prioritized user story forward, sometimes called "spikes." We use the term "timebox" because it better communicates its purpose. Timeboxes are always assigned to exactly one user story.
 
-4. **Bugs**: Representing errors or flaws that result in incorrect or unexpected outcomes, bugs are marked with the `bug` label. It's up to the QA Manager to make sure only [triage bugs](https://fleetdm.com/handbook/company/product-groups#inbox) are on the board.
+4. **Bugs**: Representing errors or flaws that result in incorrect or unexpected outcomes, bugs are marked with the `bug` label. It's up to the QA Manager to make sure only [triaged bugs](https://fleetdm.com/handbook/company/product-groups#inbox) are on the board.
 
 5. **Quick wins**: These are small copy or UX improvements that aren't quite bugs but they're so small that they're worthwhile. Quick wins skip user story review and go straight to **Ready**. It's up to the individual who opened the pull request (PR) to make sure the quick win is moved to "Awaiting QA" when the PR is merged. Like other product changes, quick wins are brought to [design review](https://fleetdm.com/handbook/product-design#rituals). To keep momentum, the PR can be approved and merged before design review.
 

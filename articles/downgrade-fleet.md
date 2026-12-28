@@ -20,7 +20,7 @@ Follow these steps to downgrade your Fleet instance from Fleet Premium.
 ## Move all fleet-level policies to the global level
 
 1. Head to the **Policies** page in the Fleet UI.
-2. For each policy that belongs to a fleet, copy the **Name**, **Description**, **Resolve**, and **Query**. Then, select **All fleets** in the top dropdown, select **Add a policy**, select **Create your own policy**, paste each item in the appropriate field, and select **Save**.
+2. For each policy that belongs to a fleet, copy the **Name**, **Description**, **Resolution**, and **Query**. Then, select **All fleets** in the top dropdown, select **Add policy**, paste each item in the appropriate field, and select **Save**.
 3. Delete each policy that belongs to a fleet because they will no longer run on any hosts following the downgrade process.
 
 ## Move all fleet-level scripts to "Unassigned"

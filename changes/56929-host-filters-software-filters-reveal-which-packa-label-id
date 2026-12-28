@@ -1,0 +1,1 @@
+- Fixed `GET /hosts`, `GET /hosts/count`, `GET /hosts/report`, and `GET /labels/{id}/hosts` so that adding `label_id` with `software_title_id` and `software_status` no longer reveals through 200-vs-404 responses which titles have a package or App Store app in a fleet the user can't access.

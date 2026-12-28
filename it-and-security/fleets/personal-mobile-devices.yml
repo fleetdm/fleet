@@ -12,11 +12,11 @@ settings:
 agent_options:
 controls:
   ios_updates:
-    deadline: "2025-06-01"
-    minimum_version: "18.5"
+    minimum_version: "latest"
+    deadline_days: 21
   ipados_updates:
-    deadline: "2025-06-01"
-    minimum_version: "18.5"
+    minimum_version: "latest"
+    deadline_days: 21
   apple_settings:
     configuration_profiles:
       - path: ../lib/ios/declaration-profiles/Passcode settings.json
@@ -84,6 +84,15 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Productivity"
+    - app_store_id: "361285480" # Keynote
+      display_name: "Keynote"
+      self_service: true
+      platform: ios
+      auto_update_enabled: true
+      auto_update_window_start: "21:00"
+      auto_update_window_end: "05:00"
+      categories:
+        - "Productivity"
     - app_store_id: "490179405" # Okta Verify
       display_name: "Okta Verify"
       self_service: true
@@ -94,6 +103,8 @@ software:
       auto_update_window_end: "05:00"
       categories:
         - "Security"
+      configuration:
+        path: ../lib/ios/managed-app-configurations/okta-verify.xml
     - app_store_id: "1511601750" # 1Password
       display_name: "1Password"
       self_service: true
@@ -163,6 +174,15 @@ software:
         - "Productivity"
     - app_store_id: "507874739" # Google Drive
       display_name: "Google Drive"
+      self_service: true
+      platform: ipados
+      auto_update_enabled: true
+      auto_update_window_start: "21:00"
+      auto_update_window_end: "05:00"
+      categories:
+        - "Productivity"
+    - app_store_id: "361285480" # Keynote
+      display_name: "Keynote"
       self_service: true
       platform: ipados
       auto_update_enabled: true

@@ -94,7 +94,7 @@ func TestUp_20261201230752(t *testing.T) {
 
 	tx, err := db.Begin()
 	require.NoError(t, err)
-	shared, err := listWindowsHostsSharingOwnedUUID20261125230914(tx)
+	shared, err := listWindowsHostsSharingOwnedUUID20261125230914(tx, "FORCE INDEX (idx_hosts_uuid)")
 	require.NoError(t, tx.Rollback())
 	require.NoError(t, err)
 	require.Equal(t, []windowsSharedUUID20261125230914{
@@ -109,4 +109,26 @@ func TestUp_20261201230752(t *testing.T) {
 	_, err = db.Exec(
 		`INSERT INTO host_mdm_uuid_owners (host_uuid, mdm_platform, host_id, claimed_by) VALUES ('case-uuid', 'windows', ?, 'migration')`, caseOld)
 	require.ErrorContains(t, err, "Duplicate entry")
+}
+
+func TestUp_20261201230752_WithoutHostsUUIDIndex(t *testing.T) {
+	db := applyUpToPrev(t)
+	execNoErr(t, db, `ALTER TABLE hosts DROP INDEX idx_hosts_uuid`)
+
+	hostIDs := make([]uint, 0, 2)
+	for i := range 2 {
+		id := execNoErrLastID(t, db, `INSERT INTO hosts (osquery_host_id, node_key, hostname, uuid, platform) VALUES (?, ?, ?, 'uuid', 'windows')`,
+			fmt.Sprintf("osquery-%d", i), fmt.Sprintf("node-key-%d", i), fmt.Sprintf("host-%d", i))
+		hostIDs = append(hostIDs, uint(id)) //nolint:gosec // dismiss G115
+	}
+	execNoErr(t, db, `INSERT INTO mdm_windows_enrollments (mdm_device_id, mdm_hardware_id, device_state, device_type, device_name,
+		enroll_type, enroll_user_id, enroll_proto_version, enroll_client_version, host_uuid)
+		VALUES ('device', 'hardware', 'MDMDeviceEnrolledEnrolled', 'CIMClient_Windows', 'DESKTOP', 'ProgrammaticEnrollment', '', '5.0', '10.0',
+		'uuid')`)
+
+	applyNext(t, db)
+
+	var ownerID uint
+	require.NoError(t, db.Get(&ownerID, `SELECT host_id FROM host_mdm_uuid_owners WHERE host_uuid = 'uuid' AND mdm_platform = 'windows'`))
+	require.Equal(t, hostIDs[1], ownerID)
 }

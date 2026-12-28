@@ -36,6 +36,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/dev_mode"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	appleMdm "github.com/fleetdm/fleet/v4/server/mdm/apple"
+	"github.com/fleetdm/fleet/v4/server/mdm/apple/mobileconfig"
 	"github.com/fleetdm/fleet/v4/server/mdm/apple/vpp"
 	"github.com/fleetdm/fleet/v4/server/mdm/nanodep/tokenpki"
 	mock_pkg "github.com/fleetdm/fleet/v4/server/mock"
@@ -698,7 +699,7 @@ reports:
 	ejbcaRequests := len(fakeEJBCA.Requests())
 	require.NotZero(t, ejbcaRequests)
 
-	profiles, _, err := s.DS.ListMDMConfigProfiles(context.Background(), nil, fleet.ListOptions{})
+	profiles, _, err := s.DS.ListMDMConfigProfiles(context.Background(), nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, profiles, 1)
 
@@ -1095,6 +1096,92 @@ software:
 	require.NotContains(t, out, "certificate authority \"")
 }
 
+// TestDryRunCertificateAuthorityAddedInSameRun checks that a dry run accepts profiles and Android certificates that use a CA added
+// in the same run, which the dry run doesn't save, and still rejects ones that name a CA the run doesn't have.
+func (s *enterpriseIntegrationGitopsTestSuite) TestDryRunCertificateAuthorityAddedInSameRun() {
+	t := s.T()
+	fleetctlConfig := s.createFleetctlConfig(t, s.createGitOpsUser(t))
+	scepURL := scep_server.StartTestSCEPServer(t).URL + "/scep"
+	t.Setenv("FLEET_URL", s.Server.URL)
+
+	profileDir := t.TempDir()
+	scepTemplate, err := os.ReadFile("../../../../server/service/testdata/profiles/custom-scep.mobileconfig")
+	require.NoError(t, err)
+	// scepProfile writes a custom SCEP profile that uses the named CA and returns its path.
+	scepProfile := func(name, caName string) string {
+		p := filepath.Join(profileDir, name+".mobileconfig")
+		contents := fmt.Sprintf(string(scepTemplate), caName, caName, name, "com.fleetdm.test."+name, uuid.NewString())
+		require.NoError(t, os.WriteFile(p, []byte(contents), 0o600))
+		return p
+	}
+	// appleProfile and androidCertificate return controls that use the named CA.
+	appleProfile := func(name, caName string) string {
+		return "  apple_settings:\n    configuration_profiles:\n      - path: " + scepProfile(name, caName) + "\n"
+	}
+	androidCertificate := func(caName string) string {
+		return "  android_settings:\n    certificates:\n      - name: TestCert\n        certificate_authority_name: " + caName +
+			"\n        subject_name: CN=test\n"
+	}
+	// gitops runs default.yml, which adds the NEW_SCEP CA when addCA is set, and a fleet file, each with the controls given.
+	gitops := func(addCA bool, globalControls, fleetControls string, flags ...string) (string, error) {
+		var cas string
+		if addCA {
+			cas = fmt.Sprintf("  certificate_authorities:\n    custom_scep_proxy:\n      - name: NEW_SCEP\n        url: %s\n        challenge: challenge\n", scepURL)
+		}
+		globalFile := s.writeConfigFile(t, fmt.Sprintf(`
+agent_options:
+controls:
+%sorg_settings:
+  server_settings:
+    server_url: $FLEET_URL
+  org_info:
+    org_name: Fleet
+  secrets:
+%spolicies:
+reports:
+`, globalControls, cas))
+		fleetFile := s.writeConfigFile(t, fmt.Sprintf(`
+name: CA Dry Run Fleet
+controls:
+%ssettings:
+  secrets:
+    - secret: ca_dry_run_fleet_secret
+agent_options:
+policies:
+reports:
+software:
+`, fleetControls))
+		out, err := fleetctltest.RunAppNoChecks(append([]string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", fleetFile}, flags...))
+		return out.String(), err
+	}
+
+	notExist := "Fleet variable $FLEET_VAR_CUSTOM_SCEP_CHALLENGE_TYPO_SCEP does not exist."
+	certNotFound := `certificate authority "TYPO_SCEP" not found for certificate "TestCert"`
+	globalProfile := appleProfile("GlobalSCEP", "NEW_SCEP")
+	usesNewCA := appleProfile("FleetSCEP", "NEW_SCEP") + androidCertificate("NEW_SCEP")
+	// Before the fleet exists, only fleetctl checks its profiles and certificates.
+	_, err = gitops(true, globalProfile, usesNewCA, "--dry-run")
+	require.NoError(t, err)
+	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, notExist)
+	_, err = gitops(true, globalProfile, androidCertificate("TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, certNotFound)
+
+	_, err = gitops(false, "", "")
+	require.NoError(t, err)
+
+	out, err := gitops(true, globalProfile, usesNewCA, "--dry-run")
+	require.NoError(t, err)
+	require.Contains(t, out, `[+] would've added certificate authority "NEW_SCEP" (custom_scep_proxy)`)
+	require.Contains(t, out, "[+] would've applied 1 Android certificate")
+	groupedCAs, err := s.DS.GetGroupedCertificateAuthorities(t.Context(), false)
+	require.NoError(t, err)
+	require.Empty(t, groupedCAs.CustomScepProxy)
+
+	_, err = gitops(true, globalProfile, appleProfile("FleetTypo", "TYPO_SCEP"), "--dry-run")
+	require.ErrorContains(t, err, notExist)
+}
+
 func (s *enterpriseIntegrationGitopsTestSuite) writeConfigFile(t *testing.T, content string) string {
 	t.Helper()
 	f, err := os.CreateTemp(t.TempDir(), "*.yml")
@@ -1196,14 +1283,14 @@ settings:
 	require.NoError(t, err)
 
 	// the custom setting is scoped by the label for no team
-	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Len(t, profs[0].LabelsIncludeAny, 1)
 	require.Equal(t, "Label1", profs[0].LabelsIncludeAny[0].LabelName)
 
 	// the custom setting is scoped by the label for team
-	profs, _, err = s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err = s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Len(t, profs[0].LabelsIncludeAll, 1)
@@ -1220,12 +1307,12 @@ settings:
 	s.assertRealRunOutput(t, fleetctltest.RunAppForTest(t, []string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile.Name(), "-f", teamFile.Name()}))
 
 	// the custom setting is not scoped by label anymore
-	profs, _, err = s.DS.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err = s.DS.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Len(t, profs[0].LabelsIncludeAny, 0)
 
-	profs, _, err = s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err = s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Len(t, profs[0].LabelsIncludeAll, 0)
@@ -1284,7 +1371,7 @@ agent_options:
 		s.assertRealRunOutput(t, fleetctltest.RunAppForTest(t, []string{"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile}))
 	}
 	profileLabelFleet := func(teamID uint) *uint {
-		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &teamID, fleet.ListOptions{})
+		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		require.Len(t, profs, 1)
 		require.Len(t, profs[0].LabelsIncludeAny, 1)
@@ -1375,7 +1462,7 @@ settings:
 	}
 
 	flags := func(teamID uint) map[string][2]bool {
-		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &teamID, fleet.ListOptions{})
+		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &teamID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 		require.NoError(t, err)
 		got := make(map[string][2]bool, len(profs))
 		for _, p := range profs {
@@ -1397,7 +1484,7 @@ settings:
 
 	// A host has the hidden profile installed, so flipping it to self-service seeds its opt-in.
 	hostUUID := uuid.NewString()
-	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	var hiddenUUID string
 	for _, p := range profs {
@@ -5211,7 +5298,7 @@ software:
 			require.NotNil(t, p.VPPAppsTeamsID)
 		}
 	}
-	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.ListOptions{})
+	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, profs, 1)
 	require.Len(t, profs[0].LabelsIncludeAny, 2)
@@ -5351,7 +5438,7 @@ reports:
 
 // TestGitOpsFleetMaintainedAppFileReferences applies Fleet-maintained apps through
 // path and paths references and asserts the applied state matches what an inline
-// declaration produces, including that the later of two duplicate declarations wins.
+// declaration produces, and that duplicate declarations of the same app are rejected.
 func (s *enterpriseIntegrationGitopsTestSuite) TestGitOpsFleetMaintainedAppFileReferences() {
 	t := s.T()
 	ctx := context.Background()
@@ -5415,7 +5502,7 @@ reports:
 	writeLib("dup2.yml", fmt.Sprintf("- slug: %s\n  self_service: false\n", slugA))
 
 	teamFile := filepath.Join(baseDir, "team.yml")
-	apply := func(softwareBody string) {
+	writeTeamFile := func(softwareBody string) {
 		cfg := fmt.Sprintf(`
 controls:
 software:
@@ -5429,9 +5516,19 @@ settings:
 reports:
 `, softwareBody, teamName)
 		require.NoError(t, os.WriteFile(teamFile, []byte(cfg), 0o644))
+	}
+	apply := func(softwareBody string) {
+		writeTeamFile(softwareBody)
 		s.assertRealRunOutput(t, fleetctltest.RunAppForTest(t, []string{
 			"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
 		}))
+	}
+	applyWithError := func(softwareBody string) error {
+		writeTeamFile(softwareBody)
+		_, err := fleetctltest.RunAppNoChecks([]string{
+			"gitops", "--config", fleetctlConfig.Name(), "-f", globalFile, "-f", teamFile,
+		})
+		return err
 	}
 
 	type applied struct {
@@ -5463,13 +5560,16 @@ reports:
 	require.Len(t, got, 2)
 	require.ElementsMatch(t, []applied{{Slug: slugA, SelfService: true}, {Slug: slugB}}, got)
 
-	// The same app declared in two referenced files applies without error, and the
-	// later file wins, matching what two inline declarations produce.
-	apply("    - path: lib/dup1.yml\n    - path: lib/dup2.yml")
-	require.Equal(t, []applied{{Slug: slugA, SelfService: false}}, installers(team.ID))
+	// The same app declared in two referenced files is rejected, matching what two
+	// inline declarations produce, and the previously applied state is left untouched.
+	want := installers(team.ID)
+	err = applyWithError("    - path: lib/dup1.yml\n    - path: lib/dup2.yml")
+	require.ErrorContains(t, err, "duplicate fleet_maintained_apps slugs: ["+slugA+"]")
+	require.ElementsMatch(t, want, installers(team.ID))
 
-	apply(fmt.Sprintf("    - slug: %s\n      self_service: true\n    - slug: %s\n      self_service: false", slugA, slugA))
-	require.Equal(t, []applied{{Slug: slugA, SelfService: false}}, installers(team.ID))
+	err = applyWithError(fmt.Sprintf("    - slug: %s\n      self_service: true\n    - slug: %s\n      self_service: false", slugA, slugA))
+	require.ErrorContains(t, err, "duplicate fleet_maintained_apps slugs: ["+slugA+"]")
+	require.ElementsMatch(t, want, installers(team.ID))
 }
 
 // TestGitOpsAppStoreAppFileReferences is the App Store counterpart to
@@ -6456,7 +6556,7 @@ reports:
 	_ = fleetctltest.RunAppForTest(t, []string{"gitops", "--config", fleetctlConfig.Name(), "-f", configPath})
 
 	// Retrieve the stored declaration by listing profiles and matching on identifier.
-	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, nil, fleet.ListOptions{})
+	profs, _, err := s.DS.ListMDMConfigProfiles(ctx, nil, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
 	require.NoError(t, err)
 	var declUUID string
 	for _, p := range profs {
@@ -7947,4 +8047,128 @@ reports:
 		assert.Equal(t, "smtp2.example.com", ac.SMTPSettings.SMTPServer)
 		assert.Equal(t, "p2", ac.SMTPSettings.SMTPPassword)
 	})
+}
+
+func (s *enterpriseIntegrationGitopsTestSuite) TestDiskEncryptionProfileConflict() {
+	t := s.T()
+	ctx := t.Context()
+
+	user := s.createGitOpsUser(t)
+	fleetctlConfig := s.createFleetctlConfig(t, user)
+	t.Setenv("FLEET_URL", s.Server.URL)
+
+	dir := t.TempDir()
+	fvPath := filepath.Join(dir, "fv.mobileconfig")
+	require.NoError(t, os.WriteFile(fvPath, fmt.Appendf(nil, `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadIdentifier</key>
+			<string>com.example.fv.payload</string>
+			<key>PayloadType</key>
+			<string>%s</string>
+			<key>PayloadUUID</key>
+			<string>%s</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDisplayName</key>
+	<string>FV</string>
+	<key>PayloadIdentifier</key>
+	<string>com.example.fv</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>%s</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>`, mobileconfig.FleetFileVaultPayloadType, uuid.NewString(), uuid.NewString()), 0o644))
+
+	const teamTemplate = `
+controls:
+  apple_settings:
+    enable_disk_encryption: %t
+    configuration_profiles:
+%s
+software:
+reports:
+policies:
+agent_options:
+name: %s
+settings:
+  secrets: [{"secret":"%s"}]
+`
+	teamName := uuid.NewString()
+	teamSecret := uuid.NewString()
+	teamFile := filepath.Join(dir, "team.yml")
+	writeTeam := func(encryption, withProfile bool) {
+		var profiles string
+		if withProfile {
+			profiles = "      - path: " + fvPath
+		}
+		require.NoError(t, os.WriteFile(teamFile, fmt.Appendf(nil, teamTemplate, encryption, profiles, teamName, teamSecret), 0o644))
+	}
+	gitops := func(dryRun bool) error {
+		args := []string{"gitops", "--config", fleetctlConfig.Name(), "-f", teamFile}
+		if dryRun {
+			args = append(args, "--dry-run")
+		}
+		_, err := fleetctltest.RunAppNoChecks(args)
+		return err
+	}
+	state := func() (encryption bool, profiles int) {
+		team, err := s.DS.TeamByName(ctx, teamName)
+		require.NoError(t, err)
+		cfg, err := s.DS.TeamMDMConfig(ctx, team.ID)
+		require.NoError(t, err)
+		profs, _, err := s.DS.ListMDMConfigProfiles(ctx, &team.ID, fleet.MDMConfigProfileLabelFilter{}, fleet.ListOptions{})
+		require.NoError(t, err)
+		return cfg.DiskEncryptionConfig().MacOSEnabled, len(profs)
+	}
+	clientErr := `controls.apple_settings.configuration_profiles[]: "fv.mobileconfig": ` + fleet.DiskEncryptionAlreadyEnforcedErrorMessage
+
+	// Enforcement with a conflicting profile fails in both runs, before anything is applied.
+	writeTeam(true, true)
+	require.ErrorContains(t, gitops(true), clientErr)
+	require.ErrorContains(t, gitops(false), clientErr)
+	_, err := s.DS.TeamByName(ctx, teamName)
+	require.True(t, fleet.IsNotFound(err), "nothing must be applied")
+
+	// The profile alone is fine.
+	writeTeam(false, true)
+	require.NoError(t, gitops(false))
+	encryption, profiles := state()
+	require.False(t, encryption)
+	require.Equal(t, 1, profiles)
+
+	// Removing the profile and turning on encryption in one run fails on the server: settings save first, while the
+	// profile is still stored.
+	writeTeam(true, false)
+	require.ErrorContains(t, gitops(false), fleet.DiskEncryptionProfileExistsErrorMessage)
+	encryption, profiles = state()
+	require.False(t, encryption)
+	require.Equal(t, 1, profiles)
+
+	// Two runs work: remove the profile, then turn on encryption.
+	writeTeam(false, false)
+	require.NoError(t, gitops(false))
+	writeTeam(true, false)
+	require.NoError(t, gitops(false))
+	encryption, profiles = state()
+	require.True(t, encryption)
+	require.Zero(t, profiles)
+
+	// Turning off encryption and adding the profile: the dry run compares the new profile with the saved settings and
+	// reports the conflict; the real run saves settings first and succeeds.
+	writeTeam(false, true)
+	require.ErrorContains(t, gitops(true), fleet.DiskEncryptionAlreadyEnforcedReason)
+	require.NoError(t, gitops(false))
+	encryption, profiles = state()
+	require.False(t, encryption)
+	require.Equal(t, 1, profiles)
 }

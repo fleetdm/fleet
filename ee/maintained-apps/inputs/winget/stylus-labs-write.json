@@ -1,0 +1,12 @@
+{
+  "name": "Stylus Labs Write",
+  "slug": "stylus-labs-write/windows",
+  "package_identifier": "StylusLabs.Write",
+  "unique_identifier": "Write",
+  "open_process_names": ["write.exe"],
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "install_script_path": "ee/maintained-apps/inputs/winget/scripts/stylus-labs-write_install.ps1",
+  "default_categories": ["Productivity"]
+}

@@ -90,7 +90,6 @@ With an output-file, writes the schema there; otherwise prints to stdout.`)
 	mergeCommandLineFlags(schemaKeys, commandLineFlags)
 
 	mergeMissingMDMKeys(schemaKeys, spec.GitOpsMDM{})
-	fixYaraRules(schemaKeys)
 
 	// Order matters. annotate and addGitOpsKeyNotes read types that relaxNulls
 	// later strips, so they run first. addPathReferences also runs before relaxNulls
@@ -558,20 +557,6 @@ func addGitOpsKeyNotes(schemaKeys map[string]any) {
 			appendDescription(node, note)
 		}
 	}
-}
-
-// fixYaraRules rewrites the reflected YaraRule shape. AppConfig.YaraRules reflects to
-// {name, contents}, but gitops org_settings.yara_rules items are {path} file references
-// (fleet.YaraRuleSpec), so swap the properties to match what gitops accepts.
-func fixYaraRules(schemaKeys map[string]any) {
-	definition, ok := definitionByName(schemaKeys, "YaraRule")
-	if !ok {
-		return
-	}
-
-	definition["properties"] = map[string]any{"path": map[string]any{"type": "string"}}
-	definition["additionalProperties"] = false
-	delete(definition, "required")
 }
 
 // addPathReferences adds the file-reference keys the Go structs don't model, so a real

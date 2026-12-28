@@ -29,7 +29,7 @@ Fleet creates a policy that installs Okta Verify on each host that doesn't have 
 Okta marks the device as managed when it finds a certificate from Okta's certificate authority (CA). Deploy it with a configuration profile:
 
 1. Follow the [Okta Verify on Windows guide](https://fleetdm.com/guides/enable-okta-verify-on-windows-using-a-scep-configuration-profile) to create the `OKTA_SCEP_URL`, `OKTA_SCEP_CHALLENGE`, and `OKTA_CA_THUMBPRINT` variables and get the profile.
-2. Head to **Controls > OS settings > Configuration profiles**, select **Add profile**, and upload the profile to the fleet for the new devices.
+2. Head to **Controls > OS settings > Configuration profiles**, select **Add profile**, select **Create manually**, and upload the profile to the fleet for the new devices.
 
 ## Verify
 
@@ -37,7 +37,7 @@ After the first end user connects their device to Wi-Fi, confirm that it's set u
 
 1. In Fleet, head to **Hosts**, select the fleet, and search for the device's serial number.
 2. On **Host details > Policies**, confirm the Okta Verify policy from Step 1 is passing.
-3. On **Host details > OS settings**, confirm the Okta SCEP profile is **Verified**.
+3. On **Host details > Controls**, confirm the Okta SCEP profile is **Verified**.
 4. In Okta, head to **Directory > Devices** and confirm the device appears with the status **Managed**.
 
 <meta name="articleTitle" value="Provision Windows devices with Fleet, Okta, and a partner">

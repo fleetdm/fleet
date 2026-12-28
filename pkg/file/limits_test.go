@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blakesmith/ar"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/stretchr/testify/require"
 )
@@ -109,21 +108,10 @@ func debWithControl(t *testing.T, control string) []byte {
 	require.NoError(t, tw.Close())
 	require.NoError(t, gz.Close())
 
-	var deb bytes.Buffer
-	aw := ar.NewWriter(&deb)
-	require.NoError(t, aw.WriteGlobalHeader())
-	for _, m := range []struct {
-		name string
-		body []byte
-	}{
+	return arArchive(t, []arTestMember{
 		{"debian-binary", []byte("2.0\n")},
 		{"control.tar.gz", tarBuf.Bytes()},
-	} {
-		require.NoError(t, aw.WriteHeader(&ar.Header{Name: m.name, Mode: 0o644, Size: int64(len(m.body))}))
-		_, err := aw.Write(m.body)
-		require.NoError(t, err)
-	}
-	return deb.Bytes()
+	})
 }
 
 func TestExtractDebMetadataControlLimit(t *testing.T) {

@@ -217,24 +217,32 @@ if ! cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.beavernotes.beaver-notes' || exit 1
+rm -rf "$APPDIR/.Beaver Notes.app.fleet-new" || exit 1
+if ! mkdir "$APPDIR/.Beaver Notes.app.fleet-new" || ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR/.Beaver Notes.app.fleet-new/Beaver Notes.app"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
+fi
+quit_and_track_application 'com.beavernotes.beaver-notes' || { rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"; exit 1; }
 # Beaver Notes 4.x reports com.danielerolli.beaver-notes from the same path.
 if ! quit_and_track_application 'com.danielerolli.beaver-notes'; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
 	relaunch_application 'com.beavernotes.beaver-notes' "$APPDIR/Beaver Notes.app"
 	exit 1
 fi
-if [ -d "$APPDIR/Beaver Notes.app" ]; then
-	mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp" || exit $?
+if [ -d "$APPDIR/Beaver Notes.app" ] && ! mv "$APPDIR/Beaver Notes.app" "$TMPDIR/Beaver Notes.app.bkp"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	exit 1
 fi
-if ! cp -R "$TMPDIR/Beaver Notes.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	rm -rf "$APPDIR/Beaver Notes.app"
-	if [ -d "$TMPDIR/Beaver Notes.app.bkp" ]; then
+if ! mv "$APPDIR/.Beaver Notes.app.fleet-new/Beaver Notes.app" "$APPDIR"; then
+	rm -rf "$APPDIR/.Beaver Notes.app.fleet-new"
+	if [ -e "$APPDIR/Beaver Notes.app" ]; then
+		echo "Beaver Notes.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Beaver Notes.app.bkp" ]; then
 		mv "$TMPDIR/Beaver Notes.app.bkp" "$APPDIR/Beaver Notes.app"
 	fi
 	exit 1
 fi
+rmdir "$APPDIR/.Beaver Notes.app.fleet-new"
 # If 4.x was running, open 5.x in its place.
 if [[ "${APP_WAS_RUNNING_com_danielerolli_beaver_notes:-0}" == "1" ]]; then
 	export APP_WAS_RUNNING_com_beavernotes_beaver_notes=1

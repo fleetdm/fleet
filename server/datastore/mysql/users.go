@@ -281,15 +281,19 @@ func (ds *Datastore) SaveUser(ctx context.Context, user *fleet.User) error {
 	})
 }
 
-func (ds *Datastore) SaveUsers(ctx context.Context, users []*fleet.User) error {
-	return ds.withTx(ctx, func(tx sqlx.ExtContext) error {
-		for _, user := range users {
-			if err := saveUserDB(ctx, tx, user); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+func (ds *Datastore) SetUserAdminForcedPasswordReset(ctx context.Context, userID uint, required bool) error {
+	result, err := ds.writer(ctx).ExecContext(ctx, `UPDATE users SET admin_forced_password_reset = ? WHERE id = ?`, required, userID)
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "set admin forced password reset")
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return ctxerr.Wrap(ctx, err, "rows affected set admin forced password reset")
+	}
+	if rows == 0 {
+		return ctxerr.Wrap(ctx, notFound("User").WithID(userID))
+	}
+	return nil
 }
 
 // lockUserRolesDB locks the users and returns their identity and current roles. Writers that take this lock, including

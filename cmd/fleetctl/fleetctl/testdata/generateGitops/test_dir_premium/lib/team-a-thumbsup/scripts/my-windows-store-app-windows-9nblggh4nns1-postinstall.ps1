@@ -1,0 +1,1 @@
+Get-AppxPackage $PACKAGE_ID

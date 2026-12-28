@@ -1,16 +1,16 @@
 {
   "versions": [
     {
-      "version": "0.12.7",
+      "version": "0.13.0",
       "queries": {
         "exists": "SELECT 1 FROM programs WHERE name = 'Neovim' AND publisher = 'neovim.io';",
-        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Neovim' AND publisher = 'neovim.io' AND version_compare(version, '0.12.7') < 0);",
+        "patched": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM programs WHERE name = 'Neovim' AND publisher = 'neovim.io' AND version_compare(version, '0.13.0') < 0);",
         "open": "SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM processes WHERE LOWER(name) = 'nvim.exe');"
       },
-      "installer_url": "https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-win64.msi",
+      "installer_url": "https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-win64.msi",
       "install_script_ref": "22e48c46",
       "uninstall_script_ref": "d06a0032",
-      "sha256": "b5fed1b8c478602eb83fab2c6cdfaf796a0d9d0d8dfee83abec5cc92961b1ad9",
+      "sha256": "8a6df85c51457e44fb2f779a4591c1e26a9d5463a5e08d031a17a43b9cecafad",
       "default_categories": [
         "Developer tools"
       ],

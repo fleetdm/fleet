@@ -2,6 +2,8 @@ package android
 
 import (
 	"database/sql"
+	"encoding/json"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -157,6 +159,46 @@ const (
 	MDMAndroidCommandTypeStartLostMode       MDMAndroidCommandType = "START_LOST_MODE"
 	MDMAndroidCommandTypeStopLostMode        MDMAndroidCommandType = "STOP_LOST_MODE"
 )
+
+// OperationWithoutCommandInputs returns a stored AMAPI Operation (JSON) whose Command metadata keeps only the fields that
+// identify the command and report its outcome. It returns nil if rawOperation isn't a JSON object.
+func OperationWithoutCommandInputs(rawOperation []byte) []byte {
+	if len(rawOperation) == 0 {
+		return rawOperation
+	}
+	var op map[string]json.RawMessage
+	if err := json.Unmarshal(rawOperation, &op); err != nil || op == nil {
+		return nil
+	}
+	if rawMetadata, ok := op["metadata"]; ok {
+		var metadata map[string]json.RawMessage
+		if err := json.Unmarshal(rawMetadata, &metadata); err != nil {
+			delete(op, "metadata")
+		} else {
+			maps.DeleteFunc(metadata, func(field string, _ json.RawMessage) bool { return !isCommandOutputField(field) })
+			b, err := json.Marshal(metadata)
+			if err != nil {
+				return nil
+			}
+			op["metadata"] = b
+		}
+	}
+	b, err := json.Marshal(op)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// isCommandOutputField reports whether an AMAPI Command field identifies the command or reports its outcome. AMAPI names
+// each command's result field after the command plus "Status" (clearAppsDataStatus), so other fields are treated as inputs.
+func isCommandOutputField(field string) bool {
+	switch field {
+	case "@type", "type", "createTime", "userName", "errorCode":
+		return true
+	}
+	return strings.HasSuffix(field, "Status")
+}
 
 // AndroidMDMRequiresPremiumCmdMessage is the error message displayed by fleetctl mdm
 // run-command when a Premium license is required for an Android command. Keep in sync

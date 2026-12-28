@@ -40,6 +40,11 @@ module.exports = {
       type: 'string',
       required: true,
     },
+    deviceType: {
+      type: 'string',
+      description: 'The type of iOS/iPadOS device. Required if os is "iOS".',
+      isIn: ['iPhone', 'iPad'],
+    },
     userPrincipalName: {
       type: 'string',
     },
@@ -57,16 +62,18 @@ module.exports = {
 
   exits: {
     success: { description: 'A devices compliance status was successfully sent to an entra tenants instance'},
-    missingUserPrincipalName: { description: 'A request to update a macOS device\'s complaince status was missing a userPrincipalName value.', responseType: 'badRequest'},
+    missingUserPrincipalName: { description: 'A request to update a macOS, iOS, iPadOS or Android device\'s compliance status was missing a userPrincipalName value.', responseType: 'badRequest'},
+    missingDeviceType: { description: 'A request to update an iOS or iPadOS device\'s compliance status was missing a deviceType value.', responseType: 'badRequest'},
     unauthorized: { description: 'A request contained an invalid entraTenantId/fleetServerSecret combination.', responseType: 'unauthorized'},
     userNotFound: {description: 'No user matching the provided userPrincipalName was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
+    deviceNotFound: {description: 'No device matching the provided deviceId was found in the tenant\'s Microsoft Entra directory.', responseType: 'notFound'},
     microsoftApiRequestFailed: {description: 'An error occurred when sending a request to the Microsoft API.'},
     microsoftApiError: {description: 'The Microsoft API returned an unexpected response.'},
     setupNotCompleted: {description: 'This Microsoft complaince tenant has an incomplete setup.', responseType: 'badRequest'},
   },
 
 
-  fn: async function ({entraTenantId, fleetServerSecret, deviceId, deviceManagementState, deviceName, os, osVersion, userPrincipalName, compliant, lastCheckInTime}) {
+  fn: async function ({entraTenantId, fleetServerSecret, deviceId, deviceManagementState, deviceName, os, osVersion, deviceType, userPrincipalName, compliant, lastCheckInTime}) {
 
     // Records are matched on the exact tenant ID string, so normalize its case.
     entraTenantId = entraTenantId.toLowerCase();
@@ -104,7 +111,9 @@ module.exports = {
           isManaged: deviceManagementState,
           isCompliant: compliant
         }
-      }).intercept({raw: {statusCode: 401}}, async (err)=>{
+      })
+      .intercept({raw: {statusCode: 404}}, 'deviceNotFound')
+      .intercept({raw: {statusCode: 401}}, async (err)=>{
         // If the Microsoft API rejected the cached access token, clear this tenant's cached tokens and URLs to force re-authentication on the next request.
         await sails.helpers.microsoftProxy.clearCacheForTenant.with({entraTenantId});
         sails.log.warn(`When sending a request to sync a Windows device's compliance status for a Microsoft compliance tenant, the cached access token was rejected. Full error: ${require('util').inspect(err, {depth: 3})}`);
@@ -119,7 +128,10 @@ module.exports = {
       };
 
     } else {
-      // If this is a compliance update for a macOS device, we'll need to use the getAccessTokenAndApiUrls helper to get an API URL and token for this request.
+      // Microsoft's partner API only accepts these exact platform names.
+      os = {macos: 'macOS', ios: 'iOS', android: 'android'}[os.toLowerCase()] || os;
+
+      // If this is a compliance update for a macOS, iOS, iPadOS or Android device, we'll need to use the getAccessTokenAndApiUrls helper to get an API URL and token for this request.
       let tokenAndApiUrls = await sails.helpers.microsoftProxy.getAccessTokenAndApiUrls.with({
         complianceTenantRecordId: informationAboutThisTenant.id
       })
@@ -129,9 +141,14 @@ module.exports = {
       let accessToken = tokenAndApiUrls.manageApiAccessToken;
       let deviceDataSyncUrl = tokenAndApiUrls.deviceDataSyncUrl;
 
-      // If a request for a macOS device is missing a userPrincipalName value, return a missingUserPrincipalName (badRequest) response.
+      // If a request is missing a userPrincipalName value, return a missingUserPrincipalName (badRequest) response.
       if(!userPrincipalName){
         throw 'missingUserPrincipalName';
+      }
+
+      // Microsoft rejects reports for iOS and iPadOS devices that don't have a device type.
+      if(os === 'iOS' && !deviceType){
+        throw 'missingDeviceType';
       }
 
       // [?]: https://learn.microsoft.com/en-us/graph/api/resources/users
@@ -175,6 +192,7 @@ module.exports = {
           LastUpdateTime: lastUpdateTime,
           Os: os,
           OsVersion: osVersion,
+          DeviceType: os === 'iOS' ? deviceType : undefined,// Only applies to iOS and iPadOS devices.
           EasIds: [],// This field is required but can be sent as an empty array.
           State: 0,
         },

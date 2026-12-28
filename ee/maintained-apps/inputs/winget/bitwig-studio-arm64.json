@@ -1,0 +1,12 @@
+{
+  "name": "Bitwig Studio (ARM64)",
+  "slug": "bitwig-studio-arm64/windows",
+  "package_identifier": "bitwig.bitwig",
+  "unique_identifier": "Bitwig Studio",
+  "open_process_names": ["Bitwig Studio.exe"],
+  "installer_arch": "arm64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "fuzzy_match_name": true,
+  "default_categories": ["Productivity"]
+}

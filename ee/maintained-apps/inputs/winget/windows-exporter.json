@@ -1,0 +1,11 @@
+{
+  "name": "Windows Exporter",
+  "slug": "windows-exporter/windows",
+  "package_identifier": "Prometheus.WindowsExporter",
+  "unique_identifier": "windows_exporter",
+  "program_publisher": "prometheus-community",
+  "installer_arch": "x64",
+  "installer_type": "msi",
+  "installer_scope": "machine",
+  "default_categories": ["Utilities"]
+}

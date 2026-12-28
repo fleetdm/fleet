@@ -12,7 +12,7 @@ import (
 )
 
 func init() {
-	MigrationClient.AddMigration("Create the Fleet 5 baseline schema", Up_20261103120000, Down_20261103120000)
+	MigrationClient.AddMigration("Create the Fleet 5 baseline schema", Up_20261103120000)
 }
 
 const Fleet5BaselineVersion = 20261103120000
@@ -148,9 +148,5 @@ func execBaselineStatements(tx *sql.Tx) error {
 			return fmt.Errorf("executing baseline statement %d: %w", i+1, err)
 		}
 	}
-	return nil
-}
-
-func Down_20261103120000(tx *sql.Tx) error {
 	return nil
 }

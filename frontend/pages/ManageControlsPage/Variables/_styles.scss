@@ -41,6 +41,41 @@
   }
 }
 
+// Custom host vitals is migrated to the new Table, which emits BOTH the
+// legacy per-column class names (`actions__cell`, etc.) and `fleet-table__*`
+// aliases. Global variables is still on the legacy TableContainer, which
+// only emits the legacy names. Target the legacy classes here so both tabs
+// get the same styling without duplicating selectors.
+.global-variables,
+.custom-host-vitals-tab {
+  .data-table-block .data-table tbody {
+    // Shrink the actions column to its icon-button content (the base rule
+    // sizes it for a wider dropdown).
+    td.actions__cell {
+      width: 1%;
+    }
+
+    // Keep the timestamp on one line; the columns that truncate give up the
+    // width instead.
+    td.created_at__cell,
+    td.updated_at__cell {
+      white-space: nowrap;
+    }
+  }
+}
+
+// In a flex box the nowrap text holds its column at full text width, up to the
+// w250/w400 cap; a grid track with a 0 minimum lets the column shrink. The host
+// vital token is left out: it is short and ends with the vital's ID.
+.global-variables td.name__cell,
+.global-variables td.id__cell,
+.custom-host-vitals-tab td.name__cell {
+  .tooltip-truncated-cell {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+  }
+}
+
 .add-custom-variable-modal {
   &__add-variable-form {
     .form-field__help-text {

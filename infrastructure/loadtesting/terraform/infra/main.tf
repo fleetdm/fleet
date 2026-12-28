@@ -43,7 +43,7 @@ module "loadtest" {
     instance_class               = var.database_instance_size
     replicas                     = var.database_instance_count
     engine_version               = "8.0.mysql_aurora.3.10.3"
-    snapshot_identifier          = "arn:aws:rds:us-east-2:917007347864:cluster-snapshot:cleaned-8-0-teams-fixes-v4-55-0-minimum"
+    snapshot_identifier          = "arn:aws:rds:us-east-2:917007347864:cluster-snapshot:cleaned-8-0-teams-fixes-v4-95-0-minimum"
     preferred_maintenance_window = "fri:04:00-fri:05:00"
     # VPN
     subnets             = data.terraform_remote_state.shared.outputs.vpc.database_subnets
@@ -233,6 +233,7 @@ module "migrations" {
   desired_count            = module.loadtest.byo-db.byo-ecs.appautoscaling_target.min_capacity
   min_capacity             = module.loadtest.byo-db.byo-ecs.appautoscaling_target.min_capacity
   max_capacity             = module.loadtest.byo-db.byo-ecs.appautoscaling_target.max_capacity
+  vuln_service             = module.vuln-processing.vuln_service_arn
 
   depends_on = [
     module.loadtest,

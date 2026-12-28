@@ -1,0 +1,8 @@
+{
+  "name": "JetBrains Gateway",
+  "slug": "jetbrains-gateway/darwin",
+  "unique_identifier": "com.jetbrains.gateway",
+  "token": "jetbrains-gateway",
+  "installer_format": "dmg",
+  "default_categories": ["Developer tools"]
+}

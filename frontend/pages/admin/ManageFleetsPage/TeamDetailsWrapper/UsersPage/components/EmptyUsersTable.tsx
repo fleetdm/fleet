@@ -3,7 +3,6 @@ import React from "react";
 import Button from "components/buttons/Button";
 import CustomLink from "components/CustomLink";
 import EmptyState from "components/EmptyState";
-import GitOpsModeTooltipWrapper from "components/GitOpsModeTooltipWrapper";
 import PATHS from "router/paths";
 
 interface IEmptyUsersTableProps {
@@ -13,7 +12,6 @@ interface IEmptyUsersTableProps {
   isTeamAdmin: boolean;
   toggleAddUserModal: () => void;
   toggleCreateMemberModal: () => void;
-  disabled?: boolean;
 }
 
 const infoLink = (
@@ -29,7 +27,6 @@ const CreateUserButton = ({
   isTeamAdmin,
   toggleAddUserModal,
   toggleCreateMemberModal,
-  disabled = false,
 }: Omit<IEmptyUsersTableProps, "searchString">) => {
   if (!isGlobalAdmin && !isTeamAdmin) {
     return null;
@@ -40,7 +37,6 @@ const CreateUserButton = ({
       <Button
         className={`${className}__create-button`}
         onClick={toggleAddUserModal}
-        disabled={disabled}
       >
         Add user
       </Button>
@@ -51,7 +47,6 @@ const CreateUserButton = ({
     <Button
       className={`${className}__create-button`}
       onClick={toggleCreateMemberModal}
-      disabled={disabled}
     >
       Add user
     </Button>
@@ -80,18 +75,12 @@ const EmptyMembersTable = ({
       header="No users on this fleet"
       info={infoLink}
       primaryButton={
-        <GitOpsModeTooltipWrapper
-          tipOffset={8}
-          renderChildren={(disableChildren) => (
-            <CreateUserButton
-              className={className}
-              isGlobalAdmin={isGlobalAdmin}
-              isTeamAdmin={isTeamAdmin}
-              toggleAddUserModal={toggleAddUserModal}
-              toggleCreateMemberModal={toggleCreateMemberModal}
-              disabled={disableChildren}
-            />
-          )}
+        <CreateUserButton
+          className={className}
+          isGlobalAdmin={isGlobalAdmin}
+          isTeamAdmin={isTeamAdmin}
+          toggleAddUserModal={toggleAddUserModal}
+          toggleCreateMemberModal={toggleCreateMemberModal}
         />
       }
     />

@@ -12,7 +12,7 @@ on:
     paths:
       - 'pkg/mdm/profilevalidation/**'
       - 'tools/profile-schema-gen/**'
-      - 'website/profile-generator/schema/windows-admx-templates.json'
+      - 'pkg/profilegenerator/schema/windows-admx-templates.json'
       - '.github/workflows/profile-validation-schema.yml'
   schedule:
     - cron: '0 6 * * 1-5'

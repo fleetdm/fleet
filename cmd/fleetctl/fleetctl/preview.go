@@ -35,7 +35,7 @@ import (
 	"github.com/fleetdm/fleet/v4/server/contexts/ctxerr"
 	"github.com/fleetdm/fleet/v4/server/fleet"
 	"github.com/fleetdm/fleet/v4/server/service"
-	"github.com/google/go-github/v37/github"
+	"github.com/google/go-github/v93/github"
 	"github.com/mitchellh/go-ps"
 	"github.com/rs/zerolog"
 	"github.com/urfave/cli/v2"
@@ -195,7 +195,10 @@ func previewCommand() *cli.Command {
 				fleetBranch := c.String(previewConfigFlagName)
 				fmt.Printf("Downloading dependencies from fleetdm/fleet:%s into %s...\n", fleetBranch, previewDir)
 				githubHTTPClient := fleethttp.NewGithubClient()
-				githubClient := github.NewClient(githubHTTPClient)
+				githubClient, err := github.NewClient(github.WithHTTPClient(githubHTTPClient))
+				if err != nil {
+					return fmt.Errorf("creating github client: %w", err)
+				}
 				if err := downloadFromFleetRepo(
 					context.Background(),
 					githubHTTPClient,

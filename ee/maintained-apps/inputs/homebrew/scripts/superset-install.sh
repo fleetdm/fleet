@@ -217,19 +217,26 @@ if ! sudo cp -R "$MOUNT_POINT"/* "$TMPDIR"; then
 fi
 detach_dmg "$MOUNT_POINT"
 # copy to the applications folder
-quit_and_track_application 'com.superset.desktop' || exit 1
-if [ -d "$APPDIR/Paradev.app" ]; then
-	sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp" || exit $?
+sudo rm -rf "$APPDIR/.Paradev.app.fleet-new" || exit 1
+if ! sudo mkdir "$APPDIR/.Paradev.app.fleet-new" || ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR/.Paradev.app.fleet-new/Paradev.app"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	exit 1
 fi
-if ! sudo cp -R "$TMPDIR/Paradev.app" "$APPDIR"; then
-	# remove the partial copy so a failed install isn't inventoried as the new
-	# version, then restore the previous version if there was one
-	sudo rm -rf "$APPDIR/Paradev.app"
-	if [ -d "$TMPDIR/Paradev.app.bkp" ]; then
+quit_and_track_application 'com.superset.desktop' || { sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"; exit 1; }
+if [ -d "$APPDIR/Paradev.app" ] && ! sudo mv "$APPDIR/Paradev.app" "$TMPDIR/Paradev.app.bkp"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	exit 1
+fi
+if ! sudo mv "$APPDIR/.Paradev.app.fleet-new/Paradev.app" "$APPDIR"; then
+	sudo rm -rf "$APPDIR/.Paradev.app.fleet-new"
+	if [ -e "$APPDIR/Paradev.app" ]; then
+		echo "Paradev.app was put back while it was being replaced, likely by its own updater. Leaving it in place."
+	elif [ -d "$TMPDIR/Paradev.app.bkp" ]; then
 		sudo mv "$TMPDIR/Paradev.app.bkp" "$APPDIR/Paradev.app"
 	fi
 	exit 1
 fi
+sudo rmdir "$APPDIR/.Paradev.app.fleet-new"
 # Versions before 2.0.12 installed as "Superset.app" with the same bundle ID.
 # Remove it so the host doesn't keep reporting the old version.
 sudo rm -rf "$APPDIR/Superset.app"

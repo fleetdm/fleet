@@ -1,0 +1,1 @@
+- Fixed the "unsupported PayloadType(s)" error for Apple configuration profiles listing allowed payload types alongside the unsupported ones.
