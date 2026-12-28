@@ -1985,5 +1985,5 @@ const (
 	statusEndedEarly = "This computer's setup was canceled. Restart it to sign in."
 	statusBrokeOut   = "Fleet's sign-in is turned off. Restart this computer to sign in with a Windows account."
 	// statusNoAccount is the notice after a Ctrl+Shift+X that didn't take the gate down.
-	statusNoAccount = "Fleet's sign-in can't be turned off: this computer has no Windows account to sign in with. Contact your IT team."
+	statusNoAccount = "This computer doesn't have an account to sign in with. Contact your IT team."
 )
