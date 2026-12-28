@@ -44,6 +44,15 @@ func Enroll(args EnrollmentArgs) error {
 		// do not enroll, it is a server
 		return ErrWindowsServer
 	}
+	if args.CallRecordPath != "" {
+		// An earlier call that never returned comes first: this call's record would replace its record.
+		switch pending, err := SettleInterruptedCall(args.CallRecordPath); {
+		case err != nil:
+			return err
+		case pending:
+			return errUnfinishedEnrollmentIsRecent
+		}
+	}
 	if err := removeUnfinishedEnrollment(args.DiscoveryURL); err != nil {
 		return err
 	}
@@ -56,8 +65,6 @@ func Enroll(args EnrollmentArgs) error {
 			if err := removeCallRecord(args.CallRecordPath); err != nil {
 				log.Error().Err(err).Msg("removing the note of the Windows MDM enrollment call failed")
 			}
-			// This call returned, and nothing was left of an earlier one when it started.
-			interruptedCallState.Store(nil)
 		}()
 	}
 	return enrollHostToMDM(args)
@@ -375,8 +382,12 @@ func fleetMDMEnrollmentGUID() (string, error) {
 		}
 		providerID, _, providerErr := k.GetStringValue("ProviderID")
 		state, _, stateErr := k.GetIntegerValue("EnrollmentState")
-		discoveryURL, _, _ := k.GetStringValue("DiscoveryServiceFullURL")
+		discoveryURL, _, urlErr := k.GetStringValue("DiscoveryServiceFullURL")
 		k.Close()
+		if urlErr != nil && !errors.Is(urlErr, registry.ErrNotExist) {
+			// It can't be told from what an interrupted call left.
+			continue
+		}
 		if interruptedCallState.Load().left(enrollmentEntry{subkeyName: name, discoveryURL: discoveryURL, state: state}) {
 			continue
 		}

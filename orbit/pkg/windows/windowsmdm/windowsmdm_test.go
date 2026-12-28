@@ -194,6 +194,13 @@ func TestSettleInterruptedCall(t *testing.T) {
 	// Another call never returns, and fleetd unenrolls what it left. While Windows removes that entry it shows a state that counts,
 	// and it still isn't the device's enrollment: not after fleetd restarts, and not if noting it in the record failed.
 	require.NoError(t, writeCallRecord(path, discoveryURL))
+	// A rewrite that fails keeps the record.
+	require.NoError(t, os.Mkdir(path+".tmp", 0o700))
+	require.Error(t, writeCallRecord(path, discoveryURL, guid))
+	require.NoError(t, os.Remove(path+".tmp"))
+	kept, _, err := readCallRecord(path)
+	require.NoError(t, err)
+	require.Equal(t, discoveryURL, kept)
 	unenrolls = guid
 	for _, forget := range []func(){
 		func() {},

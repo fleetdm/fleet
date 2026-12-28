@@ -114,15 +114,16 @@ func noteUnenrolling(name string) error {
 }
 
 // writeCallRecord notes at path that an enrollment call for discoveryURL is about to run, or which entries fleetd unenrolled for
-// one that never returned. Flushed, so it outlives a power cut.
+// one that never returned. Flushed before it replaces the record and after: a power cut leaves the old record or the new one.
 func writeCallRecord(path, discoveryURL string, unenrolled ...string) error {
 	record := strings.Join(append([]string{discoveryURL}, unenrolled...), "\n")
 	if old, err := os.ReadFile(path); err == nil && string(old) == record {
 		return nil
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return fmt.Errorf("write %s: %w", tmp, err)
 	}
 	_, err = f.WriteString(record)
 	if err == nil {
@@ -132,7 +133,14 @@ func writeCallRecord(path, discoveryURL string, unenrolled ...string) error {
 		err = closeErr
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		return fmt.Errorf("write %s: %w", tmp, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("replace %s: %w", path, err)
+	}
+	if f, err := os.OpenFile(path, os.O_WRONLY, 0); err == nil {
+		_ = f.Sync()
+		f.Close()
 	}
 	return nil
 }
