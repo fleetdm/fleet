@@ -2385,6 +2385,31 @@ controls:
 	)
 }
 
+func TestGitOpsPolicyRunScriptName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	script := filepath.Join(dir, "lib", "x.sh")
+	writeTestFile(t, script, "echo hi")
+
+	for _, path := range []string{"lib/x.sh", "lib/x.sh/.", script, script + "/."} {
+		config := getTeamConfig([]string{"controls", "policies"}) + fmt.Sprintf(`
+controls:
+  scripts:
+    - path: lib/x.sh
+policies:
+- name: Some policy
+  query: SELECT 1;
+  run_script:
+    path: %s
+`, path)
+		result, err := gitOpsFromStringInDir(t, dir, config)
+		require.NoError(t, err, path)
+		require.Len(t, result.Policies, 1, path)
+		require.NotNil(t, result.Policies[0].RunScriptName, path)
+		assert.Equal(t, "x.sh", *result.Policies[0].RunScriptName, path)
+	}
+}
+
 func getGlobalConfig(optsToExclude []string) string {
 	return getBaseConfig(topLevelOptions, optsToExclude)
 }

@@ -2764,7 +2764,7 @@ func parsePolicyRunScript(resolver *pathResolver, baseDir string, parentFilePath
 		return fmt.Errorf("policy script %s was not defined in controls for %s", scriptPath, *teamName)
 	}
 
-	scriptName := filepath.Base(policy.RunScript.Path)
+	scriptName := filepath.Base(scriptPath)
 	policy.RunScriptName = &scriptName
 
 	return nil
