@@ -24,7 +24,7 @@ export interface INotificationAction {
 }
 
 export interface INotificationView {
-  type: string;
+  type: "patch" | "patch_deadline" | "patch_deadline_early";
   uuid: string;
   org_logo_url_light_mode: string;
   org_logo_url_dark_mode: string;
