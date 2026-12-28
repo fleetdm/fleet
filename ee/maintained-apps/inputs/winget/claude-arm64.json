@@ -9,6 +9,5 @@
   "installer_arch": "arm64",
   "installer_type": "msix",
   "installer_scope": "user",
-  "default_categories": ["Productivity"],
-  "frozen": true
+  "default_categories": ["Productivity"]
 }
