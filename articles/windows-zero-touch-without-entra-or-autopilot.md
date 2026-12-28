@@ -25,6 +25,8 @@ With Fleet, the computer arrives with fleetd already on it, so it knows where to
 - Windows 11 Pro or Enterprise.
 - Everything in the provisioning package guide's [prerequisites](https://fleetdm.com/guides/preinstall-fleets-agent-on-windows-with-a-provisioning-package#prerequisites).
 
+> **Note:** If you use Okta, make sure the [app sign-in policy](https://help.okta.com/oie/en-us/content/topics/identity-engine/policies/about-app-sign-on-policies.htm) on your Fleet SAML app allows an Okta Verify code or push. A policy that only allows phishing-resistant factors can't be completed during setup, because Okta Verify isn't installed on the computer yet, so Okta Verify FastPass isn't available.
+
 > **Note:** Make sure computers aren't registered in Windows Autopilot, including by your OEM at purchase, because Windows can start the Autopilot sign-in instead of Fleet's setup after a wipe. This can also be prevented by using **Actions > Reset** instead, which wipes the host and keeps the zero-touch files in place.
 
 ## Step 1: Set up the fleet for new computers

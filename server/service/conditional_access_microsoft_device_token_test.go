@@ -82,6 +82,16 @@ func TestEntraDeviceNonce(t *testing.T) {
 	assert.NotEqual(t, n, entraDeviceNonce("secret", "11111111-2222-3333-4444-555555555555"))
 }
 
+func TestEntraEUANonce(t *testing.T) {
+	const hostUUID = "5080D39E-D146-58C3-BD4F-1ACAA9546C59"
+	n := entraEUANonce("secret", hostUUID)
+	assert.Equal(t, n, entraEUANonce("secret", hostUUID))
+	assert.Regexp(t, `^5080D39E-D146-58C3-BD4F-1ACAA9546C59\.[A-Za-z0-9_-]+$`, n)
+	assert.NotEqual(t, n, entraDeviceNonce("secret", hostUUID), "a conditional access nonce must not work for end user authentication")
+	assert.NotEqual(t, n, entraEUANonce("other-secret", hostUUID))
+	assert.NotEqual(t, n, entraEUANonce("secret", "11111111-2222-3333-4444-555555555555"))
+}
+
 func TestVerifyEntraDeviceToken(t *testing.T) {
 	const (
 		tenantID = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
