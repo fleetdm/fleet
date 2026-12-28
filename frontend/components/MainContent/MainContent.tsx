@@ -105,6 +105,7 @@ const MainContent = ({
     isApplePnsExpired,
     isAppleBmExpired,
     isVppExpired,
+    expiredVppTokenOrgNames,
     isEJBCACertExpired,
     needsAbmTermsRenewal,
     hasInvalidABMToken,
@@ -142,7 +143,12 @@ const MainContent = ({
           <AppleBMTokenInvalidMessage orgNames={invalidAbmTokenOrgNames} />
         );
       } else if (isVppExpired || willVppExpire) {
-        banner = <VppRenewalMessage expired={isVppExpired} />;
+        banner = (
+          <VppRenewalMessage
+            expired={isVppExpired}
+            expiredOrgNames={expiredVppTokenOrgNames}
+          />
+        );
       } else if (isEJBCACertExpired || willEJBCACertExpire) {
         banner = <EJBCACertRenewalMessage expired={isEJBCACertExpired} />;
       } else if (config?.mdm.microsoft_graph_credential_invalid) {

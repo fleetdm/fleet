@@ -94,6 +94,7 @@ interface ISetAPNsExpiryAction {
 interface ISetVppExpiryAction {
   type: ACTIONS.SET_VPP_EXPIRY;
   vppExpiry: string;
+  expiredVppTokenOrgNames: string[];
 }
 
 interface ISetEJBCAExpiryAction {
@@ -197,6 +198,8 @@ type InitialStateType = {
   isAppleBmExpired: boolean;
   isApplePnsExpired: boolean;
   isVppExpired: boolean;
+  /** Organization names of the expired VPP tokens */
+  expiredVppTokenOrgNames: string[];
   isEJBCACertExpired: boolean;
   needsAbmTermsRenewal: boolean;
   hasInvalidABMToken: boolean;
@@ -230,7 +233,7 @@ type InitialStateType = {
   setAndroidEnterpriseDeleted: (isDeleted: boolean) => void;
   setAPNsExpiry: (apnsExpiry: string) => void;
   setABMExpiry: (abmExpiry: IAbmExpiry) => void;
-  setVppExpiry: (vppExpiry: string) => void;
+  setVppExpiry: (vppExpiry: string, expiredVppTokenOrgNames: string[]) => void;
   setEJBCAExpiry: (ejbcaExpiry: string) => void;
   setSandboxExpiry: (sandboxExpiry: string) => void;
   setNoSandboxHosts: (noSandboxHosts: boolean) => void;
@@ -284,6 +287,7 @@ export const initialState = {
   isAppleBmExpired: false,
   isApplePnsExpired: false,
   isVppExpired: false,
+  expiredVppTokenOrgNames: [],
   isEJBCACertExpired: false,
   needsAbmTermsRenewal: false,
   hasInvalidABMToken: false,
@@ -470,10 +474,11 @@ const reducer = (state: InitialStateType, action: IAction) => {
       };
     }
     case ACTIONS.SET_VPP_EXPIRY: {
-      const { vppExpiry } = action;
+      const { vppExpiry, expiredVppTokenOrgNames } = action;
       return {
         ...state,
         vppExpiry,
+        expiredVppTokenOrgNames,
         isVppExpired: hasLicenseExpired(vppExpiry),
         willVppExpire: willExpireWithinXDays(vppExpiry, 30),
       };
@@ -589,9 +594,16 @@ const AppProvider = ({ children }: Props): JSX.Element => {
     dispatch({ type: ACTIONS.SET_APNS_EXPIRY, apnsExpiry });
   }, []);
 
-  const setVppExpiry = useCallback((vppExpiry: string) => {
-    dispatch({ type: ACTIONS.SET_VPP_EXPIRY, vppExpiry });
-  }, []);
+  const setVppExpiry = useCallback(
+    (vppExpiry: string, expiredVppTokenOrgNames: string[]) => {
+      dispatch({
+        type: ACTIONS.SET_VPP_EXPIRY,
+        vppExpiry,
+        expiredVppTokenOrgNames,
+      });
+    },
+    []
+  );
 
   const setEJBCAExpiry = useCallback((ejbcaExpiry: string) => {
     dispatch({ type: ACTIONS.SET_EJBCA_EXPIRY, ejbcaExpiry });
@@ -654,6 +666,7 @@ const AppProvider = ({ children }: Props): JSX.Element => {
       isAppleBmExpired: state.isAppleBmExpired,
       isApplePnsExpired: state.isApplePnsExpired,
       isVppExpired: state.isVppExpired,
+      expiredVppTokenOrgNames: state.expiredVppTokenOrgNames,
       isEJBCACertExpired: state.isEJBCACertExpired,
       needsAbmTermsRenewal: state.needsAbmTermsRenewal,
       hasInvalidABMToken: state.hasInvalidABMToken,
@@ -758,6 +771,7 @@ const AppProvider = ({ children }: Props): JSX.Element => {
       state.isTeamMaintainerOrTeamAdmin,
       state.isTeamObserver,
       state.isVppExpired,
+      state.expiredVppTokenOrgNames,
       state.isEJBCACertExpired,
       state.isWindowsMdmEnabledAndConfigured,
       state.isAndroidMdmEnabledAndConfigured,

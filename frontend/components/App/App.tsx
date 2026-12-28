@@ -41,6 +41,7 @@ import mdmAppleBMAPI, {
 import usersAPI from "services/entities/users";
 import authToken from "utilities/auth_token";
 import { DEFAULT_USE_QUERY_OPTIONS } from "utilities/constants";
+import { hasLicenseExpired } from "utilities/helpers";
 import { QueryParams } from "utilities/url";
 
 interface IAppProps {
@@ -211,7 +212,15 @@ const App = ({ children, location, router }: IAppProps): JSX.Element => {
         !!config?.mdm.enabled_and_configured &&
         !!isPremiumTier,
       onSuccess: ({ vpp_tokens }) => {
-        vpp_tokens.length && setVppExpiry(getEarliestExpiry(vpp_tokens));
+        if (!vpp_tokens.length) {
+          return;
+        }
+        setVppExpiry(
+          getEarliestExpiry(vpp_tokens),
+          vpp_tokens
+            .filter((token) => hasLicenseExpired(token.renew_date))
+            .map((token) => token.org_name)
+        );
       },
     }
   );
