@@ -201,6 +201,8 @@ After setup, password sync works like this:
 
 On Windows, Fleet's agent (fleetd) creates the account, so you don't need the Fleet Desktop app or a configuration profile.
 
+These steps are for hosts that enroll with zero touch. For hosts that enroll with Autopilot, [set the account type in the Autopilot profile](https://fleetdm.com/learn-more-about/autopilot-account-type) instead.
+
 1. In Fleet, select the fleet that new computers join, then go to **Controls > Setup experience > Users** and select the **Windows** tab.
 
 2. Under **End user**, choose **Admin** or **Standard** for the end user's account, then select **Save**.
