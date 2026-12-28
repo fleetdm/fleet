@@ -172,26 +172,33 @@ func (oidcCallbackRequest) DecodeRequest(_ context.Context, r *http.Request) (an
 	return &oidcCallbackRequest{state, cookies[0].Value, code, q.Get("iss"), r.Host}, nil
 }
 
-func oidcCallbackEndpoint(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
-	req := request.(*oidcCallbackRequest)
-	session, err := svc.LoginOIDC(ctx, req.state, req.binding, req.code, req.issuer, req.host)
-	if err != nil {
-		return oidcResponse{state: req.state, err: fleet.NewAuthRequiredError("OpenID Connect sign-in failed")}, nil
+func makeOIDCCallbackEndpoint(urlPrefix string) func(context.Context, any, fleet.Service) (fleet.Errorer, error) {
+	return func(ctx context.Context, request any, svc fleet.Service) (fleet.Errorer, error) {
+		req := request.(*oidcCallbackRequest)
+		session, err := svc.LoginOIDC(ctx, req.state, req.binding, req.code, req.issuer, req.host)
+		if err != nil {
+			return oidcResponse{
+				state: req.state, loginURL: urlPrefix + "/login",
+				err: fleet.NewAuthRequiredError("OpenID Connect sign-in failed"),
+			}, nil
+		}
+		return oidcResponse{session: session, state: req.state, expires: svc.GetSessionDuration(ctx)}, nil
 	}
-	return oidcResponse{session: session, state: req.state, expires: svc.GetSessionDuration(ctx)}, nil
 }
 
 type oidcResponse struct {
-	session *fleet.SSOSession
-	state   string
-	expires time.Duration
-	err     error
+	session  *fleet.SSOSession
+	state    string
+	loginURL string
+	expires  time.Duration
+	err      error
 }
 
 func (r oidcResponse) Error() error { return r.err }
 func (r oidcResponse) Html() string {
 	if r.session == nil {
-		return ""
+		return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign-in failed</title></head><body><h1>Sign-in failed</h1><p><a href="` +
+			html.EscapeString(r.loginURL) + `">Return to Fleet sign-in</a></p></body></html>`
 	}
 	return `<html><head><meta http-equiv="refresh" content="0;url=` + html.EscapeString(r.session.RedirectURL) + `"></head></html>`
 }

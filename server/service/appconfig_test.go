@@ -4632,6 +4632,17 @@ func TestAuthSettings(t *testing.T) {
 		}
 	})
 
+	t.Run("reports OIDC without enrollment flags", func(t *testing.T) {
+		cfg := config.TestConfig()
+		cfg.Auth.OIDCIssuer = "https://idp.example.com"
+		svc, ctx := newTestServiceWithConfig(t, new(mock.Store), cfg, nil, nil)
+		settings, err := svc.AuthSettings(test.UserContext(ctx, test.UserAdmin))
+		require.NoError(t, err)
+		data, err := json.Marshal(settings)
+		require.NoError(t, err)
+		require.JSONEq(t, `{"console_oidc_enabled":true}`, string(data))
+	})
+
 	t.Run("reported when only the Windows flag is on", func(t *testing.T) {
 		svc, ctx := newSvc(t, false, true)
 		settings, err := svc.AuthSettings(test.UserContext(ctx, test.UserAdmin))

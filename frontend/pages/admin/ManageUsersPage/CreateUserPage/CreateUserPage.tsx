@@ -111,7 +111,12 @@ const CreateUserPage = ({ router }: ICreateUserPageProps) => {
           isPremiumTier={isPremiumTier || false}
           smtpConfigured={config?.smtp_settings?.configured || false}
           sesConfigured={config?.email?.backend === "ses" || false}
-          canUseSso={config?.sso_settings?.enable_sso || false}
+          canUseSso={
+            !!(
+              config?.auth?.console_oidc_enabled ||
+              config?.sso_settings?.enable_sso
+            )
+          }
           currentUserId={currentUser?.id}
           serverErrors={formErrors}
           isUpdatingUsers={isSubmitting}

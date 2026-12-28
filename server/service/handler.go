@@ -1101,7 +1101,7 @@ func attachFleetAPIRoutes(r *endpointer.Router, svc fleet.Service, config config
 		POST("/api/v1/fleet/sso/callback", makeCallbackSSOEndpoint(config.Server.URLPrefix), callbackSSORequest{})
 	ne.GET("/api/v1/fleet/sso", settingsSSOEndpoint, nil)
 	if config.Auth.OIDCIssuer != "" {
-		ne.WithCustomMiddleware(ssoLimiter).GET(oidcCallbackPath, oidcCallbackEndpoint, oidcCallbackRequest{})
+		ne.WithCustomMiddleware(ssoLimiter).GET(oidcCallbackPath, makeOIDCCallbackEndpoint(config.Server.URLPrefix), oidcCallbackRequest{})
 	}
 
 	// the websocket distributed query results endpoint is a bit different - the

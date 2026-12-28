@@ -235,7 +235,12 @@ const EditUserPage = ({ router, params, location }: IEditUserPageProps) => {
             isPremiumTier={isPremiumTier || false}
             smtpConfigured={config?.smtp_settings?.configured || false}
             sesConfigured={config?.email?.backend === "ses" || false}
-            canUseSso={config?.sso_settings?.enable_sso || false}
+            canUseSso={
+              !!(
+                config?.auth?.console_oidc_enabled ||
+                config?.sso_settings?.enable_sso
+              )
+            }
             isSsoEnabled={entityData?.sso_enabled}
             isMfaEnabled={(entityData as IUser).mfa_enabled}
             isApiOnly={false}

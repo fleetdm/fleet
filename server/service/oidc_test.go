@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -280,7 +281,17 @@ func testConsoleOIDC(t *testing.T, pool fleet.RedisPool, invalidCodes []string) 
 	require.NotEqual(t, http.StatusOK, call(other, "code").StatusCode)
 	cookies[0] = original
 	require.Zero(t, exchanges.Load())
-	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "cancel").StatusCode)
+	cancelled, err := secure.Client().Do(request(authorize.Get("state"), "cancel"))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnauthorized, cancelled.StatusCode)
+	body, err := io.ReadAll(cancelled.Body)
+	closeErr := cancelled.Body.Close()
+	require.NoError(t, err)
+	require.NoError(t, closeErr)
+	require.Contains(t, string(body), `href="/login"`)
+	require.Len(t, cancelled.Cookies(), 1)
+	require.Equal(t, cookies[0].Name, cancelled.Cookies()[0].Name)
+	require.Equal(t, -1, cancelled.Cookies()[0].MaxAge)
 	require.NotEqual(t, http.StatusOK, call(authorize.Get("state"), "code").StatusCode)
 	require.Zero(t, exchanges.Load())
 	cookies = start()

@@ -2264,6 +2264,8 @@ type Partnerships struct {
 // AuthSettings exposes the read-only authentication settings that come from
 // the server configuration and that the UI adapts to.
 type AuthSettings struct {
+	// ConsoleOIDCEnabled indicates that user-management controls can offer SSO.
+	ConsoleOIDCEnabled bool `json:"console_oidc_enabled,omitempty"`
 	// MDMAppleOneTimeEnrollSecrets mirrors the mdm.apple_one_time_enroll_secrets
 	// server configuration.
 	MDMAppleOneTimeEnrollSecrets bool `json:"mdm_apple_one_time_enroll_secrets,omitempty"`
