@@ -61,65 +61,9 @@ Now, your encryption status will update to "verified" in Fleet Desktop, meaning 
 
 ## Trigger the prompt programmatically
 
-IT admins can trigger the escrow prompt on a host without waiting for the end user to open Fleet Desktop. The script below reads the host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop) from `/opt/orbit/identifier` and calls the [Trigger Linux disk encryption escrow](https://fleetdm.com/docs/rest-api/rest-api#trigger-linux-disk-encryption-escrow-by-fleet-desktop-token) API endpoint. Fleet then shows the end user the same passphrase prompt they'd get by clicking **Create key** in Fleet Desktop.
+IT admins can trigger the escrow prompt on a host without waiting for the end user to open Fleet Desktop. The [`trigger-disk-encryption-key-escrow.sh`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/linux/scripts/trigger-disk-encryption-key-escrow.sh) script reads the host's [Fleet Desktop token](https://fleetdm.com/guides/fleet-desktop#secure-fleet-desktop) from `/opt/orbit/identifier` and calls the [Trigger Linux disk encryption escrow](https://fleetdm.com/docs/rest-api/rest-api#trigger-linux-disk-encryption-escrow-by-fleet-desktop-token) API endpoint. Fleet then shows the end user the same passphrase prompt they'd get by clicking **Create key** in Fleet Desktop.
 
-Set `fleet_url` to your Fleet server's URL before running it.
-
-```bash
-#!/bin/bash
-# Trigger Fleet's Linux disk encryption key escrow prompt on this host.
-set -uo pipefail
-
-fleet_url="https://fleet.example.com"
-identifier_file="/opt/orbit/identifier"
-
-if [[ ! -r "$identifier_file" ]]; then
-  echo "Missing or unreadable Fleet Desktop token file: $identifier_file" >&2
-  exit 1
-fi
-
-token="$(tr -d '[:space:]' < "$identifier_file")"
-if [[ -z "$token" ]]; then
-  echo "Fleet Desktop token is empty." >&2
-  exit 1
-fi
-
-url="$fleet_url/api/v1/fleet/device/$token/mdm/linux/trigger_escrow"
-response="$(mktemp)"
-headers="$(mktemp)"
-trap 'rm -f "$response" "$headers"' EXIT
-
-# Ubuntu Desktop doesn't include curl by default, so fall back to wget.
-if command -v curl > /dev/null; then
-  status="$(curl -s -o "$response" -D "$headers" -w '%{http_code}' --connect-timeout 5 --max-time 20 -X POST "$url")"
-elif command -v wget > /dev/null; then
-  wget -O "$response" --content-on-error --timeout=20 --tries=1 --method=POST -S "$url" 2> "$headers"
-  status="$(awk '/^  HTTP\//{code=$2} END{print code}' "$headers")"
-else
-  echo "Neither curl nor wget is installed." >&2
-  exit 1
-fi
-
-case "$status" in
-  204)
-    echo "Escrow prompt triggered."
-    exit 0
-    ;;
-  409)
-    retry_after="$(awk 'tolower($1) == "retry-after:" {v = $2} END {gsub(/\r/, "", v); print v}' "$headers")"
-    echo "Escrow is already in progress on this host. Try again in ${retry_after:-300} seconds."
-    exit 0
-    ;;
-esac
-
-if grep -q "already been escrowed" "$response"; then
-  echo "A disk encryption key is already escrowed for this host. Nothing to do."
-  exit 0
-fi
-
-echo "Failed to trigger escrow (HTTP $status): $(cat "$response")" >&2
-exit 1
-```
+Download the script and set `fleet_url` to your Fleet server's URL before running it.
 
 The script uses `curl`, or `wget` if `curl` isn't installed (Ubuntu Desktop doesn't include `curl` by default). It exits `0` when the prompt was triggered, when escrow is already in progress, or when Fleet already has a key for the host, so it's safe to run more than once. It exits `1` when Fleet rejects the request (for example, the disk isn't encrypted, disk encryption isn't turned on for the host's fleet, or fleetd is too old), and prints Fleet's reason.
 
@@ -131,9 +75,9 @@ The script uses `curl`, or `wget` if `curl` isn't installed (Ubuntu Desktop does
 
 ## Trigger the prompt on all hosts in a fleet
 
-To roll escrow out to every Linux host in a fleet, use the policy below with a [policy automation](https://fleetdm.com/guides/policy-automation-run-script) to run the script above on hosts with only one LUKS key slot.
+To roll escrow out to every Linux host in a fleet, use the policy below with a [policy automation](https://fleetdm.com/guides/policy-automation-run-script) to run the [`trigger-disk-encryption-key-escrow.sh`](https://github.com/fleetdm/fleet/blob/main/docs/solutions/linux/scripts/trigger-disk-encryption-key-escrow.sh) script on hosts with only one LUKS key slot.
 
-1. **Add the script**: Go to **Controls** > **Scripts**, select the fleet, and upload the script above (with `fleet_url` set).
+1. **Add the script**: Go to **Controls** > **Scripts**, select the fleet, and upload `trigger-disk-encryption-key-escrow.sh` (with `fleet_url` set).
 2. **Add the policy**: Go to **Policies**, select the fleet, and click **Add policy** > **Custom policy**. Use the query below, set the target to Linux, and save it.
 
     ```sql
