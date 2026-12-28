@@ -2407,10 +2407,14 @@ func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
 		name        string
 		tokenUpdate bool
 		renewal     bool
+		// asTokenUpdate claims the device type with a TokenUpdate instead of an Authenticate
+		asTokenUpdate bool
 	}{
 		{name: "enrollment certificate", tokenUpdate: true},
 		{name: "enrollment certificate without token update"},
 		{name: "renewal certificate", tokenUpdate: true, renewal: true},
+		{name: "enrollment certificate token update", tokenUpdate: true, asTokenUpdate: true},
+		{name: "renewal certificate token update", tokenUpdate: true, renewal: true, asTokenUpdate: true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -2445,6 +2449,19 @@ func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
 				require.NoError(t, err)
 				device.EnrollInfo.SCEPChallenge = challenge
 				require.NoError(t, device.SCEPEnroll())
+				if c.asTokenUpdate {
+					// a renewed device authenticates its new certificate before sending TokenUpdates with it
+					require.NoError(t, device.Authenticate())
+				}
+			}
+
+			if c.asTokenUpdate {
+				require.ErrorContains(t, device.TokenUpdateAsDevice(device.EnrollmentID()), "403")
+				enrollment, err := s.ds.GetNanoMDMEnrollment(ctx, device.EnrollmentID())
+				require.NoError(t, err)
+				require.NotNil(t, enrollment)
+				assert.Equal(t, mdm.EnrollType(mdm.UserEnrollmentDevice).String(), enrollment.Type)
+				return
 			}
 
 			device.Model = "iPhone14,5"
@@ -2452,49 +2469,4 @@ func (s *integrationMDMTestSuite) TestADUECertificateCheckinAsDevice() {
 			assert.Equal(t, pending, hostsWithSerial(serial))
 		})
 	}
-}
-
-// A device enrollment certificate is issued for one device, so that device enrolls even if a user enrollment
-// authenticated with its UDID first.
-func (s *integrationMDMTestSuite) TestDeviceEnrollmentWithUDIDOfUserEnrollment() {
-	t := s.T()
-	ctx := t.Context()
-	s.enableABM(t.Name())
-
-	name := "udid-user-enrollment-" + uuid.NewString()
-	account := &fleet.MDMIdPAccount{UUID: uuid.NewString(), Username: name, Email: name + "@example.com"}
-	require.NoError(t, s.ds.InsertMDMIdPAccount(ctx, account))
-	token, err := s.ds.InsertADUEEnrollmentChallenge(ctx, nil, account.UUID, time.Hour)
-	require.NoError(t, err)
-	userEnrollment := mdmtest.NewTestMDMClientAppleAccountDrivenUserEnrollment(s.server.URL, "iPhone14,5", token)
-	require.NoError(t, userEnrollment.FetchAccountDrivenEnrollmentProfile())
-	require.NoError(t, userEnrollment.SCEPEnroll())
-	userEnrollment.Model = ""
-	require.NoError(t, userEnrollment.Authenticate())
-	udid := userEnrollment.EnrollmentID()
-
-	serial := mdmtest.RandSerialNumber()
-	dbZeroTime := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
-	host, err := s.ds.NewHost(ctx, &fleet.Host{
-		HardwareSerial:   serial,
-		HardwareModel:    "iPhone14,6",
-		Platform:         "ios",
-		LastEnrolledAt:   dbZeroTime,
-		DetailUpdatedAt:  time.Now(),
-		RefetchRequested: true,
-	})
-	require.NoError(t, err)
-	s.createDEPAssignmentForHost(t, host)
-
-	device := mdmtest.NewTestMDMClientAppleDEPFromDevice(s.server.URL, loadEnrollmentProfileDEPToken(t, s.ds), serial, "iPhone14,6")
-	device.UUID = udid
-	device.SerialNumber = serial
-	require.NoError(t, device.Enroll())
-
-	isUserEnrollment, err := s.ds.IsAppleUserEnrollmentID(ctx, udid)
-	require.NoError(t, err)
-	assert.False(t, isUserEnrollment)
-	host, err = s.ds.Host(ctx, host.ID)
-	require.NoError(t, err)
-	assert.Equal(t, udid, host.UUID)
 }

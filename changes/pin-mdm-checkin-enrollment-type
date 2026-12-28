@@ -1,1 +1,1 @@
-- Fixed an issue where an Apple MDM enrollment could authenticate again as a different enrollment type.
+- Fixed an issue where an Apple MDM enrollment could check in again as a different enrollment type.

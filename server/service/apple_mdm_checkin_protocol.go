@@ -228,16 +228,14 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 			return ctxerr.Wrap(r.Context, err, "getting host checkin info")
 		}
 
-		// An ID that authenticated as a user enrollment stays one unless the certificate was issued to a device, which
-		// can't be had for another device's ID. Other certificates don't pin the type, so the stored Authenticate does.
-		if pinnedType != mdm.Device {
-			userEnrollment, err := s.ds.IsAppleUserEnrollmentID(r.Context, resolved.DeviceChannelID)
-			if err != nil {
-				return ctxerr.Wrap(r.Context, err, "checking for user enrollment ID")
-			}
-			if userEnrollment {
-				return s.reject(r, m, nil, "enrollment ID belongs to a user enrollment")
-			}
+		// An ID that authenticated as a user enrollment stays one. Not every certificate pins the enrollment type, so
+		// this is checked against the stored Authenticate.
+		userEnrollment, err := s.ds.IsAppleUserEnrollmentID(r.Context, resolved.DeviceChannelID)
+		if err != nil {
+			return ctxerr.Wrap(r.Context, err, "checking for user enrollment ID")
+		}
+		if userEnrollment {
+			return s.reject(r, m, nil, "enrollment ID belongs to a user enrollment")
 		}
 	}
 
@@ -310,6 +308,40 @@ func (s *certVerifierEnrollmentCheckinService) Authenticate(r *mdm.Request, m *m
 	}
 
 	return s.CheckinAndCommandService.Authenticate(r, m)
+}
+
+// TokenUpdate keeps the enrollment type that Authenticate allowed, as a TokenUpdate stores its own.
+func (s *certVerifierEnrollmentCheckinService) TokenUpdate(r *mdm.Request, m *mdm.TokenUpdate) error {
+	resolved := m.Enrollment.Resolved()
+	if resolved == nil || r.Certificate == nil ||
+		(resolved.Type != mdm.Device && resolved.Type != mdm.UserEnrollmentDevice) {
+		return s.CheckinAndCommandService.TokenUpdate(r, m)
+	}
+
+	var pinnedType mdm.EnrollType
+	if data, err := apple_mdm.ParseAppleMDMCertificateBindingExtension(r.Certificate); err == nil && data != nil {
+		pinnedType = certPurposeEnrollType(data.Purpose)
+	}
+	if pinnedType != 0 && pinnedType != resolved.Type {
+		return s.rejectTokenUpdate(r, m, "enrollment type does not match certificate purpose")
+	}
+	// A device-bound certificate never authenticated a user enrollment ID, so only the others need the lookup.
+	if resolved.Type == mdm.Device && pinnedType != mdm.Device {
+		userEnrollment, err := s.ds.IsAppleUserEnrollmentID(r.Context, resolved.DeviceChannelID)
+		if err != nil {
+			return ctxerr.Wrap(r.Context, err, "checking for user enrollment ID")
+		}
+		if userEnrollment {
+			return s.rejectTokenUpdate(r, m, "enrollment ID belongs to a user enrollment")
+		}
+	}
+	return s.CheckinAndCommandService.TokenUpdate(r, m)
+}
+
+func (s *certVerifierEnrollmentCheckinService) rejectTokenUpdate(r *mdm.Request, m *mdm.TokenUpdate, reason string) error {
+	s.logger.InfoContext(r.Context, "rejecting MDM TokenUpdate", "reason", reason, "claimed_udid", m.UDID,
+		"claimed_enrollment_id", m.EnrollmentID)
+	return nanomdm_service.NewHTTPStatusError(http.StatusForbidden, errors.New(reason))
 }
 
 // certPurposeEnrollType returns the only enrollment type a certificate issued for purpose may authenticate, or zero
