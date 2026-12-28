@@ -1,7 +1,7 @@
 {
   "name": "Snagit",
   "slug": "snagit/windows",
-  "package_identifier": "TechSmith.Snagit.2026",
+  "package_identifier": "TechSmith.Snagit.2027",
   "unique_identifier": "Snagit",
   "open_process_names": ["snagitcapture.exe", "snagiteditor.exe"],
   "installer_arch": "x64",

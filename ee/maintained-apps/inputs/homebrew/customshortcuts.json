@@ -6,5 +6,6 @@
   "slug": "customshortcuts/darwin",
   "default_categories": [
     "Productivity"
-  ]
+  ],
+  "frozen": true
 }
