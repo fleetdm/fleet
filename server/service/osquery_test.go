@@ -569,19 +569,12 @@ func TestEnrollOsqueryEndUserAuthStrictMode(t *testing.T) {
 		teamEUA     bool
 		teamSecret  bool
 		wantRequire bool
-		// enrollErr is what the datastore answers, and wantErr what osquery is then told.
-		enrollErr error
-		wantErr   string
 	}{
 		{name: "bypass allowed, fleet requires end user auth", allowBypass: true, teamEUA: true, teamSecret: true},
 		{name: "strict, fleet requires end user auth", teamEUA: true, teamSecret: true, wantRequire: true},
 		{name: "strict, fleet doesn't require end user auth", globalEUA: true, teamSecret: true},
 		{name: "strict, global secret, end user auth required globally", globalEUA: true, wantRequire: true},
 		{name: "strict, global secret, end user auth not required"},
-		{
-			name: "host deleted during windows zero-touch setup", allowBypass: true,
-			enrollErr: fleet.ErrOsqueryEnrollWaitsForWindowsZeroTouchHost, wantErr: "fleetd enrolls this host first",
-		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ds := new(mock.Store)
@@ -615,9 +608,6 @@ func TestEnrollOsqueryEndUserAuthStrictMode(t *testing.T) {
 				if required {
 					return nil, fleet.ErrOsqueryEnrollRequiresOrbitEnrolledHost
 				}
-				if tc.enrollErr != nil {
-					return nil, tc.enrollErr
-				}
 				return &fleet.Host{OsqueryHostID: &enrollConfig.OsqueryHostID, NodeKey: &enrollConfig.NodeKey}, nil
 			}
 
@@ -628,13 +618,10 @@ func TestEnrollOsqueryEndUserAuthStrictMode(t *testing.T) {
 			nodeKey, err := svc.EnrollOsquery(ctx, "secret", "host123", nil)
 			require.Equal(t, tc.wantRequire, required)
 			if tc.wantRequire {
-				tc.wantErr = "end user authentication required"
-			}
-			if tc.wantErr != "" {
 				var osqueryErr *OsqueryError
 				require.ErrorAs(t, err, &osqueryErr)
 				require.True(t, osqueryErr.NodeInvalid())
-				require.Contains(t, err.Error(), tc.wantErr)
+				require.Contains(t, err.Error(), "end user authentication required")
 				require.Empty(t, nodeKey)
 				return
 			}

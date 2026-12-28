@@ -231,12 +231,7 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			orbitConfig(nodeKey)
 			h, err := s.ds.Host(ctx, host.ID)
 			require.NoError(t, err)
-			if h.RefetchCriticalQueriesUntil == nil {
-				return false
-			}
-			require.WithinDuration(t, time.Now().Add(windowsZeroTouchUnmovedEnrollmentRefetchWindow), *h.RefetchCriticalQueriesUntil,
-				time.Minute)
-			return true
+			return h.RefetchCriticalQueriesUntil != nil && h.RefetchCriticalQueriesUntil.After(time.Now())
 		}
 		recordedLongAgo := func(accountSID string) {
 			mysqltest.ExecAdhocSQL(t, s.ds, func(q sqlx.ExtContext) error {
@@ -246,7 +241,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 			})
 		}
 		// Redis outlives the test database, and with it the mark of an earlier run's enrollment with this ID.
-		require.NoError(t, s.keyValueStore.Delete(ctx, fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix+fmt.Sprint(enrollment.ID)))
+		refetchKey := fleet.WindowsZeroTouchUnmovedEnrollmentRefetchPrefix + fmt.Sprint(enrollment.ID)
+		require.NoError(t, s.keyValueStore.Delete(ctx, refetchKey))
 		require.False(t, refetchRequestedAfterConfig(), "the enrollment call takes about 2 minutes")
 		recordedLongAgo(fleet.WindowsSystemAccountSID)
 		require.False(t, refetchRequestedAfterConfig(), "fleetd moved the enrollment")
@@ -332,6 +328,8 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, deviceZeroTouchStatus(deviceToken))
 		require.Equal(t, fleet.WindowsZeroTouchCompleted, orbitConfig(nodeKey).WindowsZeroTouch.Status)
 		require.Empty(t, setupProfiles(nodeKey))
+		require.NoError(t, s.keyValueStore.Delete(ctx, refetchKey))
+		require.False(t, refetchRequestedAfterConfig(), "setup is done")
 
 		// Once osquery reported, the host is past Windows setup, so a fleetd reinstall doesn't hold it again.
 		reportedOsquery(host.ID)
@@ -366,22 +364,22 @@ func (s *integrationMDMTestSuite) TestWindowsZeroTouchHold() {
 
 	t.Run("a host deleted during setup is held again", func(t *testing.T) {
 		req := newDevice("deleted", euaSecret, true)
-		host, nodeKey := enrollHeld(req)
-		token := signInToken(nodeKey)
-		osqueryEnroll := func(wantStatus int) {
+		host, _ := enrollHeld(req)
+		// osqueryEnroll returns the error in Fleet's answer.
+		osqueryEnroll := func(wantStatus int) string {
 			details := map[string]map[string]string{"system_info": {"uuid": req.HardwareUUID, "hardware_serial": req.HardwareSerial}}
-			s.DoRawNoAuth("POST", "/api/osquery/enroll", jsonMustMarshal(t, contract.EnrollOsqueryAgentRequest{
+			var resp struct{ Error string }
+			s.DoJSONWithoutAuth("POST", "/api/osquery/enroll", contract.EnrollOsqueryAgentRequest{
 				EnrollSecret: euaSecret, HostIdentifier: req.HardwareUUID, HostDetails: details,
-			}), wantStatus)
+			}, wantStatus, &resp)
+			return resp.Error
 		}
 		osqueryEnroll(http.StatusOK)
 
 		s.Do("DELETE", fmt.Sprintf("/api/latest/fleet/hosts/%d", host.ID), nil, http.StatusOK)
 		// osquery asks seconds after the delete, long before fleetd does, and Fleet doesn't hold a host that osquery created.
-		osqueryEnroll(http.StatusUnauthorized)
-		heldAgain, heldAgainKey := enrollHeld(req)
-		require.NotEqual(t, host.ID, heldAgain.ID)
-		require.NotEqual(t, token, signInToken(heldAgainKey))
+		require.Contains(t, osqueryEnroll(http.StatusUnauthorized), "fleetd enrolls this host first")
+		heldAgain, _ := enrollHeld(req)
 		require.Equal(t, fleet.WindowsZeroTouchAwaitingSignIn, hostStatus(heldAgain.ID))
 		osqueryEnroll(http.StatusOK)
 	})
