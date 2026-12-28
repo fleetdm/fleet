@@ -43,6 +43,12 @@
     labels: [ ":product" ]
     repo: "fleet"
 -
+  task: "Release article post"
+  startedOn: "2026-02-24" 
+  frequency: "Monthly" 
+  description: "Every Fleet release, the Head of Product Design (HPD) writes an article about the release highlights, their user stories, and design decisions. The HPD uses Claude as a reminder." 
+  dri: "noahtalerman"
+-
   task: "🦢🗣 Product office hours"
   startedOn: "2023-07-11" 
   frequency: "Weekly" 
