@@ -122,6 +122,8 @@ After the device is powered off, don't turn it back on yourself. When the end us
 
 Setup takes a few minutes, depending on how much software you add.
 
+> **Note:** Fleet's sign-in page needs Microsoft Edge WebView2 Runtime 114 or later. If a computer's runtime is missing or older, Fleet's agent (fleetd) installs it once the end user connects to the network, so the sign-in page can take a few more minutes to appear, longer on a slow connection. To skip the wait, include a recent WebView2 Runtime in your Windows image. If you filter outbound traffic, allow `go.microsoft.com`, `msedge.sf.dl.delivery.mp.microsoft.com`, and the hosts Microsoft lists for Microsoft Edge updates. The agent uses the `HTTPS_PROXY` environment variable, not the Windows proxy settings. If WebView2 can't be installed within 20 minutes of the computer reaching Fleet, setup continues without the sign-in page.
+
 
 ## Optional: Make an image
 
