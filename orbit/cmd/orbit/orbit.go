@@ -100,6 +100,7 @@ func main() {
 		shellCommand,
 		entraDeviceTokenCommand,
 		windowsSignInBrokerCommand,
+		windowsMDMEnrollCommand,
 	}
 	app.Flags = []cli.Flag{
 		&cli.StringFlag{
@@ -1590,8 +1591,8 @@ func orbitAction(c *cli.Context) error {
 			entratoken.NewRunner(orbitClient, orbitHostInfo.HardwareUUID), agentSelfManagement)
 
 	case "windows":
-		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(
-			windowsMDMEnrollmentCommandFrequency, orbitHostInfo.HardwareUUID, orbitClient)
+		mdmEnrollment := update.ApplyWindowsMDMEnrollmentFetcherMiddleware(windowsMDMEnrollmentCommandFrequency,
+			orbitHostInfo.HardwareUUID, orbitClient, zeroTouchMDMEnroll(zeroTouchRunner.Load()))
 		registerConfigReceiver(orbitClient, &gate, "windows mdm enrollment receiver", mdmEnrollment, hostManagement)
 		registerConfigReceiver(orbitClient, &gate, "windows mdm sync receiver",
 			update.ApplyWindowsMDMSyncFetcherMiddleware(windowsMDMSyncCommandFrequency), hostManagement)

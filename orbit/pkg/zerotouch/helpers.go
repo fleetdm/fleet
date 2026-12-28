@@ -136,6 +136,17 @@ func keptProfile(sid, machineSID string, localAccount func(sid string) (name str
 		!sameAccount(name, ViewAccountName), nil
 }
 
+// signInAccount reports whether someone could sign in with a local account, other than Windows' own and zero-touch's. rid is the
+// account's relative ID: the built-in accounts' are below 1000, and of those only Administrator is one to sign in with.
+func signInAccount(name string, rid uint32, enabled bool) bool {
+	const administratorRID = 500
+	if !enabled || (rid < 1000 && rid != administratorRID) {
+		return false
+	}
+	// _fleetadmin counts: IT can sign in with it.
+	return !oobeAccount(name) && !sameAccount(name, SetupAccountName) && !sameAccount(name, ViewAccountName)
+}
+
 // oobeAccount reports whether name is one of the accounts Windows setup runs as: defaultuser0, or defaultuser100000 and up.
 func oobeAccount(name string) bool {
 	digits, ok := strings.CutPrefix(strings.ToLower(name), "defaultuser")
