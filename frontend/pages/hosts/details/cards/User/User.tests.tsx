@@ -87,6 +87,48 @@ describe("User card", () => {
     });
   });
 
+  describe("View all button", () => {
+    const customAttributes = [{ name: "costCenter", value: "4410" }];
+
+    it("renders when the end user has custom IdP attributes", async () => {
+      const onClickViewAll = jest.fn();
+      const { user } = render(
+        <User
+          endUsers={[
+            createMockHostEndUser({ idp_custom_attributes: customAttributes }),
+          ]}
+          onClickViewAll={onClickViewAll}
+        />
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: "View all user attributes" })
+      );
+      expect(onClickViewAll).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not render when the end user has no custom IdP attributes", () => {
+      render(
+        <User
+          endUsers={[createMockHostEndUser({ idp_custom_attributes: [] })]}
+          onClickViewAll={noop}
+        />
+      );
+      expect(screen.queryByText("View all")).toBeNull();
+    });
+
+    it("does not render without a handler, as on the My device page", () => {
+      render(
+        <User
+          endUsers={[
+            createMockHostEndUser({ idp_custom_attributes: customAttributes }),
+          ]}
+        />
+      );
+      expect(screen.queryByText("View all")).toBeNull();
+    });
+  });
+
   describe("My device button", () => {
     it("does not render the 'My device' button by default", () => {
       render(<User endUsers={[]} onClickUpdateUser={noop} />);

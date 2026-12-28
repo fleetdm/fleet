@@ -220,4 +220,79 @@ describe("NewLabelPage host vitals criteria", () => {
     expect(label).toHaveClass("form-field__label--error");
     expect(screen.queryByText("Label criteria")).not.toBeInTheDocument();
   });
+
+  it("offers each custom IdP attribute and sends the selected one", async () => {
+    let requestBody: unknown;
+    mockServer.use(
+      http.get(baseUrl("/custom_host_vitals"), () =>
+        HttpResponse.json({ custom_host_vitals: [], count: 0 })
+      ),
+      http.get(baseUrl("/scim/details"), () =>
+        HttpResponse.json({
+          last_request: {
+            requested_at: "2026-12-28T10:00:00Z",
+            status: "success",
+            details: "",
+          },
+        })
+      ),
+      http.get(baseUrl("/scim/custom_attributes"), () =>
+        HttpResponse.json({
+          custom_attributes: [{ name: "location" }, { name: "costCenter" }],
+        })
+      ),
+      http.post(baseUrl("/labels"), async ({ request }) => {
+        requestBody = await request.json();
+        return HttpResponse.json({ label: {} });
+      })
+    );
+    const render = createCustomRenderer({
+      withBackendMock: true,
+      context: { app: { isPremiumTier: true } },
+    });
+    const { user } = render(<NewLabelPage {...routerProps} />);
+
+    const hostVitals = await screen.findByRole("radio", {
+      name: "Host vitals",
+    });
+    await waitFor(() => expect(hostVitals).toBeEnabled());
+    await user.click(hostVitals);
+
+    await user.click(screen.getByText("Identity provider (IdP) group"));
+    const options = within(await screen.findByRole("listbox")).getAllByRole(
+      "option"
+    );
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Identity provider (IdP) group",
+      "Identity provider (IdP) department",
+      "Identity provider (IdP) costCenter",
+      "Identity provider (IdP) location",
+    ]);
+    await user.click(options[2]);
+
+    expect(
+      screen.getByText(
+        "Label criteria is based on the end user's IdP costCenter."
+      )
+    ).toBeInTheDocument();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Name" }),
+      "Cost center 4410"
+    );
+    await user.type(screen.getByPlaceholderText("Value"), "4410");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(requestBody).toEqual({
+        name: "Cost center 4410",
+        description: "",
+        criteria: {
+          vital: "end_user_idp_custom_attribute",
+          idp_custom_attribute: "costCenter",
+          value: "4410",
+        },
+      })
+    );
+  });
 });

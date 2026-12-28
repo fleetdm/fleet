@@ -160,6 +160,7 @@ import SoftwareInventoryCard from "../cards/Software";
 import { parseHostSoftwareQueryParams } from "../cards/Software/HostSoftware";
 import UserCard from "../cards/User";
 import UpdateEndUserModal from "../cards/User/components/UpdateEndUserModal";
+import UserModal from "../cards/User/components/UserModal";
 import VitalsCard from "../cards/Vitals";
 import {
   HostMdmDeviceStatusUIState,
@@ -388,6 +389,7 @@ const HostDetailsPage = ({
   const [showWipeModal, setShowWipeModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [showUpdateEndUserModal, setShowUpdateEndUserModal] = useState(false);
+  const [showUserModal, setShowUserModal] = useState(false);
   const [showMDMStatusModal, setShowMDMStatusModal] = useState(
     location.query.show_mdm_status === "true"
   );
@@ -2123,6 +2125,7 @@ const HostDetailsPage = ({
                     isGlobalMaintainer
                   }
                   canViewMyDeviceLink={canViewMyDeviceLink}
+                  onClickViewAll={() => setShowUserModal(true)}
                   onClickUpdateUser={(
                     e:
                       | React.MouseEvent<HTMLButtonElement>
@@ -2677,6 +2680,12 @@ const HostDetailsPage = ({
             onUpdate={onUpdateEndUser}
             isUpdating={isUpdating}
             onExit={() => setShowUpdateEndUserModal(false)}
+          />
+        )}
+        {showUserModal && host.end_users?.[0] && (
+          <UserModal
+            endUser={host.end_users[0]}
+            onExit={() => setShowUserModal(false)}
           />
         )}
         {showVitalsModal && (

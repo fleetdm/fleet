@@ -1,5 +1,6 @@
 import {
   CUSTOM_HOST_VITAL_CRITERION,
+  IDP_CUSTOM_ATTRIBUTE_CRITERION,
   LabelHostVitalsCriterion,
 } from "interfaces/label";
 
@@ -11,9 +12,27 @@ import { INewLabelFormData } from "./NewLabelPage";
 export const buildCriterionOptionValue = (customHostVitalId: number) =>
   `${CUSTOM_HOST_VITAL_CRITERION}:${customHostVitalId}`;
 
+// Custom IdP attributes share one criterion value too, so the attribute name
+// is encoded the same way.
+export const buildIdpCustomAttributeOptionValue = (name: string) =>
+  `${IDP_CUSTOM_ATTRIBUTE_CRITERION}:${name}`;
+
 export const parseCriterionOptionValue = (
   optionValue: string
-): { vital: LabelHostVitalsCriterion; customHostVitalId?: number } => {
+): {
+  vital: LabelHostVitalsCriterion;
+  customHostVitalId?: number;
+  idpCustomAttribute?: string;
+} => {
+  if (optionValue.startsWith(`${IDP_CUSTOM_ATTRIBUTE_CRITERION}:`)) {
+    return {
+      vital: IDP_CUSTOM_ATTRIBUTE_CRITERION,
+      // Sliced, not split, so the name is kept whole whatever it contains.
+      idpCustomAttribute:
+        optionValue.slice(IDP_CUSTOM_ATTRIBUTE_CRITERION.length + 1) ||
+        undefined,
+    };
+  }
   if (optionValue.startsWith(`${CUSTOM_HOST_VITAL_CRITERION}:`)) {
     // Guard against a malformed/missing id: an unparseable value would become
     // NaN, later pass `!= null`, and serialize to `null` in the request body.
@@ -26,6 +45,23 @@ export const parseCriterionOptionValue = (
   return { vital: optionValue as LabelHostVitalsCriterion };
 };
 
+export const getSelectedCriterionOptionValue = ({
+  vital,
+  customHostVitalId,
+  idpCustomAttribute,
+}: Pick<
+  INewLabelFormData,
+  "vital" | "customHostVitalId" | "idpCustomAttribute"
+>): string => {
+  if (vital === CUSTOM_HOST_VITAL_CRITERION && customHostVitalId != null) {
+    return buildCriterionOptionValue(customHostVitalId);
+  }
+  if (vital === IDP_CUSTOM_ATTRIBUTE_CRITERION && idpCustomAttribute) {
+    return buildIdpCustomAttributeOptionValue(idpCustomAttribute);
+  }
+  return vital;
+};
+
 export const getVitalValuePlaceholder = (vital: LabelHostVitalsCriterion) => {
   if (vital === "end_user_idp_group") {
     return "IT admins";
@@ -36,7 +72,13 @@ export const getVitalValuePlaceholder = (vital: LabelHostVitalsCriterion) => {
   return "Value";
 };
 
-export const getCriterionHelpText = (vital: LabelHostVitalsCriterion) => {
+export const getCriterionHelpText = (
+  vital: LabelHostVitalsCriterion,
+  idpCustomAttribute?: string
+) => {
+  if (vital === IDP_CUSTOM_ATTRIBUTE_CRITERION) {
+    return `Label criteria is based on the end user's IdP ${idpCustomAttribute}.`;
+  }
   if (vital === "end_user_idp_group") {
     return "Label criteria is based on the end user's IdP group.";
   }
@@ -121,6 +163,19 @@ const FORM_VALIDATIONS: IFormValidations = {
             return true;
           }
           return formData.customHostVitalId != null;
+        },
+        message: "Select a criterion",
+      },
+      {
+        name: "idpCustomAttributeRequiresName",
+        isValid: (formData) => {
+          if (
+            formData.type !== "host_vitals" ||
+            formData.vital !== IDP_CUSTOM_ATTRIBUTE_CRITERION
+          ) {
+            return true;
+          }
+          return !!formData.idpCustomAttribute;
         },
         message: "Select a criterion",
       },

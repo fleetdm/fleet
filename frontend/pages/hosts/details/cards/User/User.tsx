@@ -35,6 +35,9 @@ interface IUserProps {
       | React.MouseEvent<HTMLButtonElement>
       | React.KeyboardEvent<HTMLButtonElement>
   ) => void;
+  /** Opens the "View all" user modal. The button only renders when this is
+   * set and the end user has custom IdP attributes. */
+  onClickViewAll?: () => void;
 }
 
 const User = ({
@@ -44,6 +47,7 @@ const User = ({
   className,
   onClickUpdateUser,
   onClickMyDevice,
+  onClickViewAll,
 }: IUserProps) => {
   const classNames = classnames(baseClass, className);
 
@@ -82,6 +86,16 @@ const User = ({
               iconPosition="right"
             >
               My device
+            </Button>
+          )}
+          {onClickViewAll && !!endUser?.idp_custom_attributes?.length && (
+            <Button
+              variant="secondary"
+              onClick={onClickViewAll}
+              size="small"
+              ariaLabel="View all user attributes"
+            >
+              View all
             </Button>
           )}
           {canWriteEndUser && (

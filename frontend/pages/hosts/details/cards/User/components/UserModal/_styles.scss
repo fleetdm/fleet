@@ -1,0 +1,64 @@
+.user-modal {
+  &__sections {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-xxlarge;
+  }
+
+  &__section {
+    display: flex;
+    flex-direction: column;
+    gap: $pad-medium;
+  }
+
+  &__section-title {
+    font-size: $small;
+    font-weight: $bold;
+    margin: 0;
+  }
+
+  &__list {
+    display: grid;
+    // A fixed label column keeps the values of both sections aligned.
+    grid-template-columns: 160px 1fr;
+    gap: 0;
+    margin: 0;
+
+    // Let each row's dt/dd become direct children of the grid above,
+    // instead of being laid out inside their own .data-set flex box.
+    .data-set {
+      display: contents;
+    }
+
+    .data-set dt,
+    .data-set dd {
+      margin: 0;
+      padding: 10px 0;
+      border-bottom: 1px solid $ui-fleet-black-10;
+      overflow-wrap: anywhere;
+    }
+
+    .data-set dt {
+      padding-right: $pad-large;
+    }
+
+    .data-set dd {
+      min-width: 0;
+    }
+
+    .data-set:first-child {
+      dt,
+      dd {
+        padding-top: 0;
+      }
+    }
+
+    .data-set:last-child {
+      dt,
+      dd {
+        padding-bottom: 0;
+        border-bottom: none;
+      }
+    }
+  }
+}

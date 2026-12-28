@@ -1,4 +1,4 @@
-import { IHostEndUser } from "interfaces/host";
+import { IHostEndUser, IHostEndUserIdpCustomAttribute } from "interfaces/host";
 
 export const generateUsernameValues = (endUsers: IHostEndUser[]) => {
   if (endUsers.length === 0) {
@@ -67,4 +67,12 @@ export const generateOtherEmailsValues = (endUsers: IHostEndUser[]) => {
     }
     return acc;
   }, []);
+};
+
+export const sortCustomAttributes = (
+  attributes?: IHostEndUserIdpCustomAttribute[]
+) => {
+  return [...(attributes ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+  );
 };

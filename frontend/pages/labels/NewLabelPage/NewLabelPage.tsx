@@ -54,6 +54,8 @@ import {
   validateNewLabelFormData,
   INewLabelFormValidation,
   buildCriterionOptionValue,
+  buildIdpCustomAttributeOptionValue,
+  getSelectedCriterionOptionValue,
   parseCriterionOptionValue,
   getVitalValuePlaceholder,
   getCriterionHelpText,
@@ -63,13 +65,17 @@ interface ICriterionOption {
   label: string;
   // Dropdown value: an IdP criterion's stable enum value, or a synthetic
   // `custom_host_vital:<id>` value for a custom host vital (see
-  // buildCriterionOptionValue / parseCriterionOptionValue).
+  // buildCriterionOptionValue / parseCriterionOptionValue). Custom IdP
+  // attributes use `end_user_idp_custom_attribute:<name>` the same way.
   value: string;
 }
 
 const IDP_CRITERIA: ICriterionOption[] = [
   { label: "Identity provider (IdP) group", value: "end_user_idp_group" },
-  { label: "IdP department", value: "end_user_idp_department" },
+  {
+    label: "Identity provider (IdP) department",
+    value: "end_user_idp_department",
+  },
 ];
 
 const baseClass = "new-label-page";
@@ -99,6 +105,9 @@ export interface INewLabelFormData {
   // Set only when `vital === CUSTOM_HOST_VITAL_CRITERION`; identifies the
   // selected custom host vital definition.
   customHostVitalId?: number;
+  // Set only when `vital === IDP_CUSTOM_ATTRIBUTE_CRITERION`: the attribute's
+  // name as the IdP sends it.
+  idpCustomAttribute?: string;
 
   // manual
   targetedHosts: IHost[];
@@ -164,7 +173,7 @@ const NewLabelPage = ({
     platform,
     vital,
     vitalValue,
-    customHostVitalId,
+    idpCustomAttribute,
     targetedHosts,
   } = formData;
 
@@ -231,6 +240,23 @@ const NewLabelPage = ({
   );
   const idpConfigured = !!scimIdPDetails?.last_request?.requested_at;
 
+  const { data: idpCustomAttributes } = useQuery(
+    ["scim_custom_attributes"],
+    () => idpAPI.getSCIMCustomAttributes(),
+    {
+      ...DEFAULT_USE_QUERY_OPTIONS,
+      // `enabled: undefined` counts as enabled, and isPremiumTier is undefined
+      // until the config loads.
+      enabled: !!isPremiumTier && idpConfigured,
+      select: (data) =>
+        (data.custom_attributes ?? [])
+          .map((attribute) => attribute.name)
+          .sort((a, b) =>
+            a.localeCompare(b, undefined, { sensitivity: "base" })
+          ),
+    }
+  );
+
   // Custom host vitals are a Fleet Free feature, so this query runs on all
   // tiers. We fetch the full list (no search/pagination) to both gate the
   // "Host vitals" label type and populate the criteria selector.
@@ -269,6 +295,10 @@ const NewLabelPage = ({
   // only appear when an IdP is configured.
   const criterionOptions: ICriterionOption[] = [
     ...(idpConfigured ? IDP_CRITERIA : []),
+    ...(idpConfigured ? idpCustomAttributes ?? [] : []).map((attribute) => ({
+      label: `Identity provider (IdP) ${attribute}`,
+      value: buildIdpCustomAttributeOptionValue(attribute),
+    })),
     ...customHostVitals.map((customHostVital) => ({
       label: customHostVital.name,
       value: buildCriterionOptionValue(customHostVital.id),
@@ -323,12 +353,14 @@ const NewLabelPage = ({
     const {
       vital: nextVital,
       customHostVitalId: nextId,
+      idpCustomAttribute: nextIdpCustomAttribute,
     } = parseCriterionOptionValue(optionValue);
 
     const newFormData: INewLabelFormData = {
       ...formData,
       vital: nextVital,
       customHostVitalId: nextId,
+      idpCustomAttribute: nextIdpCustomAttribute,
     };
     setFormData(newFormData);
 
@@ -559,10 +591,9 @@ const NewLabelPage = ({
         // IdP criteria use their stable enum value; each custom host vital uses
         // a synthetic `custom_host_vital:<id>` value so multiple custom vitals
         // are distinguishable in a single dropdown.
-        const selectedCriterionValue =
-          vital === CUSTOM_HOST_VITAL_CRITERION && customHostVitalId != null
-            ? buildCriterionOptionValue(customHostVitalId)
-            : vital;
+        const selectedCriterionValue = getSelectedCriterionOptionValue(
+          formData
+        );
 
         return (
           <div className={`${baseClass}__host_vitals-fields`}>
@@ -601,7 +632,7 @@ const NewLabelPage = ({
               />
             </span>
             <span className="form-field__help-text">
-              {getCriterionHelpText(vital)}
+              {getCriterionHelpText(vital, idpCustomAttribute)}
             </span>
           </div>
         );

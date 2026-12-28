@@ -48,6 +48,11 @@
     align-items: flex-start;
     gap: $pad-small;
 
+    // The help text names the custom IdP attribute, which can be one long word.
+    .form-field__help-text {
+      overflow-wrap: anywhere;
+    }
+
     #criterion-and-value {
       display: flex;
       align-items: center;

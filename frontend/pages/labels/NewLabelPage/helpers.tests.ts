@@ -1,7 +1,13 @@
-import { CUSTOM_HOST_VITAL_CRITERION } from "interfaces/label";
+import {
+  CUSTOM_HOST_VITAL_CRITERION,
+  IDP_CUSTOM_ATTRIBUTE_CRITERION,
+} from "interfaces/label";
 
 import {
   buildCriterionOptionValue,
+  buildIdpCustomAttributeOptionValue,
+  getSelectedCriterionOptionValue,
+  validateNewLabelFormData,
   parseCriterionOptionValue,
   getVitalValuePlaceholder,
   getCriterionHelpText,
@@ -44,6 +50,57 @@ describe("NewLabelPage helpers", () => {
     });
   });
 
+  describe("custom IdP attribute option values", () => {
+    it("round-trips the attribute name, including one with a colon", () => {
+      ["costCenter", "cost-center", "hr:cost center"].forEach((name) => {
+        expect(
+          parseCriterionOptionValue(buildIdpCustomAttributeOptionValue(name))
+        ).toEqual({
+          vital: IDP_CUSTOM_ATTRIBUTE_CRITERION,
+          idpCustomAttribute: name,
+        });
+      });
+    });
+
+    it("selects the option that matches the form data", () => {
+      expect(
+        getSelectedCriterionOptionValue({
+          vital: IDP_CUSTOM_ATTRIBUTE_CRITERION,
+          idpCustomAttribute: "costCenter",
+        })
+      ).toBe("end_user_idp_custom_attribute:costCenter");
+      expect(
+        getSelectedCriterionOptionValue({
+          vital: CUSTOM_HOST_VITAL_CRITERION,
+          customHostVitalId: 5,
+        })
+      ).toBe("custom_host_vital:5");
+      expect(
+        getSelectedCriterionOptionValue({ vital: "end_user_idp_group" })
+      ).toBe("end_user_idp_group");
+    });
+
+    it("is invalid without an attribute name", () => {
+      const formData = {
+        name: "Cost center 4410",
+        description: "",
+        type: "host_vitals" as const,
+        labelQuery: "",
+        platform: "" as const,
+        vital: IDP_CUSTOM_ATTRIBUTE_CRITERION,
+        vitalValue: "4410",
+        targetedHosts: [],
+      };
+      expect(validateNewLabelFormData(formData).criteria?.isValid).toBe(false);
+      expect(
+        validateNewLabelFormData({
+          ...formData,
+          idpCustomAttribute: "costCenter",
+        }).isValid
+      ).toBe(true);
+    });
+  });
+
   describe("getVitalValuePlaceholder", () => {
     it("returns IdP-specific placeholders", () => {
       expect(getVitalValuePlaceholder("end_user_idp_group")).toBe("IT admins");
@@ -67,6 +124,9 @@ describe("NewLabelPage helpers", () => {
       expect(getCriterionHelpText("end_user_idp_department")).toBe(
         "Label criteria is based on the end user's IdP department."
       );
+      expect(
+        getCriterionHelpText(IDP_CUSTOM_ATTRIBUTE_CRITERION, "costCenter")
+      ).toBe("Label criteria is based on the end user's IdP costCenter.");
       expect(getCriterionHelpText(CUSTOM_HOST_VITAL_CRITERION)).toBe(
         "Label criteria is based on the selected custom host vital."
       );
